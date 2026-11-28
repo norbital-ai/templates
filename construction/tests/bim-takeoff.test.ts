@@ -27,6 +27,12 @@ import {
 } from '../src/services/bim/organizer.js';
 import { assetDiagnosticsFor, classifyFindingResolution } from '../src/services/bim/remediation.js';
 import {
+	recomputeEstimateAfterReclassify,
+	remapTaskExpressIdsFromGlobalIds,
+	resolveTappedElement,
+	suggestNewMatrixItemDefaults
+} from '../src/services/bim/reclassify.js';
+import {
 	buildBimCostEstimateFromExtracted,
 	rankCandidateMatrixRules
 } from '../src/services/bim/pricing.js';
@@ -1381,4 +1387,200 @@ it('separates cleanup/classification lints from lints requiring an upstream BIM 
 	expect(diag.revisionAlerts[0]?.rule_code).toBe('BCA-ACC-DOOR-W');
 	expect(diag.cleanupFlags).toHaveLength(1);
 	expect(diag.cleanupFlags[0]?.kind).toBe('class_cleanup');
+});
+
+it('resolves tapped 3D elements, auto-reprices BOQ & embodied carbon on manual reclassification, and remaps task GlobalIds across IFC re-exports', () => {
+	const extracted = model(
+		[
+			archetype({
+				archetype_id: 'A1',
+				representative_express_id: 101,
+				ifc_class: 'IFCWALL',
+				family: 'Wall:Generic',
+				signature: 'PLN|WALL||150mm',
+				total_count: 2
+			})
+		],
+		[
+			bucket({
+				archetype_id: 'A1',
+				storey: 'Level 1',
+				element_count: 2,
+				area_m2: 40,
+				area_measured_count: 2,
+				sample_express_ids: [101, 102],
+				element_ids: [101, 102]
+			})
+		]
+	);
+	const wallItem: MatrixItem = {
+		code: 'ARC-WALL-150',
+		name: '150mm Masonry Wall',
+		category: 'bim_asset',
+		discipline: 'architecture',
+		trade_specialty: 'general',
+		ifc_classes: ['IFCWALL'],
+		match_keywords: ['wall'],
+		unit: 'm2',
+		quantity_basis: 'area',
+		currency: 'SGD',
+		unit_rate: '120.00',
+		waste_factor_pct: '5',
+		carbon_factor: '45.000',
+		active: true
+	};
+	const paintDerived: MatrixItem = {
+		code: 'ARC-PAINT',
+		name: 'Emulsion Paint (Derived)',
+		category: 'bim_asset',
+		discipline: 'architecture',
+		trade_specialty: 'finishing',
+		ifc_classes: [],
+		match_keywords: [],
+		unit: 'm2',
+		quantity_basis: 'derived',
+		derived_from: 'ARC-WALL-150',
+		ratio: '2',
+		currency: 'SGD',
+		unit_rate: '15.00',
+		waste_factor_pct: '0',
+		carbon_factor: '1.500',
+		active: true
+	};
+	const drywallItem: MatrixItem = {
+		...wallItem,
+		code: 'ARC-DRYWALL-100',
+		name: '100mm Gypsum Drywall',
+		unit_rate: '90.00',
+		carbon_factor: '18.000'
+	};
+
+	const initial = buildBimCostEstimateFromExtracted({
+		extracted,
+		matrix: [wallItem, paintDerived, drywallItem],
+		currency: 'SGD',
+		contingency_pct: '5',
+		ai_decisions: {
+			A1: { matrix_code: 'ARC-WALL-150', method: 'ai_sys1', confidence: 0.95, reason: 'Initial' }
+		}
+	});
+	// 40 m² * 1.05 * 120 = 5040; derived paint: 40 * 2 * 15 = 1200; subtotal = 6240
+	expect(initial.bim_subtotal).toBe('6240.00');
+
+	// 1. Tap resolution in extracted mode finds archetype & all its elements
+	const tapExtracted = resolveTappedElement({
+		expressId: 102,
+		ifcClassHint: 'IFCWALL',
+		extracted,
+		estimateLines: initial.bim_assets,
+		mappings: []
+	});
+	expect(tapExtracted?.archetypeId).toBe('A1');
+	expect(tapExtracted?.expressIds).toEqual([102, 101]);
+
+	// 2. Manual reclassification in extracted mode immediately updates subtotal, derived items, and carbon
+	const repricedExtracted = recomputeEstimateAfterReclassify({
+		extracted,
+		estimateLines: initial.bim_assets,
+		contingencyPct: '5',
+		currency: 'SGD',
+		matrix: [wallItem, paintDerived, drywallItem],
+		mappings: [],
+		override: {
+			signature: 'PLN|WALL||150mm',
+			archetypeId: 'A1',
+			nextItem: drywallItem
+		}
+	});
+	// 40 m² * 1.05 * 90 = 3780 (paint derived from ARC-WALL-150 disappears); carbon = 42 * 18 = 756
+	expect(repricedExtracted.bim_subtotal).toBe('3780.00');
+	expect(repricedExtracted.carbon_total).toBe('756');
+
+	// 3. Estimate-only fallback (seeded projects without bim_takeoff) resolves tap & auto-reprices too
+	const tapFallback = resolveTappedElement({
+		expressId: 101,
+		ifcClassHint: 'IFCWALL',
+		extracted: null,
+		estimateLines: initial.bim_assets,
+		mappings: []
+	});
+	expect(tapFallback?.matrixCode).toBe('ARC-WALL-150');
+	const repricedFallback = recomputeEstimateAfterReclassify({
+		extracted: null,
+		estimateLines: initial.bim_assets,
+		contingencyPct: '5',
+		currency: 'SGD',
+		matrix: [wallItem, paintDerived, drywallItem],
+		mappings: [],
+		override: {
+			previousMatrixCode: 'ARC-WALL-150',
+			nextItem: drywallItem
+		}
+	});
+	expect(repricedFallback.bim_subtotal).toBe('3780.00');
+	expect(repricedFallback.carbon_total).toBe('756');
+
+	// 4. Classification-agnostic IFC GlobalId remapping preserves 4D task bindings when expressIds shift on re-export
+	const taskA = new_id('tasks');
+	const taskB = new_id('tasks');
+	const remaps = remapTaskExpressIdsFromGlobalIds(
+		[
+			{ id: taskA, revision: 2, bim_express_ids: [101, 102], bim_global_ids: ['GUID-A', 'GUID-B'] },
+			{ id: taskB, revision: 1, bim_express_ids: [200], bim_global_ids: ['GUID-C'] }
+		],
+		{ '901': 'GUID-A', '902': 'GUID-B', '200': 'GUID-C' }
+	);
+	expect(remaps).toEqual([{ id: taskA, revision: 2, bim_express_ids: [901, 902] }]);
+
+	// 5. Creating a brand-new item category suggests clean defaults & appends unmapped 3D elements into BOQ + Carbon
+	const suggested = suggestNewMatrixItemDefaults({
+		label: 'AR_09_mod (Unknown / Unseen Catalog)',
+		ifcClass: 'IFCFURNISHINGELEMENT',
+		service: null,
+		existingCodes: ['ARC-FURN-AR09MO']
+	});
+	expect(suggested.discipline).toBe('architecture');
+	expect(suggested.trade_specialty).toBe('finishing');
+	expect(suggested.unit).toBe('ea');
+	expect(suggested.quantity_basis).toBe('count');
+	expect(suggested.code).toBe('ARC-FURN-AR09MO-2');
+
+	const newCustomItem: MatrixItem = {
+		code: suggested.code,
+		name: 'Custom Millwork Bench',
+		category: 'bim_asset',
+		discipline: suggested.discipline,
+		trade_specialty: suggested.trade_specialty,
+		ifc_classes: ['IFCFURNISHINGELEMENT'],
+		match_keywords: [],
+		system_services: [],
+		unit: 'ea',
+		quantity_basis: 'count',
+		currency: 'SGD',
+		unit_rate: '500.00',
+		waste_factor_pct: '0',
+		carbon_factor: '40',
+		active: true
+	};
+	const appended = recomputeEstimateAfterReclassify({
+		extracted: null,
+		estimateLines: initial.bim_assets,
+		contingencyPct: '5',
+		currency: 'SGD',
+		matrix: [wallItem, paintDerived, drywallItem, newCustomItem],
+		mappings: [],
+		override: {
+			expressId: 99999,
+			storey: 'Level 1',
+			previousIfcClass: 'IFCFURNISHINGELEMENT',
+			nextItem: newCustomItem
+		}
+	});
+	// Original 6240 + 500 = 6740; new line present with expressId 99999
+	expect(appended.bim_subtotal).toBe('6740.00');
+	expect(
+		appended.bim_assets?.some(
+			(l) => l.matrix_code === suggested.code && l.sample_express_ids?.includes(99999)
+		)
+	).toBe(true);
 });

@@ -194,6 +194,7 @@ export const ExtractedBimModelSchema = Schema.Struct({
 	total_asset_count: Schema.Number,
 	archetypes: Schema.Array(BimArchetypeSchema),
 	buckets: Schema.Array(BimStoreyBucketSchema),
+	element_global_ids: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 	overview_views: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({

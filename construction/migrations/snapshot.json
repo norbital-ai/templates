@@ -999,133 +999,6 @@
 				]
 			}
 		},
-		"compliance_records": {
-			"audit": true,
-			"fields": {
-				"category": {
-					"default": "inspection",
-					"kind": "enum",
-					"values": [
-						"inspection",
-						"ncr",
-						"safety_metric",
-						"environmental",
-						"bim_cde",
-						"statutory_gateway"
-					]
-				},
-				"clause_ref": {
-					"kind": "text",
-					"optional": true
-				},
-				"closed_on": {
-					"kind": "date",
-					"optional": true
-				},
-				"corrective_action": {
-					"kind": "text",
-					"optional": true
-				},
-				"metric_value": {
-					"kind": "text",
-					"optional": true
-				},
-				"owner": {
-					"kind": "ref",
-					"optional": true,
-					"to": "sys_user"
-				},
-				"project_id": {
-					"inverse": "compliance_records",
-					"kind": "ref",
-					"owned": true,
-					"to": "projects"
-				},
-				"record_code": {
-					"kind": "seq",
-					"pattern": "CMP-{yyyy}-{000}",
-					"per": [
-						"project_id"
-					]
-				},
-				"recorded_on": {
-					"kind": "date"
-				},
-				"severity": {
-					"default": "medium",
-					"kind": "enum",
-					"values": [
-						"low",
-						"medium",
-						"high",
-						"critical"
-					]
-				},
-				"standard": {
-					"default": "bca_conquas",
-					"kind": "enum",
-					"values": [
-						"bca_conquas",
-						"bca_corenet_x",
-						"iso_9001",
-						"iso_14001",
-						"iso_45001",
-						"iso_19650"
-					]
-				},
-				"status": {
-					"initial": "open",
-					"kind": "state",
-					"states": {
-						"closed": {
-							"to": [
-								"verified",
-								"open"
-							]
-						},
-						"in_progress": {
-							"to": [
-								"closed",
-								"verified",
-								"open"
-							]
-						},
-						"open": {
-							"to": [
-								"in_progress",
-								"closed",
-								"verified"
-							]
-						},
-						"verified": {
-							"to": [
-								"open"
-							]
-						}
-					}
-				},
-				"title": {
-					"kind": "text"
-				}
-			},
-			"indexes": [
-				{
-					"on": [
-						"project_id",
-						"standard"
-					]
-				}
-			],
-			"record_label": "record.record_code + ' · ' + record.title",
-			"search": {
-				"text": [
-					"record_code",
-					"title",
-					"clause_ref",
-					"metric_value"
-				]
-			}
-		},
 		"contacts": {
 			"audit": true,
 			"computed": {
@@ -4626,6 +4499,11 @@
 				},
 				"bim_express_ids": {
 					"kind": "int",
+					"many": true,
+					"optional": true
+				},
+				"bim_global_ids": {
+					"kind": "text",
 					"many": true,
 					"optional": true
 				},

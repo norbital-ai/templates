@@ -34,12 +34,6 @@ export default policy({
 		sop_rules: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
 		report_templates: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
 		sustainability_logs: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		compliance_records: {
-			outputs: { default: {} },
-			create: {},
-			update: { moves: 'all' },
-			delete: {}
-		},
 		contacts: { outputs: { default: {} }, create: {}, update: {} },
 		asset_mappings: {
 			outputs: { default: {} },

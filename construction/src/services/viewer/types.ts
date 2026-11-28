@@ -1,6 +1,7 @@
 import type { PageContext } from '@norbital-ai/bolt/page';
 import { Effect, Schema } from 'effect';
 import * as Predicate from 'effect/Predicate';
+import type { Snippet } from 'svelte';
 
 /** A failure's message, whatever was thrown; a wrapped cause names itself. */
 export const messageOf = (value: unknown): string =>
@@ -64,6 +65,8 @@ export type IFCViewerProps = {
 	initialNavMode?: 'orbit' | 'pan' | 'inspect';
 	taggedExpressIds?: readonly number[];
 	onToggleTag?: (element: IFCSelectedElement) => void;
+	onSelectElement?: (element: IFCSelectedElement | null) => void;
+	selectedExtra?: Snippet<[IFCSelectedElement]>;
 	onClearFocus?: () => void;
 	onCreateTask?: (element: IFCSelectedElement) => void;
 	onOpenTask?: (taskId: string) => void;

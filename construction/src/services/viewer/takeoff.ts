@@ -2,6 +2,7 @@ import type { Id } from '@norbital-ai/bolt';
 import type { PageContext } from '@norbital-ai/bolt/page';
 import { Effect, Result, Schema } from 'effect';
 import { resolveBimConfig } from '../bim/config.js';
+import { remapTaskExpressIdsFromGlobalIds } from '../bim/reclassify.js';
 import {
 	ExtractedBimModelSchema,
 	type BimCleanupReport,
@@ -287,5 +288,32 @@ export const storeProjectTakeoff = (
 				}
 			]
 		});
+		if (extracted.element_global_ids) {
+			yield* ctx
+				.query({
+					tasks: {
+						where: { project_id: { eq: project }, kind: { eq: 'bim' } },
+						fields: ['revision', 'bim_express_ids', 'bim_global_ids'],
+						limit: 500
+					}
+				})
+				.pipe(
+					Effect.flatMap((res) => {
+						const remaps = remapTaskExpressIdsFromGlobalIds(
+							res.tasks.rows,
+							extracted.element_global_ids
+						);
+						return remaps.length > 0
+							? ctx.act({
+									'tasks.update': remaps.map((r) => ({
+										target: { id: r.id, revision: r.revision },
+										set: { bim_express_ids: r.bim_express_ids }
+									}))
+								})
+							: Effect.void;
+					}),
+					Effect.ignore
+				);
+		}
 		return taken;
 	});

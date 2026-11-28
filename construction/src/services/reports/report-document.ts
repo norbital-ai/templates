@@ -1,6 +1,6 @@
 /**
  * Sustainability (BCA Green Mark 2021 WLC CN1.1 / EN 15978 / SGX GRI 301–306) and
- * Compliance (BCA CORENET X IFC+SG / ISO 19650-2 / BCA CONQUAS / ISO 9001/14001/45001)
+ * BIM Compliance (BCA CORENET X IFC+SG / ISO 19650-2 / BCA / SCDF / PUB / URA / Company SOP)
  * report builder, HTML print-layout renderer, and fallback A4 stylesheet.
  */
 import type { FileRef, Id, ReadAnswer, Row } from '@norbital-ai/bolt';
@@ -206,25 +206,6 @@ export const projectReportRead = (projectId: Id<'projects'>) =>
 			],
 			limit: 500
 		},
-		compliance_records: {
-			where: { project_id: { eq: projectId } },
-			fields: [
-				'record_code',
-				'recorded_on',
-				'standard',
-				'category',
-				'clause_ref',
-				'title',
-				'severity',
-				'status',
-				'metric_value',
-				'corrective_action',
-				'closed_on'
-			],
-			owner: { fields: ['name'] },
-			order_by: { recorded_on: 'desc' },
-			limit: 500
-		},
 		sop_rules: {
 			where: { active: { eq: true } },
 			fields: ['code', 'metric', 'threshold_num', 'ifc_classes'],
@@ -279,15 +260,6 @@ const STAGE_LABELS: Readonly<Record<string, string>> = {
 	a1_a3: 'A1–A3',
 	a1_a5: 'A1–A5',
 	a4_a5: 'A4–A5'
-};
-
-const STANDARD_LABELS: Readonly<Record<string, string>> = {
-	bca_conquas: 'BCA CONQUAS',
-	bca_corenet_x: 'BCA CORENET X',
-	iso_9001: 'ISO 9001',
-	iso_14001: 'ISO 14001',
-	iso_45001: 'ISO 45001',
-	iso_19650: 'ISO 19650'
 };
 
 const AUTHORITY_LABELS: Readonly<Record<string, string>> = {
@@ -390,7 +362,7 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		template.standard_ref?.trim() ||
 		(kind === 'sustainability_report'
 			? 'BCA Green Mark 2021 (CN1.1) · EN 15978 · ISO 21930 · SGX / GRI 301–306'
-			: 'BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA CONQUAS · ISO 9001 / 14001 / 45001');
+			: 'BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA / SCDF / PUB / URA · Company SOP');
 	const { intro, closing } = renderTemplateNotes(template, reference);
 
 	const zh = locale === 'zh';
@@ -568,13 +540,19 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		} satisfies BuiltReportDocument;
 	}
 
-	// Compliance Report: BCA CORENET X (IFC+SG) + ISO 19650-2 + BCA CONQUAS + ISO 9001 / 14001 / 45001
+	// Compliance Report: BCA CORENET X (IFC+SG) + ISO 19650-2 + BCA / SCDF / PUB / URA / Company SOP lints
 	const compliance = project.bim_compliance ?? null;
 	const summary = project.bim_summary ?? null;
 	const ruleByCode = new Map(answer.sop_rules.rows.map((r) => [r.code, r] as const));
 
+	let revisionsRequired = 0;
+	let cleanupResolvable = 0;
 	const findings: PrintFields[] = (compliance?.findings ?? []).map((f, idx) => {
 		const res = classifyFindingResolution(f, ruleByCode.get(f.rule_code) ?? null);
+		if (f.status !== 'pass') {
+			if (res.requiresBimRevision) revisionsRequired += 1;
+			else cleanupResolvable += 1;
+		}
 		return {
 			index: String(idx + 1),
 			status: f.status.toUpperCase(),
@@ -601,26 +579,6 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		};
 	});
 
-	const audits: PrintFields[] = answer.compliance_records.rows.map((rec, idx) => ({
-		index: String(idx + 1),
-		record_code: rec.record_code,
-		recorded_on: rec.recorded_on,
-		standard: STANDARD_LABELS[rec.standard] ?? rec.standard,
-		category: rec.category.replace(/_/g, ' ').toUpperCase(),
-		clause_ref: rec.clause_ref ?? '—',
-		title: rec.title,
-		severity: rec.severity.toUpperCase(),
-		status: rec.status.replace(/_/g, ' ').toUpperCase(),
-		metric_value: rec.metric_value ?? '—',
-		corrective_action: rec.corrective_action ?? '—',
-		owner: rec.owner?.name ?? '—',
-		closed_on: rec.closed_on ?? '—'
-	}));
-
-	const openAuditCount = answer.compliance_records.rows.filter(
-		(r) => r.status === 'open' || r.status === 'in_progress'
-	).length;
-	const closedAuditCount = answer.compliance_records.rows.length - openAuditCount;
 	const gatewayText = project.submission_gateway
 		? (GATEWAY_LABELS[project.submission_gateway]?.[locale] ?? project.submission_gateway)
 		: '—';
@@ -653,14 +611,13 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		rules_warn: compliance ? String(compliance.warn_count) : '0',
 		rules_fail: compliance ? String(compliance.fail_count) : '0',
 		checked_at: compliance?.checked_at ?? '—',
-		audits_total: String(answer.compliance_records.rows.length),
-		audits_open: String(openAuditCount),
-		audits_closed: String(closedAuditCount),
+		revisions_required: String(revisionsRequired),
+		cleanup_resolvable: String(cleanupResolvable),
 		intro,
 		closing
 	};
 
-	const sections: PrintSections = { findings, audits };
+	const sections: PrintSections = { findings };
 
 	const fallbackBody = `
 		${intro ? paragraphs(intro) : ''}
@@ -672,26 +629,22 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 			<div><strong>${zh ? '合格人士 (QP / PE)' : 'Lead Qualified Person (QP / PE)'}:</strong> ${escapeHtml(fields.qualified_person ?? '—')}</div>
 			<div><strong>${zh ? 'ISO 19650 BIM 经理' : 'ISO 19650 BIM Manager'}:</strong> ${escapeHtml(fields.bim_manager ?? '—')}</div>
 			<div><strong>${zh ? 'BEP / EIR 版本' : 'BEP / EIR Reference'}:</strong> ${escapeHtml(fields.bep_version ?? '—')}</div>
-			<div><strong>${zh ? 'CONQUAS 目标' : 'CONQUAS Target'}:</strong> ${escapeHtml(fields.conquas_band_target ?? '—')}</div>
+			<div><strong>${zh ? '整合 IFC 模型' : 'Federated IFC Model'}:</strong> ${escapeHtml(fields.bim_file_name ?? '—')} (${escapeHtml(fields.ifc_schema ?? '—')} · ${escapeHtml(fields.bim_version ?? '—')})</div>
 		</div>
-		<h2>${zh ? '1. 合规总览 (CORENET X / ISO 19650 / IMS)' : '1. Compliance Executive Dashboard (CORENET X / ISO 19650 / IMS)'}</h2>
+		<h2>${zh ? '1. BIM 合规核验总览 (CORENET X / BCA / SCDF / PUB / SOP)' : '1. BIM Compliance Executive Summary (CORENET X / BCA / SCDF / PUB / SOP)'}</h2>
 		<div class="kpis">
 			<div class="kpi"><div class="kpi-label">${zh ? 'BIM 合规评分' : 'BIM Compliance Score'}</div><div class="kpi-value">${escapeHtml(fields.compliance_score ?? '—')}</div></div>
 			<div class="kpi"><div class="kpi-label">${zh ? '通过规则' : 'Rules Passed'}</div><div class="kpi-value">${escapeHtml(fields.rules_passed ?? '0 / 0')}</div></div>
 			<div class="kpi"><div class="kpi-label">${zh ? '不合规 / 预警' : 'Failures / Warnings'}</div><div class="kpi-value">${escapeHtml(fields.rules_fail ?? '0')} / ${escapeHtml(fields.rules_warn ?? '0')}</div></div>
-			<div class="kpi"><div class="kpi-label">${zh ? '现场审核 / NCR (未结/已结)' : 'Site Audits & NCRs (Open/Closed)'}</div><div class="kpi-value">${escapeHtml(fields.audits_open ?? '0')} / ${escapeHtml(fields.audits_closed ?? '0')}</div></div>
+			<div class="kpi"><div class="kpi-label">${zh ? '需修改模型 / 清理可解' : 'BIM Revisions / Cleanup'}</div><div class="kpi-value">${escapeHtml(fields.revisions_required ?? '0')} / ${escapeHtml(fields.cleanup_resolvable ?? '0')}</div></div>
 		</div>
 		<h2>${zh ? '2. BIM 模型与 CORENET X / BCA / SCDF / PUB 自动核验明细' : '2. Automated CORENET X, BCA, SCDF, PUB & SOP Verification Findings'}</h2>
 		<table><thead><tr><th>${zh ? '状态' : 'Status'}</th><th>${zh ? '机构' : 'Authority'}</th><th>${zh ? '规则与条款' : 'Rule & Clause'}</th><th>${zh ? '现状' : 'Actual'}</th><th>${zh ? '规范要求' : 'Required'}</th><th>${zh ? '整改结论' : 'Resolution'}</th></tr></thead><tbody>
 			${findings.map((f) => `<tr><td class="${f.status === 'PASS' ? 'badge-pass' : f.status === 'WARNING' ? 'badge-warn' : 'badge-fail'}">${escapeHtml(f.status ?? '')}</td><td>${escapeHtml(f.authority ?? '')}</td><td>${escapeHtml(f.rule_code ?? '')} · ${escapeHtml(f.rule_name ?? '')}<br><small>${escapeHtml(f.clause_ref ?? '')}</small></td><td>${escapeHtml(f.actual ?? '')}</td><td>${escapeHtml(f.expected ?? '')}</td><td>${escapeHtml(f.resolution ?? '')}</td></tr>`).join('') || `<tr><td colspan="6">—</td></tr>`}
 		</tbody></table>
-		<h2>${zh ? '3. CONQUAS 与 ISO 9001 / 14001 / 45001 / 19650 现场合规台账' : '3. BCA CONQUAS & ISO 9001 / 14001 / 45001 / 19650 Audit & NCR Register'}</h2>
-		<table><thead><tr><th>${zh ? '编号' : 'Code'}</th><th>${zh ? '标准' : 'Standard'}</th><th>${zh ? '条款 / 事项' : 'Clause & Item'}</th><th>${zh ? '实测值 / 指标' : 'Measured / Metric'}</th><th>${zh ? '整改措施' : 'Corrective Action'}</th><th>${zh ? '状态' : 'Status'}</th></tr></thead><tbody>
-			${audits.map((a) => `<tr><td>${escapeHtml(a.record_code ?? '')}</td><td>${escapeHtml(a.standard ?? '')}</td><td>${escapeHtml(a.title ?? '')}<br><small>${escapeHtml(a.clause_ref ?? '')}</small></td><td>${escapeHtml(a.metric_value ?? '')}</td><td>${escapeHtml(a.corrective_action ?? '')}</td><td>${escapeHtml(a.status ?? '')}</td></tr>`).join('') || `<tr><td colspan="6">—</td></tr>`}
-		</tbody></table>
 		${closing ? paragraphs(closing) : ''}
 		<div class="signoff">
-			<div class="signbox"><strong>${zh ? '编制人 (BIM / 质量安全经理)' : 'Prepared by (BIM / QA-HSE Manager)'}</strong><br>${escapeHtml(fields.bim_manager ?? '—')}</div>
+			<div class="signbox"><strong>${zh ? '编制人 (BIM 经理)' : 'Prepared by (BIM Manager)'}</strong><br>${escapeHtml(fields.bim_manager ?? '—')}</div>
 			<div class="signbox"><strong>${zh ? '审核人 (项目经理)' : 'Reviewed by (Project Manager)'}</strong><br>${escapeHtml(pmName)}</div>
 			<div class="signbox"><strong>${zh ? '批准人 (合格人士 QP / PE)' : 'Approved by (Qualified Person QP / PE)'}</strong><br>${escapeHtml(fields.qualified_person ?? '—')}</div>
 		</div>

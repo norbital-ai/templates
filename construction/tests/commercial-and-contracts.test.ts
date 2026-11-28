@@ -818,7 +818,7 @@ it.effect(
 						integration: 'whatsapp',
 						name: 'My WhatsApp',
 						owner: fixtureId('sys_user', deliveryUser.id),
-						classifier: { mode: 'smart', instructions: 'Focus on site progress and variations.' }
+						classifier: { enabled: true, guidance: 'Focus on site progress and variations.' }
 					}
 				]
 			});
@@ -866,7 +866,7 @@ it.effect(
 						target: ownConnRef,
 						set: {
 							name: 'Site WhatsApp Personal',
-							classifier: { mode: 'all', instructions: 'Capture all site chats.' }
+							classifier: { enabled: true, guidance: 'Capture all site chats.' }
 						}
 					}
 				]
@@ -877,7 +877,7 @@ it.effect(
 			const otherConnUpdateDenied = yield* qs
 				.act({
 					'sys_integration.update': [
-						{ target: updatedConnRef, set: { name: 'Hijacked', classifier: { mode: 'off' } } }
+						{ target: updatedConnRef, set: { name: 'Hijacked', classifier: { enabled: false } } }
 					]
 				})
 				.pipe(Effect.flip);
@@ -898,8 +898,8 @@ it.effect(
 			)[0];
 			expect(persistedConn?.['name']).toBe('Site WhatsApp Personal');
 			expect(persistedConn?.['classifier']).toEqual({
-				mode: 'all',
-				instructions: 'Capture all site chats.'
+				enabled: true,
+				guidance: 'Capture all site chats.'
 			});
 
 			const ownConnDelete = yield* delivery.act({

@@ -64,7 +64,7 @@ it('validates report template bodies, computes site sustainability KPIs, and esc
 });
 
 it.effect(
-	'auto-allocates task codes, governs report templates, tracks sustainability & compliance records, and builds EN/ZH reports',
+	'auto-allocates task codes, governs report templates, tracks sustainability logs & BIM compliance lints, and builds EN/ZH reports',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({ root, now: '2026-06-15T06:00:00.000Z' });
@@ -213,7 +213,7 @@ it.effect(
 			});
 			if (createdLog.kind !== 'committed') throw new Error('Sustainability log create failed');
 
-			// 4. Compliance records sequence + closed_on auto-stamp + BIM compliance scorecard
+			// 4. BIM compliance scorecard
 			const updatedBim = yield* delivery.act({
 				'projects.update': [
 					{
@@ -255,52 +255,6 @@ it.effect(
 				]
 			});
 			if (updatedBim.kind !== 'committed') throw new Error('Project compliance update failed');
-
-			const createdComp = yield* delivery.act({
-				'compliance_records.create': [
-					{
-						project_id: project.id,
-						recorded_on: '2026-06-10',
-						standard: 'bca_conquas',
-						category: 'inspection',
-						clause_ref: 'CONQUAS Cl. 2.1',
-						title: 'Cube strength verification',
-						severity: 'medium',
-						metric_value: '52 MPa'
-					},
-					{
-						project_id: project.id,
-						recorded_on: '2026-06-12',
-						standard: 'iso_9001',
-						category: 'ncr',
-						clause_ref: 'ISO 9001 Cl. 10.2',
-						title: 'Penetration collar NCR',
-						severity: 'high'
-					}
-				]
-			});
-			if (createdComp.kind !== 'committed') throw new Error('Compliance create failed');
-			const firstComp = recordOf(createdComp.records, 'compliance_records', 0);
-
-			const closedComp = yield* delivery.act({
-				'compliance_records.update': [{ target: firstComp, set: { status: 'verified' } }]
-			});
-			if (closedComp.kind !== 'committed') throw new Error('Compliance close failed');
-
-			const compRows = rowsOf(
-				yield* delivery.query({
-					compliance_records: {
-						where: { project_id: { eq: project.id } },
-						fields: ['record_code', 'status', 'closed_on'],
-						order_by: { record_code: 'asc' },
-						limit: 10
-					}
-				}),
-				'compliance_records'
-			);
-			expect(compRows[0]?.record_code).toBe('CMP-2026-001');
-			expect(compRows[0]?.closed_on).toBe('2026-06-15');
-			expect(compRows[1]?.record_code).toBe('CMP-2026-002');
 
 			// 5. Report templates validation, auto-versioning, publish stamp & immutable lock
 			const invalidTemplate = yield* qs
@@ -396,10 +350,9 @@ it.effect(
 			const cmpDoc = yield* buildProjectReport(answer, 'compliance_report', 'zh', '2026-06-15');
 			expect(cmpDoc.fields.compliance_score).toBe('50%');
 			expect(cmpDoc.fields.rules_passed).toBe('1 / 2');
-			expect(cmpDoc.fields.audits_open).toBe('1');
-			expect(cmpDoc.fields.audits_closed).toBe('1');
+			expect(cmpDoc.fields.revisions_required).toBe('1');
+			expect(cmpDoc.fields.cleanup_resolvable).toBe('0');
 			expect(cmpDoc.fields.qualified_person).toBe('QP Alpha (PE 1001)');
 			expect(cmpDoc.sections.findings).toHaveLength(2);
-			expect(cmpDoc.sections.audits).toHaveLength(2);
 		})
 );

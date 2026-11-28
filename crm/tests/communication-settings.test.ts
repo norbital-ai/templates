@@ -21,7 +21,7 @@ it.live(
 				embed: () => Effect.die(new Error('unused')),
 				ask: (request) =>
 					Effect.gen(function* () {
-						seenDecisions.push(request);
+						if ('company' in request.questions) seenDecisions.push(request);
 						const companyIds = Object.keys(
 							request.questions['company']?.type === 'choice'
 								? request.questions['company'].criteria
@@ -37,38 +37,40 @@ it.live(
 						return yield* Schema.decodeUnknownEffect(DecisionResult)({
 							provider: 'test',
 							cost_usd: 0,
-							answers: {
-								relevance: {
-									type: 'choice',
-									choice: 'useful',
-									confidence: 0.95,
-									probabilities: {}
-								},
-								company: {
-									type: 'choice',
-									choice: companyIds[0] ?? 'none',
-									confidence: 0.95,
-									probabilities: {}
-								},
-								project: {
-									type: 'choice',
-									choice: projectIds[0] ?? 'none',
-									confidence: 0.95,
-									probabilities: {}
-								},
-								certainty: {
-									type: 'score',
-									score: 2,
-									level: 2,
-									confidence: 0.95,
-									probabilities: {},
-									legend: {}
-								},
-								needs_update: {
-									type: 'noul',
-									noul: actionable ? 0.9 : 0.1
-								}
-							}
+							answers: Object.fromEntries(
+								Object.entries(request.questions).map(([id, question]) => [
+									id,
+									question.type === 'score'
+										? {
+												type: 'score' as const,
+												score: id === 'certainty' ? 2 : 0,
+												level: id === 'certainty' ? 2 : 0,
+												confidence: 0.95,
+												probabilities: {},
+												legend: {}
+											}
+										: question.type === 'noul'
+											? {
+													type: 'noul' as const,
+													noul: actionable ? 0.9 : 0.1
+												}
+											: {
+													type: 'choice' as const,
+													choice:
+														id === 'relevance'
+															? 'useful'
+															: id === 'company'
+																? (companyIds[0] ?? 'none')
+																: id === 'project'
+																	? (projectIds[0] ?? 'none')
+																	: id === 'text'
+																		? 'complete'
+																		: (Object.keys(question.criteria)[0] ?? ''),
+													confidence: 0.95,
+													probabilities: {}
+												}
+								])
+							)
 						}).pipe(Effect.orDie);
 					}),
 				infer: (req: AiRequest) =>
@@ -102,13 +104,13 @@ it.live(
 			const aliceMail = yield* personalAccount(t, alice, 'email');
 			const bobMail = yield* personalAccount(t, bob, 'email');
 
-			// Configure Alice's mailbox with custom classifier instructions; turn Bob's mailbox classifier off
+			// Configure Alice's mailbox with custom classifier guidance; turn Bob's mailbox auto-processing off
 			const aliceConfigured = yield* (yield* t.as(alice)).act({
 				'sys_integration.update': [
 					{
 						target: yield* targetOf(t, 'sys_integration', aliceMail),
 						set: {
-							classifier: { mode: 'smart', instructions: 'Prioritize deployment questions.' }
+							classifier: { enabled: true, guidance: 'Prioritize deployment questions.' }
 						}
 					}
 				]
@@ -118,7 +120,7 @@ it.live(
 				'sys_integration.update': [
 					{
 						target: yield* targetOf(t, 'sys_integration', bobMail),
-						set: { classifier: { mode: 'off' } }
+						set: { classifier: { enabled: false } }
 					}
 				]
 			});

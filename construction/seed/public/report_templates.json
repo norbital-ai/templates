@@ -26,9 +26,9 @@
 		"kind": "compliance_report",
 		"locale": "en",
 		"version": "1",
-		"title": "Project Regulatory, BIM & IMS Compliance Report",
-		"standard_ref": "BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA CONQUAS · ISO 9001 / 14001 / 45001",
-		"body": "{report}\n\nDeclaration: Automated BIM verification findings reflect the latest federated IFC model evaluated against active BCA, CORENET X, SCDF, PUB, URA, and company SOP rules. Site quality, safety, environmental, and CDE records reflect the project Integrated Management System register.\n\nPrepared by (BIM / QA-HSE Manager): _____________________________    Date: ______________\nApproved by (Qualified Person QP / PE): __________________________    Date: ______________",
+		"title": "Project BIM Compliance & SOP Lint Report",
+		"standard_ref": "BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA / SCDF / PUB / URA · Company SOP",
+		"body": "{report}\n\nDeclaration: Automated BIM verification findings reflect the latest federated IFC model evaluated against active BCA, CORENET X, SCDF, PUB, URA, and company SOP rules.\n\nPrepared by (BIM Manager): _______________________________________    Date: ______________\nApproved by (Qualified Person QP / PE): __________________________    Date: ______________",
 		"status": "published",
 		"published_at": "2026-01-01T00:00:00.000Z"
 	},
@@ -37,9 +37,9 @@
 		"kind": "compliance_report",
 		"locale": "zh",
 		"version": "1",
-		"title": "项目合规、BIM 审查与综合管理体系报告",
-		"standard_ref": "BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA CONQUAS · ISO 9001 / 14001 / 45001",
-		"body": "{report}\n\n声明：BIM 自动核验结果基于最新整合 IFC 模型及当前启用的 BCA、CORENET X、SCDF、PUB、URA 与企业 SOP 规则生成；现场质量、安全、环境及 CDE 台账反映项目综合管理体系（IMS）最新审核状态。\n\n编制人（BIM / 质量安全经理）：__________________________________    日期：______________\n批准人（合格人士 QP / PE）：_____________________________________    日期：______________",
+		"title": "项目 BIM 合规与 SOP 审查报告",
+		"standard_ref": "BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA / SCDF / PUB / URA · 企业 SOP",
+		"body": "{report}\n\n声明：BIM 自动核验结果基于最新整合 IFC 模型及当前启用的 BCA、CORENET X、SCDF、PUB、URA 与企业 SOP 规则生成。\n\n编制人（BIM 经理）：______________________________________________    日期：______________\n批准人（合格人士 QP / PE）：_____________________________________    日期：______________",
 		"status": "published",
 		"published_at": "2026-01-01T00:00:00.000Z"
 	}

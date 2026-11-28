@@ -1,8 +1,7 @@
 <script lang="ts">
 	/**
 	 * Project Hub shell: Record form + tabs composed from focused co-located tab components
-	 * (`ProjectProgrammeTab`, `ProjectBimTab`, `ProjectFinanceTab`, `ProjectSustainabilityTab`,
-	 * `ProjectComplianceTab`).
+	 * (`ProjectProgrammeTab`, `ProjectBimTab`, `ProjectFinanceTab`).
 	 */
 	import type { PageContext } from '@norbital-ai/bolt/page';
 	import {
@@ -18,10 +17,8 @@
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import type { IFCViewerFocus } from '../../../services/viewer/types.js';
 	import ProjectBimTab from './ProjectBimTab.svelte';
-	import ProjectComplianceTab from './ProjectComplianceTab.svelte';
 	import ProjectFinanceTab from './ProjectFinanceTab.svelte';
 	import ProjectProgrammeTab from './ProjectProgrammeTab.svelte';
-	import ProjectSustainabilityTab from './ProjectSustainabilityTab.svelte';
 
 	let { view, ctx }: { view: RecordView<'projects'>; ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
@@ -39,8 +36,7 @@
 				contract_type: 'main_contract' | 'subcontract';
 		  }
 		| { kind: 'adhoc_cost' }
-		| { kind: 'sustainability_log' }
-		| { kind: 'compliance_record' };
+		| { kind: 'sustainability_log' };
 
 	let createSheet = $state<CreateSheet>(null);
 	let focus = $state<(IFCViewerFocus & { readonly task?: string }) | null>(null);
@@ -132,6 +128,7 @@
 			{focus}
 			onFocusChange={(next) => (focus = next)}
 			onCreateTask={(values) => (createSheet = { kind: 'task', values })}
+			onCreateSustainabilityLog={() => (createSheet = { kind: 'sustainability_log' })}
 		/>
 	{/if}
 {/snippet}
@@ -145,29 +142,6 @@
 			onCreateContract={(direction, contract_type) =>
 				(createSheet = { kind: 'contract', direction, contract_type })}
 			onCreateAdhocCost={() => (createSheet = { kind: 'adhoc_cost' })}
-		/>
-	{/if}
-{/snippet}
-
-{#snippet sustainabilityTab()}
-	{#if record}
-		<ProjectSustainabilityTab
-			{ctx}
-			{record}
-			today={day.today}
-			onCreateSustainabilityLog={() => (createSheet = { kind: 'sustainability_log' })}
-		/>
-	{/if}
-{/snippet}
-
-{#snippet complianceTab()}
-	{#if record}
-		<ProjectComplianceTab
-			{ctx}
-			{record}
-			today={day.today}
-			onCreateComplianceRecord={() => (createSheet = { kind: 'compliance_record' })}
-			onInspectBim={(expressIds, label) => (focus = { label, expressIds: [...expressIds] })}
 		/>
 	{/if}
 {/snippet}
@@ -223,18 +197,6 @@
 				title: t('project.tab_finance'),
 				icon: 'lucide:banknote',
 				body: financeTab
-			},
-			{
-				name: 'sustainability',
-				title: t('project.tab_sustainability'),
-				icon: 'lucide:leaf',
-				body: sustainabilityTab
-			},
-			{
-				name: 'compliance',
-				title: t('project.tab_compliance'),
-				icon: 'lucide:shield-check',
-				body: complianceTab
 			},
 			{
 				name: 'documents',
@@ -298,14 +260,6 @@
 			of="sustainability_logs"
 			mode="create"
 			values={{ project_id: id }}
-			on_done={() => (createSheet = null)}
-		/>
-	{:else if createSheet?.kind === 'compliance_record' && id}
-		<RecordShell
-			{ctx}
-			of="compliance_records"
-			mode="create"
-			values={{ project_id: id, recorded_on: day.today }}
 			on_done={() => (createSheet = null)}
 		/>
 	{/if}

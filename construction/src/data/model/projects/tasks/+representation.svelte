@@ -95,6 +95,11 @@
 		if (!Array.isArray(raw)) return [];
 		return raw.filter((v): v is number => typeof v === 'number' && Number.isInteger(v));
 	});
+	const liveGlobalIds = $derived.by<readonly string[]>(() => {
+		const raw = liveForm?.get('bim_global_ids') ?? record?.bim_global_ids;
+		if (!Array.isArray(raw)) return [];
+		return raw.filter((v): v is string => typeof v === 'string' && v.trim() !== '');
+	});
 	const expressIdSet = $derived(new Set(liveExpressIds));
 
 	const clipboard = create_clipboard({ text: () => record?.task_code ?? '' });
@@ -177,17 +182,29 @@
 			: []
 	);
 
-	function setExpressIds(next: readonly number[]) {
+	function setExpressIds(next: readonly number[], nextGlobalIds?: readonly string[]) {
 		if (isReadOnly || !liveForm) return;
 		const unique = [...new Set(next)].sort((a, b) => a - b);
 		liveForm.set('bim_express_ids', unique.length > 0 ? unique : null);
+		if (nextGlobalIds !== undefined) {
+			const uniqueGids = [...new Set(nextGlobalIds.filter(Boolean))].sort();
+			liveForm.set('bim_global_ids', uniqueGids.length > 0 ? uniqueGids : null);
+		} else if (unique.length === 0) {
+			liveForm.set('bim_global_ids', null);
+		}
 	}
 
 	function toggleElementTag(element: IFCSelectedElement) {
 		if (expressIdSet.has(element.expressId)) {
-			setExpressIds(liveExpressIds.filter((id) => id !== element.expressId));
+			setExpressIds(
+				liveExpressIds.filter((id) => id !== element.expressId),
+				element.globalId ? liveGlobalIds.filter((g) => g !== element.globalId) : liveGlobalIds
+			);
 		} else {
-			setExpressIds([...liveExpressIds, element.expressId]);
+			setExpressIds(
+				[...liveExpressIds, element.expressId],
+				element.globalId ? [...liveGlobalIds, element.globalId] : liveGlobalIds
+			);
 		}
 	}
 

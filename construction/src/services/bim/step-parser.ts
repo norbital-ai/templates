@@ -1481,10 +1481,12 @@ export function aggregateResolvedAssets(
 	};
 	const archetypes = new Map<string, ArchAcc>();
 	const buckets = new Map<string, BucketAcc>();
+	const elementGlobalIds: Record<string, string> = {};
 	const seenStoreys = new Set(explicitStoreys);
 	let nextArchNum = 1;
 
 	for (const elem of assets) {
+		if (elem.global_id) elementGlobalIds[String(elem.express_id)] = elem.global_id;
 		seenStoreys.add(elem.storey);
 		const sig = computeArchetypeSignature(elem, config);
 		let archId = sigToId.get(sig);
@@ -1691,7 +1693,8 @@ export function aggregateResolvedAssets(
 			area_m2: f4(b.area_m2),
 			volume_m3: f4(b.volume_m3),
 			weight_kg: f4(b.weight_kg)
-		}))
+		})),
+		...(Object.keys(elementGlobalIds).length > 0 ? { element_global_ids: elementGlobalIds } : {})
 	};
 }
 

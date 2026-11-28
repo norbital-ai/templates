@@ -20,15 +20,15 @@ Technical deep dive into the `norbital-construction` Bolt workspace (`templates/
 
 The workspace runs on `@norbital-ai/bolt` (`Asia/Singapore`, `en-SG`, `SGD` default currency, bilingual `en` / `zh`, PDF conversion enabled) and splits cleanly into two runtime sides:
 
-- **Browser client (Svelte 5 + `@norbital-ai/ui` + Web Workers + WebGL):** Hosts the two apps (`operations`, `configuration`), the thin Project Hub shell (`projects/+representation.svelte`) composed from co-located tab components (`ProjectProgrammeTab.svelte`, `ProjectBimTab.svelte`, `ProjectFinanceTab.svelte`, `ProjectSustainabilityTab.svelte`, `ProjectComplianceTab.svelte`, `BimPrepareStep.svelte`, `BimAssetReview.svelte`, `BimItemMatrixReview.svelte`), the Linear-inspired unified Task workspace (`tasks/+representation.svelte` via intrinsic `<Split ratio="wide">` + `create_clipboard`), the always-live debounced auto-save inline-editable BOQ renderer (`bim_takeoff/+renderer.svelte`), the A4 PDF report previewer/template engine (`src/services/reports/*`), the 4D virtualized WBS timeline (`ProjectTimeline.svelte`), the catalog-only line editor (`CatalogLinesEditor.svelte`), and the modular 3D/takeoff service stack under `src/services/viewer/` (`IfcViewer.svelte`, `engine.ts`, `converter.ts`, `converter.worker.ts`, `takeoff.ts`, `takeoff.worker.ts`, `geometry-pass.ts`). Large binaries (`web-ifc@0.0.77`, `three@0.185.1`, `@thatopen/*`) load from pinned CDN URLs at runtime so the workspace release stays lightweight.
-- **Bolt server & guest engine (Effect v4):** Owns 17 record models (including `sustainability_logs`, `compliance_records`, `report_templates`, runtime-configurable `bim_settings`, and dynamic `sop_rules`), 4 co-located custom fields, 4 syncs, 4 automations, 1 custom OAuth 2.0 integration (`autodesk_acc`), 4 seeded teams, 5 policies, and clean domain services under `src/services/commercial/` (`decimal.ts`, `lines.ts`, `analytics.ts`), `src/services/bim/` (`schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `organizer.ts`, `classifier.ts`), and `src/services/reports/` (`template-validation.ts`, `report-document.ts`, `report-pdf.ts`, `ReportPdfViewer.svelte`, `ReportPreviewDialog.svelte`).
+- **Browser client (Svelte 5 + `@norbital-ai/ui` + Web Workers + WebGL):** Hosts the two apps (`operations`, `configuration`), the thin Project Hub shell (`projects/+representation.svelte`) composed from co-located tab & BIM lens components (`ProjectProgrammeTab.svelte`, `ProjectBimTab.svelte`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`, `ProjectFinanceTab.svelte`), the Linear-inspired unified Task workspace (`tasks/+representation.svelte` via intrinsic `<Split ratio="wide">` + `create_clipboard`), the always-live debounced auto-save inline-editable BOQ renderer (`bim_takeoff/+renderer.svelte`), the A4 PDF report previewer/template engine (`src/services/reports/*`), the 4D virtualized WBS timeline (`ProjectTimeline.svelte`), the catalog-only line editor (`CatalogLinesEditor.svelte`), and the modular 3D/takeoff service stack under `src/services/viewer/` (`IfcViewer.svelte`, `engine.ts`, `converter.ts`, `converter.worker.ts`, `takeoff.ts`, `takeoff.worker.ts`, `geometry-pass.ts`). Large binaries (`web-ifc@0.0.77`, `three@0.185.1`, `@thatopen/*`) load from pinned CDN URLs at runtime so the workspace release stays lightweight.
+- **Bolt server & guest engine (Effect v4):** Owns 16 record models (including `sustainability_logs`, `report_templates`, runtime-configurable `bim_settings`, and dynamic `sop_rules`), 4 co-located custom fields, 4 syncs, 4 automations, 1 custom OAuth 2.0 integration (`autodesk_acc`), 4 seeded teams, 5 policies, and clean domain services under `src/services/commercial/` (`decimal.ts`, `lines.ts`, `analytics.ts`), `src/services/bim/` (`schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `organizer.ts`, `classifier.ts`), and `src/services/reports/` (`template-validation.ts`, `report-document.ts`, `report-pdf.ts`, `ReportPdfViewer.svelte`, `ReportPreviewDialog.svelte`).
 
 ```text
 +----------------------------------------------------------------------------------------------+
 |                                     BROWSER CLIENT                                           |
 |                                                                                              |
 |  [Operations App]                         [Configuration App]                                |
-|   |- Projects -> Project Hub (7 tabs)      |- Item Matrix (+matrix.sync.ts XLSX/CSV)         |
+|   |- Projects -> Project Hub (5 tabs)      |- Item Matrix (+matrix.sync.ts XLSX/CSV)         |
 |   |   |- Record (Project, Sustain./Comp.,  |- BIM Compliance (Compliance Rules +             |
 |   |   |   Site)                            |   Takeoff & Cleanup Profile)                    |
 |   |   |- Programme & Tasks (Timeline |     |- Report Templates (EN/ZH HTML layouts for       |
@@ -157,14 +157,13 @@ All 17 models live under `src/data/model/`. `projects` is the primary aggregate 
                             | contact_id, source_msg      |                              |
                             +-----------------------------+                              |
                                                                                          |
-  +----------------------------------------+   +-------------------------------------+   |
-  |      sustainability_logs (owned)       |   |     compliance_records (owned)      |   |
-  | project_id -> projects (cascade)       |   | SEQ CMP-yyyy-000 | project_id       |   |
-  | reporting_period, electricity_kwh,     |   | recorded_on, standard (6 enums),    |   |
-  | diesel_litres, transport_tco2e,        |   | category (6 enums), clause_ref,     |   |
-  | water_m3, newater_m3, waste_*_t, notes |   | title, severity, status, owner,     |   |
-  +----------------------------------------+   | metric_value, corrective_action     |   |
-                                               +-------------------------------------+   |
+  +----------------------------------------+                                             |
+  |      sustainability_logs (owned)       |                                             |
+  | project_id -> projects (cascade)       |                                             |
+  | reporting_period, electricity_kwh,     |                                             |
+  | diesel_litres, transport_tco2e,        |                                             |
+  | water_m3, newater_m3, waste_*_t, notes |                                             |
+  +----------------------------------------+                                             |
                                                                                          v
 +-------------------------+ +-------------------------+ +----------------------------------+
 |        contacts         | |    project_messages     | |           item_matrix            |
@@ -436,10 +435,9 @@ Active currency-matched, non-derived `bim_asset` rules in `item_matrix` are scor
 - **`sop_rules` & `bim_settings` (Configuration → BIM Compliance):** One consolidated **BIM Compliance** page (`src/app/configuration/+bim_compliance.page.svelte`) with two inner tabs and zero raw JSON editing:
   - **Compliance Rules (`sop_rules`):** Declarative statutory and company tender SOP checks (`authority`: `corenet_x | bca | scdf | pub | ura | company_sop`, `scope`: `model | element | estimate`, 21 metrics including `georef_crs` SVY21/EPSG:3414, `sgpset_coverage_pct`, `min_width_mm`, `min_height_mm`, `min_thickness_mm`, `max_riser_mm`, `min_tread_mm`, `max_slope_pct`, `required_property`, `mep_untagged_pct`, `duplicate_count`, `min_classified_pct`, and multimodal `semantic_check` using wide-aperture building/storey overviews, 4-angle+neighborhood archetype screenshots, and 3D `nearby_archetypes` clearances). Automatically evaluated during `phase: 'prepare'` and refreshed in `phase: 'cost'`, stored on `projects.bim_compliance`, and classified by `src/services/bim/remediation.ts` (`cleanup` vs `classification` vs `bim_revision`).
   - **Takeoff & Cleanup Profile (`bim_settings`):** Opens the singleton `default` profile directly in `<RecordShell header={false}>` (zero 1-row table click-through, no duplicate heading) with edit/create section-header presets (`CORENET X Strict (SG)`, `Main Contractor Tender (±1%)`, `Early Concept Budget`), visual key-value editors for `material_densities` and `service_aliases`, tolerances, cleanup toggles, `exclude_ifc_classes`, and collapsed advanced limits.
-- **BIM → BIM Costing · Tunneled 3-Step Process (`projects/ProjectBimTab.svelte`, `BimPrepareStep.svelte`, `BimAssetReview.svelte`, `BimItemMatrixReview.svelte`):**
-  1. **Step 1 — Parse & Analyze (`phase: 'prepare'`):** Runs browser streaming takeoff + `analyze_bim_file` preparation with live `RunStatus` progress and summary metrics.
-  2. **Step 2 — Review Proposals & Lints (`BimPrepareStep.svelte`):** Inline review across **Proposed Clean BIM** (`BimAssetReview.svelte` over `asset_mappings`: `ifc_class`, `continuity`, `service`, `item_id`, `Verify`, `3D` inspect, `Download Clean BIM (.ifc)` writing back duplicates removed, IFC4 promotions, and live QS edits), **Proposed Item Matrix & Costings** (`BimItemMatrixReview.svelte`: inline editing with **Approve & Save** / **Reject** / **Approve all** and `<Sheet>` creation via **+ Add item**), and **Compliance Lints** (authority-filtered BCA / SCDF / PUB / URA / CORENET X / SOP scorecard with `remediation.ts` classification and direct 3D isolation).
-  3. **Step 3 — Generate Cost Estimate (`phase: 'cost'`):** Generates/regenerates the 1:1 `cost_estimates` classification and BOQ costing matrix from the reviewed Clean BIM and Item Matrix, returning to the compact KPI header over a bounded internal-scroll table (`bim_takeoff/+renderer.svelte`) with debounced auto-save inline editing of `measured_qty`, `waste_factor_pct`, `unit_rate`, `contingency_pct`, and bulk `+/- %` tender adjustments.
+- **Unified BIM Workbench (`projects/ProjectBimTab.svelte`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`):**
+  1. **Pre-classification card:** Before the first classification run (or without an IFC), the tab shows a single full-view upload / **Classify & Clean BIM** card.
+  2. **Persistent 3D + 5 live lenses:** Once classified, ONE persistent `keep_alive` `<IfcViewer>` pairs with 5 live RHS lenses: **Classify** (click any 3D element to reclassify inline or add a new Item Matrix item & trade category; edit IFC class/service/continuity; approve/reject AI proposals; re-run; download clean `.ifc`), **Costing** (auto-updated BOQ with inline qty/rate/contingency editing and CSV export), **Tasks** (Activity ID list with hover Eye + Expand and 1-click 3D tap binding backed by classification-agnostic `bim_global_ids`), **Checks** (per-rule & smart `sop_rules` lints with 3D violation isolation and PDF export), and **Carbon** (auto-updated embodied carbon + `sustainability_logs` + PDF export).
 - **Anti-Flicker 3D Viewer (`src/services/viewer/IfcViewer.svelte`, `engine.ts`, `converter.worker.ts`):** Hides the `@thatopen/components` watermark (`world.renderer.showLogo = false`), strips `exclude_ifc_classes` (`IFCSPACE`, `IFCOPENINGELEMENT`) during fragment conversion (cache `norbital-ifc-fragments-v2`), enables `logarithmicDepthBuffer: true` + `polygonOffset` on fragment materials, tightens `camera.three.near`/`far` to model bounds, renders highlight/ghost overlays single-sided (`RenderedFaces.ONE`, `depthWrite: false` on ghost), owns proportional wheel/trackpad-pinch dollying, exposes an **Asset visibility** panel, and flushes LOD state on `controls` `rest`.
 
 ---
@@ -706,11 +704,11 @@ POLICY CAPABILITIES & GRANTS (src/access_control/policy/)
 +----------------------------------------------------------------------------------------------+
 | construction_read                                                                            |
 |  Apps: [operations] | Rate limit: act 600/min, read 600/min, agent 100/h                     |
-|  Read (default output): all 17 models + sys_user                                             |
+|  Read (default output): all 16 models + sys_user                                             |
 +----------------------------------------------------------------------------------------------+
 | construction_delivery                                                                        |
 |  Create/Update (all moves): projects, tasks, project_messages                                |
-|  CRUD: contacts, activities, sustainability_logs, compliance_records (all moves)             |
+|  CRUD: contacts, activities, sustainability_logs                                             |
 |  project_files: Create + Update (10 fields, all moves)                                       |
 |  cost_estimates: Update status -> void ONLY (draft|reviewed|baselined -> void on BIM swap)   |
 |  Automations: sync_messages, analyze_bim_file                                                |
@@ -722,7 +720,7 @@ POLICY CAPABILITIES & GRANTS (src/access_control/policy/)
 |            bca_project_ref, submission_gateway, qualified_person, bim_manager, bep_version,  |
 |            conquas_band_target)                                                              |
 |  Create/Update (all moves): contracts, commercial_documents, cost_estimates, report_templates|
-|  CRUD: adhoc_costs, item_matrix, sop_rules, sustainability_logs, compliance_records (moves)  |
+|  CRUD: adhoc_costs, item_matrix, sop_rules, sustainability_logs                              |
 |  C/U (no delete): activities, contacts, bim_settings                                         |
 |  asset_mappings: Update item_id, note, ifc_class, continuity, service, review_status         |
 |  Automations: generate_payment_claim, analyze_bim_file                                       |
@@ -735,7 +733,7 @@ POLICY CAPABILITIES & GRANTS (src/access_control/policy/)
 |  projects: read + update ['bim_summary', 'bim_compliance', 'bim_costing_dirty', 'bim_costing_error'] |
 |  contracts, commercial_documents, tasks, activities, project_files, cost_estimates: R/C/U    |
 |  project_messages, asset_mappings: R/C/U | adhoc_costs, contacts, bim_settings, sop_rules,   |
-|  report_templates, sustainability_logs, compliance_records, sys_*: read                      |
+|  report_templates, sustainability_logs, sys_*: read                                          |
 |  item_matrix: read + create held for approval ("Item Matrix proposal review":                |
 |               the teams holding construction_commercial)                                     |
 +----------------------------------------------------------------------------------------------+

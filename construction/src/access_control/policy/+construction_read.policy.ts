@@ -19,7 +19,6 @@ export default policy({
 		sop_rules: { outputs: { default: {} } },
 		report_templates: { outputs: { default: {} } },
 		sustainability_logs: { outputs: { default: {} } },
-		compliance_records: { outputs: { default: {} } },
 		asset_mappings: { outputs: { default: {} } },
 		contacts: { outputs: { default: {} } },
 		project_messages: { outputs: { default: {} } },

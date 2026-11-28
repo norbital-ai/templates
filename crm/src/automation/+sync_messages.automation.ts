@@ -14,7 +14,7 @@ import {
 	selectBatch,
 	skipRacedWrite
 } from '../lib/message-import.js';
-import { allowsAutomation } from '../lib/classifier.js';
+import { autoProcessEnabled } from '../lib/classifier.js';
 
 /** Old history read per run: filed rows past the prefix drop out, and still a full batch unfiled can remain. */
 const OLDEST_PAGE = 50;
@@ -39,7 +39,7 @@ export default automation({
 				fields: ['integration', 'import_start', 'classifier']
 			}
 		})).sys_integration;
-		const owned = connections.rows.filter((r) => allowsAutomation(r.classifier, 'sync_messages'));
+		const owned = connections.rows.filter((r) => autoProcessEnabled(r.classifier));
 		if (owned.length === 0) return;
 		const transportOf = new Map(owned.map((r) => [r.id, r.integration]));
 		const boundary = {

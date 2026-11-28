@@ -16,7 +16,20 @@ export default workspace({
 	currency: 'USD',
 	theme: { palette: 'crisp', accent: 'blue', radius: 'default' },
 	apps: ['scheduling', 'configuration', 'provider', 'portal'],
-	connections: ['whatsapp', 'email'],
+	connections: [
+		{
+			type: 'whatsapp',
+			title: 'Dispatch WhatsApp',
+			description:
+				'Sends booking confirmations, schedule reminders, and arrival updates over WhatsApp.'
+		},
+		{
+			type: 'email',
+			title: 'Booking Email',
+			description:
+				'Sends customer booking confirmations and schedule notices from the desk mailbox.'
+		}
+	],
 	signup: {
 		via: ['phone'],
 		policies: ['customer'],

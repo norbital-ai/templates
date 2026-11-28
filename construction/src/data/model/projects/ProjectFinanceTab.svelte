@@ -6,7 +6,7 @@
 	import type { Row } from '@norbital-ai/bolt';
 	import type { PageContext } from '@norbital-ai/bolt/page';
 	import { Alert, Badge, Chart, Show, Spinner, Surface, Table, Tabs } from '@norbital-ai/ui';
-	import { Bound, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import {
 		computeCatalogCashflowBreakdown,
 		computeProjectCashflow,
@@ -159,26 +159,6 @@
 	<Scroll name={t('finance.overview')} size="fill" inset>
 		<Surface tone="card" padding="md" radius="control">
 			<Stack gap="md" divided>
-				<Cluster align="center" justify="end" gap="sm">
-					<Cluster gap="xs">
-						{#if cashflow && toNumber(cashflow.overdue_receivables) > 0}
-							<Badge variant="warning"
-								>{t('cashflow.overdue_in', { amount: cashflow.overdue_receivables })}</Badge
-							>
-						{/if}
-						{#if cashflow && toNumber(cashflow.overdue_payables) > 0}
-							<Badge variant="destructive"
-								>{t('cashflow.overdue_out', { amount: cashflow.overdue_payables })}</Badge
-							>
-						{/if}
-						{#if (record.open_task_count ?? 0) > 0}
-							<Badge variant="outline">
-								{t('component.open_tasks_count', { tasks: record.open_task_count ?? 0 })}
-							</Badge>
-						{/if}
-					</Cluster>
-				</Cluster>
-
 				{#if financeQuery.loading && !financeQuery.current}
 					<Inline gap="sm" align="center" aria-busy="true">
 						<Spinner />
@@ -189,14 +169,14 @@
 						><Alert.Title>{financeQuery.error.message}</Alert.Title></Alert.Root
 					>
 				{:else if commercial && cashflow && hasAnyKpi}
-					<Grid minimum="card" gap="md">
+					<Grid minimum="compact" gap="md">
 						{#if toNumber(commercial.revised_contract_sum) !== 0}
 							<Stack gap="xs">
-								<Inline gap="xs" align="center">
+								<Inline gap="xs" align="center" class="min-h-5">
 									<Badge variant="success">{t('cashflow.side_in')}</Badge>
 									<span class="text-meta">{t('commercial.revised_contract_sum')}</span>
 								</Inline>
-								<span class="text-label tabular-nums">
+								<span class="text-metric text-foreground">
 									<Show
 										{ctx}
 										kind={money}
@@ -208,11 +188,11 @@
 						{/if}
 						{#if toNumber(commercial.committed_downstream) !== 0}
 							<Stack gap="xs">
-								<Inline gap="xs" align="center">
+								<Inline gap="xs" align="center" class="min-h-5">
 									<Badge variant="warning">{t('cashflow.side_out')}</Badge>
 									<span class="text-meta">{t('commercial.committed_subcon')}</span>
 								</Inline>
-								<span class="text-label tabular-nums">
+								<span class="text-metric text-foreground">
 									<Show
 										{ctx}
 										kind={money}
@@ -224,11 +204,11 @@
 						{/if}
 						{#if toNumber(cashflow.net_projected_cashflow) !== 0}
 							<Stack gap="xs">
-								<Inline gap="xs" align="center">
+								<Inline gap="xs" align="center" class="min-h-5">
 									<Badge variant="outline">{t('cashflow.side_net')}</Badge>
 									<span class="text-meta">{t('cashflow.net_projected')}</span>
 								</Inline>
-								<span class="text-label tabular-nums">
+								<span class="text-metric text-foreground">
 									<Show
 										{ctx}
 										kind={money}
@@ -240,21 +220,21 @@
 						{/if}
 						{#if toNumber(commercial.projected_margin_pct) !== 0}
 							<Stack gap="xs">
-								<Inline gap="xs" align="center">
+								<Inline gap="xs" align="center" class="min-h-5">
 									<Badge variant="outline">{t('cashflow.side_net')}</Badge>
 									<span class="text-meta">{t('commercial.projected_margin')}</span>
 								</Inline>
-								<span class="text-label tabular-nums">
+								<span class="text-metric text-foreground">
 									{t('commercial.margin_pct_value', { pct: commercial.projected_margin_pct })}
 								</span>
 							</Stack>
 						{/if}
 						{#if toNumber(commercial.overall_progress_pct) !== 0}
 							<Stack gap="xs">
-								<span class="text-meta">{t('commercial.overall_progress')}</span>
-								<span class="text-sm font-medium tabular-nums text-primary"
-									>{commercial.overall_progress_pct}%</span
-								>
+								<Inline gap="xs" align="center" class="min-h-5">
+									<span class="text-meta">{t('commercial.overall_progress')}</span>
+								</Inline>
+								<span class="text-metric text-foreground">{commercial.overall_progress_pct}%</span>
 							</Stack>
 						{/if}
 					</Grid>

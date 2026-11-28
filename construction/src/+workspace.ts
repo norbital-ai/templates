@@ -13,7 +13,20 @@ export default workspace({
 	currency: 'SGD',
 	theme: { palette: 'warm', accent: 'amber', radius: 'default' },
 	apps: ['operations', 'configuration'],
-	connections: ['whatsapp', 'email'],
+	connections: [
+		{
+			type: 'whatsapp',
+			title: 'Site WhatsApp',
+			description:
+				'Syncs project WhatsApp chats, voice notes, site photos, and supplier documents for automated filing.'
+		},
+		{
+			type: 'email',
+			title: 'Project Email',
+			description:
+				'Syncs project emails, drawings, purchase orders, and invoices for automated filing.'
+		}
+	],
 	ai: {},
 	convert: { to: ['pdf'] },
 	limits: {

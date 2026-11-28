@@ -22,6 +22,7 @@ const columns = [
 	'actual_range',
 	'progress_pct',
 	'bim_express_ids',
+	'bim_global_ids',
 	'last_updated_on',
 	'source_message_id',
 	'description',
@@ -71,6 +72,8 @@ export default model('tasks', {
 		progress_pct: { kind: 'decimal', scale: 1, default: 0 },
 		/** A BIM task's IFC element expressIDs: the model isolates them when the task is selected, and the 4D timeline shows them. */
 		bim_express_ids: { kind: 'int', many: true, optional: true },
+		/** Classification-agnostic IFC GlobalIds (22-char GUIDs) matching the task's elements so bindings survive IFC re-exports. */
+		bim_global_ids: { kind: 'text', many: true, optional: true },
 		last_updated_on: { kind: 'date', optional: true },
 		/** The task's body: anything worth writing down, with pictures pasted in (each stored in `attachments`). */
 		description: { kind: 'text', format: 'markdown', images: 'attachments', optional: true },

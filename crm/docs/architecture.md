@@ -1,6 +1,6 @@
 # CRM Architecture & Inner Mechanisms
 
-Technical deep-dive into the CRM workspace (`src/+workspace.ts`: `tz: 'Asia/Singapore'`, `locale: 'en-SG'`, `languages: ['en', 'zh']`, `currency: 'SGD'`, `apps: ['crm', 'configuration']`, `connections: ['email', 'whatsapp', 'telegram', 'slack', 'discord']`, `ai: {}`, `convert: { to: ['pdf'] }`). Every symbol, constraint, formula, threshold, schedule, and guard below is verified directly against `src/`.
+Technical deep-dive into the CRM workspace (`src/+workspace.ts`: `tz: 'Asia/Singapore'`, `locale: 'en-SG'`, `languages: ['en', 'zh']`, `currency: 'SGD'`, `apps: ['crm', 'configuration']`, `connections` for `email`, `whatsapp`, `telegram`, `slack`, and `discord` with explicit titles & descriptions, `ai: {}`, `convert: { to: ['pdf'] }`). Every symbol, constraint, formula, threshold, schedule, and guard below is verified directly against `src/`.
 
 ## Table of Contents
 

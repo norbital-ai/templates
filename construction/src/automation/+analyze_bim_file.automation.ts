@@ -55,7 +55,7 @@ export default automation({
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
 		const asked = input.project_id ?? null;
-		const phase = input.phase ?? (asked === null ? 'prepare' : 'all');
+		const phase = input.phase ?? 'all';
 		const ids: readonly Id<'projects'>[] =
 			asked !== null
 				? [asked]
@@ -216,10 +216,11 @@ export default automation({
 			const estimate = loaded.cost_estimates.rows.find((e) => e.project_id === project.id);
 			if (asked === null && (!project.bim_costing_dirty || project.bim_costing_error != null))
 				continue;
-			if (writesCost && estimate && estimate.status !== 'draft' && estimate.status !== 'void') {
-				if (asked !== null) return yield* ctx.refuse('errors.bim_estimate_locked');
-				continue;
+			const estimateLocked = estimate?.status === 'baselined';
+			if (writesCost && estimateLocked && asked !== null) {
+				return yield* ctx.refuse('errors.bim_estimate_locked');
 			}
+			const canWriteCost = writesCost && !estimateLocked;
 			if (!project.bim_takeoff) continue;
 
 			const takeoff = project.bim_takeoff;
@@ -428,7 +429,7 @@ export default automation({
 							asset_count: extracted.total_asset_count,
 							storey_count: extracted.storeys.length,
 							storeys: [...extracted.storeys],
-							stage: writesCost ? 'costed' : 'prepared',
+							stage: canWriteCost ? 'costed' : 'prepared',
 							asset_signatures: signatures,
 							...(extracted.cleanup
 								? {
@@ -463,7 +464,7 @@ export default automation({
 					}
 				};
 
-				if (!writesCost) {
+				if (!canWriteCost) {
 					yield* ctx.progress({
 						text: 'Saving proposed cleaned BIM, Item Matrix proposals & compliance lints',
 						ratio: 0.95
@@ -534,10 +535,10 @@ export default automation({
 					ratio: 1
 				});
 			}).pipe(
-				// Step 1 runs on its own when a takeoff is stored, with no run on the page to watch: a failure must say why on
-				// the project, or the page analyses forever. Refusals record their own reason first.
+				// Background runs triggered by storing a takeoff have no run handle on the page: record why they failed
+				// on the project so the UI never spins forever. Refusals record their own reason first.
 				Effect.tapError((failure) =>
-					!writesCost && failure._tag !== 'Refusal'
+					asked === null && failure._tag !== 'Refusal'
 						? recordFailure(project.id, failure.message)
 						: Effect.void
 				)

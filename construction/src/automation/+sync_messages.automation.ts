@@ -14,7 +14,7 @@ import {
 	selectBatch,
 	skipRacedWrite
 } from '../lib/message-import.js';
-import { allowsAutomation } from '../lib/classifier.js';
+import { autoProcessEnabled } from '../lib/classifier.js';
 
 const OLDEST_PAGE = 50;
 const BATCH = 25;
@@ -40,7 +40,7 @@ export default automation({
 				limit: 200
 			}
 		})).sys_integration;
-		const owned = connections.rows.filter((r) => allowsAutomation(r.classifier, 'sync_messages'));
+		const owned = connections.rows.filter((r) => autoProcessEnabled(r.classifier));
 		if (owned.length === 0) return;
 		const transportOf = new Map(owned.map((r) => [r.id, r.integration]));
 		const boundary = {

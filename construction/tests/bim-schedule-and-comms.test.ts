@@ -481,7 +481,7 @@ it.effect(
 			expect(stored.kind).toBe('committed');
 			yield* t.run_due();
 
-			// Phase 1 (`prepare`) ran automatically: cleaned BIM summary, asset_signatures & compliance stored, no cost_estimates yet
+			// Full pipeline (`all` by default) ran automatically: cleaned BIM summary, compliance lints AND cost_estimates populated!
 			const projectAfterPrepare = rowsOf(
 				yield* delivery.query({
 					projects: {
@@ -502,22 +502,15 @@ it.effect(
 					asset_signatures: Schema.optionalKey(Schema.Array(Schema.String))
 				})
 			)(projectAfterPrepare?.['bim_summary']);
-			expect(preparedSummary.stage).toBe('prepared');
+			expect(preparedSummary.stage).toBe('costed');
 			expect(preparedSummary.asset_count).toBe(5);
-			expect(
-				rowsOf(
-					yield* delivery.query({
-						cost_estimates: {
-							where: { project_id: { eq: projectId } },
-							fields: ['status'],
-							limit: 5
-						}
-					}),
-					'cost_estimates'
-				)
-			).toHaveLength(0);
 
-			// Phase 2 (`cost`) generates the 1:1 classification & costing matrix from Phase 1's reviewed BIM & Item Matrix
+			// Explicit `phase: 'prepare'` refreshes classification/lints without touching estimate, and `phase: 'cost'` refreshes costing
+			const phase1Run = yield* runAutomation(
+				t,
+				admin.run('analyze_bim_file', { project_id: projectId, phase: 'prepare' }, JobResult)
+			);
+			expect(phase1Run.state).toBe('succeeded');
 			const phase2Run = yield* runAutomation(
 				t,
 				admin.run('analyze_bim_file', { project_id: projectId, phase: 'cost' }, JobResult)
@@ -960,7 +953,7 @@ it.effect(
 						integration: 'whatsapp',
 						name: 'Site WhatsApp',
 						owner: null,
-						classifier: { mode: 'smart', instructions: 'Capture site progress and invoices.' }
+						classifier: { enabled: true, guidance: 'Capture site progress and invoices.' }
 					}
 				]
 			});
@@ -2231,7 +2224,7 @@ it.effect(
 					dropped_duplicates: Schema.optionalKey(Schema.Number)
 				})
 			)(projSummary);
-			expect(summaryDecoded.stage).toBe('prepared');
+			expect(summaryDecoded.stage).toBe('costed');
 			expect(summaryDecoded.asset_signatures).toEqual([
 				'LIN|IFCPIPESEGMENT|hydronic_hvac|DN25|steel'
 			]);
@@ -2299,7 +2292,7 @@ it.effect(
 			const seenStates: unknown[] = [];
 			const captureSys1: Ai['Service']['ask'] = (request) =>
 				Effect.sync(() => {
-					seenStates.push(request.state);
+					if ('project' in request.questions) seenStates.push(request.state);
 					const keys = Object.keys(
 						request.questions['project']?.type === 'choice'
 							? request.questions['project'].criteria
@@ -2309,28 +2302,35 @@ it.effect(
 					return {
 						cost_usd: 0,
 						provider: 'test',
-						answers: {
-							relevance: {
-								type: 'choice' as const,
-								choice: 'useful',
-								confidence: 0.95,
-								probabilities: {}
-							},
-							project: {
-								type: 'choice' as const,
-								choice: picked,
-								confidence: 0.95,
-								probabilities: {}
-							},
-							certainty: {
-								type: 'score' as const,
-								score: 2,
-								level: 2,
-								confidence: 0.95,
-								probabilities: {},
-								legend: {}
-							}
-						}
+						answers: Object.fromEntries(
+							Object.entries(request.questions).map(([id, question]) => [
+								id,
+								question.type === 'score'
+									? {
+											type: 'score' as const,
+											score: id === 'certainty' ? 2 : 0,
+											level: id === 'certainty' ? 2 : 0,
+											confidence: 0.95,
+											probabilities: {},
+											legend: {}
+										}
+									: question.type === 'noul'
+										? { type: 'noul' as const, noul: 0.9 }
+										: {
+												type: 'choice' as const,
+												choice:
+													id === 'relevance'
+														? 'useful'
+														: id === 'project'
+															? picked
+															: id === 'text'
+																? 'complete'
+																: (Object.keys(question.criteria)[0] ?? ''),
+												confidence: 0.95,
+												probabilities: {}
+											}
+							])
+						)
 					};
 				});
 			const t = yield* acquireWorkspace({
@@ -2360,7 +2360,7 @@ it.effect(
 						integration: 'whatsapp',
 						name: 'Windowed WA',
 						owner: null,
-						classifier: { mode: 'smart', instructions: 'Keep concrete pour updates.' }
+						classifier: { enabled: true, guidance: 'Keep concrete pour updates.' }
 					}
 				]
 			});

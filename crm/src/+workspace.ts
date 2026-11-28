@@ -11,7 +11,35 @@ export default workspace({
 	languages: ['en', 'zh'],
 	currency: 'SGD',
 	apps: ['crm', 'configuration'],
-	connections: ['email', 'whatsapp', 'telegram', 'slack', 'discord'],
+	connections: [
+		{
+			type: 'email',
+			title: 'Sales Inbox',
+			description:
+				'Syncs shared customer email threads and attachments into CRM activities and deals.'
+		},
+		{
+			type: 'whatsapp',
+			title: 'Sales WhatsApp',
+			description:
+				'Syncs shared customer WhatsApp conversations and voice notes into CRM activities.'
+		},
+		{
+			type: 'telegram',
+			title: 'Sales Telegram',
+			description: 'Syncs shared customer Telegram messages into CRM activities and deal timelines.'
+		},
+		{
+			type: 'slack',
+			title: 'Customer Slack',
+			description: 'Syncs customer Slack channels into CRM activities and account updates.'
+		},
+		{
+			type: 'discord',
+			title: 'Community Discord',
+			description: 'Syncs customer Discord channels into CRM activities and follow-ups.'
+		}
+	],
 	ai: {},
 	convert: { to: ['pdf'] }
 });
