@@ -4,10 +4,11 @@
 	import type { CompanyScope } from './company_scope.svelte.js';
 
 	/** The legal entity picker in an HR Controller page's header. */
-	let { ctx, scope }: { ctx: PageContext; scope: CompanyScope } = $props();
+	let { ctx, scope, landmark }: { ctx: PageContext; scope: CompanyScope; landmark?: string } =
+		$props();
 </script>
 
-<div class="w-56">
+<div class="w-56" {@attach ctx.ui.landmarks?.anchor(scope.entities.length ? landmark : undefined)}>
 	<Combobox
 		aria-label={ctx.t('component.legal_entity')}
 		options={scope.entities.map((company) => ({ value: company.id, label: company.name }))}

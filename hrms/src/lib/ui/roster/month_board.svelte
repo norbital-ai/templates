@@ -371,6 +371,17 @@
 	});
 
 	const visibleDates = $derived(grid.cols.slice(dates));
+	const guideDay = $derived.by(() => {
+		if (loading || !ctx.ui.landmarks) return null;
+		for (const person of grid.rows.slice(activeRows)) {
+			if (person.locked) continue;
+			for (const date of visibleDates) {
+				const day = boardIndex.day(person, date);
+				if (day?.employed && day.entryId == null) return { person: person.id, date };
+			}
+		}
+		return null;
+	});
 	const visibleColSpan = $derived(
 		1 + (grid.cols.on ? 1 : 0) + visibleDates.length + (grid.cols.on && grid.cols.after > 0 ? 1 : 0)
 	);
@@ -511,12 +522,14 @@
 			new: false,
 			actions: [
 				{
+					landmark: 'import',
 					run: importRoster,
 					icon: 'lucide:file-spreadsheet',
 					name: ctx.t('holiday_calendar.import_spreadsheet'),
 					disabled: () => (importing || loading ? ctx.t('component.loading') : null)
 				},
 				{
+					landmark: 'workbook',
 					run: downloadRoster,
 					icon: 'lucide:download',
 					name: ctx.t('roster.download_workbook'),
@@ -644,6 +657,9 @@
 												: day.left != null
 													? 'cursor-help'
 													: 'cursor-default'
+										)}
+										{@attach ctx.ui.landmarks?.anchor(
+											guideDay?.person === person.id && guideDay.date === date ? 'day' : undefined
 										)}
 										aria-label={briefDayLabel(day, `${person.name} · ${date}`)}
 										aria-haspopup={day.employed && !(day.entryId == null && person.locked)

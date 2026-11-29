@@ -28,7 +28,7 @@
 	description={ctx.t('v2.work_help')}
 	icon="lucide:calendar-clock"
 >
-	{#snippet actions()}<div class="w-44">
+	{#snippet actions()}<div class="w-44" {@attach ctx.ui.landmarks?.anchor('month')}>
 			<TimeInput
 				{ctx}
 				of="date"
@@ -39,7 +39,7 @@
 				}}
 			/>
 		</div>
-		<CompanyScope {ctx} {scope} />{/snippet}
+		<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
 	{#if scope.id === null}<EmptyState
 			title={ctx.t('app.events.empty_scope')}
 		/>{:else}{@render board()}{/if}
