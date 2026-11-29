@@ -40,8 +40,7 @@
 			/>
 		</div>
 		<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
-	{#if scope.id === null}<EmptyState
-			title={ctx.t('roster.no_company')}
-			hint={ctx.t('roster.no_company_hint')}
-		/>{:else}{@render board()}{/if}
+	{#if scope.id === null}<div data-tour-prerequisite>
+			<EmptyState title={ctx.t('roster.no_company')} hint={ctx.t('roster.no_company_hint')} />
+		</div>{:else}{@render board()}{/if}
 </AppShell>
