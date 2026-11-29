@@ -6,6 +6,8 @@ Construction Operations is an end-to-end contractor project management workspace
 
 Construction teams typically lose hours every week reconciling scattered spreadsheets, buried site chats, outdated bill-of-quantities workbooks, and disconnected delivery dockets. This workspace replaces those manual handoffs with a single source of truth per project: one authoritative 3D BIM model paired with one live cost estimate, standardized rate catalogs across every order and invoice, three-way verification across commitments, deliveries, and billing, and structured capture of site updates as they happen.
 
+[![Watch the Construction Operations demo](https://img.youtube.com/vi/N6y_JBybb6c/maxresdefault.jpg)](https://www.youtube.com/watch?v=N6y_JBybb6c)
+
 ## Expected Business Impact
 
 - **Eliminate pricing drift and commercial leakage:** Every line item on client contracts, subcontracts, Variation Orders, Purchase Orders, Delivery Orders, Invoices, and Ad-hoc Costs draws from project BIM takeoff quantities or the approved Item Matrix — removing free-text line entries and keeping estimated budgets, commitments, deliveries, and payouts reconciled item by item.
