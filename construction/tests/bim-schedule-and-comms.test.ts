@@ -2406,6 +2406,17 @@ it.effect(
 				params: []
 			});
 			expect(tasks.length).toBeGreaterThanOrEqual(1);
+
+			// Each message reaches the worker once
+			const posts = yield* t.db.rows(Schema.Struct({ text: Schema.NullOr(Schema.String) }), {
+				text: "SELECT m.text FROM sys_message m JOIN sys_conversation c ON c.id = m.conversation WHERE c.kind = 'task' AND m.role = 'user'",
+				params: []
+			});
+			const filed = posts.flatMap((post) =>
+				[...(post.text ?? '').matchAll(/"project_message_id":"([^"]+)"/g)].map((match) => match[1])
+			);
+			expect(filed.length).toBeGreaterThan(0);
+			expect(new Set(filed).size).toBe(filed.length);
 		}).pipe(Effect.scoped)
 );
 

@@ -566,10 +566,12 @@ export const fileMessages = Effect.fnUntraced(function* (
 			}
 		}
 
+		// a run that routes a message leaves its filing to the run its routing write schedules, so the worker hears it once
 		const extractNow =
+			Object.keys(routingSet).length === 0 &&
 			classification === 'useful' &&
 			projectId != null &&
-			(routed.extraction_status ?? item.extraction_status) === 'pending';
+			item.extraction_status === 'pending';
 		if (extractNow && projectId != null) {
 			readyForExtraction.push({
 				item,
