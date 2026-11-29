@@ -402,6 +402,9 @@ export default messages({
 	'roster.import_refused': 'Nothing was imported. Fix these rows in the file and import it again.',
 	'roster.import_interrupted':
 		'The import lost its answer. Import the same file again: it writes the whole file or nothing.',
+	'roster.no_company': 'No company available for attendance',
+	'roster.no_company_hint':
+		'An HR controller can add a company under HR Controller → Entities. Once a company is available to you, return here to record or import attendance.',
 	'roster.person': 'Person',
 	'roster.public_holiday': 'Public holiday',
 	'roster.public_holiday_mark': 'PH',

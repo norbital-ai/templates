@@ -354,6 +354,9 @@ export default messages({
 	'roster.import_refused': '未导入任何内容。请在文件中修正以下行后再次导入。',
 	'roster.import_interrupted':
 		'导入未收到结果。请再次导入同一文件：整个文件要么全部写入，要么全部不写入。',
+	'roster.no_company': '暂无可用于考勤的公司',
+	'roster.no_company_hint':
+		'人力资源管理员可以在「人事管理 → 实体」中添加公司。获得公司访问权限后，请回到此处记录或导入考勤。',
 	'roster.person': '人员',
 	'roster.public_holiday': '公共假日',
 	'roster.public_holiday_mark': 'PH',
