@@ -14,13 +14,13 @@
 		Icon,
 		Sheet,
 		Spinner,
-		Table
+		Table,
+		TabStrip
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { classifyFindingResolution } from '../../../services/bim/remediation.js';
 	import type { SopRule } from '../../../services/bim/schema.js';
 	import ReportPreviewDialog from '../../../services/reports/ReportPreviewDialog.svelte';
-	import SegmentedToggle from '../../../services/ui/SegmentedToggle.svelte';
 
 	let {
 		ctx,
@@ -59,8 +59,8 @@
 
 	const authorityOptions = $derived(
 		['all', ...[...new Set(findings.map((f) => f.authority))].sort()].map((auth) => ({
-			value: auth,
-			label:
+			name: auth,
+			title:
 				auth === 'all'
 					? t('timeline.filter_all')
 					: enum_text(auth, { t: rawT, model: 'sop_rules', field: 'authority' })
@@ -92,15 +92,12 @@
 
 {#snippet authorityControl()}
 	{#if authorityOptions.length > 2}
-		<SegmentedToggle
-			options={authorityOptions}
+		<TabStrip
+			items={authorityOptions}
 			value={authorityFilter}
-			onChange={(next) => (authorityFilter = next)}
+			on_value_change={(name) => (authorityFilter = name)}
 			label={t('models.sop_rules.fields.authority')}
-			control={{
-				id: 'construction:bim-compliance-authority',
-				label: t('models.sop_rules.fields.authority')
-			}}
+			level={3}
 		/>
 	{/if}
 {/snippet}
@@ -229,6 +226,7 @@
 			</Cluster>
 		</Surface>
 
+		{@render authorityControl()}
 		<Bound size="fill">
 			<Table
 				{ctx}
@@ -249,7 +247,6 @@
 					description: false,
 					actions: false,
 					filter: false,
-					controls: authorityControl,
 					trailing: trailingTools,
 					select: false,
 					export: false,

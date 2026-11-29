@@ -22,6 +22,7 @@
 		Sheet,
 		Spinner,
 		Table,
+		TabStrip,
 		toast,
 		type ComboboxOption
 	} from '@norbital-ai/ui';
@@ -34,7 +35,6 @@
 		ContinuityMode,
 		ExtractedBimModel
 	} from '../../../services/bim/schema.js';
-	import SegmentedToggle from '../../../services/ui/SegmentedToggle.svelte';
 
 	type FilterMode = 'all' | 'unmatched' | 'proposals';
 
@@ -299,20 +299,22 @@
 	]);
 
 	const filterOptions = $derived([
-		{ value: 'all' as const, label: `${t('timeline.filter_all')} (${allRows.length})` },
+		{ name: 'all' as const, title: t('timeline.filter_all'), count: allRows.length },
 		...(unmatchedCount > 0
 			? [
 					{
-						value: 'unmatched' as const,
-						label: `${t('bim_costing.status_unmatched')} (${unmatchedCount})`
+						name: 'unmatched' as const,
+						title: t('bim_costing.status_unmatched'),
+						count: unmatchedCount
 					}
 				]
 			: []),
 		...(proposalCount > 0
 			? [
 					{
-						value: 'proposals' as const,
-						label: `${t('bim_bench.proposals')} (${proposalCount})`
+						name: 'proposals' as const,
+						title: t('bim_bench.proposals'),
+						count: proposalCount
 					}
 				]
 			: [])
@@ -366,12 +368,15 @@
 
 {#snippet filterControl()}
 	{#if filterOptions.length > 1}
-		<SegmentedToggle
-			options={filterOptions}
+		<TabStrip
+			items={filterOptions}
 			value={filter}
-			onChange={(next) => (filter = next)}
+			on_value_change={(name) => {
+				const next = filterOptions.find((option) => option.name === name)?.name;
+				if (next !== undefined) filter = next;
+			}}
 			label={t('bim_bench.lens_classify')}
-			control={{ id: 'construction:bim-classify-filter', label: t('bim_bench.lens_classify') }}
+			level={3}
 		/>
 	{/if}
 {/snippet}
@@ -571,6 +576,7 @@
 			hint={t('bim_costing.assets_empty')}
 		/>
 	{:else}
+		{@render filterControl()}
 		<Bound size="fill">
 			<Table
 				{ctx}
@@ -590,7 +596,6 @@
 					description: false,
 					actions: false,
 					filter: false,
-					controls: filterControl,
 					trailing: trailingTools,
 					select: false,
 					export: false,

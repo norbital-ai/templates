@@ -5,7 +5,7 @@
 	 * editing, bulk +/- % rate adjustment, CSV export, and hover Eye to isolate elements in 3D.
 	 */
 	import type { PageContext } from '@norbital-ai/bolt/page';
-	import { Badge, Button, EmptyState, Icon, Input, Show, Table } from '@norbital-ai/ui';
+	import { Badge, Button, EmptyState, Icon, Input, Show, Table, TabStrip } from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
 	import { buildTenderBoqCsv } from '../../../services/bim/organizer.js';
@@ -20,7 +20,6 @@
 		ZERO
 	} from '../../../services/commercial/decimal.js';
 	import { downloadTextFile, safeFilename } from '../../../services/ui/download.js';
-	import SegmentedToggle from '../../../services/ui/SegmentedToggle.svelte';
 
 	let {
 		ctx,
@@ -94,8 +93,8 @@
 
 	const disciplineOptions = $derived(
 		['all', ...[...new Set(lines.map((r) => r.discipline).filter(Boolean))].sort()].map((disc) => ({
-			value: disc,
-			label: shortDisciplineLabel(disc)
+			name: disc,
+			title: shortDisciplineLabel(disc)
 		}))
 	);
 
@@ -186,15 +185,12 @@
 
 {#snippet disciplineControl()}
 	{#if disciplineOptions.length > 2}
-		<SegmentedToggle
-			options={disciplineOptions}
+		<TabStrip
+			items={disciplineOptions}
 			value={disciplineFilter}
-			onChange={(next) => (disciplineFilter = next)}
+			on_value_change={(name) => (disciplineFilter = name)}
 			label={t('models.item_matrix.fields.discipline')}
-			control={{
-				id: 'construction:bim-costing-discipline',
-				label: t('models.item_matrix.fields.discipline')
-			}}
+			level={3}
 		/>
 	{/if}
 {/snippet}
@@ -366,6 +362,7 @@
 			hint={t('bim_costing.empty_takeoff')}
 		/>
 	{:else}
+		{@render disciplineControl()}
 		<Bound size="fill">
 			<Table
 				{ctx}
@@ -384,7 +381,6 @@
 					description: false,
 					actions: false,
 					filter: false,
-					controls: disciplineControl,
 					trailing: trailingTools,
 					select: false,
 					export: false,

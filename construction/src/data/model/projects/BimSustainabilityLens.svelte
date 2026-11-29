@@ -6,14 +6,13 @@
 	 */
 	import type { Row } from '@norbital-ai/bolt';
 	import type { PageContext } from '@norbital-ai/bolt/page';
-	import { Badge, Button, EmptyState, Icon, Table } from '@norbital-ai/ui';
+	import { Badge, Button, EmptyState, Icon, Table, TabStrip } from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import type { BimTakeoffLine } from '../../../services/bim/schema.js';
 	import { computeProjectCarbon } from '../../../services/commercial/analytics.js';
 	import { formatCarbon, toNumber } from '../../../services/commercial/decimal.js';
 	import { BCA_CARBON_BASELINES } from '../../../services/reports/report-document.js';
 	import ReportPreviewDialog from '../../../services/reports/ReportPreviewDialog.svelte';
-	import SegmentedToggle from '../../../services/ui/SegmentedToggle.svelte';
 
 	type SubView = 'carbon' | 'logs';
 
@@ -142,18 +141,15 @@
 </script>
 
 {#snippet modeControl()}
-	<SegmentedToggle
-		options={[
-			{ value: 'carbon' as const, label: t('bim_bench.sub_carbon'), icon: 'lucide:leaf' },
-			{ value: 'logs' as const, label: t('bim_bench.sub_logs'), icon: 'lucide:clipboard-list' }
+	<TabStrip
+		items={[
+			{ name: 'carbon', title: t('bim_bench.sub_carbon'), icon: 'lucide:leaf' },
+			{ name: 'logs', title: t('bim_bench.sub_logs'), icon: 'lucide:clipboard-list' }
 		]}
 		value={subView}
-		onChange={(next) => (subView = next)}
+		on_value_change={(name) => (subView = name === 'logs' ? 'logs' : 'carbon')}
 		label={t('bim_bench.lens_sustainability')}
-		control={{
-			id: 'construction:bim-sustainability-mode',
-			label: t('bim_bench.lens_sustainability')
-		}}
+		level={3}
 	/>
 {/snippet}
 

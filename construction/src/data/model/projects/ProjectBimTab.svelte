@@ -28,6 +28,7 @@
 		Sheet,
 		Spinner,
 		Table,
+		TabStrip,
 		toast,
 		use_act,
 		type ComboboxOption
@@ -65,7 +66,6 @@
 		type SopRule
 	} from '../../../services/bim/schema.js';
 	import { downloadTextFile, safeFilename } from '../../../services/ui/download.js';
-	import SegmentedToggle from '../../../services/ui/SegmentedToggle.svelte';
 	import { storeProjectTakeoff, takeoffProgressText } from '../../../services/viewer/takeoff.js';
 	import {
 		fetchEffect,
@@ -1116,17 +1116,17 @@
 	}
 
 	const lensOptions = $derived([
-		{ value: 'classify' as const, label: t('bim_bench.lens_classify'), icon: 'lucide:shapes' },
-		{ value: 'costing' as const, label: t('bim_bench.lens_costing'), icon: 'lucide:calculator' },
-		{ value: 'tasks' as const, label: t('bim_bench.lens_tasks'), icon: 'lucide:list-checks' },
+		{ name: 'classify' as const, title: t('bim_bench.lens_classify'), icon: 'lucide:shapes' },
+		{ name: 'costing' as const, title: t('bim_bench.lens_costing'), icon: 'lucide:calculator' },
+		{ name: 'tasks' as const, title: t('bim_bench.lens_tasks'), icon: 'lucide:list-checks' },
 		{
-			value: 'compliance' as const,
-			label: t('bim_bench.lens_compliance'),
+			name: 'compliance' as const,
+			title: t('bim_bench.lens_compliance'),
 			icon: 'lucide:shield-check'
 		},
 		{
-			value: 'sustainability' as const,
-			label: t('bim_bench.lens_sustainability'),
+			name: 'sustainability' as const,
+			title: t('bim_bench.lens_sustainability'),
 			icon: 'lucide:leaf'
 		}
 	]);
@@ -1669,10 +1669,12 @@
 						{/if}
 					</Inline>
 
-					<SegmentedToggle
-						options={lensOptions}
+					<TabStrip
+						items={lensOptions}
 						value={activeLens}
-						onChange={(next) => {
+						on_value_change={(name) => {
+							const next = lensOptions.find((option) => option.name === name)?.name;
+							if (next === undefined) return;
 							activeLens = next;
 							if (next !== 'tasks' && focus?.task) {
 								focusedRowKey = null;
@@ -1680,7 +1682,6 @@
 							}
 						}}
 						label={t('project.tab_bim')}
-						control={{ id: 'construction:bim-lens', label: t('project.tab_bim') }}
 					/>
 				</Cluster>
 			</Surface>
