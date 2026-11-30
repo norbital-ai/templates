@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
 

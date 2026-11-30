@@ -9,4 +9,4 @@
 
 ## Gates
 
-Run `bolt check`, `bolt build`, and `bolt test` after source or schema changes. Commit generated `migrations/` SQL, `snapshot.json`, `migrations.lock.json`, and `physical.json` together. Never commit `.norbital/`.
+Run `fuselage check`, `fuselage build`, and `fuselage test` after source or schema changes. Commit generated `migrations/` SQL, `snapshot.json`, `migrations.lock.json`, and `physical.json` together. Never commit `.norbital/`.

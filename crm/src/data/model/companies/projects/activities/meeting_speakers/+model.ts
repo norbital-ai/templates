@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /**
  * A voice the transcript separated (`Speaker 1`), and the attendee it turned out to be. `transcribe_meeting` lists

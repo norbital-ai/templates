@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { amendmentsFor } from '../../payroll_run/service/amendments.js';
 import { entryCreate, entryDelete, entryUpdate } from '../service/entries.js';
 
@@ -31,10 +31,12 @@ export default model('claim_catalog_entry', {
 			optional: true
 		}
 	},
+	// found by the employment's search text: its number or the person's name
+	indexes: { search: { text: ['employment_id'] } },
 	outputs: {
 		default: {
 			fields: 'all',
-			employment_id: { fields: 'all' },
+			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
 			payroll_run_id: { fields: 'all' }
 		}
 	},

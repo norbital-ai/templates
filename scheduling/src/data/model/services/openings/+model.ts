@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /**
  * Published open start times for one active service on one day, exposed anonymously to portal

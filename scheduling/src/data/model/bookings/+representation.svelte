@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Button,
@@ -21,7 +21,7 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { attach } from '@norbital-ai/ui/effect';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { Effect, Stream } from 'effect';
 	import { getContext, untrack } from 'svelte';

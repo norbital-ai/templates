@@ -4,9 +4,9 @@
 	 * a burst of photos from one sender within two minutes as one bubble. Read-only; it follows the latest message until
 	 * the reader scrolls away.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { create_stick_to_bottom } from '@norbital-ai/ui/behaviors';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { Button, EmptyState, Image } from '@norbital-ai/ui';
 	import { Frame, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Duration } from 'effect';

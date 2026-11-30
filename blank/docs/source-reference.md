@@ -52,27 +52,27 @@ Outputs fix field visibility. Policies select outputs and scope rows; write cont
 
 Declared in [`src/data/model/notes/+model.ts`](../src/data/model/notes/+model.ts) and materialized in [`migrations/0001_initial.sql`](../migrations/0001_initial.sql) / [`migrations/snapshot.json`](../migrations/snapshot.json):
 
-| Column / Property   | Type / Definition                          | Required | Origin                                                                                       |
-| ------------------- | ------------------------------------------ | -------- | -------------------------------------------------------------------------------------------- |
-| `id`                | `uuid` (`primary key`)                     | Yes      | Platform default key                                                                         |
-| `revision`          | `int` (`default 1`)                        | Yes      | Platform audit metadata                                                                      |
-| `created_at`        | `timestamptz` (`default now()`)            | Yes      | Platform audit metadata                                                                      |
-| `created_by`        | `text`                                     | No       | Platform audit metadata                                                                      |
-| `updated_at`        | `timestamptz` (`default now()`)            | Yes      | Platform audit metadata                                                                      |
-| `updated_by`        | `text`                                     | No       | Platform audit metadata                                                                      |
-| `title`             | `text`                                     | Yes      | Authored field (`{ kind: 'text' }`)                                                          |
-| `body`              | `text`                                     | No       | Authored field (`{ kind: 'text', optional: true }`)                                          |
-| `bolt_record_label` | `text` (generated stored)                  | —        | Compiled from `record_label: 'record.title'` via `bolt_record_label_notes_06f5fc13("title")` |
-| `bolt_search`       | `tsvector` (generated stored, GIN-indexed) | —        | Compiled via `bolt_search_document(coalesce(bolt_record_label_notes_06f5fc13("title"), ''))` |
+| Column / Property  | Type / Definition                          | Required | Origin                                                                                      |
+| ------------------ | ------------------------------------------ | -------- | ------------------------------------------------------------------------------------------- |
+| `id`               | `uuid` (`primary key`)                     | Yes      | Platform default key                                                                        |
+| `revision`         | `int` (`default 1`)                        | Yes      | Platform audit metadata                                                                     |
+| `created_at`       | `timestamptz` (`default now()`)            | Yes      | Platform audit metadata                                                                     |
+| `created_by`       | `text`                                     | No       | Platform audit metadata                                                                     |
+| `updated_at`       | `timestamptz` (`default now()`)            | Yes      | Platform audit metadata                                                                     |
+| `updated_by`       | `text`                                     | No       | Platform audit metadata                                                                     |
+| `title`            | `text`                                     | Yes      | Authored field (`{ kind: 'text' }`)                                                         |
+| `body`             | `text`                                     | No       | Authored field (`{ kind: 'text', optional: true }`)                                         |
+| `fus_record_label` | `text` (generated stored)                  | —        | Compiled from `record_label: 'record.title'` via `fus_record_label_notes_06f5fc13("title")` |
+| `fus_search`       | `tsvector` (generated stored, GIN-indexed) | —        | Compiled via `fus_search_document(coalesce(fus_record_label_notes_06f5fc13("title"), ''))`  |
 
 - Icon: `lucide:sticky-note`
 - Description: `"A free-form note written in this workspace."`
 - Triggers on `notes`:
   - `BEFORE INSERT OR UPDATE OR DELETE`: `store_row_rules('{"audit":true,"key":["id"],"states":{}}')`
-  - `AFTER INSERT OR UPDATE OR DELETE`: `bolt_audit('[]','[]')` (skipped when `current_setting('bolt.write', true) = statement_timestamp()::text`)
+  - `AFTER INSERT OR UPDATE OR DELETE`: `fus_audit('[]','[]')` (skipped when `current_setting('fuselage.write', true) = statement_timestamp()::text`)
 - Indexes on `notes`:
   - Primary key on `id`
-  - GIN index `notes__gin__73732636` on `bolt_search`
+  - GIN index `notes__gin__73732636` on `fus_search`
 
 Import is available only on models whose unique constraint is marked `import_key: true`; `notes` declares no unique keys and exposes no write verbs.
 
@@ -85,10 +85,10 @@ Import is available only on models whose unique constraint is marked `import_key
 
 ## Workspace Assistant & Agent Files (`src/agent/`)
 
-| File                                            | Role                  | Summary                                                                                                                                                                                     |
-| ----------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`src/agent/+agent.md`](../src/agent/+agent.md) | Norbius runtime brief | Defines Norbius as the general workspace assistant (ingest/analyse information, answer questions, configure workspace, build/improve source) with no prescribed business domain.            |
-| [`src/agent/AGENTS.md`](../src/agent/AGENTS.md) | Coding-agent map      | Documents model folder ownership rule (`notes/`), empty surface inventory, CLI gates (`bolt check`, `bolt test`, `bolt build`), and starter invariants (`notes` is read-only; start small). |
+| File                                            | Role                  | Summary                                                                                                                                                                                                 |
+| ----------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`src/agent/+agent.md`](../src/agent/+agent.md) | Norbius runtime brief | Defines Norbius as the general workspace assistant (ingest/analyse information, answer questions, configure workspace, build/improve source) with no prescribed business domain.                        |
+| [`src/agent/AGENTS.md`](../src/agent/AGENTS.md) | Coding-agent map      | Documents model folder ownership rule (`notes/`), empty surface inventory, CLI gates (`fuselage check`, `fuselage test`, `fuselage build`), and starter invariants (`notes` is read-only; start small). |
 
 ## Automations
 
@@ -111,20 +111,20 @@ Pairing and credentials belong to the host's **Settings → Integrations** surfa
 
 ## Seed Configuration (`seed/`)
 
-| File                                    | Declaration                           | Public Seed Rows                                                                                                     |
-| --------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| [`seed/+seeder.ts`](../seed/+seeder.ts) | `seeder({ bank: { tree: 'blank' } })` | `0` (empty starter; optional private demo members are read in memory only when `bolt seed --bank=<path>` is invoked) |
+| File                                    | Declaration                           | Public Seed Rows                                                                                                         |
+| --------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [`seed/+seeder.ts`](../seed/+seeder.ts) | `seeder({ bank: { tree: 'blank' } })` | `0` (empty starter; optional private demo members are read in memory only when `fuselage seed --bank=<path>` is invoked) |
 
 ## Database Schema & Migration Inventory (`migrations/`)
 
 ### Migration Files
 
-| File                                                         | Steps | Summary                                                                                                                                                                                                                                                 |
-| ------------------------------------------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`0001_initial.sql`](../migrations/0001_initial.sql)         | `183` | Creates `store_*` and `bolt_*` functions, 28 physical tables (1 authored + 22 system + 5 engine), 19 foreign keys, row-rule triggers, GIN/btree/partial unique indexes, initial `bolt_history_register` snapshots, and `bolt_audit` trigger on `notes`. |
-| [`snapshot.json`](../migrations/snapshot.json)               | —     | Canonical schema snapshot of 23 model/system tables plus workspace `tz` (`Asia/Singapore`) and `currency` (`null`).                                                                                                                                     |
-| [`migrations.lock.json`](../migrations/migrations.lock.json) | —     | SHA-256 digests for `snapshot`, `0001_initial.sql`, and physical DB state at every prefix (`""`, `0001_initial.sql`).                                                                                                                                   |
-| [`physical.json`](../migrations/physical.json)               | —     | Format-2 normalized physical database catalog representation used for deterministic replay verification.                                                                                                                                                |
+| File                                                         | Steps | Summary                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------ | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`0001_initial.sql`](../migrations/0001_initial.sql)         | `183` | Creates `store_*` and `fus_*` functions, 28 physical tables (1 authored + 22 system + 5 engine), 19 foreign keys, row-rule triggers, GIN/btree/partial unique indexes, initial `fus_history_register` snapshots, and `fus_audit` trigger on `notes`. |
+| [`snapshot.json`](../migrations/snapshot.json)               | —     | Canonical schema snapshot of 23 model/system tables plus workspace `tz` (`Asia/Singapore`) and `currency` (`null`).                                                                                                                                  |
+| [`migrations.lock.json`](../migrations/migrations.lock.json) | —     | SHA-256 digests for `snapshot`, `0001_initial.sql`, and physical DB state at every prefix (`""`, `0001_initial.sql`).                                                                                                                                |
+| [`physical.json`](../migrations/physical.json)               | —     | Format-2 normalized physical database catalog representation used for deterministic replay verification.                                                                                                                                             |
 
 ### Physical Tables Created by Migrations (28 Total)
 
@@ -134,16 +134,16 @@ Pairing and credentials belong to the host's **Settings → Integrations** surfa
 | Platform identity, teams & config             | `8`   | `sys_user`, `sys_team`, `sys_session`, `sys_invitation`, `sys_api_key`, `sys_challenge`, `sys_config`, `sys_workspace`                                                                   |
 | Platform approval records                     | `2`   | `approval_request`, `requestor`                                                                                                                                                          |
 | Platform integrations, sync, messaging & runs | `12`  | `sys_integration`, `sys_envoy`, `sys_envoy_channel`, `sys_conversation`, `sys_message`, `sys_inbox`, `sys_outbox`, `sys_sync`, `sys_sync_row`, `sys_run`, `sys_notification`, `sys_file` |
-| Engine internals (audit & approval runtime)   | `5`   | `bolt_history`, `bolt_history_schema`, `bolt_history_current`, `bolt_approvals`, `bolt_approval_effect`                                                                                  |
+| Engine internals (audit & approval runtime)   | `5`   | `fus_history`, `fus_history_schema`, `fus_history_current`, `fus_approvals`, `fus_approval_effect`                                                                                       |
 
 ## Package Toolchain
 
 Pinned in [`package.json`](../package.json), [`tsconfig.json`](../tsconfig.json), and [`bunfig.toml`](../bunfig.toml):
 
 - **Package:** `@template/blank` (`0.0.1`, private, `"type": "module"`).
-- **Runtime dependencies:** `@norbital-ai/bolt` (`0.0.4`), `@norbital-ai/ui` (`0.0.4`), `svelte` (`5.57.3`), `vite` (`8.3.5`), `effect` (`4.0.6`).
-- **Tooling / test dependencies:** `@norbital-ai/bolt-cli` (`0.0.4`), `typescript` (`6.0.3`), `@typescript/native` (`npm:typescript@7.0.2`), `svelte2tsx` (`0.7.61`), `vitest` (`5.0.5`), `@effect/vitest` (`4.0.6`), `happy-dom` (`20.14.5`), `@sveltejs/vite-plugin-svelte` (`7.3.1`), `prettier` (`3.9.9`), `prettier-plugin-svelte` (`4.1.1`), `@types/node` (`26.6.5`).
-- **Effect overrides:** `effect`, `@effect/platform-node`, `@effect/platform-node-shared`, `@effect/vitest` all pinned to `4.0.6`.
+- **Runtime dependencies:** `@norbital-ai/fuselage` (`0.0.1`), `@norbital-ai/ui` (`0.0.1`), `svelte` (`5.59.2`), `vite` (`8.4.0`), `effect` (`4.1.7`).
+- **Tooling / test dependencies:** `@norbital-ai/fuselage-cli` (`0.0.1`), `typescript` (`6.0.3`), `@typescript/native` (`npm:typescript@7.0.2`), `svelte2tsx` (`0.7.63`), `vitest` (`5.1.2`), `@effect/vitest` (`4.1.7`), `happy-dom` (`21.0.4`), `@sveltejs/vite-plugin-svelte` (`7.3.2`), `prettier` (`3.10.1`), `prettier-plugin-svelte` (`4.2.0`), `@types/node` (`26.6.11`).
+- **Effect overrides:** `effect`, `@effect/platform-node`, `@effect/platform-node-shared`, `@effect/vitest` all pinned to `4.1.7`.
 - **Installer guard (`bunfig.toml`):** `linker = "hoisted"`, `minimumReleaseAge = 86400` (24-hour third-party publish delay; `@norbital-ai/*` first-party packages explicitly excluded).
 
 ## Browser Evidence

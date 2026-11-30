@@ -1,5 +1,5 @@
 import { DateTime, Duration, Effect, Option } from 'effect';
-import { automation, instance_id } from '@norbital-ai/bolt';
+import { automation, instance_id } from '@norbital-ai/fuselage';
 import { estimateEtaMinutes, type GeoPoint } from '../lib/geo.js';
 
 const DELAY_THRESHOLD_MINUTES = 15;

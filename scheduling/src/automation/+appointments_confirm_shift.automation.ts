@@ -1,4 +1,4 @@
-import { automation, type ActInput, type Id } from '@norbital-ai/bolt';
+import { automation, type ActInput, type Id } from '@norbital-ai/fuselage';
 import { targetOf } from '../lib/dispatch.js';
 import { ownAppointments, sameDay } from '../lib/appointment-recovery.js';
 

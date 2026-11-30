@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 export default model('statutory_source', {
 	description:

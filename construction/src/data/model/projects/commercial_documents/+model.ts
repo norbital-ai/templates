@@ -1,4 +1,4 @@
-import { model, type Id } from '@norbital-ai/bolt';
+import { model, type Id } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import {
 	computeDocumentTotals,

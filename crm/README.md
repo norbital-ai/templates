@@ -43,7 +43,7 @@ This workspace replaces fragmented prospect spreadsheets, copy-pasted chat and e
 | **Templates** | Versioned catalog of reusable Markdown templates covering Agreements to Sign (with optional commitment gating for client conversion), Outreach Emails, and Research Prompts — complete with live A4 previews, drafting instructions, administrator-controlled version publishing, and the **Company Signatory** panel for legal entity details and signature artwork. |
 | **Sequences** | Multi-step email and call outreach sequence editor with day offsets, dynamic lead variables, live preview for any selected contact, and the **Outreach** settings panel managing the AI potential-project prompt (versioned automatically on each edit), default sender name, and Apollo custom-field mapping.                                                        |
 
-Personal WhatsApp, Email, and Google Calendar connections (including import start boundaries and per-connection classifier rules) live in Bolt's **`/connections`** surface; administrator-managed shared workspace channels (WhatsApp, Email, Telegram, Slack, Discord) and the Apollo account live in **Settings → Integrations → Connections**, and captured message logs open from **CRM → Leads & clients → Filing logs**.
+Personal WhatsApp, Email, and Google Calendar connections (including import start boundaries and per-connection classifier rules) live in Fuselage's **`/connections`** surface; administrator-managed shared workspace channels (WhatsApp, Email, Telegram, Slack, Discord) and the Apollo account live in **Settings → Integrations → Connections**, and captured message logs open from **CRM → Leads & clients → Filing logs**.
 
 ## Automations & Connections
 

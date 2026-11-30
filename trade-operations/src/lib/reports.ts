@@ -15,7 +15,7 @@ import type {
 	ReadRequestBase,
 	Row,
 	Where
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { hash, unitRatio } from './commercial.js';
 import { commercialSalesFields } from './sales-fact-fields.js';
 import { earliestReceivablesCutoff } from './receivables.js';
@@ -158,26 +158,35 @@ function commissionLines(order: ReportOrder, actual?: readonly CommissionFact[])
 			const qtyBd = BigDecimal.fromStringUnsafe(quantity);
 			const spread =
 				floorNet && factor && BigDecimal.isPositive(qtyBd)
-					? BigDecimal.round(
-							BigDecimal.divideUnsafe(
-								BigDecimal.subtract(
-									BigDecimal.round(
-										BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(net), qtyBd),
-										{ scale: 18 }
+					? BigDecimal.scale(
+							BigDecimal.round(
+								BigDecimal.divideUnsafe(
+									BigDecimal.subtract(
+										BigDecimal.scale(
+											BigDecimal.round(
+												BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(net), qtyBd),
+												{ scale: 18 }
+											),
+											18
+										),
+										BigDecimal.fromStringUnsafe(floorNet)
 									),
-									BigDecimal.fromStringUnsafe(floorNet)
+									BigDecimal.fromStringUnsafe(factor)
 								),
-								BigDecimal.fromStringUnsafe(factor)
+								{ scale: 8 }
 							),
-							{ scale: 8 }
+							8
 						)
 					: null;
 			return {
 				...base,
 				spread,
-				amount: BigDecimal.round(
-					fact?.kind === 'return' ? BigDecimal.negate(result.amount) : result.amount,
-					{ scale: currencyDigits(order.currency) }
+				amount: BigDecimal.scale(
+					BigDecimal.round(
+						fact?.kind === 'return' ? BigDecimal.negate(result.amount) : result.amount,
+						{ scale: currencyDigits(order.currency) }
+					),
+					currencyDigits(order.currency)
 				),
 				reason: result.eligible ? ('resolved' as const) : ('ineligible' as const)
 			};
@@ -205,9 +214,12 @@ export const commissionCalculation = Effect.fnUntraced(function* (
 	const unresolved_lines = lines.filter((line) => line.amount === null).length;
 	const amount = unresolved_lines
 		? null
-		: BigDecimal.round(
-				BigDecimal.sumAll(lines.flatMap((line) => (line.amount === null ? [] : [line.amount]))),
-				{ scale: currencyDigits(order.currency) }
+		: BigDecimal.scale(
+				BigDecimal.round(
+					BigDecimal.sumAll(lines.flatMap((line) => (line.amount === null ? [] : [line.amount]))),
+					{ scale: currencyDigits(order.currency) }
+				),
+				currencyDigits(order.currency)
 			);
 	const snapshot = {
 		eligible: order.status === 'confirmed',
@@ -447,7 +459,7 @@ export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
 				freight = source.freight;
 			const treatment = order?.freight_treatment ?? null;
 			const denomination = order?.currency ?? source.currency;
-			// Standalone invoice_only rows have no Bolt sales order freight treatment; deduct freight only if known.
+			// Standalone invoice_only rows have no Fuselage sales order freight treatment; deduct freight only if known.
 			const booked = treatment
 				? bookedNet(net, freight, treatment)
 				: dimensions && net !== null
@@ -488,7 +500,10 @@ export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
 							: null;
 			const margin =
 				cost !== null && costedNet !== null && costDigits !== null
-					? BigDecimal.round(BigDecimal.subtract(costedNet, cost), { scale: costDigits })
+					? BigDecimal.scale(
+							BigDecimal.round(BigDecimal.subtract(costedNet, cost), { scale: costDigits }),
+							costDigits
+						)
 					: null;
 			return [
 				{
@@ -509,12 +524,15 @@ export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
 						net === null || BigDecimal.isZero(BigDecimal.fromStringUnsafe(source.quantity))
 							? null
 							: formatExact(
-									BigDecimal.round(
-										BigDecimal.divideUnsafe(
-											BigDecimal.fromStringUnsafe(net),
-											BigDecimal.fromStringUnsafe(source.quantity)
+									BigDecimal.scale(
+										BigDecimal.round(
+											BigDecimal.divideUnsafe(
+												BigDecimal.fromStringUnsafe(net),
+												BigDecimal.fromStringUnsafe(source.quantity)
+											),
+											{ scale: 8 }
 										),
-										{ scale: 8 }
+										8
 									),
 									8
 								),
@@ -538,12 +556,15 @@ export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
 					margin_rate:
 						margin && costedNet && BigDecimal.isPositive(costedNet)
 							? BigDecimal.format(
-									BigDecimal.round(
-										BigDecimal.divideUnsafe(
-											BigDecimal.multiply(margin, BigDecimal.fromBigInt(100n)),
-											costedNet
+									BigDecimal.scale(
+										BigDecimal.round(
+											BigDecimal.divideUnsafe(
+												BigDecimal.multiply(margin, BigDecimal.fromBigInt(100n)),
+												costedNet
+											),
+											{ scale: 1 }
 										),
-										{ scale: 1 }
+										1
 									)
 								)
 							: null,
@@ -799,7 +820,10 @@ export function purchaseChain<
 				receiptCurrencies.size <= 1 &&
 				!BigDecimal.isZero(quantity)
 					? BigDecimal.format(
-							BigDecimal.round(BigDecimal.divideUnsafe(sum(costs), quantity), { scale: 4 })
+							BigDecimal.scale(
+								BigDecimal.round(BigDecimal.divideUnsafe(sum(costs), quantity), { scale: 4 }),
+								4
+							)
 						)
 					: null,
 			purchase_price_currency:
@@ -1035,22 +1059,24 @@ export function receivablesDetails(snapshots: readonly ReceivablesSnapshot[], as
 	return snapshots.flatMap((snapshot) =>
 		snapshot.entries.flatMap((entry) => {
 			if (!snapshot.source || entry.business_on > as_of) return [];
-			const amount = BigDecimal.round(
-				BigDecimal.sumAll(
-					[
-						entry.remaining,
-						...entry.settlements
-							.filter((settlement) => settlement.on > as_of)
-							.map((settlement) => settlement.amount)
-					].map(BigDecimal.fromStringUnsafe)
+			const digits =
+				new Intl.NumberFormat('en', {
+					style: 'currency',
+					currency: snapshot.currency
+				}).resolvedOptions().maximumFractionDigits ?? 2;
+			const amount = BigDecimal.scale(
+				BigDecimal.round(
+					BigDecimal.sumAll(
+						[
+							entry.remaining,
+							...entry.settlements
+								.filter((settlement) => settlement.on > as_of)
+								.map((settlement) => settlement.amount)
+						].map(BigDecimal.fromStringUnsafe)
+					),
+					{ scale: digits }
 				),
-				{
-					scale:
-						new Intl.NumberFormat('en', {
-							style: 'currency',
-							currency: snapshot.currency
-						}).resolvedOptions().maximumFractionDigits ?? 2
-				}
+				digits
 			);
 			if (BigDecimal.isZero(amount)) return [];
 			const receipt = entry.kind === 'receipt';
@@ -1519,16 +1545,19 @@ export function payablesDetails(
 		snapshot.entries.flatMap((entry) => {
 			if (!snapshot.source || entry.business_on > as_of) return [];
 			const digits = currencyDigits(snapshot.currency);
-			const amount = BigDecimal.round(
-				BigDecimal.sumAll(
-					[
-						entry.remaining,
-						...entry.settlements
-							.filter((settlement) => settlement.on > as_of)
-							.map((settlement) => settlement.amount)
-					].map(BigDecimal.fromStringUnsafe)
+			const amount = BigDecimal.scale(
+				BigDecimal.round(
+					BigDecimal.sumAll(
+						[
+							entry.remaining,
+							...entry.settlements
+								.filter((settlement) => settlement.on > as_of)
+								.map((settlement) => settlement.amount)
+						].map(BigDecimal.fromStringUnsafe)
+					),
+					{ scale: digits, mode: 'half-from-zero' }
 				),
-				{ scale: digits, mode: 'half-from-zero' }
+				digits
 			);
 			if (BigDecimal.isZero(amount)) return [];
 			const payment = entry.kind === 'payment';
@@ -2009,17 +2038,29 @@ export function purchaseListingRows(input: {
 				const netAmount =
 					ratio === null
 						? null
-						: BigDecimal.round(BigDecimal.multiply(BigDecimal.fromStringUnsafe(line.net), ratio), {
-								scale: digits,
-								mode: 'half-from-zero'
-							});
+						: BigDecimal.scale(
+								BigDecimal.round(
+									BigDecimal.multiply(BigDecimal.fromStringUnsafe(line.net), ratio),
+									{
+										scale: digits,
+										mode: 'half-from-zero'
+									}
+								),
+								digits
+							);
 				const vatAmount =
 					ratio === null
 						? null
-						: BigDecimal.round(BigDecimal.multiply(BigDecimal.fromStringUnsafe(line.tax), ratio), {
-								scale: digits,
-								mode: 'half-from-zero'
-							});
+						: BigDecimal.scale(
+								BigDecimal.round(
+									BigDecimal.multiply(BigDecimal.fromStringUnsafe(line.tax), ratio),
+									{
+										scale: digits,
+										mode: 'half-from-zero'
+									}
+								),
+								digits
+							);
 				const invoiceAmount =
 					netAmount !== null && vatAmount !== null ? BigDecimal.sum(netAmount, vatAmount) : null;
 				let paidTotal = BigDecimal.fromBigInt(0n);

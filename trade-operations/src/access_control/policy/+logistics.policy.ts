@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 import { memberOf, ownProfileFields } from '../../lib/order-review.js';
 export default policy({
 	description: 'Logistics records delivery and receipt quantities without commercial prices.',

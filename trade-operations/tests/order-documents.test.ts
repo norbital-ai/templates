@@ -4,9 +4,9 @@ import * as Base64 from 'effect/encoding/Base64';
 import { Schema, Effect, Layer, Result } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
 import { Trade, draft, confirm, committed, shared, PRODUCT, SETTINGS, type T } from './kit.js';
-import { Convert } from '@norbital-ai/bolt/engine';
+import { Convert } from '@norbital-ai/fuselage/engine';
 import { cnyInWords, printAmounts } from '../src/lib/print-amounts.js';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import {
 	documentRead,
 	documentSource,
@@ -98,7 +98,7 @@ const renderPreview = Effect.fnUntraced(function* (
 	if (actor.kind !== 'member') throw new Error('Preview requires a member session');
 	const cookie = yield* t.session(actor.id);
 	const response = yield* t.handle(
-		new Request('http://localhost/__bolt/act', {
+		new Request('http://localhost/__fuselage/act', {
 			method: 'POST',
 			headers: { cookie, 'content-type': 'application/json', 'Idempotency-Key': randomUUID() },
 			body: JSON.stringify({

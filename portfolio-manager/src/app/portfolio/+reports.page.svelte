@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** One report per day, written by the agent; open a row for the full report. A reader subscribes here. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Table, use_act } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	let { ctx }: { ctx: PageContext } = $props();

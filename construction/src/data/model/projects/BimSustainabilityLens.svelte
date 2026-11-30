@@ -4,8 +4,8 @@
 	 * Embodied carbon updates automatically from live BIM classifications; hover Eye highlights
 	 * each material/item's elements directly in the persistent 3D model.
 	 */
-	import type { Row } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Row } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, EmptyState, Icon, Table, TabStrip } from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import type { BimTakeoffLine } from '../../../services/bim/schema.js';

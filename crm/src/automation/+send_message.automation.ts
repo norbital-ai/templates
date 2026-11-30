@@ -1,5 +1,5 @@
 import { documentForPdf } from '../lib/document-layout.js';
-import { automation, is_instance } from '@norbital-ai/bolt';
+import { automation, is_instance } from '@norbital-ai/fuselage';
 import { conversationId, workspaceMail } from '../lib/conversations.js';
 import { documentRead, preview } from '../lib/documents.js';
 

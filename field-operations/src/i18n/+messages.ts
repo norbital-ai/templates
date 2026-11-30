@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'section.message': 'Message',
 	'component.section_map': 'Map location',

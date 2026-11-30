@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import type { EffectCtx } from '@norbital-ai/bolt';
+import type { EffectCtx } from '@norbital-ai/fuselage';
 import { evaluate } from './expressions.js';
 import { Refusal, isJsonObject, jsonObject, type Json } from '../../../../lib/foundation.js';
 import { JsonObject, settingsConstants } from '../../../../lib/contracts.js';

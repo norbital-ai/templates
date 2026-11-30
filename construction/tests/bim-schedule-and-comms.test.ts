@@ -1,8 +1,8 @@
 import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
-import { JobResult, runAutomation, type TestOptions } from '@norbital-ai/bolt-cli/test';
-import type { Ai } from '@norbital-ai/bolt/engine';
+import { JobResult, runAutomation, type TestOptions } from '@norbital-ai/fuselage-cli/test';
+import type { Ai } from '@norbital-ai/fuselage/engine';
 import { buildBimCostEstimate, rankCandidateMatrixRules } from '../src/services/bim/pricing.js';
 import { UNKNOWN_CATALOG_CHOICE, type ArchetypeDecision } from '../src/services/bim/schema.js';
 import {

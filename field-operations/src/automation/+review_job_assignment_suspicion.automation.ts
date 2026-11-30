@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';

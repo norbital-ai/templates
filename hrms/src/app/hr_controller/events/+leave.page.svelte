@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 	import { Table, Sheet } from '@norbital-ai/ui';
 	import EventPage from '../../../lib/ui/events/event_page.svelte';

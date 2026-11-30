@@ -1,4 +1,4 @@
-import { new_id, type Id, type PlainDate, type ReadAnswer } from '@norbital-ai/bolt';
+import { new_id, type Id, type PlainDate, type ReadAnswer } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import type { Law } from '../../../data/model/jurisdiction/service/law.js';
 import type { Json, JsonObject } from '../../foundation.js';

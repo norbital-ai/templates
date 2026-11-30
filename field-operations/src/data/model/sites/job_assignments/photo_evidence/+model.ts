@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { photoSourceKey, uninspectedPhotoFacts } from '../../../../../lib/photo-integrity.js';
 const PROBE = { vector: { kind: 'number', many: true } } as const;
 /**

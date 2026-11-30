@@ -1,5 +1,5 @@
 import { BigDecimal, Effect } from 'effect';
-import { type CreatedRow, model, type StoredRow, type WriteCtx } from '@norbital-ai/bolt';
+import { type CreatedRow, model, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 
 type Payment = Pick<
 	CreatedRow<'source_payments'>,

@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { fixedDecimal } from '../../lib/purchase-listing.js';
 import { kingdeeWriteTarget } from './configuration.js';
 import { sourceInteger } from './order-batch.js';
@@ -291,7 +291,7 @@ const executeCreditWrite = Effect.fnUntraced(function* (
 		arguments: { stmt, params, ...args }
 	}).pipe(
 		Effect.mapError((cause) => {
-			// Preserve transient transport/network failures so Bolt's outbox retries automatically on reconnect.
+			// Preserve transient transport/network failures so Fuselage's outbox retries automatically on reconnect.
 			if (
 				cause._tag === 'Unavailable' ||
 				(cause._tag === 'FacilityFailure' &&

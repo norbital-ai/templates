@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /**
  * A product or service the workspace sells, grouped by category with runtime qualification / fit criteria.

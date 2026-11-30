@@ -1,4 +1,4 @@
-import { integration } from '@norbital-ai/bolt';
+import { integration } from '@norbital-ai/fuselage';
 
 /**
  * The workspace's Apollo account: `import_leads` reads its saved contacts (optionally only those under the configured

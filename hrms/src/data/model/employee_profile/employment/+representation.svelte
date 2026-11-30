@@ -4,7 +4,7 @@
 	 * dated life events and, once it has a last day, the exit answers. HR works on a stint from the person's Contract
 	 * tab, where these answers sit on its line of time and the stint is moved or deleted.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Editor,
 		Field,

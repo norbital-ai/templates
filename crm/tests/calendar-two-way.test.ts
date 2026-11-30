@@ -3,9 +3,9 @@
 // yields to Google and is surfaced, and HQ's own writes coming back are linked, never applied again or echoed out.
 import { Context, Effect, Layer, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
-import type { Json } from '@norbital-ai/bolt/engine';
-import type { Id } from '@norbital-ai/bolt';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
+import type { Json } from '@norbital-ai/fuselage/engine';
+import type { Id } from '@norbital-ai/fuselage';
 import { eventIdOf } from '../src/lib/calendar.js';
 import { member, recordOf, required, pageOf, targetOf, nativeId } from './workspace.js';
 

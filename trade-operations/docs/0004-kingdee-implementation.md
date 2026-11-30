@@ -1,12 +1,12 @@
 # Kingdee SQL integration
 
 Kingdee-specific bindings belong to this template. `+integration.ts` declares the SQL Server
-driver, sealed credentials, account-set configuration and connection test. Bolt owns the shared
+driver, sealed credentials, account-set configuration and connection test. Fuselage owns the shared
 SQL Server pairing gate, the read scheduler and the outbox. The template issues
 fixed SQL through the driver's existing `call` operation and SQL Server's built-in
 `sys.sp_executesql`; business data is bound as parameters. Settings never accept SQL text.
 Trade Operations opens its own TDS session to the on-premises Kingdee SQL Server account set
-over an authorized network connection. Bolt schedules and executes SQL reads and authorized writes in that session.
+over an authorized network connection. Fuselage schedules and executes SQL reads and authorized writes in that session.
 Deployment uses the SQL endpoint provided by the network operator; the transport carries TCP traffic.
 Operators create orders, approve and change terms, and manage tasks in Trade Operations.
 The order form, approvals, documents and reports use the Trade Operations database. The link
@@ -29,12 +29,12 @@ Kingdee SQL Server 2017  <-- TDS over the configured network path -->  Trade Ope
       initial SO/PO and guarded changes    <-----------------------  confirmed order outbox
 ```
 
-Colony currently uses Bolt’s public-destination TCP guard for database integrations. It rejects a
+Colony currently uses Fuselage’s public-destination TCP guard for database integrations. It rejects a
 private IP literal or a DNS name with any private address before opening a socket. Network routing
 alone does not change that check. A deployment using the guard can reach a restricted TCP endpoint
 with a permitted address that forwards to the Kingdee host over the configured network. An endpoint that resolves
 only to private addresses requires a host-level policy for that destination. The network operator
-must verify the chosen endpoint from the deployed runtime. Bolt verifies the SQL TLS endpoint’s
+must verify the chosen endpoint from the deployed runtime. Fuselage verifies the SQL TLS endpoint’s
 name and certificate. The local Docker probe uses a loopback adapter and does not verify either
 the deployed network path or the deployed TLS handshake.
 
@@ -50,7 +50,7 @@ the deployed network path or the deployed TLS handshake.
 
 Pair each Kingdee integration instance with its own SQL connection string in the native credential
 fields. Use the approved network endpoint and the database and login for the on-premises account set.
-Bolt tests the account-set bindings before displaying Connected. For parties, contacts, products,
+Fuselage tests the account-set bindings before displaying Connected. For parties, contacts, products,
 warehouses, stock and settlement methods it checks the required tables and markers, then executes the
 sync projection with `TOP 0`. SQL Server validates the columns and SELECT permissions without returning business rows.
 Unpaired, paused and failed-test
@@ -58,7 +58,7 @@ instances do not run source reads or deliver queued changes. Administrators see 
 Settings → Integrations → Connections. Use Test connection on previously paired
 instances to run the stronger check. The order, finance and source-write probes have their own
 acceptance criteria.
-Bolt seals credentials on the host. Use a read login with `db_datareader` or explicit SELECT
+Fuselage seals credentials on the host. Use a read login with `db_datareader` or explicit SELECT
 on the mapped tables, and a separate writer with only the object and column grants its enabled
 operations need. Choose account names for the adopting organization. Never `db_datawriter`
 or `db_owner`; the read login's inability to write is a load-bearing control, not a convenience.
@@ -127,8 +127,8 @@ the destination identity before reading commercial bindings or mutating anything
 database or changed recovery fork requires review.
 
 Writes additionally require `billerId` (overridable per user via `user_profiles.kingdee_biller_id`),
-per-user Kingdee bindings in `user_profiles` (`kingdee_employee_id`, `kingdee_department_id`) or fallback
-legacy `salespersonBindings`, `currencyBindings` (ISO currency to source ID and base flag) and
+per-user Kingdee bindings in `user_profiles` (`kingdee_employee_id`, `kingdee_department_id`),
+`currencyBindings` (ISO currency to source ID and base flag) and
 `settlementRules` (source settlement number to credit days/month-end rule). Optional write toggles:
 
 - `directApproveOrders` (bool, default `false`) + `approverId` (`dbo.t_User.FUserID`, falling back to `billerId`): creates new `SEOrder` rows directly approved (`FStatus=1, FCheckerID, FCheckDate`). Connection test verifies `approverId` exists in `dbo.t_User`.
@@ -229,7 +229,7 @@ null stays unknown. Sales Analysis and its CSV present delivery cost in that cur
 is in the cost's currency: a sale in another currency converts its booked net at the exchange rate on
 its Kingdee order, and stays unknown without one. It also needs billed net and any freight that the
 order's freight treatment deducts. Finance
-and Commercial Managers read booked cost through Bolt's full output. The scoped Sales and
+and Commercial Managers read booked cost through Fuselage's full output. The scoped Sales and
 Procurement output excludes the booked amount and denomination. The delivery document, receipts
 and quote floor use their existing fields.
 
@@ -399,7 +399,7 @@ Deliveries and invoices attach to the order whose SO they reference and to the o
 their SO entry. Source change timestamps are retained as the source's raw local value; observation
 timestamps are UTC instants. The connector does not invent a timezone or historical approval time.
 
-A failed delivery preserves the local order and its lines. Bolt keeps the queued payload and
+A failed delivery preserves the local order and its lines. Fuselage keeps the queued payload and
 idempotency key across a temporary SQL failure and retries roughly every minute while the
 verified connection is active. Inbound SQL reads retry on their usual schedule after a temporary
 failure. Restoring the network is sufficient for these failures. A refused SQL write rolls the
@@ -409,7 +409,7 @@ that should not run. Retiring retains its original payload, error, operator and 
 marks it skipped and releases later writes. It neither cancels an in-flight SQL request nor undoes
 an accepted remote write.
 
-Bolt persists each inbound cursor in the workspace database. It commits the page, identity map and
+Fuselage persists each inbound cursor in the workspace database. It commits the page, identity map and
 cursor in one transaction. The sales transaction feed records a fingerprint after a consistent
 sweep and skips reapplying an unchanged listing when the rows are still present locally. A changed
 listing during a paginated sweep forces another complete check. The feed keeps reading the scoped
@@ -470,10 +470,10 @@ host's loopback-only SQL transport for the local self-signed server. Keep normal
 public destination checks on the deployed host. Pair in Settings → Integrations → Connections → Kingdee using the test login,
 then run probes K1–K4 from the [manual probe matrix](0008-manual-probe-matrix.md).
 For K4, set `TRADE_SQL2017_PROBE_PASSWORD` to the disposable container’s SQL administrator
-password and run `bunx --no-install bolt test . tests/kingdee-live-polling.test.ts` from the
+password and run `bunx --no-install fuselage test . tests/kingdee-live-polling.test.ts` from the
 template directory. The probes use loopback port 11434 and create and remove isolated fixture
 databases. The product probe checks the held-transaction boundary, failed continuation, replay
-and full reconciliation. The order probe runs the Bolt outbox and read projections against the
+and full reconciliation. The order probe runs the Fuselage outbox and read projections against the
 same SQL Server 2017 SO before and after amendment. It verifies original delivery, invoice and
 receipt links, cross-month sales net and aging before and after a receipt. An unaudit refuses the
 incomplete source read and retains the prior evidence until the audit is restored.
@@ -496,7 +496,7 @@ foreign bill number or mismatching frozen line, direct read-back of the source f
 one in-place amendment plus one archive and change log after a second lost reply. It also
 verified that an unaudited SO refuses a new amendment. The physical probe calls the template
 requests through a local TDS adapter. The application outbox and deployment network route have separate
-acceptance checks. The joined Bolt probe covers the delivery, invoice and receipt projections on the same SQL Server 2017 fixture. Native Kingdee audit still requires a restored account set with desktop access.
+acceptance checks. The joined Fuselage probe covers the delivery, invoice and receipt projections on the same SQL Server 2017 fixture. Native Kingdee audit still requires a restored account set with desktop access.
 The probe also substituted a different write destination between lookup and submission. SQL
 rejected it before either the allocator or the order changed.
 

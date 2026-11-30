@@ -3,7 +3,7 @@
 	 * The month-end report for any month: every line owed at its close with accrued interest, interest to maturity and
 	 * charges, and the headline figures. A locked month shows its frozen copy; any other follows live data.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,

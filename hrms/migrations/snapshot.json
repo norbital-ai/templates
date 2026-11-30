@@ -55,7 +55,12 @@
 					]
 				}
 			},
-			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity)"
+			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity)",
+			"search": {
+				"text": [
+					"employment_id"
+				]
+			}
 		},
 		"approval_request": {
 			"fields": {
@@ -206,7 +211,12 @@
 					]
 				}
 			},
-			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity) + (record.unit == 'MONEY' ? '' : ' ' + record.unit)"
+			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity) + (record.unit == 'MONEY' ? '' : ' ' + record.unit)",
+			"search": {
+				"text": [
+					"employment_id"
+				]
+			}
 		},
 		"contract_terms": {
 			"audit": true,
@@ -1065,7 +1075,12 @@
 					"to": "payroll_run"
 				}
 			},
-			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code"
+			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code",
+			"search": {
+				"text": [
+					"employment_id"
+				]
+			}
 		},
 		"leave_catalog_entry_day": {
 			"audit": true,
@@ -1236,7 +1251,12 @@
 					"of": "date"
 				}
 			},
-			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code"
+			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code",
+			"search": {
+				"text": [
+					"employment_id"
+				]
+			}
 		},
 		"loan_catalog_entry_repayment": {
 			"audit": true,
@@ -4023,7 +4043,12 @@
 					"optional": true
 				}
 			},
-			"record_label": "record.description"
+			"record_label": "record.description",
+			"search": {
+				"text": [
+					"employment_id"
+				]
+			}
 		},
 		"workplace_case_catalog_entry": {
 			"audit": true,
@@ -4120,7 +4145,12 @@
 					}
 				}
 			},
-			"record_label": "record.kind + ' · ' + string(record.opened_on)"
+			"record_label": "record.kind + ' · ' + string(record.opened_on)",
+			"search": {
+				"text": [
+					"employment_id"
+				]
+			}
 		}
 	},
 	"tz": "UTC"

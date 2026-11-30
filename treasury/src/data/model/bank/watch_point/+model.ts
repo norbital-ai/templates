@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /**
  * A bank rule or condition the team must keep in mind, usually from the letter of offer: approved
  * suppliers and caps, restrictions, documents, settlement, pricing.

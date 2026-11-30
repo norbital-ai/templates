@@ -1,4 +1,4 @@
-import { model, type Id } from '@norbital-ai/bolt';
+import { model, type Id } from '@norbital-ai/fuselage';
 import { RUN_STINT } from '../../../../lib/run_output.js';
 import { Effect } from 'effect';
 import { amendmentsFor, refusing } from '../../payroll_run/service/amendments.js';

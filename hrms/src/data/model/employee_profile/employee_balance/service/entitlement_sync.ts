@@ -1,6 +1,6 @@
 import { DateTime, Effect } from 'effect';
-import { new_id, type EffectCtx, type Id } from '@norbital-ai/bolt';
-import type { ReadFailed } from '@norbital-ai/bolt/errors';
+import { new_id, type EffectCtx, type Id } from '@norbital-ai/fuselage';
+import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import {
 	isJsonObject,
 	jsonObject,

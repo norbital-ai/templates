@@ -22,7 +22,7 @@ not a statement that any deployed tenant runs these bytes.
 
 ## Models and Exposed Operations
 
-Field counts below report all declared model fields (`total = refs + scalars`), excluding Bolt's
+Field counts below report all declared model fields (`total = refs + scalars`), excluding Fuselage's
 implicit system metadata (`id`, `revision`, `created_at`, `created_by`, `updated_at`, `updated_by`).
 No model declares `import_key: true`; bulk ingestion runs through the
 `job_assignments_import_work_orders` automation.

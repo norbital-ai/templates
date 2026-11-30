@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Effect, Exit, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
-import type { NativeActAnswer } from '@norbital-ai/bolt-cli/test';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
+import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
 import { kingdeeCreditPolicy } from '../src/integration/kingdee/configuration.js';
 import {
 	kingdeeIntegrationRead,
@@ -76,7 +76,7 @@ it.live(
 			const financeAs = yield* t.as(finance);
 			const managerAs = yield* t.as(manager);
 			const instance = fixtureId('sys_integration', 'kingdee');
-			const cfg = fixture.configuration(manager.id);
+			const cfg = fixture.configuration();
 			yield* admin.act({
 				'sys_integration.update': [
 					{
@@ -256,7 +256,7 @@ it.live(
 			const financeAs = yield* t.as(finance);
 			const managerAs = yield* t.as(manager);
 			const instance = fixtureId('sys_integration', 'kingdee');
-			const cfg = fixture.configuration(manager.id);
+			const cfg = fixture.configuration();
 			yield* admin.act({
 				'sys_integration.update': [
 					{
@@ -460,7 +460,7 @@ it.live(
 			const financeAs = yield* t.as(finance);
 			const managerAs = yield* t.as(manager);
 			const instance = fixtureId('sys_integration', 'kingdee');
-			const cfg = fixture.configuration(manager.id);
+			const cfg = fixture.configuration();
 			yield* admin.act({
 				'sys_integration.update': [
 					{
@@ -561,7 +561,7 @@ it.live('recovers from a network drop after SO commit without creating a duplica
 		const t = yield* workspace({ source: fixture.request });
 		const admin = yield* t.as(t.admin);
 		const sale = yield* kingdeeSale(t, fixture);
-		// Commit SEOrder on Kingdee, then lose the reply before Bolt receives it.
+		// Commit SEOrder on Kingdee, then lose the reply before Fuselage receives it.
 		fixture.state.loseNextReceipt = true;
 		yield* t.deliver();
 		expect(fixture.state.lostReceipts).toBe(1);
@@ -688,7 +688,7 @@ it.live(
 			});
 			const admin = yield* t.as(t.admin);
 			const instance = fixtureId('sys_integration', 'kingdee');
-			const cfg = fixture.configuration('ar-owner');
+			const cfg = fixture.configuration();
 			yield* admin.act({
 				'sys_integration.update': [
 					{
@@ -777,7 +777,7 @@ it.live(
 				'sys_integration.update': [
 					{
 						target: { id: instance },
-						set: { configuration: fixture.configuration('settle-owner') }
+						set: { configuration: fixture.configuration() }
 					}
 				]
 			});

@@ -59,12 +59,15 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 		const quantity =
 			perTonne === null
 				? null
-				: BigDecimal.round(
-						BigDecimal.divideUnsafe(
-							BigDecimal.fromStringUnsafe(line.quantity),
-							BigDecimal.fromNumberUnsafe(perTonne)
+				: BigDecimal.scale(
+						BigDecimal.round(
+							BigDecimal.divideUnsafe(
+								BigDecimal.fromStringUnsafe(line.quantity),
+								BigDecimal.fromNumberUnsafe(perTonne)
+							),
+							{ scale: 3 }
 						),
-						{ scale: 3 }
+						3
 					);
 		const price = BigDecimal.fromStringUnsafe(line.unit_price);
 		const gross = seal.tax_inclusive
@@ -72,12 +75,15 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 			: BigDecimal.multiply(
 					price,
 					BigDecimal.sum(
-						BigDecimal.round(
-							BigDecimal.divideUnsafe(
-								BigDecimal.fromStringUnsafe(line.tax_rate),
-								BigDecimal.fromBigInt(100n)
+						BigDecimal.scale(
+							BigDecimal.round(
+								BigDecimal.divideUnsafe(
+									BigDecimal.fromStringUnsafe(line.tax_rate),
+									BigDecimal.fromBigInt(100n)
+								),
+								{ scale: 4 }
 							),
-							{ scale: 4 }
+							4
 						),
 						BigDecimal.fromBigInt(1n)
 					)
@@ -86,9 +92,12 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 			line,
 			index,
 			kilogram,
-			shownPrice: BigDecimal.round(
-				kilogram ? BigDecimal.multiply(shown, BigDecimal.fromBigInt(1000n)) : shown,
-				{ scale: 2, mode: 'half-from-zero' }
+			shownPrice: BigDecimal.scale(
+				BigDecimal.round(
+					kilogram ? BigDecimal.multiply(shown, BigDecimal.fromBigInt(1000n)) : shown,
+					{ scale: 2, mode: 'half-from-zero' }
+				),
+				2
 			),
 			quantity,
 			exportUnit,
@@ -127,11 +136,14 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 					}).format(
 						numeric(
 							BigDecimal.format(
-								BigDecimal.round(
-									BigDecimal.sumAll(lines.flatMap(({ quantity }) => quantity ?? [])),
-									{
-										scale: 3
-									}
+								BigDecimal.scale(
+									BigDecimal.round(
+										BigDecimal.sumAll(lines.flatMap(({ quantity }) => quantity ?? [])),
+										{
+											scale: 3
+										}
+									),
+									3
 								)
 							)
 						)
@@ -187,12 +199,20 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 					useGrouping: false,
 					minimumFractionDigits: 2,
 					maximumFractionDigits: 2
-				}).format(numeric(BigDecimal.format(BigDecimal.round(gross, { scale: 2 })))),
+				}).format(
+					numeric(BigDecimal.format(BigDecimal.scale(BigDecimal.round(gross, { scale: 2 }), 2)))
+				),
 				gross_unit_price_per_tonne: grossPerTonne
 					? new Intl.NumberFormat('en', {
 							minimumFractionDigits: 2,
 							maximumFractionDigits: 2
-						}).format(numeric(BigDecimal.format(BigDecimal.round(grossPerTonne, { scale: 2 }))))
+						}).format(
+							numeric(
+								BigDecimal.format(
+									BigDecimal.scale(BigDecimal.round(grossPerTonne, { scale: 2 }), 2)
+								)
+							)
+						)
 					: '',
 				total_grouped: money.format(numeric(line.total)),
 				net_grouped: money.format(numeric(line.net)),

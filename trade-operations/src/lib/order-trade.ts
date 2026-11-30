@@ -1,4 +1,4 @@
-import type { Row } from '@norbital-ai/bolt';
+import type { Row } from '@norbital-ai/fuselage';
 
 /** Incoterms 2020. Documents print the code in capitals. */
 export const incoterms = [

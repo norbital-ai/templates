@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /**
  * A business partner the group buys from or sells to. The name is kept as the bank writes it on its advice; other spellings
  * seen on advices and old records are its aliases. Which banks accept invoice financing for it is Treasury's call.

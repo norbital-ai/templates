@@ -2,8 +2,8 @@
 	/**
 	 * Project Hub → Programme & Tasks tab (Timeline / Table / Board switcher + WBS cell snippets).
 	 */
-	import type { Row } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Row } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Board, CustomView, Icon, Spinner, Table, enum_text } from '@norbital-ai/ui';
 	import { Bound, Inline, Scroll } from '@norbital-ai/ui/layout';
 	import ProjectTimeline from '../../../lib/ProjectTimeline.svelte';

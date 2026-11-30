@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 /** What Earmark it holds: read an order, its supplier and financing request, earmark it and link the two. */
 export default policy({
 	description: 'Earmark it: earmark a purchase order and link it to the earmark.',

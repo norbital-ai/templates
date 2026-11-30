@@ -1,4 +1,4 @@
-import { model, type CarriedWrites, type EffectCtx } from '@norbital-ai/bolt';
+import { model, type CarriedWrites, type EffectCtx } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import { amendmentsOf, refusing } from '../../payroll_run/service/amendments.js';
 import { COMPANY_DEPTH, COMPANY_FIELDS, companyChange, employerOn } from '../service/company.js';

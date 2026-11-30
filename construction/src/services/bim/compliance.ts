@@ -6,7 +6,7 @@
  * Zero hardcoded regional or statutory rules — every check is authored in `sop_rules`.
  */
 import { Effect, Result } from 'effect';
-import type { AutomationCtx, FileRef } from '@norbital-ai/bolt';
+import type { AutomationCtx, FileRef } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../../lib/ai.js';
 import { MEP_NETWORK_CLASSES } from './config.js';
 import type {

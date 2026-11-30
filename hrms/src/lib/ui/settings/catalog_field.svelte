@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, Field, use_form, type FieldEditor } from '@norbital-ai/ui';
 	import { idOf } from '../../reads.js';
 	import { pageLaws } from '../law.svelte.js';

@@ -1,5 +1,5 @@
-import type { Id } from '@norbital-ai/bolt';
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { Id } from '@norbital-ai/fuselage';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 
 /**
  * A company's stints by their employee number and the person's name, for a list that names a stint: a reference

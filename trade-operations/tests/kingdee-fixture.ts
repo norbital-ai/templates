@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { Id } from '@norbital-ai/bolt';
-import { committed, confirm, PROBE_NET30, type T } from './kit.js';
+import type { Id } from '@norbital-ai/fuselage';
+import { bindKingdeeOwner, committed, confirm, PROBE_NET30, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
 import { Effect } from 'effect';
-import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/bolt/engine';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/fuselage/engine';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { purchaseOrderSql, sourceOrderSql } from '../src/integration/kingdee/submission.js';
 import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
@@ -157,14 +157,13 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 		}
 		return { rows: [{ remote, hash }] };
 	};
-	const configuration = (owner: string, purchases = false) => ({
+	const configuration = (purchases = false) => ({
 		baseCurrency: 'CNY',
 		branchNo: '0',
 		writeAccount: `${identity}/${identity}`,
 		...(purchases ? { purchaseAccount: `${identity}/${identity}` } : {}),
 		billerId: '1',
 		maxWindowMinutes: 15,
-		salespersonBindings: JSON.stringify({ [owner]: { employeeId: '701', departmentId: '601' } }),
 		currencyBindings: JSON.stringify({ CNY: { id: '1', base: true } }),
 		settlementRules: JSON.stringify({
 			'PROBE-NET30': { creditDays: 30, fromMonthEnd: false },
@@ -725,9 +724,10 @@ export const kingdeeDraft = Effect.fnUntraced(function* (
 	const header = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
 		.rows[0];
 	if (!header) throw new Error('The draft was not committed');
+	yield* bindKingdeeOwner(t, header.owner);
 	yield* as.act({
 		'sys_integration.update': [
-			{ target: { id: instance }, set: { configuration: fixture.configuration(header.owner) } }
+			{ target: { id: instance }, set: { configuration: fixture.configuration() } }
 		]
 	});
 	// the draft's own writes reach no ledger
@@ -784,11 +784,12 @@ export const kingdeePurchase = Effect.fnUntraced(function* (
 	const header = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
 		.rows[0];
 	if (!header) throw new Error('The draft was not committed');
+	yield* bindKingdeeOwner(t, header.owner);
 	yield* as.act({
 		'sys_integration.update': [
 			{
 				target: { id: instance },
-				set: { configuration: fixture.configuration(header.owner, true) }
+				set: { configuration: fixture.configuration(true) }
 			}
 		]
 	});

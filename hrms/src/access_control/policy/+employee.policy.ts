@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 import { OWN, OWN_EMPLOYEE, OWN_EMPLOYMENT, ownsEmployments, requestReview } from './grants.js';
 const claimColumns = [
 	'entity_id',

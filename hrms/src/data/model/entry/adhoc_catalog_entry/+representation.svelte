@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { RecordView } from '@norbital-ai/ui';
 	import CatalogEntryShell from '../../../../lib/ui/person/catalog_entry_shell.svelte';
 

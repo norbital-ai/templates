@@ -1,17 +1,17 @@
 import { BigDecimal, DateTime, Option, Schema } from 'effect';
-import type { PlainTime } from '@norbital-ai/bolt';
+import type { PlainTime } from '@norbital-ai/fuselage';
 import * as Predicate from 'effect/Predicate';
 import { isArray } from 'effect/Array';
 
 const PLAIN_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
 
-/** Effect Schema validating an HH:MM[:SS] clock string into Bolt's branded `PlainTime`. */
+/** Effect Schema validating an HH:MM[:SS] clock string into Fuselage's branded `PlainTime`. */
 export const PlainTimeSchema = Schema.declare(
 	(u: unknown): u is PlainTime => typeof u === 'string' && PLAIN_TIME_RE.test(u),
 	{ identifier: 'PlainTime', expected: 'an HH:MM or HH:MM:SS clock time' }
 );
 
-/** Parses a clock string into Bolt's branded `PlainTime`, returning `null` if blank or invalid. */
+/** Parses a clock string into Fuselage's branded `PlainTime`, returning `null` if blank or invalid. */
 export const parsePlainTime = (raw: string | null | undefined): PlainTime | null =>
 	raw == null ? null : Option.getOrNull(Schema.decodeUnknownOption(PlainTimeSchema)(raw.trim()));
 
@@ -67,7 +67,7 @@ export function toDecimal(
 
 /** Exact fixed-scale formatter for an Effect BigDecimal. */
 export function formatBigDecimal(value: BigDecimal.BigDecimal, scale: number): string {
-	const rounded = BigDecimal.round(value, { scale, mode: 'half-even' });
+	const rounded = BigDecimal.scale(BigDecimal.round(value, { scale, mode: 'half-even' }), scale);
 	const raw = BigDecimal.format(rounded);
 	if (scale <= 0) return raw;
 	const dot = raw.indexOf('.');

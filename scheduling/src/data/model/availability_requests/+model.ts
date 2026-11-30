@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { REPEATS } from '../../../lib/matching.js';
 
 /** Address- and recurrence-specific availability quote computed privately for a portal customer. */

@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { formatTrimmed, moneyStr, toDecimal } from '../../../../services/commercial/decimal.js';
 
@@ -23,10 +23,13 @@ function computeAmount(
 ) {
 	const qty = BigDecimal.max(BigDecimal.fromBigInt(0n), toDecimal(qtyLike));
 	const rate = BigDecimal.max(BigDecimal.fromBigInt(0n), toDecimal(rateLike));
-	const amount = BigDecimal.round(BigDecimal.multiply(qty, rate), {
-		scale: 2,
-		mode: 'half-from-zero'
-	});
+	const amount = BigDecimal.scale(
+		BigDecimal.round(BigDecimal.multiply(qty, rate), {
+			scale: 2,
+			mode: 'half-from-zero'
+		}),
+		2
+	);
 	return {
 		qty: formatTrimmed(qty, 3),
 		unit_rate: moneyStr(rate),

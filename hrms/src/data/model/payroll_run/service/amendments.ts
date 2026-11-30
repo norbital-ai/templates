@@ -1,4 +1,4 @@
-import type { CarriedWrites, Id, WriteCtx } from '@norbital-ai/bolt';
+import type { CarriedWrites, Id, WriteCtx } from '@norbital-ai/fuselage';
 import { DateTime, Effect, Predicate } from 'effect';
 import { isJsonObject, Refusal, type JsonObject } from '../../../../lib/foundation.js';
 import { attendanceOf } from './pay_cycle.js';

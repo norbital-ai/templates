@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 import { idOf, idsOf, queryRows, type Reader } from '../../../../../lib/reads.js';
-import { isJsonObject } from '../../../../../lib/foundation.js';
+import { Refusal, isJsonObject } from '../../../../../lib/foundation.js';
 import { PROFILE_FIELDS, employmentOn, partsIn } from '../../../employee_profile/service/person.js';
 import type { PayrollExportRow } from './export_format.js';
 
@@ -49,23 +49,43 @@ export const exportRows = Effect.fn('payroll.exportRows')(function* (
 	const entityName = text(entity?.name);
 	const stints = new Map(partsIn(second).map((parts) => [text(parts.stint.id), parts]));
 
-	return slips.map((slip): PayrollExportRow => {
+	const rows = slips.flatMap((slip): PayrollExportRow[] => {
 		const parts = stints.get(text(slip.employment_id));
 		const contract = parts === undefined ? undefined : employmentOn(parts, closes),
 			bank = contract !== undefined && isJsonObject(contract.bank) ? contract.bank : {};
+		const method = text(
+			contract !== undefined && isJsonObject(contract.terms)
+				? contract.terms.wage_payment_method
+				: undefined
+		);
+		// the bank pays only what is owed by transfer: nothing to pay, or paid in cash, by cheque or digitally, is no line
+		if (amount(slip.net_pay) <= 0 || (method !== '' && method !== 'BANK')) return [];
 		const person = parts?.profile ?? {};
 		const bankAccountName = text(bank.bank_account_name) || text(person.name);
-		return {
-			payroll_run_id: runId,
-			employee_number: text(contract?.employee_number),
-			employee_name: text(person.name),
-			entity_name: entityName,
-			bank_name: text(bank.bank_name),
-			bank_code: text(bank.bank_code),
-			bank_account_number: text(bank.bank_account_number),
-			bank_account_name: bankAccountName,
-			currency,
-			net_pay: amount(slip.net_pay)
-		};
+		return [
+			{
+				payroll_run_id: runId,
+				employee_number: text(contract?.employee_number),
+				employee_name: text(person.name),
+				entity_name: entityName,
+				bank_name: text(bank.bank_name),
+				bank_code: text(bank.bank_code),
+				bank_account_number: text(bank.bank_account_number),
+				bank_account_name: bankAccountName,
+				currency,
+				net_pay: amount(slip.net_pay)
+			}
+		];
 	});
+	// a payee with no account would be a blank line the bank rejects or misroutes: the whole file waits for it
+	const missing = rows
+		.filter((row) => row.bank_code.trim() === '' || row.bank_account_number.trim() === '')
+		.map((row) => row.employee_number || row.employee_name);
+	if (missing.length > 0)
+		return yield* Effect.fail(
+			new Refusal({
+				message: `No bank code or account number for ${missing.join(', ')}. Add it on their profile, or set their wage payment method to cash, cheque or digital.`
+			})
+		);
+	return rows;
 });

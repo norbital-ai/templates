@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import type { ActInput, AutomationCtx, Id, StartInput } from '@norbital-ai/bolt';
+import type { ActInput, AutomationCtx, Id, StartInput } from '@norbital-ai/fuselage';
 import { loadPool } from './dispatch.js';
 import { formatInstant } from './format.js';
 import { BOOKING_AHEAD, normalizeSkill, occurrences, planBooking } from './matching.js';

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
-// `bolt test` brings svelte, `$bolt`, the kit's timeouts and its worker pool; every suite runs under it.
+// `fuselage test` brings svelte, `$fuselage`, the kit's timeouts and its worker pool; every suite runs under it.
 // Human's `exports` list `node` first and no `browser`: the sweep's face-enrolment page takes the browser ESM build by path,
 // not the node one (which needs tfjs-node).
 const human = fileURLToPath(

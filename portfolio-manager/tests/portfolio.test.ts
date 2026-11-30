@@ -1,8 +1,8 @@
 import { Effect, Layer, Predicate, Schema } from 'effect';
-import { JobResult, TestWorkspace, expect, it } from '@norbital-ai/bolt-cli/test';
-import { id_of } from '@norbital-ai/bolt';
-import { Render, WebRead, type Provider } from '@norbital-ai/bolt/engine';
-import { ActRefused } from '@norbital-ai/bolt/errors';
+import { JobResult, TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
+import { id_of } from '@norbital-ai/fuselage';
+import { Render, WebRead, type Provider } from '@norbital-ai/fuselage/engine';
+import { ActRefused } from '@norbital-ai/fuselage/errors';
 
 const root = new URL('..', import.meta.url).pathname;
 

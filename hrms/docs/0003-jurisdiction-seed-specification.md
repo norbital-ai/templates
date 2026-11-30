@@ -4,9 +4,9 @@ Reference: how a jurisdiction's law is authored in the public seed. [The model s
 
 ## 1. Sources and scope
 
-The public seed is `seed/public/jurisdiction/<CODE>/`: the law of nine jurisdictions (CN, ID, JP, MY, PH, SG, TH, TW, VN), each as one `jurisdiction` row and its dated changes. `bolt build` writes it as the release's `base` pack.
+The public seed is `seed/public/jurisdiction/<CODE>/`: the law of nine jurisdictions (CN, ID, JP, MY, PH, SG, TH, TW, VN), each as one `jurisdiction` row and its dated changes. `fuselage build` writes it as the release's `base` pack.
 
-Public law belongs there. People, teams and entity rows are private data, loaded through `seed/+seeder.ts` and `bolt seed`; they never enter a release. Personal records are never copied into the public seed.
+Public law belongs there. People, teams and entity rows are private data, loaded through `seed/+seeder.ts` and `fuselage seed`; they never enter a release. Personal records are never copied into the public seed.
 
 ## 2. Layout
 
@@ -82,7 +82,7 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Legal distinctions and dated exceptions are preserved. Splitting a formula across more fields does not count as simplification.
 - Minification, opaque helpers and copied orchestration are rejected.
 - A rule or effect validates nothing the model's own write boundary already checks (the agreed rate, normal time, category, work region and shift length). Seed JSON holds law, not guards.
-- The statutory parameter declarations are authored in the seed, on each law's first change. After a change to a row param, run `bun run registry:generate` (or update the matching family schema under `src/data/model/jurisdiction/service/params/`): `bolt check` does not regenerate schemas, and `tests/configuration/configuration_ownership.test.ts` fails until they match.
+- The statutory parameter declarations are authored in the seed, on each law's first change. After a change to a row param, run `bun run registry:generate` (or update the matching family schema under `src/data/model/jurisdiction/service/params/`): `fuselage check` does not regenerate schemas, and `tests/configuration/configuration_ownership.test.ts` fails until they match.
 - Run-level `payroll_run` effects (including payslip / wage-slip delivery duties such as `SG/ITEMISED_PAYSLIP` and `ID/PAYSLIP_ISSUE`) raise one entity-level `obligation` per paid payroll run with an O(1) `occurrence_key` lookup (`limit: 1`) rather than looping per payslip against all obligations.
 - A seed edit or audit across the law packs is one agent per jurisdiction, each with the same brief.
 

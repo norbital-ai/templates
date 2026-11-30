@@ -3,7 +3,7 @@
 	 * A pay group: its name and its schedule. The schedule shows the fields its frequency has, and the record's one
 	 * Save stores it as the model holds it.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Editor,
 		Field,

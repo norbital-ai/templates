@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 
 /** Unlocks a month: its report follows live data again until it is locked again. */
 export default automation({

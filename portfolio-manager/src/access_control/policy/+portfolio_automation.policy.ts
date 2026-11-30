@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /**
  * What the daily agent holds: read the book, the settings, the subscribers and the envoy's accounts, write the research

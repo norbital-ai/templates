@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Purchase listing: one row per purchase order line in the period, read left to right as the order,
 	// receipts, purchase invoices, customs/import VAT and supplier payments progressed.
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import {
 		Badge,

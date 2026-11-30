@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'models.holding.label': '持仓',
 	'models.holding.singular': '持仓',

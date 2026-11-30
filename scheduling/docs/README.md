@@ -3,7 +3,7 @@
 ![Service Scheduling application](screenshots/application.webp)
 
 Technical hub for developing, testing, configuring, and operating the `templates/scheduling`
-Norbital Bolt workspace (`norbital-scheduling`).
+Norbital Fuselage workspace (`norbital-scheduling`).
 
 ## Documentation Index
 
@@ -22,16 +22,16 @@ Norbital Bolt workspace (`norbital-scheduling`).
 Run all commands from the template root (`templates/scheduling`):
 
 ```bash
-bun install --frozen-lockfile   # Install pinned Bolt toolchain and workspace dependencies
-bunx bolt check                 # Verify discovery, schema history, physical DDL, policies, and types
-bun run test                    # Execute Vitest + Bolt engine suites (matching, notices, workflow)
-bunx bolt build                 # Generate/verify migrations and build release & seed packs
+bun install --frozen-lockfile   # Install pinned Fuselage toolchain and workspace dependencies
+bunx fuselage check                 # Verify discovery, schema history, physical DDL, policies, and types
+bun run test                    # Execute Vitest + Fuselage engine suites (matching, notices, workflow)
+bunx fuselage build                 # Generate/verify migrations and build release & seed packs
 ```
 
 Additional local development scripts declared in `package.json`:
 
 ```bash
-bun run dev                     # Run Bolt dev watcher (rebuilds .norbital/ on change)
+bun run dev                     # Run Fuselage dev watcher (rebuilds .norbital/ on change)
 bun run format                  # Format source and docs with Prettier
 ```
 
@@ -39,7 +39,7 @@ bun run format                  # Format source and docs with Prettier
 
 - **Declarative schema:** Author fields, relations, unique keys, checks, `no_overlap` constraints,
   and state locks in `src/data/model/**/+model.ts`.
-- **Editable SQL migrations:** `bunx bolt build` generates the next migration under `migrations/`
+- **Editable SQL migrations:** `bunx fuselage build` generates the next migration under `migrations/`
   (currently `0001_initial.sql`) and replays the full history against a
   scratch database. Always commit generated SQL files together with `migrations/snapshot.json`,
   `migrations/migrations.lock.json`, and `migrations/physical.json`. Never commit `.norbital/`.

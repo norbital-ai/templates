@@ -1,4 +1,4 @@
-import type { Id, Row } from '@norbital-ai/bolt';
+import type { Id, Row } from '@norbital-ai/fuselage';
 type ReviewCandidateEvidence = {
 	readonly id: Id<'photo_evidence'>;
 	readonly distance: number;

@@ -1,4 +1,4 @@
-import type { Row } from '@norbital-ai/bolt';
+import type { Row } from '@norbital-ai/fuselage';
 import { DateTime, Duration } from 'effect';
 
 /** Conversation slices retain source records, account ownership and project boundaries. */

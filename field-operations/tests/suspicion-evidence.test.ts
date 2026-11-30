@@ -1,4 +1,4 @@
-import type { Id, Row } from '@norbital-ai/bolt';
+import type { Id, Row } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
 import { reviewCandidatesFrom } from '../src/lib/suspicion-evidence.ts';
 import { fixtureId } from './test-runtime.js';

@@ -1,7 +1,7 @@
 import { Effect, Option, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
-import { JobResult, runAutomation, type TestOptions } from '@norbital-ai/bolt-cli/test';
+import { JobResult, runAutomation, type TestOptions } from '@norbital-ai/fuselage-cli/test';
 import {
 	computeRouteDistanceKm,
 	estimateEtaMinutes,

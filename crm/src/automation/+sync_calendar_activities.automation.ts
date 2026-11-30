@@ -1,4 +1,4 @@
-import { automation, type Row } from '@norbital-ai/bolt';
+import { automation, type Row } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { matchContact } from '../lib/conversations.js';
 import { activityOf, guestsOf } from '../lib/calendar.js';

@@ -1,7 +1,7 @@
 import { printAmounts } from './print-amounts.js';
 import { printDetailFields } from './print-details.js';
 import { Effect, Schema } from 'effect';
-import type { AutomationCtx, Id, ReadAnswer, Row } from '@norbital-ai/bolt';
+import type { AutomationCtx, Id, ReadAnswer, Row } from '@norbital-ai/fuselage';
 import * as Base64 from 'effect/encoding/Base64';
 import { contract, shipmentText, snapshot, type Terms } from './commercial.js';
 import { commercialDocument, escape, paragraphs } from './commercial-document.js';

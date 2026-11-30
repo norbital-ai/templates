@@ -1,4 +1,4 @@
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 import { warehouseWorkbook } from '../../../lib/workbook.js';
 
 export default sync('warehouses', 'sheet', {

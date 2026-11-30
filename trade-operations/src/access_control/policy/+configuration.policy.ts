@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'Commercial rule configuration; no order access.',
 	capabilities: { apps: ['trade_configuration'] },

@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 export default model('activities', {
 	description: 'activities',
 	record_label: 'record.title',

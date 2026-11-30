@@ -1,4 +1,4 @@
-import { integration } from '@norbital-ai/bolt';
+import { integration } from '@norbital-ai/fuselage';
 
 /**
  * A member's own Google Calendar account (one per member: `owner` is whose calendar it is). Its calendars sync into

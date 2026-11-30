@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Receivables aging: what each customer owes on the cutoff, how long past due, and what credit offsets it.
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import {
 		Badge,

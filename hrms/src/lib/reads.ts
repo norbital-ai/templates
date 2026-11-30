@@ -5,7 +5,7 @@ import {
 	type ReadRequest,
 	type ReadRequestBase,
 	type WorkspaceQuery
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { JsonObject } from './contracts.js';
 import { calculated, getErrorMessage, jsonValues, Refusal } from './foundation.js';
 

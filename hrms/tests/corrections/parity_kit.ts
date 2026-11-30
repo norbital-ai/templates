@@ -1,8 +1,8 @@
 // Shared parity test harness: workspace A pays January wrong, corrects at the source and runs February; workspace B
 // keys the right record before January and pays the same months. What A paid in all and its leave ledger must equal B's.
 import assert from 'node:assert/strict';
-import type { Id } from '@norbital-ai/bolt';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import type { Id } from '@norbital-ai/fuselage';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import { verify } from '../integrity_oracle.ts';
 import { idOf } from '../../src/lib/reads.ts';

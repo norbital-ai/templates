@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import {
 	DEFAULT_BIM_CONFIG,
 	DEFAULT_EXCLUDE_IFC_CLASSES,

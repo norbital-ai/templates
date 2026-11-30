@@ -1,5 +1,5 @@
 import { Result } from 'effect';
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import {
 	commissionFault,
 	DEFAULT_COMMISSION_EXPRESSION

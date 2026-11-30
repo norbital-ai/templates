@@ -1,5 +1,5 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
-import type { Id } from '@norbital-ai/bolt';
+import type { PageContext } from '@norbital-ai/fuselage/page';
+import type { Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { FetchHttpClient, HttpClient } from 'effect/http';
 import { documentRead, documentSource, orderDocument } from '../../../lib/order-document.js';

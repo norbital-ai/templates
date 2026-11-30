@@ -1,4 +1,4 @@
-import type { Row } from '@norbital-ai/bolt';
+import type { Row } from '@norbital-ai/fuselage';
 import { decimalText } from './test-runtime.js';
 import { Effect } from 'effect';
 import { expect, it as test } from '@effect/vitest';

@@ -2,7 +2,7 @@
 // profile's `cumulative_service` says so.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import {
 	entitlementOf,

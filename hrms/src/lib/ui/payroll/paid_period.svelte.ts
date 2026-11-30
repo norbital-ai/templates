@@ -1,4 +1,4 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import type { FormProps } from '@norbital-ai/ui';
 
 type FormConfirm = NonNullable<FormProps['confirm']>;

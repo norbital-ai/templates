@@ -1,9 +1,17 @@
-import type { Id, Row, ModelName } from '@norbital-ai/bolt';
-import { type NativeActAnswer, type TestOptions, type TestPorts } from '@norbital-ai/bolt-cli/test';
+import type { Id, Row, ModelName } from '@norbital-ai/fuselage';
+import {
+	type NativeActAnswer,
+	type TestOptions,
+	type TestPorts
+} from '@norbital-ai/fuselage-cli/test';
 import { workspace as acquireWorkspace, fixtureId } from './test-runtime.js';
 import { Context, Effect, Layer, Schema } from 'effect';
-import { DatabaseRequest, type DatabaseResult, type BoltError } from '@norbital-ai/bolt/engine';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import {
+	DatabaseRequest,
+	type DatabaseResult,
+	type FuselageError
+} from '@norbital-ai/fuselage/engine';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 export const CUSTOMER = fixtureId('parties', '019b76dc-51c8-7000-a2d1-819d9cbbbf03');
 export const SUPPLIER = fixtureId('parties', '019b76dc-55b0-7000-843e-8a138a0a4dae');
 export const PRODUCT = fixtureId('products', '019b76dc-5d80-7000-b01f-e12b4af40d08');
@@ -41,7 +49,9 @@ export type Synced =
 	| 'source_purchase_orders';
 export const workspace = Effect.fnUntraced(function* <P extends TestPorts = never>(
 	over: Extract<TestOptions<P>, { artifact?: never }> & {
-		source?: (op: DatabaseRequest) => Effect.Effect<DatabaseResult, FacilityFailure | BoltError>;
+		source?: (
+			op: DatabaseRequest
+		) => Effect.Effect<DatabaseResult, FacilityFailure | FuselageError>;
 	} = {}
 ) {
 	const { source, ...options } = over;
@@ -127,6 +137,32 @@ export const draft = Effect.fnUntraced(function* (
 		})
 	);
 	return { order, line };
+});
+/** Binds a member to a Kingdee employee and department through their profile, once. */
+export const bindKingdeeOwner = Effect.fnUntraced(function* (
+	t: T,
+	user: Id<'sys_user'>,
+	employee = '701',
+	department = '601'
+) {
+	const as = yield* t.as(t.admin);
+	const { user_profiles } = yield* as.query({
+		user_profiles: { where: { user_id: { eq: user } }, fields: ['id'], limit: 1 }
+	});
+	if (user_profiles.rows.length === 0)
+		committed(
+			'user_profiles',
+			yield* as.act({
+				'user_profiles.create': [
+					{
+						user_id: user,
+						name: 'Kingdee owner',
+						kingdee_employee_id: employee,
+						kingdee_department_id: department
+					}
+				]
+			})
+		);
 });
 /** Syncs a saved draft to Kingdee, once: from then on the order and its SO or PO stay in step. */
 export const confirm = Effect.fnUntraced(function* (t: T, order: Id<'orders'>) {

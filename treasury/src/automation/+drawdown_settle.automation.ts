@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { decimal, interest, tenorDays } from '../lib/calculations.js';
 import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js';

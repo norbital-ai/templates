@@ -1,5 +1,5 @@
 import { DateTime, Option } from 'effect';
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 import { normalizeTransponderPayload } from '../../../../lib/geo.js';
 
 /**

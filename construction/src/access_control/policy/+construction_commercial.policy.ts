@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** Commercial & QS authority: contracts, variations, PO/DO/Invoices/Claims, ad-hoc costs, Item Matrix, BIM cost estimation, and comments on tasks. */
 export default policy({

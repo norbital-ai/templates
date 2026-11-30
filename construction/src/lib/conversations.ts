@@ -1,7 +1,7 @@
 import * as Predicate from 'effect/Predicate';
 import { isArray } from 'effect/Array';
 import { Schema } from 'effect';
-import { id_of } from '@norbital-ai/bolt';
+import { id_of } from '@norbital-ai/fuselage';
 
 /** A message's `conversation` is its conversation's key held as text (no ref): the id a `sys_conversation` read filters by. */
 export const conversationId = Schema.decodeUnknownSync(id_of('sys_conversation'));

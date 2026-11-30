@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { run } from '@norbital-ai/ui/effect';
 	import { selectOrderProduct } from '../../../../lib/ui/order-product-defaults.js';
 	import {

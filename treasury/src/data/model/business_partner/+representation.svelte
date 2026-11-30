@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { RecordShell, type RecordSection, type RecordView } from '@norbital-ai/ui';
 	let { view, ctx }: { view: RecordView<'business_partner'>; ctx: PageContext } = $props();
 	const t = ctx.t;

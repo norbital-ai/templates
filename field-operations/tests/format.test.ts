@@ -1,6 +1,6 @@
 import { expect, it } from '@effect/vitest';
 import { Schema } from 'effect';
-import { input_schema } from '@norbital-ai/bolt';
+import { input_schema } from '@norbital-ai/fuselage';
 import { senderName } from '../src/lib/dispatch.js';
 it.each([
 	[null, null],

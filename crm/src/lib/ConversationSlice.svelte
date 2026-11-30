@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		Field,
@@ -11,7 +11,7 @@
 		open_record
 	} from '@norbital-ai/ui';
 	import { Inline } from '@norbital-ai/ui/layout';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { Id } from '@norbital-ai/fuselage';
 	import type { TimelineItem } from './activity-timeline.js';
 	let { ctx, messages }: { ctx: PageContext; messages: readonly TimelineItem[] } = $props();
 	let visible = $state(20);

@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import type { ActInput, Callable } from '@norbital-ai/bolt';
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { ActInput, Callable } from '@norbital-ai/fuselage';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { notify_outcome } from '@norbital-ai/ui';
 import { lawsOf } from '../../../data/model/jurisdiction/service/law.js';
 import { jsonObject } from '../../foundation.js';

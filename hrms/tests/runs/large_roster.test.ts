@@ -1,8 +1,8 @@
 // A month of rosters for a whole workforce: the run seals more roster days than a database list holds in one read
-// (Bolt caps an `in` list at 1,000 values), and it still runs, linking every day it priced.
+// (Fuselage caps an `in` list at 1,000 values), and it still runs, linking every day it priced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { ENTITY, WORK, pack, storedQuery, uuid, workspace, packTerms } from '../kit.ts';
 

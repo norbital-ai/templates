@@ -5,7 +5,7 @@
 	 * pays. The footer starts what happens to a line next, each in its own sheet with one Save: allocate an earmark,
 	 * record the drawdown advice, settle, pay cash or convert a bill, or cancel an earmark.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Button,

@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { idsOf, queryRows } from '../lib/reads.js';
 import { applyRegisteredEffects } from '../data/model/jurisdiction/service/registrations.js';
 

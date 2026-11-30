@@ -1,6 +1,6 @@
 # Field Operations — System Architecture & Inner Mechanisms
 
-Technical architecture reference for the `field-operations` (`norbital-field-operations`) Bolt
+Technical architecture reference for the `field-operations` (`norbital-field-operations`) Fuselage
 workspace. Every model, constraint, write callback, automation, formula, threshold, and policy
 rule below is derived directly from `src/` and `migrations/physical.json`.
 
@@ -11,7 +11,7 @@ Workspace defaults (`src/+workspace.ts`):
 - **Applications:** `field_ops_controller` (Dispatch), `field_ops_contractor` (Contractor Workspace)
 - **Models:** 6 domain models in a single `sites`-rooted ownership hierarchy + 1 custom field (`photo_source`)
 - **Automations:** 5 system-identity automations (0 cron declarations; event-effect, manual, and retry-scheduled)
-- **Integrations:** none declared in source; WhatsApp uses Bolt's built-in `whatsapp` channel paired to a runtime `sys_envoy` row holding `field_ops_whatsapp`
+- **Integrations:** none declared in source; WhatsApp uses Fuselage's built-in `whatsapp` channel paired to a runtime `sys_envoy` row holding `field_ops_whatsapp`
 
 ---
 
@@ -37,10 +37,10 @@ Workspace defaults (`src/+workspace.ts`):
 | - communication_logs (read-only) | suspicion_reviews (EvidenceBasis)                        |
 | - suspicious_activity_logs: EvidenceBasis + Resolve Sheet (suspicious_activity_logs_resolve)|
 +----------------------------------------------+----------------------------------------------+
-                                               | PageBolt queries, ctx.act, ctx.run
+                                               | PageFuselage queries, ctx.act, ctx.run
                                                v
 +---------------------------------------------------------------------------------------------+
-|                            BOLT ENGINE & POLICY GATE (@norbital-ai/bolt)                    |
+|                            FUSELAGE ENGINE & POLICY GATE (@norbital-ai/fuselage)                    |
 |                                                                                             |
 |  1. Rate Limiter (+workspace.ts limits: act / read / agent / envoys.receive)                |
 |  2. Policy Gate: selects output (default | contractor), injects row WHERE predicates,       |
@@ -58,7 +58,7 @@ Workspace defaults (`src/+workspace.ts`):
 |  - HNSW vector(1536) cosine (job semantic) |  |  - ctx.files.put    (handover artifacts)    |
 |  - GiST point              (sites, jobs)   |  |  - ctx.convert.ingest (CSV / XLS / XLSX)    |
 |  - GIN tsvector + text[]   (search, flags) |  |  - ctx.ai.embed     (scene=256, default)    |
-|  - Immutable bolt_history + optimistic     |  |  - ctx.ai.sys_2.infer (multimodal 'default')|
+|  - Immutable fus_history + optimistic     |  |  - ctx.ai.sys_2.infer (multimodal 'default')|
 |    revision checks                         |  |  - ctx.schedule / ctx.notify                |
 +--------------------------------------------+  +---------------------------------------------+
 ```
@@ -99,7 +99,7 @@ Source folders under `src/data/model/` mirror logical ownership (`sites/job_assi
 |     client_name : text?              |             |
 |     house_type : enum?               |             |
 |     floor_area_sqm : decimal(2)?     |             |
-| GIN bolt_search (name,addr,unit,     |             |
+| GIN fus_search (name,addr,unit,     |             |
 |     site_code,client_name)           |             |
 +------------------+-------------------+             |
                    | 1                               |
@@ -122,7 +122,7 @@ Source folders under `src/data/model/` mirror logical ownership (`sites/job_assi
 |     amount_charged : money?          |             |
 | GiST location : point? + addr : text?|             |
 | IDX suspicion_checked_at : ts?(hid)  |             |
-| HNSW bolt_embedding : vec(1536,cos)  |             |
+| HNSW fus_embedding : vec(1536,cos)  |             |
 +---+---------------+--------------+---+             |
     | 1             | 1            | 1               |
     | RESTRICT      | RESTRICT     | RESTRICT        |
@@ -180,7 +180,7 @@ Tagged union discriminated by `kind`:
 
 ## 3. Site Identity, Contractor Linking & Job Lifecycle
 
-`sites` and `job_assignments` do not use Bolt `state` lock machines; instead, they enforce strict invariants through synchronous `transform` callbacks and post-commit `effect` hooks.
+`sites` and `job_assignments` do not use Fuselage `state` lock machines; instead, they enforce strict invariants through synchronous `transform` callbacks and post-commit `effect` hooks.
 
 ### 3.1 Site Normalization & Duplicate Prevention (`sites/+model.ts`, `src/lib/site-key.ts`)
 

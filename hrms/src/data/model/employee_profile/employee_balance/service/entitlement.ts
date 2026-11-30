@@ -73,9 +73,12 @@ const prorated = (lookup: JsonObject, person: LeavePerson, days: number) => {
 	const hours = Number(person.terms?.normal_hours_per_week ?? 0);
 	return lookup.part_time_pro_rata === true && person.partTime && hours > 0
 		? BigDecimal.toNumberUnsafe(
-				BigDecimal.round(
-					BigDecimal.fromNumberUnsafe((days * hours) / Number(lookup.full_time_weekly_hours)),
-					{ scale: 2, mode: 'half-ceil' }
+				BigDecimal.scale(
+					BigDecimal.round(
+						BigDecimal.fromNumberUnsafe((days * hours) / Number(lookup.full_time_weekly_hours)),
+						{ scale: 2, mode: 'half-ceil' }
+					),
+					2
 				)
 			)
 		: days;

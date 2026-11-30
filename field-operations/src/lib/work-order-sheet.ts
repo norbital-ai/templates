@@ -1,5 +1,5 @@
 import { DateTime, Effect, Schema, SchemaIssue } from 'effect';
-import { input_schema, type Json } from '@norbital-ai/bolt';
+import { input_schema, type Json } from '@norbital-ai/fuselage';
 
 const text = Schema.optionalKey(Schema.String);
 const decimal = Schema.optionalKey(Schema.FiniteFromString);

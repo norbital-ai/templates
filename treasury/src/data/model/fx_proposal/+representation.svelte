@@ -5,7 +5,7 @@
 	 * knock-out, the target or a payment is, the bad case, and every open fixing at spot ±2/4/6%. Open an alternative
 	 * to weigh it alone or mark it traded.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		RecordShell,

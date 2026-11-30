@@ -1,4 +1,10 @@
-import { automation, new_id, type ActInput, type AutomationCtx, type Id } from '@norbital-ai/bolt';
+import {
+	automation,
+	new_id,
+	type ActInput,
+	type AutomationCtx,
+	type Id
+} from '@norbital-ai/fuselage';
 import { CHARGES_INPUT, replaceStage } from '../lib/charges.js';
 import { CONVERTIBLE, PRODUCT_CODES } from '../lib/products.js';
 

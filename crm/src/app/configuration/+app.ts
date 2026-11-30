@@ -1,4 +1,4 @@
-import { app } from '@norbital-ai/bolt';
+import { app } from '@norbital-ai/fuselage';
 export default app({
 	banner: 'app-media/configuration.webp',
 	title: 'app.configuration.title',

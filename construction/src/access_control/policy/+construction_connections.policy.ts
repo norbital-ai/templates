@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** Personal WhatsApp & email connection management and Configuration app access. */
 export default policy({

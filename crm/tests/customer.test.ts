@@ -1,6 +1,6 @@
 import { workspace, recordAt, recordOf, pageOf, targetOf } from './workspace.js';
 import { Effect } from 'effect';
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 /** Customer activity, issues and files follow their project's customer through every write. */
 import { expect, it } from '@effect/vitest';
 it.live('activities infers its customer and follows project changes', () =>

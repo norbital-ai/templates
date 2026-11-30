@@ -44,7 +44,7 @@
 	 * A jurisdiction's global lookup: its single values by what they govern, an expression as code, then each table in its
 	 * own collapsed section.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { CodeEditor, Section, StructuredData, type FieldEditor } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** Deletes the record a screen shows, after asking, and leaves the screen. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, confirm_action } from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';

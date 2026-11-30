@@ -1,6 +1,6 @@
 import { fromSource } from '../../../../integration/kingdee/polling.js';
 import { readTransactions } from '../../../../integration/kingdee/order-source.js';
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 
 export default sync('transactions', 'kingdee', {
 	with: 'kingdee',

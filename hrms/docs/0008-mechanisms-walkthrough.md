@@ -191,7 +191,7 @@ The salary listing is one main sheet per run, plus a shared **Line details** she
 - **Who.** Position, department, employee code, name, ID number, date joined, last day. Frozen through the name.
 - **Catalogue columns.** One column per catalogue item and party, ordered by saved subtotal, then catalogue identity. Amounts do not change the column order. What adds is positive; what takes off is negative. Earlier-period corrections add to the same catalogue column. Employer refunds stay negative, separate from employee deductions. A subtotal with lines may close its coloured band, labelled **PERIOD ONLY**: it is the saved checkpoint for that run's own period, while catalogue columns also include carried differences. Unused internal checkpoints are omitted.
 - **GROSS PAY** stands before the first band that holds a statutory deduction.
-- **TAX WITHHELD** comes right after the band that holds calculated tax, or before net pay if there is no calculated-tax line. It counts every tax the payslip withholds: the tax scheme and any instalment the authority directs (Malaysia's PCB and CP38).
+- **TOTAL TAX WITHHELD** comes right after the band that holds calculated tax, or before net pay if there is no calculated-tax line. It counts every tax the payslip withholds: the tax scheme and any instalment the authority directs (Malaysia's PCB and CP38).
 - **NET PAY**, then the **employer's portion**, one column per scheme.
 - **COST TO COMPANY** = saved net pay + saved employee statutory contributions + saved tax withheld + saved employer cost. This is the listing's cash-outlay summary; it does not reprice catalogue items.
 - A `TOTAL` row sums each column.

@@ -4,7 +4,7 @@
  * (https://docs.apollo.io/reference). Browser-safe: the sequence preview renders with the same helpers.
  */
 import { Effect, Option, Schema } from 'effect';
-import { instance_id, type AutomationCtx } from '@norbital-ai/bolt';
+import { instance_id, type AutomationCtx } from '@norbital-ai/fuselage';
 import { render, type Values } from './documents.js';
 
 /** A sequence's steps: days after enrolment, the channel, and the text with its variables. */

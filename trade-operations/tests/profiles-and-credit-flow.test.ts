@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
-import type { DatabaseRequest } from '@norbital-ai/bolt/engine';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
-import type { NativeActAnswer } from '@norbital-ai/bolt-cli/test';
+import type { DatabaseRequest } from '@norbital-ai/fuselage/engine';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
+import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
 import { evaluateSalesLineFloor } from '../src/lib/commercial.js';
 import { planCreditFormula } from '../src/lib/credit-release.js';
 import { kingdeeCreditPolicy } from '../src/integration/kingdee/configuration.js';
@@ -20,7 +20,15 @@ import {
 	testDirectApproveOrder,
 	testDirectApproveOrderSql
 } from '../src/integration/kingdee/submission.js';
-import { committed, confirm, CUSTOMER, PROBE_NET30, SUPPLIER, workspace } from './kit.js';
+import {
+	bindKingdeeOwner,
+	committed,
+	confirm,
+	CUSTOMER,
+	PROBE_NET30,
+	SUPPLIER,
+	workspace
+} from './kit.js';
 import { kingdeeFixture } from './kingdee-fixture.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 
@@ -52,7 +60,7 @@ it('planCreditFormula accepts real KIS 当前单据金额合计 and rejects dupl
 });
 
 it.effect(
-	'submitOrder supports profile owner_binding without salespersonBindings and opt-in direct approval',
+	'submitOrder writes the profile owner_binding employee, department and biller, with opt-in direct approval',
 	() =>
 		Effect.gen(function* () {
 			const account = '11111111-1111-4111-8111-111111111111/11111111-1111-4111-8111-111111111111';
@@ -90,7 +98,6 @@ it.effect(
 				key: 'key-profile',
 				reference: 'SO-PROF-1',
 				direction: 'sales' as const,
-				owner_id: 'member-profile',
 				owner_binding: { employeeId: '711', departmentId: '611', billerId: '42' },
 				ordered_on: '2026-10-26',
 				currency: 'CNY',
@@ -243,14 +250,10 @@ it.live(
 			// Manager sees all profiles
 			expect((yield* asManager.query({ user_profiles: {} })).user_profiles.rows).toHaveLength(1);
 
-			// Configure Kingdee WITHOUT salespersonBindings — order push resolves from user_profiles!
-			const cfg = fixture.configuration('unused-owner');
+			// order push resolves the owner from user_profiles
 			yield* admin.act({
 				'sys_integration.update': [
-					{
-						target: { id: instance },
-						set: { configuration: { ...cfg, salespersonBindings: '' } }
-					}
+					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
 				]
 			});
 			yield* t.pull('parties');
@@ -301,7 +304,7 @@ it.live(
 			const sub = [...fixture.submissions.values()][0];
 			expect(sub?.header).toMatchObject({ FEmpID: '701', FDeptID: '601', FBillerID: '1' });
 
-			// Reading Kingdee orders back with empty-string salespersonBindings must succeed via user_profiles
+			// reading Kingdee orders back resolves the owner via user_profiles
 			yield* t.pull('orders');
 		})
 );
@@ -359,7 +362,7 @@ it.live(
 			const asFinance = yield* t.as(finance);
 			const admin = yield* t.as(t.admin);
 			const instance = fixtureId('sys_integration', 'kingdee');
-			const cfg = fixture.configuration(manager.id);
+			const cfg = fixture.configuration();
 			yield* admin.act({
 				'sys_integration.update': [
 					{
@@ -583,8 +586,9 @@ it.live(
 			const admin = yield* t.as(t.admin);
 			const seller = t.member(['manager'], { teams: ['commercial_managers'] });
 			const sellerAs = yield* t.as(seller);
+			yield* bindKingdeeOwner(t, fixtureId('sys_user', seller.id));
 			const instance = fixtureId('sys_integration', 'kingdee');
-			const cfg = fixture.configuration(seller.id);
+			const cfg = fixture.configuration();
 			yield* admin.act({
 				'sys_integration.update': [
 					{
@@ -893,7 +897,7 @@ it.live(
 			const financeAs = yield* t.as(finance);
 			const managerAs = yield* t.as(manager);
 			const instance = fixtureId('sys_integration', 'kingdee');
-			const cfg = fixture.configuration(manager.id);
+			const cfg = fixture.configuration();
 			yield* admin.act({
 				'sys_integration.update': [
 					{

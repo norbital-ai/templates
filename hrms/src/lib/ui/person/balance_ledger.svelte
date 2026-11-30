@@ -3,8 +3,8 @@
 	 * Every ledger row that moved a person's balance, newest first; each opens its own record. New is HR's manual
 	 * adjustment, the one write HR makes here.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { Table } from '@norbital-ai/ui';
 
 	let {

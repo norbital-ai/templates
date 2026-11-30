@@ -3,7 +3,8 @@ import { BigDecimal } from 'effect';
 type D = BigDecimal.BigDecimal;
 const ZERO = BigDecimal.fromBigInt(0n);
 const HUNDRED = BigDecimal.fromBigInt(100n);
-const two = (value: D) => BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' });
+const two = (value: D) =>
+	BigDecimal.scale(BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' }), 2);
 const decimal = (value: string) => BigDecimal.fromStringUnsafe(value);
 
 /**

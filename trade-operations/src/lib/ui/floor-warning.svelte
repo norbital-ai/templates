@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { format, type FormState } from '@norbital-ai/ui';
 	import { BigDecimal, Option } from 'effect';
 	import {
@@ -101,7 +101,7 @@
 		{basis.unit} · {basis.currency}
 		{format(
 			{ kind: 'decimal', scale: 4 },
-			BigDecimal.format(BigDecimal.round(fifo.unit_cost, { scale: 4 })),
+			BigDecimal.format(BigDecimal.scale(BigDecimal.round(fifo.unit_cost, { scale: 4 }), 4)),
 			{ locale: ctx.locale }
 		)} / {basis.unit}
 		{#if BigDecimal.isLessThan(floorNetPrice(basis), fifo.unit_cost)}

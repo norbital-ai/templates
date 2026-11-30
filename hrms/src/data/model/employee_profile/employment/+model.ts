@@ -5,7 +5,7 @@ import {
 	type EffectCtx,
 	type Id,
 	type WriteCtx
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { amendmentsFor, refusing, type Touched } from '../../payroll_run/service/amendments.js';
 import { reachOf } from '../../../../lib/dated.js';

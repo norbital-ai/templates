@@ -2,7 +2,7 @@
 // a contract schedules may not run longer than that contract's ordinary day. The figures are synthetic.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { ENTITY, pack, refusal, storedQuery, uuid, workspace, packTerms } from '../kit.ts';

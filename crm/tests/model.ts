@@ -1,5 +1,5 @@
 /** Native AI ports keep scripted answers and capture the actual prompts/decision requests. */
-import { Ai, DecisionResult, Port, type Json } from '@norbital-ai/bolt/engine';
+import { Ai, DecisionResult, Port, type Json } from '@norbital-ai/fuselage/engine';
 import { Effect, Layer, Predicate, Schema, Stream } from 'effect';
 
 type AiEvent = Stream.Success<ReturnType<Ai['Service']['infer']>>;

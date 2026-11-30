@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { bookService } from '../lib/booking.js';
 import { REPEATS } from '../lib/matching.js';
 

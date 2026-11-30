@@ -1,4 +1,4 @@
-import type { CarriedWrites, EffectCtx } from '@norbital-ai/bolt';
+import type { CarriedWrites, EffectCtx } from '@norbital-ai/fuselage';
 import { DateTime, Effect, Schema } from 'effect';
 import { amendmentsOf } from '../../payroll_run/service/amendments.js';
 import { reachOf, type Change } from '../../../../lib/dated.js';

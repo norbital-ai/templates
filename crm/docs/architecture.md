@@ -21,7 +21,7 @@ Technical deep-dive into the CRM workspace (`src/+workspace.ts`: `tz: 'Asia/Sing
 The workspace splits work cleanly across three runtime planes:
 
 - **Browser Plane (Svelte 5 Pages, Record Hubs & Local Media/ML):** Renders two apps (`crm` and `configuration`), manages crash-safe audio capture via `MediaRecorder` + IndexedDB (`norbital_hq_recordings`), executes biometric speaker embedding locally via `onnxruntime-web/wasm` + pinned Hugging Face CAM++ weights (never shipping large weights in the release or sending raw voiceprints to third-party servers), and renders live A4 document previews (`DocumentPaper` + `ctx.preview_pdf`).
-- **Workspace Server Plane (21 Models, 21 Automations, 2 Syncs):** Owns database integrity, transforms, post-commit effects, deduplication keys, state transitions, optimistic revision locks, and background pipelines running on the Bolt engine (PGlite locally/tests, per-tenant PostgreSQL in production).
+- **Workspace Server Plane (21 Models, 21 Automations, 2 Syncs):** Owns database integrity, transforms, post-commit effects, deduplication keys, state transitions, optimistic revision locks, and background pipelines running on the Fuselage engine (PGlite locally/tests, per-tenant PostgreSQL in production).
 - **Host Facilities & External Providers:** Supplies sealed integration credentials, AI inference (`ctx.ai.sys_1.decide`, `ctx.ai.sys_2.infer`, `ctx.ai.sys_2.task`), web fetch/search (`ctx.web.read`, `web_search`), media & spreadsheet ingest + Pandoc/Typst PDF conversion (`ctx.convert.ingest`, `ctx.convert.document`), and messaging/notification delivery (`ctx.send`, `ctx.notify`).
 
 ```text
@@ -32,7 +32,7 @@ The workspace splits work cleanly across three runtime planes:
 |  - dashboard   (CalendarSchedule KPIs+Cal)   |  - products    (products + offering_set.)   |
 |  - companies   (Table, Import, Cohorts,      |  - templates   (template_docs + signatory)  |
 |                 Filing logs, DocPreview)     |  - sequences   (sequences + outreach_set.)  |
-|  - tasks       (Open tasks/follow-ups queue) |  (Connections & classifier live in Bolt's   |
+|  - tasks       (Open tasks/follow-ups queue) |  (Connections & classifier live in Fuselage's   |
 |                                              |   native /connections & Settings views)     |
 |  - companies   (Details, Contacts, Research, +---------------------------------------------+
 |                 Profile, ActivityTimeline)   |  Browser-Local Engines (no server bloat)    |
@@ -42,10 +42,10 @@ The workspace splits work cleanly across three runtime planes:
 |                 Minutes, Action items)       |    CAM++ ONNX (Hugging Face pinned commit)  |
 |  - cohorts / contacts / template_docs / seq  |  - DocumentPaper A4 CSS + ctx.preview_pdf   |
 +==============================+===============================+=============================+
-                               |  PageBolt queries / ctx.act / ctx.run / ctx.upload
+                               |  PageFuselage queries / ctx.act / ctx.run / ctx.upload
                                v
 +============================================================================================+
-|                       BOLT WORKSPACE RUNTIME (Asia/Singapore, en/zh)                       |
+|                       FUSELAGE WORKSPACE RUNTIME (Asia/Singapore, en/zh)                       |
 +============================================================================================+
 |  21 Models + Transforms + Post-Commit Effects  |  21 Automations (3 cron + 18 event/call)  |
 |  - Dedupe keys (company_key, domain, uen_key,  |  - Intake: sync_messages (sys_msg create),|
@@ -267,7 +267,7 @@ Message ingestion separates **mirroring** (`sync_messages`, event-driven on `sys
 
 ```text
   Personal (email, whatsapp) & Workspace (email, whatsapp, telegram, slack, discord)
-  Configured in Bolt /connections & Settings -> Integrations -> Connections
+  Configured in Fuselage /connections & Settings -> Integrations -> Connections
                                          |
                                          v
   +-----------------------------------------------------------------------------------+
@@ -291,7 +291,7 @@ Message ingestion separates **mirroring** (`sync_messages`, event-driven on `sys
   |      - If empty text + audio attachment (voice note):                             |
   |          create activity (transcription='none', no classification yet)            |
   |          -> ctx.convert.ingest(note, { diarize: false })                          |
-  |          -> update detail=transcript, segments, classification='pending'          |
+  |          -> update detail=transcript, classification='pending'                    |
   |      - Else: create activity (classification='pending'), skipRacedWrite()         |
   | 4. Schedule classify_messages immediately; self-requeue if batch full             |
   +--------------------------------------+--------------------------------------------+
@@ -483,7 +483,7 @@ Audio capture, server transcription, local biometric voice matching, and minutes
 
   STAGE 4: MEETING MINUTES & ACTION ITEMS (`+meeting_notes.automation.ts`)
   ======================================================================================
-  Combines legacy `activities.segments` + all `meeting_recordings` segments (ordered by
+  Combines all `meeting_recordings` segments (ordered by
   created_at), substituting resolved speaker names (`contact.full_name ?? name ?? label`),
   merges consecutive same-speaker turns (`transcriptPrompt`, capped to 48,000 chars):
     -> ctx.ai.sys_2.infer -> { summary, decisions[], actions[{title, owner?, due_in_days?}] }

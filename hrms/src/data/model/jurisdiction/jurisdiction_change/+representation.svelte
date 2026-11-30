@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** One dated change to a law: its date and what it changes. Here it is edited, moved to another date or deleted. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		confirm_action,

@@ -1,12 +1,11 @@
 <script lang="ts">
 	/** An activity: what happened, when and with whom stay open; an attached recording folds away. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { RecordSection, RecordView } from '@norbital-ai/ui';
 	import ActivityCreate from '../../../../../lib/ActivityCreate.svelte';
 	import MeetingActivity from '../../../../../lib/MeetingActivity.svelte';
 	import { EmptyState, ReadonlyMarkdown, RecordShell } from '@norbital-ai/ui';
 	import { Scroll } from '@norbital-ai/ui/layout';
-	import { transcriptMarkdown } from '../../../../../lib/ai.js';
 
 	let { view, ctx }: { view: RecordView<'activities'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -57,9 +56,7 @@
 {#snippet transcript()}
 	<Scroll name={t('meetings.transcript')} size="fill" inset>
 		{#if record?.transcription === 'done'}
-			<ReadonlyMarkdown value={transcriptMarkdown(record.segments ?? [], {})} />
-		{:else if record?.transcription === 'pending'}
-			<EmptyState variant="inset" title={t('meetings.transcribing')} />
+			<ReadonlyMarkdown value={record.detail ?? ''} />
 		{:else if record?.transcription === 'failed' || record?.transcription === 'unavailable'}
 			<EmptyState
 				variant="inset"

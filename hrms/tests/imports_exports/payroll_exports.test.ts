@@ -4,7 +4,7 @@
 // figure the payslip's own.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import {
 	metroBank,
@@ -155,8 +155,8 @@ describe('the salary listing', () => {
 			assert.ok(employee.includes('SOCSO') && employee.includes('EIS'));
 			assert.ok(cell(at('EPF')) < 0);
 			assert.ok(taxed, 'the fixture pays tax');
-			assert.ok(at('PCB') > 0 && at('PCB') < at('TAX WITHHELD'));
-			assert.equal(groupOf(at('TAX WITHHELD')), groupOf(at('PCB')));
+			assert.ok(at('PCB') > 0 && at('PCB') < at('TOTAL TAX WITHHELD'));
+			assert.equal(groupOf(at('TOTAL TAX WITHHELD')), groupOf(at('PCB')));
 			const employer = headers
 				.map((header, index) => [header, index + 1] as const)
 				.filter(([, column]) => groupOf(column) === "EMPLOYER'S PORTION");
@@ -183,7 +183,7 @@ describe('the salary listing', () => {
 				(
 					Number(decimalNumber(slip.net_pay)) +
 					contributions +
-					cell(at('TAX WITHHELD')) +
+					cell(at('TOTAL TAX WITHHELD')) +
 					employer.reduce((total, [, column]) => total + cell(column), 0)
 				).toFixed(2)
 			);
@@ -279,5 +279,53 @@ describe('a run’s payments, as the bank files and the listing rows read them',
 					/Export value '12345' exceeds its 4-character field/
 				);
 			}).pipe(Effect.provide(workspace({ seed: paid, now: '2026-03-05T02:00:00.000Z' })))
+	);
+	// the run pays the person; how the money reaches them decides whether the bank file holds them
+	const runRows = Effect.gen(function* () {
+		const t = yield* TestWorkspace;
+		yield* (yield* t.as(t.admin)).act({
+			'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
+		});
+		const { payroll_run } = yield* storedQuery(t, { payroll_run: { limit: 1 } });
+		const [run] = payroll_run.rows;
+		assert.ok(run !== undefined);
+		return exportRows(storedReader(t), run.id);
+	});
+	it.live('a person paid in cash is no line of the bank file', () =>
+		Effect.gen(function* () {
+			assert.deepEqual(yield* yield* runRows, []);
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: pack(
+						'MY',
+						'Asia/Kuala_Lumpur',
+						{ ...terms, wage_payment_method: 'CASH' },
+						{},
+						[],
+						[]
+					),
+					now: '2026-03-05T02:00:00.000Z'
+				})
+			)
+		)
+	);
+	it.live('a person paid by bank with no account refuses the file, naming them', () =>
+		Effect.gen(function* () {
+			const refusal = yield* Effect.flip(yield* runRows);
+			assert.match(refusal.message, /No bank code or account number for W1\./);
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: {
+						...paid,
+						employee_profile: (paid.employee_profile ?? []).map(
+							({ bank: _, ...profile }) => profile
+						)
+					},
+					now: '2026-03-05T02:00:00.000Z'
+				})
+			)
+		)
 	);
 });

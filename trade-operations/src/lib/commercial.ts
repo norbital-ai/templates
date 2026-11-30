@@ -1,6 +1,6 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
 import * as Hex from 'effect/encoding/Hex';
-import type { Row } from '@norbital-ai/bolt';
+import type { Row } from '@norbital-ai/fuselage';
 
 /** Decimal text as the numeric literal `Intl.NumberFormat` formats at full precision; anything else throws. */
 export const numeric = Schema.decodeUnknownSync(Schema.TemplateLiteral([Schema.Number]));
@@ -19,37 +19,52 @@ export function price(
 			currency: document.currency
 		}).resolvedOptions().maximumFractionDigits ?? 2;
 	const hundred = BigDecimal.fromBigInt(100n);
-	const base = BigDecimal.round(
-		BigDecimal.divideUnsafe(
-			BigDecimal.multiply(
+	const base = BigDecimal.scale(
+		BigDecimal.round(
+			BigDecimal.divideUnsafe(
 				BigDecimal.multiply(
-					BigDecimal.fromStringUnsafe(line.quantity),
-					BigDecimal.fromStringUnsafe(line.unit_price)
+					BigDecimal.multiply(
+						BigDecimal.fromStringUnsafe(line.quantity),
+						BigDecimal.fromStringUnsafe(line.unit_price)
+					),
+					BigDecimal.subtract(hundred, BigDecimal.fromStringUnsafe(line.discount_pct))
 				),
-				BigDecimal.subtract(hundred, BigDecimal.fromStringUnsafe(line.discount_pct))
+				hundred
 			),
-			hundred
+			{ scale: 12 }
 		),
-		{ scale: 12 }
+		12
 	);
 	const factor = BigDecimal.sum(
 		BigDecimal.fromBigInt(1n),
-		BigDecimal.round(BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(line.tax_rate), hundred), {
-			scale: 6
-		})
+		BigDecimal.scale(
+			BigDecimal.round(
+				BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(line.tax_rate), hundred),
+				{
+					scale: 6
+				}
+			),
+			6
+		)
 	);
-	const gross = BigDecimal.round(base, { scale: digits });
+	const gross = BigDecimal.scale(BigDecimal.round(base, { scale: digits }), digits);
 	const net = document.tax_inclusive
-		? BigDecimal.round(BigDecimal.divideUnsafe(gross, factor), { scale: digits })
+		? BigDecimal.scale(
+				BigDecimal.round(BigDecimal.divideUnsafe(gross, factor), { scale: digits }),
+				digits
+			)
 		: gross;
 	const tax = document.tax_inclusive
 		? BigDecimal.subtract(gross, net)
-		: BigDecimal.round(
-				BigDecimal.divideUnsafe(
-					BigDecimal.multiply(net, BigDecimal.fromStringUnsafe(line.tax_rate)),
-					hundred
+		: BigDecimal.scale(
+				BigDecimal.round(
+					BigDecimal.divideUnsafe(
+						BigDecimal.multiply(net, BigDecimal.fromStringUnsafe(line.tax_rate)),
+						hundred
+					),
+					{ scale: digits }
 				),
-				{ scale: digits }
+				digits
 			);
 	return { currency: document.currency, net, tax, total: BigDecimal.sum(net, tax) };
 }
@@ -228,7 +243,7 @@ export function floorNetInUnit(
 	if (ratio === null) return null;
 	if (BigDecimal.equals(ratio, BigDecimal.fromBigInt(1n))) return floor.floor_net;
 	const converted = BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(floor.floor_net), ratio);
-	return BigDecimal.format(BigDecimal.round(converted, { scale: 8 }));
+	return BigDecimal.format(BigDecimal.scale(BigDecimal.round(converted, { scale: 8 }), 8));
 }
 
 type Floor = Pick<
@@ -289,7 +304,10 @@ export function quoteBelowFloor(
 		BigDecimal.subtract(hundred, discountPct.value)
 	);
 	const net = BigDecimal.divideUnsafe(charged, divisor);
-	return BigDecimal.isLessThan(BigDecimal.round(net, { scale: floor.value.scale }), floor.value);
+	return BigDecimal.isLessThan(
+		BigDecimal.scale(BigDecimal.round(net, { scale: floor.value.scale }), floor.value.scale),
+		floor.value
+	);
 }
 
 export type SalesLineFloorEvaluation<F extends Floor = Floor> = {

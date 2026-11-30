@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** Unauthenticated booking portal visitors: active services and published open start times only. */
 export default policy({

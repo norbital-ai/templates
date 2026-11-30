@@ -1,7 +1,7 @@
 <script lang="ts">
 	/** Provenance is stamped by the system and never edited, so the renderer only shows who sent it and when. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { CustomFieldView } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import { format, type UiContext } from '@norbital-ai/ui';
 	import { senderName } from '../../../lib/dispatch.js';
 	/** The view's context; a page's carries its reads, words and zone, a standalone mount's does not. */

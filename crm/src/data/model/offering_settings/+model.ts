@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 const columns = ['seller_name', 'offering_summary', 'research_focus'] as const;
 

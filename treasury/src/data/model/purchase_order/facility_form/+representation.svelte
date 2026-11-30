@@ -3,7 +3,7 @@
 	 * A facility form: starting one asks only for its attachments, which fill the form as they land; then its fields
 	 * and attachments (the generated form). PDF pack downloads live in the Facility forms toolbar.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { RecordShell, type RecordSection, type RecordView } from '@norbital-ai/ui';
 	let { view, ctx }: { view: RecordView<'facility_form'>; ctx: PageContext } = $props();
 	const t = ctx.t;

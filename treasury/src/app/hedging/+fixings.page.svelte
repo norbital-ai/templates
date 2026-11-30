@@ -3,7 +3,7 @@
 	 * Fixings of deals to confirm and live deals, each worked out from the bank's rate: the past ones still needing a
 	 * rate first, then the next 30 days, then everything. Open a row for its deal; record the rate on its fixing.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		EmptyState,

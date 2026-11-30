@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Effect } from 'effect';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Stack } from '@norbital-ai/ui/layout';

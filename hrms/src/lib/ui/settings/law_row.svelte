@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { MessageKey } from '@norbital-ai/bolt';
+	import type { MessageKey } from '@norbital-ai/fuselage';
 	import type { Kind } from '@norbital-ai/ui';
 	import type { LawFamily } from '../../../data/model/jurisdiction/service/law.js';
 
@@ -253,7 +253,7 @@
 	 * One row of a law as it stands today, read from its changes: it is not edited in place. Its footer adds a change
 	 * (with its date of effect) or corrects the changes that set its values; either opens the fields for that one write.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		CodeEditor,

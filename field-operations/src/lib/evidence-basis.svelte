@@ -3,8 +3,8 @@
 	 * What a review judged, as a controller reads it: the job and site it named, the closest photo matches it was
 	 * shown, the job's photos and its conversation. Identifiers and file hashes stay out of sight.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { Id, Row } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Id, Row } from '@norbital-ai/fuselage';
 	import { enum_text, Section, Show, Table } from '@norbital-ai/ui';
 	import { Bound, Grid, Stack } from '@norbital-ai/ui/layout';
 	import Conversation from './conversation.svelte';

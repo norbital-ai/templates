@@ -19,8 +19,8 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PublicPageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		AppShell,
 		Bound,

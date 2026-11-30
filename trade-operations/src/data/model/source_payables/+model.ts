@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { payableAccruals, payableEntries } from '../../../lib/payables.js';
 
 export default model('source_payables', {

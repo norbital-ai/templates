@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Table, Tabs } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { openCreate } from '../../../lib/ui/create-values.js';
 	import KingdeeStatusBanner from '../../../lib/ui/kingdee-status-banner.svelte';
 	import OrderDocumentDialog from '../../../data/model/orders/order-document-dialog.svelte';

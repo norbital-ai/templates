@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /**
  * What the workspace's own background work holds, by nobody's team: importing, enriching and researching leads (with the

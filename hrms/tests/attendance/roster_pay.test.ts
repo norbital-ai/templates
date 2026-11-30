@@ -3,8 +3,8 @@
 // holiday changes pay only through the rows that read it. The MY pack is the fixture, never the subject.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
-import type { Instant } from '@norbital-ai/bolt';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import type { Instant } from '@norbital-ai/fuselage';
 import { DateTime, Duration, Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';

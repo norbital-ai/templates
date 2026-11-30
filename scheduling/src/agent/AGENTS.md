@@ -40,8 +40,8 @@ services/
 
 ## Gates
 
-Run `bolt check` to verify discovery, schema history, rules, and types; `bolt test` for the
-workspace test suite; `bolt build` when changing schema or producing a release artifact. Commit
+Run `fuselage check` to verify discovery, schema history, rules, and types; `fuselage test` for the
+workspace test suite; `fuselage build` when changing schema or producing a release artifact. Commit
 generated SQL files, `snapshot.json`, `migrations.lock.json`, and `physical.json` together.
 
 ## Invariants

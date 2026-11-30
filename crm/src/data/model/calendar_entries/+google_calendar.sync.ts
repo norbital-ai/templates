@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 import { GoogleEvent } from '../../../lib/calendar.js';
 
 // the provider's event as `source_event` holds it: what HQ reads typed, every other field kept

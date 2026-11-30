@@ -4,8 +4,8 @@
 // flat 100 a day, so no law's rate is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/bolt';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import type { Id } from '@norbital-ai/fuselage';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
 import { jsonObject } from '../../src/lib/foundation.ts';

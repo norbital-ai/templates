@@ -1,4 +1,4 @@
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 import { writeCustomerCreditLimit } from '../../../integration/kingdee/credit-limit-write.js';
 import {
 	columns,

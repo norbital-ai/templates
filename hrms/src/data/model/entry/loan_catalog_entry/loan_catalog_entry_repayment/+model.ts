@@ -1,10 +1,10 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { sealOnly } from '../../service/entries.js';
 import { validateRegistered } from '../../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
 import { tap } from '../../../jurisdiction/service/taps.js';
 import { repaymentProblem } from '../service/loan_schedule.js';
-import type { Id, WriteCtx } from '@norbital-ai/bolt';
+import type { Id, WriteCtx } from '@norbital-ai/fuselage';
 import { amendmentsFor, refusing } from '../../../payroll_run/service/amendments.js';
 
 /** An instalment is deducted by the run whose attendance holds its date: a paid period holding it is worked out again. */

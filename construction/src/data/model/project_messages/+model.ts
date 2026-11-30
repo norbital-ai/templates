@@ -5,7 +5,7 @@ import {
 	type Row,
 	type StoredTree,
 	type WriteCtx
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { messageImportAllows } from '../../../lib/message-import.js';
 
 const columns = [

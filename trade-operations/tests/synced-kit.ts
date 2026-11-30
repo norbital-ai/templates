@@ -1,9 +1,9 @@
 import { Array, Effect, Schema } from 'effect';
-import type { Authority, Json } from '@norbital-ai/bolt/engine';
+import type { Authority, Json } from '@norbital-ai/fuselage/engine';
 import { randomUUID } from 'node:crypto';
 import { type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 /** A committed sync page's record of `model`, by the remote identity its first row named. */
 export function writtenId<C extends string>(
 	model: C,

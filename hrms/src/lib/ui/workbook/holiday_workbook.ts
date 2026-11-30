@@ -1,4 +1,4 @@
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 import {
 	HOLIDAY_KINDS,
 	isHolidayKind,

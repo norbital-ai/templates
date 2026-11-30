@@ -1,4 +1,4 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 
 /** The Settings app's scope is a law and a day. Every jurisdiction, live. Call during component initialisation. */
 export const jurisdictions = (ctx: PageContext) =>

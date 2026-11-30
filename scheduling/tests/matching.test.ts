@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest';
-import { input_schema, type PlainTime } from '@norbital-ai/bolt';
+import { input_schema, type PlainTime } from '@norbital-ai/fuselage';
 import { DateTime, Schema } from 'effect';
 import { createHash } from 'node:crypto';
 import { formatInstant } from '../src/lib/format.js';

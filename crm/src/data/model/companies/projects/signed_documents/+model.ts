@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { documentRead, documentValues, addressee } from '../../../../../lib/documents.js';
 
 /**

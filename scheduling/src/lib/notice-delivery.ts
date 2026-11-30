@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import type { ActInput, Id, Row } from '@norbital-ai/bolt';
-import type { ActFailure } from '@norbital-ai/bolt/errors';
+import type { ActInput, Id, Row } from '@norbital-ai/fuselage';
+import type { ActFailure } from '@norbital-ai/fuselage/errors';
 
 type Notice = Pick<Row<'customer_notices'>, 'id' | 'revision' | 'subject' | 'body'> & {
 	readonly customer: Pick<Row<'customers'>, 'phone'>;

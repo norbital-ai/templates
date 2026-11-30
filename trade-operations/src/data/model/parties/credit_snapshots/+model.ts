@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 export default model('credit_snapshots', {
 	description: 'credit snapshots',
 	record_label: 'record.party.name',

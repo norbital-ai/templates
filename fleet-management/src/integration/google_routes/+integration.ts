@@ -1,4 +1,4 @@
-import { integration } from '@norbital-ai/bolt';
+import { integration } from '@norbital-ai/fuselage';
 
 /** Optional Google Routes integration for live traffic-aware ETA calculations. */
 export default integration('google_routes', {

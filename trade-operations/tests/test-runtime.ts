@@ -6,7 +6,7 @@ import {
 	type ReadAnswer,
 	type ReadRequest,
 	type ReadRequestBase
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { BigDecimal, Context, Effect, Layer, Predicate, Schema } from 'effect';
 import {
 	TestWorkspace,
@@ -14,8 +14,8 @@ import {
 	type Kit,
 	type TestOptions,
 	type TestPorts
-} from '@norbital-ai/bolt-cli/test';
-import type { EngineManifest } from '@norbital-ai/bolt/engine';
+} from '@norbital-ai/fuselage-cli/test';
+import type { EngineManifest } from '@norbital-ai/fuselage/engine';
 /** Each caller owns this workspace's scope and every engine service it acquired. */
 export const workspace = Effect.fnUntraced(function* <P extends TestPorts = never>(
 	options: TestOptions<P>

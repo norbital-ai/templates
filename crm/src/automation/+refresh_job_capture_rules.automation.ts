@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { reconsiderJobRules } from '../lib/activity-commands.js';
 
 export default automation({

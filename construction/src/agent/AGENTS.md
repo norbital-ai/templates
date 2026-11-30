@@ -22,7 +22,7 @@ Generic contractor workspace (`norbital-construction`) for both main contractors
   - `asset_mappings/` — what each unique BIM asset is priced as, by dimension-aware signature, across takeoffs and projects (`continuity`, `service`, `size_mm`, `review_status`, `cleanup_note`, `system_1` / `qs` verification & amendment / approved System 2 `proposal`)
   - `contacts/` (Operations → Business Partners) — customers/clients, vendors/suppliers, subcontractors by `trade_specialty` & consultants (WhatsApp phone & email, standard `payment_terms_days`)
 - **Integration (1):** `src/integration/autodesk_acc/+integration.ts` (OAuth 2.0 to Autodesk Platform Services / ACC).
-- **Apps (2):** `operations` (`projects`, `partners`) and `configuration` (`item_matrix`, `bim_compliance` combining `sop_rules` + `bim_settings`, `report_templates`). Personal connections (with native listening scope, smart classifier, automation toggles & delivery history) live in Bolt's `/connections`; workspace connections (`whatsapp`, `email`, `autodesk_acc`) live in Settings → Integrations → Connections.
+- **Apps (2):** `operations` (`projects`, `partners`) and `configuration` (`item_matrix`, `bim_compliance` combining `sop_rules` + `bim_settings`, `report_templates`). Personal connections (with native listening scope, smart classifier, automation toggles & delivery history) live in Fuselage's `/connections`; workspace connections (`whatsapp`, `email`, `autodesk_acc`) live in Settings → Integrations → Connections.
 - **Automations (4):** `sync_messages`, `file_project_messages`, `analyze_bim_file`, `generate_payment_claim`.
 - **Services (`src/services/`):**
   - `src/services/commercial/` — `decimal.ts` (`BigDecimal`), `lines.ts` (line totals, 3-way match, catalog resolution), `analytics.ts` (project commercial, cashflow, catalog ledger, embodied carbon).
@@ -35,4 +35,4 @@ Generic contractor workspace (`norbital-construction`) for both main contractors
 
 ## Verification gates
 
-From `templates/construction`, run `bolt check`, `bolt build`, `bolt test`, and `bolt seed --bank=../../seed_bank`. From the realm root, run `bun run privacy` before pushing.
+From `templates/construction`, run `fuselage check`, `fuselage build`, `fuselage test`, and `fuselage seed --bank=../../seed_bank`. From the realm root, run `bun run privacy` before pushing.

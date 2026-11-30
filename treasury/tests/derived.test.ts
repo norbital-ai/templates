@@ -1,7 +1,7 @@
 import { Effect, Exit, Schema } from 'effect';
-import { id_of } from '@norbital-ai/bolt';
+import { id_of } from '@norbital-ai/fuselage';
 import { invoiceFindings } from '../src/lib/purchasing.js';
-import { TestWorkspace, expect, it } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
 it.layer(
 	TestWorkspace.layer({

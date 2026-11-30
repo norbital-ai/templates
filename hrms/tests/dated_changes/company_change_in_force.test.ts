@@ -4,7 +4,7 @@
 // company value that varies by date; the run is on the MY pack, and every expected figure is one the system produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import { employerOn } from '../../src/data/model/entity/service/company.ts';
 import { evaluate } from '../../src/data/model/jurisdiction/service/expressions.ts';

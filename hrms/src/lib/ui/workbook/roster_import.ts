@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { monthEndOf } from '../../foundation.js';
 import { downloadWorkbook } from '../../../data/model/payroll_run/service/exports/xlsx_sheet.js';
 import {

@@ -1,4 +1,4 @@
-import { custom_field } from '@norbital-ai/bolt';
+import { custom_field } from '@norbital-ai/fuselage';
 import { REFERENCES_SHAPE } from './references.js';
 
 export default custom_field({

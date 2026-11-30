@@ -8,7 +8,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { createValues } from '../../../../lib/ui/create-values.js';
 	let { view, ctx }: { view: RecordView<'order_files'>; ctx: PageContext } = $props();
 	// a new file is opened from its order (`openCreate`)

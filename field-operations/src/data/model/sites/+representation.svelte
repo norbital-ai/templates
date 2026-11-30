@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** A site: its details, the jobs still ahead of it (scheduled from today, or overdue and not done), and its history. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		EmptyState,
 		Field,

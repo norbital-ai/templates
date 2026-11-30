@@ -1,4 +1,4 @@
-import { seeder } from '@norbital-ai/bolt';
+import { seeder } from '@norbital-ai/fuselage';
 
 /** The demo's rows: the bank tree `treasury-demo`, a fictitious book; its unread advices, hedge documents and
  * proposals are read on load. */

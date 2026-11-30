@@ -1,5 +1,5 @@
 import { refusing } from '../payroll_run/service/amendments.js';
-import { model, type CarriedWrites } from '@norbital-ai/bolt';
+import { model, type CarriedWrites } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { lawWrite, syncLedgerOn } from '../jurisdiction/service/configuration.js';
 import { isJsonObject } from '../../../lib/foundation.js';

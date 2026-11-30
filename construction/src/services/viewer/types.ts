@@ -1,4 +1,4 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { Effect, Schema } from 'effect';
 import * as Predicate from 'effect/Predicate';
 import type { Snippet } from 'svelte';

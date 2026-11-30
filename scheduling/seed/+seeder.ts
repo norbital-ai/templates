@@ -1,4 +1,4 @@
-import { seeder } from '@norbital-ai/bolt';
+import { seeder } from '@norbital-ai/fuselage';
 
-/** Demo seed tree binding for `bolt seed`. */
+/** Demo seed tree binding for `fuselage seed`. */
 export default seeder({ bank: { tree: 'on-demand-services' } });

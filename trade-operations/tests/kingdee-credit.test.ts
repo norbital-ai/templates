@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from '@effect/vitest';
 import { Effect, Exit } from 'effect';
-import type { Json } from '@norbital-ai/bolt';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import type { Json } from '@norbital-ai/fuselage';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import {
 	kingdeeCreditPolicy,
 	kingdeeOrgCreditPolicy
@@ -85,7 +85,7 @@ const setup = Effect.fnUntraced(function* () {
 					new FacilityFailure({ kind: 'upstream', message: 'Credit source is offline' })
 				);
 			expect(op.transaction).toBe('serializable');
-			if (op.arguments.read_account !== fixture.configuration('test').writeAccount)
+			if (op.arguments.read_account !== fixture.configuration().writeAccount)
 				return Effect.fail(
 					new FacilityFailure({ kind: 'invalid', message: 'Wrong source account' })
 				);
@@ -113,8 +113,8 @@ const setup = Effect.fnUntraced(function* () {
 	const as = yield* t.as(t.admin),
 		instance = fixtureId('sys_integration', 'kingdee');
 	const configuration = {
-		...fixture.configuration('credit-test-owner'),
-		creditAccount: fixture.configuration('credit-test-owner').writeAccount,
+		...fixture.configuration(),
+		creditAccount: fixture.configuration().writeAccount,
 		creditPolicy: kingdeeCreditPolicy
 	};
 	yield* as.act({
@@ -397,8 +397,8 @@ it.live(
 			const as = yield* t.as(t.admin);
 			const instance = fixtureId('sys_integration', 'kingdee');
 			const configuration = {
-				...fixture.configuration('org-credit-owner'),
-				creditAccount: fixture.configuration('org-credit-owner').writeAccount,
+				...fixture.configuration(),
+				creditAccount: fixture.configuration().writeAccount,
 				creditPolicy: kingdeeOrgCreditPolicy
 			};
 			yield* as.act({

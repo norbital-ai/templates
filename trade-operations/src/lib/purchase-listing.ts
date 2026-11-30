@@ -94,7 +94,10 @@ export function currencyDigits(currency: string): number {
 
 /** Exact half-up fixed-scale decimal formatting without IEEE-754 float conversion or Intl churn. */
 export function fixedDecimal(value: BigDecimal.BigDecimal, scale: number): string {
-	const rounded = BigDecimal.round(value, { scale, mode: 'half-from-zero' });
+	const rounded = BigDecimal.scale(
+		BigDecimal.round(value, { scale, mode: 'half-from-zero' }),
+		scale
+	);
 	if (rounded.value === 0n) return scale === 0 ? '0' : `0.${'0'.repeat(scale)}`;
 	const negative = rounded.value < 0n;
 	const abs = negative ? -rounded.value : rounded.value;
@@ -210,10 +213,13 @@ export function allocateExpenses(
 		if (ordered.length === 0) continue;
 		const first = ordered[0];
 		if (!first) continue;
-		const charge = BigDecimal.round(BigDecimal.fromStringUnsafe(first.amount), {
-			scale,
-			mode: 'half-from-zero'
-		});
+		const charge = BigDecimal.scale(
+			BigDecimal.round(BigDecimal.fromStringUnsafe(first.amount), {
+				scale,
+				mode: 'half-from-zero'
+			}),
+			scale
+		);
 		const totalWeight = BigDecimal.sumAll(
 			ordered.map((pair) => BigDecimal.fromStringUnsafe(pair.weight))
 		);
@@ -222,12 +228,15 @@ export function allocateExpenses(
 			const share =
 				index === ordered.length - 1
 					? BigDecimal.subtract(charge, given)
-					: BigDecimal.round(
-							BigDecimal.divideUnsafe(
-								BigDecimal.multiply(charge, BigDecimal.fromStringUnsafe(pair.weight)),
-								totalWeight
+					: BigDecimal.scale(
+							BigDecimal.round(
+								BigDecimal.divideUnsafe(
+									BigDecimal.multiply(charge, BigDecimal.fromStringUnsafe(pair.weight)),
+									totalWeight
+								),
+								{ scale, mode: 'half-from-zero' }
 							),
-							{ scale, mode: 'half-from-zero' }
+							scale
 						);
 			given = BigDecimal.sum(given, share);
 			const key = `${pair.order_id}/${pair.entry_id}`;

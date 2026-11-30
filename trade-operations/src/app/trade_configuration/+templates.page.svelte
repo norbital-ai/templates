@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { Row } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Row } from '@norbital-ai/fuselage';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Badge, Table, open_record } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';

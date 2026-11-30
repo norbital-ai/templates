@@ -1,4 +1,4 @@
-import { model, type EffectCtx, type Row } from '@norbital-ai/bolt';
+import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
 /**
  * A file in a facility form's pack, in the order it follows the form. Attaching or replacing one reads the form's
  * attachments again; the reader names an attachment's kind and title when they are left empty.

@@ -1,6 +1,6 @@
 import { expect, layer } from '@effect/vitest';
-import { TestWorkspace, JobResult } from '@norbital-ai/bolt-cli/test';
-import { ActConflict, ActRefused } from '@norbital-ai/bolt/errors';
+import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
+import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 import { Effect } from 'effect';
 import { skipRacedWrite } from '../src/lib/message-import.js';
 import { member, nativeId, recordOf, required, targetOf, pageOf } from './workspace.js';

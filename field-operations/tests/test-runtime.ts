@@ -1,6 +1,6 @@
-import { input_schema, type Id } from '@norbital-ai/bolt';
+import { input_schema, type Id } from '@norbital-ai/fuselage';
 import { Context, Effect, Layer, Schema } from 'effect';
-import { TestWorkspace, type TestOptions, type TestPorts } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type TestOptions, type TestPorts } from '@norbital-ai/fuselage-cli/test';
 /** Each caller owns this workspace's scope and every engine service it acquired. */
 export const workspace = Effect.fnUntraced(function* <P extends TestPorts = never>(
 	options: TestOptions<P>

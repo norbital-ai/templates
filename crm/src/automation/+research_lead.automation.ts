@@ -5,7 +5,7 @@ import {
 	type Cursor,
 	type FileRef,
 	type Id
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
 import { addressee, documentValues, latestByKey, render, valuesRead } from '../lib/documents.js';
 import { mergeGenerated, PROFILE_ANSWER } from '../lib/extracted.js';
@@ -527,7 +527,7 @@ const processCompany = Effect.fnUntraced(function* (
 	const { activities, project_documents: documents } = yield* ctx.query({
 		activities: {
 			where: { company: { eq: companyId }, ...USEFUL },
-			fields: ['subject', 'detail', 'notes', 'segments', 'attachments', 'occurred_at'],
+			fields: ['subject', 'detail', 'notes', 'attachments', 'occurred_at'],
 			order_by: { occurred_at: 'desc' },
 			limit: PROFILE_ACTIVITIES
 		},
@@ -586,7 +586,7 @@ const processCompany = Effect.fnUntraced(function* (
 		JSON.stringify({
 			customer: customer.name,
 			activities: activities.rows.map((row) => {
-				const allSegs = [...(row.segments ?? []), ...(byMeeting.get(row.id) ?? [])];
+				const allSegs = byMeeting.get(row.id) ?? [];
 				return {
 					source: row.id,
 					at: row.occurred_at,
@@ -642,7 +642,7 @@ const processCompany = Effect.fnUntraced(function* (
 		const failureMsg =
 			attempt < ATTEMPTS
 				? `Profile extraction failed: ${profileAnswer.failure}. Retrying automatically (attempt ${attempt} of ${ATTEMPTS}).`
-				: `Profile extraction failed: ${profileAnswer.failure}. Extraction failed after ${ATTEMPTS} attempts — use Research in the bolt menu to retry.`;
+				: `Profile extraction failed: ${profileAnswer.failure}. Extraction failed after ${ATTEMPTS} attempts — use Research in the fuselage menu to retry.`;
 		yield* ctx.act({
 			'companies.update': [
 				{ target: { id: companyId, revision: latest.revision }, set: { profile_error: failureMsg } }

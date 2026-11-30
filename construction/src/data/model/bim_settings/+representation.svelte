@@ -3,7 +3,7 @@
 	 * Visual, zero-JSON configuration editor for workspace BIM takeoff settings, one-click presets,
 	 * material densities, and MEP service aliases. Advanced limits sit in a collapsed section.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Cluster, Column, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		Badge,

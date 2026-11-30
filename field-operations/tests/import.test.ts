@@ -1,9 +1,9 @@
 import { present } from './test-runtime.js';
 import { Effect, Layer } from 'effect';
-import { Convert } from '@norbital-ai/bolt/engine';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
-import { JobResult, TestWorkspace, type Caller } from '@norbital-ai/bolt-cli/test';
-import type { Json } from '@norbital-ai/bolt';
+import { Convert } from '@norbital-ai/fuselage/engine';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
+import { JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
+import type { Json } from '@norbital-ai/fuselage';
 /**
  * The work-order sheet import (L-TPL-field-operations-017): the sample sheet files its jobs once, one new site per
  * address the workspace lacks; a second import files nothing; new work at a filed address lands on that site; a bad

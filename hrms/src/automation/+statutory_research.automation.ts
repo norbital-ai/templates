@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import type { JsonObject } from '../lib/contracts.js';
 import { LAW_ROWS, lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
 import { queryRows, valueText } from '../lib/reads.js';

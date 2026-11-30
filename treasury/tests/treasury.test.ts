@@ -1,6 +1,6 @@
 import { Effect, Exit, Schema } from 'effect';
-import { id_of } from '@norbital-ai/bolt';
-import { TestWorkspace, expect, it } from '@norbital-ai/bolt-cli/test';
+import { id_of } from '@norbital-ai/fuselage';
+import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
 /**
  * Treasury and purchasing rules: a line is drawn against a facility with its charge,

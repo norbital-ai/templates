@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { new_id } from '@norbital-ai/bolt';
+import { new_id } from '@norbital-ai/fuselage';
 import {
 	assetSignature,
 	cleanupAndMeasure,

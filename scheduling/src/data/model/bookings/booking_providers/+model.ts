@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /** Ranked preferred provider associated with a booking. */
 export default model('booking_providers', {

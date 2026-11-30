@@ -1,6 +1,6 @@
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
-import type { Json } from '@norbital-ai/bolt';
+import type { Json } from '@norbital-ai/fuselage';
 import { committed, workspace } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture } from './kingdee-fixture.js';
 import { firstRow, fixtureId } from './test-runtime.js';
@@ -42,7 +42,7 @@ it.live(
 			const instance = fixtureId('sys_integration', 'kingdee');
 			yield* as.act({
 				'sys_integration.update': [
-					{ target: { id: instance }, set: { configuration: fixture.configuration('owner') } }
+					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
 				]
 			});
 			yield* t.pull('parties');
@@ -101,7 +101,7 @@ it.live("Kingdee's settlement methods mirror read-only, and a deleted one goes i
 		const instance = fixtureId('sys_integration', 'kingdee');
 		yield* as.act({
 			'sys_integration.update': [
-				{ target: { id: instance }, set: { configuration: fixture.configuration('owner') } }
+				{ target: { id: instance }, set: { configuration: fixture.configuration() } }
 			]
 		});
 		yield* t.pull('settlements');
@@ -157,7 +157,7 @@ it.live(
 			const instance = fixtureId('sys_integration', 'kingdee');
 			yield* as.act({
 				'sys_integration.update': [
-					{ target: { id: instance }, set: { configuration: fixture.configuration('owner') } }
+					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
 				]
 			});
 			yield* t.pull('parties');

@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 /**
  * The WhatsApp envoy's authority: read every site (to find the job a message names by its address) and assignment, and
  * bring any one up to date in one update (its status,

@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 
 /** Finance or Treasury cancels an earmark that will not be drawn: the room is free again. */
 export default automation({

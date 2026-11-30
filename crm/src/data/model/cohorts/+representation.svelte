@@ -4,7 +4,7 @@
 	 * members, Sync brings their progress back (Norbius asks before either). Members are added while it is a draft or
 	 * after launch (Launch again enrols the new ones); a lead in another active cohort is refused.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { RecordView } from '@norbital-ai/ui';
 	import { Button, RecordShell, RunStatus, Sheet, Table, use_act } from '@norbital-ai/ui';
 	let { view, ctx }: { view: RecordView<'cohorts'>; ctx: PageContext } = $props();

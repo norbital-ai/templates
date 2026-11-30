@@ -2,8 +2,8 @@
 	/**
 	 * Configuration → BIM Compliance: unified compliance SOP rules and BIM takeoff & cleanup profile.
 	 */
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Bound, Inline } from '@norbital-ai/ui/layout';
 	import { RecordShell, Spinner, Table, Tabs } from '@norbital-ai/ui';
 	import { Effect } from 'effect';

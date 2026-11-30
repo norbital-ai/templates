@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** The one settings row as a form: the currency the book is valued in and the benchmarks the markets table leads with. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { EmptyState, RecordShell } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	let { ctx }: { ctx: PageContext } = $props();

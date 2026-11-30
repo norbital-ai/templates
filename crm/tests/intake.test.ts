@@ -1,9 +1,9 @@
-import { runAutomation } from '@norbital-ai/bolt-cli/test';
+import { runAutomation } from '@norbital-ai/fuselage-cli/test';
 import { personalAccount } from './personal-fixture.js';
 import { expect, it, layer } from '@effect/vitest';
 import { member, recordAt, recordOf, sharedWorkspace, pageOf } from './workspace.js';
 import { DateTime, Effect } from 'effect';
-import { TestWorkspace, JobResult } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { scriptedDecision } from './model.js';
 import { sentMailHandle } from '../src/lib/conversations.js';
 

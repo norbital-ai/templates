@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 import { draftOrders, lineDeletes, review } from '../../lib/order-review.js';
 export default policy({
 	description: 'Commercial manager with both sales and purchasing access.',

@@ -4,8 +4,8 @@
 	 * CSV export), discipline filter toggle, inline BigDecimal editing (`measured_qty`,
 	 * `waste_factor_pct`, `unit_rate`), and bulk % rate adjustment.
 	 */
-	import type { CustomFieldView } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { CustomFieldView } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, Icon, Input, Table, type UiContext } from '@norbital-ai/ui';
 	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
@@ -143,10 +143,13 @@
 		const waste = BigDecimal.max(ZERO, toDecimal(nextWasteRaw));
 		const pricedQty = BigDecimal.multiply(measured, BigDecimal.sum(ONE, divSafe(waste, HUNDRED)));
 		const rate = BigDecimal.max(ZERO, toDecimal(nextRateRaw));
-		const amount = BigDecimal.round(BigDecimal.multiply(pricedQty, rate), {
-			scale: 2,
-			mode: 'half-from-zero'
-		});
+		const amount = BigDecimal.scale(
+			BigDecimal.round(BigDecimal.multiply(pricedQty, rate), {
+				scale: 2,
+				mode: 'half-from-zero'
+			}),
+			2
+		);
 		const carbon = BigDecimal.multiply(
 			pricedQty,
 			BigDecimal.max(ZERO, toDecimal(row.carbon_factor))
@@ -185,10 +188,13 @@
 				const curRate = toDecimal(row.unit_rate);
 				if (!BigDecimal.isPositive(curRate)) return row;
 				const nextRate = moneyStr(
-					BigDecimal.round(BigDecimal.multiply(curRate, factor), {
-						scale: 2,
-						mode: 'half-from-zero'
-					})
+					BigDecimal.scale(
+						BigDecimal.round(BigDecimal.multiply(curRate, factor), {
+							scale: 2,
+							mode: 'half-from-zero'
+						}),
+						2
+					)
 				);
 				return recomputeLine(row, { unit_rate: nextRate });
 			})

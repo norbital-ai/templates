@@ -1,4 +1,4 @@
-import { workspace } from '@norbital-ai/bolt';
+import { workspace } from '@norbital-ai/fuselage';
 /**
  * Site jobs dispatched to contractors in Singapore. A job's day is a Singapore date; money is in Singapore dollars.
  * The suspicion review reads photographs (every `sys_2` model is multimodal); `scene` embeds a photo's scene.

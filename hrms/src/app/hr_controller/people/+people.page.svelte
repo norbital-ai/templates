@@ -3,7 +3,7 @@
 	 * Workforce health for one legal entity (headcount in force today and twelve months of turnover and hire rate,
 	 * derived from its stints' first and last days, never stored) and one profile per person employed there.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Columns, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DescriptionHint, Chart, EmptyState, Table, Tabs } from '@norbital-ai/ui';
 	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
@@ -45,10 +45,13 @@
 	const rate = (count: number, average: number) =>
 		average > 0
 			? BigDecimal.toNumberUnsafe(
-					BigDecimal.round(BigDecimal.fromNumberUnsafe((count / average) * 100), {
-						scale: 1,
-						mode: 'half-ceil'
-					})
+					BigDecimal.scale(
+						BigDecimal.round(BigDecimal.fromNumberUnsafe((count / average) * 100), {
+							scale: 1,
+							mode: 'half-ceil'
+						}),
+						1
+					)
 				)
 			: 0;
 	/** The last twelve payroll months: leavers and hires over the month's average headcount. */

@@ -1,6 +1,6 @@
 import { expect, layer } from '@effect/vitest';
-import type { Json } from '@norbital-ai/bolt/engine';
-import { TestWorkspace, JobResult } from '@norbital-ai/bolt-cli/test';
+import type { Json } from '@norbital-ai/fuselage/engine';
+import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import {
 	sharedWorkspace,
 	required,

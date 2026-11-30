@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'v2.subtotals': '小计',
 	'models.obligation.fields.due_on': '到期日期',

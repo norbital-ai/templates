@@ -2,7 +2,7 @@ import { importedOrderKey } from '../src/integration/kingdee/order-identity.js';
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { randomUUID } from 'node:crypto';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { committed, workspace } from './kit.js';
 import { kingdeeDraft, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId, sameDecimal } from './test-runtime.js';
@@ -204,10 +204,7 @@ it.live(
 		Effect.gen(function* () {
 			const s = yield* sourceSale();
 			const staged = yield* kingdeeDraft(s.t, s.fixture);
-			const cfg = s.fixture.configuration(
-				(yield* s.as.query({ orders: { where: { id: { eq: staged.order } } } })).orders.rows[0]
-					?.owner ?? ''
-			);
+			const cfg = s.fixture.configuration();
 			yield* s.t.db.write({
 				text: 'UPDATE orders SET title = $2, source_order_key = $3, write_target = $4::jsonb WHERE id = $1',
 				params: [

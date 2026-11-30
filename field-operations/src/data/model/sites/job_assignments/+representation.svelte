@@ -3,7 +3,7 @@
 	 * A job: its scope and progress (the dispatch is the contractor's email or phone, linking that member), its
 	 * conversation, and for a controller its review evidence and findings. Creating one can first add the site by its address.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { type RecordView, Button, Field, Form, RecordShell, Section } from '@norbital-ai/ui';
 	import { create_disclosure } from '@norbital-ai/ui/behaviors';
 	import { Column, Grid, Stack } from '@norbital-ai/ui/layout';

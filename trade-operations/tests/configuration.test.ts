@@ -1,7 +1,7 @@
 import { fixtureId } from './test-runtime.js';
 import { Effect, Exit } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { direct } from './synced-kit.js';
 import { committed, SETTINGS, shared, Trade, workspace } from './kit.js';
 import { sourceFixture } from './source-fixture.js';

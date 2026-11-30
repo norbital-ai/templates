@@ -4,40 +4,40 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"build": "bolt build",
-		"dev": "bolt dev",
-		"test": "bolt test",
+		"build": "fuselage build",
+		"dev": "fuselage dev",
+		"test": "fuselage test",
 		"format": "prettier --write ."
 	},
 	"dependencies": {
-		"@norbital-ai/bolt": "0.0.21",
-		"@norbital-ai/ui": "0.0.21",
-		"svelte": "5.57.3",
-		"vite": "8.3.5",
-		"effect": "4.0.6",
-		"onnxruntime-web": "1.23.2"
+		"@norbital-ai/fuselage": "0.0.1",
+		"@norbital-ai/ui": "0.0.1",
+		"svelte": "5.59.2",
+		"vite": "8.4.0",
+		"effect": "4.1.7",
+		"onnxruntime-web": "1.31.1"
 	},
 	"devDependencies": {
-		"@types/node": "26.6.5",
-		"happy-dom": "20.14.5",
-		"prettier": "3.9.9",
-		"prettier-plugin-svelte": "4.1.1",
-		"vitest": "5.0.5",
-		"@effect/vitest": "4.0.6",
-		"@sveltejs/vite-plugin-svelte": "7.3.1",
+		"@types/node": "26.6.11",
+		"happy-dom": "21.0.4",
+		"prettier": "3.10.1",
+		"prettier-plugin-svelte": "4.2.0",
+		"vitest": "5.1.2",
+		"@effect/vitest": "4.1.7",
+		"@sveltejs/vite-plugin-svelte": "7.3.2",
 		"@typescript/native": "npm:typescript@7.0.2",
-		"svelte2tsx": "0.7.61",
+		"svelte2tsx": "0.7.63",
 		"typescript": "6.0.3",
-		"@norbital-ai/bolt-cli": "0.0.21"
+		"@norbital-ai/fuselage-cli": "0.0.1"
 	},
 	"trustedDependencies": [
 		"esbuild",
 		"msgpackr-extract"
 	],
 	"overrides": {
-		"effect": "4.0.6",
-		"@effect/platform-node": "4.0.6",
-		"@effect/platform-node-shared": "4.0.6",
-		"@effect/vitest": "4.0.6"
+		"effect": "4.1.7",
+		"@effect/platform-node": "4.1.7",
+		"@effect/platform-node-shared": "4.1.7",
+		"@effect/vitest": "4.1.7"
 	}
 }

@@ -1,4 +1,4 @@
-import type { WriteCtx } from '@norbital-ai/bolt';
+import type { WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import {
 	refusing,

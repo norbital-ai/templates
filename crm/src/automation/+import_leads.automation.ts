@@ -1,5 +1,5 @@
 import { Effect, Option, Schema } from 'effect';
-import { automation, instance_id, type Json } from '@norbital-ai/bolt';
+import { automation, instance_id, type Json } from '@norbital-ai/fuselage';
 import {
 	ApolloPage,
 	companyKey,

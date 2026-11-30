@@ -5,7 +5,7 @@
 	due day with no attendance.
 -->
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { cn, Icon } from '@norbital-ai/ui';
 	import { hoursLabel, isAbsent, isUnrecorded, type Day } from './month_board.js';
 

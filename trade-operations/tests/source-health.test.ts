@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { workspace } from './kit.js';
 
 it.live('a ledger turning to attention notifies the workspace administrator only, once', () =>

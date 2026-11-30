@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Credit exceptions: the customers that need credit attention today — held in Kingdee, over their limit, or with
 	// overdue invoices — and the overdue invoices behind them. Credit and overdue amounts meet only in one currency.
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,

@@ -1,4 +1,4 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { label } from '@norbital-ai/ui';
 import { DateTime } from 'effect';
 import { factWrites, factsOf, type Fact } from '../../dated_facts.js';

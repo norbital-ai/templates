@@ -1,7 +1,7 @@
 # Norbital Templates
 
 Public starter workspaces for [Norbital](https://norbital.ai). Every directory is a standalone,
-filesystem-first Bolt project that installs, checks, builds and tests with the public Bolt CLI — and
+filesystem-first Fuselage project that installs, checks, builds and tests with the public Fuselage CLI — and
 forks cleanly into a tenant workspace.
 
 ## Template gallery
@@ -26,12 +26,12 @@ independent.
 Every public template appears automatically in the [Norbital template gallery](https://norbital.ai/templates)
 using its `norbital.template.json`, `README.md` (and `README.zh.md`) and `docs/screenshots/application.webp` (1920×1080).
 
-## Standardized Bolt capabilities
+## Standardized Fuselage capabilities
 
 Each template declares its `industry` and standardized `capabilities` in `norbital.template.json` so
-teams can search by vertical or by the Bolt framework mechanisms a workspace demonstrates:
+teams can search by vertical or by the Fuselage framework mechanisms a workspace demonstrates:
 
-| Capability ID            | Label                       | What it demonstrates in Bolt                                                                                                                   |
+| Capability ID            | Label                       | What it demonstrates in Fuselage                                                                                                               |
 | ------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `data_modeling`          | Data Modeling               | Typed `+model.ts` tables, relations, computed CEL fields, state locks and SQL migrations                                                       |
 | `complex_business_logic` | Complex Business Logic      | Multi-stage domain engines (e.g., dated jurisdiction payroll, credit-facility accruals, lot-level margins)                                     |
@@ -48,7 +48,7 @@ teams can search by vertical or by the Bolt framework mechanisms a workspace dem
 
 ### Capability matrix
 
-| Template                                   | Industry                | Bolt capabilities                                                                                                                                              |
+| Template                                   | Industry                | Fuselage capabilities                                                                                                                                          |
 | ------------------------------------------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Blank](./blank/)                          | General                 | `data_modeling`                                                                                                                                                |
 | [Construction Operations](./construction/) | Construction            | `data_modeling`, `complex_files`, `ai_classification`, `channel_integrations`, `third_party_saas`, `workflow_approvals`                                        |
@@ -64,23 +64,23 @@ teams can search by vertical or by the Bolt framework mechanisms a workspace dem
 ## Working with a template
 
 Templates are standalone projects — **not** workspace members of this repository. Each pins its own
-`@norbital-ai/bolt` release and `bun.lock`, so run commands inside the template directory:
+`@norbital-ai/fuselage` release and `bun.lock`, so run commands inside the template directory:
 
 ```bash
 bun install --cwd <directory> --frozen-lockfile
-bunx --cwd <directory> bolt check
+bunx --cwd <directory> fuselage check
 bun run --cwd <directory> test
-bunx --cwd <directory> bolt build
+bunx --cwd <directory> fuselage build
 ```
 
 Because `@norbital-ai/*` packages are hosted on GitHub Packages, installing requires a `NODE_AUTH_TOKEN`
 with `read:packages` (or an equivalent `~/.npmrc` entry).
 
-- `bolt check` verifies declarations, schema migration history, rules, layout and TypeScript types.
-- `bolt build` emits `.norbital/` (generated, never committed), refreshes `counts` in
+- `fuselage check` verifies declarations, schema migration history, rules, layout and TypeScript types.
+- `fuselage build` emits `.norbital/` (generated, never committed), refreshes `counts` in
   `norbital.template.json`, and generates the next editable migration under `migrations/` when schema
   changes (commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together).
-- `bun run check` at this repo root runs shared `bolt templates` checks, lockfile verification and tests
+- `bun run check` at this repo root runs shared `fuselage templates` checks, lockfile verification and tests
   across changed templates.
 
 ## Adding a template
@@ -101,16 +101,16 @@ Create a kebab-case directory with `norbital.template.json` at its root:
 ```
 
 Add `README.md`, `README.zh.md`, `docs/README.md`, `docs/source-reference.md` and a `1920×1080`
-`docs/screenshots/application.webp` screenshot. Run `bolt build` to compute `counts` automatically.
+`docs/screenshots/application.webp` screenshot. Run `fuselage build` to compute `counts` automatically.
 
 ## Release lifecycle
 
-Pushing to `main` builds each changed template once (`bolt check`, `bolt build`, `bolt test`) and uploads
+Pushing to `main` builds each changed template once (`fuselage check`, `fuselage build`, `fuselage test`) and uploads
 its immutable release bundle to R2 by digest. Environments only serve a release after an explicit
 `env deploy promote` names its digest; existing tenants keep their pinned release until upgraded.
 
 ```bash
-bun run templates:lock         # update template lockfiles when intentionally upgrading Bolt
+bun run templates:lock         # update template lockfiles when intentionally upgrading Fuselage
 bun run templates:lock:check   # fail on lockfile drift
 bun run check                  # full local and CI gate
 ```

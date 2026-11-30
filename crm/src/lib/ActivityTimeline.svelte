@@ -2,9 +2,9 @@
 	import { Effect } from 'effect';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { fork } from '@norbital-ai/ui/effect';
-	import type { Cursor, Id } from '@norbital-ai/bolt';
+	import type { Cursor, Id } from '@norbital-ai/fuselage';
 	import { Duration } from 'effect';
 	import {
 		Alert,

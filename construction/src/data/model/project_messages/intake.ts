@@ -8,7 +8,7 @@ import {
 	type Id,
 	type Row,
 	type Where
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { bounded, cap, PROMPT_MAX } from '../../../lib/ai.js';
 import { formatTrimmed, moneyStr, toDecimal } from '../../../services/commercial/decimal.js';
 import {

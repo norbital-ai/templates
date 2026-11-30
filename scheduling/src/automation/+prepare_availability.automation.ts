@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { learnLegs, loadPool, settingsOf, targetOf } from '../lib/dispatch.js';
 import {
 	availableSlots,

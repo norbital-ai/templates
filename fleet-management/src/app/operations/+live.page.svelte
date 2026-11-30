@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { EmptyState, Map, Table } from '@norbital-ai/ui';
 	import { AppShell, Split } from '@norbital-ai/ui/layout';
 

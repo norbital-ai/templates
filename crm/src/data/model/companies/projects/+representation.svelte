@@ -5,7 +5,7 @@
 	 * editing makes it manual, which re-extraction keeps. The Documents tab renders the job's catalogue documents (the SOW)
 	 * from those values; Activities is where meetings are recorded.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import * as Predicate from 'effect/Predicate';
 	import type { RecordSection, RecordView } from '@norbital-ai/ui';
 	import {

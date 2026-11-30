@@ -1,6 +1,6 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
-import { cap, PROMPT_MAX, transcriptPrompt, type Segment } from '../lib/ai.js';
+import { cap, PROMPT_MAX, transcriptPrompt } from '../lib/ai.js';
 import { salesStarter } from '../lib/customer.js';
 
 /**
@@ -19,17 +19,8 @@ export default automation({
 			ctx.query({
 				activities: {
 					where: { id: { eq: meeting } },
-					fields: [
-						'subject',
-						'occurred_at',
-						'segments',
-						'project_id',
-						'company',
-						'owner',
-						'revision'
-					],
+					fields: ['subject', 'occurred_at', 'project_id', 'company', 'owner', 'revision'],
 					limit: 1,
-					speakers: { fields: ['label', 'name', 'recording'], contact: { fields: ['full_name'] } },
 					action_items: { fields: ['subject'] }
 				}
 			}),
@@ -45,16 +36,7 @@ export default automation({
 		const row = activityAnswer.activities.rows[0] ?? null;
 		if (row === null) return yield* ctx.refuse('errors.meeting_missing');
 
-		const legacySpeakers = Object.fromEntries(
-			row.speakers
-				.filter((s) => s.recording == null)
-				.map((s): [string, string] => [s.label, s.contact?.full_name ?? s.name ?? s.label])
-		);
 		const parts: string[] = [];
-		const legacySegments: readonly Segment[] = row.segments ?? [];
-		if (legacySegments.length > 0) {
-			parts.push(transcriptPrompt(legacySegments, legacySpeakers));
-		}
 		const recRows = recordingsAnswer.meeting_recordings.rows.filter(
 			(r) => (r.segments?.length ?? 0) > 0
 		);
@@ -66,7 +48,7 @@ export default automation({
 				])
 			);
 			const text = transcriptPrompt(rec.segments ?? [], recNames);
-			if (recRows.length > 1 || legacySegments.length > 0) {
+			if (recRows.length > 1) {
 				parts.push(`### ${rec.title ?? `Recording ${idx + 1}`}\n${text}`);
 			} else {
 				parts.push(text);

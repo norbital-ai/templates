@@ -1,10 +1,10 @@
 import { Effect } from 'effect';
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { sealOnly } from '../service/entries.js';
 import { amendmentsFor, refusing } from '../../payroll_run/service/amendments.js';
 import { refuseIneligible, validateRegistered } from '../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../lib/foundation.js';
-import type { Id, WriteCtx } from '@norbital-ai/bolt';
+import type { Id, WriteCtx } from '@norbital-ai/fuselage';
 import { tap } from '../../jurisdiction/service/taps.js';
 
 /** The amendment rows of the paid periods these loans' dated instalments fall in. */
@@ -58,6 +58,8 @@ export default model('loan_catalog_entry', {
 			optional: true
 		}
 	},
+	// found by the employment's search text: its number or the person's name
+	indexes: { search: { text: ['employment_id'] } },
 	outputs: {
 		// the payroll run's named read: this model through the stint a run finds it by
 		run: {
@@ -66,7 +68,7 @@ export default model('loan_catalog_entry', {
 		},
 		default: {
 			fields: 'all',
-			employment_id: { fields: 'all' },
+			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
 			payroll_run_id: { fields: 'all' }
 		}
 	},

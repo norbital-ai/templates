@@ -1,4 +1,4 @@
-import { workspace } from '@norbital-ai/bolt';
+import { workspace } from '@norbital-ai/fuselage';
 import { AUTOMATION_LIMITS, MEMBER_LIMITS } from './access_control/policy/grants.js';
 
 /**

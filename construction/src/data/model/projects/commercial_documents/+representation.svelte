@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { id_of } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import { id_of } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
 		Field,

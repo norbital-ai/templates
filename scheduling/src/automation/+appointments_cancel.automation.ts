@@ -1,4 +1,4 @@
-import { automation, type ActInput, type CreateInput } from '@norbital-ai/bolt';
+import { automation, type ActInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { settingsOf } from '../lib/dispatch.js';
 import { formatInstant } from '../lib/format.js';

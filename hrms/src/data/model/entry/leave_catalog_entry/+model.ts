@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { sealOnly } from '../service/entries.js';
 import { isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import { amendmentsFor, refusing } from '../../payroll_run/service/amendments.js';
@@ -71,10 +71,12 @@ export default model('leave_catalog_entry', {
 		// HR pays days out for someone still employed; an exit's own leave is settled by its last payslip, with no entry
 		encashment: { kind: 'bool', default: false, hidden: true }
 	},
+	// found by the employment's search text: its number or the person's name
+	indexes: { search: { text: ['employment_id'] } },
 	outputs: {
 		default: {
 			fields: 'all',
-			employment_id: { fields: 'all' },
+			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
 			payroll_run_id: { fields: 'all' },
 			leave_catalog_entry_day: { fields: 'all' }
 		}

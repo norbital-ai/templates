@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { ListRow } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ListRow } from '@norbital-ai/fuselage';
 	import { EmptyState, Table, Tabs } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import Countdown from '../../lib/Countdown.svelte';

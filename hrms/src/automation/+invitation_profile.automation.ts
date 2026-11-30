@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 

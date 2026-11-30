@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
-import type { DatabaseRequest } from '@norbital-ai/bolt/engine';
+import type { DatabaseRequest } from '@norbital-ai/fuselage/engine';
 import { sourceEntryIds, type OrderPayload } from '../src/integration/kingdee/order-batch.js';
 import { previousOrderDocument, sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import { sourceOrderUuid, submitOrder } from '../src/integration/kingdee/submission.js';
@@ -37,7 +37,7 @@ const amended: OrderPayload = {
 	reference: 'SO-A',
 	direction: 'sales',
 	write_target: { account, branch: '0' },
-	owner_id: 'member-a',
+	owner_binding: { employeeId: '701', departmentId: '601' },
 	ordered_on: '2026-10-26',
 	currency: 'CNY',
 	tax_inclusive: false,
@@ -59,7 +59,6 @@ const configuration = {
 	writeAccount: account,
 	branchNo: '0',
 	billerId: '1',
-	salespersonBindings: JSON.stringify({ 'member-a': { employeeId: '701', departmentId: '601' } }),
 	currencyBindings: JSON.stringify({ CNY: { id: '1', base: true } }),
 	settlementRules: JSON.stringify({ NET30: { creditDays: 30, fromMonthEnd: false } })
 };

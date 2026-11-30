@@ -54,7 +54,7 @@ themselves to commit directly: every write re-evaluates live state server-side i
                                                 |  ctx.query / ctx.act / ctx.run
                                                 v
 +--------------------------------------------------------------------------------------------+
-|                         NORBITAL BOLT ENGINE & POLICY BOUNDARY                             |
+|                         NORBITAL FUSELAGE ENGINE & POLICY BOUNDARY                             |
 |  Auth: Teams (operations, providers) | Phone Signup (customer) | Public (portal_visitor)   |
 |  Rate limits (+workspace.ts) | Named Read Outputs | Optimistic Concurrency (revision)      |
 +------------------------------------+------------------------------------+------------------+

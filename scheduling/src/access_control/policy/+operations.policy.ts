@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** Operations staff: scheduling, bookings, dispatch recovery, providers, customers, and configuration. */
 export default policy({

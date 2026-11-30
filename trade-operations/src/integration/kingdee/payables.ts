@@ -1,6 +1,6 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { InstanceId, SyncCtx, Json, Row } from '@norbital-ai/bolt';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import type { InstanceId, SyncCtx, Json, Row } from '@norbital-ai/fuselage';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { sha256Hex } from '../../lib/commercial.js';
 import { safeDueDate } from '../../lib/payables.js';
 import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';

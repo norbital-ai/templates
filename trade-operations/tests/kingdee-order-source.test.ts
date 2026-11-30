@@ -1,7 +1,7 @@
 import { bills } from '../src/integration/kingdee/bills.js';
 import { expect, it as test } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
-import { DatabaseRequest, type Json } from '@norbital-ai/bolt/engine';
+import { DatabaseRequest, type Json } from '@norbital-ai/fuselage/engine';
 import { fixtureId, sameDecimal } from './test-runtime.js';
 import { sourceOrderUuid } from '../src/integration/kingdee/submission.js';
 import {

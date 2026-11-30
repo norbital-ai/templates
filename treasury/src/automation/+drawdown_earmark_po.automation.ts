@@ -1,4 +1,4 @@
-import { automation, new_id } from '@norbital-ai/bolt';
+import { automation, new_id } from '@norbital-ai/fuselage';
 import { usdPerUnit } from '../lib/treasury.js';
 
 /**

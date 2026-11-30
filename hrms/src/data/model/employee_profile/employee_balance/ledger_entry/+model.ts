@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { manualAdjustments, syncLate, writesLedger } from '../service/service.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
 

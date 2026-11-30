@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** Document automation can extract freely; every financing change requires Treasury's native approval. */
 export default policy({

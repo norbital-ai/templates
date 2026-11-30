@@ -39,7 +39,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 ## Theme and layout
 
-`src/+workspace.ts` owns the workspace-wide `theme.light` and `theme.dark` tokens. Use it for palette/accent changes; retain semantic UI classes and native app/record primitives. Reference images guide layout and palette separately. Inspect all images by their complete file IDs, preserve calculation helpers and approval policies, and verify both modes in the current change's preview before proposing a merge. The public README and Bolt's workspace-theme authoring reference document the same mechanism.
+`src/+workspace.ts` owns the workspace-wide `theme.light` and `theme.dark` tokens. Use it for palette/accent changes; retain semantic UI classes and native app/record primitives. Reference images guide layout and palette separately. Inspect all images by their complete file IDs, preserve calculation helpers and approval policies, and verify both modes in the current change's preview before proposing a merge. The public README and Fuselage's workspace-theme authoring reference document the same mechanism.
 
 Long forms use native `RecordShell sections` in create, edit and read modes. Group fields by the operator’s task, keep related short controls on one row, and collapse optional evidence or notes. Use native `TimeInput` for days and months and `TimeRangeInput` for periods; never substitute browser `input type="date"` or `type="month"` popups. A month-end selects one month; a cost report can select an inclusive month range.
 
@@ -64,7 +64,7 @@ Long forms use native `RecordShell sections` in create, edit and read modes. Gro
 
 ## Gates
 
-`bolt check` proves discovery, schema history, rules and types. `bolt test` runs the workspace tests. `bolt build` writes `.norbital/` and the release artifact; run it only when a schema or release change is intended. Migrations under `migrations/` are generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
+`fuselage check` proves discovery, schema history, rules and types. `fuselage test` runs the workspace tests. `fuselage build` writes `.norbital/` and the release artifact; run it only when a schema or release change is intended. Migrations under `migrations/` are generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
 
 ## Invariants
 

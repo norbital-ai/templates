@@ -1,4 +1,4 @@
-import { sync, type Finding } from '@norbital-ai/bolt';
+import { sync, type Finding } from '@norbital-ai/fuselage';
 import { unitRatio } from '../../../../lib/commercial.js';
 
 const priceBook = {

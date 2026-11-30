@@ -1,4 +1,4 @@
-import { app } from '@norbital-ai/bolt';
+import { app } from '@norbital-ai/fuselage';
 
 // the device account signs in as a member of the Attendance Kiosk team; inside, it runs as the kiosk policy only
 export default app({

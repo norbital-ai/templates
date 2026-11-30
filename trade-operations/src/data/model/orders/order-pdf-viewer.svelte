@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button } from '@norbital-ai/ui';
 	import { create_pagination } from '@norbital-ai/ui/behaviors';
 	import { Bound, Center, Cluster, Scroll, Stack } from '@norbital-ai/ui/layout';

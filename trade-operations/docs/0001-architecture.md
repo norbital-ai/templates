@@ -19,7 +19,7 @@ boundary and its reliability rules.
                  |                layouts -> PDF preview/download        |
                  +----------------------------+-------------------------+
                                               |
-                                   Bolt tenant database
+                                   Fuselage tenant database
                        (native history, approvals, files, runs, policies)
 ```
 
@@ -72,7 +72,7 @@ draft --(Sync to Kingdee, once)--> confirmed --(saved change: follows to Kingdee
 ```
 
 - Sales syncs its own orders and Procurement its purchase orders directly. An order with a line awaiting
-  approval cannot sync (`errors.lines_pending`; Bolt locks a held record). A sales rep's delete of an own draft
+  approval cannot sync (`errors.lines_pending`; Fuselage locks a held record). A sales rep's delete of an own draft
   waits for a Commercial Manager.
 - A synced order never returns to draft. A later change to it or its lines is direct, unless the floor rule
   sends a sales line to a Commercial Manager; a Kingdee change applies directly.
@@ -86,7 +86,7 @@ draft --(Sync to Kingdee, once)--> confirmed --(saved change: follows to Kingdee
 ### Parties, products and warehouses
 
 - `parties` holds customers and suppliers (`customer`, `supplier`, `both`), their Kingdee ID (`external_code`), Kingdee customer/supplier code (`source_number`), Kingdee region (`t_SubMessage` list 26), local profile fields (`related_party`, `tax_id`, `bank_name`, `bank_account`, `profile_notes`), dual-approved credit targets (`credit_limit_target`, `credit_days_target` — synced to `dbo.ICCreditObject` when opt-in `directWriteCreditLimit` is enabled), and source evidence.
-- `user_profiles` stores each member's workspace profile and Kingdee identifiers (`kingdee_employee_id`, `kingdee_department_id`, `kingdee_biller_id`, `kingdee_customer_id`, phone, notes), editable by the member under **Operations → My profile** and centrally administered under **Trade configuration → Profiles**. Order push and pull resolve owner bindings from `user_profiles` first and fall back to legacy ledger `salespersonBindings`.
+- `user_profiles` stores each member's workspace profile and Kingdee identifiers (`kingdee_employee_id`, `kingdee_department_id`, `kingdee_biller_id`, `kingdee_customer_id`, phone, notes), editable by the member under **Operations → My profile** and centrally administered under **Trade configuration → Profiles**. Order push and pull resolve owner bindings from `user_profiles`.
 - `contacts` are many per party. The `contacts` `kingdee` sync keeps the one contact on the party's Kingdee
   customer or supplier master as its `primary` contact, listed first and read-only to members
   (`errors.kingdee_contact`); members add, edit and delete the others directly. An order's `buyer_contact` is
@@ -229,10 +229,10 @@ post-commit effects; ordinary writes, approvals and syncs own their own follow-u
 
 ## 8. Storage and runtime
 
-- Each tenant has one Bolt database. Local development and tests use PGlite; production uses PostgreSQL.
+- Each tenant has one Fuselage database. Local development and tests use PGlite; production uses PostgreSQL.
 - Reads are live queries; a committed write invalidates the mounted reads. Materialize `ctx.clock` values before
   using them as query inputs.
-- Native history records who changed which fields; approvals, files, runs, notifications and audit are Bolt's,
+- Native history records who changed which fields; approvals, files, runs, notifications and audit are Fuselage's,
   not a second local mechanism.
 - Money is stored as a decimal value plus its currency. A read never adds across currencies; sales margin
   converts a foreign-currency sale only at the exchange rate Kingdee recorded on its order.

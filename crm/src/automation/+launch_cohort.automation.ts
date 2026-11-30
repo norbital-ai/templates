@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Schema } from 'effect';
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import {
 	apolloAccount,
 	ApolloContacts,

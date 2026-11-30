@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /**
  * An actual charge on a line: commission, cable, SWIFT and the rest, at drawdown or at settlement, from the bank's
  * advice or typed in by Treasury (for example the bank's minimum). A stage with any actual charge, even 0, is no

@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { InstanceId, SyncCtx, Json } from '@norbital-ai/bolt';
+import type { InstanceId, SyncCtx, Json } from '@norbital-ai/fuselage';
 import { sha256Hex, numeric } from '../../lib/commercial.js';
 import { kingdeeStockAvailabilityAccount } from './configuration.js';
 import { checked } from './order-source.js';

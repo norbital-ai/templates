@@ -3,7 +3,7 @@
 	 * One advice: uploading asks only for the PDF; the reader fills its type, bank, date, line and figures (edit any
 	 * the PDF shows differently, then Save). Beside them, the workspace's own arithmetic and native approval controls.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Button,

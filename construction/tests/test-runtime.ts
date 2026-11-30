@@ -6,10 +6,10 @@ import {
 	type ReadAnswer,
 	type ReadRequest,
 	type ReadRequestBase
-} from '@norbital-ai/bolt';
-import type { EngineManifest } from '@norbital-ai/bolt/engine';
+} from '@norbital-ai/fuselage';
+import type { EngineManifest } from '@norbital-ai/fuselage/engine';
 import { Context, Effect, Layer, Predicate, Schema } from 'effect';
-import { TestWorkspace, type Caller, type TestOptions } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type Caller, type TestOptions } from '@norbital-ai/fuselage-cli/test';
 
 type ModelTarget = Parameters<typeof id_of>[0];
 

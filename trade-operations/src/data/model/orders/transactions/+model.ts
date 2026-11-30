@@ -1,6 +1,6 @@
 import { BigDecimal, Effect } from 'effect';
 import { logisticsDocument, logisticsOrder } from '../../../../lib/logistics.js';
-import { type CreatedRow, model, type StoredRow, type WriteCtx } from '@norbital-ai/bolt';
+import { type CreatedRow, model, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 
 const transactionItems = {
 	kind: 'object',

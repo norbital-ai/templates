@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 /** What the hedge readers hold: documents and proposals, the deals they file or create, and the bank list. */
 export default policy({
 	description: 'FX readers: read hedge documents and proposals into deals.',

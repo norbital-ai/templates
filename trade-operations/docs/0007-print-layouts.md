@@ -20,7 +20,7 @@ the limit per PNG is 512 KiB. The renderer loads neither remote URLs nor local f
 Regular text and commercial table layouts use the standard renderer. The Orders table's actions menu
 has **Preview document** for one selected order and **Download PDFs** for any selection, saved as one zip.
 Order preview and download share one PDF generated from the saved order. The browser holds the PDF for the
-life of the dialog. Bolt creates no file record, and the converter creates no queued job or retained
+life of the dialog. Fuselage creates no file record, and the converter creates no queued job or retained
 result. Uploaded layouts, artwork and signed returns remain separately managed records.
 The preview stamps a sales document whose layout has a stamp; turn off **Include company stamp**
 for a clean copy. Download PDFs stamps them.

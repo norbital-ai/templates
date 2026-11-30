@@ -18,7 +18,6 @@ import {
 /** One evaluated `overtime_catalog` monetary total for one employee in a cutoff period. */
 export type OvertimeCatalogLine = {
 	readonly code: string;
-	readonly label: string;
 	readonly amount: number;
 };
 
@@ -52,6 +51,8 @@ export type OvertimeSheet = {
 	readonly period: string;
 	readonly payGroup: string;
 	readonly attendance: { readonly from: string; readonly to: string };
+	/** Every `overtime_catalog` code in force, by code: one column each, zero included. */
+	readonly catalog: readonly string[];
 	readonly people: readonly OvertimePerson[];
 };
 
@@ -141,7 +142,6 @@ export const evaluateEmployeeOvertime = (
 	const lines: OvertimeCatalogLine[] = [];
 	for (const row of input.overtime) {
 		const code = String(row.code ?? '');
-		const label = code.replaceAll('_', ' ');
 		const context = {
 			subject,
 			lookup: { ...settingsView, ...lookupOf(row) },
@@ -188,7 +188,7 @@ export const evaluateEmployeeOvertime = (
 		const rounded = round(input.settings, value);
 		if (rounded === 0) continue;
 		const signed = row.direction === 'DEDUCT' ? -Math.abs(rounded) : rounded;
-		lines.push({ code, label, amount: signed });
+		lines.push({ code, amount: signed });
 	}
 
 	let overtimeHours = 0;
@@ -229,26 +229,6 @@ const activePeopleOf = (sheet: OvertimeSheet): readonly OvertimePerson[] =>
 		.filter((person) => person.lines.length > 0 || person.bankedHours > 0)
 		.toSorted((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 
-const catalogColumnsOf = (
-	people: readonly OvertimePerson[]
-): {
-	readonly catalogs: readonly { readonly code: string; readonly label: string }[];
-	readonly hasBanked: boolean;
-} => {
-	const seen = new Map<string, string>();
-	let hasBanked = false;
-	for (const person of people) {
-		if (person.bankedHours > 0) hasBanked = true;
-		for (const line of person.lines) {
-			if (!seen.has(line.code)) seen.set(line.code, line.label);
-		}
-	}
-	const catalogs = [...seen.entries()]
-		.map(([code, label]) => ({ code, label }))
-		.toSorted((a, b) => a.code.localeCompare(b.code));
-	return { catalogs, hasBanked };
-};
-
 const amountFor = (person: OvertimePerson, code: string): number =>
 	roundNum(
 		person.lines
@@ -287,7 +267,8 @@ type NumericColumn = {
 
 const addSummarySheet = (workbook: XlsxWorkbook, sheet: OvertimeSheet, name: string) => {
 	const people = activePeopleOf(sheet);
-	const { catalogs, hasBanked } = catalogColumnsOf(people);
+	const catalogs = sheet.catalog;
+	const hasBanked = people.some((person) => person.bankedHours > 0);
 	const numericColumns: NumericColumn[] = [
 		{
 			header: 'OT HOURS',
@@ -297,13 +278,13 @@ const addSummarySheet = (workbook: XlsxWorkbook, sheet: OvertimeSheet, name: str
 			kind: 'hours',
 			value: (person) => person.overtimeHours
 		},
-		...catalogs.map((col): NumericColumn => ({
-			header: col.label.toUpperCase(),
+		...catalogs.map((code): NumericColumn => ({
+			header: code.replaceAll('_', ' '),
 			fill: CATALOG_FILL,
 			bold: false,
-			width: Math.max(16, Math.min(28, col.label.length + 4)),
+			width: Math.max(16, Math.min(28, code.length + 4)),
 			kind: 'catalog',
-			value: (person) => amountFor(person, col.code)
+			value: (person) => amountFor(person, code)
 		})),
 		{
 			header: 'TOTAL OVERTIME PAY',

@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import type { Json } from '@norbital-ai/bolt/engine';
+import type { Json } from '@norbital-ai/fuselage/engine';
 import { sync } from './synced-kit.js';
 import type { T } from './kit.js';
 import { fixtureId } from './test-runtime.js';

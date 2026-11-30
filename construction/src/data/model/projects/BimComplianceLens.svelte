@@ -4,8 +4,8 @@
 	 * Score header + authority filter + scannable findings table with hover Eye to isolate
 	 * violating elements in the persistent 3D model and a slide-over sheet for remediation detail.
 	 */
-	import type { Row } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Row } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,

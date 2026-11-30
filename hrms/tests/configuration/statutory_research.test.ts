@@ -3,8 +3,8 @@
 // files is a dated change of the law, in force only while its finding is confirmed.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/bolt';
-import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import type { Id } from '@norbital-ai/fuselage';
+import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { lawOn } from '../../src/data/model/jurisdiction/service/law.ts';
 import { isJsonObject } from '../../src/lib/foundation.ts';

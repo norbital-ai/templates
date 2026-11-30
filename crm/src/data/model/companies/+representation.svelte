@@ -4,8 +4,8 @@
 	 * root documents, cited Markdown research & formatted use cases, profile, and notes), its Activities
 	 * (recording, manual notes, scheduled meetings), Cohorts, and Contacts.
 	 */
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Predicate } from 'effect';
 	import type { RecordView } from '@norbital-ai/ui';
 	import {

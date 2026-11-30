@@ -1,5 +1,11 @@
 import { DateTime, Duration, Effect } from 'effect';
-import { automation, type AutomationCtx, type FileRef, type Id, type Row } from '@norbital-ai/bolt';
+import {
+	automation,
+	type AutomationCtx,
+	type FileRef,
+	type Id,
+	type Row
+} from '@norbital-ai/fuselage';
 import { bounded, cap } from '../lib/ai.js';
 import { classifyActivity } from '../lib/activity-commands.js';
 import { readClassifier, type ClassifierConfig } from '../lib/classifier.js';

@@ -1,4 +1,4 @@
-import { workspace } from '@norbital-ai/bolt';
+import { workspace } from '@norbital-ai/fuselage';
 
 /**
  * Generic service booking, provider scheduling, and route-aware dispatch workspace. Customers book

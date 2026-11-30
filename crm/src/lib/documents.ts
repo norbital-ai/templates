@@ -3,7 +3,7 @@
  * company's, and for a job-scoped one its job's, current values. The text is never stored: it is rendered from the
  * template version and the values, live for a preview, frozen as a signed copy's `terms`.
  */
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 import type { SowContent } from './extracted.js';
 import { DateTime } from 'effect';
 

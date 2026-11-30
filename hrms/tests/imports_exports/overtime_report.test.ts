@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/bolt-cli/test';
-import type { ReadRequest, ReadRequestBase } from '@norbital-ai/bolt';
+import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/test';
+import type { ReadRequest, ReadRequestBase } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
 import type { Worksheet } from 'exceljs';
@@ -202,7 +202,7 @@ describe('overtime report per catalogue item', () => {
 });
 
 describe('overtime workbook layout', () => {
-	it('writes OT HOURS, per-catalogue monetary columns, TOTAL OVERTIME PAY formulas, GRAND TOTAL and Daily details', async () => {
+	it('writes OT HOURS, a monetary column per catalogue row in force (zero included), TOTAL OVERTIME PAY formulas, GRAND TOTAL and Daily details', async () => {
 		const sheet: OvertimeSheet = {
 			company: 'Example Holdings',
 			currency: 'MYR',
@@ -210,6 +210,7 @@ describe('overtime workbook layout', () => {
 			period: '2026-10',
 			payGroup: 'Monthly',
 			attendance: { from: '2026-09-21', to: '2026-10-20' },
+			catalog: ['OVERTIME', 'REST_DAY_WORK', 'HOLIDAY_WORK'],
 			people: [
 				{
 					code: 'EMP-002',
@@ -218,7 +219,7 @@ describe('overtime workbook layout', () => {
 					position: 'Tech',
 					overtimeHours: 4,
 					bankedHours: 1.5,
-					lines: [{ code: 'OVERTIME', label: 'OVERTIME', amount: 120.5 }],
+					lines: [{ code: 'OVERTIME', amount: 120.5 }],
 					days: [
 						{
 							date: '2026-10-02',
@@ -246,8 +247,8 @@ describe('overtime workbook layout', () => {
 					overtimeHours: 5,
 					bankedHours: 0,
 					lines: [
-						{ code: 'OVERTIME', label: 'OVERTIME', amount: 90 },
-						{ code: 'REST_DAY_WORK', label: 'REST DAY WORK', amount: 150 }
+						{ code: 'OVERTIME', amount: 90 },
+						{ code: 'REST_DAY_WORK', amount: 150 }
 					],
 					days: [
 						{
@@ -286,6 +287,7 @@ describe('overtime workbook layout', () => {
 			'OT HOURS',
 			'OVERTIME',
 			'REST DAY WORK',
+			'HOLIDAY WORK',
 			'TOTAL OVERTIME PAY',
 			'TIME-OFF BANKED (HRS)'
 		]);
@@ -293,20 +295,22 @@ describe('overtime workbook layout', () => {
 		assert.equal(summary.getRow(6).getCell(5).value, 5);
 		assert.equal(summary.getRow(6).getCell(6).value, 90);
 		assert.equal(summary.getRow(6).getCell(7).value, 150);
-		assert.deepEqual(summary.getRow(6).getCell(8).value, { formula: 'SUM(F6:G6)', result: 240 });
+		assert.equal(summary.getRow(6).getCell(8).value, 0);
+		assert.deepEqual(summary.getRow(6).getCell(9).value, { formula: 'SUM(F6:H6)', result: 240 });
 
 		assert.equal(summary.getRow(7).getCell(1).value, 'EMP-002');
 		assert.equal(summary.getRow(7).getCell(5).value, 4);
 		assert.equal(summary.getRow(7).getCell(6).value, 120.5);
-		assert.deepEqual(summary.getRow(7).getCell(8).value, { formula: 'SUM(F7:G7)', result: 120.5 });
-		assert.equal(summary.getRow(7).getCell(9).value, 1.5);
+		assert.deepEqual(summary.getRow(7).getCell(9).value, { formula: 'SUM(F7:H7)', result: 120.5 });
+		assert.equal(summary.getRow(7).getCell(10).value, 1.5);
 
 		assert.equal(summary.getRow(8).getCell(2).value, 'GRAND TOTAL');
 		assert.deepEqual(summary.getRow(8).getCell(5).value, { formula: 'SUM(E6:E7)', result: 9 });
 		assert.deepEqual(summary.getRow(8).getCell(6).value, { formula: 'SUM(F6:F7)', result: 210.5 });
 		assert.deepEqual(summary.getRow(8).getCell(7).value, { formula: 'SUM(G6:G7)', result: 150 });
-		assert.deepEqual(summary.getRow(8).getCell(8).value, { formula: 'SUM(H6:H7)', result: 360.5 });
-		assert.deepEqual(summary.getRow(8).getCell(9).value, { formula: 'SUM(I6:I7)', result: 1.5 });
+		assert.deepEqual(summary.getRow(8).getCell(8).value, { formula: 'SUM(H6:H7)' });
+		assert.deepEqual(summary.getRow(8).getCell(9).value, { formula: 'SUM(I6:I7)', result: 360.5 });
+		assert.deepEqual(summary.getRow(8).getCell(10).value, { formula: 'SUM(J6:J7)', result: 1.5 });
 
 		const details = reloaded.getWorksheet('Daily details');
 		assert.ok(details);
@@ -495,6 +499,13 @@ it.live('splits a semi-monthly pay group into two cutoff sheets for a month', ()
 		assert.deepEqual(sheets[0]?.attendance, { from: '2026-09-16', to: '2026-09-30' });
 		assert.equal(sheets[0]?.people[0]?.overtimeHours, 3);
 		assert.ok((byCatalog(sheets[0]?.people[0]?.lines ?? []).OVERTIME ?? 0) > 0);
+		// every overtime row in force is a column, the zero ones included
+		assert.deepEqual(
+			sheets[0]?.catalog,
+			lawAt('PH', '2026-09-30')
+				.rows.overtime_catalog.map((row) => String(row.code))
+				.toSorted()
+		);
 
 		assert.equal(sheets[1]?.period, '2026-10-2');
 		assert.deepEqual(sheets[1]?.attendance, { from: '2026-10-01', to: '2026-10-15' });

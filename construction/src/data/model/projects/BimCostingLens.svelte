@@ -4,7 +4,7 @@
 	 * Auto-updates whenever classifications change; supports discipline filtering, inline qty/rate
 	 * editing, bulk +/- % rate adjustment, CSV export, and hover Eye to isolate elements in 3D.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, EmptyState, Icon, Input, Show, Table, TabStrip } from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
@@ -135,10 +135,13 @@
 		const waste = BigDecimal.max(ZERO, toDecimal(row.waste_factor_pct));
 		const pricedQty = BigDecimal.multiply(measured, BigDecimal.sum(ONE, divSafe(waste, HUNDRED)));
 		const rate = BigDecimal.max(ZERO, toDecimal(nextRateRaw));
-		const amount = BigDecimal.round(BigDecimal.multiply(pricedQty, rate), {
-			scale: 2,
-			mode: 'half-from-zero'
-		});
+		const amount = BigDecimal.scale(
+			BigDecimal.round(BigDecimal.multiply(pricedQty, rate), {
+				scale: 2,
+				mode: 'half-from-zero'
+			}),
+			2
+		);
 		const carbon = BigDecimal.multiply(
 			pricedQty,
 			BigDecimal.max(ZERO, toDecimal(row.carbon_factor))

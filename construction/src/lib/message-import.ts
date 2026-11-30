@@ -1,6 +1,6 @@
 import { DateTime, Effect, Option, Schema } from 'effect';
-import type { AutomationCtx, Id, LayerWhere } from '@norbital-ai/bolt';
-import { ActConflict, ActRefused } from '@norbital-ai/bolt/errors';
+import type { AutomationCtx, Id, LayerWhere } from '@norbital-ai/fuselage';
+import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 
 const instantEpoch = (raw: string): number =>
 	Option.match(DateTime.make(raw), {

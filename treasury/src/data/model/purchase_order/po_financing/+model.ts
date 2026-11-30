@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /**
  * A purchase order and the line that pays it, usually its LC: one LC can cover several POs and a PO can be split
  * across lines.

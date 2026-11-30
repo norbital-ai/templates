@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import type { Id } from '@norbital-ai/bolt';
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { Id } from '@norbital-ai/fuselage';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { inForce } from '../../../../../lib/dated.js';
 import type { Reader } from '../../../../../lib/reads.js';
 import { jsonObject } from '../../../../../lib/foundation.js';

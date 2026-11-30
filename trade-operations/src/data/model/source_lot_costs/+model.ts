@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 export default model('source_lot_costs', {
 	description: 'Audited purchase receipt cost and first receipt date for on-hand lots.',

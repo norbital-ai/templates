@@ -5,8 +5,8 @@
 	 * on the terms carried over. A transfer's loans move with the person under the same law, and are settled or opened
 	 * again under another, in the same write. A write whose outcome is unknown goes again as it was, under its key.
 	 */
-	import type { Id, PlainDate } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id, PlainDate } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		Combobox,

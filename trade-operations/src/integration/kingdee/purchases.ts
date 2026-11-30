@@ -1,5 +1,5 @@
 import { BigDecimal, Effect } from 'effect';
-import type { InstanceId, Json, SyncCtx } from '@norbital-ai/bolt';
+import type { InstanceId, Json, SyncCtx } from '@norbital-ai/fuselage';
 import { kingdeePurchaseAccount } from './configuration.js';
 import { exactId, flag, isoCurrency, nullableText, sourceDate, text } from './order-source.js';
 import {
@@ -154,7 +154,9 @@ const rounded = (row: SqlRow, name: string, scale: number) => {
 	const value = columns(row).decimal(name, null);
 	return value === null
 		? null
-		: BigDecimal.format(BigDecimal.normalize(BigDecimal.round(value, { scale })));
+		: BigDecimal.format(
+				BigDecimal.normalize(BigDecimal.scale(BigDecimal.round(value, { scale }), scale))
+			);
 };
 const minorUnits = (code: string) =>
 	new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions()

@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { model, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type WriteCtx } from '@norbital-ai/fuselage';
 
 const KINGDEE_ID = /^[1-9]\d{0,9}$/;
 const MAX_SQL_INT = 2147483647;

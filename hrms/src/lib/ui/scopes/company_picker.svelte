@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox } from '@norbital-ai/ui';
 	import type { CompanyScope } from './company_scope.svelte.js';
 

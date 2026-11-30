@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import mssql from 'mssql';
 import { Effect, Schema } from 'effect';
-import { input_schema } from '@norbital-ai/bolt';
-import type { Id } from '@norbital-ai/bolt';
+import { input_schema } from '@norbital-ai/fuselage';
+import type { Id } from '@norbital-ai/fuselage';
 import {
 	validate_database_request,
 	type DatabaseRequest,
 	type DatabaseResult
-} from '@norbital-ai/bolt/engine';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+} from '@norbital-ai/fuselage/engine';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { compile_sql_server } from '@norbital-ai/store/sqlserver';
 import { type OrderPayload } from '../../src/integration/kingdee/order-batch.js';
 import { readSourceOrderFamilies } from '../../src/integration/kingdee/order-source.js';
@@ -39,7 +39,6 @@ const configuration = {
 	branchNo: '0',
 	writeAccount: account,
 	billerId: '41',
-	salespersonBindings: '{"operator":{"employeeId":"21","departmentId":"31"}}',
 	currencyBindings: '{"CNY":{"id":"1","base":true}}',
 	settlementRules: '{"NET30":{"creditDays":30,"fromMonthEnd":false}}'
 };
@@ -63,7 +62,7 @@ const initial: OrderPayload = {
 	direction: 'sales',
 	write_target: { account, branch: '0' },
 	key: 'initial',
-	owner_id: 'operator',
+	owner_binding: { employeeId: '21', departmentId: '31' },
 	ordered_on: '2026-10-26',
 	currency: 'CNY',
 	tax_inclusive: false,

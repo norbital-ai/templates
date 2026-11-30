@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { enrol, recognise } from '../lib/voice.js';
 import { salesStarter } from '../lib/customer.js';
 

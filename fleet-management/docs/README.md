@@ -2,7 +2,7 @@
 
 ![Fleet Management live map and alerts](screenshots/application.webp)
 
-Technical documentation and developer guide for the **Fleet Management** (`norbital-fleet-management`) Bolt workspace.
+Technical documentation and developer guide for the **Fleet Management** (`norbital-fleet-management`) Fuselage workspace.
 
 ## Documentation Map
 
@@ -30,15 +30,15 @@ Run all commands from this template directory:
 
 ```bash
 bun install --frozen-lockfile   # Install pinned workspace dependencies
-bunx bolt check                 # Type-check, compile manifest, and verify migration history
+bunx fuselage check                 # Type-check, compile manifest, and verify migration history
 bun run test                    # Run automated Vitest + Effect TestWorkspace suites
-bunx bolt build                 # Compile release artifacts and update migrations if schema changed
+bunx fuselage build                 # Compile release artifacts and update migrations if schema changed
 ```
 
 Additional development commands from `package.json`:
 
 ```bash
-bun run dev                     # Start tethered Bolt dev watcher (`bolt dev`)
+bun run dev                     # Start tethered Fuselage dev watcher (`fuselage dev`)
 bun run format                  # Format source and docs with Prettier
 ```
 
@@ -47,13 +47,13 @@ bun run format                  # Format source and docs with Prettier
 ### Schema & Migrations (`migrations/`)
 
 - The database schema is declared declaratively in `src/data/model/**/+model.ts` and `src/data/custom_field/**/+custom_field.ts`.
-- Running `bunx bolt build` generates the next editable SQL migration under `migrations/` and replays the entire migration chain against a scratch database to verify parity with the compiled manifest.
+- Running `bunx fuselage build` generates the next editable SQL migration under `migrations/` and replays the entire migration chain against a scratch database to verify parity with the compiled manifest.
 - Always commit generated `migrations/*.sql`, `migrations/snapshot.json`, `migrations/migrations.lock.json`, and `migrations/physical.json` together.
 - Never commit `.norbital/` — it is generated output.
-- Verify migration replay at every prefix with `bunx bolt check` before opening a change.
+- Verify migration replay at every prefix with `bunx fuselage check` before opening a change.
 
 ### Seeding & Local Data (`seed/`)
 
 - A freshly provisioned workspace starts empty: add drivers and geofences under **Configuration**, pair `gps_transponder` / `google_routes` connections under **Settings → Integrations → Connections**, register vehicles under **Fleet Operations → Vehicles**, or import historical GPS logs via CSV/XLSX.
-- `seed/+seeder.ts` binds the external demo fixture tree (`fleet-management`) for `bolt seed` during managed demo resets.
+- `seed/+seeder.ts` binds the external demo fixture tree (`fleet-management`) for `fuselage seed` during managed demo resets.
 - Automated tests in `tests/fleet-telemetry-and-routes.test.ts` run strictly against isolated in-memory PGlite databases via `TestWorkspace` (`tests/test-runtime.ts`) using synthetic fixtures — no external PostgreSQL server or live telematics credentials are required.

@@ -1,9 +1,9 @@
 import { Effect, Layer, Schema } from 'effect';
-import { Files, Port } from '@norbital-ai/bolt/engine';
+import { Files, Port } from '@norbital-ai/fuselage/engine';
 import { createHash } from 'node:crypto';
 /** The site handover (L-TPL-field-operations-018): per selected site, one JSON bundle and a CSV per table on the run. */
 import { expect, it } from '@effect/vitest';
-import { JobResult } from '@norbital-ai/bolt-cli/test';
+import { JobResult } from '@norbital-ai/fuselage-cli/test';
 import { CONTROLLER, rows, siteWithJob, workspace } from './kit.ts';
 it.live('bundles each selected site with its jobs and photos, as the starter reads them', () =>
 	Effect.gen(function* () {

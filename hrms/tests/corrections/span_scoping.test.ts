@@ -2,7 +2,7 @@
 // other amended people's reads, reuses already-loaded company/person tables, and bounds company-wide write checks.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { amendedRun } from '../../src/data/model/payroll_run/service/amended.ts';
 import { amendmentsOf } from '../../src/data/model/payroll_run/service/amendments.ts';

@@ -82,24 +82,33 @@ export const loanRecovery = (input: {
 }): LoanRecovery => {
 	// to the currency's minor unit: an amount rounds half up, the cap rounds down
 	const minor = { scale: input.decimals, mode: 'half-ceil' } as const;
-	const maximum = BigDecimal.round(
-		BigDecimal.divideUnsafe(
-			BigDecimal.multiply(
-				BigDecimal.max(
-					BigDecimal.round(BigDecimal.fromNumberUnsafe(input.expectedPay), minor),
-					BigDecimal.make(0n, 0)
+	const maximum = BigDecimal.scale(
+		BigDecimal.round(
+			BigDecimal.divideUnsafe(
+				BigDecimal.multiply(
+					BigDecimal.max(
+						BigDecimal.scale(
+							BigDecimal.round(BigDecimal.fromNumberUnsafe(input.expectedPay), minor),
+							minor.scale
+						),
+						BigDecimal.make(0n, 0)
+					),
+					BigDecimal.fromNumberUnsafe(100 - input.floorPercent)
 				),
-				BigDecimal.fromNumberUnsafe(100 - input.floorPercent)
+				BigDecimal.make(100n, 0)
 			),
-			BigDecimal.make(100n, 0)
+			{ scale: input.decimals, mode: 'floor' }
 		),
-		{ scale: input.decimals, mode: 'floor' }
+		input.decimals
 	);
 	let left = maximum;
 	const allocations = input.loans
 		.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 		.map(({ id, outstanding }) => {
-			const owed = BigDecimal.round(BigDecimal.fromNumberUnsafe(outstanding), minor);
+			const owed = BigDecimal.scale(
+				BigDecimal.round(BigDecimal.fromNumberUnsafe(outstanding), minor),
+				minor.scale
+			);
 			const final = BigDecimal.min(owed, left);
 			left = BigDecimal.subtract(left, final);
 			return {
@@ -116,7 +125,10 @@ export const loanRecovery = (input: {
 			BigDecimal.subtract(
 				BigDecimal.sumAll(
 					input.loans.map((loan) =>
-						BigDecimal.round(BigDecimal.fromNumberUnsafe(loan.outstanding), minor)
+						BigDecimal.scale(
+							BigDecimal.round(BigDecimal.fromNumberUnsafe(loan.outstanding), minor),
+							minor.scale
+						)
 					)
 				),
 				proposed
@@ -237,9 +249,12 @@ export const buildLoanSchedule = (
 			)
 		};
 	// whole cents each, the cents left over one each on the last months
-	const base = BigDecimal.round(
-		BigDecimal.divideUnsafe(remaining, BigDecimal.make(BigInt(dates.length), 0)),
-		{ scale: 2, mode: 'floor' }
+	const base = BigDecimal.scale(
+		BigDecimal.round(BigDecimal.divideUnsafe(remaining, BigDecimal.make(BigInt(dates.length), 0)), {
+			scale: 2,
+			mode: 'floor'
+		}),
+		2
 	);
 	const extra = Number(
 		BigDecimal.scale(

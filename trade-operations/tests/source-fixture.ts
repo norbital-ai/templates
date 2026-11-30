@@ -1,7 +1,7 @@
-import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/bolt/engine';
+import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/fuselage/engine';
 import { Effect, Schema } from 'effect';
 import { createHash, randomUUID } from 'node:crypto';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 const Record = Schema.Record(Schema.String, Schema.Json);
 const hex = (value: number) => '0x' + value.toString(16).padStart(16, '0');
 const VERSIONED = new Set(['parties', 'contacts', 'products', 'warehouses']);

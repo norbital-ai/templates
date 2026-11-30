@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { validateReportTemplateBody } from '../../../services/reports/template-validation.js';
 
 export default model('report_templates', {

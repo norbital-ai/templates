@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** One member of a person's family, dated by its own birth or expected date: edited where it stands, or deleted. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Form, RecordShell, type RecordView } from '@norbital-ai/ui';
 	import { paidPeriods } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 	import DeleteButton from '../../../../lib/ui/person/delete_button.svelte';

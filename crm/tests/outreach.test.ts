@@ -5,9 +5,9 @@
  */
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
-import type { Id } from '@norbital-ai/bolt';
-import type { Json } from '@norbital-ai/bolt/engine';
-import { JobResult, type Caller } from '@norbital-ai/bolt-cli/test';
+import type { Id } from '@norbital-ai/fuselage';
+import type { Json } from '@norbital-ai/fuselage/engine';
+import { JobResult, type Caller } from '@norbital-ai/fuselage-cli/test';
 import { apolloSteps, bullets, leadValues, renderSteps } from '../src/lib/outreach.js';
 import { answeringModel } from './model.js';
 import { idOf, pageOf, recordOf, runRows, targetOf, workspace } from './workspace.js';

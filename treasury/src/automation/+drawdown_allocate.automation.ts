@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { PRODUCT_CODES } from '../lib/products.js';
 
 /**

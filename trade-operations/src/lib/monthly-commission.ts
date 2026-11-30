@@ -9,7 +9,7 @@ import {
 	type CommissionFact,
 	type ReportOrder
 } from './reports.js';
-import { type Id, type ReadAnswer, type Row } from '@norbital-ai/bolt';
+import { type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { hash, unitRatio } from './commercial.js';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 type MonthlyOrder = ReportOrder;
@@ -137,9 +137,15 @@ export const monthlyCommission = Effect.fnUntraced(function* (
 									basis_quantity:
 										ratio && BigDecimal.isPositive(ratio)
 											? BigDecimal.format(
-													BigDecimal.round(
-														BigDecimal.multiply(BigDecimal.fromStringUnsafe(line.quantity), ratio),
-														{ scale: 3 }
+													BigDecimal.scale(
+														BigDecimal.round(
+															BigDecimal.multiply(
+																BigDecimal.fromStringUnsafe(line.quantity),
+																ratio
+															),
+															{ scale: 3 }
+														),
+														3
 													)
 												)
 											: null

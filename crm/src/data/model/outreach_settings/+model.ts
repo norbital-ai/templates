@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 const columns = ['projects_prompt', 'sender_name', 'apollo_projects_variable'] as const;
 

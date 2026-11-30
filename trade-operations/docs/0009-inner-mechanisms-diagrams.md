@@ -44,10 +44,10 @@ installed in Kingdee.
 |  |               Commission | Credit exceptions       |  |                                |  |
 |  +-------------------------+--------------------------+  +---------------+----------------+  |
 +----------------------------|---------------------------------------------|-------------------+
-                             | PageBolt.query / ctx.run / ctx.preview_pdf  |
+                             | PageFuselage.query / ctx.run / ctx.preview_pdf  |
                              v                                             v
 +----------------------------------------------------------------------------------------------+
-|                            NORBITAL BOLT WORKSPACE ENGINE (TENANT)                           |
+|                            NORBITAL FUSELAGE WORKSPACE ENGINE (TENANT)                           |
 |                                                                                              |
 |  +-------------------------+  +-------------------------+  +------------------------------+  |
 |  | Policy & Approval Gate  |  | 26 Record Models + DDL  |  | Host Services & Converters   |  |
@@ -259,7 +259,7 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
 ```text
   OUTBOUND WRITE PATH (pushOrder -> submitOrder)
   ==============================================
-  Confirmed order or line mutation in Bolt
+  Confirmed order or line mutation in Fuselage
        |
        v
   Compute deterministic FUUID:

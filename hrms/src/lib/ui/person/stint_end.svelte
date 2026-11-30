@@ -3,8 +3,8 @@
 	 * Terminate: a stint's last day and its exit answers, with what final pay recovers of the person's loans, in one
 	 * write.
 	 */
-	import type { PlainDate } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PlainDate } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Editor, Label, notify_outcome, Sheet, toast, type Kind } from '@norbital-ai/ui';
 	import { run } from '@norbital-ai/ui/effect';
 	import { Cluster, Stack } from '@norbital-ai/ui/layout';

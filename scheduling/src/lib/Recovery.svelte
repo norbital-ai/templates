@@ -12,8 +12,8 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { DateTime, Duration } from 'effect';
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import Countdown from './Countdown.svelte';
 	import SlotPicker from './SlotPicker.svelte';

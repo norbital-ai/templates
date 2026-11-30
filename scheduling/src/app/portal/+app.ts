@@ -1,4 +1,4 @@
-import { app } from '@norbital-ai/bolt';
+import { app } from '@norbital-ai/fuselage';
 
 /**
  * Self-service customer booking portal: standalone embeddable pages where customers verify their

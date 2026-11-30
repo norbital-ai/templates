@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Schema } from 'effect';
 	import { Combobox, Input, Label, Textarea } from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { Id } from '@norbital-ai/fuselage';
 	import {
 		PrintValues,
 		printChoices,

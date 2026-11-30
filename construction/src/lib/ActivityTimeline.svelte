@@ -1,7 +1,7 @@
 <!-- @component Polymorphic chronological activity timeline backed by `@norbital-ai/ui` `<Timeline>`, scoped to a project (with roll-up), task, contract, or business partner. -->
 <script lang="ts">
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Button,

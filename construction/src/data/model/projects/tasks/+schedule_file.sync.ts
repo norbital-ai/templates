@@ -1,4 +1,4 @@
-import { sync, type Finding } from '@norbital-ai/bolt';
+import { sync, type Finding } from '@norbital-ai/fuselage';
 import { parseIsoDate } from '../../../../lib/dates.js';
 import { parseMsProjectXml, parsePrimaveraXer } from '../../../../lib/schedule-parsers.js';
 import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../../lib/trades.js';

@@ -134,10 +134,6 @@
 						"milestone"
 					]
 				},
-				"language": {
-					"kind": "text",
-					"optional": true
-				},
 				"location": {
 					"kind": "text",
 					"optional": true
@@ -199,28 +195,6 @@
 				"scheduled_start_on": {
 					"kind": "date",
 					"optional": true
-				},
-				"segments": {
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"fields": {
-							"end": {
-								"kind": "number"
-							},
-							"speaker": {
-								"kind": "text"
-							},
-							"start": {
-								"kind": "number"
-							},
-							"text": {
-								"kind": "text"
-							}
-						},
-						"kind": "object",
-						"many": true
-					}
 				},
 				"source_calendar": {
 					"inverse": "crm_activities",
@@ -285,7 +259,6 @@
 					"kind": "enum",
 					"values": [
 						"none",
-						"pending",
 						"done",
 						"failed",
 						"unavailable"

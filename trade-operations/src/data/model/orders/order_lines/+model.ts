@@ -1,5 +1,5 @@
 import { logisticsLine } from '../../../../lib/logistics.js';
-import { type Id, model, type StoredRow, type WriteCtx } from '@norbital-ai/bolt';
+import { type Id, model, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
 	floorFor,

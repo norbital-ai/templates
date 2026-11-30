@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { PRODUCT_CODES } from '../../../../lib/products.js';
 /**
  * Part of a facility's limit reserved for one product or one supplier.

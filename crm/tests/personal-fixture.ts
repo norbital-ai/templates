@@ -1,4 +1,4 @@
-import type { Kit } from '@norbital-ai/bolt-cli/test';
+import type { Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { required, recordOf, pageOf, nativeId } from './workspace.js';
 

@@ -6,8 +6,8 @@
 	 * - `Minutes` auto-generates from all recordings' transcriptions (and refreshes on demand after naming speakers).
 	 * - `Action items` shows linked tasks.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import { id_of, type FileRef, type Id } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { id_of, type FileRef, type Id } from '@norbital-ai/fuselage';
 	import { attach, fork, observe } from '@norbital-ai/ui/effect';
 	import { Duration, Effect, Option, Schema, Scope } from 'effect';
 	import { captureMeetingAudio } from './meeting-capture.js';
@@ -99,21 +99,6 @@
 				})
 	);
 
-	// Legacy single-recording speakers (only for activities created before `meeting_recordings`).
-	const legacySpeakersQuery = $derived(
-		record?.recording == null
-			? null
-			: ctx.query({
-					meeting_speakers: {
-						where: { meeting: { eq: record.id }, recording: { is_null: true } },
-						fields: ['label', 'name', 'contact', 'voice_enrolled_at', 'revision'],
-						order_by: { label: 'asc' },
-						limit: 50,
-						contact: { fields: ['full_name'] }
-					}
-				})
-	);
-
 	const contactsQuery = $derived(
 		record === null
 			? null
@@ -135,13 +120,11 @@
 		readonly revision: number;
 	};
 
-	type RecordingItem = (
-		| { readonly kind: 'legacy'; readonly id: Id<'activities'> }
-		| { readonly kind: 'child'; readonly id: Id<'meeting_recordings'> }
-	) & {
+	type RecordingItem = {
+		readonly id: Id<'meeting_recordings'>;
 		readonly title: string;
 		readonly audio: FileRef;
-		readonly transcription: 'none' | 'pending' | 'done' | 'failed' | 'unavailable';
+		readonly transcription: 'pending' | 'done' | 'failed' | 'unavailable';
 		readonly transcription_error: string | null;
 		readonly segments: readonly Segment[];
 		readonly speakers: readonly SpeakerRow[];
@@ -150,22 +133,8 @@
 
 	const recordingItems = $derived.by((): readonly RecordingItem[] => {
 		const list: RecordingItem[] = [];
-		if (record?.recording != null) {
-			list.push({
-				kind: 'legacy',
-				id: record.id,
-				title: record.recording.name,
-				audio: record.recording,
-				transcription: record.transcription,
-				transcription_error: record.transcription_error ?? null,
-				segments: record.segments ?? [],
-				speakers: legacySpeakersQuery?.current?.meeting_speakers.rows ?? [],
-				revision: record.revision
-			});
-		}
 		for (const rec of recordingsQuery?.current?.meeting_recordings.rows ?? []) {
 			list.push({
-				kind: 'child',
 				id: rec.id,
 				title: rec.title ?? rec.audio.name,
 				audio: rec.audio,
@@ -288,20 +257,6 @@
 	const act = use_act(ctx);
 
 	function retryRecording(item: RecordingItem): void {
-		if (item.kind === 'legacy') {
-			if (record === null) return;
-			act.run(
-				ctx.act({
-					'activities.update': [
-						{
-							target: { id: record.id, revision: record.revision },
-							set: { transcription: 'pending', transcription_error: null }
-						}
-					]
-				})
-			);
-			return;
-		}
 		act.run(
 			ctx.act({
 				'meeting_recordings.update': [
@@ -315,7 +270,6 @@
 	}
 
 	function deleteRecording(item: RecordingItem): void {
-		if (item.kind !== 'child') return;
 		act.run(
 			ctx.act({
 				'meeting_recordings.delete': [{ target: { id: item.id, revision: item.revision } }]
@@ -682,15 +636,13 @@
 												{t('meetings.retry')}
 											</Button>
 										{/if}
-										{#if item.kind === 'child'}
-											<Button
-												variant="ghost"
-												disabled={act.pending}
-												onclick={() => deleteRecording(item)}
-											>
-												<Icon name="lucide:trash-2" class="size-3.5" />
-											</Button>
-										{/if}
+										<Button
+											variant="ghost"
+											disabled={act.pending}
+											onclick={() => deleteRecording(item)}
+										>
+											<Icon name="lucide:trash-2" class="size-3.5" />
+										</Button>
 									</Cluster>
 								</Cluster>
 
@@ -722,8 +674,7 @@
 												{#if record}
 													<MeetingVoices
 														{ctx}
-														meetingId={record.id}
-														recordingId={item.kind === 'child' ? item.id : null}
+														recordingId={item.id}
 														audio={item.audio}
 														segments={item.segments}
 														company={record.company ?? null}

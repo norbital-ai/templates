@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { RUN_STINT } from '../../../../lib/run_output.js';
 import { writesLedger } from './service/service.js';
 

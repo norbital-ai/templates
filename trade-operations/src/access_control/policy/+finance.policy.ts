@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 import { memberOf, ownProfileFields, review } from '../../lib/order-review.js';
 export default policy({
 	description: 'Finance manages order-scoped billing and payment evidence.',

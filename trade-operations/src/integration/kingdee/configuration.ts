@@ -57,10 +57,6 @@ export const kingdeeConfiguration = {
 	directApproveOrders: { kind: 'bool', default: false },
 	directWriteCreditLimit: { kind: 'bool', default: false },
 	packagingId: { kind: 'text', optional: true },
-	salespersonBindings: {
-		kind: 'text',
-		optional: true
-	},
 	currencyBindings: {
 		kind: 'text',
 		optional: true

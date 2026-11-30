@@ -1,4 +1,4 @@
-import { workspace } from '@norbital-ai/bolt';
+import { workspace } from '@norbital-ai/fuselage';
 /** Treasury and purchasing, with Singapore reporting dates. */
 export default workspace({
 	tz: 'Asia/Singapore',

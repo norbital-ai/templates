@@ -1,5 +1,5 @@
 import { pushOrder, readKingdeeOrders } from '../../../integration/kingdee/orders.js';
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 
 // The Kingdee SO or PO: the read mirrors its header, the write creates it or changes its lines.
 export default sync('orders', 'kingdee', {

@@ -1,4 +1,4 @@
-import { custom_field } from '@norbital-ai/bolt';
+import { custom_field } from '@norbital-ai/fuselage';
 /** Where a photo came from: a workspace upload, or the integration message and attachment that delivered it. */
 export default custom_field({
 	description:

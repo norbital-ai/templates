@@ -5,8 +5,8 @@
 	 * AI proposal approve/reject, new Item Matrix item creation, re-run, and Clean .ifc export.
 	 * Works both with full `asset_mappings` + `ExtractedBimModel` AND estimate-only fallback.
 	 */
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,

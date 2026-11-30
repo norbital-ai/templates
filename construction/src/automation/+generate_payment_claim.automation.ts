@@ -1,4 +1,4 @@
-import { automation, type CreateInput } from '@norbital-ai/bolt';
+import { automation, type CreateInput } from '@norbital-ai/fuselage';
 import { clientContractOf, computeProjectCommercial } from '../services/commercial/analytics.js';
 
 export default automation({

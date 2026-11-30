@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { logisticsProduct } from '../../../../lib/logistics.js';
 export default model('stock_snapshots', {
 	description: 'stock snapshots',

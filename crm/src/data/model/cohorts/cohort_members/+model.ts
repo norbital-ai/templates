@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /** What `launch_cohort` and `sync_cohort` record; a person records only the booked meeting. */
 const tracked = [

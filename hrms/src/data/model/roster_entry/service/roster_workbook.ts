@@ -5,7 +5,7 @@
  * stay as they are. Times are read in the entity's zone.
  */
 import { DateTime, Option } from 'effect';
-import type { Id, Instant, PlainDate } from '@norbital-ai/bolt';
+import type { Id, Instant, PlainDate } from '@norbital-ai/fuselage';
 import {
 	type Cell,
 	cellDay,

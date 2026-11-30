@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { Schema } from 'effect';
 const Attention = Schema.Struct({
 	health: Schema.Struct({

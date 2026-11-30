@@ -3,7 +3,7 @@
 // varied to read the run's payslips; no figure of that law is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { ENTITY, lawWith, pack, storedQuery, workspace, packTerms } from '../kit.ts';
 

@@ -1,6 +1,6 @@
 import { Effect, Option } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { Unavailable } from '@norbital-ai/bolt/errors';
+import { Unavailable } from '@norbital-ai/fuselage/errors';
 import { readPage, search, type Reader } from '../src/lib/portfolio/market.ts';
 
 const page = (url: string, text: string) => ({ url, title: null, text });

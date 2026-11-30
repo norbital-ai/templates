@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-// `bolt test` brings svelte, the kit's resolution, `$bolt`, the DOM conditions and the timeouts.
+// `fuselage test` brings svelte, the kit's resolution, `$fuselage`, the DOM conditions and the timeouts.
 export default defineConfig({
 	test: {
 		include: ['tests/**/*.test.ts'],

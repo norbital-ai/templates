@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'The Kingdee syncs mirror ledger rows.',
 	grants: {

@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { RUN_STINT } from '../../../lib/run_output.js';
 import { sealOnly } from '../entry/service/entries.js';

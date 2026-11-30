@@ -1,4 +1,4 @@
-import type { ImageFacts, Instant, Point, ValueOf } from '@norbital-ai/bolt';
+import type { ImageFacts, Instant, Point, ValueOf } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import { exceedsSiteTolerance } from './geo.js';
 /**

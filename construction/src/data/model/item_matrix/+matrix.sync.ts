@@ -1,4 +1,4 @@
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../lib/trades.js';
 
 const TRADE_SET = new Set<string>(TRADE_SPECIALTIES);

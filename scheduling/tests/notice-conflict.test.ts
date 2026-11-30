@@ -1,7 +1,7 @@
 import { describe, expect, it, layer, vi } from '@effect/vitest';
-import { type Provider } from '@norbital-ai/bolt/engine';
-import { ActConflict, ActRefused } from '@norbital-ai/bolt/errors';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import { type Provider } from '@norbital-ai/fuselage/engine';
+import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Predicate, Schema } from 'effect';
 import { deliverNoticeRows, moves } from '../src/lib/notice-delivery.js';
 import { fixtureId, present } from './test-runtime.js';

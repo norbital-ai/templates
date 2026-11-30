@@ -1,4 +1,4 @@
-import { automation, type Cursor } from '@norbital-ai/bolt';
+import { automation, type Cursor } from '@norbital-ai/fuselage';
 import { workspaceChannels } from '../lib/conversations.js';
 import { leadFollowUps, reminderFor, reminderMail, type Step } from '../lib/follow-ups.js';
 import { DateTime } from 'effect';

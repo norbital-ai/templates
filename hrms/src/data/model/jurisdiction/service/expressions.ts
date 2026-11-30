@@ -94,7 +94,7 @@ const exact = (v: unknown): Decimal => {
 };
 /** `a / b` rounded to `scale`: an exact quotient to 100 digits, then rounded. */
 const divide = (a: Decimal, b: Decimal, scale: number, mode: BigDecimal.RoundingMode): Decimal =>
-	BigDecimal.round(BigDecimal.divideUnsafe(a, b), { scale, mode });
+	BigDecimal.scale(BigDecimal.round(BigDecimal.divideUnsafe(a, b), { scale, mode }), scale);
 const numericValue = (v: unknown): boolean =>
 	(typeof v === 'number' && Number.isFinite(v)) || isDecimal(v);
 const compare = (a: unknown, b: unknown): number => {
@@ -1053,10 +1053,13 @@ const builtins = (): Environment => {
 						);
 					if (name === 'abs') return BigDecimal.abs(exact(a[0]));
 					if (name === 'floor' || name === 'ceil' || name === 'trunc')
-						return BigDecimal.round(exact(a[0]), {
-							scale: 0,
-							mode: name === 'trunc' ? 'to-zero' : name
-						});
+						return BigDecimal.scale(
+							BigDecimal.round(exact(a[0]), {
+								scale: 0,
+								mode: name === 'trunc' ? 'to-zero' : name
+							}),
+							0
+						);
 					switch (name) {
 						case 'min':
 							return Math.min(...a.map(numeric));

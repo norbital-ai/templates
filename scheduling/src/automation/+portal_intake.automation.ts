@@ -1,5 +1,5 @@
 import { Effect, Result } from 'effect';
-import { automation, new_id } from '@norbital-ai/bolt';
+import { automation, new_id } from '@norbital-ai/fuselage';
 import { bookService } from '../lib/booking.js';
 import { targetOf } from '../lib/dispatch.js';
 import { formatInstant } from '../lib/format.js';

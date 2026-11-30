@@ -1,8 +1,8 @@
 // What the tests of paid periods corrected at their source share: making and paying a run, reading a payslip and what
 // it carries for an earlier period, and the open amendment rows.
 import assert from 'node:assert/strict';
-import type { Id } from '@norbital-ai/bolt';
-import type { Kit } from '@norbital-ai/bolt-cli/test';
+import type { Id } from '@norbital-ai/fuselage';
+import type { Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../src/lib/reads.ts';

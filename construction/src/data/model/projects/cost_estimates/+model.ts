@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { recomputeCostEstimateTotals } from '../../../../services/bim/pricing.js';
 
 const editableColumns = [

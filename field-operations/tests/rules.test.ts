@@ -1,6 +1,6 @@
 import { present } from './test-runtime.js';
-import type { Id } from '@norbital-ai/bolt';
-import { JobResult, TestWorkspace, type Caller } from '@norbital-ai/bolt-cli/test';
+import type { Id } from '@norbital-ai/fuselage';
+import { JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { createHash } from 'node:crypto';
 /**

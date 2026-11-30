@@ -25,26 +25,26 @@ Run all workspace checks and builds from this template directory (`templates/hrm
 
 ```bash
 bun install --frozen-lockfile
-bunx bolt check   # declarations, schema history, policies, and types
-bun run test      # standalone mechanism and edge-case tests (`bolt test`)
-bunx bolt build   # compiles `.norbital/` and writes the release artifact
+bunx fuselage check   # declarations, schema history, policies, and types
+bun run test      # standalone mechanism and edge-case tests (`fuselage test`)
+bunx fuselage build   # compiles `.norbital/` and writes the release artifact
 ```
 
 Additional helper scripts in `package.json`:
 
-- `bun run dev` (`bolt dev`) — starts the local Bolt compiler watcher.
+- `bun run dev` (`fuselage dev`) — starts the local Fuselage compiler watcher.
 - `bun run format` — formats the template with Prettier.
 - `bun run registry:generate` — regenerates registry glue from `src/`.
 
 ### Schema Migrations
 
-Schema changes generate editable SQL migrations under `migrations/` and replay-check against a scratch database during `bolt build`. Commit the SQL migration files, `migrations/snapshot.json`, `migrations/migrations.lock.json`, and generated `migrations/physical.json` together. `.norbital/` is generated build output and is never committed.
+Schema changes generate editable SQL migrations under `migrations/` and replay-check against a scratch database during `fuselage build`. Commit the SQL migration files, `migrations/snapshot.json`, `migrations/migrations.lock.json`, and generated `migrations/physical.json` together. `.norbital/` is generated build output and is never committed.
 
 ### Seed Data
 
-- **Public base (`seed/public/jurisdiction/<CODE>/`):** Holds the complete baseline law on 1 December 2025 plus enacted dated changes since for nine jurisdictions (`CN`, `ID`, `JP`, `MY`, `PH`, `SG`, `TH`, `TW`, `VN`): catalogues, subtotal chains, registered rules, and registered effects. `bolt build` packages these into the release's `base` pack.
-- **Test fixtures (`seed/test/`):** Synthetic fixtures used exclusively by `bolt test` to verify calculation and governance mechanisms without certifying live statutory values.
-- **Demo seeder (`seed/+seeder.ts`):** Loads optional private demo records into demo environments via `bolt seed`. Demo rows never enter a built release.
+- **Public base (`seed/public/jurisdiction/<CODE>/`):** Holds the complete baseline law on 1 December 2025 plus enacted dated changes since for nine jurisdictions (`CN`, `ID`, `JP`, `MY`, `PH`, `SG`, `TH`, `TW`, `VN`): catalogues, subtotal chains, registered rules, and registered effects. `fuselage build` packages these into the release's `base` pack.
+- **Test fixtures (`seed/test/`):** Synthetic fixtures used exclusively by `fuselage test` to verify calculation and governance mechanisms without certifying live statutory values.
+- **Demo seeder (`seed/+seeder.ts`):** Loads optional private demo records into demo environments via `fuselage seed`. Demo rows never enter a built release.
 
 ## Reference Screenshots & Workspace Guides
 

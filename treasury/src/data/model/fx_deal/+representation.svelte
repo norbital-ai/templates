@@ -5,7 +5,7 @@
 	 * the knock-out, a rate typed in), and how likely the outcomes are from the pair's own history, with the points to
 	 * weigh and a person's view. A proposal is traded into a deal to confirm, and a deal to confirm is confirmed live.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Button,

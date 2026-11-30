@@ -1,6 +1,6 @@
 # Blank — Architecture & Inner Mechanisms
 
-Technical architecture reference for `@template/blank` (`norbital-blank`). Although Blank ships with only one read-only starter model (`notes`), zero authored applications, and zero authored automations, it compiles into a complete Norbital Bolt workspace substrate with full schema history verification, multilingual search indexing, row-level audit trails, approval queues, localization, and Norbius Studio authoring support.
+Technical architecture reference for `@template/blank` (`norbital-blank`). Although Blank ships with only one read-only starter model (`notes`), zero authored applications, and zero authored automations, it compiles into a complete Norbital Fuselage workspace substrate with full schema history verification, multilingual search indexing, row-level audit trails, approval queues, localization, and Norbius Studio authoring support.
 
 Every file path, table, constraint, SQL function, and trigger in this document is verified directly against `src/`, `seed/`, `migrations/`, `package.json`, and `norbital.template.json`.
 
@@ -8,7 +8,7 @@ Every file path, table, constraint, SQL function, and trigger in this document i
 
 ## 1. System Topology & Runtime Architecture
 
-Blank cleanly separates **authored source declarations** (`src/`, `seed/`), **compile-time verification and artifact packaging** (`@norbital-ai/bolt-cli`), and **host runtime execution** (`@norbital-ai/bolt` + `@norbital-ai/ui` over PGlite locally or PostgreSQL in deployed environments).
+Blank cleanly separates **authored source declarations** (`src/`, `seed/`), **compile-time verification and artifact packaging** (`@norbital-ai/fuselage-cli`), and **host runtime execution** (`@norbital-ai/fuselage` + `@norbital-ai/ui` over PGlite locally or PostgreSQL in deployed environments).
 
 ```text
 +--------------------------------------------------------------------------------------------+
@@ -24,7 +24,7 @@ Blank cleanly separates **authored source declarations** (`src/`, `seed/`), **co
                                               |
                                               v
 +--------------------------------------------------------------------------------------------+
-|  2. BUILD & VERIFICATION PIPELINE (@norbital-ai/bolt-cli)                                  |
+|  2. BUILD & VERIFICATION PIPELINE (@norbital-ai/fuselage-cli)                                  |
 |                                                                                            |
 |  +------------------+   +---------------------+   +------------------+   +---------------+ |
 |  | Discovery Scanner|-->| Manifest & TS Gen   |-->| Migration Replay |-->| Release Pack  | |
@@ -35,10 +35,10 @@ Blank cleanly separates **authored source declarations** (`src/`, `seed/`), **co
                                               |
                                               v
 +--------------------------------------------------------------------------------------------+
-|  3. HOST RUNTIME (@norbital-ai/bolt + @norbital-ai/ui)                                     |
+|  3. HOST RUNTIME (@norbital-ai/fuselage + @norbital-ai/ui)                                     |
 |                                                                                            |
 |  +------------------------------------------+   +----------------------------------------+ |
-|  | Host Shell UI (Svelte 5 / @norbital/ui)  |   | Bolt Engine & Guest Boundary           | |
+|  | Host Shell UI (Svelte 5 / @norbital/ui)  |   | Fuselage Engine & Guest Boundary           | |
 |  |  - Workspace Home (0 apps -> Norbius CTA)|   |  - Model Engine (notes: read-only)     | |
 |  |  - Norbius Assistant (Cmd+K / Studio)    |<->|  - Policy & Approval Evaluator (0 auth)| |
 |  |  - Approvals Inbox & Notifications       |   |  - Automation / Sync / Envoy Runners   | |
@@ -51,22 +51,22 @@ Blank cleanly separates **authored source declarations** (`src/`, `seed/`), **co
 |  |  - 1 Authored Table:  notes (audit + search triggers enabled)                         | |
 |  |  - 22 System Tables:  sys_* (20, incl. sys_team & sys_envoy_channel),                 | |
 |  |                       approval_request, requestor                                     | |
-|  |  - 5 Engine Tables:   bolt_history*, bolt_approvals, bolt_approval_effect             | |
+|  |  - 5 Engine Tables:   fus_history*, fus_approvals, fus_approval_effect             | |
 |  +---------------------------------------------------------------------------------------+ |
 +--------------------------------------------------------------------------------------------+
 ```
 
 ### Architectural Properties
 
-- **Isolated toolchain:** `package.json` pins `@norbital-ai/bolt` (`0.0.4`), `@norbital-ai/ui` (`0.0.4`), `svelte` (`5.57.3`), `vite` (`8.3.5`), and `effect` (`4.0.6`), while `@norbital-ai/bolt-cli` (`0.0.4`), `typescript` (`6.0.3`), `@typescript/native`, `svelte2tsx`, `vitest`, and `@effect/vitest` stay in `devDependencies` and never enter a deployed release.
-- **Generated `.norbital/` bridge:** `tsconfig.json` extends `./.norbital/tsconfig.json`. `.norbital/` is produced locally by `bolt check`, `bolt dev`, and `bolt build` and is git-ignored.
+- **Isolated toolchain:** `package.json` pins `@norbital-ai/fuselage` (`0.0.1`), `@norbital-ai/ui` (`0.0.1`), `svelte` (`5.59.2`), `vite` (`8.4.0`), and `effect` (`4.1.7`), while `@norbital-ai/fuselage-cli` (`0.0.1`), `typescript` (`6.0.3`), `@typescript/native`, `svelte2tsx`, `vitest`, and `@effect/vitest` stay in `devDependencies` and never enter a deployed release.
+- **Generated `.norbital/` bridge:** `tsconfig.json` extends `./.norbital/tsconfig.json`. `.norbital/` is produced locally by `fuselage check`, `fuselage dev`, and `fuselage build` and is git-ignored.
 - **Zero-footprint dormancy:** Because Blank declares `0` apps, `0` automations, `0` policies, and `0` custom integrations, runtime schedulers, outbox dispatchers, and sync pollers remain idle while the full platform schema and shell stay immediately operable.
 
 ---
 
-## 2. Bolt Filesystem Discovery & Extension Map
+## 2. Fuselage Filesystem Discovery & Extension Map
 
-Bolt discovers declarations strictly by filesystem convention. Blank populates only the minimal core files and leaves every domain extension directory ready to be created on demand.
+Fuselage discovers declarations strictly by filesystem convention. Blank populates only the minimal core files and leaves every domain extension directory ready to be created on demand.
 
 ```text
 templates/blank/
@@ -85,7 +85,7 @@ templates/blank/
 |   +-- seed/+seeder.ts                   seeder({ bank: { tree: 'blank' } })
 |   +-- migrations/                       0001_initial.sql + snapshot + lock + physical.json
 |
-+-- STANDARD BOLT EXTENSION SLOTS (Empty in Blank -- Add Incrementally)
++-- STANDARD FUSELAGE EXTENSION SLOTS (Empty in Blank -- Add Incrementally)
     +-- src/data/model/<owner>/<child>/   Nested folders mirror ownership; LEAF folder = name
     |   +-- +model.ts                     Fields, refs, states, locks, outputs, verbs, effects
     |   +-- +<sync>.sync.ts               External sync definition bound to owning model
@@ -93,7 +93,7 @@ templates/blank/
     |   +-- +custom_field.ts              Reusable custom datatype validator/renderer
     +-- src/app/<app>/
     |   +-- +app.ts                       App manifest, navigation, shell registration
-    |   +-- +<page>.page.svelte           Svelte 5 page consuming PageBolt.query / ctx.run
+    |   +-- +<page>.page.svelte           Svelte 5 page consuming PageFuselage.query / ctx.run
     +-- src/access_control/
     |   +-- policy/+<name>.policy.ts      Read outputs, row filters, write fields, approvals
     +-- src/automation/
@@ -105,14 +105,14 @@ templates/blank/
 ### Authoring Invariants (from `src/agent/AGENTS.md`)
 
 1. **Ownership directory rule:** A child model sits inside its parent owner's folder under `src/data/model/`, but only the **leaf folder name** names the model. Moving a model folder does not rename the model.
-2. **Placeholder lifecycle:** `notes` is deliberately read-only (no write verbs). Replace or delete `src/data/model/notes/` once the first real business model is authored; `bolt build` automatically recomputes `norbital.template.json` `counts`.
-3. **Incremental evolution:** Introduce one model, one page, and one policy at a time, proving each increment with `bunx bolt check`.
+2. **Placeholder lifecycle:** `notes` is deliberately read-only (no write verbs). Replace or delete `src/data/model/notes/` once the first real business model is authored; `fuselage build` automatically recomputes `norbital.template.json` `counts`.
+3. **Incremental evolution:** Introduce one model, one page, and one policy at a time, proving each increment with `bunx fuselage check`.
 
 ---
 
 ## 3. Data Model & Physical ER Diagram
 
-Even with a single authored model, Blank's compiled schema (`migrations/snapshot.json` and `migrations/0001_initial.sql`) materializes **28 physical tables**: 1 authored model table (`notes`), 22 platform system tables (`approval_request`, `requestor`, and 20 `sys_*` tables including `sys_team` and `sys_envoy_channel`), and 5 engine-internal tables (`bolt_history*`, `bolt_approvals`, `bolt_approval_effect`).
+Even with a single authored model, Blank's compiled schema (`migrations/snapshot.json` and `migrations/0001_initial.sql`) materializes **28 physical tables**: 1 authored model table (`notes`), 22 platform system tables (`approval_request`, `requestor`, and 20 `sys_*` tables including `sys_team` and `sys_envoy_channel`), and 5 engine-internal tables (`fus_history*`, `fus_approvals`, `fus_approval_effect`).
 
 ```text
 =================================== AUTHORED DOMAIN MODEL ====================================
@@ -120,7 +120,7 @@ Even with a single authored model, Blank's compiled schema (`migrations/snapshot
 | notes  [PK: id (uuid)]  audit: true  |  read output: default (all)  |  writes: NONE        |
 |--------------------------------------------------------------------------------------------|
 |  title: text (NOT NULL)    |  revision, created_at, created_by, updated_at, updated_by     |
-|  body:  text (NULL)        |  GEN bolt_record_label (from title), GEN bolt_search (GIN)    |
+|  body:  text (NULL)        |  GEN fus_record_label (from title), GEN fus_search (GIN)    |
 +--------------------------------------------------------------------------------------------+
 
 =================================== PLATFORM IDENTITY & CORE =================================
@@ -167,7 +167,7 @@ Even with a single authored model, Blank's compiled schema (`migrations/snapshot
 
 ============================= APPROVALS & ENGINE AUDIT SUBSTRATE =============================
 +------------------------------------+      +------------------------------------------------+
-| approval_request  [PK: id (uuid)]  |      | bolt_approvals  [PK: id (uuid), seq identity]  |
+| approval_request  [PK: id (uuid)]  |      | fus_approvals  [PK: id (uuid), seq identity]  |
 |  collection_name, record_id, action|      |  state: Pending|ChangesRequested|Approved|     |
 |  status: ONGOING|CHANGES_REQUESTED||      |         Rejected|Superseded|Withdrawn          |
 |   APPROVED|REJECTED|SUPERSEDED|WDR |      |  step, route, records, log                     |
@@ -175,18 +175,18 @@ Even with a single authored model, Blank's compiled schema (`migrations/snapshot
 +-----------------+------------------+                              | FK (CASCADE)
                   | FK (RESTRICT)                                   v
                   v                         +------------------------------------------------+
-+------------------------------------+      | bolt_approval_effect                           |
++------------------------------------+      | fus_approval_effect                           |
 | requestor  [PK: id (text)]         |      |  PK: (request, operation, automation)          |
 |  approval_request_id, user_id      |      |  state: queued | failed, due_at, input, error  |
 +------------------------------------+      +------------------------------------------------+
 
 +------------------------------------+      +------------------------------------------------+
-| bolt_history_schema  [PK: id uuid] |<-----| bolt_history_current  [PK: model (text)]       |
-|  lineage, model, definition, fields|  FK  |  schema -> bolt_history_schema(id), active     |
+| fus_history_schema  [PK: id uuid] |<-----| fus_history_current  [PK: model (text)]       |
+|  lineage, model, definition, fields|  FK  |  schema -> fus_history_schema(id), active     |
 +------------------------------------+      +------------------------------------------------+
-                  ^ (meta->>'schema' validated by bolt_history_matches)
+                  ^ (meta->>'schema' validated by fus_history_matches)
 +--------------------------------------------------------------------------------------------+
-| bolt_history  (append-only audit log: collection, record, revision, op, cause, changes)    |
+| fus_history  (append-only audit log: collection, record, revision, op, cause, changes)    |
 |  op: create|update|delete  |  cause: direct|cascade|derived|seed|erased|restored           |
 +--------------------------------------------------------------------------------------------+
 ```
@@ -195,7 +195,7 @@ Even with a single authored model, Blank's compiled schema (`migrations/snapshot
 
 | Table              | Constraint / Index                       | Rule Enforced                                                                                                      |
 | ------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `notes`            | `notes__gin__73732636`                   | GIN index on generated `bolt_search` (`tsvector` derived from `title`)                                             |
+| `notes`            | `notes__gin__73732636`                   | GIN index on generated `fus_search` (`tsvector` derived from `title`)                                              |
 | `sys_user`         | `sys_user__ck__477bc0d2` (`admin_staff`) | `admin = false OR kind = 'staff'` (external/anonymous accounts can never be admin)                                 |
 | `sys_user`         | `sys_user__ck__8405d565`                 | `store_json_valid(preferences, ...)` validating `appearance`, `email_notifications`, `locale` (`max 35`), `sounds` |
 | `sys_user`         | `sys_user__ux__08e69363`, `1c9f4db2`     | Unique `lower(email)` and unique digit-stripped computed `phone_key`                                               |
@@ -211,14 +211,14 @@ Even with a single authored model, Blank's compiled schema (`migrations/snapshot
 
 ## 4. Write Guard, Trigger, Search & Audit Pipeline
 
-Because `notes` omits all write verb declarations (`create`, `update`, `delete`, `import`), the Bolt runtime engine rejects any API write to `notes` before SQL is ever issued. Underneath that API layer, every table in Blank still carries compiled PostgreSQL/PGlite validation, search-indexing, and audit triggers from `0001_initial.sql`.
+Because `notes` omits all write verb declarations (`create`, `update`, `delete`, `import`), the Fuselage runtime engine rejects any API write to `notes` before SQL is ever issued. Underneath that API layer, every table in Blank still carries compiled PostgreSQL/PGlite validation, search-indexing, and audit triggers from `0001_initial.sql`.
 
 ```text
   API / Page / Automation Request targeting `notes` (or any future authored model)
        |
        v
 +--------------------------------------------------------------------------------------------+
-| LAYER 1: BOLT ENGINE VERB & POLICY GATE                                                    |
+| LAYER 1: FUSELAGE ENGINE VERB & POLICY GATE                                                    |
 |  - Checks declared verb contract (`create` / `update` / `delete` / `import`)               |
 |  - For `notes`: NO write verbs declared --> REFUSED (read-only); ONLY `outputs.default`    |
 |    read path is exposed (`fields: 'all'`).                                                 |
@@ -228,9 +228,9 @@ Because `notes` omits all write verb declarations (`create`, `update`, `delete`,
 +--------------------------------------------------------------------------------------------+
 | LAYER 2: TRANSACTION WRITE CONTEXT (Session GUCs)                                          |
 |  - store.write    = { mode: 'write'|'seed'|'restore', actor, at, rows }                    |
-|  - bolt.write     = statement_timestamp()::text (suppresses raw SQL fallback in bolt_audit)|
-|  - bolt.audit     = optional operation tag                                                 |
-|  - bolt.anonymise = per-row field allowlist exempted from locks during erasure             |
+|  - fuselage.write     = statement_timestamp()::text (suppresses raw SQL fallback in fus_audit)|
+|  - fuselage.audit     = optional operation tag                                                 |
+|  - fuselage.anonymise = per-row field allowlist exempted from locks during erasure             |
 +---------------------------------------------+----------------------------------------------+
                                               |
                                               v
@@ -250,45 +250,45 @@ Because `notes` omits all write verb declarations (`create`, `update`, `delete`,
 +--------------------------------------------------------------------------------------------+
 | LAYER 4: COLUMN CHECKS, JSON SHAPE VALIDATION & GENERATED SEARCH COLUMNS                   |
 |  - CHECK constraints & store_json_valid(value, spec) validate nested objects/enums/dates   |
-|  - GENERATED bolt_record_label: bolt_record_label_notes_06f5fc13(title)                    |
-|  - GENERATED bolt_search (tsvector -> GIN index):                                          |
-|      bolt_search_fold(text)          -> NFKD/NFKC accent fold, lowercase, CJK run split    |
-|        --> bolt_search_romanize(run) -> embedded CJK-to-pinyin lookup table                |
-|        --> bolt_search_terms(value)  -> emits kinds: w(word), a(romanized), s(skeleton),   |
+|  - GENERATED fus_record_label: fus_record_label_notes_06f5fc13(title)                    |
+|  - GENERATED fus_search (tsvector -> GIN index):                                          |
+|      fus_search_fold(text)          -> NFKD/NFKC accent fold, lowercase, CJK run split    |
+|        --> fus_search_romanize(run) -> embedded CJK-to-pinyin lookup table                |
+|        --> fus_search_terms(value)  -> emits kinds: w(word), a(romanized), s(skeleton),   |
 |                                         r/c(CJK substrings 1..8), p(syllable), j(joined)   |
-|        --> bolt_search_document()    -> deduplicated tsvector (lexemes <= 256 bytes)       |
+|        --> fus_search_document()    -> deduplicated tsvector (lexemes <= 256 bytes)       |
 +---------------------------------------------+----------------------------------------------+
                                               |
                                               v
 +--------------------------------------------------------------------------------------------+
-| LAYER 5: AFTER TRIGGERS -- store_statement_rules & bolt_audit                              |
+| LAYER 5: AFTER TRIGGERS -- store_statement_rules & fus_audit                              |
 |  - store_statement_rules (on locked/child models): locks parent rows FOR SHARE and blocks  |
 |    mutations on locked records/relations unless exempted or anonymised                     |
-|  - bolt_audit (active on `notes` when bolt.write != statement_timestamp()):                |
-|    1. Checks bolt_approvals (state IN Pending, ChangesRequested) FOR UPDATE; if matched -> |
+|  - fus_audit (active on `notes` when fuselage.write != statement_timestamp()):                |
+|    1. Checks fus_approvals (state IN Pending, ChangesRequested) FOR UPDATE; if matched -> |
 |       RAISE EXCEPTION errcode 'BA001' ('under_approval ...')                               |
 |    2. Detects cause: 'direct' vs 'cascade' (checks whether referential parent still exists)|
-|    3. Resolves active schema version from bolt_history_current JOIN bolt_history_schema;   |
+|    3. Resolves active schema version from fus_history_current JOIN fus_history_schema;   |
 |       forces full snapshot on first update under a new schema version                      |
-|    4. Inserts audit diff row into bolt_history (excluding bolt_search/bolt_record_label)   |
+|    4. Inserts audit diff row into fus_history (excluding fus_search/fus_record_label)   |
 +--------------------------------------------------------------------------------------------+
 ```
 
-### Schema Lineage Guard (`bolt_history_register`)
+### Schema Lineage Guard (`fus_history_register`)
 
-Whenever a migration calls `bolt_history_register(model_name, definition)` (seen in `0001_initial.sql`):
+Whenever a migration calls `fus_history_register(model_name, definition)` (seen in `0001_initial.sql`):
 
-1. It locks the current active row in `bolt_history_current` (matching either `model_name` or `definition->>'was'` for renames).
+1. It locks the current active row in `fus_history_current` (matching either `model_name` or `definition->>'was'` for renames).
 2. If the definition changed, it **refuses** the migration if either:
-   - `bolt_audit_erase` has a pending erasure for the model, or
-   - `bolt_approvals` has an open (`Pending` or `ChangesRequested`) approval touching the model.
-3. It preserves field UUID identities across renames (`was`), inserts a new `bolt_history_schema` version under the same `lineage`, and atomically flips `bolt_history_current`.
+   - `fus_audit_erase` has a pending erasure for the model, or
+   - `fus_approvals` has an open (`Pending` or `ChangesRequested`) approval touching the model.
+3. It preserves field UUID identities across renames (`was`), inserts a new `fus_history_schema` version under the same `lineage`, and atomically flips `fus_history_current`.
 
 ---
 
 ## 5. Schema Migration & Replay Verification Loop
 
-Blank demonstrates Bolt's deterministic, hash-verified SQL migration mechanism through its rebased initial migration in `migrations/`.
+Blank demonstrates Fuselage's deterministic, hash-verified SQL migration mechanism through its rebased initial migration in `migrations/`.
 
 ```text
 +--------------------------------------------------------------------------------------------+
@@ -299,7 +299,7 @@ Blank demonstrates Bolt's deterministic, hash-verified SQL migration mechanism t
 |       |                                                                                    |
 |       |  0001_initial.sql  (183 steps | file hash: 52c5418b...)                            |
 |       |  - Functions: store_json_valid, store_row_rules, store_statement_rules,            |
-|       |    bolt_search_*, bolt_record_label_*, bolt_history_*, bolt_audit                  |
+|       |    fus_search_*, fus_record_label_*, fus_history_*, fus_audit                  |
 |       |  - Tables (28), FKs (19), Triggers, Indexes, Initial History Schemas               |
 |       v                                                                                    |
 |  [Prefix 0001 / HEAD]                                                                      |
@@ -308,7 +308,7 @@ Blank demonstrates Bolt's deterministic, hash-verified SQL migration mechanism t
                                               |
                                               v
 +--------------------------------------------------------------------------------------------+
-| VERIFICATION LOOP (`bunx bolt check` & `bunx bolt build`)                                  |
+| VERIFICATION LOOP (`bunx fuselage check` & `bunx fuselage build`)                                  |
 |                                                                                            |
 |   1. Compile src/ models + platform models ---------> Expected Snapshot                    |
 |   2. Spin up scratch native DB (PGlite)                                                    |
@@ -316,7 +316,7 @@ Blank demonstrates Bolt's deterministic, hash-verified SQL migration mechanism t
 |   4. At EVERY prefix: inspect catalog -> hash physical state -> compare migrations.lock    |
 |   5. At HEAD: compare catalog against physical.json (format 2) & Expected Snapshot         |
 |                                                                                            |
-|   Mismatch? --> `bolt check` FAILS   |   Schema changed? --> `bolt build` emits 0002_*.sql |
+|   Mismatch? --> `fuselage check` FAILS   |   Schema changed? --> `fuselage build` emits 0002_*.sql |
 +--------------------------------------------------------------------------------------------+
 ```
 
@@ -330,7 +330,7 @@ Blank demonstrates Bolt's deterministic, hash-verified SQL migration mechanism t
 
 ## 6. Access Control, Approval Lifecycle & Norbius Authoring Loop
 
-Blank ships with **0 teams**, **0 policies**, and **0 approval routes**. The diagram below shows both Blank's current unopinionated baseline and the exact Bolt authority/approval substrate activated once teams and policies are authored.
+Blank ships with **0 teams**, **0 policies**, and **0 approval routes**. The diagram below shows both Blank's current unopinionated baseline and the exact Fuselage authority/approval substrate activated once teams and policies are authored.
 
 ```text
 +--------------------------------------------------------------------------------------------+
@@ -351,7 +351,7 @@ Blank ships with **0 teams**, **0 policies**, and **0 approval routes**. The dia
 |   Write Attempt ---> Policy Check --+--> Direct Grant -------------> Commit immediately    |
 |                                     |                                                      |
 |                                     +--> Approval-Gated Grant -----> Hold provisional write|
-|                                                                      in bolt_approvals     |
+|                                                                      in fus_approvals     |
 |                                                                          |                 |
 |         +----------------------------------------------------------------+                 |
 |         v                                                                                  |
@@ -375,7 +375,7 @@ Blank ships with **0 teams**, **0 policies**, and **0 approval routes**. The dia
 |              ^                                                |                            |
 |              | Preview & Publish                              v                            |
 |  +-----------+-----------+         +-----------------------------------------------------+ |
-|  | Human reviews draft   |<--------| 3. Validates draft with `bolt check` & migration    | |
+|  | Human reviews draft   |<--------| 3. Validates draft with `fuselage check` & migration    | |
 |  | in Studio preview and |         |    replay before exposing draft for publication     | |
 |  | publishes release     |         +-----------------------------------------------------+ |
 |  +-----------------------+                                                                 |
@@ -433,4 +433,4 @@ Blank ships configured for English and Simplified Chinese (`Asia/Singapore`, `en
 
 - **Locale support:** `sys_user.preferences.locale` accepts arbitrary BCP-47 tags up to 35 characters (`max: 35`), falling back to the workspace default (`en-SG` / `en`) when no catalog exists for a tag.
 - **Chinese catalog (`src/i18n/+zh.messages.ts`):** Maps `models.notes.label` and `models.notes.singular` to `笔记`, `models.notes.fields.title` to `标题`, and `models.notes.fields.body` to `正文`.
-- **Seed isolation:** Blank intentionally contains no `seed/public/` directory and no `seed/test/` fixtures. Release artifacts ship completely empty; private demo members exist only in an external operator bank read in memory during explicit `bolt seed --bank=<path>` runs.
+- **Seed isolation:** Blank intentionally contains no `seed/public/` directory and no `seed/test/` fixtures. Release artifacts ship completely empty; private demo members exist only in an external operator bank read in memory during explicit `fuselage seed --bank=<path>` runs.

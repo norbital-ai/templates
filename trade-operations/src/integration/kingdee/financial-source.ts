@@ -1,6 +1,6 @@
 import { bills, directionsOf, type Bill } from './bills.js';
 import { BigDecimal, Effect, Predicate } from 'effect';
-import type { CurrencyCode, StoredRow, Id, Json } from '@norbital-ai/bolt';
+import type { CurrencyCode, StoredRow, Id, Json } from '@norbital-ai/fuselage';
 import {
 	erpId,
 	readOrderGraph,
@@ -214,15 +214,18 @@ export function mapSalesFacts(
 			}).format(
 				numeric(
 					BigDecimal.format(
-						BigDecimal.round(
-							BigDecimal.divideUnsafe(
-								BigDecimal.multiply(
-									deliveryLine.costAmount,
-									BigDecimal.fromStringUnsafe(fact.quantity)
+						BigDecimal.scale(
+							BigDecimal.round(
+								BigDecimal.divideUnsafe(
+									BigDecimal.multiply(
+										deliveryLine.costAmount,
+										BigDecimal.fromStringUnsafe(fact.quantity)
+									),
+									deliveryLine.quantity
 								),
-								deliveryLine.quantity
+								{ scale: 10 }
 							),
-							{ scale: 10 }
+							10
 						)
 					)
 				)

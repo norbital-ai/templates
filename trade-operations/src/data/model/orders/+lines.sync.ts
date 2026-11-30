@@ -1,4 +1,4 @@
-import { sync, type Finding } from '@norbital-ai/bolt';
+import { sync, type Finding } from '@norbital-ai/fuselage';
 import { orderLineWorkbook } from '../../../lib/workbook.js';
 
 // The line workbook: one row per line, matched by order number and the stable line key.

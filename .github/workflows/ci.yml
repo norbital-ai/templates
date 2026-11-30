@@ -1,9 +1,9 @@
 name: CI
 run-name: ${{ inputs.template && format('CI ({0})', inputs.template) || 'CI' }}
 
-# One workflow, one build per template: the repository's static checks, then each template's install, `bolt check`,
-# ONE `bolt build`, whose release (bundle, source, seed, each by digest) uploads to R2 under `releases/` on `main`, and
-# `bolt test`, whose kit compiles the same source into its own checkpoint (committed migrations, `seed/test` pack): it
+# One workflow, one build per template: the repository's static checks, then each template's install, `fuselage check`,
+# ONE `fuselage build`, whose release (bundle, source, seed, each by digest) uploads to R2 under `releases/` on `main`, and
+# `fuselage test`, whose kit compiles the same source into its own checkpoint (committed migrations, `seed/test` pack): it
 # does not read that build. Nothing reaches a tenant until `env deploy promote --release=<bundle digest>` names it.
 on:
   pull_request:
@@ -57,9 +57,9 @@ jobs:
           TEMPLATE: ${{ inputs.template }}
         run: |
           if [ -n "$TEMPLATE" ]; then
-            node_modules/.bin/bolt templates check --filter "$TEMPLATE"
+            node_modules/.bin/fuselage templates check --filter "$TEMPLATE"
             node_modules/.bin/prettier --check -- "$TEMPLATE"
-            node_modules/.bin/bolt templates lock --check --filter "$TEMPLATE"
+            node_modules/.bin/fuselage templates lock --check --filter "$TEMPLATE"
           else
             bun run check:static
           fi
@@ -97,26 +97,26 @@ jobs:
           node-version: 26
           registry-url: https://npm.pkg.github.com
           scope: '@norbital-ai'
-      # a template holds no .npmrc (bolt check refuses one): the token lives only for the install
+      # a template holds no .npmrc (fuselage check refuses one): the token lives only for the install
       - name: Install
         working-directory: ${{ matrix.template }}
         run: |
           printf '@norbital-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > .npmrc
           bun install --frozen-lockfile
           rm .npmrc
-      - name: bolt check
+      - name: fuselage check
         working-directory: ${{ matrix.template }}
-        run: bun x bolt check .
+        run: bun x fuselage check .
       # the one build: its bundle, source and seed packs are what the release uploads
-      - name: bolt build
+      - name: fuselage build
         working-directory: ${{ matrix.template }}
-        run: bun x bolt build .
-      - name: bolt test
+        run: bun x fuselage build .
+      - name: fuselage test
         working-directory: ${{ matrix.template }}
-        run: bun x bolt test .
+        run: bun x fuselage test .
       - name: Pack the release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: '"${{ matrix.template }}/node_modules/.bin/bolt" templates publish --filter "${{ matrix.template }}" --out "$RUNNER_TEMP/releases"'
+        run: '"${{ matrix.template }}/node_modules/.bin/fuselage" templates publish --filter "${{ matrix.template }}" --out "$RUNNER_TEMP/releases"'
       # a part is named by its digest and never changes. A release's record is named by its bundle, so a
       # catalog-only release keeps that name and size, and only an explicit copy replaces the record.
       - name: Upload to R2
@@ -160,13 +160,13 @@ jobs:
           printf '@norbital-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > .npmrc
           bun install --frozen-lockfile
           rm .npmrc
-      - name: bolt check
+      - name: fuselage check
         if: matrix.shard == 1
         working-directory: hrms
-        run: bun x bolt check .
-      - name: bolt test (shard ${{ matrix.shard }}/8)
+        run: bun x fuselage check .
+      - name: fuselage test (shard ${{ matrix.shard }}/8)
         working-directory: hrms
-        run: bun x bolt test . --shard=${{ matrix.shard }}/8
+        run: bun x fuselage test . --shard=${{ matrix.shard }}/8
 
   hrms-publish:
     needs: [static, hrms-test]
@@ -186,11 +186,11 @@ jobs:
           printf '@norbital-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > .npmrc
           bun install --frozen-lockfile
           rm .npmrc
-      - name: bolt build
+      - name: fuselage build
         working-directory: hrms
-        run: bun x bolt build .
+        run: bun x fuselage build .
       - name: Pack the release
-        run: '"hrms/node_modules/.bin/bolt" templates publish --filter "hrms" --out "$RUNNER_TEMP/releases"'
+        run: '"hrms/node_modules/.bin/fuselage" templates publish --filter "hrms" --out "$RUNNER_TEMP/releases"'
       - name: Upload to R2
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

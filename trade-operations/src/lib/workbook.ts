@@ -1,4 +1,4 @@
-import type { InputFields } from '@norbital-ai/bolt';
+import type { InputFields } from '@norbital-ai/fuselage';
 import { incoterms } from './order-trade.js';
 
 /**

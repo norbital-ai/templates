@@ -3,7 +3,7 @@
 	 * The book at its latest report: net assets and what they are made of, net assets over the reports, allocation by
 	 * class and by currency (with the rate each was valued at), each position's P&L as the agent last filed it, and the calls.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Chart,

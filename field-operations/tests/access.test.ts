@@ -1,4 +1,4 @@
-import type { ActInput } from '@norbital-ai/bolt';
+import type { ActInput } from '@norbital-ai/fuselage';
 import { present } from './test-runtime.js';
 import { Schema, Effect } from 'effect';
 /**

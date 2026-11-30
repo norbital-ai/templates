@@ -1,5 +1,5 @@
 import { expect, it } from '@effect/vitest';
-import { Ai, DecisionResult, type AiRequest } from '@norbital-ai/bolt/engine';
+import { Ai, DecisionResult, type AiRequest } from '@norbital-ai/fuselage/engine';
 import { Effect, Layer, Schema, Stream } from 'effect';
 import { workspace, member, recordOf, pageOf, targetOf } from './workspace.js';
 import { personalAccount } from './personal-fixture.js';

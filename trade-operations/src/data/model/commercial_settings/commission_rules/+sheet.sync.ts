@@ -1,4 +1,4 @@
-import { sync, type Finding, type Json } from '@norbital-ai/bolt';
+import { sync, type Finding, type Json } from '@norbital-ai/fuselage';
 import { commissionRuleWorkbook } from '../../../../lib/workbook.js';
 
 export default sync('commission_rules', 'sheet', {

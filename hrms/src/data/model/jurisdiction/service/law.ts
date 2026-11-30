@@ -1,6 +1,6 @@
 import { inForce, type Change } from '../../../../lib/dated.js';
 import { Deferred, Effect, Exit } from 'effect';
-import type { ReadFailed } from '@norbital-ai/bolt/errors';
+import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import { isJsonObject, type JsonObject, type Refusal } from '../../../../lib/foundation.js';
 import { idOf, queryRows, type Reader } from '../../../../lib/reads.js';
 

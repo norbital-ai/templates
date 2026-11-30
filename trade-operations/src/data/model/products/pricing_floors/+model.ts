@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 export default model('pricing_floors', {
 	description: 'pricing floors',

@@ -10,7 +10,7 @@
  *
  * Drive times use cached Google Routes legs (~1 km grid squares) when available, else Haversine estimate.
  */
-import type { Id, Instant, PlainDate, PlainTime } from '@norbital-ai/bolt';
+import type { Id, Instant, PlainDate, PlainTime } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime, Duration } from 'effect';
 import { epochMs } from './format.js';
 
@@ -356,9 +356,12 @@ export function rank(
 					score: -drive - balance + (p.id === keep ? CONTINUITY : 0),
 					drive_minutes: drive,
 					week_hours: BigDecimal.toNumberUnsafe(
-						BigDecimal.round(
-							BigDecimal.fromNumberUnsafe(Duration.toHours(Duration.minutes(load.service))),
-							{ scale: 1, mode: 'half-ceil' }
+						BigDecimal.scale(
+							BigDecimal.round(
+								BigDecimal.fromNumberUnsafe(Duration.toHours(Duration.minutes(load.service))),
+								{ scale: 1, mode: 'half-ceil' }
+							),
+							1
 						)
 					)
 				}

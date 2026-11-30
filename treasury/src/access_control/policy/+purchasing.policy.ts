@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 const OWN = { created_by: { eq: { var: 'actor.id' } } } as const;
 const OWN_PO = { po: { is: OWN } } as const;

@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /**
  * A user subscribed to the daily report, one row each: the run sends the report to every subscriber through the account

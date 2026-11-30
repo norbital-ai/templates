@@ -1,4 +1,4 @@
-import type { InputFields } from '@norbital-ai/bolt';
+import type { InputFields } from '@norbital-ai/fuselage';
 
 /** One payroll row every export format consumes, already resolved from payslips and contracts. */
 export interface PayrollExportRow {

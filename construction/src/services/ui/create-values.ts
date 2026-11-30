@@ -1,6 +1,6 @@
 import { getContext } from 'svelte';
 import { open_record, type InsertOf } from '@norbital-ai/ui';
-import type { ModelName } from '@norbital-ai/bolt';
+import type { ModelName } from '@norbital-ai/fuselage';
 
 const CREATE_VALUES = Symbol('construction.create_values');
 

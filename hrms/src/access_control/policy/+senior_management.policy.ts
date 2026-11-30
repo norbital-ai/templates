@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 import { READ_ALL, HR_OPERATIONS, CONFIGURATION, PAYROLL_STARTS } from './grants.js';
 export default policy({
 	description:

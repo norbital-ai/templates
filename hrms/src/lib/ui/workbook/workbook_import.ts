@@ -1,9 +1,9 @@
 import { Effect, Record as Records, Schema } from 'effect';
-import type { ActInput, ActOutput, Callable } from '@norbital-ai/bolt';
-import type { ActFailure, ProtocolFailed } from '@norbital-ai/bolt/errors';
+import type { ActInput, ActOutput, Callable } from '@norbital-ai/fuselage';
+import type { ActFailure, ProtocolFailed } from '@norbital-ai/fuselage/errors';
 import type { CellValue } from 'exceljs';
 import Papa from 'papaparse';
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
 import { notify_outcome, toast } from '@norbital-ai/ui';
 import { getErrorMessage } from '../../foundation.js';

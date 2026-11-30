@@ -1,4 +1,4 @@
-import { automation, type Cursor } from '@norbital-ai/bolt';
+import { automation, type Cursor } from '@norbital-ai/fuselage';
 
 /** Queue small projections when a client is added after the calendar was imported (queued by the contacts effect). */
 export default automation({

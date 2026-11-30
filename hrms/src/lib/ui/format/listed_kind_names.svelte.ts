@@ -1,4 +1,4 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { enum_text } from '@norbital-ai/ui';
 import { isJsonObject } from '../../foundation.js';
 import { pageLaws } from '../law.svelte.js';

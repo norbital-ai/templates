@@ -45,7 +45,10 @@ export function qtyToDisplay(
 	if (Option.isNone(parsed)) return raw;
 	if (!isKgUnit(unit)) return plainDecimal(parsed.value);
 	return plainDecimal(
-		BigDecimal.round(BigDecimal.divideUnsafe(parsed.value, THOUSAND), { scale: 6 })
+		BigDecimal.scale(
+			BigDecimal.round(BigDecimal.divideUnsafe(parsed.value, THOUSAND), { scale: 6 }),
+			6
+		)
 	);
 }
 
@@ -59,8 +62,11 @@ export function qtyToStorage(
 	if (raw === '') return null;
 	const parsed = BigDecimal.fromString(raw);
 	if (Option.isNone(parsed)) return null;
-	if (!isKgUnit(unit)) return plainDecimal(BigDecimal.round(parsed.value, { scale: 3 }));
-	return plainDecimal(BigDecimal.round(BigDecimal.multiply(parsed.value, THOUSAND), { scale: 3 }));
+	if (!isKgUnit(unit))
+		return plainDecimal(BigDecimal.scale(BigDecimal.round(parsed.value, { scale: 3 }), 3));
+	return plainDecimal(
+		BigDecimal.scale(BigDecimal.round(BigDecimal.multiply(parsed.value, THOUSAND), { scale: 3 }), 3)
+	);
 }
 
 /** Converts a stored unit price (per KG for kg products) to user-facing price (per tonne). */
@@ -74,7 +80,9 @@ export function priceToDisplay(
 	const parsed = BigDecimal.fromString(raw);
 	if (Option.isNone(parsed)) return raw;
 	if (!isKgUnit(unit)) return plainDecimal(parsed.value);
-	return plainDecimal(BigDecimal.round(BigDecimal.multiply(parsed.value, THOUSAND), { scale: 8 }));
+	return plainDecimal(
+		BigDecimal.scale(BigDecimal.round(BigDecimal.multiply(parsed.value, THOUSAND), { scale: 8 }), 8)
+	);
 }
 
 /** Converts a user-entered unit price (per tonne for kg products) back to storage price (per KG, scale 4). */
@@ -87,8 +95,12 @@ export function priceToStorage(
 	if (raw === '') return null;
 	const parsed = BigDecimal.fromString(raw);
 	if (Option.isNone(parsed)) return null;
-	if (!isKgUnit(unit)) return plainDecimal(BigDecimal.round(parsed.value, { scale: 4 }));
+	if (!isKgUnit(unit))
+		return plainDecimal(BigDecimal.scale(BigDecimal.round(parsed.value, { scale: 4 }), 4));
 	return plainDecimal(
-		BigDecimal.round(BigDecimal.divideUnsafe(parsed.value, THOUSAND), { scale: 4 })
+		BigDecimal.scale(
+			BigDecimal.round(BigDecimal.divideUnsafe(parsed.value, THOUSAND), { scale: 4 }),
+			4
+		)
 	);
 }

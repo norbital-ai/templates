@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { RecordView } from '@norbital-ai/ui';
 	import LeaveEntryForm from '../../../../lib/ui/person/leave_entry_form.svelte';
 	let { view, ctx }: { view: RecordView<'leave_catalog_entry'>; ctx: PageContext } = $props();

@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { AutomationCtx, InputOf } from '@norbital-ai/bolt';
+import type { AutomationCtx, InputOf } from '@norbital-ai/fuselage';
 import { messageImportAllows } from './message-import.js';
 
 type CommandCtx = Pick<AutomationCtx, 'query' | 'act' | 'now' | 'refuse'>;

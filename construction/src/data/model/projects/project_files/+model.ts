@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { validateProjectZones } from '../../../../lib/zones.js';
 
 const columns = [

@@ -1,7 +1,7 @@
 // The reads the pages make, as a test caller makes them: each former declared query is the page's read request
 // (`src/lib`) answered under the caller's authority, then the same pure helper the page and the file sync call.
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { Id, PlainDate } from '@norbital-ai/bolt';
+import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import type { Typed } from './test-runtime.js';
 import { previewRead, commissionPreview } from '../src/lib/commission-expressions.js';
 import { belowInventoryCost, quotationCostRead, quotationScopeRead } from '../src/lib/quotation.js';

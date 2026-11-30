@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Combobox, Label, Table, use_act } from '@norbital-ai/ui';
 	import { AppShell, Inline } from '@norbital-ai/ui/layout';

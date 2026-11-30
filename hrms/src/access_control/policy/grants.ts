@@ -1,4 +1,4 @@
-import type { Clock, Id, PolicyCtx, WorkspaceQuery } from '@norbital-ai/bolt';
+import type { Clock, Id, PolicyCtx, WorkspaceQuery } from '@norbital-ai/fuselage';
 import { Array as Arr, Effect } from 'effect';
 export const MEMBER_LIMITS = { act: '600/min', read: '600/min', agent: '100/h' } as const;
 export const AUTOMATION_LIMITS = { act: '600/min', read: '600/min' } as const;

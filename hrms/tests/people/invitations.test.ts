@@ -2,7 +2,7 @@
 // that address, makes a profile for someone HR never entered, and does neither twice. Nobody links a login by hand.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { pack, uuid, workspace, storedQuery, packTerms } from '../kit.ts';

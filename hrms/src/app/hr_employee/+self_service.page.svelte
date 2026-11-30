@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { moneyKind } from '../../lib/ui/format/money_kind.js';
-	import type { Id, Row } from '@norbital-ai/bolt';
+	import type { Id, Row } from '@norbital-ai/fuselage';
 	import { AppShell, Bound, Cluster, Cover, Stack } from '@norbital-ai/ui/layout';
 	import {
 		Button,

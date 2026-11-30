@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import type * as Effect from 'effect/Effect';
 import * as Predicate from 'effect/Predicate';
 const SCHEMA = 'norbital.field_operations.interoperability.v2';

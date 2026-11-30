@@ -1,4 +1,4 @@
-import { policy, type Actor } from '@norbital-ai/bolt';
+import { policy, type Actor } from '@norbital-ai/fuselage';
 
 const ME = { eq: { var: 'actor.party' } } as const;
 const MINE = { customer: ME } as const;

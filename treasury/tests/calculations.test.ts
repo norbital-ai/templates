@@ -1,4 +1,4 @@
-import { id_of } from '@norbital-ai/bolt';
+import { id_of } from '@norbital-ai/fuselage';
 import { Schema } from 'effect';
 import { attention } from '../src/lib/attention.js';
 import { describe, expect, it } from '@effect/vitest';

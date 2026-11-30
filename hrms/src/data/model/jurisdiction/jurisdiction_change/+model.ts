@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { refusing } from '../../payroll_run/service/amendments.js';
 import { lawWrite, syncLedgerOn } from '../service/configuration.js';
 import { jsonObject } from '../../../../lib/foundation.js';

@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { RETRY_ROUTING_INPUT, retryRouting } from '../lib/activity-commands.js';
 
 export default automation({

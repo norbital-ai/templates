@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /**
  * How many USD one unit of a currency buys on a date: the official daily rate (fetched from the central bank
  * once a connection is set) or one Treasury keys in. Financing lines, month-ends and FX hedges all read it.

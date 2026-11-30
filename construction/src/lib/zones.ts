@@ -1,4 +1,4 @@
-import type { Id, WriteCtx } from '@norbital-ai/bolt';
+import type { Id, WriteCtx } from '@norbital-ai/fuselage';
 
 type ZonedModel = 'tasks' | 'project_files';
 

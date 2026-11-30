@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { RUN_STINT } from '../../../lib/run_output.js';
 import { amendmentsFor } from '../payroll_run/service/amendments.js';
 import { tap } from '../jurisdiction/service/taps.js';

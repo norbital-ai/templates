@@ -1,4 +1,4 @@
-import { model, type EffectCtx, type Row } from '@norbital-ai/bolt';
+import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
 /**
  * A file on a purchase order: the PO itself, the purchaser's supporting documents for an LC, the LC the bank issues,
  * or the supplier's commercial invoice. The file keeps its own name. Filing or replacing the PO itself reads it into

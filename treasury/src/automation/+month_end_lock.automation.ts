@@ -1,4 +1,4 @@
-import { automation, type AutomationCtx, type Id } from '@norbital-ai/bolt';
+import { automation, type AutomationCtx, type Id } from '@norbital-ai/fuselage';
 import { monthStart } from '../lib/calculations.js';
 import { FACILITY_FIELDS, MONTH_END_LINE_FIELDS, monthEndFrom } from '../lib/treasury.js';
 /** Calculate every source page and freeze its detail and totals in one native write. */

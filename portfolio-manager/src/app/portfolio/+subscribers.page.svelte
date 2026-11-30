@@ -1,7 +1,7 @@
 <script lang="ts">
 	/** Who gets the daily report, and which connected envoy channel delivers it. */
 	import { Effect, Predicate } from 'effect';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, Table, toast } from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { AppShell, Cover, Inline, Stack } from '@norbital-ai/ui/layout';

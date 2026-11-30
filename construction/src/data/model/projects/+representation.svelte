@@ -3,7 +3,7 @@
 	 * Project Hub shell: Record form + tabs composed from focused co-located tab components
 	 * (`ProjectProgrammeTab`, `ProjectBimTab`, `ProjectFinanceTab`).
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Field,
 		Form,

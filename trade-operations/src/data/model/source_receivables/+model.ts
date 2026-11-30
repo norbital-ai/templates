@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { receivableEntries } from '../../../lib/receivables.js';
 
 export default model('source_receivables', {

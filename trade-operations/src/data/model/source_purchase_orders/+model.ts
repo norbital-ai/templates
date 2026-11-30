@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { purchaseExpenseNotice, purchaseOrderEntries } from '../../../lib/purchase-listing.js';
 
 export default model('source_purchase_orders', {

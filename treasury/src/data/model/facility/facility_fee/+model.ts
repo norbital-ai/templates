@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { PRODUCT_CODES } from '../../../../lib/products.js';
 /**
  * How a bank charges on a line, used to estimate charges until its advice arrives.

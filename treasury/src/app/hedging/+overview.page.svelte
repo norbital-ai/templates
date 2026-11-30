@@ -4,7 +4,7 @@
 	 * 14 days and the closest knock-out; the watch list; USD to exchange on firm fixings over the next six months; the
 	 * live deals; and today's reference rates. Figures are a guide at the official rate, not the banks' valuations.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,

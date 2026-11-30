@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { ListRow, Row } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ListRow, Row } from '@norbital-ai/fuselage';
 	import { Alert, Badge, Board, Label, StateBadge, Table, Tabs, TimeInput } from '@norbital-ai/ui';
 	import { AppShell, Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';

@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { tap } from '../../jurisdiction/service/taps.js';
 
 export default model('payslip', {

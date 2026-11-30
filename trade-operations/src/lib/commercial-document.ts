@@ -1,5 +1,5 @@
 import type { Terms } from './commercial.js';
-import type { Row } from '@norbital-ai/bolt';
+import type { Row } from '@norbital-ai/fuselage';
 import { numeric } from './commercial.js';
 
 type Locale = Row<'document_templates'>['locale'];

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { committed, workspace, PROBE_NET60 } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeePurchase } from './kingdee-fixture.js';
 import { sameDecimal } from './test-runtime.js';

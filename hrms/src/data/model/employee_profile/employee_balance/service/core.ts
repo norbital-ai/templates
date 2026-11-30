@@ -80,9 +80,12 @@ export const diff = (
 		const held = nets.get(path);
 		// the ledger keeps fewer digits than a sum of floats: dust is neither a shortfall nor a movement
 		const delta = BigDecimal.toNumberUnsafe(
-			BigDecimal.round(BigDecimal.fromNumberUnsafe((want?.amount ?? 0) - (held?.net ?? 0)), {
-				scale: 8
-			})
+			BigDecimal.scale(
+				BigDecimal.round(BigDecimal.fromNumberUnsafe((want?.amount ?? 0) - (held?.net ?? 0)), {
+					scale: 8
+				}),
+				8
+			)
 		);
 		const key = want ?? held?.key;
 		if (delta === 0 || key === undefined) return [];
@@ -116,9 +119,12 @@ export const apply = (accounts: Accounts, movements: readonly Movement[]): Accou
 			if (Object.keys(family).length === 0) delete next[row.account];
 		} else
 			period[row.measure] = BigDecimal.toNumberUnsafe(
-				BigDecimal.round(BigDecimal.fromNumberUnsafe((period[row.measure] ?? 0) + signed(row)), {
-					scale: 8
-				})
+				BigDecimal.scale(
+					BigDecimal.round(BigDecimal.fromNumberUnsafe((period[row.measure] ?? 0) + signed(row)), {
+						scale: 8
+					}),
+					8
+				)
 			);
 	}
 	return next;

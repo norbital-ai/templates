@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /** A bank that accepts invoice financing for a supplier. */
 export default model('supplier_bank', {
 	description: 'A bank that accepts invoice financing for a supplier.',

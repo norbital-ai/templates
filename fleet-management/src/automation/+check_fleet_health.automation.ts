@@ -1,5 +1,5 @@
 import { DateTime, Duration, Option } from 'effect';
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 
 const OFFLINE_THRESHOLD = Duration.minutes(30);
 

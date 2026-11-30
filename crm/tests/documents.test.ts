@@ -1,7 +1,7 @@
 import { documentLayout, documentForPdf } from '../src/lib/document-layout.js';
 /** Template filling edge cases use supplied templates and invented values, not shipped legal wording. */
 import { expect, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 import {
 	documentValues,
 	missing,

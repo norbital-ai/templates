@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Clock, Duration, Effect, Queue, Schedule } from 'effect';
 	import { attach } from '@norbital-ai/ui/effect';
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
 	let { ctx }: { ctx: PageContext } = $props();

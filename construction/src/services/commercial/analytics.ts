@@ -181,7 +181,7 @@ export type CashflowSummary = {
 
 const PENDING_CASH_STATUSES = new Set(['issued', 'verified', 'certified']);
 const toRoundedNum = (d: BigDecimal.BigDecimal) =>
-	BigDecimal.toNumberUnsafe(BigDecimal.round(d, { scale: 2 }));
+	BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(d, { scale: 2 }), 2));
 
 export function computeProjectCashflow(
 	docs: readonly {

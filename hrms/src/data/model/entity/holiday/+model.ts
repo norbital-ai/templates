@@ -1,5 +1,5 @@
 import { tap } from '../../jurisdiction/service/taps.js';
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { amendmentsOf } from '../../payroll_run/service/amendments.js';
 
 /** The day a published holiday prices, for everyone the company paid or the one person it names. */

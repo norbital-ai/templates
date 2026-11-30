@@ -1,4 +1,4 @@
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 import { readCreditSource } from '../../../../integration/kingdee/credit-source.js';
 import { fromSource } from '../../../../integration/kingdee/polling.js';
 

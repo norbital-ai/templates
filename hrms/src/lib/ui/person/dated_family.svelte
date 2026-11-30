@@ -4,7 +4,7 @@
 	 * stand from the change picked. A stint is named by its company and employee number; its days are on its line of
 	 * time. It sits inside the view's form, whose one Save stores what the family answers.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { EmptyState, Section, type Value } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import {
 		Button,

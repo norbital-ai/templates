@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /**
  * The workspace's portfolio configuration, one row: the currency the book is valued in and the benchmarks the markets

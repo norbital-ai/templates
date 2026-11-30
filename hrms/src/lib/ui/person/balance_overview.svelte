@@ -4,7 +4,7 @@
 	 * Statutory and pay totals are amounts paid, not left: they sit in their own section. Earlier windows wait behind
 	 * History. Read-only: HR adjusts a balance from the ledger.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table, Tabs } from '@norbital-ai/ui';
 	import {
 		accountsOf,

@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, DateTime, Effect, Schema } from 'effect';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { run } from '@norbital-ai/ui/effect';
 	import { orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
 	import { translated } from '../../../lib/ui/message.js';

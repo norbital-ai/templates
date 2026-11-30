@@ -1,4 +1,4 @@
-import { model, type Actor } from '@norbital-ai/bolt';
+import { model, type Actor } from '@norbital-ai/fuselage';
 import { monthStart } from '../../../lib/calculations.js';
 
 const FIGURES = [

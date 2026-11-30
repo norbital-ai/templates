@@ -1,4 +1,4 @@
-import { app } from '@norbital-ai/bolt';
+import { app } from '@norbital-ai/fuselage';
 /** One relationship directory and one work queue, led by the calendar. */
 export default app({
 	banner: 'app-media/crm.webp',

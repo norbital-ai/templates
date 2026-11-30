@@ -1,4 +1,4 @@
-import { workspace } from '@norbital-ai/bolt';
+import { workspace } from '@norbital-ai/fuselage';
 
 /**
  * Company CRM workspace. Documents of the template catalogue are previewed in the browser and rendered to PDF by the

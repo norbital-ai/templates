@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /**
  * Automated scheduling and dispatch runs: publish openings, compute portal quotes, intake bookings,

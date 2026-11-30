@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
-import { automation, type Where } from '@norbital-ai/bolt';
+import { automation, type Where } from '@norbital-ai/fuselage';
 import {
 	conversationId,
 	filesOf,

@@ -1,6 +1,6 @@
 import { fromSource } from '../../../../integration/kingdee/polling.js';
 import { readPaymentSource } from '../../../../integration/kingdee/financial-source.js';
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 
 export default sync('source_payments', 'kingdee', {
 	with: 'kingdee',

@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 /** What the facility-form reader holds: the forms, their attachments, and the purchase orders it links them to. */
 export default policy({
 	description:

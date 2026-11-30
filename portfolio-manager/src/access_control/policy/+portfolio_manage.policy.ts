@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** The portfolio owner: reads every record, maintains the book and the settings, and runs the agent by hand; reports are read-only. */
 export default policy({

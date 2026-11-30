@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { inspectPendingPhotos } from '../lib/suspicion-review.js';
 /**
  * A filed photo is born uninspected; this fills its facts as soon as it is filed. The review of its assignment waits

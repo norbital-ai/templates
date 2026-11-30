@@ -7,8 +7,8 @@
 	import { Effect, FiberSet, type Fiber } from 'effect';
 	import { attach } from '@norbital-ai/ui/effect';
 	import Icon from '@iconify/svelte';
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { DescriptionHint, Button, Input } from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';

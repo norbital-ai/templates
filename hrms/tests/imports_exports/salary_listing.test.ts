@@ -157,7 +157,7 @@ describe('catalogue salary listing', () => {
 		);
 		assert.equal(value('CP38 INSTALMENT'), -75);
 		assert.equal(
-			value('TAX WITHHELD'),
+			value('TOTAL TAX WITHHELD'),
 			75,
 			'an instructed tax instalment alone still has its saved summary'
 		);

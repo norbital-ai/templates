@@ -1,10 +1,10 @@
 /**
  * End-to-end scheduling, dispatch recovery, native state stamping, Google Routes caching,
- * recurring booking atomicity, portal intake, and RBAC isolation tests through the real Bolt engine.
+ * recurring booking atomicity, portal intake, and RBAC isolation tests through the real Fuselage engine.
  */
 import { expect, layer } from '@effect/vitest';
-import type { ActInput, Id } from '@norbital-ai/bolt';
-import { JobResult, TestWorkspace, runAutomation, type Kit } from '@norbital-ai/bolt-cli/test';
+import type { ActInput, Id } from '@norbital-ai/fuselage';
+import { JobResult, TestWorkspace, runAutomation, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { fixtureId, present } from './test-runtime.js';
 

@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import { jsonObject } from '../../../lib/foundation.js';
 import { attendanceOf, cycleOf, cycleStarted, payDateOf } from './service/pay_cycle.js';
@@ -380,7 +380,7 @@ export default model('payroll_run', {
 			}));
 			const attaches = (layer: string) =>
 				worked.flatMap(({ result }) => result.attaches[layer] ?? []);
-			// a month of rosters runs past Bolt's 1,000 values a list: one read, the list in chunks
+			// a month of rosters runs past Fuselage's 1,000 values a list: one read, the list in chunks
 			const anyOf = <T extends string>(list: readonly T[]) => ({
 				or: Array.from({ length: Math.ceil(list.length / 1000) || 1 }, (_, at) => ({
 					id: { in: list.slice(at * 1000, at * 1000 + 1000) }

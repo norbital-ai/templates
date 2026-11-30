@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { boardRead, calculateBoard, readCommissionBoard } from '../../../lib/monthly-commission.js';
 export default model('commission_statements', {

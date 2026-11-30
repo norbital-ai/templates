@@ -3,7 +3,7 @@
  * the total kg invoiced against the kg ordered, the currency, the invoice total against its lines, and the financing
  * that paid it (same supplier, not over-invoiced). Differences are for Accounts to raise with the purchaser.
  */
-import type { MessageKey } from '@norbital-ai/bolt';
+import type { MessageKey } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { decimal, ratio, sum, text } from './calculations.js';
 

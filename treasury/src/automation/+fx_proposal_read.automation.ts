@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { blank, documentSource } from '../lib/documents.js';
 import { dealFrom, FX_PROPOSAL_READ, refKey, schedule } from '../lib/fx.js';

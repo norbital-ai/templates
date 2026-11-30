@@ -1,4 +1,4 @@
-import { app } from '@norbital-ai/bolt';
+import { app } from '@norbital-ai/fuselage';
 export default app({
 	title: 'app.payroll.runs_title',
 	description: 'app.payroll.runs_description',

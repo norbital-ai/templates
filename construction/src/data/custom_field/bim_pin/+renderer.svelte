@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { CustomFieldView } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { CustomFieldView } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, type UiContext } from '@norbital-ai/ui';
 	import { Cluster } from '@norbital-ai/ui/layout';
 	import RecordEditor, {

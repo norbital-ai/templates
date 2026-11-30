@@ -4,8 +4,8 @@
 	 * in hours), or money on a claim row's limit, of the law in force on the date. One immutable ledger row; the ledger
 	 * works out its window.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { Id, PlainDate } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Id, PlainDate } from '@norbital-ai/fuselage';
 	import {
 		Button,
 		Combobox,

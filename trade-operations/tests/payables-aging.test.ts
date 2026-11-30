@@ -412,14 +412,14 @@ it.live(
 			// Opt-in gating: unset payablesAccount does zero SQL reads
 			yield* as.act({
 				'sys_integration.update': [
-					{ target: { id: instance }, set: { configuration: fixture.configuration('ap-owner') } }
+					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
 				]
 			});
 			yield* t.pull('source_payables');
 			expect(state.checkpointCalls).toBe(0);
 
 			// Enable payablesAccount with exclusion + settlement rules
-			const config = fixture.configuration('ap-owner');
+			const config = fixture.configuration();
 			yield* as.act({
 				'sys_integration.update': [
 					{

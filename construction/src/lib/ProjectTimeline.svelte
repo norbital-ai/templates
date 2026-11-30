@@ -1,6 +1,6 @@
 <!-- @component High-density virtualized 4D construction programme timeline built for hundreds of subcontractors and daily updates, with work breakdown/Subcontractor/Trade/Zone grouping, quick filters, and inline 4D date scrubber. -->
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		EmptyState,

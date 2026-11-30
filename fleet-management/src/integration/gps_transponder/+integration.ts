@@ -1,4 +1,4 @@
-import { integration } from '@norbital-ai/bolt';
+import { integration } from '@norbital-ai/fuselage';
 
 /**
  * GPS transponder telematics gateway (HMAC-SHA256 webhook wake + HTTP polling).

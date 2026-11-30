@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
 	'models.activities.fields.thread_key': 'Conversation',
@@ -56,13 +56,10 @@ export default messages({
 	'models.activities.fields.reminded_at': '提醒时间',
 	'models.activities.fields.transcription': '转录',
 	'models.activities.fields.transcription.none': '无音频',
-	'models.activities.fields.transcription.pending': '转录中',
 	'models.activities.fields.transcription.done': '就绪',
 	'models.activities.fields.transcription.failed': '失败',
 	'models.activities.fields.transcription.unavailable': '不可用',
 	'models.activities.fields.transcription_error': '转录错误',
-	'models.activities.fields.language': '语言',
-	'models.activities.fields.segments': '片段',
 	'models.activities.fields.notes_at': '纪要时间',
 	'models.activities.fields.occurred_at': '时间',
 	'models.activities.fields.kind.message': '消息',

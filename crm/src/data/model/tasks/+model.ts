@@ -1,4 +1,4 @@
-import { model, type Id, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 
 /** Work to do, with one owner, due date and native completion state. Calendar and reminders read these rows. */
 export default model('tasks', {

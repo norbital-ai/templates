@@ -3,7 +3,7 @@
  * stored so a company is created once per domain and per `companyKey`, and a PIC once per email address.
  */
 import { Option, Schema } from 'effect';
-import type { CreateInput, Id, Json } from '@norbital-ai/bolt';
+import type { CreateInput, Id, Json } from '@norbital-ai/fuselage';
 
 /** A company's dedupe key: the host of a domain or website, lower case, without `www.`; `null` when there is none. */
 export const domainOf = (value: string | null | undefined): string | null => {

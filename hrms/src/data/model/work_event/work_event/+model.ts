@@ -8,7 +8,7 @@ import {
 	amendmentsOf,
 	refusing
 } from '../../payroll_run/service/amendments.js';
-import { model, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type WriteCtx } from '@norbital-ai/fuselage';
 import type { Reader } from '../../../../lib/reads.js';
 import { Effect } from 'effect';
 
@@ -70,11 +70,13 @@ export default model('work_event', {
 			optional: true
 		}
 	},
+	// found by the employment's search text: its number or the person's name
+	indexes: { search: { text: ['employment_id'] } },
 	outputs: {
 		default: {
 			fields: 'all',
 			entity_id: { fields: 'all' },
-			employment_id: { fields: 'all' }
+			employment_id: { fields: 'all', employee_id: { fields: ['name'] } }
 		}
 	},
 	create: {

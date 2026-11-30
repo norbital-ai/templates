@@ -2,7 +2,7 @@
 // while it waits, each decision moves it once, a rejection restores what stood, and every refusal leaves a way forward.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { isJsonObject, jsonObject } from '../../src/lib/foundation.ts';

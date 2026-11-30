@@ -1,4 +1,4 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { driveRequest, poolOf, poolRequest, withDrive } from './dispatch.js';
 import { lookups, type Point } from './matching.js';
 

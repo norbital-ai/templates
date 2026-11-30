@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { PRODUCT_CODES } from '../../../lib/products.js';
 /**
  * A bank the group holds trade and loan facilities with. How the team refers to it, its

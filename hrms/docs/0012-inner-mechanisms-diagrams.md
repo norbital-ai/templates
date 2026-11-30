@@ -23,11 +23,11 @@ Visual reference for every runtime, data, calculation, ledger, attendance, compl
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **6 automations**, and **2 file syncs**, running on Bolt's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6` and `onnxruntime-web` WASM) load from pinned CDNs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) and the workspace anti-spoof model (`minifasnet.onnx`) stay in `assets/`.
+The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **6 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6` and `onnxruntime-web` WASM) load from pinned CDNs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) and the workspace anti-spoof model (`minifasnet.onnx`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
-|                               CLIENT SURFACES (9 BOLT APPS)                                  |
+|                               CLIENT SURFACES (9 FUSELAGE APPS)                                  |
 +==============================================================================================+
 |  [HR Controller Group: src/app/hr_controller/]                                               |
 |   +-- dashboard   (approvals, unpaid runs, open obligations, proposed statutory findings)    |
@@ -54,7 +54,7 @@ The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **6 auto
                                                |       Overtime Report (.xlsx)
                                                v
 +==============================================================================================+
-|                           BOLT HOST ENGINE & MODEL LAYER (30 MODELS)                         |
+|                           FUSELAGE HOST ENGINE & MODEL LAYER (30 MODELS)                         |
 +==============================================================================================+
 |  Access Control (9 seeded teams, 10 policies; 2-step requestReview approval flow)            |
 |  Model Transforms & Effects (src/data/model/**/service/)                                     |

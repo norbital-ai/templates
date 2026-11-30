@@ -1,6 +1,13 @@
-import type { Row } from '@norbital-ai/bolt';
+import type { Row } from '@norbital-ai/fuselage';
 import { BigDecimal, Predicate, Result } from 'effect';
-import { compile, context, evaluate, formula, type Id, type ReadAnswer } from '@norbital-ai/bolt';
+import {
+	compile,
+	context,
+	evaluate,
+	formula,
+	type Id,
+	type ReadAnswer
+} from '@norbital-ai/fuselage';
 import { unitRatio } from './commercial.js';
 
 export const DEFAULT_COMMISSION_EXPRESSION =
@@ -79,18 +86,24 @@ export function commissionContext(values: CommissionFacts) {
 			factor && BigDecimal.isPositive(factor) ? BigDecimal.multiply(quantity, factor) : null,
 		spread:
 			floor && factor && BigDecimal.isPositive(factor) && BigDecimal.isPositive(quantity)
-				? BigDecimal.round(
-						BigDecimal.divideUnsafe(
-							BigDecimal.subtract(
-								BigDecimal.round(
-									BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(values.net), quantity),
-									{ scale: 18 }
+				? BigDecimal.scale(
+						BigDecimal.round(
+							BigDecimal.divideUnsafe(
+								BigDecimal.subtract(
+									BigDecimal.scale(
+										BigDecimal.round(
+											BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(values.net), quantity),
+											{ scale: 18 }
+										),
+										18
+									),
+									floor
 								),
-								floor
+								factor
 							),
-							factor
+							{ scale: 18 }
 						),
-						{ scale: 18 }
+						18
 					)
 				: null,
 		product: { code: values.product_code, name: values.product_name, unit: values.unit },
@@ -175,15 +188,14 @@ export function commissionPreview(
 				parameters: rule.parameters ?? []
 			})
 		);
+		const digits =
+			new Intl.NumberFormat('en', {
+				style: 'currency',
+				currency: rule.currency
+			}).resolvedOptions().maximumFractionDigits ?? 2;
 		return {
 			currency: rule.currency,
-			amount: BigDecimal.round(result.amount, {
-				scale:
-					new Intl.NumberFormat('en', {
-						style: 'currency',
-						currency: rule.currency
-					}).resolvedOptions().maximumFractionDigits ?? 2
-			}),
+			amount: BigDecimal.scale(BigDecimal.round(result.amount, { scale: digits }), digits),
 			reason: result.eligible ? ('resolved' as const) : ('ineligible' as const)
 		};
 	});

@@ -3,7 +3,7 @@
 // the round trips each of its invocations makes to the host and the guest CPU all of them use.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import {
 	ENTITY,

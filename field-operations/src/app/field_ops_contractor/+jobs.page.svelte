@@ -3,7 +3,7 @@
 	 * The jobs this viewer may see: a contractor's own (the policy scopes the read), or everybody's for a controller,
 	 * who also files new ones. The status filter is the table's view popover.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table } from '@norbital-ai/ui';
 	let { ctx }: { ctx: PageContext } = $props();

@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { blank, documentSource } from '../lib/documents.js';
 
 const key = (value: string | null | undefined) =>

@@ -1,4 +1,4 @@
-import type { Point } from '@norbital-ai/bolt';
+import type { Point } from '@norbital-ai/fuselage';
 /** A capture point farther than this from its site contradicts the site. */
 const SITE_LOCATION_TOLERANCE_M = 500;
 /** Great-circle distance in whole metres. */

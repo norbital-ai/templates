@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { type EffectCtx, model, type Row } from '@norbital-ai/bolt';
+import { type EffectCtx, model, type Row } from '@norbital-ai/fuselage';
 
 const text = { kind: 'text', optional: true } as const;
 const flag = { kind: 'bool', optional: true } as const;

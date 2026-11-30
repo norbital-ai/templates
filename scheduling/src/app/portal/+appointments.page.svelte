@@ -17,7 +17,7 @@
 		Stack,
 		Surface
 	} from '@norbital-ai/ui/layout';
-	import type { PublicPageContext } from '@norbital-ai/bolt/page';
+	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
 	import { epochMs } from '../../lib/format.js';
 
 	let { ctx }: { ctx: PublicPageContext } = $props();

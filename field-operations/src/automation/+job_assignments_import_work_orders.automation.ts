@@ -1,5 +1,5 @@
 import { Effect, Option, Schema } from 'effect';
-import { automation, type Id } from '@norbital-ai/bolt';
+import { automation, type Id } from '@norbital-ai/fuselage';
 import { siteKey } from '../lib/site-key.js';
 import {
 	decodeWorkOrders,

@@ -3,7 +3,7 @@
 // person's payslip. The schedule is the pay group's; the law pack is only the fixture.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Duration, Effect, Schema } from 'effect';
 import {
 	attendanceOf,

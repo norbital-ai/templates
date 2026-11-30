@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
 	'calendar.schedule': 'Calendar schedule',
@@ -144,13 +144,10 @@ export default messages({
 	'models.activities.fields.reminded_at': 'Reminded',
 	'models.activities.fields.transcription': 'Transcript',
 	'models.activities.fields.transcription.none': 'No audio',
-	'models.activities.fields.transcription.pending': 'Transcribing',
 	'models.activities.fields.transcription.done': 'Ready',
 	'models.activities.fields.transcription.failed': 'Failed',
 	'models.activities.fields.transcription.unavailable': 'Unavailable',
 	'models.activities.fields.transcription_error': 'Transcription error',
-	'models.activities.fields.language': 'Language',
-	'models.activities.fields.segments': 'Segments',
 	'models.activities.fields.notes_at': 'Notes written',
 	'models.activities.fields.occurred_at': 'When',
 	'models.activities.fields.kind.message': 'Message',

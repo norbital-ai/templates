@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import { Chart, EmptyState, Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
 	import { Bound, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
@@ -69,21 +69,27 @@
 			.map((floor) => {
 				const net = floor.tax_inclusive
 					? BigDecimal.format(
-							BigDecimal.round(
-								BigDecimal.divideUnsafe(
-									BigDecimal.fromStringUnsafe(floor.floor_price),
-									BigDecimal.sum(
-										BigDecimal.fromBigInt(1n),
-										BigDecimal.round(
-											BigDecimal.divideUnsafe(
-												BigDecimal.fromStringUnsafe(floor.tax_rate),
-												BigDecimal.fromBigInt(100n)
-											),
-											{ scale: 8 }
+							BigDecimal.scale(
+								BigDecimal.round(
+									BigDecimal.divideUnsafe(
+										BigDecimal.fromStringUnsafe(floor.floor_price),
+										BigDecimal.sum(
+											BigDecimal.fromBigInt(1n),
+											BigDecimal.scale(
+												BigDecimal.round(
+													BigDecimal.divideUnsafe(
+														BigDecimal.fromStringUnsafe(floor.tax_rate),
+														BigDecimal.fromBigInt(100n)
+													),
+													{ scale: 8 }
+												),
+												8
+											)
 										)
-									)
+									),
+									{ scale: 8 }
 								),
-								{ scale: 8 }
+								8
 							)
 						)
 					: floor.floor_price;
@@ -127,8 +133,8 @@
 </script>
 
 {#snippet pricing()}
-	<Scroll name="pricing" size="fill" inset
-		><Stack gap="lg">
+	<Scroll name="pricing" size="fill" inset>
+		<Stack gap="lg">
 			{#if id}
 				{#each groups as group (group)}
 					<Bound height="20rem">
@@ -189,8 +195,8 @@
 					<EmptyState variant="inset" title={ctx.t('component.pricing_history_empty')} />
 				{/if}
 			{/if}
-		</Stack></Scroll
-	>
+		</Stack>
+	</Scroll>
 {/snippet}
 <!-- a Kingdee mirror: only its sync writes it -->
 <RecordForm

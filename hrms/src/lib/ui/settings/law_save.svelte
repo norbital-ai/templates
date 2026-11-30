@@ -3,7 +3,7 @@
 	 * How an edit of the law is written. A law is its changes, so an edit is either a new change with its date of effect,
 	 * or a correction of the changes that set the edited values. Without `always` bound, it is the date alone.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, Editor, FieldControl } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 

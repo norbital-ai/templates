@@ -3,7 +3,7 @@
 // pack is the fixture, its `conversions` varied per test; every expectation is computed from the test's own inputs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { run, slip } from '../amendment_kit.ts';

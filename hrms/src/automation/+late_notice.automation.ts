@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import { LATE_NOTICE_POLICIES } from '../data/model/entity/service/company.js';
 import { scheduled } from '../data/model/roster_entry/service/attendance.js';

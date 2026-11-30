@@ -1,4 +1,4 @@
-import { custom_field } from '@norbital-ai/bolt';
+import { custom_field } from '@norbital-ai/fuselage';
 
 /** Ordered intermediate stops along a dispatched vehicle route. */
 export default custom_field({

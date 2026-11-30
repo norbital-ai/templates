@@ -8,7 +8,7 @@ import {
 	type NativeReadAnswer,
 	type TestOptions,
 	type TestPorts
-} from '@norbital-ai/bolt-cli/test';
+} from '@norbital-ai/fuselage-cli/test';
 import {
 	input_schema,
 	instance_id as checkedInstanceId,
@@ -16,10 +16,10 @@ import {
 	type ModelName,
 	type Id,
 	type ValueOf
-} from '@norbital-ai/bolt';
-import type { Json } from '@norbital-ai/bolt/engine';
+} from '@norbital-ai/fuselage';
+import type { Json } from '@norbital-ai/fuselage/engine';
 import { SOW_FIELDS } from '../src/lib/extracted.js';
-import { ActRefused } from '@norbital-ai/bolt/errors';
+import { ActRefused } from '@norbital-ai/fuselage/errors';
 import { documentRead, preview, render, termsKey } from '../src/lib/documents.js';
 import sys_team from '../seed/test/sys_team.json' with { type: 'json' };
 
@@ -72,7 +72,7 @@ export const wireAct = Effect.fnUntraced(function* (
 	if (actor.kind !== 'member') throw new Error('Fixture wire writes require a member');
 	const cookie = yield* t.session(actor.id);
 	const response = yield* t.handle(
-		new Request('http://localhost/__bolt/act', {
+		new Request('http://localhost/__fuselage/act', {
 			method: 'POST',
 			headers: {
 				'content-type': 'application/json',

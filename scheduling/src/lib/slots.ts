@@ -2,7 +2,7 @@
  * Pure availability helpers shared by the desk booking composer, appointment recovery pane, and
  * portal quote automation. Writes always recheck live state before committing.
  */
-import type { Id, Instant, PlainDate } from '@norbital-ai/bolt';
+import type { Id, Instant, PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Duration } from 'effect';
 import { epochMs } from './format.js';
 import {

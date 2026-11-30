@@ -1,4 +1,4 @@
-import { app } from '@norbital-ai/bolt';
+import { app } from '@norbital-ai/fuselage';
 /** Purchasing: purchase orders raised on suppliers with their invoices, and their financing requests. */
 export default app({
 	title: 'app.purchasing.title',

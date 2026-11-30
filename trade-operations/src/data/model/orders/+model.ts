@@ -3,7 +3,7 @@ import { lineDeletes } from '../../../lib/order-review.js';
 import { logisticsDocument, logisticsLine, logisticsOrder } from '../../../lib/logistics.js';
 import { commissionRule } from '../../../lib/commission-expressions.js';
 import { kingdeeWriteTarget } from '../../../integration/kingdee/configuration.js';
-import { model, type Id, type Row, type StoredRow, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type Id, type Row, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { floorFor, floorNetInUnit, quoteBelowFloor } from '../../../lib/commercial.js';
 import {

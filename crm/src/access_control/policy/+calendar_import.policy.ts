@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** The `google_calendar` read: file each member's calendar events as entries, naming their account and owner. */
 export default policy({

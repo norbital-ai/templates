@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Sales analysis: every sold line in the period, read left to right as the goods and the money moved — its lot,
 	// its order, the delivery or invoice it is, how it was billed and collected, and the margin it left.
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import {
 		Badge,
@@ -144,12 +144,15 @@
 				margin_rate:
 					hasCost && priced.length && BigDecimal.isPositive(costedNet)
 						? BigDecimal.format(
-								BigDecimal.round(
-									BigDecimal.divideUnsafe(
-										BigDecimal.multiply(margin, BigDecimal.fromBigInt(100n)),
-										costedNet
+								BigDecimal.scale(
+									BigDecimal.round(
+										BigDecimal.divideUnsafe(
+											BigDecimal.multiply(margin, BigDecimal.fromBigInt(100n)),
+											costedNet
+										),
+										{ scale: 1 }
 									),
-									{ scale: 1 }
+									1
 								)
 							)
 						: null
@@ -162,9 +165,9 @@
 	const dateKind: Kind = { kind: 'date', optional: true };
 </script>
 
-{#snippet badge({ value }: { value: ShowProps['value'] })}{#if value}<Badge variant="outline"
-			>{String(value)}</Badge
-		>{/if}{/snippet}
+{#snippet badge({ value }: { value: ShowProps['value'] })}{#if value}<Badge variant="outline">
+			{String(value)}
+		</Badge>{/if}{/snippet}
 
 <Stack size="fill" min_height="18rem" gap="sm">
 	{#if facts.error || billing?.error || purchases?.error}

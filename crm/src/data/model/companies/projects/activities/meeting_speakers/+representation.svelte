@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { RecordView } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { RecordView } from '@norbital-ai/fuselage';
 	import { RecordShell } from '@norbital-ai/ui';
 
 	let { view, ctx }: { view: RecordView<'meeting_speakers'>; ctx: PageContext } = $props();

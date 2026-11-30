@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /**
  * Cached Google Routes drive times between ~1 km squares (`lib/matching.ts` `legOf`). Populated

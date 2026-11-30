@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { InstanceId, SyncCtx } from '@norbital-ai/bolt';
+import type { InstanceId, SyncCtx } from '@norbital-ai/fuselage';
 import { columns, SourceRowInvalid, type DatabaseContext } from './polling.js';
 import { sourceKeys, type SourceProjection } from './sql.js';
 

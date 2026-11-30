@@ -1,4 +1,4 @@
-import { workspace } from '@norbital-ai/bolt';
+import { workspace } from '@norbital-ai/fuselage';
 export default workspace({
 	tz: 'Asia/Singapore',
 	locale: 'en-SG',

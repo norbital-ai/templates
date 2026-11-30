@@ -4,8 +4,8 @@
 	 * the review showed the model beside its own (from the reviews' stored bases), and its findings, each open one
 	 * closed by writing what was concluded. Embedded in a review's own evidence, `findings` leaves the findings out.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { FileRef, Id } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { EmptyState, enum_text, Form, format, Image } from '@norbital-ai/ui';
 	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import Icon from '@iconify/svelte';

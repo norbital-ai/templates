@@ -1,4 +1,4 @@
-import type { InputFields } from '@norbital-ai/bolt';
+import type { InputFields } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { fixed, type ExportFormat } from './export_format.js';
 
@@ -6,7 +6,10 @@ const schema = { line: { kind: 'text' } } as const satisfies InputFields;
 const cents = (amount: number): string =>
 	String(
 		BigDecimal.scale(
-			BigDecimal.round(BigDecimal.fromNumberUnsafe(amount), { scale: 2, mode: 'half-ceil' }),
+			BigDecimal.scale(
+				BigDecimal.round(BigDecimal.fromNumberUnsafe(amount), { scale: 2, mode: 'half-ceil' }),
+				2
+			),
 			2
 		).value
 	);

@@ -1,5 +1,5 @@
 import { DateTime } from 'effect';
-import type { PlainDate } from '@norbital-ai/bolt';
+import type { PlainDate } from '@norbital-ai/fuselage';
 import { type JsonObject } from '../../../../lib/foundation.js';
 
 export interface PayWindow {

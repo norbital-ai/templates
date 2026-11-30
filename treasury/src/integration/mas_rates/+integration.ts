@@ -1,4 +1,4 @@
-import { integration } from '@norbital-ai/bolt';
+import { integration } from '@norbital-ai/fuselage';
 /**
  * The Monetary Authority of Singapore's daily end-of-period exchange rates (SGD per unit; some currencies per 100),
  * published after midday on Singapore business days. Its API key stays sealed with the host.

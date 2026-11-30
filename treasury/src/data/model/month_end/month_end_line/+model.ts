@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { PRODUCT_CODES } from '../../../../lib/products.js';
 /**
  * One line as it stood at a locked month-end, copied so later edits never change a closed month.

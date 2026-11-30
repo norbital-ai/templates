@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { attach } from '@norbital-ai/ui/effect';
 	import { Badge, Button, Checkbox, Dialog, Icon, Label, open_record } from '@norbital-ai/ui';
 	import { Cluster, Inline, Stack } from '@norbital-ai/ui/layout';

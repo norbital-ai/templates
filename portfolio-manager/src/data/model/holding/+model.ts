@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /** Every field is written: the statement's by people, the calculated ones by the daily agent. */
 const columns = [

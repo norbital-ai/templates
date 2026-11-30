@@ -1,5 +1,5 @@
 import { BigDecimal, DateTime, Effect, Option, Predicate } from 'effect';
-import { automation, is_instance, type CreateInput, type Id } from '@norbital-ai/bolt';
+import { automation, is_instance, type CreateInput, type Id } from '@norbital-ai/fuselage';
 import {
 	NEWS_URL,
 	QUOTE_URL,
@@ -43,7 +43,13 @@ const fixed = (value: number | null) =>
 	value === null
 		? null
 		: BigDecimal.format(
-				BigDecimal.round(BigDecimal.fromNumberUnsafe(value), { scale: 2, mode: 'half-from-zero' })
+				BigDecimal.scale(
+					BigDecimal.round(BigDecimal.fromNumberUnsafe(value), {
+						scale: 2,
+						mode: 'half-from-zero'
+					}),
+					2
+				)
 			);
 /** The signals as stored on a holding and a markets row. */
 const signals = (quote: Quote) => ({
@@ -201,32 +207,41 @@ export default automation({
 				quote && valued && rateOf(valued.currency) !== undefined
 					? {
 							live_price: BigDecimal.format(
-								BigDecimal.round(BigDecimal.fromNumberUnsafe(quote.price), {
-									scale: 4,
-									mode: 'half-from-zero'
-								})
+								BigDecimal.scale(
+									BigDecimal.round(BigDecimal.fromNumberUnsafe(quote.price), {
+										scale: 4,
+										mode: 'half-from-zero'
+									}),
+									4
+								)
 							),
 							live_change_pct:
 								quote.change_pct === null
 									? null
 									: BigDecimal.format(
-											BigDecimal.round(BigDecimal.fromNumberUnsafe(quote.change_pct), {
-												scale: 2,
-												mode: 'half-from-zero'
-											})
+											BigDecimal.scale(
+												BigDecimal.round(BigDecimal.fromNumberUnsafe(quote.change_pct), {
+													scale: 2,
+													mode: 'half-from-zero'
+												}),
+												2
+											)
 										),
 							live_value_base: BigDecimal.format(
-								BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' })
+								BigDecimal.scale(BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' }), 2)
 							),
 							price_updated_at: ctx.now,
 							volume_ratio:
 								quote.volume_ratio === null
 									? null
 									: BigDecimal.format(
-											BigDecimal.round(BigDecimal.fromNumberUnsafe(quote.volume_ratio), {
-												scale: 2,
-												mode: 'half-from-zero'
-											})
+											BigDecimal.scale(
+												BigDecimal.round(BigDecimal.fromNumberUnsafe(quote.volume_ratio), {
+													scale: 2,
+													mode: 'half-from-zero'
+												}),
+												2
+											)
 										),
 							movement: movementOf(quote.volume_ratio),
 							...signals(quote)
@@ -291,14 +306,20 @@ export default automation({
 				continue;
 			}
 			const cost = costInBase(row);
-			const pnl = BigDecimal.round(BigDecimal.subtract(value, cost), {
-				scale: 2,
-				mode: 'half-from-zero'
-			});
+			const pnl = BigDecimal.scale(
+				BigDecimal.round(BigDecimal.subtract(value, cost), {
+					scale: 2,
+					mode: 'half-from-zero'
+				}),
+				2
+			);
 			const pnl_pct = BigDecimal.isPositive(cost)
-				? BigDecimal.round(
-						BigDecimal.divideUnsafe(BigDecimal.multiply(pnl, BigDecimal.fromBigInt(100n)), cost),
-						{ scale: 2, mode: 'half-from-zero' }
+				? BigDecimal.scale(
+						BigDecimal.round(
+							BigDecimal.divideUnsafe(BigDecimal.multiply(pnl, BigDecimal.fromBigInt(100n)), cost),
+							{ scale: 2, mode: 'half-from-zero' }
+						),
+						2
 					)
 				: null;
 			const pages = reads.get(row.id) ?? [];
@@ -316,7 +337,7 @@ export default automation({
 									prompt: [
 										`Today is ${ctx.today}. The book is valued in ${base}.`,
 										`Holding: ${row.instrument} (${row.symbol ?? 'no ticker'}), ${row.asset_class}, ${row.currency}.`,
-										`Per [1]: cost ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.round(cost, { scale: 2, mode: 'half-from-zero' })))}, worth ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' })))}, P&L ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.round(pnl, { scale: 2, mode: 'half-from-zero' })))}${pnl_pct === null ? '' : ` (${BigDecimal.format(pnl_pct)}%)`}.`,
+										`Per [1]: cost ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(cost, { scale: 2, mode: 'half-from-zero' }), 2)))}, worth ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' }), 2)))}, P&L ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(pnl, { scale: 2, mode: 'half-from-zero' }), 2)))}${pnl_pct === null ? '' : ` (${BigDecimal.format(pnl_pct)}%)`}.`,
 										quote ? `Per [1], the trading: ${tradingOf(quote)}.` : '',
 										row.research_direction ? `Research direction: ${row.research_direction}.` : '',
 										'Sources:',
@@ -353,12 +374,15 @@ export default automation({
 				value: BigDecimal.format(value),
 				weight: BigDecimal.format(
 					BigDecimal.isPositive(metrics.total_assets)
-						? BigDecimal.round(
-								BigDecimal.divideUnsafe(
-									BigDecimal.multiply(value, BigDecimal.fromBigInt(100n)),
-									metrics.total_assets
+						? BigDecimal.scale(
+								BigDecimal.round(
+									BigDecimal.divideUnsafe(
+										BigDecimal.multiply(value, BigDecimal.fromBigInt(100n)),
+										metrics.total_assets
+									),
+									{ scale: 2, mode: 'half-from-zero' }
 								),
-								{ scale: 2, mode: 'half-from-zero' }
+								2
 							)
 						: BigDecimal.fromBigInt(0n)
 				),
@@ -396,12 +420,17 @@ export default automation({
 						...(row.pnl_history ?? []).filter((entry) => entry.date !== ctx.today),
 						{
 							date: ctx.today,
-							pnl: BigDecimal.format(BigDecimal.round(pnl, { scale: 2, mode: 'half-from-zero' })),
+							pnl: BigDecimal.format(
+								BigDecimal.scale(BigDecimal.round(pnl, { scale: 2, mode: 'half-from-zero' }), 2)
+							),
 							pnl_pct:
 								pnl_pct === null
 									? null
 									: BigDecimal.format(
-											BigDecimal.round(pnl_pct, { scale: 2, mode: 'half-from-zero' })
+											BigDecimal.scale(
+												BigDecimal.round(pnl_pct, { scale: 2, mode: 'half-from-zero' }),
+												2
+											)
 										)
 						}
 					]
@@ -485,12 +514,18 @@ export default automation({
 		const existing = report.rows.find((one) => one.for_date === ctx.today);
 		const previous = report.rows.find((one) => one.for_date !== ctx.today);
 		const dayChange = previous
-			? BigDecimal.round(
-					BigDecimal.subtract(metrics.net_assets, BigDecimal.fromStringUnsafe(previous.net_assets)),
-					{ scale: 2, mode: 'half-from-zero' }
+			? BigDecimal.scale(
+					BigDecimal.round(
+						BigDecimal.subtract(
+							metrics.net_assets,
+							BigDecimal.fromStringUnsafe(previous.net_assets)
+						),
+						{ scale: 2, mode: 'half-from-zero' }
+					),
+					2
 				)
 			: null;
-		const totals = `net assets ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.round(metrics.net_assets, { scale: 2, mode: 'half-from-zero' })))}${dayChange === null ? '' : ` (${BigDecimal.isNegative(dayChange) ? '' : '+'}${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.round(dayChange, { scale: 2, mode: 'half-from-zero' })))} since ${previous?.for_date})`}`;
+		const totals = `net assets ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.net_assets, { scale: 2, mode: 'half-from-zero' }), 2)))}${dayChange === null ? '' : ` (${BigDecimal.isNegative(dayChange) ? '' : '+'}${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(dayChange, { scale: 2, mode: 'half-from-zero' }), 2)))} since ${previous?.for_date})`}`;
 
 		/** The lead and the market paragraph, cited from the market reads, the providers and the sections' sources. */
 		const leadSources = [
@@ -502,7 +537,7 @@ export default automation({
 					label: 'lead',
 					system: `You write the lead and the market paragraph of a daily portfolio report for the owner of the book.\n${WRITING}`,
 					prompt: [
-						`Today is ${ctx.today}. Per [1] and [2]: ${totals}; invested ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.round(metrics.invested, { scale: 2, mode: 'half-from-zero' })))}, cash ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.round(metrics.cash, { scale: 2, mode: 'half-from-zero' })))}, owed ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.round(metrics.liabilities, { scale: 2, mode: 'half-from-zero' })))}.`,
+						`Today is ${ctx.today}. Per [1] and [2]: ${totals}; invested ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.invested, { scale: 2, mode: 'half-from-zero' }), 2)))}, cash ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.cash, { scale: 2, mode: 'half-from-zero' }), 2)))}, owed ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.liabilities, { scale: 2, mode: 'half-from-zero' }), 2)))}.`,
 						`Per [1]: ${markets.map((one) => `${one.instrument} ${one.change_pct === null ? 'no change read' : `${one.change_pct}% on the day`}${one.change_1m_pct === null ? '' : `, ${one.change_1m_pct}% on the month`}${one.trend === null ? '' : `, trend ${one.trend}`}${one.pressure === null ? '' : `, ${one.pressure} pressure`}`).join('; ')}.`,
 						'Sections in this report:',
 						sections
@@ -549,27 +584,45 @@ export default automation({
 			market_view: [dataLine, move?.text ?? ''].filter((part) => part.length > 0).join('\n\n'),
 			research_log: log.join('\n').slice(0, 8000),
 			net_assets: BigDecimal.format(
-				BigDecimal.round(metrics.net_assets, { scale: 2, mode: 'half-from-zero' })
+				BigDecimal.scale(
+					BigDecimal.round(metrics.net_assets, { scale: 2, mode: 'half-from-zero' }),
+					2
+				)
 			),
 			invested: BigDecimal.format(
-				BigDecimal.round(metrics.invested, { scale: 2, mode: 'half-from-zero' })
+				BigDecimal.scale(
+					BigDecimal.round(metrics.invested, { scale: 2, mode: 'half-from-zero' }),
+					2
+				)
 			),
-			cash: BigDecimal.format(BigDecimal.round(metrics.cash, { scale: 2, mode: 'half-from-zero' })),
+			cash: BigDecimal.format(
+				BigDecimal.scale(BigDecimal.round(metrics.cash, { scale: 2, mode: 'half-from-zero' }), 2)
+			),
 			liabilities: BigDecimal.format(
-				BigDecimal.round(metrics.liabilities, { scale: 2, mode: 'half-from-zero' })
+				BigDecimal.scale(
+					BigDecimal.round(metrics.liabilities, { scale: 2, mode: 'half-from-zero' }),
+					2
+				)
 			),
 			unrealised_pl: BigDecimal.format(
-				BigDecimal.round(metrics.unrealised_pl, { scale: 2, mode: 'half-from-zero' })
+				BigDecimal.scale(
+					BigDecimal.round(metrics.unrealised_pl, { scale: 2, mode: 'half-from-zero' }),
+					2
+				)
 			),
 			day_change:
 				dayChange === null
 					? null
-					: BigDecimal.format(BigDecimal.round(dayChange, { scale: 2, mode: 'half-from-zero' })),
+					: BigDecimal.format(
+							BigDecimal.scale(BigDecimal.round(dayChange, { scale: 2, mode: 'half-from-zero' }), 2)
+						),
 			allocation: metrics.allocation.map((one) => ({
 				label: one.label,
-				value: BigDecimal.format(BigDecimal.round(one.value, { scale: 2, mode: 'half-from-zero' })),
+				value: BigDecimal.format(
+					BigDecimal.scale(BigDecimal.round(one.value, { scale: 2, mode: 'half-from-zero' }), 2)
+				),
 				weight: BigDecimal.format(
-					BigDecimal.round(one.weight, { scale: 2, mode: 'half-from-zero' })
+					BigDecimal.scale(BigDecimal.round(one.weight, { scale: 2, mode: 'half-from-zero' }), 2)
 				)
 			})),
 			exposure: metrics.exposure.map((one) => ({
@@ -587,10 +640,13 @@ export default automation({
 				.map(([code, rate]) => ({
 					pair: `${code}/${base}`,
 					rate: BigDecimal.format(
-						BigDecimal.round(BigDecimal.fromNumberUnsafe(rate), {
-							scale: 6,
-							mode: 'half-from-zero'
-						})
+						BigDecimal.scale(
+							BigDecimal.round(BigDecimal.fromNumberUnsafe(rate), {
+								scale: 6,
+								mode: 'half-from-zero'
+							}),
+							6
+						)
 					)
 				})),
 			positions,

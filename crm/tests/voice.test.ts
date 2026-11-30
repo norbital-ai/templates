@@ -1,6 +1,6 @@
-import { runAutomation } from '@norbital-ai/bolt-cli/test';
+import { runAutomation } from '@norbital-ai/fuselage-cli/test';
 import { Context, Effect, Layer } from 'effect';
-import { TestWorkspace, JobResult } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { describe, expect, it } from '@effect/vitest';
 import {
 	cosine,

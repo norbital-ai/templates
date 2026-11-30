@@ -12,7 +12,7 @@ host's `sqlserver` driver. It is not a REST integration and not an event stream:
 SQL read or a verified SQL write.
 
 One **ledger** is one `sys_integration` row with `integration = 'kingdee'`, a display name, an `active` flag, a
-safe `configuration`, and a sealed connection string in `bolt_credential`. The workspace declares no connection
+safe `configuration`, and a sealed connection string in `fus_credential`. The workspace declares no connection
 slot; an administrator adds each ledger at run time. A source row always carries its ledger (`source`), and an
 order belongs to its party's ledger (`ledger`).
 
@@ -174,15 +174,15 @@ local too; only its Kingdee master fields and primary contact come from Kingdee.
 
 The platform tables beside them carry the sync machinery, not business rows:
 
-| Platform table                                                                 | Owns                                                                                         |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `sys_integration`                                                              | Each ledger account: definition, name, active flag, safe configuration, status               |
-| `sys_sync`                                                                     | Per sync/instance/partition: cursor, cycle, phase, health, digest, version, last read/change |
-| `sys_sync_row`                                                                 | Remote identity ↔ local record, remote version, cycle and acknowledged revision              |
-| `sys_outbox`                                                                   | Queued write-backs: committed image, attempts, status, retry time, dead letter               |
-| `sys_run`                                                                      | Run history and outcome for syncs, automations and writes                                    |
-| `bolt_credential`                                                              | The sealed connection secret; never a readable model field                                   |
-| `bolt_history`, `bolt_audit`, `bolt_approvals`, `sys_file`, `sys_notification` | Native Bolt history, audit, approvals, files and notices (not integration-specific)          |
+| Platform table                                                              | Owns                                                                                         |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `sys_integration`                                                           | Each ledger account: definition, name, active flag, safe configuration, status               |
+| `sys_sync`                                                                  | Per sync/instance/partition: cursor, cycle, phase, health, digest, version, last read/change |
+| `sys_sync_row`                                                              | Remote identity ↔ local record, remote version, cycle and acknowledged revision              |
+| `sys_outbox`                                                                | Queued write-backs: committed image, attempts, status, retry time, dead letter               |
+| `sys_run`                                                                   | Run history and outcome for syncs, automations and writes                                    |
+| `fus_credential`                                                            | The sealed connection secret; never a readable model field                                   |
+| `fus_history`, `fus_audit`, `fus_approvals`, `sys_file`, `sys_notification` | Native Fuselage history, audit, approvals, files and notices (not integration-specific)      |
 
 ## 6. Why the loop is efficient
 
@@ -222,7 +222,7 @@ or after an explicit operator request. A refresh of the browser never resets a c
   ledger. Snapshot feeds (stock; opt-in credit, commitments and lot cost) compare a SHA-256 of their payload in
   SQL and write only when it moves.
 - **Freshness is the feed's health, not a stamp.** A quiet read writes nothing, so a row's `as_of` or
-  `observed_at` is when it last changed. Bolt lists each failing sync on the ledger with when it began failing
+  `observed_at` is when it last changed. Fuselage lists each failing sync on the ledger with when it began failing
   (`sys_integration.status.failing`, written only when that set changes). Figures are current while the ledger is
   connected and verified and their feed is absent there; once listed, they are as old as the failure, and **Max
   age of stock data** (and the 30-minute lot-cost limit) count from it. A paused or

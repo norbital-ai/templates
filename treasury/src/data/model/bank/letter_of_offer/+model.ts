@@ -1,4 +1,4 @@
-import { model, type Id, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 /**
  * A bank's letter of offer for a facility: the dates that matter and the PDF itself. Its next review date becomes its
  * facility's review date, which the review alert follows.

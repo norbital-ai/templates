@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { retryRouting } from '../lib/activity-commands.js';
 import { skipRacedWrite } from '../lib/message-import.js';
 

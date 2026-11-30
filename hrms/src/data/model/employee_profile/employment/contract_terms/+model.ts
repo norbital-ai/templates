@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { RUN_STINT } from '../../../../../lib/run_output.js';
 import { TERM_FIELDS } from '../../service/person.js';
 import { idOf } from '../../../../../lib/reads.js';

@@ -5,7 +5,7 @@
 	 * plain table with its data line and the move, then one section per line with cited news. Every claim links its
 	 * source. The PDF the agent sends is this view, rendered: the charts carry axes and legends, so they read on paper.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Chart, ReadonlyMarkdown, RecordShell, format, type RecordView } from '@norbital-ai/ui';
 	let { ctx, view }: { ctx: PageContext; view: RecordView<'report'> } = $props();
 	const t = ctx.t;

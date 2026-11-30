@@ -1,4 +1,4 @@
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 import { partyWorkbook } from '../../../lib/workbook.js';
 
 export default sync('parties', 'sheet', {

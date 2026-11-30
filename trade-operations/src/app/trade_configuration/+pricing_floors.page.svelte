@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
-	import type { CurrencyCode } from '@norbital-ai/bolt';
+	import type { CurrencyCode } from '@norbital-ai/fuselage';
 	import { BigDecimal, DateTime, Effect } from 'effect';
 	import { fork } from '@norbital-ai/ui/effect';
 	import {

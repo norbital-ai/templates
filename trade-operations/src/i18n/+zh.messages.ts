@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'component.order_domestic': '国内订单',
 	'component.order_domestic_description': '国内交付与人民币含税或未税定价条款。',
@@ -660,7 +660,6 @@ export default messages({
 		'已验证的历史应收联系人排除项（逗号分隔 ID）',
 	'integrations.kingdee.configuration.fields.billerId': '金蝶开票员 ID',
 	'integrations.kingdee.configuration.fields.packagingId': '金蝶包装 ID',
-	'integrations.kingdee.configuration.fields.salespersonBindings': '负责人与员工/部门绑定（JSON）',
 	'integrations.kingdee.configuration.fields.currencyBindings': '币种与金蝶 ID 绑定（JSON）',
 	'integrations.kingdee.configuration.fields.settlementRules': '结算单号信用规则（JSON）',
 	'integrations.kingdee.configuration.fields.maxWindowMinutes': '同步窗口时长告警（分钟）',

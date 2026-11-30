@@ -2,7 +2,7 @@
 
 ![Treasury application](screenshots/application.webp)
 
-Technical documentation and developer guide for the `templates/treasury` Norbital Bolt workspace (`norbital-treasury`).
+Technical documentation and developer guide for the `templates/treasury` Norbital Fuselage workspace (`norbital-treasury`).
 
 ## Documentation Index
 
@@ -18,22 +18,22 @@ Technical documentation and developer guide for the `templates/treasury` Norbita
 Run commands inside the `templates/treasury` directory:
 
 ```bash
-bun install --frozen-lockfile   # Install pinned Bolt toolchain and workspace deps
-bunx bolt check                 # Validate discovery, schema history, rules, and TypeScript types
-bun run test                    # Execute the workspace Vitest / Bolt test suite
-bunx bolt build                 # Compile .norbital/, generate next SQL migration if schema changed, and pack release
+bun install --frozen-lockfile   # Install pinned Fuselage toolchain and workspace deps
+bunx fuselage check                 # Validate discovery, schema history, rules, and TypeScript types
+bun run test                    # Execute the workspace Vitest / Fuselage test suite
+bunx fuselage build                 # Compile .norbital/, generate next SQL migration if schema changed, and pack release
 bun run format                  # Format workspace source with Prettier
 ```
 
 ### Schema & Migration Workflow
 
 - Schema definitions live under `src/data/model/**/+model.ts`.
-- Running `bunx bolt build` after a schema edit generates the next numbered SQL migration under `migrations/` and replays the migration chain against a scratch database.
+- Running `bunx fuselage build` after a schema edit generates the next numbered SQL migration under `migrations/` and replays the migration chain against a scratch database.
 - Always commit `migrations/*.sql`, `migrations/snapshot.json`, `migrations/migrations.lock.json`, and `migrations/physical.json` together. Never commit `.norbital/`.
-- `bunx bolt check` verifies schema history and physical definitions across every migration prefix.
+- `bunx fuselage check` verifies schema history and physical definitions across every migration prefix.
 
 ### Workspace Configuration & External Connections
 
 - A fresh workspace starts with its teams and no business rows: configure banks, facilities, sub-limits, fee rules, and reporting exchange rates under **Configuration**, and assign members to the four seeded teams (`seed/public/sys_team.json`: Treasury, Finance, Purchasing, View).
 - To enable automated weekday official exchange rates (`fx_rates_fetch`), connect an organization-wide `mas_rates` integration instance with a Monetary Authority of Singapore API key under **Settings → Integrations → Connections** (credentials stay in the host's sealed store and are never seeded).
-- Optional demonstration data is loaded out-of-band via `bolt seed` using `seed/+seeder.ts` (which also kicks off initial document reading for unread advices, FX documents, and proposals).
+- Optional demonstration data is loaded out-of-band via `fuselage seed` using `seed/+seeder.ts` (which also kicks off initial document reading for unread advices, FX documents, and proposals).

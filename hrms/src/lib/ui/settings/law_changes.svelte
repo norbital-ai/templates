@@ -4,7 +4,7 @@
 	 * of every path changed on that date, plus a direct action to open the underlying `jurisdiction_change` record
 	 * to edit its patch, move its date, or delete it.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,

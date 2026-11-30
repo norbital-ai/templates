@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 // Kingdee's settlement methods (结算方式), mirrored read-only: an order's payment terms name one
 export default model('settlements', {
 	description: 'settlement methods',

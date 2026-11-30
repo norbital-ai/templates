@@ -1,4 +1,4 @@
-import { secrets } from '@norbital-ai/bolt';
+import { secrets } from '@norbital-ai/fuselage';
 
 /** Sealed OAuth client credentials for Autodesk Platform Services / Construction Cloud (ACC). */
 export default secrets({

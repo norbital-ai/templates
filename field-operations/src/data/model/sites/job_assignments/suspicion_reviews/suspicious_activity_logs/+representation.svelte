@@ -3,7 +3,7 @@
 	 * A finding: open or resolved, the judgement and the basis it was made on, and the controller's conclusion. An open
 	 * one is closed by resolving it; a person raises one against a job with a reason.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		type RecordView,
 		Button,

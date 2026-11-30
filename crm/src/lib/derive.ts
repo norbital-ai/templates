@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { EffectCtx, Id } from '@norbital-ai/bolt';
+import type { EffectCtx, Id } from '@norbital-ai/fuselage';
 
 type Assigned = {
 	readonly project_id?: Id<'projects'> | null;

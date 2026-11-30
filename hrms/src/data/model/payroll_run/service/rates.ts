@@ -270,10 +270,13 @@ export const round = (settings: JsonObject, value: number): number => {
 	if (Number.isSafeInteger(value)) return value;
 	const rule = rounding(settings);
 	return BigDecimal.toNumberUnsafe(
-		BigDecimal.round(BigDecimal.fromNumberUnsafe(value), {
-			scale: rule.scale,
-			mode: roundingModes[rule.mode]
-		})
+		BigDecimal.scale(
+			BigDecimal.round(BigDecimal.fromNumberUnsafe(value), {
+				scale: rule.scale,
+				mode: roundingModes[rule.mode]
+			}),
+			rule.scale
+		)
 	);
 };
 export const floorMinor = (settings: JsonObject, value: number): number => {
@@ -281,10 +284,13 @@ export const floorMinor = (settings: JsonObject, value: number): number => {
 	if (Number.isSafeInteger(value)) return value;
 	const rule = rounding(settings);
 	return BigDecimal.toNumberUnsafe(
-		BigDecimal.round(BigDecimal.fromNumberUnsafe(value), {
-			scale: rule.scale,
-			mode: 'to-zero'
-		})
+		BigDecimal.scale(
+			BigDecimal.round(BigDecimal.fromNumberUnsafe(value), {
+				scale: rule.scale,
+				mode: 'to-zero'
+			}),
+			rule.scale
+		)
 	);
 };
 

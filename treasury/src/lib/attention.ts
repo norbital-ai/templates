@@ -1,4 +1,4 @@
-import type { MessageKey, ReadAnswer } from '@norbital-ai/bolt';
+import type { MessageKey, ReadAnswer } from '@norbital-ai/fuselage';
 import { addDays } from './calculations.js';
 import { FX_DEAL_READ, workOut } from './fx.js';
 import { urgentPayment } from './purchasing.js';

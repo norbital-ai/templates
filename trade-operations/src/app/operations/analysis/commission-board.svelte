@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Commission: what each salesperson earns for the month from its shipments and returns, line by line, what is
 	// still pending and why, and whether the month's statement is approved.
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Effect } from 'effect';
 	import {
 		Badge,

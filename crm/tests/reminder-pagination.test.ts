@@ -1,6 +1,6 @@
 import { expect, it } from '@effect/vitest';
 import { Context, Effect, Schema } from 'effect';
-import { TestWorkspace, JobResult } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import {
 	workspaceServices,
 	member,

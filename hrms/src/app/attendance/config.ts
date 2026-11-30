@@ -3,7 +3,7 @@
  */
 
 /** The workspace's own kiosk assets (narration clips, the anti-spoof export), under its workspace base. */
-export const KIOSK_ASSET_BASE = `${typeof document === 'undefined' ? '' : (document.querySelector('meta[name="bolt-base"]')?.getAttribute('content') ?? '')}/assets`;
+export const KIOSK_ASSET_BASE = `${typeof document === 'undefined' ? '' : (document.querySelector('meta[name="fuselage-base"]')?.getAttribute('content') ?? '')}/assets`;
 /**
  * The face models, fetched by the browser from the CDN at the pinned `@vladmandic/human` version (package.json): large
  * models never ship in the release. Human loads each `.bin` by the relative name inside its `.json` weights manifest.

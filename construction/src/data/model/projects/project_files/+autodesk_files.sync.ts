@@ -1,4 +1,4 @@
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 import { Option, Schema } from 'effect';
 
 const AccSheetSchema = Schema.Struct({

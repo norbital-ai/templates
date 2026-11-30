@@ -1,4 +1,4 @@
-import { policy, type Id, type WorkspaceQuery } from '@norbital-ai/bolt';
+import { policy, type Id, type WorkspaceQuery } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
 const UNCHECKED = { suspicion_checked_at: { is_null: true } } as const;
 const UNCHECKED_JOB = { job_assignment_id: { is: UNCHECKED } } as const;

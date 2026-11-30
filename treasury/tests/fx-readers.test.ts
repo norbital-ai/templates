@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from 'effect';
-import { id_of } from '@norbital-ai/bolt';
-import { Convert } from '@norbital-ai/bolt/engine';
-import { TestWorkspace, expect, it } from '@norbital-ai/bolt-cli/test';
+import { id_of } from '@norbital-ai/fuselage';
+import { Convert } from '@norbital-ai/fuselage/engine';
+import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
 /** The hedge readers with a fake reader: a term sheet becomes a deal to confirm, a notice ends it, a proposal splits. */
 const answer = (value: object) => ({

@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /**
  * Shift-check automations (`appointments_confirm_shift`, `appointments_decline_shift`): read and

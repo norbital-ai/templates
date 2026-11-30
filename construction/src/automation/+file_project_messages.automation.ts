@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { fileMessages, requeueMessages } from '../data/model/project_messages/intake.js';
 
 export default automation({

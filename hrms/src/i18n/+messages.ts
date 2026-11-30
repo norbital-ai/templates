@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'v2.subtotals': 'Subtotals',
 	'models.obligation.fields.due_on': 'Due on',
@@ -688,7 +688,7 @@ export default messages({
 	'v2.suspend_face': 'Suspend face access',
 	'v2.reinstate_face': 'Reinstate face access',
 	'v2.face': 'Face enrolment',
-	// Bolt 0.0.26 migration: refusal keys, field help and captions moved out of the models
+	// refusal keys, field help and captions, kept out of the models
 	'errors.jurisdiction_paid_keeps':
 		'Companies under this law have paid runs. Its currency, time zone and tax year stay as those periods were worked out.',
 	'errors.workplace_case_missing_inputs': 'This case needs {inputs}.',

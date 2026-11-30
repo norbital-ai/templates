@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { UiContext } from '@norbital-ai/ui';
 	let { sealed, ctx }: { sealed: boolean; ctx?: UiContext } = $props();
-	const t = (key: string) => ctx?.ui.bolt?.t(key) ?? key;
+	const t = (key: string) => ctx?.ui.fuselage?.t(key) ?? key;
 </script>
 
 {#if sealed}<span

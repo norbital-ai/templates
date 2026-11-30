@@ -1,4 +1,4 @@
-import type { AutomationCtx, Id } from '@norbital-ai/bolt';
+import type { AutomationCtx, Id } from '@norbital-ai/fuselage';
 import { PRODUCT_CODES } from './products.js';
 
 /**

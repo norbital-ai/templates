@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { projectCustomerRows } from '../../../../../lib/customer.js';
 
 /** Every column is the person's to set. */

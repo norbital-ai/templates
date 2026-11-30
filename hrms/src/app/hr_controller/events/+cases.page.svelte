@@ -1,7 +1,7 @@
 <script lang="ts">
 	/** Workplace case files of one legal entity: requests, incidents and changes its version lists. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { Row } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Row } from '@norbital-ai/fuselage';
 	import { Table } from '@norbital-ai/ui';
 	import EventPage from '../../../lib/ui/events/event_page.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';

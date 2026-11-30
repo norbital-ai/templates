@@ -1,14 +1,14 @@
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { BigDecimal, Effect, Schema } from 'effect';
 import { it } from '@effect/vitest';
 import sql from 'mssql';
-import { validate_database_request } from '@norbital-ai/bolt/engine';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { validate_database_request } from '@norbital-ai/fuselage/engine';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { compile_sql_server } from '@norbital-ai/store/sqlserver';
-import { workspace, committed, confirm, NET30 } from './kit.js';
+import { bindKingdeeOwner, workspace, committed, confirm, NET30 } from './kit.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { kingdeeCreditPolicy } from '../src/integration/kingdee/configuration.js';
 const Access = Schema.Struct({
@@ -142,7 +142,7 @@ const simulator = Effect.fnUntraced(function* () {
 		{ name: 'Simulator Buyer A', phone: '13800000110', email: 'buyer.a@example.com', primary: true }
 	]);
 	assert.ok(read.settlements.rows.some((s) => s.code === 'NET30'));
-	const configure = (owner: string) => {
+	const configure = (owner: Id<'sys_user'>) => {
 		const config = {
 			baseCurrency: 'CNY',
 			branchNo: '0',
@@ -156,15 +156,16 @@ const simulator = Effect.fnUntraced(function* () {
 			creditAccount: a.accountIdentity,
 			creditPolicy: kingdeeCreditPolicy,
 			billerId: '41',
-			salespersonBindings: JSON.stringify({
-				[owner]: { employeeId: '21', departmentId: '31' }
-			}),
 			currencyBindings: '{"CNY":{"id":"1","base":true}}',
 			settlementRules: '{"NET30":{"creditDays":30,"fromMonthEnd":false}}'
 		};
-		return as.act({
-			'sys_integration.update': [{ target: { id: instance }, set: { configuration: config } }]
-		});
+		return bindKingdeeOwner(t, owner, '21', '31').pipe(
+			Effect.andThen(
+				as.act({
+					'sys_integration.update': [{ target: { id: instance }, set: { configuration: config } }]
+				})
+			)
+		);
 	};
 	return {
 		api,

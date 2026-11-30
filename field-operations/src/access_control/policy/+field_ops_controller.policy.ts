@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 /** Every job field but the review's stamp; the identity keys are create-only by the model. */
 const JOB_FIELDS = [
 	'site_id',

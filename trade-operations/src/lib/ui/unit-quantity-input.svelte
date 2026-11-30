@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { format, Input, watch_pre, type Value } from '@norbital-ai/ui';
 	import { displayUnit, isKgUnit, qtyToDisplay, qtyToStorage } from '../unit-display.js';
 

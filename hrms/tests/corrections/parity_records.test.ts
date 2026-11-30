@@ -1,7 +1,7 @@
 // Parity tests for every other record a payroll run reads (claims, ad hoc, leave kind, roster, holidays, company hour,
 // join date and date of birth).
 import { describe, it } from '@effect/vitest';
-import type { Kit } from '@norbital-ai/bolt-cli/test';
+import type { Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { rostered } from '../amendment_kit.ts';

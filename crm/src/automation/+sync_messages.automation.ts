@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
-import { automation, type Where } from '@norbital-ai/bolt';
+import { automation, type Where } from '@norbital-ai/fuselage';
 import {
 	conversationId,
 	filesOf,
@@ -238,13 +238,7 @@ export default automation({
 				Effect.map((got) => (got.kind === 'document' ? got.transcript : undefined)?.segments ?? []),
 				Effect.map((segments) => ({
 					detail: segments.map((segment) => segment.text.trim()).join(' '),
-					transcription: 'done' as const,
-					segments: segments.map(({ speaker, start, end, text }) => ({
-						speaker,
-						start,
-						end,
-						text
-					}))
+					transcription: 'done' as const
 				})),
 				Effect.catchTags({
 					Unavailable: (error) =>

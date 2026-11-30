@@ -1,4 +1,4 @@
-import { group } from '@norbital-ai/bolt';
+import { group } from '@norbital-ai/fuselage';
 
 /**
  * Everything the HR team runs for one legal entity. Operational apps scope themselves to an entity; Settings scopes by jurisdiction.

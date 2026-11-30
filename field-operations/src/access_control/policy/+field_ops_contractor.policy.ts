@@ -1,4 +1,4 @@
-import { policy, type Actor } from '@norbital-ai/bolt';
+import { policy, type Actor } from '@norbital-ai/fuselage';
 /** Their own assignments: the one model where the member appears as a column. */
 const OWN = { assignee_user_id: { eq: { var: 'actor.id' } } } as const;
 const OWN_JOB = { job_assignment_id: { is: OWN } } as const;

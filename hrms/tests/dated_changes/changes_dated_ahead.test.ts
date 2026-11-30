@@ -3,7 +3,7 @@
 // event carries its own date and goes straight onto the stint, dated when it happened.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { companyOn } from '../../src/data/model/entity/service/company.ts';
 import { employmentOn, partsIn } from '../../src/data/model/employee_profile/service/person.ts';

@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from '@effect/vitest';
 import { BigDecimal, Effect, Exit, Schema } from 'effect';
 import mssql from 'mssql';
-import { validate_database_request, type DatabaseRequest } from '@norbital-ai/bolt/engine';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { validate_database_request, type DatabaseRequest } from '@norbital-ai/fuselage/engine';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { compile_sql_server } from '@norbital-ai/store/sqlserver';
-import { committed, confirm, SETTINGS, workspace, NET30 } from './kit.js';
+import { bindKingdeeOwner, committed, confirm, SETTINGS, workspace, NET30 } from './kit.js';
 import { decimalText, firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { quotationFifoCosts } from '../src/lib/quotation.js';
 import { quotationOf } from './reads.js';
@@ -700,7 +700,6 @@ it.effect.skipIf(!password)(
 				branchNo: '0',
 				writeAccount: account,
 				billerId: '41',
-				salespersonBindings: JSON.stringify({ [owner]: { employeeId: '21', departmentId: '31' } }),
 				currencyBindings: '{"CNY":{"id":"1","base":true}}',
 				settlementRules: '{"NET30":{"creditDays":30,"fromMonthEnd":false}}'
 			};
@@ -718,6 +717,7 @@ it.effect.skipIf(!password)(
 						}
 					]
 				});
+			yield* bindKingdeeOwner(t, owner, '21', '31');
 			yield* configureDeliveryCost();
 			yield* confirm(t, order);
 			yield* t.deliver();
@@ -1583,6 +1583,7 @@ it.effect.skipIf(!password)(
 					.query({ orders: { where: { id: { eq: order } }, lines: {} } })
 					.pipe(Effect.map((answer) => firstRow(answer.orders.rows)));
 			const { owner } = yield* read();
+			yield* bindKingdeeOwner(t, owner, '21', '31');
 			const { account } = firstRow(
 				(yield* sql(
 					"SELECT LOWER(CONCAT(database_guid,'/',recovery_fork_guid)) AS account FROM sys.database_recovery_status WHERE database_id=DB_ID()"
@@ -1601,9 +1602,6 @@ it.effect.skipIf(!password)(
 									writeAccount: account,
 									purchaseAccount: account,
 									billerId: '41',
-									salespersonBindings: JSON.stringify({
-										[owner]: { employeeId: '21', departmentId: '31' }
-									}),
 									currencyBindings: '{"CNY":{"id":"1","base":true}}',
 									settlementRules: '{"NET30":{"creditDays":30,"fromMonthEnd":false}}'
 								}

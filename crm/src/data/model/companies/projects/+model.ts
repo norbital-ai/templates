@@ -1,6 +1,13 @@
 import { Effect } from 'effect';
-import { model } from '@norbital-ai/bolt';
-import type { Actor, CreateInput, Id, StoredTree, UpdateInput, WriteCtx } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
+import type {
+	Actor,
+	CreateInput,
+	Id,
+	StoredTree,
+	UpdateInput,
+	WriteCtx
+} from '@norbital-ai/fuselage';
 import {
 	DECISIONS_FIELD,
 	manualFields,

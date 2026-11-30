@@ -1,5 +1,5 @@
-import type { Id, Row } from '@norbital-ai/bolt';
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { Id, Row } from '@norbital-ai/fuselage';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { Clock, DateTime, Effect } from 'effect';
 /** What a punch answers: the half of the day it wrote, or why nothing was written. */
 export type PunchResult = {

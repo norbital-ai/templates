@@ -1,4 +1,4 @@
-import { workspace } from '@norbital-ai/bolt';
+import { workspace } from '@norbital-ai/fuselage';
 
 /**
  * Contractor workspace for both main contractors managing subcontractors and subcontractors managing

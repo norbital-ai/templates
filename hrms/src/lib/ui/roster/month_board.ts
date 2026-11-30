@@ -1,4 +1,4 @@
-import type { MessageKey } from '@norbital-ai/bolt';
+import type { MessageKey } from '@norbital-ai/fuselage';
 import { DateTime, Duration } from 'effect';
 import { isJsonObject } from '../../foundation.js';
 

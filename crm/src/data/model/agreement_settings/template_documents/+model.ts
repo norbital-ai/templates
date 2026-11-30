@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /** A `{{placeholder}}` in a body or subject. */
 const PLACEHOLDER = /\{\{([a-z_]+)\}\}/g;

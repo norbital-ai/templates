@@ -3,7 +3,7 @@
 // fixture's law pack holds and its encashable annual-leave row prove the mechanism, not the seeded law.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
 import { isExit } from '../../src/data/model/employee_profile/service/person.ts';

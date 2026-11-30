@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 export default model('contacts', {
 	description: 'contacts',
 	record_label: 'record.name',

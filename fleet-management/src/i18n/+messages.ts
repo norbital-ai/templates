@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
 	// Apps & Pages (descriptions <= 90 chars ending in a period)

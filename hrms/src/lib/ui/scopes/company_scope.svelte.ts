@@ -1,5 +1,5 @@
-import type { Id } from '@norbital-ai/bolt';
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { Id } from '@norbital-ai/fuselage';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 
 /** The entity last chosen on any HR page: moving between Payroll runs, Compliance and the rest keeps it. */
 let chosen = $state<Id<'entity'> | null>(null);

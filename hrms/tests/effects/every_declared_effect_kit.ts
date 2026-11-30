@@ -1,6 +1,6 @@
 // Shared helpers for sweeping every declared effect across every jurisdiction pack.
-import type { Kit } from '@norbital-ai/bolt-cli/test';
-import { Effect, Option, Schema } from 'effect';
+import type { Kit } from '@norbital-ai/fuselage-cli/test';
+import { Effect, Schema } from 'effect';
 import {
 	periodKey,
 	windowOf
@@ -67,15 +67,12 @@ export const seedOf = (code: string, zone: string): Seed => {
 		}))
 	};
 };
-/** What `runDue` says failed: a Bolt before 0.0.14 answers nothing. */
+/** What `runDue` says failed. */
 const Due = Schema.Struct({
 	failed: Schema.Array(Schema.Struct({ automation: Schema.String, error: Schema.String }))
 });
 export const failures = (due: unknown) =>
-	Option.match(Schema.decodeUnknownOption(Due)(due), {
-		onNone: () => [],
-		onSome: ({ failed }) => failed.map((run) => `${run.automation}: ${run.error}`)
-	});
+	Schema.decodeUnknownSync(Due)(due).failed.map((run) => `${run.automation}: ${run.error}`);
 
 /** A rule may refuse a bare entry. What must never fail is an effect's own expression. */
 export const attempt = (

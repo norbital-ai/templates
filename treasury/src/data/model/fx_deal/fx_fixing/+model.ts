@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { FX_OUTCOMES } from '../../../../lib/fx.js';
 /**
  * One fixing, expiry or valuation date of an FX deal. Empty amounts and strike take the deal's. The bank's fixing

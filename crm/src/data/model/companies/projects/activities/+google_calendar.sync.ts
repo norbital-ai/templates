@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
-import { sync } from '@norbital-ai/bolt';
-import { type FacilityFailure, type Unavailable } from '@norbital-ai/bolt/errors';
+import { sync } from '@norbital-ai/fuselage';
+import { type FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
 import { eventIdOf, GoogleEvent } from '../../../../../lib/calendar.js';
 
 // ── the meeting's Google Calendar event: what HQ writes, and how a refusal or a conflict is told ──

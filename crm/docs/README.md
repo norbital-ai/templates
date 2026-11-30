@@ -2,7 +2,7 @@
 
 ![CRM application](screenshots/application.webp)
 
-Technical documentation and developer quickstart for the CRM Bolt template workspace (`norbital-hq`).
+Technical documentation and developer quickstart for the CRM Fuselage template workspace (`norbital-hq`).
 
 ## Documentation Index
 
@@ -21,13 +21,13 @@ Run all commands from this template directory (`templates/crm/`):
 bun install --frozen-lockfile
 
 # Validate discovery, schema history, rules, i18n keys, and strict TypeScript types
-bunx bolt check
+bunx fuselage check
 
 # Run the Vitest workspace test suite (uses synthetic fixtures in seed/test/ against PGlite)
 bun run test
 
 # Compile .norbital/, generate/verify SQL migrations, and build the release artifact
-bunx bolt build
+bunx fuselage build
 
 # Format source and docs with Prettier
 bun run format
@@ -35,7 +35,7 @@ bun run format
 
 ## Migrations & Seeding Workflow
 
-- **Schema & migrations:** Record models under `src/data/model/**/+model.ts` are the source of truth. Running `bunx bolt build` generates any required SQL migration under `migrations/` and replays the full history against a scratch database. Commit SQL migration files together with `migrations/snapshot.json`, `migrations/migrations.lock.json`, and `migrations/physical.json`. Never commit `.norbital/`.
+- **Schema & migrations:** Record models under `src/data/model/**/+model.ts` are the source of truth. Running `bunx fuselage build` generates any required SQL migration under `migrations/` and replays the full history against a scratch database. Commit SQL migration files together with `migrations/snapshot.json`, `migrations/migrations.lock.json`, and `migrations/physical.json`. Never commit `.norbital/`.
 - **Workspace startup state:** A fresh workspace starts empty; runtime catalogues (products, seller/research focus, templates, signatory details, outreach settings, sequences) are configured under **Configuration**, while personal connections live in **`/connections`** and shared workspace channels & Apollo live in **Settings → Integrations → Connections**.
 - **Test fixtures:** Synthetic fixtures in `seed/test/` serve `bun run test` only and never ship in a production release. Private demo seeding is wired through `seed/+seeder.ts` at environment reset time without embedding private data in this repository.
 - **Coding-agent map:** See [src/agent/AGENTS.md](../src/agent/AGENTS.md) for source layout invariants and [src/agent/+agent.md](../src/agent/+agent.md) for the Norbius assistant brief.

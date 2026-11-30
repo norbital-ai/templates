@@ -3,7 +3,7 @@
  * maturities, the cost of funds, charge estimates from fee rules, the month-end report, bank cost comparison and
  * a line's warnings. All amounts are USD (the reporting currency); every function takes the day it reports on.
  */
-import type { MessageKey } from '@norbital-ai/bolt';
+import type { MessageKey } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import {
 	ZERO,

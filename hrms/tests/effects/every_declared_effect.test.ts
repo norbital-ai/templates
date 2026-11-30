@@ -2,8 +2,8 @@
 // its own expression, and every run effect that raises a task looks for it first. A mechanism check across all packs, not a check of any one law.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { CreateInput } from '@norbital-ai/bolt';
-import { TestWorkspace } from '@norbital-ai/bolt-cli/test';
+import type { CreateInput } from '@norbital-ai/fuselage';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import {

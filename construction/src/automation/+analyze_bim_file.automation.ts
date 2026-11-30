@@ -9,7 +9,7 @@
  *   refresh estimate-scoped compliance checks.
  */
 import { Effect, Schema } from 'effect';
-import { automation, type FileRef, type Id } from '@norbital-ai/bolt';
+import { automation, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { cap } from '../lib/ai.js';
 import {
 	classifyWithSystem1,

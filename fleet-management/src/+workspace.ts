@@ -1,4 +1,4 @@
-import { workspace } from '@norbital-ai/bolt';
+import { workspace } from '@norbital-ai/fuselage';
 
 /**
  * Real-time fleet management workspace tracking GPS transponder locations, speeds, headings,

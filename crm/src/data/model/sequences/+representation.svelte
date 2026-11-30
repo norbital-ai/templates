@@ -4,8 +4,8 @@
 	 * every step rendered for a chosen PIC with the same helpers Apollo's copy is made with: their first name, company,
 	 * the company's kept potential projects as bullets and the sender from Settings.
 	 */
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { RecordView } from '@norbital-ai/ui';
 	import { Combobox, EmptyState, ReadonlyMarkdown, RecordShell } from '@norbital-ai/ui';
 	import { Scroll, Stack } from '@norbital-ai/ui/layout';

@@ -1,4 +1,4 @@
-import { app } from '@norbital-ai/bolt';
+import { app } from '@norbital-ai/fuselage';
 export default app({
 	title: 'app.field_ops_controller.title',
 	description: 'app.field_ops_controller.header_description',

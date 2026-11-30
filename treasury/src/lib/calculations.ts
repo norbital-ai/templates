@@ -18,16 +18,21 @@ export const decimal = (value: string | number) => BigDecimal.fromStringUnsafe(S
 export const sum = (values: Iterable<BigDecimal.BigDecimal>) => BigDecimal.sumAll(values);
 /** A decimal string to `scale` places, as decimal fields take it. */
 export const text = (value: BigDecimal.BigDecimal, scale = 2) =>
-	BigDecimal.format(BigDecimal.round(value, { scale, mode: 'half-from-zero' }));
+	BigDecimal.format(
+		BigDecimal.scale(BigDecimal.round(value, { scale, mode: 'half-from-zero' }), scale)
+	);
 /** a ÷ b, or null when b is zero. */
 export const ratio = (a: BigDecimal.BigDecimal, b: BigDecimal.BigDecimal) =>
 	Option.getOrNull(BigDecimal.divide(a, b));
 
 export const money = (value: BigDecimal.BigDecimal, rounding: Rounding = 'nearest_cent') =>
-	BigDecimal.round(value, {
-		scale: 2,
-		mode: rounding === 'down_to_cent' ? 'to-zero' : 'half-from-zero'
-	});
+	BigDecimal.scale(
+		BigDecimal.round(value, {
+			scale: 2,
+			mode: rounding === 'down_to_cent' ? 'to-zero' : 'half-from-zero'
+		}),
+		2
+	);
 
 export const basisDays = (basis: DayBasis) => (basis === 'actual_365' ? 365 : 360);
 

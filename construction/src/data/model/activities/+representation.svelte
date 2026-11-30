@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** Simple polymorphic activity form: title, timestamp, optional plain-text description and documents. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
 		Field,

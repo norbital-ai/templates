@@ -1,4 +1,4 @@
-import { automation, type Id } from '@norbital-ai/bolt';
+import { automation, type Id } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import {

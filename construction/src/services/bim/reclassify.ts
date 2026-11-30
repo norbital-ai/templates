@@ -4,7 +4,7 @@
  * - Instant downstream BOQ & embodied carbon repricing after any manual classification/cleaning edit,
  * - Classification-agnostic IFC GlobalId → ExpressId remapping for 4D task bindings across re-exports.
  */
-import type { FileRef, Id } from '@norbital-ai/bolt';
+import type { FileRef, Id } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import type { TradeSpecialty } from '../../lib/trades.js';
 import { formatTrimmed, toDecimal, toNumber, type DecimalLike } from '../commercial/decimal.js';

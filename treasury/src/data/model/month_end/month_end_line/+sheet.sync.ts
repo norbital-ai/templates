@@ -1,4 +1,4 @@
-import { sync } from '@norbital-ai/bolt';
+import { sync } from '@norbital-ai/fuselage';
 import { monthStart } from '../../../../lib/calculations.js';
 import {
 	FACILITY_FIELDS,

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { createKioskSession } from './kiosk_session.svelte.js';
 	import { Clock, Data, DateTime, Duration, Effect, Match, Result } from 'effect';
 	import { create_switch, create_toggle_group, watch } from '@norbital-ai/ui/behaviors';
@@ -11,7 +11,7 @@
 	 */
 	import Icon from '@iconify/svelte';
 	import type Human from '@vladmandic/human';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { DescriptionHint, Button, Picker, Spinner } from '@norbital-ai/ui';
 	import {
 		Bound,
@@ -190,7 +190,7 @@
 			? ctx.t('kiosk.entity_unknown')
 			: (companyById.get(candidate.companyId) ?? ctx.t('kiosk.entity_unknown'))
 	);
-	// Bolt gap: a page reads no organization identity, so the header shows the fallback name and initials.
+	// Fuselage gap: a page reads no organization identity, so the header shows the fallback name and initials.
 	const organizationDisplayName = $derived(ctx.t('kiosk.organization_fallback'));
 	const organizationInitials = $derived(
 		organizationDisplayName

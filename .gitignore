@@ -7,9 +7,6 @@ node_modules/
 **/.norbital/
 *.tsbuildinfo
 
-# Package-manager lockfiles other than the committed bun lockfiles
-**/package-lock.json
-**/yarn.lock
 
 # Tool caches and reports
 .turbo/

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, RecordShell, use_act, type RecordView } from '@norbital-ai/ui';
 	let { view, ctx }: { view: RecordView<'tasks'>; ctx: PageContext } = $props();
 	const act = use_act(ctx);

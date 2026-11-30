@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 
 /**
  * Submits extracted advice to its line: a drawdown advice records the drawdown, a settlement advice settles it, each

@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 export default model('warehouses', {
 	description: 'warehouses',
 	record_label: 'record.name',

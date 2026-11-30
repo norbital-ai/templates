@@ -1,6 +1,6 @@
 import { DateTime, Effect, Schema } from 'effect';
-import type { AutomationCtx, Id, LayerWhere } from '@norbital-ai/bolt';
-import { ActConflict, ActRefused } from '@norbital-ai/bolt/errors';
+import type { AutomationCtx, Id, LayerWhere } from '@norbital-ai/fuselage';
+import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 
 /** The stored `sys_integration.import_start`, decoded at this boundary: the host-side protocol entry is not guest code. */
 /** An instant stated with its zone (`Z` or an offset): an unzoned one's moment depends on whoever reads it. */

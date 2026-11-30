@@ -1,4 +1,4 @@
-import { model, type EffectCtx, type Row } from '@norbital-ai/bolt';
+import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
 import { FX_READ } from '../../../../lib/fx.js';
 
 /**

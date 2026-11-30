@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { Id, SyncCtx } from '@norbital-ai/bolt';
+import type { Id, SyncCtx } from '@norbital-ai/fuselage';
 import {
 	computeCreditExposure,
 	evaluateCreditBlock,

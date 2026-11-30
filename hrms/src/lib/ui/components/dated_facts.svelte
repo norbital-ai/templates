@@ -6,7 +6,7 @@
 	 * under a day is stored on that day's row as typed; an emptied value takes the fact away from that day. The
 	 * enclosing view's one Save stores the list.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		Combobox,

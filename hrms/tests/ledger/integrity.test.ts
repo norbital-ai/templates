@@ -4,7 +4,7 @@
 // The product runs no such check: its writes keep these by design. A manual deduction stops at what is left, and the database refuses a ledger row that names no source.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Cause, Effect, Exit } from 'effect';
 import { verify } from '../integrity_oracle.ts';
 import {

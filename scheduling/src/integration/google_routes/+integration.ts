@@ -1,4 +1,4 @@
-import { integration } from '@norbital-ai/bolt';
+import { integration } from '@norbital-ai/fuselage';
 /** Drive times for matching and live ETA checks; the account's API key stays sealed. */
 export default integration('google_routes', {
 	description: 'Google Routes for drive times and traffic.',

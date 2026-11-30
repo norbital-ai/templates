@@ -1,5 +1,5 @@
-import { JobResult } from '@norbital-ai/bolt-cli/test';
-import { runAutomation } from '@norbital-ai/bolt-cli/test';
+import { JobResult } from '@norbital-ai/fuselage-cli/test';
+import { runAutomation } from '@norbital-ai/fuselage-cli/test';
 /**
  * The template catalogue: a document's preview renders the latest version of its key with current values; a signed
  * copy freezes the version and the values it was signed on, and is never edited; a template requires only placeholders
@@ -17,7 +17,7 @@ import {
 	targetOf
 } from './workspace.js';
 import { Effect } from 'effect';
-import type { Kit } from '@norbital-ai/bolt-cli/test';
+import type { Kit } from '@norbital-ai/fuselage-cli/test';
 
 const signedCopy = Effect.fnUntraced(function* (t: Kit) {
 	const upload = yield* (yield* t.as(t.admin)).upload('signed_documents.signed_copy', {

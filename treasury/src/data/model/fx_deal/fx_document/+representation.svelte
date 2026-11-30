@@ -3,7 +3,7 @@
 	 * One hedge document: uploading asks only for the file; the reader fills its kind, bank, reference and trade date
 	 * and keeps it with its deal (or makes the deal to confirm). The PDF sits beside what was read.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Button,

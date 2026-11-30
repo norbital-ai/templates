@@ -28,8 +28,8 @@ report_subscription/
 
 ## Gates
 
-`bolt check` proves discovery, schema history, rules and types. `bolt test` runs the tests.
-`bolt build` writes `.norbital/` and the release artifact. Migrations under `migrations/` are
+`fuselage check` proves discovery, schema history, rules and types. `fuselage test` runs the tests.
+`fuselage build` writes `.norbital/` and the release artifact. Migrations under `migrations/` are
 generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
 
 ## Invariants

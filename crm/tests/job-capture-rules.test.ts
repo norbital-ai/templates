@@ -1,5 +1,5 @@
-import { JobResult } from '@norbital-ai/bolt-cli/test';
-import { runAutomation } from '@norbital-ai/bolt-cli/test';
+import { JobResult } from '@norbital-ai/fuselage-cli/test';
+import { runAutomation } from '@norbital-ai/fuselage-cli/test';
 import { expect, it } from '@effect/vitest';
 import { workspace, member, required, recordOf, pageOf, targetOf, nativeId } from './workspace.js';
 import { Effect } from 'effect';

@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { salesStarter } from '../lib/customer.js';
 
 export default automation({

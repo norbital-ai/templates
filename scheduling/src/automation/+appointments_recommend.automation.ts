@@ -1,4 +1,4 @@
-import { automation, type ActInput } from '@norbital-ai/bolt';
+import { automation, type ActInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { loadPool } from '../lib/dispatch.js';
 import { closedSlot, rank } from '../lib/matching.js';

@@ -21,7 +21,7 @@ workspace. Every symbol, constraint, threshold, and formula below is verified di
 ## 1. System Topology & Runtime Architecture
 
 The workspace separates operational dispatch (`operations`) from master/telematics configuration
-(`configuration`) across two Bolt apps, backed by six record models, one custom field, two HTTP
+(`configuration`) across two Fuselage apps, backed by six record models, one custom field, two HTTP
 integrations, two syncs on `telemetry_pings`, two automations, and a pure-functional geospatial
 library (`src/lib/geo.ts`).
 
@@ -38,7 +38,7 @@ library (`src/lib/geo.ts`).
                  | webhook wake / HTTP GET       | HTTP POST (X-Goog-Api-Key)  | upload
                  v                               ^                             v
 +------------------------------------------------|---------------------------------------------+
-|                              BOLT HOST RUNTIME & INTEGRATION LAYER                           |
+|                              FUSELAGE HOST RUNTIME & INTEGRATION LAYER                           |
 |                                                                                              |
 |  +----------------------------------+    +------------------------------------------------+  |
 |  | Integrations (sealed creds)      |    | Schedulers & Trigger Dispatch                  |  |
@@ -73,10 +73,10 @@ library (`src/lib/geo.ts`).
 |  +-------------------------------------------v--------------------------------------------+  |
 |  | Tenant Relational Store (PGlite local/test, PostgreSQL prod)                           |  |
 |  | Native triggers: store_row_rules (states/stamps/revisions), store_statement_rules      |  |
-|  | (locks + exceptions), store_json_valid (custom/point shapes), bolt_search_* indexes    |  |
+|  | (locks + exceptions), store_json_valid (custom/point shapes), fus_search_* indexes    |  |
 |  +----------------------------------------------------------------------------------------+  |
 +----------------------------------------------^-----------------------------------------------+
-                                               | PageBolt queries, ctx.act, ctx.run
+                                               | PageFuselage queries, ctx.act, ctx.run
 +----------------------------------------------|-----------------------------------------------+
 |                               WORKSPACE UI & AGENT LAYER                                     |
 |                                                                                              |

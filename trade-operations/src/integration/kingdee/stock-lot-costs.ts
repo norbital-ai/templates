@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { InstanceId, SyncCtx, Json } from '@norbital-ai/bolt';
+import type { InstanceId, SyncCtx, Json } from '@norbital-ai/fuselage';
 import { currency, PlainDate } from './polling.js';
 import { kingdeeStockLotCostAccount } from './configuration.js';
 import { readChangedSnapshot, snapshotFingerprint, snapshotStatement } from './changed-snapshot.js';
@@ -134,7 +134,10 @@ export const readStockLotCosts = Effect.fnUntraced(function* (
 				}).format(
 					numeric(
 						BigDecimal.format(
-							BigDecimal.round(BigDecimal.divideUnsafe(amount, received), { scale: 10 })
+							BigDecimal.scale(
+								BigDecimal.round(BigDecimal.divideUnsafe(amount, received), { scale: 10 }),
+								10
+							)
 						)
 					)
 				)

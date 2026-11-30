@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from 'effect';
-import { id_of } from '@norbital-ai/bolt';
-import { Render } from '@norbital-ai/bolt/engine';
-import { JobResult, TestWorkspace, expect, it } from '@norbital-ai/bolt-cli/test';
+import { id_of } from '@norbital-ai/fuselage';
+import { Render } from '@norbital-ai/fuselage/engine';
+import { JobResult, TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 import { PDFDocument } from 'pdf-lib';
 
 const ports = Layer.effect(

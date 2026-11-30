@@ -1,4 +1,10 @@
-import { id_of, instance_id, type CreateInput, type Row, type StoredRow } from '@norbital-ai/bolt';
+import {
+	id_of,
+	instance_id,
+	type CreateInput,
+	type Row,
+	type StoredRow
+} from '@norbital-ai/fuselage';
 import { DateTime, Option, Schema } from 'effect';
 
 const Time = Schema.Struct({

@@ -32,7 +32,7 @@ export const clampPct = (value: BigDecimal.BigDecimal): BigDecimal.BigDecimal =>
 	BigDecimal.clamp(value, { minimum: ZERO, maximum: HUNDRED });
 
 export const roundHalf = (value: BigDecimal.BigDecimal, scale: number): BigDecimal.BigDecimal =>
-	BigDecimal.round(value, { scale, mode: 'half-from-zero' });
+	BigDecimal.scale(BigDecimal.round(value, { scale, mode: 'half-from-zero' }), scale);
 
 export function formatTrimmed(value: BigDecimal.BigDecimal, scale: number): string {
 	return BigDecimal.format(BigDecimal.normalize(roundHalf(value, scale)));

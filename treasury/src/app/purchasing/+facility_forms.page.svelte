@@ -3,7 +3,7 @@
 	 * Facility forms: one per PO paid by T/T advance or LC. New asks only for the PO, proforma and customer PO, which
 	 * fill the form as they land; check it, add the pay-by date, and print it with its attachments for signature.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table, format } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	let { ctx }: { ctx: PageContext } = $props();

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
-import type { Json } from '@norbital-ai/bolt';
-import type { NativeActAnswer } from '@norbital-ai/bolt-cli/test';
+import type { Json } from '@norbital-ai/fuselage';
+import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
 import {
 	computeCreditExposure,
 	creditReleaseContentHash,
@@ -16,7 +16,7 @@ import {
 	kingdeeCreditPolicy,
 	kingdeeOrgCreditPolicy
 } from '../src/integration/kingdee/configuration.js';
-import { workspace, committed, PROBE_NET30 } from './kit.js';
+import { bindKingdeeOwner, workspace, committed, PROBE_NET30 } from './kit.js';
 import { kingdeeFixture } from './kingdee-fixture.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 
@@ -249,9 +249,10 @@ const setup = Effect.fnUntraced(function* () {
 	const logisticsAs = yield* t.as(logistics);
 
 	const instance = fixtureId('sys_integration', 'kingdee');
+	yield* bindKingdeeOwner(t, fixtureId('sys_user', seller.id));
 	const configuration = {
-		...fixture.configuration(fixtureId('sys_user', seller.id)),
-		creditAccount: fixture.configuration(fixtureId('sys_user', seller.id)).writeAccount,
+		...fixture.configuration(),
+		creditAccount: fixture.configuration().writeAccount,
 		creditPolicy: kingdeeCreditPolicy
 	};
 	yield* admin.act({

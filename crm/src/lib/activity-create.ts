@@ -1,4 +1,4 @@
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 
 /** Discriminated union of the three user-authored activity creation flows. */
 export type ActivityKindChoice = 'recording' | 'note' | 'meeting';

@@ -1,5 +1,5 @@
 import { BigDecimal, Duration } from 'effect';
-import type { Id, ReadAnswer } from '@norbital-ai/bolt';
+import type { Id, ReadAnswer } from '@norbital-ai/fuselage';
 import { unitRatio } from './commercial.js';
 
 export const fifoStockFields = [
@@ -120,9 +120,12 @@ export function estimateFifoCost(
 			)
 		)
 			return null;
-		const unitCost = BigDecimal.round(
-			BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(receipt.unit_cost), receiptRatio),
-			{ scale: 8 }
+		const unitCost = BigDecimal.scale(
+			BigDecimal.round(
+				BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(receipt.unit_cost), receiptRatio),
+				{ scale: 8 }
+			),
+			8
 		);
 		const previous = picks.get(name);
 		if (previous) previous.quantity = BigDecimal.sum(previous.quantity, lotQuantity);
@@ -148,7 +151,10 @@ export function estimateFifoCost(
 		if (BigDecimal.isZero(left))
 			return {
 				total,
-				unit_cost: BigDecimal.round(BigDecimal.divideUnsafe(total, quantity), { scale: 8 }),
+				unit_cost: BigDecimal.scale(
+					BigDecimal.round(BigDecimal.divideUnsafe(total, quantity), { scale: 8 }),
+					8
+				),
 				lots: allocated
 			};
 	}
@@ -198,16 +204,19 @@ export function averageLotCost(
 				]
 	);
 	if (!lots.length || valued.length < lots.length) return null;
-	return BigDecimal.round(
-		BigDecimal.divideUnsafe(
-			BigDecimal.sumAll(valued),
-			BigDecimal.sumAll(
-				lots.map(({ row: r, ratio }) =>
-					BigDecimal.multiply(BigDecimal.fromStringUnsafe(r.on_hand), ratio)
+	return BigDecimal.scale(
+		BigDecimal.round(
+			BigDecimal.divideUnsafe(
+				BigDecimal.sumAll(valued),
+				BigDecimal.sumAll(
+					lots.map(({ row: r, ratio }) =>
+						BigDecimal.multiply(BigDecimal.fromStringUnsafe(r.on_hand), ratio)
+					)
 				)
-			)
+			),
+			{ scale: 8 }
 		),
-		{ scale: 8 }
+		8
 	);
 }
 /** The remaining lots of one product a floor is compared with. */
@@ -251,22 +260,28 @@ export function inventoryCost(
 }
 
 export function floorNetPrice(floor: { price: string; tax_inclusive: boolean; tax_rate: string }) {
-	return BigDecimal.round(
-		BigDecimal.divideUnsafe(
-			BigDecimal.fromStringUnsafe(floor.price),
-			floor.tax_inclusive
-				? BigDecimal.sum(
-						BigDecimal.fromBigInt(1n),
-						BigDecimal.round(
-							BigDecimal.divideUnsafe(
-								BigDecimal.fromStringUnsafe(floor.tax_rate),
-								BigDecimal.fromBigInt(100n)
-							),
-							{ scale: 8 }
+	return BigDecimal.scale(
+		BigDecimal.round(
+			BigDecimal.divideUnsafe(
+				BigDecimal.fromStringUnsafe(floor.price),
+				floor.tax_inclusive
+					? BigDecimal.sum(
+							BigDecimal.fromBigInt(1n),
+							BigDecimal.scale(
+								BigDecimal.round(
+									BigDecimal.divideUnsafe(
+										BigDecimal.fromStringUnsafe(floor.tax_rate),
+										BigDecimal.fromBigInt(100n)
+									),
+									{ scale: 8 }
+								),
+								8
+							)
 						)
-					)
-				: BigDecimal.fromBigInt(1n)
+					: BigDecimal.fromBigInt(1n)
+			),
+			{ scale: 8 }
 		),
-		{ scale: 8 }
+		8
 	);
 }

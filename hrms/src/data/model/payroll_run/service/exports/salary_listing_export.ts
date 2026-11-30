@@ -252,7 +252,7 @@ const columnsOf = (sheet: Sheet): readonly Column[] => {
 		if (
 			group !== '' &&
 			!own.some(([, line]) => header(line) === group) &&
-			!['GROSS PAY', 'NET PAY', 'TAX WITHHELD'].includes(group)
+			!['GROSS PAY', 'NET PAY', 'TOTAL TAX WITHHELD'].includes(group)
 		)
 			columns.push({
 				band: band.code,
@@ -270,7 +270,7 @@ const columnsOf = (sheet: Sheet): readonly Column[] => {
 			columns.push({
 				band: band.code,
 				group,
-				header: 'TAX WITHHELD',
+				header: 'TOTAL TAX WITHHELD',
 				fill: deep,
 				total: true,
 				value: (p) => p.tax
@@ -291,7 +291,7 @@ const columnsOf = (sheet: Sheet): readonly Column[] => {
 		columns.push({
 			band: 'tax',
 			group: '',
-			header: 'TAX WITHHELD',
+			header: 'TOTAL TAX WITHHELD',
 			fill: TOTAL_FILL,
 			total: true,
 			value: (p) => p.tax

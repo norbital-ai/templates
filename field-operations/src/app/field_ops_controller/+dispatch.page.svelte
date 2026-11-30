@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Schema } from 'effect';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { input_schema, type ListRow } from '@norbital-ai/bolt';
+	import { input_schema, type ListRow } from '@norbital-ai/fuselage';
 	import { AppShell, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
 	import { Board, Button, TimeInput, EmptyState, Form, Map, Sheet } from '@norbital-ai/ui';
 	import Icon from '@iconify/svelte';

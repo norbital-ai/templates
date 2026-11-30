@@ -1,8 +1,8 @@
 /** The data rules the apps rely on, through the real write pipeline. */
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
-import type { ModelName } from '@norbital-ai/bolt';
-import type { Kit, NativeActAnswer } from '@norbital-ai/bolt-cli/test';
+import type { ModelName } from '@norbital-ai/fuselage';
+import type { Kit, NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
 import { workspace, wireAct, recordOf, nativeId, previewAs, pageOf } from './workspace.js';
 const committedId = <const C extends ModelName>(o: NativeActAnswer, model: C) => {
 	if (o.kind !== 'committed') throw new Error(JSON.stringify(o));

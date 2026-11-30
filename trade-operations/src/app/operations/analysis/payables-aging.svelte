@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Payables aging: what is owed to each supplier on the cutoff, how long past due, unmatched payments,
 	// related vs third-party split, and GL 2202.03 accrued-not-invoiced balance noted beside the report.
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import {
 		Badge,

@@ -1,4 +1,4 @@
-import { model, type Point, type StoredRow, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type Point, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
 import { siteKey } from '../../../lib/site-key.js';
 const columns = [

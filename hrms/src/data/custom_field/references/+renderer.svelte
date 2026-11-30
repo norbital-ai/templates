@@ -4,7 +4,7 @@
 	 * the quoted wording, the day it took effect and a link to the official text. In a table cell, compact chips with
 	 * the same details on hover or focus. Edited as a table of the field's list of objects.
 	 */
-	import type { CustomFieldView } from '@norbital-ai/bolt';
+	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import { Badge, Editor, Icon, Tooltip, format, type UiContext } from '@norbital-ai/ui';
 	import { Bound, Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { REFERENCES_SHAPE } from './references.js';
@@ -12,7 +12,7 @@
 	let { view, ctx }: { view: CustomFieldView<'references'>; ctx: UiContext } = $props();
 	/** Outside a page (no view client) a text is named by its message key. */
 	const t = (key: string, vars?: Readonly<Record<string, string>>) =>
-		ctx.ui.bolt?.t(key, vars) ?? key;
+		ctx.ui.fuselage?.t(key, vars) ?? key;
 
 	type Reference = NonNullable<CustomFieldView<'references'>['value']>[number];
 	const rows = $derived(view.value ?? []);
@@ -37,7 +37,7 @@
 		<span
 			>{t('component.references_effective_from', {
 				date: format({ kind: 'date' }, reference.effective_from, {
-					locale: ctx.ui.bolt?.locale ?? 'en'
+					locale: ctx.ui.fuselage?.locale ?? 'en'
 				})
 			})}</span
 		>

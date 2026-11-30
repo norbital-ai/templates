@@ -414,14 +414,14 @@ it.live(
 			// Opt-in gating: unset purchaseListingAccount performs zero SQL reads
 			yield* as.act({
 				'sys_integration.update': [
-					{ target: { id: instance }, set: { configuration: fixture.configuration('pl-owner') } }
+					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
 				]
 			});
 			yield* t.pull('source_purchase_orders');
 			expect(state.checkpointCalls).toBe(0);
 
 			// Enable purchaseListingAccount + pull parties so supplier 201 exists locally
-			const config = fixture.configuration('pl-owner');
+			const config = fixture.configuration();
 			yield* as.act({
 				'sys_integration.update': [
 					{

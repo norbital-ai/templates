@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
 import { requeueMessages } from '../project_messages/intake.js';
 

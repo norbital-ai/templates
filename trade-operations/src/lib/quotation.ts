@@ -1,5 +1,5 @@
 import { BigDecimal } from 'effect';
-import { type Id, type ReadAnswer } from '@norbital-ai/bolt';
+import { type Id, type ReadAnswer } from '@norbital-ai/fuselage';
 import { price, unitRatio } from './commercial.js';
 import {
 	averageLotCost,
@@ -59,12 +59,15 @@ export function belowInventoryCost(answer: CostAnswer) {
 			return (
 				average !== null &&
 				BigDecimal.isLessThan(
-					BigDecimal.round(
-						BigDecimal.divideUnsafe(
-							price(doc, line).net,
-							BigDecimal.fromStringUnsafe(line.quantity)
+					BigDecimal.scale(
+						BigDecimal.round(
+							BigDecimal.divideUnsafe(
+								price(doc, line).net,
+								BigDecimal.fromStringUnsafe(line.quantity)
+							),
+							{ scale: 8 }
 						),
-						{ scale: 8 }
+						8
 					),
 					average
 				)

@@ -94,9 +94,12 @@ export const postingsBetween = (
 	return unique([...wanted.keys(), ...had.keys()]).flatMap((key) => {
 		const row = wanted.get(key) ?? had.get(key);
 		const amount = BigDecimal.toNumberUnsafe(
-			BigDecimal.round(
-				BigDecimal.fromNumberUnsafe((wanted.get(key)?.amount ?? 0) - (had.get(key)?.amount ?? 0)),
-				{ scale: 8 }
+			BigDecimal.scale(
+				BigDecimal.round(
+					BigDecimal.fromNumberUnsafe((wanted.get(key)?.amount ?? 0) - (had.get(key)?.amount ?? 0)),
+					{ scale: 8 }
+				),
+				8
 			)
 		);
 		return row === undefined || amount === 0 ? [] : [{ ...row, amount }];
@@ -132,9 +135,12 @@ const deltaEntries = (due: readonly JsonObject[], paid: readonly JsonObject[]) =
 	return unique([...should.keys(), ...was.keys()]).flatMap((key) => {
 		const model = should.get(key)?.line ?? was.get(key)?.line;
 		const amount = BigDecimal.toNumberUnsafe(
-			BigDecimal.round(
-				BigDecimal.fromNumberUnsafe((should.get(key)?.amount ?? 0) - (was.get(key)?.amount ?? 0)),
-				{ scale: 6 }
+			BigDecimal.scale(
+				BigDecimal.round(
+					BigDecimal.fromNumberUnsafe((should.get(key)?.amount ?? 0) - (was.get(key)?.amount ?? 0)),
+					{ scale: 6 }
+				),
+				6
 			)
 		);
 		return model === undefined || amount === 0 ? [] : [{ model, amount }];

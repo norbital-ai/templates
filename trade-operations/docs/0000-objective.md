@@ -1,6 +1,6 @@
 # Objective
 
-Trade Operations is a public Bolt starter for a trading, distribution or manufacturing business. Its job is
+Trade Operations is a public Fuselage starter for a trading, distribution or manufacturing business. Its job is
 to keep one commercial agreement, from quotation to fulfilment, without splitting the same deal across
 separate quote, sales-order and contract systems.
 
@@ -82,7 +82,7 @@ Out of scope for the starter:
 - **Synced is one-way.** A synced order never returns to draft. A later change is a recorded edit of the
   order; Kingdee evidence is never edited.
 - **Source mirrors are read-only.** Only the sync writes them; policies grant members read access.
-- **Native Bolt controls first.** Use approvals, history, files, runs, policies, kinds and grants before
+- **Native Fuselage controls first.** Use approvals, history, files, runs, policies, kinds and grants before
   adding a parallel mechanism.
 - **Fewer, clearer screens.** One Orders table with direction views; configuration lives in one app.
 - **The source tree is the final authority.** These documents describe its contracts and gates.

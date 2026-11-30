@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { deriveFrom } from '../../../../../../lib/derive.js';
 
 /**

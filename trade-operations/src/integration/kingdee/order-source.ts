@@ -1,6 +1,6 @@
 import { BigDecimal, Duration, Effect, Schema } from 'effect';
-import type { Id, Row, SyncCtx, Json } from '@norbital-ai/bolt';
-import { FacilityFailure, type ReadFailed } from '@norbital-ai/bolt/errors';
+import type { Id, Row, SyncCtx, Json } from '@norbital-ai/fuselage';
+import { FacilityFailure, type ReadFailed } from '@norbital-ai/fuselage/errors';
 import { hash, sha256Hex, numeric } from '../../lib/commercial.js';
 import { sourceOrderUuid } from './submission.js';
 import { requireReadAccount } from './sql.js';
@@ -748,7 +748,10 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						(linkedReturn &&
 							(!BigDecimal.isPositive(source.quantity) ||
 								BigDecimal.isGreaterThan(BigDecimal.abs(quantity), source.quantity))) ||
-						!BigDecimal.equals(BigDecimal.round(quantity, { scale: 3 }), quantity)
+						!BigDecimal.equals(
+							BigDecimal.scale(BigDecimal.round(quantity, { scale: 3 }), 3),
+							quantity
+						)
 					)
 						return invalid(
 							'ICStockBillEntry',

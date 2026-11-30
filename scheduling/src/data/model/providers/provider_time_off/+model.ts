@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /** Calendar days a provider is unavailable: vacation, sick leave, or blocked dates. */
 export default model('provider_time_off', {

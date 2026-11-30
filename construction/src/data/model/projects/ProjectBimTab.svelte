@@ -10,8 +10,8 @@
 	 *   5. Sustainability (embodied carbon + site logs)
 	 * - Tunnel (`Steps`): full re-parse / re-run + bulk AI proposal & Clean BIM review.
 	 */
-	import { new_id, type Id, type Row } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import { new_id, type Id, type Row } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,

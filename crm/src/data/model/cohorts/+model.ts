@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 
 /**
  * A batch of cold leads sent one sequence together through Apollo. It is drafted (members added), `launch_cohort`

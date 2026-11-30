@@ -1,8 +1,8 @@
 import { fixtureId, firstRow } from './test-runtime.js';
 import { Context, Effect, Exit, Layer, Schema } from 'effect';
 import { expect, layer } from '@effect/vitest';
-import { DatabaseRequest, type DatabaseResult } from '@norbital-ai/bolt/engine';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { DatabaseRequest, type DatabaseResult } from '@norbital-ai/fuselage/engine';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { committed, workspace, PROBE_NET30 } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 

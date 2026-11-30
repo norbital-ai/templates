@@ -1,6 +1,6 @@
-import { id_of, type Id } from '@norbital-ai/bolt';
+import { id_of, type Id } from '@norbital-ai/fuselage';
 import { Context, Effect, Layer, Schema } from 'effect';
-import { TestWorkspace, type TestOptions } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type TestOptions } from '@norbital-ai/fuselage-cli/test';
 
 type ModelTarget = Parameters<typeof id_of>[0];
 

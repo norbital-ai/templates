@@ -4,8 +4,8 @@
 	 * off-cycle run names who and what for: it pays the open ad hoc and claim entries those pick out, and no salary. It
 	 * may also carry earlier periods that wait: the way someone no on-cycle run pays any more is paid what they are owed.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { ActInput, Id } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ActInput, Id } from '@norbital-ai/fuselage';
 	import { Button, Combobox, format, notify_outcome, Sheet, Tabs, toast } from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Stack } from '@norbital-ai/ui/layout';

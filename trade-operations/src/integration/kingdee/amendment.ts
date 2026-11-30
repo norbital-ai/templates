@@ -112,12 +112,15 @@ export function previousOrderDocument(
 				}).format(
 					numeric(
 						BigDecimal.format(
-							BigDecimal.round(
-								BigDecimal.multiply(
-									BigDecimal.fromStringUnsafe(line.total),
-									BigDecimal.fromStringUnsafe(previous.source_exchange_rate)
+							BigDecimal.scale(
+								BigDecimal.round(
+									BigDecimal.multiply(
+										BigDecimal.fromStringUnsafe(line.total),
+										BigDecimal.fromStringUnsafe(previous.source_exchange_rate)
+									),
+									{ scale: digits }
 								),
-								{ scale: digits }
+								digits
 							)
 						)
 					)

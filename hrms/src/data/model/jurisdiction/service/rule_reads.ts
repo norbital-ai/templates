@@ -1,5 +1,5 @@
 import { DateTime, Effect, Option, Schema } from 'effect';
-import { id_of, type Id, type Row } from '@norbital-ai/bolt';
+import { id_of, type Id, type Row } from '@norbital-ai/fuselage';
 import { isJsonObject, Refusal, type Json, type JsonObject } from '../../../../lib/foundation.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 
@@ -239,7 +239,7 @@ const set = <V extends Json>(
 };
 
 const IN_LIMIT = 1000;
-/** Splits an `in` list into chunks within Bolt's 1,000-item bound while keeping small lists untouched. */
+/** Splits an `in` list into chunks within Fuselage's 1,000-item bound while keeping small lists untouched. */
 const inChunks = <T>(values: readonly T[]): readonly (readonly T[])[] =>
 	values.length <= IN_LIMIT
 		? [values]

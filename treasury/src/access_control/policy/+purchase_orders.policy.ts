@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 /** What the PO reader holds: the orders and their documents, and the supplier list it matches against. */
 export default policy({
 	description: 'PO reader: fill purchase orders from their PO documents.',

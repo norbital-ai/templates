@@ -1,4 +1,4 @@
-import { integration } from '@norbital-ai/bolt';
+import { integration } from '@norbital-ai/fuselage';
 
 /**
  * Autodesk Platform Services / Construction Cloud (ACC) OAuth 2.0 connection.

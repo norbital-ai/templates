@@ -1,6 +1,6 @@
 # Treasury Architecture and Inner Mechanisms
 
-Technical deep-dive into the `templates/treasury` Bolt workspace (`norbital-treasury`). Every symbol, constraint, formula, policy, and automation flow below is traced directly from `src/`.
+Technical deep-dive into the `templates/treasury` Fuselage workspace (`norbital-treasury`). Every symbol, constraint, formula, policy, and automation flow below is traced directly from `src/`.
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ The workspace runs on Singapore reporting time (`Asia/Singapore`, locale `en-SG`
 
 ```text
 +--------------------------------------------------------------------------------------------+
-|                               CLIENT SURFACES (Svelte 5 / Bolt UI)                         |
+|                               CLIENT SURFACES (Svelte 5 / Fuselage UI)                         |
 |                                                                                            |
 |  +------------------+  +------------------+  +------------------+  +--------------------+  |
 |  | treasury (6 pgs) |  | hedging (4 pgs)  |  | purchasing (3)   |  | configuration (3)  |  |
@@ -50,7 +50,7 @@ The workspace runs on Singapore reporting time (`Asia/Singapore`, locale `en-SG`
 +-----------------------------------------------|--------------------------------------------+
                                                 v
 +--------------------------------------------------------------------------------------------+
-|                       BOLT SERVER RUNTIME & AUTHORITY BOUNDARY                             |
+|                       FUSELAGE SERVER RUNTIME & AUTHORITY BOUNDARY                             |
 |                                                                                            |
 |  +-----------------------------+   +----------------------------------------------------+  |
 |  | 4 Teams -> 4 Human Policies |   | 7 Scoped Automation Policies                       |  |

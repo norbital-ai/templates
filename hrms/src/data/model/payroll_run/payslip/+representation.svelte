@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Schema } from 'effect';
 	import { enum_text, format, Icon, RecordShell, Tooltip, type RecordView } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';

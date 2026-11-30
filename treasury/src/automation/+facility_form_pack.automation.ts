@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { PDFDocument, PageSizes, ParseSpeeds, StandardFonts } from 'pdf-lib';
 

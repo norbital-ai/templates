@@ -1,4 +1,4 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { confirm_action, notify_outcome, toast } from '@norbital-ai/ui';
 import { Effect } from 'effect';
 import { PAID_QUESTION } from '../payroll/paid_period.svelte.js';

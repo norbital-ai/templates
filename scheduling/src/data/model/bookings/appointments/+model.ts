@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import { model, type Id, type Instant, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type Id, type Instant, type WriteCtx } from '@norbital-ai/fuselage';
 import { alertProviders } from '../../../../lib/dispatch.js';
 import { epochMs } from '../../../../lib/format.js';
 import {

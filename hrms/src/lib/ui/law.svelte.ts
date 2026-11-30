@@ -1,4 +1,4 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { lawsOf, type Law } from '../../data/model/jurisdiction/service/law.js';
 import { jsonObject } from '../foundation.js';
 

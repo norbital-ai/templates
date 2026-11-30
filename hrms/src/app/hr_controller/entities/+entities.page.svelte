@@ -4,10 +4,10 @@
 	 * The legal entities this workspace operates, their holiday calendar, and the one-file holiday import:
 	 * a workbook with one sheet per entity. Existing days are skipped; imported days land unpublished.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';
-	import type { ActInput } from '@norbital-ai/bolt';
+	import type { ActInput } from '@norbital-ai/fuselage';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table } from '@norbital-ai/ui';
 	import {

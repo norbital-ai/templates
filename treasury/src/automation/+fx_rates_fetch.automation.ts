@@ -1,4 +1,4 @@
-import { automation, instance_id } from '@norbital-ai/bolt';
+import { automation, instance_id } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Schema } from 'effect';
 import { businessDays } from '../lib/fx.js';
 import { addDays, decimal, text } from '../lib/calculations.js';

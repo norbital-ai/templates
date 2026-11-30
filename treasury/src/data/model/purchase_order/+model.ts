@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { paymentDay } from '../../../lib/purchasing.js';
 
 const INVOICE_FIELDS = [

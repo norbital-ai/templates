@@ -5,8 +5,8 @@
 	 * 2. Show only that type's tailored form, with persistent pause/resume local audio capture
 	 *    and multi-file audio upload for recordings (creating `meeting_recordings` child entities).
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import { id_of, type Id } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { id_of, type Id } from '@norbital-ai/fuselage';
 	import type { FormProps, InsertOf } from '@norbital-ai/ui';
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { Duration, Effect, Option, Schema, Scope } from 'effect';

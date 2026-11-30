@@ -1,4 +1,4 @@
-import { policy, type Actor } from '@norbital-ai/bolt';
+import { policy, type Actor } from '@norbital-ai/fuselage';
 
 const SELF = { user: { eq: { var: 'actor.id' } } } as const;
 const OWN = { provider: { is: SELF } } as const;

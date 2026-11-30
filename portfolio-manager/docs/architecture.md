@@ -8,9 +8,9 @@ enforcement implemented in `templates/portfolio-manager/src/`.
 
 ## 1. System Topology & Runtime Architecture
 
-Portfolio Manager is a single-app, four-model, single-automation Bolt workspace (`src/+workspace.ts`).
+Portfolio Manager is a single-app, four-model, single-automation Fuselage workspace (`src/+workspace.ts`).
 It declares no custom fields and no custom integration definitions: external market data is read over
-keyless public HTTP and headless browser facilities, and outbound chat delivery reuses Bolt's built-in
+keyless public HTTP and headless browser facilities, and outbound chat delivery reuses Fuselage's built-in
 Envoy-deployed channel accounts (`whatsapp`, `telegram`, `slack`, `discord`).
 
 ```text
@@ -32,10 +32,10 @@ Envoy-deployed channel accounts (`whatsapp`, `telegram`, `slack`, `discord`).
 |  |  - Print target: ?record=report/<id>&print         |                  |                 |
 |  +-------------------------+--------------------------+                  |                 |
 +----------------------------|---------------------------------------------|-----------------+
-                             | PageBolt ctx.query / ctx.act / ctx.run      |
+                             | PageFuselage ctx.query / ctx.act / ctx.run      |
                              v                                             v
 +--------------------------------------------------------------------------------------------+
-|                                   BOLT HOST & ENGINE LAYER                                 |
+|                                   FUSELAGE HOST & ENGINE LAYER                                 |
 |                                                                                            |
 |  +------------------------+  +------------------------+  +------------------------------+  |
 |  | Policy & Constraint    |  | Automation Runtime     |  | Host Facilities              |  |

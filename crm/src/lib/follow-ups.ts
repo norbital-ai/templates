@@ -1,5 +1,5 @@
 /** Which reminder a follow-up is owed today, if any: each step is sent once, in order; and a qualified lead's next one. */
-import type { CreateInput, Id } from '@norbital-ai/bolt';
+import type { CreateInput, Id } from '@norbital-ai/fuselage';
 import { DateTime, Duration } from 'effect';
 
 export type Step = 'before' | 'due' | 'overdue' | 'escalated';

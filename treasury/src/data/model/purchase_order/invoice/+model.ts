@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /**
  * A supplier invoice, keyed in from the bank's returned documents with the quantity and amount per PO item, checked
  * back against the purchase order, and tied to the financing that paid it.

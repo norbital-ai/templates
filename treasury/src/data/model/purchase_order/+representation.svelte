@@ -4,7 +4,7 @@
 	 * (the generated form), where it stands against its invoices, every difference an invoice shows against it, and the
 	 * lines that pay it. Treasury links a line here.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Button,

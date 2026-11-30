@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, EmptyState, Label, Tabs, TimeInput, TimeRangeInput } from '@norbital-ai/ui';
 	import { AppShell, Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Schema } from 'effect';

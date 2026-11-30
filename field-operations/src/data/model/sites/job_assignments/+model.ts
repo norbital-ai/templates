@@ -1,4 +1,4 @@
-import { model, type WorkspaceQuery } from '@norbital-ai/bolt';
+import { model, type WorkspaceQuery } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
 import { dispatchFacts, memberByContact } from '../../../../lib/dispatch.js';
 const contacted = (contact: string | null | undefined) => (contact?.trim() ?? '') !== '';
@@ -85,7 +85,7 @@ export default model('job_assignments', {
 		// the contractor's output omits it
 		search: { text: ['title', 'nature', 'summary', 'site_id'] },
 		// `/semantic` in the jobs search box: the work described, on the host's default embedding model. `dim` is the width
-		// of the `bolt_embedding` column every job's vector and every probe are read at, so the host's model must honour it.
+		// of the `fus_embedding` column every job's vector and every probe are read at, so the host's model must honour it.
 		semantic: {
 			semantic: { fields: ['title', 'description', 'summary'], model: 'default', dim: 1536 }
 		}

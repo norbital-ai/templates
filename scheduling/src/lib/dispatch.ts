@@ -9,7 +9,7 @@ import {
 	type Instant,
 	type InstanceId,
 	type Where
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { epochMs, formatInstant } from './format.js';
 import {
 	closedSlot,

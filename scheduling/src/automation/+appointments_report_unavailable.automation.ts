@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { declineShift } from '../lib/appointment-recovery.js';
 
 export default automation({

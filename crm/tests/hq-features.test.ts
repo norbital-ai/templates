@@ -1,7 +1,7 @@
 import { expect, it } from '@effect/vitest';
 import { Effect, Layer, Schema } from 'effect';
-import { Convert, Port } from '@norbital-ai/bolt/engine';
-import { JobResult } from '@norbital-ai/bolt-cli/test';
+import { Convert, Port } from '@norbital-ai/fuselage/engine';
+import { JobResult } from '@norbital-ai/fuselage-cli/test';
 import { createActivityDraft } from '../src/lib/activity-create.js';
 import { linkCitations, parseResearch, parseUseCase } from '../src/lib/research.js';
 import { answeringModel, scriptedModel } from './model.js';

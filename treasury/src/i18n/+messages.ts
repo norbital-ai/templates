@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'app.dashboard.total_facilities': 'Total facilities',
 	'app.dashboard.current_rate': 'Current weighted rate',

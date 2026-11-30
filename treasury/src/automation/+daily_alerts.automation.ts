@@ -1,7 +1,7 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { ATTENTION_READ, attention } from '../lib/attention.js';
 
-/** Bolt delivers the same deduplicated attention list the page shows. */
+/** Fuselage delivers the same deduplicated attention list the page shows. */
 export default automation({
 	description: 'Tell Treasury how many records need attention each morning.',
 	on: [{ cron: '0 8 * * *', rest: '7d' }],

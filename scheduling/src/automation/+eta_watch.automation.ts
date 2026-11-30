@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { settingsOf } from '../lib/dispatch.js';
 
 /**

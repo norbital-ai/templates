@@ -4,7 +4,7 @@
 	 * plus its charges from the fee rules) and flags the banks that cannot take it: no room, supplier not accepted, tenor
 	 * too long, no rate history. The comparison and the monthly rates are for negotiations. USD trade financing only.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Combobox,

@@ -1,4 +1,4 @@
-import type { CurrencyCode, Id, ReadAnswer } from '@norbital-ai/bolt';
+import type { CurrencyCode, Id, ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { unitRatio } from './commercial.js';
 import { floorDefaultUnit } from './unit-display.js';

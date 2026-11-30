@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
 import { SUSPICION_BASIS } from '../../../../../../lib/basis.js';
 /**

@@ -3,7 +3,7 @@
  * BIM Compliance (BCA CORENET X IFC+SG / ISO 19650-2 / BCA / SCDF / PUB / URA / Company SOP)
  * report builder, HTML print-layout renderer, and fallback A4 stylesheet.
  */
-import type { FileRef, Id, ReadAnswer, Row } from '@norbital-ai/bolt';
+import type { FileRef, Id, ReadAnswer, Row } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Schema } from 'effect';
 import * as Base64 from 'effect/encoding/Base64';
 import { computeProjectCarbon } from '../commercial/analytics.js';

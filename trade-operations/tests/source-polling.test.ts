@@ -2,7 +2,7 @@ import { Effect, Schema } from 'effect';
 import { expect, it as test } from '@effect/vitest';
 import { columns, readSource, type SqlRow } from '../src/integration/kingdee/polling.js';
 import type { Projection } from '../src/integration/kingdee/projections.js';
-import { DatabaseRequest } from '@norbital-ai/bolt/engine';
+import { DatabaseRequest } from '@norbital-ai/fuselage/engine';
 import { sourcePage, sourceKeys } from '../src/integration/kingdee/sql.js';
 type Json = Schema.Schema.Type<typeof Schema.Json>;
 const rv = (value: number) => '0x' + value.toString(16).padStart(16, '0');

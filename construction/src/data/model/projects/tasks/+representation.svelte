@@ -9,8 +9,8 @@
 	 * - Auto-save: always in edit mode when writable; debounced save status lives in the footer.
 	 * - Activity tab: polymorphic `<ActivityTimeline>`.
 	 */
-	import { id_of, type FileRef } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import { id_of, type FileRef } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { create_clipboard } from '@norbital-ai/ui/behaviors';
 	import {
 		Bound,

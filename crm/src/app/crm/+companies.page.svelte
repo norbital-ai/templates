@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { Id } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Form, Sheet, Table, use_act } from '@norbital-ai/ui';
 	import DocumentPreviewSheet from '../../lib/DocumentPreviewSheet.svelte';

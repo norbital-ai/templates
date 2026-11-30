@@ -12,7 +12,7 @@
 		value_object
 	} from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Law } from '../../../data/model/jurisdiction/service/law.js';
 	import { isJsonObject } from '../../foundation.js';
 

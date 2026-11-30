@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import { automation, type ActInput, type CreateInput } from '@norbital-ai/bolt';
+import { automation, type ActInput, type CreateInput } from '@norbital-ai/fuselage';
 import { loadPool, settingsOf, targetOf } from '../lib/dispatch.js';
 import { epochMs } from '../lib/format.js';
 import { normalizeSkill, openSlots } from '../lib/matching.js';

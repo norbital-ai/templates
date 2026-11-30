@@ -4,7 +4,7 @@
 // changes nothing. The Malaysian pack is only the fixture; every figure compared is one the system produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Kit } from '@norbital-ai/bolt-cli/test';
+import type { Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { rostered, rosteredNeutral } from '../amendment_kit.ts';

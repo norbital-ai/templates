@@ -1,6 +1,6 @@
 # Source Reference (`norbital-construction`)
 
-Exact file-by-file inventory of the Construction Operations Bolt template (`templates/construction`). For architecture, data flows, state machines, and calculation internals, see [architecture.md](architecture.md).
+Exact file-by-file inventory of the Construction Operations Fuselage template (`templates/construction`). For architecture, data flows, state machines, and calculation internals, see [architecture.md](architecture.md).
 
 ## Workspace Manifest, Secrets, Agent & i18n
 
@@ -64,7 +64,7 @@ Each model folder under `src/data/model/` contains `+model.ts` and `+representat
 - `src/app/configuration/` (**Configuration**):
   - `+app.ts` — declares `item_matrix`, `bim_compliance`, `report_templates`
   - `+item_matrix.page.svelte` — active Item Matrix table with rate and carbon factor (with XLSX/CSV file sync)
-  - `+bim_compliance.page.svelte` — consolidated **BIM Compliance** page with two tabs: **Compliance Rules** (`sop_rules` BCA/CORENET X/SCDF/PUB/URA & Company SOP table with bulk toggle-active action) and **Takeoff & Cleanup Profile** (singleton `bim_settings` profile in `RecordShell header={false}` with presets and visual editors). Personal WhatsApp/email connections and channel classifier rules live in Bolt's `/connections`; shared connections live in Settings → Integrations → Connections
+  - `+bim_compliance.page.svelte` — consolidated **BIM Compliance** page with two tabs: **Compliance Rules** (`sop_rules` BCA/CORENET X/SCDF/PUB/URA & Company SOP table with bulk toggle-active action) and **Takeoff & Cleanup Profile** (singleton `bim_settings` profile in `RecordShell header={false}` with presets and visual editors). Personal WhatsApp/email connections and channel classifier rules live in Fuselage's `/connections`; shared connections live in Settings → Integrations → Connections
   - `+report_templates.page.svelte` — EN/ZH **Report Templates** matrix (`sustainability_report`, `compliance_report` × `en`, `zh`) showing published and draft versions with one-click **Revise** via `openCreate`
 
 ## Automations (4)

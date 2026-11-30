@@ -1,7 +1,7 @@
 // A posting can run again: the ledger sync runs once more from the start. Whatever it posted stands, once. Every balance is its ledger: a movement and its balance commit as one write.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Exit } from 'effect';
 import type { Accounts } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';

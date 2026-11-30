@@ -6,8 +6,8 @@
 	 * freezes the values it was signed on. The latest signed copy shows
 	 * above the preview, with the terms it was signed on one click away.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { run as settle } from '@norbital-ai/ui/effect';
 	import {
 		Button,

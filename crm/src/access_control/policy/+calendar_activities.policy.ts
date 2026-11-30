@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** Calendar activity projection can cancel/reinstate meetings without broad workflow transition authority. */
 export default policy({

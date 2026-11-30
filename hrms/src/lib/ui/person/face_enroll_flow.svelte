@@ -2,9 +2,9 @@
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { Clock, DateTime, Duration, Effect, Schedule, Schema } from 'effect';
 	import type Human from '@vladmandic/human';
-	import type { ActInput, Id } from '@norbital-ai/bolt';
-	import { file_ref } from '@norbital-ai/bolt/page';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { ActInput, Id } from '@norbital-ai/fuselage';
+	import { file_ref } from '@norbital-ai/fuselage/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Checkbox, DescriptionHint, Button, Icon, Spinner } from '@norbital-ai/ui';
 	import { Cluster, Columns, Frame, Grid, Imposter, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { KIOSK_LOOP_MS } from '../../../app/attendance/config.js';

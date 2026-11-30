@@ -2,7 +2,7 @@ import { fixtureId, decimalText } from './test-runtime.js';
 import { Schema, Effect, Exit } from 'effect';
 import { businessRows } from './business-source.js';
 import { expect, it } from '@effect/vitest';
-import type { Json } from '@norbital-ai/bolt/engine';
+import type { Json } from '@norbital-ai/fuselage/engine';
 import { committed, confirm, draft, SETTINGS, workspace, type T } from './kit.js';
 import { salesDetailOf } from './reads.js';
 import {

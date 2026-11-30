@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 export default model('commercial_settings', {
 	description: 'commercial settings',
 	record_label: "'Commercial settings'",

@@ -1,5 +1,5 @@
 import { tap } from '../jurisdiction/service/taps.js';
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { LATE_NOTICE_POLICIES } from './service/company.js';
 
 /** The company's fields a writer sets. */

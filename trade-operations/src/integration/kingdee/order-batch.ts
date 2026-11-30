@@ -21,8 +21,7 @@ export type OrderPayload = {
 	readonly key: string;
 	readonly reference: string;
 	readonly direction: 'sales' | 'purchasing';
-	readonly owner_id: string;
-	/** Optional Kingdee binding from `user_profiles`, overriding `salespersonBindings` / `billerId`. */
+	/** The owner's Kingdee binding from `user_profiles`; its biller overrides `billerId`. */
 	readonly owner_binding?: {
 		readonly employeeId: string;
 		readonly departmentId: string;
@@ -421,33 +420,44 @@ export function sourceOrderBatch(
 			!BigDecimal.equals(actual.total, BigDecimal.fromStringUnsafe(line.total))
 		)
 			return invalid('lines', 'The line amounts do not match its quantity, price and tax');
-		const discounted = BigDecimal.round(
-			BigDecimal.divideUnsafe(
-				BigDecimal.multiply(
-					BigDecimal.fromStringUnsafe(line.unit_price),
-					BigDecimal.subtract(hundred, discount)
+		const discounted = BigDecimal.scale(
+			BigDecimal.round(
+				BigDecimal.divideUnsafe(
+					BigDecimal.multiply(
+						BigDecimal.fromStringUnsafe(line.unit_price),
+						BigDecimal.subtract(hundred, discount)
+					),
+					hundred
 				),
-				hundred
+				{ scale: 12 }
 			),
-			{ scale: 12 }
+			12
 		);
 		const factor = BigDecimal.sum(
 			BigDecimal.fromBigInt(1n),
-			BigDecimal.round(BigDecimal.divideUnsafe(taxRate, hundred), { scale: 6 })
+			BigDecimal.scale(BigDecimal.round(BigDecimal.divideUnsafe(taxRate, hundred), { scale: 6 }), 6)
 		);
 		const exclusive = payload.tax_inclusive
-			? BigDecimal.round(BigDecimal.divideUnsafe(discounted, factor), { scale: 8 })
+			? BigDecimal.scale(
+					BigDecimal.round(BigDecimal.divideUnsafe(discounted, factor), { scale: 8 }),
+					8
+				)
 			: discounted;
 		const inclusive = payload.tax_inclusive
 			? discounted
-			: BigDecimal.round(BigDecimal.multiply(discounted, factor), { scale: 8 });
-		const standard = BigDecimal.round(BigDecimal.multiply(actual.total, rate), {
-			scale:
-				new Intl.NumberFormat('en', {
-					style: 'currency',
-					currency: bindings.baseCurrency
-				}).resolvedOptions().maximumFractionDigits ?? 2
-		});
+			: BigDecimal.scale(
+					BigDecimal.round(BigDecimal.multiply(discounted, factor), { scale: 8 }),
+					8
+				);
+		const baseDigits =
+			new Intl.NumberFormat('en', {
+				style: 'currency',
+				currency: bindings.baseCurrency
+			}).resolvedOptions().maximumFractionDigits ?? 2;
+		const standard = BigDecimal.scale(
+			BigDecimal.round(BigDecimal.multiply(actual.total, rate), { scale: baseDigits }),
+			baseDigits
+		);
 		const entry = {
 			FEntryID: entries[index]?.entry_id ?? invalid('FEntryID', 'Source entry mapping is missing'),
 			FItemID: sourceInteger(item.itemId, 'FItemID'),

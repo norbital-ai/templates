@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { whatsapp, whatsappAccount } from '../lib/dispatch.js';
 import { deliverNoticeRows } from '../lib/notice-delivery.js';

@@ -1,4 +1,4 @@
-import type { FileRef } from '@norbital-ai/bolt';
+import type { FileRef } from '@norbital-ai/fuselage';
 
 export const MAX_INFERENCE_REASON_CHARS = 600;
 export const MAX_ASSET_NAME_CHARS = 256;

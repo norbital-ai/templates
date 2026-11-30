@@ -29,15 +29,15 @@ Run commands from the `templates/field-operations` directory:
 
 ```bash
 bun install --frozen-lockfile   # Install pinned template dependencies
-bunx bolt check                 # Verify discovery, schema history, rules, and types
-bun run test                    # Run workspace test suites (Vitest + Bolt test kit)
-bunx bolt build                 # Compile .norbital/ manifest, check migrations, build release
+bunx fuselage check                 # Verify discovery, schema history, rules, and types
+bun run test                    # Run workspace test suites (Vitest + Fuselage test kit)
+bunx fuselage build                 # Compile .norbital/ manifest, check migrations, build release
 bun run format                  # Format source and documentation with Prettier
 ```
 
 ### Migrations & Seeding Workflow
 
-- **Schema changes:** Edit model declarations under `src/data/model/` and run `bunx bolt build` to
+- **Schema changes:** Edit model declarations under `src/data/model/` and run `bunx fuselage build` to
   generate the next SQL migration under `migrations/` and verify replay against a scratch database.
   Always commit generated SQL files together with `migrations/snapshot.json`,
   `migrations/migrations.lock.json`, and `migrations/physical.json`. Never commit `.norbital/`.

@@ -3,7 +3,7 @@
 	 * A registered rule's or effect's reads: one layer per model, each edited with the toolbar's own filter editor over
 	 * that model, a row limit and the fields it keeps. A layer's filter uses the target collection's variables.
 	 */
-	import type { CustomFieldView } from '@norbital-ai/bolt';
+	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import {
 		Button,
 		Combobox,
@@ -142,7 +142,7 @@
 					id={id(String(index), 'fields')}
 					{disabled}
 					value={(value.fields ?? []).join(', ')}
-					placeholder={ctx.ui.bolt?.t('component.fields_comma') ?? 'Fields (comma separated)'}
+					placeholder={ctx.ui.fuselage?.t('component.fields_comma') ?? 'Fields (comma separated)'}
 					aria-label={`${model} fields`}
 					oninput={(event) =>
 						set(
@@ -161,7 +161,7 @@
 				id="reads-add"
 				value={null}
 				options={unused.map((model) => ({ value: model, label: model }))}
-				placeholder={ctx.ui.bolt?.t('component.add_model_read') ?? 'Add a model to read'}
+				placeholder={ctx.ui.fuselage?.t('component.add_model_read') ?? 'Add a model to read'}
 				searchable
 				on_change={add}
 			/>

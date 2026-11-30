@@ -6,7 +6,7 @@ import type {
 	Instant,
 	Point,
 	Row
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import type { Pair } from './suspicion-review-verdict.js';
 import {
 	assetName,
@@ -405,10 +405,13 @@ function nominate<
 			winners.set(winner.candidate.id, {
 				...winner.candidate,
 				distance: BigDecimal.toNumberUnsafe(
-					BigDecimal.round(BigDecimal.fromNumberUnsafe(winner.distance), {
-						scale: 3,
-						mode: 'half-ceil'
-					})
+					BigDecimal.scale(
+						BigDecimal.round(BigDecimal.fromNumberUnsafe(winner.distance), {
+							scale: 3,
+							mode: 'half-ceil'
+						}),
+						3
+					)
 				),
 				matched_photo_ids: [probe]
 			});

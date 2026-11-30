@@ -11,7 +11,7 @@ import {
 	type CurrencyCode,
 	type FileRef,
 	type Id
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../../lib/ai.js';
 import { TRADE_SPECIALTIES } from '../../lib/trades.js';
 import { moneyStr, toDecimal } from '../commercial/decimal.js';

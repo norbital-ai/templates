@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { DateTime, Effect } from 'effect';
 	import { onDestroy } from 'svelte';
 	import { Button, Combobox, confirm_action, Field, Picker, use_form } from '@norbital-ai/ui';

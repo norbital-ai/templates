@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
-import type { Id } from '@norbital-ai/bolt';
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { Id } from '@norbital-ai/fuselage';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { JsonObject } from '../../../../../lib/contracts.js';
 import { jsonValues, monthEndOf } from '../../../../../lib/foundation.js';
 import { idOf, objectValue, type Reader } from '../../../../../lib/reads.js';
@@ -228,6 +228,7 @@ const buildTargetSheet = (
 	].filter((row) => String(row.pay_group_id) === String(target.payGroupId));
 
 	const currency = text(settings.currency);
+	const catalog = (resolved.overtime_catalog ?? []).map((row) => String(row.code ?? '')).toSorted();
 	if (contracts.length === 0)
 		return {
 			company: entityName,
@@ -236,6 +237,7 @@ const buildTargetSheet = (
 			period: target.period,
 			payGroup: target.payGroupName,
 			attendance: target.attendance,
+			catalog,
 			people: []
 		};
 
@@ -402,6 +404,7 @@ const buildTargetSheet = (
 		period: target.period,
 		payGroup: target.payGroupName,
 		attendance: target.attendance,
+		catalog,
 		people: people.toSorted((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }))
 	};
 };

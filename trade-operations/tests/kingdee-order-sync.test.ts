@@ -1,6 +1,6 @@
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { committed, workspace, PROBE_NET30, PROBE_NET60 } from './kit.js';
+import { bindKingdeeOwner, committed, workspace, PROBE_NET30, PROBE_NET60 } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId, sameDecimal } from './test-runtime.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
@@ -702,33 +702,8 @@ it.live('a customer changed on the Kingdee SO moves the order to that customer',
 it.live('a salesperson changed on the Kingdee SO moves the order to the bound owner', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
-		const instance = fixtureId('sys_integration', 'kingdee');
 		const second = fixtureId('sys_user', s.t.member(['sales']).id);
-		const { sys_integration } = yield* s.as.query({
-			sys_integration: { where: { id: { eq: instance } }, limit: 1 }
-		});
-		const configuration = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
-			sys_integration.rows[0]?.configuration
-		);
-		const bindings = Schema.decodeUnknownSync(
-			Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
-		)(configuration['salespersonBindings']);
-		yield* s.as.act({
-			'sys_integration.update': [
-				{
-					target: { id: instance },
-					set: {
-						configuration: {
-							...configuration,
-							salespersonBindings: JSON.stringify({
-								...bindings,
-								[second]: { employeeId: '702', departmentId: '601' }
-							})
-						}
-					}
-				}
-			]
-		});
+		yield* bindKingdeeOwner(s.t, second, '702');
 		s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) => ({
 			...row,
 			employee_id: '702'

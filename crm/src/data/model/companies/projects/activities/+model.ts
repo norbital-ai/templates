@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import { model } from '@norbital-ai/bolt';
-import type { CreateInput, EffectCtx, Row, StoredTree, WriteCtx } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
+import type { CreateInput, Row, StoredTree, WriteCtx } from '@norbital-ai/fuselage';
 import { customerForProject } from '../../../../../lib/customer.js';
 import { deriveFrom } from '../../../../../lib/derive.js';
 import { messageImportAllows } from '../../../../../lib/message-import.js';
@@ -48,8 +48,6 @@ const columns = [
 	'status',
 	'transcription',
 	'transcription_error',
-	'language',
-	'segments',
 	'notes',
 	'notes_at'
 ] as const;
@@ -80,7 +78,7 @@ const ids = <T>(values: readonly (T | null | undefined)[]) => [
 /**
  * What every activity write derives, created or updated: its customer from the job or contact, the source message's
  * account and thread, a member's own calendar for a new meeting and one more calendar revision for each of their
- * edits to a synced meeting, manual filing, reminders and transcription resets. Two reads for the whole batch.
+ * edits to a synced meeting, manual filing and reminders. Two reads for the whole batch.
  */
 const derived = Effect.fnUntraced(function* (
 	entries: readonly Entry[],
@@ -234,14 +232,6 @@ const derived = Effect.fnUntraced(function* (
 			input.classified_by === undefined &&
 			input.project_id != null &&
 			input.project_id !== before.project_id;
-		// Synced voice notes own their transcription; manual forms may send the default `none` explicitly.
-		const recorded =
-			input.recording != null &&
-			input.recording.id !== before?.recording?.id &&
-			(before !== undefined || source == null) &&
-			(input.transcription === undefined ||
-				input.transcription === 'none' ||
-				input.transcription === 'pending');
 		result.push({
 			source_user: calendar?.source_user ?? sourceUser,
 			...(before === undefined && kind === 'message' && sourceUser != null && input.owner == null
@@ -270,16 +260,6 @@ const derived = Effect.fnUntraced(function* (
 							input.occurred_at ??
 							(input.happened_on == null ? ctx.now : `${input.happened_on}T00:00:00.000Z`)
 					}
-				: {}),
-			...(recorded
-				? {
-						transcription: 'pending' as const,
-						transcription_error: null,
-						segments: null,
-						language: null,
-						notes: null,
-						notes_at: null
-					}
 				: {})
 		});
 	}
@@ -291,17 +271,6 @@ const assigned = (row: Row<'activities'>) => row.project_id != null || row.compa
 /** Evidence a job's extraction reads: assigned, and not a message unless it was filed as useful. */
 const useful = (row: Row<'activities'>) =>
 	assigned(row) && (row.kind !== 'message' || row.classification === 'useful');
-/** A newly pending recording is transcribed by `transcribe_meeting`, which holds the transcription facility. */
-const transcribe = Effect.fnUntraced(function* (
-	rows: readonly Row<'activities'>[],
-	ctx: Pick<EffectCtx, 'schedule' | 'now'>
-) {
-	const ids = rows.flatMap((row) =>
-		row.transcription === 'pending' && row.recording != null ? [row.id] : []
-	);
-	if (ids.length > 0) yield* ctx.schedule('transcribe_meeting', { ids }, { at: ctx.now });
-});
-
 export default model('activities', {
 	description: 'Customer messages, meetings, calls, notes and milestones in one timeline.',
 	icon: 'lucide:activity',
@@ -370,25 +339,10 @@ export default model('activities', {
 		},
 		transcription: {
 			kind: 'enum',
-			values: ['none', 'pending', 'done', 'failed', 'unavailable'],
+			values: ['none', 'done', 'failed', 'unavailable'],
 			default: 'none'
 		},
 		transcription_error: { kind: 'text', optional: true },
-		language: { kind: 'text', optional: true },
-		segments: {
-			kind: 'json',
-			optional: true,
-			shape: {
-				kind: 'object',
-				many: true,
-				fields: {
-					speaker: { kind: 'text' },
-					start: { kind: 'number' },
-					end: { kind: 'number' },
-					text: { kind: 'text' }
-				}
-			}
-		},
 		notes: { kind: 'text', format: 'markdown', optional: true },
 		notes_at: { kind: 'instant', optional: true },
 		/** The calendar entry a meeting was imported from or linked to; a removed entry unlinks it. */
@@ -482,7 +436,6 @@ export default model('activities', {
 					{},
 					{ at: ctx.now, key: 'crm-message-classification-backlog' }
 				);
-			yield* transcribe(rows, ctx);
 		}
 	},
 	update: {
@@ -506,16 +459,9 @@ export default model('activities', {
 									(before.subject !== after.subject ||
 										before.occurred_at !== after.occurred_at ||
 										before.detail !== after.detail ||
-										before.notes !== after.notes ||
-										JSON.stringify(before.segments) !== JSON.stringify(after.segments)))
+										before.notes !== after.notes))
 							? [after]
 							: []
-				),
-				ctx
-			);
-			yield* transcribe(
-				changes.flatMap(({ before, after }) =>
-					before.transcription === after.transcription ? [] : [after]
 				),
 				ctx
 			);

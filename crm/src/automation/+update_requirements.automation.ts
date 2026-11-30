@@ -1,5 +1,5 @@
 import { DateTime, Duration, Effect, Result } from 'effect';
-import { automation, type FileRef, type Id } from '@norbital-ai/bolt';
+import { automation, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
 import { mergeGenerated, PLAN_ANSWER, SCOPE_ANSWER } from '../lib/extracted.js';
 
@@ -49,7 +49,6 @@ export default automation({
 				subject: string;
 				detail: string | null;
 				notes: string | null;
-				segments: readonly { speaker: string; text: string }[] | null;
 				attachments: readonly FileRef[] | null;
 			}[],
 			recordings: readonly {
@@ -71,7 +70,7 @@ export default automation({
 			}
 			return {
 				activities: activities.map((row) => {
-					const allSegs = [...(row.segments ?? []), ...(byMeeting.get(row.id) ?? [])];
+					const allSegs = byMeeting.get(row.id) ?? [];
 					return {
 						source: row.id,
 						at: row.occurred_at,
@@ -129,7 +128,7 @@ export default automation({
 		const { activities, project_documents: documents } = yield* ctx.query({
 			activities: {
 				where: { project_id: { eq: project }, ...USEFUL },
-				fields: ['subject', 'detail', 'notes', 'segments', 'attachments', 'occurred_at'],
+				fields: ['subject', 'detail', 'notes', 'attachments', 'occurred_at'],
 				order_by: { occurred_at: 'asc' }
 			},
 			project_documents: {

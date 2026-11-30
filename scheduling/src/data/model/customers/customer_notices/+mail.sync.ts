@@ -1,4 +1,4 @@
-import { sync, type SyncRow } from '@norbital-ai/bolt';
+import { sync, type SyncRow } from '@norbital-ai/fuselage';
 import { moves } from '../../../../lib/notice-delivery.js';
 
 /**

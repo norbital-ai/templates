@@ -4,6 +4,6 @@
 		"noEmit": true,
 		"types": ["vite/client", "node"]
 	},
-	"include": ["tests/**/*.ts", "tests/**/*.d.ts", ".norbital/names.ts", ".norbital/bolt.d.ts"],
+	"include": ["tests/**/*.ts", "tests/**/*.d.ts", ".norbital/names.ts", ".norbital/fuselage.d.ts"],
 	"exclude": ["node_modules", ".norbital/dist"]
 }

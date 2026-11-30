@@ -1,4 +1,4 @@
-import { model, type EffectCtx, type Row } from '@norbital-ai/bolt';
+import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
 
 /**
  * A banker's hedge proposal, pasted from an email or chat or attached as a PDF or picture. Reading it turns each

@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** Email sync: record mailbox delivery lifecycle events on each customer notice. */
 export default policy({

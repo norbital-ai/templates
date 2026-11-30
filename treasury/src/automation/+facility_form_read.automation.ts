@@ -1,4 +1,4 @@
-import { automation, type ValueOf } from '@norbital-ai/bolt';
+import { automation, type ValueOf } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { decimal } from '../lib/calculations.js';
 import { facilityFor } from '../lib/purchasing.js';

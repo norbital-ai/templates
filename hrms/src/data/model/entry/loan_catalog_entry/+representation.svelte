@@ -15,9 +15,9 @@
 		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Bound, Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { Effect } from 'effect';
 	import { untrack } from 'svelte';
 	import { watch } from '@norbital-ai/ui/behaviors';

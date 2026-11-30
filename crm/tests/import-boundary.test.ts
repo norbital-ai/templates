@@ -1,7 +1,7 @@
 import { expect, layer } from '@effect/vitest';
-import type { Id } from '@norbital-ai/bolt';
-import { TestWorkspace, type Kit, JobResult } from '@norbital-ai/bolt-cli/test';
-import type { DriverOpen } from '@norbital-ai/bolt/engine';
+import type { Id } from '@norbital-ai/fuselage';
+import { TestWorkspace, type Kit, JobResult } from '@norbital-ai/fuselage-cli/test';
+import type { DriverOpen } from '@norbital-ai/fuselage/engine';
 import { DateTime, Effect, Schema } from 'effect';
 import { messageImportWhere } from '../src/lib/message-import.js';
 import { scriptedDecision } from './model.js';

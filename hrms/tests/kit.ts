@@ -8,7 +8,7 @@ import {
 	type Kit,
 	type TestOptions,
 	type TestPorts
-} from '@norbital-ai/bolt-cli/test';
+} from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect, Predicate, Schema } from 'effect';
 import {
 	input_schema,
@@ -18,9 +18,9 @@ import {
 	type ReadAnswer,
 	type ReadRequest,
 	type ReadRequestBase
-} from '@norbital-ai/bolt';
-import type { EngineManifest } from '@norbital-ai/bolt/engine';
-import { ActRefused } from '@norbital-ai/bolt/errors';
+} from '@norbital-ai/fuselage';
+import type { EngineManifest } from '@norbital-ai/fuselage/engine';
+import { ActRefused } from '@norbital-ai/fuselage/errors';
 import {
 	accountsOf,
 	type Accounts

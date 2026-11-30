@@ -3,8 +3,8 @@
 	 * Project Hub → Finance tab: Overview KPIs & cashflow chart, Catalog Cashflow Ledger,
 	 * Client Contracts, Subcontracts, and Ad-hoc Costs.
 	 */
-	import type { Row } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Row } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Badge, Chart, Show, Spinner, Surface, Table, Tabs } from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import {

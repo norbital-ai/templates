@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { commercialSalesFields } from '../../../../lib/sales-fact-fields.js';
 
 // the sales reports price each line against its order (its party, its lines' products)

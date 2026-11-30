@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** Every site: its tenant, dwelling, area and address; a site's record holds its upcoming and past jobs. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table } from '@norbital-ai/ui';
 	let { ctx }: { ctx: PageContext } = $props();

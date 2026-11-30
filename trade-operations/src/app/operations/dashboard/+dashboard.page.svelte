@@ -2,7 +2,7 @@
 	// What needs the viewer now: drafts to sync, approvals, Kingdee follow-up, overdue receivables and credit exceptions.
 	// A tile shows only what the viewer's policies read and opens the table or report it counts; money stays in its own
 	// currency.
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import { EmptyState, Show, Table, open_record, singular, type Kind } from '@norbital-ai/ui';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';

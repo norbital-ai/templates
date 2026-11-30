@@ -127,7 +127,7 @@ export const feeds = {
 /**
  * When Kingdee last confirmed a feed's figures, judged at `now`. A read that finds nothing new writes nothing, so a
  * row's own time is when it last changed: while the ledger is connected (its reads run) and the feed is not failing,
- * what it committed is current; a failing feed's figures are as old as its failures (`status.failing`, from Bolt). A
+ * what it committed is current; a failing feed's figures are as old as its failures (`status.failing`, from Fuselage). A
  * ledger that is off or unverified confirms nothing.
  */
 export type Ledger = { readonly active: boolean; readonly status: unknown };

@@ -1,4 +1,4 @@
-import { automation, type ActInput } from '@norbital-ai/bolt';
+import { automation, type ActInput } from '@norbital-ai/fuselage';
 import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js';
 
 /**

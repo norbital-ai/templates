@@ -6,8 +6,8 @@
 	 * last day. What begins a stint (a hire, a rehire, a transfer) and what ends one start here. The one Save stores the
 	 * terms and the stint's answers together.
 	 */
-	import type { Id, PlainDate } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { Id, PlainDate } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		Editor,

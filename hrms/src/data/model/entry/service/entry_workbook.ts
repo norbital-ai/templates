@@ -3,7 +3,7 @@
  * `*.create` call sees it: employee number, the dates the employment covers, the catalogue code in the company's law
  * in force on the entry's day, duplicates and leave overlaps. Nothing is written from here.
  */
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 import { DateTime, Duration, Schema } from 'effect';
 import { JsonObject } from '../../../../lib/contracts.js';
 import { addDays, isIsoDate } from '../../../../lib/foundation.js';

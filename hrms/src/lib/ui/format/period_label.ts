@@ -1,4 +1,4 @@
-import type { PageContext } from '@norbital-ai/bolt/page';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { format } from '@norbital-ai/ui';
 
 /** A pay cycle's key as people read it: its month, with its half for a half-month cycle, or its day. */

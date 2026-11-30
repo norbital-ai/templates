@@ -1,4 +1,4 @@
-import type { Id, Row } from '@norbital-ai/bolt';
+import type { Id, Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 
 export const orderDeliveries = (order: Id<'orders'>) =>

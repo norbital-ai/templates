@@ -1,9 +1,9 @@
 import { deliveryOn } from '../../lib/order-trade.js';
 import { bills, directionsOf, type Direction } from './bills.js';
 import { importedOrderIdentity, importedOrderKey } from './order-identity.js';
-import { BigDecimal, Effect, Result, Schema } from 'effect';
-import type { Id, InstanceId, Row, Json } from '@norbital-ai/bolt';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { BigDecimal, Effect, Result } from 'effect';
+import type { Id, InstanceId, Row, Json } from '@norbital-ai/fuselage';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { hash, numeric } from '../../lib/commercial.js';
 import { commissionRule } from '../../lib/commission-expressions.js';
 import { kingdeeWriteTarget } from './configuration.js';
@@ -46,22 +46,26 @@ const binding = (direction: Direction, branch: string, fid: string, key: string)
 const headerVersion = ({ lines: _, uuid: __, ...header }: KingdeeOrder) => hash(header);
 const lineVersion = ({ detail: _, ...line }: KingdeeLine) => hash(line);
 const effective = (line: Pick<Terms, 'unit_price' | 'discount_pct'>) =>
-	BigDecimal.round(
-		BigDecimal.divideUnsafe(
-			BigDecimal.multiply(
-				BigDecimal.fromStringUnsafe(line.unit_price),
-				BigDecimal.subtract(
-					BigDecimal.fromBigInt(100n),
-					BigDecimal.fromStringUnsafe(line.discount_pct)
-				)
+	BigDecimal.scale(
+		BigDecimal.round(
+			BigDecimal.divideUnsafe(
+				BigDecimal.multiply(
+					BigDecimal.fromStringUnsafe(line.unit_price),
+					BigDecimal.subtract(
+						BigDecimal.fromBigInt(100n),
+						BigDecimal.fromStringUnsafe(line.discount_pct)
+					)
+				),
+				BigDecimal.fromBigInt(100n)
 			),
-			BigDecimal.fromBigInt(100n)
+			{ scale: 12 }
 		),
-		{ scale: 12 }
+		12
 	);
 const fitScale = (value: BigDecimal.BigDecimal | string, maxScale: number) => {
 	const d = typeof value === 'string' ? BigDecimal.fromStringUnsafe(value) : value;
-	const rounded = d.scale > maxScale ? BigDecimal.round(d, { scale: maxScale }) : d;
+	const rounded =
+		d.scale > maxScale ? BigDecimal.scale(BigDecimal.round(d, { scale: maxScale }), maxScale) : d;
 	return new Intl.NumberFormat('en', {
 		useGrouping: false,
 		minimumFractionDigits: rounded.scale,
@@ -167,26 +171,9 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			return uuid && row.source_order_key ? [[uuid, row.source_order_key] as const] : [];
 		})
 	);
-	const boundMap = new Map(
-		yield* checked(() =>
-			Object.entries(
-				Schema.decodeUnknownSync(
-					Schema.fromJsonString(
-						Schema.Record(Schema.String, Schema.Struct({ employeeId: Schema.String }))
-					)
-				)(ctx.configuration.salespersonBindings?.trim() || '{}')
-			)
-		)
-	);
-	for (const profile of user_profiles.rows) {
-		if (profile.kingdee_employee_id)
-			boundMap.set(profile.user_id, { employeeId: profile.kingdee_employee_id });
-	}
-	const bound = [...boundMap.entries()];
 	// what a waiting order waits on: an employee binding, or a party or settlement method arriving
 	const { retry, close } = window.with(
 		yield* hash([
-			ctx.configuration.salespersonBindings ?? '',
 			user_profiles.rows
 				.map((p): readonly [string, string] => [p.user_id, p.kingdee_employee_id ?? ''])
 				.sort(([a], [b]) => a.localeCompare(b)),
@@ -207,9 +194,11 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const waiting: string[] = [];
 	const rows = [];
 	const owner = (employee: string | null) => {
-		const people = bound.filter(([, person]) => person.employeeId === employee);
+		const people = user_profiles.rows.filter(
+			(profile) => employee !== null && profile.kingdee_employee_id === employee
+		);
 		return people.length === 1
-			? sys_user.rows.find((row) => row.id === people[0]?.[0])?.id
+			? sys_user.rows.find((row) => row.id === people[0]?.user_id)?.id
 			: undefined;
 	};
 	// a customer for an SO, a supplier for a PO
@@ -601,7 +590,6 @@ export const pushOrder = Effect.fnUntraced(function* (
 		key,
 		reference: before?.reference ?? order.number,
 		direction,
-		owner_id: order.owner,
 		...(ownerBinding ? { owner_binding: ownerBinding } : {}),
 		ordered_on: order.ordered_on,
 		currency: order.currency,

@@ -9,7 +9,7 @@
  *
  * Decimals cross as the platform's decimal strings; dates as ISO `YYYY-MM-DD`.
  */
-import type { MessageKey, ValueOf } from '@norbital-ai/bolt';
+import type { MessageKey, ValueOf } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { daysBetween, decimal, text, ZERO } from './calculations.js';
 
@@ -384,10 +384,13 @@ export function fixingAt(
 	if (terms.target_rule === 'full' || BigDecimal.equals(BigDecimal.sum(used, gain), target))
 		return { outcome: 'exercised', amount: usual, added: gain, ends: true };
 	if (terms.target_rule === 'none') return none('target_not_paid', true);
-	const share = BigDecimal.round(BigDecimal.divideUnsafe(BigDecimal.multiply(usual, left), gain), {
-		scale: 2,
-		mode: 'half-from-zero'
-	});
+	const share = BigDecimal.scale(
+		BigDecimal.round(BigDecimal.divideUnsafe(BigDecimal.multiply(usual, left), gain), {
+			scale: 2,
+			mode: 'half-from-zero'
+		}),
+		2
+	);
 	return { outcome: 'exercised', amount: share, added: left, ends: true };
 }
 

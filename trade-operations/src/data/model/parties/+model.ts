@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Option } from 'effect';
-import { model, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type WriteCtx } from '@norbital-ai/fuselage';
 
 const validateCreditTargets = Effect.fnUntraced(function* (
 	rows: readonly {

@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Layer, Result, Schema } from 'effect';
-import { Convert, Port } from '@norbital-ai/bolt/engine';
-import { JobResult } from '@norbital-ai/bolt-cli/test';
+import { Convert, Port } from '@norbital-ai/fuselage/engine';
+import { JobResult } from '@norbital-ai/fuselage-cli/test';
 import {
 	companyKey,
 	domainOf,

@@ -1,6 +1,6 @@
 # Portfolio Manager — Technical Documentation
 
-Technical documentation for the `norbital-portfolio-manager` Bolt workspace template (`@template/portfolio-manager`).
+Technical documentation for the `norbital-portfolio-manager` Fuselage workspace template (`@template/portfolio-manager`).
 
 ## Document Index
 
@@ -21,18 +21,18 @@ Run all commands from this template's directory (`templates/portfolio-manager`):
 bun install --frozen-lockfile
 
 # Verify workspace discovery, schema history, rules, and strict types
-bunx bolt check
+bunx fuselage check
 
 # Execute unit and workspace integration tests (PGlite + fakes)
 bun run test
 
 # Compile `.norbital/` and build the release artifact + seed packs
-bunx bolt build
+bunx fuselage build
 ```
 
 Additional local authoring scripts from `package.json`:
 
-- `bun run dev` — runs `bolt dev` for local iterative authoring.
+- `bun run dev` — runs `fuselage dev` for local iterative authoring.
 - `bun run format` — formats workspace files with Prettier (`prettier --write .`).
 
 ## Workspace Configuration
@@ -60,7 +60,7 @@ Schema history lives under `migrations/`:
 - `0001_initial.sql` — editable initial SQL migration.
 - `snapshot.json`, `migrations.lock.json`, and `physical.json` — generated schema snapshot, prefix hashes, and physical DDL verification manifest.
 
-Whenever a `+model.ts` schema changes, `bunx bolt build` generates the next migration and replays the full prefix chain against a scratch database. Always commit the SQL files, `snapshot.json`, `migrations.lock.json`, and `physical.json` together, and verify with `bunx bolt check`. Never commit `.norbital/`.
+Whenever a `+model.ts` schema changes, `bunx fuselage build` generates the next migration and replays the full prefix chain against a scratch database. Always commit the SQL files, `snapshot.json`, `migrations.lock.json`, and `physical.json` together, and verify with `bunx fuselage check`. Never commit `.norbital/`.
 
 ### Seeds & Test Fixtures
 
@@ -74,8 +74,8 @@ Whenever a `+model.ts` schema changes, `bunx bolt build` generates the next migr
 
 ## Automated Test Suites
 
-| Suite                     | Focus                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/market.test.ts`    | Pure unit tests for `quoteSymbol`, `parseQuote` (including `GBp` minor-unit scaling and volume ratios), `parseRates`, `parseHeadlines`, `signalsOf`, `cite`, `lineValue` (3-tier valuation precedence + accrued interest + cross-currency quotes), `costInBase`, and `computeMetrics`.                                                                                                                                       |
-| `tests/research.test.ts`  | Effect unit tests for browser-backed `search` (engine selectors, link filtering, page reading) and graceful degradation when browser is unavailable (`readPage` falling back to `web.read`).                                                                                                                                                                                                                                 |
-| `tests/portfolio.test.ts` | Full Bolt `TestWorkspace` integration tests covering RBAC (`portfolio_manage` vs `portfolio_read`), `report_subscription` self-only verdicts, `loan_is_owed` and `one_per_day` constraints, scheduled and manual `portfolio_agent` runs, citation gating, idempotent same-day reruns, in-app-only fallback, multi-currency `SGD` reporting, PDF record rendering (`?record=report/<id>&print`), and WhatsApp Envoy delivery. |
+| Suite                     | Focus                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/market.test.ts`    | Pure unit tests for `quoteSymbol`, `parseQuote` (including `GBp` minor-unit scaling and volume ratios), `parseRates`, `parseHeadlines`, `signalsOf`, `cite`, `lineValue` (3-tier valuation precedence + accrued interest + cross-currency quotes), `costInBase`, and `computeMetrics`.                                                                                                                                           |
+| `tests/research.test.ts`  | Effect unit tests for browser-backed `search` (engine selectors, link filtering, page reading) and graceful degradation when browser is unavailable (`readPage` falling back to `web.read`).                                                                                                                                                                                                                                     |
+| `tests/portfolio.test.ts` | Full Fuselage `TestWorkspace` integration tests covering RBAC (`portfolio_manage` vs `portfolio_read`), `report_subscription` self-only verdicts, `loan_is_owed` and `one_per_day` constraints, scheduled and manual `portfolio_agent` runs, citation gating, idempotent same-day reruns, in-app-only fallback, multi-currency `SGD` reporting, PDF record rendering (`?record=report/<id>&print`), and WhatsApp Envoy delivery. |

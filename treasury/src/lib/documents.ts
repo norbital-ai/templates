@@ -1,4 +1,4 @@
-import type { AutomationCtx, FileRef } from '@norbital-ai/bolt';
+import type { AutomationCtx, FileRef } from '@norbital-ai/fuselage';
 
 /** A reader fills only what a person left empty. */
 export const blank = <V>(current: V | null, value: V | null | undefined) =>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** Planning: bankers' proposals, pasted or attached; each opens on its alternatives side by side. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	let { ctx }: { ctx: PageContext } = $props();

@@ -1,6 +1,6 @@
 # Construction Operations — Architecture & Inner Mechanisms
 
-Technical deep dive into the `norbital-construction` Bolt workspace (`templates/construction`). Every model, field, constraint, state transition, calculation formula, client worker, cache layer, automation, sync, and access-control rule below reflects the live implementation under `src/`.
+Technical deep dive into the `norbital-construction` Fuselage workspace (`templates/construction`). Every model, field, constraint, state transition, calculation formula, client worker, cache layer, automation, sync, and access-control rule below reflects the live implementation under `src/`.
 
 ## Table of Contents
 
@@ -18,10 +18,10 @@ Technical deep dive into the `norbital-construction` Bolt workspace (`templates/
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace runs on `@norbital-ai/bolt` (`Asia/Singapore`, `en-SG`, `SGD` default currency, bilingual `en` / `zh`, PDF conversion enabled) and splits cleanly into two runtime sides:
+The workspace runs on `@norbital-ai/fuselage` (`Asia/Singapore`, `en-SG`, `SGD` default currency, bilingual `en` / `zh`, PDF conversion enabled) and splits cleanly into two runtime sides:
 
 - **Browser client (Svelte 5 + `@norbital-ai/ui` + Web Workers + WebGL):** Hosts the two apps (`operations`, `configuration`), the thin Project Hub shell (`projects/+representation.svelte`) composed from co-located tab & BIM lens components (`ProjectProgrammeTab.svelte`, `ProjectBimTab.svelte`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`, `ProjectFinanceTab.svelte`), the Linear-inspired unified Task workspace (`tasks/+representation.svelte` via intrinsic `<Split ratio="wide">` + `create_clipboard`), the always-live debounced auto-save inline-editable BOQ renderer (`bim_takeoff/+renderer.svelte`), the A4 PDF report previewer/template engine (`src/services/reports/*`), the 4D virtualized WBS timeline (`ProjectTimeline.svelte`), the catalog-only line editor (`CatalogLinesEditor.svelte`), and the modular 3D/takeoff service stack under `src/services/viewer/` (`IfcViewer.svelte`, `engine.ts`, `converter.ts`, `converter.worker.ts`, `takeoff.ts`, `takeoff.worker.ts`, `geometry-pass.ts`). Large binaries (`web-ifc@0.0.77`, `three@0.185.1`, `@thatopen/*`) load from pinned CDN URLs at runtime so the workspace release stays lightweight.
-- **Bolt server & guest engine (Effect v4):** Owns 16 record models (including `sustainability_logs`, `report_templates`, runtime-configurable `bim_settings`, and dynamic `sop_rules`), 4 co-located custom fields, 4 syncs, 4 automations, 1 custom OAuth 2.0 integration (`autodesk_acc`), 4 seeded teams, 5 policies, and clean domain services under `src/services/commercial/` (`decimal.ts`, `lines.ts`, `analytics.ts`), `src/services/bim/` (`schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `organizer.ts`, `classifier.ts`), and `src/services/reports/` (`template-validation.ts`, `report-document.ts`, `report-pdf.ts`, `ReportPdfViewer.svelte`, `ReportPreviewDialog.svelte`).
+- **Fuselage server & guest engine (Effect v4):** Owns 16 record models (including `sustainability_logs`, `report_templates`, runtime-configurable `bim_settings`, and dynamic `sop_rules`), 4 co-located custom fields, 4 syncs, 4 automations, 1 custom OAuth 2.0 integration (`autodesk_acc`), 4 seeded teams, 5 policies, and clean domain services under `src/services/commercial/` (`decimal.ts`, `lines.ts`, `analytics.ts`), `src/services/bim/` (`schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `organizer.ts`, `classifier.ts`), and `src/services/reports/` (`template-validation.ts`, `report-document.ts`, `report-pdf.ts`, `ReportPdfViewer.svelte`, `ReportPreviewDialog.svelte`).
 
 ```text
 +----------------------------------------------------------------------------------------------+
@@ -34,7 +34,7 @@ The workspace runs on `@norbital-ai/bolt` (`Asia/Singapore`, `en-SG`, `SGD` defa
 |   |   |- Programme & Tasks (Timeline |     |- Report Templates (EN/ZH HTML layouts for       |
 |   |   |   Table | Board icon toggle)       |   Sustainability & Compliance A4 PDF reports)   |
 |   |   |   (task: Record | Activity)        |   (Personal WA/Email & classifier rules live    |
-|   |   |- BIM [keep_alive] (2 sub-tabs)     |   in Bolt's /connections; shared WA/Email/ACC   |
+|   |   |- BIM [keep_alive] (2 sub-tabs)     |   in Fuselage's /connections; shared WA/Email/ACC   |
 |   |   |   |- 3D Model & Tasks (IFC upload, |   in Settings -> Integrations -> Connections)   |
 |   |   |   |   IfcViewer w/ proportional zoom & Asset Visibility + BIM tasks table)           |
 |   |   |   |- BIM Costing (compact KPI header + debounced auto-save BOQ table +               |
@@ -61,10 +61,10 @@ The workspace runs on `@norbital-ai/bolt` (`Asia/Singapore`, `en-SG`, `SGD` defa
 |   |    geometry pass (measure, drop doubles, merge, sign, 4-angle pictures) -> stored        |
 |   |    bim_takeoff + bim_takeoff_views                                                       |
 +---------------------------------------------+------------------------------------------------+
-                                              | PageBolt queries, ctx.act, ctx.run, ctx.upload
+                                              | PageFuselage queries, ctx.act, ctx.run, ctx.upload
                                               v
 +----------------------------------------------------------------------------------------------+
-|                              BOLT SERVER / GUEST ENGINE (Effect v4)                          |
+|                              FUSELAGE SERVER / GUEST ENGINE (Effect v4)                          |
 |                                                                                              |
 |  [17 Models + Write Transforms/Effects]        [4 Automations (construction_automation)]     |
 |   projects (root) -> 8 owned children:          |- sync_messages (sys_message create)        |

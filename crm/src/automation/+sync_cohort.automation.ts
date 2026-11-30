@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { apolloAccount, ApolloMessages, type ApolloMessage, progress } from '../lib/outreach.js';
 
 /** Pages of a sequence's messages read per run, 100 each. */

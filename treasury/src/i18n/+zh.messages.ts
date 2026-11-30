@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'app.dashboard.total_facilities': '授信总额',
 	'app.dashboard.current_rate': '当前加权利率',

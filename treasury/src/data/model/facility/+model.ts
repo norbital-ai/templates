@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /**
  * A credit line at a bank, owned by a group company: the limit, the pricing reference, the day basis
  * and rounding the bank uses on its advices, and the longest tenor it will finance. The fee rules it

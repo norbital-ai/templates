@@ -3,7 +3,7 @@
 	 * A person: one screen with a vertical rail. Profile holds the plain fields, the statutory parameters and the
 	 * family, saved by its one Save; Contract is the person's employment over time; Documents are filed on their own tab.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Effect } from 'effect';
 	import { fork } from '@norbital-ai/ui/effect';
 	import {

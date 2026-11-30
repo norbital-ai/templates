@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { Actor, Id, WorkspaceQuery } from '@norbital-ai/bolt';
+import type { Actor, Id, WorkspaceQuery } from '@norbital-ai/fuselage';
 
 type Filing = { company?: Id<'companies'> | null; project_id?: Id<'projects'> | null };
 

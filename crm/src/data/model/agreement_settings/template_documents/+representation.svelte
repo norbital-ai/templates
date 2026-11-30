@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { RecordView, RecordSection } from '@norbital-ai/ui';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Form, RecordShell, Sheet } from '@norbital-ai/ui';
 	import DocumentPaper from '../../../../lib/DocumentPaper.svelte';
 	import { Scroll } from '@norbital-ai/ui/layout';

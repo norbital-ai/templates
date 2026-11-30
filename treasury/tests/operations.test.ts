@@ -1,7 +1,7 @@
 import { Effect, Exit, Schema } from 'effect';
-import { id_of } from '@norbital-ai/bolt';
-import { ActRefused } from '@norbital-ai/bolt/errors';
-import { JobResult, TestWorkspace, expect, it, type Kit } from '@norbital-ai/bolt-cli/test';
+import { id_of } from '@norbital-ai/fuselage';
+import { ActRefused } from '@norbital-ai/fuselage/errors';
+import { JobResult, TestWorkspace, expect, it, type Kit } from '@norbital-ai/fuselage-cli/test';
 
 /**
  * A line's life through the real engine with synthetic figures: Finance earmarks, Treasury allocates, records the

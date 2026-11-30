@@ -34,12 +34,12 @@ Run commands inside `templates/trade-operations/`:
 
 ```bash
 bun install --frozen-lockfile
-bunx bolt check
+bunx fuselage check
 bun run test
-bunx bolt build
+bunx fuselage build
 ```
 
-- **Schema migrations:** `bunx bolt build` generates the next editable SQL migration under
+- **Schema migrations:** `bunx fuselage build` generates the next editable SQL migration under
   `migrations/` and replays the full migration chain against a scratch database. Commit SQL files,
   `migrations/snapshot.json`, `migrations/migrations.lock.json`, and generated
   `migrations/physical.json` together. Never commit `.norbital/`.

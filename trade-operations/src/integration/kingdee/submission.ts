@@ -1,6 +1,6 @@
 import { importedOrderIdentity } from './order-identity.js';
 import { BigDecimal, Effect, Schema } from 'effect';
-import { FacilityFailure } from '@norbital-ai/bolt/errors';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { type DatabaseContext, query, SourceRowInvalid, SourceUnavailable } from './polling.js';
 import { sha256Hex, numeric } from '../../lib/commercial.js';
 import {
@@ -39,15 +39,10 @@ const Configuration = Schema.Struct({
 	billerId: SourceId,
 	approverId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	directApproveOrders: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-	salespersonBindings: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	currencyBindings: Schema.NonEmptyString,
 	settlementRules: Schema.NonEmptyString,
 	packagingId: Schema.optionalKey(Schema.NullOr(Schema.String))
 });
-const Salespeople = Schema.Record(
-	Schema.String,
-	Schema.Struct({ employeeId: SourceId, departmentId: SourceId })
-);
 const Currencies = Schema.Record(
 	Schema.String,
 	Schema.Struct({ id: SourceId, base: Schema.Boolean })
@@ -314,34 +309,25 @@ export const submitOrder = Effect.fnUntraced(function* (
 			reason: 'The order was not authorized for the configured Kingdee account and branch'
 		});
 	const config = yield* decode(Configuration, ctx.configuration);
-	const people = config.salespersonBindings?.trim()
-		? yield* decodeJson(Salespeople, config.salespersonBindings)
-		: {};
 	const currencies = yield* decodeJson(Currencies, config.currencyBindings);
 	const rules = yield* decodeJson(SettlementRules, config.settlementRules);
 	const selected = yield* Effect.try({
 		try: () => {
-			const profileBinding = payload.owner_binding
-				? {
-						employeeId: sourceInteger(payload.owner_binding.employeeId, 'kingdee_employee_id'),
-						departmentId: sourceInteger(
-							payload.owner_binding.departmentId,
-							'kingdee_department_id'
-						),
-						...(payload.owner_binding.billerId
-							? { billerId: sourceInteger(payload.owner_binding.billerId, 'kingdee_biller_id') }
-							: {})
-					}
-				: undefined;
-			const person = profileBinding ?? people[payload.owner_id];
-			const denomination = currencies[payload.currency];
-			const rule = rules[payload.payment_terms];
-			if (person === undefined)
+			const owner = payload.owner_binding;
+			if (owner === undefined)
 				return invalid(
 					'owner',
-					'The order owner needs a source employee and department binding in their profile or salespersonBindings'
+					'The order owner needs a source employee and department binding in their profile'
 				);
-			const billerId = profileBinding?.billerId ?? sourceInteger(config.billerId, 'billerId');
+			const person = {
+				employeeId: sourceInteger(owner.employeeId, 'kingdee_employee_id'),
+				departmentId: sourceInteger(owner.departmentId, 'kingdee_department_id')
+			};
+			const denomination = currencies[payload.currency];
+			const rule = rules[payload.payment_terms];
+			const billerId = owner.billerId
+				? sourceInteger(owner.billerId, 'kingdee_biller_id')
+				: sourceInteger(config.billerId, 'billerId');
 			const directApprove = sales && !payload.previous && config.directApproveOrders === true;
 			const approverId = directApprove
 				? config.approverId?.trim()

@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { googleMinutes, routesAccount, settingsOf, targetOf } from '../lib/dispatch.js';
 import { driveMinutes } from '../lib/matching.js';
 

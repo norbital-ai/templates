@@ -1,4 +1,4 @@
-import { custom_field } from '@norbital-ai/bolt';
+import { custom_field } from '@norbital-ai/fuselage';
 
 /**
  * Co-located spatial zones / storeys / grid axes owned by a project.

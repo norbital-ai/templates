@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { CLASSIFY_ACTIVITY_INPUT, classifyActivity } from '../lib/activity-commands.js';
 
 export default automation({

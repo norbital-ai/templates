@@ -1,5 +1,5 @@
-import { model } from '@norbital-ai/bolt';
-import type { Actor, CreateInput, StoredTree, UpdateInput } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
+import type { Actor, CreateInput, StoredTree, UpdateInput } from '@norbital-ai/fuselage';
 import { manualFields, markManual, PREFERENCES_FIELD } from '../../../lib/extracted.js';
 import { companyKey, domainOf } from '../../../lib/leads.js';
 

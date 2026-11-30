@@ -1,4 +1,4 @@
-import { model, type Id, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 
 const FIELDS = [
 	'purchase_order',

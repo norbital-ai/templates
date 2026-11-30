@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /**
  * The one starter model: a note with a title and a body, read-only (no write contract). Replace it, or delete its folder
  * once the first real model exists. The build refreshes the catalogue counts.

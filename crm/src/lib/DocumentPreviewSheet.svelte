@@ -4,8 +4,8 @@
 	 * immediately shows the formatted A4 preview (`DocumentPaper`) and renders the PDF preview when requested,
 	 * with Send, Download PDF, Upload signed copy, and View signed copy controls.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { run as settle } from '@norbital-ai/ui/effect';
 	import {
 		Button,

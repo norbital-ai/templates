@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'models.notes.label': '笔记',
 	'models.notes.singular': '笔记',

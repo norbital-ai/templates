@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
 	description: 'Create employee profiles for staff invitations and link them when members join.',

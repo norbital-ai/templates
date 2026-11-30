@@ -7,7 +7,7 @@ import {
 	Result,
 	Schema
 } from 'effect';
-import type { FacilityFailure, ReadFailed, Unavailable } from '@norbital-ai/bolt/errors';
+import type { FacilityFailure, ReadFailed, Unavailable } from '@norbital-ai/fuselage/errors';
 import { sha256Hex, type DigestUnavailable } from '../../lib/commercial.js';
 import {
 	input_schema,
@@ -18,7 +18,7 @@ import {
 	type DatabaseRequest,
 	type DatabaseResult,
 	type Json
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import type { SourceProjection as Projection } from './sql.js';
 import {
 	sourceCeiling,
@@ -31,7 +31,7 @@ import { bindings, normalizeSourceRow } from './source-bindings.js';
 const PHONE_RE = /^\+?[0-9][0-9 ()\-.]{2,}$/;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-/** Normalize a raw ERP phone string to Bolt's `phone` format, or `null` when unrecoverable. */
+/** Normalize a raw ERP phone string to Fuselage's `phone` format, or `null` when unrecoverable. */
 export function sanitizePhone(raw: string | null): string | null {
 	if (raw === null) return null;
 	const ascii = raw
@@ -49,7 +49,7 @@ export function sanitizePhone(raw: string | null): string | null {
 	return PHONE_RE.test(stripped) ? stripped : null;
 }
 
-/** Normalize a raw ERP email string to Bolt's `email` format, or `null` when unrecoverable. */
+/** Normalize a raw ERP email string to Fuselage's `email` format, or `null` when unrecoverable. */
 export function sanitizeEmail(raw: string | null): string | null {
 	if (raw === null) return null;
 	const first =

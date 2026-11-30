@@ -1,4 +1,4 @@
-import { app } from '@norbital-ai/bolt';
+import { app } from '@norbital-ai/fuselage';
 /** Reusable bank and financing configuration, separate from daily work. */
 export default app({
 	title: 'app.configuration.title',

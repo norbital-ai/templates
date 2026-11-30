@@ -1,13 +1,13 @@
 import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
-import type { NativeActAnswer } from '@norbital-ai/bolt-cli/test';
+import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
 import { CUSTOMER, PRODUCT, SETTINGS, Trade, shared, draft, committed, NET30 } from './kit.js';
 import { fixtureId } from './test-runtime.js';
 const held = (outcome: NativeActAnswer) => {
 	if (outcome.kind !== 'pending_approval') throw new Error(JSON.stringify(outcome));
 	return outcome.request_id;
 };
-// which writes the sales policy holds and who decides them; what a decision does is Bolt's
+// which writes the sales policy holds and who decides them; what a decision does is Fuselage's
 layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 	const people = Effect.gen(function* () {
 		const t = yield* Trade;

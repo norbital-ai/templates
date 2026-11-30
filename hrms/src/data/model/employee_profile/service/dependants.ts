@@ -1,4 +1,4 @@
-import type { EffectCtx } from '@norbital-ai/bolt';
+import type { EffectCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { isExit } from './person.js';
 import {

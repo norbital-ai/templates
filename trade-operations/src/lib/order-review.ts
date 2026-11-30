@@ -9,7 +9,7 @@ import type {
 	StoredTree,
 	UpdateInput,
 	WorkspaceQuery
-} from '@norbital-ai/bolt';
+} from '@norbital-ai/fuselage';
 import { floorFor, floorNetInUnit, quoteBelowFloor } from './commercial.js';
 type Scope = Pick<Row<'orders'>, 'direction' | 'owner'>;
 /** The writer's member id; a system or visitor writer owns no order. */

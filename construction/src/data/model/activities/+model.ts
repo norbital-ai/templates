@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { model, type Id, type WriteCtx } from '@norbital-ai/bolt';
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 
 const columns = [
 	'about',

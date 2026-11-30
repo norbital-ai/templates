@@ -10,9 +10,9 @@ import {
 	connectedAccount
 } from './workspace.js';
 import { Context, Effect, Predicate } from 'effect';
-import { TestWorkspace, JobResult } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { expect, it } from '@effect/vitest';
-import type { Json, Provider } from '@norbital-ai/bolt/engine';
+import type { Json, Provider } from '@norbital-ai/fuselage/engine';
 import { personalAccount } from './personal-fixture.js';
 
 /** A personal-sync provider of `driver` that pairs on `{ account }` and delivers one history message once paired. */

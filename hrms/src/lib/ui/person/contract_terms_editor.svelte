@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { label, type Kind } from '@norbital-ai/ui';
 	import {
 		PARAMETER_FIELDS,

@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 /** A message is kept exactly as received: create only, so immutability is structural. */
 export default model('communication_logs', {
 	description:

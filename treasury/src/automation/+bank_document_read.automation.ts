@@ -1,4 +1,4 @@
-import { automation, type Cursor } from '@norbital-ai/bolt';
+import { automation, type Cursor } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { ADVICE } from '../lib/charges.js';
 import { documentSource } from '../lib/documents.js';

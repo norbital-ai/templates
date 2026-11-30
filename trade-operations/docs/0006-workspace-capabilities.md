@@ -37,7 +37,7 @@ work remain visible for the operator to reconcile.
 
 ## Platform features
 
-Bolt supplies identity, teams and policies, record history, approvals, files, imports, search, agent
+Fuselage supplies identity, teams and policies, record history, approvals, files, imports, search, agent
 tools and durable job execution. Business models define only their domain-specific records and
 rules. Configure provider connections on the host and business-specific mappings in the workspace.
 

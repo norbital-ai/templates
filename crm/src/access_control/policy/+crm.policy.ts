@@ -1,4 +1,4 @@
-import { policy } from '@norbital-ai/bolt';
+import { policy } from '@norbital-ai/fuselage';
 
 /** The shared lead pipeline and customer CRM; it names no member, so the sales automations hold it too. */
 export default policy({

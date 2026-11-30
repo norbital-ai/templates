@@ -1,4 +1,4 @@
-import { integration } from '@norbital-ai/bolt';
+import { integration } from '@norbital-ai/fuselage';
 import { sourceState, SourceUnavailable } from './polling.js';
 import {
 	kingdeeConfiguration,

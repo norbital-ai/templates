@@ -4,7 +4,7 @@
 	 * the cost of funds now, over a chosen period and month by month, and the latest month-end status.
 	 * Every figure is USD and comes from one read of the facilities and lines plus the shared treasury helpers.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Chart,

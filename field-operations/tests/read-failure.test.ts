@@ -1,4 +1,4 @@
-import { DbError } from '@norbital-ai/bolt/engine';
+import { DbError } from '@norbital-ai/fuselage/engine';
 import { Effect } from 'effect';
 import { expect, it, vi } from '@effect/vitest';
 import { rows, siteWithJob, workspace } from './kit.ts';

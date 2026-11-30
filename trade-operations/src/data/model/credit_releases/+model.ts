@@ -1,5 +1,5 @@
 import { BigDecimal, Effect } from 'effect';
-import { model, type EffectCtx, type Id } from '@norbital-ai/bolt';
+import { model, type EffectCtx, type Id } from '@norbital-ai/fuselage';
 import {
 	logisticsCreditRelease,
 	logisticsDocument,

@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
-import type { AutomationCtx } from '@norbital-ai/bolt';
+import type { AutomationCtx } from '@norbital-ai/fuselage';
 
 /** Free, keyless sources the daily agent reads over plain HTTP. */
 export const RATES_URL = (base: string) => `https://open.er-api.com/v6/latest/${base}`;
@@ -128,7 +128,10 @@ type Bar = {
 };
 const round2 = (value: number) =>
 	BigDecimal.toNumberUnsafe(
-		BigDecimal.round(BigDecimal.fromNumberUnsafe(value), { scale: 2, mode: 'half-ceil' })
+		BigDecimal.scale(
+			BigDecimal.round(BigDecimal.fromNumberUnsafe(value), { scale: 2, mode: 'half-ceil' }),
+			2
+		)
 	);
 const mean = (values: readonly number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 const pctFrom = (now: number, then: number | undefined) =>
@@ -269,19 +272,25 @@ export const parseQuote = (payload: string): Quote | null => {
 		currency: major ?? named,
 		change_pct: previous
 			? BigDecimal.toNumberUnsafe(
-					BigDecimal.round(BigDecimal.fromNumberUnsafe(((quoted - previous) / previous) * 100), {
-						scale: 2,
-						mode: 'half-ceil'
-					})
+					BigDecimal.scale(
+						BigDecimal.round(BigDecimal.fromNumberUnsafe(((quoted - previous) / previous) * 100), {
+							scale: 2,
+							mode: 'half-ceil'
+						}),
+						2
+					)
 				)
 			: null,
 		volume_ratio:
 			volume !== undefined && average > 0
 				? BigDecimal.toNumberUnsafe(
-						BigDecimal.round(BigDecimal.fromNumberUnsafe(volume / average), {
-							scale: 2,
-							mode: 'half-ceil'
-						})
+						BigDecimal.scale(
+							BigDecimal.round(BigDecimal.fromNumberUnsafe(volume / average), {
+								scale: 2,
+								mode: 'half-ceil'
+							}),
+							2
+						)
 					)
 				: null
 	};

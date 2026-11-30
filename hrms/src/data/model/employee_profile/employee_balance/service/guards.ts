@@ -110,7 +110,10 @@ export const leaveShort = (
 		const remaining = leftIn(measures);
 		if (
 			BigDecimal.isNegative(
-				BigDecimal.round(BigDecimal.fromNumberUnsafe(remaining - amount), { scale: 8 })
+				BigDecimal.scale(
+					BigDecimal.round(BigDecimal.fromNumberUnsafe(remaining - amount), { scale: 8 }),
+					8
+				)
 			)
 		)
 			return `${row.code}: insufficient balance.`;

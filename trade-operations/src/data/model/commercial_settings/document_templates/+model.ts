@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { Result } from 'effect';
 import { validateDocumentTemplate } from '../../../../lib/order-document.js';
 import { printFieldKind, validPrintFields } from '../../../../lib/print-details.js';

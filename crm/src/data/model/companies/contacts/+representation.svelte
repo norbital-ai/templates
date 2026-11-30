@@ -3,7 +3,7 @@
 	 * A contact: their details and one chronological Activities tab. A voice profile (saved
 	 * from meetings, `MeetingVoices`) is never shown; the header says it exists and removes it.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { RecordSection, RecordView } from '@norbital-ai/ui';
 	import { Button, RecordShell, use_act } from '@norbital-ai/ui';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';

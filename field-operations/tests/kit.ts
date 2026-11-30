@@ -1,6 +1,6 @@
-import type { CreateInput, Id } from '@norbital-ai/bolt';
-import { Ai, Port, type Json } from '@norbital-ai/bolt/engine';
-import { Unavailable } from '@norbital-ai/bolt/errors';
+import type { CreateInput, Id } from '@norbital-ai/fuselage';
+import { Ai, Port, type Json } from '@norbital-ai/fuselage/engine';
+import { Unavailable } from '@norbital-ai/fuselage/errors';
 import {
 	TestWorkspace,
 	type Kit,
@@ -9,10 +9,10 @@ import {
 	type NativeReadAnswer,
 	type TestOptions,
 	type TestPorts
-} from '@norbital-ai/bolt-cli/test';
+} from '@norbital-ai/fuselage-cli/test';
 import { workspace as acquireWorkspace, fixtureId } from './test-runtime.js';
 import { Effect, Layer, Schema, Stream } from 'effect';
-/** The template root: `bolt test` runs from it. */
+/** The template root: `fuselage test` runs from it. */
 const root = `${process.cwd()}/`;
 export const CONTROLLER = ['field_ops_controller'];
 export const CONTRACTOR = ['field_ops_contractor'];

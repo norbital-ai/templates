@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/bolt';
+import { automation } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import type { JsonObject } from '../lib/contracts.js';
 import { lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';

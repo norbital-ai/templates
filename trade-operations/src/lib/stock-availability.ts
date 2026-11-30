@@ -1,4 +1,4 @@
-import type { ReadAnswer } from '@norbital-ai/bolt';
+import type { ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal, Duration } from 'effect';
 import { confirmedAt, feeds, type Ledger } from '../integration/kingdee/connection-status.js';
 

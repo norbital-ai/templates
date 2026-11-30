@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { commissionPreview, previewRead } from '../../../../lib/commission-expressions.js';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { BigDecimal, Effect, Schema } from 'effect';

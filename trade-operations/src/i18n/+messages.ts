@@ -1,4 +1,4 @@
-import { messages } from '@norbital-ai/bolt';
+import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'component.order_domestic': 'Domestic order',
 	'component.order_domestic_description':
@@ -31,8 +31,6 @@ export default messages({
 		'Verified legacy AR contact exclusions (comma-separated IDs)',
 	'integrations.kingdee.configuration.fields.billerId': 'Kingdee biller ID',
 	'integrations.kingdee.configuration.fields.packagingId': 'Kingdee packaging ID',
-	'integrations.kingdee.configuration.fields.salespersonBindings':
-		'Owner to employee/department bindings (JSON)',
 	'integrations.kingdee.configuration.fields.currencyBindings':
 		'Currency to Kingdee ID bindings (JSON)',
 	'integrations.kingdee.configuration.fields.settlementRules':

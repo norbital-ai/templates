@@ -1,6 +1,6 @@
 /** Client mail, WhatsApp and Telegram are filed under the contact they are with; an unknown sender waits in the inbox. */
 import { describe, expect, it, layer } from '@effect/vitest';
-import { TestWorkspace, JobResult } from '@norbital-ai/bolt-cli/test';
+import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import {
 	sharedWorkspace,
 	member,
@@ -13,7 +13,7 @@ import {
 	connectedAccount
 } from './workspace.js';
 import { Effect } from 'effect';
-import type { Id } from '@norbital-ai/bolt';
+import type { Id } from '@norbital-ai/fuselage';
 import { personalAccount } from './personal-fixture.js';
 import { handleKey, matchContact } from '../src/lib/conversations.js';
 describe('matching a handle', () => {

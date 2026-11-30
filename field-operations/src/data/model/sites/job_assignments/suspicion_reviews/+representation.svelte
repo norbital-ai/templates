@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** One automated review: its decision, reason and the evidence it judged. Written by the review run only. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { type RecordView, EmptyState, Field, Form, RecordShell, Section } from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
 	import EvidenceBasis from '../../../../../lib/evidence-basis.svelte';

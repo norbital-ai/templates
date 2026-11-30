@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/bolt/page';
-	import type { Id } from '@norbital-ai/bolt';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { Field, Form, Picker, RecordShell, Sheet, type FieldEditor } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import CatalogueEditor from './catalogue_editor.svelte';

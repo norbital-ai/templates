@@ -4,11 +4,11 @@
 	 * and each separated voice embedded (`voice.ts`). Clear matches are assigned automatically; weaker matches
 	 * are offered for a person to tag. Tagged voices are saved only with recorded consent.
 	 */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { Effect, Option, Scope, Stream } from 'effect';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import type { FileRef, Id } from '@norbital-ai/bolt';
+	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { Button, RunStatus, use_act } from '@norbital-ai/ui';
 	import { Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -22,16 +22,14 @@
 
 	let {
 		ctx,
-		meetingId,
-		recordingId = null,
+		recordingId,
 		audio,
 		segments,
 		company,
 		labelMap = new Map()
 	}: {
 		ctx: PageContext;
-		meetingId: Id<'activities'>;
-		recordingId?: Id<'meeting_recordings'> | null;
+		recordingId: Id<'meeting_recordings'>;
 		audio: FileRef | null | undefined;
 		segments: readonly Segment[] | null | undefined;
 		/** Whose contacts' profiles are compared; every profile when the meeting has no customer. */
@@ -43,10 +41,7 @@
 	const speakers = $derived(
 		ctx.query({
 			meeting_speakers: {
-				where:
-					recordingId !== null
-						? { recording: { eq: recordingId } }
-						: { meeting: { eq: meetingId }, recording: { is_null: true } },
+				where: { recording: { eq: recordingId } },
 				fields: ['label', 'voice_enrolled_at', 'revision'],
 				order_by: { label: 'asc' },
 				limit: 50,
@@ -201,9 +196,9 @@
 		<Inline align="center" justify="between">
 			<span class="text-xs font-medium text-muted-foreground">{t('voice.title')}</span>
 			{#if embeddings === null && audio != null}
-				<Button variant="outline" disabled={analysing} onclick={analyse}
-					>{t('voice.analyse')}</Button
-				>
+				<Button variant="outline" disabled={analysing} onclick={analyse}>
+					{t('voice.analyse')}
+				</Button>
 			{/if}
 		</Inline>
 		{#if analysing}<p class="text-meta" role="status">{t('voice.analysing')}</p>{/if}
@@ -245,8 +240,10 @@
 												}
 											]
 										})
-									)}>{t('voice.suggest', { name: match.name })}</Button
+									)}
 							>
+								{t('voice.suggest', { name: match.name })}
+							</Button>
 							<span class="text-meta">
 								{t('voice.match', {
 									score: new Intl.NumberFormat(ctx.locale, { style: 'percent' }).format(match.score)
@@ -264,8 +261,9 @@
 								variant="outline"
 								disabled={saving !== null}
 								onclick={() => save(speaker, contact, false, true)}
-								>{t('voice.enrol', { name })}</Button
 							>
+								{t('voice.enrol', { name })}
+							</Button>
 						{/if}
 					</Cluster>
 				{/if}

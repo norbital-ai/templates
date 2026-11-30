@@ -1,4 +1,4 @@
-import { automation, type ActInput, type CreateInput } from '@norbital-ai/bolt';
+import { automation, type ActInput, type CreateInput } from '@norbital-ai/fuselage';
 import { planRebooking } from '../lib/appointment-recovery.js';
 
 export default automation({

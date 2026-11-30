@@ -1,4 +1,4 @@
-import { app } from '@norbital-ai/bolt';
+import { app } from '@norbital-ai/fuselage';
 /** FX hedges: where they stand at today's rate, their documents and fixings, and the bankers' proposals. */
 export default app({
 	title: 'app.hedging.title',

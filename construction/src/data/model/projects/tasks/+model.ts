@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/bolt';
+import { model } from '@norbital-ai/fuselage';
 import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
 import { validateProjectZones } from '../../../../lib/zones.js';
 

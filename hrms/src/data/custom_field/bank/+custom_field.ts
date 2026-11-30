@@ -1,4 +1,4 @@
-import { custom_field } from '@norbital-ai/bolt';
+import { custom_field } from '@norbital-ai/fuselage';
 
 /** A bank account: the employer's paying account or an employee's receiving account. */
 export default custom_field({

@@ -2,7 +2,7 @@ import { SourceRowInvalid } from '../src/integration/kingdee/polling.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
-import type { DatabaseRequest } from '@norbital-ai/bolt/engine';
+import type { DatabaseRequest } from '@norbital-ai/fuselage/engine';
 import {
 	sourceOrderBatch,
 	sourceOrderDocument,
@@ -25,7 +25,7 @@ const payload: OrderPayload = {
 	reference: "SO-';&<",
 	direction: 'sales',
 	write_target: { account, branch: '0' },
-	owner_id: 'member-a',
+	owner_binding: { employeeId: '701', departmentId: '601' },
 	ordered_on: '2026-10-26',
 	currency: 'USD',
 	tax_inclusive: true,
@@ -66,7 +66,6 @@ const configuration = {
 	writeAccount: account,
 	branchNo: '0',
 	billerId: '1',
-	salespersonBindings: JSON.stringify({ 'member-a': { employeeId: '701', departmentId: '601' } }),
 	currencyBindings: JSON.stringify({
 		CNY: { id: '1', base: true },
 		USD: { id: '133', base: false }

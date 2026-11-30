@@ -1,5 +1,5 @@
-import type { Instant, StoredRow } from '@norbital-ai/bolt';
-import { model } from '@norbital-ai/bolt';
+import type { Instant, StoredRow } from '@norbital-ai/fuselage';
+import { model } from '@norbital-ai/fuselage';
 import { DAYS, normalizeSkill, type Point } from '../../../lib/matching.js';
 
 const columns = [

@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { CustomFieldView } from '@norbital-ai/bolt';
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { CustomFieldView } from '@norbital-ai/fuselage';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Table, type UiContext } from '@norbital-ai/ui';
 	import { Bound, Inline } from '@norbital-ai/ui/layout';
 	import CatalogLinesEditor from '../../../lib/CatalogLinesEditor.svelte';

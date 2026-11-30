@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** A received message: read-only; messages are filed by the WhatsApp envoy, never typed here. */
-	import type { PageContext } from '@norbital-ai/bolt/page';
+	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { type RecordView, EmptyState, format, RecordShell } from '@norbital-ai/ui';
 	import { senderName } from '../../../../../lib/dispatch.js';
 	let {
