@@ -1437,7 +1437,9 @@ it.live(
 					invoices_audited: '1000.00',
 					invoices_paid: '0',
 					stock_out_audited: '0',
-					overdue_invoices: [{ bill_no: 'INV-OVERDUE-1', basis_date: '2026-10-05', amount: '1000.00' }]
+					overdue_invoices: [
+						{ bill_no: 'INV-OVERDUE-1', basis_date: '2026-10-05', amount: '1000.00' }
+					]
 				}
 			];
 			s.state.bills = [
