@@ -487,8 +487,9 @@ transforms (for `refuse`).
 ## 7. Credit exposure, release approvals and `t_Log` check
 
 Kingdee credit control runs under two supported KIS policies (`kis-sales-out-v1` and
-`kis-org-credit-v1`). On `kis-sales-out-v1`, unaudited blue delivery orders blocked by credit
-control enter `credit_releases` for dual-party sign-off verified against Kingdee's `t_Log`.
+`kis-org-credit-v1`). Under both policies, unaudited blue delivery orders (SO-linked and unlinked)
+blocked by credit limits or overdue AR enter `credit_releases` for dual-party sign-off (verified
+against `t_Log` on `kis-sales-out-v1`, or post-audit exposure/overdue reconciliation on `kis-org-credit-v1`).
 
 ```text
   CREDIT EXPOSURE FORMULA (computeCreditExposure, src/integration/kingdee/credit-source.ts)
@@ -497,6 +498,7 @@ control enter `credit_releases` for dual-party sign-off verified against Kingdee
                     + decodes FMainAmtCustom bitmask against 8 ICCreditField catalogue items
                     + loads per-customer limits & overdue days from ICCreditObject
   kis-org-credit-v1: reads t_Organization.FIsCreditMgr / FCreditLimit + fixed 7-term exposure
+                     + overdue AR items (v_IC_CreditPlan_AR / ICSale)
 
   exposure = + invoices_audited     - invoices_paid
              + refunds_unsettled    - receipts_unsettled    - advances_unsettled

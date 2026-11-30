@@ -124,6 +124,7 @@ SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
 
 const orgDeliveryCreditSql = `${requireReadAccount}
 ${populateExposureSql(deliveryCreditCustomers, { paramDecl: '@ids xml', paramPass: '@ids=@ids' })}
+${populateOverdueItemsSql(deliveryCreditCustomers, { paramDecl: '@ids xml', paramPass: '@ids=@ids' })}
 SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
  (SELECT
   CONVERT(varchar(10),GETDATE(),23) AS today,
@@ -155,8 +156,15 @@ SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
     CONVERT(varchar(100),ISNULL(x.advances_unsettled,0)) AS advances_unsettled,
     CONVERT(varchar(100),ISNULL(x.stock_out_audited,0)) AS stock_out_audited,
     CONVERT(varchar(100),ISNULL(x.stock_out_hooked,0)) AS stock_out_hooked,
-    0 AS invalid_terms,
-    JSON_QUERY('[]') AS overdue_invoices
+    COALESCE((SELECT SUM(CASE WHEN v.invalid_term=1 THEN 1 ELSE 0 END) FROM @ovItems v WHERE v.customer_id=o.FItemID),0) AS invalid_terms,
+    JSON_QUERY(COALESCE((
+     SELECT TOP (100) v.bill_no, v.basis_date, CONVERT(varchar(100),v.amount) AS amount
+     FROM @ovItems v
+     WHERE v.customer_id=o.FItemID AND v.basis_date IS NOT NULL
+      AND DATEDIFF(day,CONVERT(date,v.basis_date),GETDATE())>0
+     ORDER BY v.basis_date,v.bill_no
+     FOR JSON PATH, INCLUDE_NULL_VALUES
+    ),'[]')) AS overdue_invoices
    FROM dbo.t_Organization o
    LEFT JOIN @exp x ON x.customer_id=o.FItemID
    WHERE o.FItemID IN (${deliveryCreditCustomers})
@@ -309,7 +317,7 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 		const { observedAt, payload } = parsed;
 		const formula = (() => {
 			if (isOrgPolicy)
-				return { ok: true as const, controlRange: 1, plan: ORG_CREDIT_PLAN, reason: null };
+				return { ok: true as const, controlRange: 3, plan: ORG_CREDIT_PLAN, reason: null };
 			const option = payload.options[0];
 			if (
 				payload.options.length !== 1 ||

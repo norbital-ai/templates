@@ -43,73 +43,98 @@ export function populateExposureSql(
 	customerSourceSql: string,
 	options?: { readonly paramDecl?: string; readonly paramPass?: string }
 ): string {
-	const fullQuery = `SELECT c.FItemID AS customer_id,
+	const fullQuery = `CREATE TABLE #cust (FItemID int PRIMARY KEY);
+INSERT INTO #cust SELECT DISTINCT FItemID FROM (${customerSourceSql}) src WHERE FItemID IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM #cust) RETURN;
+SELECT c.FItemID AS customer_id,
  CONVERT(numeric(28,4), COALESCE(inv.invoiced,0) + COALESCE(adj.invoiced,0) + COALESCE(beg.invoiced,0) + COALESCE(oth.invoiced,0) + COALESCE(oth_adj.invoiced,0)) AS invoices_audited,
  CONVERT(numeric(28,4), COALESCE(inv.paid,0) + COALESCE(oth.paid,0)) AS invoices_paid,
  CONVERT(numeric(28,4), COALESCE(rc.refunds,0) + COALESCE(rc_adj.refunds,0)) AS refunds_unsettled,
  CONVERT(numeric(28,4), COALESCE(rc.receipts,0) + COALESCE(rc_adj.receipts,0)) AS receipts_unsettled,
- CONVERT(numeric(28,4), COALESCE(rc.advances,0) + COALESCE(rc_adj.advances,0) + COALESCE(beg_adv.advances,0)) AS advances_unsettled,
+ CONVERT(numeric(28,4), COALESCE(rc.advances,0) + COALESCE(rc_adj.advances,0) + COALESCE(beg.advances,0)) AS advances_unsettled,
  CONVERT(numeric(28,4), COALESCE(d.issued,0)) AS stock_out_audited,
  CONVERT(numeric(28,4), COALESCE(d.hooked,0)) AS stock_out_hooked
-FROM (${customerSourceSql}) c
-OUTER APPLY (
- SELECT COALESCE(SUM(CASE WHEN s.FTranType IN (80,602) THEN e.FStdAmountIncludeTax ELSE e.FStdAmount END),0) AS invoiced,
+FROM #cust c
+LEFT JOIN (
+ SELECT s.FCustID AS customer_id,
+  COALESCE(SUM(CASE WHEN s.FTranType IN (80,602) THEN e.FStdAmountIncludeTax ELSE e.FStdAmount END),0) AS invoiced,
   COALESCE(SUM(CASE WHEN s.FSaleStyle=100 THEN 0 ELSE e.FCheckAmount END),0) AS paid
- FROM dbo.ICSale s JOIN dbo.ICSaleEntry e ON e.FInterID=s.FInterID
- WHERE ISNULL(s.FCheckerID,0)>0 AND s.FTranType IN (80,86,602,601) AND s.FCancellation=0 AND s.FCustID=c.FItemID
-) inv
-OUTER APPLY (
- SELECT COALESCE(SUM(s.FAdjustAmount),0) AS invoiced
  FROM dbo.ICSale s
+ JOIN #cust cc ON cc.FItemID=s.FCustID
+ JOIN dbo.ICSaleEntry e ON e.FInterID=s.FInterID
  WHERE ISNULL(s.FCheckerID,0)>0 AND s.FTranType IN (80,86,602,601) AND s.FCancellation=0
-  AND s.FAdjustAmount<>0 AND s.FCustID=c.FItemID
-) adj
-OUTER APPLY (
- SELECT COALESCE(SUM(e.FRemainAmount),0) AS invoiced
- FROM dbo.t_Rp_BegData b JOIN dbo.t_Rp_BegDataEntry e ON e.FInterID=b.FInterID
- WHERE b.FClassTypeID IN (1000500,1000501,1000520) AND b.FComID=c.FItemID
-) beg
-OUTER APPLY (
- SELECT COALESCE(SUM(e.FAmount),0) AS invoiced, COALESCE(SUM(e.FCheckAmount),0) AS paid
- FROM dbo.t_RP_ARPBill b JOIN dbo.t_RP_ARPBillEntry e ON e.FBillID=b.FBillID
- WHERE ISNULL(b.FChecker,0)>0 AND b.FClassTypeID=1000021 AND b.FCustomer=c.FItemID
-) oth
-OUTER APPLY (
- SELECT COALESCE(SUM(b.FAdjustAmount),0) AS invoiced
+ GROUP BY s.FCustID
+) inv ON inv.customer_id=c.FItemID
+LEFT JOIN (
+ SELECT s.FCustID AS customer_id, COALESCE(SUM(s.FAdjustAmount),0) AS invoiced
+ FROM dbo.ICSale s
+ JOIN #cust cc ON cc.FItemID=s.FCustID
+ WHERE ISNULL(s.FCheckerID,0)>0 AND s.FTranType IN (80,86,602,601) AND s.FCancellation=0 AND s.FAdjustAmount<>0
+ GROUP BY s.FCustID
+) adj ON adj.customer_id=c.FItemID
+LEFT JOIN (
+ SELECT b.FComID AS customer_id,
+  COALESCE(SUM(CASE WHEN b.FClassTypeID IN (1000500,1000501,1000520) THEN e.FRemainAmount ELSE 0 END),0) AS invoiced,
+  COALESCE(SUM(CASE WHEN b.FClassTypeID=1000510 THEN e.FRemainAmount ELSE 0 END),0) AS advances
+ FROM dbo.t_Rp_BegData b
+ JOIN #cust cc ON cc.FItemID=b.FComID
+ JOIN dbo.t_Rp_BegDataEntry e ON e.FInterID=b.FInterID
+ WHERE b.FClassTypeID IN (1000500,1000501,1000520,1000510)
+ GROUP BY b.FComID
+) beg ON beg.customer_id=c.FItemID
+LEFT JOIN (
+ SELECT b.FCustomer AS customer_id, COALESCE(SUM(e.FAmount),0) AS invoiced, COALESCE(SUM(e.FCheckAmount),0) AS paid
  FROM dbo.t_RP_ARPBill b
- WHERE ISNULL(b.FChecker,0)>0 AND b.FClassTypeID=1000021 AND b.FCustomer=c.FItemID
-) oth_adj
-OUTER APPLY (
- SELECT
+ JOIN #cust cc ON cc.FItemID=b.FCustomer
+ JOIN dbo.t_RP_ARPBillEntry e ON e.FBillID=b.FBillID
+ WHERE ISNULL(b.FChecker,0)>0 AND b.FClassTypeID=1000021
+ GROUP BY b.FCustomer
+) oth ON oth.customer_id=c.FItemID
+LEFT JOIN (
+ SELECT b.FCustomer AS customer_id, COALESCE(SUM(b.FAdjustAmount),0) AS invoiced
+ FROM dbo.t_RP_ARPBill b
+ JOIN #cust cc ON cc.FItemID=b.FCustomer
+ WHERE ISNULL(b.FChecker,0)>0 AND b.FClassTypeID=1000021 AND b.FAdjustAmount<>0
+ GROUP BY b.FCustomer
+) oth_adj ON oth_adj.customer_id=c.FItemID
+LEFT JOIN (
+ SELECT b.FCustomer AS customer_id,
   COALESCE(SUM(CASE WHEN b.FClassTypeID=1000015 THEN e.FSettleAmount+e.FDiscount-(-e.FCheckAmount) ELSE 0 END),0) AS refunds,
   COALESCE(SUM(CASE WHEN b.FClassTypeID=1000005 THEN e.FSettleAmount+e.FDiscount-e.FCheckAmount ELSE 0 END),0) AS receipts,
   COALESCE(SUM(CASE WHEN b.FClassTypeID=1000014 THEN e.FSettleAmount+e.FDiscount-e.FCheckAmount ELSE 0 END),0) AS advances
- FROM dbo.t_RP_NewReceiveBill b JOIN dbo.t_rp_ARBillOfSH e ON e.FBillID=b.FBillID
+ FROM dbo.t_RP_NewReceiveBill b
+ JOIN #cust cc ON cc.FItemID=b.FCustomer
+ JOIN dbo.t_rp_ARBillOfSH e ON e.FBillID=b.FBillID
  WHERE ISNULL(b.FChecker,0)>0 AND (b.FRP_CN=2 OR b.FConfirm=1)
-  AND b.FClassTypeID IN (1000005,1000014,1000015) AND b.FCustomer=c.FItemID
-) rc
-OUTER APPLY (
- SELECT
+  AND b.FClassTypeID IN (1000005,1000014,1000015)
+ GROUP BY b.FCustomer
+) rc ON rc.customer_id=c.FItemID
+LEFT JOIN (
+ SELECT b.FCustomer AS customer_id,
   COALESCE(SUM(CASE WHEN b.FClassTypeID=1000015 THEN -b.FAdjustAmount ELSE 0 END),0) AS refunds,
   COALESCE(SUM(CASE WHEN b.FClassTypeID=1000005 THEN b.FAdjustAmount ELSE 0 END),0) AS receipts,
   COALESCE(SUM(CASE WHEN b.FClassTypeID=1000014 THEN b.FAdjustAmount ELSE 0 END),0) AS advances
  FROM dbo.t_RP_NewReceiveBill b
+ JOIN #cust cc ON cc.FItemID=b.FCustomer
  WHERE ISNULL(b.FChecker,0)>0 AND (b.FRP_CN=2 OR b.FConfirm=1)
-  AND b.FClassTypeID IN (1000005,1000014,1000015) AND b.FCustomer=c.FItemID
-) rc_adj
-OUTER APPLY (
- SELECT COALESCE(SUM(e.FRemainAmount),0) AS advances
- FROM dbo.t_Rp_BegData b JOIN dbo.t_Rp_BegDataEntry e ON e.FInterID=b.FInterID
- WHERE b.FClassTypeID=1000510 AND b.FComID=c.FItemID
-) beg_adv
-OUTER APPLY (
- SELECT COALESCE(SUM(e.FConsignAmount),0) AS issued,
+  AND b.FClassTypeID IN (1000005,1000014,1000015) AND b.FAdjustAmount<>0
+ GROUP BY b.FCustomer
+) rc_adj ON rc_adj.customer_id=c.FItemID
+LEFT JOIN (
+ SELECT b.FSupplyID AS customer_id,
+  COALESCE(SUM(e.FConsignAmount),0) AS issued,
   COALESCE(SUM(CASE WHEN e.FQty=0 THEN 0 ELSE CONVERT(numeric(18,2), ISNULL(e.FAllHookQty,0) / e.FQty * e.FConsignAmount) END),0) AS hooked
- FROM dbo.ICStockBill b JOIN dbo.ICStockBillEntry e ON e.FInterID=b.FInterID
- WHERE b.FTranType=21 AND b.FStatus>0 AND b.FCancellation=0 AND b.FSupplyID=c.FItemID
-) d`;
+ FROM dbo.ICStockBill b
+ JOIN #cust cc ON cc.FItemID=b.FSupplyID
+ JOIN dbo.ICStockBillEntry e ON e.FInterID=b.FInterID
+ WHERE b.FTranType=21 AND b.FStatus>0 AND b.FCancellation=0
+ GROUP BY b.FSupplyID
+) d ON d.customer_id=c.FItemID`;
 
-	const minimalQuery = `SELECT c.FItemID AS customer_id,
+	const minimalQuery = `CREATE TABLE #cust (FItemID int PRIMARY KEY);
+INSERT INTO #cust SELECT DISTINCT FItemID FROM (${customerSourceSql}) src WHERE FItemID IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM #cust) RETURN;
+SELECT c.FItemID AS customer_id,
  CONVERT(numeric(28,4), COALESCE(i.invoiced,0)) AS invoices_audited,
  CONVERT(numeric(28,4), COALESCE(i.paid,0)) AS invoices_paid,
  CONVERT(numeric(28,4), COALESCE(r.refunds,0)) AS refunds_unsettled,
@@ -117,21 +142,38 @@ OUTER APPLY (
  CONVERT(numeric(28,4), COALESCE(r.advances,0)) AS advances_unsettled,
  CONVERT(numeric(28,4), COALESCE(d.issued,0)) AS stock_out_audited,
  CONVERT(numeric(28,4), COALESCE(d.hooked,0)) AS stock_out_hooked
-FROM (${customerSourceSql}) c
-OUTER APPLY(SELECT COALESCE(SUM(a.FAmount),0) AS invoiced,
- COALESCE(SUM(a.FAmount-a.FRemainAmount),0) AS paid
- FROM dbo.t_RP_Contact a JOIN dbo.ICSale s ON s.FInterID=a.FInvoiceID
-  AND s.FStatus<>0 AND s.FCancellation=0
- WHERE a.FRP=1 AND a.FType=3 AND a.FCustomer=c.FItemID) i
-OUTER APPLY(SELECT COALESCE(-SUM(CASE WHEN a.FPre=-1 THEN a.FRemainAmount ELSE 0 END),0) AS refunds,
- COALESCE(SUM(CASE WHEN a.FPre=0 THEN a.FRemainAmount ELSE 0 END),0) AS receipts,
- COALESCE(SUM(CASE WHEN a.FPre=1 THEN a.FRemainAmount ELSE 0 END),0) AS advances
- FROM dbo.t_RP_Contact a JOIN dbo.t_RP_NewReceiveBill b ON b.FBillID=a.FBillID AND b.FStatus<>0
- WHERE a.FRP=1 AND a.FType=5 AND a.FCustomer=c.FItemID) r
-OUTER APPLY(SELECT COALESCE(SUM(e.FConsignAmount),0) AS issued,
- COALESCE(SUM(CASE WHEN b.FHookStatus=2 THEN e.FConsignAmount ELSE 0 END),0) AS hooked
- FROM dbo.ICStockBill b JOIN dbo.ICStockBillEntry e ON e.FInterID=b.FInterID
- WHERE b.FTranType=21 AND b.FStatus<>0 AND b.FCancellation=0 AND b.FSupplyID=c.FItemID) d`;
+FROM #cust c
+LEFT JOIN (
+ SELECT a.FCustomer AS customer_id,
+  COALESCE(SUM(a.FAmount),0) AS invoiced,
+  COALESCE(SUM(a.FAmount-a.FRemainAmount),0) AS paid
+ FROM dbo.t_RP_Contact a
+ JOIN #cust cc ON cc.FItemID=a.FCustomer
+ JOIN dbo.ICSale s ON s.FInterID=a.FInvoiceID AND s.FStatus<>0 AND s.FCancellation=0
+ WHERE a.FRP=1 AND a.FType=3
+ GROUP BY a.FCustomer
+) i ON i.customer_id=c.FItemID
+LEFT JOIN (
+ SELECT a.FCustomer AS customer_id,
+  COALESCE(-SUM(CASE WHEN a.FPre=-1 THEN a.FRemainAmount ELSE 0 END),0) AS refunds,
+  COALESCE(SUM(CASE WHEN a.FPre=0 THEN a.FRemainAmount ELSE 0 END),0) AS receipts,
+  COALESCE(SUM(CASE WHEN a.FPre=1 THEN a.FRemainAmount ELSE 0 END),0) AS advances
+ FROM dbo.t_RP_Contact a
+ JOIN #cust cc ON cc.FItemID=a.FCustomer
+ JOIN dbo.t_RP_NewReceiveBill b ON b.FBillID=a.FBillID AND b.FStatus<>0
+ WHERE a.FRP=1 AND a.FType=5
+ GROUP BY a.FCustomer
+) r ON r.customer_id=c.FItemID
+LEFT JOIN (
+ SELECT b.FSupplyID AS customer_id,
+  COALESCE(SUM(e.FConsignAmount),0) AS issued,
+  COALESCE(SUM(CASE WHEN b.FHookStatus=2 THEN e.FConsignAmount ELSE 0 END),0) AS hooked
+ FROM dbo.ICStockBill b
+ JOIN #cust cc ON cc.FItemID=b.FSupplyID
+ JOIN dbo.ICStockBillEntry e ON e.FInterID=b.FInterID
+ WHERE b.FTranType=21 AND b.FStatus<>0 AND b.FCancellation=0
+ GROUP BY b.FSupplyID
+) d ON d.customer_id=c.FItemID`;
 
 	const execArgs = options?.paramDecl
 		? `, N'${options.paramDecl}', ${options.paramPass ?? ''}`

@@ -411,6 +411,30 @@ it.live(
 			expect(sameDecimal(good.credit_used, '130000')).toBe(true);
 			expect(good.credit_hold).toBe(true);
 
+			// Within limit but past-due open AR invoice still flags credit_hold under kis-org-credit-v1
+			state.observed = '2026-11-17T03:05:00.000Z';
+			state.rows = [
+				{
+					customer_id: '101',
+					currency: 'CNY',
+					credit_limit: '100000.00',
+					credit_days: 0,
+					invoices_audited: '40000.00',
+					invoices_paid: '0',
+					refunds_unsettled: '0',
+					receipts_unsettled: '0',
+					advances_unsettled: '0',
+					stock_out_audited: '0',
+					stock_out_hooked: '0',
+					oldest_days: 5,
+					invalid_terms: 0
+				}
+			];
+			yield* t.pull('credit_snapshots');
+			const overdue = firstRow((yield* read()).credit_snapshots.rows);
+			expect(sameDecimal(overdue.credit_used, '40000')).toBe(true);
+			expect(overdue.credit_hold).toBe(true);
+
 			// Non-numeric FCreditLimit fails loudly instead of silently dropping the customer
 			state.rows = [
 				{
@@ -427,6 +451,6 @@ it.live(
 				}
 			];
 			expect(Exit.isFailure(yield* Effect.exit(t.pull('credit_snapshots')))).toBe(true);
-			expect(firstRow((yield* read()).credit_snapshots.rows)).toEqual(good);
+			expect(firstRow((yield* read()).credit_snapshots.rows)).toEqual(overdue);
 		})
 );

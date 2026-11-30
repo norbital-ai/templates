@@ -187,9 +187,10 @@ SELECT @fingerprint AS fingerprint,
  CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at; /* kingdee-credit-release */`;
 
 // Snapshot of KIS customer-master credit (t_Organization.FIsCreditMgr / FCreditLimit), unaudited blue DOs
-// for credit-managed customers, their exposure (including watched DOs for post-audit bypass checks), and watched DOs.
+// for credit-managed customers, their exposure + overdue AR (including watched DOs for post-audit bypass checks), and watched DOs.
 const orgCreditReleaseSnapshot = `${requireReadAccount}
 ${populateExposureSql(orgReleaseCustomers, { paramDecl: '@ids xml,@last_fid varchar(20)', paramPass: '@ids=@ids,@last_fid=@last_fid' })}
+${populateOverdueItemsSql(orgReleaseCustomers, { paramDecl: '@ids xml,@last_fid varchar(20)', paramPass: '@ids=@ids,@last_fid=@last_fid' })}
 DECLARE @data nvarchar(max) = (
  SELECT
   CONVERT(varchar(10),GETDATE(),23) AS today,
@@ -226,8 +227,17 @@ DECLARE @data nvarchar(max) = (
     CONVERT(varchar(100),ISNULL(x.advances_unsettled,0)) AS advances_unsettled,
     CONVERT(varchar(100),ISNULL(x.stock_out_audited,0)) AS stock_out_audited,
     CONVERT(varchar(100),ISNULL(x.stock_out_hooked,0)) AS stock_out_hooked,
-    0 AS invalid_terms,
-    JSON_QUERY('[]') AS overdue_invoices
+    COALESCE((SELECT SUM(CASE WHEN v.invalid_term=1 THEN 1 ELSE 0 END) FROM @ovItems v WHERE v.customer_id=o.FItemID),0) AS invalid_terms,
+    JSON_QUERY(COALESCE((
+     SELECT TOP (100) v.bill_no,
+      v.basis_date,
+      CONVERT(varchar(100),v.amount) AS amount
+     FROM @ovItems v
+     WHERE v.customer_id=o.FItemID AND v.basis_date IS NOT NULL
+      AND DATEDIFF(day,CONVERT(date,v.basis_date),GETDATE())>0
+     ORDER BY v.basis_date,v.bill_no
+     FOR JSON PATH, INCLUDE_NULL_VALUES
+    ),'[]')) AS overdue_invoices
    FROM dbo.t_Organization o
    LEFT JOIN @exp x ON x.customer_id=o.FItemID
    WHERE o.FIsCreditMgr<>0 AND o.FDeleted=0
@@ -963,7 +973,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			return {
 				ok: true as const,
 				today: page.today,
-				controlRange: 1,
+				controlRange: 3,
 				plan: ORG_CREDIT_PLAN
 			};
 		const option = page.options[0];
@@ -1364,12 +1374,14 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 							};
 						} else if (customer?.usable) {
 							const used = computeCreditExposure(ORG_CREDIT_PLAN, customer.row, null);
-							const usedBd = BigDecimal.fromStringUnsafe(used);
-							const limitBd = BigDecimal.fromStringUnsafe(customer.row.credit_limit);
-							const overLimit = BigDecimal.isGreaterThan(usedBd, limitBd);
-							const overLimitAmount = overLimit
-								? fixedDecimal(BigDecimal.subtract(usedBd, limitBd), 2)
-								: null;
+							const verdict = evaluateCreditBlock({
+								controlRange: 3,
+								limit: customer.row.credit_limit,
+								used,
+								creditDays: customer.row.credit_days,
+								overdueInvoices: customer.row.overdue_invoices,
+								today: detection.ok ? detection.today : ''
+							});
 							observation = {
 								kind: 'audited',
 								oper_date: bill.oper_date,
@@ -1377,10 +1389,13 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 								release: null,
 								org_audit: {
 									fid,
-									over_limit: overLimit,
+									over_limit: verdict.blocked,
 									credit_limit: customer.row.credit_limit,
 									credit_used: used,
-									over_limit_amount: overLimitAmount
+									over_limit_amount: verdict.blocked ? verdict.over_limit : null,
+									overdue_days: verdict.blocked ? verdict.overdue_days : null,
+									oldest_overdue_bill: verdict.blocked ? verdict.oldest_overdue_bill : null,
+									block_reasons: verdict.blocked ? verdict.reasons : []
 								}
 							};
 						} else {
@@ -1688,7 +1703,9 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 									credit_limit: orgAudit.credit_limit ?? null,
 									credit_used: orgAudit.credit_used ?? null,
 									over_limit: orgAudit.over_limit_amount ?? null,
-									block_reasons: ['over_limit'] as const
+									overdue_days: orgAudit.overdue_days ?? null,
+									oldest_overdue_bill: orgAudit.oldest_overdue_bill ?? null,
+									block_reasons: orgAudit.block_reasons ?? (['over_limit'] as const)
 								}
 							: {}),
 						source_oper_date: billMeta.oper_date,

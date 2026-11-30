@@ -350,6 +350,9 @@ export type BillCreditObservation<O = string, D = string> =
 				readonly credit_limit?: string | null;
 				readonly credit_used?: string | null;
 				readonly over_limit_amount?: string | null;
+				readonly overdue_days?: number | null;
+				readonly oldest_overdue_bill?: string | null;
+				readonly block_reasons?: readonly CreditBlockReason[];
 			} | null;
 	  }
 	| {

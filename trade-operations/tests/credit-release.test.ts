@@ -1429,6 +1429,51 @@ it.live(
 			yield* s.t.pull('credit_releases');
 			const finalRows = (yield* s.read()).credit_releases.rows;
 			expect(finalRows.find((r) => r.bill_number === 'XOUT-ORG-CLR')?.status).toBe('cleared');
+			// Unlinked unaudited DO within credit limit is still blocked when customer has an overdue AR invoice
+			s.state.observed = '2026-10-15T04:15:00.000Z';
+			s.state.customers = [
+				{
+					...firstRow(s.state.customers),
+					invoices_audited: '1000.00',
+					invoices_paid: '0',
+					stock_out_audited: '0',
+					overdue_invoices: [{ bill_no: 'INV-OVERDUE-1', basis_date: '2026-10-05', amount: '1000.00' }]
+				}
+			];
+			s.state.bills = [
+				...s.state.bills,
+				{
+					fid: '81006',
+					status: 0,
+					cancelled: false,
+					bill_no: 'XOUT-ORG-OVD',
+					bill_on: '2026-10-15',
+					customer_id: '101',
+					oper_date: '0x0000000000000016',
+					lines: [
+						{
+							entry_id: 1,
+							item_id: '301',
+							quantity: '1',
+							amount: '100.00',
+							source_type: null,
+							source_fid: null,
+							settle_name: null
+						}
+					]
+				}
+			];
+			yield* s.t.pull('credit_releases');
+			const overdueRow = (yield* s.read()).credit_releases.rows.find(
+				(r) => r.bill_number === 'XOUT-ORG-OVD'
+			);
+			expect(overdueRow).toMatchObject({
+				status: 'blocked',
+				block_reasons: ['overdue'],
+				overdue_days: 10,
+				oldest_overdue_bill: 'INV-OVERDUE-1',
+				order: null
+			});
 			expect(yield* s.syncHealth()).toMatchObject({ state: 'ready' });
 		})
 );

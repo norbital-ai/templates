@@ -61,22 +61,29 @@ SELECT @fingerprint AS fingerprint,
  CASE WHEN DATALENGTH(@data)<=1000000 AND @fingerprint<>@prior THEN @data END AS entries,
  CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at;`;
 
-// KIS customer-master credit (t_Organization.FIsCreditMgr + FCreditLimit) with AR + unhooked sales-out exposure.
+// KIS customer-master credit (t_Organization.FIsCreditMgr + FCreditLimit) with AR + unhooked sales-out exposure + overdue AR.
+const orgCreditCustomers =
+	"SELECT DISTINCT FItemID FROM dbo.t_Organization WHERE FIsCreditMgr<>0 AND FDeleted=0 AND LTRIM(RTRIM(ISNULL(FCreditLimit,'')))<>''";
 const orgCreditSnapshot = `${requireReadAccount}
-${populateExposureSql("SELECT DISTINCT FItemID FROM dbo.t_Organization WHERE FIsCreditMgr<>0 AND FDeleted=0 AND LTRIM(RTRIM(ISNULL(FCreditLimit,'')))<>''")}
+${populateExposureSql(orgCreditCustomers)}
+${populateOverdueSummarySql(orgCreditCustomers)}
 DECLARE @data nvarchar(max) = (/* kingdee-org-credit */
  SELECT JSON_QUERY(COALESCE((SELECT TOP (2001) CONVERT(varchar(20),o.FItemID) AS customer_id,
   'CNY' AS currency,
   REPLACE(LTRIM(RTRIM(o.FCreditLimit)),',','') AS credit_limit,
+  0 AS credit_days,
   CONVERT(varchar(100),ISNULL(x.invoices_audited,0)) AS invoices_audited,
   CONVERT(varchar(100),ISNULL(x.invoices_paid,0)) AS invoices_paid,
   CONVERT(varchar(100),ISNULL(x.refunds_unsettled,0)) AS refunds_unsettled,
   CONVERT(varchar(100),ISNULL(x.receipts_unsettled,0)) AS receipts_unsettled,
   CONVERT(varchar(100),ISNULL(x.advances_unsettled,0)) AS advances_unsettled,
   CONVERT(varchar(100),ISNULL(x.stock_out_audited,0)) AS stock_out_audited,
-  CONVERT(varchar(100),ISNULL(x.stock_out_hooked,0)) AS stock_out_hooked
+  CONVERT(varchar(100),ISNULL(x.stock_out_hooked,0)) AS stock_out_hooked,
+  v.oldest_days,
+  ISNULL(v.invalid_terms,0) AS invalid_terms
  FROM dbo.t_Organization o
  LEFT JOIN @exp x ON x.customer_id=o.FItemID
+ LEFT JOIN @ovSummary v ON v.customer_id=o.FItemID
  WHERE o.FIsCreditMgr<>0 AND o.FDeleted=0
   AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>''
  ORDER BY o.FItemID FOR JSON PATH, INCLUDE_NULL_VALUES),'[]')) AS customers
@@ -203,13 +210,16 @@ const orgPayload = Schema.fromJsonString(
 				customer_id: Schema.String.check(Schema.isPattern(/^[1-9]\d*$/)),
 				currency: Schema.Literal('CNY'),
 				credit_limit: precise,
+				credit_days: Schema.optionalKey(integer),
 				invoices_audited: precise,
 				invoices_paid: precise,
 				refunds_unsettled: precise,
 				receipts_unsettled: precise,
 				advances_unsettled: precise,
 				stock_out_audited: precise,
-				stock_out_hooked: precise
+				stock_out_hooked: precise,
+				oldest_days: Schema.optionalKey(Schema.NullOr(integer)),
+				invalid_terms: Schema.optionalKey(integer)
 			})
 		)
 	})
@@ -231,8 +241,17 @@ const observeOrg = Effect.fnUntraced(function* (ctx: DatabaseContext, account: s
 		const seen = new Set<string>();
 		return page.customers.map((row) => {
 			const limit = BigDecimal.fromStringUnsafe(row.credit_limit);
-			if (seen.has(row.customer_id) || BigDecimal.isNegative(limit))
-				throw invalid('t_Organization', 'Credit requires a unique nonnegative CNY limit');
+			const creditDays = row.credit_days ?? 0;
+			if (
+				seen.has(row.customer_id) ||
+				BigDecimal.isNegative(limit) ||
+				creditDays < 0 ||
+				(row.invalid_terms ?? 0) !== 0
+			)
+				throw invalid(
+					't_Organization',
+					'Credit requires a unique nonnegative CNY limit and valid invoice dates'
+				);
 			seen.add(row.customer_id);
 			const usedText = computeCreditExposure(ORG_CREDIT_PLAN, row, null);
 			const used = BigDecimal.fromStringUnsafe(usedText);
@@ -241,7 +260,9 @@ const observeOrg = Effect.fnUntraced(function* (ctx: DatabaseContext, account: s
 				currency: row.currency,
 				credit_limit: row.credit_limit,
 				credit_used: usedText,
-				credit_hold: BigDecimal.isGreaterThan(used, limit)
+				credit_hold:
+					BigDecimal.isGreaterThan(used, limit) ||
+					(row.oldest_days != null && row.oldest_days > creditDays)
 			};
 		});
 	});

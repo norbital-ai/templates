@@ -106,10 +106,11 @@ draft --(Sync to Kingdee, once)--> confirmed --(saved change: follows to Kingdee
   `orderCreditAssessment` (`src/lib/credit-release.ts`) against the customer's latest snapshot to surface
   early-warning banners when the customer is on credit hold, already over limit, or when a same-currency
   draft order's total would push exposure over limit.
-- `credit_releases` tracks unaudited blue Kingdee deliveries blocked by credit control under both
-  `kis-sales-out-v1` (evaluating exposure including `当前单据金额` / `当前单据金额合计` plus overdue-day rules)
-  and `kis-org-credit-v1` (evaluating `ORG_CREDIT_PLAN` including `当前单据金额` against
-  `t_Organization.FCreditLimit`). Its `kingdee` sync owns `source_status` (`blocked`, `released`,
+- `credit_releases` tracks unaudited blue Kingdee deliveries (both SO-linked and unlinked) blocked by
+  credit control under both `kis-sales-out-v1` (evaluating exposure including `当前单据金额` /
+  `当前单据金额合计` plus overdue-day rules) and `kis-org-credit-v1` (evaluating `ORG_CREDIT_PLAN`
+  including `当前单据金额` against `t_Organization.FCreditLimit` plus overdue AR invoices from
+  `v_IC_CreditPlan_AR` / `ICSale`). Its `kingdee` sync owns `source_status` (`blocked`, `released`,
   `cleared`, `superseded`, `withdrawn`, `bypassed`) and `temp_bump_status` (`none`, `active`, `restored`).
   Under `kis-sales-out-v1`, it confirms password releases from `t_Log` (`XS100016`, incremental `FLogID` seek);
   when opt-in `directWriteCreditLimit` is enabled, approved `permanent` releases update `dbo.ICCreditObject`
@@ -117,10 +118,10 @@ draft --(Sync to Kingdee, once)--> confirmed --(saved change: follows to Kingdee
   `dbo.ICCreditObject` (`FAmount` / `FCreditDays`) so Kingdee allows DO audit, keeping `temp_bump_status=active`
   while unaudited, and automatically deducting the bump back to the customer's baseline once the DO is audited
   (preserving any concurrent permanent limit raise). Under `kis-org-credit-v1`, post-audit reconciliation
-  (`org_audit` in `reconcileCreditRelease`) checks exposure against `FCreditLimit` after audit, closing
-  matching approved audits as `released`, unapproved over-limit audits as `bypassed` (or opening a new bypass
-  record for newly audited over-limit DOs with `released_by: 'kingdee-audit'` and
-  `release_log_key: 'org:<fid>:<oper_date>'`), and within-limit audits as `cleared`. Members own only the
+  (`org_audit` in `reconcileCreditRelease`) checks exposure and overdue AR against `FCreditLimit` after audit, closing
+  matching approved audits as `released`, unapproved over-limit or overdue audits as `bypassed` (or opening a new bypass
+  record for newly audited blocked DOs with `released_by: 'kingdee-audit'` and
+  `release_log_key: 'org:<fid>:<oper_date>'`), and within-limit/non-overdue audits as `cleared`. Members own only the
   local approval columns (`approval_status`, `route`, `proposed_limit`, `reason`), gated by formal two-step
   approval (`commercial_managers` ↔ `finance`) and bound to the DO's SHA-256 `content_hash`. Logistics reads
   it through the price-free `logistics` output.
