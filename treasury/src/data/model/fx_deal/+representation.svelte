@@ -232,13 +232,17 @@
 	{#if record?.status === 'proposal'}<Button
 			variant="outline"
 			disabled={act.pending}
-			onclick={() => move('draft')}>{t('fx.traded')}</Button
-		>{/if}
+			onclick={() => move('draft')}
+		>
+			{t('fx.traded')}
+		</Button>{/if}
 	{#if record?.status === 'draft'}<Button
 			variant="outline"
 			disabled={act.pending}
-			onclick={() => move('live')}>{t('fx.confirm')}</Button
-		>{/if}
+			onclick={() => move('live')}
+		>
+			{t('fx.confirm')}
+		</Button>{/if}
 {/snippet}
 
 {#snippet today()}
@@ -307,13 +311,13 @@
 
 {#snippet played()}
 	<Stack gap="sm">
-		<label class="grid gap-1 text-meta"
-			>{t('fx.rates_to_try')}<input
+		<label class="grid gap-1 text-meta">
+			{t('fx.rates_to_try')}<input
 				class="rounded-md border border-input bg-background px-2 py-1 text-sm"
 				bind:value={extra}
 				placeholder="1.3500, 1.2500"
-			/></label
-		>
+			/>
+		</label>
 		<Table
 			{ctx}
 			of={table}
@@ -362,18 +366,18 @@
 			{/each}
 			{#if likely.view !== null && likely.view[0] !== undefined}
 				{@const o = likely.view[0]}
-				<Alert.Root variant={o.typical < 0 ? 'warning' : 'default'}
-					><Alert.Description
-						>{t(
+				<Alert.Root variant={o.typical < 0 ? 'warning' : 'default'}>
+					<Alert.Description>
+						{t(
 							o.typical > 0 && o.p_pays < 0.5
 								? 'fx.view.fits'
 								: o.typical < 0
 									? 'fx.view.against'
 									: 'fx.view.mixed',
 							{ typical: num(o.typical), pays: pct(o.p_pays) }
-						)}</Alert.Description
-					></Alert.Root
-				>
+						)}
+					</Alert.Description>
+				</Alert.Root>
 			{/if}
 		{/if}
 	</Stack>

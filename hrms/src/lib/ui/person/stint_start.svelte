@@ -280,9 +280,9 @@
 			</Stack>
 		{/if}
 		<Stack gap="xs">
-			<Label for="stint-entity"
-				>{from === null ? t('person.company') : t('contract.target_entity')}</Label
-			>
+			<Label for="stint-entity">
+				{from === null ? t('person.company') : t('contract.target_entity')}
+			</Label>
 			<Combobox
 				id="stint-entity"
 				options={read.companies.map((row) => ({ value: row.id, label: row.name }))}

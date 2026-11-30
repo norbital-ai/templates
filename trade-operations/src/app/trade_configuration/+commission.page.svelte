@@ -23,9 +23,9 @@
 {#snippet freight()}
 	{#if rules}
 		<Inline gap="sm" align="center">
-			<Label for="commission-freight"
-				>{ctx.t('models.commercial_settings.fields.freight_treatment')}</Label
-			>
+			<Label for="commission-freight">
+				{ctx.t('models.commercial_settings.fields.freight_treatment')}
+			</Label>
 			<Combobox
 				id="commission-freight"
 				options={(['deduct', 'include'] as const).map((value) => ({

@@ -376,9 +376,9 @@
 				</Grid>
 				{#if chosen?.error || pool.error || refusedMessage}
 					<Alert.Root variant="destructive">
-						<Alert.Title
-							>{refusedMessage ?? chosen?.error?.message ?? pool.error?.message}</Alert.Title
-						>
+						<Alert.Title>
+							{refusedMessage ?? chosen?.error?.message ?? pool.error?.message}
+						</Alert.Title>
 					</Alert.Root>
 				{/if}
 				{#if shown && shown.some((d) => d.starts.length > 0)}

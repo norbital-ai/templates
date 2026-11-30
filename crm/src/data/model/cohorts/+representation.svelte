@@ -37,14 +37,14 @@
 
 {#snippet header()}
 	{#if record && record.status !== 'done'}
-		<Button onclick={() => start('launch_cohort')} disabled={act.pending}
-			>{t(record.status === 'draft' ? 'cohorts.launch' : 'cohorts.enrol_new')}</Button
-		>
+		<Button onclick={() => start('launch_cohort')} disabled={act.pending}>
+			{t(record.status === 'draft' ? 'cohorts.launch' : 'cohorts.enrol_new')}
+		</Button>
 	{/if}
 	{#if record?.apollo_sequence_id}
-		<Button variant="outline" onclick={() => start('sync_cohort')} disabled={act.pending}
-			>{t('cohorts.sync')}</Button
-		>
+		<Button variant="outline" onclick={() => start('sync_cohort')} disabled={act.pending}>
+			{t('cohorts.sync')}
+		</Button>
 	{/if}
 	{#if run}<RunStatus {ctx} {automation} {run} />{/if}
 {/snippet}

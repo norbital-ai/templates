@@ -185,9 +185,9 @@ accumulator's mark, keeps its row) -->
 					>
 						<Inline justify="between" align="center" gap="sm">
 							<h2 class="text-label">{ctx.t('component.dashboard.net_assets')}</h2>
-							<span class="text-meta"
-								>{format({ kind: 'date' }, latest.for_date, { locale: ctx.locale })}</span
-							>
+							<span class="text-meta">
+								{format({ kind: 'date' }, latest.for_date, { locale: ctx.locale })}
+							</span>
 						</Inline>
 						<Stack gap="xs">
 							<p class="text-metric wrap-anywhere">{money(latest.net_assets)}</p>

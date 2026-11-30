@@ -646,9 +646,9 @@
 					}}
 				/>
 			{:else}
-				<span class="text-xs font-medium text-muted-foreground"
-					>{ctx.t('models.orders.fields.trade')}</span
-				>
+				<span class="text-xs font-medium text-muted-foreground">
+					{ctx.t('models.orders.fields.trade')}
+				</span>
 				<span class="text-sm font-medium">{ctx.t(`component.order_${kind}`)}</span>
 			{/if}
 		</Stack>
@@ -660,13 +660,13 @@
 			{@const wideSub = name === 'other_terms' || (field !== undefined && name === 'shipment')}
 			<Stack gap="xs" class={wideSub ? 'col-span-full' : undefined} data-field={`trade-${name}`}>
 				{#if field}
-					<label for={id} class="text-xs font-medium text-muted-foreground"
-						>{translated(ctx, `models.orders.fields.${name}`)}</label
-					>
+					<label for={id} class="text-xs font-medium text-muted-foreground">
+						{translated(ctx, `models.orders.fields.${name}`)}
+					</label>
 				{:else}
-					<span class="text-xs font-medium text-muted-foreground"
-						>{translated(ctx, `models.orders.fields.${name}`)}</span
-					>
+					<span class="text-xs font-medium text-muted-foreground">
+						{translated(ctx, `models.orders.fields.${name}`)}
+					</span>
 				{/if}
 				{#if !field}<Show {ctx} kind={descriptor} {value} readonly />
 				{:else if name === 'shipment'}{@render shipment(form, field, value, change, id)}
@@ -864,15 +864,15 @@
 						{...props}
 						tabindex="0"
 						aria-label={`${ctx.t('component.sync_kingdee')}. ${blocked}`}
-						><Button disabled class="pointer-events-none">{ctx.t('component.sync_kingdee')}</Button
-						></span
 					>
+						<Button disabled class="pointer-events-none">{ctx.t('component.sync_kingdee')}</Button>
+					</span>
 				{/snippet}
 			</Tooltip>
 		{:else}
-			<Button disabled={save.pending || form.pending} onclick={syncOrder}
-				>{ctx.t('component.sync_kingdee')}</Button
-			>
+			<Button disabled={save.pending || form.pending} onclick={syncOrder}>
+				{ctx.t('component.sync_kingdee')}
+			</Button>
 		{/if}
 	{/if}
 {/snippet}
@@ -1101,9 +1101,9 @@
 	<Cluster gap="sm" class="max-w-full">
 		{#if kingdee}
 			<Tooltip text={kingdee.detail || kingdee.label}>
-				{#snippet trigger({ props })}<Badge {...props} tabindex={0} variant={kingdee.variant}
-						>{kingdee.label}</Badge
-					>{/snippet}
+				{#snippet trigger({ props })}<Badge {...props} tabindex={0} variant={kingdee.variant}>
+						{kingdee.label}
+					</Badge>{/snippet}
 			</Tooltip>
 		{/if}
 		{#if form}{@render syncButton(form)}{/if}

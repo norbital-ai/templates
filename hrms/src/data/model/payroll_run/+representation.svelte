@@ -59,9 +59,9 @@
 	);
 </script>
 
-{#snippet actions()}{#if record?.state === 'UNPAID'}<Button disabled={paying} onclick={markPaid}
-			>{ctx.t('app.payroll.mark_paid')}</Button
-		>{/if}{/snippet}
+{#snippet actions()}{#if record?.state === 'UNPAID'}<Button disabled={paying} onclick={markPaid}>
+			{ctx.t('app.payroll.mark_paid')}
+		</Button>{/if}{/snippet}
 <RecordShell
 	{ctx}
 	of="payroll_run"

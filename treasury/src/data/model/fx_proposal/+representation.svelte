@@ -230,17 +230,18 @@
 					<thead>
 						<tr>
 							<th></th>
-							{#each columns as c (c.id)}<th class="px-2 py-1 text-left text-label">{c.name}</th
-								>{/each}
+							{#each columns as c (c.id)}<th class="px-2 py-1 text-left text-label">
+									{c.name}
+								</th>{/each}
 						</tr>
 					</thead>
 					<tbody>
 						{#each LABELS as [key, label] (key)}
 							<tr class="border-t border-border">
 								<td class="px-2 py-1 text-meta">{label}</td>
-								{#each columns as c (c.id)}<td class="px-2 py-1 tabular-nums"
-										>{c.rows.get(key) ?? '—'}</td
-									>{/each}
+								{#each columns as c (c.id)}<td class="px-2 py-1 tabular-nums">
+										{c.rows.get(key) ?? '—'}
+									</td>{/each}
 							</tr>
 						{/each}
 					</tbody>

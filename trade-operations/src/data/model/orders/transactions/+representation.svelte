@@ -28,8 +28,8 @@
 {#snippet extras()}
 	{#if view.mode !== 'create'}
 		<Stack gap="md">
-			{#if view.record.items}<Bound size="viewport"
-					><Table
+			{#if view.record.items}<Bound size="viewport">
+					<Table
 						{ctx}
 						of={view.record.items}
 						columns={[
@@ -67,8 +67,8 @@
 								: [])
 						]}
 						toolbar={{ new: false, title: ctx.t('section.lines') }}
-					/></Bound
-				>{/if}
+					/>
+				</Bound>{/if}
 			{#if view.record.documents !== undefined}
 				<h3 class="text-sm font-medium">{ctx.t('component.transaction_documents')}</h3>
 				{#if view.record.documents?.length}
@@ -77,8 +77,10 @@
 								variant="outline"
 								href={document.url}
 								target="_blank"
-								rel="noopener noreferrer">{document.name}</Button
-							>{/each}
+								rel="noopener noreferrer"
+							>
+								{document.name}
+							</Button>{/each}
 					</Cluster>
 				{:else}<p class="text-sm text-muted-foreground">
 						{ctx.t('component.transaction_documents_pending')}

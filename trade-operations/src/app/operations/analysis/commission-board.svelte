@@ -82,9 +82,9 @@
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 </script>
 
-{#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline"
-		>{String(value ?? '—')}</Badge
-	>{/snippet}
+{#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline">
+		{String(value ?? '—')}
+	</Badge>{/snippet}
 {#snippet approveAction(row: (typeof people)[number])}
 	{#if ctx.catalog?.commission_statements?.create && ['unacknowledged', 'changed'].includes(row.state)}
 		<RowMenu
@@ -233,8 +233,9 @@
 			on_open_change={(open) => {
 				if (!open) selection = null;
 			}}
-			><Dialog.Content
-				><Dialog.Title>{ctx.t('component.monthly_commission_statement')}</Dialog.Title>
+		>
+			<Dialog.Content>
+				<Dialog.Title>{ctx.t('component.monthly_commission_statement')}</Dialog.Title>
 				<p>
 					{selection.owner_name} · {selection.period.slice(0, 7)} · <Show
 						{ctx}
@@ -257,7 +258,7 @@
 					submit={ctx.t('component.commission_acknowledge')}
 					on_outcome={() => (selection = null)}
 				/>
-			</Dialog.Content></Dialog.Root
-		>
+			</Dialog.Content>
+		</Dialog.Root>
 	{/if}
 </Bound>

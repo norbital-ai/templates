@@ -127,8 +127,10 @@
 
 {#snippet itemCell({ row }: { row: { item: string; about: string } })}<span
 		class="block truncate"
-		title={row.about === '' ? undefined : row.about}>{row.item}</span
-	>{/snippet}
+		title={row.about === '' ? undefined : row.about}
+	>
+		{row.item}
+	</span>{/snippet}
 
 {#snippet currentBalances()}
 	<Table

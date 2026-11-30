@@ -665,9 +665,9 @@
 										{#if matchedGroupLabels.length > 0}
 											<Cluster gap="xs">
 												{#each matchedGroupLabels.slice(0, 3) as lbl (lbl)}
-													<Badge variant="outline" class="max-w-full truncate text-tiny"
-														>{lbl}</Badge
-													>
+													<Badge variant="outline" class="max-w-full truncate text-tiny">
+														{lbl}
+													</Badge>
 												{/each}
 												{#if matchedGroupLabels.length > 3}
 													<Badge variant="outline" class="text-tiny">

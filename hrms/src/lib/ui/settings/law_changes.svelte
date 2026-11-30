@@ -221,9 +221,9 @@
 						{#each counts as countRow (countRow.title)}
 							<div class="flex items-center justify-between gap-2 bg-card px-3 py-2 text-xs">
 								<span class="truncate text-muted-foreground">{countRow.title}</span>
-								<span class="font-mono font-medium text-foreground tabular-nums"
-									>{countRow.count}</span
-								>
+								<span class="font-mono font-medium text-foreground tabular-nums">
+									{countRow.count}
+								</span>
 							</div>
 						{/each}
 					</div>
@@ -239,16 +239,17 @@
 								class="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-foreground"
 							>
 								<span>{group.title}</span>
-								<span class="font-mono text-muted-foreground tabular-nums">{group.rows.length}</span
-								>
+								<span class="font-mono text-muted-foreground tabular-nums">
+									{group.rows.length}
+								</span>
 							</div>
 							<div class="divide-y divide-border/70">
 								{#each group.rows as row (row.path)}
 									<div class="flex flex-col gap-1.5 px-3 py-2">
 										<div class="flex items-center justify-between gap-2">
-											<span class="min-w-0 truncate font-mono text-xs font-medium text-foreground"
-												>{row.label}</span
-											>
+											<span class="min-w-0 truncate font-mono text-xs font-medium text-foreground">
+												{row.label}
+											</span>
 											<Badge
 												variant={row.kind === 'removed'
 													? 'destructive'

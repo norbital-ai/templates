@@ -206,14 +206,16 @@
 				onclick={() => {
 					customer = null;
 					view = 'customers';
-				}}>{ctx.t('reports.aging.all_customers')}</Button
+				}}
 			>
+				{ctx.t('reports.aging.all_customers')}
+			</Button>
 		{/if}
 	</Cluster>
 {/snippet}
-{#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline"
-		>{String(value ?? '—')}</Badge
-	>{/snippet}
+{#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline">
+		{String(value ?? '—')}
+	</Badge>{/snippet}
 {#snippet summary()}
 	<Stack gap="sm">
 		{#each totals as total (total.currency)}

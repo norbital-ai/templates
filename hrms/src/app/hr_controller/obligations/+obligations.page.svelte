@@ -29,11 +29,12 @@
 		open
 		on_open_change={(open) => !open && (creating = false)}
 		title={ctx.t('v2.create_duty')}
-		><RecordShell
+	>
+		<RecordShell
 			{ctx}
 			of="obligation"
 			mode="create"
 			values={{ entity_id: scope.id }}
 			on_done={() => (creating = false)}
-		/></Sheet
-	>{/if}
+		/>
+	</Sheet>{/if}

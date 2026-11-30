@@ -130,8 +130,9 @@
 				{title}
 			</p>
 			{#if !isMilestone}
-				<span class="shrink-0 text-tiny font-medium tabular-nums text-muted-foreground">{pct}%</span
-				>
+				<span class="shrink-0 text-tiny font-medium tabular-nums text-muted-foreground">
+					{pct}%
+				</span>
 			{/if}
 		</div>
 		<div class="flex items-center justify-between gap-1.5 text-tiny text-muted-foreground">

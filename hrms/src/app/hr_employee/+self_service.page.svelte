@@ -130,11 +130,11 @@
 			</Stack>
 			<Stack gap="xs">
 				<div class="flex items-center gap-1">
-					<Label
-						>{needsChoice
+					<Label>
+						{needsChoice
 							? ctx.t('app.hr_employee.working_as')
-							: ctx.t('app.hr_employee.switch_employment')}</Label
-					><DescriptionHint text={ctx.t('app.hr_employee.choose_employment_description')} />
+							: ctx.t('app.hr_employee.switch_employment')}
+					</Label><DescriptionHint text={ctx.t('app.hr_employee.choose_employment_description')} />
 				</div>
 				<div class="w-64">
 					<Combobox
@@ -176,11 +176,11 @@
 
 {#snippet documents()}
 	<Bound size="fill" inset>
-		{#if me != null}<RecordShell {ctx} of="employee_profile" id={me.id}
-				><Form {ctx} of="employee_profile" mode="update" id={me.id} record={me}
-					>{#snippet children()}<Field {ctx} name="documents" />{/snippet}</Form
-				></RecordShell
-			>{/if}
+		{#if me != null}<RecordShell {ctx} of="employee_profile" id={me.id}>
+				<Form {ctx} of="employee_profile" mode="update" id={me.id} record={me}>
+					{#snippet children()}<Field {ctx} name="documents" />{/snippet}
+				</Form>
+			</RecordShell>{/if}
 	</Bound>
 {/snippet}
 
@@ -191,13 +191,14 @@
 				open
 				on_open_change={(open) => !open && (requesting = false)}
 				title={ctx.t('app.hr_employee.my_leave_title')}
-				><LeaveEntryForm
+			>
+				<LeaveEntryForm
 					{ctx}
 					entityId={employment.entity_id}
 					{employmentId}
 					onDone={() => (requesting = false)}
-				/></Sheet
-			>
+				/>
+			</Sheet>
 		{/if}
 		<Table
 			{ctx}
@@ -303,15 +304,15 @@
 			>
 				<Stack gap="none" class="min-w-0">
 					<span class="text-sm font-medium">{me.name}</span>
-					{#if employment}<span class="text-xs text-muted-foreground"
-							>{employment.employee_number} · {format(
+					{#if employment}<span class="text-xs text-muted-foreground">
+							{employment.employee_number} · {format(
 								{ kind: 'period', of: 'date' },
 								employment.effective_range,
 								{
 									locale: ctx.locale
 								}
-							)}</span
-						>{/if}
+							)}
+						</span>{/if}
 				</Stack>
 				<Button
 					variant="secondary"
@@ -355,12 +356,13 @@
 			open
 			on_open_change={(open) => !open && (enrolling = false)}
 			title={ctx.t('face.enroll')}
-			><FaceEnrollFlow
+		>
+			<FaceEnrollFlow
 				{ctx}
 				record={me}
 				self
 				onsaved={() => (enrolling = false)}
 				onclose={() => (enrolling = false)}
-			/></Sheet
-		>{/if}
+			/>
+		</Sheet>{/if}
 </AppShell>

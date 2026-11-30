@@ -76,18 +76,18 @@
 
 {#snippet dayPicker()}
 	<Cluster gap="xs" align="center">
-		<label class="sr-only" for="dispatch-day"
-			>{t('app.field_ops_controller.select_dispatch_date')}</label
-		>
+		<label class="sr-only" for="dispatch-day">
+			{t('app.field_ops_controller.select_dispatch_date')}
+		</label>
 		<TimeInput
 			id="dispatch-day"
 			{ctx}
 			value={day}
 			on_change={(next: string | null) => (day = next ?? clock.today)}
 		/>
-		<Button variant="ghost" onclick={() => (day = clock.today)}
-			>{t('app.field_ops_controller.today')}</Button
-		>
+		<Button variant="ghost" onclick={() => (day = clock.today)}>
+			{t('app.field_ops_controller.today')}
+		</Button>
 	</Cluster>
 {/snippet}
 

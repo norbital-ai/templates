@@ -247,15 +247,15 @@
 										aria-label={t('component.open_photo', { name: photo.name })}
 										onclick={() => on_open(photo)}
 									>
-										<Frame ratio="square" class="rounded-md"
-											><Image
+										<Frame ratio="square" class="rounded-md">
+											<Image
 												src={photo.url}
 												alt={photo.name}
 												loading="lazy"
 												class="size-full"
 												image_class="size-full object-cover"
-											/></Frame
-										>
+											/>
+										</Frame>
 									</button>
 								{/each}
 							</Grid>

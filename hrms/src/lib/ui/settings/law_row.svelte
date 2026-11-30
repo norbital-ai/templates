@@ -494,22 +494,22 @@
 			</div>
 			<Cluster as="footer" gap="sm" justify="end">
 				{#if writing === null}
-					<Button variant="outline" onclick={() => (writing = 'correction')}
-						>{ctx.t('law_row.correct')}</Button
-					>
+					<Button variant="outline" onclick={() => (writing = 'correction')}>
+						{ctx.t('law_row.correct')}
+					</Button>
 					<Button onclick={() => (writing = 'change')}>{ctx.t('law_row.add_change')}</Button>
 				{:else}
 					{#if !adding}
-						<Button variant="destructive" disabled={saving} onclick={remove}
-							>{ctx.t(always ? 'law_row.remove_always' : 'law_row.remove_from')}</Button
-						>
+						<Button variant="destructive" disabled={saving} onclick={remove}>
+							{ctx.t(always ? 'law_row.remove_always' : 'law_row.remove_from')}
+						</Button>
 					{/if}
-					<Button variant="outline" disabled={saving} onclick={() => (adding ? close() : stop())}
-						>{ctx.t('component.cancel')}</Button
-					>
-					<Button disabled={!valid || saving} onclick={submit}
-						>{ctx.t(always ? 'law_row.save_correction' : 'law_row.save_change')}</Button
-					>
+					<Button variant="outline" disabled={saving} onclick={() => (adding ? close() : stop())}>
+						{ctx.t('component.cancel')}
+					</Button>
+					<Button disabled={!valid || saving} onclick={submit}>
+						{ctx.t(always ? 'law_row.save_correction' : 'law_row.save_change')}
+					</Button>
 				{/if}
 			</Cluster>
 		</div>

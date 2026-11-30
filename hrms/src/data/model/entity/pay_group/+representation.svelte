@@ -73,9 +73,9 @@
 			{@const kind = arm?.[name]}
 			{#if kind !== undefined}
 				<Stack gap="xs">
-					<Label for="{field.id}-{name}"
-						>{ctx.t(`models.pay_group.fields.payment_schedule.${name}`)}</Label
-					>
+					<Label for="{field.id}-{name}">
+						{ctx.t(`models.pay_group.fields.payment_schedule.${name}`)}
+					</Label>
 					<Editor
 						{ctx}
 						id="{field.id}-{name}"

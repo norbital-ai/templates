@@ -42,8 +42,10 @@
 {#snippet actions()}
 	{#if record && ctx.actor?.kind === 'member' && ctx.actor.admin}<Button
 			variant="outline"
-			onclick={() => (revising = true)}>{t('templates.revise')}</Button
-		>{/if}
+			onclick={() => (revising = true)}
+		>
+			{t('templates.revise')}
+		</Button>{/if}
 {/snippet}
 <RecordShell
 	{ctx}

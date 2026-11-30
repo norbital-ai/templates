@@ -165,9 +165,9 @@
 						<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
 					</Inline>
 				{:else if financeQuery.error}
-					<Alert.Root variant="destructive"
-						><Alert.Title>{financeQuery.error.message}</Alert.Title></Alert.Root
-					>
+					<Alert.Root variant="destructive">
+						<Alert.Title>{financeQuery.error.message}</Alert.Title>
+					</Alert.Root>
 				{:else if commercial && cashflow && hasAnyKpi}
 					<Grid minimum="compact" gap="md">
 						{#if toNumber(commercial.revised_contract_sum) !== 0}

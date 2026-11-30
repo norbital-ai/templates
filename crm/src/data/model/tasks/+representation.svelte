@@ -38,8 +38,10 @@
 			onclick={() => {
 				if (record !== null)
 					act.run(ctx.act({ 'tasks.update': [{ target: record, set: { status } }] }));
-			}}>{ctx.t(label)}</Button
+			}}
 		>
+			{ctx.t(label)}
+		</Button>
 	{/each}
 {/snippet}
 

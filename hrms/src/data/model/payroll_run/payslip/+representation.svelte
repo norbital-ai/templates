@@ -284,8 +284,10 @@
 						options.muted && !options.subtotal ? 'text-muted-foreground' : ''
 					]
 						.filter(Boolean)
-						.join(' ')}>{label}</span
+						.join(' ')}
 				>
+					{label}
+				</span>
 				{#if hint !== undefined}<Tooltip text={hint}>
 						{#snippet trigger({ props })}
 							<button
@@ -293,8 +295,9 @@
 								type="button"
 								aria-label={hint}
 								class="rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
-								><Icon name="lucide:info" class="size-3.5" /></button
 							>
+								<Icon name="lucide:info" class="size-3.5" />
+							</button>
 						{/snippet}
 					</Tooltip>{/if}
 			</Inline>
@@ -306,8 +309,10 @@
 				options.muted && !options.subtotal ? 'text-muted-foreground' : ''
 			]
 				.filter(Boolean)
-				.join(' ')}>{value}</span
+				.join(' ')}
 		>
+			{value}
+		</span>
 	</Inline>
 {/snippet}
 

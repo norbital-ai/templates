@@ -143,22 +143,26 @@
 						onclick={() => {
 							chosen = template.key;
 							viewing = 'current';
-						}}>{template.title}</Button
+						}}
 					>
+						{template.title}
+					</Button>
 				{/each}
 			</Cluster>
 			<Cluster gap="sm" align="center">
-				<Button disabled={!sendable} onclick={send}
-					>{t('documents.send', { name: current?.contact?.full_name ?? '' })}</Button
-				>
-				<Button variant="outline" disabled={shown === undefined} onclick={download}
-					>{t('documents.download')}</Button
-				>
+				<Button disabled={!sendable} onclick={send}>
+					{t('documents.send', { name: current?.contact?.full_name ?? '' })}
+				</Button>
+				<Button variant="outline" disabled={shown === undefined} onclick={download}>
+					{t('documents.download')}
+				</Button>
 				<Button
 					variant="outline"
 					disabled={current?.template === undefined}
-					onclick={() => (uploading = true)}>{t('documents.upload')}</Button
+					onclick={() => (uploading = true)}
 				>
+					{t('documents.upload')}
+				</Button>
 				{#if run}<RunStatus {ctx} automation="send_message" {run} />{/if}
 			</Cluster>
 			{#if problem}<p role="alert" class="text-sm text-destructive">{problem}</p>{/if}
@@ -172,24 +176,27 @@
 			{#if signed}
 				<Stack gap="xs">
 					<Cluster gap="sm" align="center">
-						<span class="text-sm" role="status"
-							>{t('documents.signed_on')}
+						<span class="text-sm" role="status">
+							{t('documents.signed_on')}
 							<Show {ctx} kind={{ kind: 'date' }} value={signed.signed_on} />
 							{#if signed.signed_by}{t('documents.signed_by', {
 									name: signed.signed_by.full_name
-								})}{/if}</span
-						>
+								})}{/if}
+						</span>
 						<a
 							href={ctx.file_url(signed.signed_copy)}
 							target="_blank"
 							rel="noopener noreferrer"
-							class="text-sm underline">{t('documents.view_copy')}</a
+							class="text-sm underline"
 						>
+							{t('documents.view_copy')}
+						</a>
 						<Button
 							variant="ghost"
 							onclick={() => (viewing = viewing === 'signed' ? 'current' : 'signed')}
-							>{t(viewing === 'signed' ? 'documents.view_current' : 'documents.view_terms')}</Button
 						>
+							{t(viewing === 'signed' ? 'documents.view_current' : 'documents.view_terms')}
+						</Button>
 					</Cluster>
 					{#if drifted}<p class="text-sm">{t('documents.drifted')}</p>{/if}
 				</Stack>

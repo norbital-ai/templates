@@ -135,9 +135,9 @@
 					icon="lucide:calendar-days"
 					title={ctx.t('settings_form.calendar')}
 				>
-					<Grid minimum="card"
-						>{#each CALENDAR as name (name)}<Field {ctx} {name} />{/each}</Grid
-					>
+					<Grid minimum="card">
+						{#each CALENDAR as name (name)}<Field {ctx} {name} />{/each}
+					</Grid>
 				</Section>
 				{#if law}
 					{#each blocks as [family, title, icon] (family)}
@@ -152,13 +152,13 @@
 <!-- the change log is the law's changes; research is the automation that files them, started from here -->
 {#snippet changeLog()}{#if head}<Stack size="fill" gap="sm">
 			<Cluster gap="xs" justify="end">
-				<Button variant="outline" disabled={researching} onclick={() => researchNow(head.code)}
-					>{ctx.t('scheduled.research')}</Button
-				>
+				<Button variant="outline" disabled={researching} onclick={() => researchNow(head.code)}>
+					{ctx.t('scheduled.research')}
+				</Button>
 			</Cluster>
-			<Scroll name={ctx.t('app.settings.change_log')} size="fill" inset
-				><LawChanges {ctx} {chain} today={clock.today} /></Scroll
-			>
+			<Scroll name={ctx.t('app.settings.change_log')} size="fill" inset>
+				<LawChanges {ctx} {chain} today={clock.today} />
+			</Scroll>
 		</Stack>{/if}{/snippet}
 
 {#snippet lookup()}{#if law && head}<Form
@@ -173,9 +173,9 @@
 			<LawBlock {ctx} {law} family="lookup" bind:draft={drafts.lookup} />
 		</Form>{/if}{/snippet}
 
-{#snippet overview()}{#if law}<Scroll name={ctx.t('app.settings.overview')} size="fill" inset
-			><CalculationOverview {ctx} {law} on_open={open} /></Scroll
-		>{/if}{/snippet}
+{#snippet overview()}{#if law}<Scroll name={ctx.t('app.settings.overview')} size="fill" inset>
+			<CalculationOverview {ctx} {law} on_open={open} />
+		</Scroll>{/if}{/snippet}
 
 {#snippet catalog()}{#if law}<CatalogTabs {ctx} {law} on_open={open} />{/if}{/snippet}
 
@@ -253,7 +253,8 @@
 				id={head.id}
 				header={false}
 				footer_actions={inForce}
-				><Tabs
+			>
+				<Tabs
 					tabs={[
 						{
 							name: 'general',
@@ -268,8 +269,8 @@
 						{ name: 'behaviour', title: ctx.t('law_family.registered_effect'), body: behaviour },
 						{ name: 'change_log', title: ctx.t('app.settings.change_log'), body: changeLog }
 					]}
-				/></RecordShell
-			>{/key}
+				/>
+			</RecordShell>{/key}
 	{:else}<EmptyState title={ctx.t('app.settings.choose_jurisdiction_empty')} />{/if}
 </AppShell>
 

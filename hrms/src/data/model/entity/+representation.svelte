@@ -162,8 +162,8 @@
 			if (created) open_record('entity', created.id);
 		}}
 	>
-		{#snippet children()}<Stack gap="md"
-				>{#each ['code', 'name', 'settings_code', 'representative_name', 'registered_address', 'time_zone', 'bank', 'late_notice_minutes', 'late_notice_policies'] as name (name)}<Field
+		{#snippet children()}<Stack gap="md">
+				{#each ['code', 'name', 'settings_code', 'representative_name', 'registered_address', 'time_zone', 'bank', 'late_notice_minutes', 'late_notice_policies'] as name (name)}<Field
 						{ctx}
 						{name}
 						{...choices[name] === undefined ? {} : { editor: choice }}
@@ -187,8 +187,8 @@
 							onchange={(next) => (draft = next)}
 						/>
 					</Section>
-				{/if}</Stack
-			>{/snippet}
+				{/if}
+			</Stack>{/snippet}
 	</Form>
 {/snippet}
 

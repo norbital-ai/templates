@@ -119,13 +119,15 @@
 								<span class="block truncate text-tiny font-medium">{photo.photo.name}</span>
 								<Cluster gap="xs">
 									{#each photo.flags as flag (flag)}
-										<span class="rounded-full bg-muted px-2 py-0.5 text-micro text-muted-foreground"
-											>{enum_text(flag, {
+										<span
+											class="rounded-full bg-muted px-2 py-0.5 text-micro text-muted-foreground"
+										>
+											{enum_text(flag, {
 												t: (key) => (isMessageKey(key) ? ctx.t(key) : key),
 												model: 'photo_evidence',
 												field: 'flags'
-											})}</span
-										>
+											})}
+										</span>
 									{/each}
 								</Cluster>
 							</span>

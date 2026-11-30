@@ -118,8 +118,9 @@
 
 {#snippet next()}
 	{#if record !== null && view.mode !== 'create' && view.capabilities?.update.allowed && record.read_status === 'failed'}
-		<Button variant="ghost" disabled={act.pending} onclick={retry}>{t('app.advices.reread')}</Button
-		>
+		<Button variant="ghost" disabled={act.pending} onclick={retry}>
+			{t('app.advices.reread')}
+		</Button>
 	{/if}
 {/snippet}
 

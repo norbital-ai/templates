@@ -13,16 +13,9 @@
 </script>
 
 {#if row}
-	<RecordShell {ctx} of="commercial_settings" id={row.id}
-		><Form
-			{ctx}
-			of="commercial_settings"
-			mode="update"
-			id={row.id}
-			record={row}
-			{fields}
-		/></RecordShell
-	>
+	<RecordShell {ctx} of="commercial_settings" id={row.id}>
+		<Form {ctx} of="commercial_settings" mode="update" id={row.id} record={row} {fields} />
+	</RecordShell>
 {:else if settings.error}
 	<p role="alert" class="text-sm text-destructive">{settings.error.message}</p>
 {:else if settings.loading}

@@ -81,6 +81,7 @@
 			open
 			on_open_change={(open) => !open && (creating = false)}
 			title={ctx.t('v2.leave_requests')}
-			><LeaveEntryForm {ctx} {entityId} onDone={() => (creating = false)} /></Sheet
-		>{/snippet}
+		>
+			<LeaveEntryForm {ctx} {entityId} onDone={() => (creating = false)} />
+		</Sheet>{/snippet}
 </EventPage>

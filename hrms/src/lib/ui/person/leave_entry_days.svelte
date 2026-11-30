@@ -526,9 +526,9 @@
 <Stack gap="md">
 	<div class="grid gap-3 sm:grid-cols-2">
 		{#if showPerson}<Stack gap="xs">
-				<span class="text-xs font-medium text-muted-foreground"
-					>{ctx.t('component.employment')}</span
-				>
+				<span class="text-xs font-medium text-muted-foreground">
+					{ctx.t('component.employment')}
+				</span>
 				<Picker
 					{ctx}
 					of="employment"
@@ -558,8 +558,9 @@
 			/>
 			{#if chosenCatalog !== null && !isNoCap(chosenCatalog)}<span
 					class="pointer-events-none absolute top-6 right-9 rounded-full bg-muted px-2 py-0.5 text-micro font-medium tabular-nums text-muted-foreground"
-					>{ctx.t('component.days_left', { count: availableDays })}</span
-				>{/if}
+				>
+					{ctx.t('component.days_left', { count: availableDays })}
+				</span>{/if}
 		</Stack>
 	</div>
 
@@ -589,9 +590,9 @@
 					class:opacity-40={blocked(date)}
 					title={holiday}
 				>
-					<span class="block text-micro tabular-nums text-muted-foreground"
-						>{Number(date.slice(8))}</span
-					>
+					<span class="block text-micro tabular-nums text-muted-foreground">
+						{Number(date.slice(8))}
+					</span>
 					<div class="mt-1 flex flex-1 gap-0.5">
 						{#each PARTS as part (part)}
 							{@const key = slotKey(date, part)}

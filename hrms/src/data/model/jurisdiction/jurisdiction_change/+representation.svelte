@@ -46,8 +46,10 @@
 {#snippet actions()}{#if record !== null}<Button
 			variant="destructive"
 			disabled={deleting}
-			onclick={remove}>{ctx.t('law_changes.delete')}</Button
-		>{/if}{/snippet}
+			onclick={remove}
+		>
+			{ctx.t('law_changes.delete')}
+		</Button>{/if}{/snippet}
 
 <RecordShell
 	{ctx}

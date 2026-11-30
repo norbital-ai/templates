@@ -134,9 +134,9 @@
 </script>
 
 {#snippet next()}
-	{#if uncovered}<Button variant="outline" disabled={act.pending} onclick={earmark}
-			>{t('app.orders.earmark')}</Button
-		>{/if}
+	{#if uncovered}<Button variant="outline" disabled={act.pending} onclick={earmark}>
+			{t('app.orders.earmark')}
+		</Button>{/if}
 	{#if run}<RunStatus {ctx} automation="drawdown_earmark_po" {run} />{/if}
 {/snippet}
 

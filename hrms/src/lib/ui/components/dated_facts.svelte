@@ -371,8 +371,10 @@
 					size="icon"
 					aria-label={t('dated.back', { fact: labelOf(line.name), date: day(line.held.from) })}
 					title={t('dated.back', { fact: labelOf(line.name), date: day(line.held.from) })}
-					onclick={() => back(line.name)}>↺</Button
+					onclick={() => back(line.name)}
 				>
+					↺
+				</Button>
 			{:else}
 				<span></span>
 			{/if}

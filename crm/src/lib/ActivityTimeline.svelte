@@ -223,8 +223,10 @@
 					onclick={() => {
 						initialChoice = undefined;
 						create = true;
-					}}>{t('timeline.new')}</Button
+					}}
 				>
+					{t('timeline.new')}
+				</Button>
 			{/if}
 		</Inline>
 	</div>
@@ -244,15 +246,19 @@
 						onclick={() => {
 							initialChoice = 'recording';
 							create = true;
-						}}>{t('meetings.resume')}</Button
+						}}
 					>
+						{t('meetings.resume')}
+					</Button>
 					<Button
 						variant="ghost"
 						onclick={() => {
 							void clearRecordingDraft(storageKey);
 							pendingDraft = null;
-						}}>{t('meetings.discard')}</Button
+						}}
 					>
+						{t('meetings.discard')}
+					</Button>
 				</Cluster>
 			</Alert.Description>
 		</Alert.Root>
@@ -277,8 +283,9 @@
 	{#if olderFailed}<p role="alert" class="mt-3">{t('timeline.load_failed')}</p>{/if}
 	{#if next != null}
 		<div class="mt-3">
-			<Button variant="outline" disabled={loadingOlder} onclick={more}>{t('timeline.older')}</Button
-			>
+			<Button variant="outline" disabled={loadingOlder} onclick={more}>
+				{t('timeline.older')}
+			</Button>
 		</div>
 	{/if}
 </Scroll>

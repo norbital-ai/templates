@@ -278,11 +278,11 @@
 				disabled={saving}
 				on_change={(next) => (encashLeave = next === true)}
 			/>
-			<span class="text-xs text-muted-foreground"
-				>{encashLeave
+			<span class="text-xs text-muted-foreground">
+				{encashLeave
 					? t('contract.leave_encash_preview', { days: leaveDays })
-					: t('contract.leave_not_encashed')}</span
-			>
+					: t('contract.leave_not_encashed')}
+			</span>
 		</Stack>
 		<Stack gap="xs">
 			<Label for="stint-final-pay-due">{t('contract.final_pay_due')}</Label>

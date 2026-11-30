@@ -143,9 +143,9 @@
 {/snippet}
 
 {#snippet actualCell({ row }: { row: FindingRow })}
-	<span class="line-clamp-2 whitespace-normal text-xs text-foreground" title={row.actual}
-		>{row.actual}</span
-	>
+	<span class="line-clamp-2 whitespace-normal text-xs text-foreground" title={row.actual}>
+		{row.actual}
+	</span>
 {/snippet}
 
 {#snippet ruleCell({ row }: { row: FindingRow })}

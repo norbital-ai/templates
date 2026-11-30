@@ -875,8 +875,9 @@
 		</div>
 
 		<div class="hidden text-right sm:block">
-			<time datetime={now.toISOString()} class="block text-heading tabular-nums">{currentTime}</time
-			>
+			<time datetime={now.toISOString()} class="block text-heading tabular-nums">
+				{currentTime}
+			</time>
 			<p class="text-meta">{currentDate}</p>
 		</div>
 
@@ -1080,8 +1081,10 @@
 											as="span"
 											ratio="square"
 											class="size-20 rounded-full bg-black/70 text-metric text-white"
-											aria-hidden="true">{challengeLeft}</Frame
+											aria-hidden="true"
 										>
+											{challengeLeft}
+										</Frame>
 									</Imposter>
 								{/if}
 							</Bound>

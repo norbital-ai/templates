@@ -296,14 +296,16 @@
 				onclick={() => {
 					supplier = null;
 					view = 'suppliers';
-				}}>{ctx.t('reports.payables.all_suppliers')}</Button
+				}}
 			>
+				{ctx.t('reports.payables.all_suppliers')}
+			</Button>
 		{/if}
 	</Cluster>
 {/snippet}
-{#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline"
-		>{String(value ?? '—')}</Badge
-	>{/snippet}
+{#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline">
+		{String(value ?? '—')}
+	</Badge>{/snippet}
 {#snippet summary()}
 	<Stack gap="sm">
 		{#each totals as total (total.currency)}

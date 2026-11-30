@@ -203,9 +203,9 @@
 
 {#snippet stintActions(stint: StintRow)}
 	{#if stint.effective_range.to == null}
-		<Button variant="outline" onclick={() => (starting = { from: stint })}
-			>{t('contract.transfer')}</Button
-		>
+		<Button variant="outline" onclick={() => (starting = { from: stint })}>
+			{t('contract.transfer')}
+		</Button>
 		<Button variant="outline" onclick={() => (ending = stint)}>{t('contract.terminate')}</Button>
 	{/if}
 {/snippet}
@@ -226,8 +226,10 @@
 						onclick={() => {
 							firstDay = stint.effective_range.from;
 							moving = stint;
-						}}>{t('person.move_first_day')}</Button
+						}}
 					>
+						{t('person.move_first_day')}
+					</Button>
 					<DeleteButton
 						{ctx}
 						label={t('person.delete_stint')}
@@ -288,9 +290,9 @@
 			{#if !read.loading && !employed}
 				<Cluster gap="sm" align="center" justify="between">
 					<span class="text-meta">{t('person.not_employed_today')}</span>
-					<Button variant="outline" onclick={() => (starting = { from: null })}
-						>{read.stints.length > 0 ? t('person.rehire') : t('person.hire')}</Button
-					>
+					<Button variant="outline" onclick={() => (starting = { from: null })}>
+						{read.stints.length > 0 ? t('person.rehire') : t('person.hire')}
+					</Button>
 				</Cluster>
 			{/if}
 			{#if read.loading || read.stints.length > 0}
@@ -335,9 +337,9 @@
 			/>
 		</Stack>
 		<Cluster gap="sm" justify="end">
-			<Button variant="outline" disabled={saving} onclick={() => (moving = null)}
-				>{t('component.cancel')}</Button
-			>
+			<Button variant="outline" disabled={saving} onclick={() => (moving = null)}>
+				{t('component.cancel')}
+			</Button>
 			<Button disabled={saving || firstDay === null} onclick={move}>{t('person.save')}</Button>
 		</Cluster>
 	</Stack>

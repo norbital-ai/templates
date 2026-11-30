@@ -44,20 +44,24 @@
 	<code
 		class="bg-muted block max-w-[18rem] truncate rounded-sm px-1.5 py-0.5 font-mono text-xs"
 		data-cel
-		>{#each highlighted_line(firstLine(value)) as token, i (i)}<span
-				class={token.class || undefined}>{token.text}</span
-			>{/each}</code
 	>
+		{#each highlighted_line(firstLine(value)) as token, i (i)}<span
+				class={token.class || undefined}
+			>
+				{token.text}
+			</span>{/each}
+	</code>
 {/snippet}
 
 {#snippet jsonCell({ value }: { value: unknown })}
-	<span class="block max-w-[18rem] truncate font-mono text-xs text-muted-foreground"
-		>{JSON.stringify(value ?? {})}</span
-	>
+	<span class="block max-w-[18rem] truncate font-mono text-xs text-muted-foreground">
+		{JSON.stringify(value ?? {})}
+	</span>
 {/snippet}
 
-{#snippet add()}<Button disabled={!editing} onclick={on_new}>{ctx.t('law_row.new')}</Button
-	>{/snippet}
+{#snippet add()}<Button disabled={!editing} onclick={on_new}>
+		{ctx.t('law_row.new')}
+	</Button>{/snippet}
 
 <Table
 	{ctx}

@@ -216,16 +216,19 @@
 							href={ctx.file_url(signed.signed_copy)}
 							target="_blank"
 							rel="noopener noreferrer"
-							class="text-sm underline">{t('documents.view_copy')}</a
+							class="text-sm underline"
 						>
+							{t('documents.view_copy')}
+						</a>
 						<Button
 							variant="ghost"
 							onclick={() => {
 								viewing = viewing === 'signed' ? 'current' : 'signed';
 								viewMode = 'paper';
 							}}
-							>{t(viewing === 'signed' ? 'documents.view_current' : 'documents.view_terms')}</Button
 						>
+							{t(viewing === 'signed' ? 'documents.view_current' : 'documents.view_terms')}
+						</Button>
 					</Cluster>
 					{#if drifted}<p class="text-sm">{t('documents.drifted')}</p>{/if}
 				</Stack>

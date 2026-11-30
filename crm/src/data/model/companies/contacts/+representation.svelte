@@ -72,9 +72,9 @@
 {#snippet voice()}
 	{#if record !== null && record.voice_samples > 0}
 		<span class="text-meta">{t('voice.profile_samples', { count: record.voice_samples })}</span>
-		<Button variant="outline" disabled={act.pending} onclick={() => removeVoice(record)}
-			>{t('voice.remove')}</Button
-		>
+		<Button variant="outline" disabled={act.pending} onclick={() => removeVoice(record)}>
+			{t('voice.remove')}
+		</Button>
 	{/if}
 {/snippet}
 

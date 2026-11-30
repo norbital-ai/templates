@@ -397,9 +397,9 @@
 		{@render scopeControls('price-book')}
 		{#if rules}
 			<Inline gap="sm" align="center">
-				<Label for="price-book-floor-rule"
-					>{ctx.t('models.commercial_settings.fields.floor_rule')}</Label
-				>
+				<Label for="price-book-floor-rule">
+					{ctx.t('models.commercial_settings.fields.floor_rule')}
+				</Label>
 				<Combobox
 					id="price-book-floor-rule"
 					options={(['warn', 'approve', 'refuse'] as const).map((value) => ({
@@ -521,12 +521,12 @@
 											day === today && 'text-foreground'
 										]}
 									>
-										<span class="block text-tiny text-muted-foreground"
-											>{new Intl.DateTimeFormat(ctx.locale, {
+										<span class="block text-tiny text-muted-foreground">
+											{new Intl.DateTimeFormat(ctx.locale, {
 												weekday: 'narrow',
 												timeZone: 'UTC'
-											}).format(new Date(day))}</span
-										>
+											}).format(new Date(day))}
+										</span>
 										{Number(day.slice(-2))}
 									</th>
 								{/each}
@@ -541,9 +541,9 @@
 										<span class="block truncate font-medium">{row.name}</span>
 										<span class="text-meta block truncate">{row.code}</span>
 									</td>
-									<td class="border-b border-border px-2 py-1.5 text-muted-foreground"
-										>{row.unit}</td
-									>
+									<td class="border-b border-border px-2 py-1.5 text-muted-foreground">
+										{row.unit}
+									</td>
 									{#each days as day (day)}
 										{@const key = keyOf(row, day)}
 										{@const cell = row.cells[day]}
@@ -577,8 +577,9 @@
 													{:else}
 														<span
 															class="text-muted-foreground opacity-0 group-hover/cell:opacity-100"
-															>+</span
 														>
+															+
+														</span>
 													{/if}
 												</button>
 											{/if}

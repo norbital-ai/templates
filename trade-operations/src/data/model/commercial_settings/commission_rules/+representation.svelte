@@ -155,8 +155,9 @@
 					false
 				)}
 				<Stack gap="xs">
-					<Label for="commission-preview-date">{ctx.t('models.orders.fields.ordered_on')}</Label
-					><TimeInput
+					<Label for="commission-preview-date">
+						{ctx.t('models.orders.fields.ordered_on')}
+					</Label><TimeInput
 						{ctx}
 						id="commission-preview-date"
 						value={orderedOn}
@@ -166,9 +167,9 @@
 			</Grid>
 			<!-- the answer beside the button that asks for it -->
 			<Cluster gap="md" align="center">
-				<Button disabled={busy || !orderedOn} onclick={preview}
-					>{ctx.t('component.commission_preview')}</Button
-				>
+				<Button disabled={busy || !orderedOn} onclick={preview}>
+					{ctx.t('component.commission_preview')}
+				</Button>
 				{#if result}<p role="status">
 						{ctx.t(`reports.commission.${result.reason}`)} ·
 						<Show

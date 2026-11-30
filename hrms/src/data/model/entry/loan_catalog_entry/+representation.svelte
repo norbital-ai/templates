@@ -424,8 +424,9 @@
 						role="img"
 						title={ctx.t('loan.repayment_locked')}
 						aria-label={ctx.t('loan.repayment_locked')}
-						><Icon name="lucide:lock-keyhole" class="size-4 text-muted-foreground" /></span
-					>{:else if !locked}<Button
+					>
+						<Icon name="lucide:lock-keyhole" class="size-4 text-muted-foreground" />
+					</span>{:else if !locked}<Button
 						size="icon"
 						variant="outline"
 						aria-label={ctx.t('loan.remove_repayment')}
@@ -496,9 +497,9 @@
 						/>
 					</Bound>
 					<Cluster gap="sm" align="center">
-						{#each problems as problem}<span class="text-xs text-tone-warning-text"
-								>{label(problem)}</span
-							>{/each}
+						{#each problems as problem}<span class="text-xs text-tone-warning-text">
+								{label(problem)}
+							</span>{/each}
 					</Cluster>
 				</Stack>
 			</Stack>

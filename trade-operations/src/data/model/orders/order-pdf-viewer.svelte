@@ -84,8 +84,8 @@
 		{#if renderedPage !== pageNumber}
 			<p role="status">{ctx.t('component.preparing_pdf')}</p>
 		{/if}
-		<Bound size="viewport"
-			><Scroll name="order-pdf" size="fill" class="bg-surface-muted">
+		<Bound size="viewport">
+			<Scroll name="order-pdf" size="fill" class="bg-surface-muted">
 				{#key pageNumber}
 					<Center>
 						<canvas
@@ -97,7 +97,7 @@
 						></canvas>
 					</Center>
 				{/key}
-			</Scroll></Bound
-		>
+			</Scroll>
+		</Bound>
 	</Stack>
 {/if}

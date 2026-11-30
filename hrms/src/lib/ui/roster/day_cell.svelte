@@ -68,15 +68,15 @@
 				{/if}
 			</div>
 		{:else if day.projectedShift != null}
-			<span class="truncate text-xs leading-5 text-muted-foreground sm:text-sm"
-				>{day.projectedShift}</span
-			>
+			<span class="truncate text-xs leading-5 text-muted-foreground sm:text-sm">
+				{day.projectedShift}
+			</span>
 		{:else if day.leave != null}
 			<span class="truncate text-micro leading-5 text-muted-foreground">{leaveLabel}</span>
 		{:else if day.holiday != null}
-			<span class="truncate text-micro leading-5 text-muted-foreground"
-				>{ctx.t('roster.public_holiday_mark')}</span
-			>
+			<span class="truncate text-micro leading-5 text-muted-foreground">
+				{ctx.t('roster.public_holiday_mark')}
+			</span>
 		{/if}
 		{#if tag !== ''}
 			<span class="truncate text-micro leading-3 text-muted-foreground">{tag}</span>

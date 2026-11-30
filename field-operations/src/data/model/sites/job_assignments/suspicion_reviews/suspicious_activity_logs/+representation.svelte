@@ -31,9 +31,9 @@
 	let resolving = $state(false);
 </script>
 
-{#snippet resolve()}{#if open}<Button variant="outline" onclick={() => (resolving = true)}
-			>{t('component.suspicion_resolve')}</Button
-		>{/if}{/snippet}
+{#snippet resolve()}{#if open}<Button variant="outline" onclick={() => (resolving = true)}>
+			{t('component.suspicion_resolve')}
+		</Button>{/if}{/snippet}
 
 {#if record == null}
 	<RecordShell {ctx} of="suspicious_activity_logs" mode="create">

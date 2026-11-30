@@ -121,8 +121,10 @@
 			class="mt-0.5 grid size-4 shrink-0 place-items-center rounded border font-mono text-xs {sign ===
 			'−'
 				? 'border-destructive/30 bg-destructive/10 text-destructive'
-				: 'border-tone-success-border bg-tone-success-bg text-tone-success-text'}">{sign}</span
+				: 'border-tone-success-border bg-tone-success-bg text-tone-success-text'}"
 		>
+			{sign}
+		</span>
 		<button
 			type="button"
 			class="min-w-0 flex-1 text-left"
@@ -148,9 +150,9 @@
 			</Popover.Trigger>
 			<Popover.Content align="start" class="max-w-md space-y-3 text-xs">
 				<div class="space-y-1">
-					<span class="text-xs font-medium text-muted-foreground"
-						>{ctx.t('overview.eligibility')}</span
-					>
+					<span class="text-xs font-medium text-muted-foreground">
+						{ctx.t('overview.eligibility')}
+					</span>
 					{#if eligibilityOf(row) !== ''}
 						<pre
 							class="max-h-40 overflow-auto rounded-md border bg-muted/40 p-2 text-xs leading-snug"><code
@@ -184,8 +186,10 @@
 			<Button
 				variant="outline"
 				disabled={!editing}
-				onclick={() => on_open({ family: 'subtotal', code: null })}>{ctx.t('law_row.new')}</Button
+				onclick={() => on_open({ family: 'subtotal', code: null })}
 			>
+				{ctx.t('law_row.new')}
+			</Button>
 		</Cluster>
 		<Accordion.Root
 			type="multiple"
@@ -197,9 +201,9 @@
 					<div class="flex items-center gap-2">
 						<Accordion.Trigger class="min-w-0 flex-1 py-1.5">
 							<span class="flex w-full items-center gap-2">
-								<span class="min-w-0 flex-1 truncate text-sm font-medium"
-									>{textOf(node.name) || node.code}</span
-								>
+								<span class="min-w-0 flex-1 truncate text-sm font-medium">
+									{textOf(node.name) || node.code}
+								</span>
 							</span>
 						</Accordion.Trigger>
 						<Popover.Root>
@@ -217,8 +221,9 @@
 								<p>{guide(node.code)}</p>
 							</Popover.Content>
 						</Popover.Root>
-						<span class="shrink-0 text-micro text-muted-foreground">{nodeDirection(node.code)}</span
-						>
+						<span class="shrink-0 text-micro text-muted-foreground">
+							{nodeDirection(node.code)}
+						</span>
 						<span class="shrink-0 text-micro tabular-nums text-muted-foreground">
 							{(producers.get(node.code) ?? []).length + (statutories.get(node.code) ?? []).length}
 						</span>

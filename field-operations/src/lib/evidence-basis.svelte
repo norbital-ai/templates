@@ -67,8 +67,8 @@
 				true
 			)}{/if}
 	</Grid>
-	{#if matches.length > 0}<Bound size="viewport"
-			><Table
+	{#if matches.length > 0}<Bound size="viewport">
+			<Table
 				{ctx}
 				of={matches}
 				key="closest-matches"
@@ -78,8 +78,8 @@
 					{ field: 'matched', label: t('component.match_photos'), align: 'end' }
 				]}
 				toolbar={{ new: false, title: t('component.closest_matches') }}
-			/></Bound
-		>{/if}
+			/>
+		</Bound>{/if}
 	<SuspicionPanel {ctx} {job} on_open={show} findings={false} />
 	<Section
 		icon="lucide:messages-square"

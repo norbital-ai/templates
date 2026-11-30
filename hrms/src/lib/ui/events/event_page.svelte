@@ -44,12 +44,13 @@
 			open
 			on_open_change={(open) => !open && (creating = false)}
 			title={createTitle ?? title}
-			><RecordShell
+		>
+			<RecordShell
 				{ctx}
 				of={createOf}
 				mode="create"
 				values={{ entity_id: scope.id }}
 				on_done={() => (creating = false)}
-			/></Sheet
-		>{/if}
+			/>
+		</Sheet>{/if}
 {/if}

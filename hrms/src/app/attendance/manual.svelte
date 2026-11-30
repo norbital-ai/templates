@@ -164,9 +164,9 @@
 			<Stack gap="md">
 				<Stack gap="sm">
 					<div class="flex items-center gap-1">
-						<label for="kiosk-person-search" class="text-label"
-							>{ctx.t('kiosk.search_employee')}</label
-						><DescriptionHint text={ctx.t('kiosk.manual_description')} />
+						<label for="kiosk-person-search" class="text-label">
+							{ctx.t('kiosk.search_employee')}
+						</label><DescriptionHint text={ctx.t('kiosk.manual_description')} />
 					</div>
 					<Input
 						id="kiosk-person-search"

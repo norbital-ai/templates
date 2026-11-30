@@ -200,9 +200,9 @@
 {/snippet}
 {#snippet meta(parts: readonly (readonly [string, number])[])}
 	{@const shownParts = parts.filter(([, value]) => value > 0)}
-	{#if shownParts.length}<span class="text-meta"
-			>{shownParts.map(([text, value]) => `${text} ${value}`).join(' · ')}</span
-		>{/if}
+	{#if shownParts.length}<span class="text-meta">
+			{shownParts.map(([text, value]) => `${text} ${value}`).join(' · ')}
+		</span>{/if}
 {/snippet}
 {#snippet money(
 	rows: readonly { currency: string; amount: string | null; note: string }[] | null,
@@ -214,9 +214,9 @@
 	{:else}
 		{#each rows as row (row.currency)}
 			<Stack as="span" gap="none">
-				<span class="text-heading tabular-nums"
-					><Show {ctx} kind={moneyKind} value={row.amount} {row} /></span
-				>
+				<span class="text-heading tabular-nums">
+					<Show {ctx} kind={moneyKind} value={row.amount} {row} />
+				</span>
 				<span class="text-meta">{row.note}</span>
 			</Stack>
 		{/each}
@@ -358,10 +358,10 @@
 							{#each creditFigures ?? [] as row (row.currency)}
 								{@const over = row.figures.find((figure) => figure.field === 'over_limit')?.value}
 								{#if over && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(over))}
-									<span class="text-meta"
-										>{ctx.t('reports.credit.over_limit')}
-										<Show {ctx} kind={moneyKind} value={over} {row} /></span
-									>
+									<span class="text-meta">
+										{ctx.t('reports.credit.over_limit')}
+										<Show {ctx} kind={moneyKind} value={over} {row} />
+									</span>
 								{/if}
 							{/each}
 						</Tile>

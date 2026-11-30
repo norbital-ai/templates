@@ -168,13 +168,13 @@
 			/>
 		</label>
 		<label class="grid gap-1" for="balance-adjust-amount">
-			<span class="text-xs font-medium text-muted-foreground"
-				>{unit === 'MONEY'
+			<span class="text-xs font-medium text-muted-foreground">
+				{unit === 'MONEY'
 					? t('balance.money')
 					: unit === 'HOUR'
 						? t('balance.hours')
-						: t('balance.days')}</span
-			>
+						: t('balance.days')}
+			</span>
 			<Editor
 				{ctx}
 				id="balance-adjust-amount"

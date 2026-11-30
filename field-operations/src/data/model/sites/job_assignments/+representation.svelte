@@ -99,13 +99,9 @@
 							<Field {ctx} name="nature" label={t('component.job_nature')} />
 							<Field {ctx} name="scheduled_for" label={t('component.scheduled_date')} />
 							<Field {ctx} name="assignee_contact" label={t('component.contractor_contact')} />
-							<Column span="all"
-								><Field
-									{ctx}
-									name="description"
-									label={t('component.job_description_scope')}
-								/></Column
-							>
+							<Column span="all">
+								<Field {ctx} name="description" label={t('component.job_description_scope')} />
+							</Column>
 						</Grid>
 					</Section>
 				{/snippet}
@@ -138,13 +134,9 @@
 						<Field {ctx} name="title" label={t('component.job_title')} />
 						<Field {ctx} name="nature" label={t('component.job_nature')} />
 						<Field {ctx} name="scheduled_for" label={t('component.scheduled_date')} />
-						<Column span="all"
-							><Field
-								{ctx}
-								name="description"
-								label={t('component.job_description_scope')}
-							/></Column
-						>
+						<Column span="all">
+							<Field {ctx} name="description" label={t('component.job_description_scope')} />
+						</Column>
 					</Grid>
 				</Section>
 				<Section icon="lucide:trending-up" name="progress" title={t('section.progress')}>
@@ -159,9 +151,9 @@
 				<Section icon="lucide:circle-check" name="completion" title={t('section.completion')}>
 					<Grid minimum="card">
 						<Field {ctx} name="amount_charged" label={t('component.value_charged')} />
-						<Column span="all"
-							><Field {ctx} name="summary" label={t('component.completion_summary')} /></Column
-						>
+						<Column span="all">
+							<Field {ctx} name="summary" label={t('component.completion_summary')} />
+						</Column>
 					</Grid>
 				</Section>
 				<Section

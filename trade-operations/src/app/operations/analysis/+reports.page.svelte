@@ -179,8 +179,8 @@
 			</Inline>
 		{/if}
 	{/snippet}
-	{#if tab !== null}<Stack size="fill" gap="sm"
-			><KingdeeStatusBanner {ctx} /><Tabs
+	{#if tab !== null}<Stack size="fill" gap="sm">
+			<KingdeeStatusBanner {ctx} /><Tabs
 				value={tab}
 				on_value_change={(value) => (chosenTab = value)}
 				tabs={[
@@ -203,6 +203,6 @@
 						? [{ name: 'credit', title: ctx.t('component.credit_exceptions'), body: credit }]
 						: [])
 				]}
-			/></Stack
-		>{:else}<EmptyState title={ctx.t('component.reports_access')} />{/if}
+			/>
+		</Stack>{:else}<EmptyState title={ctx.t('component.reports_access')} />{/if}
 </AppShell>

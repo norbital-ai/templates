@@ -210,8 +210,10 @@
 		{/snippet}
 	</Table>{/snippet}
 {#snippet projectedCell({ row }: { row: NonNullable<typeof rows>[number] })}<span
-		class="tabular-nums"><Show {ctx} kind={quantityKind} value={row.projected} /></span
-	>{#if row.short}
+		class="tabular-nums"
+	>
+		<Show {ctx} kind={quantityKind} value={row.projected} />
+	</span>{#if row.short}
 		<Badge variant="destructive">{ctx.t('stock.availability.short')}</Badge>{/if}{/snippet}
 {#snippet stock()}
 	{#if inventory?.error}
@@ -271,8 +273,9 @@
 	icon="lucide:package"
 	title={ctx.t('component.stock')}
 	variant="full"
-	><Stack size="fill" gap="sm"
-		><KingdeeStatusBanner {ctx} instances={kingdeeInstances} /><Tabs
+>
+	<Stack size="fill" gap="sm">
+		<KingdeeStatusBanner {ctx} instances={kingdeeInstances} /><Tabs
 			value={tab}
 			on_value_change={(value) => (tab = value)}
 			tabs={[
@@ -280,6 +283,6 @@
 				{ name: 'stock', title: ctx.t('models.stock_snapshots.label'), body: stock },
 				{ name: 'warehouses', title: ctx.t('models.warehouses.label'), body: warehouses }
 			]}
-		/></Stack
-	></AppShell
->
+		/>
+	</Stack>
+</AppShell>

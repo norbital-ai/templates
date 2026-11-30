@@ -105,9 +105,9 @@
 	const dateKind: Kind = { kind: 'date', optional: true };
 </script>
 
-{#snippet badge({ value }: { value: ShowProps['value'] })}{#if value}<Badge variant="outline"
-			>{String(value)}</Badge
-		>{/if}{/snippet}
+{#snippet badge({ value }: { value: ShowProps['value'] })}{#if value}<Badge variant="outline">
+			{String(value)}
+		</Badge>{/if}{/snippet}
 {#snippet controls()}
 	<Cluster gap="sm" align="center">
 		<Inline gap="sm" align="center">

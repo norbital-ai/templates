@@ -34,13 +34,13 @@
 {#snippet details(reference: Reference)}
 	{#if reference.quote}<q class="italic">{reference.quote}</q>{/if}
 	{#if reference.effective_from}
-		<span
-			>{t('component.references_effective_from', {
+		<span>
+			{t('component.references_effective_from', {
 				date: format({ kind: 'date' }, reference.effective_from, {
 					locale: ctx.ui.fuselage?.locale ?? 'en'
 				})
-			})}</span
-		>
+			})}
+		</span>
 	{/if}
 {/snippet}
 
@@ -105,9 +105,9 @@
 								name="lucide:chevron-right"
 								class="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
 							/>
-							<span class="line-clamp-1 min-w-0 font-medium group-open:line-clamp-none"
-								>{reference.title}</span
-							>
+							<span class="line-clamp-1 min-w-0 font-medium group-open:line-clamp-none">
+								{reference.title}
+							</span>
 							{#if reference.locator}
 								<span class="text-muted-foreground">{reference.locator}</span>
 							{/if}
@@ -120,8 +120,10 @@
 								class="break-all underline-offset-2 hover:underline"
 								href={reference.url}
 								target="_blank"
-								rel="noopener noreferrer">{t('references.open_official_text')}</a
+								rel="noopener noreferrer"
 							>
+								{t('references.open_official_text')}
+							</a>
 						{/if}
 					</Stack>
 				</details>

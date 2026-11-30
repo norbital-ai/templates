@@ -112,7 +112,8 @@
 			const created = outcome.records.find((row) => row.model === 'employee_profile');
 			if (created) open_record('employee_profile', created.id);
 		}}
-		>{#snippet children()}
+	>
+		{#snippet children()}
 			<Stack gap="md">
 				<Section
 					name="person_contact"
@@ -156,8 +157,8 @@
 					</Section>
 				{/if}
 			</Stack>
-		{/snippet}</Form
-	>
+		{/snippet}
+	</Form>
 {/snippet}
 {#snippet contractTab()}{#if record}<ProfileContract
 			{ctx}
@@ -182,8 +183,9 @@
 				toolbar={{ new: false, title: t('models.loan_catalog_entry.label') }}
 				columns={['catalog_code', 'quantity', 'repayment_period']}
 			/>{/if}{/if}{/snippet}
-{#snippet caseCell({ value }: { value: string | undefined })}<span>{caseName(value ?? '')}</span
-	>{/snippet}
+{#snippet caseCell({ value }: { value: string | undefined })}<span>
+		{caseName(value ?? '')}
+	</span>{/snippet}
 {#snippet casesTab()}{#if record}{#if entityIds.length === 0}<EmptyState
 				title={t('app.cases.title')}
 			/>{:else}<Table
@@ -226,31 +228,36 @@
 		>
 			<Cluster gap="sm" align="center">
 				<Icon name="lucide:scan-face" class="size-4 text-muted-foreground" />
-				<span class="text-sm"
-					>{faceStatus === 'NONE'
+				<span class="text-sm">
+					{faceStatus === 'NONE'
 						? ctx.t('face.empty_title')
-						: `${ctx.t('v2.face_status')}: ${faceStatus}`}</span
-				>
+						: `${ctx.t('v2.face_status')}: ${faceStatus}`}
+				</span>
 			</Cluster>
 			<Cluster gap="xs">
 				<Button
 					variant="secondary"
 					disabled={saving || faceStatus === 'PENDING' || faceStatus === 'SUSPENDED'}
 					onclick={() => (enrolling = true)}
-					>{faceStatus === 'NONE' ? ctx.t('face.enroll') : ctx.t('v2.update_face')}</Button
 				>
-				{#if faceStatus === 'PENDING'}<Button disabled={saving} onclick={() => status('APPROVED')}
-						>{ctx.t('v2.approve_face')}</Button
-					><Button variant="secondary" disabled={saving} onclick={() => status('NONE')}
-						>{ctx.t('v2.reject_face')}</Button
-					>{:else if faceStatus === 'APPROVED'}<Button
+					{faceStatus === 'NONE' ? ctx.t('face.enroll') : ctx.t('v2.update_face')}
+				</Button>
+				{#if faceStatus === 'PENDING'}<Button disabled={saving} onclick={() => status('APPROVED')}>
+						{ctx.t('v2.approve_face')}
+					</Button><Button variant="secondary" disabled={saving} onclick={() => status('NONE')}>
+						{ctx.t('v2.reject_face')}
+					</Button>{:else if faceStatus === 'APPROVED'}<Button
 						variant="secondary"
 						disabled={saving}
-						onclick={() => status('SUSPENDED')}>{ctx.t('v2.suspend_face')}</Button
-					>{:else if faceStatus === 'SUSPENDED'}<Button
+						onclick={() => status('SUSPENDED')}
+					>
+						{ctx.t('v2.suspend_face')}
+					</Button>{:else if faceStatus === 'SUSPENDED'}<Button
 						disabled={saving}
-						onclick={() => status('APPROVED')}>{ctx.t('v2.reinstate_face')}</Button
-					>{/if}
+						onclick={() => status('APPROVED')}
+					>
+						{ctx.t('v2.reinstate_face')}
+					</Button>{/if}
 			</Cluster>
 		</Cluster>{/if}{/snippet}
 <RecordShell
@@ -301,10 +308,11 @@
 		open
 		on_open_change={(open) => !open && (enrolling = false)}
 		title={ctx.t('face.enroll')}
-		><FaceEnrollFlow
+	>
+		<FaceEnrollFlow
 			{ctx}
 			{record}
 			onsaved={() => (enrolling = false)}
 			onclose={() => (enrolling = false)}
-		/></Sheet
-	>{/if}
+		/>
+	</Sheet>{/if}

@@ -50,8 +50,9 @@
 
 {#snippet next()}
 	{#if record?.read_status === 'failed' && view.mode !== 'create' && view.capabilities?.update.allowed}
-		<Button variant="ghost" disabled={act.pending} onclick={retry}>{t('app.advices.reread')}</Button
-		>
+		<Button variant="ghost" disabled={act.pending} onclick={retry}>
+			{t('app.advices.reread')}
+		</Button>
 	{/if}
 {/snippet}
 
@@ -96,13 +97,13 @@
 						<Scroll name={t('fx.reading')} size="fill">
 							<Stack gap="md">
 								{#if shown.record.read_status === 'uploaded'}
-									<Alert.Root variant="default"
-										><Alert.Description class="flex items-center gap-2"
-											><Spinner class="size-3.5 shrink-0" /><span
-												>{t('app.advices.reading_started')}</span
-											></Alert.Description
-										></Alert.Root
-									>
+									<Alert.Root variant="default">
+										<Alert.Description class="flex items-center gap-2">
+											<Spinner class="size-3.5 shrink-0" /><span>
+												{t('app.advices.reading_started')}
+											</span>
+										</Alert.Description>
+									</Alert.Root>
 								{/if}
 								<Form
 									{ctx}

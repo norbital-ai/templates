@@ -27,22 +27,24 @@
 		<li>
 			<Inline align="center" gap="sm">
 				<span>{message.handle ?? message.subject}</span>
-				{#if message.direction}<span
-						>{t(message.direction === 'outbound' ? 'timeline.outgoing' : 'timeline.incoming')}</span
-					>{/if}
-				<time datetime={message.occurred_at}
-					>{format({ kind: 'instant' }, message.occurred_at, { locale: ctx.locale })}</time
-				>
-				<Button variant="ghost" onclick={() => open_record('activities', message.id)}
-					>{t('timeline.message_details')}</Button
-				>
+				{#if message.direction}<span>
+						{t(message.direction === 'outbound' ? 'timeline.outgoing' : 'timeline.incoming')}
+					</span>{/if}
+				<time datetime={message.occurred_at}>
+					{format({ kind: 'instant' }, message.occurred_at, { locale: ctx.locale })}
+				</time>
+				<Button variant="ghost" onclick={() => open_record('activities', message.id)}>
+					{t('timeline.message_details')}
+				</Button>
 				<Button
 					variant="ghost"
 					onclick={() => {
 						reassigning = reassigning === message.id ? null : message.id;
 						chosen = undefined;
-					}}>{t('timeline.reassign')}</Button
+					}}
 				>
+					{t('timeline.reassign')}
+				</Button>
 			</Inline>
 			{#await ctx.query( { activities: { where: { id: { eq: message.id } }, fields: ['detail', 'company', 'contact_id', 'project_id'], limit: 1 } } )}
 				<p>{t('timeline.loading')}</p>
@@ -53,7 +55,8 @@
 						open
 						on_open_change={(open) => !open && (reassigning = null)}
 						title={t('timeline.reassign')}
-						><Form
+					>
+						<Form
 							{ctx}
 							of={{ automation: 'activities_file' }}
 							values={{
@@ -113,8 +116,8 @@
 									{/snippet}
 								</Field>
 							{/snippet}
-						</Form></Sheet
-					>
+						</Form>
+					</Sheet>
 				{/if}
 				<ReadonlyMarkdown value={record?.detail ?? ''} />
 			{:catch}
@@ -123,9 +126,9 @@
 		</li>
 	{/each}
 </ol>
-{#if visible < messages.length}<Button variant="outline" onclick={() => (visible += 20)}
-		>{t('timeline.more_messages')}</Button
-	>{/if}
+{#if visible < messages.length}<Button variant="outline" onclick={() => (visible += 20)}>
+		{t('timeline.more_messages')}
+	</Button>{/if}
 
 <style>
 	.conversation {

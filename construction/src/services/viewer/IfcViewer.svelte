@@ -853,8 +853,9 @@
 											<div class="min-w-0">
 												<span
 													class="block truncate text-xs font-medium leading-tight text-foreground"
-													>{item.title}</span
 												>
+													{item.title}
+												</span>
 												<span class="block truncate text-micro leading-tight text-muted-foreground">
 													{#if item.subtitle}{item.subtitle} ·
 													{/if}#{item.expressId}
@@ -961,9 +962,9 @@
 													onclick={() => onOpenTask?.(task.id)}
 												>
 													<Inline align="center" justify="between" gap="xs">
-														<span class="min-w-0 truncate text-xs font-medium text-foreground"
-															>{task.label}</span
-														>
+														<span class="min-w-0 truncate text-xs font-medium text-foreground">
+															{task.label}
+														</span>
 													</Inline>
 												</button>
 											</Surface>

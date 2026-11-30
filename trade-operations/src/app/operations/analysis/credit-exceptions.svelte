@@ -124,9 +124,9 @@
 </script>
 
 {#snippet reasons({ row }: { row: NonNullable<typeof rows>[number] })}
-	<Inline as="span" gap="xs"
-		>{#each row.reasons as reason (reason)}<Badge variant="outline">{reason}</Badge>{/each}</Inline
-	>
+	<Inline as="span" gap="xs">
+		{#each row.reasons as reason (reason)}<Badge variant="outline">{reason}</Badge>{/each}
+	</Inline>
 {/snippet}
 {#snippet backToCustomers()}
 	<Button
@@ -134,8 +134,10 @@
 		onclick={() => {
 			customer = null;
 			chosenView = 'customers';
-		}}>{ctx.t('reports.aging.all_customers')}</Button
+		}}
 	>
+		{ctx.t('reports.aging.all_customers')}
+	</Button>
 {/snippet}
 {#snippet summary()}
 	<Stack gap="sm">
