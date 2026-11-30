@@ -40,12 +40,19 @@ jobs:
       run_hrms: ${{ steps.templates.outputs.run_hrms }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           registry-url: https://npm.pkg.github.com
           scope: '@norbital-ai'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-packages-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: bun-packages-${{ runner.os }}-
       # bun reads only a project .npmrc, not the one setup-node writes; it holds the registry token for this step
       - name: Install repository tooling
         run: |
@@ -63,10 +70,13 @@ jobs:
           else
             bun run check:static
           fi
-      - name: List templates
+      - name: List changed templates
         id: templates
         env:
           TEMPLATE: ${{ inputs.template }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -n "$TEMPLATE" ]; then
             if [ "$TEMPLATE" = "hrms" ]; then
@@ -77,8 +87,26 @@ jobs:
               echo "run_hrms=false" >> "$GITHUB_OUTPUT"
             fi
           else
-            echo "templates=$(ls -d */norbital.template.json | cut -d/ -f1 | grep -vx hrms | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
-            echo "run_hrms=true" >> "$GITHUB_OUTPUT"
+            all=$(ls -d */norbital.template.json | cut -d/ -f1)
+            base=""
+            if [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              base="$BEFORE_SHA"
+            elif [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+              base="$BASE_SHA"
+            fi
+            if [ -z "$base" ] || git diff --name-only "$base" HEAD -- package.json bun.lock bunfig.toml .github | grep -q .; then
+              selected="$all"
+            else
+              changed=$(git diff --name-only "$base" HEAD -- ':!*.md' ':!*/docs/**' | cut -d/ -f1 | sort -u)
+              selected=$(comm -12 <(printf '%s\n' "$all" | sort) <(printf '%s\n' "$changed" | sort))
+            fi
+            non_hrms=$(printf '%s\n' "$selected" | grep -v '^$' | grep -vx hrms || true)
+            echo "templates=$(printf '%s\n' "$non_hrms" | grep -v '^$' | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+            if printf '%s\n' "$selected" | grep -qx hrms; then
+              echo "run_hrms=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run_hrms=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
   template:
@@ -97,6 +125,11 @@ jobs:
           node-version: 26
           registry-url: https://npm.pkg.github.com
           scope: '@norbital-ai'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-packages-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: bun-packages-${{ runner.os }}-
       # a template holds no .npmrc (fuselage check refuses one): the token lives only for the install
       - name: Install
         working-directory: ${{ matrix.template }}
@@ -154,6 +187,11 @@ jobs:
           node-version: 26
           registry-url: https://npm.pkg.github.com
           scope: '@norbital-ai'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-packages-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: bun-packages-${{ runner.os }}-
       - name: Install
         working-directory: hrms
         run: |
@@ -180,6 +218,11 @@ jobs:
           node-version: 26
           registry-url: https://npm.pkg.github.com
           scope: '@norbital-ai'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-packages-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: bun-packages-${{ runner.os }}-
       - name: Install
         working-directory: hrms
         run: |
