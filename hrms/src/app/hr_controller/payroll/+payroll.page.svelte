@@ -32,46 +32,47 @@
 	{#if scope.id == null}
 		<EmptyState title={ctx.t('app.payroll.empty_runs')} />
 	{:else}
-		<Table
-			{ctx}
-			of="payroll_run"
-			key="payroll_run"
-			where={{ entity_id: { eq: scope.id } }}
-			order_by={{ period: 'desc' }}
-			toolbar={{
-				export: false,
-				title: ctx.t('app.payroll.runs_title'),
-				new: () => (creating = true),
-				delete: true,
-				actions: [
+		<!-- ponytail: remount per company so no other company's run stays selected; drop once Table clears selection on a scope change -->
+		{#key scope.id}<Table
+				{ctx}
+				of="payroll_run"
+				key="payroll_run"
+				where={{ entity_id: { eq: scope.id } }}
+				order_by={{ period: 'desc' }}
+				toolbar={{
+					export: false,
+					title: ctx.t('app.payroll.runs_title'),
+					new: () => (creating = true),
+					delete: true,
+					actions: [
+						{
+							icon: 'lucide:file-spreadsheet',
+							name: ctx.t('app.payroll.export_listing'),
+							description: ctx.t('app.payroll.export_listing_description'),
+							requires_selection: true,
+							run: (ids) => exportSalaryListing(ctx, ids)
+						},
+						{
+							icon: 'lucide:clock',
+							name: ctx.t('app.payroll.export_overtime'),
+							description: ctx.t('app.payroll.export_overtime_description'),
+							requires_selection: true,
+							run: (ids) => exportRunOvertimeReport(ctx, ids)
+						}
+					]
+				}}
+				columns={[
+					{ field: 'period', label: ctx.t('app.payroll.period'), cell: periodCell },
+					{ field: 'pay_group_id', label: ctx.t('app.payroll.pay_group') },
+					'kind',
 					{
-						icon: 'lucide:file-spreadsheet',
-						name: ctx.t('app.payroll.export_listing'),
-						description: ctx.t('app.payroll.export_listing_description'),
-						requires_selection: true,
-						run: (ids) => exportSalaryListing(ctx, ids)
+						field: 'pay_date',
+						label: ctx.t('models.payroll_run.fields.pay_date'),
+						cell: payDateCell
 					},
-					{
-						icon: 'lucide:clock',
-						name: ctx.t('app.payroll.export_overtime'),
-						description: ctx.t('app.payroll.export_overtime_description'),
-						requires_selection: true,
-						run: (ids) => exportRunOvertimeReport(ctx, ids)
-					}
-				]
-			}}
-			columns={[
-				{ field: 'period', label: ctx.t('app.payroll.period'), cell: periodCell },
-				{ field: 'pay_group_id', label: ctx.t('app.payroll.pay_group') },
-				'kind',
-				{
-					field: 'pay_date',
-					label: ctx.t('models.payroll_run.fields.pay_date'),
-					cell: payDateCell
-				},
-				'state'
-			]}
-		/>
+					'state'
+				]}
+			/>{/key}
 		<RunCreate {ctx} companyId={scope.id} bind:open={creating} />
 	{/if}
 </AppShell>
