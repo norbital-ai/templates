@@ -395,7 +395,8 @@ function route(input: {
 export default automation({
 	description:
 		'Automatically routes channel messages to customers using each connection’s classifier and 30-message conversation window, and spawns a batched System Agent for messages requiring CRM updates.',
-	on: [{ cron: '*/5 * * * *', rest: '1d' }],
+	// Intake queues classification after capture. A changed import selection can also admit or exclude existing rows.
+	on: [{ model: 'sys_integration', verbs: ['update'] }],
 	policies: ['hq_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
@@ -440,53 +441,82 @@ export default automation({
 				})
 				.pipe(Effect.map((answer) => answer.activities))
 		]);
+		let raced = false;
 		if (excluded.rows.length > 0)
-			yield* skipRacedWrite(
-				ctx.act({
-					'activities.update': excluded.rows.map((row) => ({
-						target: { id: row.id, revision: row.revision },
-						set: {
-							classification: before.classification,
-							classified_by: before.classified_by,
-							reason: before.reason,
-							classified_at: ctx.now
-						}
-					}))
-				})
-			);
+			raced =
+				(yield* skipRacedWrite(
+					ctx.act({
+						'activities.update': excluded.rows.map((row) => ({
+							target: { id: row.id, revision: row.revision },
+							set: {
+								classification: before.classification,
+								classified_by: before.classified_by,
+								reason: before.reason,
+								classified_at: ctx.now
+							}
+						}))
+					})
+				)) === null;
 		if (admitted.rows.length > 0)
-			yield* skipRacedWrite(
-				ctx.act({
-					'activities.update': admitted.rows.map((row) => ({
-						target: { id: row.id, revision: row.revision },
-						set: {
-							classification: 'pending',
-							classified_by: null,
-							classified_at: null,
-							reason: 'Inside the connection’s import start. Automatic classification will retry.'
-						}
-					}))
-				})
-			);
-		const where = {
+			raced =
+				(yield* skipRacedWrite(
+					ctx.act({
+						'activities.update': admitted.rows.map((row) => ({
+							target: { id: row.id, revision: row.revision },
+							set: {
+								classification: 'pending',
+								classified_by: null,
+								classified_at: null,
+								reason: 'Inside the connection’s import start. Automatic classification will retry.'
+							}
+						}))
+					})
+				)) === null || raced;
+		const moreBoundary =
+			excluded.rows.length === ROUTING_LIMITS.messages ||
+			admitted.rows.length === ROUTING_LIMITS.messages;
+		const eligible = {
 			kind: { eq: 'message' },
 			classification: { in: ['pending', 'review'] },
-			and: [
-				{
-					or: [
-						{ classified_at: { is_null: true } },
-						{
-							classified_at: {
-								lt: DateTime.formatIso(
-									DateTime.subtractDuration(DateTime.makeUnsafe(ctx.now), ROUTING_LIMITS.retryAfter)
-								)
-							}
-						}
-					]
-				},
-				{ or: [{ source_message: { is_null: true } }, { source_message: { is: source } }] }
-			]
+			or: [{ source_message: { is_null: true } }, { source_message: { is: source } }]
 		} as const;
+		const cutoff = DateTime.formatIso(
+			DateTime.subtractDuration(DateTime.makeUnsafe(ctx.now), ROUTING_LIMITS.retryAfter)
+		);
+		const where = {
+			...eligible,
+			and: [{ or: [{ classified_at: { is_null: true } }, { classified_at: { lte: cutoff } }] }]
+		} as const;
+		const continueRouting = Effect.fnUntraced(function* (more: boolean) {
+			if (more) {
+				yield* ctx.schedule(
+					'classify_messages',
+					{},
+					{ at: ctx.now, key: 'crm-message-classification-backlog' }
+				);
+				return;
+			}
+			// Keep the earliest outstanding deadline when another batch arrives before it.
+			const next = (yield* ctx.query({
+				activities: {
+					where: { ...eligible, classified_at: { gt: cutoff } },
+					fields: ['classified_at'],
+					order_by: { classified_at: 'asc' },
+					limit: 1
+				}
+			})).activities.rows[0]?.classified_at;
+			if (next != null)
+				yield* ctx.schedule(
+					'classify_messages',
+					{},
+					{
+						at: DateTime.formatIso(
+							DateTime.addDuration(DateTime.makeUnsafe(next), ROUTING_LIMITS.retryAfter)
+						),
+						key: 'crm-message-classification-retry'
+					}
+				);
+		});
 		const fields = [
 			'subject',
 			'detail',
@@ -530,12 +560,14 @@ export default automation({
 		const items = {
 			rows: [...selected.values()].sort((a, b) => (a.source_seq ?? 0) - (b.source_seq ?? 0))
 		};
-		if (items.rows.length === 0) return;
+		if (items.rows.length === 0) {
+			yield* continueRouting(raced || moreBoundary);
+			return;
+		}
 		const contextRows = yield* loadContext(ctx, items.rows, source, classifiers);
 		const { participantHandles, contacts, companies, projects, sourceById, rawWindow } =
 			contextRows;
 		let inferenceUnavailable: string | null = null;
-		let raced = false;
 		const replayedGroups = new Set<string>();
 		const actionable: ActionableMessage[] = [];
 		for (const item of items.rows) {
@@ -750,9 +782,11 @@ export default automation({
 				unavailable: inferenceUnavailable
 			});
 			const { kind, ...input } = chosen;
-			if ((yield* skipRacedWrite(classifyActivity({ target: item.id, ...input }, ctx))) === null) {
+			const applied = yield* skipRacedWrite(classifyActivity({ target: item.id, ...input }, ctx));
+			if (applied === null) {
 				raced = true;
 			} else if (
+				applied &&
 				chosen.classification === 'useful' &&
 				chosen.company !== null &&
 				reading !== undefined &&
@@ -819,11 +853,6 @@ export default automation({
 				);
 		}
 
-		if (raced || items.rows.length === ROUTING_LIMITS.messages)
-			yield* ctx.schedule(
-				'classify_messages',
-				{},
-				{ at: ctx.now, key: 'crm-message-classification-backlog' }
-			);
+		yield* continueRouting(raced || moreBoundary || items.rows.length === ROUTING_LIMITS.messages);
 	}
 });

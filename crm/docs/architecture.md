@@ -260,7 +260,7 @@ Four models declare native `state` fields, backed by cross-model transactional t
 
 ## 4. Multi-Channel Message Intake, Classifier & Batched Filing
 
-Message ingestion separates **mirroring** (`sync_messages`, event-driven on `sys_message.create` with self-requeue while a backlog remains) from **classification** (`classify_messages`, scheduled immediately plus `*/5 * * * *` cron) and uses two fairness mechanisms so historical backfills never starve live client messages:
+Message ingestion separates **mirroring** (`sync_messages`, event-driven on `sys_message.create` with self-requeue while a backlog remains) from **classification** (`classify_messages`, queued by captured messages, qualifying activity or connection changes, and pending classification deadlines) and uses two fairness mechanisms so historical backfills never starve live client messages:
 
 1. **Binary-Search Prefix Skip (`filedThrough`):** When the oldest 50-row page is already filed, `sync_messages` binary-searches the sequence space (`low..high`) using paired `sys_message` vs `activities` count queries to jump directly past the longest contiguous filed prefix.
 2. **Dual-Lane Batch Selection (`selectBatch`):** Reserves `floor((batch - 1) / 2)` slots (12 of 25) round-robin across each provider's 4 newest unfiled messages (`dated` by `source_at` + `undated` by `created_at`), then fills the remaining slots in ascending `seq` order to steadily drain backfill.
@@ -298,7 +298,7 @@ Message ingestion separates **mirroring** (`sync_messages`, event-driven on `sys
                                          |
                                          v
   +-----------------------------------------------------------------------------------+
-  | classify_messages  [cron: */5 * * * *, rest: 1d, concurrency: 1]                  |
+  | classify_messages  [write-triggered and pending deadlines, concurrency: 1]                  |
   | A. Import-start reconciliation:                                                   |
   |    - Pending/review outside import_start -> ignored ('beforeImport')              |
   |    - Previously excluded now inside      -> reset to pending                      |

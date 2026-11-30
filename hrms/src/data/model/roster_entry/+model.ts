@@ -87,7 +87,6 @@ export default model('roster_entry', {
 			}
 		},
 		actual_worked_intervals: {
-			was: 'worked_intervals',
 			kind: 'object',
 			many: true,
 			optional: true,

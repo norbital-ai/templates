@@ -1,6 +1,7 @@
 import { DateTime, Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
 import { googleMinutes, routesAccount, settingsOf, targetOf } from '../lib/dispatch.js';
+import { epochMs } from '../lib/format.js';
 import { driveMinutes } from '../lib/matching.js';
 
 const FRESH_MINUTES = 15;
@@ -32,7 +33,7 @@ export default automation({
 			a.status !== 'scheduled' ||
 			a.provider === null ||
 			DateTime.isLessThan(DateTime.makeUnsafe(a.slot.start), now) ||
-			DateTime.isGreaterThanOrEqualTo(
+			DateTime.isGreaterThan(
 				DateTime.makeUnsafe(a.slot.start),
 				DateTime.add(now, { minutes: settings.eta_check_lead_minutes })
 			)
@@ -41,13 +42,8 @@ export default automation({
 		const provider = a.provider;
 		const from = provider.last_location;
 		const at = provider.last_location_at;
-		const fresh =
-			from !== null &&
-			at !== null &&
-			DateTime.isLessThanOrEqualTo(
-				now,
-				DateTime.add(DateTime.makeUnsafe(at), { minutes: FRESH_MINUTES })
-			);
+		const expires = at === null ? 0 : epochMs(at) + FRESH_MINUTES * 60_000;
+		const fresh = from !== null && epochMs(ctx.now) < expires;
 		let eta = fresh ? driveMinutes(from, a.location) : null;
 		if (
 			from !== null &&
@@ -78,6 +74,12 @@ export default automation({
 			.pipe(
 				Effect.as(true),
 				Effect.catchTag('ActConflict', () => Effect.succeed(false))
+			);
+		if (fresh && expires <= epochMs(a.slot.start))
+			yield* ctx.schedule(
+				'eta_check',
+				{ appointment },
+				{ at: DateTime.formatIso(DateTime.makeUnsafe(expires)), key: `eta-expiry-${appointment}` }
 			);
 		if (!written || !late) return;
 		yield* ctx.notify({

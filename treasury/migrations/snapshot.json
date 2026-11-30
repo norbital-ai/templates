@@ -460,8 +460,7 @@
 					"import_key": true,
 					"name": "partner_name"
 				}
-			],
-			"was": "supplier"
+			]
 		},
 		"drawdown": {
 			"audit": true,
@@ -553,8 +552,7 @@
 				},
 				"discrepancy_note": {
 					"kind": "text",
-					"optional": true,
-					"was": "review_note"
+					"optional": true
 				},
 				"due_date": {
 					"kind": "date",

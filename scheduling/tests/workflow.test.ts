@@ -144,6 +144,8 @@ layer(
 
 				const alpha = yield* linkProvider(ALPHA);
 				const charlie = yield* linkProvider(CHARLIE);
+				const beforeDenied = yield* appointmentRow(t, CHECKED);
+				expect(beforeDenied).toMatchObject({ provider: CHARLIE, shift_check: 'asked' });
 
 				// Denied: Alpha cannot confirm Charlie's appointment
 				expect(
@@ -154,10 +156,7 @@ layer(
 						)
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
-				expect(yield* appointmentRow(t, CHECKED)).toMatchObject({
-					provider: CHARLIE,
-					shift_check: 'not_due'
-				});
+				expect(yield* appointmentRow(t, CHECKED)).toEqual(beforeDenied);
 
 				// Denied: Alpha cannot overwrite Charlie's GPS position
 				const charlieRev = present(
@@ -478,9 +477,7 @@ layer(
 					.map((r) => fixtureId('appointments', r.id));
 				const secondAppt = present(apptIds[1]);
 
-				expect((yield* runAutomation(t, admin.run('check_drives', {}, JobResult))).state).toBe(
-					'succeeded'
-				);
+				yield* t.run_due();
 
 				// Google Routes legs were cached in drive_times
 				const legs = yield* Schema.decodeUnknownEffect(Schema.Struct({ drive_times: Rows }))(
@@ -799,5 +796,91 @@ layer(
 				expect(secondDeactivate.state).toBe('failed');
 				expect(secondDeactivate.error?.message).toBe('Fixture Provider Alpha is already inactive.');
 			})
+	);
+});
+
+layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00.000Z' }), {
+	excludeTestServices: true
+})('scheduling lead and reply deadlines', (it) => {
+	it.effect('refreshes GPS on a write and expires the fix at its freshness deadline', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			const { providers } = yield* Schema.decodeUnknownEffect(
+				Schema.Struct({
+					providers: Schema.Struct({
+						rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
+					})
+				})
+			)(yield* admin.query({ providers: { where: { id: { eq: CHARLIE } } } }));
+			committed(
+				yield* admin.act({
+					'providers.update': [
+						{
+							target: { id: CHARLIE, revision: present(providers.rows[0]).revision },
+							set: { last_location: { lat: 40.71, lng: -74.0 } }
+						}
+					]
+				})
+			);
+			yield* t.run_due();
+			expect((yield* appointmentRow(t, DRIVEN)).eta_minutes).not.toBeNull();
+			t.clock.advance('14min');
+			yield* t.run_due();
+			expect((yield* appointmentRow(t, DRIVEN)).eta_minutes).not.toBeNull();
+			t.clock.advance('1min');
+			yield* t.run_due();
+			expect(yield* appointmentRow(t, DRIVEN)).toMatchObject({
+				eta_minutes: null,
+				attention: 'eta_risk'
+			});
+		})
+	);
+
+	it.effect('arms a booking shift prompt and follows its reply deadline without a sweep', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const ops = yield* desk(t);
+			const booking = yield* ops.act({
+				'bookings.create': [
+					{
+						customer: CUSTOMER,
+						service: SERVICE,
+						address,
+						preference: 'any',
+						repeat: 'once',
+						appointments: [
+							{
+								slot: { start: '2026-09-30T11:00:00.000Z', end: '2026-09-30T12:00:00.000Z' },
+								address,
+								skill: 'hvac_service',
+								provider: ALPHA
+							}
+						]
+					}
+				]
+			});
+			committed(booking);
+			const id = fixtureId(
+				'appointments',
+				present(booking.records.find((r) => r.model === 'appointments')).id
+			);
+			yield* t.run_due();
+			t.clock.set('2026-09-30T08:29:00.000Z');
+			yield* t.run_due();
+			expect((yield* appointmentRow(t, id)).shift_check).toBe('not_due');
+			t.clock.advance('1min');
+			yield* t.run_due();
+			expect((yield* appointmentRow(t, id)).shift_check).toBe('asked');
+			t.clock.advance('9min');
+			yield* t.run_due();
+			expect((yield* appointmentRow(t, id)).shift_check).toBe('asked');
+			t.clock.advance('1min');
+			yield* t.run_due();
+			expect(yield* appointmentRow(t, id)).toMatchObject({
+				shift_check: 'no_response',
+				provider: null
+			});
+		})
 	);
 });

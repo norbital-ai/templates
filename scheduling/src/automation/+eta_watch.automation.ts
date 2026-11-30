@@ -1,42 +1,68 @@
 import { DateTime, Effect } from 'effect';
-import { automation } from '@norbital-ai/fuselage';
+import { automation, type Cursor } from '@norbital-ai/fuselage';
 import { settingsOf } from '../lib/dispatch.js';
+import { epochMs } from '../lib/format.js';
 
 /**
- * Fans out independent `eta_check` runs for every scheduled appointment inside the ETA lead window
- * so each appointment reads and updates its own scope without cross-appointment conflicts.
+ * Arms each appointment's ETA lead check and refreshes it when its provider reports new GPS data.
  */
 export default automation({
 	description:
-		'Schedules live GPS ETA checks every five minutes for appointments starting within the configured ETA lead window.',
-	on: [{ cron: '*/5 * * * *', rest: '1d' }],
+		'Checks live GPS ETA as appointments enter the configured lead window or provider locations change.',
+	on: [
+		{ model: 'appointments', verbs: ['create'] },
+		{ model: 'providers', verbs: ['update'] }
+	],
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
-		const now = DateTime.makeUnsafe(ctx.now);
+		const now = epochMs(ctx.now);
 		const settings = yield* settingsOf(ctx);
-		const { rows } = (yield* ctx.query({
-			appointments: {
-				where: {
-					status: { eq: 'scheduled' },
-					provider: { is_null: false },
-					slot: {
-						overlaps: {
-							start: ctx.now,
-							end: DateTime.formatIso(
-								DateTime.add(now, { minutes: settings.eta_check_lead_minutes })
-							)
+		const lead = settings.eta_check_lead_minutes * 60_000;
+		const event =
+			ctx.trigger.kind === 'system' && ctx.trigger.cause === 'event' ? ctx.trigger : null;
+		const locationChange = event?.model === 'providers';
+		let after: Cursor | undefined;
+		do {
+			const { appointments } = yield* ctx.query({
+				appointments: {
+					where: {
+						status: { eq: 'scheduled' },
+						provider: event?.model === 'providers' ? { in: event.records } : { is_null: false },
+						...(event?.model === 'appointments' ? { id: { in: event.records } } : {}),
+						slot: {
+							starts_within: {
+								start: ctx.now,
+								end: locationChange ? DateTime.formatIso(DateTime.makeUnsafe(now + lead + 1)) : null
+							}
 						}
-					}
-				},
-				fields: ['slot'],
-				limit: 500
-			}
-		})).appointments;
-		yield* Effect.forEach(
-			rows.filter((a) => DateTime.isGreaterThanOrEqualTo(DateTime.makeUnsafe(a.slot.start), now)),
-			(a) => ctx.schedule('eta_check', { appointment: a.id }, { key: `eta-${a.id}` }),
-			{ concurrency: 'unbounded', discard: true }
-		);
+					},
+					fields: ['slot', 'eta_minutes', 'eta_checked_at'],
+					provider: { fields: ['last_location_at'] },
+					limit: 500,
+					...(after === undefined ? {} : { after })
+				}
+			});
+			yield* Effect.forEach(
+				appointments.rows.filter((a) => {
+					if (!locationChange || a.eta_checked_at === null) return true;
+					const fix = a.provider?.last_location_at ?? null;
+					return fix === null ? a.eta_minutes !== null : epochMs(fix) > epochMs(a.eta_checked_at);
+				}),
+				(a) =>
+					ctx.schedule(
+						'eta_check',
+						{ appointment: a.id },
+						{
+							at: DateTime.formatIso(
+								DateTime.makeUnsafe(Math.max(now, epochMs(a.slot.start) - lead))
+							),
+							key: `eta-${a.id}`
+						}
+					),
+				{ concurrency: 'unbounded', discard: true }
+			);
+			after = appointments.next ?? undefined;
+		} while (after !== undefined);
 	}
 });

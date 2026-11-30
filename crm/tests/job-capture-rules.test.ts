@@ -75,17 +75,11 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 				}
 			]
 		});
-		yield* t.run_due();
-		// the row as its next revision left it: that revision's instant, then the row as of it
+		expect((yield* t.run_due()).failed).toEqual([]);
+		// The rules rearm the activity before its classifier runs again.
 		const next = before.revision + 1;
 		const revisions = yield* admin.history('activities', firstId, { at: { revision: next } });
-		const at = required(revisions.find((entry) => entry.revision === next)).at;
-		expect(
-			pageOf(
-				yield* admin.query({ activities: { where: { id: { eq: firstId } }, as_of: at, limit: 1 } }),
-				'activities'
-			).rows[0]
-		).toMatchObject({
+		expect(required(revisions.find((entry) => entry.revision === next)).changed).toMatchObject({
 			classification: 'pending',
 			classified_by: null,
 			classified_at: null,
@@ -97,7 +91,9 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 				'activities'
 			).rows[0] ?? null
 		).toMatchObject({
-			classification: 'pending'
+			classification: 'useful',
+			classified_by: 'hard_filter',
+			project_id: project
 		});
 		expect(
 			pageOf(

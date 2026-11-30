@@ -54,8 +54,7 @@ const placed = Effect.fnUntraced(function* (
 		const unit =
 			set.unit_number !== undefined
 				? set.unit_number
-				: (before?.unit_number ??
-					/#[0-9]+-[0-9A-Z]+/i.exec(`${set.address ?? ''} ${before?.site_key ?? ''}`)?.[0]);
+				: (before?.unit_number ?? /#[0-9]+-[0-9A-Z]+/i.exec(set.address ?? '')?.[0]);
 		const unit_number = unit?.trim() || null;
 		const name = address?.trim() || (location == null ? '' : `${location.lat}, ${location.lng}`);
 		return { location, address: address?.trim() || null, name, unit_number };

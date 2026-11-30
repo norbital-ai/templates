@@ -70,11 +70,6 @@ export default automation({
 						}))
 					})
 				);
-				yield* ctx.schedule(
-					'classify_messages',
-					{},
-					{ at: ctx.now, key: 'crm-message-classification-backlog' }
-				);
 			}
 			return;
 		}
@@ -96,12 +91,6 @@ export default automation({
 			}
 		})).activities;
 		for (const message of messages.rows) yield* retryRouting({ target: message.id }, ctx);
-		if (messages.rows.length > 0)
-			yield* ctx.schedule(
-				'classify_messages',
-				{},
-				{ at: ctx.now, key: 'crm-message-classification-backlog' }
-			);
 		const last = messages.rows.at(-1)?.source_seq;
 		if (messages.rows.length === REPLAY_PAGE && last != null)
 			yield* ctx.schedule(

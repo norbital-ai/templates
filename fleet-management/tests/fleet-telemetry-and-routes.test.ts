@@ -1,7 +1,7 @@
 import { Effect, Option, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
-import { JobResult, runAutomation, type TestOptions } from '@norbital-ai/fuselage-cli/test';
+import { JobResult, type TestOptions } from '@norbital-ai/fuselage-cli/test';
 import {
 	computeRouteDistanceKm,
 	estimateEtaMinutes,
@@ -941,9 +941,16 @@ it.effect(
 			});
 			yield* t.run_due();
 
-			t.clock.set('2026-06-15T09:26:00.000Z');
-			const h1 = yield* runAutomation(t, dispatcher.run('check_fleet_health', {}, JobResult));
-			expect(h1.state).toBe('succeeded');
+			t.clock.set('2026-06-15T09:21:00.000Z');
+			expect((yield* t.run_due()).failed).toEqual([]);
+			expect(
+				rowsOf(
+					yield* admin.query({ fleet_alerts: { where: { alert_type: { eq: 'offline' } } } }),
+					'fleet_alerts'
+				)
+			).toHaveLength(0);
+			t.clock.set('2026-06-15T09:25:00.000Z');
+			expect((yield* t.run_due()).failed).toEqual([]);
 			const afterH1 = yield* admin.query({
 				fleet_alerts: {
 					where: { alert_type: { eq: 'offline' } },
@@ -964,9 +971,8 @@ it.effect(
 			});
 			expect(h1Vehs.find((v) => v['registration_no'] === 'SYN9020A')?.['status']).toBe('en_route');
 
-			t.clock.set('2026-06-15T09:55:00.000Z');
-			const h2 = yield* runAutomation(t, dispatcher.run('check_fleet_health', {}, JobResult));
-			expect(h2.state).toBe('succeeded');
+			t.clock.set('2026-06-15T09:50:00.000Z');
+			expect((yield* t.run_due()).failed).toEqual([]);
 
 			// Verify both offline vehicles persisted offline status + 0.0 speed AND produced separate alerts
 			const afterH2 = yield* admin.query({

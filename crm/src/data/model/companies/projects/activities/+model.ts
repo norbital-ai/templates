@@ -422,7 +422,7 @@ export default model('activities', {
 			const rows = changes.map(({ after }) => after);
 			// filed evidence refreshes its job and customer
 			yield* deriveFrom(rows.filter(useful), ctx);
-			// a message captured without a source message (logged by hand) is classified now, not at the next sweep
+			// Native intake starts classification after the whole batch, including voice transcripts, is ready.
 			if (
 				rows.some(
 					(row) =>
@@ -465,6 +465,16 @@ export default model('activities', {
 				),
 				ctx
 			);
+			if (
+				changes.some(
+					({ before, after }) =>
+						after.kind === 'message' &&
+						(after.classification === 'pending' || after.classification === 'review') &&
+						after.classified_at == null &&
+						(before.classification !== after.classification || before.classified_at != null)
+				)
+			)
+				yield* ctx.schedule('classify_messages', {}, { key: 'crm-message-classification-backlog' });
 		}
 	}
 });

@@ -6,7 +6,6 @@ const OFFLINE_THRESHOLD = Duration.minutes(30);
 export default automation({
 	description:
 		'Monitors active fleet vehicles for stale GPS transponder heartbeats (>30 min without a ping), marks them offline, creates deduplicated fleet alerts, and notifies dispatchers.',
-	on: [{ cron: '*/15 * * * *', rest: '24h' }],
 	input: {},
 	output: {
 		kind: 'object',
@@ -30,6 +29,7 @@ export default automation({
 					'last_location',
 					'last_ping_at'
 				],
+				order_by: { last_ping_at: 'asc' },
 				limit: 500
 			},
 			fleet_alerts: {
@@ -43,14 +43,19 @@ export default automation({
 		const alreadyAlerted = new Set(loaded.fleet_alerts.rows.map((a) => a.vehicle_id));
 		const vehicleUpdates = [];
 		const newAlerts = [];
+		let next = Infinity;
 
 		for (const vehicle of loaded.vehicles.rows) {
 			if (vehicle.last_ping_at === null) continue;
 			const pingOpt = DateTime.make(vehicle.last_ping_at);
 			if (Option.isNone(pingOpt)) continue;
-			const age = DateTime.distance(pingOpt.value, nowDt);
-			if (Duration.isLessThan(age, OFFLINE_THRESHOLD)) continue;
+			const expires = DateTime.addDuration(pingOpt.value, OFFLINE_THRESHOLD);
+			if (DateTime.isGreaterThan(expires, nowDt)) {
+				next = Math.min(next, DateTime.toEpochMillis(expires));
+				continue;
+			}
 
+			const age = DateTime.distance(pingOpt.value, nowDt);
 			const staleMinutes = Math.round(Duration.toMillis(age) / 60_000);
 			vehicleUpdates.push({
 				target: { id: vehicle.id, revision: vehicle.revision },
@@ -91,6 +96,20 @@ export default automation({
 				once: `fleet-offline:${ctx.today}:${vehicleKey}`
 			});
 		}
+		// A full stale batch can leave more overdue vehicles. Other wakes track just the earliest heartbeat.
+		if (loaded.vehicles.next !== null && vehicleUpdates.length === loaded.vehicles.rows.length)
+			next = DateTime.toEpochMillis(nowDt);
+		if (Number.isFinite(next))
+			yield* ctx.schedule(
+				'check_fleet_health',
+				{},
+				{
+					at: DateTime.formatIso(
+						DateTime.makeUnsafe(Math.max(next, DateTime.toEpochMillis(nowDt) + 5 * 60_000))
+					),
+					key: 'fleet-health:deadline'
+				}
+			);
 
 		return {
 			checked_vehicles: loaded.vehicles.rows.length,

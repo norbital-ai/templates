@@ -381,8 +381,8 @@ create or replace function fus_search_query(term text, every boolean) returns ts
 -- step create:function:fuselage:function-search-6-filter (additive)
 create or replace function fus_search_filter(term text) returns tsquery language plpgsql immutable strict parallel safe as $fus_search$ begin return (select string_agg('(' || q::text || ')', ' & ')::tsquery from regexp_split_to_table(fus_search_fold(regexp_replace(term, '[''’]s\M', '', 'gi')), ' ') as word, fus_search_query(word, false) as q where q is not null); end $fus_search$;
 
--- step create:function:fus_record_label_requestor_ecf94290 (additive)
-create or replace function "fus_record_label_requestor_ecf94290"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_requestor_94fd6520 (additive)
+create or replace function "fus_record_label_requestor_94fd6520"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -391,8 +391,8 @@ create or replace function "fus_record_label_requestor_ecf94290"(text) returns t
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['user_id']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('user_id', to_jsonb("user_id")) AS j FROM (SELECT $1 AS "user_id") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_api_key_93340fdd (additive)
-create or replace function "fus_record_label_sys_api_key_93340fdd"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_api_key_9be4e5ac (additive)
+create or replace function "fus_record_label_sys_api_key_9be4e5ac"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -401,8 +401,8 @@ create or replace function "fus_record_label_sys_api_key_93340fdd"(text) returns
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['name']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('name', to_jsonb("name")) AS j FROM (SELECT $1 AS "name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_challenge_df4146f1 (additive)
-create or replace function "fus_record_label_sys_challenge_df4146f1"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_challenge_9681bbb1 (additive)
+create or replace function "fus_record_label_sys_challenge_9681bbb1"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -411,8 +411,8 @@ create or replace function "fus_record_label_sys_challenge_df4146f1"(text) retur
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['address_mac']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('address_mac', to_jsonb("address_mac")) AS j FROM (SELECT $1 AS "address_mac") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_config_3b2327df (additive)
-create or replace function "fus_record_label_sys_config_3b2327df"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_config_5ea91b46 (additive)
+create or replace function "fus_record_label_sys_config_5ea91b46"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -421,8 +421,8 @@ create or replace function "fus_record_label_sys_config_3b2327df"(text) returns 
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['key']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('key', to_jsonb("key")) AS j FROM (SELECT $1 AS "key") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_conversation_06f5fc13 (additive)
-create or replace function "fus_record_label_sys_conversation_06f5fc13"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_conversation_5885c30b (additive)
+create or replace function "fus_record_label_sys_conversation_5885c30b"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -431,8 +431,8 @@ create or replace function "fus_record_label_sys_conversation_06f5fc13"(text) re
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['title']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('title', to_jsonb("title")) AS j FROM (SELECT $1 AS "title") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_envoy_93340fdd (additive)
-create or replace function "fus_record_label_sys_envoy_93340fdd"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_envoy_9be4e5ac (additive)
+create or replace function "fus_record_label_sys_envoy_9be4e5ac"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -441,8 +441,8 @@ create or replace function "fus_record_label_sys_envoy_93340fdd"(text) returns t
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['name']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('name', to_jsonb("name")) AS j FROM (SELECT $1 AS "name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_envoy_channel_9d07ea07 (additive)
-create or replace function "fus_record_label_sys_envoy_channel_9d07ea07"(uuid) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_envoy_channel_61398706 (additive)
+create or replace function "fus_record_label_sys_envoy_channel_61398706"(uuid) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -451,8 +451,8 @@ create or replace function "fus_record_label_sys_envoy_channel_9d07ea07"(uuid) r
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['id']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('id', to_jsonb("id")) AS j FROM (SELECT $1 AS "id") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_file_93340fdd (additive)
-create or replace function "fus_record_label_sys_file_93340fdd"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_file_9be4e5ac (additive)
+create or replace function "fus_record_label_sys_file_9be4e5ac"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -461,8 +461,8 @@ create or replace function "fus_record_label_sys_file_93340fdd"(text) returns te
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['name']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('name', to_jsonb("name")) AS j FROM (SELECT $1 AS "name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_inbox_36426dfc (additive)
-create or replace function "fus_record_label_sys_inbox_36426dfc"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_inbox_1723f7a5 (additive)
+create or replace function "fus_record_label_sys_inbox_1723f7a5"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -471,8 +471,8 @@ create or replace function "fus_record_label_sys_inbox_36426dfc"(text) returns t
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['delivery']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('delivery', to_jsonb("delivery")) AS j FROM (SELECT $1 AS "delivery") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_integration_93340fdd (additive)
-create or replace function "fus_record_label_sys_integration_93340fdd"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_integration_9be4e5ac (additive)
+create or replace function "fus_record_label_sys_integration_9be4e5ac"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -481,8 +481,8 @@ create or replace function "fus_record_label_sys_integration_93340fdd"(text) ret
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['name']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('name', to_jsonb("name")) AS j FROM (SELECT $1 AS "name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_invitation_34710ef4 (additive)
-create or replace function "fus_record_label_sys_invitation_34710ef4"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_invitation_81b83692 (additive)
+create or replace function "fus_record_label_sys_invitation_81b83692"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -491,8 +491,8 @@ create or replace function "fus_record_label_sys_invitation_34710ef4"(text) retu
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['email']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('email', to_jsonb("email")) AS j FROM (SELECT $1 AS "email") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_message_6667a00c (additive)
-create or replace function "fus_record_label_sys_message_6667a00c"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_message_8aa4917b (additive)
+create or replace function "fus_record_label_sys_message_8aa4917b"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -501,8 +501,8 @@ create or replace function "fus_record_label_sys_message_6667a00c"(text) returns
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['preview']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('preview', to_jsonb("preview")) AS j FROM (SELECT $1 AS "preview") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_notification_06f5fc13 (additive)
-create or replace function "fus_record_label_sys_notification_06f5fc13"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_notification_5885c30b (additive)
+create or replace function "fus_record_label_sys_notification_5885c30b"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -511,8 +511,8 @@ create or replace function "fus_record_label_sys_notification_06f5fc13"(text) re
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['title']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('title', to_jsonb("title")) AS j FROM (SELECT $1 AS "title") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_outbox_3b2327df (additive)
-create or replace function "fus_record_label_sys_outbox_3b2327df"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_outbox_5ea91b46 (additive)
+create or replace function "fus_record_label_sys_outbox_5ea91b46"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -521,8 +521,8 @@ create or replace function "fus_record_label_sys_outbox_3b2327df"(text) returns 
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['key']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('key', to_jsonb("key")) AS j FROM (SELECT $1 AS "key") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_run_09f15580 (additive)
-create or replace function "fus_record_label_sys_run_09f15580"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_run_952d9449 (additive)
+create or replace function "fus_record_label_sys_run_952d9449"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -531,8 +531,8 @@ create or replace function "fus_record_label_sys_run_09f15580"(text) returns tex
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['automation']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('automation', to_jsonb("automation")) AS j FROM (SELECT $1 AS "automation") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_session_6a2ce92f (additive)
-create or replace function "fus_record_label_sys_session_6a2ce92f"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_session_dc0a762c (additive)
+create or replace function "fus_record_label_sys_session_dc0a762c"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -541,8 +541,8 @@ create or replace function "fus_record_label_sys_session_6a2ce92f"(text) returns
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['via']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('via', to_jsonb("via")) AS j FROM (SELECT $1 AS "via") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_sync_35128a4d (additive)
-create or replace function "fus_record_label_sys_sync_35128a4d"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_sync_376bde58 (additive)
+create or replace function "fus_record_label_sys_sync_376bde58"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -551,8 +551,8 @@ create or replace function "fus_record_label_sys_sync_35128a4d"(text) returns te
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['sync']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('sync', to_jsonb("sync")) AS j FROM (SELECT $1 AS "sync") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_sync_row_605c7331 (additive)
-create or replace function "fus_record_label_sys_sync_row_605c7331"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_sync_row_b160eaf3 (additive)
+create or replace function "fus_record_label_sys_sync_row_b160eaf3"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -561,8 +561,8 @@ create or replace function "fus_record_label_sys_sync_row_605c7331"(text) return
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['remote_id']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('remote_id', to_jsonb("remote_id")) AS j FROM (SELECT $1 AS "remote_id") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_team_93340fdd (additive)
-create or replace function "fus_record_label_sys_team_93340fdd"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_team_9be4e5ac (additive)
+create or replace function "fus_record_label_sys_team_9be4e5ac"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -571,8 +571,8 @@ create or replace function "fus_record_label_sys_team_93340fdd"(text) returns te
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['name']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('name', to_jsonb("name")) AS j FROM (SELECT $1 AS "name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_user_93340fdd (additive)
-create or replace function "fus_record_label_sys_user_93340fdd"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_user_9be4e5ac (additive)
+create or replace function "fus_record_label_sys_user_9be4e5ac"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -581,8 +581,8 @@ create or replace function "fus_record_label_sys_user_93340fdd"(text) returns te
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['name']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('name', to_jsonb("name")) AS j FROM (SELECT $1 AS "name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_sys_workspace_93340fdd (additive)
-create or replace function "fus_record_label_sys_workspace_93340fdd"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_sys_workspace_9be4e5ac (additive)
+create or replace function "fus_record_label_sys_workspace_9be4e5ac"(text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -591,8 +591,8 @@ create or replace function "fus_record_label_sys_workspace_93340fdd"(text) retur
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT (coalesce((label_row.j #> ARRAY['name']), 'null'::jsonb) #>> '{}') AS value FROM (SELECT jsonb_build_object('name', to_jsonb("name")) AS j FROM (SELECT $1 AS "name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_drivers_0258c4f5 (additive)
-create or replace function "fus_record_label_drivers_0258c4f5"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_drivers_06602649 (additive)
+create or replace function "fus_record_label_drivers_06602649"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -601,8 +601,8 @@ create or replace function "fus_record_label_drivers_0258c4f5"(text, text) retur
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT ((SELECT CASE WHEN jsonb_typeof(label_1.left_value) = 'string' AND jsonb_typeof(label_1.right_value) = 'string' THEN to_jsonb((label_1.left_value #>> '{}') || (label_1.right_value #>> '{}')) WHEN jsonb_typeof(label_1.left_value) = 'array' AND jsonb_typeof(label_1.right_value) = 'array' THEN label_1.left_value || label_1.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_1.left_value) = 'number' THEN (label_1.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_1.right_value) = 'number' THEN (label_1.right_value #>> '{}') END)::numeric) END FROM (SELECT (SELECT CASE WHEN jsonb_typeof(label_0.left_value) = 'string' AND jsonb_typeof(label_0.right_value) = 'string' THEN to_jsonb((label_0.left_value #>> '{}') || (label_0.right_value #>> '{}')) WHEN jsonb_typeof(label_0.left_value) = 'array' AND jsonb_typeof(label_0.right_value) = 'array' THEN label_0.left_value || label_0.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_0.left_value) = 'number' THEN (label_0.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_0.right_value) = 'number' THEN (label_0.right_value #>> '{}') END)::numeric) END FROM (SELECT coalesce((label_row.j #> ARRAY['employee_code']), 'null'::jsonb) AS left_value, to_jsonb(' · '::text) AS right_value OFFSET 0) label_0) AS left_value, coalesce((label_row.j #> ARRAY['full_name']), 'null'::jsonb) AS right_value OFFSET 0) label_1) #>> '{}') AS value FROM (SELECT jsonb_build_object('employee_code', to_jsonb("employee_code"), 'full_name', to_jsonb("full_name")) AS j FROM (SELECT $1 AS "employee_code", $2 AS "full_name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_fleet_alerts_b94fb2e7 (additive)
-create or replace function "fus_record_label_fleet_alerts_b94fb2e7"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_fleet_alerts_22711190 (additive)
+create or replace function "fus_record_label_fleet_alerts_22711190"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -611,8 +611,8 @@ create or replace function "fus_record_label_fleet_alerts_b94fb2e7"(text, text) 
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT ((CASE WHEN (CASE WHEN jsonb_typeof(to_jsonb((coalesce((label_row.j #> ARRAY['alert_number']), 'null'::jsonb) <> 'null'::jsonb))) = 'boolean' THEN (to_jsonb((coalesce((label_row.j #> ARRAY['alert_number']), 'null'::jsonb) <> 'null'::jsonb)) #>> '{}') END)::boolean IS TRUE THEN (SELECT CASE WHEN jsonb_typeof(label_1.left_value) = 'string' AND jsonb_typeof(label_1.right_value) = 'string' THEN to_jsonb((label_1.left_value #>> '{}') || (label_1.right_value #>> '{}')) WHEN jsonb_typeof(label_1.left_value) = 'array' AND jsonb_typeof(label_1.right_value) = 'array' THEN label_1.left_value || label_1.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_1.left_value) = 'number' THEN (label_1.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_1.right_value) = 'number' THEN (label_1.right_value #>> '{}') END)::numeric) END FROM (SELECT (SELECT CASE WHEN jsonb_typeof(label_0.left_value) = 'string' AND jsonb_typeof(label_0.right_value) = 'string' THEN to_jsonb((label_0.left_value #>> '{}') || (label_0.right_value #>> '{}')) WHEN jsonb_typeof(label_0.left_value) = 'array' AND jsonb_typeof(label_0.right_value) = 'array' THEN label_0.left_value || label_0.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_0.left_value) = 'number' THEN (label_0.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_0.right_value) = 'number' THEN (label_0.right_value #>> '{}') END)::numeric) END FROM (SELECT coalesce((label_row.j #> ARRAY['alert_number']), 'null'::jsonb) AS left_value, to_jsonb(' · '::text) AS right_value OFFSET 0) label_0) AS left_value, coalesce((label_row.j #> ARRAY['summary']), 'null'::jsonb) AS right_value OFFSET 0) label_1) WHEN (CASE WHEN jsonb_typeof(to_jsonb((coalesce((label_row.j #> ARRAY['alert_number']), 'null'::jsonb) <> 'null'::jsonb))) = 'boolean' THEN (to_jsonb((coalesce((label_row.j #> ARRAY['alert_number']), 'null'::jsonb) <> 'null'::jsonb)) #>> '{}') END)::boolean IS FALSE THEN coalesce((label_row.j #> ARRAY['summary']), 'null'::jsonb) ELSE 'null'::jsonb END) #>> '{}') AS value FROM (SELECT jsonb_build_object('alert_number', to_jsonb("alert_number"), 'summary', to_jsonb("summary")) AS j FROM (SELECT $1 AS "alert_number", $2 AS "summary") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_geofences_0d7dd15b (additive)
-create or replace function "fus_record_label_geofences_0d7dd15b"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_geofences_117aa89f (additive)
+create or replace function "fus_record_label_geofences_117aa89f"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -621,8 +621,8 @@ create or replace function "fus_record_label_geofences_0d7dd15b"(text, text) ret
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT ((SELECT CASE WHEN jsonb_typeof(label_1.left_value) = 'string' AND jsonb_typeof(label_1.right_value) = 'string' THEN to_jsonb((label_1.left_value #>> '{}') || (label_1.right_value #>> '{}')) WHEN jsonb_typeof(label_1.left_value) = 'array' AND jsonb_typeof(label_1.right_value) = 'array' THEN label_1.left_value || label_1.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_1.left_value) = 'number' THEN (label_1.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_1.right_value) = 'number' THEN (label_1.right_value #>> '{}') END)::numeric) END FROM (SELECT (SELECT CASE WHEN jsonb_typeof(label_0.left_value) = 'string' AND jsonb_typeof(label_0.right_value) = 'string' THEN to_jsonb((label_0.left_value #>> '{}') || (label_0.right_value #>> '{}')) WHEN jsonb_typeof(label_0.left_value) = 'array' AND jsonb_typeof(label_0.right_value) = 'array' THEN label_0.left_value || label_0.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_0.left_value) = 'number' THEN (label_0.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_0.right_value) = 'number' THEN (label_0.right_value #>> '{}') END)::numeric) END FROM (SELECT coalesce((label_row.j #> ARRAY['code']), 'null'::jsonb) AS left_value, to_jsonb(' · '::text) AS right_value OFFSET 0) label_0) AS left_value, coalesce((label_row.j #> ARRAY['name']), 'null'::jsonb) AS right_value OFFSET 0) label_1) #>> '{}') AS value FROM (SELECT jsonb_build_object('code', to_jsonb("code"), 'name', to_jsonb("name")) AS j FROM (SELECT $1 AS "code", $2 AS "name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_routes_725ef807 (additive)
-create or replace function "fus_record_label_routes_725ef807"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_routes_4220338d (additive)
+create or replace function "fus_record_label_routes_4220338d"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -631,8 +631,8 @@ create or replace function "fus_record_label_routes_725ef807"(text, text) return
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT ((CASE WHEN (CASE WHEN jsonb_typeof(to_jsonb((coalesce((label_row.j #> ARRAY['route_number']), 'null'::jsonb) <> 'null'::jsonb))) = 'boolean' THEN (to_jsonb((coalesce((label_row.j #> ARRAY['route_number']), 'null'::jsonb) <> 'null'::jsonb)) #>> '{}') END)::boolean IS TRUE THEN (SELECT CASE WHEN jsonb_typeof(label_1.left_value) = 'string' AND jsonb_typeof(label_1.right_value) = 'string' THEN to_jsonb((label_1.left_value #>> '{}') || (label_1.right_value #>> '{}')) WHEN jsonb_typeof(label_1.left_value) = 'array' AND jsonb_typeof(label_1.right_value) = 'array' THEN label_1.left_value || label_1.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_1.left_value) = 'number' THEN (label_1.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_1.right_value) = 'number' THEN (label_1.right_value #>> '{}') END)::numeric) END FROM (SELECT (SELECT CASE WHEN jsonb_typeof(label_0.left_value) = 'string' AND jsonb_typeof(label_0.right_value) = 'string' THEN to_jsonb((label_0.left_value #>> '{}') || (label_0.right_value #>> '{}')) WHEN jsonb_typeof(label_0.left_value) = 'array' AND jsonb_typeof(label_0.right_value) = 'array' THEN label_0.left_value || label_0.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_0.left_value) = 'number' THEN (label_0.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_0.right_value) = 'number' THEN (label_0.right_value #>> '{}') END)::numeric) END FROM (SELECT coalesce((label_row.j #> ARRAY['route_number']), 'null'::jsonb) AS left_value, to_jsonb(' · '::text) AS right_value OFFSET 0) label_0) AS left_value, coalesce((label_row.j #> ARRAY['title']), 'null'::jsonb) AS right_value OFFSET 0) label_1) WHEN (CASE WHEN jsonb_typeof(to_jsonb((coalesce((label_row.j #> ARRAY['route_number']), 'null'::jsonb) <> 'null'::jsonb))) = 'boolean' THEN (to_jsonb((coalesce((label_row.j #> ARRAY['route_number']), 'null'::jsonb) <> 'null'::jsonb)) #>> '{}') END)::boolean IS FALSE THEN coalesce((label_row.j #> ARRAY['title']), 'null'::jsonb) ELSE 'null'::jsonb END) #>> '{}') AS value FROM (SELECT jsonb_build_object('route_number', to_jsonb("route_number"), 'title', to_jsonb("title")) AS j FROM (SELECT $1 AS "route_number", $2 AS "title") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_vehicles_f26ceafc (additive)
-create or replace function "fus_record_label_vehicles_f26ceafc"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_vehicles_f09c224b (additive)
+create or replace function "fus_record_label_vehicles_f09c224b"(text, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -641,8 +641,8 @@ create or replace function "fus_record_label_vehicles_f26ceafc"(text, text) retu
 		ELSE nullif(btrim(value), '') END
 		FROM (SELECT ((SELECT CASE WHEN jsonb_typeof(label_1.left_value) = 'string' AND jsonb_typeof(label_1.right_value) = 'string' THEN to_jsonb((label_1.left_value #>> '{}') || (label_1.right_value #>> '{}')) WHEN jsonb_typeof(label_1.left_value) = 'array' AND jsonb_typeof(label_1.right_value) = 'array' THEN label_1.left_value || label_1.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_1.left_value) = 'number' THEN (label_1.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_1.right_value) = 'number' THEN (label_1.right_value #>> '{}') END)::numeric) END FROM (SELECT (SELECT CASE WHEN jsonb_typeof(label_0.left_value) = 'string' AND jsonb_typeof(label_0.right_value) = 'string' THEN to_jsonb((label_0.left_value #>> '{}') || (label_0.right_value #>> '{}')) WHEN jsonb_typeof(label_0.left_value) = 'array' AND jsonb_typeof(label_0.right_value) = 'array' THEN label_0.left_value || label_0.right_value ELSE to_jsonb((CASE WHEN jsonb_typeof(label_0.left_value) = 'number' THEN (label_0.left_value #>> '{}') END)::numeric + (CASE WHEN jsonb_typeof(label_0.right_value) = 'number' THEN (label_0.right_value #>> '{}') END)::numeric) END FROM (SELECT coalesce((label_row.j #> ARRAY['registration_no']), 'null'::jsonb) AS left_value, to_jsonb(' · '::text) AS right_value OFFSET 0) label_0) AS left_value, coalesce((label_row.j #> ARRAY['vehicle_name']), 'null'::jsonb) AS right_value OFFSET 0) label_1) #>> '{}') AS value FROM (SELECT jsonb_build_object('registration_no', to_jsonb("registration_no"), 'vehicle_name', to_jsonb("vehicle_name")) AS j FROM (SELECT $1 AS "registration_no", $2 AS "vehicle_name") label_inputs) label_row OFFSET 0) label_value$record_label$;
 
--- step create:function:fus_record_label_telemetry_pings_a9563b47 (additive)
-create or replace function "fus_record_label_telemetry_pings_a9563b47"(numeric, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
+-- step create:function:fus_record_label_telemetry_pings_5b8eb29a (additive)
+create or replace function "fus_record_label_telemetry_pings_5b8eb29a"(numeric, text) returns text language sql immutable parallel safe set timezone = 'UTC' as $record_label$SELECT CASE
 		WHEN value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN NULL
 		WHEN left(value, 1) IN ('{', '[') AND pg_input_is_valid(value, 'jsonb') THEN NULL
 		WHEN value ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.]\d+)?)?(Z|[+-]\d{2}:\d{2})$' THEN
@@ -719,8 +719,6 @@ returns text[] language plpgsql stable as $fus_history_purge$ begin
 end $fus_history_purge$;
 
 -- step create:engine:fus_audit (additive)
-drop function if exists fus_audit_mark() cascade;
-drop function if exists fus_write_context();
 create or replace function store_anonymise_fields(table_name text, record_id text) returns jsonb language plpgsql volatile as $fus_audit$
 declare fields jsonb;
 begin
@@ -818,8 +816,8 @@ create table "approval_request" ("id" uuid primary key,
 -- step create:table:requestor (additive)
 create table "requestor" ("id" text primary key,
 	"user_id" text not null,
-	"fus_record_label" text generated always as ("fus_record_label_requestor_ecf94290"("user_id")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_requestor_ecf94290"("user_id"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_requestor_94fd6520"("user_id")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_requestor_94fd6520"("user_id"), ''))) stored,
 	"approval_request_id" uuid not null
 );
 
@@ -832,8 +830,8 @@ create table "sys_api_key" ("id" text primary key,
 	"last_used_at" timestamptz,
 	"revision" int default '1'::int not null,
 	"created_at" timestamptz default (now()) not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_api_key_93340fdd"("name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_api_key_93340fdd"("name"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_api_key_9be4e5ac"("name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_api_key_9be4e5ac"("name"), ''))) stored,
 	"team" text,
 	"created_by" text,
 	constraint "sys_api_key__ck__3ec0653c" check (isfinite("revoked_at")),
@@ -847,16 +845,16 @@ create table "sys_challenge" ("address_mac" text primary key,
 	"code_mac" text not null,
 	"attempts" int default '0'::int not null,
 	"expires_at" timestamptz not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_challenge_df4146f1"("address_mac")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_challenge_df4146f1"("address_mac"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_challenge_9681bbb1"("address_mac")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_challenge_9681bbb1"("address_mac"), ''))) stored,
 	constraint "sys_challenge__ck__58adc270" check (isfinite("expires_at"))
 );
 
 -- step create:table:sys_config (additive)
 create table "sys_config" ("key" text primary key,
 	"value" text not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_config_3b2327df"("key")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_config_3b2327df"("key"), ''))) stored
+	"fus_record_label" text generated always as ("fus_record_label_sys_config_5ea91b46"("key")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_config_5ea91b46"("key"), ''))) stored
 );
 
 -- step create:table:sys_conversation (additive)
@@ -882,8 +880,8 @@ create table "sys_conversation" ("id" text primary key,
 	"read" jsonb default '{}'::jsonb not null,
 	"revision" int default '1'::int not null,
 	"updated_at" timestamptz default (now()) not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_conversation_06f5fc13"("title")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_conversation_06f5fc13"("title"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_conversation_5885c30b"("title")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_conversation_5885c30b"("title"), ''))) stored,
 	"integration" text,
 	constraint "sys_conversation__ck__367d8eb4" check (isfinite("created_at")),
 	constraint "sys_conversation__ck__27c26974" check (("participants" is null or store_json_valid("participants", '{"kind":"json","optional":true}'::jsonb) is true)),
@@ -910,8 +908,8 @@ create table "sys_envoy" ("id" uuid primary key,
 	"active" boolean default true not null,
 	"created_at" timestamptz default (now()) not null,
 	"revision" int default '1'::int not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_envoy_93340fdd"("name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_envoy_93340fdd"("name"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_envoy_9be4e5ac"("name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_envoy_9be4e5ac"("name"), ''))) stored,
 	constraint "sys_envoy__ck__491bd369" check ("audience" in ('private', 'public')),
 	constraint "sys_envoy__ck__61930eb4" check (not jsonb_path_exists(to_jsonb("policies"), 'strict $[*] ? (@.type() != "string")')),
 	constraint "sys_envoy__ck__b5b45d76" check ("group_messages" in ('disabled', 'mention_or_reply', 'all')),
@@ -927,8 +925,8 @@ create table "sys_envoy_channel" ("id" uuid primary key,
 	"group_messages" text,
 	"active" boolean default true not null,
 	"revision" int default '1'::int not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_envoy_channel_9d07ea07"("id")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_envoy_channel_9d07ea07"("id"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_envoy_channel_61398706"("id")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_envoy_channel_61398706"("id"), ''))) stored,
 	"envoy" uuid not null,
 	"integration" text not null,
 	constraint "sys_envoy_channel__ck__6d62513f" check (("scope" is null or store_json_valid("scope", '{"kind":"json","optional":true}'::jsonb) is true)),
@@ -949,8 +947,8 @@ create table "sys_file" ("id" text primary key,
 	"created_by" text,
 	"updated_at" timestamptz,
 	"updated_by" text,
-	"fus_record_label" text generated always as ("fus_record_label_sys_file_93340fdd"("name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_file_93340fdd"("name"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_file_9be4e5ac"("name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_file_9be4e5ac"("name"), ''))) stored,
 	constraint "sys_file__ck__367d8eb4" check (isfinite("created_at")),
 	constraint "sys_file__ck__bfedbfd4" check (isfinite("updated_at"))
 );
@@ -963,8 +961,8 @@ create table "sys_inbox" ("id" uuid primary key,
 	"headers" jsonb,
 	"body" jsonb,
 	"consumed_at" timestamptz,
-	"fus_record_label" text generated always as ("fus_record_label_sys_inbox_36426dfc"("delivery")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_inbox_36426dfc"("delivery"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_inbox_1723f7a5"("delivery")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_inbox_1723f7a5"("delivery"), ''))) stored,
 	"instance" text not null,
 	constraint "sys_inbox__ck__c5857e25" check (isfinite("received_at")),
 	constraint "sys_inbox__ck__533ced4e" check (("headers" is null or store_json_valid("headers", '{"kind":"json","optional":true}'::jsonb) is true)),
@@ -986,8 +984,8 @@ create table "sys_integration" ("id" text primary key,
 	"epoch" text,
 	"revision" int default '1'::int not null,
 	"updated_at" timestamptz default (now()) not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_integration_93340fdd"("name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_integration_93340fdd"("name"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_integration_9be4e5ac"("name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_integration_9be4e5ac"("name"), ''))) stored,
 	"owner" text,
 	constraint "sys_integration__ck__fc03c40f" check (("configuration" is null or store_json_valid("configuration", '{"default":{},"kind":"json"}'::jsonb) is true)),
 	constraint "sys_integration__ck__da5b6244" check (("import_start" is null or store_json_valid("import_start", '{"kind":"json","optional":true}'::jsonb) is true)),
@@ -1007,8 +1005,8 @@ create table "sys_invitation" ("id" text primary key,
 	"accepted_at" timestamptz,
 	"revoked_at" timestamptz,
 	"revision" int default '1'::int not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_invitation_34710ef4"("email")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_invitation_34710ef4"("email"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_invitation_81b83692"("email")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_invitation_81b83692"("email"), ''))) stored,
 	"invited_by" text,
 	"team" text,
 	constraint "sys_invitation__ck__cceca9d3" check (("party" is null or store_json_valid("party", '{"kind":"json","optional":true}'::jsonb) is true)),
@@ -1063,8 +1061,8 @@ create table "sys_message" ("id" text primary key,
 	"epoch" text,
 	"delivery" jsonb default '[]'::jsonb not null,
 	"presume_at" timestamptz,
-	"fus_record_label" text generated always as ("fus_record_label_sys_message_6667a00c"("preview")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_message_6667a00c"("preview"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_message_8aa4917b"("preview")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_message_8aa4917b"("preview"), ''))) stored,
 	"integration" text,
 	constraint "sys_message__ck__367d8eb4" check (isfinite("created_at")),
 	constraint "sys_message__ck__d15d4c4e" check (("content" is null or store_json_valid("content", '{"kind":"json","optional":true}'::jsonb) is true)),
@@ -1094,8 +1092,8 @@ create table "sys_notification" ("id" text primary key,
 	"at" timestamptz not null,
 	"member" text,
 	"read_at" timestamptz,
-	"fus_record_label" text generated always as ("fus_record_label_sys_notification_06f5fc13"("title")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_notification_06f5fc13"("title"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_notification_5885c30b"("title")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_notification_5885c30b"("title"), ''))) stored,
 	constraint "sys_notification__ck__8e13ac8a" check (("recipient" is null or store_json_valid("recipient", '{"kind":"json"}'::jsonb) is true)),
 	constraint "sys_notification__ck__af8b3b10" check (("link" is null or store_json_valid("link", '{"kind":"json","optional":true}'::jsonb) is true)),
 	constraint "sys_notification__ck__c9a52988" check (("attachments" is null or store_json_valid("attachments", '{"default":[],"kind":"json"}'::jsonb) is true)),
@@ -1126,8 +1124,8 @@ create table "sys_outbox" ("id" uuid primary key,
 	"acked_at" timestamptz,
 	"result" jsonb,
 	"at" timestamptz not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_outbox_3b2327df"("key")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_outbox_3b2327df"("key"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_outbox_5ea91b46"("key")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_outbox_5ea91b46"("key"), ''))) stored,
 	"instance" text not null,
 	"writer" text,
 	constraint "sys_outbox__ck__4bdc0603" check ("op" in ('create', 'update', 'delete')),
@@ -1166,8 +1164,8 @@ create table "sys_run" ("id" text primary key,
 	"starter" jsonb,
 	"trigger" jsonb,
 	"wait" jsonb,
-	"fus_record_label" text generated always as ("fus_record_label_sys_run_09f15580"("automation")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_run_09f15580"("automation"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_run_952d9449"("automation")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_run_952d9449"("automation"), ''))) stored,
 	constraint "sys_run__ck__fcb01943" check (("input" is null or store_json_valid("input", '{"kind":"json"}'::jsonb) is true)),
 	constraint "sys_run__ck__9f882481" check (isfinite("due_at")),
 	constraint "sys_run__ck__df253602" check (isfinite("started_at")),
@@ -1190,8 +1188,8 @@ create table "sys_session" ("id" text primary key,
 	"expires_at" timestamptz not null,
 	"refreshed_at" timestamptz not null,
 	"agent" text,
-	"fus_record_label" text generated always as ("fus_record_label_sys_session_6a2ce92f"("via")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_session_6a2ce92f"("via"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_session_dc0a762c"("via")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_session_dc0a762c"("via"), ''))) stored,
 	"user" text not null,
 	"impersonated_by" text,
 	constraint "sys_session__ck__30a5a136" check ("via" in ('code', 'invitation', 'signup', 'host', 'anonymous')),
@@ -1215,8 +1213,8 @@ create table "sys_sync" ("id" uuid primary key,
 	"last_read_at" timestamptz,
 	"last_change_at" timestamptz,
 	"last_hint_at" timestamptz,
-	"fus_record_label" text generated always as ("fus_record_label_sys_sync_35128a4d"("sync")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_sync_35128a4d"("sync"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_sync_376bde58"("sync")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_sync_376bde58"("sync"), ''))) stored,
 	"instance" text not null,
 	constraint "sys_sync__ck__e99263c2" check (("cursor" is null or store_json_valid("cursor", '{"kind":"json","optional":true}'::jsonb) is true)),
 	constraint "sys_sync__ck__f5908383" check ("phase" in ('read', 'reconcile')),
@@ -1237,8 +1235,8 @@ create table "sys_sync_row" ("id" uuid primary key,
 	"remote_version" text,
 	"cycle" int not null,
 	"acked_revision" int,
-	"fus_record_label" text generated always as ("fus_record_label_sys_sync_row_605c7331"("remote_id")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_sync_row_605c7331"("remote_id"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_sync_row_b160eaf3"("remote_id")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_sync_row_b160eaf3"("remote_id"), ''))) stored,
 	"instance" text not null,
 	constraint "sys_sync_row__uq__d838f8ad" unique nulls not distinct ("sync", "instance", "record")
 );
@@ -1249,8 +1247,8 @@ create table "sys_team" ("id" text primary key,
 	"policies" text[] default '{}'::text[] not null,
 	"created_at" timestamptz default (now()) not null,
 	"revision" int default '1'::int not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_team_93340fdd"("name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_team_93340fdd"("name"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_team_9be4e5ac"("name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_team_9be4e5ac"("name"), ''))) stored,
 	"parent" text,
 	constraint "sys_team__ck__61930eb4" check (not jsonb_path_exists(to_jsonb("policies"), 'strict $[*] ? (@.type() != "string")')),
 	constraint "sys_team__ck__367d8eb4" check (isfinite("created_at"))
@@ -1275,8 +1273,8 @@ create table "sys_user" ("id" text primary key,
 	"last_seen" timestamptz,
 	"party_id" text generated always as ((("party" ->> 'id'))::text) stored,
 	"phone_key" text generated always as ((regexp_replace("phone", '\D', '', 'g'))::text) stored,
-	"fus_record_label" text generated always as ("fus_record_label_sys_user_93340fdd"("name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_user_93340fdd"("name"), '') || ' ' || coalesce("name"::text, '') || ' ' || coalesce("email"::text, ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_user_9be4e5ac"("name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_user_9be4e5ac"("name"), '') || ' ' || coalesce("name"::text, '') || ' ' || coalesce("email"::text, ''))) stored,
 	"team" text,
 	constraint "sys_user__ck__88131100" check ("email" ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
 	constraint "sys_user__ck__8405d565" check (("preferences" is null or store_json_valid("preferences", '{"default":{},"kind":"json","shape":{"fields":{"appearance":{"kind":"enum","optional":true,"values":["light","dark","system"]},"locale":{"kind":"text","max":35,"optional":true},"sounds":{"kind":"bool","optional":true}},"kind":"object"}}'::jsonb) is true)),
@@ -1291,8 +1289,8 @@ create table "sys_user" ("id" text primary key,
 create table "sys_workspace" ("id" text primary key,
 	"name" text,
 	"revision" int default '1'::int not null,
-	"fus_record_label" text generated always as ("fus_record_label_sys_workspace_93340fdd"("name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_workspace_93340fdd"("name"), ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_sys_workspace_9be4e5ac"("name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_sys_workspace_9be4e5ac"("name"), ''))) stored,
 	constraint "sys_workspace__ck__a12e11bb" check (char_length("name") <= 120),
 	constraint "sys_workspace__ck__4e7b428e" check ((coalesce("id" = '00000000-0000-0000-0000-000000000001'::text, false)))
 );
@@ -1308,8 +1306,8 @@ create table "drivers" ("id" uuid primary key, revision int not null default 1, 
 	"email" text,
 	"status" text default 'active'::text not null,
 	"notes" text,
-	"fus_record_label" text generated always as ("fus_record_label_drivers_0258c4f5"("employee_code", "full_name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_drivers_0258c4f5"("employee_code", "full_name"), '') || ' ' || coalesce("employee_code"::text, '') || ' ' || coalesce("full_name"::text, '') || ' ' || coalesce("license_number"::text, '') || ' ' || coalesce("phone"::text, '') || ' ' || coalesce("email"::text, ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_drivers_06602649"("employee_code", "full_name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_drivers_06602649"("employee_code", "full_name"), '') || ' ' || coalesce("employee_code"::text, '') || ' ' || coalesce("full_name"::text, '') || ' ' || coalesce("license_number"::text, '') || ' ' || coalesce("phone"::text, '') || ' ' || coalesce("email"::text, ''))) stored,
 	constraint "drivers__ck__5b346b95" check ("license_class" in ('class_3', 'class_4', 'class_5', 'hazmat', 'crane')),
 	constraint "drivers__ck__fefd8415" check (isfinite("license_expiry")),
 	constraint "drivers__ck__43907b08" check ("phone" ~ '^\+?[0-9][0-9 ()\-.]{2,}$'),
@@ -1331,8 +1329,8 @@ create table "fleet_alerts" ("id" uuid primary key, revision int not null defaul
 	"summary" text not null,
 	"resolution_notes" text,
 	"resolved_at" timestamptz,
-	"fus_record_label" text generated always as ("fus_record_label_fleet_alerts_b94fb2e7"("alert_number", "summary")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_fleet_alerts_b94fb2e7"("alert_number", "summary"), '') || ' ' || coalesce("alert_number"::text, '') || ' ' || coalesce("summary"::text, '') || ' ' || coalesce("resolution_notes"::text, ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_fleet_alerts_22711190"("alert_number", "summary")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_fleet_alerts_22711190"("alert_number", "summary"), '') || ' ' || coalesce("alert_number"::text, '') || ' ' || coalesce("summary"::text, '') || ' ' || coalesce("resolution_notes"::text, ''))) stored,
 	"vehicle_id" uuid not null,
 	"route_id" uuid,
 	"geofence_id" uuid,
@@ -1359,8 +1357,8 @@ create table "geofences" ("id" uuid primary key, revision int not null default 1
 	"alert_on_exit" boolean default false not null,
 	"active" boolean default true not null,
 	"notes" text,
-	"fus_record_label" text generated always as ("fus_record_label_geofences_0d7dd15b"("code", "name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_geofences_0d7dd15b"("code", "name"), '') || ' ' || coalesce("code"::text, '') || ' ' || coalesce("name"::text, '') || ' ' || coalesce("notes"::text, ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_geofences_117aa89f"("code", "name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_geofences_117aa89f"("code", "name"), '') || ' ' || coalesce("code"::text, '') || ' ' || coalesce("name"::text, '') || ' ' || coalesce("notes"::text, ''))) stored,
 	constraint "geofences__ck__37eaa1c6" check ("zone_type" in ('depot', 'job_site', 'customer', 'corridor', 'restricted')),
 	constraint "geofences__ck__0aac0ae6" check ("center"[1] between -90 and 90 and "center"[0] between -180 and 180),
 	constraint "geofences__ck__399f9e75" check ("radius_m" >= 25),
@@ -1388,8 +1386,8 @@ create table "routes" ("id" uuid primary key, revision int not null default 1, c
 	"eta_minutes" int,
 	"max_speed_recorded_kmh" numeric,
 	"cargo_notes" text,
-	"fus_record_label" text generated always as ("fus_record_label_routes_725ef807"("route_number", "title")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_routes_725ef807"("route_number", "title"), '') || ' ' || coalesce("route_number"::text, '') || ' ' || coalesce("title"::text, '') || ' ' || coalesce("origin_name"::text, '') || ' ' || coalesce("destination_name"::text, '') || ' ' || coalesce("cargo_notes"::text, ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_routes_4220338d"("route_number", "title")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_routes_4220338d"("route_number", "title"), '') || ' ' || coalesce("route_number"::text, '') || ' ' || coalesce("title"::text, '') || ' ' || coalesce("origin_name"::text, '') || ' ' || coalesce("destination_name"::text, '') || ' ' || coalesce("cargo_notes"::text, ''))) stored,
 	"vehicle_id" uuid not null,
 	"driver_id" uuid,
 	constraint "routes__uq__8ba730ae" unique nulls not distinct ("route_number") deferrable initially immediate,
@@ -1427,8 +1425,8 @@ create table "vehicles" ("id" uuid primary key, revision int not null default 1,
 	"last_ping_at" timestamptz,
 	"notes" text,
 	"is_overspeed" boolean generated always as ((("current_speed_kmh" > "speed_limit_kmh"))::boolean) stored,
-	"fus_record_label" text generated always as ("fus_record_label_vehicles_f26ceafc"("registration_no", "vehicle_name")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_vehicles_f26ceafc"("registration_no", "vehicle_name"), '') || ' ' || coalesce("registration_no"::text, '') || ' ' || coalesce("vehicle_name"::text, '') || ' ' || coalesce("transponder_id"::text, '') || ' ' || coalesce("destination_label"::text, ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_vehicles_f09c224b"("registration_no", "vehicle_name")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_vehicles_f09c224b"("registration_no", "vehicle_name"), '') || ' ' || coalesce("registration_no"::text, '') || ' ' || coalesce("vehicle_name"::text, '') || ' ' || coalesce("transponder_id"::text, '') || ' ' || coalesce("destination_label"::text, ''))) stored,
 	"driver_id" uuid,
 	constraint "vehicles__ck__de8ae4bc" check ("vehicle_type" in ('van', 'lorry', 'tipper', 'crane_truck', 'trailer', 'pickup', 'tanker', 'car')),
 	constraint "vehicles__ck__d011c08c" check ("status" in ('available', 'en_route', 'idle', 'stopped', 'maintenance', 'offline')),
@@ -1461,8 +1459,8 @@ create table "telemetry_pings" ("id" uuid primary key, revision int not null def
 	"hdop" numeric,
 	"source" text default 'manual'::text not null,
 	"external_ping_id" text,
-	"fus_record_label" text generated always as ("fus_record_label_telemetry_pings_a9563b47"("speed_kmh", "transponder_id")) stored,
-	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_telemetry_pings_a9563b47"("speed_kmh", "transponder_id"), '') || ' ' || coalesce("transponder_id"::text, '') || ' ' || coalesce("external_ping_id"::text, ''))) stored,
+	"fus_record_label" text generated always as ("fus_record_label_telemetry_pings_5b8eb29a"("speed_kmh", "transponder_id")) stored,
+	fus_search tsvector generated always as (fus_search_document(coalesce("fus_record_label_telemetry_pings_5b8eb29a"("speed_kmh", "transponder_id"), '') || ' ' || coalesce("transponder_id"::text, '') || ' ' || coalesce("external_ping_id"::text, ''))) stored,
 	"vehicle_id" uuid not null,
 	"route_id" uuid,
 	constraint "telemetry_pings__ck__5f5ae9d4" check (isfinite("recorded_at")),
@@ -2030,31 +2028,25 @@ create index "telemetry_pings__ix__d8eb7aac" on "telemetry_pings" ("route_id");
 update fus_history_current set active=false where active and not (model=any(array['approval_request','drivers','fleet_alerts','geofences','routes','sys_api_key','sys_conversation','sys_envoy','sys_envoy_channel','sys_file','sys_integration','sys_invitation','sys_team','sys_user','sys_workspace','telemetry_pings','vehicles']::text[]));
 
 -- step create:engine:audit:drivers (additive)
-drop trigger if exists fus_audit_mark on "drivers";
 drop trigger if exists fus_audit on "drivers";
 create trigger fus_audit after insert or update or delete on "drivers" for each row when (current_setting('fuselage.write', true) is distinct from statement_timestamp()::text) execute function fus_audit('[]','[]');
 
 -- step create:engine:audit:fleet_alerts (additive)
-drop trigger if exists fus_audit_mark on "fleet_alerts";
 drop trigger if exists fus_audit on "fleet_alerts";
 create trigger fus_audit after insert or update or delete on "fleet_alerts" for each row when (current_setting('fuselage.write', true) is distinct from statement_timestamp()::text) execute function fus_audit('[]','[["geofence_id","geofences"],["route_id","routes"],["vehicle_id","vehicles"]]');
 
 -- step create:engine:audit:geofences (additive)
-drop trigger if exists fus_audit_mark on "geofences";
 drop trigger if exists fus_audit on "geofences";
 create trigger fus_audit after insert or update or delete on "geofences" for each row when (current_setting('fuselage.write', true) is distinct from statement_timestamp()::text) execute function fus_audit('[]','[]');
 
 -- step create:engine:audit:routes (additive)
-drop trigger if exists fus_audit_mark on "routes";
 drop trigger if exists fus_audit on "routes";
 create trigger fus_audit after insert or update or delete on "routes" for each row when (current_setting('fuselage.write', true) is distinct from statement_timestamp()::text) execute function fus_audit('[]','[["driver_id","drivers"],["vehicle_id","vehicles"]]');
 
 -- step create:engine:audit:vehicles (additive)
-drop trigger if exists fus_audit_mark on "vehicles";
 drop trigger if exists fus_audit on "vehicles";
 create trigger fus_audit after insert or update or delete on "vehicles" for each row when (current_setting('fuselage.write', true) is distinct from statement_timestamp()::text) execute function fus_audit('[]','[["driver_id","drivers"]]');
 
 -- step create:engine:audit:telemetry_pings (additive)
-drop trigger if exists fus_audit_mark on "telemetry_pings";
 drop trigger if exists fus_audit on "telemetry_pings";
 create trigger fus_audit after insert or update or delete on "telemetry_pings" for each row when (current_setting('fuselage.write', true) is distinct from statement_timestamp()::text) execute function fus_audit('[["vehicle_id","vehicles"]]','[["route_id","routes"],["vehicle_id","vehicles"]]');

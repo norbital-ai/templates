@@ -108,9 +108,11 @@ export default model('providers', {
 			);
 		},
 		effect: function* (changes, ctx) {
-			if (changes.some((c) => c.changed('status', 'skills', 'work_days', 'day_start', 'day_end')))
-				yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
-			if (changes.some((c) => c.changed('home_location')))
+			const availability = changes.some((c) =>
+				c.changed('status', 'skills', 'work_days', 'day_start', 'day_end')
+			);
+			if (availability) yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
+			if (availability || changes.some((c) => c.changed('home_location')))
 				yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
 		}
 	}

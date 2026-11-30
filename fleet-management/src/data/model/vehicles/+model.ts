@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/fuselage';
+import { model, type StoredRow } from '@norbital-ai/fuselage';
 
 const columns = [
 	'registration_no',
@@ -19,6 +19,9 @@ const columns = [
 	'last_ping_at',
 	'notes'
 ] as const;
+
+const hasActiveHeartbeat = (vehicle: Pick<StoredRow<'vehicles'>, 'last_ping_at' | 'status'>) =>
+	vehicle.last_ping_at !== null && (vehicle.status === 'en_route' || vehicle.status === 'idle');
 
 export default model('vehicles', {
 	description:
@@ -83,7 +86,19 @@ export default model('vehicles', {
 			driver_id: { fields: ['employee_code', 'full_name', 'phone'] }
 		}
 	},
-	create: { fields: [...columns] },
-	update: { fields: [...columns] },
+	create: {
+		fields: [...columns],
+		effect: function* (changes, ctx) {
+			if (changes.some(({ after }) => hasActiveHeartbeat(after)))
+				yield* ctx.schedule('check_fleet_health', {}, { key: 'fleet-health:heartbeat' });
+		}
+	},
+	update: {
+		fields: [...columns],
+		effect: function* (changes, ctx) {
+			if (changes.some((c) => c.changed('last_ping_at', 'status') && hasActiveHeartbeat(c.after)))
+				yield* ctx.schedule('check_fleet_health', {}, { key: 'fleet-health:heartbeat' });
+		}
+	},
 	delete: {}
 });

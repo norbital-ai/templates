@@ -112,7 +112,7 @@ export default model('drawdown', {
 			optional: true,
 			on_delete: 'set_null'
 		},
-		discrepancy_note: { kind: 'text', optional: true, was: 'review_note' },
+		discrepancy_note: { kind: 'text', optional: true },
 		notes: { kind: 'text', optional: true }
 	},
 	constraints: {

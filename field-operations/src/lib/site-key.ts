@@ -1,5 +1,5 @@
 /**
- * A site's identity, derived from its address: the postal code plus the unit when the address carries one
+ * A site's identity, derived from its address: the postal code plus its unit, if any
  * (`460133#05-12`), otherwise the normalised address itself. The `sites` transform stamps it on every write and the
  * work-order import looks a site up by it before filing one.
  */
@@ -35,17 +35,11 @@ function normalizeAddress(address: string): string {
 		address.toUpperCase()
 	).trim();
 }
-/**
- * The key for a location label plus an optional unit. Embedded units in legacy addresses still match.
- */
-export function siteKey(address: string, unitNumber?: string | null): string {
-	const normalized = normalizeAddress(address);
-	const unit =
-		unitNumber === undefined
-			? (UNIT.exec(normalized)?.[0] ?? '')
-			: unitNumber?.trim()
-				? normalizeAddress(`#${unitNumber.trim().replace(/^#/, '')}`)
-				: '';
-	const location = normalized.replace(UNIT, '').replace(/\s+/g, ' ').trim();
+/** The key for a location label plus its unit, if any. */
+export function siteKey(address: string, unitNumber: string | null): string {
+	const unit = unitNumber?.trim()
+		? normalizeAddress(`#${unitNumber.trim().replace(/^#/, '')}`)
+		: '';
+	const location = normalizeAddress(address).replace(UNIT, '').replace(/\s+/g, ' ').trim();
 	return (POSTAL.exec(location)?.[1] ?? location) + unit;
 }

@@ -1,4 +1,4 @@
-import { automation, type Id } from '@norbital-ai/fuselage';
+import { automation, type Cursor, type Id } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import {
@@ -20,12 +20,15 @@ import type { Slot } from '../lib/matching.js';
 export default automation({
 	description:
 		'Prompts providers to confirm their day ahead of their first appointment and prepares replacement recommendations if they decline or do not respond.',
-	on: [{ cron: '2,12,22,32,42,52 * * * *', rest: '1d' }],
+	on: [{ model: 'appointments', verbs: ['create'] }],
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
 		const now = DateTime.makeUnsafe(ctx.now);
 		const settings = yield* settingsOf(ctx);
+		const nowMs = epochMs(ctx.now);
+		const lead = settings.shift_check_lead_minutes * 60_000;
+		const reply = settings.shift_reply_minutes * 60_000;
 		const { rows: soon } = (yield* ctx.query({
 			appointments: {
 				where: {
@@ -33,11 +36,9 @@ export default automation({
 					provider: { is_null: false },
 					shift_check: { eq: 'not_due' },
 					slot: {
-						overlaps: {
+						starts_within: {
 							start: ctx.now,
-							end: DateTime.formatIso(
-								DateTime.add(now, { minutes: settings.shift_check_lead_minutes })
-							)
+							end: DateTime.formatIso(DateTime.makeUnsafe(nowMs + lead + 1))
 						}
 					}
 				},
@@ -55,8 +56,7 @@ export default automation({
 			}
 		>();
 		for (const a of [...soon].sort((x, y) => epochMs(x.slot.start) - epochMs(y.slot.start))) {
-			if (a.provider === null || DateTime.isLessThan(DateTime.makeUnsafe(a.slot.start), now))
-				continue;
+			if (a.provider === null) continue;
 			const key = `${a.provider.id} ${dayOf(a.slot.start, ctx.tz).start}`;
 			if (!first.has(key)) first.set(key, { appointment: a, provider: a.provider });
 		}
@@ -137,7 +137,6 @@ export default automation({
 				const key = `${a.provider} ${day.start}`;
 				if (!days.has(key)) days.set(key, { provider: a.provider, day, lapsed });
 			}
-		if (days.size === 0) return;
 		for (const d of days.values()) {
 			const { rows } = (yield* ctx.query(
 				appointmentsToMove({
@@ -174,5 +173,44 @@ export default automation({
 				Effect.catchTag('ActConflict', () => Effect.void)
 			);
 		}
+		let next = Infinity;
+		let after: Cursor | undefined;
+		do {
+			const { appointments } = yield* ctx.query({
+				appointments: {
+					where: {
+						status: { eq: 'scheduled' },
+						provider: { is_null: false },
+						or: [
+							{ shift_check: { in: ['asked', 'declined'] } },
+							{
+								shift_check: { eq: 'not_due' },
+								slot: { starts_within: { start: ctx.now, end: null } }
+							}
+						]
+					},
+					fields: ['slot', 'shift_check', 'shift_asked_at'],
+					limit: 500,
+					...(after === undefined ? {} : { after })
+				}
+			});
+			for (const a of appointments.rows) {
+				if (a.shift_check === 'asked' && a.shift_asked_at !== null)
+					next = Math.min(next, epochMs(a.shift_asked_at) + reply);
+				else if (a.shift_check === 'declined') next = Math.min(next, nowMs);
+				else if (a.shift_check === 'not_due') next = Math.min(next, epochMs(a.slot.start) - lead);
+			}
+			after = appointments.next ?? undefined;
+		} while (after !== undefined);
+		if (Number.isFinite(next))
+			yield* ctx.schedule(
+				'shift_watch',
+				{},
+				{
+					// The durable queue coalesces distant wakes into five-minute buckets.
+					at: DateTime.formatIso(DateTime.makeUnsafe(Math.max(next, nowMs + 5 * 60_000))),
+					key: 'shift-watch-deadline'
+				}
+			);
 	}
 });

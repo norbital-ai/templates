@@ -186,8 +186,7 @@
 					"provider",
 					"booking"
 				]
-			},
-			"was": "visits"
+			}
 		},
 		"approval_request": {
 			"fields": {
@@ -405,8 +404,7 @@
 					],
 					"name": "one_rank_per_provider"
 				}
-			],
-			"was": "booking_helpers"
+			]
 		},
 		"booking_requests": {
 			"audit": true,
@@ -829,8 +827,7 @@
 					"period": "period"
 				}
 			],
-			"record_label": "record.provider.name + ' · ' + string(record.period.from)",
-			"was": "helper_time_off"
+			"record_label": "record.provider.name + ' · ' + string(record.period.from)"
 		},
 		"providers": {
 			"audit": true,
@@ -1023,8 +1020,7 @@
 					],
 					"name": "name"
 				}
-			],
-			"was": "dispatch_settings"
+			]
 		},
 		"services": {
 			"audit": true,

@@ -21,7 +21,7 @@ Technical documentation and developer guide for the **Fleet Management** (`norbi
 | Custom Fields (1)          | `route_waypoints`                                                                                                                               |
 | Syncs (2)                  | `telemetry_pings.syncs.transponder` (HTTP/webhook), `telemetry_pings.syncs.gps_csv` (CSV/XLSX)                                                  |
 | Integrations (2)           | `gps_transponder` (HTTP + HMAC-SHA256 webhook), `google_routes` (optional HTTP traffic ETA)                                                     |
-| Automations (2)            | `refresh_route_eta` (`mode: 'call'`), `check_fleet_health` (cron `*/15 * * * *`, `rest: '24h'`)                                                 |
+| Automations (2)            | `refresh_route_eta` (`mode: 'call'`), `check_fleet_health` (last-ping deadlines or manual run)                                                  |
 | Teams (3) & Policies (4)   | `fleet_administrators`, `fleet_dispatchers`, `fleet_viewers` across `fleet_read`, `fleet_operations`, `fleet_configuration`, `fleet_automation` |
 
 ## Developer Quickstart

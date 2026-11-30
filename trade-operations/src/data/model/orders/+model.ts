@@ -236,8 +236,7 @@ export default model('orders', {
 			hidden: true,
 			kind: 'json',
 			optional: true,
-			shape: commissionShape,
-			was: 'sealed_commission'
+			shape: commissionShape
 		},
 		// the Kingdee account set and branch a synced order is written to
 		write_target: {

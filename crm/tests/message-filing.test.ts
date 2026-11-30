@@ -1,5 +1,5 @@
 import { expect, layer } from '@effect/vitest';
-import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 import { Effect } from 'effect';
 import { skipRacedWrite } from '../src/lib/message-import.js';
@@ -17,7 +17,7 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/` }), { excludeTestServices:
 	'message filing',
 	(it) => {
 		it.effect(
-			'files a PIC message to the job it names or the customer’s only open job; a member’s filing outlives the classifier',
+			'files messages on capture, retries at the oldest deadline, and preserves manual filing',
 			() =>
 				Effect.gen(function* () {
 					const t = yield* TestWorkspace;
@@ -53,8 +53,8 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/` }), { excludeTestServices:
 							]
 						})).kind
 					).toBe('committed');
-					yield* admin.run('classify_messages', {}, JobResult);
-					yield* t.run_due();
+					const firstAttempt = t.clock.now();
+					expect((yield* t.run_due()).failed).toEqual([]);
 					const row = (id: typeof only) =>
 						admin
 							.query({ activities: { where: { id: { eq: required(id) } }, limit: 1 } })
@@ -72,6 +72,7 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/` }), { excludeTestServices:
 					});
 					expect(yield* row(unclear)).toMatchObject({
 						classification: 'pending',
+						classified_at: firstAttempt,
 						company: double,
 						project_id: null
 					});
@@ -81,6 +82,25 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/` }), { excludeTestServices:
 						company: double,
 						project_id: payroll
 					});
+
+					t.clock.advance('1min');
+					const laterAttempt = t.clock.now();
+					const later = yield* admin.act({
+						'activities.create': [message(5, 'Unclear request', 'dana@two.test', 'Can you help?')]
+					});
+					if (later.kind !== 'committed') throw new Error(JSON.stringify(later));
+					const laterId = recordOf(later.records, 'activities').id;
+					expect((yield* t.run_due()).failed).toEqual([]);
+					expect(yield* row(laterId)).toMatchObject({ classified_at: laterAttempt });
+
+					t.clock.advance('239s');
+					expect((yield* t.run_due()).failed).toEqual([]);
+					expect(yield* row(unclear)).toMatchObject({ classified_at: firstAttempt });
+
+					t.clock.advance('1s');
+					expect((yield* t.run_due()).failed).toEqual([]);
+					expect(yield* row(unclear)).toMatchObject({ classified_at: t.clock.now() });
+					expect(yield* row(laterId)).toMatchObject({ classified_at: laterAttempt });
 				})
 		);
 

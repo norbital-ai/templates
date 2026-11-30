@@ -99,7 +99,7 @@ export const classifyActivity = Effect.fnUntraced(function* (
 			.rows[0] ?? null;
 	if (target === null) return yield* ctx.refuse('errors.record_unavailable');
 	if (target.kind !== 'message' || !['pending', 'review'].includes(target.classification ?? ''))
-		return;
+		return false;
 	if (target.source_message != null) {
 		const source =
 			(yield* ctx.query({
@@ -120,24 +120,21 @@ export const classifyActivity = Effect.fnUntraced(function* (
 						}
 					})).sys_integration.rows[0] ?? null);
 		if (source === null || account === null) return yield* ctx.refuse('errors.source_unavailable');
-		// outside the current import selection: not applied, like a raced write
-		if (!(yield* messageImportAllows(account, source, ctx))) return;
+		if (!(yield* messageImportAllows(account, source, ctx))) return false;
 	}
-	// a concurrent write moved this message: classification is not applied and the next run retries it
-	yield* ctx
-		.act({
-			'activities.update': [
-				{
-					target,
-					set: {
-						...classification,
-						company: input.company ?? null,
-						contact_id: input.contact_id ?? null,
-						project_id: input.project_id ?? null,
-						classified_at: ctx.now
-					}
+	const outcome = yield* ctx.act({
+		'activities.update': [
+			{
+				target,
+				set: {
+					...classification,
+					company: input.company ?? null,
+					contact_id: input.contact_id ?? null,
+					project_id: input.project_id ?? null,
+					classified_at: ctx.now
 				}
-			]
-		})
-		.pipe(Effect.catchTag('ActConflict', () => Effect.void));
+			}
+		]
+	});
+	return outcome.kind === 'committed';
 });

@@ -30,11 +30,11 @@ const siteRow = Effect.fnUntraced(function* (as: Caller, site: Id<'sites'>) {
 	);
 });
 it('a Singapore address is its postal code plus its unit, spelled one way', () => {
-	expect(siteKey('12 Sample Avenue, Singapore 100012')).toBe('100012');
-	expect(siteKey('Blk 460133 #5-12')).toBe('460133#05-12');
+	expect(siteKey('12 Sample Avenue, Singapore 100012', null)).toBe('100012');
+	expect(siteKey('Blk 460133', '#5-12')).toBe('460133#05-12');
 	expect(siteKey('Blk 460133 #5-12', null)).toBe('460133');
-	expect(siteKey('Sample Court 7 #02-06, Singapore')).toBe('SAMPLE COURT 7#02-06');
-	expect(siteKey('12  Block  Road Street Drive Avenue')).toBe('12 BLK RD ST DR AVE');
+	expect(siteKey('Sample Court 7, Singapore', '02-06')).toBe('SAMPLE COURT 7#02-06');
+	expect(siteKey('12  Block  Road Street Drive Avenue', null)).toBe('12 BLK RD ST DR AVE');
 	expect(siteKey('3 SAMPLE CLOSE SINGAPORE 100003', '16-03')).toBe('100003#16-03');
 });
 layer(shared())('field-operations rules', (it) => {

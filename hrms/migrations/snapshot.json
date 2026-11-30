@@ -1938,8 +1938,7 @@
 					},
 					"kind": "object",
 					"many": true,
-					"optional": true,
-					"was": "worked_intervals"
+					"optional": true
 				},
 				"consent": {
 					"kind": "json",

@@ -5,7 +5,7 @@ state machines, write-time assignment guards, the pure matching/scoring engine, 
 route caching and local-search optimization, pre-shift and live GPS ETA monitoring, dual-channel
 notice delivery, and access control.
 
-All symbols, formulas, constraints, cron expressions, and policy scopes in this document are
+All symbols, formulas, constraints, triggers, and policy scopes in this document are
 derived directly from `src/`.
 
 ## Table of Contents
@@ -61,11 +61,11 @@ themselves to commit directly: every write re-evaluates live state server-side i
                                      |                                    |
          +---------------------------v------------------+    +------------v-------------+
          |     WRITE TRANSFORMS, LOCKS & EFFECTS        |    |  18 AUTOMATIONS + 1 SYNC |
-         |  - appointments: verifyAssignments (as_of)   |    |  Cron (4):               |
-         |  - booking_requests: 15m quote validation    |--->|   publish_openings (15m) |
-         |  - services/providers: normalizeSkill()      |    |   check_drives     (15m) |
-         |  - providers: stamp last_location_at         |    |   shift_watch      (10m) |
-         |  - customer_notices: email stamp + monotonic |    |   eta_watch         (5m) |
+         |  - appointments: verifyAssignments (as_of)   |    |  Events and deadlines:   |
+         |  - booking_requests: 15m quote validation    |--->|   publish_openings       |
+         |  - services/providers: normalizeSkill()      |    |   check_drives           |
+         |  - providers: stamp last_location_at         |    |   shift_watch            |
+         |  - customer_notices: email stamp + monotonic |    |   eta_watch              |
          |  - Native locks & no_overlap PG constraints  |    |  Scheduled (4) + Manual  |
          +---------------------------+------------------+    |  (10) + mail sync (1)    |
                                      |                       +------------+-------------+
@@ -445,8 +445,8 @@ transactions so unauthenticated visitors can never enumerate provider schedules 
 
 ```text
   [Background: publish_openings]
-  cron: '3,18,33,48 * * * *' (rest: 1d, max: 1) + effects on services, providers,
-  provider_time_off, bookings, appointments, scheduling_settings
+  Effects on services, providers, leave, bookings, appointments, and scheduling settings.
+  Durable deadlines expire published starts and roll the horizon forward. One run at a time.
        |
        +--> Computes union of openSlots() per active service across booking_horizon_days
        |    with location = null (uses 30m UNKNOWN_DRIVE_MINUTES allowance)
@@ -507,13 +507,12 @@ transactions so unauthenticated visitors can never enumerate provider schedules 
 
 ## 7. Route Caching, Unreachable Repair & Relocate Optimization
 
-`check_drives` runs every 15 minutes (`8,23,38,53 * * * *`, `rest: '1d'`, `concurrency: { max: 1 }`)
-and on effects from `bookings.create`, `appointments.update` (`provider`, `slot`, `status`), and
-`providers` (`create` or `home_location` update). It separates route-cache learning, infeasibility
-repair, and soft optimization into strict phases.
+`check_drives` runs one job at a time after route, eligibility, settings and Google Routes
+connection changes. It also schedules a job when a route head expires or an appointment enters
+the booking horizon. Each run learns route costs, repairs unreachable stops, or optimizes routes.
 
 ```text
-  Trigger: cron '8,23,38,53 * * * *' OR model effects (dedup key: 'check_drives')
+  Trigger: route-relevant write or deadline (write key: 'check_drives')
                                          |
                                          v
   +-----------------------------------------------------------------------------------+
@@ -524,7 +523,7 @@ repair, and soft optimization into strict phases.
                                          |
                                          v
   +-----------------------------------------------------------------------------------+
-  | 2. CACHE MISSING GOOGLE ROUTES LEGS (capped at MAX_CALLS = 25 origin cells/sweep) |
+  | 2. CACHE MISSING GOOGLE ROUTES LEGS (capped at MAX_CALLS = 25 origin cells/run) |
   |    For each provider-day route: legsOf(day, home_location) = [home->s1, s1->s2..] |
   |    Collect uncached directed legs (`legOf(a,b)` not in drive_times) by origin cell|
   |    learnLegs() -> POST distanceMatrix/v2:computeRouteMatrix (TRAFFIC_UNAWARE)     |
@@ -551,7 +550,7 @@ repair, and soft optimization into strict phases.
   |       queue customer_notices update         |  |   - start >= now+free_change_hrs |
   |   - if unassigned > 0:                      |  |     within booking_horizon_days  |
   |       ctx.notify(policy: 'operations')      |  |  improve(pool, movable, 20 swp): |
-  |  (Optimization deferred to next sweep)      |  |   - Re-rank each stop keeping    |
+  |  (Optimization follows on a later run)      |  |   - Re-rank each stop keeping    |
   +---------------------------------------------+  |     CONTINUITY=15 hysteresis     |
                                                    |   - Move only if strictly better |
                                                    |   - Stop early on fixed point    |
@@ -576,8 +575,7 @@ deactivation).
 ### 8.1 Pre-Shift Check-Ins & Shift Recovery (`shift_watch`)
 
 ```text
-  [shift_watch] cron '2,12,22,32,42,52 * * * *' (rest: 1d, max: 1)
-                + scheduled immediately by appointments.update.effect on shift_check='declined'
+  [shift_watch] appointment or settings change, prompt deadline, or reply deadline (max: 1)
        |
        +---> PHASE A: ASK PROVIDERS AHEAD OF FIRST DAILY APPOINTMENT
        |       Query: status='scheduled', provider!=null, shift_check='not_due',
@@ -630,16 +628,15 @@ deactivation).
               --> providers.update.transform stamps `last_location_at = ctx.now`
                                          |
                                          v
-  [Server: eta_watch]  cron '*/5 * * * *' (rest: 1d, max: 1)
-    Query: status='scheduled', provider!=null,
-           slot.start in [now, now + eta_check_lead_minutes]
-    Fan-out: Effect.forEach -> ctx.schedule('eta_check', { appointment }, { key: eta-<id> })
+  [Server: eta_watch] appointment or settings change, or provider update (max: 1)
+    Schedules eta_check when an assigned appointment enters the lead window.
+    A new GPS fix schedules an immediate check for affected appointments in the window.
                                          |
                                          v (concurrency: { max: 4 })
   [Server: eta_check]
-    1) Re-verify appointment is still scheduled, assigned, inside [now, now + lead)
+    1) Re-verify appointment is still scheduled, assigned, inside [now, now + lead]
     2) Check GPS freshness (FRESH_MINUTES = 15):
-         last_location != null AND now <= last_location_at + 15m
+         last_location != null AND now < last_location_at + 15m; schedule a check at expiry
     3) Compute ETA:
          - Stale / missing GPS  --> eta = null
          - Fresh GPS            --> eta = driveMinutes(last_location, appt.location) [Haversine]
@@ -762,7 +759,7 @@ receive explicitly declared named outputs on each model.
 | Anonymous visitor | portal_visitor     | Apps: portal (public)  | read:  120/min           |
 |                   |                    | Autos: none            | act:   (none)            |
 +-------------------+--------------------+------------------------+--------------------------+
-| System automation | dispatch_automation| 8 scheduled/cron autos | read:  600/min           |
+| System automation | dispatch_automation| 8 background jobs     | read:  600/min           |
 |                   |                    |                        | act:   600/min           |
 +-------------------+--------------------+------------------------+--------------------------+
 | System automation | provider_shift     | confirm_shift,         | read:  600/min           |

@@ -1,4 +1,4 @@
-import { automation, type Id } from '@norbital-ai/fuselage';
+import { automation, type Cursor, type Id } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import {
@@ -10,6 +10,7 @@ import {
 	reassign,
 	settingsOf
 } from '../lib/dispatch.js';
+import { epochMs } from '../lib/format.js';
 import {
 	cellOf,
 	driveMinutes,
@@ -20,7 +21,7 @@ import {
 	type Point
 } from '../lib/matching.js';
 
-/** Maximum uncached Google Routes calls per sweep (one per origin grid square). */
+/** Maximum uncached Google Routes calls per run (one per origin grid square). */
 const MAX_CALLS = 25;
 
 /**
@@ -31,17 +32,30 @@ const MAX_CALLS = 25;
 export default automation({
 	description:
 		'Caches Google Routes drive times for upcoming routes, reassigns unreachable appointments, and rebalances movable appointments.',
-	on: [{ cron: '8,23,38,53 * * * *', rest: '1d' }],
+	on: [{ model: 'sys_integration', verbs: ['create', 'update'] }],
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
+		if (ctx.trigger.kind === 'system' && ctx.trigger.cause === 'event') {
+			const { rows } = (yield* ctx.query({
+				sys_integration: {
+					where: {
+						id: { in: ctx.trigger.records },
+						integration: { eq: 'google_routes' },
+						active: { eq: true },
+						owner: { is_null: true }
+					},
+					fields: ['id'],
+					limit: 1
+				}
+			})).sys_integration;
+			if (rows.length === 0) return;
+		}
 		const now = DateTime.makeUnsafe(ctx.now);
 		const { booking_horizon_days, buffer_minutes } = yield* settingsOf(ctx);
-		const pool = yield* loadPool(
-			ctx,
-			ctx.now,
-			DateTime.formatIso(DateTime.add(now, { days: booking_horizon_days }))
-		);
+		const horizon = DateTime.add(now, { days: booking_horizon_days });
+		const until = DateTime.formatIso(horizon);
+		const pool = yield* loadPool(ctx, ctx.now, until);
 		const homes = new Map(pool.providers.map((p) => [p.id, p.home_location]));
 		const days = routes(
 			{
@@ -114,10 +128,50 @@ export default automation({
 					Effect.catchTag('ActConflict', () => Effect.void)
 				);
 			}
-			return;
+		} else {
+			yield* optimise(ctx, { ...pool, drive }).pipe(
+				Effect.catchTag('ActConflict', () => Effect.void)
+			);
 		}
-		yield* optimise(ctx, { ...pool, drive }).pipe(
-			Effect.catchTag('ActConflict', () => Effect.void)
-		);
+
+		const continuation = DateTime.toEpochMillis(DateTime.add(now, { minutes: 5 }));
+		let next = todo.size > MAX_CALLS && learned.length > 0 ? continuation : Infinity;
+		// Once the first occupied stop ends, the next stop becomes the route's first leg from home.
+		for (const [first, second] of days) {
+			if (second !== undefined) next = Math.min(next, epochMs(first.slot.end));
+		}
+		// A later booking becomes eligible when the moving horizon reaches its slot.
+		const lead = DateTime.toEpochMillis(horizon) - DateTime.toEpochMillis(now);
+		let after: Cursor | undefined;
+		do {
+			const page = (yield* ctx.query({
+				appointments: {
+					where: {
+						status: { eq: 'scheduled' },
+						provider: { is_null: false },
+						shift_check: HELD_SHIFT,
+						slot: { starts_within: { start: until, end: null } }
+					},
+					fields: ['slot'],
+					limit: 1000,
+					...(after === undefined ? {} : { after })
+				}
+			})).appointments;
+			for (const { slot } of page.rows) {
+				const entry = epochMs(slot.start) - lead + 1;
+				next = Math.min(next, entry);
+			}
+			after = page.next ?? undefined;
+		} while (after !== undefined);
+		if (Number.isFinite(next))
+			yield* ctx.schedule(
+				'check_drives',
+				{},
+				{
+					// Keep recurring self-continuations outside the run queue's depth-limited window.
+					at: DateTime.formatIso(DateTime.makeUnsafe(Math.max(next, continuation))),
+					key: 'check_drives:deadline'
+				}
+			);
 	}
 });

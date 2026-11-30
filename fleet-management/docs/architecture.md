@@ -43,7 +43,7 @@ library (`src/lib/geo.ts`).
 |  +----------------------------------+    +------------------------------------------------+  |
 |  | Integrations (sealed creds)      |    | Schedulers & Trigger Dispatch                  |  |
 |  | - gps_transponder (20/s, Bearer, |    | - Sync poll timer: every '5min' + webhook wake |  |
-|  |   HMAC-SHA256 webhook verify)    |    | - Cron: */15 * * * * (rest: '24h', max: 1)     |  |
+|  |   HMAC-SHA256 webhook verify)    |    | - Heartbeat expiry deadlines (max: 1)          |  |
 |  | - google_routes (10/s, API Key)  |    | - Page RPC calls (mode: 'call')                |  |
 |  +-----------------+----------------+    +------------------------+-----------------------+  |
 +--------------------|----------------------------------------------|--------------------------+
@@ -54,7 +54,7 @@ library (`src/lib/geo.ts`).
 |  +----------------------------+   +-------------------------------------------------------+  |
 |  | Telemetry Syncs            |   | Automations (run as system w/ policy fleet_automation)|  |
 |  | - transponder (HTTP/hook)  |   | - refresh_route_eta  (mode: 'call', Google + fallback)|  |
-|  | - gps_csv (CSV / XLSX)     |   | - check_fleet_health (15m cron + manual, ctx.notify)  |  |
+|  | - gps_csv (CSV / XLSX)     |   | - check_fleet_health (expiry + manual, ctx.notify)  |  |
 |  +-------------+--------------+   +---------------------------+---------------------------+  |
 |                |                                              |                              |
 |                v                                              v                              |
@@ -300,7 +300,7 @@ Four models enforce distinct lifecycle and immutability rules at the database tr
   |    stopped    |<------------------------------------------------------>|    idle    |
   +---------------+                                                        +------+-----+
                                                                                   | >30m no
-  +---------------+     check_fleet_health (cron 15m / manual):                   | ping
+  +---------------+     check_fleet_health (heartbeat expiry or manual):                   | ping
   |  maintenance  |     en_route or idle with (now - last_ping_at) >= 30m         v
   +---------------+     sets status = offline, current_speed_kmh = '0.0'   +------------+
   | Immune to     |                                                        |  offline   |
@@ -555,12 +555,12 @@ Triggered from **Live Map** and **Dispatch & Routes** toolbars (or via assistant
   Return { updated_routes, delay_alerts_created, used_google_routes }
 ```
 
-### (B) `check_fleet_health` (`cron: '*/15 * * * *'`, `rest: '24h'`, `concurrency: { max: 1 }`)
+### (B) `check_fleet_health` (`concurrency: { max: 1 }`)
 
-Runs automatically every 15 minutes (with 24-hour rest when idle) and can also be triggered manually from **Live Map**:
+Vehicle writes arm the earliest active heartbeat expiry. **Live Map** also offers a manual check:
 
 ```text
-  Cron (*/15 * * * *) OR Manual trigger (fleet_operations)
+  Vehicle heartbeat write, next expiry deadline, or manual trigger (fleet_operations)
      |  concurrency: { max: 1 }
      v
   Query in parallel:
@@ -648,7 +648,7 @@ between operations and configuration; none of the three teams has a parent.
 | `drivers`                     | Read                           | Read                                             | Read, Create, Update, Delete                               | —                                                |
 | `sys_integration`             | —                              | —                                                | Read, Create, Update, Delete                               | Read                                             |
 | `refresh_route_eta`           | —                              | Manual invoke                                    | Manual invoke                                              | Executes under `fleet_automation`                |
-| `check_fleet_health`          | —                              | Manual invoke                                    | Manual invoke                                              | Cron + executes under `fleet_automation`         |
+| `check_fleet_health`          | —                              | Manual invoke                                    | Manual invoke                                              | Deadline + executes under `fleet_automation`     |
 | `telemetry_pings.transponder` | —                              | Manual sync trigger                              | Manual sync trigger                                        | Poll/webhook + executes under `fleet_automation` |
 
 ### UI Capability Gating

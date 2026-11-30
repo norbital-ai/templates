@@ -13,7 +13,6 @@ const columns = [
 
 /** Singleton scheduling and dispatch rules. Missing row falls back to `DEFAULTS` in `lib/matching.ts`. */
 export default model('scheduling_settings', {
-	was: 'dispatch_settings',
 	description:
 		'Scheduling rules: slot interval, travel buffer, booking horizon, ETA limits, shift checks, and change cutoff.',
 	icon: 'lucide:sliders-horizontal',
@@ -40,6 +39,9 @@ export default model('scheduling_settings', {
 		fields: columns,
 		effect: function* (_, ctx) {
 			yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
+			yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
+			yield* ctx.schedule('eta_watch', {}, { key: 'eta_watch' });
+			yield* ctx.schedule('shift_watch', {}, { key: 'shift_watch' });
 		}
 	},
 	update: {
@@ -51,6 +53,16 @@ export default model('scheduling_settings', {
 				)
 			)
 				yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
+			if (
+				changes.some((c) =>
+					c.changed('buffer_minutes', 'booking_horizon_days', 'free_change_hours')
+				)
+			)
+				yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
+			if (changes.some((c) => c.changed('eta_limit_minutes', 'eta_check_lead_minutes')))
+				yield* ctx.schedule('eta_watch', {}, { key: 'eta_watch' });
+			if (changes.some((c) => c.changed('shift_check_lead_minutes', 'shift_reply_minutes')))
+				yield* ctx.schedule('shift_watch', {}, { key: 'shift_watch' });
 		}
 	}
 });

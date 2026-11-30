@@ -1,8 +1,34 @@
 import { DateTime, Effect } from 'effect';
-import { automation, type ActInput, type CreateInput } from '@norbital-ai/fuselage';
+import {
+	automation,
+	type ActInput,
+	type AutomationCtx,
+	type CreateInput
+} from '@norbital-ai/fuselage';
 import { loadPool, settingsOf, targetOf } from '../lib/dispatch.js';
 import { epochMs } from '../lib/format.js';
 import { normalizeSkill, openSlots } from '../lib/matching.js';
+
+const nextRefresh = (
+	ctx: Pick<AutomationCtx, 'now' | 'schedule' | 'today' | 'tz'>,
+	next: number
+) => {
+	const tomorrow = DateTime.add(DateTime.makeUnsafe(ctx.today), { days: 1 });
+	const midnight = DateTime.makeZonedUnsafe(tomorrow, {
+		timeZone: ctx.tz,
+		adjustForTimeZone: true
+	});
+	// Coalesce nearby expiries so each self-continuation stays outside the run-depth window.
+	const at = Math.max(
+		epochMs(ctx.now) + 5 * 60_000,
+		Math.min(next, DateTime.toEpochMillis(midnight))
+	);
+	return ctx.schedule(
+		'publish_openings',
+		{},
+		{ at: DateTime.formatIso(DateTime.makeUnsafe(at)), key: 'publish_openings:deadline' }
+	);
+};
 
 /**
  * Publishes anonymous portal openings for every active service across `booking_horizon_days`.
@@ -12,10 +38,46 @@ import { normalizeSkill, openSlots } from '../lib/matching.js';
 export default automation({
 	description:
 		'Publishes available start times for every active service across the configured booking horizon for the public portal.',
-	on: [{ cron: '3,18,33,48 * * * *', rest: '1d' }],
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
+		let next = Infinity;
+		const remember = (starts: readonly string[]) => {
+			const first = starts[0];
+			if (first !== undefined) next = Math.min(next, epochMs(first));
+		};
+		if (
+			ctx.trigger.kind === 'system' &&
+			ctx.trigger.cause === 'schedule' &&
+			ctx.trigger.by?.automation === 'publish_openings'
+		) {
+			const { openings } = yield* ctx.query({
+				openings: {
+					where: { day: { lte: ctx.today } },
+					fields: ['revision', 'day', 'starts'],
+					order_by: { day: 'asc' },
+					limit: 5000
+				}
+			});
+			// An older row signals the horizon has moved. Within a day only elapsed starts change.
+			if (openings.rows.length > 0 && openings.rows.every((row) => row.day === ctx.today)) {
+				const now = epochMs(ctx.now);
+				const updates = openings.rows.flatMap((row) => {
+					const starts = row.starts.filter((start) => epochMs(start) > now);
+					remember(starts);
+					return starts.length === row.starts.length
+						? []
+						: [{ target: targetOf(row), set: { starts } }];
+				});
+				if (updates.length > 0)
+					yield* ctx
+						.act({ 'openings.update': updates })
+						.pipe(Effect.catchTag('ActConflict', () => Effect.void));
+				yield* nextRefresh(ctx, next);
+				return;
+			}
+		}
+
 		const { booking_horizon_days } = yield* settingsOf(ctx);
 		const day = (i: number) =>
 			DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(ctx.today), { days: i }));
@@ -64,6 +126,7 @@ export default automation({
 						)
 					)
 				].sort((a, b) => epochMs(a) - epochMs(b));
+				remember(starts);
 				const row = have.get(`${s.id}|${d}`);
 				have.delete(`${s.id}|${d}`);
 				if (row === undefined) creates.push({ service: s.id, day: d, starts });
@@ -80,5 +143,6 @@ export default automation({
 					...(gone.length > 0 ? { 'openings.delete': gone.map((target) => ({ target })) } : {})
 				})
 				.pipe(Effect.catchTag('ActConflict', () => Effect.void));
+		if (services.rows.length > 0) yield* nextRefresh(ctx, next);
 	}
 });

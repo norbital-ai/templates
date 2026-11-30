@@ -148,7 +148,6 @@ const verifyAssignments = Effect.fnUntraced(function* (
  * resets shift/ETA state when the assigned provider changes.
  */
 export default model('appointments', {
-	was: 'visits',
 	description:
 		'A scheduled appointment: time slot, location, assigned provider, shift confirmation, and ETA.',
 	icon: 'lucide:calendar-clock',
@@ -301,6 +300,10 @@ export default model('appointments', {
 				changes.flatMap(({ after }) => (after.provider === null ? [] : [after.id])),
 				ctx
 			);
+			if (changes.some(({ after }) => after.provider !== null)) {
+				yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
+				yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
+			}
 		}
 	},
 	update: {
@@ -352,11 +355,20 @@ export default model('appointments', {
 				),
 				ctx
 			);
-			if (changes.some((c) => c.changed('provider', 'slot', 'status'))) {
+			const timing = changes.some((c) => c.changed('provider', 'slot', 'status'));
+			const reservation = changes.some(
+				(c) =>
+					c.changed('proposed_provider', 'proposed_slot') ||
+					(c.before.attention === 'awaiting_approval') !==
+						(c.after.attention === 'awaiting_approval')
+			);
+			if (timing || reservation)
 				yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
+			if (timing || reservation || changes.some((c) => c.changed('shift_check', 'attention')))
 				yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
-			}
+			if (timing) yield* ctx.schedule('eta_watch', {}, { key: 'eta_watch' });
 			if (
+				timing ||
 				changes.some(
 					({ before, after }) =>
 						before.shift_check !== after.shift_check && after.shift_check === 'declined'
