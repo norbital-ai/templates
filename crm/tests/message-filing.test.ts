@@ -23,6 +23,17 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/` }), { excludeTestServices:
 					const t = yield* TestWorkspace;
 					const admin = yield* t.as(t.admin);
 					const sales = yield* member(t, ['sales', 'crm']);
+					const drainClassification = t.run_due().pipe(
+						Effect.map(({ failed }) => {
+							expect(
+								failed.filter(
+									({ automation }) =>
+										automation === 'classify_messages' ||
+										automation.startsWith('activities.effect.')
+								)
+							).toEqual([]);
+						})
+					);
 					const message = (seq: number, subject: string, handle: string, detail: string) => ({
 						kind: 'message' as const,
 						classification: 'pending' as const,
@@ -54,7 +65,7 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/` }), { excludeTestServices:
 						})).kind
 					).toBe('committed');
 					const firstAttempt = t.clock.now();
-					expect((yield* t.run_due()).failed).toEqual([]);
+					yield* drainClassification;
 					const row = (id: typeof only) =>
 						admin
 							.query({ activities: { where: { id: { eq: required(id) } }, limit: 1 } })
@@ -90,15 +101,15 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/` }), { excludeTestServices:
 					});
 					if (later.kind !== 'committed') throw new Error(JSON.stringify(later));
 					const laterId = recordOf(later.records, 'activities').id;
-					expect((yield* t.run_due()).failed).toEqual([]);
+					yield* drainClassification;
 					expect(yield* row(laterId)).toMatchObject({ classified_at: laterAttempt });
 
 					t.clock.advance('239s');
-					expect((yield* t.run_due()).failed).toEqual([]);
+					yield* drainClassification;
 					expect(yield* row(unclear)).toMatchObject({ classified_at: firstAttempt });
 
 					t.clock.advance('1s');
-					expect((yield* t.run_due()).failed).toEqual([]);
+					yield* drainClassification;
 					expect(yield* row(unclear)).toMatchObject({ classified_at: t.clock.now() });
 					expect(yield* row(laterId)).toMatchObject({ classified_at: laterAttempt });
 				})

@@ -1,4 +1,5 @@
 import { expect, layer } from '@effect/vitest';
+import { input_schema, type PlainTime } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 
@@ -7,6 +8,13 @@ const PortalOpenings = Schema.Struct({
 		rows: Schema.Array(Schema.Struct({ day: Schema.String, starts: Schema.Array(Schema.String) }))
 	})
 });
+const TimeInput = input_schema({ kind: 'time' });
+const time = (value: string) =>
+	Schema.decodeUnknownSync(
+		Schema.declare<PlainTime>((decoded): decoded is PlainTime =>
+			Schema.is(Schema.toType(TimeInput))(decoded)
+		)
+	)(Schema.decodeUnknownSync(TimeInput)(value));
 
 layer(
 	TestWorkspace.layer({ root: `${process.cwd()}/`, seed: 'none', now: '2026-09-29T08:00:00.000Z' }),
@@ -21,10 +29,11 @@ layer(
 					{
 						name: 'Morning Provider',
 						phone: '+15550100255',
+						status: 'active',
 						skills: ['maintenance'],
 						work_days: ['tue', 'wed'],
-						day_start: '08:15',
-						day_end: '09:15'
+						day_start: time('08:15'),
+						day_end: time('09:15')
 					}
 				],
 				'services.create': [
