@@ -16,7 +16,7 @@ const sourceSale = Effect.fnUntraced(function* () {
 			if (
 				interruptLines &&
 				op.op === 'call' &&
-				String(op.arguments.stmt).includes('FROM dbo.SEOrderEntry line')
+				String(op.arguments.stmt).includes('kingdee-order-window')
 			) {
 				interruptLines = false;
 				return Effect.fail(

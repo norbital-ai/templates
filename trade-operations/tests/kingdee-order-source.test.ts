@@ -5,6 +5,9 @@ import { DatabaseRequest, type Json } from '@norbital-ai/fuselage/engine';
 import { fixtureId, sameDecimal } from './test-runtime.js';
 import { sourceOrderUuid } from '../src/integration/kingdee/submission.js';
 import {
+	headerUuidWindow,
+	headerWindow,
+	orderWindow,
 	pairLines,
 	readOwnedSales,
 	readNativeRows,
@@ -442,5 +445,72 @@ test.effect(
 					readSalesDocuments(bills.sales, sales, foreignCurrency, 'invoice', deliveries)
 				)
 			).toMatchObject({ _tag: 'SourceRowInvalid', column: 'FCurrencyID' });
+		})
+);
+
+test.effect(
+	'cold-start order windows push live/open/UUID filters into SQL and skip history scans when requested',
+	() =>
+		Effect.gen(function* () {
+			const poSchema = { corrCol: 'FTplOrderID' as const, hasCess: true };
+			const coldSql = headerWindow(['sales', 'purchasing'], poSchema, true);
+			expect(coldSql).toContain('head.FChangeMark=0');
+			expect(coldSql).toContain(
+				"head.FUUID IS NOT NULL AND LTRIM(RTRIM(CONVERT(varchar(36),head.FUUID)))<>''"
+			);
+			expect(coldSql).toContain(
+				"head.FTplOrderID IS NOT NULL AND LTRIM(RTRIM(CONVERT(varchar(36),head.FTplOrderID)))<>''"
+			);
+			expect(coldSql).toContain('head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3');
+
+			const incSql = headerWindow(['sales', 'purchasing'], poSchema, false);
+			expect(incSql).toContain('head.FChangeMark=0');
+			expect(incSql).not.toContain('head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3');
+
+			const lineSql = headerUuidWindow(['sales', 'purchasing'], poSchema);
+			expect(lineSql).toContain('/* kingdee-order-window */');
+			expect(lineSql).not.toContain('LEFT JOIN dbo.t_Currency');
+			expect(lineSql).not.toContain('LEFT JOIN dbo.t_Settle');
+
+			const calls: string[] = [];
+			const probeCtx = {
+				configuration: { branchNo: '0' },
+				request: (op: DatabaseRequest) => {
+					if (op.op === 'call' && typeof op.arguments.stmt === 'string')
+						calls.push(op.arguments.stmt);
+					return Effect.succeed({
+						rows: [
+							{
+								database_guid: '11111111-1111-1111-1111-111111111111',
+								recovery_fork_guid: '22222222-2222-2222-2222-222222222222',
+								observed_at: '2026-10-10T00:00:00.000Z',
+								upper: '0x0000000000774337',
+								po_corr_col: 'FTplOrderID',
+								po_has_cess: 1
+							}
+						]
+					});
+				}
+			};
+			const win = yield* orderWindow(
+				probeCtx,
+				null,
+				100,
+				() => {
+					throw new Error('must not build window SQL on skipInitialScan');
+				},
+				{ skipInitialScan: true }
+			);
+			expect(calls).toHaveLength(1);
+			expect(win.initial).toBe(true);
+			expect(win.quiet).toBe(false);
+			expect(win.headers).toEqual([]);
+			expect(win.more).toBe(false);
+			const closed = yield* win.with('t0').close([]);
+			expect(closed.cursor).toMatchObject({
+				protocol: 'kingdee-owned-v1',
+				bookmark: '0x0000000000774337',
+				finish: true
+			});
 		})
 );

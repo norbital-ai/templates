@@ -1,15 +1,17 @@
-import { BigDecimal, DateTime, Effect } from 'effect';
+import { BigDecimal, Effect } from 'effect';
 import {
 	commissionCalculation,
 	commissionFactFields,
+	commissionFloorFields,
 	reportFields,
 	reportLayers,
 	reportPages,
 	type ReportReader,
 	type CommissionFact,
+	type CommissionFloorBook,
 	type ReportOrder
 } from './reports.js';
-import { type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
+import { type Id, type PlainDate, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { hash, unitRatio } from './commercial.js';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 type MonthlyOrder = ReportOrder;
@@ -22,40 +24,115 @@ const statementFields = [
 	'calculation_hash',
 	'amount'
 ] as const;
-/** The board's read for one month (`period`, its first day): sales orders, statements, salespeople and sales facts. */
+const invoiceFields = ['order', 'reference', 'total', 'currency', 'issued_on'] as const;
+const paymentFields = ['order', 'invoice', 'kind', 'amount', 'settled_on', 'active'] as const;
+export type CommissionInvoice = Pick<Row<'transactions'>, 'id' | (typeof invoiceFields)[number]>;
+export type CommissionPayment = Pick<Row<'source_payments'>, 'id' | (typeof paymentFields)[number]>;
+
+const isSettled = (total: BigDecimal.BigDecimal, collected: BigDecimal.BigDecimal) =>
+	BigDecimal.isNegative(total)
+		? BigDecimal.isLessThanOrEqualTo(collected, total)
+		: BigDecimal.isPositive(total) && BigDecimal.isGreaterThanOrEqualTo(collected, total);
+
+const refBase = (ref: string) => {
+	const slash = ref.lastIndexOf('/');
+	return slash >= 0 ? ref.slice(0, slash) : ref;
+};
+
+/**
+ * The date an issued invoice reached full settlement from active `source_payments`, or `null` if unpaid/partial
+ * (including when a later refund drops cumulative collection back below the invoice total).
+ */
+export function invoiceSettlementDate(
+	invoice: Pick<CommissionInvoice, 'id' | 'total'>,
+	payments: readonly Pick<
+		CommissionPayment,
+		'id' | 'invoice' | 'amount' | 'settled_on' | 'active'
+	>[]
+): PlainDate | null {
+	if (invoice.total == null) return null;
+	const total = BigDecimal.fromStringUnsafe(invoice.total);
+	if (BigDecimal.isZero(total)) return null;
+	const relevant = payments
+		.filter((p) => p.active && p.invoice === invoice.id)
+		.toSorted((a, b) => a.settled_on.localeCompare(b.settled_on) || a.id.localeCompare(b.id));
+	if (!relevant.length) return null;
+	const finalCollected = BigDecimal.sumAll(
+		relevant.map((p) => BigDecimal.fromStringUnsafe(p.amount))
+	);
+	if (!isSettled(total, finalCollected)) return null;
+	let running = BigDecimal.fromBigInt(0n);
+	let wasSettled = false;
+	let settledOn: PlainDate | null = null;
+	for (const payment of relevant) {
+		running = BigDecimal.sum(running, BigDecimal.fromStringUnsafe(payment.amount));
+		const nowSettled = isSettled(total, running);
+		if (nowSettled && !wasSettled) settledOn = payment.settled_on;
+		wasSettled = nowSettled;
+	}
+	return settledOn;
+}
+
+/** The board's read for one month (`period`, its first day): statements, salespeople, floors, invoices, payments and invoice sales lines. */
 export const boardRead = (
 	period: string,
 	commercial = false,
 	owner?: Id<'sys_user'>,
 	limit = 200
-) =>
-	({
+) => {
+	const orderScope = {
+		is: { direction: { eq: 'sales' as const }, ...(owner ? { owner: { eq: owner } } : {}) }
+	};
+	return {
 		commission_statements: {
 			where: { period: { eq: period }, ...(owner ? { owner: { eq: owner } } : {}) },
 			fields: statementFields,
 			limit
 		},
 		sys_user: {
-			output: 'directory',
-			fields: ['name'],
+			output: 'directory' as const,
+			fields: ['name'] as const,
 			...(owner ? { where: { id: { eq: owner } } } : {})
+		},
+		pricing_floors: {
+			fields: commissionFloorFields,
+			limit
+		},
+		warehouses: {
+			fields: ['group_code'] as const,
+			limit
+		},
+		transactions: {
+			where: {
+				kind: { eq: 'invoice' as const },
+				status: { eq: 'issued' as const },
+				order: orderScope
+			},
+			fields: invoiceFields,
+			limit
+		},
+		source_payments: {
+			where: {
+				active: { eq: true },
+				order: orderScope
+			},
+			fields: paymentFields,
+			limit
 		},
 		source_sales_lines: {
 			...(commercial ? { output: 'commercial' as const } : {}),
 			where: {
 				active: { eq: true },
-				kind: { in: ['shipment', 'return'] },
-				business_on: {
-					gte: period,
-					lt: DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(period), { months: 1 }))
-				},
-				order: { is: { direction: { eq: 'sales' }, ...(owner ? { owner: { eq: owner } } : {}) } }
+				kind: { eq: 'invoice' as const },
+				order: orderScope
 			},
 			fields: commissionFactFields,
 			limit,
 			order: { fields: reportFields, ...reportLayers }
 		}
-	}) as const;
+	} as const;
+};
+
 export const monthlyCommission = Effect.fnUntraced(function* (
 	orders: readonly MonthlyOrder[],
 	statements: readonly Pick<
@@ -64,8 +141,31 @@ export const monthlyCommission = Effect.fnUntraced(function* (
 	>[],
 	users: readonly Pick<Row<'sys_user'>, 'id' | 'name'>[],
 	period: string,
-	facts: readonly CommissionFact[]
+	facts: readonly CommissionFact[],
+	invoices: readonly CommissionInvoice[],
+	payments: readonly CommissionPayment[],
+	book?: CommissionFloorBook
 ) {
+	const month = period.slice(0, 7);
+	// Full settlement only: include invoice lines whose parent invoice reached 100% collection in `period`.
+	const settledInvoices = new Map<string, PlainDate>();
+	for (const invoice of invoices) {
+		const settledOn = invoiceSettlementDate(invoice, payments);
+		if (settledOn && settledOn.slice(0, 7) === month) {
+			settledInvoices.set(`${invoice.order}:${invoice.reference}`, settledOn);
+		}
+	}
+	const settledFactDate = new Map<string, PlainDate>();
+	const settledFacts: CommissionFact[] = [];
+	for (const fact of facts) {
+		if (!fact.active || fact.kind !== 'invoice' || !fact.order) continue;
+		const settledOn =
+			settledInvoices.get(`${fact.order}:${fact.reference}`) ??
+			settledInvoices.get(`${fact.order}:${refBase(fact.reference)}`);
+		if (!settledOn) continue;
+		settledFacts.push(fact);
+		settledFactDate.set(fact.id, settledOn);
+	}
 	const groups = new Map<
 		string,
 		{
@@ -74,14 +174,7 @@ export const monthlyCommission = Effect.fnUntraced(function* (
 			orders: MonthlyOrder[];
 		}
 	>();
-	for (const fact of facts) {
-		if (
-			!fact.active ||
-			fact.kind === 'invoice' ||
-			fact.kind === 'invoice_only' ||
-			fact.business_on.slice(0, 7) !== period.slice(0, 7)
-		)
-			continue;
+	for (const fact of settledFacts) {
 		const order = orders.find((order) => order.id === fact.order);
 		if (!order || order.direction !== 'sales' || order.status !== 'confirmed') continue;
 		const key = `${order.owner}:${order.currency}`;
@@ -89,7 +182,7 @@ export const monthlyCommission = Effect.fnUntraced(function* (
 		if (!group.orders.some((existing) => existing.id === order.id)) group.orders.push(order);
 		groups.set(key, group);
 	}
-	// Keep prior beneficiaries visible when their source facts were withdrawn or moved out of this month.
+	// Keep prior beneficiaries visible when their settled payments or invoices were later refunded or withdrawn.
 	for (const statement of statements) {
 		if (statement.period !== period) continue;
 		const key = `${statement.owner}:${statement.currency}`;
@@ -102,17 +195,10 @@ export const monthlyCommission = Effect.fnUntraced(function* (
 			Effect.forEach(
 				group.orders.sort((a, b) => a.id.localeCompare(b.id)),
 				(order) => {
-					const actual = facts
-						.filter(
-							(fact) =>
-								fact.active &&
-								fact.kind !== 'invoice' &&
-								fact.kind !== 'invoice_only' &&
-								fact.order === order.id &&
-								fact.business_on.slice(0, 7) === period.slice(0, 7)
-						)
+					const actual = settledFacts
+						.filter((fact) => fact.order === order.id)
 						.sort((a, b) => a.id.localeCompare(b.id));
-					return commissionCalculation(order, actual).pipe(
+					return commissionCalculation(order, actual, book).pipe(
 						Effect.map((current) => ({
 							summary: {
 								order: order.id,
@@ -125,15 +211,17 @@ export const monthlyCommission = Effect.fnUntraced(function* (
 								unresolved_lines: current.unresolved_lines,
 								awaiting_approval: false
 							},
-							// the board's detail, outside the signed snapshot: each line, its basis quantity and why it is pending
-							lines: current.snapshot.lines.map((line) => {
+							// the board's detail, outside the signed snapshot: each settled invoice line, its basis quantity and settlement date
+							lines: current.snapshot.lines.map((line, index) => {
 								const orderLine = order.lines.find((row) => row.id === line.order_line);
+								const fact = actual[index];
 								const ratio =
 									orderLine && line.basis_unit ? unitRatio(orderLine.unit, line.basis_unit) : null;
 								return {
 									...line,
 									order: order.id,
 									number: order.number,
+									settled_on: fact ? (settledFactDate.get(fact.id) ?? null) : null,
 									basis_quantity:
 										ratio && BigDecimal.isPositive(ratio)
 											? BigDecimal.format(
@@ -253,15 +341,50 @@ export const readCommissionBoard = <E>(
 					}),
 					(page) => page.sys_user
 				)
+			),
+			floors: reportPages(first.pricing_floors, (after) =>
+				Effect.map(
+					reader.query({
+						pricing_floors: { ...request.pricing_floors, after }
+					}),
+					(page) => page.pricing_floors
+				)
+			),
+			warehouses: reportPages(first.warehouses, (after) =>
+				Effect.map(
+					reader.query({
+						warehouses: { ...request.warehouses, after }
+					}),
+					(page) => page.warehouses
+				)
+			),
+			invoices: reportPages(first.transactions, (after) =>
+				Effect.map(
+					reader.query({
+						transactions: { ...request.transactions, after }
+					}),
+					(page) => page.transactions
+				)
+			),
+			payments: reportPages(first.source_payments, (after) =>
+				Effect.map(
+					reader.query({
+						source_payments: { ...request.source_payments, after }
+					}),
+					(page) => page.source_payments
+				)
 			)
 		},
-		{ concurrency: 3 }
+		{ concurrency: 7 }
 	);
 
 export const calculateBoard = (
 	facts: BoardAnswer['source_sales_lines']['rows'],
 	statements: BoardAnswer['commission_statements']['rows'],
 	users: BoardAnswer['sys_user']['rows'],
+	invoices: BoardAnswer['transactions']['rows'],
+	payments: BoardAnswer['source_payments']['rows'],
+	book: CommissionFloorBook,
 	period: string
 ) => {
 	const orders = new Map(facts.flatMap(({ order }) => (order ? [[order.id, order] as const] : [])));
@@ -270,7 +393,10 @@ export const calculateBoard = (
 		statements,
 		users,
 		period,
-		facts.map((fact) => ({ ...fact, order: fact.order?.id ?? null }))
+		facts.map((fact) => ({ ...fact, order: fact.order?.id ?? null })),
+		invoices,
+		payments,
+		book
 	);
 };
 
@@ -280,6 +406,9 @@ export const commissionBoard = (answer: BoardAnswer, period: string) =>
 		answer.source_sales_lines.rows,
 		answer.commission_statements.rows,
 		answer.sys_user.rows,
+		answer.transactions.rows,
+		answer.source_payments.rows,
+		{ floors: answer.pricing_floors.rows, warehouses: answer.warehouses.rows },
 		period
 	).pipe(Effect.map((rows) => rows.map(({ snapshot, ...row }) => row)));
 export const completeCommissionBoard = <E>(
@@ -289,8 +418,8 @@ export const completeCommissionBoard = <E>(
 	period: string
 ) =>
 	readCommissionBoard(reader, request, first).pipe(
-		Effect.flatMap(({ facts, statements, users }) =>
-			calculateBoard(facts, statements, users, period)
+		Effect.flatMap(({ facts, statements, users, invoices, payments, floors, warehouses }) =>
+			calculateBoard(facts, statements, users, invoices, payments, { floors, warehouses }, period)
 		),
 		Effect.map((rows) => rows.map(({ snapshot, ...row }) => row))
 	);

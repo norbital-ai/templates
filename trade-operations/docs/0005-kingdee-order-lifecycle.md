@@ -15,10 +15,10 @@ Keep those identities in the integration mapping and retain the resulting source
 
 ## Create and amend
 
-A quotation and the sale synced to Kingdee share one order ID. Syncing happens once: it stamps the commission
-rule in force on the order date and queues an idempotent source write, and every later saved change queues
-another; the writer sends only when the lines differ from the SO or PO it reads. The supported writer creates a saved, unapproved SO or PO and retains its
-source identity. A successful write does not imply native Kingdee audit.
+A quotation and the sale linked to Kingdee share one order ID. Linking happens once: it stamps the commission
+rule in force on the signing date (`ordered_on`) and queues an idempotent single-trip `SERIALIZABLE` source write followed by an immediate readback; every later saved line change queues
+another write and sends only when lines differ from Kingdee. The supported writer creates a saved, unapproved SO or PO (or directly approved when `directApproveOrders` is enabled) and retains its
+source identity. A successful write does not imply native Kingdee audit unless direct approval is enabled.
 
 Retries read back the stored header and lines before acknowledging the write. While the SO or PO is
 unaudited and open its lines are replaced in place, as KIS's own 修改 does. An audited SO is amended: it

@@ -23,8 +23,8 @@
 			'status',
 			'driver_id',
 			'current_speed_kmh',
-			'speed_limit_kmh',
-			'destination_label',
+			'odometer_km',
+			'next_service_km',
 			'fuel_pct',
 			'last_ping_at'
 		]}

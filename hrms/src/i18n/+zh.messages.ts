@@ -885,8 +885,8 @@ export default messages({
 	'models.entity_change.help.statutory_parameters': '该司法管辖区的实体法定参数所声明的实体数据。',
 	'models.entity.help.time_zone': '此实体计算薪资期间和排班日所用的时区。',
 	'models.entity.help.late_notice_minutes':
-		'在排班班次开始后超过此分钟数才打卡上班时，将通知下方人员，每天一次。留空则不发送。',
-	'models.entity.help.late_notice_policies': '持有以下任一访问策略的人员都会收到迟到通知。',
+		'在排班班次开始后超过此分钟数才打卡或未打卡时，将提醒员工并通知下方人员，每天一次。留空则不发送。',
+	'models.entity.help.late_notice_policies': '持有以下任一访问策略的人员都会收到迟到及未打卡通知。',
 	'models.roster_entry.help.consent':
 		'在抚养未满 12 个月子女期间，夜班和加班需逐日签署同意。怀孕不适用此项同意。',
 	'errors.ledger_entry_posting_only':
@@ -972,7 +972,7 @@ export default messages({
 		'条款或法定参数的变更日期须为某月首日或该段任职的第一天，且须落在任职期间内。每段任职的首份条款从其第一天开始：移动任职时请一并移动这些条款。',
 	'errors.employment_service_after_start':
 		'工龄起始日须不晚于任职开始日；绝不可晚于记录它的这段任职。',
-	'errors.employee_own_profile_documents': '只能向自己的档案上传文件。',
+	'errors.employee_own_profile_documents': '只能更新自己的个人资料和文件。',
 	'errors.employee_own_claim_submit': '只能为自己的雇佣关系提交报销。',
 	'errors.employee_own_claim_update': '只能更新自己的报销。',
 	'errors.employee_own_leave_request': '只能为自己的雇佣关系申请休假。',

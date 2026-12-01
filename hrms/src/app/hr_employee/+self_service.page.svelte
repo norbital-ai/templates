@@ -2,7 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { moneyKind } from '../../lib/ui/format/money_kind.js';
 	import type { Id, Row } from '@norbital-ai/fuselage';
-	import { AppShell, Bound, Cluster, Cover, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Cluster, Columns, Cover, Stack } from '@norbital-ai/ui/layout';
 	import {
 		Button,
 		Combobox,
@@ -12,6 +12,7 @@
 		Icon,
 		Label,
 		RecordShell,
+		Section,
 		Sheet,
 		Table,
 		Tabs,
@@ -93,6 +94,19 @@
 				}
 	);
 	const MONEY = $derived(moneyKind(currency));
+	const PROFILE_FIELDS = [
+		'name',
+		'email',
+		'phone',
+		'location',
+		'address',
+		'date_of_birth',
+		'identity_number',
+		'gender',
+		'birth_city',
+		'bank',
+		'documents'
+	] as const;
 </script>
 
 {#snippet amountCell({
@@ -177,8 +191,50 @@
 {#snippet documents()}
 	<Bound size="fill" inset>
 		{#if me != null}<RecordShell {ctx} of="employee_profile" id={me.id}>
-				<Form {ctx} of="employee_profile" mode="update" id={me.id} record={me}>
-					{#snippet children()}<Field {ctx} name="documents" />{/snippet}
+				<Form
+					{ctx}
+					of="employee_profile"
+					mode="update"
+					id={me.id}
+					record={me}
+					fields={PROFILE_FIELDS}
+				>
+					{#snippet children()}
+						<Stack gap="md">
+							<Section
+								name="self_contact"
+								icon="lucide:user-round"
+								title={ctx.t('person.section_contact')}
+								first
+							>
+								<Columns count={2}>
+									{#each ['name', 'email', 'phone', 'location', 'address'] as name (name)}<Field
+											{ctx}
+											{name}
+										/>{/each}
+								</Columns>
+							</Section>
+							<Section
+								name="self_particulars"
+								icon="lucide:id-card"
+								title={ctx.t('person.section_particulars')}
+							>
+								<Columns count={2}>
+									{#each ['date_of_birth', 'identity_number', 'gender', 'birth_city', 'bank'] as name (name)}<Field
+											{ctx}
+											{name}
+										/>{/each}
+								</Columns>
+							</Section>
+							<Section
+								name="self_documents"
+								icon="lucide:folder-open"
+								title={ctx.t('person.section_documents')}
+							>
+								<Field {ctx} name="documents" />
+							</Section>
+						</Stack>
+					{/snippet}
 				</Form>
 			</RecordShell>{/if}
 	</Bound>
@@ -339,16 +395,16 @@
 			{ name: 'claim', title: ctx.t('family.claim'), icon: 'lucide:receipt-text', body: claims },
 			{ name: 'loan', title: ctx.t('family.loan'), icon: 'lucide:landmark', body: loans },
 			{
-				name: 'documents',
-				title: ctx.t('models.employee_profile.fields.documents'),
-				icon: 'lucide:file-text',
-				body: documents
-			},
-			{
 				name: 'payslip',
 				title: ctx.t('app.hr_employee.tab_payslips'),
 				icon: 'lucide:badge-dollar-sign',
 				body: payslips
+			},
+			{
+				name: 'documents',
+				title: ctx.t('app.hr_employee.my_profile'),
+				icon: 'lucide:id-card',
+				body: documents
 			}
 		]}
 	/>

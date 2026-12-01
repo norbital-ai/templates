@@ -4,7 +4,7 @@
 
 施工管理是面向总承包商与分包商的项目工作区。每个项目的现场动态、3D 模型、进度计划、合同与现金流都集中在一处，而且大部分内容会根据团队平时发送的消息、模型和单据自动填好。
 
-[![观看施工管理演示](https://img.youtube.com/vi/N6y_JBybb6c/maxresdefault.jpg)](https://www.youtube.com/watch?v=N6y_JBybb6c)
+[![观看施工管理演示](https://img.youtube.com/vi/h6kofYYxh9A/maxresdefault.jpg)](https://www.youtube.com/watch?v=h6kofYYxh9A)
 
 ## 它能做什么
 

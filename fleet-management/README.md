@@ -6,6 +6,8 @@ Fleet Management is an end-to-end operational workspace for real-time GPS vehicl
 
 Built to replace scattered GPS vendor portals, daily dispatch spreadsheets, ad-hoc phone check-ins for arrival times, and manual incident logs, the workspace gives dispatch teams one live operational picture and gives fleet administrators clear control over safety rules, connectivity, and audit history.
 
+[![Watch the Fleet Management demo](https://img.youtube.com/vi/JZaYLsmDZBg/maxresdefault.jpg)](https://www.youtube.com/watch?v=JZaYLsmDZBg)
+
 ## Expected Business Impact
 
 - **Unified real-time visibility:** Pair live GPS positions, speeds, destinations, and active route trajectories side by side with open exceptions so dispatchers respond immediately without switching between separate tracking portals and spreadsheets.

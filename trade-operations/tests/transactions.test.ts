@@ -3,7 +3,11 @@ import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import { Trade, shared, draft, confirm, committed, PRODUCT } from './kit.js';
 import { sourceOrder, sourceTransaction, sync } from './synced-kit.js';
-import { deliveredByLine, orderDeliveries } from '../src/lib/order-delivery.js';
+import {
+	deliveredByLine,
+	orderDeliveries,
+	orderFulfillmentTotals
+} from '../src/lib/order-delivery.js';
 layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 	test.effect(
 		'SQL invoices allow absent document files while retaining issued-evidence guards',
@@ -168,7 +172,17 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 				})
 			);
 			const { transactions } = yield* as.query(orderDeliveries(own.order));
-			expect(deliveredByLine(transactions.rows).get(`${own.line}/kg`)).toEqual(decimalText('4'));
+			const delivered = deliveredByLine(transactions.rows);
+			expect(delivered.get(`${own.line}/kg`)).toEqual(decimalText('4'));
+			const summary = orderFulfillmentTotals(
+				[{ id: own.line, quantity: '12', unit: 'kg' }],
+				delivered
+			);
+			expect(summary.complete).toBe(false);
+			expect(summary.anyDelivered).toBe(true);
+			expect(summary.groups).toEqual([
+				{ unit: 'kg', delivered: decimalText('4'), agreed: decimalText('12') }
+			]);
 		})
 	);
 });

@@ -3,7 +3,6 @@
 import { BigDecimal, Effect, Schema } from 'effect';
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import type { Typed } from './test-runtime.js';
-import { previewRead, commissionPreview } from '../src/lib/commission-expressions.js';
 import { belowInventoryCost, quotationCostRead, quotationScopeRead } from '../src/lib/quotation.js';
 import { inventoryCost, inventoryCostRead } from '../src/lib/lot-cost.js';
 import { boardRead, commissionBoard, monthOf } from '../src/lib/monthly-commission.js';
@@ -13,6 +12,7 @@ import {
 	agingRead,
 	arAging,
 	commissionCalculation,
+	commissionFloorFields,
 	commercialSalesRead,
 	ledgerRead,
 	paymentLedger,
@@ -38,7 +38,7 @@ export const commissionOf = Effect.fnUntraced(function* (
 	as: Reader,
 	input: { order?: Id<'orders'> | null } = {}
 ) {
-	const { orders } = yield* as.query({
+	const { orders, pricing_floors, warehouses } = yield* as.query({
 		orders: {
 			where: {
 				direction: { eq: 'sales' },
@@ -47,10 +47,15 @@ export const commissionOf = Effect.fnUntraced(function* (
 			},
 			fields: reportFields,
 			...reportLayers
-		}
+		},
+		pricing_floors: { fields: commissionFloorFields },
+		warehouses: { fields: ['group_code'] }
 	});
 	return yield* Effect.forEach(orders.rows, (order) =>
-		commissionCalculation(order).pipe(
+		commissionCalculation(order, undefined, {
+			floors: pricing_floors.rows,
+			warehouses: warehouses.rows
+		}).pipe(
 			Effect.map(({ amount }) => ({
 				order: order.id,
 				amount:
@@ -98,11 +103,4 @@ export const inventoryCostOf = Effect.fnUntraced(function* (
 	input: Parameters<typeof inventoryCost>[1] & { product: Id<'products'> }
 ) {
 	return inventoryCost(yield* as.query(inventoryCostRead(input.product)), input);
-});
-export const previewOf = Effect.fnUntraced(function* (
-	as: Reader,
-	input: Parameters<typeof commissionPreview>[1] & { rule: Id<'commission_rules'> }
-) {
-	const outcome = commissionPreview(yield* as.query(previewRead(input.rule)), input);
-	return outcome ?? (yield* new Refusal({ message: 'errors.commission_expression_invalid' }));
 });

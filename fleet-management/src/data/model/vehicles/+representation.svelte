@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Column, Grid } from '@norbital-ai/ui/layout';
+	import { Column, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		EmptyState,
 		Field,
@@ -13,12 +13,41 @@
 		Sheet,
 		Table
 	} from '@norbital-ai/ui';
+	import { computeTcoSummary } from '../../../lib/analytics.js';
 
 	let { view, ctx }: { view: RecordView<'vehicles'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 
-	let createSheet = $state<'routes' | 'fleet_alerts' | null>(null);
+	let createSheet = $state<'routes' | 'vehicle_logs' | 'fleet_alerts' | null>(null);
+
+	const tcoQuery = $derived(
+		record === null
+			? null
+			: ctx.query({
+					vehicle_logs: {
+						where: { vehicle_id: { eq: record.id } },
+						fields: ['kind', 'cost', 'details'],
+						limit: 300
+					},
+					routes: {
+						where: { vehicle_id: { eq: record.id } },
+						fields: ['actual_distance_km', 'planned_distance_km'],
+						limit: 300
+					}
+				})
+	);
+
+	const tcoSummary = $derived.by(() => {
+		const data = tcoQuery?.current;
+		if (!data) return null;
+		let totalKm = 0;
+		for (const r of data.routes.rows) {
+			const n = Number(r.actual_distance_km ?? r.planned_distance_km ?? 0);
+			if (Number.isFinite(n)) totalKm += n;
+		}
+		return computeTcoSummary(data.vehicle_logs.rows, totalKm);
+	});
 
 	const overlays = $derived.by(() => {
 		if (!record || record.destination_location === null) return [];
@@ -42,7 +71,19 @@
 			<Field {ctx} name="transponder_id" />
 			<Field {ctx} name="status" />
 			<Field {ctx} name="driver_id" />
+			<Field {ctx} name="required_license_class" />
 			<Field {ctx} name="speed_limit_kmh" />
+			<Field {ctx} name="tank_capacity_l" />
+		</Grid>
+	</Section>
+	<Section icon="lucide:shield-check" name="compliance" title={t('section.vehicle_compliance')}>
+		<Grid minimum="card">
+			<Field {ctx} name="insurance_expiry" />
+			<Field {ctx} name="road_tax_expiry" />
+			<Field {ctx} name="inspection_expiry" />
+			<Field {ctx} name="service_interval_km" />
+			<Field {ctx} name="next_service_km" />
+			<Field {ctx} name="next_service_date" />
 		</Grid>
 	</Section>
 	<Section icon="lucide:gauge" name="telemetry_snapshot" title={t('section.live_telemetry')}>
@@ -56,11 +97,58 @@
 			<Field {ctx} name="odometer_km" />
 			<Field {ctx} name="fuel_pct" />
 			<Field {ctx} name="last_ping_at" />
+			{#if record?.idle_since != null}
+				<Field {ctx} name="idle_since" readonly />
+			{/if}
+			{#if record != null && record.active_geofences.length > 0}
+				<Field {ctx} name="active_geofences" readonly />
+			{/if}
 			<Field {ctx} name="destination_label" />
 			<Column span="all"><Field {ctx} name="last_location" /></Column>
 			<Column span="all"><Field {ctx} name="destination_location" /></Column>
 		</Grid>
 	</Section>
+	{#if tcoSummary !== null}
+		<Section icon="lucide:wallet" name="tco" title={t('section.vehicle_tco')}>
+			<Surface tone="subtle" padding="md" radius="control">
+				<Grid minimum="card" gap="md">
+					<Stack gap="xs">
+						<span class="text-meta">{t('tco.total_cost')}</span>
+						<span class="text-label tabular-nums">
+							{tcoSummary.currency}
+							{tcoSummary.totalAmount}
+						</span>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-meta">{t('tco.maintenance_cost')}</span>
+						<span class="text-label tabular-nums">
+							{tcoSummary.currency}
+							{tcoSummary.maintenanceAmount}
+						</span>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-meta">{t('tco.fuel_cost')}</span>
+						<span class="text-label tabular-nums">
+							{tcoSummary.currency}
+							{tcoSummary.fuelAmount}
+						</span>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-meta">{t('tco.avg_efficiency')}</span>
+						<span class="text-label tabular-nums">
+							{tcoSummary.avgKmPerLiter ? `${tcoSummary.avgKmPerLiter} km/L` : '—'}
+						</span>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-meta">{t('tco.cost_per_km')}</span>
+						<span class="text-label tabular-nums">
+							{tcoSummary.costPerKm ? `${tcoSummary.currency} ${tcoSummary.costPerKm}/km` : '—'}
+						</span>
+					</Stack>
+				</Grid>
+			</Surface>
+		</Section>
+	{/if}
 	<Section
 		icon="lucide:file-text"
 		name="notes"
@@ -97,23 +185,26 @@
 		{/if}
 	{/snippet}
 
-	{#snippet telemetryTab()}
+	{#snippet logsTab()}
 		<Table
 			{ctx}
-			of="telemetry_pings"
-			key="vehicle-telemetry"
+			of="vehicle_logs"
+			key="vehicle-logs"
 			where={{ vehicle_id: { eq: record.id } }}
-			order_by={{ recorded_at: 'desc' }}
-			toolbar={{ title: false, new: false }}
+			order_by={{ occurred_at: 'desc' }}
+			toolbar={{
+				title: false,
+				new: ctx.catalog?.vehicle_logs?.create ? () => (createSheet = 'vehicle_logs') : false
+			}}
 			columns={[
-				'recorded_at',
-				'speed_kmh',
-				'heading_deg',
-				'ignition_on',
+				'log_number',
+				'occurred_at',
+				'kind',
+				'status',
 				'odometer_km',
-				'fuel_pct',
-				'source',
-				'route_id'
+				'cost',
+				'details',
+				'summary'
 			]}
 		/>
 	{/snippet}
@@ -131,11 +222,12 @@
 			}}
 			columns={[
 				'route_number',
+				'kind',
 				'title',
 				'status',
 				'origin_name',
 				'destination_name',
-				'planned_distance_km',
+				'actual_distance_km',
 				'eta_minutes',
 				'max_speed_recorded_kmh'
 			]}
@@ -159,8 +251,8 @@
 				'alert_type',
 				'severity',
 				'status',
+				'occurrence_count',
 				'measured_speed_kmh',
-				'limit_kmh',
 				'summary'
 			]}
 		/>
@@ -174,12 +266,7 @@
 		subtitle={['transponder_id', 'status', 'current_speed_kmh']}
 		tabs={[
 			{ name: 'map', title: t('vehicle.tab_map'), icon: 'lucide:map-pin', body: mapTab },
-			{
-				name: 'telemetry',
-				title: t('vehicle.tab_telemetry'),
-				icon: 'lucide:radio',
-				body: telemetryTab
-			},
+			{ name: 'logs', title: t('vehicle.tab_logs'), icon: 'lucide:clipboard-list', body: logsTab },
 			{ name: 'routes', title: t('vehicle.tab_routes'), icon: 'lucide:route', body: routesTab },
 			{ name: 'alerts', title: t('vehicle.tab_alerts'), icon: 'lucide:siren', body: alertsTab }
 		]}
@@ -198,6 +285,18 @@
 				values={{
 					vehicle_id: record.id,
 					...(record.driver_id !== null ? { driver_id: record.driver_id } : {})
+				}}
+				on_done={() => (createSheet = null)}
+			/>
+		{:else if createSheet === 'vehicle_logs'}
+			<RecordShell
+				{ctx}
+				of="vehicle_logs"
+				mode="create"
+				values={{
+					vehicle_id: record.id,
+					...(record.driver_id !== null ? { driver_id: record.driver_id } : {}),
+					...(record.odometer_km !== null ? { odometer_km: record.odometer_km } : {})
 				}}
 				on_done={() => (createSheet = null)}
 			/>

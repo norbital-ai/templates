@@ -62,6 +62,11 @@
 	} from '../../../lib/unit-display.js';
 	import { orderCreditAssessment } from '../../../lib/credit-release.js';
 	import { evaluateSalesLineFloor } from '../../../lib/commercial.js';
+	import {
+		deliveredByLine,
+		orderDeliveries,
+		orderFulfillmentTotals
+	} from '../../../lib/order-delivery.js';
 
 	const DateBounds = Schema.Struct({
 		from: Schema.NullOr(Schema.String),
@@ -350,15 +355,46 @@
 	const costRead = $derived(costScope ? ctx.query(quotationCostRead(costScope)) : null);
 	const quote = $derived(costRead?.current?.orders.rows[0]);
 	const belowCost = $derived(costRead?.current ? belowInventoryCost(costRead.current) : []);
-	// a line a commercial manager has yet to decide holds the sync: root rows carry their open request
+	// a line a commercial manager has yet to decide holds the sync; confirmed orders also track fulfilled qty
 	const linesRead = $derived(
-		id && draft
-			? ctx.query({ order_lines: { where: { order: { eq: id } }, fields: ['id'], limit: 200 } })
+		id && (draft || commercial)
+			? ctx.query({
+					order_lines: {
+						where: { order: { eq: id } },
+						fields: ['id', 'quantity', 'unit'],
+						limit: 200
+					}
+				})
 			: null
 	);
 	const linesPending = $derived(
 		Boolean(linesRead?.current?.order_lines.rows.some((line) => line.$approval))
 	);
+	const deliveriesRead = $derived(
+		id && !draft && commercial && ctx.catalog?.transactions ? ctx.query(orderDeliveries(id)) : null
+	);
+	const deliveredMap = $derived(deliveredByLine(deliveriesRead?.current?.transactions.rows ?? []));
+	const formatDisplayQty = (stored: string | null, unit: string | null): string => {
+		const shown = qtyToDisplay(stored, unit);
+		if (shown === null) return '0';
+		const frac = shown.includes('.') ? Math.min(6, shown.split('.')[1]?.length ?? 0) : 0;
+		return format({ kind: 'decimal', scale: frac }, shown, { locale: ctx.locale });
+	};
+	const fulfillmentSummary = $derived.by(() => {
+		if (!id || draft || !commercial) return null;
+		const rows = linesRead?.current?.order_lines.rows;
+		if (!rows || rows.length === 0) return null;
+		const totals = orderFulfillmentTotals(rows, deliveredMap);
+		const progress = totals.groups
+			.map((group) => {
+				const unitText = displayUnit(group.unit, ctx.locale);
+				const del = formatDisplayQty(BigDecimal.format(group.delivered), group.unit);
+				const agr = formatDisplayQty(BigDecimal.format(group.agreed), group.unit);
+				return unitText ? `${del} / ${agr} ${unitText}` : `${del} / ${agr}`;
+			})
+			.join(' · ');
+		return { ...totals, progress };
+	});
 	const purchaseCostRead = $derived(
 		quote?.direction === 'sales' && quote.ledger && ctx.catalog?.source_lot_costs
 			? ctx.query(purchaseLotCostRead(quote.ledger))
@@ -951,6 +987,42 @@
 	{#snippet unitCell({ row }: { field: string; row: Row })}
 		<span>{displayUnit(lineUnitOf(row), ctx.locale) || '—'}</span>
 	{/snippet}
+	{#snippet fulfilledCell({ row }: { field: string; row: Row })}
+		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
+		{@const rowId = typeof row['id'] === 'string' ? row['id'] : null}
+		{@const rowUnit = lineUnitOf(row)}
+		{@const rawAgreed = childForm ? childForm.get('quantity') : row['quantity']}
+		{@const agreedText = rawAgreed == null ? null : String(rawAgreed)}
+		{@const deliveredBd =
+			rowId && rowUnit
+				? (deliveredMap.get(`${rowId}/${rowUnit}`) ?? BigDecimal.fromBigInt(0n))
+				: BigDecimal.fromBigInt(0n)}
+		{@const agreedOpt = agreedText !== null ? BigDecimal.fromString(agreedText) : null}
+		{@const agreedBd = agreedOpt && agreedOpt._tag === 'Some' ? agreedOpt.value : null}
+		{@const complete =
+			agreedBd !== null &&
+			BigDecimal.isPositive(agreedBd) &&
+			BigDecimal.isGreaterThanOrEqualTo(deliveredBd, agreedBd)}
+		{@const over =
+			agreedBd !== null &&
+			BigDecimal.isPositive(agreedBd) &&
+			BigDecimal.isGreaterThan(deliveredBd, agreedBd)}
+		{@const partial = BigDecimal.isPositive(deliveredBd) && !complete}
+		{@const unitText = displayUnit(rowUnit, ctx.locale)}
+		{@const shownDel = formatDisplayQty(BigDecimal.format(deliveredBd), rowUnit)}
+		{@const shownAgr = formatDisplayQty(agreedText, rowUnit)}
+		<span
+			class={over
+				? 'text-xs font-medium tabular-nums text-warning'
+				: complete
+					? 'text-xs font-medium tabular-nums text-success'
+					: partial
+						? 'text-xs font-medium tabular-nums'
+						: 'text-xs tabular-nums text-muted-foreground'}
+		>
+			{unitText ? `${shownDel} / ${shownAgr} ${unitText}` : `${shownDel} / ${shownAgr}`}
+		</span>
+	{/snippet}
 	{#snippet unitPriceCell({ row }: { field: string; row: Row })}
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
 		{@const rowUnit = lineUnitOf(row)}
@@ -1046,6 +1118,16 @@
 					cell: quantityCell
 				},
 				{ field: 'unit', label: label(ctx, 'order_lines', 'unit'), cell: unitCell },
+				...(!draft
+					? [
+							{
+								field: 'fulfilled',
+								label: ctx.t('component.order_fulfilled'),
+								align: 'end' as const,
+								cell: fulfilledCell
+							}
+						]
+					: []),
 				{
 					field: 'unit_price',
 					label: label(ctx, 'order_lines', 'unit_price'),
@@ -1159,6 +1241,19 @@
 				</Timeline>
 			</Stack>
 		</Scroll>{/if}{/snippet}
+{#snippet linesActions()}
+	{#if fulfillmentSummary}
+		<Badge
+			variant={fulfillmentSummary.complete
+				? 'success'
+				: fulfillmentSummary.anyDelivered
+					? 'info'
+					: 'outline'}
+		>
+			{ctx.t('component.order_fulfilled_summary', { progress: fulfillmentSummary.progress })}
+		</Badge>
+	{/if}
+{/snippet}
 {#snippet contractActions()}
 	{#if kingdee}
 		<Tooltip text={kingdee.detail || kingdee.label}>
@@ -1349,7 +1444,12 @@
 				</Section>
 				{@render tradeSection(form)}
 				{@render printSection(form)}
-				<Section name="lines" icon="lucide:list" title={ctx.t('models.order_lines.label')}>
+				<Section
+					name="lines"
+					icon="lucide:list"
+					title={ctx.t('models.order_lines.label')}
+					actions={linesActions}
+				>
 					<Stack gap="md">
 						{@render confirmationNotices(form)}
 						<Bound size="viewport">{@render lines(form)}</Bound>

@@ -29,23 +29,41 @@ export type RouteWaypoint = {
 	readonly status?: 'pending' | 'arrived' | 'skipped' | null;
 };
 
-export type NormalizedPing = {
+export type TrackPoint = {
+	readonly lat: number;
+	readonly lng: number;
+	readonly at: string;
+	readonly speed_kmh: number;
+};
+
+export type GeofenceShapeInput = {
+	readonly shape: 'circle' | 'polygon';
+	readonly center: GeoPoint;
+	readonly radius_m: number;
+	readonly boundary?: readonly GeoPoint[] | null;
+};
+
+export type NormalizedFix = {
 	readonly transponder_id: string;
 	readonly recorded_at: string;
 	readonly location: GeoPoint;
 	readonly speed_kmh: string;
 	readonly heading_deg: string | null;
-	readonly altitude_m: string | null;
 	readonly ignition_on: boolean;
 	readonly odometer_km: string | null;
 	readonly fuel_pct: string | null;
-	readonly hdop: string | null;
-	readonly external_ping_id: string | null;
 };
+
+export type LicenseClass = 'class_3' | 'class_4' | 'class_5' | 'hazmat' | 'crane';
 
 const EARTH_RADIUS_KM = 6371.0088;
 const ZERO_DEC = BigDecimal.fromBigInt(0n);
 const MOVING_SPEED_KMH = BigDecimal.fromBigInt(3n);
+const KNOTS_TO_KMH = 1.852;
+const MAX_TRACK_POINTS = 60;
+
+const roundCoord = (v: number): number => Math.round(v * 100_000) / 100_000;
+const roundTenths = (v: number): number => Math.round(v * 10) / 10;
 
 const toRadians = (deg: number): number => (deg * Math.PI) / 180;
 
@@ -127,6 +145,30 @@ export function isInsideGeofence(point: GeoPoint, center: GeoPoint, radiusM: num
 	return haversineMeters(point, center) <= radiusM;
 }
 
+/** Ray-casting point-in-polygon check for closed WGS84 rings (at least 3 vertices). */
+export function isInsidePolygon(point: GeoPoint, polygon: readonly GeoPoint[]): boolean {
+	if (polygon.length < 3) return false;
+	let inside = false;
+	for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+		const pi = polygon[i];
+		const pj = polygon[j];
+		if (!pi || !pj) continue;
+		const intersects =
+			pi.lng > point.lng !== pj.lng > point.lng &&
+			point.lat < ((pj.lat - pi.lat) * (point.lng - pi.lng)) / (pj.lng - pi.lng) + pi.lat;
+		if (intersects) inside = !inside;
+	}
+	return inside;
+}
+
+/** Evaluates containment for both circular and polygon geofences. */
+export function isInsideZone(point: GeoPoint, zone: GeofenceShapeInput): boolean {
+	if (zone.shape === 'polygon' && zone.boundary && zone.boundary.length >= 3) {
+		return isInsidePolygon(point, zone.boundary);
+	}
+	return isInsideGeofence(point, zone.center, zone.radius_m);
+}
+
 /** Computes total polyline route distance (origin -> waypoints -> destination) in km. */
 export function computeRouteDistanceKm(
 	origin: GeoPoint,
@@ -151,6 +193,101 @@ export function computeRouteDistanceKm(
 	return formatDecimal(totalKm * 1.22, 2);
 }
 
+/** Computes cumulative great-circle distance in km along a compressed trip track. */
+export function computeTrackDistanceKm(track: readonly TrackPoint[] | null | undefined): string {
+	if (!track || track.length < 2) return '0.00';
+	let totalKm = 0;
+	for (let i = 1; i < track.length; i++) {
+		const prev = track[i - 1];
+		const curr = track[i];
+		if (prev && curr) totalKm += haversineKm(prev, curr);
+	}
+	return formatDecimal(totalKm, 2);
+}
+
+/** Perpendicular distance in meters from point `p` to segment `a -> b` (flat-earth local approx). */
+function segmentErrorMeters(p: TrackPoint, a: TrackPoint, b: TrackPoint): number {
+	const cosLat = Math.cos(toRadians((a.lat + b.lat) / 2));
+	const scaleLat = 111_320;
+	const scaleLng = 111_320 * cosLat;
+	const ax = a.lng * scaleLng;
+	const ay = a.lat * scaleLat;
+	const bx = b.lng * scaleLng;
+	const by = b.lat * scaleLat;
+	const px = p.lng * scaleLng;
+	const py = p.lat * scaleLat;
+	const dx = bx - ax;
+	const dy = by - ay;
+	const lenSq = dx * dx + dy * dy;
+	if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+	const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+	return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/** Ramer-Douglas-Peucker simplification keeping first/last points and geometry within `epsilonM` meters. */
+export function simplifyTrack(points: readonly TrackPoint[], epsilonM = 35): readonly TrackPoint[] {
+	if (points.length <= 2) return [...points];
+	const first = points[0];
+	const last = points[points.length - 1];
+	if (!first || !last) return [...points];
+	let maxDist = -1;
+	let splitIdx = 0;
+	for (let i = 1; i < points.length - 1; i++) {
+		const candidate = points[i];
+		if (!candidate) continue;
+		const dist = segmentErrorMeters(candidate, first, last);
+		if (dist > maxDist) {
+			maxDist = dist;
+			splitIdx = i;
+		}
+	}
+	if (maxDist > epsilonM && splitIdx > 0) {
+		const left = simplifyTrack(points.slice(0, splitIdx + 1), epsilonM);
+		const right = simplifyTrack(points.slice(splitIdx), epsilonM);
+		return [...left.slice(0, -1), ...right];
+	}
+	return [first, last];
+}
+
+/**
+ * Appends a new GPS fix to a route's compressed trip track, rounding coordinates to 5 decimals
+ * (~1.1 m), filtering sub-150m stationary noise, and running Ramer-Douglas-Peucker thinning so
+ * every trip stays compact (<= 60 points, ~1.5–4 KB JSON).
+ */
+export function appendCompressedTrackPoint(
+	existing: readonly TrackPoint[] | null | undefined,
+	next: TrackPoint
+): readonly TrackPoint[] {
+	const rounded: TrackPoint = {
+		lat: roundCoord(next.lat),
+		lng: roundCoord(next.lng),
+		at: next.at,
+		speed_kmh: roundTenths(next.speed_kmh)
+	};
+	const current = existing ? [...existing] : [];
+	const prev = current[current.length - 1];
+	if (prev) {
+		const prevDt = parseInstant(prev.at);
+		const nextDt = parseInstant(rounded.at);
+		if (prevDt && nextDt && DateTime.isLessThan(nextDt, prevDt)) {
+			return current;
+		}
+		const distM = haversineMeters(prev, rounded);
+		const elapsedMs =
+			prevDt && nextDt ? DateTime.toEpochMillis(nextDt) - DateTime.toEpochMillis(prevDt) : 0;
+		const speedJump = Math.abs(rounded.speed_kmh - prev.speed_kmh) >= 20;
+		if (distM < 150 && elapsedMs < 10 * 60_000 && !speedJump) {
+			return current;
+		}
+	}
+	const combined = [...current, rounded];
+	if (combined.length <= MAX_TRACK_POINTS) return combined;
+	const simplified = simplifyTrack(combined, 60);
+	return simplified.length <= MAX_TRACK_POINTS
+		? simplified
+		: simplifyTrack(simplified, 120).slice(-MAX_TRACK_POINTS);
+}
+
 /** Estimates travel duration in whole minutes from remaining distance and current/assumed road speed. */
 export function estimateEtaMinutes(
 	current: GeoPoint,
@@ -166,7 +303,7 @@ export function estimateEtaMinutes(
 	return Math.max(1, Math.ceil((roadKm / effectiveSpeed) * 60));
 }
 
-/** Derives live vehicle operational status from the latest GPS transponder ping using exact BigDecimal speed. */
+/** Derives live vehicle operational status from the latest GPS transponder fix using exact BigDecimal speed. */
 export function deriveVehicleStatus(
 	currentStatus: string,
 	speedKmh: BigDecimal.BigDecimal,
@@ -178,6 +315,29 @@ export function deriveVehicleStatus(
 	return 'stopped';
 }
 
+const LICENSE_RANK: Record<'class_3' | 'class_4' | 'class_5', number> = {
+	class_3: 1,
+	class_4: 2,
+	class_5: 3
+};
+
+/**
+ * Checks whether a driver's license class satisfies a vehicle's required class.
+ * Standard road classes are hierarchical (class_5 >= class_4 >= class_3); specialist endorsements
+ * (`hazmat`, `crane`) require an exact match (and satisfy basic class_3/class_4 driving).
+ */
+export function driverSatisfiesLicense(
+	driverClass: LicenseClass,
+	requiredClass: LicenseClass
+): boolean {
+	if (driverClass === requiredClass) return true;
+	if (requiredClass === 'hazmat' || requiredClass === 'crane') return false;
+	if (driverClass === 'hazmat' || driverClass === 'crane') {
+		return requiredClass === 'class_3' || requiredClass === 'class_4';
+	}
+	return LICENSE_RANK[driverClass] >= LICENSE_RANK[requiredClass];
+}
+
 const asRecord = (v: unknown): Readonly<Record<string, unknown>> | null =>
 	Predicate.isObject(v) && !isArray(v) ? v : null;
 
@@ -185,6 +345,7 @@ const readString = (obj: Readonly<Record<string, unknown>>, ...keys: string[]): 
 	for (const k of keys) {
 		const v = obj[k];
 		if (Predicate.isString(v) && v.trim() !== '') return v.trim();
+		if (Predicate.isNumber(v) && Number.isFinite(v)) return String(v);
 	}
 	return null;
 };
@@ -212,17 +373,32 @@ const readBool = (obj: Readonly<Record<string, unknown>>, ...keys: string[]): bo
 };
 
 /**
- * Normalizes raw GPS transponder polling payloads (single object, array, or `{ pings | positions | data | items }`).
- * Invalid coordinates, unzoned/malformed timestamps, or entries missing a transponder ID are handled safely at the boundary.
+ * Normalizes GPS transponder payloads from BOTH Traccar (`/api/positions`, Traccar webhook
+ * `{ position, device }`) and generic gateways (`{ pings | positions | telemetry | data | items }`).
+ * Traccar positions report speed in knots (when `protocol` or `fixTime` is present without `speed_kmh`)
+ * and odometer in meters under `attributes.totalDistance`.
  */
 export function normalizeTransponderPayload(
 	payload: unknown,
 	fallbackInstant: string
-): readonly NormalizedPing[] {
+): readonly NormalizedFix[] {
 	const rawList: unknown[] = (() => {
 		if (isArray(payload)) return payload;
 		const root = asRecord(payload);
 		if (!root) return [];
+		// Traccar event/position webhook wrapper: `{ position: {...}, device: { uniqueId: '...' } }`
+		const posObj = asRecord(root['position']);
+		if (posObj) {
+			const devObj = asRecord(root['device']);
+			return [
+				{
+					...posObj,
+					...(devObj && posObj['uniqueId'] == null && devObj['uniqueId'] != null
+						? { uniqueId: devObj['uniqueId'] }
+						: {})
+				}
+			];
+		}
 		for (const key of ['pings', 'positions', 'telemetry', 'items', 'data', 'records']) {
 			const candidate = root[key];
 			if (isArray(candidate)) return candidate;
@@ -233,14 +409,17 @@ export function normalizeTransponderPayload(
 	const fallbackDt = parseInstant(fallbackInstant);
 	const safeFallback = fallbackDt ? DateTime.formatIso(fallbackDt) : fallbackInstant;
 
-	const out: NormalizedPing[] = [];
+	const out: NormalizedFix[] = [];
 	for (const item of rawList) {
 		const rec = asRecord(item);
 		if (!rec) continue;
+		const attrs = asRecord(rec['attributes']);
 		const transponderId = readString(
 			rec,
 			'transponder_id',
+			'uniqueId',
 			'device_id',
+			'deviceId',
 			'imei',
 			'unit_id',
 			'tracker_id'
@@ -255,33 +434,52 @@ export function normalizeTransponderPayload(
 		if (!transponderId || lat === null || lng === null) continue;
 		if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
 
-		const rawTs = readString(rec, 'recorded_at', 'timestamp', 'fix_time', 'gps_time', 'at');
+		const rawTs = readString(
+			rec,
+			'recorded_at',
+			'fixTime',
+			'deviceTime',
+			'timestamp',
+			'fix_time',
+			'gps_time',
+			'at'
+		);
 		const parsedTs = rawTs !== null ? parseInstant(rawTs) : null;
-		// Reject malformed/unzoned explicit vendor timestamps; default only when timestamp omitted.
 		if (rawTs !== null && parsedTs === null) continue;
 		const recordedAt = parsedTs !== null ? DateTime.formatIso(parsedTs) : safeFallback;
 
-		const speedRaw = Math.max(0, readNumber(rec, 'speed_kmh', 'speed', 'velocity_kmh') ?? 0);
+		// Traccar native format uses `fixTime` / `protocol` and sends speed in knots.
+		const isTraccarFormat =
+			rec['speed_kmh'] == null &&
+			rec['velocity_kmh'] == null &&
+			(rec['fixTime'] != null || rec['protocol'] != null || rec['deviceTime'] != null);
+		const rawSpeedVal = Math.max(0, readNumber(rec, 'speed_kmh', 'velocity_kmh', 'speed') ?? 0);
+		const speedKmh = isTraccarFormat ? rawSpeedVal * KNOTS_TO_KMH : rawSpeedVal;
+
 		const headingRaw = readNumber(rec, 'heading_deg', 'heading', 'course', 'bearing');
-		const altRaw = readNumber(rec, 'altitude_m', 'altitude', 'alt');
-		const odoRaw = readNumber(rec, 'odometer_km', 'odometer');
-		const fuelRaw = readNumber(rec, 'fuel_pct', 'fuel_level', 'fuel');
-		const hdopRaw = readNumber(rec, 'hdop', 'accuracy_hdop');
-		const ignition = readBool(rec, 'ignition_on', 'ignition', 'acc') ?? speedRaw > 1;
-		const externalId = readString(rec, 'external_ping_id', 'ping_id', 'event_id', 'id');
+		const odoKmDirect =
+			readNumber(rec, 'odometer_km', 'odometer') ??
+			(attrs ? readNumber(attrs, 'odometer_km') : null);
+		const totalDistMeters = attrs ? readNumber(attrs, 'totalDistance', 'odometer') : null;
+		const odoRaw =
+			odoKmDirect !== null ? odoKmDirect : totalDistMeters !== null ? totalDistMeters / 1000 : null;
+		const fuelRaw =
+			readNumber(rec, 'fuel_pct', 'fuel_level', 'fuel') ??
+			(attrs ? readNumber(attrs, 'fuel', 'fuelLevel', 'fuel_pct') : null);
+		const ignition =
+			readBool(rec, 'ignition_on', 'ignition', 'acc') ??
+			(attrs ? readBool(attrs, 'ignition', 'motion') : null) ??
+			speedKmh > 1;
 
 		out.push({
 			transponder_id: transponderId,
 			recorded_at: recordedAt,
 			location: { lat, lng },
-			speed_kmh: formatDecimal(speedRaw, 1),
+			speed_kmh: formatDecimal(speedKmh, 1),
 			heading_deg: headingRaw !== null ? formatDecimal(((headingRaw % 360) + 360) % 360, 1) : null,
-			altitude_m: altRaw !== null ? formatDecimal(altRaw, 1) : null,
 			ignition_on: ignition,
 			odometer_km: odoRaw !== null && odoRaw >= 0 ? formatDecimal(odoRaw, 1) : null,
-			fuel_pct: fuelRaw !== null ? formatDecimal(Math.max(0, Math.min(100, fuelRaw)), 1) : null,
-			hdop: hdopRaw !== null && hdopRaw >= 0 ? formatDecimal(hdopRaw, 2) : null,
-			external_ping_id: externalId
+			fuel_pct: fuelRaw !== null ? formatDecimal(Math.max(0, Math.min(100, fuelRaw)), 1) : null
 		});
 	}
 	return out;

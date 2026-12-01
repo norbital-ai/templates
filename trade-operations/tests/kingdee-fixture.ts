@@ -253,7 +253,11 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 				if (statement.includes('kingdee-order-window')) {
 					const from = string(args.from, 'window start'),
 						to = string(args.to, 'window end'),
-						after = string(args.after, 'window continuation');
+						after = string(args.after, 'window continuation'),
+						openOnly = statement.includes(
+							'head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3'
+						),
+						liveOnly = statement.includes('head.FChangeMark=0');
 					// each direction's headers, keyed as the window keys them: `s` or `p` and the padded FInterID
 					const sides = [
 						['SEOrder', 'sales'],
@@ -265,6 +269,10 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 								(tables[order] ?? []).flatMap((row): SqlRow[] => {
 									const version = hex(stamps.get(`${order}:${String(row.fid)}`)?.version ?? 0);
 									const key = `${direction[0]}${String(row.__key)}`;
+									const uuid = typeof row.uuid === 'string' ? row.uuid.trim() : '';
+									if (!uuid) return [];
+									if (liveOnly && order === 'SEOrder' && Number(row.archive ?? 0) !== 0) return [];
+									if (openOnly && (Boolean(row.cancelled) || Boolean(row.closed))) return [];
 									return row.branch === args.branch &&
 										version >= from &&
 										version < to &&

@@ -8,9 +8,7 @@
 		Combobox,
 		CustomView,
 		InputGroup,
-		Table,
 		TableSkeleton,
-		Tabs,
 		TimeInput,
 		use_act
 	} from '@norbital-ai/ui';
@@ -363,36 +361,26 @@
 	onchange={handleMatrixFile}
 />
 
-{#snippet scopeControls(prefix: string)}
-	<InputGroup label={ctx.t('component.price_book_region')} for={`${prefix}-group`}>
-		<Combobox
-			id={`${prefix}-group`}
-			options={groups}
-			value={group}
-			on_change={(value) => (chosenGroup = value)}
-			placeholder={ctx.t('models.pricing_floors.fields.group_code')}
-		/>
-	</InputGroup>
-	<InputGroup label={ctx.t('models.pricing_floors.fields.currency')} for={`${prefix}-currency`}>
-		<Combobox
-			id={`${prefix}-currency`}
-			options={currencies.map((value) => ({ value, label: value }))}
-			value={currency}
-			on_change={(value) => (chosenCurrency = value)}
-			placeholder={ctx.t('models.pricing_floors.fields.currency')}
-		/>
-	</InputGroup>
-{/snippet}
-
-{#snippet scope()}
-	<Cluster gap="sm" align="center">
-		{@render scopeControls('pricing-history')}
-	</Cluster>
-{/snippet}
-
 {#snippet bookScope()}
 	<Cluster gap="sm" align="center">
-		{@render scopeControls('price-book')}
+		<InputGroup label={ctx.t('component.price_book_region')} for="price-book-group">
+			<Combobox
+				id="price-book-group"
+				options={groups}
+				value={group}
+				on_change={(value) => (chosenGroup = value)}
+				placeholder={ctx.t('models.pricing_floors.fields.group_code')}
+			/>
+		</InputGroup>
+		<InputGroup label={ctx.t('models.pricing_floors.fields.currency')} for="price-book-currency">
+			<Combobox
+				id="price-book-currency"
+				options={currencies.map((value) => ({ value, label: value }))}
+				value={currency}
+				on_change={(value) => (chosenCurrency = value)}
+				placeholder={ctx.t('models.pricing_floors.fields.currency')}
+			/>
+		</InputGroup>
 		{#if rules}
 			<InputGroup label={ctx.t('component.price_book_floor_rule')} for="price-book-floor-rule">
 				<Combobox
@@ -589,43 +577,11 @@
 	</CustomView>
 {/snippet}
 
-{#snippet history()}
-	{#if catalog.current}
-		<Table
-			{ctx}
-			of="pricing_floors"
-			where={{
-				...(group === null ? {} : { group_code: { eq: group } }),
-				...(currency === null ? {} : { currency: { eq: currency } })
-			}}
-			toolbar={{ controls: scope }}
-			columns={['product', 'group_code', 'effective_on', 'currency', 'floor_price', 'unit']}
-		/>
-	{:else}
-		{@render bookState()}
-	{/if}
-{/snippet}
-
 <AppShell
 	description={ctx.t('settings.pricing.description')}
 	icon="lucide:chart-no-axes-combined"
 	title={ctx.t('section.pricing')}
 	variant="full"
 >
-	<Tabs
-		tabs={[
-			{
-				name: 'book',
-				title: ctx.t('component.price_book'),
-				icon: 'lucide:table-2',
-				body: priceBook
-			},
-			{
-				name: 'history',
-				title: ctx.t('component.pricing_history'),
-				icon: 'lucide:list',
-				body: history
-			}
-		]}
-	/>
+	{@render priceBook()}
 </AppShell>

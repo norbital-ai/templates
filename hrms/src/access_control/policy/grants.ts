@@ -179,4 +179,9 @@ export const HR_OPERATIONS = {
 	pay_amendment: { ...READ, update: {} },
 	obligation: { ...READ_ALL.obligation, create: {}, update: { moves: 'all' }, delete: {} }
 } as const;
-export const PAYROLL_STARTS = ['statutory_research', 'ledger'] as const;
+export const PAYROLL_STARTS = [
+	'statutory_research',
+	'ledger',
+	'annual_particulars_notice',
+	'late_notice'
+] as const;

@@ -274,7 +274,7 @@ const kingdeeCreatedPurchase = Effect.fnUntraced(function* (
 			if (
 				interrupt &&
 				op.op === 'call' &&
-				String(op.arguments.stmt).includes('FROM dbo.POOrderEntry line')
+				String(op.arguments.stmt).includes('kingdee-order-window')
 			) {
 				interrupt = false;
 				return Effect.fail(

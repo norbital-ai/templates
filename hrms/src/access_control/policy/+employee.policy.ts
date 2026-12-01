@@ -1,5 +1,18 @@
 import { policy } from '@norbital-ai/fuselage';
 import { OWN, OWN_EMPLOYEE, OWN_EMPLOYMENT, ownsEmployments, requestReview } from './grants.js';
+const profileColumns = [
+	'name',
+	'email',
+	'phone',
+	'address',
+	'location',
+	'date_of_birth',
+	'identity_number',
+	'gender',
+	'birth_city',
+	'bank',
+	'documents'
+] as const;
 const claimColumns = [
 	'entity_id',
 	'employment_id',
@@ -18,7 +31,7 @@ export default policy({
 		employee_profile: {
 			outputs: { default: { where: OWN_EMPLOYEE } },
 			update: {
-				fields: ['documents'],
+				fields: profileColumns,
 				verdict: function* (changes, ctx) {
 					const other = changes.findIndex(
 						({ before }) => ctx.actor.kind !== 'member' || before.user_id !== ctx.actor.id

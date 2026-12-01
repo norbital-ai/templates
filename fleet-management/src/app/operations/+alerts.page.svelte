@@ -20,11 +20,12 @@
 			'alert_number',
 			'recorded_at',
 			'vehicle_id',
+			'driver_id',
 			'alert_type',
 			'severity',
 			'status',
+			'occurrence_count',
 			'measured_speed_kmh',
-			'limit_kmh',
 			'summary'
 		]}
 	/>

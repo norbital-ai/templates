@@ -164,12 +164,10 @@
 					book.pricing_floors.rows
 				)
 			: undefined;
-		const floorNet =
-			rec.floor_net ??
-			(liveFloor && rec.unit
-				? floorNetInUnit(liveFloor, rec.unit)
-				: (liveFloor?.floor_net ?? null));
-		const floorOn = rec.floor_on ?? liveFloor?.effective_on ?? null;
+		const liveFloorNet =
+			liveFloor && rec.unit ? floorNetInUnit(liveFloor, rec.unit) : (liveFloor?.floor_net ?? null);
+		const floorNet = book ? liveFloorNet : rec.floor_net;
+		const floorOn = book ? (liveFloor?.effective_on ?? null) : rec.floor_on;
 		if (floorNet === null) {
 			return {
 				status: 'missing' as const,

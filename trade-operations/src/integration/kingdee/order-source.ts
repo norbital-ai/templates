@@ -376,6 +376,7 @@ export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 		[...anchors.keys()],
 		ctx.configuration.branchNo
 	);
+	if (headers.length === 0) return [];
 	const headerFids = yield* checked(() => headers.map((row) => exactId(row, 'fid')));
 	const lines = yield* selectByIds(
 		ctx,
@@ -882,8 +883,13 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	),
 	includeDraftDeliveries = false
 ) {
-	const window = yield* orderWindow(ctx, cursor, 200, (poHasUuid) =>
-		documentWindow(poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'))
+	const window = yield* orderWindow(
+		ctx,
+		cursor,
+		200,
+		(poHasUuid) =>
+			documentWindow(poHasUuid ? directions : directions.filter((d) => d !== 'purchasing')),
+		{ skipInitialScan: true }
 	);
 	if (unchanged && window.quiet) return null;
 	const activeDirections = window.poHasUuid
@@ -1039,14 +1045,38 @@ const verifyOwnedCursor = Effect.fnUntraced(function* (cursor: Json | null, sour
 const WAITING = 500;
 const within = (column: string) =>
 	`${column}>=CONVERT(binary(8),@from,1) AND ${column}<CONVERT(binary(8),@to,1)`;
+const liveHeaderFilter = (bill: Bill, poSchema?: PoSchema, openOnly = false) => {
+	const corr = corrColumnOf(bill, poSchema);
+	return [
+		'head.FBrNo=@branch',
+		within('head.FOperDate'),
+		...(bill.versioned ? ['head.FChangeMark=0'] : []),
+		`head.${corr} IS NOT NULL AND LTRIM(RTRIM(CONVERT(varchar(36),head.${corr})))<>''`,
+		...(openOnly ? ['head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3'] : [])
+	].join(' AND ');
+};
 /** The order headers of the branch that moved in the window, each keyed and named by its direction. */
-export const headerWindow = (directions: readonly Direction[], poSchema?: PoSchema) =>
+export const headerWindow = (
+	directions: readonly Direction[],
+	poSchema?: PoSchema,
+	openOnly = false
+) =>
 	`${directions
 		.map(
 			(direction) =>
 				`SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${familyColumns(bills[direction], poSchema)}
-WHERE head.FBrNo=@branch AND ${within('head.FOperDate')}`
+WHERE ${liveHeaderFilter(bills[direction], poSchema, openOnly)}`
 		)
+		.join('\nUNION ALL\n')} /* kingdee-order-window */`;
+/** Lightweight header window for line syncs: carries only the owned UUID without master joins. */
+export const headerUuidWindow = (directions: readonly Direction[], poSchema?: PoSchema) =>
+	`${directions
+		.map((direction) => {
+			const bill = bills[direction];
+			return `SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,CONVERT(varchar(36),head.${corrColumnOf(bill, poSchema)}) AS uuid,${bill.versioned ? 'head.FChangeMark' : '0'} AS archive
+FROM dbo.${bill.order} head
+WHERE ${liveHeaderFilter(bill, poSchema, false)}`;
+		})
 		.join('\nUNION ALL\n')} /* kingdee-order-window */`;
 /**
  * The orders a goods movement, return, invoice or settlement that moved in the window belongs to. KIS stamps document
@@ -1091,7 +1121,8 @@ export const orderWindow = Effect.fnUntraced(function* (
 	ctx: DatabaseContext & { readonly configuration: { readonly branchNo: string } },
 	cursor: Json | null,
 	size: number,
-	moved: string | ((poHasUuid: boolean, poSchema: PoSchema) => string)
+	moved: string | ((poHasUuid: boolean, poSchema: PoSchema, initial: boolean) => string),
+	options?: { readonly skipInitialScan?: boolean }
 ) {
 	const [current] = yield* nativeSql(ctx, poSchemaProbeSql);
 	const observed = yield* checked(() => {
@@ -1111,35 +1142,43 @@ export const orderWindow = Effect.fnUntraced(function* (
 	const previous = yield* verifyOwnedCursor(cursor, scope);
 	const open = previous && !previous.finish && previous.upper ? previous : null;
 	const from = previous?.bookmark ?? '0x0000000000000000';
+	const initial = from === '0x0000000000000000';
 	const to = open?.upper ?? observed.upper;
 	const after = open?.after ?? '';
 	if (to < from)
 		return yield* invalidCursor('The source rowversion moved behind the saved bookmark');
-	const movedSql =
-		typeof moved === 'function' ? moved(observed.poHasUuid, observed.poSchema) : moved;
-	const watchedDrafts = previous?.drafts ?? [];
-	const draftsXml = watchedDrafts.length
-		? yield* checked(
-				() =>
-					`<ids>${watchedDrafts
-						.map((entry) => {
-							const [direction, orderFid, deliveryFid] = entry.split(':');
-							if (
-								(direction !== 'sales' && direction !== 'purchasing') ||
-								!/^\d+$/.test(orderFid ?? '') ||
-								!/^\d+$/.test(deliveryFid ?? '')
-							)
-								return invalid('$cursor', 'Malformed watched draft delivery entry');
-							return `<r d="${direction}" o="${orderFid}" f="${deliveryFid}"/>`;
-						})
-						.join('')}</ids>`
-			)
-		: '<ids/>';
-	const page = yield* nativeSql(
-		ctx,
-		`SELECT TOP ${size + 1} * FROM (${movedSql}) AS source WHERE __key COLLATE Latin1_General_BIN2 > @after COLLATE Latin1_General_BIN2 ORDER BY __key COLLATE Latin1_General_BIN2`,
-		{ ids: draftsXml, branch: ctx.configuration.branchNo, after, from, to }
-	);
+	const skipScan = previous === null && options?.skipInitialScan === true;
+	const page = skipScan
+		? []
+		: yield* Effect.gen(function* () {
+				const movedSql =
+					typeof moved === 'function'
+						? moved(observed.poHasUuid, observed.poSchema, initial)
+						: moved;
+				const watchedDrafts = previous?.drafts ?? [];
+				const draftsXml = watchedDrafts.length
+					? yield* checked(
+							() =>
+								`<ids>${watchedDrafts
+									.map((entry) => {
+										const [direction, orderFid, deliveryFid] = entry.split(':');
+										if (
+											(direction !== 'sales' && direction !== 'purchasing') ||
+											!/^\d+$/.test(orderFid ?? '') ||
+											!/^\d+$/.test(deliveryFid ?? '')
+										)
+											return invalid('$cursor', 'Malformed watched draft delivery entry');
+										return `<r d="${direction}" o="${orderFid}" f="${deliveryFid}"/>`;
+									})
+									.join('')}</ids>`
+						)
+					: '<ids/>';
+				return yield* nativeSql(
+					ctx,
+					`SELECT TOP ${size + 1} * FROM (${movedSql}) AS source WHERE __key COLLATE Latin1_General_BIN2 > @after COLLATE Latin1_General_BIN2 ORDER BY __key COLLATE Latin1_General_BIN2`,
+					{ ids: draftsXml, branch: ctx.configuration.branchNo, after, from, to }
+				);
+			});
 	const headers = page.slice(0, size);
 	const more = page.length > size;
 	const first = after === '';
@@ -1149,6 +1188,8 @@ export const orderWindow = Effect.fnUntraced(function* (
 		poHasUuid: observed.poHasUuid,
 		poSchema: observed.poSchema,
 		observedAt: observed.at,
+		/** True while scanning the initial `[0x0, upper)` window before any bookmark is stored. */
+		initial,
 		/** The token the last completed read left, `null` before any. */
 		before: previous?.token ?? null,
 		headers,
@@ -1158,7 +1199,7 @@ export const orderWindow = Effect.fnUntraced(function* (
 		 * Nothing moved since the bookmark and nothing waits: with nothing changed here either, the read has nothing to do.
 		 * An order still waiting keeps its feed looking (its health says why), so the attention is never dropped unread.
 		 */
-		quiet: first && headers.length === 0 && !more && kept.length === 0,
+		quiet: previous !== null && first && headers.length === 0 && !more && kept.length === 0,
 		/** The waiting orders `token` sends again, and the cursor this page leaves with the orders still waiting. */
 		with: (token: string) => {
 			const retry = first && previous?.token !== token ? kept : [];
@@ -1191,8 +1232,9 @@ export const orderWindow = Effect.fnUntraced(function* (
 									...base,
 									after: '',
 									finish: true,
-									// an empty window keeps its bookmark: the cursor does not move, so nothing is committed
-									bookmark: first && headers.length === 0 ? from : to
+									// an empty incremental window keeps its bookmark so nothing is committed;
+									// an initial read (cursor === null) always advances to `to` so history is not re-scanned
+									bookmark: previous !== null && first && headers.length === 0 ? from : to
 								}
 					};
 				})

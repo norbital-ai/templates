@@ -68,16 +68,16 @@ The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **6 auto
          Scheduled / Event Triggers                       File Syncs (payroll_run)
                        v                                               v
 +----------------------------------------------+   +-------------------------------------------+
-|         6 BACKGROUND AUTOMATIONS             |   |          BANK PAYMENT FILE SYNCS          |
+|         7 BACKGROUND AUTOMATIONS             |   |          BANK PAYMENT FILE SYNCS          |
 +----------------------------------------------+   +-------------------------------------------+
-| 1. ledger              (cron Jan 1 + events) |   | +metro_bank.sync.ts -> Metrobank (.txt)   |
+| 1. ledger              (cron Jan 1 + wake)   |   | +metro_bank.sync.ts -> Metrobank (.txt)   |
 | 2. registered_effects  (leave/claim/profile) |   | +ocbc_fast.sync.ts  -> OCBC FAST (.txt)   |
-| 3. late_notice         (roster_entry writes) |   +-------------------------------------------+
-| 4. statutory_research  (Sat 03:00 UTC + HR)  |
-| 5. statutory_filing    (serialized max: 1)   |   +-------------------------------------------+
-| 6. invitation_profile  (sys_user writes)     |   |   EXTERNAL SOURCES (Research Policy Only) |
-+----------------------------------------------+   |   web_search + browser on official HTTPS  |
-                                                   |   gov/tax/social-security authorities     |
+| 3. late_notice         (batch + ctx.wake)    |   +-------------------------------------------+
+| 4. annual_particulars  (cron Jan 1 + HR)     |
+| 5. statutory_research  (Sat 03:00 UTC + HR)  |   +-------------------------------------------+
+| 6. statutory_filing    (serialized max: 1)   |   |   EXTERNAL SOURCES (Research Policy Only) |
+| 7. invitation_profile  (sys_user writes)     |   |   web_search + browser on official HTTPS  |
++----------------------------------------------+   |   gov/tax/social-security authorities     |
                                                    +-------------------------------------------+
 ```
 
@@ -663,11 +663,14 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   * Closed intervals only  -> `roster_entry.update` appends `{ start: now, end: null }` ('in')
   * Speaks bilingual audio clip (`assets/kiosk-voice/{en,zh}/{checked_in,checked_out,...}.mp3`)
           |
-          v  (event trigger: roster_entry create/update)
+          v  (batched triggers: roster_entry/entity/shift/leave/holiday + exact ctx.wake)
   [late_notice Automation]
-  * Filters `work_date >= yesterday` (live alerts only; imports/seals stay silent)
-  * If `firstClockIn - shiftStart >= entity.late_notice_minutes` -> notifies
-    `entity.late_notice_policies` once per day (`once: late:<roster_entry_id>`)
+  * Late clock-in (`work_date >= yesterday`): if `firstClockIn - shiftStart >= late_notice_minutes`
+    -> notifies `entity.late_notice_policies` once per day (`once: late:<roster_entry_id>`)
+  * Missing attendance (zero polling): for unclocked today work shifts (excluding leave/holidays),
+    at/after `shiftStart + late_notice_minutes` reminds employee (`once: late-reminder:<id>`) and
+    flags `late_notice_policies` (`once: late-absent:<id>`); arms earliest future unclocked shift
+    deadline via `ctx.wake(nextAt)` (or `ctx.wake(null)` when idle)
 
   Face Enrolment (`face_enroll_flow.svelte`):
   5 guided poses (straight, left, right, up, down) -> `meanEmbedding()` (L2-normalized 1024d)

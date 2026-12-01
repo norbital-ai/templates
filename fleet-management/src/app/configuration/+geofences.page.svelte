@@ -18,10 +18,10 @@
 			'code',
 			'name',
 			'zone_type',
+			'shape',
 			'radius_m',
 			'speed_limit_kmh',
-			'alert_on_enter',
-			'alert_on_exit',
+			'max_idle_minutes',
 			'active'
 		]}
 	/>
@@ -35,7 +35,7 @@
 		label="name"
 		status="zone_type"
 		badge="radius_m"
-		fields={['code', 'speed_limit_kmh', 'active']}
+		fields={['code', 'shape', 'speed_limit_kmh', 'active']}
 		labels="always"
 		toolbar={{ title: t('app.configuration.geofences_map_title'), new: false }}
 	/>

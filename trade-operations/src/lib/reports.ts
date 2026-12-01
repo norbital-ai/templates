@@ -16,7 +16,7 @@ import type {
 	Row,
 	Where
 } from '@norbital-ai/fuselage';
-import { hash, unitRatio } from './commercial.js';
+import { floorFor, floorNetInUnit, hash, unitRatio } from './commercial.js';
 import { commercialSalesFields } from './sales-fact-fields.js';
 import { earliestReceivablesCutoff } from './receivables.js';
 import { earliestPayablesCutoff } from './payables.js';
@@ -32,6 +32,7 @@ export const reportFields = [
 	'direction',
 	'status',
 	'owner',
+	'warehouse',
 	'currency',
 	'ordered_on',
 	'freight_treatment',
@@ -55,12 +56,26 @@ export type ReportOrder = Pick<Row<'orders'>, 'id' | (typeof reportFields)[numbe
 	readonly party: Pick<Row<'parties'>, 'external_code'> | null;
 	readonly lines: readonly Pick<Row<'order_lines'>, 'id' | (typeof reportLineFields)[number]>[];
 };
+export const commissionFloorFields = [
+	'product',
+	'group_code',
+	'currency',
+	'effective_on',
+	'unit',
+	'floor_net'
+] as const;
+export type CommissionFloor = Pick<Row<'pricing_floors'>, (typeof commissionFloorFields)[number]>;
+export type CommissionFloorBook = {
+	readonly floors: readonly CommissionFloor[];
+	readonly warehouses: readonly Pick<Row<'warehouses'>, 'id' | 'group_code'>[];
+};
 export type CommissionFact = Pick<
 	Row<'source_sales_lines'>,
 	| 'id'
 	| 'order'
 	| 'order_line'
 	| 'kind'
+	| 'reference'
 	| 'unit'
 	| 'quantity'
 	| 'currency'
@@ -72,6 +87,7 @@ export const commissionFactFields = [
 	'order',
 	'order_line',
 	'kind',
+	'reference',
 	'unit',
 	'quantity',
 	'currency',
@@ -89,7 +105,11 @@ const sameUnit = (a: string, b: string) => {
 const formatExact = (value: BigDecimal.BigDecimal, scale = Math.max(0, value.scale)) =>
 	fixedDecimal(value, scale);
 /** Commission per line of a confirmed sales order: its quoted lines, or the `actual` source facts against them. */
-function commissionLines(order: ReportOrder, actual?: readonly CommissionFact[]) {
+function commissionLines(
+	order: ReportOrder,
+	actual?: readonly CommissionFact[],
+	book?: CommissionFloorBook
+) {
 	if (order.direction !== 'sales' || order.status !== 'confirmed') return [];
 	const rule = order.commission;
 	const entries = actual
@@ -129,7 +149,15 @@ function commissionLines(order: ReportOrder, actual?: readonly CommissionFact[])
 			factNet == null
 				? line.net
 				: BigDecimal.format(BigDecimal.abs(BigDecimal.fromStringUnsafe(factNet)));
-		const floorNet = line.floor_net;
+		const groupCode = book
+			? book.warehouses.find((w) => w.id === order.warehouse)?.group_code
+			: undefined;
+		const resolvedFloor = book ? floorFor(order, groupCode, line, book.floors) : undefined;
+		const floorNet = book
+			? resolvedFloor
+				? floorNetInUnit(resolvedFloor, line.unit)
+				: null
+			: line.floor_net;
 		const evaluated = Result.try(() => {
 			if (rule.engine_version && rule.engine_version !== COMMISSION_ENGINE)
 				throw new Error('Unknown commission engine');
@@ -178,14 +206,19 @@ function commissionLines(order: ReportOrder, actual?: readonly CommissionFact[])
 							8
 						)
 					: null;
+			const negative =
+				fact?.kind === 'return' ||
+				(fact !== undefined &&
+					(BigDecimal.isNegative(BigDecimal.fromStringUnsafe(fact.quantity)) ||
+						(fact.net_amount !== null &&
+							BigDecimal.isNegative(BigDecimal.fromStringUnsafe(fact.net_amount)))));
 			return {
 				...base,
 				spread,
 				amount: BigDecimal.scale(
-					BigDecimal.round(
-						fact?.kind === 'return' ? BigDecimal.negate(result.amount) : result.amount,
-						{ scale: currencyDigits(order.currency) }
-					),
+					BigDecimal.round(negative ? BigDecimal.negate(result.amount) : result.amount, {
+						scale: currencyDigits(order.currency)
+					}),
 					currencyDigits(order.currency)
 				),
 				reason: result.eligible ? ('resolved' as const) : ('ineligible' as const)
@@ -208,9 +241,10 @@ function commissionLines(order: ReportOrder, actual?: readonly CommissionFact[])
 }
 export const commissionCalculation = Effect.fnUntraced(function* (
 	order: ReportOrder,
-	actual?: readonly CommissionFact[]
+	actual?: readonly CommissionFact[],
+	book?: CommissionFloorBook
 ) {
-	const lines = commissionLines(order, actual);
+	const lines = commissionLines(order, actual, book);
 	const unresolved_lines = lines.filter((line) => line.amount === null).length;
 	const amount = unresolved_lines
 		? null

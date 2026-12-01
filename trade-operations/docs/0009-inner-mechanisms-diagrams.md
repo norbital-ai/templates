@@ -37,11 +37,11 @@ installed in Kingdee.
 |  |                                                    |  | (configurators & admins ONLY;  |  |
 |  |  [dashboard]  Attention queue & inline drill-down  |  |  no access to orders/invoices) |  |
 |  |  [trade]      Orders (SO/PO tabs, PDF preview/zip) |  |                                |  |
-|  |  [partners]   Parties, contacts, credit snapshots  |  |  [templates]                   |  |
+|  |  [partners]   Partners | Credit release            |  |  [templates]                   |  |
 |  |  [warehouse]  Products, stock availability, whs    |  |   6 fixed (kind, locale) slots |  |
-|  |  [analysis]   6 report tabs (XLSX exportable)      |  |  [pricing_floors]              |  |
-|  |               Sales | Purchase | AR | AP |         |  |   Price book | History | Rules |  |
-|  |               Commission | Credit exceptions       |  |                                |  |
+|  |  [analysis]   5 report tabs (XLSX exportable)      |  |  [pricing_floors]              |  |
+|  |               Sales | Purchase | AR | AP |         |  |   Monthly price book | Rules   |  |
+|  |               Commission                           |  |                                |  |
 |  +-------------------------+--------------------------+  +---------------+----------------+  |
 +----------------------------|---------------------------------------------|-------------------+
                              | PageFuselage.query / ctx.run / ctx.preview_pdf  |
@@ -215,7 +215,7 @@ other edits and line deletes until unarchived.
         via nested layer   --> held ($approval)  - Confirmed: refused
                                 |                  (order_sealed)
                                 |
-                                | Confirm & sync (status: draft -> confirmed)
+                                | Link to Kingdee (status: draft -> confirmed / Linked)
                                 | Pre-confirm transform gates (orders/+model.ts):
                                 |   1. No unsaved header term changes (save_before_confirm)
                                 |   2. commercial_settings row exists (configuration_missing)
@@ -224,7 +224,7 @@ other edits and line deletes until unarchived.
                                 |   5. Active warehouse (if set) & active products on all lines
                                 |   6. payment_terms present (errors.payment_terms)
                                 |   7. If sales & floor_rule=='refuse': re-check ALL lines
-                                |      against LIVE pricing_floors (errors.floor_below)
+                                |      against LIVE pricing_floors on ordered_on (errors.floor_below)
                                 | Stamp once:
                                 |   - source_order_key (preserve or UUID)
                                 |   - party_name, freight_treatment (from commercial_settings)
@@ -252,8 +252,8 @@ other edits and line deletes until unarchived.
 ## 4. Two-way Kingdee SO/PO sync, create and audited amendment
 
 `orders/+kingdee.sync.ts` and `order_lines/+kingdee.sync.ts` run on a `1min` cadence plus immediate
-outbox pushes. Every SQL batch checks `writeAccount` (`database_guid/recovery_fork_guid`), runs
-under `SET TRANSACTION ISOLATION LEVEL SERIALIZABLE` with `SET LOCK_TIMEOUT 5000`, and acquires an
+outbox pushes and immediate post-write readbacks. Every SQL batch checks `writeAccount` (`database_guid/recovery_fork_guid`), runs
+in a single-trip T-SQL `SERIALIZABLE` batch with `SET LOCK_TIMEOUT 5000`, and acquires an
 exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
 
 ```text
@@ -344,7 +344,7 @@ contamination when multiple Kingdee account sets are connected.
 ```text
 +----------------------------------------------------------------------------------------------+
 | PATTERN A: ROWVERSION [bookmark, upper) KEYSET PAGING (readSource, polling.ts)               |
-|  Syncs: parties(1m), products(1m), warehouses(1m), contacts(1m), orders(1m), order_lines(1m),|
+|  Syncs: parties(1m), products(1m), warehouses(1m), contacts(1m),                             |
 |         source_purchase_lines (receipts/invoices 5m), source_sales_lines (invoice_only)      |
 |                                                                                              |
 |  1. Hourly SCHEMA_CHECK_MS (1h): verify rowversion columns have SQL system_type_id = 189     |
@@ -366,27 +366,32 @@ contamination when multiple Kingdee account sets are connected.
 +----------------------------------------------------------------------------------------------+
 
 +----------------------------------------------------------------------------------------------+
-| PATTERN C: ORDER-GRAPH DOCUMENT WINDOW (readOrderGraph, kingdee-owned-v1)                    |
-|  Syncs: transactions(5m), source_payments(5m), source_sales_lines[kingdee]                   |
+| PATTERN C: OWNED ORDER & DOCUMENT WINDOWS (orderWindow / readOrderGraph, kingdee-owned-v1)   |
+|  Syncs: orders(1m), order_lines(1m), transactions(5m), source_payments(5m),                  |
+|         source_sales_lines[kingdee]                                                          |
 |                                                                                              |
-|  1. Poll FOperDate on ICStockBill / ICSale / ICPurchase + t_RP_Contact.FModifyTime +         |
-|     watched draft DOs -> collect affected confirmed order FIDs                               |
-|  2. readSourceOrderFamilies: double-read coherence check (before/after version stability)    |
-|  3. readSalesDocuments: trace blue/red return & invoice lineage per order                    |
-|  4. Ambiguous / unstable order -> per-order `held` quarantine + `documentReview` health note |
+|  1. Orders: headerWindow pushes FChangeMark=0 + non-empty FUUID/FTplOrderID (+ open-only on  |
+|     cold start); order_lines uses joinless headerUuidWindow incrementally                    |
+|  2. Cold start (cursor=null): order_lines & readOrderGraph set skipInitialScan=true,         |
+|     bookmarking at MIN_ACTIVE_ROWVERSION() in 1 query and reading only owned local orders    |
+|  3. Incremental documents: poll FOperDate on ICStockBill / ICSale / ICPurchase +             |
+|     t_RP_Contact.FModifyTime + watched draft DOs -> collect affected confirmed order FIDs    |
+|  4. readSourceOrderFamilies double-read coherence check -> readSalesDocuments lineage ->     |
+|     ambiguous/unstable order quarantined in per-order `held` + `documentReview` health note  |
 +----------------------------------------------------------------------------------------------+
 
 +----------------------------------------------------------------------------------------------+
-| PATTERN D: 64-BUCKET CHECKSUM + SHARDED / PERIOD DIGESTS (1h cadence)                        |
+| PATTERN D: 64-BUCKET CHECKSUM + PERIOD-INCREMENTAL DIGESTS (1h cadence)                      |
 |  Syncs: source_receivables (kingdee-ar-v2), source_payables (kingdee-ap-v1 + GL 2202.03),    |
 |         source_purchase_orders (kingdee-purchase-listing-v1)                                 |
 |                                                                                              |
 |  AR/AP: 64 buckets (FID % 64) of (n, ids, due, remaining, sn, days, amount)                  |
+|         -> skip moved query when bookmark == upper (1-trip idle!)                            |
 |         -> merge rowversion delta (<=5000 rows) -> self-heal only disagreeing buckets        |
 |         -> split into 8 shards (0..7) when contacts > SHARD_THRESHOLD (5,000), 5 MiB/shard   |
-|  PO Listing: 12-table single-pass CROSS JOIN digest -> 4-way concurrent fetch (PO lines      |
-|         across invoice paths 1/71/75, invoice nos, ICExpenses 005/002, ICHookRelations)      |
-|         -> verify before/after digest -> publish changed YYYY-MM period rows                 |
+|  PO Listing: single-pass checkpoint with global + per-period (YYYY-MM) + masters + expenses  |
+|         digests -> idle 1-trip no-op; on change, filter PO lines & invoice nos to dirty      |
+|         YYYY-MM period(s) only -> verify before/after digest -> publish changed periods      |
 +----------------------------------------------------------------------------------------------+
 
   ACCOUNT PINNING & HEALTH ALERTING
@@ -468,8 +473,8 @@ transforms (for `refuse`).
                     +---> 'refuse'  --> order_lines transform refuses non-system writes:
                                          - missing floor -> errors.floor_missing
                                          - below floor   -> errors.floor_below
-                                        AND orders draft->confirmed re-checks LIVE floors
-                                         (catches floors raised after draft creation)
+                                        AND orders draft->confirmed re-checks LIVE floors on ordered_on
+                                         (ordered_on is the anchor reference; commission_statements seal outputs)
 
   PRICE-BOOK XLSX/CSV OPTIMISTIC CONCURRENCY (+price_book.sync.ts & pricing_floors/+model.ts)
   ===========================================================================================
@@ -691,19 +696,26 @@ optimistic content hashing so managers cannot acknowledge stale numbers.
 
   2. MONTHLY COMMISSION EVALUATION (monthly-commission.ts & commission-expressions.ts)
   ====================================================================================
-  Query active source_sales_lines (kind in ['shipment', 'return']) in [period, period + 1 month)
-  joined to confirmed sales orders + order_lines + pricing_floors
+  Full-settlement attribution:
+   - Read issued sales invoices (transactions: kind='invoice', status='issued') +
+     active source_payments (receipts/refunds linked by invoice)
+   - An invoice is settled iff cumulative active payments reach 100% of invoice.total
+     (<= total for negative credit notes); settled_on = date settlement was reached
+   - Include active source_sales_lines (kind='invoice') whose parent invoice settled
+     in [period, period + 1 month), joined to confirmed sales orders + live pricing_floors
+     anchored on order.ordered_on (Signing date) + warehouses
        |
        v
-  For each fact line, build CEL context (engine: cel-decimal-v1, exact BigDecimal, min/max):
+  For each settled invoice line, build CEL context (engine: cel-decimal-v1, exact BigDecimal, min/max):
    - quantity       = abs(fact.quantity)
-   - net            = abs(booked_net)   [adjusted by order.freight_treatment]
+   - net            = abs(fact.net_amount)
+   - floor_net      = floorFor(order, warehouse.group_code, line, pricing_floors) on ordered_on
    - ratio          = unitRatio(line.unit, rule.basis_unit)  (SI mass: kg <-> t)
    - basis_quantity = quantity * ratio
    - spread         = (net / quantity - floor_net) / ratio    (scale=18)
    - Default amount_expression:
        basis_quantity * (rule.fixed_rate + max(spread, 0) * rule.spread_pct / 100)
-   - If fact.kind == 'return' --> BigDecimal.negate(amount)
+   - Negative credit invoice / return --> BigDecimal.negate(amount)
        |
        v
   Line status classification:

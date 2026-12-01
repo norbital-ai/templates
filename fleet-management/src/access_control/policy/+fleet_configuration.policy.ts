@@ -2,7 +2,7 @@ import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
 	description:
-		'Isolated configuration authority: manage geofence boundaries and speed limits, driver directory, and GPS transponder / Google Routes connections.',
+		'Isolated configuration authority: manage circle/polygon geofences, driver directory, and GPS transponder / Google Routes / channel connections.',
 	capabilities: { apps: ['configuration'] },
 	grants: {
 		geofences: { outputs: { default: {} }, create: {}, update: {}, delete: {} },

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Commission: what each salesperson earns for the month from its shipments and returns, line by line, what is
+	// Commission: what each salesperson earns for the month from fully settled sales invoices, line by line, what is
 	// still pending and why, and whether the month's statement is approved.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Effect } from 'effect';
@@ -161,6 +161,11 @@
 		{ field: 'owner_name', label: label(ctx, 'orders', 'owner_name') },
 		{ field: 'currency', label: label(ctx, 'orders', 'currency') },
 		{ field: 'number', label: ctx.t('models.orders.singular') },
+		{
+			field: 'settled_on',
+			label: label(ctx, 'source_payments', 'settled_on'),
+			kind: { kind: 'date', optional: true }
+		},
 		{ field: 'product', label: ctx.t('reports.sales.product') },
 		{
 			field: 'basis_quantity',

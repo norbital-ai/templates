@@ -26,15 +26,18 @@ export default automation({
 	run: function* ({ employees }, ctx) {
 		const work = Effect.gen(function* () {
 			const { boundary } = yield* syncEntitlements(ctx, employees ?? undefined);
-			if (employees != null) return;
+			if (employees != null) {
+				if (boundary !== undefined)
+					yield* ctx.wake(DateTime.formatIso(DateTime.makeUnsafe(boundary)), {
+						conflict: 'earliest'
+					});
+				return;
+			}
 			yield* retire(ctx);
 			// the next day anyone's window turns over, so a reset lands on its day and nothing wakes before it
-			if (boundary !== undefined)
-				yield* ctx.schedule(
-					'ledger',
-					{},
-					{ at: DateTime.formatIso(DateTime.makeUnsafe(boundary)), key: `ledger:${boundary}` }
-				);
+			yield* ctx.wake(
+				boundary === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(boundary))
+			);
 		});
 		yield* work.pipe(
 			// what can pass waits out its retries, which outlast an outage; a refusal will not change. A thrown error is

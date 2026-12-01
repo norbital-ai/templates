@@ -660,3 +660,174 @@ it('formats non-2dp transaction currency amounts accurately and clamps 1-cent pa
 	expect(entry.paid_amount).toBe('113.00');
 	expect(entry.payment_status).toBe('paid');
 });
+
+it.live(
+	're-reads only the changed monthly period when per-period checkpoint digests narrow an incremental update',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const listingStatements: string[] = [];
+			const state: {
+				digest: string;
+				observed: string;
+				mastersDigest: string;
+				expensesDigest: string;
+				periodDigests: { p: string; d: string }[];
+				lines: SqlRow[];
+			} = {
+				digest: 'd1',
+				observed: '2025-04-01T01:00:00.000Z',
+				mastersDigest: 'm1',
+				expensesDigest: 'e1',
+				periodDigests: [
+					{ p: '2025-02', d: 'feb-v1' },
+					{ p: '2025-03', d: 'mar-v1' }
+				],
+				lines: [
+					{
+						__key: `${padded('101')}:${padded('1', 10)}`,
+						order_id: '101',
+						entry_id: '1',
+						order_number: 'PO-FEB-1',
+						ordered_on: '2025-02-15',
+						supplier_id: '201',
+						supplier_name: 'Kingdee supplier',
+						product_category: 'Polymers',
+						product_spec: 'A',
+						quantity: '10',
+						currency: 'RMB',
+						unit_price: '20',
+						exchange_rate: '1',
+						amount: '200',
+						amount_base: '200',
+						received_qty: '10',
+						last_received_on: '2025-02-20',
+						invoiced_on: '2025-02-22',
+						invoice_lines: 1,
+						invoiced_qty: '10',
+						net_amount: '176.99',
+						invoice_tax: '23.01',
+						paid_amount: '200',
+						status_min: 2,
+						status_max: 2,
+						due_on: '2025-03-24',
+						paid_on: '2025-03-01',
+						settlement_code: null,
+						settlement: null,
+						note: null
+					},
+					{
+						__key: `${padded('102')}:${padded('1', 10)}`,
+						order_id: '102',
+						entry_id: '1',
+						order_number: 'PO-MAR-1',
+						ordered_on: '2025-03-10',
+						supplier_id: '201',
+						supplier_name: 'Kingdee supplier',
+						product_category: 'Additives',
+						product_spec: 'B',
+						quantity: '8',
+						currency: 'RMB',
+						unit_price: '10',
+						exchange_rate: '1',
+						amount: '80',
+						amount_base: '80',
+						received_qty: '5',
+						last_received_on: '2025-03-18',
+						invoiced_on: null,
+						invoice_lines: 0,
+						invoiced_qty: null,
+						net_amount: null,
+						invoice_tax: null,
+						paid_amount: null,
+						status_min: null,
+						status_max: null,
+						due_on: null,
+						paid_on: null,
+						settlement_code: null,
+						settlement: null,
+						note: null
+					}
+				]
+			};
+
+			const t = yield* workspace({
+				now: state.observed,
+				source: (op) => {
+					if (op.op !== 'call') return fixture.request(op);
+					const stmt = String(op.arguments.stmt);
+					const after = String(op.arguments.after ?? '');
+					const page = (rows: readonly SqlRow[]) =>
+						Effect.succeed({ rows: rows.filter((row) => String(row.__key) > after) });
+					if (stmt.includes('kingdee-purchase-listing-checkpoint'))
+						return page([
+							{
+								__key: 'pl',
+								observed_at: state.observed,
+								digest: state.digest,
+								masters_digest: state.mastersDigest,
+								expenses_digest: state.expensesDigest,
+								period_digests: JSON.stringify(state.periodDigests)
+							}
+						]);
+					if (stmt.includes('kingdee-purchase-listing-lines')) {
+						listingStatements.push(stmt);
+						const match = /FDate,23\) IN \(([^)]+)\)/.exec(stmt);
+						const allowed = match?.[1]
+							? new Set(match[1].split(',').map((s) => s.trim().replaceAll("'", '')))
+							: null;
+						return page(
+							allowed
+								? state.lines.filter((r) => allowed.has(String(r.ordered_on).slice(0, 7)))
+								: state.lines
+						);
+					}
+					if (
+						stmt.includes('kingdee-purchase-listing-invoice-numbers') ||
+						stmt.includes('kingdee-purchase-listing-expense-lines') ||
+						stmt.includes('kingdee-purchase-listing-hook-weights')
+					)
+						return page([]);
+					return fixture.request(op);
+				}
+			});
+			const as = yield* t.as(t.admin);
+			const finance = yield* t.as(t.member(['finance']));
+			const instance = fixtureId('sys_integration', 'kingdee');
+			const config = fixture.configuration();
+			yield* as.act({
+				'sys_integration.update': [
+					{
+						target: { id: instance },
+						set: { configuration: { ...config, purchaseListingAccount: config.writeAccount } }
+					}
+				]
+			});
+			// Initial read pulls all periods
+			yield* t.pull('source_purchase_orders');
+			expect(listingStatements).toHaveLength(1);
+			expect(listingStatements[0]).not.toContain('CONVERT(varchar(7),o.FDate,23) IN');
+
+			// Update only March (2025-03): incremental read queries ONLY 2025-03 and preserves 2025-02
+			state.digest = 'd2';
+			state.observed = '2025-04-01T02:00:00.000Z';
+			state.periodDigests = [
+				{ p: '2025-02', d: 'feb-v1' },
+				{ p: '2025-03', d: 'mar-v2' }
+			];
+			const marchLine = state.lines[1];
+			if (marchLine) state.lines[1] = { ...marchLine, received_qty: '8' };
+			yield* t.pull('source_purchase_orders');
+			expect(listingStatements).toHaveLength(2);
+			expect(listingStatements[1]).toContain("CONVERT(varchar(7),o.FDate,23) IN ('2025-03')");
+
+			const report = yield* readPurchaseListingAt(
+				finance,
+				{ from: '2025-01-01', to: '2025-12-31' },
+				{ sourcePurchaseOrders: true, localOrders: false }
+			);
+			expect(report.rows).toHaveLength(2);
+			expect(report.rows.find((r) => r.order_number === 'PO-FEB-1')?.received_qty).toBe('10.000');
+			expect(report.rows.find((r) => r.order_number === 'PO-MAR-1')?.received_qty).toBe('8.000');
+		})
+);

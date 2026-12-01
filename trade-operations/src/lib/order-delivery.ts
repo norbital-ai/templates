@@ -27,3 +27,43 @@ export function deliveredByLine(deliveries: readonly Pick<Row<'transactions'>, '
 		}
 	return quantities;
 }
+
+export type FulfillmentUnitGroup = {
+	readonly unit: string;
+	readonly delivered: BigDecimal.BigDecimal;
+	readonly agreed: BigDecimal.BigDecimal;
+};
+
+/** Delivered vs agreed quantities across an order's lines, grouped by storage unit. */
+export function orderFulfillmentTotals(
+	lines: readonly Pick<Row<'order_lines'>, 'id' | 'quantity' | 'unit'>[],
+	delivered: ReadonlyMap<string, BigDecimal.BigDecimal>
+) {
+	const zero = BigDecimal.fromBigInt(0n);
+	const byUnit = new Map<
+		string,
+		{ delivered: BigDecimal.BigDecimal; agreed: BigDecimal.BigDecimal }
+	>();
+	let complete = lines.length > 0;
+	let anyDelivered = false;
+	for (const line of lines) {
+		const qtyDelivered = delivered.get(`${line.id}/${line.unit}`) ?? zero;
+		const qtyAgreed = BigDecimal.fromStringUnsafe(line.quantity);
+		if (BigDecimal.isPositive(qtyDelivered)) anyDelivered = true;
+		if (!BigDecimal.isPositive(qtyAgreed) || BigDecimal.isLessThan(qtyDelivered, qtyAgreed))
+			complete = false;
+		const existing = byUnit.get(line.unit);
+		if (existing) {
+			existing.delivered = BigDecimal.sum(existing.delivered, qtyDelivered);
+			existing.agreed = BigDecimal.sum(existing.agreed, qtyAgreed);
+		} else {
+			byUnit.set(line.unit, { delivered: qtyDelivered, agreed: qtyAgreed });
+		}
+	}
+	const groups: FulfillmentUnitGroup[] = [...byUnit.entries()].map(([unit, totals]) => ({
+		unit,
+		delivered: totals.delivered,
+		agreed: totals.agreed
+	}));
+	return { groups, complete, anyDelivered };
+}

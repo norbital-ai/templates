@@ -1,18 +1,29 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
-	import { Field, RecordForm, type RecordView, Section } from '@norbital-ai/ui';
+	import {
+		Field,
+		Form,
+		RecordForm,
+		RecordShell,
+		type RecordView,
+		Section,
+		Sheet,
+		Table
+	} from '@norbital-ai/ui';
 
 	let { view, ctx }: { view: RecordView<'routes'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const hideVehicle = $derived(view.mode === 'create' && view.values.vehicle_id != null);
+	let createDeliveryOpen = $state(false);
 </script>
 
-<RecordForm {ctx} {view} subtitle={['vehicle_id', 'status', 'eta_minutes']}>
+{#snippet routeSections()}
 	<Section icon="lucide:route" first name="dispatch" title={t('section.route_dispatch')}>
 		<Grid minimum="card">
 			<Field {ctx} name="title" />
+			<Field {ctx} name="kind" />
 			{#if !hideVehicle}
 				<Field {ctx} name="vehicle_id" />
 			{/if}
@@ -44,12 +55,80 @@
 			{#if record !== null}
 				<Field {ctx} name="planned_distance_km" readonly />
 				<Field {ctx} name="actual_distance_km" />
+				<Field {ctx} name="start_odometer_km" />
+				<Field {ctx} name="end_odometer_km" />
+				<Field {ctx} name="idle_minutes" readonly />
 			{/if}
 			<Field {ctx} name="eta_minutes" />
 			{#if record?.max_speed_recorded_kmh != null}
 				<Field {ctx} name="max_speed_recorded_kmh" readonly />
 			{/if}
 			<Column span="all"><Field {ctx} name="cargo_notes" /></Column>
+			{#if record?.track != null && record.track.length > 0}
+				<Column span="all"><Field {ctx} name="track" readonly /></Column>
+			{/if}
 		</Grid>
 	</Section>
-</RecordForm>
+{/snippet}
+
+{#if view.mode === 'create' || record === null}
+	<RecordForm {ctx} {view} subtitle={['vehicle_id', 'status', 'eta_minutes']}>
+		{@render routeSections()}
+	</RecordForm>
+{:else}
+	{#snippet deliveriesTab()}
+		<Table
+			{ctx}
+			of="deliveries"
+			key="route-deliveries"
+			where={{ route_id: { eq: record.id } }}
+			order_by={{ stop_sequence: 'asc' }}
+			toolbar={{
+				title: false,
+				new: ctx.catalog?.deliveries?.create ? () => (createDeliveryOpen = true) : false
+			}}
+			columns={[
+				'stop_sequence',
+				'delivery_number',
+				'consignee_name',
+				'do_reference',
+				'ordered_qty',
+				'delivered_qty',
+				'status',
+				'pod_verification_status'
+			]}
+		/>
+	{/snippet}
+
+	<RecordShell
+		{ctx}
+		of="routes"
+		mode={view.mode}
+		id={record.id}
+		subtitle={['vehicle_id', 'status', 'eta_minutes']}
+		tabs={[
+			{
+				name: 'deliveries',
+				title: t('route.tab_deliveries'),
+				icon: 'lucide:package-check',
+				body: deliveriesTab
+			}
+		]}
+	>
+		<Form {ctx} of="routes" mode={view.mode} size="content" id={record.id} {record}>
+			{@render routeSections()}
+		</Form>
+	</RecordShell>
+
+	<Sheet open={createDeliveryOpen} on_open_change={(open) => !open && (createDeliveryOpen = false)}>
+		{#if createDeliveryOpen}
+			<RecordShell
+				{ctx}
+				of="deliveries"
+				mode="create"
+				values={{ route_id: record.id }}
+				on_done={() => (createDeliveryOpen = false)}
+			/>
+		{/if}
+	</Sheet>
+{/if}

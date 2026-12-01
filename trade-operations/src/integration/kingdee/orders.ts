@@ -7,11 +7,12 @@ import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { hash, numeric } from '../../lib/commercial.js';
 import { commissionRule } from '../../lib/commission-expressions.js';
 import { kingdeeWriteTarget } from './configuration.js';
-import type { SourceRowInvalid, SqlRow } from './polling.js';
+import { SourceRowInvalid, type SqlRow } from './polling.js';
 import {
 	checked,
 	familyProjection,
 	flag,
+	headerUuidWindow,
 	headerWindow,
 	kingdeeOrder,
 	nullableText,
@@ -24,6 +25,7 @@ import {
 	type KingdeeOrder,
 	type OrderSourceContext
 } from './order-source.js';
+import { sourceEntryIds } from './order-batch.js';
 import { sourceOrderUuid, submitOrder, type OrderPayload } from './submission.js';
 
 type KingdeeLine = KingdeeOrder['lines'][number];
@@ -125,8 +127,12 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 ) {
 	const directions = directionsOf(ctx.configuration);
 	// Kingdee first: a quiet window, with nothing changed here, asks the workspace nothing
-	const window = yield* orderWindow(ctx, cursor, 500, (poHasUuid, poSchema) =>
-		headerWindow(poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'), poSchema)
+	const window = yield* orderWindow(ctx, cursor, 500, (poHasUuid, poSchema, initial) =>
+		headerWindow(
+			poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'),
+			poSchema,
+			initial
+		)
 	);
 	if (unchanged && window.quiet) return { rows: [], cursor, more: false };
 	const activeDirections = window.poHasUuid
@@ -184,8 +190,9 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const target = kingdeeWriteTarget(ctx.configuration);
 	const moved = yield* Effect.forEach(window.headers, uuidOf);
 	const forced = window.first ? [...staged.keys(), ...retry] : [];
-	const wanted = [...new Set([...moved.flatMap((uuid) => uuid ?? []), ...forced])];
 	const anchors = sides.flatMap((side) => side.anchors);
+	const initialOwned = window.initial && window.first ? anchors.map((anchor) => anchor.uuid) : [];
+	const wanted = [...new Set([...moved.flatMap((uuid) => uuid ?? []), ...forced, ...initialOwned])];
 	// a waiting or staged order that did not move is read by its UUID; the rest are the window's own rows
 	const absent = forced.filter(
 		(uuid) => !anchors.some((anchor) => anchor.uuid === uuid) && !moved.includes(uuid)
@@ -226,16 +233,45 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	);
 	for (const { bill, owned, anchors: own } of sides) {
 		const { direction } = bill;
-		const families = yield* readSourceOrderFamilies(
-			bill,
-			own.filter((anchor) => wanted.includes(anchor.uuid)),
-			ctx,
-			window.poSchema
-		);
-		for (const family of families) {
-			const order = owned.find((row) => row.id === family.order);
-			if (!order) continue;
-			const source = yield* checked(() => kingdeeOrder(family));
+		const wantedAnchors = own.filter((anchor) => wanted.includes(anchor.uuid));
+		// Window headers already carry every header column; only forced/waiting anchors absent from the window query Kingdee.
+		const liveByUuid = new Map<string, SqlRow[]>();
+		for (const [rowDirection, row] of lives) {
+			if (rowDirection !== direction) continue;
+			const uuid = yield* uuidOf(row);
+			if (!uuid) continue;
+			const list = liveByUuid.get(uuid) ?? [];
+			list.push(row);
+			liveByUuid.set(uuid, list);
+		}
+		const missingUuids = wantedAnchors
+			.map((anchor) => anchor.uuid.toLowerCase())
+			.filter((uuid) => !liveByUuid.has(uuid));
+		if (missingUuids.length > 0) {
+			for (const row of yield* selectByIds(
+				ctx,
+				familyProjection(bill, window.poSchema),
+				missingUuids,
+				ctx.configuration.branchNo
+			)) {
+				const uuid = yield* uuidOf(row);
+				if (!uuid) continue;
+				const list = liveByUuid.get(uuid) ?? [];
+				list.push(row);
+				liveByUuid.set(uuid, list);
+			}
+		}
+		for (const anchor of wantedAnchors) {
+			const matched = liveByUuid.get(anchor.uuid.toLowerCase());
+			if (!matched || matched.length === 0) continue;
+			if (matched.length > 1)
+				return yield* new SourceRowInvalid({
+					column: 'FUUID',
+					reason: `Multiple live Kingdee ${bill.label}s carry the same owned UUID`
+				});
+			const order = owned.find((row) => row.id === anchor.order);
+			if (!order || matched[0] === undefined) continue;
+			const source = yield* headerOnly(matched[0]);
 			// Kingdee keeps the header: a party or employee changed there moves the order
 			const party =
 				source.party === order.party?.external_code ? null : counterparty(direction, source.party);
@@ -357,8 +393,16 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 ) {
 	const directions = directionsOf(ctx.configuration);
 	// Kingdee first: a quiet window, with nothing changed here, asks the workspace nothing
-	const window = yield* orderWindow(ctx, cursor, 100, (poHasUuid, poSchema) =>
-		headerWindow(poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'), poSchema)
+	const window = yield* orderWindow(
+		ctx,
+		cursor,
+		100,
+		(poHasUuid, poSchema) =>
+			headerUuidWindow(
+				poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'),
+				poSchema
+			),
+		{ skipInitialScan: true }
 	);
 	if (unchanged && window.quiet) return { rows: [], cursor, more: false };
 	const activeDirections = window.poHasUuid
@@ -385,17 +429,24 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	// a waiting order waits on an item arriving
 	const { retry, close } = window.with(String(products.rows.length));
 	const moved = yield* Effect.forEach(window.headers, uuidOf);
+	const initialOwned =
+		window.initial && window.first
+			? sides.flatMap((side) => side.anchors.map((anchor) => anchor.uuid))
+			: [];
 	const unsettled = window.first
 		? sides.flatMap(({ owned, anchors }) =>
 				owned
-					.filter((order) =>
-						order.lines.some((line) => !line.source_entry_id || state(line) === 'failed')
+					.filter(
+						(order) =>
+							order.lines.length === 0 ||
+							order.lines.some((line) => !line.source_entry_id || state(line) === 'failed')
 					)
 					.flatMap((order) => anchors.find((anchor) => anchor.order === order.id)?.uuid ?? [])
 			)
 		: [];
 	const wanted = new Set([
 		...moved.flatMap((uuid) => uuid ?? []),
+		...initialOwned,
 		...unsettled,
 		...(window.first ? retry : [])
 	]);
@@ -582,45 +633,47 @@ export const pushOrder = Effect.fnUntraced(function* (
 		);
 	const sourceRefused = (cause: SourceRowInvalid) =>
 		Effect.fail(refuse(`Kingdee ${bills[direction].label} sync needs attention. ${cause.message}`));
-	const before = yield* observe();
 	const lines = [...order.lines].sort((a, b) => a.id.localeCompare(b.id));
-	const pairs = before ? pairLines(lines, before.lines) : new Map<string, (typeof lines)[number]>();
-	const entries = new Map([...pairs].map(([entry, line]) => [line.id, entry]));
 	const delivery = deliveryOn(order.trade);
-	const payload: OrderPayload = {
-		order_id: order.id,
-		key,
-		reference: before?.reference ?? order.number,
-		direction,
-		...(ownerBinding ? { owner_binding: ownerBinding } : {}),
-		ordered_on: order.ordered_on,
-		currency: order.currency,
-		tax_inclusive: order.tax_inclusive,
-		party_code: order.party.external_code,
-		payment_terms: order.payment_terms.code,
-		...(delivery ? { delivery_on: delivery } : {}),
-		write_target: order.write_target,
-		lines: lines.map((line) => {
-			const entry = entries.get(line.id);
-			return {
-				id: line.id,
-				...(entry ? { source_entry_id: entry } : {}),
-				product_code: line.product_code,
-				unit: line.unit,
-				quantity: line.quantity,
-				unit_price: line.unit_price,
-				discount_pct: line.discount_pct,
-				tax_rate: line.tax_rate,
-				net: line.net,
-				tax: line.tax,
-				total: line.total
-			};
-		})
+	const partyCode = order.party.external_code;
+	const termsCode = order.payment_terms.code;
+	const writeTarget = order.write_target;
+	const buildPayload = (
+		before: KingdeeOrder | null,
+		pairs: ReadonlyMap<string, (typeof lines)[number]>
+	): OrderPayload => {
+		const entries = new Map([...pairs].map(([entry, line]) => [line.id, entry]));
+		return {
+			order_id: order.id,
+			key,
+			reference: before?.reference ?? order.number,
+			direction,
+			...(ownerBinding ? { owner_binding: ownerBinding } : {}),
+			ordered_on: order.ordered_on,
+			currency: order.currency,
+			tax_inclusive: order.tax_inclusive,
+			party_code: partyCode,
+			payment_terms: termsCode,
+			...(delivery ? { delivery_on: delivery } : {}),
+			write_target: writeTarget,
+			lines: lines.map((line) => {
+				const entry = entries.get(line.id);
+				return {
+					id: line.id,
+					...(entry ? { source_entry_id: entry } : {}),
+					product_code: line.product_code,
+					unit: line.unit,
+					quantity: line.quantity,
+					unit_price: line.unit_price,
+					discount_pct: line.discount_pct,
+					tax_rate: line.tax_rate,
+					net: line.net,
+					tax: line.tax,
+					total: line.total
+				};
+			})
+		};
 	};
-	if (!before && (identity || order.kingdee))
-		return yield* refuse(
-			`The Kingdee ${bills[direction].label} is missing; it will not be recreated.`
-		);
 	const bound = (so: KingdeeOrder) => {
 		const written = pairLines(lines, so.lines);
 		return {
@@ -628,52 +681,81 @@ export const pushOrder = Effect.fnUntraced(function* (
 			lines: so.lines.map((entry) => ({ line: written.get(entry.entry)?.id, entry: entry.entry }))
 		};
 	};
-	if (!before)
-		yield* submitOrder(payload, ctx).pipe(Effect.catchTag('SourceRowInvalid', sourceRefused));
-	else {
-		if (
-			before.currency !== order.currency ||
-			before.party !== order.party.external_code ||
-			before.payment_terms !== order.payment_terms.code ||
-			before.ordered_on !== order.ordered_on
-		)
-			// Kingdee owns the header and confirmed orders refuse local header edits: the next read brings it in
-			return yield* defer(
-				`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
-			);
-		const same =
-			before.lines.length === lines.length &&
-			before.lines.every((entry) => {
-				const line = pairs.get(entry.entry);
-				return line !== undefined && sameLine(line, entry, order.tax_inclusive);
-			});
-		// nothing to send: what was just read is what Kingdee holds
-		if (same) return bound(before);
-		if (before.status === 'void' || before.closed)
-			return yield* refuse(`The Kingdee ${bills[direction].label} is void or closed.`);
-		// an unaudited order changes its lines in place, as Kingdee's own 修改 does; an audited SO takes a 订单变更
-		if (direction === 'purchasing' && before.status !== 'draft')
-			return yield* refuse(
-				'Kingdee changes a PO’s lines only before it is audited; unaudit it there first.'
-			);
-		yield* submitOrder(
-			{
-				...payload,
-				previous: {
-					audited: before.status === 'issued',
-					source_id: before.fid,
-					source_uuid: before.uuid,
-					source_version: before.version,
-					source_exchange_rate: before.exchange_rate,
-					lines: before.lines.map(({ detail: _, ...entry }) => entry)
-				}
-			},
-			ctx
-		).pipe(Effect.catchTag('SourceRowInvalid', sourceRefused));
+	const committed = (fid: string, payload: OrderPayload) => ({
+		$id: binding(direction, ctx.configuration.branchNo, fid, key),
+		lines: sourceEntryIds(payload).map((entry) => ({
+			line: entry.local_line_id,
+			entry: entry.entry_id
+		}))
+	});
+	// Brand-new unlinked orders go straight to submitOrder (its SERIALIZABLE FUUID check is idempotent);
+	// fall back to observe() only if a prior crash left a divergent Kingdee row.
+	if (!order.kingdee && !identity) {
+		const freshPayload = buildPayload(null, new Map());
+		const direct = yield* Effect.result(
+			submitOrder(freshPayload, ctx).pipe(Effect.catchTag('SourceRowInvalid', sourceRefused))
+		);
+		if (Result.isSuccess(direct)) return committed(direct.success, freshPayload);
+		const recoverableExisting =
+			direct.failure instanceof FacilityFailure &&
+			(direct.failure.message.includes('Kingdee changed the order') ||
+				direct.failure.message.includes('unaudited and open') ||
+				direct.failure.message.includes('differs from the submission'));
+		if (!recoverableExisting) return yield* Effect.fail(direct.failure);
 	}
-	const after = yield* observe();
-	if (!after) return yield* defer(`Waiting for the Kingdee ${bills[direction].label} to appear.`);
-	return bound(after);
+	const before = yield* observe();
+	const pairs = before ? pairLines(lines, before.lines) : new Map<string, (typeof lines)[number]>();
+	const payload = buildPayload(before, pairs);
+	if (!before && (identity || order.kingdee))
+		return yield* refuse(
+			`The Kingdee ${bills[direction].label} is missing; it will not be recreated.`
+		);
+	if (!before) {
+		const fid = yield* submitOrder(payload, ctx).pipe(
+			Effect.catchTag('SourceRowInvalid', sourceRefused)
+		);
+		return committed(fid, payload);
+	}
+	if (
+		before.currency !== order.currency ||
+		before.party !== order.party.external_code ||
+		before.payment_terms !== order.payment_terms.code ||
+		before.ordered_on !== order.ordered_on
+	)
+		// Kingdee owns the header and confirmed orders refuse local header edits: the next read brings it in
+		return yield* defer(
+			`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
+		);
+	const same =
+		before.lines.length === lines.length &&
+		before.lines.every((entry) => {
+			const line = pairs.get(entry.entry);
+			return line !== undefined && sameLine(line, entry, order.tax_inclusive);
+		});
+	// nothing to send: what was just read is what Kingdee holds
+	if (same) return bound(before);
+	if (before.status === 'void' || before.closed)
+		return yield* refuse(`The Kingdee ${bills[direction].label} is void or closed.`);
+	// an unaudited order changes its lines in place, as Kingdee's own 修改 does; an audited SO takes a 订单变更
+	if (direction === 'purchasing' && before.status !== 'draft')
+		return yield* refuse(
+			'Kingdee changes a PO’s lines only before it is audited; unaudit it there first.'
+		);
+	const amended: OrderPayload = {
+		...payload,
+		previous: {
+			audited: before.status === 'issued',
+			source_id: before.fid,
+			source_uuid: before.uuid,
+			source_version: before.version,
+			source_exchange_rate: before.exchange_rate,
+			lines: before.lines.map(({ detail: _, ...entry }) => entry)
+		}
+	};
+	const fid = yield* submitOrder(amended, ctx).pipe(
+		Effect.catchTag('SourceRowInvalid', sourceRefused)
+	);
+	return committed(fid, amended);
 });
 
 /**

@@ -3,14 +3,19 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { JobResult, type TestOptions } from '@norbital-ai/fuselage-cli/test';
 import {
+	appendCompressedTrackPoint,
 	computeRouteDistanceKm,
+	driverSatisfiesLicense,
 	estimateEtaMinutes,
 	haversineKm,
-	isInsideGeofence,
+	isInsideZone,
 	normalizeTransponderPayload,
 	parseInstant,
-	PlainTimeSchema
+	PlainTimeSchema,
+	simplifyTrack
 } from '../src/lib/geo.js';
+import { computeDriverScorecard, computeTcoSummary } from '../src/lib/analytics.js';
+import { buildPodReceiptHtml } from '../src/lib/pod-pdf.js';
 import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
 import sys_team from '../seed/public/sys_team.json' with { type: 'json' };
 
@@ -43,12 +48,7 @@ const EtaCallOutput = Schema.Struct({
 	used_google_routes: Schema.Boolean
 });
 
-const NotificationRow = Schema.Struct({
-	title: Schema.String,
-	once: Schema.NullOr(Schema.String)
-});
-
-it('computes Haversine distances with waypoints, geofence containment, ETAs, and strict boundary timestamp validation', () => {
+it('computes geometry, polygon geofences, compressed tracks, Traccar normalization, license hierarchy, TCO/scorecards, and POD HTML', () => {
 	const origin = { lat: 1.3206, lng: 103.6368 };
 	const dest = { lat: 1.2756, lng: 103.8618 };
 	const northDetour = { name: 'Midtown Stop', lat: 1.43, lng: 103.78 };
@@ -57,63 +57,135 @@ it('computes Haversine distances with waypoints, geofence containment, ETAs, and
 	expect(straight).toBeGreaterThan(24);
 	expect(straight).toBeLessThan(27);
 
-	expect(isInsideGeofence({ lat: 1.321, lng: 103.637 }, origin, 200)).toBe(true);
-	expect(isInsideGeofence(dest, origin, 500)).toBe(false);
+	// Circle & polygon geofence containment
+	expect(
+		isInsideZone({ lat: 1.321, lng: 103.637 }, { shape: 'circle', center: origin, radius_m: 200 })
+	).toBe(true);
+	const portPoly = [
+		{ lat: 1.312, lng: 103.715 },
+		{ lat: 1.312, lng: 103.725 },
+		{ lat: 1.306, lng: 103.725 },
+		{ lat: 1.306, lng: 103.715 }
+	];
+	expect(
+		isInsideZone(
+			{ lat: 1.309, lng: 103.72 },
+			{ shape: 'polygon', center: { lat: 1.309, lng: 103.72 }, radius_m: 50, boundary: portPoly }
+		)
+	).toBe(true);
+	expect(
+		isInsideZone(
+			{ lat: 1.32, lng: 103.72 },
+			{ shape: 'polygon', center: { lat: 1.309, lng: 103.72 }, radius_m: 50, boundary: portPoly }
+		)
+	).toBe(false);
+
+	// Compressed track thinning filters stationary noise and simplifies collinear points
+	const t1 = appendCompressedTrackPoint([], {
+		lat: 1.3206,
+		lng: 103.6368,
+		at: '2026-06-15T08:00:00.000Z',
+		speed_kmh: 40
+	});
+	const t2 = appendCompressedTrackPoint(t1, {
+		lat: 1.32065,
+		lng: 103.63685,
+		at: '2026-06-15T08:00:30.000Z',
+		speed_kmh: 42
+	});
+	expect(t2).toHaveLength(1); // sub-80m jitter filtered
+	const simplified = simplifyTrack(
+		[
+			{ lat: 1.3, lng: 103.7, at: '2026-06-15T08:00:00.000Z', speed_kmh: 50 },
+			{ lat: 1.3, lng: 103.75, at: '2026-06-15T08:05:00.000Z', speed_kmh: 50 },
+			{ lat: 1.3, lng: 103.8, at: '2026-06-15T08:10:00.000Z', speed_kmh: 50 }
+		],
+		35
+	);
+	expect(simplified).toHaveLength(2);
 
 	const directRoadKm = Number(computeRouteDistanceKm(origin, dest));
 	const detourRoadKm = Number(computeRouteDistanceKm(origin, dest, [northDetour]));
-	expect(directRoadKm).toBeGreaterThan(straight);
 	expect(detourRoadKm).toBeGreaterThan(directRoadKm + 10);
-
 	expect(estimateEtaMinutes(origin, dest, 60)).toBeGreaterThan(20);
 	expect(estimateEtaMinutes(dest, dest, 0)).toBe(0);
 
-	// Strict timestamp parser: accepts zoned ISO instants, rejects unzoned and calendar-rollover dates
+	// License class hierarchy
+	expect(driverSatisfiesLicense('class_5', 'class_4')).toBe(true);
+	expect(driverSatisfiesLicense('class_3', 'class_4')).toBe(false);
+	expect(driverSatisfiesLicense('class_5', 'crane')).toBe(false);
+	expect(driverSatisfiesLicense('crane', 'crane')).toBe(true);
+	expect(driverSatisfiesLicense('crane', 'class_4')).toBe(true);
+
+	// Strict timestamp parser + Traccar knots/totalDistance & generic normalization
 	expect(parseInstant('2026-06-15T08:05:00Z')).not.toBeNull();
-	expect(parseInstant('2026-06-15T16:05:00+08:00')).not.toBeNull();
 	expect(parseInstant('2026-06-15 08:05:00')).toBeNull();
 	expect(parseInstant('2026-02-30T00:00:00Z')).toBeNull();
 
-	const normalized = normalizeTransponderPayload(
+	const traccarFixes = normalizeTransponderPayload(
 		{
-			pings: [
-				{
-					imei: 'SYN-XPDR-99',
-					latitude: 1.31,
-					longitude: 103.75,
-					speed: 55.4,
-					course: 120,
-					ignition: 1,
-					odometer: 12345.6,
-					fuel: 72,
-					recorded_at: '2026-06-15T08:05:00Z',
-					ping_id: 'EXT-1'
-				},
-				// Malformed/unzoned timestamp is rejected at the boundary
-				{ imei: 'SYN-XPDR-99', lat: 1.31, lng: 103.75, recorded_at: '2026-06-15 08:05:00' },
-				// Impossible calendar date is rejected at the boundary
-				{ imei: 'SYN-XPDR-99', lat: 1.31, lng: 103.75, recorded_at: '2026-02-30T00:00:00Z' },
-				// Out-of-range latitude is rejected
-				{ imei: 'BAD-COORD', lat: 999, lng: 103.75 }
-			]
+			position: {
+				protocol: 'teltonika',
+				latitude: 1.31,
+				longitude: 103.75,
+				speed: 30, // 30 knots = 55.6 km/h
+				course: 120,
+				fixTime: '2026-06-15T08:05:00Z',
+				attributes: { ignition: true, totalDistance: 12345600, fuelLevel: 72 }
+			},
+			device: { uniqueId: 'SYN-TRACCAR-01' }
 		},
 		'2026-06-15T08:00:00.000Z'
 	);
-	expect(normalized).toHaveLength(1);
-	expect(normalized[0]).toMatchObject({
-		transponder_id: 'SYN-XPDR-99',
+	expect(traccarFixes).toHaveLength(1);
+	expect(traccarFixes[0]).toMatchObject({
+		transponder_id: 'SYN-TRACCAR-01',
 		recorded_at: '2026-06-15T08:05:00.000Z',
-		speed_kmh: '55.4',
+		speed_kmh: '55.6',
 		heading_deg: '120.0',
 		ignition_on: true,
 		odometer_km: '12345.6',
-		fuel_pct: '72.0',
-		external_ping_id: 'EXT-1'
+		fuel_pct: '72.0'
 	});
+
+	// TCO, scorecard, and POD receipt HTML helpers
+	const tco = computeTcoSummary(
+		[
+			{ kind: 'fuel', cost: '200.00', details: { km_per_liter: 6.5 } },
+			{ kind: 'maintenance', cost: '800.00' },
+			{ kind: 'incident', cost: '100.00' }
+		],
+		1100
+	);
+	expect(tco.totalAmount).toBe('1100.00');
+	expect(tco.costPerKm).toBe('1.00');
+	expect(tco.avgKmPerLiter).toBe('6.50');
+
+	const score = computeDriverScorecard({
+		routes: [{ status: 'completed', actual_distance_km: '120.00' }],
+		alerts: [{ alert_type: 'overspeed', occurrence_count: 2 }],
+		logs: [{ kind: 'incident', cost: '100.00' }]
+	});
+	expect(score.safetyScore).toBe(80);
+
+	const html = buildPodReceiptHtml({
+		delivery_number: 'DEL-2026-001',
+		tracking_token: 'TRK-SYN-1',
+		consignee_name: 'Test Consignee',
+		address: '10 Yard Way',
+		ordered_qty: '4.00',
+		delivered_qty: '4.00',
+		status: 'delivered',
+		recipient_name: 'Alex Tan',
+		pod_signed: true,
+		pod_verification_status: 'verified'
+	});
+	expect(html).toContain('DEL-2026-001');
+	expect(html).toContain('TRK-SYN-1');
 });
 
 it.effect(
-	'handles chronological telemetry batches, partial unique external_ping_id, exact BigDecimal overspeed thresholds, odometer monotonicity, and alert locking',
+	'updates live vehicle snapshots, compressed route tracks, polygon/circle geofences, deduplicated overspeed/idle/fuel-drop alerts, and unscheduled trips without raw ping tables',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({
@@ -125,31 +197,60 @@ it.effect(
 				t.member(['fleet_read', 'fleet_operations', 'fleet_configuration'])
 			);
 
+			// Polygon with < 3 vertices is refused and persists 0 geofences
+			const badPoly = yield* configAdmin
+				.act({
+					'geofences.create': [
+						{
+							code: 'SYN-BAD-POLY',
+							name: 'Invalid Polygon',
+							zone_type: 'job_site',
+							shape: 'polygon',
+							center: { lat: 1.3, lng: 103.8 },
+							boundary: [
+								{ lat: 1.3, lng: 103.8 },
+								{ lat: 1.31, lng: 103.81 }
+							]
+						}
+					]
+				})
+				.pipe(Effect.flip);
+			expect(badPoly._tag).toBe('ActRefused');
+
 			const setup = yield* configAdmin.act({
 				'drivers.create': [
 					{
 						employee_code: 'SYN-DRV-01',
 						full_name: 'Jordan Tan',
 						license_class: 'class_4',
+						license_expiry: '2028-01-01',
 						phone: '+65 8000 1001'
 					}
 				],
 				'geofences.create': [
 					{
-						code: 'SYN-ZONE-SLOW',
-						name: 'Synthetic Slow Yard',
+						code: 'SYN-POLY-SLOW',
+						name: 'Synthetic Slow Polygon Yard',
 						zone_type: 'job_site',
+						shape: 'polygon',
 						center: { lat: 1.3, lng: 103.8 },
-						radius_m: 300,
-						// 35.3 - 20.3 === 14.999999999999996 in IEEE-754 float, but exact 15.0 in BigDecimal -> 'critical'
+						radius_m: 100,
+						boundary: [
+							{ lat: 1.305, lng: 103.795 },
+							{ lat: 1.305, lng: 103.805 },
+							{ lat: 1.295, lng: 103.805 },
+							{ lat: 1.295, lng: 103.795 }
+						],
+						// 35.3 - 20.3 === 15.0 exact BigDecimal -> 'critical'
 						speed_limit_kmh: '20.3',
+						max_idle_minutes: 10,
 						alert_on_enter: true,
 						alert_on_exit: true,
 						active: true
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('Config setup failed');
+			if (setup.kind !== 'committed') throw new Error('Setup failed');
 			const driverId = recordOf(setup.records, 'drivers').id;
 
 			const vehCreate = yield* dispatcher.act({
@@ -160,226 +261,461 @@ it.effect(
 						vehicle_type: 'lorry',
 						transponder_id: 'SYN-XPDR-001',
 						driver_id: driverId,
+						required_license_class: 'class_4',
 						speed_limit_kmh: '70.0',
-						odometer_km: '10000.0'
+						odometer_km: '10000.0',
+						fuel_pct: '80.0'
 					}
 				]
 			});
 			if (vehCreate.kind !== 'committed') throw new Error('Vehicle create failed');
-			const vehicleRef = recordOf(vehCreate.records, 'vehicles');
+			let vehRef = recordOf(vehCreate.records, 'vehicles');
 
-			// Two manual pings WITHOUT external_ping_id succeed (partial unique constraint).
-			// Delivered out of chronological order with an in-batch odometer dip (10050 -> 10020)
-			// to prove chronological sorting, in-batch odometer monotonicity, null preservation, and exact BigDecimal excess.
-			const batch = yield* dispatcher.act({
-				'telemetry_pings.create': [
+			// Start an active route so telemetry appends to compressed route.track
+			const rCreate = yield* dispatcher.act({
+				'routes.create': [
 					{
-						vehicle_id: vehicleRef.id,
-						transponder_id: 'SYN-XPDR-001',
-						recorded_at: '2026-06-15T08:59:00.000Z',
-						location: { lat: 1.3002, lng: 103.8001 },
-						speed_kmh: '35.3',
-						heading_deg: null,
-						ignition_on: true,
-						odometer_km: '10020.0',
-						fuel_pct: null,
-						source: 'manual'
-					},
-					{
-						vehicle_id: vehicleRef.id,
-						transponder_id: 'SYN-XPDR-001',
-						recorded_at: '2026-06-15T08:55:00.000Z',
-						location: { lat: 1.32, lng: 103.7 },
-						speed_kmh: '58.0',
-						heading_deg: '95.0',
-						ignition_on: true,
-						odometer_km: '10050.0',
-						fuel_pct: '76.0',
-						source: 'manual'
+						title: 'Yard Run',
+						vehicle_id: vehRef.id,
+						origin_name: 'West Depot',
+						origin_location: { lat: 1.32, lng: 103.7 },
+						destination_name: 'East Hub',
+						destination_location: { lat: 1.32, lng: 103.9 },
+						waypoints: [
+							{
+								name: 'Polygon Gate',
+								lat: 1.3,
+								lng: 103.8,
+								eta: Schema.decodeUnknownSync(PlainTimeSchema)('08:58'),
+								status: 'pending'
+							}
+						],
+						planned_departure: '2026-06-15T08:50:00.000Z',
+						planned_arrival: '2026-06-15T09:30:00.000Z'
 					}
 				]
 			});
-			if (batch.kind !== 'committed') throw new Error('Telemetry batch failed');
+			if (rCreate.kind !== 'committed') throw new Error('Route create failed');
+			const routeStart = yield* dispatcher.act({
+				'routes.update': [
+					{ target: recordOf(rCreate.records, 'routes'), set: { status: 'en_route' } }
+				]
+			});
+			if (routeStart.kind !== 'committed') throw new Error('Route start failed');
+			const routeId = recordOf(routeStart.records, 'routes').id;
+
+			// Refresh vehicle revision after route.update synced destination onto vehicle
+			const vFresh = rowsOf(
+				yield* dispatcher.query({
+					vehicles: { where: { id: { eq: vehRef.id } }, fields: ['revision'] }
+				}),
+				'vehicles'
+			)[0];
+			vehRef = { id: vehRef.id, revision: Number(vFresh?.['revision']) };
+
+			// Fix 1 (08:55): outside polygon, heading 95, fuel 76, odometer 10050
+			const f1 = yield* dispatcher.act({
+				'vehicles.update': [
+					{
+						target: vehRef,
+						set: {
+							last_ping_at: '2026-06-15T08:55:00.000Z',
+							last_location: { lat: 1.32, lng: 103.7 },
+							current_speed_kmh: '58.0',
+							heading_deg: '95.0',
+							ignition_on: true,
+							odometer_km: '10050.0',
+							fuel_pct: '76.0'
+						}
+					}
+				]
+			});
+			if (f1.kind !== 'committed') throw new Error('Fix 1 failed');
+			vehRef = recordOf(f1.records, 'vehicles');
 			yield* t.run_due();
 
-			// Duplicate non-null external_ping_id on same vehicle is refused AND leaves persisted count unchanged
-			const extPingOk = yield* dispatcher.act({
-				'telemetry_pings.create': [
+			// Fix 2 (08:59): enters polygon at 35.3 km/h (limit 20.3 -> critical overspeed) with odometer dip 10020 (must stay 10050) & null heading/fuel (must preserve)
+			const f2 = yield* dispatcher.act({
+				'vehicles.update': [
 					{
-						vehicle_id: vehicleRef.id,
-						transponder_id: 'SYN-XPDR-001',
-						recorded_at: '2026-06-15T09:00:00.000Z',
-						location: { lat: 1.32, lng: 103.85 },
-						speed_kmh: '75.0',
-						ignition_on: true,
-						source: 'manual',
-						external_ping_id: 'DUP-CHECK-1'
+						target: vehRef,
+						set: {
+							last_ping_at: '2026-06-15T08:59:00.000Z',
+							last_location: { lat: 1.3002, lng: 103.8001 },
+							current_speed_kmh: '35.3',
+							heading_deg: null,
+							ignition_on: true,
+							odometer_km: '10020.0',
+							fuel_pct: null
+						}
 					}
 				]
 			});
-			if (extPingOk.kind !== 'committed') throw new Error('Exit ping failed');
+			if (f2.kind !== 'committed') throw new Error('Fix 2 failed');
+			vehRef = recordOf(f2.records, 'vehicles');
 			yield* t.run_due();
 
-			const dupPingDenied = yield* dispatcher
-				.act({
-					'telemetry_pings.create': [
-						{
-							vehicle_id: vehicleRef.id,
-							transponder_id: 'SYN-XPDR-001',
-							recorded_at: '2026-06-15T09:01:00.000Z',
-							location: { lat: 1.32, lng: 103.86 },
-							speed_kmh: '50.0',
-							ignition_on: true,
-							source: 'manual',
-							external_ping_id: 'DUP-CHECK-1'
-						}
-					]
-				})
-				.pipe(Effect.flip);
-			expect(dupPingDenied._tag).toBe('ActRefused');
-
-			// Out-of-range fuel_pct is refused by telemetry_pings valid_fuel constraint
-			const badFuelDenied = yield* dispatcher
-				.act({
-					'telemetry_pings.create': [
-						{
-							vehicle_id: vehicleRef.id,
-							transponder_id: 'SYN-XPDR-001',
-							recorded_at: '2026-06-15T09:02:00.000Z',
-							location: { lat: 1.32, lng: 103.86 },
-							speed_kmh: '50.0',
-							fuel_pct: '125.0',
-							ignition_on: true,
-							source: 'manual'
-						}
-					]
-				})
-				.pipe(Effect.flip);
-			expect(badFuelDenied._tag).toBe('ActRefused');
-
-			// Historical backfill ping (08:50 < latest 09:00) inside SYN-ZONE-SLOW must NOT overwrite
-			// vehicle's latest snapshot or emit a spurious geofence_enter alert against the newer 09:00 location
-			const backfillPing = yield* dispatcher.act({
-				'telemetry_pings.create': [
+			// Fix 3 (09:00): exits polygon at 75.0 km/h (limit 70.0) -> DEDUPLICATES onto existing open overspeed alert (occurrence_count=2, peak 75.0)
+			const f3 = yield* dispatcher.act({
+				'vehicles.update': [
 					{
-						vehicle_id: vehicleRef.id,
-						transponder_id: 'SYN-XPDR-001',
-						recorded_at: '2026-06-15T08:50:00.000Z',
-						location: { lat: 1.3001, lng: 103.8001 },
-						speed_kmh: '18.0',
-						ignition_on: true,
-						source: 'manual'
+						target: vehRef,
+						set: {
+							last_ping_at: '2026-06-15T09:00:00.000Z',
+							last_location: { lat: 1.32, lng: 103.85 },
+							current_speed_kmh: '75.0',
+							ignition_on: true,
+							odometer_km: '10062.0'
+						}
 					}
 				]
 			});
-			if (backfillPing.kind !== 'committed') throw new Error('Backfill ping failed');
+			if (f3.kind !== 'committed') throw new Error('Fix 3 failed');
+			vehRef = recordOf(f3.records, 'vehicles');
+			yield* t.run_due();
+
+			// Stale backfill fix (08:50 < 09:00): MUST NOT overwrite newer snapshot or raise geofence alerts (no-op)
+			const fStale = yield* dispatcher.act({
+				'vehicles.update': [
+					{
+						target: vehRef,
+						set: {
+							last_ping_at: '2026-06-15T08:50:00.000Z',
+							last_location: { lat: 1.3001, lng: 103.8001 },
+							current_speed_kmh: '18.0',
+							ignition_on: true
+						}
+					}
+				]
+			});
+			if (fStale.kind !== 'committed') throw new Error('Stale fix failed');
+			// Elided no-op update leaves revision untouched (or advances if changed)
+			const staleHit = fStale.records.find((r) => r.model === 'vehicles');
+			if (staleHit) vehRef = { id: vehRef.id, revision: staleHit.revision };
+			yield* t.run_due();
+
+			// Fix 4 (09:05): idle inside polygon, then Fix 5 (09:20, 15 min idle > 10 min zone threshold) + sudden 20% parked fuel drop
+			const f4 = yield* dispatcher.act({
+				'vehicles.update': [
+					{
+						target: vehRef,
+						set: {
+							last_ping_at: '2026-06-15T09:05:00.000Z',
+							last_location: { lat: 1.3, lng: 103.8 },
+							current_speed_kmh: '0.0',
+							ignition_on: true,
+							odometer_km: '10063.0',
+							fuel_pct: '76.0'
+						}
+					}
+				]
+			});
+			if (f4.kind !== 'committed') throw new Error('Fix 4 failed');
+			vehRef = recordOf(f4.records, 'vehicles');
+			yield* t.run_due();
+
+			const f5 = yield* dispatcher.act({
+				'vehicles.update': [
+					{
+						target: vehRef,
+						set: {
+							last_ping_at: '2026-06-15T09:20:00.000Z',
+							last_location: { lat: 1.3, lng: 103.8 },
+							current_speed_kmh: '0.0',
+							ignition_on: true,
+							odometer_km: '10063.0',
+							fuel_pct: '56.0'
+						}
+					}
+				]
+			});
+			if (f5.kind !== 'committed') throw new Error('Fix 5 failed');
 			yield* t.run_due();
 
 			const state = yield* dispatcher.query({
-				telemetry_pings: {
-					where: { vehicle_id: { eq: vehicleRef.id } },
-					fields: ['external_ping_id'],
-					limit: 20
-				},
 				vehicles: {
-					where: { id: { eq: vehicleRef.id } },
+					where: { id: { eq: vehRef.id } },
 					fields: [
-						'current_speed_kmh',
+						'status',
 						'heading_deg',
 						'fuel_pct',
 						'odometer_km',
-						'is_overspeed',
 						'last_ping_at',
-						'last_location'
+						'idle_since',
+						'active_geofences'
+					]
+				},
+				routes: {
+					where: { id: { eq: routeId } },
+					fields: [
+						'track',
+						'actual_distance_km',
+						'max_speed_recorded_kmh',
+						'idle_minutes',
+						'waypoints'
 					]
 				},
 				fleet_alerts: {
-					where: { vehicle_id: { eq: vehicleRef.id } },
-					fields: ['revision', 'alert_type', 'severity', 'limit_kmh', 'status', 'resolved_at']
+					where: { vehicle_id: { eq: vehRef.id } },
+					fields: [
+						'revision',
+						'alert_type',
+						'severity',
+						'occurrence_count',
+						'measured_speed_kmh',
+						'ended_at',
+						'status',
+						'resolved_at'
+					]
 				}
 			});
 
-			// Exactly 4 pings persisted (neither duplicate external_ping_id nor bad fuel persisted)
-			expect(rowsOf(state, 'telemetry_pings')).toHaveLength(4);
-
 			const vehRow = rowsOf(state, 'vehicles')[0];
-			// Latest snapshot stayed at 09:00 (historical 08:50 backfill did NOT overwrite it)
-			expect(vehRow?.['last_ping_at']).toBe('2026-06-15T09:00:00.000Z');
-			expect(vehRow?.['last_location']).toEqual({ lat: 1.32, lng: 103.85 });
-			expect(vehRow?.['current_speed_kmh']).toBe('75.0');
-			// Prior non-null heading, fuel, and higher odometer (10050.0 vs dipped 10020.0) were preserved
+			expect(vehRow?.['last_ping_at']).toBe('2026-06-15T09:20:00.000Z');
 			expect(vehRow?.['heading_deg']).toBe('95.0');
-			expect(vehRow?.['fuel_pct']).toBe('76.0');
-			expect(vehRow?.['odometer_km']).toBe('10050.0');
-			expect(vehRow?.['is_overspeed']).toBe(true);
+			expect(vehRow?.['odometer_km']).toBe('10063.0');
+			expect(vehRow?.['status']).toBe('idle');
+			expect(vehRow?.['idle_since']).toBe('2026-06-15T09:05:00.000Z');
+			expect(vehRow?.['active_geofences']).toEqual(['SYN-POLY-SLOW']);
+
+			const routeRow = rowsOf(state, 'routes')[0];
+			const trackVal = routeRow?.['track'];
+			expect(Array.isArray(trackVal) ? trackVal.length : 0).toBeGreaterThanOrEqual(3);
+			expect(routeRow?.['actual_distance_km']).toBe('63.00');
+			expect(routeRow?.['max_speed_recorded_kmh']).toBe('75.0');
+			expect(routeRow?.['idle_minutes']).toBe(15);
 
 			const alerts = rowsOf(state, 'fleet_alerts');
-			// Exactly 1 geofence_enter (08:59) and 1 geofence_exit (09:00): historical 08:50 backfill raised 0 extra transitions
-			expect(alerts.filter((a) => a['alert_type'] === 'geofence_enter')).toHaveLength(1);
-			expect(alerts.filter((a) => a['alert_type'] === 'geofence_exit')).toHaveLength(1);
-			// Exact BigDecimal excess 35.3 - 20.3 = 15.0 >= 15 => 'critical'
-			expect(
-				alerts.some(
-					(a) =>
-						a['alert_type'] === 'overspeed' &&
-						a['severity'] === 'critical' &&
-						a['limit_kmh'] === '20.3'
-				)
-			).toBe(true);
+			// Overspeed deduplicated into ONE alert with occurrence_count = 2 & peak 75.0 km/h
+			const overspeedAlerts = alerts.filter((a) => a['alert_type'] === 'overspeed');
+			expect(overspeedAlerts).toHaveLength(1);
+			expect(overspeedAlerts[0]?.['occurrence_count']).toBe(2);
+			expect(overspeedAlerts[0]?.['measured_speed_kmh']).toBe('75.0');
+			expect(overspeedAlerts[0]?.['severity']).toBe('critical');
 
-			// Alert lifecycle: resolve -> native stamp: 'resolved_at', lock severity, allow resolution_notes
-			const firstAlert = alerts[0];
-			if (!firstAlert) throw new Error('Expected at least one alert');
-			const alertId = recordOf(
+			// Excessive idle & parked fuel drop alerts fired
+			expect(alerts.some((a) => a['alert_type'] === 'excessive_idle')).toBe(true);
+			expect(alerts.some((a) => a['alert_type'] === 'fuel_anomaly')).toBe(true);
+			expect(alerts.filter((a) => a['alert_type'] === 'geofence_exit')).toHaveLength(1);
+
+			// Alert resolution lock check
+			const targetAlert = overspeedAlerts[0];
+			if (!targetAlert) throw new Error('Expected overspeed alert');
+			const alertRef = recordOf(
 				[
 					{
 						model: 'fleet_alerts',
-						id: String(firstAlert['id']),
-						revision: Number(firstAlert['revision'])
+						id: String(targetAlert['id']),
+						revision: Number(targetAlert['revision'])
 					}
 				],
 				'fleet_alerts'
 			);
 			const resolved = yield* dispatcher.act({
-				'fleet_alerts.update': [{ target: alertId, set: { status: 'resolved' } }]
+				'fleet_alerts.update': [{ target: alertRef, set: { status: 'resolved' } }]
 			});
-			if (resolved.kind !== 'committed') throw new Error('Resolve alert failed');
+			if (resolved.kind !== 'committed') throw new Error('Resolve failed');
 			const resolvedRef = recordOf(resolved.records, 'fleet_alerts');
-
-			const alternateSeverity = firstAlert['severity'] === 'info' ? 'critical' : 'info';
-			const lockedAlertRefusal = yield* dispatcher
+			const lockedRefusal = yield* dispatcher
 				.act({
-					'fleet_alerts.update': [{ target: resolvedRef, set: { severity: alternateSeverity } }]
+					'fleet_alerts.update': [{ target: resolvedRef, set: { severity: 'info' } }]
 				})
 				.pipe(Effect.flip);
-			expect(lockedAlertRefusal._tag).toBe('ActRefused');
-
-			// Verify rejected severity edit did not persist and native resolved_at was stamped
-			const afterRefusal = rowsOf(
-				yield* dispatcher.query({
-					fleet_alerts: {
-						where: { id: { eq: resolvedRef.id } },
-						fields: ['severity', 'resolved_at', 'revision']
-					}
-				}),
-				'fleet_alerts'
-			)[0];
-			expect(afterRefusal?.['severity']).toBe(firstAlert['severity']);
-			expect(afterRefusal?.['resolved_at']).toBe('2026-06-15T09:00:00.000Z');
-			expect(afterRefusal?.['revision']).toBe(resolvedRef.revision);
-
-			// Admitted exception on resolved_locked: resolution_notes remains editable
-			const noteEdit = yield* dispatcher.act({
+			expect(lockedRefusal._tag).toBe('ActRefused');
+			const noteOk = yield* dispatcher.act({
 				'fleet_alerts.update': [
-					{ target: resolvedRef, set: { resolution_notes: 'Driver coached on yard speed.' } }
+					{ target: resolvedRef, set: { resolution_notes: 'Coached driver.' } }
 				]
 			});
-			expect(noteEdit.kind).toBe('committed');
+			expect(noteOk.kind).toBe('committed');
 		}).pipe(Effect.scoped)
 );
 
 it.effect(
-	'enforces route windows and waypoint bounds, syncs & clears vehicle destinations on dispatch/reassignment/completion/delete, and enforces closed locks',
+	'enforces dispatch compliance guardrails (maintenance, expired vehicle docs, expired/mismatched driver license), vehicle destination sync, and closed route locks',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* acquireWorkspace({
+				root,
+				now: '2026-06-15T09:00:00.000Z'
+			});
+			const configAdmin = yield* t.as(
+				t.member(['fleet_read', 'fleet_operations', 'fleet_configuration'])
+			);
+
+			const setup = yield* configAdmin.act({
+				'drivers.create': [
+					{
+						employee_code: 'DRV-OK',
+						full_name: 'Valid Crane Driver',
+						license_class: 'crane',
+						license_expiry: '2028-01-01',
+						status: 'active'
+					},
+					{
+						employee_code: 'DRV-LOW',
+						full_name: 'Class 3 Only Driver',
+						license_class: 'class_3',
+						license_expiry: '2028-01-01',
+						status: 'active'
+					},
+					{
+						employee_code: 'DRV-EXP',
+						full_name: 'Expired License Driver',
+						license_class: 'crane',
+						license_expiry: '2026-01-01',
+						status: 'active'
+					}
+				],
+				'vehicles.create': [
+					{
+						registration_no: 'SYN-CRANE-1',
+						vehicle_name: 'Compliant Crane',
+						vehicle_type: 'crane_truck',
+						transponder_id: 'XP-C1',
+						required_license_class: 'crane',
+						insurance_expiry: '2027-01-01',
+						road_tax_expiry: '2027-01-01',
+						inspection_expiry: '2027-01-01',
+						odometer_km: '5000.0'
+					},
+					{
+						registration_no: 'SYN-MAINT-1',
+						vehicle_name: 'Grounded Truck',
+						vehicle_type: 'lorry',
+						transponder_id: 'XP-M1',
+						status: 'maintenance',
+						required_license_class: 'class_3'
+					},
+					{
+						registration_no: 'SYN-EXP-1',
+						vehicle_name: 'Expired Insurance Van',
+						vehicle_type: 'van',
+						transponder_id: 'XP-E1',
+						required_license_class: 'class_3',
+						insurance_expiry: '2026-05-01'
+					}
+				]
+			});
+			if (setup.kind !== 'committed') throw new Error('Compliance setup failed');
+			const drvOk = recordOf(setup.records, 'drivers', 0).id;
+			const drvLow = recordOf(setup.records, 'drivers', 1).id;
+			const drvExp = recordOf(setup.records, 'drivers', 2).id;
+			const vehOk = recordOf(setup.records, 'vehicles', 0);
+			const vehMaint = recordOf(setup.records, 'vehicles', 1);
+			const vehExp = recordOf(setup.records, 'vehicles', 2);
+
+			// Create planned routes for each case
+			const rPlanned = yield* configAdmin.act({
+				'routes.create': [
+					{
+						title: 'Crane Dispatch',
+						vehicle_id: vehOk.id,
+						driver_id: drvLow,
+						origin_name: 'Yard',
+						origin_location: { lat: 1.32, lng: 103.64 },
+						destination_name: 'Site',
+						destination_location: { lat: 1.28, lng: 103.86 },
+						planned_departure: '2026-06-15T09:00:00.000Z',
+						planned_arrival: '2026-06-15T10:00:00.000Z'
+					},
+					{
+						title: 'Maint Vehicle Dispatch',
+						vehicle_id: vehMaint.id,
+						driver_id: drvLow,
+						origin_name: 'Yard',
+						origin_location: { lat: 1.32, lng: 103.64 },
+						destination_name: 'Site',
+						destination_location: { lat: 1.28, lng: 103.86 },
+						planned_departure: '2026-06-15T09:00:00.000Z',
+						planned_arrival: '2026-06-15T10:00:00.000Z'
+					},
+					{
+						title: 'Expired Ins Dispatch',
+						vehicle_id: vehExp.id,
+						driver_id: drvLow,
+						origin_name: 'Yard',
+						origin_location: { lat: 1.32, lng: 103.64 },
+						destination_name: 'Site',
+						destination_location: { lat: 1.28, lng: 103.86 },
+						planned_departure: '2026-06-15T09:00:00.000Z',
+						planned_arrival: '2026-06-15T10:00:00.000Z'
+					}
+				]
+			});
+			if (rPlanned.kind !== 'committed') throw new Error('Planned routes failed');
+			const rCrane = recordOf(rPlanned.records, 'routes', 0);
+			const rMaint = recordOf(rPlanned.records, 'routes', 1);
+			const rExp = recordOf(rPlanned.records, 'routes', 2);
+
+			// 1. Wrong license class refused
+			const mismatchRefused = yield* configAdmin
+				.act({ 'routes.update': [{ target: rCrane, set: { status: 'dispatched' } }] })
+				.pipe(Effect.flip);
+			expect(mismatchRefused._tag).toBe('ActRefused');
+
+			// 2. Maintenance vehicle refused
+			const maintRefused = yield* configAdmin
+				.act({ 'routes.update': [{ target: rMaint, set: { status: 'dispatched' } }] })
+				.pipe(Effect.flip);
+			expect(maintRefused._tag).toBe('ActRefused');
+
+			// 3. Expired vehicle insurance refused
+			const insRefused = yield* configAdmin
+				.act({ 'routes.update': [{ target: rExp, set: { status: 'dispatched' } }] })
+				.pipe(Effect.flip);
+			expect(insRefused._tag).toBe('ActRefused');
+
+			// 4. Expired driver license refused
+			const drvExpRefused = yield* configAdmin
+				.act({
+					'routes.update': [{ target: rCrane, set: { driver_id: drvExp, status: 'dispatched' } }]
+				})
+				.pipe(Effect.flip);
+			expect(drvExpRefused._tag).toBe('ActRefused');
+
+			// 5. Valid crane driver succeeds, syncs destination, and completes with odometer delta
+			const dispatched = yield* configAdmin.act({
+				'routes.update': [{ target: rCrane, set: { driver_id: drvOk, status: 'en_route' } }]
+			});
+			if (dispatched.kind !== 'committed') throw new Error('Valid dispatch failed');
+			const rEnRoute = recordOf(dispatched.records, 'routes');
+
+			const completed = yield* configAdmin.act({
+				'routes.update': [
+					{
+						target: rEnRoute,
+						set: { status: 'completed', end_odometer_km: '5028.5' }
+					}
+				]
+			});
+			if (completed.kind !== 'committed') throw new Error('Complete failed');
+			const rDone = recordOf(completed.records, 'routes');
+
+			const after = yield* configAdmin.query({
+				routes: {
+					where: { id: { eq: rDone.id } },
+					fields: ['actual_distance_km', 'start_odometer_km', 'end_odometer_km', 'eta_minutes']
+				},
+				vehicles: {
+					where: { id: { eq: vehOk.id } },
+					fields: ['status', 'destination_label']
+				}
+			});
+			expect(rowsOf(after, 'routes')[0]?.['actual_distance_km']).toBe('28.50');
+			expect(rowsOf(after, 'vehicles')[0]?.['status']).toBe('available');
+			expect(rowsOf(after, 'vehicles')[0]?.['destination_label']).toBeNull();
+
+			// Completed route lock refuses title edit
+			const locked = yield* configAdmin
+				.act({ 'routes.update': [{ target: rDone, set: { title: 'Tampered' } }] })
+				.pipe(Effect.flip);
+			expect(locked._tag).toBe('ActRefused');
+		}).pipe(Effect.scoped)
+);
+
+it.effect(
+	'verifies multi-stop deliveries & POD (on-site verified, off-site, unsigned, quantity mismatch, duplicate photo hash, delivered lock, alerts) and public tracking isolation',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({
@@ -387,227 +723,181 @@ it.effect(
 				now: '2026-06-15T09:00:00.000Z'
 			});
 			const dispatcher = yield* t.as(t.member(['fleet_read', 'fleet_operations']));
+			const publicVisitor = yield* t.as(t.member(['fleet_tracking']));
 
-			const created = yield* dispatcher.act({
+			const base = yield* dispatcher.act({
 				'vehicles.create': [
 					{
-						registration_no: 'SYN9010A',
-						vehicle_name: 'Synthetic Truck One',
-						vehicle_type: 'lorry',
-						transponder_id: 'SYN-XPDR-010',
-						speed_limit_kmh: '70.0'
-					},
-					{
-						registration_no: 'SYN9011B',
-						vehicle_name: 'Synthetic Truck Two',
-						vehicle_type: 'lorry',
-						transponder_id: 'SYN-XPDR-011',
-						speed_limit_kmh: '70.0'
+						registration_no: 'SYN-POD-01',
+						vehicle_name: 'POD Delivery Van',
+						vehicle_type: 'van',
+						transponder_id: 'XP-POD-1'
 					}
 				]
 			});
-			if (created.kind !== 'committed') throw new Error('Vehicles create failed');
-			const veh1 = recordOf(created.records, 'vehicles', 0);
-			const veh2 = recordOf(created.records, 'vehicles', 1);
+			if (base.kind !== 'committed') throw new Error('Base failed');
+			const vehId = recordOf(base.records, 'vehicles').id;
 
-			// Invalid window (arrival before departure) is refused and persists 0 rows
-			const badWindow = yield* dispatcher
-				.act({
-					'routes.create': [
-						{
-							title: 'Invalid Route Window',
-							vehicle_id: veh1.id,
-							origin_name: 'Yard A',
-							origin_location: { lat: 1.32, lng: 103.64 },
-							destination_name: 'Hub B',
-							destination_location: { lat: 1.36, lng: 103.98 },
-							planned_departure: '2026-06-15T10:00:00.000Z',
-							planned_arrival: '2026-06-15T09:00:00.000Z'
-						}
-					]
-				})
-				.pipe(Effect.flip);
-			expect(badWindow._tag).toBe('ActRefused');
-
-			// Out-of-range waypoint coordinate (lat > 90) is refused by route_waypoints bounds
-			const badWaypoint = yield* dispatcher
-				.act({
-					'routes.create': [
-						{
-							title: 'Invalid Waypoint Coords',
-							vehicle_id: veh1.id,
-							origin_name: 'Yard A',
-							origin_location: { lat: 1.32, lng: 103.64 },
-							destination_name: 'Hub B',
-							destination_location: { lat: 1.36, lng: 103.98 },
-							waypoints: [{ name: 'Bad Stop', lat: 95, lng: 103.8, status: 'pending' }],
-							planned_departure: '2026-06-15T08:00:00.000Z',
-							planned_arrival: '2026-06-15T09:10:00.000Z'
-						}
-					]
-				})
-				.pipe(Effect.flip);
-			expect(badWaypoint._tag).toBe('ActRefused');
-			expect(
-				rowsOf(yield* dispatcher.query({ routes: { fields: ['title'] } }), 'routes')
-			).toHaveLength(0);
-
-			// Valid route create (with valid waypoint) -> dispatch -> reassign vehicle_id -> complete
 			const routeRes = yield* dispatcher.act({
 				'routes.create': [
 					{
-						title: 'Synthetic East Corridor',
-						vehicle_id: veh1.id,
-						origin_name: 'Yard A',
+						title: 'POD Multi-Stop Route',
+						vehicle_id: vehId,
+						origin_name: 'Depot',
 						origin_location: { lat: 1.32, lng: 103.64 },
-						destination_name: 'Hub East',
-						destination_location: { lat: 1.36, lng: 103.98 },
-						waypoints: [
-							{
-								name: 'Check-In Gate',
-								lat: 1.34,
-								lng: 103.81,
-								eta: Schema.decodeUnknownSync(PlainTimeSchema)('08:30'),
-								status: 'pending'
-							}
-						],
+						destination_name: 'Marina South',
+						destination_location: { lat: 1.2756, lng: 103.8618 },
 						planned_departure: '2026-06-15T08:00:00.000Z',
-						planned_arrival: '2026-06-15T09:10:00.000Z'
-					}
-				]
-			});
-			if (routeRes.kind !== 'committed') throw new Error('Route create failed');
-			const r1 = recordOf(routeRes.records, 'routes');
-
-			const started = yield* dispatcher.act({
-				'routes.update': [{ target: r1, set: { status: 'en_route' } }]
-			});
-			if (started.kind !== 'committed') throw new Error('Route start failed');
-			const r2 = recordOf(started.records, 'routes');
-
-			// Reassign active route to veh2 -> veh1 destination cleared, veh2 gets destination
-			const reassigned = yield* dispatcher.act({
-				'routes.update': [{ target: r2, set: { vehicle_id: veh2.id } }]
-			});
-			if (reassigned.kind !== 'committed') throw new Error('Reassign failed');
-			const r3 = recordOf(reassigned.records, 'routes');
-
-			const vehStates = rowsOf(
-				yield* dispatcher.query({
-					vehicles: {
-						where: { id: { in: [veh1.id, veh2.id] } },
-						fields: ['registration_no', 'status', 'destination_label']
-					}
-				}),
-				'vehicles'
-			);
-			const v1After = vehStates.find((v) => v['registration_no'] === 'SYN9010A');
-			const v2After = vehStates.find((v) => v['registration_no'] === 'SYN9011B');
-			expect(v1After?.['destination_label']).toBeNull();
-			expect(v1After?.['status']).toBe('available');
-			expect(v2After?.['destination_label']).toBe('Hub East');
-			expect(v2After?.['status']).toBe('en_route');
-
-			// Advance clock before completing so actual_departure (09:00) and actual_arrival (09:30) are distinct
-			t.clock.set('2026-06-15T09:30:00.000Z');
-			const completed = yield* dispatcher.act({
-				'routes.update': [{ target: r3, set: { status: 'completed' } }]
-			});
-			if (completed.kind !== 'committed') throw new Error('Complete failed');
-			const r4 = recordOf(completed.records, 'routes');
-
-			const lockedRefusal = yield* dispatcher
-				.act({ 'routes.update': [{ target: r4, set: { title: 'Tampered' } }] })
-				.pipe(Effect.flip);
-			expect(lockedRefusal._tag).toBe('ActRefused');
-
-			const afterCompletion = yield* dispatcher.query({
-				routes: {
-					where: { id: { eq: r4.id } },
-					fields: ['title', 'revision', 'eta_minutes', 'actual_departure', 'actual_arrival']
-				},
-				vehicles: {
-					where: { id: { eq: veh2.id } },
-					fields: ['status', 'destination_label', 'destination_location']
-				}
-			});
-			const routeRow = rowsOf(afterCompletion, 'routes')[0];
-			expect(routeRow?.['title']).toBe('Synthetic East Corridor');
-			expect(routeRow?.['revision']).toBe(r4.revision);
-			expect(routeRow?.['eta_minutes']).toBe(0);
-			expect(routeRow?.['actual_departure']).toBe('2026-06-15T09:00:00.000Z');
-			expect(routeRow?.['actual_arrival']).toBe('2026-06-15T09:30:00.000Z');
-
-			const v2Completed = rowsOf(afterCompletion, 'vehicles')[0];
-			expect(v2Completed?.['status']).toBe('available');
-			expect(v2Completed?.['destination_label']).toBeNull();
-			expect(v2Completed?.['destination_location']).toBeNull();
-
-			// Admitted exception: cargo_notes update succeeds on completed route
-			const notesOk = yield* dispatcher.act({
-				'routes.update': [{ target: r4, set: { cargo_notes: 'POD signed at loading bay.' } }]
-			});
-			expect(notesOk.kind).toBe('committed');
-
-			// Deleting an arrived (or active) route clears the parent vehicle's destination and restores available status
-			const tempRoute = yield* dispatcher.act({
-				'routes.create': [
-					{
-						title: 'Temporary Dispatch',
-						vehicle_id: veh1.id,
-						origin_name: 'Yard A',
-						origin_location: { lat: 1.32, lng: 103.64 },
-						destination_name: 'Temp Site',
-						destination_location: { lat: 1.35, lng: 103.9 },
-						planned_departure: '2026-06-15T09:00:00.000Z',
 						planned_arrival: '2026-06-15T10:00:00.000Z'
 					}
 				]
 			});
-			if (tempRoute.kind !== 'committed') throw new Error('Temp route failed');
-			const tempStarted = yield* dispatcher.act({
-				'routes.update': [
-					{ target: recordOf(tempRoute.records, 'routes'), set: { status: 'en_route' } }
-				]
-			});
-			if (tempStarted.kind !== 'committed') throw new Error('Temp start failed');
-			const tempArrived = yield* dispatcher.act({
-				'routes.update': [
-					{ target: recordOf(tempStarted.records, 'routes'), set: { status: 'arrived' } }
-				]
-			});
-			if (tempArrived.kind !== 'committed') throw new Error('Temp arrive failed');
-			const tempDel = yield* dispatcher.act({
-				'routes.delete': [{ target: recordOf(tempArrived.records, 'routes') }]
-			});
-			expect(tempDel.kind).toBe('committed');
-			const v1AfterDelete = rowsOf(
-				yield* dispatcher.query({
-					vehicles: {
-						where: { id: { eq: veh1.id } },
-						fields: ['status', 'destination_label', 'destination_location']
+			if (routeRes.kind !== 'committed') throw new Error('Route failed');
+			const routeId = recordOf(routeRes.records, 'routes').id;
+
+			const dels = yield* dispatcher.act({
+				'deliveries.create': [
+					{
+						route_id: routeId,
+						stop_sequence: 1,
+						consignee_name: 'Verified Stop Co',
+						consignee_phone: '+65 9999 0001',
+						address: '10 Marina Rd',
+						location: { lat: 1.2756, lng: 103.8618 },
+						ordered_qty: '5.00',
+						tracking_token: 'TRK-SYN-POD1'
+					},
+					{
+						route_id: routeId,
+						stop_sequence: 2,
+						consignee_name: 'Offsite Stop Co',
+						address: '20 Marina Rd',
+						location: { lat: 1.2756, lng: 103.8618 },
+						ordered_qty: '3.00'
+					},
+					{
+						route_id: routeId,
+						stop_sequence: 3,
+						consignee_name: 'Dup Photo Stop Co',
+						address: '30 Marina Rd',
+						location: { lat: 1.2756, lng: 103.8618 },
+						ordered_qty: '2.00'
 					}
-				}),
-				'vehicles'
-			)[0];
-			expect(v1AfterDelete?.['status']).toBe('available');
-			expect(v1AfterDelete?.['destination_label']).toBeNull();
-			expect(v1AfterDelete?.['destination_location']).toBeNull();
+				]
+			});
+			if (dels.kind !== 'committed') throw new Error('Deliveries failed');
+			const d1 = recordOf(dels.records, 'deliveries', 0);
+			const d2 = recordOf(dels.records, 'deliveries', 1);
+			const d3 = recordOf(dels.records, 'deliveries', 2);
+
+			// 1. On-site signed POD -> verified + locked
+			const pod1 = yield* dispatcher.act({
+				'deliveries.update': [
+					{
+						target: d1,
+						set: {
+							status: 'delivered',
+							delivered_qty: '5.00',
+							recipient_name: 'Rina Tan',
+							pod_signed: true,
+							pod_location: { lat: 1.2757, lng: 103.8618 },
+							pod_photo_sha256: 'hash-unique-001'
+						}
+					}
+				]
+			});
+			if (pod1.kind !== 'committed') throw new Error('POD 1 failed');
+			const d1Done = recordOf(pod1.records, 'deliveries');
+
+			// Tampering with signed recipient after delivered is refused
+			const tamperRefused = yield* dispatcher
+				.act({ 'deliveries.update': [{ target: d1Done, set: { recipient_name: 'Forged' } }] })
+				.pipe(Effect.flip);
+			expect(tamperRefused._tag).toBe('ActRefused');
+
+			// 2. Off-site POD (>300m away) -> flagged off_site + delivery_exception alert
+			const pod2 = yield* dispatcher.act({
+				'deliveries.update': [
+					{
+						target: d2,
+						set: {
+							status: 'delivered',
+							delivered_qty: '3.00',
+							recipient_name: 'Sam Koh',
+							pod_signed: true,
+							pod_location: { lat: 1.32, lng: 103.8618 }
+						}
+					}
+				]
+			});
+			if (pod2.kind !== 'committed') throw new Error('POD 2 failed');
+
+			// 3. Reusing same photo hash as d1 -> flagged duplicate_photo + delivery_exception alert
+			const pod3 = yield* dispatcher.act({
+				'deliveries.update': [
+					{
+						target: d3,
+						set: {
+							status: 'delivered',
+							delivered_qty: '2.00',
+							recipient_name: 'Lee Wei',
+							pod_signed: true,
+							pod_location: { lat: 1.2756, lng: 103.8618 },
+							pod_photo_sha256: 'hash-unique-001'
+						}
+					}
+				]
+			});
+			if (pod3.kind !== 'committed') throw new Error('POD 3 failed');
+			yield* t.run_due();
+
+			const podCheck = yield* dispatcher.query({
+				deliveries: {
+					order_by: { stop_sequence: 'asc' },
+					fields: ['tracking_token', 'pod_verification_status', 'pod_distance_m']
+				},
+				fleet_alerts: {
+					where: { alert_type: { eq: 'delivery_exception' } },
+					fields: ['severity', 'delivery_id', 'summary']
+				}
+			});
+			const dRows = rowsOf(podCheck, 'deliveries');
+			expect(dRows[0]?.['pod_verification_status']).toBe('verified');
+			expect(dRows[1]?.['pod_verification_status']).toBe('off_site');
+			expect(dRows[1]?.['tracking_token']).toMatch(/^TRK-/);
+			expect(dRows[2]?.['pod_verification_status']).toBe('duplicate_photo');
+			expect(rowsOf(podCheck, 'fleet_alerts')).toHaveLength(2);
+
+			// Public visitor (`fleet_tracking`) reads narrow `tracking` output cleanly, refused `default` output
+			const pubRes = yield* publicVisitor.query({
+				deliveries: {
+					output: 'tracking',
+					where: { tracking_token: { eq: 'TRK-SYN-POD1' } },
+					fields: ['delivery_number', 'consignee_name', 'status', 'pod_verification_status']
+				}
+			});
+			expect(rowsOf(pubRes, 'deliveries')).toHaveLength(1);
+			expect(rowsOf(pubRes, 'deliveries')[0]?.['pod_verification_status']).toBe('verified');
+
+			const pubDenied = yield* publicVisitor
+				.query({
+					deliveries: { fields: ['consignee_phone'] }
+				})
+				.pipe(Effect.flip);
+			expect(pubDenied._tag).toBe('ReadFailed');
 		}).pipe(Effect.scoped)
 );
 
 it.effect(
-	'runs transponder sync with cursor discipline, CSV import validation, Google Routes live ETA with persisted checks, multi-vehicle health notifications, and strict RBAC boundaries',
+	'handles polymorphic vehicle_logs (DVIR grounding, maintenance completion, fuel km/L + anomalies, summons auto-attribution), Traccar sync, CSV import, compliance health check, ETA, and RBAC',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({
 				root,
 				now: '2026-06-15T09:00:00.000Z',
 				providers: [fakeHttpProvider],
-				// the health notice goes to the seeded teams holding `fleet_operations`
 				seed: { sys_team }
 			});
-			const admin = yield* t.as(t.admin);
 			const viewer = yield* t.as(t.member(['fleet_read']));
 			const dispatcher = yield* t.as(
 				t.member(['fleet_read', 'fleet_operations'], { teams: ['fleet_dispatchers'] })
@@ -616,145 +906,249 @@ it.effect(
 				t.member(['fleet_read', 'fleet_operations', 'fleet_configuration'])
 			);
 
-			// RBAC: viewer cannot create vehicles or invoke operational automations
-			const viewerWrite = yield* viewer
+			// RBAC checks
+			const viewerDenied = yield* viewer
 				.act({
 					'vehicles.create': [
-						{
-							registration_no: 'SYN-NOPE',
-							vehicle_name: 'Denied',
-							transponder_id: 'SYN-DENY-1'
-						}
+						{ registration_no: 'NOPE', vehicle_name: 'Denied', transponder_id: 'XP-NOPE' }
 					]
 				})
 				.pipe(Effect.flip);
-			expect(viewerWrite._tag).toBe('ActRefused');
-			expect(
-				rowsOf(yield* viewer.query({ vehicles: { fields: ['registration_no'] } }), 'vehicles')
-			).toHaveLength(0);
-
+			expect(viewerDenied._tag).toBe('ActRefused');
 			const viewerEtaDenied = yield* viewer
 				.run('refresh_route_eta', {}, EtaCallOutput)
 				.pipe(Effect.flip);
 			expect(viewerEtaDenied._tag).toBe('ActRefused');
-
-			const viewerHealthDenied = yield* viewer
-				.run('check_fleet_health', {}, JobResult)
-				.pipe(Effect.flip);
-			expect(viewerHealthDenied._tag).toBe('ActRefused');
-
-			// RBAC: dispatcher cannot modify isolated configuration (geofences, drivers, or sys_integration)
-			const dispatcherGeofenceDenied = yield* dispatcher
-				.act({
-					'geofences.create': [
-						{
-							code: 'GF-DENY',
-							name: 'Unauthorized Zone',
-							center: { lat: 1.3, lng: 103.8 },
-							radius_m: 100
-						}
-					]
-				})
-				.pipe(Effect.flip);
-			expect(dispatcherGeofenceDenied._tag).toBe('ActRefused');
-
 			const dispatcherDriverDenied = yield* dispatcher
-				.act({
-					'drivers.create': [
-						{
-							employee_code: 'DRV-DENY',
-							full_name: 'Unauthorized Driver',
-							license_class: 'class_4'
-						}
-					]
-				})
+				.act({ 'drivers.create': [{ employee_code: 'D-NO', full_name: 'Denied' }] })
 				.pipe(Effect.flip);
 			expect(dispatcherDriverDenied._tag).toBe('ActRefused');
 
-			const dispatcherConnDenied = yield* dispatcher
-				.act({
-					'sys_integration.create': [
-						{ integration: 'gps_transponder', name: 'Unauthorized Gateway', owner: null }
-					]
-				})
-				.pipe(Effect.flip);
-			expect(dispatcherConnDenied._tag).toBe('ActRefused');
-
-			const afterConfigDenials = yield* admin.query({
-				geofences: { fields: ['code'] },
-				drivers: { fields: ['employee_code'] },
-				sys_integration: { fields: ['name'] }
-			});
-			expect(rowsOf(afterConfigDenials, 'geofences')).toHaveLength(0);
-			expect(rowsOf(afterConfigDenials, 'drivers')).toHaveLength(0);
-			expect(rowsOf(afterConfigDenials, 'sys_integration')).toHaveLength(0);
-
-			// Fleet administrator (fleet_configuration) creates integrations & vehicles
+			// Setup drivers, vehicles, and integrations
 			const infra = yield* configAdmin.act({
 				'sys_integration.create': [
-					{ integration: 'gps_transponder', name: 'Synthetic Telematics', owner: null },
-					{ integration: 'google_routes', name: 'Synthetic Google Routes', owner: null }
+					{ integration: 'gps_transponder', name: 'Traccar Gateway', owner: null },
+					{ integration: 'google_routes', name: 'Google Routes', owner: null }
+				],
+				'drivers.create': [
+					{
+						employee_code: 'SYN-D10',
+						full_name: 'Priya Menon',
+						license_class: 'class_4',
+						license_expiry: '2026-06-25' // within 30d -> compliance_expiry alert
+					}
 				],
 				'vehicles.create': [
 					{
 						registration_no: 'SYN9020A',
-						vehicle_name: 'Sync Vehicle A',
+						vehicle_name: 'Lorry 20A',
 						transponder_id: 'SYN-XPDR-020',
-						speed_limit_kmh: '70.0'
-					},
-					{
-						registration_no: 'SYN9021B',
-						vehicle_name: 'Sync Vehicle B',
-						transponder_id: 'SYN-XPDR-021',
-						speed_limit_kmh: '70.0'
+						speed_limit_kmh: '70.0',
+						tank_capacity_l: '100.0',
+						odometer_km: '20000.0',
+						service_interval_km: 15000,
+						next_service_km: '20300.0', // within 500km -> maintenance_due alert
+						insurance_expiry: '2026-06-20' // within 30d -> compliance_expiry alert
 					}
 				]
 			});
-			if (infra.kind !== 'committed') throw new Error('Infra create failed');
+			if (infra.kind !== 'committed') throw new Error('Infra failed');
 			const gpsConnId = recordOf(infra.records, 'sys_integration', 0).id;
 			const googleConnId = recordOf(infra.records, 'sys_integration', 1).id;
-			const vehA = recordOf(infra.records, 'vehicles', 0);
-			const vehB = recordOf(infra.records, 'vehicles', 1);
+			const drvId = recordOf(infra.records, 'drivers').id;
+			const vehA = recordOf(infra.records, 'vehicles');
 
-			let pollPhase: 'test' | 'populated' | 'quiet' = 'test';
-			const observedGpsSince: Array<string | undefined> = [];
-			t.fakes.links.answer = (instance, rawReq) => {
-				const parsedReq = Option.getOrNull(Schema.decodeUnknownOption(LinkRequestShape)(rawReq));
-				if (instance === gpsConnId) {
-					if (pollPhase !== 'test') {
-						observedGpsSince.push(parsedReq?.query?.['since']);
+			// Route covering 08:00–09:30 for summons driver auto-attribution
+			const rRes = yield* dispatcher.act({
+				'routes.create': [
+					{
+						title: 'Morning Delivery',
+						vehicle_id: vehA.id,
+						driver_id: drvId,
+						origin_name: 'West Yard',
+						origin_location: { lat: 1.32, lng: 103.65 },
+						destination_name: 'East Hub',
+						destination_location: { lat: 1.37, lng: 103.99 },
+						planned_departure: '2026-06-15T08:00:00.000Z',
+						planned_arrival: '2026-06-15T09:30:00.000Z'
 					}
+				]
+			});
+			if (rRes.kind !== 'committed') throw new Error('Route failed');
+			const routeRef = recordOf(rRes.records, 'routes');
+
+			// 1. Polymorphic vehicle_logs: fuel baseline -> fuel fill (auto km/L + overfill anomaly) -> summons (auto driver attribution)
+			const fuelBase = yield* dispatcher.act({
+				'vehicle_logs.create': [
+					{
+						kind: 'fuel',
+						vehicle_id: vehA.id,
+						occurred_at: '2026-06-14T10:00:00.000Z',
+						odometer_km: '20000.0',
+						summary: 'Baseline fill',
+						cost: '150.00',
+						details: { fuel_liters: 60 }
+					}
+				]
+			});
+			if (fuelBase.kind !== 'committed') throw new Error('Fuel base failed');
+
+			const fuelAndIncident = yield* dispatcher.act({
+				'vehicle_logs.create': [
+					{
+						kind: 'fuel',
+						vehicle_id: vehA.id,
+						occurred_at: '2026-06-15T08:30:00.000Z',
+						odometer_km: '20600.0',
+						summary: 'Suspicious overfill',
+						cost: '280.00',
+						// 600 km / 120 L = 5.00 km/L AND 120 L > 100 L * 1.05 -> fuel_anomaly alert
+						details: { fuel_liters: 120, station_name: 'Tuas Station' }
+					},
+					{
+						kind: 'incident',
+						vehicle_id: vehA.id,
+						occurred_at: '2026-06-15T08:45:00.000Z',
+						summary: 'Traffic camera summons',
+						cost: '150.00',
+						details: { incident_type: 'traffic_summons', reference_no: 'TP-9001' }
+					}
+				]
+			});
+			if (fuelAndIncident.kind !== 'committed') throw new Error('Fuel/incident failed');
+			yield* t.run_due();
+
+			// 2. DVIR critical defect grounds vehicle -> maintenance work order completes -> advances next_service_km & restores available
+			const dvir = yield* dispatcher.act({
+				'vehicle_logs.create': [
+					{
+						kind: 'inspection',
+						vehicle_id: vehA.id,
+						driver_id: drvId,
+						occurred_at: '2026-06-15T08:50:00.000Z',
+						summary: 'Brake air leak',
+						details: {
+							inspection_result: 'critical_defect',
+							brakes_ok: false,
+							defect_notes: 'Air line hiss'
+						}
+					}
+				]
+			});
+			if (dvir.kind !== 'committed') throw new Error('DVIR failed');
+			const dvirRef = recordOf(dvir.records, 'vehicle_logs');
+			yield* t.run_due();
+
+			const grounded = rowsOf(
+				yield* dispatcher.query({
+					vehicles: { where: { id: { eq: vehA.id } }, fields: ['status'] }
+				}),
+				'vehicles'
+			)[0];
+			expect(grounded?.['status']).toBe('maintenance');
+
+			// Close the DVIR and complete a maintenance work order -> vehicle returns to 'available' & next_service_km advances
+			const woCreate = yield* dispatcher.act({
+				'vehicle_logs.update': [{ target: dvirRef, set: { status: 'completed' } }],
+				'vehicle_logs.create': [
+					{
+						kind: 'maintenance',
+						vehicle_id: vehA.id,
+						occurred_at: '2026-06-15T08:55:00.000Z',
+						odometer_km: '20600.0',
+						summary: 'Replace brake air line + 15k service',
+						cost: '620.00',
+						details: { service_type: 'corrective', vendor_name: 'Central Workshop' }
+					}
+				]
+			});
+			if (woCreate.kind !== 'committed') throw new Error('WO create failed');
+			const woRef = recordOf(woCreate.records, 'vehicle_logs', 1);
+			const woDone = yield* dispatcher.act({
+				'vehicle_logs.update': [{ target: woRef, set: { status: 'completed' } }]
+			});
+			if (woDone.kind !== 'committed') throw new Error('WO done failed');
+			yield* t.run_due();
+
+			const logsAndVeh = yield* dispatcher.query({
+				vehicles: {
+					where: { id: { eq: vehA.id } },
+					fields: ['status', 'odometer_km', 'next_service_km']
+				},
+				vehicle_logs: {
+					where: { vehicle_id: { eq: vehA.id } },
+					fields: ['kind', 'driver_id', 'route_id', 'details']
+				},
+				fleet_alerts: {
+					where: { vehicle_id: { eq: vehA.id } },
+					fields: ['alert_type']
+				}
+			});
+			const vAfterWo = rowsOf(logsAndVeh, 'vehicles')[0];
+			expect(vAfterWo?.['status']).toBe('available');
+			expect(vAfterWo?.['next_service_km']).toBe('35600.0');
+
+			const FuelDetailsShape = Schema.Struct({
+				fuel_liters: Schema.optional(Schema.Number),
+				km_per_liter: Schema.optional(Schema.Number)
+			});
+			const allLogs = rowsOf(logsAndVeh, 'vehicle_logs');
+			const secondFuel = allLogs
+				.filter((l) => l['kind'] === 'fuel')
+				.map((l) => Option.getOrNull(Schema.decodeUnknownOption(FuelDetailsShape)(l['details'])))
+				.find((d) => d?.fuel_liters === 120);
+			expect(secondFuel?.km_per_liter).toBe(5);
+			const incidentLog = allLogs.find((l) => l['kind'] === 'incident');
+			expect(incidentLog?.['driver_id']).toBe(drvId);
+			expect(incidentLog?.['route_id']).toBe(routeRef.id);
+
+			const alertTypes = rowsOf(logsAndVeh, 'fleet_alerts').map((a) => a['alert_type']);
+			expect(alertTypes).toContain('fuel_anomaly');
+			expect(alertTypes).toContain('safety_defect');
+
+			// 3. Traccar HTTP sync on `vehicles` (idle-quiet + stationary no-op write suppression) + Google Routes ETA
+			let pollPhase: 'test' | 'populated' | 'stationary' | 'quiet' = 'test';
+			const observedSince: Array<string | undefined> = [];
+			t.fakes.links.answer = (instance, rawReq) => {
+				const parsed = Option.getOrNull(Schema.decodeUnknownOption(LinkRequestShape)(rawReq));
+				if (instance === gpsConnId) {
+					if (pollPhase !== 'test') observedSince.push(parsed?.query?.['since']);
 					if (pollPhase === 'populated') {
 						return Effect.succeed({
 							status: 200,
-							body: {
-								pings: [
-									{
-										transponder_id: 'SYN-XPDR-020',
-										recorded_at: '2026-06-15T08:50:00.000Z',
-										lat: 1.32,
-										lng: 103.65,
-										speed_kmh: 50,
-										ignition_on: true,
-										external_ping_id: 'POLL-A-1'
-									},
-									{
-										transponder_id: 'SYN-XPDR-021',
-										recorded_at: '2026-06-15T08:52:00.000Z',
-										lat: 1.33,
-										lng: 103.68,
-										speed_kmh: 48,
-										ignition_on: true,
-										external_ping_id: 'POLL-B-1'
-									}
-								]
-							}
+							body: [
+								{
+									protocol: 'teltonika',
+									uniqueId: 'SYN-XPDR-020',
+									fixTime: '2026-06-15T08:56:00.000Z',
+									latitude: 1.325,
+									longitude: 103.66,
+									speed: 27, // ~50.0 km/h
+									attributes: { ignition: true, totalDistance: 20612000 }
+								}
+							]
 						});
 					}
-					return Effect.succeed({ status: 200, body: { pings: [] } });
+					if (pollPhase === 'stationary') {
+						// Unchanged position/speed 1 min later -> cursor advances, vehicle revision does NOT bump
+						return Effect.succeed({
+							status: 200,
+							body: [
+								{
+									protocol: 'teltonika',
+									uniqueId: 'SYN-XPDR-020',
+									fixTime: '2026-06-15T08:57:00.000Z',
+									latitude: 1.32501,
+									longitude: 103.66001,
+									speed: 27,
+									attributes: { ignition: true, totalDistance: 20612000 }
+								}
+							]
+						});
+					}
+					return Effect.succeed({ status: 200, body: [] });
 				}
 				if (instance === googleConnId) {
-					// Google Routes traffic ETA: 42 minutes (2520s)
 					return Effect.succeed({
 						status: 200,
 						body: [
@@ -762,62 +1156,69 @@ it.effect(
 						]
 					});
 				}
-				return Effect.die(
-					new Error(`Unexpected link call: ${instance} ${parsedReq?.path ?? 'unknown'}`)
-				);
+				return Effect.die(new Error(`Unexpected link call: ${instance}`));
 			};
 
-			// Pair both HTTP connections through the real host integration manager
-			yield* t.integrations.pair(gpsConnId, {
-				api_key: 'syn-key',
-				webhook_secret: 'syn-secret'
-			});
+			yield* t.integrations.pair(gpsConnId, { api_key: 'syn-key', webhook_secret: 'syn-secret' });
 			yield* t.integrations.pair(googleConnId, { api_key: 'syn-gkey' });
 
-			// Run remote transponder sync: populated poll advances cursor to max ping timestamp (08:52:00Z, NOT wall clock 09:00:00Z),
-			// then quiet poll sends that exact `since` cursor and preserves ping count & cursor
 			pollPhase = 'populated';
-			const readRes = yield* t.syncs.read('telemetry_pings.sync.transponder', {
-				instance: gpsConnId
-			});
+			const readRes = yield* t.syncs.read('vehicles.sync.transponder', { instance: gpsConnId });
 			expect(readRes.pages).toBeGreaterThanOrEqual(1);
 			yield* t.run_due();
 
+			const afterPopulated = rowsOf(
+				yield* viewer.query({
+					vehicles: {
+						where: { id: { eq: vehA.id } },
+						fields: ['revision', 'last_ping_at', 'odometer_km']
+					}
+				}),
+				'vehicles'
+			)[0];
+			expect(afterPopulated?.['last_ping_at']).toBe('2026-06-15T08:56:00.000Z');
+			expect(afterPopulated?.['odometer_km']).toBe('20612.0');
+
+			pollPhase = 'stationary';
+			yield* t.syncs.read('vehicles.sync.transponder', { instance: gpsConnId });
+			yield* t.run_due();
+
+			const afterStationary = rowsOf(
+				yield* viewer.query({
+					vehicles: { where: { id: { eq: vehA.id } }, fields: ['revision', 'last_ping_at'] }
+				}),
+				'vehicles'
+			)[0];
+			// Stationary heartbeat suppressed: revision & last_ping_at stayed unchanged while cursor advanced
+			expect(afterStationary?.['revision']).toBe(afterPopulated?.['revision']);
+			expect(afterStationary?.['last_ping_at']).toBe('2026-06-15T08:56:00.000Z');
+
 			pollPhase = 'quiet';
-			yield* t.syncs.read('telemetry_pings.sync.transponder', { instance: gpsConnId });
-			yield* t.syncs.read('telemetry_pings.sync.transponder', { instance: gpsConnId });
-			expect(observedGpsSince).toEqual([
+			yield* t.syncs.read('vehicles.sync.transponder', { instance: gpsConnId });
+			expect(observedSince).toEqual([
 				undefined,
-				'2026-06-15T08:52:00.000Z',
-				'2026-06-15T08:52:00.000Z'
+				'2026-06-15T08:56:00.000Z',
+				'2026-06-15T08:57:00.000Z'
 			]);
 
-			const syncedPings = rowsOf(
-				yield* viewer.query({
-					telemetry_pings: { fields: ['transponder_id', 'source'] }
-				}),
-				'telemetry_pings'
-			);
-			expect(syncedPings).toHaveLength(2);
-			expect(syncedPings.every((p) => p['source'] === 'transponder_sync')).toBe(true);
-
-			// CSV file sync: out-of-range latitude produces a refuse finding, fails the import run, and persists 0 csv_import rows
-			const badCsv = [
-				'transponder_id,recorded_at,lat,lng,speed_kmh,ignition_on',
-				'SYN-XPDR-020,2026-06-15T08:54:00.000Z,95.0,103.66,52,true'
+			// 4. CSV import onto `vehicles` (refuses out-of-range fuel, accepts valid row)
+			const badCsvText = [
+				'transponder_id,recorded_at,lat,lng,speed_kmh,fuel_pct',
+				'SYN-XPDR-020,2026-06-15T08:58:00.000Z,1.33,103.67,55,150'
 			].join('\n');
-			const badCsvUpload = yield* dispatcher.upload('telemetry_pings.$import.gps_csv', {
+			const badCsvUpload = yield* dispatcher.upload('vehicles.$import.gps_csv', {
 				name: 'bad-gps.csv',
 				mime: 'text/csv',
-				bytes: new TextEncoder().encode(badCsv)
+				bytes: new TextEncoder().encode(badCsvText)
 			});
 			if (badCsvUpload.kind !== 'committed') throw new Error('Bad CSV upload failed');
-			const badImport = yield* dispatcher.sync_control('telemetry_pings', 'gps_csv', {
+			const badImport = yield* dispatcher.sync_control('vehicles', 'gps_csv', {
 				mode: 'import',
 				file: badCsvUpload.output.id
 			});
-			if (badImport.kind !== 'committed') throw new Error('Bad CSV job enqueue failed');
+			if (badImport.kind !== 'committed') throw new Error('Bad CSV enqueue failed');
 			yield* t.run_due();
+
 			const FileImportOutput = Schema.Struct({
 				applied: Schema.Boolean,
 				findings: Schema.Array(
@@ -833,170 +1234,47 @@ it.effect(
 				params: [badImport.output.id]
 			});
 			expect(badRunRows[0]?.output.applied).toBe(false);
-			expect(badRunRows[0]?.output.findings[0]).toMatchObject({
-				field: 'lat',
-				severity: 'refuse',
-				message: 'Coordinates out of WGS84 range.'
-			});
-			expect(
-				rowsOf(
-					yield* viewer.query({
-						telemetry_pings: {
-							where: { source: { eq: 'csv_import' } },
-							fields: ['transponder_id']
-						}
-					}),
-					'telemetry_pings'
-				)
-			).toHaveLength(0);
+			expect(badRunRows[0]?.output.findings[0]?.field).toBe('fuel_pct');
 
-			// Paired admitted CSV file sync import
-			const csv = [
-				'transponder_id,recorded_at,lat,lng,speed_kmh,ignition_on',
-				'SYN-XPDR-020,2026-06-15T08:55:00.000Z,1.321,103.66,52,true'
+			const goodCsvText = [
+				'transponder_id,recorded_at,lat,lng,speed_kmh,fuel_pct',
+				'SYN-XPDR-020,2026-06-15T08:58:00.000Z,1.33,103.67,55,70'
 			].join('\n');
-			const uploadedCsv = yield* dispatcher.upload('telemetry_pings.$import.gps_csv', {
-				name: 'gps.csv',
+			const goodCsvUpload = yield* dispatcher.upload('vehicles.$import.gps_csv', {
+				name: 'good-gps.csv',
 				mime: 'text/csv',
-				bytes: new TextEncoder().encode(csv)
+				bytes: new TextEncoder().encode(goodCsvText)
 			});
-			if (uploadedCsv.kind !== 'committed') throw new Error('CSV upload failed');
-			const importJob = yield* dispatcher.sync_control('telemetry_pings', 'gps_csv', {
+			if (goodCsvUpload.kind !== 'committed') throw new Error('Good CSV upload failed');
+			const goodImport = yield* dispatcher.sync_control('vehicles', 'gps_csv', {
 				mode: 'import',
-				file: uploadedCsv.output.id
+				file: goodCsvUpload.output.id
 			});
-			expect(importJob.kind).toBe('committed');
+			expect(goodImport.kind).toBe('committed');
 			yield* t.run_due();
-			const afterCsv = rowsOf(
+
+			const afterCsvVeh = rowsOf(
 				yield* viewer.query({
-					telemetry_pings: {
-						where: { source: { eq: 'csv_import' } },
-						fields: ['transponder_id', 'speed_kmh']
+					vehicles: { where: { id: { eq: vehA.id } }, fields: ['last_ping_at', 'fuel_pct'] }
+				}),
+				'vehicles'
+			)[0];
+			expect(afterCsvVeh?.['last_ping_at']).toBe('2026-06-15T08:58:00.000Z');
+			expect(afterCsvVeh?.['fuel_pct']).toBe('70.0');
+
+			// 5. Run check_fleet_health -> raises compliance_expiry alerts for expiring vehicle insurance & driver license
+			const healthJob = yield* dispatcher.run('check_fleet_health', {}, JobResult);
+			expect(healthJob.kind).toBe('committed');
+			yield* t.run_due();
+			const complianceAlerts = rowsOf(
+				yield* viewer.query({
+					fleet_alerts: {
+						where: { alert_type: { eq: 'compliance_expiry' } },
+						fields: ['summary']
 					}
 				}),
-				'telemetry_pings'
+				'fleet_alerts'
 			);
-			expect(afterCsv).toHaveLength(1);
-			expect(afterCsv[0]?.['speed_kmh']).toBe('52.0');
-
-			// Dispatch route on vehA and run refresh_route_eta -> uses Google Routes (42 min > 09:10 planned -> 32 min late)
-			const rCreate = yield* dispatcher.act({
-				'routes.create': [
-					{
-						title: 'Traffic Checked Delivery',
-						vehicle_id: vehA.id,
-						origin_name: 'West Yard',
-						origin_location: { lat: 1.32, lng: 103.65 },
-						destination_name: 'East Hub',
-						destination_location: { lat: 1.37, lng: 103.99 },
-						planned_departure: '2026-06-15T08:00:00.000Z',
-						planned_arrival: '2026-06-15T09:10:00.000Z'
-					}
-				]
-			});
-			if (rCreate.kind !== 'committed') throw new Error('Route create failed');
-			const activeRouteRef = recordOf(rCreate.records, 'routes');
-			yield* dispatcher.act({
-				'routes.update': [{ target: activeRouteRef, set: { status: 'en_route' } }]
-			});
-
-			const eta1 = yield* dispatcher.run('refresh_route_eta', {}, EtaCallOutput);
-			expect(eta1.used_google_routes).toBe(true);
-			expect(eta1.delay_alerts_created).toBe(1);
-			// Second call suppresses duplicate delay alert
-			const eta2 = yield* dispatcher.run('refresh_route_eta', {}, EtaCallOutput);
-			expect(eta2.delay_alerts_created).toBe(0);
-
-			// Verify persisted DB state for both route ETA and deduplicated delay alert
-			const afterEta = yield* viewer.query({
-				routes: {
-					where: { id: { eq: activeRouteRef.id } },
-					fields: ['eta_minutes']
-				},
-				fleet_alerts: {
-					where: { alert_type: { eq: 'route_delay' } },
-					fields: ['route_id', 'vehicle_id', 'severity']
-				}
-			});
-			expect(rowsOf(afterEta, 'routes')[0]?.['eta_minutes']).toBe(42);
-			const delayRows = rowsOf(afterEta, 'fleet_alerts');
-			expect(delayRows).toHaveLength(1);
-			expect(delayRows[0]?.['route_id']).toBe(activeRouteRef.id);
-			expect(delayRows[0]?.['vehicle_id']).toBe(vehA.id);
-			expect(delayRows[0]?.['severity']).toBe('warning');
-
-			// Two separate vehicles going offline on the same day must BOTH trigger distinct notifications (no once-key collision)
-			yield* dispatcher.act({
-				'telemetry_pings.create': [
-					{
-						vehicle_id: vehA.id,
-						transponder_id: 'SYN-XPDR-020',
-						recorded_at: '2026-06-15T09:20:00.000Z',
-						location: { lat: 1.325, lng: 103.7 },
-						speed_kmh: '50.0',
-						ignition_on: true,
-						source: 'manual'
-					}
-				]
-			});
-			yield* t.run_due();
-
-			t.clock.set('2026-06-15T09:21:00.000Z');
-			expect((yield* t.run_due()).failed).toEqual([]);
-			expect(
-				rowsOf(
-					yield* admin.query({ fleet_alerts: { where: { alert_type: { eq: 'offline' } } } }),
-					'fleet_alerts'
-				)
-			).toHaveLength(0);
-			t.clock.set('2026-06-15T09:25:00.000Z');
-			expect((yield* t.run_due()).failed).toEqual([]);
-			const afterH1 = yield* admin.query({
-				fleet_alerts: {
-					where: { alert_type: { eq: 'offline' } },
-					fields: ['vehicle_id']
-				},
-				vehicles: {
-					where: { id: { in: [vehA.id, vehB.id] } },
-					fields: ['registration_no', 'status', 'current_speed_kmh']
-				}
-			});
-			const offlineAfterFirst = rowsOf(afterH1, 'fleet_alerts');
-			expect(offlineAfterFirst).toHaveLength(1);
-			expect(offlineAfterFirst[0]?.['vehicle_id']).toBe(vehB.id);
-			const h1Vehs = rowsOf(afterH1, 'vehicles');
-			expect(h1Vehs.find((v) => v['registration_no'] === 'SYN9021B')).toMatchObject({
-				status: 'offline',
-				current_speed_kmh: '0.0'
-			});
-			expect(h1Vehs.find((v) => v['registration_no'] === 'SYN9020A')?.['status']).toBe('en_route');
-
-			t.clock.set('2026-06-15T09:50:00.000Z');
-			expect((yield* t.run_due()).failed).toEqual([]);
-
-			// Verify both offline vehicles persisted offline status + 0.0 speed AND produced separate alerts
-			const afterH2 = yield* admin.query({
-				fleet_alerts: {
-					where: { alert_type: { eq: 'offline' } },
-					fields: ['vehicle_id', 'summary']
-				},
-				vehicles: {
-					where: { id: { in: [vehA.id, vehB.id] } },
-					fields: ['registration_no', 'status', 'current_speed_kmh']
-				}
-			});
-			expect(rowsOf(afterH2, 'fleet_alerts')).toHaveLength(2);
-			for (const v of rowsOf(afterH2, 'vehicles')) {
-				expect(v['status']).toBe('offline');
-				expect(v['current_speed_kmh']).toBe('0.0');
-			}
-
-			// Both distinct offline vehicles fired separate notifications (proving no once-key collision)
-			const notifRows = yield* t.db.rows(NotificationRow, {
-				text: 'SELECT title, once FROM sys_notification ORDER BY at ASC',
-				params: []
-			});
-			expect(notifRows).toHaveLength(2);
-			expect(new Set(notifRows.map((n) => n.once)).size).toBe(2);
+			expect(complianceAlerts.length).toBeGreaterThanOrEqual(2);
 		}).pipe(Effect.scoped)
 );

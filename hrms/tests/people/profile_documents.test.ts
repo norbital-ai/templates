@@ -3,7 +3,7 @@
 // to read, so a write that names one is refused before any policy check runs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import {
@@ -54,6 +54,97 @@ describe("a profile's documents", () => {
 			const [stored] = (yield* storedQuery(t, { employee_profile: { limit: 1 } })).employee_profile
 				.rows;
 			assert.equal(stored?.documents?.length, 1);
+			// employee updates own personal particulars (contact, DOB, bank, documents) directly
+			yield* me.act({
+				'employee_profile.update': [
+					{
+						target: yield* profile(t),
+						set: {
+							name: 'Worker Updated',
+							email: 'worker.updated@example.test',
+							phone: '+60123456789',
+							address: '123 Jalan Ampang, Kuala Lumpur',
+							date_of_birth: '1991-04-15',
+							identity_number: '910415-14-5678',
+							gender: 'MALE',
+							birth_city: 'Kuala Lumpur',
+							bank: {
+								bank_name: 'Maybank',
+								bank_code: 'MBBEMYKL',
+								bank_account_name: 'Worker Updated',
+								bank_account_number: '112233445566'
+							}
+						}
+					}
+				]
+			});
+			const [updated] = (yield* storedQuery(t, { employee_profile: { limit: 1 } })).employee_profile
+				.rows;
+			assert.equal(updated?.name, 'Worker Updated');
+			assert.equal(updated?.email, 'worker.updated@example.test');
+			assert.equal(updated?.phone, '+60123456789');
+			assert.equal(updated?.address, '123 Jalan Ampang, Kuala Lumpur');
+			assert.equal(updated?.identity_number, '910415-14-5678');
+
+			// HR-only profile fields and contract records stay refused for employees
+			assert.match(
+				String(
+					yield* Effect.flip(
+						profile(t).pipe(
+							Effect.andThen((target) =>
+								me.act({ 'employee_profile.update': [{ target, set: { dock_undertime: true } }] })
+							)
+						)
+					)
+				),
+				/not allowed|cannot|denied|refused|field/i
+			);
+			const [stint] = (yield* storedQuery(t, { employment: { limit: 1 } })).employment.rows;
+			assert.ok(stint !== undefined);
+			assert.match(
+				String(
+					yield* Effect.flip(
+						me.act({
+							'employment.update': [
+								{
+									target: { id: stint.id, revision: stint.revision },
+									set: { employee_number: 'HACKED' }
+								}
+							]
+						})
+					)
+				),
+				/not allowed|cannot|denied|refused|grant/i
+			);
+			const [terms] = (yield* storedQuery(t, { contract_terms: { limit: 1 } })).contract_terms.rows;
+			assert.ok(terms !== undefined);
+			assert.match(
+				String(
+					yield* Effect.flip(
+						me.act({
+							'contract_terms.update': [
+								{
+									target: { id: terms.id, revision: terms.revision },
+									set: { rate: { amount: 99999, unit: 'MONTHLY' } }
+								}
+							]
+						})
+					)
+				),
+				/not allowed|cannot|denied|refused|grant/i
+			);
+			// HR controller can edit contract terms
+			const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(99) }));
+			const hrEdit = yield* hr.act({
+				'contract_terms.update': [
+					{
+						target: { id: terms.id, revision: terms.revision },
+						set: { rate: { amount: 8500, unit: 'MONTHLY' } }
+					}
+				]
+			});
+			assert.equal(hrEdit.kind, 'committed');
+
 			assert.match(
 				String(
 					yield* Effect.flip(
@@ -68,7 +159,7 @@ describe("a profile's documents", () => {
 			);
 			const device = yield* t.as(t.member(['kiosk']));
 			const kiosk = yield* query(t, device, { employee_profile: { output: 'kiosk', limit: 1 } });
-			assert.equal(kiosk.employee_profile.rows[0]?.name, 'Worker');
+			assert.equal(kiosk.employee_profile.rows[0]?.name, 'Worker Updated');
 			assert.ok(!('documents' in (kiosk.employee_profile.rows[0] ?? {})));
 			// the kiosk enrols a face and nothing else: it cannot suspend one, and the enrolment itself passes
 			const enrol = (face_enrollment_status: 'APPROVED' | 'SUSPENDED') =>
@@ -80,6 +171,66 @@ describe("a profile's documents", () => {
 			assert.equal((yield* refusal(enrol('SUSPENDED'))).key, 'errors.kiosk_face_enrollment_undo');
 			assert.equal((yield* enrol('APPROVED')).kind, 'committed');
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+});
+
+describe('annual personal particulars notice', () => {
+	const ANNUAL_NOW = '2026-01-01T09:00:00.000Z';
+	const teamSeed = {
+		...seed,
+		sys_user: [
+			...(seed.sys_user ?? []),
+			{ id: uuid(60), name: 'Active Two', email: 'active2@example.test', kind: 'staff' },
+			{ id: uuid(61), name: 'Former', email: 'former@example.test', kind: 'staff' }
+		],
+		employee_profile: [
+			...(seed.employee_profile ?? []),
+			{ id: uuid(62), user_id: uuid(60), name: 'Active Two' },
+			{ id: uuid(63), user_id: uuid(61), name: 'Former' },
+			{ id: uuid(64), name: 'Unlinked' }
+		],
+		employment: [
+			...(seed.employment ?? []),
+			...(seed.employment ?? []).map((row) => ({
+				...row,
+				id: uuid(65),
+				employee_id: uuid(62),
+				employee_number: 'W-ACT'
+			})),
+			...(seed.employment ?? []).map((row) => ({
+				...row,
+				id: uuid(66),
+				employee_id: uuid(63),
+				employee_number: 'W-EX',
+				effective_range: { from: '2024-01-01', to: '2025-12-31' }
+			}))
+		]
+	};
+
+	it.live(
+		'notifies every active linked user once per year and skips exited or unlinked profiles',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(98) }));
+				yield* hr.run('annual_particulars_notice', {}, JobResult);
+				yield* t.run_due();
+				// second run in the same year deduplicates via `once`
+				yield* hr.run('annual_particulars_notice', {}, JobResult);
+				yield* t.run_due();
+				const [got] = yield* t.db.read([
+					{
+						text: "SELECT member, title FROM sys_notification WHERE title LIKE 'Annual personal particulars review%' ORDER BY member",
+						params: []
+					}
+				]);
+				const rows = (got?.rows ?? []).map((row) => ({
+					member: String(row['member']),
+					title: String(row['title'])
+				}));
+				assert.deepEqual(rows.map((r) => r.member).toSorted(), [uuid(3), uuid(60)].toSorted());
+				assert.ok(rows.every((r) => r.title === 'Annual personal particulars review (2026)'));
+			}).pipe(Effect.provide(workspace({ seed: teamSeed, now: ANNUAL_NOW })))
 	);
 });
 

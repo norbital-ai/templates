@@ -185,8 +185,14 @@ so its projection shows the shortfall. Unknown cost,
 commitments and source position remain null. Unknown product prices, tax and units are not
 invented; order entry requires the missing commercial values before confirming.
 
-Owned orders are anchored by the `SEOrder.FUUID` derived from the order and its `source_order_key`. Archive
-families are verified within the account set and branch; bill number alone is never ownership.
+Owned orders are anchored by the `SEOrder.FUUID` (or `POOrder.FTplOrderID` / `POOrder.FUUID`) derived from the
+order and its `source_order_key`. Archive families are verified within the account set and branch; bill number
+alone is never ownership. Header windows always filter `FChangeMark=0` (on versioned `SEOrder`) and non-empty
+correlation UUIDs in SQL, and on cold start (`from = 0x0`) filter open orders (`FCancellation=0 AND FClosed=0 AND FStatus<>3`)
+while fetching any already-owned local anchors by UUID. `order_lines` uses a joinless UUID window (`headerUuidWindow`)
+incrementally, and both `order_lines` and document-graph feeds (`transactions`, `source_payments`, linked `source_sales_lines`)
+skip historical `[0x0, upper)` window scans on cold start (`skipInitialScan`), seeding their bookmark at
+`MIN_ACTIVE_ROWVERSION()` and reading only owned local orders.
 Lines are fetched by captured `FInterID`, and complete owned-order reads also observe
 changes that do not bump the header. Delivery and invoice lineage follows the physical source
 order/entry references. Missing source orders or archives raise attention while local proofs
@@ -248,11 +254,18 @@ remaining balance, and the count, date sum and amount of their dated settlements
 Then:
 
 - open items whose own row, invoice (`ICSale.FOperDate`), customer (`t_Organization.FModifyTime`) or a
-  delivery the invoice bills (`ICStockBill.FOperDate`) moved since the bookmark are read by id and merged;
+  delivery the invoice bills (`ICStockBill.FOperDate`) moved since the bookmark are read by id and merged
+  (when the ceiling equals the saved bookmark, the `moved` query is skipped outright);
   one that no longer counts (paid before 2025, deleted) leaves the report;
 - a bucket whose sums still disagree with the merged entries is read again whole: this catches what moves
   no rowversion, such as an edited due plan, a settlement's date or an open item deleted outright;
 - when nothing moved and every bucket agrees, the run reads and writes nothing.
+
+Purchase Listing (`source_purchase_orders`) follows the same principle at monthly grain: a single checkpoint
+returns a global digest alongside per-period (`YYYY-MM`), masters, and expenses digests. When the global digest
+matches, the run exits after that one request; when only PO/receipt/invoice/payment rows in specific months moved
+(and masters/expenses digests are unchanged), only the dirty `YYYY-MM` period(s) are queried from `POOrderEntry`
+and invoice-number projections, then verified against a second checkpoint before publishing only changed periods.
 
 More than 5,000 moved items in one hour read the ledger whole instead. An undated settlement, an
 unclassified balance or a failed account pin retains the previous snapshot. The atomic publish limit is

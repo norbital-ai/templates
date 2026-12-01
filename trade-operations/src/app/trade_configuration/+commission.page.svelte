@@ -48,7 +48,16 @@
 	<Table
 		{ctx}
 		of="commission_rules"
-		columns={['effective_on', 'currency', 'basis_unit', 'fixed_rate', 'spread_pct', 'active']}
+		columns={[
+			'effective_on',
+			'currency',
+			'basis_unit',
+			'fixed_rate',
+			'spread_pct',
+			'eligibility_expression',
+			'amount_expression',
+			'active'
+		]}
 		toolbar={{
 			title: false,
 			description: ctx.t('component.commission_rules_hint'),

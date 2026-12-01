@@ -28,14 +28,14 @@ at the read mirrors and the two-way order sync (SO and PO).
 
 ## 2. Application surfaces
 
-| App                    | Page(s)                        | Owns                                                                                                                                                                              |
-| ---------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operations → Dashboard | Dashboard                      | What needs attention: drafts to sync, order approvals, Kingdee sync failures and pending audits, overdue receivables and credit exceptions; each figure opens its table or report |
-| Operations → Orders    | Sales orders; Purchase orders  | Draft, sync to Kingdee, change, approve exceptions, print, archive and read one agreement                                                                                         |
-| Operations → Partners  | Customers and suppliers        | Parties, contacts, credit evidence, orders and agreement fulfilment                                                                                                               |
-| Operations → Warehouse | Products; Stock; Warehouses    | Product master, lots with their sellable quantities, warehouse regions                                                                                                            |
-| Operations → Analysis  | Reports                        | Sales chain and margin, purchase listing, AR and AP aging, commission board and statements, credit exceptions and credit releases                                                 |
-| Trade configuration    | Documents, Pricing, Commission | Each document case's layout per language; dated price book with floor rule, floor list, and SalesBridge `.xlsx` matrix import/export; CEL commission rules with freight treatment |
+| App                    | Page(s)                        | Owns                                                                                                                                                                                     |
+| ---------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operations → Dashboard | Dashboard                      | What needs attention: drafts to sync, order approvals, Kingdee sync failures and pending audits, overdue receivables and credit exceptions; each figure opens its table or report        |
+| Operations → Orders    | Sales orders; Purchase orders  | Draft, sync to Kingdee, change, approve exceptions, print, archive and read one agreement                                                                                                |
+| Operations → Partners  | Partners; Credit release       | Parties, contacts, credit evidence, orders, agreement fulfilment, and dual-approved credit releases for blocked deliveries                                                               |
+| Operations → Warehouse | Products; Stock; Warehouses    | Product master, lots with their sellable quantities, warehouse regions                                                                                                                   |
+| Operations → Analysis  | Reports                        | Sales chain and margin, purchase listing, AR and AP aging, commission board and statements                                                                                               |
+| Trade configuration    | Documents, Pricing, Commission | Each document case's layout per language; single unnested monthly price book board with floor rule and SalesBridge `.xlsx` matrix import/export; code-first CEL commission rules catalog |
 
 The navigation is one shell; apps are capability-scoped. `operations` is the commercial application family;
 `trade_configuration` is separate and grants no commercial records.
@@ -49,8 +49,8 @@ creation (`sales` or `purchasing`). `order_lines` are owned contract lines.
 
 The order and its lines hold the terms: header terms on `orders`, contract SKU, quantity, price, tax and floor
 on `order_lines`. There are no contract versions; native record history is the
-audit trail of every change. Syncing to Kingdee (`status: confirmed`) stamps the commission rule in force on the
-order date (`commission`), the freight treatment (`freight_treatment`) and, for an order written to Kingdee, the
+audit trail of every change. Linking to Kingdee (`status: confirmed`, displayed as **Linked**) stamps the commission rule in force on the
+signing date (`ordered_on` → `commission`), the freight treatment (`freight_treatment`) and, for an order written to Kingdee, the
 account set and branch (`write_target`); the order also keeps the SO or PO as last read (`kingdee`). A stamp is a
 record of the basis, not a lock.
 
@@ -66,7 +66,7 @@ the lines print on the documents and are not sent to Kingdee.
 ### Lifecycle
 
 ```text
-draft --(Sync to Kingdee, once)--> confirmed --(saved change: follows to Kingdee)--> confirmed
+draft --(Link to Kingdee, once)--> confirmed (Linked) --(saved change: follows to Kingdee)--> confirmed
   ^                                   |
   +-----------------------------------+ archive (reversible)
 ```
@@ -143,32 +143,30 @@ product · group_code · currency · effective_on
 ```
 
 - A row is the single floor for that exact day, SKU and warehouse region (same-day revisions live in native record history). Blank days have no typed price.
-- Orders use the newest row on or before the order date in the order's currency and warehouse region. Compatible mass units (`kg` / `吨`) convert automatically via `unitRatio`. `floorFor` in
+- Orders anchor on their **Signing date** (`ordered_on`) and reference the newest `pricing_floors` row on or before that date in the order's currency and warehouse region. Compatible mass units (`kg` / `吨`) convert automatically via `unitRatio`. `floorFor` in
   `src/lib/commercial.ts` is the one lookup.
-- **Monthly price book** shows one row per product and one column per day, with inline cell editing and SalesBridge-format `.xlsx` matrix download/upload (`每日基准价格汇总`). The
-  dated **Floor list** keeps tabular import/export and history.
+- Pricing floors are never frozen onto orders: `ordered_on` stays the reference anchor into the dated price book, and generated monthly `commission_statements` are what are sealed (immutable once acknowledged; later adjustments surface as a `changed` delta for a new statement revision, matching HRMS).
+- **Monthly price book** is the single unnested view under **Trade configuration → Pricing**: one row per product and one column per day, with inline cell creation/editing, `+ New` floor entry, and SalesBridge-format `.xlsx` matrix download/upload (`每日基准价格汇总`). Individual product floor history charts remain on the **Products** record drawer.
 - `commercial_settings.floor_rule` decides what happens to a sales line below its floor, or with none: `warn`
   (a hint; the default), `approve` (a sales rep's write waits for a Commercial Manager) or `refuse` (refused at
-  write; sync also refuses a line below the floor in force then).
+  write; linking also refuses a line below the floor in force then).
 - Both the inline order lines grid and the line editor/viewer evaluate each sales line live against the
-  pricing floor for the order date (`evaluateSalesLineFloor` in `src/lib/commercial.ts`), displaying explicit
-  green (**Meets floor**) or red (**Below floor** / **No floor**, with red input outline) indicators alongside
-  the effective minimum price, floor date, and rule action.
+  pricing floor for the signing date (`evaluateSalesLineFloor` in `src/lib/commercial.ts`), displaying directional
+  delta indicators (green up-chevron when at/above floor, red down-chevron when below floor) alongside
+  the effective minimum price and floor date, plus per-line delivery fulfillment (`delivered / agreed` from issued Kingdee deliveries).
 - The floor is a commercial warning/gate; cost-based margin warnings are separate.
 
 ### Commission
 
-`commission_rules` are versioned CEL expressions, not code branches. A rule declares eligibility, the amount
-expression and named parameters. At sync the order stamps the rule in force on its order date: its expressions,
-engine version, currency, basis unit, fixed rate and spread.
+`commission_rules` are versioned CEL code expressions, presented in a catalog-style table (`+commission.page.svelte`) with syntax-highlighted CEL columns and a two-section drawer with open-by-default CEL code editors (`eligibility_expression`, `amount_expression`, `parameters`). At link time the order stamps the rule in force on its signing date: its expressions,
+engine version, currency, basis unit, fixed rate and spread. Commission resolves each line's floor from `pricing_floors` by the order's signing date (`ordered_on`), and acknowledged `commission_statements` seal the generated payouts.
 
 `commission_statements` is the one monthly salesperson review and approval workflow. There is no parallel
 per-order acknowledgment table. The commission board and statement retain their calculation basis.
 
 ### Where this differs from SalesBridge, on purpose
 
-- **Commission accrues on what shipped and was invoiced**, in the delivery month. SalesBridge accrued on the
-  ordered quantity in the order month; an order that never ships earns nothing here.
+- **Commission accrues on full payment settlement**, in the month the invoice reaches 100% collection (`source_payments.settled_on`), while its calculation anchors on the order's **Signing date** (`ordered_on`) against the live `pricing_floors` catalog. Partial receipts earn nothing until full settlement; SalesBridge accrued on the ordered quantity in the order month.
 - **Below-floor is a setting.** The floor rule chooses a hint, a Commercial Manager's approval or a refusal.
 - **A quantity band is its own dated row.** The newest row on or before the order date that the quantity meets
   is the floor: retyping the base price on a later day replaces the bands of the earlier day.

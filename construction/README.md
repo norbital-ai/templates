@@ -4,7 +4,7 @@
 
 Construction Operations is a project workspace for main contractors and subcontractors. Each project keeps its site updates, 3D model, programme, contracts and cashflow in one place, and most of it is filled in for you from the messages, models and documents your team already sends.
 
-[![Watch the Construction Operations demo](https://img.youtube.com/vi/N6y_JBybb6c/maxresdefault.jpg)](https://www.youtube.com/watch?v=N6y_JBybb6c)
+[![Watch the Construction Operations demo](https://img.youtube.com/vi/h6kofYYxh9A/maxresdefault.jpg)](https://www.youtube.com/watch?v=h6kofYYxh9A)
 
 ## What it does
 

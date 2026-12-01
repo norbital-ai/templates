@@ -1,17 +1,17 @@
 import { integration } from '@norbital-ai/fuselage';
 
 /**
- * GPS transponder telematics gateway (HMAC-SHA256 webhook wake + HTTP polling).
- * Verified webhook deliveries immediately trigger `telemetry_pings.syncs.transponder`, while
- * periodic polling catches any missed fixes automatically.
+ * Traccar-compatible & generic GPS transponder telematics gateway.
+ * Verified HMAC-SHA256 webhooks immediately wake `vehicles.sync.transponder`, while
+ * periodic HTTP polling catches any missed fixes automatically with zero raw ping storage.
  */
 export default integration('gps_transponder', {
 	description:
-		'GPS transponder telematics gateway receiving real-time location, speed, heading, ignition, odometer, and fuel pings via signed webhooks and scheduled HTTP polling.',
+		'Traccar-compatible GPS transponder gateway receiving live location, speed, heading, ignition, odometer, and fuel fixes via signed webhooks and scheduled HTTP polling.',
 	driver: 'http',
 	configuration: {
 		base_url: { kind: 'text', default: 'https://telematics.example.com' },
-		poll_path: { kind: 'text', default: '/api/v1/positions' }
+		poll_path: { kind: 'text', default: '/api/positions' }
 	},
 	credential: {
 		api_key: { kind: 'text' },
@@ -32,7 +32,7 @@ export default integration('gps_transponder', {
 	test: function* (ctx) {
 		yield* ctx.request({
 			method: 'GET',
-			path: ctx.configuration.poll_path || '/api/v1/positions',
+			path: ctx.configuration.poll_path || '/api/positions',
 			output: { kind: 'json' }
 		});
 	}

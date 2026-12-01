@@ -1,11 +1,18 @@
 # Fleet Management Workspace (`norbital-fleet-management`)
 
-- **Apps**: `operations` (`live`, `vehicles`, `routes`, `alerts`), `configuration` (`geofences`, `drivers`). Integrations (`gps_transponder`, `google_routes`) live in Settings → Integrations → Connections.
-- **Models**: `vehicles`, `telemetry_pings` (`owned: true` under `vehicles`, append-only, `transponder` & `gps_csv` syncs), `routes`, `fleet_alerts`, `geofences`, `drivers`.
-- **Custom fields**: `route_waypoints`.
-- **Integrations**: `gps_transponder` (HMAC-SHA256 webhook wake + HTTP polling), `google_routes` (optional traffic ETA).
-- **Automations**: `refresh_route_eta` (`mode: 'call'`), `check_fleet_health`.
-- **Seeded teams (`sys_team` rows) & policies**: `fleet_administrators`, `fleet_dispatchers`, `fleet_viewers` across `fleet_read`, `fleet_operations`, `fleet_configuration`, `fleet_automation`.
+- **Apps**: `operations` (`live`, `vehicles`, `routes`, `deliveries`, `logs`, `alerts`), `configuration` (`geofences`, `drivers`), `tracking` (public `/track` portal, `audience: { public: ['fleet_tracking'] }`). Workspace integrations (`gps_transponder`, `google_routes`, `whatsapp`, `email`) live in Settings → Integrations → Connections.
+- **Models (7 total — no raw `telemetry_pings` table)**:
+  - `vehicles` (live GPS snapshot, `active_geofences`, `idle_since`, compliance & service dates; `transponder` Traccar sync & `gps_csv` file sync via `import_key` on `transponder_id`)
+  - `vehicles/vehicle_logs` (polymorphic `inspection` | `maintenance` | `fuel` | `incident` with unified `cost` TCO and `vehicle_log_details`)
+  - `routes` (dispatched routes & `unscheduled_trip` with compliance guardrails, compressed `route_track`, odometer deltas)
+  - `routes/deliveries` (multi-stop delivery orders, optional `route_id`, customer `tracking_token`, GPS/hash-verified POD, A4 PDF receipt)
+  - `fleet_alerts` (deduplicated alerts with `ended_at` & `occurrence_count`)
+  - `geofences` (circle & polygon boundaries, speed limits, `max_idle_minutes`)
+  - `drivers` (profiles, license classes/expiries, live derived safety/efficiency scorecard)
+- **Custom fields**: `route_waypoints`, `geofence_boundary`, `route_track`, `vehicle_log_details`.
+- **Integrations**: `gps_transponder` (Traccar-compatible HTTP polling + HMAC-SHA256 `webhook.handle`), `google_routes` (optional traffic ETA), built-in `whatsapp` & `email` channel connections.
+- **Automations**: `refresh_route_eta` (`mode: 'call'`), `check_fleet_health` (`cron: '0 7 * * *'`, `rest: '24h'`, dynamic heartbeat scheduling), `process_fleet_message` (`on: sys_message`).
+- **Policies**: `fleet_read`, `fleet_operations`, `fleet_configuration`, `fleet_automation`, `fleet_tracking` (public narrow `tracking` output).
 
 ## Gates
 

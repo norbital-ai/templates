@@ -120,7 +120,7 @@ export default messages({
 	'component.pricing_history_empty': 'No price history yet',
 	'component.price_book': 'Monthly price book',
 	'component.price_book_help':
-		"Each cell is the minimum price entered for that day; an order uses the latest one in effect on its order date. Below the floor sets what happens to a sales line under its minimum or without one: a warning, a commercial manager's approval, or a refusal.",
+		"Each cell is the minimum price entered for that day; an order references the latest price effective on its signing date. Below the floor sets what happens to a sales line under its minimum or without one: a warning, a commercial manager's approval, or a refusal.",
 	'component.price_book_empty': 'No prices in this month. Choose another month or add a price.',
 	'component.price_book_loading': 'Loading price book…',
 	'component.price_book_region': 'Region',
@@ -174,7 +174,7 @@ export default messages({
 	'component.kingdee_version': 'Kingdee version',
 	'component.kingdee_status_closed': 'Closed',
 	'models.orders.fields.archived': 'Order status',
-	'component.confirmation_confirmed': 'Kingdee confirmed',
+	'component.confirmation_confirmed': 'Linked',
 	'component.confirmation_error': 'Error',
 	'component.kingdee_waiting': 'Kingdee: awaiting order delivery or confirmation.',
 	'component.readonly': 'Read-only',
@@ -473,7 +473,7 @@ export default messages({
 	'models.orders.fields.status': 'Contract status',
 	'models.orders.fields.active': 'Active',
 	'models.orders.fields.status.draft': 'Draft',
-	'models.orders.fields.ordered_on': 'Ordered on',
+	'models.orders.fields.ordered_on': 'Signing date',
 	'models.orders.fields.currency': 'Currency',
 	'models.orders.fields.tax_inclusive': 'Tax inclusive',
 	'models.orders.fields.valid_from': 'Validity',
@@ -599,21 +599,13 @@ export default messages({
 	'models.commission_rules.fields.amount_expression': 'Commission formula',
 	'models.commission_rules.fields.parameters': 'Formula values',
 	'component.commission_expression_help':
-		'CEL expressions configure eligibility and each item’s commission. Available facts: quantity, net, floor_net, basis_quantity, spread, product, order, rule and params. Decimal arithmetic supports +, -, *, /, comparisons, min, max and decimal("0.05"). Use conditions for tiers and caps; named parameters hold additional rates or thresholds. Missing facts and expression errors stay unresolved. Confirming an SO keeps its rule and parameter values.',
+		'CEL code for eligibility and per-line commission. Facts: quantity, net, floor_net, basis_quantity, spread, product, order, rule, params. Decimal helpers: +, -, *, /, comparisons, min, max, decimal("0.05"). Floors resolve from the price book by signing date; acknowledged monthly statements are sealed.',
 	'errors.commission_expression_invalid':
 		'The commission expression or named parameters are invalid. Review the CEL source and unique decimal parameters.',
 	'reports.commission.expression_error': 'Expression could not be evaluated',
 	'reports.commission.ineligible': 'Excluded: the rule does not apply',
-	'component.commission_preview': 'Test expression',
-	'component.commission_preview_saved':
-		'Tests the saved rule with sample inputs. Save expression changes first. Clear the floor to check how the rule handles missing facts.',
-	'errors.commission_preview_invalid': 'Enter valid decimal sample inputs and an order date.',
 	'component.commission_rules_hint':
-		"Dated commission rates for sales orders synced to Kingdee, shown in Analysis under Commission. The freight treatment decides whether an order's freight is deducted from its net before commission and margin. A synced order keeps the rule in force on its order date and the treatment it was synced with.",
-	'component.commission_expression_reference': 'Expression reference and examples',
-	'component.commission_preview_net': 'Net item amount',
-	'component.commission_preview_product': 'Product code',
-	'component.commission_preview_party': 'Customer code',
+		'Dated commission rules for sales orders linked to Kingdee, evaluated in Analysis under Commission once each invoice is fully paid. Freight treatment decides whether freight is deducted from net before commission and margin. Each order anchors its floor on its signing date; acknowledged monthly statements are sealed.',
 	'section.lines': 'Items',
 	'component.orders': 'Orders',
 	'component.export_xlsx': 'Export XLSX',
@@ -670,9 +662,7 @@ export default messages({
 	'errors.report_range': 'The end date must be on or after the start date.',
 	'component.open_record': 'Open',
 	'section.sync': 'Sync',
-	'section.custom_formula': 'Custom formula',
-	'component.custom_formula_summary':
-		'Optional: when the rule applies and how the amount is worked out',
+	'section.custom_formula': 'Formula',
 	'app.trade_configuration.description':
 		'Document layouts, minimum prices and commission for orders.',
 	'settings.documents.description': 'The layout of each document orders print, in each language.',
@@ -709,7 +699,7 @@ export default messages({
 	'reports.commission.spread': 'Spread over floor',
 	'reports.commission.salespeople': 'Salespeople',
 	'reports.commission.lines': 'Lines',
-	'component.credit_exceptions': 'Credit exceptions',
+	'component.credit_exceptions': 'Credit release',
 	'reports.credit.held': 'Held in Kingdee',
 	'reports.credit.over_limit': 'Over limit',
 	'reports.credit.overdue': 'Overdue',
@@ -795,7 +785,7 @@ export default messages({
 	'errors.kingdee_header':
 		"Kingdee keeps a synced order's customer, currency, date, salesperson and payment terms. Change them in Kingdee; the next sync brings them here.",
 	'errors.line_basis_locked': "An order's direction and a line's product are fixed.",
-	'errors.payment_terms': 'Set payment terms to sync to Kingdee.',
+	'errors.payment_terms': 'Set payment terms to link to Kingdee.',
 	'errors.logistics_handler': 'Choose someone in the Logistics team.',
 	'errors.no_approver':
 		'No team can review this yet. Ask an administrator to give a team the reviewing policy.',
@@ -803,9 +793,11 @@ export default messages({
 	'errors.kingdee_contact': 'The Kingdee contact changes in Kingdee.',
 	'errors.contact_party': "Choose one of the party's contacts.",
 	'errors.lines_pending': "A line is waiting for a commercial manager's approval.",
-	'component.sync_kingdee': 'Sync to Kingdee',
-	'component.sync_save_first': 'Save your changes before syncing.',
+	'component.sync_kingdee': 'Link to Kingdee',
+	'component.sync_save_first': 'Save your changes before linking.',
 	'component.sync_pending_approval': 'Waiting for approval.',
+	'component.order_fulfilled': 'Fulfilled',
+	'component.order_fulfilled_summary': '{progress} fulfilled',
 	'component.ship_within': 'Within {days} days',
 	'component.ship_within_placeholder': 'Within…',
 	'component.floor_none': 'No floor for this product and warehouse region.',
@@ -1082,19 +1074,19 @@ export default messages({
 	'errors.credit_target_customer_only': 'Credit limits can only be set on customers.',
 	'component.kingdee_not_configured': 'Kingdee not set up',
 	'component.kingdee_not_configured_sync':
-		'Set up and verify the Kingdee connection in Settings → Integrations before syncing orders.',
+		'Set up and verify the Kingdee connection in Settings → Integrations before linking orders.',
 	'component.kingdee_not_configured_hint':
 		'No Kingdee connection is configured yet. Ask an administrator to connect Kingdee in Settings → Integrations to sync master data, orders, stock, and reports.',
 	'component.kingdee_not_configured_admin_hint':
 		'No Kingdee connection is configured yet. Connect and verify Kingdee in Settings → Integrations → Connections to enable live sync.',
 	'component.kingdee_off_sync':
-		'Kingdee sync is off. Connect and verify Kingdee in Settings → Integrations before syncing.',
+		'Kingdee sync is off. Connect and verify Kingdee in Settings → Integrations before linking.',
 	'component.kingdee_off_hint':
 		'Kingdee live sync is off. Figures reflect the last synced snapshot; order sync and direct Kingdee credit updates wait until Kingdee is connected and verified in Settings → Integrations.',
 	'component.kingdee_attention_hint':
 		'One or more Kingdee sync feeds need attention. Check Settings → Integrations for details.',
 	'component.kingdee_connection_error_sync':
-		'Kingdee connection needs attention. Resolve the connection error in Settings → Integrations before syncing.',
+		'Kingdee connection needs attention. Resolve the connection error in Settings → Integrations before linking.',
 	'component.kingdee_empty_connect_hint':
 		'Connect and verify Kingdee in Settings → Integrations to sync live records.',
 	'component.credit_limit_kingdee_disconnected':

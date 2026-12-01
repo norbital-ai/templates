@@ -58,6 +58,9 @@ export default model('commission_statements', {
 							complete.facts,
 							complete.statements,
 							complete.users,
+							complete.invoices,
+							complete.payments,
+							{ floors: complete.floors, warehouses: complete.warehouses },
 							period
 						)).find((row) => row.owner === input.owner && row.currency === input.currency);
 						if (!current) return yield* ctx.refuse('errors.commission_nothing');

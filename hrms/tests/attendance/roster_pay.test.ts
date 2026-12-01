@@ -3,7 +3,7 @@
 // holiday changes pay only through the rows that read it. The MY pack is the fixture, never the subject.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import type { Instant } from '@norbital-ai/fuselage';
 import { DateTime, Duration, Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
@@ -455,6 +455,177 @@ describe('a late clock-in', () => {
 			// a clock keyed ten days later, as a roster import would: a correction, not an alert
 			assert.deepEqual(yield* clocked(10, ['08:45'], NOW), []);
 		})
+	);
+
+	const allNotices = (t: Kit) =>
+		t.db
+			.read([
+				{
+					text: 'SELECT member, title FROM sys_notification ORDER BY member, title',
+					params: []
+				}
+			])
+			.pipe(
+				Effect.map(([got]) =>
+					(got?.rows ?? []).map((row) => ({
+						member: String(row['member']),
+						title: String(row['title'])
+					}))
+				)
+			);
+
+	it.live(
+		'with no attendance 10 minutes past shift start today, reminds the employee and flags HR controller once',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(77) }));
+				yield* hr.run('late_notice', {}, JobResult);
+				yield* t.run_due();
+				// re-running does not duplicate notices
+				yield* hr.run('late_notice', {}, JobResult);
+				yield* t.run_due();
+				const got = yield* allNotices(t);
+				assert.equal(got.length, 2);
+				const employeeNotice = got.find((n) => n.member === uuid(3));
+				const hrNotice = got.find((n) => n.member === uuid(77));
+				assert.ok(employeeNotice !== undefined);
+				assert.match(employeeNotice.title, /Attendance reminder: 12 minutes past shift start/);
+				assert.ok(hrNotice !== undefined);
+				assert.match(hrNotice.title, /has not clocked in \(12 minutes late\)/);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: company(10),
+						// 08:12 Asia/Kuala_Lumpur = 00:12 UTC (shift starts 08:00 local)
+						now: at(DAY, '08:12')
+					})
+				)
+			)
+	);
+
+	it.live(
+		'before 10 minutes, when already clocked in, on leave, or on a published holiday, sends no missing-attendance notice',
+		() =>
+			Effect.gen(function* () {
+				const check = (seed: Seed, now: string) =>
+					Effect.gen(function* () {
+						const t = yield* TestWorkspace;
+						const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(77) }));
+						yield* hr.run('late_notice', {}, JobResult);
+						yield* t.run_due();
+						return yield* allNotices(t);
+					}).pipe(Effect.provide(workspace({ seed, now })));
+
+				// 08:09 local: only 9 minutes past shift start
+				assert.deepEqual(yield* check(company(10), at(DAY, '08:09')), []);
+
+				// already clocked in on time (07:58)
+				const baseOnTime = company(10);
+				const onTimeSeed: Seed = {
+					...baseOnTime,
+					roster_entry: (baseOnTime.roster_entry ?? []).map((row) =>
+						row.work_date === DAY
+							? { ...row, actual_worked_intervals: [span(DAY, ['07:58', '16:00'])] }
+							: row
+					)
+				};
+				assert.deepEqual(yield* check(onTimeSeed, at(DAY, '08:15')), []);
+
+				// published public holiday on DAY
+				const holidaySeed: Seed = {
+					...company(10),
+					holiday: [
+						{
+							id: uuid(78),
+							entity_id: uuid(1),
+							date: DAY,
+							name: 'Test Holiday',
+							kind: 'PUBLIC_HOLIDAY',
+							published_at: '2026-01-01T00:00:00.000Z',
+							given_to: 'EVERYONE'
+						}
+					]
+				};
+				assert.deepEqual(yield* check(holidaySeed, at(DAY, '08:15')), []);
+
+				// approved full-day leave on DAY
+				const leaveCheck = Effect.gen(function* () {
+					const t = yield* TestWorkspace;
+					yield* syncAll(t);
+					const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(77) }));
+					yield* hr.act({
+						'leave_catalog_entry.create': [
+							leaveCreate({
+								entity_id: ENTITY,
+								employment_id: EMPLOYMENT,
+								catalog_code: 'ANNUAL_LEAVE',
+								days: wholeDays(DAY)
+							})
+						]
+					});
+					yield* hr.run('late_notice', {}, JobResult);
+					yield* t.run_due();
+					return yield* allNotices(t);
+				}).pipe(Effect.provide(workspace({ seed: company(10), now: at(DAY, '08:15') })));
+				assert.deepEqual(yield* leaveCheck, []);
+			})
+	);
+
+	it.live(
+		'arms an exact reactive ctx.wake deadline at shiftStart + late_notice_minutes without polling and clears to idle',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const queued = () =>
+					t.db
+						.read([
+							{
+								text: `SELECT cause, key, due_at::text AS due_at FROM sys_run WHERE automation = 'late_notice' AND state = 'queued' ORDER BY due_at`,
+								params: []
+							}
+						])
+						.pipe(
+							Effect.map(([got]) =>
+								(got?.rows ?? []).map((r) => ({
+									cause: String(r['cause']),
+									key: r['key'] == null ? null : String(r['key']),
+									due_at: String(r['due_at'])
+								}))
+							)
+						);
+
+				// 07:50 local (shift starts 08:00, threshold 10m -> deadline 08:10:00 local = 00:10:00Z)
+				const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(77) }));
+				yield* hr.run('late_notice', {}, JobResult);
+				yield* t.run_due();
+
+				const armed = yield* queued();
+				assert.equal(armed.length, 1);
+				assert.equal(armed[0]?.cause, 'wake');
+				assert.equal(armed[0]?.key, 'fuselage.wake:late_notice');
+				assert.equal(Date.parse(armed[0]?.due_at ?? ''), Date.parse(at(DAY, '08:10')));
+
+				// 08:09:59 local: 1 second before deadline -> zero notices
+				t.clock.advance('1199s');
+				yield* t.run_due();
+				assert.deepEqual(yield* allNotices(t), []);
+
+				// 08:10:00 local: exact deadline -> wakes automatically, notifies employee & HR, clears to idle
+				t.clock.advance('1s');
+				yield* t.run_due();
+				const got = yield* allNotices(t);
+				assert.equal(got.length, 2);
+				assert.ok(
+					got.some((n) => n.member === uuid(3) && /10 minutes past shift start/.test(n.title))
+				);
+				assert.ok(
+					got.some(
+						(n) => n.member === uuid(77) && /has not clocked in \(10 minutes late\)/.test(n.title)
+					)
+				);
+				assert.deepEqual(yield* queued(), []);
+			}).pipe(Effect.provide(workspace({ seed: company(10), now: at(DAY, '07:50') })))
 	);
 });
 

@@ -6,6 +6,8 @@ Portfolio Manager is a unified investment book and daily research workspace buil
 
 Each morning—or whenever a portfolio owner triggers a fresh run—a built-in research agent revalues listed securities at current market quotes, translates multi-currency balances and unquoted holdings into the portfolio's base currency, measures trading momentum and volume activity, reviews relevant market and position news, and compiles a clean, immutable daily report. Every analytical claim links directly to its source, unverified claims are excluded, and the finished briefing is delivered as a formatted PDF to subscribed stakeholders in the app and over their connected messaging channels.
 
+[![Watch the Portfolio Manager demo](https://img.youtube.com/vi/E7g99wjaX3c/maxresdefault.jpg)](https://www.youtube.com/watch?v=E7g99wjaX3c)
+
 ## Expected Business Impact
 
 - **Eliminate daily spreadsheet reconciliation:** Consolidate equities, funds, bonds, structured products, precious metals, cash accounts, and credit facilities into one multi-currency book that tracks net assets, allocation, currency exposure, and unrealised profit and loss consistently.

@@ -9,7 +9,7 @@ import {
 } from '../src/lib/commission-expressions.js';
 import { commissionRule, commissionSale } from './commission-kit.js';
 import { Trade, committed, confirm, draft, shared } from './kit.js';
-import { commissionOf, previewOf } from './reads.js';
+import { commissionOf } from './reads.js';
 const context = (over: Partial<Parameters<typeof commissionContext>[0]> = {}) =>
 	commissionContext({
 		quantity: '1000',
@@ -96,34 +96,6 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 						]
 					})
 				);
-				const configuration = yield* t.as(t.member(['configuration']));
-				expect(
-					yield* previewOf(configuration, {
-						rule,
-						quantity: '1000',
-						net: '2000',
-						unit: 'kg',
-						ordered_on: '2026-10-10'
-					})
-				).toMatchObject({ currency: 'SGD', amount: decimalText('250.00'), reason: 'resolved' });
-				expect(
-					yield* previewOf(configuration, {
-						rule,
-						quantity: '1000',
-						net: '2000',
-						unit: 'piece',
-						ordered_on: '2026-10-10'
-					})
-				).toMatchObject({ amount: decimalText('0.00'), reason: 'ineligible' });
-				// a preview is computed from the rule the caller already reads: no authority beyond `commission_rules.read`
-				expect(
-					yield* previewOf(yield* t.as(t.member(['sales'])), {
-						rule,
-						quantity: '1000',
-						net: '2000',
-						ordered_on: '2026-10-10'
-					})
-				).toMatchObject({ currency: 'SGD' });
 				yield* confirm(t, own.order);
 				const confirmed = (yield* as.query({
 					orders: { where: { id: { eq: own.order } }, limit: 1 }

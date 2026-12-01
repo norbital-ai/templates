@@ -99,6 +99,257 @@
 				}
 			]
 		},
+		"deliveries": {
+			"audit": true,
+			"check": {
+				"valid_quantities": {
+					"and": [
+						{
+							"ordered_qty": {
+								"gt": 0
+							}
+						},
+						{
+							"or": [
+								{
+									"delivered_qty": {
+										"is_null": true
+									}
+								},
+								{
+									"delivered_qty": {
+										"gte": 0
+									}
+								}
+							]
+						}
+					]
+				}
+			},
+			"fields": {
+				"address": {
+					"kind": "text"
+				},
+				"cargo_summary": {
+					"kind": "text",
+					"optional": true
+				},
+				"consignee_name": {
+					"kind": "text"
+				},
+				"consignee_phone": {
+					"format": "phone",
+					"kind": "text",
+					"optional": true
+				},
+				"delivered_qty": {
+					"kind": "decimal",
+					"optional": true,
+					"scale": 2
+				},
+				"delivery_number": {
+					"kind": "seq",
+					"pattern": "DEL-{yyyy}-{000}"
+				},
+				"do_reference": {
+					"kind": "text",
+					"optional": true
+				},
+				"failure_reason": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"recipient_absent",
+						"wrong_address",
+						"refused_damaged",
+						"refused_wrong_item",
+						"site_closed",
+						"other"
+					]
+				},
+				"location": {
+					"kind": "point"
+				},
+				"notes": {
+					"format": "markdown",
+					"kind": "text",
+					"optional": true
+				},
+				"ordered_qty": {
+					"default": 1,
+					"kind": "decimal",
+					"scale": 2
+				},
+				"pod_captured_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"pod_distance_m": {
+					"kind": "int",
+					"min": 0,
+					"optional": true
+				},
+				"pod_location": {
+					"kind": "point",
+					"optional": true
+				},
+				"pod_photo_sha256": {
+					"kind": "text",
+					"optional": true
+				},
+				"pod_photos": {
+					"accept": [
+						"image/*",
+						"application/pdf"
+					],
+					"kind": "file",
+					"many": true,
+					"max": "5MiB",
+					"optional": true
+				},
+				"pod_signed": {
+					"default": false,
+					"kind": "bool"
+				},
+				"pod_verification_status": {
+					"default": "pending",
+					"kind": "enum",
+					"values": [
+						"pending",
+						"verified",
+						"off_site",
+						"unsigned",
+						"quantity_mismatch",
+						"duplicate_photo"
+					]
+				},
+				"recipient_name": {
+					"kind": "text",
+					"optional": true
+				},
+				"route_id": {
+					"inverse": "deliveries",
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "routes"
+				},
+				"source_message_id": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "sys_message"
+				},
+				"status": {
+					"initial": "pending",
+					"kind": "state",
+					"states": {
+						"arrived": {
+							"to": [
+								"delivered",
+								"partial",
+								"failed"
+							]
+						},
+						"delivered": {
+							"to": []
+						},
+						"en_route": {
+							"to": [
+								"arrived",
+								"delivered",
+								"partial",
+								"failed"
+							]
+						},
+						"failed": {
+							"to": [
+								"pending"
+							]
+						},
+						"partial": {
+							"to": [
+								"delivered"
+							]
+						},
+						"pending": {
+							"to": [
+								"en_route",
+								"arrived",
+								"delivered",
+								"partial",
+								"failed"
+							]
+						}
+					}
+				},
+				"stop_sequence": {
+					"default": 1,
+					"kind": "int",
+					"min": 1
+				},
+				"tracking_token": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"route_id",
+						"stop_sequence"
+					]
+				},
+				{
+					"on": [
+						"status",
+						"pod_verification_status"
+					]
+				},
+				{
+					"on": [
+						"pod_photo_sha256"
+					]
+				}
+			],
+			"locks": {
+				"delivered_pod_locked": {
+					"except": [
+						"notes",
+						"pod_verification_status"
+					],
+					"where": {
+						"status": {
+							"eq": "delivered"
+						}
+					}
+				}
+			},
+			"record_label": "record.delivery_number != null ? record.delivery_number + ' · ' + record.consignee_name : record.consignee_name",
+			"search": {
+				"text": [
+					"delivery_number",
+					"do_reference",
+					"consignee_name",
+					"address",
+					"tracking_token",
+					"recipient_name"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"tracking_token"
+					],
+					"name": "tracking_token_unique",
+					"where": {
+						"tracking_token": {
+							"is_null": false
+						}
+					}
+				}
+			]
+		},
 		"drivers": {
 			"audit": true,
 			"fields": {
@@ -193,9 +444,33 @@
 						"overspeed",
 						"geofence_enter",
 						"geofence_exit",
+						"excessive_idle",
 						"offline",
-						"route_delay"
+						"route_delay",
+						"delivery_exception",
+						"compliance_expiry",
+						"maintenance_due",
+						"fuel_anomaly",
+						"safety_defect"
 					]
+				},
+				"delivery_id": {
+					"inverse": "fleet_alerts",
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "deliveries"
+				},
+				"driver_id": {
+					"inverse": "fleet_alerts",
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "drivers"
+				},
+				"ended_at": {
+					"kind": "instant",
+					"optional": true
 				},
 				"geofence_id": {
 					"inverse": "fleet_alerts",
@@ -217,6 +492,11 @@
 					"kind": "decimal",
 					"optional": true,
 					"scale": 1
+				},
+				"occurrence_count": {
+					"default": 1,
+					"kind": "int",
+					"min": 1
 				},
 				"recorded_at": {
 					"kind": "instant"
@@ -291,6 +571,12 @@
 						"vehicle_id",
 						"status"
 					]
+				},
+				{
+					"on": [
+						"alert_type",
+						"status"
+					]
 				}
 			],
 			"locks": {
@@ -345,11 +631,21 @@
 					"default": false,
 					"kind": "bool"
 				},
+				"boundary": {
+					"kind": "custom",
+					"of": "geofence_boundary",
+					"optional": true
+				},
 				"center": {
 					"kind": "point"
 				},
 				"code": {
 					"kind": "text"
+				},
+				"max_idle_minutes": {
+					"kind": "int",
+					"min": 1,
+					"optional": true
 				},
 				"name": {
 					"kind": "text"
@@ -363,6 +659,14 @@
 					"default": 250,
 					"kind": "int",
 					"min": 25
+				},
+				"shape": {
+					"default": "circle",
+					"kind": "enum",
+					"values": [
+						"circle",
+						"polygon"
+					]
 				},
 				"speed_limit_kmh": {
 					"kind": "decimal",
@@ -423,6 +727,52 @@
 		"routes": {
 			"audit": true,
 			"check": {
+				"valid_actual_distance": {
+					"or": [
+						{
+							"actual_distance_km": {
+								"is_null": true
+							}
+						},
+						{
+							"actual_distance_km": {
+								"gte": 0
+							}
+						}
+					]
+				},
+				"valid_odometers": {
+					"and": [
+						{
+							"or": [
+								{
+									"start_odometer_km": {
+										"is_null": true
+									}
+								},
+								{
+									"start_odometer_km": {
+										"gte": 0
+									}
+								}
+							]
+						},
+						{
+							"or": [
+								{
+									"end_odometer_km": {
+										"is_null": true
+									}
+								},
+								{
+									"end_odometer_km": {
+										"gte": 0
+									}
+								}
+							]
+						}
+					]
+				},
 				"valid_window": {
 					"planned_arrival": {
 						"gte": {
@@ -463,10 +813,28 @@
 					"optional": true,
 					"to": "drivers"
 				},
+				"end_odometer_km": {
+					"kind": "decimal",
+					"optional": true,
+					"scale": 1
+				},
 				"eta_minutes": {
 					"kind": "int",
 					"min": 0,
 					"optional": true
+				},
+				"idle_minutes": {
+					"default": 0,
+					"kind": "int",
+					"min": 0
+				},
+				"kind": {
+					"default": "dispatched",
+					"kind": "enum",
+					"values": [
+						"dispatched",
+						"unscheduled_trip"
+					]
 				},
 				"max_speed_recorded_kmh": {
 					"kind": "decimal",
@@ -493,6 +861,11 @@
 				"route_number": {
 					"kind": "seq",
 					"pattern": "RTE-{yyyy}-{000}"
+				},
+				"start_odometer_km": {
+					"kind": "decimal",
+					"optional": true,
+					"scale": 1
 				},
 				"status": {
 					"initial": "planned",
@@ -534,6 +907,11 @@
 				"title": {
 					"kind": "text"
 				},
+				"track": {
+					"kind": "custom",
+					"of": "route_track",
+					"optional": true
+				},
 				"vehicle_id": {
 					"inverse": "routes",
 					"kind": "ref",
@@ -555,8 +933,19 @@
 				},
 				{
 					"on": [
+						"driver_id",
+						"status"
+					]
+				},
+				{
+					"on": [
 						"status",
 						"planned_departure"
+					]
+				},
+				{
+					"on": [
+						"kind"
 					]
 				}
 			],
@@ -2146,29 +2535,9 @@
 			"key": "text",
 			"record_label": "record.name"
 		},
-		"telemetry_pings": {
+		"vehicle_logs": {
 			"audit": true,
 			"check": {
-				"non_negative_speed": {
-					"speed_kmh": {
-						"gte": 0
-					}
-				},
-				"valid_fuel": {
-					"or": [
-						{
-							"fuel_pct": {
-								"is_null": true
-							}
-						},
-						{
-							"fuel_pct": {
-								"gte": 0,
-								"lte": 100
-							}
-						}
-					]
-				},
 				"valid_odometer": {
 					"or": [
 						{
@@ -2185,73 +2554,106 @@
 				}
 			},
 			"fields": {
-				"altitude_m": {
-					"kind": "decimal",
-					"optional": true,
-					"scale": 1
+				"attachments": {
+					"accept": [
+						"*/*"
+					],
+					"kind": "file",
+					"many": true,
+					"max": "5MiB",
+					"optional": true
 				},
-				"external_ping_id": {
+				"cost": {
+					"kind": "money",
+					"optional": true
+				},
+				"details": {
+					"kind": "custom",
+					"of": "vehicle_log_details",
+					"optional": true
+				},
+				"driver_id": {
+					"inverse": "vehicle_logs",
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "drivers"
+				},
+				"kind": {
+					"kind": "enum",
+					"values": [
+						"inspection",
+						"maintenance",
+						"fuel",
+						"incident"
+					]
+				},
+				"location": {
+					"kind": "point",
+					"optional": true
+				},
+				"log_number": {
+					"kind": "seq",
+					"pattern": "LOG-{yyyy}-{000}"
+				},
+				"notes": {
+					"format": "markdown",
 					"kind": "text",
 					"optional": true
 				},
-				"fuel_pct": {
-					"kind": "decimal",
-					"optional": true,
-					"scale": 1
-				},
-				"hdop": {
-					"kind": "decimal",
-					"optional": true,
-					"scale": 2
-				},
-				"heading_deg": {
-					"kind": "decimal",
-					"optional": true,
-					"scale": 1
-				},
-				"ignition_on": {
-					"default": true,
-					"kind": "bool"
-				},
-				"location": {
-					"kind": "point"
+				"occurred_at": {
+					"kind": "instant"
 				},
 				"odometer_km": {
 					"kind": "decimal",
 					"optional": true,
 					"scale": 1
 				},
-				"recorded_at": {
-					"kind": "instant"
-				},
 				"route_id": {
-					"inverse": "telemetry_pings",
+					"inverse": "vehicle_logs",
 					"kind": "ref",
 					"on_delete": "set_null",
 					"optional": true,
 					"to": "routes"
 				},
-				"source": {
-					"default": "manual",
-					"kind": "enum",
-					"values": [
-						"transponder_sync",
-						"csv_import",
-						"manual"
-					]
+				"source_message_id": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "sys_message"
 				},
-				"speed_kmh": {
-					"default": 0,
-					"kind": "decimal",
-					"scale": 1
+				"status": {
+					"initial": "open",
+					"kind": "state",
+					"states": {
+						"completed": {
+							"to": []
+						},
+						"in_progress": {
+							"to": [
+								"completed",
+								"waived"
+							]
+						},
+						"open": {
+							"to": [
+								"in_progress",
+								"completed",
+								"waived"
+							]
+						},
+						"waived": {
+							"to": []
+						}
+					}
 				},
-				"transponder_id": {
+				"summary": {
 					"kind": "text"
 				},
 				"vehicle_id": {
-					"inverse": "telemetry_pings",
+					"inverse": "vehicle_logs",
 					"kind": "ref",
-					"owned": true,
+					"on_delete": "cascade",
 					"to": "vehicles"
 				}
 			},
@@ -2259,40 +2661,43 @@
 				{
 					"on": [
 						"vehicle_id",
-						"recorded_at"
+						"kind",
+						"occurred_at"
+					]
+				},
+				{
+					"on": [
+						"driver_id",
+						"kind"
+					]
+				},
+				{
+					"on": [
+						"status"
 					]
 				}
 			],
 			"locks": {
-				"posted_locked": {
+				"completed_log_locked": {
+					"except": [
+						"notes",
+						"attachments"
+					],
 					"where": {
-						"recorded_at": {
-							"is_null": false
+						"status": {
+							"eq": "completed"
 						}
 					}
 				}
 			},
-			"record_label": "record.transponder_id + ' · ' + record.speed_kmh + ' km/h'",
+			"record_label": "record.log_number != null ? record.log_number + ' · ' + record.summary : record.summary",
 			"search": {
 				"text": [
-					"transponder_id",
-					"external_ping_id"
+					"log_number",
+					"summary",
+					"notes"
 				]
-			},
-			"unique": [
-				{
-					"fields": [
-						"vehicle_id",
-						"external_ping_id"
-					],
-					"name": "external_ping_id",
-					"where": {
-						"external_ping_id": {
-							"is_null": false
-						}
-					}
-				}
-			]
+			}
 		},
 		"vehicles": {
 			"audit": true,
@@ -2312,6 +2717,20 @@
 						}
 					]
 				},
+				"valid_next_service": {
+					"or": [
+						{
+							"next_service_km": {
+								"is_null": true
+							}
+						},
+						{
+							"next_service_km": {
+								"gte": 0
+							}
+						}
+					]
+				},
 				"valid_odometer": {
 					"odometer_km": {
 						"gte": 0
@@ -2324,6 +2743,20 @@
 					"speed_limit_kmh": {
 						"gt": 0
 					}
+				},
+				"valid_tank": {
+					"or": [
+						{
+							"tank_capacity_l": {
+								"is_null": true
+							}
+						},
+						{
+							"tank_capacity_l": {
+								"gt": 0
+							}
+						}
+					]
 				}
 			},
 			"computed": {
@@ -2342,6 +2775,11 @@
 				}
 			},
 			"fields": {
+				"active_geofences": {
+					"default": [],
+					"kind": "text",
+					"many": true
+				},
 				"current_speed_kmh": {
 					"default": 0,
 					"kind": "decimal",
@@ -2372,9 +2810,21 @@
 					"optional": true,
 					"scale": 1
 				},
+				"idle_since": {
+					"kind": "instant",
+					"optional": true
+				},
 				"ignition_on": {
 					"default": false,
 					"kind": "bool"
+				},
+				"inspection_expiry": {
+					"kind": "date",
+					"optional": true
+				},
+				"insurance_expiry": {
+					"kind": "date",
+					"optional": true
 				},
 				"last_location": {
 					"kind": "point",
@@ -2383,6 +2833,15 @@
 				"last_ping_at": {
 					"kind": "instant",
 					"optional": true
+				},
+				"next_service_date": {
+					"kind": "date",
+					"optional": true
+				},
+				"next_service_km": {
+					"kind": "decimal",
+					"optional": true,
+					"scale": 1
 				},
 				"notes": {
 					"format": "markdown",
@@ -2396,6 +2855,27 @@
 				},
 				"registration_no": {
 					"kind": "text"
+				},
+				"required_license_class": {
+					"default": "class_3",
+					"kind": "enum",
+					"values": [
+						"class_3",
+						"class_4",
+						"class_5",
+						"hazmat",
+						"crane"
+					]
+				},
+				"road_tax_expiry": {
+					"kind": "date",
+					"optional": true
+				},
+				"service_interval_km": {
+					"default": 15000,
+					"kind": "int",
+					"min": 1,
+					"optional": true
 				},
 				"speed_limit_kmh": {
 					"default": 70,
@@ -2413,6 +2893,11 @@
 						"maintenance",
 						"offline"
 					]
+				},
+				"tank_capacity_l": {
+					"kind": "decimal",
+					"optional": true,
+					"scale": 1
 				},
 				"transponder_id": {
 					"kind": "text"
@@ -2440,6 +2925,11 @@
 					"on": [
 						"status"
 					]
+				},
+				{
+					"on": [
+						"driver_id"
+					]
 				}
 			],
 			"record_label": "record.registration_no + ' · ' + record.vehicle_name",
@@ -2456,13 +2946,13 @@
 					"fields": [
 						"registration_no"
 					],
-					"import_key": true,
 					"name": "registration_no"
 				},
 				{
 					"fields": [
 						"transponder_id"
 					],
+					"import_key": true,
 					"name": "transponder_id"
 				}
 			]

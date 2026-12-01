@@ -53,14 +53,20 @@
 			{#if !hideVehicle}
 				<Field {ctx} name="vehicle_id" />
 			{/if}
+			<Field {ctx} name="driver_id" />
 			<Field {ctx} name="route_id" editor={routeEditor} />
+			<Field {ctx} name="delivery_id" />
 			<Field {ctx} name="geofence_id" />
 			<Field {ctx} name="alert_type" />
 			<Field {ctx} name="severity" />
 			{#if record !== null}
 				<Field {ctx} name="status" />
+				<Field {ctx} name="occurrence_count" readonly />
 			{/if}
 			<Field {ctx} name="recorded_at" />
+			{#if record?.ended_at != null}
+				<Field {ctx} name="ended_at" readonly />
+			{/if}
 			<Field {ctx} name="measured_speed_kmh" />
 			<Field {ctx} name="limit_kmh" />
 			<Column span="all"><Field {ctx} name="summary" /></Column>

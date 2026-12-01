@@ -790,10 +790,10 @@ export default messages({
 		"The zone this entity's payroll windows and rostered days are counted in.",
 	'models.entity.fields.late_notice_minutes': 'Late notice after (minutes)',
 	'models.entity.help.late_notice_minutes':
-		'A clock-in this many minutes or more after the start of a rostered shift notifies the people below, once per day. Leave it empty to send none.',
-	'models.entity.fields.late_notice_policies': 'Notify about late clock-ins',
+		'A clock-in or missing attendance this many minutes or more after the start of a rostered shift reminds the employee and notifies the people below, once per day. Leave it empty to send none.',
+	'models.entity.fields.late_notice_policies': 'Notify about late or missing attendance',
 	'models.entity.help.late_notice_policies':
-		'Everyone holding one of these access policies gets the late notice.',
+		'Everyone holding one of these access policies gets the late clock-in and missing-attendance flags.',
 	'models.roster_entry.help.consent':
 		'The signed per-day consent for night work and overtime while raising a child under 12 months. Pregnancy never takes consent.',
 	'errors.ledger_entry_names_its_movement':
@@ -894,7 +894,7 @@ export default messages({
 		'A change to terms or statutory parameters is dated the first of a month, or the stint’s first day, and lies inside the stint. A stint’s first terms start on its first day: move them with it.',
 	'errors.employment_service_after_start':
 		'Service begins on or before the stint starts; it never starts after the stint that records it.',
-	'errors.employee_own_profile_documents': 'Upload documents to your own profile.',
+	'errors.employee_own_profile_documents': 'Update particulars and documents on your own profile.',
 	'errors.employee_own_claim_submit': 'Submit a claim for your own employment.',
 	'errors.employee_own_claim_update': 'Update your own claim.',
 	'errors.employee_own_leave_request': 'Request leave on your own employment.',

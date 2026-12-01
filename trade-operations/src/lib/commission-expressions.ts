@@ -1,14 +1,6 @@
 import type { Row } from '@norbital-ai/fuselage';
-import { BigDecimal, Predicate, Result } from 'effect';
-import {
-	compile,
-	context,
-	evaluate,
-	formula,
-	type Id,
-	type ReadAnswer
-} from '@norbital-ai/fuselage';
-import { unitRatio } from './commercial.js';
+import { BigDecimal, Predicate } from 'effect';
+import { compile, context, evaluate, formula } from '@norbital-ai/fuselage';
 
 export const DEFAULT_COMMISSION_EXPRESSION =
 	'basis_quantity * (rule.fixed_rate + max(spread, 0) * rule.spread_pct / 100)';
@@ -136,72 +128,6 @@ export function evaluateCommission(eligibility: string, amount: string, values: 
 	const result = compile(commission, amount, 'money');
 	if ('error' in result) throw new Error(result.error);
 	return { eligible: true, amount: evaluate(result, values) };
-}
-/** The saved rule a preview evaluates. */
-export const previewRead = (rule: Id<'commission_rules'>) =>
-	({ commission_rules: { where: { id: { eq: rule } }, limit: 1 } }) as const;
-/**
- * The saved commission rule against explicit sample facts, changing no order: its amount, `ineligible`, or
- * `expression_error`; `null` when the rule is not readable.
- */
-export function commissionPreview(
-	answer: ReadAnswer<ReturnType<typeof previewRead>>,
-	sample: {
-		quantity: string;
-		net: string;
-		floor_net?: string | null;
-		factor?: string | null;
-		product_code?: string | null;
-		unit?: string | null;
-		party_code?: string | null;
-		ordered_on: string;
-	}
-) {
-	const rule = answer.commission_rules.rows[0];
-	if (!rule) return null;
-	const evaluated = Result.try(() => {
-		const derivedFactor =
-			sample.factor !== undefined
-				? sample.factor
-				: rule.basis_unit && sample.unit
-					? (() => {
-							const ratio = unitRatio(sample.unit, rule.basis_unit);
-							return ratio && BigDecimal.isPositive(ratio) ? BigDecimal.format(ratio) : null;
-						})()
-					: null;
-		const result = evaluateCommission(
-			rule.eligibility_expression,
-			rule.amount_expression,
-			commissionContext({
-				quantity: sample.quantity,
-				net: sample.net,
-				floor_net: sample.floor_net ?? null,
-				factor: derivedFactor,
-				product_code: sample.product_code ?? '',
-				product_name: '',
-				unit: sample.unit ?? '',
-				currency: rule.currency,
-				ordered_on: sample.ordered_on,
-				party_code: sample.party_code ?? '',
-				fixed_rate: rule.fixed_rate,
-				spread_pct: rule.spread_pct,
-				parameters: rule.parameters ?? []
-			})
-		);
-		const digits =
-			new Intl.NumberFormat('en', {
-				style: 'currency',
-				currency: rule.currency
-			}).resolvedOptions().maximumFractionDigits ?? 2;
-		return {
-			currency: rule.currency,
-			amount: BigDecimal.scale(BigDecimal.round(result.amount, { scale: digits }), digits),
-			reason: result.eligible ? ('resolved' as const) : ('ineligible' as const)
-		};
-	});
-	return Result.isFailure(evaluated)
-		? { currency: rule.currency, amount: null, reason: 'expression_error' as const }
-		: evaluated.success;
 }
 
 /** The commission rule in force for an order's currency and day, as the order keeps it. */

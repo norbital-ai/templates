@@ -46,8 +46,8 @@ const settledShare =
 
 /**
  * Single-request checkpoint over every source table that can change the purchase listing.
- * Each table is aggregated in one pass via CROSS JOIN; while the digest matches the stored
- * cursor, no listing join runs and nothing is written.
+ * Returns a global digest (fast 1-trip idle no-op) plus per-period, masters, and expenses
+ * digests so incremental changes re-read only the affected monthly period(s).
  */
 const checkpoint: NativeProjection = {
 	sql: `/* kingdee-purchase-listing-checkpoint */
@@ -62,10 +62,99 @@ SELECT 'pl' AS __key,
  +'|'+CONVERT(varchar(20),ck.n)+'|'+CONVERT(varchar(20),ck.m)
  +'|'+CONVERT(varchar(20),exh.n)+'|'+CONVERT(varchar(20),exh.h)+'|'+CONVERT(varchar(40),exe.a)
  +'|'+CONVERT(varchar(20),hk.n)
- +'|'+CONVERT(varchar(18),CONVERT(binary(8),COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_Supplier),CONVERT(binary(8),'0x0000000000000000',1))),1)
- +'|'+CONVERT(varchar(18),CONVERT(binary(8),COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_ICItem),CONVERT(binary(8),'0x0000000000000000',1))),1)
- +'|'+CONVERT(varchar(18),CONVERT(binary(8),COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_Item WHERE FItemClassID=2037),CONVERT(binary(8),'0x0000000000000000',1))),1)
- +'|'+CONVERT(varchar(20),(SELECT COUNT_BIG(*) FROM dbo.t_Settle)) AS digest
+ +'|'+CONVERT(varchar(18),CONVERT(binary(8),ms.sup_rv),1)
+ +'|'+CONVERT(varchar(18),CONVERT(binary(8),ms.itm_rv),1)
+ +'|'+CONVERT(varchar(18),CONVERT(binary(8),ms.cat_rv),1)
+ +'|'+CONVERT(varchar(20),ms.settle_n) AS digest,
+ CONVERT(varchar(18),CONVERT(binary(8),ms.sup_rv),1)
+ +'|'+CONVERT(varchar(18),CONVERT(binary(8),ms.itm_rv),1)
+ +'|'+CONVERT(varchar(18),CONVERT(binary(8),ms.cat_rv),1)
+ +'|'+CONVERT(varchar(20),ms.settle_n) AS masters_digest,
+ CONVERT(varchar(20),exh.n)+'|'+CONVERT(varchar(20),exh.h)+'|'+CONVERT(varchar(40),exe.a)
+ +'|'+CONVERT(varchar(20),hk.n) AS expenses_digest,
+ COALESCE((
+  SELECT p.period AS p,
+   CONVERT(varchar(20),p.po_n)+'|'+CONVERT(varchar(18),CONVERT(binary(8),p.po_rv),1)
+   +'|'+CONVERT(varchar(20),ISNULL(pe_p.n,0))+'|'+CONVERT(varchar(40),ISNULL(pe_p.q,0))+'|'+CONVERT(varchar(40),ISNULL(pe_p.a,0))
+   +'|'+CONVERT(varchar(18),CONVERT(binary(8),ISNULL(rc_p.rv,CONVERT(binary(8),'0x0000000000000000',1))),1)
+   +'|'+CONVERT(varchar(40),ISNULL(rc_p.q,0))+'|'+CONVERT(varchar(40),ISNULL(rc_p.a,0))
+   +'|'+CONVERT(varchar(18),CONVERT(binary(8),ISNULL(iv_p.rv,CONVERT(binary(8),'0x0000000000000000',1))),1)
+   +'|'+CONVERT(varchar(40),ISNULL(iv_p.n,0))+'|'+CONVERT(varchar(40),ISNULL(iv_p.t,0))
+   +'|'+CONVERT(varchar(18),CONVERT(binary(8),ISNULL(iv_p.ct_rv,CONVERT(binary(8),'0x0000000000000000',1))),1)
+   +'|'+CONVERT(varchar(40),ISNULL(iv_p.ct_r,0))
+   +'|'+CONVERT(varchar(20),ISNULL(iv_p.pl_d,0))+'|'+CONVERT(varchar(20),ISNULL(iv_p.ck_m,0)) AS d
+  FROM (
+   SELECT CONVERT(varchar(7),o.FDate,23) AS period, COUNT_BIG(DISTINCT o.FInterID) AS po_n,
+    COALESCE(MAX(o.FOperDate),CONVERT(binary(8),'0x0000000000000000',1)) AS po_rv
+   FROM dbo.POOrder o
+   WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)
+    AND EXISTS (SELECT 1 FROM dbo.POOrderEntry e WHERE e.FInterID=o.FInterID)
+   GROUP BY CONVERT(varchar(7),o.FDate,23)
+  ) p
+  LEFT JOIN (
+   SELECT CONVERT(varchar(7),o.FDate,23) AS period, COUNT_BIG(*) AS n,
+    COALESCE(SUM(e.FQty),0) AS q, COALESCE(SUM(e.FAllAmount),0) AS a
+   FROM dbo.POOrderEntry e JOIN dbo.POOrder o ON o.FInterID=e.FInterID
+   WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)
+   GROUP BY CONVERT(varchar(7),o.FDate,23)
+  ) pe_p ON pe_p.period=p.period
+  LEFT JOIN (
+   SELECT CONVERT(varchar(7),o.FDate,23) AS period,
+    COALESCE(MAX(ph.FOperDate),CONVERT(binary(8),'0x0000000000000000',1)) AS rv,
+    COALESCE(SUM(pe.FQty),0) AS q, COALESCE(SUM(pe.FAmount),0) AS a
+   FROM dbo.ICStockBillEntry pe
+   JOIN dbo.ICStockBill ph ON ph.FInterID=pe.FInterID AND ph.FTranType=1
+   JOIN dbo.POOrder o ON o.FInterID=pe.FSourceInterID
+   WHERE pe.FSourceTranType=71 AND o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)
+   GROUP BY CONVERT(varchar(7),o.FDate,23)
+  ) rc_p ON rc_p.period=p.period
+  LEFT JOIN (
+   SELECT CONVERT(varchar(7),o.FDate,23) AS period,
+    COALESCE(MAX(u.inv_rv),CONVERT(binary(8),'0x0000000000000000',1)) AS rv,
+    COALESCE(SUM(u.n),0) AS n, COALESCE(SUM(u.t),0) AS t,
+    COALESCE(MAX(ct.rv),CONVERT(binary(8),'0x0000000000000000',1)) AS ct_rv,
+    COALESCE(SUM(ct.r),0) AS ct_r,
+    COALESCE(SUM(pl.d),0) AS pl_d,
+    COALESCE(MAX(ck.m),0) AS ck_m
+   FROM (
+    SELECT oe.FSourceInterID AS oid, vh.FInterID AS inv, vh.FOperDate AS inv_rv,
+     ve.FStdAmount AS n, ve.FStdTaxAmount AS t
+    FROM dbo.ICPurchaseEntry ve
+    JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID
+    JOIN dbo.ICStockBillEntry oe ON ve.FSourceTranType=1 AND oe.FInterID=ve.FSourceInterID
+     AND oe.FEntryID=ve.FSourceEntryID AND oe.FSourceTranType=71
+    UNION ALL
+    SELECT ve.FSourceInterID, vh.FInterID, vh.FOperDate, ve.FStdAmount, ve.FStdTaxAmount
+    FROM dbo.ICPurchaseEntry ve
+    JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID
+    WHERE ve.FSourceTranType=71
+    UNION ALL
+    SELECT oe.FSourceInterID, vh.FInterID, vh.FOperDate, ve.FStdAmount, ve.FStdTaxAmount
+    FROM dbo.ICPurchaseEntry ve
+    JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID
+    JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType=75 AND b.FInterID=ve.FSourceInterID
+     AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=1
+    JOIN dbo.ICStockBillEntry oe ON oe.FInterID=b.FSourceInterID
+     AND oe.FEntryID=b.FSourceEntryID AND oe.FSourceTranType=71
+   ) u
+   JOIN dbo.POOrder o ON o.FInterID=u.oid
+   LEFT JOIN (
+    SELECT FInvoiceID, MAX(FModifyTime) AS rv, SUM(FRemainAmount) AS r
+    FROM dbo.t_RP_Contact WHERE FRP=0 AND FType=4 GROUP BY FInvoiceID
+   ) ct ON ct.FInvoiceID=u.inv
+   LEFT JOIN (
+    SELECT FInterID, SUM(CAST(FInterID AS bigint)*COALESCE(DATEDIFF(day,'20000101',${validDate('FDate')}),0)) AS d
+    FROM dbo.t_RP_Plan_Ap WHERE FRP=0 GROUP BY FInterID
+   ) pl ON pl.FInterID=u.inv
+   LEFT JOIN (
+    SELECT FInvoiceID, MAX(FInterID) AS m
+    FROM dbo.t_rp_CheckEntry WHERE FType=4 AND FType_SRC=6 GROUP BY FInvoiceID
+   ) ck ON ck.FInvoiceID=u.inv
+   WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)
+   GROUP BY CONVERT(varchar(7),o.FDate,23)
+  ) iv_p ON iv_p.period=p.period
+  ORDER BY p.period FOR JSON PATH
+ ),'[]') AS period_digests
 FROM (
  SELECT SUM(CASE WHEN FDate>=CONVERT(datetime,'${fromDate}',112) THEN 1 ELSE 0 END) AS n,
   COALESCE(MAX(FOperDate),CONVERT(binary(8),'0x0000000000000000',1)) AS rv
@@ -115,7 +204,14 @@ CROSS JOIN (
 ) exe
 CROSS JOIN (
  SELECT COUNT_BIG(*) AS n FROM dbo.ICHookRelations WHERE FHookType=0 AND FTranType=1
-) hk`
+) hk
+CROSS JOIN (
+ SELECT
+  COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_Supplier),CONVERT(binary(8),'0x0000000000000000',1)) AS sup_rv,
+  COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_ICItem),CONVERT(binary(8),'0x0000000000000000',1)) AS itm_rv,
+  COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_Item WHERE FItemClassID=2037),CONVERT(binary(8),'0x0000000000000000',1)) AS cat_rv,
+  (SELECT COUNT_BIG(*) FROM dbo.t_Settle) AS settle_n
+) ms`
 };
 
 /**
@@ -215,7 +311,7 @@ WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)${whereE
 });
 
 /** Flat distinct `(order_id, entry_id, invoice_id, invoice_number)` pairs across all 3 invoice paths. */
-const listingInvoiceNumbers = (whereExtra = ''): NativeProjection => ({
+const listingInvoiceNumbers = (whereExtra = '', orderWhere = ''): NativeProjection => ({
 	sql: `/* kingdee-purchase-listing-invoice-numbers */
 SELECT
  RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),x.oid),20)+':'+RIGHT(REPLICATE('0',10)+CONVERT(varchar(10),x.oentry),10)+':'+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),x.inv_id),20) AS __key,
@@ -242,7 +338,7 @@ FROM (
    AND oe.FEntryID=b.FSourceEntryID AND oe.FSourceTranType=71
  ) u
  JOIN dbo.POOrder o ON o.FInterID=u.oid
- WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)
+ WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)${orderWhere}
   AND u.inv_no IS NOT NULL AND LTRIM(RTRIM(u.inv_no))<>''
 ) x WHERE 1=1${whereExtra}`
 });
@@ -452,14 +548,38 @@ export function mapPurchaseListingEntry(
 	};
 }
 
+const PeriodDigests = Schema.fromJsonString(
+	Schema.Array(
+		Schema.Struct({
+			p: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}$/)),
+			d: Schema.String
+		})
+	)
+);
+const NoticeSchema = Schema.Struct({
+	unattached_rows: Schema.Int,
+	unattached_amount: Schema.String,
+	before_start_rows: Schema.Int,
+	before_start_amount: Schema.String
+});
 const sourceCheckpoint = Effect.fnUntraced(function* (ctx: DatabaseContext, account: string) {
 	const [row] = yield* readNativeRows(ctx, checkpoint, { account });
 	if (!row) return yield* invalid('POOrder', 'Purchase listing checkpoint returned no row');
 	return yield* checked(() => {
 		const r = columns(row);
+		const rawPeriods = r.text('period_digests', null);
+		let periodDigests: Record<string, string> | null = null;
+		if (rawPeriods !== null) {
+			periodDigests = {};
+			for (const entry of Schema.decodeUnknownSync(PeriodDigests)(rawPeriods))
+				periodDigests[entry.p] = entry.d;
+		}
 		return {
 			digest: r.text('digest'),
-			observed_at: r.instant('observed_at')
+			observed_at: r.instant('observed_at'),
+			mastersDigest: r.text('masters_digest', null),
+			expensesDigest: r.text('expenses_digest', null),
+			periodDigests
 		};
 	});
 });
@@ -484,7 +604,11 @@ const Cursor = Schema.Struct({
 	observed_at: Schema.String,
 	periods: Schema.Record(Schema.String, Schema.String),
 	notice_digest: Schema.String,
-	latest_period: Schema.NullOr(Schema.String)
+	latest_period: Schema.NullOr(Schema.String),
+	period_checkpoints: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+	masters_digest: Schema.optionalKey(Schema.String),
+	expenses_digest: Schema.optionalKey(Schema.String),
+	notice: Schema.optionalKey(NoticeSchema)
 });
 
 export const readPurchaseListing = Effect.fnUntraced(function* (
@@ -532,15 +656,70 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 	if (prior !== null && prior.scope === scope && prior.checkpoint === before.digest)
 		return { rows: [], cursor, more: false };
 
-	const [rawLines, rawInvoices, rawExpenses, rawWeights] = yield* Effect.all(
-		[
-			readNativeRows(ctx, listingLines(), { account }),
-			readNativeRows(ctx, listingInvoiceNumbers(), { account }),
-			readNativeRows(ctx, expenseLines(), { account }),
-			readNativeRows(ctx, hookWeights(), { account })
-		],
-		{ concurrency: 4 }
-	);
+	const canIncremental =
+		prior !== null &&
+		prior.scope === scope &&
+		before.periodDigests !== null &&
+		before.mastersDigest !== null &&
+		before.expensesDigest !== null &&
+		prior.period_checkpoints !== undefined &&
+		prior.masters_digest === before.mastersDigest &&
+		prior.expenses_digest === before.expensesDigest &&
+		prior.notice !== undefined;
+
+	let dirtyPeriods: string[] | null = null;
+	let removedPeriods: string[] = [];
+	let latestPeriodHint: string | null = null;
+	if (canIncremental && before.periodDigests && prior.period_checkpoints) {
+		const beforePeriods = before.periodDigests;
+		const currentPeriods = Object.keys(beforePeriods).sort();
+		latestPeriodHint = currentPeriods.at(-1) ?? null;
+		const dirty = new Set<string>();
+		for (const p of currentPeriods) {
+			if (beforePeriods[p] !== prior.period_checkpoints[p]) dirty.add(p);
+		}
+		removedPeriods = Object.keys(prior.periods).filter((p) => !(p in beforePeriods));
+		if (latestPeriodHint !== prior.latest_period) {
+			if (latestPeriodHint) dirty.add(latestPeriodHint);
+			if (prior.latest_period && prior.latest_period in beforePeriods)
+				dirty.add(prior.latest_period);
+		}
+		dirtyPeriods = [...dirty].sort();
+	}
+
+	// Fast path: global checkpoint moved on a non-report row (e.g., pre-2025 PO/receipt), no period changed.
+	if (dirtyPeriods !== null && dirtyPeriods.length === 0 && removedPeriods.length === 0 && prior) {
+		return {
+			rows: [],
+			cursor: {
+				...prior,
+				checkpoint: before.digest,
+				observed_at: before.observed_at,
+				...(before.periodDigests ? { period_checkpoints: before.periodDigests } : {}),
+				...(before.mastersDigest ? { masters_digest: before.mastersDigest } : {}),
+				...(before.expensesDigest ? { expenses_digest: before.expensesDigest } : {})
+			},
+			more: false
+		};
+	}
+
+	const periodClause =
+		dirtyPeriods !== null && dirtyPeriods.length > 0
+			? ` AND CONVERT(varchar(7),o.FDate,23) IN (${dirtyPeriods.map((p) => `'${p}'`).join(',')})`
+			: '';
+
+	const [rawLines, rawInvoices, rawExpenses, rawWeights] =
+		dirtyPeriods !== null && dirtyPeriods.length === 0
+			? [[], [], [], []]
+			: yield* Effect.all(
+					[
+						readNativeRows(ctx, listingLines(periodClause), { account }),
+						readNativeRows(ctx, listingInvoiceNumbers('', periodClause), { account }),
+						readNativeRows(ctx, expenseLines(), { account }),
+						readNativeRows(ctx, hookWeights(), { account })
+					],
+					{ concurrency: 4 }
+				);
 	const after = yield* sourceCheckpoint(ctx, account);
 	if (after.digest !== before.digest)
 		return yield* new FacilityFailure({
@@ -567,7 +746,24 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 		}
 		const expenses = rawExpenses.map((row) => mapExpenseLine(row, digits));
 		const weights = rawWeights.map(mapHookWeight);
-		const { shares, notice } = summarizeExpenses(expenses, weights, seen, digits);
+		// In incremental mode, `seen` covers only dirty periods; derive full in-report keys from hookWeights.in_report.
+		const reportKeys =
+			dirtyPeriods !== null
+				? new Set([
+						...seen,
+						...weights.filter((w) => w.in_report).map((w) => `${w.order_id}/${w.entry_id}`)
+					])
+				: seen;
+		const { shares, notice } =
+			dirtyPeriods !== null && dirtyPeriods.length === 0 && prior?.notice
+				? {
+						shares: new Map<
+							string,
+							{ readonly duty: string | null; readonly import_vat: string | null }
+						>(),
+						notice: prior.notice
+					}
+				: summarizeExpenses(expenses, weights, reportKeys, digits);
 		const mapped = rawLines.map((row) => {
 			const key = `${exactId(row, 'order_id')}/${exactId(row, 'entry_id')}`;
 			const share = shares.get(key) ?? { duty: null, import_vat: null };
@@ -585,10 +781,18 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 		if (list) list.push(entry);
 		else byPeriod.set(period, [entry]);
 	}
-	const periods = [...byPeriod.keys()].sort();
-	const latestPeriod = periods.at(-1) ?? null;
+	const periods =
+		dirtyPeriods !== null
+			? dirtyPeriods.filter((p) => byPeriod.has(p))
+			: [...byPeriod.keys()].sort();
+	const latestPeriod = dirtyPeriods !== null ? latestPeriodHint : (periods.at(-1) ?? null);
 	const noticeDigest = yield* sha256Hex(JSON.stringify([latestPeriod, notice]));
-	const nextDigests: Record<string, string> = {};
+	const nextDigests: Record<string, string> =
+		dirtyPeriods !== null && prior
+			? Object.fromEntries(
+					Object.entries(prior.periods).filter(([p]) => !removedPeriods.includes(p))
+				)
+			: {};
 	const rows: {
 		readonly $id: string;
 		readonly period: string;
@@ -631,16 +835,19 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 	}
 	// Any previously published month whose POs were all cancelled empties cleanly.
 	if (prior !== null) {
-		for (const previous of Object.keys(prior.periods)) {
-			if (!byPeriod.has(previous))
-				rows.push({
-					$id: `purchase-listing:${previous}`,
-					period: previous,
-					currency: denomination,
-					observed_at: Instant(after.observed_at),
-					entries: [],
-					expense_notice: null
-				});
+		const missing =
+			dirtyPeriods !== null
+				? removedPeriods
+				: Object.keys(prior.periods).filter((previous) => !byPeriod.has(previous));
+		for (const previous of missing) {
+			rows.push({
+				$id: `purchase-listing:${previous}`,
+				period: previous,
+				currency: denomination,
+				observed_at: Instant(after.observed_at),
+				entries: [],
+				expense_notice: null
+			});
 		}
 	}
 
@@ -654,7 +861,11 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 			observed_at: after.observed_at,
 			periods: nextDigests,
 			notice_digest: noticeDigest,
-			latest_period: latestPeriod
+			latest_period: latestPeriod,
+			...(after.periodDigests ? { period_checkpoints: after.periodDigests } : {}),
+			...(after.mastersDigest ? { masters_digest: after.mastersDigest } : {}),
+			...(after.expensesDigest ? { expenses_digest: after.expensesDigest } : {}),
+			notice
 		},
 		more: false
 	};

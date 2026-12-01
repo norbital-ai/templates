@@ -15,6 +15,8 @@ on a live daily board and map, bulk-import work orders from spreadsheets, and re
 integrity findings, while field contractors see only their own assigned jobs and can report progress
 directly from their mobile workspace or through a connected WhatsApp reporting assistant.
 
+[![Watch the Field Operations demo](https://img.youtube.com/vi/fnxm9W4j2rI/maxresdefault.jpg)](https://www.youtube.com/watch?v=fnxm9W4j2rI)
+
 ## Expected Business Impact
 
 - **Faster daily dispatch with fewer scheduling errors:** Replaces manual dispatch spreadsheets with

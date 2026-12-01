@@ -602,11 +602,14 @@ export const readPayables = Effect.fnUntraced(function* (
 	}
 	// Transitioning from unsharded (<= threshold) to sharded (> threshold) must rebuild all 8 shards cleanly.
 	if (!prior.sharded && before.total > SHARD_THRESHOLD) return yield* whole;
-	const movedRows = yield* readNativeRows(ctx, moved, {
-		account,
-		from: prior.bookmark,
-		to: before.upper
-	});
+	const movedRows =
+		prior.bookmark === before.upper
+			? []
+			: yield* readNativeRows(ctx, moved, {
+					account,
+					from: prior.bookmark,
+					to: before.upper
+				});
 	const changed = (yield* checked(() => movedRows.map((row) => exactId(row, 'contact_id')))).filter(
 		(id) => !excludedSet.has(id)
 	);

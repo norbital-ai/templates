@@ -1,4 +1,17 @@
+import { BigDecimal, DateTime } from 'effect';
 import { model, type StoredRow } from '@norbital-ai/fuselage';
+import {
+	appendCompressedTrackPoint,
+	computeTrackDistanceKm,
+	deriveVehicleStatus,
+	estimateEtaMinutes,
+	formatBigDecimal,
+	haversineMeters,
+	isInsideZone,
+	parseInstant,
+	parsePlainTime,
+	toDecimal
+} from '../../../lib/geo.js';
 
 const columns = [
 	'registration_no',
@@ -7,6 +20,14 @@ const columns = [
 	'transponder_id',
 	'status',
 	'driver_id',
+	'required_license_class',
+	'tank_capacity_l',
+	'insurance_expiry',
+	'road_tax_expiry',
+	'inspection_expiry',
+	'service_interval_km',
+	'next_service_km',
+	'next_service_date',
 	'last_location',
 	'current_speed_kmh',
 	'speed_limit_kmh',
@@ -17,15 +38,28 @@ const columns = [
 	'destination_label',
 	'destination_location',
 	'last_ping_at',
+	'idle_since',
+	'active_geofences',
 	'notes'
 ] as const;
+
+const ZERO = BigDecimal.fromBigInt(0n);
+const CRITICAL_EXCESS_KMH = BigDecimal.fromBigInt(15n);
+const DEFAULT_MAX_IDLE_MIN = 20;
+const PARKED_FUEL_DROP_PCT = BigDecimal.fromBigInt(12n);
+const PARKED_MAX_ODO_DELTA_KM = BigDecimal.fromBigInt(2n);
+const UNSCHEDULED_MIN_SPEED_KMH = BigDecimal.fromBigInt(10n);
 
 const hasActiveHeartbeat = (vehicle: Pick<StoredRow<'vehicles'>, 'last_ping_at' | 'status'>) =>
 	vehicle.last_ping_at !== null && (vehicle.status === 'en_route' || vehicle.status === 'idle');
 
+/**
+ * Tracked fleet vehicles carrying live GPS telemetry snapshots, active geofence membership,
+ * compliance expiries, and preventive maintenance intervals — eliminating raw ping log bloat.
+ */
 export default model('vehicles', {
 	description:
-		'Fleet vehicles equipped with GPS transponders, tracking live coordinates, speed, heading, ignition, odometer, fuel, current destination, and driver assignment.',
+		'Fleet vehicles with live GPS telemetry snapshots, active geofences, compliance dates, and preventive maintenance intervals.',
 	icon: 'lucide:truck',
 	record_label: "record.registration_no + ' · ' + record.vehicle_name",
 	fields: {
@@ -49,6 +83,18 @@ export default model('vehicles', {
 			optional: true,
 			on_delete: 'set_null'
 		},
+		required_license_class: {
+			kind: 'enum',
+			values: ['class_3', 'class_4', 'class_5', 'hazmat', 'crane'],
+			default: 'class_3'
+		},
+		tank_capacity_l: { kind: 'decimal', scale: 1, optional: true },
+		insurance_expiry: { kind: 'date', optional: true },
+		road_tax_expiry: { kind: 'date', optional: true },
+		inspection_expiry: { kind: 'date', optional: true },
+		service_interval_km: { kind: 'int', min: 1, default: 15000, optional: true },
+		next_service_km: { kind: 'decimal', scale: 1, optional: true },
+		next_service_date: { kind: 'date', optional: true },
 		last_location: { kind: 'point', optional: true },
 		current_speed_kmh: { kind: 'decimal', scale: 1, default: 0 },
 		speed_limit_kmh: { kind: 'decimal', scale: 1, default: 70 },
@@ -59,6 +105,8 @@ export default model('vehicles', {
 		destination_label: { kind: 'text', optional: true },
 		destination_location: { kind: 'point', optional: true },
 		last_ping_at: { kind: 'instant', optional: true },
+		idle_since: { kind: 'instant', optional: true },
+		active_geofences: { kind: 'text', many: true, default: [] },
 		notes: { kind: 'text', format: 'markdown', optional: true },
 		is_overspeed: {
 			kind: 'bool',
@@ -66,38 +114,612 @@ export default model('vehicles', {
 		}
 	},
 	constraints: {
-		registration_no: { unique: ['registration_no'], import_key: true },
-		transponder_id: { unique: ['transponder_id'] },
+		registration_no: { unique: ['registration_no'] },
+		transponder_id: { unique: ['transponder_id'], import_key: true },
 		valid_speed: { check: { current_speed_kmh: { gte: 0 }, speed_limit_kmh: { gt: 0 } } },
 		valid_odometer: { check: { odometer_km: { gte: 0 } } },
 		valid_fuel: {
 			check: {
 				or: [{ fuel_pct: { is_null: true } }, { fuel_pct: { gte: 0, lte: 100 } }]
 			}
+		},
+		valid_tank: {
+			check: {
+				or: [{ tank_capacity_l: { is_null: true } }, { tank_capacity_l: { gt: 0 } }]
+			}
+		},
+		valid_next_service: {
+			check: {
+				or: [{ next_service_km: { is_null: true } }, { next_service_km: { gte: 0 } }]
+			}
 		}
 	},
 	indexes: {
 		by_status: { on: ['status'] },
+		by_driver: { on: ['driver_id'] },
 		find: { text: ['registration_no', 'vehicle_name', 'transponder_id', 'destination_label'] }
 	},
 	outputs: {
 		default: {
 			fields: 'all',
 			driver_id: { fields: ['employee_code', 'full_name', 'phone'] }
+		},
+		tracking: {
+			fields: [
+				'registration_no',
+				'vehicle_name',
+				'vehicle_type',
+				'status',
+				'last_location',
+				'current_speed_kmh',
+				'heading_deg',
+				'last_ping_at'
+			]
 		}
 	},
 	create: {
 		fields: [...columns],
 		effect: function* (changes, ctx) {
-			if (changes.some(({ after }) => hasActiveHeartbeat(after)))
+			if (changes.some(({ after }) => hasActiveHeartbeat(after))) {
 				yield* ctx.schedule('check_fleet_health', {}, { key: 'fleet-health:heartbeat' });
+			}
 		}
 	},
 	update: {
 		fields: [...columns],
+		transform: function* (changes, ctx) {
+			const hasLocationChange = changes.some(
+				(c) => c.changed('last_location') || c.changed('last_ping_at')
+			);
+			const activeZones = hasLocationChange
+				? (yield* ctx.query({
+						geofences: {
+							where: { active: { eq: true } },
+							fields: ['code', 'shape', 'center', 'radius_m', 'boundary'],
+							limit: 200,
+							as_of: 'act'
+						}
+					})).geofences.rows
+				: [];
+
+			return changes.map((c) => {
+				const isTelemetryUpdate =
+					c.changed('last_ping_at') || (c.changed('last_location') && c.after.last_ping_at != null);
+				if (!isTelemetryUpdate) return c.set;
+
+				// Reject stale out-of-order telemetry from overwriting a newer live snapshot.
+				const beforeDt = parseInstant(c.before.last_ping_at);
+				const afterDt = parseInstant(c.after.last_ping_at);
+				if (beforeDt !== null && afterDt !== null && DateTime.isLessThan(afterDt, beforeDt)) {
+					return {
+						...c.set,
+						last_ping_at: c.before.last_ping_at,
+						last_location: c.before.last_location,
+						current_speed_kmh: c.before.current_speed_kmh,
+						heading_deg: c.before.heading_deg,
+						ignition_on: c.before.ignition_on,
+						odometer_km: c.before.odometer_km,
+						fuel_pct: c.before.fuel_pct,
+						status: c.before.status,
+						idle_since: c.before.idle_since,
+						active_geofences: [...c.before.active_geofences]
+					};
+				}
+
+				// Preserve prior non-null heading/fuel and enforce monotonic odometer on telemetry fixes.
+				const headingDeg = c.after.heading_deg ?? c.before.heading_deg;
+				const fuelPct = c.after.fuel_pct ?? c.before.fuel_pct;
+				const prevOdo = toDecimal(c.before.odometer_km, ZERO);
+				const nextOdo = toDecimal(c.after.odometer_km, ZERO);
+				const odometerKm = BigDecimal.isGreaterThan(prevOdo, nextOdo)
+					? c.before.odometer_km
+					: c.after.odometer_km;
+
+				const speedDec = toDecimal(c.after.current_speed_kmh, ZERO);
+				const derivedStatus = c.changed('status')
+					? c.after.status
+					: deriveVehicleStatus(c.before.status, speedDec, c.after.ignition_on);
+
+				// Track continuous idle duration (ignition on while stationary).
+				const idleSince =
+					derivedStatus === 'idle'
+						? (c.before.idle_since ?? c.after.last_ping_at ?? ctx.now)
+						: null;
+
+				// Recompute occupied geofence codes (both circular and polygon boundaries).
+				const currentLoc = c.after.last_location;
+				const occupiedCodes =
+					currentLoc != null
+						? activeZones
+								.filter((z) =>
+									isInsideZone(currentLoc, {
+										shape: z.shape,
+										center: z.center,
+										radius_m: z.radius_m,
+										boundary: z.boundary
+									})
+								)
+								.map((z) => z.code)
+								.sort()
+						: [...c.before.active_geofences];
+
+				return {
+					...c.set,
+					heading_deg: headingDeg,
+					fuel_pct: fuelPct,
+					odometer_km: odometerKm,
+					status: derivedStatus,
+					idle_since: idleSince,
+					active_geofences: occupiedCodes
+				};
+			});
+		},
 		effect: function* (changes, ctx) {
-			if (changes.some((c) => c.changed('last_ping_at', 'status') && hasActiveHeartbeat(c.after)))
+			if (changes.some((c) => c.changed('last_ping_at', 'status') && hasActiveHeartbeat(c.after))) {
 				yield* ctx.schedule('check_fleet_health', {}, { key: 'fleet-health:heartbeat' });
+			}
+
+			// Process only forward-moving telemetry updates with a location fix.
+			const telemetryChanges = changes.filter((c) => {
+				if (c.after.last_location == null || c.after.last_ping_at == null) return false;
+				if (!c.changed('last_ping_at') && !c.changed('last_location')) return false;
+				const beforeDt = parseInstant(c.before.last_ping_at);
+				const afterDt = parseInstant(c.after.last_ping_at);
+				return beforeDt === null || afterDt === null || !DateTime.isLessThan(afterDt, beforeDt);
+			});
+			if (telemetryChanges.length === 0) return;
+
+			const vehicleIds = [...new Set(telemetryChanges.map((c) => c.after.id))];
+			const { routes, geofences, fleet_alerts } = yield* ctx.query({
+				routes: {
+					where: {
+						vehicle_id: { in: vehicleIds },
+						status: { in: ['dispatched', 'en_route'] }
+					},
+					fields: [
+						'revision',
+						'vehicle_id',
+						'driver_id',
+						'kind',
+						'status',
+						'origin_location',
+						'destination_location',
+						'waypoints',
+						'track',
+						'start_odometer_km',
+						'end_odometer_km',
+						'idle_minutes',
+						'max_speed_recorded_kmh'
+					],
+					limit: vehicleIds.length * 4
+				},
+				geofences: {
+					where: { active: { eq: true } },
+					fields: [
+						'code',
+						'name',
+						'shape',
+						'center',
+						'radius_m',
+						'boundary',
+						'speed_limit_kmh',
+						'max_idle_minutes',
+						'alert_on_enter',
+						'alert_on_exit'
+					],
+					limit: 200
+				},
+				fleet_alerts: {
+					where: {
+						vehicle_id: { in: vehicleIds },
+						status: { in: ['open', 'acknowledged'] }
+					},
+					fields: [
+						'revision',
+						'vehicle_id',
+						'alert_type',
+						'severity',
+						'measured_speed_kmh',
+						'occurrence_count',
+						'recorded_at'
+					],
+					limit: vehicleIds.length * 20
+				}
+			});
+
+			const zoneByCode = new Map(geofences.rows.map((z) => [z.code, z]));
+			const routeByVehicle = new Map<(typeof vehicleIds)[number], (typeof routes.rows)[number]>();
+			for (const r of routes.rows) {
+				if (!routeByVehicle.has(r.vehicle_id)) routeByVehicle.set(r.vehicle_id, r);
+			}
+
+			const openAlertsByKey = new Map<string, (typeof fleet_alerts.rows)[number]>();
+			for (const a of fleet_alerts.rows) {
+				const k = `${a.vehicle_id}:${a.alert_type}`;
+				if (!openAlertsByKey.has(k)) openAlertsByKey.set(k, a);
+			}
+
+			const routeUpdates: Array<{
+				readonly target: {
+					readonly id: (typeof routes.rows)[number]['id'];
+					readonly revision: number;
+				};
+				readonly set: {
+					readonly status?: 'en_route' | 'completed';
+					readonly track?: readonly {
+						readonly lat: number;
+						readonly lng: number;
+						readonly at: string;
+						readonly speed_kmh: number;
+					}[];
+					readonly start_odometer_km?: string | null;
+					readonly end_odometer_km?: string | null;
+					readonly actual_distance_km?: string | null;
+					readonly idle_minutes?: number;
+					readonly max_speed_recorded_kmh?: string;
+					readonly eta_minutes?: number;
+					readonly waypoints?: (typeof routes.rows)[number]['waypoints'];
+				};
+			}> = [];
+			const newUnscheduledRoutes: Array<{
+				readonly title: string;
+				readonly kind: 'unscheduled_trip';
+				readonly vehicle_id: (typeof vehicleIds)[number];
+				readonly driver_id?: (typeof telemetryChanges)[number]['after']['driver_id'];
+				readonly origin_name: string;
+				readonly origin_location: { readonly lat: number; readonly lng: number };
+				readonly destination_name: string;
+				readonly destination_location: { readonly lat: number; readonly lng: number };
+				readonly planned_departure: string;
+				readonly planned_arrival: string;
+				readonly actual_departure: string;
+				readonly start_odometer_km?: string | null;
+				readonly end_odometer_km?: string | null;
+				readonly track: readonly {
+					readonly lat: number;
+					readonly lng: number;
+					readonly at: string;
+					readonly speed_kmh: number;
+				}[];
+				readonly max_speed_recorded_kmh: string;
+			}> = [];
+			const alertsToCreate: Array<{
+				readonly vehicle_id: (typeof vehicleIds)[number];
+				readonly driver_id?: (typeof telemetryChanges)[number]['after']['driver_id'];
+				readonly route_id?: (typeof routes.rows)[number]['id'] | null;
+				readonly geofence_id?: (typeof geofences.rows)[number]['id'] | null;
+				readonly alert_type:
+					'overspeed' | 'geofence_enter' | 'geofence_exit' | 'excessive_idle' | 'fuel_anomaly';
+				readonly severity: 'info' | 'warning' | 'critical';
+				readonly recorded_at: string;
+				readonly ended_at?: string;
+				readonly location: { readonly lat: number; readonly lng: number };
+				readonly measured_speed_kmh?: string;
+				readonly limit_kmh?: string;
+				readonly summary: string;
+			}> = [];
+			const alertsToUpdate: Array<{
+				readonly target: {
+					readonly id: (typeof fleet_alerts.rows)[number]['id'];
+					readonly revision: number;
+				};
+				readonly set: {
+					readonly severity?: 'info' | 'warning' | 'critical';
+					readonly ended_at: string;
+					readonly occurrence_count: number;
+					readonly measured_speed_kmh?: string;
+					readonly summary: string;
+				};
+			}> = [];
+
+			for (const c of telemetryChanges) {
+				const veh = c.after;
+				const loc = veh.last_location;
+				const pingAt = veh.last_ping_at;
+				if (loc == null || pingAt == null) continue;
+				const speedDec = toDecimal(veh.current_speed_kmh, ZERO);
+				const speedNum = BigDecimal.toNumberUnsafe(speedDec);
+				const route = routeByVehicle.get(veh.id);
+
+				// 1. Update active route compressed track, odometer distance, peak speed, idle minutes, ETA & waypoints
+				if (route !== undefined) {
+					const nextTrack = appendCompressedTrackPoint(route.track, {
+						lat: loc.lat,
+						lng: loc.lng,
+						at: pingAt,
+						speed_kmh: speedNum
+					});
+					const prevMax = toDecimal(route.max_speed_recorded_kmh, ZERO);
+					const nextMax = BigDecimal.isGreaterThan(speedDec, prevMax)
+						? formatBigDecimal(speedDec, 1)
+						: (route.max_speed_recorded_kmh ?? formatBigDecimal(speedDec, 1));
+					const startOdo = route.start_odometer_km ?? veh.odometer_km;
+					const endOdo = veh.odometer_km;
+					const actualDistance =
+						startOdo != null &&
+						BigDecimal.isGreaterThanOrEqualTo(toDecimal(endOdo, ZERO), toDecimal(startOdo, ZERO))
+							? formatBigDecimal(
+									BigDecimal.subtract(toDecimal(endOdo, ZERO), toDecimal(startOdo, ZERO)),
+									2
+								)
+							: nextTrack.length >= 2
+								? computeTrackDistanceKm(nextTrack)
+								: null;
+
+					let idleMinutes = route.idle_minutes;
+					if (
+						c.before.status === 'idle' &&
+						veh.status === 'idle' &&
+						c.before.last_ping_at != null
+					) {
+						const prevDt = parseInstant(c.before.last_ping_at);
+						const currDt = parseInstant(pingAt);
+						if (prevDt && currDt) {
+							const deltaMin = Math.max(
+								0,
+								Math.round(
+									(DateTime.toEpochMillis(currDt) - DateTime.toEpochMillis(prevDt)) / 60_000
+								)
+							);
+							idleMinutes += deltaMin;
+						}
+					}
+
+					let waypointsUpdated = false;
+					const arrivedTime = parsePlainTime(pingAt.slice(11, 16));
+					const nextWaypoints = route.waypoints?.map((wp) => {
+						if (
+							wp.status !== 'arrived' &&
+							haversineMeters(loc, { lat: wp.lat, lng: wp.lng }) <= 250
+						) {
+							waypointsUpdated = true;
+							return {
+								...wp,
+								status: 'arrived' as const,
+								...(wp.arrived_at == null && arrivedTime != null ? { arrived_at: arrivedTime } : {})
+							};
+						}
+						return wp;
+					});
+
+					const shouldCloseUnscheduled =
+						route.kind === 'unscheduled_trip' && !veh.ignition_on && speedNum <= 3;
+
+					routeUpdates.push({
+						target: { id: route.id, revision: route.revision },
+						set: {
+							...(shouldCloseUnscheduled ? { status: 'completed' as const } : {}),
+							track: nextTrack,
+							start_odometer_km: startOdo,
+							end_odometer_km: endOdo,
+							...(actualDistance !== null ? { actual_distance_km: actualDistance } : {}),
+							idle_minutes: idleMinutes,
+							max_speed_recorded_kmh: nextMax,
+							eta_minutes: shouldCloseUnscheduled
+								? 0
+								: estimateEtaMinutes(loc, route.destination_location, veh.current_speed_kmh),
+							...(waypointsUpdated && nextWaypoints ? { waypoints: nextWaypoints } : {})
+						}
+					});
+				} else if (
+					BigDecimal.isGreaterThan(speedDec, UNSCHEDULED_MIN_SPEED_KMH) &&
+					c.before.last_location != null &&
+					haversineMeters(c.before.last_location, loc) >= 1500
+				) {
+					const startDt = parseInstant(c.before.last_ping_at ?? pingAt);
+					const plannedEnd = startDt
+						? DateTime.formatIso(DateTime.add(startDt, { hours: 1 }))
+						: pingAt;
+					newUnscheduledRoutes.push({
+						title: `Unscheduled Trip — ${veh.registration_no}`,
+						kind: 'unscheduled_trip',
+						vehicle_id: veh.id,
+						...(veh.driver_id != null ? { driver_id: veh.driver_id } : {}),
+						origin_name: 'Unscheduled Origin',
+						origin_location: c.before.last_location,
+						destination_name: 'In Progress',
+						destination_location: loc,
+						planned_departure: c.before.last_ping_at ?? pingAt,
+						planned_arrival: plannedEnd,
+						actual_departure: c.before.last_ping_at ?? pingAt,
+						start_odometer_km: c.before.odometer_km,
+						end_odometer_km: veh.odometer_km,
+						track: [
+							{
+								lat: c.before.last_location.lat,
+								lng: c.before.last_location.lng,
+								at: c.before.last_ping_at ?? pingAt,
+								speed_kmh: BigDecimal.toNumberUnsafe(toDecimal(c.before.current_speed_kmh, ZERO))
+							},
+							{ lat: loc.lat, lng: loc.lng, at: pingAt, speed_kmh: speedNum }
+						],
+						max_speed_recorded_kmh: formatBigDecimal(speedDec, 1)
+					});
+				}
+
+				// 2. Geofence enter / exit transitions (circle + polygon)
+				const prevSet = new Set(c.before.active_geofences);
+				const currSet = new Set(veh.active_geofences);
+				const occupiedZones = [...currSet]
+					.map((code) => zoneByCode.get(code))
+					.filter((z): z is NonNullable<typeof z> => z !== undefined);
+
+				for (const code of currSet) {
+					if (prevSet.has(code)) continue;
+					const zone = zoneByCode.get(code);
+					if (zone?.alert_on_enter && !openAlertsByKey.has(`${veh.id}:geofence_enter`)) {
+						alertsToCreate.push({
+							vehicle_id: veh.id,
+							...(veh.driver_id != null ? { driver_id: veh.driver_id } : {}),
+							...(route != null ? { route_id: route.id } : {}),
+							geofence_id: zone.id,
+							alert_type: 'geofence_enter',
+							severity: 'info',
+							recorded_at: pingAt,
+							location: loc,
+							measured_speed_kmh: veh.current_speed_kmh,
+							summary: `${veh.registration_no} entered ${zone.name} (${zone.code}).`
+						});
+					}
+				}
+				for (const code of prevSet) {
+					if (currSet.has(code)) continue;
+					const zone = zoneByCode.get(code);
+					if (zone?.alert_on_exit && !openAlertsByKey.has(`${veh.id}:geofence_exit`)) {
+						alertsToCreate.push({
+							vehicle_id: veh.id,
+							...(veh.driver_id != null ? { driver_id: veh.driver_id } : {}),
+							...(route != null ? { route_id: route.id } : {}),
+							geofence_id: zone.id,
+							alert_type: 'geofence_exit',
+							severity: 'info',
+							recorded_at: pingAt,
+							location: loc,
+							measured_speed_kmh: veh.current_speed_kmh,
+							summary: `${veh.registration_no} exited ${zone.name} (${zone.code}).`
+						});
+					}
+				}
+
+				// 3. Deduplicated overspeed alert
+				let effectiveLimit = toDecimal(veh.speed_limit_kmh, BigDecimal.fromBigInt(70n));
+				let limitZoneId: (typeof geofences.rows)[number]['id'] | null = null;
+				for (const z of occupiedZones) {
+					if (z.speed_limit_kmh != null) {
+						const zLim = toDecimal(z.speed_limit_kmh, effectiveLimit);
+						if (BigDecimal.isLessThan(zLim, effectiveLimit)) {
+							effectiveLimit = zLim;
+							limitZoneId = z.id;
+						}
+					}
+				}
+				if (BigDecimal.isGreaterThan(speedDec, effectiveLimit)) {
+					const excess = BigDecimal.subtract(speedDec, effectiveLimit);
+					const severity = BigDecimal.isGreaterThanOrEqualTo(excess, CRITICAL_EXCESS_KMH)
+						? ('critical' as const)
+						: ('warning' as const);
+					const limitText = formatBigDecimal(effectiveLimit, 1);
+					const existing = openAlertsByKey.get(`${veh.id}:overspeed`);
+					if (existing !== undefined) {
+						const prevPeak = toDecimal(existing.measured_speed_kmh, ZERO);
+						const nextPeak = BigDecimal.isGreaterThan(speedDec, prevPeak)
+							? formatBigDecimal(speedDec, 1)
+							: (existing.measured_speed_kmh ?? formatBigDecimal(speedDec, 1));
+						const nextSeverity =
+							existing.severity === 'critical' || severity === 'critical'
+								? ('critical' as const)
+								: ('warning' as const);
+						alertsToUpdate.push({
+							target: { id: existing.id, revision: existing.revision },
+							set: {
+								severity: nextSeverity,
+								ended_at: pingAt,
+								occurrence_count: existing.occurrence_count + 1,
+								measured_speed_kmh: nextPeak,
+								summary: `${veh.registration_no} peak ${nextPeak} km/h (limit ${limitText} km/h, ${existing.occurrence_count + 1}x).`
+							}
+						});
+					} else {
+						alertsToCreate.push({
+							vehicle_id: veh.id,
+							...(veh.driver_id != null ? { driver_id: veh.driver_id } : {}),
+							...(route != null ? { route_id: route.id } : {}),
+							...(limitZoneId != null ? { geofence_id: limitZoneId } : {}),
+							alert_type: 'overspeed',
+							severity,
+							recorded_at: pingAt,
+							ended_at: pingAt,
+							location: loc,
+							measured_speed_kmh: formatBigDecimal(speedDec, 1),
+							limit_kmh: limitText,
+							summary: `${veh.registration_no} recorded ${formatBigDecimal(speedDec, 1)} km/h (limit ${limitText} km/h).`
+						});
+					}
+				}
+
+				// 4. Deduplicated excessive idle alert
+				if (veh.status === 'idle' && veh.idle_since != null) {
+					const idleStart = parseInstant(veh.idle_since);
+					const pingDt = parseInstant(pingAt);
+					let maxIdle = DEFAULT_MAX_IDLE_MIN;
+					for (const z of occupiedZones) {
+						if (z.max_idle_minutes != null && z.max_idle_minutes < maxIdle) {
+							maxIdle = z.max_idle_minutes;
+						}
+					}
+					if (idleStart && pingDt) {
+						const idleMin = Math.floor(
+							(DateTime.toEpochMillis(pingDt) - DateTime.toEpochMillis(idleStart)) / 60_000
+						);
+						if (idleMin >= maxIdle) {
+							const existing = openAlertsByKey.get(`${veh.id}:excessive_idle`);
+							if (existing !== undefined) {
+								alertsToUpdate.push({
+									target: { id: existing.id, revision: existing.revision },
+									set: {
+										ended_at: pingAt,
+										occurrence_count: existing.occurrence_count + 1,
+										summary: `${veh.registration_no} idling for ${idleMin} min (threshold ${maxIdle} min).`
+									}
+								});
+							} else {
+								alertsToCreate.push({
+									vehicle_id: veh.id,
+									...(veh.driver_id != null ? { driver_id: veh.driver_id } : {}),
+									...(route != null ? { route_id: route.id } : {}),
+									alert_type: 'excessive_idle',
+									severity: idleMin >= maxIdle * 2 ? 'critical' : 'warning',
+									recorded_at: pingAt,
+									ended_at: pingAt,
+									location: loc,
+									summary: `${veh.registration_no} idling for ${idleMin} min (threshold ${maxIdle} min).`
+								});
+							}
+						}
+					}
+				}
+
+				// 5. Sudden parked fuel drop anomaly (>= 12% drop with < 2 km odometer movement)
+				if (c.before.fuel_pct != null && veh.fuel_pct != null) {
+					const fuelDrop = BigDecimal.subtract(
+						toDecimal(c.before.fuel_pct, ZERO),
+						toDecimal(veh.fuel_pct, ZERO)
+					);
+					const odoDelta = BigDecimal.subtract(
+						toDecimal(veh.odometer_km, ZERO),
+						toDecimal(c.before.odometer_km, ZERO)
+					);
+					if (
+						BigDecimal.isGreaterThanOrEqualTo(fuelDrop, PARKED_FUEL_DROP_PCT) &&
+						BigDecimal.isLessThan(odoDelta, PARKED_MAX_ODO_DELTA_KM) &&
+						!openAlertsByKey.has(`${veh.id}:fuel_anomaly`)
+					) {
+						alertsToCreate.push({
+							vehicle_id: veh.id,
+							...(veh.driver_id != null ? { driver_id: veh.driver_id } : {}),
+							alert_type: 'fuel_anomaly',
+							severity: 'critical',
+							recorded_at: pingAt,
+							location: loc,
+							summary: `${veh.registration_no} fuel dropped ${formatBigDecimal(fuelDrop, 1)}% while parked (${c.before.fuel_pct}% → ${veh.fuel_pct}%).`
+						});
+					}
+				}
+			}
+
+			if (
+				routeUpdates.length > 0 ||
+				newUnscheduledRoutes.length > 0 ||
+				alertsToCreate.length > 0 ||
+				alertsToUpdate.length > 0
+			) {
+				yield* ctx.act({
+					...(routeUpdates.length > 0 ? { 'routes.update': routeUpdates } : {}),
+					...(newUnscheduledRoutes.length > 0 ? { 'routes.create': newUnscheduledRoutes } : {}),
+					...(alertsToCreate.length > 0 ? { 'fleet_alerts.create': alertsToCreate } : {}),
+					...(alertsToUpdate.length > 0 ? { 'fleet_alerts.update': alertsToUpdate } : {})
+				});
+			}
 		}
 	},
 	delete: {}
