@@ -182,10 +182,46 @@ const purchaseItemTypes = {
 	FAllAmount: 'decimal(28,10)',
 	FDate: 'datetime'
 } as const;
+/** Full Kingdee KIS PO header and entry columns (`FCess` carries the VAT rate; `FTaxRate` is line discount). */
+const kisPurchaseHeaderTypes = {
+	...purchaseHeaderTypes,
+	FSysStatus: 'int',
+	FAreaPS: 'int',
+	FPOStyle: 'int',
+	FRelateBrID: 'int',
+	FVersionNo: 'nvarchar(40)'
+} as const;
+const kisPurchaseItemTypes = {
+	FEntryID: 'int',
+	FItemID: 'int',
+	FUnitID: 'int',
+	FQty: 'decimal(28,10)',
+	FAuxQty: 'decimal(28,10)',
+	FAuxStockAwaitQty: 'decimal(28,10)',
+	FPrice: 'decimal(28,10)',
+	FAuxPrice: 'decimal(28,10)',
+	FTaxPrice: 'decimal(28,10)',
+	FAuxTaxPrice: 'decimal(28,10)',
+	FPriceDiscount: 'decimal(28,10)',
+	FAuxPriceDiscount: 'decimal(28,10)',
+	FTaxRate: 'decimal(28,10)',
+	FCess: 'decimal(28,10)',
+	FAmount: 'decimal(28,10)',
+	FTaxAmount: 'decimal(28,10)',
+	FAllAmount: 'decimal(28,10)',
+	FDate: 'datetime',
+	FMrpAutoClosed: 'int',
+	FPlanMode: 'int',
+	FMTONo: 'nvarchar(100)'
+} as const;
 /** Each direction's header and entry columns. */
 export const batchTypes = {
 	sales: { header: salesHeaderTypes, items: salesItemTypes },
 	purchasing: { header: purchaseHeaderTypes, items: purchaseItemTypes }
+} as const;
+export const kisPurchaseBatchTypes = {
+	header: kisPurchaseHeaderTypes,
+	items: kisPurchaseItemTypes
 } as const;
 const invalid = (column: string, reason: string): never => {
 	throw new SourceRowInvalid({ column, reason });
@@ -310,7 +346,8 @@ const escape = (value: string) =>
 /** Actual KIS SO or PO projection; source approval remains a separate Kingdee operation. */
 export function sourceOrderBatch(
 	payload: OrderPayload,
-	bindings: SourceOrderBindings
+	bindings: SourceOrderBindings,
+	options?: { readonly kisPurchase?: boolean }
 ): SourceOrderBatch {
 	if (
 		payload.lines.length === 0 ||
@@ -376,6 +413,7 @@ export function sourceOrderBatch(
 				})()
 			: {})
 	};
+	const kisPurchase = payload.direction === 'purchasing' && options?.kisPurchase === true;
 	const values =
 		payload.direction === 'sales'
 			? sales
@@ -391,7 +429,16 @@ export function sourceOrderBatch(
 					FEmpID: sales.FEmpID,
 					FBillerID: sales.FBillerID,
 					FSettleID: sales.FSettleID,
-					FSettleDate: sales.FSettleDate
+					FSettleDate: sales.FSettleDate,
+					...(kisPurchase
+						? {
+								FSysStatus: '2',
+								FAreaPS: '20302',
+								FPOStyle: '252',
+								FRelateBrID: '0',
+								FVersionNo: '000'
+							}
+						: {})
 				};
 	const entries = sourceEntryIds(payload);
 	const rows = payload.lines.map((line, index) => {
@@ -549,19 +596,43 @@ export function sourceOrderBatch(
 		};
 		return payload.direction === 'sales'
 			? entry
-			: {
-					FEntryID: entry.FEntryID,
-					FItemID: entry.FItemID,
-					FUnitID: entry.FUnitID,
-					FQty: entry.FQty,
-					FPrice: entry.FPrice,
-					FAuxTaxPrice: entry.FAuxTaxPrice,
-					FTaxRate: entry.FCESS,
-					FAmount: entry.FAmount,
-					FTaxAmount: entry.FTaxAmt,
-					FAllAmount: entry.FAllAmount,
-					FDate: delivery
-				};
+			: kisPurchase
+				? {
+						FEntryID: entry.FEntryID,
+						FItemID: entry.FItemID,
+						FUnitID: entry.FUnitID,
+						FQty: entry.FQty,
+						FAuxQty: entry.FQty,
+						FAuxStockAwaitQty: entry.FQty,
+						FPrice: entry.FPrice,
+						FAuxPrice: entry.FPrice,
+						FTaxPrice: entry.FAuxTaxPrice,
+						FAuxTaxPrice: entry.FAuxTaxPrice,
+						FPriceDiscount: entry.FAuxTaxPrice,
+						FAuxPriceDiscount: entry.FAuxTaxPrice,
+						FTaxRate: '0',
+						FCess: entry.FCESS,
+						FAmount: entry.FAmount,
+						FTaxAmount: entry.FTaxAmt,
+						FAllAmount: entry.FAllAmount,
+						FDate: delivery,
+						FMrpAutoClosed: '1',
+						FPlanMode: '14036',
+						FMTONo: ''
+					}
+				: {
+						FEntryID: entry.FEntryID,
+						FItemID: entry.FItemID,
+						FUnitID: entry.FUnitID,
+						FQty: entry.FQty,
+						FPrice: entry.FPrice,
+						FAuxTaxPrice: entry.FAuxTaxPrice,
+						FTaxRate: entry.FCESS,
+						FAmount: entry.FAmount,
+						FTaxAmount: entry.FTaxAmt,
+						FAllAmount: entry.FAllAmount,
+						FDate: delivery
+					};
 	});
 	return { header: values, items: rows };
 }

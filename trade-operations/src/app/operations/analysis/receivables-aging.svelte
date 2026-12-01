@@ -7,7 +7,7 @@
 		Button,
 		Combobox,
 		EmptyState,
-		Label,
+		InputGroup,
 		Show,
 		Table,
 		TableSkeleton,
@@ -19,7 +19,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Cluster, Cover, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Cover, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import {
 		agingBuckets,
@@ -185,8 +185,7 @@
 {#snippet controls()}
 	<Cluster gap="sm" align="center">
 		{#if heads.length}
-			<Inline gap="sm" align="center">
-				<Label for="ar-aging-basis">{ctx.t('reports.aging.basis')}</Label>
+			<InputGroup label={ctx.t('reports.aging.basis')} for="ar-aging-basis">
 				<Combobox
 					id="ar-aging-basis"
 					value={basis}
@@ -198,7 +197,7 @@
 						if (value !== null) basis = value;
 					}}
 				/>
-			</Inline>
+			</InputGroup>
 		{/if}
 		{#if customer}
 			<Button

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
-	import { Combobox, Label, Table, use_act } from '@norbital-ai/ui';
-	import { AppShell, Inline } from '@norbital-ai/ui/layout';
+	import { Combobox, InputGroup, Table, use_act } from '@norbital-ai/ui';
+	import { AppShell } from '@norbital-ai/ui/layout';
 
 	const settings = ctx.query({
 		commercial_settings: { where: { code: { eq: 'default' } }, limit: 1 }
@@ -22,10 +22,7 @@
 
 {#snippet freight()}
 	{#if rules}
-		<Inline gap="sm" align="center">
-			<Label for="commission-freight">
-				{ctx.t('models.commercial_settings.fields.freight_treatment')}
-			</Label>
+		<InputGroup label={ctx.t('component.commission_freight')} for="commission-freight">
 			<Combobox
 				id="commission-freight"
 				options={(['deduct', 'include'] as const).map((value) => ({
@@ -38,7 +35,7 @@
 					if (value) setFreight(value);
 				}}
 			/>
-		</Inline>
+		</InputGroup>
 	{/if}
 {/snippet}
 

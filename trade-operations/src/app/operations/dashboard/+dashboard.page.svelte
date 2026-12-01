@@ -180,8 +180,8 @@
 		},
 		control: { id: 'trade-dashboard:view', label: 'Dashboard' }
 	});
-	const analysis = (tab: 'aging' | 'credit') =>
-		`${ctx.href('operations/analysis', 'reports')}?${new URLSearchParams(tab === 'aging' ? { tab, as_of: day.today } : { tab })}`;
+	const analysis = (tab: 'aging') =>
+		`${ctx.href('operations/analysis', 'reports')}?${new URLSearchParams({ tab, as_of: day.today })}`;
 	const orderColumns = $derived([
 		'number',
 		'title',
@@ -348,7 +348,7 @@
 						<Tile
 							title={ctx.t('component.credit_exceptions')}
 							icon="lucide:shield-alert"
-							href={analysis('credit')}
+							href={ctx.href('operations/partners', 'credit')}
 						>
 							{@render count(creditHeadline, credit?.error ?? creditReleases?.error)}
 							{@render meta([

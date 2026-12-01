@@ -7,7 +7,7 @@
 		Badge,
 		Combobox,
 		EmptyState,
-		Label,
+		InputGroup,
 		Show,
 		Surface,
 		Table,
@@ -19,7 +19,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { earliestPurchaseListingDate } from '../../../lib/purchase-listing.js';
 	import { purchaseListingTotals, readPurchaseListingAt } from '../../../lib/reports.js';
@@ -110,8 +110,7 @@
 		</Badge>{/if}{/snippet}
 {#snippet controls()}
 	<Cluster gap="sm" align="center">
-		<Inline gap="sm" align="center">
-			<Label for="purchase-party-relation">{ctx.t('reports.party.relation')}</Label>
+		<InputGroup label={ctx.t('reports.party.filter')} for="purchase-party-relation">
 			<Combobox
 				id="purchase-party-relation"
 				value={relation}
@@ -124,7 +123,7 @@
 					if (value === 'all' || value === 'related' || value === 'third') relation = value;
 				}}
 			/>
-		</Inline>
+		</InputGroup>
 	</Cluster>
 {/snippet}
 

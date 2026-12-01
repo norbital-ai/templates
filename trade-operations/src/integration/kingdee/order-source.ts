@@ -220,14 +220,45 @@ export const selectByIds = Effect.fnUntraced(function* (
 	return [...rows.values()];
 });
 
-const orderLineProjection = (bill: Bill): NativeProjection => ({
+/** Runtime-detected POOrder schema capabilities (KIS uses `FTplOrderID` + `FCess`; minimal/simulator schemas use `FUUID` + `FTaxRate`). */
+export type PoSchema = {
+	readonly corrCol: 'FUUID' | 'FTplOrderID' | null;
+	readonly hasCess: boolean;
+};
+const defaultPoSchema: PoSchema = { corrCol: 'FUUID', hasCess: false };
+const poSchemaProbeSql = `SELECT database_guid,recovery_fork_guid,
+CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
+CONVERT(varchar(18),MIN_ACTIVE_ROWVERSION(),1) AS upper,
+CASE WHEN COL_LENGTH('dbo.POOrder','FUUID') IS NOT NULL THEN 1 ELSE 0 END AS po_has_uuid,
+CASE WHEN COL_LENGTH('dbo.POOrder','FUUID') IS NOT NULL THEN 'FUUID' WHEN COL_LENGTH('dbo.POOrder','FTplOrderID') IS NOT NULL THEN 'FTplOrderID' ELSE '' END AS po_corr_col,
+CASE WHEN COL_LENGTH('dbo.POOrderEntry','FCess') IS NOT NULL THEN 1 ELSE 0 END AS po_has_cess
+FROM sys.database_recovery_status WHERE database_id=DB_ID()`;
+const decodePoSchema = (row: SqlRow | undefined): PoSchema => {
+	const rawCorr = row?.['po_corr_col'];
+	let corrCol: 'FUUID' | 'FTplOrderID' | null;
+	if (typeof rawCorr === 'string') {
+		corrCol = rawCorr === 'FUUID' || rawCorr === 'FTplOrderID' ? rawCorr : null;
+	} else {
+		const rawPoUuid = row?.['po_has_uuid'];
+		corrCol = rawPoUuid !== 0 && rawPoUuid !== false && rawPoUuid !== '0' ? 'FUUID' : null;
+	}
+	const rawCess = row?.['po_has_cess'];
+	const hasCess = rawCess !== undefined && rawCess !== 0 && rawCess !== false && rawCess !== '0';
+	return { corrCol, hasCess };
+};
+const corrColumnOf = (bill: Bill, poSchema?: PoSchema) =>
+	bill.direction === 'purchasing' && poSchema?.corrCol === 'FTplOrderID' ? 'FTplOrderID' : 'FUUID';
+const taxRateColumnOf = (bill: Bill, poSchema?: PoSchema) =>
+	bill.direction === 'purchasing' && poSchema?.hasCess ? 'FCess' : bill.price.rate;
+
+const orderLineProjection = (bill: Bill, poSchema?: PoSchema): NativeProjection => ({
 	sql: `
 SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
  ${textId('line.FDetailID')} AS detail_id,${textId('line.FEntryID')} AS entry_id,
  ${textId('line.FItemID')} AS item_id,unit.FName AS unit,
  CONVERT(varchar(100),line.FQty) AS quantity,CONVERT(varchar(100),line.${bill.price.exclusive}) AS unit_price,
  CONVERT(varchar(100),line.${bill.price.inclusive}) AS unit_price_inclusive,
- CONVERT(varchar(100),line.${bill.price.rate}) AS tax_rate,CONVERT(varchar(100),line.FAmount) AS net_amount,
+ CONVERT(varchar(100),line.${taxRateColumnOf(bill, poSchema)}) AS tax_rate,CONVERT(varchar(100),line.FAmount) AS net_amount,
  CONVERT(varchar(100),line.${bill.price.tax}) AS tax_amount,CONVERT(varchar(100),line.FAllAmount) AS gross_amount
 FROM dbo.${bill.order}Entry line LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
 WHERE line.FBrNO=@branch AND line.FInterID IN ${ids}`
@@ -285,8 +316,11 @@ FROM (${documentIds(bill, kind)}) candidate
 });
 
 /** Families are discovered from an owned UUID first; a bill number alone never establishes ownership. */
-const familyColumns = (bill: Bill) => `${textId('head.FInterID')} AS fid,head.FBrNo AS branch,
- CONVERT(varchar(36),head.FUUID) AS uuid,head.FBillNo AS reference,cur.FNumber AS currency,
+const familyColumns = (
+	bill: Bill,
+	poSchema?: PoSchema
+) => `${textId('head.FInterID')} AS fid,head.FBrNo AS branch,
+ CONVERT(varchar(36),head.${corrColumnOf(bill, poSchema)}) AS uuid,head.FBillNo AS reference,cur.FNumber AS currency,
  ${bill.versioned ? 'head.FVersionNo' : "'000'"} AS version,head.FCancellation AS cancelled,
  ${bill.versioned ? 'head.FChangeMark' : '0'} AS archive,
  CASE WHEN head.FClosed<>0 OR head.FStatus=3 THEN 1 ELSE 0 END AS closed,
@@ -299,12 +333,12 @@ FROM dbo.${bill.order} head
  LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=head.FCurrencyID
  LEFT JOIN dbo.${bill.parties} party ON party.FItemID=head.${bill.party}
  LEFT JOIN dbo.t_Settle settlement ON settlement.FItemID=head.FSettleID`;
-export const familyProjection = (bill: Bill): NativeProjection => ({
+export const familyProjection = (bill: Bill, poSchema?: PoSchema): NativeProjection => ({
 	sql: `/* kingdee-${bill.name}-orders */
-SELECT ${padded('head.FInterID')} AS __key,${familyColumns(bill)}
+SELECT ${padded('head.FInterID')} AS __key,${familyColumns(bill, poSchema)}
 WHERE head.FBrNo=@branch AND EXISTS (
  SELECT 1 FROM dbo.${bill.order} anchor WHERE anchor.FBrNo=head.FBrNo AND anchor.FBillNo=head.FBillNo
- AND anchor.FUUID IN ${ids})`
+ AND anchor.${corrColumnOf(bill, poSchema)} IN ${ids})`
 });
 /** One owned order family: its live header, every archived version, and their lines. */
 export type SourceFamily = {
@@ -317,8 +351,14 @@ export type SourceFamily = {
 export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 	bill: Bill,
 	owned: readonly { readonly order: Id<'orders'>; readonly uuid: string }[],
-	ctx: DatabaseContext & { readonly configuration: { readonly branchNo: string } }
+	ctx: DatabaseContext & { readonly configuration: { readonly branchNo: string } },
+	poSchema?: PoSchema
 ) {
+	const resolvedPoSchema =
+		bill.direction === 'purchasing'
+			? (poSchema ?? decodePoSchema((yield* nativeSql(ctx, poSchemaProbeSql))[0]))
+			: defaultPoSchema;
+	if (bill.direction === 'purchasing' && resolvedPoSchema.corrCol === null) return [];
 	const anchors = new Map<string, Id<'orders'>>();
 	for (const owner of owned) {
 		const uuid = owner.uuid.toLowerCase();
@@ -332,20 +372,20 @@ export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 	}
 	const headers = yield* selectByIds(
 		ctx,
-		familyProjection(bill),
+		familyProjection(bill, resolvedPoSchema),
 		[...anchors.keys()],
 		ctx.configuration.branchNo
 	);
 	const headerFids = yield* checked(() => headers.map((row) => exactId(row, 'fid')));
 	const lines = yield* selectByIds(
 		ctx,
-		orderLineProjection(bill),
+		orderLineProjection(bill, resolvedPoSchema),
 		headerFids,
 		ctx.configuration.branchNo
 	);
 	const verified = yield* selectByIds(
 		ctx,
-		familyProjection(bill),
+		familyProjection(bill, resolvedPoSchema),
 		[...anchors.keys()],
 		ctx.configuration.branchNo
 	);
@@ -530,9 +570,10 @@ export const readOwnedSales = Effect.fnUntraced(function* (
 			'id' | 'source_entry_id' | 'product_code' | 'product_name'
 		>[];
 	}[],
-	ctx: DatabaseContext & { readonly configuration: { readonly branchNo: string } }
+	ctx: DatabaseContext & { readonly configuration: { readonly branchNo: string } },
+	poSchema?: PoSchema
 ) {
-	const families = yield* readSourceOrderFamilies(bill, owned, ctx);
+	const families = yield* readSourceOrderFamilies(bill, owned, ctx, poSchema);
 	return yield* checked(() =>
 		families.flatMap((family): OwnedSales[] => {
 			const order = owned.find((row) => row.order === family.order);
@@ -898,7 +939,8 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 					? [{ order: order.id, uuid: anchor, currency: order.currency, lines: order.lines }]
 					: [];
 			}),
-			ctx
+			ctx,
+			window.poSchema
 		);
 		const pattern = new RegExp(`^(${bill.ids.delivery}|${bill.ids.invoice}):(\\d+)(?::|$)`);
 		const pins = retained.rows.flatMap((row) => {
@@ -998,11 +1040,11 @@ const WAITING = 500;
 const within = (column: string) =>
 	`${column}>=CONVERT(binary(8),@from,1) AND ${column}<CONVERT(binary(8),@to,1)`;
 /** The order headers of the branch that moved in the window, each keyed and named by its direction. */
-export const headerWindow = (directions: readonly Direction[]) =>
+export const headerWindow = (directions: readonly Direction[], poSchema?: PoSchema) =>
 	`${directions
 		.map(
 			(direction) =>
-				`SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${familyColumns(bills[direction])}
+				`SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${familyColumns(bills[direction], poSchema)}
 WHERE head.FBrNo=@branch AND ${within('head.FOperDate')}`
 		)
 		.join('\nUNION ALL\n')} /* kingdee-order-window */`;
@@ -1049,27 +1091,20 @@ export const orderWindow = Effect.fnUntraced(function* (
 	ctx: DatabaseContext & { readonly configuration: { readonly branchNo: string } },
 	cursor: Json | null,
 	size: number,
-	moved: string | ((poHasUuid: boolean) => string)
+	moved: string | ((poHasUuid: boolean, poSchema: PoSchema) => string)
 ) {
-	const [current] = yield* nativeSql(
-		ctx,
-		`SELECT database_guid,recovery_fork_guid,
-CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
-CONVERT(varchar(18),MIN_ACTIVE_ROWVERSION(),1) AS upper,
-CASE WHEN COL_LENGTH('dbo.POOrder','FUUID') IS NOT NULL THEN 1 ELSE 0 END AS po_has_uuid
-FROM sys.database_recovery_status WHERE database_id=DB_ID()`
-	);
+	const [current] = yield* nativeSql(ctx, poSchemaProbeSql);
 	const observed = yield* checked(() => {
 		const upper = text(current ?? {}, 'upper').toLowerCase();
 		if (!/^0x[0-9a-f]{16}$/.test(upper)) invalid('upper', 'The rowversion ceiling is unavailable');
-		const rawPoUuid = current?.['po_has_uuid'];
-		const poHasUuid = rawPoUuid !== 0 && rawPoUuid !== false && rawPoUuid !== '0';
+		const poSchema = decodePoSchema(current);
 		return {
 			database: text(current ?? {}, 'database_guid'),
 			fork: text(current ?? {}, 'recovery_fork_guid'),
 			at: Instant(text(current ?? {}, 'observed_at')),
 			upper,
-			poHasUuid
+			poHasUuid: poSchema.corrCol !== null,
+			poSchema
 		};
 	});
 	const scope = `${yield* sha256Hex(JSON.stringify({ database: observed.database, fork: observed.fork }))}:${yield* sha256Hex(ctx.configuration.branchNo)}`;
@@ -1080,7 +1115,8 @@ FROM sys.database_recovery_status WHERE database_id=DB_ID()`
 	const after = open?.after ?? '';
 	if (to < from)
 		return yield* invalidCursor('The source rowversion moved behind the saved bookmark');
-	const movedSql = typeof moved === 'function' ? moved(observed.poHasUuid) : moved;
+	const movedSql =
+		typeof moved === 'function' ? moved(observed.poHasUuid, observed.poSchema) : moved;
 	const watchedDrafts = previous?.drafts ?? [];
 	const draftsXml = watchedDrafts.length
 		? yield* checked(
@@ -1111,6 +1147,7 @@ FROM sys.database_recovery_status WHERE database_id=DB_ID()`
 	return {
 		account: `${observed.database}/${observed.fork}`.toLowerCase(),
 		poHasUuid: observed.poHasUuid,
+		poSchema: observed.poSchema,
 		observedAt: observed.at,
 		/** The token the last completed read left, `null` before any. */
 		before: previous?.token ?? null,

@@ -17,6 +17,7 @@
 		value,
 		on_change,
 		id,
+		tracks,
 		disabled = false,
 		ctx
 	}: {
@@ -25,6 +26,7 @@
 		value: unknown;
 		on_change?: (value: typeof PrintValues.Type) => void;
 		id?: string;
+		tracks?: string;
 		disabled?: boolean;
 		ctx: PageContext;
 	} = $props();
@@ -62,7 +64,7 @@
 </script>
 
 {#if fields.length}
-	<Grid minimum="compact" gap="sm">
+	<Grid {...tracks ? { tracks } : { minimum: 'compact' }} gap="md">
 		{#each fields as field (field.key)}
 			{@const fieldId = `${id ?? fallbackId}-${field.key}`}
 			{@const text = saved.get(field.key) ?? field.default_value ?? ''}

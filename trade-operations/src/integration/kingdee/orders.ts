@@ -125,8 +125,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 ) {
 	const directions = directionsOf(ctx.configuration);
 	// Kingdee first: a quiet window, with nothing changed here, asks the workspace nothing
-	const window = yield* orderWindow(ctx, cursor, 500, (poHasUuid) =>
-		headerWindow(poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'))
+	const window = yield* orderWindow(ctx, cursor, 500, (poHasUuid, poSchema) =>
+		headerWindow(poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'), poSchema)
 	);
 	if (unchanged && window.quiet) return { rows: [], cursor, more: false };
 	const activeDirections = window.poHasUuid
@@ -229,7 +229,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		const families = yield* readSourceOrderFamilies(
 			bill,
 			own.filter((anchor) => wanted.includes(anchor.uuid)),
-			ctx
+			ctx,
+			window.poSchema
 		);
 		for (const family of families) {
 			const order = owned.find((row) => row.id === family.order);
@@ -265,7 +266,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		if (absent.length)
 			for (const row of yield* selectByIds(
 				ctx,
-				familyProjection(bill),
+				familyProjection(bill, window.poSchema),
 				absent,
 				ctx.configuration.branchNo
 			))
@@ -356,8 +357,8 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 ) {
 	const directions = directionsOf(ctx.configuration);
 	// Kingdee first: a quiet window, with nothing changed here, asks the workspace nothing
-	const window = yield* orderWindow(ctx, cursor, 100, (poHasUuid) =>
-		headerWindow(poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'))
+	const window = yield* orderWindow(ctx, cursor, 100, (poHasUuid, poSchema) =>
+		headerWindow(poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'), poSchema)
 	);
 	if (unchanged && window.quiet) return { rows: [], cursor, more: false };
 	const activeDirections = window.poHasUuid
@@ -406,7 +407,8 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		const families = yield* readSourceOrderFamilies(
 			bill,
 			anchors.filter((anchor) => wanted.has(anchor.uuid)),
-			ctx
+			ctx,
+			window.poSchema
 		);
 		for (const family of families) {
 			const order = owned.find((row) => row.id === family.order);

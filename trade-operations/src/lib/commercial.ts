@@ -315,6 +315,8 @@ export type SalesLineFloorEvaluation<F extends Floor = Floor> = {
 	readonly flagged: boolean;
 	readonly floor: F | undefined;
 	readonly floorNet: string | null;
+	/** Signed difference (`quotedNet - floorNet`) in the line's storage unit, or `null` when unavailable. */
+	readonly deltaNet: string | null;
 	readonly effectiveOn: string | null;
 };
 
@@ -349,33 +351,54 @@ export function evaluateSalesLineFloor<F extends Floor>(input: {
 			flagged: true,
 			floor: undefined,
 			floorNet: null,
+			deltaNet: null,
 			effectiveOn: null
 		};
 	}
 	const priceText = input.unitPrice?.trim() ?? '';
-	if (priceText === '' || Option.isNone(BigDecimal.fromString(priceText))) {
+	const parsedPrice = priceText === '' ? Option.none() : BigDecimal.fromString(priceText);
+	if (Option.isNone(parsedPrice)) {
 		return {
 			status: 'guide',
 			flagged: false,
 			floor,
 			floorNet,
+			deltaNet: null,
 			effectiveOn: floor.effective_on
 		};
 	}
 	const discountText = input.discountPct?.trim() || '0';
 	const taxText = input.taxRate?.trim() || '0';
-	if (
-		Option.isNone(BigDecimal.fromString(discountText)) ||
-		Option.isNone(BigDecimal.fromString(taxText))
-	) {
+	const parsedDiscount = BigDecimal.fromString(discountText);
+	const parsedTax = BigDecimal.fromString(taxText);
+	const parsedFloor = BigDecimal.fromString(floorNet.trim());
+	if (Option.isNone(parsedDiscount) || Option.isNone(parsedTax) || Option.isNone(parsedFloor)) {
 		return {
 			status: 'guide',
 			flagged: false,
 			floor,
 			floorNet,
+			deltaNet: null,
 			effectiveOn: floor.effective_on
 		};
 	}
+	const hundred = BigDecimal.fromBigInt(100n);
+	const divisor = input.order.tax_inclusive ? BigDecimal.sum(hundred, parsedTax.value) : hundred;
+	const net = BigDecimal.isPositive(divisor)
+		? BigDecimal.divideUnsafe(
+				BigDecimal.multiply(parsedPrice.value, BigDecimal.subtract(hundred, parsedDiscount.value)),
+				divisor
+			)
+		: null;
+	const deltaNet =
+		net === null
+			? null
+			: BigDecimal.format(
+					BigDecimal.scale(
+						BigDecimal.round(BigDecimal.subtract(net, parsedFloor.value), { scale: 8 }),
+						8
+					)
+				);
 	const below = quoteBelowFloor(
 		{
 			unit_price: priceText,
@@ -390,6 +413,7 @@ export function evaluateSalesLineFloor<F extends Floor>(input: {
 		flagged: below,
 		floor,
 		floorNet,
+		deltaNet,
 		effectiveOn: floor.effective_on
 	};
 }

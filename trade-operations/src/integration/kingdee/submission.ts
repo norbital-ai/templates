@@ -5,6 +5,7 @@ import { type DatabaseContext, query, SourceRowInvalid, SourceUnavailable } from
 import { sha256Hex, numeric } from '../../lib/commercial.js';
 import {
 	batchTypes,
+	kisPurchaseBatchTypes,
 	salesDirectApprovedHeaderTypes,
 	sourceInteger,
 	sourceOrderBatch,
@@ -123,18 +124,34 @@ export const sourceOrderUuid = (orderId: string, key: string) => {
 	);
 };
 
-const lookupSql = (direction: Direction) => `${requireWriteAccount}
+const lookupSql = (direction: Direction) => {
+	const sales = direction === 'sales';
+	const poRate = sales
+		? ''
+		: `DECLARE @po_rate decimal(28,10)=NULL;
+IF COL_LENGTH('dbo.POOrder','FUUID') IS NOT NULL
+ EXEC sys.sp_executesql N'SELECT TOP (1) @r=FExchangeRate FROM dbo.POOrder WHERE FBrNo=@b AND FUUID=CAST(@c AS uniqueidentifier)',N'@b nvarchar(20),@c nvarchar(36),@r decimal(28,10) OUTPUT',@b=@branch,@c=@correlation,@r=@po_rate OUTPUT;
+ELSE IF COL_LENGTH('dbo.POOrder','FTplOrderID') IS NOT NULL
+ EXEC sys.sp_executesql N'SELECT TOP (1) @r=FExchangeRate FROM dbo.POOrder WHERE FBrNo=@b AND FTplOrderID=@c',N'@b nvarchar(20),@c nvarchar(36),@r decimal(28,10) OUTPUT',@b=@branch,@c=@correlation,@r=@po_rate OUTPUT;\n`;
+	const existingRate = sales
+		? `(SELECT FExchangeRate FROM dbo.${bills[direction].order} WHERE FBrNo=@branch AND FUUID=CAST(@correlation AS uniqueidentifier))`
+		: '@po_rate';
+	const poSchema = sales
+		? ''
+		: `\nUNION ALL SELECT 'po_schema','',CASE WHEN COL_LENGTH('dbo.POOrder','FUUID') IS NOT NULL THEN 'FUUID' WHEN COL_LENGTH('dbo.POOrder','FTplOrderID') IS NOT NULL THEN 'FTplOrderID' ELSE '' END,CASE WHEN COL_LENGTH('dbo.POOrderEntry','FCess') IS NOT NULL THEN 'kis' ELSE 'minimal' END,'',''`;
+	return `${requireWriteAccount}
 DECLARE @lines xml=CONVERT(xml,@items);
-SELECT 'party' AS kind,'' AS local,CONVERT(varchar(32),FItemID) AS id,'' AS unit_id,'' AS unit_name,'' AS rate FROM dbo.${bills[direction].parties} WHERE FItemID=CAST(@party AS int) AND FDeleted=0
+${poRate}SELECT 'party' AS kind,'' AS local,CONVERT(varchar(32),FItemID) AS id,'' AS unit_id,'' AS unit_name,'' AS rate FROM dbo.${bills[direction].parties} WHERE FItemID=CAST(@party AS int) AND FDeleted=0
 UNION ALL SELECT 'settlement','',CONVERT(varchar(32),FItemID),'','','' FROM dbo.t_Settle WHERE FNumber=@settlement AND FDeleted=0 AND FItemID<>0
 UNION ALL SELECT 'employee','',CONVERT(varchar(32),FItemID),'','','' FROM dbo.t_Emp WHERE FItemID=CAST(@employee AS int) AND FDeleted=0
 UNION ALL SELECT 'department','',CONVERT(varchar(32),FItemID),'','','' FROM dbo.t_Department WHERE FItemID=CAST(@department AS int) AND FDeleted=0
-UNION ALL SELECT 'currency','',CONVERT(varchar(32),FCurrencyID),'','',CONVERT(varchar(100),CAST(COALESCE((SELECT FExchangeRate FROM dbo.${bills[direction].order} WHERE FBrNo=@branch AND FUUID=CAST(@correlation AS uniqueidentifier)),FExchangeRate) AS decimal(28,10))) FROM dbo.t_Currency WHERE FCurrencyID=CAST(@currency AS int) AND FDeleted=0
+UNION ALL SELECT 'currency','',CONVERT(varchar(32),FCurrencyID),'','',CONVERT(varchar(100),CAST(COALESCE(${existingRate},FExchangeRate) AS decimal(28,10))) FROM dbo.t_Currency WHERE FCurrencyID=CAST(@currency AS int) AND FDeleted=0
 UNION ALL SELECT 'item',line.value('(@id)[1]','nvarchar(100)'),CONVERT(varchar(32),item.FItemID),CONVERT(varchar(32),detail.FUnitID),unit.FName,''
 FROM @lines.nodes('/items/item') AS requested(line)
 JOIN dbo.t_Item item ON item.FItemID=line.value('(@item)[1]','int') AND item.FItemClassID=4 AND item.FDetail=1 AND item.FDeleted=0 AND item.FUnUsed=0
 JOIN dbo.t_ICItem detail ON detail.FItemID=item.FItemID AND detail.FDeleted=0
-JOIN dbo.t_Item unit ON unit.FItemID=detail.FUnitID AND unit.FItemClassID=7 AND unit.FDeleted=0;`;
+JOIN dbo.t_Item unit ON unit.FItemID=detail.FUnitID AND unit.FItemClassID=7 AND unit.FDeleted=0${poSchema};`;
+};
 const entities: Readonly<Record<string, string>> = {
 	'&': '&amp;',
 	'<': '&lt;',
@@ -205,15 +222,37 @@ const ownedHeader = [
 	'FExchangeRate',
 	'FSettleID'
 ];
+const immutableKisPurchaseItems = [
+	'FEntryID',
+	'FItemID',
+	'FUnitID',
+	'FQty',
+	'FAuxQty',
+	'FPrice',
+	'FAuxPrice',
+	'FTaxPrice',
+	'FAuxTaxPrice',
+	'FPriceDiscount',
+	'FAuxPriceDiscount',
+	'FCess',
+	'FAmount',
+	'FTaxAmount',
+	'FAllAmount',
+	'FDate'
+];
+type PoSqlOptions = { readonly corr: 'FUUID' | 'FTplOrderID'; readonly kis: boolean };
 /**
  * Only static template-authored SQL reaches this existing RPC; business values are bound XML/scalars. It creates the
- * SO or PO once by its FUUID, or replaces its lines while it is unaudited and open, as KIS's own 修改 does, against the
- * entries last read.
+ * SO or PO once by its correlation column (`FUUID`, or `FTplOrderID` on KIS `POOrder` without `FUUID`), or replaces its
+ * lines while it is unaudited and open, as KIS's own 修改 does, against the entries last read.
  */
-const orderSql = (direction: Direction, directApprove = false) => {
+const orderSql = (direction: Direction, directApprove = false, po?: PoSqlOptions) => {
 	const bill = bills[direction];
-	const baseTypes = batchTypes[direction];
 	const sales = direction === 'sales';
+	const kisPurchase = !sales && po?.kis === true;
+	const corrCol = sales ? 'FUUID' : (po?.corr ?? 'FUUID');
+	const corrExpr = corrCol === 'FUUID' ? 'CAST(@correlation AS uniqueidentifier)' : '@correlation';
+	const baseTypes = kisPurchase ? kisPurchaseBatchTypes : batchTypes[direction];
 	const headerTypes: Readonly<Record<string, string>> =
 		sales && directApprove ? salesDirectApprovedHeaderTypes : baseTypes.header;
 	const itemTypes: Readonly<Record<string, string>> = baseTypes.items;
@@ -222,7 +261,11 @@ const orderSql = (direction: Direction, directApprove = false) => {
 			? [...immutableSalesHeader, 'FStatus', 'FCheckerID', 'FCheckDate']
 			: immutableSalesHeader
 		: Object.keys(headerTypes);
-	const immutableItems = sales ? immutableSalesItems : Object.keys(itemTypes);
+	const immutableItems = sales
+		? immutableSalesItems
+		: kisPurchase
+			? immutableKisPurchaseItems
+			: Object.keys(itemTypes);
 	const lineCount = `(SELECT COUNT(*) FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @lines)`;
 	const lineDiffers = `EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND ${immutableItems.map((name) => `actual.${q(name)}=expected.${q(name)}`).join(' AND ')}${sales ? ` AND ((expected.FEntrySelfS0172='' AND (actual.FEntrySelfS0172 IS NULL OR CONVERT(nvarchar(100),actual.FEntrySelfS0172) IN ('','0'))) OR (expected.FEntrySelfS0172<>'' AND ${sameText('actual.FEntrySelfS0172', 'expected.FEntrySelfS0172')}))` : ''}))`;
 	return `SET XACT_ABORT ON;
@@ -238,8 +281,8 @@ IF EXISTS(SELECT FEntryID FROM @lines GROUP BY FEntryID HAVING COUNT(*)<>1) ${fa
 IF EXISTS(SELECT 1 FROM @header WHERE FBrNo<>@branch) ${fail('Source branch mismatch')}
 EXEC @lock_result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
 IF @lock_result NOT IN (0,1) ${moved}
-IF (SELECT COUNT(*) FROM dbo.${bill.order} WHERE FBrNo=@branch AND FUUID=CAST(@correlation AS uniqueidentifier))>1 ${fail('Ambiguous source correlation')}
-SELECT @remote=FInterID FROM dbo.${bill.order} WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FUUID=CAST(@correlation AS uniqueidentifier);
+IF (SELECT COUNT(*) FROM dbo.${bill.order} WHERE FBrNo=@branch AND ${corrCol}=${corrExpr})>1 ${fail('Ambiguous source correlation')}
+SELECT @remote=FInterID FROM dbo.${bill.order} WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND ${corrCol}=${corrExpr};
 IF @remote IS NULL BEGIN
  IF EXISTS(SELECT 1 FROM dbo.${bill.order} actual WITH (UPDLOCK,HOLDLOCK) JOIN @header expected ON actual.FBillNo=expected.FBillNo WHERE actual.FBrNo=@branch) ${fail('Source document number is already in use')}
  IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)${sales && directApprove ? ' OR NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=expected.FCheckerID)' : ''}) ${fail('Source order master data is unavailable')}
@@ -248,11 +291,11 @@ ${sales ? ` IF EXISTS(SELECT 1 FROM @lines expected WHERE expected.FEntrySelfS01
  IF @@ROWCOUNT<>1 ${fail('Source allocator must identify exactly one row')}
  SELECT @remote=FMaxNum FROM dbo.ICMaxNum WHERE FTableName='${bill.order}';
  IF @remote IS NULL OR @remote<=0 OR EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote) ${fail('Source allocation is invalid')}
- INSERT INTO dbo.${bill.order} (FInterID,FUUID,${columns(headerTypes)}) SELECT @remote,CAST(@correlation AS uniqueidentifier),${columns(headerTypes)} FROM @header;
+ INSERT INTO dbo.${bill.order} (FInterID,${corrCol},${columns(headerTypes)}) SELECT @remote,${corrExpr},${columns(headerTypes)} FROM @header;
  INSERT INTO dbo.${bill.order}Entry (FInterID,FBrNO,${columns(itemTypes)}) SELECT @remote,@branch,${columns(itemTypes)} FROM @lines;
  SET @created=1;
 END;
-IF (SELECT COUNT(*) FROM dbo.${bill.order} WHERE FBrNo=@branch AND FUUID=CAST(@correlation AS uniqueidentifier))<>1 ${fail('Source correlation was not preserved')}
+IF (SELECT COUNT(*) FROM dbo.${bill.order} WHERE FBrNo=@branch AND ${corrCol}=${corrExpr})<>1 ${fail('Source correlation was not preserved')}
 IF ${lineCount} OR ${lineDiffers} BEGIN
  IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0${sales ? ' OR ISNULL(FChangeMark,0)<>0' : ''})) ${fail('Kingdee changes order lines in place only while the order is unaudited and open')}
  DECLARE @basis xml=CONVERT(xml,@previous_document);
@@ -262,10 +305,10 @@ IF ${lineCount} OR ${lineDiffers} BEGIN
  DELETE FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote;
  INSERT INTO dbo.${bill.order}Entry (FInterID,FBrNO,${columns(itemTypes)}) SELECT @remote,@branch,${columns(itemTypes)} FROM @lines;
 END;
-IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND actual.FUUID=CAST(@correlation AS uniqueidentifier) AND ${immutableHeader
+IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND actual.${corrCol}=${corrExpr} AND ${immutableHeader
 		.map((name) => {
 			const same =
-				name === 'FBrNo' || name === 'FBillNo'
+				name === 'FBrNo' || name === 'FBillNo' || name === 'FVersionNo'
 					? sameText(`actual.${q(name)}`, `expected.${q(name)}`)
 					: `actual.${q(name)}=expected.${q(name)}`;
 			// an order written earlier keeps the header Kingdee gave it; only the terms it mirrors must still agree
@@ -282,6 +325,15 @@ SELECT CONVERT(varchar(32),@remote) AS remote,@fingerprint AS hash;`;
 export const sourceOrderSql = orderSql('sales');
 export const directApprovedSalesOrderSql = orderSql('sales', true);
 export const purchaseOrderSql = orderSql('purchasing');
+export const purchaseOrderKisSql = orderSql('purchasing', false, {
+	corr: 'FTplOrderID',
+	kis: true
+});
+const purchaseOrderUuidKisSql = orderSql('purchasing', false, { corr: 'FUUID', kis: true });
+const purchaseOrderTplMinimalSql = orderSql('purchasing', false, {
+	corr: 'FTplOrderID',
+	kis: false
+});
 /** The entries last read, which a line replacement must still find. */
 const lineBasis = (previous: NonNullable<OrderPayload['previous']>) =>
 	`<order><items>${previous.lines.map((line) => `<item FEntryID="${escape(line.entry)}" FItemID="${escape(line.item)}" FQty="${escape(line.quantity)}" FAmount="${escape(line.net)}"/>`).join('')}</items></order>`;
@@ -439,8 +491,17 @@ export const submitOrder = Effect.fnUntraced(function* (
 		},
 		catch: failure
 	});
+	const poSchemaRow = sales ? undefined : source.find((row) => row.kind === 'po_schema');
+	if (!sales && poSchemaRow !== undefined && poSchemaRow.id === '')
+		return yield* new SourceRowInvalid({
+			column: 'FTplOrderID',
+			reason: 'Kingdee POOrder lacks both FUUID and FTplOrderID correlation columns'
+		});
+	const poCorr: 'FUUID' | 'FTplOrderID' =
+		poSchemaRow?.id === 'FTplOrderID' ? 'FTplOrderID' : 'FUUID';
+	const kisPurchase = !sales && poSchemaRow?.unit_id === 'kis';
 	const batch = yield* Effect.try({
-		try: () => sourceOrderBatch(payload, bindings),
+		try: () => sourceOrderBatch(payload, bindings, { kisPurchase }),
 		catch: failure
 	});
 	const document = sourceOrderDocument(batch);
@@ -478,7 +539,13 @@ export const submitOrder = Effect.fnUntraced(function* (
 						? selected.directApprove
 							? directApprovedSalesOrderSql
 							: sourceOrderSql
-						: purchaseOrderSql,
+						: poCorr === 'FTplOrderID'
+							? kisPurchase
+								? purchaseOrderKisSql
+								: purchaseOrderTplMinimalSql
+							: kisPurchase
+								? purchaseOrderUuidKisSql
+								: purchaseOrderSql,
 				params:
 					'@document nvarchar(max),@branch nvarchar(20),@correlation nvarchar(36),@resource nvarchar(255),@fingerprint nvarchar(64),@write_account nvarchar(73),@previous_document nvarchar(max)' +
 					(amend

@@ -16,7 +16,6 @@
 		Field,
 		Form,
 		Editor,
-		RecordForm,
 		RecordShell,
 		Section,
 		type Value,
@@ -113,6 +112,24 @@
 			(floorBookRead?.current?.warehouses.rows ?? []).map((w) => [w.id, w.group_code])
 		)
 	);
+	// Uniform 3-4 equal-width columns across every form section (wider controls span full width below)
+	const FIELD_TRACKS = 'repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr))';
+	const roundDisplayDecimal = (value: string | null, unit: string | null): string | null => {
+		if (value === null) return null;
+		const parsed = BigDecimal.fromString(value.trim());
+		if (parsed._tag === 'None') return null;
+		const scale = isKgUnit(unit) ? 2 : 4;
+		return BigDecimal.format(BigDecimal.scale(BigDecimal.round(parsed.value, { scale }), scale));
+	};
+	const absDisplayDecimal = (value: string | null, unit: string | null): string | null => {
+		if (value === null) return null;
+		const parsed = BigDecimal.fromString(value.trim());
+		if (parsed._tag === 'None') return null;
+		const scale = isKgUnit(unit) ? 2 : 4;
+		return BigDecimal.format(
+			BigDecimal.scale(BigDecimal.round(BigDecimal.abs(parsed.value), { scale }), scale)
+		);
+	};
 	type LineFloorCheck = {
 		readonly status: 'no_warehouse' | 'missing' | 'guide' | 'below' | 'met';
 		readonly flagged: boolean;
@@ -120,6 +137,7 @@
 		readonly currency: string;
 		readonly rowUnit: string | null;
 		readonly displayFloorNet: string | null;
+		readonly displayDeltaAbs: string | null;
 		readonly displayFloorUnit: string;
 		readonly effectiveOn: string | null;
 	};
@@ -149,6 +167,7 @@
 				currency: orderCurrency ?? '',
 				rowUnit: null,
 				displayFloorNet: null,
+				displayDeltaAbs: null,
 				displayFloorUnit: '',
 				effectiveOn: null
 			};
@@ -176,7 +195,13 @@
 			floors: book.pricing_floors.rows
 		});
 		const displayFloorNet =
-			evaluation.floorNet !== null ? priceToDisplay(evaluation.floorNet, rowUnit) : null;
+			evaluation.floorNet !== null
+				? roundDisplayDecimal(priceToDisplay(evaluation.floorNet, rowUnit), rowUnit)
+				: null;
+		const displayDeltaAbs =
+			evaluation.deltaNet !== null
+				? absDisplayDecimal(priceToDisplay(evaluation.deltaNet, rowUnit), rowUnit)
+				: null;
 		const displayFloorUnit = displayUnit(rowUnit ?? evaluation.floor?.unit, ctx.locale);
 		return {
 			status: evaluation.status,
@@ -185,10 +210,19 @@
 			currency: orderCurrency,
 			rowUnit,
 			displayFloorNet,
+			displayDeltaAbs,
 			displayFloorUnit,
 			effectiveOn: evaluation.effectiveOn
 		};
 	}
+	const canEditOrderField = (form: FormState, name: 'trade' | 'print_values') =>
+		recordController?.historical !== true &&
+		(form.mode === 'edit' || form.mode === 'create') &&
+		!form.locked(name) &&
+		(form.capabilities == null ||
+			Boolean(
+				form.capabilities.fields[name]?.writable || form.capabilities.fields[name]?.proposal
+			));
 	const creditCheckStatusOf = (
 		value: unknown
 	): 'passed' | 'failed' | 'released' | 'bypassed' | 'unchecked' | null =>
@@ -588,7 +622,7 @@
 {/snippet}
 {#snippet shipment(
 	form: FormState,
-	field: FieldEditor,
+	disabled: boolean,
 	window: Value,
 	change: (value: Value) => void,
 	id: string
@@ -600,7 +634,7 @@
 			precision="day"
 			{id}
 			value={Schema.is(DateBounds)(window) ? window : { from: null, to: null }}
-			disabled={field.disabled}
+			{disabled}
 			on_change={(range) => {
 				if (Schema.is(DateBounds)(range))
 					change(range.from ? { from: range.from, to: range.to } : null);
@@ -615,7 +649,7 @@
 				value={null}
 				placeholder={ctx.t('component.ship_within_placeholder')}
 				aria-label={ctx.t('component.ship_within_placeholder')}
-				disabled={field.disabled}
+				{disabled}
 				on_change={(days) => {
 					const from = String(form.get('ordered_on') ?? day.today);
 					if (days)
@@ -630,78 +664,94 @@
 		</div>
 	</Cluster>
 {/snippet}
-{#snippet tradeDetails(form: FormState, field?: FieldEditor)}
+{#snippet tradeSection(form: FormState)}
 	{@const data = tradeValue(form.get('trade'))}
 	{@const kind = data.kind === 'foreign' ? 'foreign' : 'domestic'}
-	<Grid gap="md" minimum="compact">
-		<Stack gap="xs" data-field="trade-kind">
-			{#if field}
-				<Combobox
-					options={kinds.map((value) => ({ value, label: ctx.t(`component.order_${value}`) }))}
-					value={kind}
-					aria-label={ctx.t('models.orders.fields.trade')}
-					disabled={field.disabled}
-					on_change={(next) => {
-						if (next && next !== kind) field.on_change({ kind: next });
-					}}
-				/>
-			{:else}
-				<span class="text-xs font-medium text-muted-foreground">
-					{ctx.t('models.orders.fields.trade')}
-				</span>
-				<span class="text-sm font-medium">{ctx.t(`component.order_${kind}`)}</span>
-			{/if}
-		</Stack>
-		{#each Object.entries(orderTrade.arms[kind]) as [name, descriptor] (name)}
-			{@const id = (field?.id ?? 'trade') + '-' + name}
-			{@const value = data[name] ?? null}
-			{@const change = (next: Value) =>
-				field?.on_change({ ...tradeValue(form.get('trade')), [name]: next })}
-			{@const wideSub = name === 'other_terms' || (field !== undefined && name === 'shipment')}
-			<Stack gap="xs" class={wideSub ? 'col-span-full' : undefined} data-field={`trade-${name}`}>
-				{#if field}
-					<label for={id} class="text-xs font-medium text-muted-foreground">
-						{translated(ctx, `models.orders.fields.${name}`)}
+	{@const editable = canEditOrderField(form, 'trade')}
+	{@const busy = form.pending}
+	{@const tradeError = form.field_errors.get('trade')}
+	<Section name="trade" icon="lucide:truck" title={ctx.t('section.shipping')}>
+		<Grid gap="md" tracks={FIELD_TRACKS}>
+			<Stack gap="xs" data-field="trade-kind">
+				{#if editable}
+					<label for="order-trade-kind" class="text-xs font-medium text-muted-foreground">
+						{ctx.t('models.orders.fields.trade')}
 					</label>
+					<Combobox
+						id="order-trade-kind"
+						options={kinds.map((value) => ({ value, label: ctx.t(`component.order_${value}`) }))}
+						value={kind}
+						aria-label={ctx.t('models.orders.fields.trade')}
+						disabled={busy}
+						on_change={(next) => {
+							if (next && next !== kind) form.set('trade', { kind: next });
+						}}
+					/>
 				{:else}
 					<span class="text-xs font-medium text-muted-foreground">
-						{translated(ctx, `models.orders.fields.${name}`)}
+						{ctx.t('models.orders.fields.trade')}
 					</span>
+					<span class="text-sm font-medium">{ctx.t(`component.order_${kind}`)}</span>
 				{/if}
-				{#if !field}<Show {ctx} kind={descriptor} {value} readonly />
-				{:else if name === 'shipment'}{@render shipment(form, field, value, change, id)}
-				{:else}<Editor
-						{ctx}
-						kind={descriptor}
-						{name}
-						{id}
-						{value}
-						on_change={change}
-						disabled={field.disabled}
-					/>{/if}
 			</Stack>
-		{/each}
-	</Grid>
+			{#each Object.entries(orderTrade.arms[kind]) as [name, descriptor] (name)}
+				{@const fieldId = `order-trade-${name}`}
+				{@const value = data[name] ?? null}
+				{@const change = (next: Value) =>
+					form.set('trade', { ...tradeValue(form.get('trade')), [name]: next })}
+				{@const wideSub = name === 'other_terms' || (editable && name === 'shipment')}
+				<Stack gap="xs" class={wideSub ? 'col-span-full' : undefined} data-field={`trade-${name}`}>
+					{#if editable}
+						<label for={fieldId} class="text-xs font-medium text-muted-foreground">
+							{translated(ctx, `models.orders.fields.${name}`)}
+						</label>
+					{:else}
+						<span class="text-xs font-medium text-muted-foreground">
+							{translated(ctx, `models.orders.fields.${name}`)}
+						</span>
+					{/if}
+					{#if !editable}<Show {ctx} kind={descriptor} {value} readonly />
+					{:else if name === 'shipment'}{@render shipment(form, busy, value, change, fieldId)}
+					{:else}<Editor
+							{ctx}
+							kind={descriptor}
+							{name}
+							id={fieldId}
+							{value}
+							on_change={change}
+							disabled={busy}
+						/>{/if}
+				</Stack>
+			{/each}
+		</Grid>
+		{#if tradeError}<p class="mt-2 text-xs text-destructive">{tradeError}</p>{/if}
+	</Section>
 {/snippet}
-{#snippet printDetails(form: FormState, field: FieldEditor)}
-	<PrintDetails
-		{ctx}
-		layout={contractLayout(form)}
-		scope="order"
-		value={field.value}
-		on_change={field.on_change}
-		id={field.id}
-		disabled={field.disabled}
-	/>
-{/snippet}
-
-{#snippet printDetailsView(form: FormState)}
-	<PrintDetails
-		{ctx}
-		layout={contractLayout(form)}
-		scope="order"
-		value={form.get('print_values')}
-	/>
+{#snippet printSection(form: FormState)}
+	{@const editable = canEditOrderField(form, 'print_values')}
+	{@const layout = contractLayout(form)}
+	{#if layout}
+		<Section
+			name="document_details"
+			icon="lucide:file-text"
+			title={ctx.t('models.orders.fields.print_values')}
+		>
+			<PrintDetails
+				{ctx}
+				{layout}
+				scope="order"
+				tracks={FIELD_TRACKS}
+				value={form.get('print_values')}
+				{...editable
+					? {
+							on_change: (next) => form.set('print_values', next),
+							id: 'order-print-values',
+							disabled: form.pending
+						}
+					: {}}
+			/>
+		</Section>
+	{/if}
 {/snippet}
 
 {#snippet confirmationNotices(form: FormState)}
@@ -835,11 +885,12 @@
 		{/if}
 	{/if}
 {/snippet}
-{#snippet syncButton(form: FormState)}
+{#snippet syncFooter()}
 	{#if view.mode !== 'create' && draft && commercial}
+		{@const activeForm = recordController?.current ?? null}
 		{@const blocked = archived
 			? ctx.t('component.order_archived')
-			: form.dirty
+			: activeForm?.dirty
 				? ctx.t('component.sync_save_first')
 				: view.record.$approval || linesPending
 					? ctx.t('component.sync_pending_approval')
@@ -870,7 +921,7 @@
 				{/snippet}
 			</Tooltip>
 		{:else}
-			<Button disabled={save.pending || form.pending} onclick={syncOrder}>
+			<Button disabled={save.pending || Boolean(activeForm?.pending)} onclick={syncOrder}>
 				{ctx.t('component.sync_kingdee')}
 			</Button>
 		{/if}
@@ -931,36 +982,47 @@
 		{:else if floor.status === 'no_warehouse'}
 			<span class="text-xs text-muted-foreground">{ctx.t('component.floor_select_warehouse')}</span>
 		{:else if floor.status === 'missing'}
-			<Stack gap="xs">
-				<Badge variant="destructive">{ctx.t('component.floor_status_missing')}</Badge>
-			</Stack>
+			<span class="text-xs font-medium text-destructive">
+				{ctx.t('component.floor_status_missing')}
+			</span>
 		{:else if floor.status === 'guide'}
-			<span class="text-xs text-muted-foreground">
-				{ctx.t('component.quote_floor_minimum')}: {floor.currency}
+			<span class="text-xs tabular-nums text-muted-foreground">
+				{floor.currency}
 				{floor.displayFloorNet !== null
 					? format(
 							{ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 },
 							floor.displayFloorNet,
 							{ locale: ctx.locale }
 						)
-					: '—'}/{floor.displayFloorUnit}
-				{#if floor.effectiveOn}· {floor.effectiveOn}{/if}
+					: '—'}/{floor.displayFloorUnit}{#if floor.effectiveOn}
+					· {floor.effectiveOn}{/if}
 			</span>
 		{:else}
 			<Stack gap="xs">
-				<Inline align="center" gap="xs">
-					<Badge variant={floor.status === 'met' ? 'success' : 'destructive'}>
-						{ctx.t(
-							floor.status === 'met' ? 'component.floor_status_pass' : 'component.floor_status_fail'
-						)}
-					</Badge>
-				</Inline>
-				{#if floor.displayFloorNet !== null}
-					<span
-						class="text-xs tabular-nums"
-						class:text-success={floor.status === 'met'}
-						class:text-destructive={floor.status === 'below'}
+				{#if floor.displayDeltaAbs !== null}
+					<Inline
+						align="center"
+						gap="xs"
+						class={floor.status === 'met'
+							? 'text-xs font-medium tabular-nums text-success'
+							: 'text-xs font-medium tabular-nums text-destructive'}
 					>
+						<Icon
+							name={floor.status === 'met' ? 'lucide:chevron-up' : 'lucide:chevron-down'}
+							class="size-3.5 shrink-0"
+						/>
+						<span>
+							{floor.currency}
+							{format(
+								{ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 },
+								floor.displayDeltaAbs,
+								{ locale: ctx.locale }
+							)}/{floor.displayFloorUnit}
+						</span>
+					</Inline>
+				{/if}
+				{#if floor.displayFloorNet !== null}
+					<span class="text-xs tabular-nums text-muted-foreground">
 						{floor.currency}
 						{format(
 							{ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 },
@@ -1097,21 +1159,15 @@
 				</Timeline>
 			</Stack>
 		</Scroll>{/if}{/snippet}
-{#snippet contractActions(form: FormState | undefined)}
-	<Cluster gap="sm" class="max-w-full">
-		{#if kingdee}
-			<Tooltip text={kingdee.detail || kingdee.label}>
-				{#snippet trigger({ props })}<Badge {...props} tabindex={0} variant={kingdee.variant}>
-						{kingdee.label}
-					</Badge>{/snippet}
-			</Tooltip>
-		{/if}
-		{#if form}{@render syncButton(form)}{/if}
-	</Cluster>{/snippet}
-{#snippet contractBody(form: FormState)}<Stack gap="md">
-		{@render confirmationNotices(form)}
-		<Bound size="viewport">{@render lines(form)}</Bound>
-	</Stack>{/snippet}
+{#snippet contractActions()}
+	{#if kingdee}
+		<Tooltip text={kingdee.detail || kingdee.label}>
+			{#snippet trigger({ props })}<Badge {...props} tabindex={0} variant={kingdee.variant}>
+					{kingdee.label}
+				</Badge>{/snippet}
+		</Tooltip>
+	{/if}
+{/snippet}
 {#snippet orderState()}
 	{#if view.mode === 'create' && choice !== null}
 		<Button variant="ghost" type="button" onclick={() => (choice = null)}>
@@ -1175,12 +1231,18 @@
 		</Form>
 	</RecordShell>
 {:else}
-	<RecordForm
+	{@const createValuesWithChoice =
+		view.mode === 'create'
+			? { ...preset, ...view.values, ...(choice ? { trade: { kind: choice } } : {}) }
+			: {}}
+	{@const locked = archived && view.mode !== 'create'}
+	<RecordShell
 		{ctx}
-		view={view.mode === 'create' && choice
-			? { ...view, values: { ...preset, ...view.values, trade: { kind: choice } } }
-			: view}
+		of="orders"
+		mode={view.mode}
+		{...view.mode === 'create' ? { values: createValuesWithChoice } : { id: view.record.id }}
 		trailing={orderState}
+		footer_actions={syncFooter}
 		on_done={(o) => {
 			// a new order returns its sheet to the type choice
 			if (view.mode === 'create' && o.kind === 'committed' && o.records[0]) {
@@ -1188,7 +1250,7 @@
 				partyPick = null;
 			}
 		}}
-		{...archived ? { lock: ctx.t('component.order_archived') } : {}}
+		{...locked ? { lock: ctx.t('component.order_archived') } : {}}
 		history={{
 			fields: [
 				'title',
@@ -1232,58 +1294,68 @@
 				]
 			: []}
 	>
-		{#snippet children(form)}
-			{#snippet tradeView()}{@render tradeDetails(form)}{/snippet}
-			{#snippet printView()}{@render printDetailsView(form)}{/snippet}
-			<Section first name="order">
-				<Grid gap="md" minimum="compact">
-					<Field {ctx} name="title" />
-					<!-- the page a new order is opened from fixes its direction (`openCreate`) -->
-					{#if view.mode === 'create' && (view.values.direction ?? preset.direction) == null}
-						<Field {ctx} name="direction" />
-					{/if}
-					<!-- Kingdee keeps a synced order's header -->
-					<Field {ctx} name="party" readonly={!draft}>
-						{#snippet editor(field)}{@render party(form, field)}{/snippet}
-					</Field>
-					<Field {ctx} name="owner" readonly={!draft} />
-					<Field {ctx} name="notes" wide />
-				</Grid>
-			</Section>
-			<Section
-				name="contract"
-				icon="lucide:file-signature"
-				title={ctx.t('section.seal')}
-				actions={contractActions}
-			>
-				<Grid gap="md" minimum="compact">
-					<Field {ctx} name="warehouse">
-						{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
-					</Field>
-					<Field {ctx} name="ordered_on" readonly={!draft} />
-					<Field {ctx} name="currency" readonly={!draft} />
-					<Field {ctx} name="tax_inclusive" />
-					<Field {ctx} name="valid_from">
-						{#snippet editor(field)}{@render validity(form, field)}{/snippet}
-					</Field>
-					<Field {ctx} name="payment_terms" readonly={!draft} />
-					<Field {ctx} name="packaging" />
-					<Field {ctx} name="payment_method" />
-					<Field {ctx} name="buyer_contact">
-						{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
-					</Field>
-					<Field {ctx} name="customer_po_no" />
-					<Field {ctx} name="delivery_address" />
-					<Field {ctx} name="logistics_handler" />
-					<Field {ctx} name="trade" wide view={tradeView}>
-						{#snippet editor(field)}{@render tradeDetails(form, field)}{/snippet}
-					</Field>
-					<Field {ctx} name="print_values" wide view={printView}>
-						{#snippet editor(field)}{@render printDetails(form, field)}{/snippet}
-					</Field>
-				</Grid>
-				{@render contractBody(form)}
-			</Section>
-		{/snippet}
-	</RecordForm>
+		<Form
+			{ctx}
+			of="orders"
+			mode={locked ? 'view' : view.mode}
+			readonly={locked}
+			size="content"
+			{...view.mode === 'create'
+				? { values: createValuesWithChoice }
+				: { id: view.record.id, record: view.record }}
+		>
+			{#snippet children(form)}
+				<Section first name="order">
+					<Grid gap="md" tracks={FIELD_TRACKS}>
+						<Field {ctx} name="title" />
+						<!-- the page a new order is opened from fixes its direction (`openCreate`) -->
+						{#if view.mode === 'create' && (view.values.direction ?? preset.direction) == null}
+							<Field {ctx} name="direction" />
+						{/if}
+						<!-- Kingdee keeps a synced order's header -->
+						<Field {ctx} name="party" readonly={!draft}>
+							{#snippet editor(field)}{@render party(form, field)}{/snippet}
+						</Field>
+						<Field {ctx} name="owner" readonly={!draft} />
+						<Field {ctx} name="notes" wide />
+					</Grid>
+				</Section>
+				<Section
+					name="contract"
+					icon="lucide:file-signature"
+					title={ctx.t('section.seal')}
+					actions={contractActions}
+				>
+					<Grid gap="md" tracks={FIELD_TRACKS}>
+						<Field {ctx} name="warehouse">
+							{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
+						</Field>
+						<Field {ctx} name="ordered_on" readonly={!draft} />
+						<Field {ctx} name="currency" readonly={!draft} />
+						<Field {ctx} name="tax_inclusive" />
+						<Field {ctx} name="payment_terms" readonly={!draft} />
+						<Field {ctx} name="payment_method" />
+						<Field {ctx} name="valid_from">
+							{#snippet editor(field)}{@render validity(form, field)}{/snippet}
+						</Field>
+						<Field {ctx} name="customer_po_no" />
+						<Field {ctx} name="buyer_contact">
+							{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
+						</Field>
+						<Field {ctx} name="logistics_handler" />
+						<Field {ctx} name="packaging" />
+						<Field {ctx} name="delivery_address" wide />
+					</Grid>
+				</Section>
+				{@render tradeSection(form)}
+				{@render printSection(form)}
+				<Section name="lines" icon="lucide:list" title={ctx.t('models.order_lines.label')}>
+					<Stack gap="md">
+						{@render confirmationNotices(form)}
+						<Bound size="viewport">{@render lines(form)}</Bound>
+					</Stack>
+				</Section>
+			{/snippet}
+		</Form>
+	</RecordShell>
 {/if}

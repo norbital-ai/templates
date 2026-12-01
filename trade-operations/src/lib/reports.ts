@@ -1383,6 +1383,7 @@ export function creditExceptions(
 				: null;
 		return {
 			keys,
+			party_id: snapshot.party?.id ?? null,
 			party_name: snapshot.party?.name ?? '',
 			currency: snapshot.currency,
 			held: snapshot.credit_hold,
@@ -1402,6 +1403,7 @@ export function creditExceptions(
 			: [
 					{
 						keys: [key],
+						party_id: null,
 						party_name: first.party_name,
 						currency: first.currency,
 						held: false,

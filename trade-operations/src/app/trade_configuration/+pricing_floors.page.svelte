@@ -7,7 +7,7 @@
 	import {
 		Combobox,
 		CustomView,
-		Label,
+		InputGroup,
 		Table,
 		TableSkeleton,
 		Tabs,
@@ -15,7 +15,7 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { create_inline_edit } from '@norbital-ai/ui/behaviors';
-	import { AppShell, Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Cluster, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { openCreate } from '../../lib/ui/create-values.js';
 	import {
 		buildFloorMatrixXlsx,
@@ -364,8 +364,7 @@
 />
 
 {#snippet scopeControls(prefix: string)}
-	<Inline gap="sm" align="center">
-		<Label for={`${prefix}-group`}>{ctx.t('models.pricing_floors.fields.group_code')}</Label>
+	<InputGroup label={ctx.t('component.price_book_region')} for={`${prefix}-group`}>
 		<Combobox
 			id={`${prefix}-group`}
 			options={groups}
@@ -373,9 +372,8 @@
 			on_change={(value) => (chosenGroup = value)}
 			placeholder={ctx.t('models.pricing_floors.fields.group_code')}
 		/>
-	</Inline>
-	<Inline gap="sm" align="center">
-		<Label for={`${prefix}-currency`}>{ctx.t('models.pricing_floors.fields.currency')}</Label>
+	</InputGroup>
+	<InputGroup label={ctx.t('models.pricing_floors.fields.currency')} for={`${prefix}-currency`}>
 		<Combobox
 			id={`${prefix}-currency`}
 			options={currencies.map((value) => ({ value, label: value }))}
@@ -383,7 +381,7 @@
 			on_change={(value) => (chosenCurrency = value)}
 			placeholder={ctx.t('models.pricing_floors.fields.currency')}
 		/>
-	</Inline>
+	</InputGroup>
 {/snippet}
 
 {#snippet scope()}
@@ -396,10 +394,7 @@
 	<Cluster gap="sm" align="center">
 		{@render scopeControls('price-book')}
 		{#if rules}
-			<Inline gap="sm" align="center">
-				<Label for="price-book-floor-rule">
-					{ctx.t('models.commercial_settings.fields.floor_rule')}
-				</Label>
+			<InputGroup label={ctx.t('component.price_book_floor_rule')} for="price-book-floor-rule">
 				<Combobox
 					id="price-book-floor-rule"
 					options={(['warn', 'approve', 'refuse'] as const).map((value) => ({
@@ -412,10 +407,9 @@
 						if (value) setFloorRule(value);
 					}}
 				/>
-			</Inline>
+			</InputGroup>
 		{/if}
-		<Inline gap="sm" align="center">
-			<Label for="price-book-month">{ctx.t('component.price_book_month')}</Label>
+		<InputGroup label={ctx.t('component.price_book_month')} for="price-book-month">
 			<TimeInput
 				{ctx}
 				id="price-book-month"
@@ -426,7 +420,7 @@
 					if (date !== null) chosenMonth = date.slice(0, 7);
 				}}
 			/>
-		</Inline>
+		</InputGroup>
 	</Cluster>
 {/snippet}
 

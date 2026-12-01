@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { BigDecimal } from 'effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { run } from '@norbital-ai/ui/effect';
 	import { selectOrderProduct } from '../../../../lib/ui/order-product-defaults.js';
 	import {
-		Badge,
 		Field,
+		Icon,
 		format,
 		open_record,
 		type InsertOf,
@@ -105,7 +106,15 @@
 				})
 			: null
 	);
-	/** The floor the line as typed meets, whether its price is below it, and what the floor rule does then. */
+	const roundDisplay = (value: string | null, unit: string | null | undefined, abs = false) => {
+		if (value === null) return null;
+		const parsed = BigDecimal.fromString(value.trim());
+		if (parsed._tag === 'None') return null;
+		const scale = isKgUnit(unit) ? 2 : 4;
+		const base = abs ? BigDecimal.abs(parsed.value) : parsed.value;
+		return BigDecimal.format(BigDecimal.scale(BigDecimal.round(base, { scale }), scale));
+	};
+	/** The floor the line as typed meets, its signed difference, and what the floor rule does then. */
 	function floorState(form: FormState) {
 		const book = floorRead?.current;
 		const productId = form.id<'products'>('product');
@@ -129,7 +138,13 @@
 		return {
 			floor: evaluation.floor,
 			displayFloorNet:
-				evaluation.floorNet !== null ? priceToDisplay(evaluation.floorNet, resolvedUnit) : null,
+				evaluation.floorNet !== null
+					? roundDisplay(priceToDisplay(evaluation.floorNet, resolvedUnit), resolvedUnit)
+					: null,
+			displayDeltaAbs:
+				evaluation.deltaNet !== null
+					? roundDisplay(priceToDisplay(evaluation.deltaNet, resolvedUnit), resolvedUnit, true)
+					: null,
 			displayFloorUnit: displayUnit(resolvedUnit ?? evaluation.floor?.unit, ctx.locale),
 			below: evaluation.status === 'below',
 			rule,
@@ -159,10 +174,30 @@
 			return {
 				status: 'missing' as const,
 				displayFloorNet: null,
+				displayDeltaAbs: null,
 				displayFloorUnit: displayUnit(rec.unit, ctx.locale),
 				floorOn
 			};
 		}
+		const evaluated = evaluateSalesLineFloor({
+			order: header,
+			groupCode: '__saved__',
+			product: rec.product,
+			unit: rec.unit,
+			unitPrice: rec.unit_price,
+			discountPct: rec.discount_pct,
+			taxRate: rec.tax_rate,
+			floors: [
+				{
+					product: rec.product,
+					currency: header.currency,
+					group_code: '__saved__',
+					effective_on: floorOn ?? header.ordered_on,
+					unit: rec.unit,
+					floor_net: floorNet
+				}
+			]
+		});
 		const below = quoteBelowFloor(
 			{
 				unit_price: rec.unit_price,
@@ -174,7 +209,11 @@
 		);
 		return {
 			status: below ? ('below' as const) : ('met' as const),
-			displayFloorNet: priceToDisplay(floorNet, rec.unit),
+			displayFloorNet: roundDisplay(priceToDisplay(floorNet, rec.unit), rec.unit),
+			displayDeltaAbs:
+				evaluated.deltaNet !== null
+					? roundDisplay(priceToDisplay(evaluated.deltaNet, rec.unit), rec.unit, true)
+					: null,
 			displayFloorUnit: displayUnit(rec.unit, ctx.locale),
 			floorOn
 		};
@@ -240,27 +279,38 @@
 		/>
 		{#if state}
 			<Inline id={`${field.id}-floor`} align="center" gap="xs">
-				{#if state.status === 'met'}
-					<Badge variant="success">{ctx.t('component.floor_status_pass')}</Badge>
-				{:else if state.status === 'below'}
-					<Badge variant="destructive">{ctx.t('component.floor_status_fail')}</Badge>
-				{:else if state.status === 'missing'}
-					<Badge variant="destructive">{ctx.t('component.floor_status_missing')}</Badge>
+				{#if (state.status === 'met' || state.status === 'below') && state.displayDeltaAbs !== null}
+					<Inline
+						align="center"
+						gap="xs"
+						class={state.status === 'met'
+							? 'text-xs font-medium tabular-nums text-success'
+							: 'text-xs font-medium tabular-nums text-destructive'}
+					>
+						<Icon
+							name={state.status === 'met' ? 'lucide:chevron-up' : 'lucide:chevron-down'}
+							class="size-3.5 shrink-0"
+						/>
+						<span>
+							{header?.currency}
+							{format(
+								{ kind: 'decimal', scale: isKgUnit(lineUnit) ? 2 : 4 },
+								state.displayDeltaAbs,
+								{ locale: ctx.locale }
+							)}/{state.displayFloorUnit}
+						</span>
+					</Inline>
 				{/if}
 				<p
-					class="text-xs font-medium"
-					class:text-destructive={state.flagged}
-					class:text-success={state.status === 'met'}
-					class:text-muted-foreground={state.status === 'guide'}
+					class="text-xs tabular-nums"
+					class:text-destructive={state.status === 'missing'}
+					class:text-muted-foreground={state.status !== 'missing'}
 				>
 					{#if state.floor && state.displayFloorNet !== null}
 						{ctx.t('component.quote_floor_minimum')}: {header?.currency}
 						{format({ kind: 'decimal', scale: isKgUnit(lineUnit) ? 2 : 4 }, state.displayFloorNet, {
 							locale: ctx.locale
 						})}/{state.displayFloorUnit} · {state.floor.effective_on}
-						{#if state.status !== 'guide'}
-							· {ctx.t(state.below ? 'errors.floor_below' : 'component.quote_floor_met')}
-						{/if}
 					{:else}
 						{ctx.t('component.floor_none')}
 					{/if}
@@ -283,19 +333,30 @@
 		/>
 		{#if savedFloorState}
 			<Inline align="center" gap="xs">
-				{#if savedFloorState.status === 'met'}
-					<Badge variant="success">{ctx.t('component.floor_status_pass')}</Badge>
-				{:else if savedFloorState.status === 'below'}
-					<Badge variant="destructive">{ctx.t('component.floor_status_fail')}</Badge>
-				{:else}
-					<Badge variant="destructive">{ctx.t('component.floor_status_missing')}</Badge>
+				{#if (savedFloorState.status === 'met' || savedFloorState.status === 'below') && savedFloorState.displayDeltaAbs !== null}
+					<Inline
+						align="center"
+						gap="xs"
+						class={savedFloorState.status === 'met'
+							? 'text-xs font-medium tabular-nums text-success'
+							: 'text-xs font-medium tabular-nums text-destructive'}
+					>
+						<Icon
+							name={savedFloorState.status === 'met' ? 'lucide:chevron-up' : 'lucide:chevron-down'}
+							class="size-3.5 shrink-0"
+						/>
+						<span>
+							{header?.currency}
+							{format(
+								{ kind: 'decimal', scale: isKgUnit(lineUnit) ? 2 : 4 },
+								savedFloorState.displayDeltaAbs,
+								{ locale: ctx.locale }
+							)}/{savedFloorState.displayFloorUnit}
+						</span>
+					</Inline>
 				{/if}
 				{#if savedFloorState.displayFloorNet !== null}
-					<span
-						class="text-xs font-medium"
-						class:text-success={savedFloorState.status === 'met'}
-						class:text-destructive={savedFloorState.status !== 'met'}
-					>
+					<span class="text-xs tabular-nums text-muted-foreground">
 						{ctx.t('component.quote_floor_minimum')}: {header?.currency}
 						{format(
 							{ kind: 'decimal', scale: isKgUnit(lineUnit) ? 2 : 4 },
