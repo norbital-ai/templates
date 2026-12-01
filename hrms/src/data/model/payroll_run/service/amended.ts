@@ -16,7 +16,11 @@ import {
 } from '../../employee_profile/employee_balance/service/service.js';
 import { isJsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import { attendanceOf } from './pay_cycle.js';
-import { emptyPayslipBreakdown } from './payslip_breakdown.js';
+import {
+	emptyPayslipBreakdown,
+	isBaseAdjustmentLine,
+	isNonWageAdditionLine
+} from './payslip_breakdown.js';
 import { objectValue, type Reader } from '../../../../lib/reads.js';
 import { lawsAt } from '../../jurisdiction/service/law.js';
 import {
@@ -1255,13 +1259,21 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 				(total, line) => total + (line.direction === 'DEDUCT' ? -line.amount : line.amount),
 				0
 			);
+		const extraDeductions = mine
+			.filter((line) => line.direction === 'DEDUCT' && !isBaseAdjustmentLine(line))
+			.reduce((total, line) => total + line.amount, 0);
+		const grossDelta = mine
+			.filter((line) => !isNonWageAdditionLine(line))
+			.reduce((total, line) => {
+				if (line.direction === 'DEDUCT')
+					return isBaseAdjustmentLine(line) ? total - line.amount : total;
+				return total + line.amount;
+			}, 0);
 		return {
 			...slip,
 			net_pay: Math.max(0, net),
-			total_deductions: roundMoney(Math.max(0, slip.total_deductions + sum('DEDUCT'))),
-			gross_earnings: roundMoney(
-				Math.max(0, net) + Math.max(0, slip.total_deductions + sum('DEDUCT'))
-			),
+			total_deductions: roundMoney(Math.max(0, slip.total_deductions + extraDeductions)),
+			gross_earnings: roundMoney(Math.max(0, slip.gross_earnings + grossDelta)),
 			employer_cost: roundMoney(Math.max(0, slip.employer_cost + employer)),
 			employee_statutory: roundMoney(
 				Math.max(0, slip.employee_statutory + statutoryOf('CONTRIBUTION'))

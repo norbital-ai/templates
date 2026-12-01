@@ -6953,7 +6953,8 @@
 				"proration": "WORKING_DAYS",
 				"rounding": {
 					"mode": "HALF_UP",
-					"scale": 2
+					"scale": 2,
+					"day_rate": "AMOUNT"
 				},
 				"back_pay": "ADDITIONAL_WAGES"
 			},

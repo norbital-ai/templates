@@ -100,6 +100,8 @@ export interface PayrollInput {
 	readonly back_pay?: readonly BackPayLine[];
 	/** Every scheduled non-holiday working day in this period's salary coverage is 100% unpaid (zero worked or paid-leave days). */
 	readonly full_period_unpaid?: boolean;
+	/** Gazetted public holidays inside a full-period approved unpaid month that statute keeps paid (e.g. MY EA s.60D(1)–(2)). */
+	readonly full_period_unpaid_paid_holidays?: number;
 }
 
 /** Overtime a run owes as time off: its hours, on the leave row that takes them, in the window of the day worked. */
@@ -466,7 +468,12 @@ export const paidShare = (
 	unpaid: ReadonlyMap<string, number>,
 	computedBasis?: ReturnType<typeof payBasis>
 ): number => {
-	if (input.full_period_unpaid === true) return 0;
+	if (input.full_period_unpaid === true) {
+		const preserved = input.full_period_unpaid_paid_holidays ?? 0;
+		if (preserved <= 0) return 0;
+		const counted = basisDays(input, coverage, basis);
+		return counted.length <= 0 ? 0 : Math.min(1, preserved / counted.length);
+	}
 	const counted = basisDays(input, coverage, basis);
 	const unpaidDays = [...unpaid].reduce(
 		(total, [date, value]) =>

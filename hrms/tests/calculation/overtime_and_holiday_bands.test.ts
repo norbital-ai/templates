@@ -8,7 +8,19 @@ import { Effect, Schema } from 'effect';
 import { awardedMinutes } from '../../src/data/model/roster_entry/service/attendance.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { run } from '../amendment_kit.ts';
-import { ENTITY, REST, WORK, pack, uuid, workspace, storedQuery, packTerms } from '../kit.ts';
+import { idOf } from '../../src/lib/reads.ts';
+import {
+	ENTITY,
+	REST,
+	WORK,
+	decimalNumber,
+	leaveCreate,
+	pack,
+	uuid,
+	workspace,
+	storedQuery,
+	packTerms
+} from '../kit.ts';
 
 const HOLIDAY = '2026-02-08';
 const SALARY = 3120;
@@ -249,4 +261,142 @@ describe('an overtime award', () => {
 	it('counts only the planned hours the clock overlaps', () => {
 		assert.equal(awardedMinutes(plan, [span('06:00', '17:30')]), 0);
 	});
+});
+
+describe('full-month unpaid leave with a gazetted public holiday', () => {
+	// November 2026: 30 days, Sun 8 Nov Deepavali + Mon 9 Nov Deepavali (in lieu, replaces 8 Nov) = 1 gazetted holiday.
+	const NOV_HOLIDAYS = [
+		{
+			id: uuid(20),
+			entity_id: ENTITY,
+			date: '2026-11-08',
+			name: 'Deepavali',
+			kind: 'PUBLIC_HOLIDAY',
+			given_to: 'EVERYONE',
+			published_at: '2025-12-01T00:00:00.000Z'
+		},
+		{
+			id: uuid(21),
+			entity_id: ENTITY,
+			date: '2026-11-09',
+			name: 'Deepavali (in lieu)',
+			kind: 'SUBSTITUTE',
+			replaces: '2026-11-08',
+			given_to: 'ONLY_IF_OFF_ON_REPLACED_DATE',
+			published_at: '2025-12-01T00:00:00.000Z'
+		}
+	];
+	const novSeed = (
+		code: string,
+		zone: string,
+		days: readonly { readonly date: string; readonly shift: string; readonly hours: number }[] = []
+	) => ({
+		...pack(code, zone, packTerms(3000), {}, days, []),
+		holiday: NOV_HOLIDAYS
+	});
+	const NOV_WORKDAYS_EX_PH = [
+		'2026-11-02',
+		'2026-11-03',
+		'2026-11-04',
+		'2026-11-05',
+		'2026-11-06',
+		'2026-11-10',
+		'2026-11-11',
+		'2026-11-12',
+		'2026-11-13',
+		'2026-11-16',
+		'2026-11-17',
+		'2026-11-18',
+		'2026-11-19',
+		'2026-11-20',
+		'2026-11-23',
+		'2026-11-24',
+		'2026-11-25',
+		'2026-11-26',
+		'2026-11-27',
+		'2026-11-30'
+	];
+
+	const fullMonthNpl = (t: Kit) =>
+		t.as(t.admin).pipe(
+			Effect.flatMap((caller) =>
+				caller.act({
+					'leave_catalog_entry.create': [
+						leaveCreate({
+							entity_id: ENTITY,
+							employment_id: idOf('employment', uuid(6)),
+							catalog_code: 'NPL',
+							days: NOV_WORKDAYS_EX_PH.flatMap((date) => [
+								{ date, part: 'AM' as const },
+								{ date, part: 'PM' as const }
+							])
+						})
+					]
+				})
+			)
+		);
+
+	it.live(
+		'MY preserves 1 paid public holiday (deduplicating replacement pair) on full-month approved NPL (EA s.60D(1)–(2))',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* fullMonthNpl(t);
+				yield* t.run_due();
+				yield* run(t, '2026-11');
+				const slip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
+				assert.ok(slip);
+				// 3000 / 30 = 100.00 for the single Deepavali PH; rest of month (29 days = 2900) deducted
+				assert.equal(decimalNumber(slip.gross_earnings), 100);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: novSeed('MY', 'Asia/Kuala_Lumpur'),
+						now: '2026-11-25T02:00:00.000Z'
+					})
+				)
+			)
+	);
+
+	it.live(
+		'MY forfeits the public holiday when the full-month absence is unapproved ABS without consent (EA s.60D(2))',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* run(t, '2026-11');
+				const slip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
+				assert.ok(slip);
+				assert.equal(decimalNumber(slip.gross_earnings), 0);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: novSeed('MY', 'Asia/Kuala_Lumpur', [
+							{ date: '2026-11-01', shift: REST, hours: 0 }
+						]),
+						now: '2026-11-25T02:00:00.000Z'
+					})
+				)
+			)
+	);
+
+	it.live(
+		'SG pays 0 on full-month approved NPL even when a public holiday falls in the month',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* fullMonthNpl(t);
+				yield* t.run_due();
+				yield* run(t, '2026-11');
+				const slip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
+				assert.ok(slip);
+				assert.equal(decimalNumber(slip.gross_earnings), 0);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: novSeed('SG', 'Asia/Singapore'),
+						now: '2026-11-25T02:00:00.000Z'
+					})
+				)
+			)
+	);
 });

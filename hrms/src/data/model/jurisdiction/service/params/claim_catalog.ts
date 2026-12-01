@@ -1,4 +1,4 @@
-import { empty, mapOf, num, optNum, struct } from './shared.js';
+import { empty, mapOf, num, optNum, optStr, struct } from './shared.js';
 
 /** Typed param schemas for claim_catalog: required keys are required, not hidden in a side map. */
 export const claim_catalog = {
@@ -17,6 +17,6 @@ export const claim_catalog = {
 		],
 		empty
 	),
-	MEDICAL_CLAIM: struct({ annual_limit: optNum }),
-	MEDICAL_CLAIM_DIRECT: struct({ annual_limit: num })
+	MEDICAL_CLAIM: struct({ annual_limit: optNum, limit_code: optStr }),
+	MEDICAL_CLAIM_DIRECT: struct({ annual_limit: num, limit_code: optStr })
 } as const;

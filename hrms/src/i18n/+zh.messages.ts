@@ -47,6 +47,8 @@ export default messages({
 	'app.payroll.export_overtime_description': '按考勤截止日分项统计加班费',
 	'app.payroll.earnings': '收入',
 	'app.payroll.deductions': '扣除',
+	'app.payroll.reimbursements': '报销及非工资项',
+	'app.payroll.total_reimbursements': '报销合计',
 	'app.payroll.employer_contributions': '雇主供款',
 	'app.payroll.paid_basic': '实付基本薪资',
 	'app.payroll.gross_pay': '应发工资',

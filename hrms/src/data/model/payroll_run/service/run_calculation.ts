@@ -9,7 +9,7 @@ import { round, sharesPay } from './rates.js';
 import type { JsonObject } from '../../../../lib/contracts.js';
 import { idsOf, objectValue } from '../../../../lib/reads.js';
 import { Refusal, daysIn, isJsonObject } from '../../../../lib/foundation.js';
-import { breakdownOf } from './payslip_breakdown.js';
+import { breakdownOf, isBaseAdjustmentLine, isNonWageAdditionLine } from './payslip_breakdown.js';
 import {
 	accountsOf,
 	latestWindow,
@@ -526,6 +526,53 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 				return (parts?.has('AM') === true && parts.has('PM') === true) || absentDates.has(date);
 			});
 		if (fullPeriodUnpaid) fullUnpaid.add(employeeId);
+		// Where statute preserves paid gazetted public holidays on employer-approved unpaid leave (e.g. MY EA s.60D(1)–(2)),
+		// count each unique holiday (deduplicating replacement pairs) unless an adjacent scheduled workday was an unauthorized
+		// absence (ABS) or the employee had no approved unpaid leave at all (pure AWOL).
+		const preservesHolidayOnApprovedNpl =
+			objectValue(settings.conversions).paid_holidays_on_approved_unpaid_leave === true;
+		const paidHolidaysInFullUnpaid = (() => {
+			if (!fullPeriodUnpaid || !preservesHolidayOnApprovedNpl || zeroPaySlots.size === 0) return 0;
+			const observed: { readonly date: string; readonly replaces?: string }[] = [];
+			for (const date of coverageDays) {
+				const active = contractsOfEmployee.find((row) => covers(row.effective_range, date, date));
+				if (active === undefined) continue;
+				const dayHolidays = holidaysForDay(date, {
+					holidays: data.holiday ?? [],
+					holidays_by_date: holidaysByDate,
+					roster_day_types: {
+						...allRosterDayTypes,
+						...(rosterDayTypes.get(stretchOf(active)) ?? {})
+					},
+					roster_days: [],
+					employee: employeeId
+				}).filter((h) => h.kind !== 'MAKEUP_WORKDAY');
+				if (dayHolidays.length === 0) continue;
+				const replaces = dayHolidays.find((h) => typeof h.replaces === 'string')?.replaces;
+				observed.push({
+					date,
+					...(typeof replaces === 'string' ? { replaces } : {})
+				});
+			}
+			const replacedDates = new Set(
+				observed.flatMap((h) => (h.replaces !== undefined ? [h.replaces] : []))
+			);
+			const effectiveDates = [
+				...new Set(observed.map((h) => h.date).filter((date) => !replacedDates.has(date)))
+			];
+			let count = 0;
+			for (const hDate of effectiveDates) {
+				const prev = scheduledNonHolidayWorkDays.filter((d) => d < hDate).at(-1);
+				const next = scheduledNonHolidayWorkDays.find((d) => d > hDate);
+				if (
+					(prev !== undefined && absentDates.has(prev)) ||
+					(next !== undefined && absentDates.has(next))
+				)
+					continue;
+				count++;
+			}
+			return count;
+		})();
 		// the slots this run prices for this employee: open ones in its window (extended to `to` for a full-period unpaid
 		// month, deferring prior-window unpaid slots on non-exit full-unpaid runs, and picking up deferred slots on working months)
 		const slotsDue = (row: JsonObject) => {
@@ -629,6 +676,9 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 						: {}),
 					...(backPayLines.length === 0 ? {} : { back_pay: backPayLines }),
 					...(fullPeriodUnpaid ? { full_period_unpaid: true } : {}),
+					...(paidHolidaysInFullUnpaid > 0
+						? { full_period_unpaid_paid_holidays: paidHolidaysInFullUnpaid }
+						: {}),
 					balance: {
 						account: viewOf(
 							decodedAccounts,
@@ -669,8 +719,23 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 		const cashed = settled
 			.filter((item) => result.lines.some((line) => line.source_id.id === item.entry.id))
 			.map((item) => item.posts);
+		const lineShape = (line: (typeof result.lines)[number]) => ({
+			code: line.code,
+			subtotal: line.subtotal,
+			direction: line.direction,
+			party: line.party,
+			source: line.source_id.model
+		});
 		const deductions = result.lines
-			.filter((line) => line.party === 'EMPLOYEE' && line.direction === 'DEDUCT')
+			.filter(
+				(line) =>
+					line.party === 'EMPLOYEE' &&
+					line.direction === 'DEDUCT' &&
+					!isBaseAdjustmentLine(lineShape(line))
+			)
+			.reduce((total, line) => total + line.amount, 0);
+		const nonWageAdditions = result.lines
+			.filter((line) => isNonWageAdditionLine(lineShape(line)))
 			.reduce((total, line) => total + line.amount, 0);
 		const subtotalValue = (code: unknown): number => {
 			if (typeof code !== 'string') return 0;
@@ -703,7 +768,7 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 			employment_id: employmentId,
 			entity_id: companyId,
 			basic_earnings: round(settings, result.subtotals[0]?.value ?? 0),
-			gross_earnings: round(settings, result.net_pay + deductions),
+			gross_earnings: round(settings, Math.max(0, result.net_pay + deductions - nonWageAdditions)),
 			net_pay: round(settings, result.net_pay),
 			total_deductions: round(settings, Math.max(0, deductions)),
 			// a run that settles an earlier over-charge can owe the employer back; the reported totals stop at zero

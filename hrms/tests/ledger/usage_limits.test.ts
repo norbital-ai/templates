@@ -119,6 +119,35 @@ describe('a claim on a limited row', () => {
 			assert.equal(yield* used(t), 800);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
+	it.live(
+		'shares one annual limit across direct and reimbursed rows via limit_code and excludes NET reimbursements from gross_earnings',
+		() => {
+			const pooled = lawWith(pack('MY', 'Asia/Kuala_Lumpur', packTerms(8000), {}, [], []), {
+				claim_catalog: {
+					MEDICAL_CLAIM: { lookup: { annual_limit: 576 } },
+					MEDICAL_CLAIM_DIRECT: { lookup: { annual_limit: 576, limit_code: 'MEDICAL_CLAIM' } }
+				}
+			});
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const caller = yield* t.as(t.admin);
+				yield* caller.act({
+					'claim_catalog_entry.create': [
+						{ ...entry(400), catalog_code: 'MEDICAL_CLAIM_DIRECT', incurred_on: '2026-11-02' },
+						{ ...entry(250), catalog_code: 'MEDICAL_CLAIM', incurred_on: '2026-11-03' }
+					]
+				});
+				yield* t.run_due();
+				assert.equal(yield* used(t), 576);
+				yield* run(t);
+				assert.equal(yield* paid(t), 176);
+				const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
+				const slip = payslip.rows[0];
+				assert.ok(slip);
+				assert.equal(decimalNumber(slip.gross_earnings), 8000);
+			}).pipe(Effect.provide(workspace({ seed: pooled, now: NOW })));
+		}
+	);
 	it.live('still on its way, pays what posting it will', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;

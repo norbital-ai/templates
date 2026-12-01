@@ -4427,7 +4427,8 @@
 					"mode": "HALF_UP",
 					"scale": 2
 				},
-				"back_pay": true
+				"back_pay": true,
+				"paid_holidays_on_approved_unpaid_leave": true
 			},
 			"entity_statutory_parameters": {
 				"$schema": "https://json-schema.org/draft/2020-12/schema",

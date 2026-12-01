@@ -6,7 +6,11 @@ import { isJsonObject } from '../../../../lib/foundation.js';
 import type { PayslipBreakdown } from './payslip_breakdown.js';
 import type { BackPayLine } from './rates.js';
 import { accountsOf } from '../../employee_profile/employee_balance/service/core.js';
-import { claimLeft, claimWanted } from '../../employee_profile/employee_balance/service/service.js';
+import {
+	claimLeft,
+	claimLimitCode,
+	claimWanted
+} from '../../employee_profile/employee_balance/service/service.js';
 import { lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import {
 	chainOf,
@@ -115,7 +119,8 @@ export const claimsAsPosted = Effect.fn('payroll.claimsAsPosted')(function* (
 			if (catalog === undefined || employment === undefined) return row;
 			const employee = String(employment.employee_id);
 			const accounts = accountsOf(balance.get(employee)?.account);
-			const keyOf = (period: string) => `${employee}/${catalog.code}/${period}`;
+			const pool = claimLimitCode(catalog);
+			const keyOf = (period: string) => `${employee}/${pool}/${period}`;
 			const [wanted] = claimWanted(
 				row,
 				catalog,

@@ -70,6 +70,12 @@ export const leaveWanted = (
 	});
 };
 
+/** Claim balance code that owns this row's annual limit (`lookup.limit_code` lets direct and reimbursed rows share one pool). */
+export const claimLimitCode = (row: Pick<LeaveRow, 'code' | 'lookup'>): string =>
+	typeof row.lookup.limit_code === 'string' && row.lookup.limit_code.trim() !== ''
+		? row.lookup.limit_code
+		: row.code;
+
 /**
  * What a claim should have posted: its amount against the year it was incurred. A row with a limit pays what remains of
  * it, so `left` is what the window has without this claim, and the excess stays on the entry for HR to see.
@@ -90,7 +96,7 @@ export const claimWanted = (
 	return [
 		{
 			account: 'claim',
-			code: row.code,
+			code: claimLimitCode(row),
 			period,
 			measure: 'used',
 			amount: payable,
@@ -104,7 +110,7 @@ export const claimWanted = (
 export const claimLeft = (accounts: Accounts, row: LeaveRow, period: string) =>
 	leftIn({
 		limit: Number(row.lookup.annual_limit ?? 0),
-		...accounts.claim?.[row.code]?.[period]
+		...accounts.claim?.[claimLimitCode(row)]?.[period]
 	});
 
 /** An adhoc row posts only what it declares. */
@@ -297,7 +303,7 @@ export const entitlementPlans = (
 			];
 		}
 		if (account === 'claim')
-			return lookup.annual_limit == null
+			return lookup.annual_limit == null || claimLimitCode({ code, lookup }) !== code
 				? []
 				: [
 						plan(

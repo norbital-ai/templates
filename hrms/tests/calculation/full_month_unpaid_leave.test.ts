@@ -61,7 +61,7 @@ const checkpoint = (breakdown: PayslipBreakdown, code: string) =>
 
 describe('full-period 0-eligible-day unpaid leave', () => {
 	it.live(
-		'clears 100% of basic pay and prorated allowances on CALENDAR_DAYS (with weekends and public holidays) and keeps partial months prorated by missed days',
+		'clears 100% of basic pay and prorated allowances on CALENDAR_DAYS (with weekends), preserves MY gazetted public holidays on approved full-month NPL, and keeps partial months prorated by missed days',
 		() => {
 			const MAY_HOLIDAYS = ['2026-05-01', '2026-05-27'];
 			const seed = pack(
@@ -72,21 +72,32 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				[],
 				MAY_HOLIDAYS.map((date) => ({ date, kind: 'PUBLIC_HOLIDAY' as const }))
 			);
+			const fullApr = weekdays('2026-04');
 			const fullMay = weekdays('2026-05', MAY_HOLIDAYS);
 			return Effect.gen(function* () {
-				// Full-month NPL covering all 19 scheduled non-holiday weekdays of May 2026
+				// Holiday-free month: full-month NPL clears all weekdays + weekends and prorated allowances to 0
+				const noHolidayFull = yield* Effect.gen(function* () {
+					const t = yield* TestWorkspace;
+					yield* fileLeave(t, 'NPL', fullApr);
+					yield* run(t, '2026-04');
+					return yield* slip(t, '2026-04');
+				}).pipe(Effect.provide(workspace({ seed, now: '2026-04-25T02:00:00.000Z' })));
+				assert.equal(checkpoint(noHolidayFull.breakdown, 'PAID_BASIC'), 0);
+				assert.equal(
+					noHolidayFull.breakdown.lines.find((line) => line.code === 'SUA'),
+					undefined
+				);
+				assert.equal(noHolidayFull.net, 0);
+
+				// Full-month approved NPL in MY with 2 gazetted public holidays: clears weekends, preserves 2 PH days (EA 1955 s.60D(1))
 				const full = yield* Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					yield* fileLeave(t, 'NPL', fullMay);
 					yield* run(t, '2026-05');
 					return yield* slip(t, '2026-05');
 				}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
-				assert.equal(checkpoint(full.breakdown, 'PAID_BASIC'), 0);
-				assert.equal(
-					full.breakdown.lines.find((line) => line.code === 'SUA'),
-					undefined
-				);
-				assert.equal(full.net, 0);
+				assert.equal(checkpoint(full.breakdown, 'PAID_BASIC'), 200);
+				assert.ok(full.net > 0);
 
 				// Partial month: 18 NPL days + 1 paid ANNUAL_LEAVE day does NOT zero weekends
 				const partial = yield* Effect.gen(function* () {
@@ -98,8 +109,8 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 					return yield* slip(t, '2026-05');
 				}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 				assert.ok(
-					checkpoint(partial.breakdown, 'PAID_BASIC') > 0,
-					`1 paid day keeps weekend pay: ${checkpoint(partial.breakdown, 'PAID_BASIC')}`
+					checkpoint(partial.breakdown, 'PAID_BASIC') > 200,
+					`1 paid day keeps weekend pay beyond 2 PHs: ${checkpoint(partial.breakdown, 'PAID_BASIC')}`
 				);
 				assert.ok((partial.breakdown.lines.find((line) => line.code === 'SUA')?.amount ?? 0) > 0);
 			});
@@ -159,8 +170,8 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				yield* fileLeave(t, 'NPL', [...aprTail, ...fullMay]);
 				const mayRun = yield* pay(t, '2026-05');
 				const maySlip = yield* slip(t, '2026-05');
-				// May basic is 0, but earned Apr 22 overtime is preserved and paid!
-				assert.equal(checkpoint(maySlip.breakdown, 'PAID_BASIC'), 0);
+				// May basic preserves only the 2 MY gazetted public holidays (2 × RM100), and earned Apr 22 overtime stays payable
+				assert.equal(checkpoint(maySlip.breakdown, 'PAID_BASIC'), 200);
 				assert.ok(
 					(maySlip.breakdown.lines.find((line) => line.code === 'OVERTIME')?.amount ?? 0) > 0,
 					'prior-window earned OT must stay payable'

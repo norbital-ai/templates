@@ -51,6 +51,8 @@ export default messages({
 		'Overtime pay by catalogue item following attendance cutoff',
 	'app.payroll.earnings': 'Earnings',
 	'app.payroll.deductions': 'Deductions',
+	'app.payroll.reimbursements': 'Reimbursements & non-wage additions',
+	'app.payroll.total_reimbursements': 'Total reimbursements',
 	'app.payroll.employer_contributions': 'Employer contributions',
 	'app.payroll.paid_basic': 'Paid basic',
 	'app.payroll.gross_pay': 'Gross pay',

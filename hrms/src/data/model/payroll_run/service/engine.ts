@@ -325,9 +325,16 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 					})
 					.at(-1)
 			: undefined;
+	const preservedHolidayPay =
+		input.full_period_unpaid === true && (input.full_period_unpaid_paid_holidays ?? 0) > 0
+			? Math.min(
+					periodBasic,
+					round(input.settings, (input.full_period_unpaid_paid_holidays ?? 0) * perDay(unit))
+				)
+			: 0;
 	const abs_amount =
 		input.full_period_unpaid === true && lastCurrentUnpaidLeave === undefined
-			? Math.max(0, periodBasic - proration_amount)
+			? Math.max(0, periodBasic - proration_amount - preservedHolidayPay)
 			: Math.min(periodBasic - proration_amount, absent);
 	// a no-pay day takes the same share of the salary: an allowance that reads `ctx.paid_share` loses its own share
 	// on its own line, so the wage the day rate divides (allowances included) is not what the line deducts
@@ -603,7 +610,9 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 							subtotalLines.reduce((total, l) => total + signed(l.direction, l.amount), 0)
 					);
 					const unpaidAmount =
-						raw === lastCurrentUnpaidLeave ? Math.max(rawUnpaidAmount, room) : rawUnpaidAmount;
+						raw === lastCurrentUnpaidLeave
+							? Math.max(0, room - preservedHolidayPay)
+							: rawUnpaidAmount;
 					if (unpaidAmount > 0 && room > 0)
 						subtotalLines.push(
 							line({

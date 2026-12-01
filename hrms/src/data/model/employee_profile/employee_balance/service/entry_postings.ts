@@ -25,6 +25,7 @@ import {
 	adhocWanted,
 	carriedFor,
 	claimLeft,
+	claimLimitCode,
 	claimWanted,
 	leaveWanted,
 	payslipWanted
@@ -358,9 +359,10 @@ export const entryPlans = (
 					})
 				: row;
 		const source = `${model}:${String(entry.id)}`;
+		const pool = family === 'claim' ? claimLimitCode(row) : row.code;
 		const left = (period: string) => {
 			// what this claim already drew stays available to it
-			const key = `${String(balance.id)}/${row.code}/${period}`;
+			const key = `${String(balance.id)}/${pool}/${period}`;
 			return (
 				claimLeft(accountsOf(balance.account), row, period) + drew(source) - (inBatch.get(key) ?? 0)
 			);
@@ -382,7 +384,7 @@ export const entryPlans = (
 						});
 		if (family === 'claim')
 			for (const item of wanted) {
-				const key = `${String(balance.id)}/${row.code}/${item.period}`;
+				const key = `${String(balance.id)}/${pool}/${item.period}`;
 				inBatch.set(key, (inBatch.get(key) ?? 0) + item.amount - drew(source));
 			}
 		return [{ source: `${model}:${String(entry.id)}`, balance_id: String(balance.id), wanted }];

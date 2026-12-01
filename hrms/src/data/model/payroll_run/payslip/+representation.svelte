@@ -3,7 +3,12 @@
 	import { Schema } from 'effect';
 	import { enum_text, format, Icon, RecordShell, Tooltip, type RecordView } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
-	import { emptyPayslipBreakdown, PayslipBreakdown } from '../service/payslip_breakdown.js';
+	import {
+		emptyPayslipBreakdown,
+		isBaseAdjustmentLine,
+		isNonWageAdditionLine,
+		PayslipBreakdown
+	} from '../service/payslip_breakdown.js';
 	import { RECOVERY } from '../service/history_slice.js';
 	import { pageLaws } from '../../../../lib/ui/law.svelte.js';
 	import { moneyKind } from '../../../../lib/ui/format/money_kind.js';
@@ -21,15 +26,6 @@
 	type Line = PayslipBreakdown['lines'][number];
 
 	const isBasic = (line: Line) => line.source === 'employment' && line.code === 'BASIC';
-	const isBaseAdjustment = (line: Line) =>
-		(line.source === 'employment' && line.code === 'PRORATED') ||
-		(line.source === 'leave_catalog_entry' &&
-			line.direction === 'DEDUCT' &&
-			line.subtotal === 'PAID_BASIC') ||
-		(line.source === 'roster_entry' &&
-			line.code === 'UNDERTIME' &&
-			line.direction === 'DEDUCT' &&
-			line.subtotal === 'PAID_BASIC');
 	const signedValue = (line: Line) => (line.direction === 'DEDUCT' ? -line.amount : line.amount);
 
 	let { view, ctx }: { view: RecordView<'payslip'>; ctx: PageContext } = $props();
@@ -53,15 +49,20 @@
 		)
 	);
 	const basicLines = $derived(currentEmployee.filter(isBasic));
-	const baseAdjustments = $derived(currentEmployee.filter(isBaseAdjustment));
+	const baseAdjustments = $derived(currentEmployee.filter(isBaseAdjustmentLine));
 	const additionLines = $derived(
 		currentEmployee.filter(
-			(line) => !isBasic(line) && !isBaseAdjustment(line) && line.direction === 'ADD'
+			(line) =>
+				!isBasic(line) &&
+				!isBaseAdjustmentLine(line) &&
+				!isNonWageAdditionLine(line) &&
+				line.direction === 'ADD'
 		)
 	);
+	const reimbursementLines = $derived(currentEmployee.filter(isNonWageAdditionLine));
 	const deductionLines = $derived(
 		currentEmployee.filter(
-			(line) => !isBasic(line) && !isBaseAdjustment(line) && line.direction === 'DEDUCT'
+			(line) => !isBasic(line) && !isBaseAdjustmentLine(line) && line.direction === 'DEDUCT'
 		)
 	);
 	const adjustments = $derived(
@@ -83,6 +84,9 @@
 	);
 	const grossPay = $derived(
 		paidBasic + additionLines.reduce((total, line) => total + line.amount, 0)
+	);
+	const reimbursementsTotal = $derived(
+		reimbursementLines.reduce((total, line) => total + line.amount, 0)
 	);
 	const deductionsTotal = $derived(deductionLines.reduce((total, line) => total + line.amount, 0));
 	const adjustmentsTotal = $derived(
@@ -399,6 +403,25 @@
 							ctx.t('app.payroll.total_deductions'),
 							undefined,
 							negative(deductionsTotal),
+							{ subtotal: true }
+						)}
+					</Stack>
+				</Stack>
+			{/if}
+
+			{#if reimbursementLines.length > 0}
+				<Stack as="section" gap="none">
+					{@render heading(ctx.t('app.payroll.reimbursements'))}
+					<Stack as="ul" gap="none">
+						{#each reimbursementLines as line}
+							{@render row(lineLabel(line), lineHint(line), figure(line.amount), {
+								note: lineNote(line)
+							})}
+						{/each}
+						{@render row(
+							ctx.t('app.payroll.total_reimbursements'),
+							undefined,
+							figure(reimbursementsTotal),
 							{ subtotal: true }
 						)}
 					</Stack>

@@ -1,5 +1,32 @@
 import { Schema } from 'effect';
 import type { PayrollResult } from './engine.js';
+import { RECOVERY } from './history_slice.js';
+
+export type BreakdownLineShape = {
+	readonly code: string;
+	readonly subtotal: string;
+	readonly direction: string;
+	readonly party: string;
+	readonly source: string;
+};
+
+/** Salary-base reductions (proration, absence, unpaid leave, undertime) that reduce basic pay to paid basic before gross pay. */
+export const isBaseAdjustmentLine = (line: BreakdownLineShape): boolean =>
+	(line.source === 'employment' && line.code === 'PRORATED') ||
+	(line.source === 'leave_catalog_entry' &&
+		line.direction === 'DEDUCT' &&
+		line.subtotal === 'PAID_BASIC') ||
+	(line.source === 'roster_entry' &&
+		line.code === 'UNDERTIME' &&
+		line.direction === 'DEDUCT' &&
+		line.subtotal === 'PAID_BASIC');
+
+/** Non-wage employee reimbursements and refunds added at NET, outside gross wages and statutory bases. */
+export const isNonWageAdditionLine = (line: BreakdownLineShape): boolean =>
+	line.party === 'EMPLOYEE' &&
+	line.direction === 'ADD' &&
+	line.subtotal === 'NET' &&
+	line.code !== RECOVERY;
 
 export const PayslipBreakdown = Schema.Struct({
 	checkpoints: Schema.Array(
