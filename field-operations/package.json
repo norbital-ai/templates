@@ -11,15 +11,15 @@
 	},
 	"dependencies": {
 		"@iconify/svelte": "^5.2.4",
-		"@norbital-ai/fuselage": "0.0.7",
-		"@norbital-ai/ui": "0.0.6",
+		"@norbital-ai/fuselage": "0.0.9",
+		"@norbital-ai/ui": "0.0.8",
 		"effect": "4.1.7",
 		"svelte": "5.59.2",
 		"vite": "8.4.0"
 	},
 	"devDependencies": {
 		"@effect/vitest": "4.1.7",
-		"@norbital-ai/fuselage-cli": "0.0.7",
+		"@norbital-ai/fuselage-cli": "0.0.9",
 		"@sveltejs/vite-plugin-svelte": "7.3.2",
 		"@types/node": "26.6.11",
 		"@typescript/native": "npm:typescript@7.0.2",
