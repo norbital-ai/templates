@@ -2,6 +2,8 @@
 
 ![Trade Operations application](docs/screenshots/application.webp)
 
+[![Watch the Trade Operations demo](https://img.youtube.com/vi/E3kYgHTcx2U/maxresdefault.jpg)](https://www.youtube.com/watch?v=E3kYgHTcx2U)
+
 Trade Operations is a unified commercial workspace for B2B trading, distribution, and manufacturing
 teams operating alongside **Kingdee KIS** accounting ledgers. It brings domestic and international
 quotations, sales orders, and purchase orders into a single order lifecycle—so a draft quotation

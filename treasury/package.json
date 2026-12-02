@@ -10,7 +10,7 @@
 		"format": "prettier --write ."
 	},
 	"dependencies": {
-		"@norbital-ai/fuselage": "0.0.10",
+		"@norbital-ai/fuselage": "0.0.11",
 		"@norbital-ai/ui": "0.0.8",
 		"effect": "4.1.7",
 		"pdf-lib": "1.17.1",
@@ -28,7 +28,7 @@
 		"happy-dom": "21.0.4",
 		"svelte2tsx": "0.7.63",
 		"typescript": "6.0.3",
-		"@norbital-ai/fuselage-cli": "0.0.10"
+		"@norbital-ai/fuselage-cli": "0.0.11"
 	},
 	"trustedDependencies": [
 		"esbuild",
