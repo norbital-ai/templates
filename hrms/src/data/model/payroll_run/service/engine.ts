@@ -589,9 +589,9 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 					for (const [date, share] of unpaidOn) {
 						const unit = perDay(
 							nplUnitOn(date) *
-								(settingsView.proration_basis === 'CALENDAR_DAYS'
-									? ownMonthWeight(input, coverage, 'CALENDAR_DAYS', date)
-									: 1)
+								(salary === undefined || salary.basis === 'DAY_RATE'
+									? 1
+									: ownMonthWeight(input, coverage, salary.basis, date))
 						);
 						const key = `${date.slice(0, 7)}:${String(unit)}`;
 						const existing = unpaidByUnit.get(key);

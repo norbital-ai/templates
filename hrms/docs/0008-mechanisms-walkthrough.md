@@ -40,7 +40,7 @@ flowchart LR
 What to expect:
 
 - **Pay group.** A pay group is one payroll: frequency (monthly, twice a month, every ten days), the pay day of each cycle, how a pay day on a non-working day moves, and the cutoff day.
-- **Cutoff.** With cutoff day 1, a cycle's attendance is its own salary days. With a later cutoff, a monthly cycle's attendance runs from last month's cutoff day to the day before this month's.
+- **Cutoff.** With cutoff day 1, a cycle's attendance is its own salary days. With a later mid-month cutoff (`from <= lastAttended < to`), a monthly cycle's attendance runs from last month's cutoff day to the day before this month's; approved unpaid-leave slots already on record through month-end (`lastAttended..coverageEnd`) are also deducted and sealed in that run so the next cycle skips them automatically, while walk-in post-cutoff unpaid leave entered after the run is paid rolls to the next cycle. Pure-arrears schedules (`lastAttended < from`, such as semi-monthly payrolls attending the previous half) keep partial unpaid leave in its own attendance cycle unless the entire period is unpaid.
 - **Pay methods.** The employer's optional methods are [section 0's](0001-hrms-calculation-architecture.md#company-methods). Each applies only where it pays at least the law. Which rows read them in each country is in [statutory coverage](0009-statutory-coverage.md).
 - **The company screen** shows the company's own fields and its dated facts as one list (fact, value, from), edited in place and saved with the company.
 
@@ -138,15 +138,15 @@ flowchart TD
 
 **What it takes.** Everything is read once, before any payslip.
 
-| Source                      | Taken when                                                                                                                               |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Stints                      | Of this company, covering days of the period, whose terms name this pay group on the period's last day. One payslip per person and stint |
-| Roster days and leave slots | Dated in the run's attendance window                                                                                                     |
-| Claims and ad hoc entries   | Not yet paid by any run, dated up to the period's end. One dated in a period the person was paid for goes to that period                 |
-| Loan repayments             | Dated in the attendance window                                                                                                           |
-| Leave cash-outs             | Not yet paid, whatever their date. An exit's leave is no entry: the last payslip settles it from the balance                             |
-| Earlier pay                 | The balance's totals for the tax year and the last twelve months                                                                         |
-| Amended paid periods        | The open amendment rows of the people it pays, and those periods' records and payslips, through the tax year's end                       |
+| Source                      | Taken when                                                                                                                                                                                    |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stints                      | Of this company, covering days of the period, whose terms name this pay group on the period's last day. One payslip per person and stint                                                      |
+| Roster days and leave slots | Dated in the run's attendance window, plus approved unpaid-leave slots already on record through salary period end (`coverageEnd`, capped at exit `lastDay`) on overlapping mid-month cutoffs |
+| Claims and ad hoc entries   | Not yet paid by any run, dated up to the period's end. One dated in a period the person was paid for goes to that period                                                                      |
+| Loan repayments             | Dated in the attendance window                                                                                                                                                                |
+| Leave cash-outs             | Not yet paid, whatever their date. An exit's leave is no entry: the last payslip settles it from the balance                                                                                  |
+| Earlier pay                 | The balance's totals for the tax year and the last twelve months                                                                                                                              |
+| Amended paid periods        | The open amendment rows of the people it pays, and those periods' records and payslips, through the tax year's end                                                                            |
 
 **The subtotals, in order.** Suppose July has 31 days and the employee took one day of `NPL`.
 

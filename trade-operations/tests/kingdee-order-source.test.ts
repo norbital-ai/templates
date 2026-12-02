@@ -1,6 +1,7 @@
 import { bills } from '../src/integration/kingdee/bills.js';
 import { expect, it as test } from '@effect/vitest';
-import { Effect, Schema } from 'effect';
+import { Effect, Predicate, Schema } from 'effect';
+import type { InstanceId } from '@norbital-ai/fuselage';
 import { DatabaseRequest, type Json } from '@norbital-ai/fuselage/engine';
 import { fixtureId, sameDecimal } from './test-runtime.js';
 import { sourceOrderUuid } from '../src/integration/kingdee/submission.js';
@@ -9,11 +10,14 @@ import {
 	headerWindow,
 	orderWindow,
 	pairLines,
+	readOrderGraph,
 	readOwnedSales,
 	readNativeRows,
-	readSalesDocuments
+	readSalesDocuments,
+	type OrderSourceContext
 } from '../src/integration/kingdee/order-source.js';
-import type { SqlRow } from '../src/integration/kingdee/polling.js';
+import { readKingdeeOrderLines, readKingdeeOrders } from '../src/integration/kingdee/orders.js';
+import { SourceUnavailable, type SqlRow } from '../src/integration/kingdee/polling.js';
 
 const key = (value: number) => String(value).padStart(20, '0');
 const order = fixtureId('orders', '11111111-1111-4111-8111-111111111111');
@@ -512,5 +516,241 @@ test.effect(
 				bookmark: '0x0000000000774337',
 				finish: true
 			});
+		})
+);
+
+test.effect(
+	'large owned-order sweeps (>1000 orders) paginate cleanly under 1000-item in-clauses, 1000-row pages, and 40 crossings',
+	() =>
+		Effect.gen(function* () {
+			expect(new SourceUnavailable({ reason: 'clear reason' }).message).toBe('clear reason');
+
+			const N = 1050;
+			const inst = Schema.decodeUnknownSync(
+				Schema.declare<InstanceId<'kingdee'>>(
+					(input): input is InstanceId<'kingdee'> => typeof input === 'string' && input.length > 0
+				)
+			)('kingdee');
+			const partyId = fixtureId('parties', '10000000-0000-4000-8000-000000000001');
+			const settleId = fixtureId('settlements', '20000000-0000-4000-8000-000000000001');
+			const prodId = fixtureId('products', '30000000-0000-4000-8000-000000000001');
+			const ownedRows = Array.from({ length: N }, (_, idx) => {
+				const hex = String(idx + 1).padStart(12, '0');
+				const id = fixtureId('orders', `00000000-0000-4000-8000-${hex}`);
+				const lineId = fixtureId('order_lines', `00000000-0000-4000-9000-${hex}`);
+				return {
+					id,
+					source_order_key: `key-${idx + 1}`,
+					write_target: {
+						account: '11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222',
+						branch: '0'
+					},
+					owner: fixtureId('sys_user', '40000000-0000-4000-8000-000000000001'),
+					currency: 'CNY',
+					tax_inclusive: false,
+					updated_at: '2026-10-10T00:00:00.000Z',
+					kingdee: { fid: String(10000 + idx), reference: `SO-${idx + 1}`, status: 'issued' },
+					party: { external_code: '101' },
+					lines: [
+						{
+							id: lineId,
+							line_key: '1',
+							source_entry_id: '1',
+							product: prodId,
+							product_code: '5861',
+							product_name: 'Resin',
+							product_spec: null,
+							unit: 'kg',
+							quantity: '10',
+							unit_price: '2',
+							discount_pct: '0',
+							tax_rate: '13',
+							net: '20',
+							tax: '2.6',
+							total: '22.6',
+							floor_net: null,
+							floor_on: null,
+							revision: 1
+						}
+					]
+				};
+			});
+
+			let crossings = 0;
+			let maxInSize = 0;
+			const decodeQuery = Schema.decodeUnknownSync(
+				Schema.declare<OrderSourceContext['query']>(
+					(input): input is OrderSourceContext['query'] => typeof input === 'function'
+				)
+			);
+			const makeCtx = (): OrderSourceContext => ({
+				configuration: {
+					baseCurrency: 'CNY',
+					branchNo: '0',
+					maxWindowMinutes: 15,
+					directApproveOrders: false,
+					directWriteCreditLimit: false
+				},
+				query: decodeQuery((spec: unknown) => {
+					crossings += 1;
+					const req = Predicate.isObject(spec) ? spec : {};
+					for (const q of Object.values(req)) {
+						if (!Predicate.isObject(q) || !Predicate.isObject(q['where'])) continue;
+						for (const cond of Object.values(q['where'])) {
+							if (Predicate.isObject(cond) && Array.isArray(cond['in'])) {
+								maxInSize = Math.max(maxInSize, cond['in'].length);
+								if (cond['in'].length > 1000)
+									return Effect.die(new Error(`in-clause exceeded 1000: ${cond['in'].length}`));
+							}
+						}
+					}
+					const out: Record<string, { rows: unknown[] }> = {};
+					if ('orders' in req) {
+						const ord = req['orders'];
+						const status =
+							Predicate.isObject(ord) &&
+							Predicate.isObject(ord['where']) &&
+							Predicate.isObject(ord['where']['status'])
+								? ord['where']['status']['eq']
+								: undefined;
+						out['orders'] = { rows: status === 'draft' ? [] : ownedRows };
+					}
+					if ('order_lines' in req) {
+						const ol = req['order_lines'];
+						const inList =
+							Predicate.isObject(ol) &&
+							Predicate.isObject(ol['where']) &&
+							Predicate.isObject(ol['where']['order']) &&
+							Array.isArray(ol['where']['order']['in'])
+								? ol['where']['order']['in'].filter((v): v is string => typeof v === 'string')
+								: [];
+						const set = new Set(inList);
+						out['order_lines'] = {
+							rows: ownedRows
+								.filter((o) => set.has(o.id))
+								.flatMap((o) =>
+									o.lines.map((l) => ({
+										id: l.id,
+										source_entry_id: l.source_entry_id,
+										$sync: { kingdee: { status: 'synced' } }
+									}))
+								)
+						};
+					}
+					if ('products' in req)
+						out['products'] = {
+							rows: [{ id: prodId, external_code: '5861', name: 'Resin', spec: null, unit: 'kg' }]
+						};
+					if ('parties' in req)
+						out['parties'] = {
+							rows: [{ id: partyId, external_code: '101', name: 'Cust', kind: 'customer' }]
+						};
+					if ('settlements' in req) out['settlements'] = { rows: [{ id: settleId, code: 'JF01' }] };
+					if ('sys_user' in req) out['sys_user'] = { rows: [] };
+					if ('user_profiles' in req) out['user_profiles'] = { rows: [] };
+					if ('commission_rules' in req) out['commission_rules'] = { rows: [] };
+					if ('commercial_settings' in req) out['commercial_settings'] = { rows: [] };
+					if ('transactions' in req) out['transactions'] = { rows: [] };
+					return Effect.succeed(out);
+				}),
+				request: (op: DatabaseRequest) => {
+					crossings += 1;
+					const stmt =
+						op.op === 'call' && typeof op.arguments.stmt === 'string' ? op.arguments.stmt : '';
+					if (stmt.includes('sys.database_recovery_status')) {
+						return Effect.succeed({
+							rows: [
+								{
+									database_guid: '11111111-1111-1111-1111-111111111111',
+									recovery_fork_guid: '22222222-2222-2222-2222-222222222222',
+									observed_at: '2026-10-10T00:00:00.000Z',
+									upper: '0x0000000000774337',
+									po_corr_col: '',
+									po_has_cess: 0
+								}
+							]
+						});
+					}
+					return Effect.succeed({ rows: [] });
+				}
+			});
+
+			// 1. readKingdeeOrders paginates >1000 owned orders across multiple pages (<40 crossings/page)
+			let orderCursor: Json | null = null;
+			let orderPages = 0;
+			do {
+				crossings = 0;
+				const current: Json | null = orderCursor;
+				const page: Effect.Success<ReturnType<typeof readKingdeeOrders>> = yield* readKingdeeOrders(
+					inst,
+					current,
+					makeCtx(),
+					false
+				);
+				expect(crossings).toBeLessThanOrEqual(40);
+				expect(page.rows.length).toBeLessThanOrEqual(1000);
+				orderCursor = page.cursor;
+				orderPages += 1;
+				if (!page.more) break;
+			} while (orderPages < 20);
+			expect(orderPages).toBeGreaterThan(1);
+			expect(orderCursor).toMatchObject({ finish: true, bookmark: '0x0000000000774337' });
+			expect(orderCursor).not.toHaveProperty('ownedAfter');
+
+			// 2. readKingdeeOrderLines chunks where.order.in <= 500 and paginates >1000 orders cleanly
+			let lineCursor: Json | null = null;
+			let linePages = 0;
+			do {
+				crossings = 0;
+				const current: Json | null = lineCursor;
+				const page: Effect.Success<ReturnType<typeof readKingdeeOrderLines>> =
+					yield* readKingdeeOrderLines(inst, current, makeCtx(), false);
+				expect(crossings).toBeLessThanOrEqual(40);
+				expect(page.rows.length).toBeLessThanOrEqual(1000);
+				lineCursor = page.cursor;
+				linePages += 1;
+				if (!page.more) break;
+			} while (linePages < 30);
+			expect(maxInSize).toBeLessThanOrEqual(500);
+			expect(linePages).toBeGreaterThan(1);
+			expect(lineCursor).toMatchObject({ finish: true, bookmark: '0x0000000000774337' });
+			expect(lineCursor).not.toHaveProperty('ownedAfter');
+
+			// 3. readOrderGraph paginates >1000 touched orders cleanly while preserving local token across pages
+			let graphCursor: Json | null = null;
+			let graphPages = 0;
+			let totalAffected = 0;
+			const CursorToken = Schema.Struct({ token: Schema.optionalKey(Schema.String) });
+			do {
+				crossings = 0;
+				const current: Json | null = graphCursor;
+				const graph: Effect.Success<ReturnType<typeof readOrderGraph>> = yield* readOrderGraph(
+					['sales'],
+					inst,
+					current,
+					makeCtx(),
+					false,
+					undefined,
+					Effect.succeed('cost:abc')
+				);
+				expect(graph).not.toBeNull();
+				if (graph === null) break;
+				totalAffected += graph.affected.size;
+				const page: { readonly cursor: Json; readonly more: boolean } = yield* graph.page([]);
+				expect(crossings).toBeLessThanOrEqual(40);
+				const decoded = Schema.decodeUnknownSync(CursorToken)(page.cursor);
+				expect(decoded.token?.endsWith('|cost:abc')).toBe(true);
+				graphCursor = page.cursor;
+				graphPages += 1;
+				if (!page.more) break;
+			} while (graphPages < 30);
+			expect(graphPages).toBeGreaterThan(1);
+			expect(totalAffected).toBe(N);
+			expect(graphCursor).toMatchObject({
+				finish: true,
+				bookmark: '0x0000000000774337',
+				token: '2026-10-10T00:00:00.000Z|cost:abc'
+			});
+			expect(graphCursor).not.toHaveProperty('ownedAfter');
 		})
 );

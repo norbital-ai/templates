@@ -4,7 +4,7 @@ const UNCHECKED = { suspicion_checked_at: { is_null: true } } as const;
 const UNCHECKED_JOB = { job_assignment_id: { is: UNCHECKED } } as const;
 /** Whether every named assignment is still unchecked (one read for the whole batch). */
 const unchecked = Effect.fnUntraced(function* (
-	db: WorkspaceQuery,
+	db: Pick<WorkspaceQuery, 'query'>,
 	ids: readonly Id<'job_assignments'>[]
 ) {
 	const wanted = [...new Set(ids)];

@@ -907,7 +907,8 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	const latest = sides
 		.flatMap((side) => side.owned)
 		.reduce((max, order) => (order.updated_at > max ? order.updated_at : max), '');
-	const { retry, close } = window.with(`${latest}|${yield* local}`);
+	const localToken = yield* local;
+	const { retry, close } = window.with(`${latest}|${localToken}`);
 	const before = window.before?.split('|')[0] ?? '';
 	// commits can land out of their timestamps' order: orders stamped a little before the last read are read again
 	const since =
@@ -925,17 +926,34 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 			fields: ['erp_id', 'order']
 		}
 	});
+	const GRAPH_BATCH = 80;
+	const allTouched = sides
+		.flatMap(({ bill, owned }) =>
+			owned
+				.filter(
+					(order) =>
+						(order.kingdee && moved.has(`${bill.direction}:${order.kingdee.fid}`)) ||
+						(window.first &&
+							((latest !== before && order.updated_at > since) ||
+								retry.includes(uuid(order.id) ?? '')))
+				)
+				.map((order) => ({ bill, order }))
+		)
+		.sort((a, b) => (a.order.id < b.order.id ? -1 : a.order.id > b.order.id ? 1 : 0));
+	const ownedAfter = window.ownedAfter;
+	const remaining =
+		ownedAfter === null ? allTouched : allTouched.filter(({ order }) => order.id > ownedAfter);
+	const touchedBatch = remaining.slice(0, GRAPH_BATCH);
+	const ownedMore = remaining.length > GRAPH_BATCH;
+	const nextOwnedAfter = ownedMore ? touchedBatch.at(-1)?.order.id : undefined;
 	const review: DocumentReview = { held: new Set(), issues: [] };
 	const deliveries: SalesDocument[] = [];
 	const invoices: SalesDocument[] = [];
 	const affected = new Set<Id<'orders'>>();
-	for (const { bill, owned } of sides) {
-		const touched = owned.filter(
-			(order) =>
-				(order.kingdee && moved.has(`${bill.direction}:${order.kingdee.fid}`)) ||
-				(window.first &&
-					((latest !== before && order.updated_at > since) || retry.includes(uuid(order.id) ?? '')))
-		);
+	for (const { bill } of sides) {
+		const touched = touchedBatch
+			.filter((entry) => entry.bill.direction === bill.direction)
+			.map((entry) => entry.order);
 		for (const order of touched) affected.add(order.id);
 		const orders = yield* readOwnedSales(
 			bill,
@@ -999,9 +1017,12 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 		) {
 			const closed = yield* close(
 				[...review.held].flatMap((order) => uuid(order) ?? []),
-				drafts
+				drafts,
+				nextOwnedAfter === undefined
+					? undefined
+					: { after: nextOwnedAfter, holdToken: `${before}|${localToken}` }
 			);
-			return reviewedPage<R>({ rows, cursor: closed.cursor, more: window.more }, review);
+			return reviewedPage<R>({ rows, cursor: closed.cursor, more: closed.more }, review);
 		})
 	};
 });
@@ -1011,12 +1032,14 @@ const Cursor = Schema.Struct({
 	after: Schema.String.check(Schema.isPattern(/^(?:[\x21-\x7e]{1,512})?$/)),
 	finish: Schema.Boolean,
 	// the order reads: the rowversion every header below has been read to, the ceiling of a window still being paged,
-	// the SOs whose read is waiting on something local, what they were waiting against, and active draft DOs to watch
+	// the SOs whose read is waiting on something local, what they were waiting against, active draft DOs to watch,
+	// and an owned-order cursor when a large sweep pages across invocations
 	bookmark: Schema.optionalKey(Schema.String),
 	upper: Schema.optionalKey(Schema.String),
 	waiting: Schema.optionalKey(Schema.Array(Schema.String)),
 	token: Schema.optionalKey(Schema.String),
-	drafts: Schema.optionalKey(Schema.Array(Schema.String))
+	drafts: Schema.optionalKey(Schema.Array(Schema.String)),
+	ownedAfter: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^(?:[\x21-\x7e]{1,512})?$/)))
 });
 const verifyOwnedCursor = Effect.fnUntraced(function* (cursor: Json | null, source: string) {
 	const previous =
@@ -1147,7 +1170,8 @@ export const orderWindow = Effect.fnUntraced(function* (
 	const after = open?.after ?? '';
 	if (to < from)
 		return yield* invalidCursor('The source rowversion moved behind the saved bookmark');
-	const skipScan = previous === null && options?.skipInitialScan === true;
+	const skipScan = initial && options?.skipInitialScan === true;
+	const ownedAfter = previous?.ownedAfter ?? null;
 	const page = skipScan
 		? []
 		: yield* Effect.gen(function* () {
@@ -1195,11 +1219,19 @@ export const orderWindow = Effect.fnUntraced(function* (
 		headers,
 		first,
 		more,
+		/** The last owned order id paged when an owned-order sweep spans invocations, else `null`. */
+		ownedAfter,
 		/**
 		 * Nothing moved since the bookmark and nothing waits: with nothing changed here either, the read has nothing to do.
 		 * An order still waiting keeps its feed looking (its health says why), so the attention is never dropped unread.
 		 */
-		quiet: previous !== null && first && headers.length === 0 && !more && kept.length === 0,
+		quiet:
+			previous !== null &&
+			first &&
+			headers.length === 0 &&
+			!more &&
+			kept.length === 0 &&
+			ownedAfter === null,
 		/** The waiting orders `token` sends again, and the cursor this page leaves with the orders still waiting. */
 		with: (token: string) => {
 			const retry = first && previous?.token !== token ? kept : [];
@@ -1207,7 +1239,8 @@ export const orderWindow = Effect.fnUntraced(function* (
 				retry,
 				close: Effect.fnUntraced(function* (
 					waiting: readonly string[],
-					drafts?: readonly string[]
+					drafts?: readonly string[],
+					ownedPage?: { readonly after: string; readonly holdToken?: string }
 				) {
 					const next = [...new Set([...kept.filter((uuid) => !retry.includes(uuid)), ...waiting])];
 					const base = {
@@ -1215,11 +1248,26 @@ export const orderWindow = Effect.fnUntraced(function* (
 						source: scope,
 						...(next.length ? { waiting: next.slice(0, WAITING) } : {}),
 						...(drafts?.length ? { drafts: drafts.slice(0, 200) } : {}),
-						token
+						token: ownedPage?.holdToken ?? token
 					};
+					if (ownedPage !== undefined) {
+						return {
+							backlog: next.length > WAITING,
+							more: true,
+							cursor: {
+								...base,
+								after,
+								finish: false,
+								bookmark: from,
+								upper: to,
+								ownedAfter: ownedPage.after
+							}
+						};
+					}
 					const last = headers.at(-1);
 					return {
 						backlog: next.length > WAITING,
+						more,
 						cursor: more
 							? {
 									...base,
@@ -1233,8 +1281,9 @@ export const orderWindow = Effect.fnUntraced(function* (
 									after: '',
 									finish: true,
 									// an empty incremental window keeps its bookmark so nothing is committed;
-									// an initial read (cursor === null) always advances to `to` so history is not re-scanned
-									bookmark: previous !== null && first && headers.length === 0 ? from : to
+									// an initial read (from === 0x0) always advances to `to` so history is not re-scanned
+									bookmark:
+										!initial && previous !== null && first && headers.length === 0 ? from : to
 								}
 					};
 				})

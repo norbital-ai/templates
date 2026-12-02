@@ -95,10 +95,18 @@ export class SourceUnavailable extends Schema.TaggedError<SourceUnavailable>()(
 	{
 		reason: Schema.String
 	}
-) {}
+) {
+	override get message() {
+		return this.reason;
+	}
+}
 class CheckpointInvalid extends Schema.TaggedError<CheckpointInvalid>()('CheckpointInvalid', {
 	reason: Schema.String
-}) {}
+}) {
+	override get message() {
+		return this.reason;
+	}
+}
 const PAGE = 999;
 const ZERO = '0x0000000000000000';
 const Rowversion = Schema.String.check(Schema.isPattern(/^0x[0-9a-f]{16}$/i));

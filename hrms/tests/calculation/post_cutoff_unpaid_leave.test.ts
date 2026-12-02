@@ -1,0 +1,1185 @@
+// Adversarial torture & fuzz tests for zero-flag post-cutoff unpaid-leave sealing (owner, 2026-12-03):
+// fresh-run sealing, delete/re-run UNPAID drafts, late walk-in NPL + unrelated paid-period replay,
+// carrier-run non-stealing (sealedByOwn), partial early-return deletions, delete/re-run UNPAID carrying run,
+// NPL <-> AL catalog conversions, same-day AM/PM splits, retroactive salary raises & terminations,
+// cross-tax-year & multi-month simultaneous edits, full-unpaid transitions, pending approvals,
+// and seeded PRNG stateful conservation fuzzing.
+import assert from 'node:assert/strict';
+import { describe, it } from '@effect/vitest';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { Effect, Schema } from 'effect';
+import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
+import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { carriedFor, dates, ownLines, pay, run, slip } from '../amendment_kit.ts';
+import { verify } from '../integrity_oracle.ts';
+import {
+	ENTITY,
+	leaveCreate,
+	pack,
+	packTerms,
+	storedQuery,
+	storedReader,
+	syncAll,
+	uuid,
+	wholeDays,
+	workspace
+} from '../kit.ts';
+
+const EMPLOYMENT = idOf('employment', uuid(6));
+const SALARY = 3000;
+type Seed = ReturnType<typeof pack>;
+
+const must = <T>(value: T | undefined, label = 'value'): T => {
+	if (value === undefined) throw new Error(`Expected ${label}`);
+	return value;
+};
+
+const weekdays = (month: string, exclude: readonly string[] = []) =>
+	dates(month).filter(
+		(date) => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay()) && !exclude.includes(date)
+	);
+
+const withCutoff = (base: Seed, pay_cutoff_day: number): Seed => ({
+	...base,
+	pay_group: (base.pay_group ?? []).map((row) => ({
+		...row,
+		payment_schedule: { ...objectValue(row.payment_schedule), pay_cutoff_day }
+	}))
+});
+
+const fileSlots = (
+	t: Kit,
+	catalog_code: string,
+	days: readonly { date: string; part: 'AM' | 'PM' }[]
+) =>
+	t.as(t.admin).pipe(
+		Effect.andThen((caller) =>
+			caller.act({
+				'leave_catalog_entry.create': [
+					leaveCreate({
+						entity_id: ENTITY,
+						employment_id: EMPLOYMENT,
+						catalog_code,
+						days
+					})
+				]
+			})
+		),
+		Effect.andThen(t.run_due())
+	);
+
+const fileLeave = (t: Kit, catalog_code: string, days: readonly string[]) =>
+	fileSlots(t, catalog_code, wholeDays(...days));
+
+const backPayFor = (t: Kit, period: string, target: string) =>
+	slip(t, period).pipe(
+		Effect.map((s) => {
+			const totals: Record<string, number> = {};
+			for (const line of s.breakdown.lines) {
+				if (line.back_pay_period !== target) continue;
+				const key = `${line.code}/${line.party}`;
+				const signed = line.direction === 'DEDUCT' ? -line.amount : line.amount;
+				totals[key] = Number(((totals[key] ?? 0) + signed).toFixed(2));
+			}
+			return totals;
+		})
+	);
+
+const mulberry32 = (seed: number) => {
+	let a = seed >>> 0;
+	return () => {
+		a |= 0;
+		a = (a + 0x6d2b79f5) | 0;
+		let t = Math.imul(a ^ (a >>> 15), 1 | a);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+};
+
+const myDayCost = (salary: number, month: string): number => {
+	const [y = 2026, m = 1] = month.split('-').map(Number);
+	const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+	return Number((salary / daysInMonth).toFixed(2));
+};
+
+const deleteRun = (t: Kit, period: string) =>
+	Effect.gen(function* () {
+		const runs = (yield* storedQuery(t, {
+			payroll_run: { where: { period: { eq: period } }, limit: 5 }
+		})).payroll_run.rows;
+		assert.equal(runs.length, 1);
+		const target = must(runs[0], `run ${period}`);
+		yield* (yield* t.as(t.admin)).act({
+			'payroll_run.delete': [{ target: { id: target.id, revision: target.revision } }]
+		});
+		yield* t.run_due();
+	});
+
+const assertCleanOracle = (t: Kit, today: string) =>
+	Effect.gen(function* () {
+		const found = yield* verify(storedReader(t), today);
+		const hard = found.filter((f) => f.invariant.startsWith('H'));
+		assert.deepEqual(hard, []);
+	});
+
+const checkpoint = (breakdown: PayslipBreakdown, code: string) =>
+	breakdown.checkpoints.find((row) => row.code === code)?.value ?? Number.NaN;
+
+describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz suite)', () => {
+	it.live(
+		'pre-approved 21–30 Apr NPL seals in April, survives delete/rerun of UNPAID drafts, and never double-deducts in May',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
+				yield* run(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
+
+				yield* deleteRun(t, '2026-04');
+				yield* fileLeave(t, 'NPL', ['2026-04-27', '2026-04-28', '2026-04-29', '2026-04-30']);
+				const aprRun = yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -800);
+
+				yield* run(t, '2026-05');
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
+				yield* deleteRun(t, '2026-05');
+				yield* pay(t, '2026-05');
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
+				assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-04'), {});
+
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.equal(slots.length, 16);
+				assert.ok(slots.every((r) => r.payroll_run_id === aprRun.id));
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'walk-in 24 Apr NPL keyed after April is PAID is never stolen by an unrelated April replay, even across delete/rerun of UNPAID May',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], undefined);
+
+				yield* fileLeave(t, 'NPL', ['2026-04-24']);
+				yield* fileLeave(t, 'NPL', ['2026-04-10']);
+
+				yield* run(t, '2026-05');
+				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -100);
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -100);
+
+				yield* deleteRun(t, '2026-05');
+				const mayRun = yield* pay(t, '2026-05');
+				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -100);
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -100);
+
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(slots.every((r) => r.payroll_run_id === mayRun.id));
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'early return deletes 27–30 Apr after April PAID, survives deleting UNPAID May + deleting another day + full entry delete in June',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* fileLeave(t, 'NPL', [
+					'2026-04-21',
+					'2026-04-22',
+					'2026-04-23',
+					'2026-04-24',
+					'2026-04-27',
+					'2026-04-28',
+					'2026-04-29',
+					'2026-04-30'
+				]);
+				yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -800);
+
+				const q1 = yield* storedQuery(t, {
+					leave_catalog_entry: { limit: 5 },
+					leave_catalog_entry_day: { limit: 50 }
+				});
+				const entry1 = must(q1.leave_catalog_entry.rows[0], 'entry1');
+				const delLateApr = q1.leave_catalog_entry_day.rows.filter(
+					(r) => r.incurred_on >= '2026-04-27'
+				);
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{ target: entry1, set: { leave_catalog_entry_day: { delete: delLateApr } } }
+					]
+				});
+				yield* t.run_due();
+
+				yield* run(t, '2026-05');
+				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], 400);
+
+				yield* deleteRun(t, '2026-05');
+				const q2 = yield* storedQuery(t, {
+					leave_catalog_entry: { limit: 5 },
+					leave_catalog_entry_day: { limit: 50 }
+				});
+				const entry2 = must(q2.leave_catalog_entry.rows[0], 'entry2');
+				const del24 = q2.leave_catalog_entry_day.rows.filter((r) => r.incurred_on === '2026-04-24');
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{ target: entry2, set: { leave_catalog_entry_day: { delete: del24 } } }
+					]
+				});
+				yield* t.run_due();
+
+				yield* pay(t, '2026-05');
+				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], 500);
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
+
+				const q3 = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
+				yield* admin.act({
+					'leave_catalog_entry.delete': [{ target: must(q3.leave_catalog_entry.rows[0], 'entry3') }]
+				});
+				yield* t.run_due();
+
+				yield* pay(t, '2026-06');
+				assert.equal((yield* carriedFor(t, '2026-06', '2026-04'))['NPL/EMPLOYEE'], 300);
+				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
+				yield* assertCleanOracle(t, '2026-06-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'adding a new 27 Apr slot to an already-sealed 21–24 Apr NPL entry after April PAID charges 27 Apr in May without re-amending April',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
+				const aprRun = yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
+
+				const q = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{
+							target: must(q.leave_catalog_entry.rows[0], 'entry'),
+							set: {
+								leave_catalog_entry_day: {
+									create: [
+										{ incurred_on: '2026-04-27', part: 'AM' },
+										{ incurred_on: '2026-04-27', part: 'PM' }
+									]
+								}
+							}
+						}
+					]
+				});
+				yield* t.run_due();
+
+				const mayRun = yield* pay(t, '2026-05');
+				assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-04'), {});
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -100);
+
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(
+					slots
+						.filter((r) => r.incurred_on <= '2026-04-24')
+						.every((r) => r.payroll_run_id === aprRun.id)
+				);
+				assert.ok(
+					slots
+						.filter((r) => r.incurred_on === '2026-04-27')
+						.every((r) => r.payroll_run_id === mayRun.id)
+				);
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'converting a sealed post-cutoff 21–24 Apr NPL entry to paid ANNUAL_LEAVE after April PAID refunds April NPL and re-seals slots to May cleanly',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* syncAll(t);
+				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
+				yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
+
+				const q = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{
+							target: must(q.leave_catalog_entry.rows[0], 'entry'),
+							set: { catalog_code: 'ANNUAL_LEAVE' }
+						}
+					]
+				});
+				yield* t.run_due();
+
+				const mayRun = yield* pay(t, '2026-05');
+				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], 400);
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(slots.every((r) => r.payroll_run_id === mayRun.id));
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'multi-month single-entry long leave (09–30 Apr + full May + 02–19 Jun) seals cleanly across all 3 months with delete/rerun',
+		() => {
+			const MAY_HOLIDAYS = ['2026-05-01', '2026-05-27'];
+			const seed = withCutoff(
+				pack(
+					'MY',
+					'Asia/Kuala_Lumpur',
+					packTerms(SALARY, 'MANUAL_LABOUR'),
+					{},
+					[],
+					MAY_HOLIDAYS.map((date) => ({ date, kind: 'PUBLIC_HOLIDAY' as const }))
+				),
+				21
+			);
+			const aprDays = weekdays('2026-04').filter((d) => d >= '2026-04-09');
+			const mayDays = weekdays('2026-05', MAY_HOLIDAYS);
+			const junDays = weekdays('2026-06').filter((d) => d >= '2026-06-02' && d <= '2026-06-19');
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* fileLeave(t, 'NPL', [...aprDays, ...mayDays, ...junDays]);
+
+				const aprRun = yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -(aprDays.length * 100));
+
+				const mayRun = yield* pay(t, '2026-05');
+				const maySlip = yield* slip(t, '2026-05');
+				assert.equal(
+					checkpoint(maySlip.breakdown, 'PAID_BASIC'),
+					Number((2 * Number((SALARY / 31).toFixed(2))).toFixed(2))
+				);
+
+				yield* run(t, '2026-06');
+				yield* deleteRun(t, '2026-06');
+				const junRun = yield* pay(t, '2026-06');
+				assert.equal((yield* ownLines(t, '2026-06'))['NPL/EMPLOYEE'], -(junDays.length * 100));
+				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-04'), {});
+				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
+
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 200 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(
+					slots
+						.filter((r) => r.incurred_on.startsWith('2026-04'))
+						.every((r) => r.payroll_run_id === aprRun.id)
+				);
+				assert.ok(
+					slots
+						.filter((r) => r.incurred_on.startsWith('2026-05'))
+						.every((r) => r.payroll_run_id === mayRun.id)
+				);
+				assert.ok(
+					slots
+						.filter((r) => r.incurred_on.startsWith('2026-06'))
+						.every((r) => r.payroll_run_id === junRun.id)
+				);
+				yield* assertCleanOracle(t, '2026-06-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'refuses editing or deleting post-cutoff NPL while April is still UNPAID draft, and handles delete+recreate after PAID with exact net zero in May',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
+
+				yield* run(t, '2026-04');
+				const before = must(
+					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
+						.rows[0],
+					'before'
+				);
+				const refused = yield* admin
+					.act({ 'leave_catalog_entry.delete': [{ target: before }] })
+					.pipe(Effect.flip);
+				assert.ok(String(refused).includes('not paid yet'));
+
+				const draftRun = must(
+					(yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0],
+					'draftRun'
+				);
+				yield* admin.act({ 'payroll_run.update': [{ target: draftRun, set: { state: 'PAID' } }] });
+				yield* t.run_due();
+
+				const afterPaid = must(
+					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
+						.rows[0],
+					'afterPaid'
+				);
+				yield* admin.act({ 'leave_catalog_entry.delete': [{ target: afterPaid }] });
+				yield* t.run_due();
+				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
+
+				const mayRun = yield* pay(t, '2026-05');
+				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], 400);
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -400);
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(slots.every((r) => r.payroll_run_id === mayRun.id));
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'converting pre-approved post-cutoff paid ANNUAL_LEAVE to NPL after April PAID does not back-steal into April and deducts cleanly in May',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* syncAll(t);
+				yield* fileLeave(t, 'ANNUAL_LEAVE', [
+					'2026-04-21',
+					'2026-04-22',
+					'2026-04-23',
+					'2026-04-24'
+				]);
+
+				yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], undefined);
+				const slotsAfterApr = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(slotsAfterApr.every((r) => r.payroll_run_id === null));
+
+				const q = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{ target: must(q.leave_catalog_entry.rows[0], 'entry'), set: { catalog_code: 'NPL' } }
+					]
+				});
+				yield* t.run_due();
+
+				const mayRun = yield* pay(t, '2026-05');
+				assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-04'), {});
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -400);
+				const slotsAfterMay = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(slotsAfterMay.every((r) => r.payroll_run_id === mayRun.id));
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'retroactive salary raise (signed after Apr PAID) re-prices sealed 21–24 Apr NPL without stealing walk-in 28 Apr NPL',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
+				const aprRun = yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
+
+				yield* fileLeave(t, 'NPL', ['2026-04-28']);
+				const group = must(
+					(yield* storedQuery(t, { pay_group: { limit: 5 } })).pay_group.rows[0],
+					'group'
+				);
+				yield* admin.act({
+					'contract_terms.create': [
+						{
+							employment_id: EMPLOYMENT,
+							effective_from: '2026-04-01',
+							signed_on: '2026-05-10',
+							pay_group_id: group.id,
+							rate: { unit: 'MONTHLY', amount: 4500 }
+						}
+					]
+				});
+				yield* t.run_due();
+
+				const mayRun = yield* pay(t, '2026-05');
+				const bp = yield* backPayFor(t, '2026-05', '2026-04');
+				assert.equal(bp['BASIC/EMPLOYEE'], 1500);
+				assert.equal(bp['NPL/EMPLOYEE'], -200);
+				assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-04'), {});
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -150);
+
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(
+					slots
+						.filter((r) => r.incurred_on <= '2026-04-24')
+						.every((r) => r.payroll_run_id === aprRun.id)
+				);
+				assert.ok(
+					slots
+						.filter((r) => r.incurred_on === '2026-04-28')
+						.every((r) => r.payroll_run_id === mayRun.id)
+				);
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'retroactive termination on 2026-04-25 after April PAID sealed 21–30 Apr NPL does not double-dock post-exit days',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* fileLeave(t, 'NPL', [
+					'2026-04-21',
+					'2026-04-22',
+					'2026-04-23',
+					'2026-04-24',
+					'2026-04-27',
+					'2026-04-28',
+					'2026-04-29',
+					'2026-04-30'
+				]);
+				yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -800);
+
+				const emp = must(
+					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+					'employment'
+				);
+				yield* admin.act({
+					'employment.update': [
+						{
+							target: emp,
+							set: {
+								effective_range: { from: '2025-01-01', to: '2026-04-25' },
+								exit_ground: 'RESIGNATION'
+							}
+						}
+					]
+				});
+				yield* t.run_due();
+
+				const group = must(
+					(yield* storedQuery(t, { pay_group: { limit: 5 } })).pay_group.rows[0],
+					'group'
+				);
+				const amends = (yield* storedQuery(t, { pay_amendment: { limit: 10 } })).pay_amendment.rows;
+				assert.ok(amends.length > 0);
+				yield* admin.act({
+					'payroll_run.create': [
+						{
+							entity_id: ENTITY,
+							pay_group_id: group.id,
+							period: '2026-05',
+							kind: 'OFF_CYCLE',
+							amendments: amends
+						}
+					]
+				});
+				yield* t.run_due();
+				const offRun = must(
+					(yield* storedQuery(t, {
+						payroll_run: { where: { period: { eq: '2026-05' } }, limit: 5 }
+					})).payroll_run.rows[0],
+					'offRun'
+				);
+				yield* admin.act({ 'payroll_run.update': [{ target: offRun, set: { state: 'PAID' } }] });
+				yield* t.run_due();
+
+				const aprCarried = yield* carriedFor(t, '2026-05', '2026-04');
+				assert.equal(aprCarried['PRORATED/EMPLOYEE'], -500);
+				assert.equal(aprCarried['NPL/EMPLOYEE'], 400);
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'same-day half-day split: 24 Apr AM sealed in Apr, 24 Apr PM added after Apr PAID, then 24 Apr AM deleted after May PAID (carrier run never steals PM into Apr)',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* fileSlots(t, 'NPL', [{ date: '2026-04-24', part: 'AM' }]);
+				const aprRun = yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -50);
+
+				const entry1 = must(
+					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
+						.rows[0],
+					'entry1'
+				);
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{
+							target: entry1,
+							set: {
+								leave_catalog_entry_day: { create: [{ incurred_on: '2026-04-24', part: 'PM' }] }
+							}
+						}
+					]
+				});
+				yield* t.run_due();
+
+				const mayRun = yield* pay(t, '2026-05');
+				assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-04'), {});
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -50);
+
+				const entry2 = must(
+					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
+						.rows[0],
+					'entry2'
+				);
+				const amSlot = must(
+					(yield* storedQuery(t, {
+						leave_catalog_entry_day: { limit: 20 }
+					})).leave_catalog_entry_day.rows.find((r) => r.part === 'AM'),
+					'amSlot'
+				);
+				assert.equal(amSlot.payroll_run_id, aprRun.id);
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{ target: entry2, set: { leave_catalog_entry_day: { delete: [amSlot] } } }
+					]
+				});
+				yield* t.run_due();
+
+				yield* pay(t, '2026-06');
+				assert.equal((yield* carriedFor(t, '2026-06', '2026-04'))['NPL/EMPLOYEE'], 50);
+				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
+				const remSlots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 20 } }))
+					.leave_catalog_entry_day.rows;
+				assert.equal(remSlots.length, 1);
+				const remaining = must(remSlots[0], 'remaining');
+				assert.equal(remaining.part, 'PM');
+				assert.equal(remaining.payroll_run_id, mayRun.id);
+				yield* assertCleanOracle(t, '2026-06-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'cross-tax-year: 21–31 Dec 2025 sealed in Dec 2025 PAID, then 29–31 Dec deleted + walk-in 24 Dec keyed in Jan 2026',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(3100, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* fileLeave(t, 'NPL', [
+					'2025-12-22',
+					'2025-12-23',
+					'2025-12-29',
+					'2025-12-30',
+					'2025-12-31'
+				]);
+				const decRun = yield* pay(t, '2025-12');
+				assert.equal((yield* ownLines(t, '2025-12'))['NPL/EMPLOYEE'], -500);
+
+				const entry = must(
+					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
+						.rows[0],
+					'entry'
+				);
+				const toDel = (yield* storedQuery(t, {
+					leave_catalog_entry_day: { limit: 50 }
+				})).leave_catalog_entry_day.rows.filter((r) => r.incurred_on >= '2025-12-29');
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{ target: entry, set: { leave_catalog_entry_day: { delete: toDel } } }
+					]
+				});
+				yield* t.run_due();
+				yield* fileLeave(t, 'NPL', ['2025-12-24']);
+
+				const janRun = yield* pay(t, '2026-01');
+				assert.equal((yield* carriedFor(t, '2026-01', '2025-12'))['NPL/EMPLOYEE'], 300);
+				assert.equal((yield* ownLines(t, '2026-01'))['NPL/EMPLOYEE'], -100);
+
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(
+					slots
+						.filter((r) => r.incurred_on <= '2025-12-23')
+						.every((r) => r.payroll_run_id === decRun.id)
+				);
+				assert.ok(
+					slots
+						.filter((r) => r.incurred_on === '2025-12-24')
+						.every((r) => r.payroll_run_id === janRun.id)
+				);
+				yield* assertCleanOracle(t, '2026-01-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-01-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'two-month delayed NPL -> ANNUAL_LEAVE conversion (Apr PAID -> May PAID -> convert 21–24 Apr in June) refunds Apr & re-seals cleanly',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* syncAll(t);
+				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
+				yield* pay(t, '2026-04');
+				yield* pay(t, '2026-05');
+
+				const entry = must(
+					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
+						.rows[0],
+					'entry'
+				);
+				yield* admin.act({
+					'leave_catalog_entry.update': [{ target: entry, set: { catalog_code: 'ANNUAL_LEAVE' } }]
+				});
+				yield* t.run_due();
+
+				yield* run(t, '2026-06');
+				yield* deleteRun(t, '2026-06');
+				const junRun = yield* pay(t, '2026-06');
+				assert.equal((yield* carriedFor(t, '2026-06', '2026-04'))['NPL/EMPLOYEE'], 400);
+				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(slots.every((r) => r.payroll_run_id === junRun.id));
+				yield* assertCleanOracle(t, '2026-06-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'multi-month single-entry split across Apr/May/Jun, then simultaneous deletions in ALL 3 paid months after Jun PAID + delete/rerun Jul',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* fileLeave(t, 'NPL', [
+					'2026-04-21',
+					'2026-04-22',
+					'2026-04-23',
+					'2026-04-24',
+					'2026-05-21',
+					'2026-05-22',
+					'2026-06-22',
+					'2026-06-23',
+					'2026-06-24'
+				]);
+				yield* pay(t, '2026-04');
+				yield* pay(t, '2026-05');
+				yield* pay(t, '2026-06');
+
+				const entry = must(
+					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
+						.rows[0],
+					'entry'
+				);
+				const toDel = (yield* storedQuery(t, {
+					leave_catalog_entry_day: { limit: 50 }
+				})).leave_catalog_entry_day.rows.filter((r) =>
+					['2026-04-24', '2026-05-22', '2026-06-24'].includes(r.incurred_on)
+				);
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{ target: entry, set: { leave_catalog_entry_day: { delete: toDel } } }
+					]
+				});
+				yield* t.run_due();
+
+				yield* run(t, '2026-07');
+				yield* deleteRun(t, '2026-07');
+				const entry2 = must(
+					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
+						.rows[0],
+					'entry2'
+				);
+				const toDel2 = (yield* storedQuery(t, {
+					leave_catalog_entry_day: { limit: 50 }
+				})).leave_catalog_entry_day.rows.filter((r) => r.incurred_on === '2026-04-23');
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{ target: entry2, set: { leave_catalog_entry_day: { delete: toDel2 } } }
+					]
+				});
+				yield* t.run_due();
+
+				yield* pay(t, '2026-07');
+				assert.equal((yield* carriedFor(t, '2026-07', '2026-04'))['NPL/EMPLOYEE'], 200);
+				assert.equal(
+					(yield* carriedFor(t, '2026-07', '2026-05'))['NPL/EMPLOYEE'],
+					myDayCost(SALARY, '2026-05')
+				);
+				assert.equal((yield* carriedFor(t, '2026-07', '2026-06'))['NPL/EMPLOYEE'], 100);
+				yield* assertCleanOracle(t, '2026-07-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-07-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'partial -> full-unpaid transition after Apr PAID (pre-approved 21–30 Apr + late 01–20 Apr) zeros Apr basic cleanly with zero unsealed leaks',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const aprPost = weekdays('2026-04').filter((d) => d >= '2026-04-21');
+				const aprPre = weekdays('2026-04').filter((d) => d <= '2026-04-20');
+				yield* fileLeave(t, 'NPL', aprPost);
+				yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -(aprPost.length * 100));
+
+				yield* fileLeave(t, 'NPL', aprPre);
+				yield* pay(t, '2026-05');
+				assert.equal(
+					(yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'],
+					-(SALARY - aprPost.length * 100)
+				);
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 100 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(slots.every((r) => r.payroll_run_id != null));
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'pending approval ($approval != null) post-cutoff NPL neither blocks nor deducts in April, and rolls cleanly to May once approved after April PAID',
+		() => {
+			const base = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			const staff = (id: number, name: string, team: string) => ({
+				id: uuid(id),
+				name,
+				email: `${name.toLowerCase()}@example.test`,
+				kind: 'staff',
+				team
+			});
+			const seed = {
+				...base,
+				sys_user: [
+					...(base.sys_user ?? []),
+					staff(40, 'Lead', 'supervisor'),
+					staff(41, 'Payroll', 'hr_controller')
+				]
+			};
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
+				const payroll = yield* t.as(yield* t.sign_in('payroll@example.test'));
+
+				const asked = yield* me.act({
+					'leave_catalog_entry.create': [
+						leaveCreate({
+							entity_id: ENTITY,
+							employment_id: EMPLOYMENT,
+							catalog_code: 'NPL',
+							days: wholeDays('2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24')
+						})
+					]
+				});
+				assert.equal(asked.kind, 'pending_approval');
+
+				yield* pay(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], undefined);
+
+				yield* lead.approvals.decide(asked.request_id, { decision: 'approve' });
+				yield* payroll.approvals.decide(asked.request_id, { decision: 'approve' });
+				yield* t.run_due();
+
+				const mayRun = yield* pay(t, '2026-05');
+				assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-04'), {});
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -400);
+				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
+					.leave_catalog_entry_day.rows;
+				assert.ok(slots.every((r) => r.payroll_run_id === mayRun.id));
+				yield* assertCleanOracle(t, '2026-05-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'full-unpaid -> partial transition after May PAID (walk-in Apr deferred by full-unpaid May, then May edited partial) pulls Apr into May without double-deducting in June',
+		() => {
+			const seed = withCutoff(
+				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				21
+			);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* pay(t, '2026-04');
+				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
+				const mayAll = weekdays('2026-05');
+				yield* fileLeave(t, 'NPL', mayAll);
+
+				yield* pay(t, '2026-05');
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -SALARY);
+
+				const mayEntry = must(
+					(yield* storedQuery(t, {
+						leave_catalog_entry: { limit: 10 }
+					})).leave_catalog_entry.rows.find((e) => e.payroll_run_id != null),
+					'mayEntry'
+				);
+				const toDel = (yield* storedQuery(t, {
+					leave_catalog_entry_day: { where: { leave_entry_id: { eq: mayEntry.id } }, limit: 100 }
+				})).leave_catalog_entry_day.rows.filter(
+					(r) => r.incurred_on >= '2026-05-04' && r.incurred_on <= '2026-05-08'
+				);
+				yield* admin.act({
+					'leave_catalog_entry.update': [
+						{ target: mayEntry, set: { leave_catalog_entry_day: { delete: toDel } } }
+					]
+				});
+				yield* t.run_due();
+
+				yield* pay(t, '2026-06');
+				const expectedMayNow = -(4 * 100 + (mayAll.length - 5) * myDayCost(SALARY, '2026-05'));
+				const expectedMayDiff = Number((expectedMayNow - -SALARY).toFixed(2));
+				assert.equal((yield* carriedFor(t, '2026-06', '2026-05'))['NPL/EMPLOYEE'], expectedMayDiff);
+				assert.equal((yield* ownLines(t, '2026-06'))['NPL/EMPLOYEE'], undefined);
+				yield* assertCleanOracle(t, '2026-06-25');
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+		}
+	);
+
+	const fuzzSeeds =
+		process.env.HR_SEED !== undefined ? [Number(process.env.HR_SEED)] : [101, 202, 303];
+	for (const seedNum of fuzzSeeds) {
+		it.live(
+			`seeded PRNG fuzz (${seedNum}): 4-month chaotic post-cutoff edits/deletes/conversions/reruns preserve exact NPL conservation & 0 oracle findings`,
+			() => {
+				const MONTHS = ['2026-03', '2026-04', '2026-05', '2026-06'] as const;
+				const seed = withCutoff(
+					pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+					21
+				);
+				return Effect.gen(function* () {
+					const rng = mulberry32(seedNum);
+					const pick = <T>(arr: readonly T[]): T =>
+						must(arr[Math.floor(rng() * arr.length)], 'pick');
+					const t = yield* TestWorkspace;
+					const admin = yield* t.as(t.admin);
+					yield* syncAll(t);
+
+					const usedDates = new Set<string>();
+					const takeFreeDays = (pool: readonly string[], maxCount: number): string[] => {
+						const avail = pool.filter((d) => !usedDates.has(d));
+						if (avail.length === 0) return [];
+						const n = Math.min(avail.length, 1 + Math.floor(rng() * maxCount));
+						const chosen: string[] = [];
+						for (let i = 0; i < n; i++) {
+							const idx = Math.floor(rng() * avail.length);
+							const d = must(avail.splice(idx, 1)[0], 'date');
+							usedDates.add(d);
+							chosen.push(d);
+						}
+						return chosen.sort();
+					};
+
+					for (let mi = 0; mi < MONTHS.length; mi++) {
+						const month = must(MONTHS[mi], 'month');
+						const allW = weekdays(month);
+						const preW = allW.filter((d) => Number(d.slice(8)) <= 20);
+						const postW = allW.filter((d) => Number(d.slice(8)) >= 21);
+
+						if (rng() < 0.75) {
+							const ds = takeFreeDays(preW, 2);
+							if (ds.length > 0) {
+								const slots = ds.flatMap((d) =>
+									rng() < 0.4
+										? [{ date: d, part: rng() < 0.5 ? ('AM' as const) : ('PM' as const) }]
+										: wholeDays(d)
+								);
+								yield* fileSlots(t, 'NPL', slots);
+							}
+						}
+						if (rng() < 0.9) {
+							const ds = takeFreeDays(postW, 3);
+							if (ds.length > 0) {
+								const slots = ds.flatMap((d) =>
+									rng() < 0.4
+										? [{ date: d, part: rng() < 0.5 ? ('AM' as const) : ('PM' as const) }]
+										: wholeDays(d)
+								);
+								yield* fileSlots(t, rng() < 0.8 ? 'NPL' : 'ANNUAL_LEAVE', slots);
+							}
+						}
+						if (rng() < 0.65) {
+							yield* run(t, month);
+							yield* deleteRun(t, month);
+							if (rng() < 0.5) {
+								const ds = takeFreeDays(postW, 1);
+								if (ds.length > 0) yield* fileLeave(t, 'NPL', ds);
+							}
+						}
+						yield* pay(t, month);
+
+						if (mi < MONTHS.length - 1) {
+							if (rng() < 0.8) {
+								const ds = takeFreeDays(postW, 2);
+								if (ds.length > 0) yield* fileLeave(t, 'NPL', ds);
+							}
+							if (rng() < 0.6) {
+								const ds = takeFreeDays(preW, 1);
+								if (ds.length > 0) yield* fileLeave(t, 'NPL', ds);
+							}
+							for (let step = 0; step < 2; step++) {
+								const entries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 100 } }))
+									.leave_catalog_entry.rows;
+								if (entries.length === 0 || rng() > 0.75) continue;
+								const target = pick(entries);
+								const slots = (yield* storedQuery(t, {
+									leave_catalog_entry_day: {
+										where: { leave_entry_id: { eq: target.id } },
+										limit: 100
+									}
+								})).leave_catalog_entry_day.rows;
+								const action = rng();
+								if (action < 0.35 && slots.length > 1) {
+									const delSlot = pick(slots);
+									yield* admin.act({
+										'leave_catalog_entry.update': [
+											{ target, set: { leave_catalog_entry_day: { delete: [delSlot] } } }
+										]
+									});
+									yield* t.run_due();
+								} else if (action < 0.65) {
+									const recreatedDates = slots.map((s) => ({
+										date: String(s.incurred_on),
+										part: s.part === 'AM' ? ('AM' as const) : ('PM' as const)
+									}));
+									const code = String(target.catalog_code);
+									yield* admin.act({ 'leave_catalog_entry.delete': [{ target }] });
+									yield* t.run_due();
+									if (rng() < 0.45) yield* fileSlots(t, code, recreatedDates);
+								} else {
+									const nextCode = target.catalog_code === 'NPL' ? 'ANNUAL_LEAVE' : 'NPL';
+									if (nextCode === 'NPL' || slots.length <= 4) {
+										const res = yield* admin
+											.act({
+												'leave_catalog_entry.update': [{ target, set: { catalog_code: nextCode } }]
+											})
+											.pipe(Effect.result);
+										if (res._tag === 'Success') yield* t.run_due();
+									}
+								}
+							}
+						}
+					}
+
+					yield* assertCleanOracle(t, '2026-06-25');
+
+					const runs = (yield* storedQuery(t, { payroll_run: { limit: 20 } })).payroll_run.rows;
+					const paidRunIds = new Set(
+						runs.filter((r) => r.state === 'PAID').map((r) => String(r.id))
+					);
+					const allEntries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 200 } }))
+						.leave_catalog_entry.rows;
+					const codeByEntry = new Map(
+						allEntries.map((e) => [String(e.id), String(e.catalog_code)])
+					);
+					const allSlots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 500 } }))
+						.leave_catalog_entry_day.rows;
+
+					const nplHalfDaysByMonth = new Map<string, number>();
+					for (const slot of allSlots) {
+						if (codeByEntry.get(String(slot.leave_entry_id)) !== 'NPL') continue;
+						assert.ok(
+							slot.payroll_run_id != null && paidRunIds.has(String(slot.payroll_run_id)),
+							`Seed ${seedNum}: unsealed or orphan NPL slot ${slot.incurred_on} (${slot.part})`
+						);
+						const m = String(slot.incurred_on).slice(0, 7);
+						nplHalfDaysByMonth.set(m, (nplHalfDaysByMonth.get(m) ?? 0) + 1);
+					}
+
+					const slips = (yield* storedQuery(t, { payslip: { limit: 100 } })).payslip.rows;
+					let actualTotalNpl = 0;
+					for (const s of slips) {
+						const breakdown = Schema.decodeUnknownSync(PayslipBreakdown)(s.breakdown);
+						for (const l of breakdown.lines) {
+							if (l.code === 'NPL' && l.party === 'EMPLOYEE') {
+								actualTotalNpl += l.direction === 'DEDUCT' ? -l.amount : l.amount;
+							}
+						}
+					}
+					actualTotalNpl = Number(actualTotalNpl.toFixed(2));
+					let expectedTotalNpl = 0;
+					for (const [m, halfDays] of nplHalfDaysByMonth) {
+						expectedTotalNpl -= Number(((halfDays / 2) * myDayCost(SALARY, m)).toFixed(2));
+					}
+					expectedTotalNpl = Number(expectedTotalNpl.toFixed(2));
+					assert.ok(
+						Math.abs(actualTotalNpl - expectedTotalNpl) <= 0.05,
+						`Seed ${seedNum}: NPL conservation violated: actual=${actualTotalNpl} expected=${expectedTotalNpl}`
+					);
+				}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}
+		);
+	}
+});

@@ -256,22 +256,36 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 		return results;
 
 	const isOrgPolicy = policy === kingdeeOrgCreditPolicy;
-	const { credit_releases } = yield* ctx.query({
-		credit_releases: {
-			where: { source: { eq: instance }, delivery_fid: { in: uniqueFids } },
-			fields: [
-				'delivery_fid',
-				'approval_status',
-				'source_status',
-				'route',
-				'temp_bump_amount',
-				'temp_bump_days',
-				'temp_bump_status',
-				'released_by'
-			],
-			limit: 1000
-		}
-	});
+	const releaseRows: {
+		readonly delivery_fid: string;
+		readonly approval_status: string | null;
+		readonly source_status: string | null;
+		readonly route: string | null;
+		readonly temp_bump_amount: string | null;
+		readonly temp_bump_days: number | null;
+		readonly temp_bump_status: string | null;
+		readonly released_by: string | null;
+	}[] = [];
+	for (let i = 0; i < uniqueFids.length; i += 500) {
+		const { credit_releases } = yield* ctx.query({
+			credit_releases: {
+				where: { source: { eq: instance }, delivery_fid: { in: uniqueFids.slice(i, i + 500) } },
+				fields: [
+					'delivery_fid',
+					'approval_status',
+					'source_status',
+					'route',
+					'temp_bump_amount',
+					'temp_bump_days',
+					'temp_bump_status',
+					'released_by'
+				],
+				limit: 1000
+			}
+		});
+		releaseRows.push(...credit_releases.rows);
+	}
+	const credit_releases = { rows: releaseRows };
 	const directWriteCreditLimit = ctx.configuration.directWriteCreditLimit === true;
 	const approvedByFid = new Set(
 		credit_releases.rows

@@ -236,7 +236,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 	);
 
 	it.live(
-		'early return after a paid full-unpaid month amends May and releases 21–24 May slots to June',
+		'early return after a paid full-unpaid month amends May, keeps 21–22 May sealed to May, and refunds 25–29 May in June',
 		() => {
 			const seed = withCutoff(
 				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -247,7 +247,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-04');
 				yield* fileLeave(t, 'NPL', fullMay);
-				yield* pay(t, '2026-05');
+				const mayRun = yield* pay(t, '2026-05');
 				assert.equal(checkpoint((yield* slip(t, '2026-05')).breakdown, 'PAID_BASIC'), 0);
 
 				// Delete 25–29 May slots (employee returned early): May is no longer full-unpaid
@@ -278,22 +278,24 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 					['2026-05']
 				);
 
-				// June carries May's refund (May now only deducts 1–20 May) AND deducts released 21–22 May in June
-				const junRun = yield* pay(t, '2026-06');
+				// Under zero-flag post-cutoff sealing, 21–22 May stay sealed to May; June carries May's exact refund
+				// for the removed 25–29 May + weekend proration without re-charging 21–22 May in June.
+				yield* pay(t, '2026-06');
 				const mayCarried = yield* carriedFor(t, '2026-06', '2026-05');
-				assert.ok((mayCarried['NPL/EMPLOYEE'] ?? 0) > 0, 'May gives back excess NPL');
-				const junOwn = yield* ownLines(t, '2026-06');
-				const releasedDays = fullMay.filter((d) => d >= '2026-05-21' && d < '2026-05-25');
+				const keptDays = fullMay.filter((d) => d < '2026-05-25');
+				const expectedMayNpl = Number((keptDays.length * (SALARY / 31)).toFixed(2));
 				assert.equal(
-					junOwn['NPL/EMPLOYEE'],
-					-Number((releasedDays.length * (SALARY / 31)).toFixed(2))
+					Number((mayCarried['NPL/EMPLOYEE'] ?? 0).toFixed(2)),
+					Number((SALARY - expectedMayNpl).toFixed(2))
 				);
+				const junOwn = yield* ownLines(t, '2026-06');
+				assert.equal(junOwn['NPL/EMPLOYEE'], undefined);
 				const slotsAfter = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 200 } }))
 					.leave_catalog_entry_day.rows;
 				assert.ok(
 					slotsAfter
 						.filter((row) => row.incurred_on >= '2026-05-21')
-						.every((row) => row.payroll_run_id === junRun.id)
+						.every((row) => row.payroll_run_id === mayRun.id)
 				);
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}

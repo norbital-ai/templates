@@ -978,7 +978,7 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 			leftOut: claimedLeaveDays
 		});
 		attach(result.attaches);
-		for (const id of result.attaches.leave_day ?? []) {
+		for (const id of result.pricedLeaveDays) {
 			claimedLeaveDays.add(id);
 			leftOut.add(id);
 		}

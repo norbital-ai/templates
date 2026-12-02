@@ -228,12 +228,32 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		payment_terms,
 		ordered_on: source.ordered_on
 	});
+	const ORDERS_BATCH = 250;
+	const allWantedAnchors = sides
+		.flatMap(({ bill, anchors: own }) =>
+			own
+				.filter((anchor) => wanted.includes(anchor.uuid))
+				.map((anchor) => ({ direction: bill.direction, anchor }))
+		)
+		.sort((a, b) =>
+			a.anchor.order < b.anchor.order ? -1 : a.anchor.order > b.anchor.order ? 1 : 0
+		);
+	const ownedAfter = window.ownedAfter;
+	const remainingAnchors =
+		ownedAfter === null
+			? allWantedAnchors
+			: allWantedAnchors.filter(({ anchor }) => anchor.order > ownedAfter);
+	const anchorBatch = remainingAnchors.slice(0, ORDERS_BATCH);
+	const ownedMore = remainingAnchors.length > ORDERS_BATCH;
+	const nextOwnedAfter = ownedMore ? anchorBatch.at(-1)?.anchor.order : undefined;
 	const lives: (readonly [Direction, SqlRow])[] = window.headers.map(
 		(row) => [row['direction'] === 'purchasing' ? 'purchasing' : 'sales', row] as const
 	);
-	for (const { bill, owned, anchors: own } of sides) {
+	for (const { bill, owned } of sides) {
 		const { direction } = bill;
-		const wantedAnchors = own.filter((anchor) => wanted.includes(anchor.uuid));
+		const wantedAnchors = anchorBatch
+			.filter((entry) => entry.direction === direction)
+			.map((entry) => entry.anchor);
 		// Window headers already carry every header column; only forced/waiting anchors absent from the window query Kingdee.
 		const liveByUuid = new Map<string, SqlRow[]>();
 		for (const [rowDirection, row] of lives) {
@@ -299,7 +319,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				...header(source, terms)
 			});
 		}
-		if (absent.length)
+		if (!ownedMore && absent.length)
 			for (const row of yield* selectByIds(
 				ctx,
 				familyProjection(bill, window.poSchema),
@@ -318,7 +338,9 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			)
 		)
 	);
-	for (const [direction, live] of target && target.account === window.account ? lives : []) {
+	for (const [direction, live] of !ownedMore && target && target.account === window.account
+		? lives
+		: []) {
 		const uuid = yield* uuidOf(live);
 		if (
 			!uuid ||
@@ -375,8 +397,14 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				: { status: 'draft' as const })
 		});
 	}
-	const closed = yield* close(waiting);
-	return sourceHealth({ rows, cursor: closed.cursor, more: window.more }, issues, closed.backlog);
+	const closed = yield* close(
+		waiting,
+		undefined,
+		nextOwnedAfter === undefined
+			? undefined
+			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) }
+	);
+	return sourceHealth({ rows, cursor: closed.cursor, more: closed.more }, issues, closed.backlog);
 });
 
 /**
@@ -413,19 +441,25 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			Effect.map((side) => ({ bill: bills[direction], ...side }))
 		)
 	);
-	const { products, order_lines } = yield* ctx.query({
-		// a line whose own write to Kingdee is still pending keeps its local terms until it lands
-		order_lines: {
-			where: { order: { in: sides.flatMap((side) => side.owned.map((order) => order.id)) } },
-			fields: ['source_entry_id']
-		},
+	const allOrderIds = sides.flatMap((side) => side.owned.map((order) => order.id));
+	const lineStatus = new Map<string, string | undefined>();
+	const { products } = yield* ctx.query({
 		products: {
 			where: { source: { eq: instance } },
 			fields: ['external_code', 'name', 'spec', 'unit']
 		}
 	});
-	const state = (line: { readonly id: string }) =>
-		order_lines.rows.find((row) => row.id === line.id)?.$sync?.kingdee?.status;
+	// a line whose own write to Kingdee is still pending keeps its local terms until it lands; chunk by 500 to stay under the 1,000-item `in` cap
+	for (let i = 0; i < allOrderIds.length; i += 500) {
+		const { order_lines } = yield* ctx.query({
+			order_lines: {
+				where: { order: { in: allOrderIds.slice(i, i + 500) } },
+				fields: ['source_entry_id']
+			}
+		});
+		for (const row of order_lines.rows) lineStatus.set(row.id, row.$sync?.kingdee?.status);
+	}
+	const state = (line: { readonly id: string }) => lineStatus.get(line.id);
 	// a waiting order waits on an item arriving
 	const { retry, close } = window.with(String(products.rows.length));
 	const moved = yield* Effect.forEach(window.headers, uuidOf);
@@ -450,14 +484,48 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		...unsettled,
 		...(window.first ? retry : [])
 	]);
+	const LINES_ORDER_BATCH = 60;
+	const LINES_ESTIMATE_CAP = 400;
+	const allWantedAnchors = sides
+		.flatMap(({ bill, owned, anchors }) =>
+			anchors
+				.filter((anchor) => wanted.has(anchor.uuid))
+				.map((anchor) => ({
+					direction: bill.direction,
+					anchor,
+					lineCount: Math.max(1, owned.find((o) => o.id === anchor.order)?.lines.length ?? 1)
+				}))
+		)
+		.sort((a, b) =>
+			a.anchor.order < b.anchor.order ? -1 : a.anchor.order > b.anchor.order ? 1 : 0
+		);
+	const ownedAfter = window.ownedAfter;
+	const remainingAnchors =
+		ownedAfter === null
+			? allWantedAnchors
+			: allWantedAnchors.filter(({ anchor }) => anchor.order > ownedAfter);
+	const anchorBatch: typeof remainingAnchors = [];
+	let estimatedLines = 0;
+	for (const entry of remainingAnchors) {
+		if (
+			anchorBatch.length > 0 &&
+			(anchorBatch.length >= LINES_ORDER_BATCH ||
+				estimatedLines + entry.lineCount > LINES_ESTIMATE_CAP)
+		)
+			break;
+		anchorBatch.push(entry);
+		estimatedLines += entry.lineCount;
+	}
+	const ownedMore = anchorBatch.length < remainingAnchors.length;
+	const nextOwnedAfter = ownedMore ? anchorBatch.at(-1)?.anchor.order : undefined;
 	const issues: string[] = [];
 	const waiting: string[] = [];
 	const rows = [];
-	for (const { bill, owned, anchors } of sides) {
+	for (const { bill, owned } of sides) {
 		const { direction } = bill;
 		const families = yield* readSourceOrderFamilies(
 			bill,
-			anchors.filter((anchor) => wanted.has(anchor.uuid)),
+			anchorBatch.filter((entry) => entry.direction === direction).map((entry) => entry.anchor),
 			ctx,
 			window.poSchema
 		);
@@ -546,8 +614,14 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 					});
 		}
 	}
-	const closed = yield* close(waiting);
-	return sourceHealth({ rows, cursor: closed.cursor, more: window.more }, issues, closed.backlog);
+	const closed = yield* close(
+		waiting,
+		undefined,
+		nextOwnedAfter === undefined
+			? undefined
+			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) }
+	);
+	return sourceHealth({ rows, cursor: closed.cursor, more: closed.more }, issues, closed.backlog);
 });
 
 const defer = (message: string) => new FacilityFailure({ kind: 'upstream', message });

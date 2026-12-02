@@ -469,10 +469,15 @@ Paid payslips are immutable forever. Every correction happens in place on the so
       |      - reverse all paid payslips (and their carried postings) with order >= P     |
       |      - reverse non-payslip ledger rows (leave/claim/adhoc) with effective_on > P  |
       |      + apply carried postings already computed by THIS run for periods < P        |
-      | b) `sliceOf(span, law(P.payDate), P)` unseals entries belonging to P              |
+      | b) `sliceOf(span, law(P.payDate), P)` unseals entries belonging to P; sets        |
+      |    `sealedByOwn = (payroll_run_id == P.id && !released)` so post-cutoff unpaid    |
+      |    leave stays in P only if P's own run originally sealed it (unless full-unpaid)|
       | c) If `back_pay` enabled: `backPay(P)` computes `earnedOn(earlier, P.payDate)`    |
       |    minus `earnedOn(earlier, prevPayDate)` -> `BackPayLine[]` (`back_pay_period`)  |
-      | d) Run `calculateRun(slice, P.run)` -> `due` breakdown & postings                 |
+      | d) Run `calculateRun(slice, P.run)` -> `due` breakdown & postings; every slot in  |
+      |    `result.pricedLeaveDays` is added to `claimedLeaveDays` & `leftOut` so no      |
+      |    later turn or current run can ever price the same leave slot twice; post-exit|
+      |    days beyond `lastDay` are excluded by `coverageEnd` on leavers               |
       | e) Diff `due` minus `paid` (original payslip + prior runs' carried deltas for P): |
       |      * remainderLines(due, paid, P.period) -> tagged with `period: P.period`      |
       |      * postingsBetween(duePostings, paidPostings) -> `carried[]` records          |
