@@ -19,7 +19,7 @@
 		"test": "fuselage templates test"
 	},
 	"devDependencies": {
-		"@norbital-ai/fuselage-cli": "0.0.11",
+		"@norbital-ai/fuselage-cli": "0.0.12",
 		"@typescript/native": "npm:typescript@7.0.2",
 		"pg": "^8.23.1",
 		"prettier": "^3.10.1",
