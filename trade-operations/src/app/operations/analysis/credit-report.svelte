@@ -104,7 +104,13 @@
 			}}
 		/>
 		{#if customer}
-			<Button variant="ghost" onclick={() => (customer = null)}>
+			<Button
+				variant="ghost"
+				onclick={() => {
+					customer = null;
+					view = 'customers';
+				}}
+			>
 				{ctx.t('reports.aging.all_customers')}
 			</Button>
 		{/if}

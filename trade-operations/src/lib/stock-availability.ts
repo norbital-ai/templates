@@ -69,12 +69,14 @@ export function stockAvailability(answer: Answer, now: number) {
 		return location ? location.group_code || location.name : null;
 	};
 	const regionLabelByKey = new Map<string, string>();
+	const activeRegionKeys = new Set<string>();
 	for (const location of answer.warehouses.rows) {
 		const rKey = location.group_code || location.name;
 		if (!rKey) continue;
 		const display = location.group_name?.trim() || location.group_code?.trim() || location.name;
 		if (!regionLabelByKey.has(rKey) || location.group_name?.trim())
 			regionLabelByKey.set(rKey, display);
+		if (location.active && location.group_code !== null) activeRegionKeys.add(rKey);
 	}
 	const regionLabelOf = (rKey: string | null) =>
 		rKey === null ? null : (regionLabelByKey.get(rKey) ?? rKey);
@@ -193,7 +195,7 @@ export function stockAvailability(answer: Answer, now: number) {
 				$id: JSON.stringify([product.id, regionKey]),
 				region_code: regionKey,
 				region,
-				active: regionKey !== null,
+				active: regionKey !== null && activeRegionKeys.has(regionKey),
 				product: product.name,
 				code: product.source_number ?? product.external_code,
 				unit,
