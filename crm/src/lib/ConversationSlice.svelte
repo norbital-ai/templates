@@ -20,10 +20,26 @@
 	/** The customer picked in that form, once changed from the message's own: it narrows the job and contact pickers. */
 	let chosen = $state<Id<'companies'> | null | undefined>(undefined);
 	const t = ctx.t;
+	const visibleMessages = $derived(messages.slice(0, visible));
+	const visibleIds = $derived(visibleMessages.map((message) => message.id));
+	const details = $derived(
+		visibleIds.length === 0
+			? null
+			: ctx.query({
+					activities: {
+						where: { id: { in: visibleIds } },
+						fields: ['detail', 'company', 'contact_id', 'project_id'],
+						limit: visibleIds.length
+					}
+				})
+	);
+	const byId = $derived(
+		new Map((details?.current?.activities.rows ?? []).map((row) => [row.id, row]))
+	);
 </script>
 
 <ol class="conversation">
-	{#each messages.slice(0, visible) as message (message.id)}
+	{#each visibleMessages as message (message.id)}
 		<li>
 			<Inline align="center" gap="sm">
 				<span>{message.handle ?? message.subject}</span>
@@ -46,9 +62,12 @@
 					{t('timeline.reassign')}
 				</Button>
 			</Inline>
-			{#await ctx.query( { activities: { where: { id: { eq: message.id } }, fields: ['detail', 'company', 'contact_id', 'project_id'], limit: 1 } } )}
+			{#if details?.error !== undefined}
+				<p role="alert">{t('timeline.message_failed')}</p>
+			{:else if details?.current === undefined}
 				<p>{t('timeline.loading')}</p>
-			{:then { activities: { rows: [record] } }}
+			{:else}
+				{@const record = byId.get(message.id)}
 				{#if record !== undefined && reassigning === message.id}
 					<!-- reassigning is its own view: a sheet with its one Submit, never a form woven into the list -->
 					<Sheet
@@ -120,9 +139,7 @@
 					</Sheet>
 				{/if}
 				<ReadonlyMarkdown value={record?.detail ?? ''} />
-			{:catch}
-				<p role="alert">{t('timeline.message_failed')}</p>
-			{/await}
+			{/if}
 		</li>
 	{/each}
 </ol>
