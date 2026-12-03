@@ -132,7 +132,7 @@ const salesItemTypes = {
 	FQty: 'decimal(28,10)',
 	Fauxqty: 'decimal(28,10)',
 	FAuxStockAwaitQty: 'decimal(28,10)',
-	FComplexQty: 'decimal(28,10)',
+	FComplexQty: 'nvarchar(255)',
 	Fauxprice: 'decimal(28,10)',
 	FPrice: 'decimal(28,10)',
 	FAuxTaxPrice: 'decimal(28,10)',

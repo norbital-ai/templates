@@ -196,7 +196,6 @@ const immutableSalesItems = [
 	'FUnitID',
 	'FQty',
 	'Fauxqty',
-	'FComplexQty',
 	'Fauxprice',
 	'FPrice',
 	'FAuxTaxPrice',

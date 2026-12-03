@@ -66,8 +66,8 @@ const nativeReleaseCustomers = `SELECT DISTINCT c.FItemID
 
 const orgReleaseCustomers = `SELECT DISTINCT o.FItemID
  FROM dbo.t_Organization o
- WHERE o.FIsCreditMgr<>0 AND o.FDeleted=0
-  AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>''
+ WHERE o.FDeleted=0
+  AND ((o.FIsCreditMgr<>0 AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>'') OR EXISTS (SELECT 1 FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID))
   AND (
    EXISTS (
     SELECT 1 FROM dbo.ICStockBill udo
@@ -208,8 +208,8 @@ DECLARE @data nvarchar(max) = (
    WHERE b.FTranType=21 AND b.FStatus=0 AND b.FCancellation=0 AND b.FROB<>-1
     AND EXISTS (
      SELECT 1 FROM dbo.t_Organization o
-     WHERE o.FItemID=b.FSupplyID AND o.FIsCreditMgr<>0 AND o.FDeleted=0
-      AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>''
+     WHERE o.FItemID=b.FSupplyID AND o.FDeleted=0
+      AND ((o.FIsCreditMgr<>0 AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>'') OR EXISTS (SELECT 1 FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID))
     )
    ORDER BY b.FInterID
    FOR JSON PATH, INCLUDE_NULL_VALUES
@@ -218,8 +218,8 @@ DECLARE @data nvarchar(max) = (
    SELECT TOP (2001)
     CONVERT(varchar(20),o.FItemID) AS customer_id,
     'CNY' AS currency,
-    REPLACE(LTRIM(RTRIM(o.FCreditLimit)),',','') AS credit_limit,
-    0 AS credit_days,
+    COALESCE(CONVERT(varchar(100),ic.FAmount),REPLACE(LTRIM(RTRIM(o.FCreditLimit)),',','')) AS credit_limit,
+    ISNULL(ic.FCreditDays,0) AS credit_days,
     CONVERT(varchar(100),ISNULL(x.invoices_audited,0)) AS invoices_audited,
     CONVERT(varchar(100),ISNULL(x.invoices_paid,0)) AS invoices_paid,
     CONVERT(varchar(100),ISNULL(x.refunds_unsettled,0)) AS refunds_unsettled,
@@ -239,9 +239,10 @@ DECLARE @data nvarchar(max) = (
      FOR JSON PATH, INCLUDE_NULL_VALUES
     ),'[]')) AS overdue_invoices
    FROM dbo.t_Organization o
+   OUTER APPLY (SELECT TOP (1) c.FAmount, c.FCreditDays FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID) ic
    LEFT JOIN @exp x ON x.customer_id=o.FItemID
-   WHERE o.FIsCreditMgr<>0 AND o.FDeleted=0
-    AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>''
+   WHERE o.FDeleted=0
+    AND ((o.FIsCreditMgr<>0 AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>'') OR ic.FAmount IS NOT NULL)
     AND (
      EXISTS (
       SELECT 1 FROM dbo.ICStockBill udo
@@ -294,8 +295,8 @@ DECLARE @data nvarchar(max) = (
     AND b.FInterID>CONVERT(int,@last_fid)
     AND EXISTS (
      SELECT 1 FROM dbo.t_Organization o
-     WHERE o.FItemID=b.FSupplyID AND o.FIsCreditMgr<>0 AND o.FDeleted=0
-      AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>''
+     WHERE o.FItemID=b.FSupplyID AND o.FDeleted=0
+      AND ((o.FIsCreditMgr<>0 AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>'') OR EXISTS (SELECT 1 FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID))
     )
    ORDER BY b.FInterID ASC
    FOR JSON PATH, INCLUDE_NULL_VALUES

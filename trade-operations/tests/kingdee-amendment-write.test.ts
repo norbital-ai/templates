@@ -260,3 +260,10 @@ it.effect('refuses foreign-exchange drift before submitting an amendment', () =>
 		expect(calls).toBe(1);
 	})
 );
+
+it('does not compare Kingdee varchar FComplexQty packaging text or stale FAllStdAmount in amendment checks', () => {
+	expect(sourceAmendmentSql).not.toContain('actual.FComplexQty=');
+	expect(sourceAmendmentSql).not.toContain('actual.[FComplexQty]=');
+	expect(sourceAmendmentSql).not.toContain('actual.FAllStdAmount=expected.standard_total');
+	expect(sourceAmendmentSql).toContain('[FComplexQty] nvarchar(255)');
+});

@@ -380,8 +380,13 @@
 	const linesPending = $derived(
 		Boolean(linesRead?.current?.order_lines.rows.some((line) => line.$approval))
 	);
+	const needsDeliveryFallback = $derived(
+		Boolean(linesRead?.current?.order_lines.rows.some((line) => line.shipped_quantity == null))
+	);
 	const deliveriesRead = $derived(
-		id && !draft && commercial && ctx.catalog?.transactions ? ctx.query(orderDeliveries(id)) : null
+		id && !draft && commercial && needsDeliveryFallback && ctx.catalog?.transactions
+			? ctx.query(orderDeliveries(id))
+			: null
 	);
 	const deliveredMap = $derived(deliveredByLine(deliveriesRead?.current?.transactions.rows ?? []));
 	const formatDisplayQty = (stored: string | null, unit: string | null): string => {
