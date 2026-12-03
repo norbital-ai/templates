@@ -23,7 +23,7 @@ Visual reference for every runtime, data, calculation, ledger, attendance, compl
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **6 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6` and `onnxruntime-web` WASM) load from pinned CDNs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) and the workspace anti-spoof model (`minifasnet.onnx`) stay in `assets/`.
+The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **7 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6` and `onnxruntime-web` WASM) load from pinned CDNs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) and the workspace anti-spoof model (`minifasnet.onnx`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
@@ -218,7 +218,9 @@ Jurisdiction law (`jurisdiction_change`), company methods/parameters (`entity_ch
   |                           `statutory_parameters`; 1 key for top-level fields        |
   |   * contract_terms      : depth 1 (`clears[]` -> null; filtered by `termsBy` when   |
   |                           `conversions.back_pay` checks `signed_on <= payDate`)     |
-  |   * statutory_parameters: depth 1 on `parameters` record (`clears[]` -> null)       |
+  |   * statutory_parameters: depth 1 on `parameters` record (`clears[]` -> null;       |
+  |                           e.g. residency_status, work_authorisation_category dated  |
+  |                           work-pass gate such as MY EPF_NON_CITIZEN Act A1760)    |
   +-------------------------------------------------------------------------------------+
           |
           +---> EDIT MODE A: "Always so" -> corrected(rows, set_by, patch, depth)
@@ -249,7 +251,8 @@ Creating a `payroll_run` calculates every payslip, validates every guard, seals 
           |
           v
   [1] INITIAL METADATA READ (1 batch query)
-      pay_group, entity, existing ON_CYCLE payroll_runs, open pay_amendments,
+      pay_group, entity, existing ON_CYCLE payroll_runs, ALL pay_amendments
+      (open + closed carrier links in one query — 0 extra DB round trips),
       existing `recovery:%` obligations, already-attached adhoc/claim ids
           |
           v
@@ -342,6 +345,9 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
                      CONTRACT_HOURS (day/hrs) | CONTRACT_WEEKLY (x12/(52*wkHrs)) | FIXED (hrs)
       * overtime_hour_rate = round(max(hour_rate, company CONTRACT_WEEKLY hour if enabled))
       * unpaidByDate: (1 - paid_share)/2 per leave slot + 1.0 per ABS day
+      * ownMonthWeight (all non-DAY_RATE bases: CALENDAR_DAYS & WORKING_DAYS):
+          each unpaid leave day uses the calendar/working-day divisor of the month it
+          fell in (so cross-cutoff Oct NPL priced in Nov uses Oct's divisor, not Nov's)
       * proration_amount = min(periodBasic, unemployedDays * dayPrice(unit) + midPeriodDelta)
       * abs_amount       = min(periodBasic - proration_amount, sum(ABS days * perDay(unit)))
           |
@@ -448,18 +454,23 @@ Paid payslips are immutable forever. Every correction happens in place on the so
           with `effective_from < own.coverage.from`
           |
           v
-  [2] APPLY BUDGET & BUCKET SPAN LOAD (1 batch query via `loadSpan`)
+  [2] APPLY BUDGET & BUCKET SPAN LOAD (1 batch query via `loadSpan`, 0 extra amendment queries)
+      * Derive closed carrier map `carriedByCarrier` from metadata's `known.amendments`
       * Sort candidates oldest `earliest` first; admit whole people up to
         `RECALCULATED_A_RUN = 240` earlier person-periods (others wait for next run)
       * Merge date spans into at most `MAX_BUCKETS = 12` entry buckets & balance buckets
-      * Load historical stints, entries, paid payslips, closed amendments, non-payslip ledger
+      * Load historical stints, entries, paid payslips, non-payslip ledger
           |
           v
-  [3] EXPAND AMENDED PERIODS PER PERSON (oldest first, within same tax year only)
+  [3] TRANSITIVE EXPANSION OF AMENDED PERIODS PER PERSON (oldest first, same tax year)
       For each amended start period P:
-        include every paid period Q where `Q.order >= P.order && Q.year == P.year`.
-        If `conversions.back_pay` enabled and Q precedes a later-signed terms' signing period S,
-        also include S (and S's rest-of-year periods).
+        * include every paid period Q where `Q.order >= P.order && Q.year == P.year`.
+        * `expandCarried`: if any reached period Q previously carried an earlier paid
+          period C (via closed `pay_amendment.payroll_run_id == Q.id`), transitively pull
+          C (and C's same-year successors) into `planOf` / `reach2` so C ALWAYS replays
+          before carrier Q!
+        * If `conversions.back_pay` enabled and Q precedes a later-signed terms' signing
+          period S, also include S (and S's rest-of-year periods).
           |
           v
   [4] RECALCULATE EACH PERIOD P (oldest first across `turns`)
@@ -469,15 +480,20 @@ Paid payslips are immutable forever. Every correction happens in place on the so
       |      - reverse all paid payslips (and their carried postings) with order >= P     |
       |      - reverse non-payslip ledger rows (leave/claim/adhoc) with effective_on > P  |
       |      + apply carried postings already computed by THIS run for periods < P        |
-      | b) `sliceOf(span, law(P.payDate), P)` unseals entries belonging to P; sets        |
-      |    `sealedByOwn = (payroll_run_id == P.id && !released)` so post-cutoff unpaid    |
-      |    leave stays in P only if P's own run originally sealed it (unless full-unpaid)|
+      | b) `sliceOf(span, law(P.payDate), P)` unseals entries belonging to P:             |
+      |      * Drops any leave slot already in `claimedLeaveDays` (via `leftOut`)         |
+      |      * Sets `sealedByOwn = (payroll_run_id == P.id && !released)` so post-cutoff  |
+      |        unpaid leave stays in P only if P's own run sealed it (unless full-unpaid) |
+      |      * Keeps deferred prior-month slots sealed by P (`payroll_run_id == P.id &&   |
+      |        incurred_on < P.from`) so May replays never drop deferred Mar slots        |
       | c) If `back_pay` enabled: `backPay(P)` computes `earnedOn(earlier, P.payDate)`    |
-      |    minus `earnedOn(earlier, prevPayDate)` -> `BackPayLine[]` (`back_pay_period`)  |
+      |    minus `earnedOn(earlier, prevPayDate)` -> `BackPayLine[]` (`back_pay_period`), |
+      |    tracking `earnedClaimedByAsOf` across earlier turns so back-pay never double-  |
+      |    prices leave slots owned by an earlier carried turn                            |
       | d) Run `calculateRun(slice, P.run)` -> `due` breakdown & postings; every slot in  |
       |    `result.pricedLeaveDays` is added to `claimedLeaveDays` & `leftOut` so no      |
-      |    later turn or current run can ever price the same leave slot twice; post-exit|
-      |    days beyond `lastDay` are excluded by `coverageEnd` on leavers               |
+      |    later turn or current run can ever price the same leave slot twice; post-exit  |
+      |    days beyond `lastDay` are excluded by `coverageEnd` on leavers                 |
       | e) Diff `due` minus `paid` (original payslip + prior runs' carried deltas for P): |
       |      * remainderLines(due, paid, P.period) -> tagged with `period: P.period`      |
       |      * postingsBetween(duePostings, paidPostings) -> `carried[]` records          |
@@ -500,6 +516,44 @@ Paid payslips are immutable forever. Every correction happens in place on the so
         * Exiting employee -> emit `obligation` (`recovery:<employment>:<period>[:<run>]`);
                               once HR marks that obligation FULFILLED, `settled` suppresses
                               re-taking `RECOVERY_CARRIED` on any future recalculation.
+```
+
+```text
+  PART 3: ZERO-FLAG POST-CUTOFF UNPAID LEAVE & TRANSITIVE CARRIER REPLAY
+  ======================================================================
+  Schedule: overlapping mid-month cutoff (from <= lastAttended < to; e.g. cutoff day 21)
+  (Pure-arrears schedules where lastAttended < from skip post-cutoff pull unless full-unpaid)
+
+    Mar attendance       Apr attendance       Apr tail        May attendance       May tail
+  |--21 Feb..20 Mar--|--21 Mar..20 Apr--|--21..30 Apr--|--21 Apr..20 May--|--21..31 May--|
+                     |<======= Apr salary 1..30 =======>|<====== May salary 1..31 =======>|
+
+  CASE A: PRE-APPROVED POST-CUTOFF NPL (21..30 Apr approved before Apr runs)
+    Apr fresh run : slotsDue pulls 21..30 Apr (capped at leaver lastDay) -> seals to Apr
+    May fresh run : sees 21..30 Apr already sealed -> SKIPS (0 double-deduction)
+    Later early return (delete 28..30 Apr):
+      amends Apr -> Apr replay sees sealedByOwn=true on remaining 21..27 Apr -> May refunds 28..30
+
+  CASE B: WALK-IN POST-CUTOFF NPL (22..25 Apr keyed AFTER Apr PAID; Apr stays partial)
+    Apr replay    : sealedByOwn=false & !fullUnpaid -> IGNORES 22..25 Apr (never stolen!)
+    May fresh run : sees unsealed 22..25 Apr inside 21 Apr..20 May -> deducts ONCE, seals to May
+    Later Apr edit (bonus/raise): Apr replays with sealedByOwn=false -> 22..25 Apr stays in May
+
+  CASE C: FULL-MONTH COMPLETION + CARRIER-RUN REPLAY (1..21 Apr + post-PAID 22..30 Apr)
+    1. Apr pays partial (1..21 Apr deducted; 22..30 Apr not yet entered).
+    2. After Apr PAID: 22..30 Apr approved -> amends Apr -> Apr is now 100% unpaid!
+    3. May runs (carrier of Apr):
+         - Apr replays -> fullUnpaid absorbs 100% of Apr basic & claims 22..30 Apr
+         - Apr defers prior-window 23..31 Mar unpaid leave to May (if any)
+         - May seals 22..30 Apr & 23..31 Mar under payroll_run_id = May (shared seal)
+    4. Later edit touches ONLY May (e.g. May bonus / raise / claim):
+         WITHOUT transitive replay: May would see 22..30 Apr with its own seal and deduct TWICE!
+         WITH transitive replay (`expandCarried` + `claimedLeaveDays` + `incurred_on < from`):
+           expandCarried(May) --> pulls Apr into turns BEFORE May
+           Turn 1 (Apr)       --> replays Apr (0 diff), adds 22..30 Apr to claimedLeaveDays
+           Turn 2 (May)       --> leftOut drops claimed 22..30 Apr (0 double-deduction!)
+                                  keeps deferred 23..31 Mar (sealed by May && incurred_on < May.from)
+           Result             --> exact line-by-line delta for the May edit only!
 ```
 
 ---
@@ -937,7 +991,7 @@ Teams are `sys_team` rows an administrator edits; these are the seeded ones. A f
     _(Total: 7 + 6 + 9 + 4 + 4 = 30 models.)_
 - **Custom Fields (3):** `bank`, `reads`, `references`
 - **Apps (9):** `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}` (7 apps in 1 group), `hr_employee` (1), `attendance` (1 kiosk shell)
-- **Automations (6):** `invitation_profile`, `late_notice`, `ledger`, `registered_effects`, `statutory_filing`, `statutory_research`
+- **Automations (7):** `annual_particulars_notice`, `invitation_profile`, `late_notice`, `ledger`, `registered_effects`, `statutory_filing`, `statutory_research`
 - **File Syncs (2):** `payroll_run.metro_bank`, `payroll_run.ocbc_fast`
 - **Seeded teams (9, `seed/public/sys_team.json`):** `employee`, `supervisor`, `manager`, `senior_management`, `hr_controller`, `hr_manager`, `manager_hr_controller`, `production_manager`, `attendance_kiosk`
 - **Policies (10):** `employee`, `supervisor`, `manager`, `hr_controller`, `hr_manager`, `senior_management`, `kiosk`, `payroll_execution`, `configuration_execution`, `invitation_profile_automation`

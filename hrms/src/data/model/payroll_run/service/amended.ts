@@ -251,6 +251,43 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 	]);
 	if (candidates.length === 0) return yield* plain();
 
+	// Closed amendment rows for candidates: when a recalculated period previously carried an earlier period, both
+	// periods shared that carrier run's `payroll_run_id` on sealed rows, so replaying the carrier must replay its
+	// carried earlier period(s) first to reconstruct exact leave-day ownership (`claimedLeaveDays`).
+	const candidateSet = new Set(candidates);
+	const closedAmendments = known.amendments.filter(
+		(row) => row.payroll_run_id != null && candidateSet.has(String(row.employee_id))
+	);
+	const carriedByCarrier = new Map<string, Period[]>();
+	for (const row of closedAmendments) {
+		const employee = String(row.employee_id);
+		const carrierId = String(row.payroll_run_id);
+		const earlier = periodByKey.get(`${String(row.pay_group_id)}/${String(row.period)}`);
+		if (earlier === undefined) continue;
+		const key = `${employee}/${carrierId}`;
+		const list = carriedByCarrier.get(key);
+		if (list === undefined) carriedByCarrier.set(key, [earlier]);
+		else if (!list.some((period) => period.id === earlier.id)) list.push(earlier);
+	}
+	const expandCarried = (employee: string, seeds: readonly Period[]): Period[] => {
+		const seen = new Set<string>();
+		const out: Period[] = [];
+		const queue = [...seeds];
+		while (queue.length > 0) {
+			const current = queue.shift();
+			if (current === undefined || seen.has(current.id)) continue;
+			seen.add(current.id);
+			out.push(current);
+			const groupPeriods = periodsByGroup.get(String(current.run.pay_group_id)) ?? [];
+			for (const period of groupPeriods) {
+				if (period.order < current.order || period.year !== current.year) continue;
+				for (const earlier of carriedByCarrier.get(`${employee}/${period.id}`) ?? [])
+					if (!seen.has(earlier.id)) queue.push(earlier);
+			}
+		}
+		return out;
+	};
+
 	// precompute each candidate's own continuous-stint span and terms once so safe single-year amendments neither
 	// over-count their cap cost nor load un-recalculated later tax years
 	const ownStintMinFrom = new Map<string, string>();
@@ -334,13 +371,18 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 					String(row.incurred_on) <= attendanceEndOf(period, ownStints)
 			)
 		);
+		const expandedStarts = expandCarried(employee, [
+			...openPeriods,
+			...latePeriods.filter((period): period is Period => period !== undefined)
+		]);
+		for (const period of expandedStarts) {
+			groupIds.add(String(period.run.pay_group_id));
+			dates.push(opensOf(period));
+		}
 		// recalculating a later-signed terms row's signing period also re-prices every earlier paid period its back pay
 		// reaches: widen the loaded span so those earlier periods' attendance, leave and paid slips are present
 		if (paysBack && ownTerms.length > 0) {
-			const starts = [
-				...openPeriods,
-				...latePeriods.filter((period): period is Period => period !== undefined)
-			];
+			const starts = expandedStarts;
 			const termGroupIds = unique(ownTerms.map(({ row }) => String(row.pay_group_id)));
 			const backPayPeriods = termGroupIds
 				.flatMap((groupId) => periodsByGroup.get(groupId) ?? [])
@@ -387,12 +429,8 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 				ownTerms.every(({ row }) => signedOn(row) === '' || signedOn(row) <= fromOf(row))) &&
 			latePeriods.every((period) => period !== undefined);
 		if (bounded) {
-			const starts = [
-				...openPeriods,
-				...latePeriods.filter((period): period is Period => period !== undefined)
-			];
 			const reached = new Map<string, Period>();
-			for (const start of starts) {
+			for (const start of expandedStarts) {
 				const groupPeriods = periodsByGroup.get(String(start.run.pay_group_id)) ?? [];
 				for (const period of groupPeriods)
 					if (period.order >= start.order && period.year === start.year)
@@ -529,7 +567,11 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 	}));
 
 	const span = yield* loadSpan(read, people, entryBuckets, balanceBuckets, own.data);
-	const spanData: RunData = { ...span, pay_group: known.groups };
+	const spanData: RunData = {
+		...span,
+		pay_group: known.groups,
+		pay_amendment: closedAmendments.filter((row) => peopleSet.has(String(row.employee_id)))
+	};
 	const indexed = indexSpan(spanData);
 
 	// each payslip with its run, its law, and memoized postings/carried deltas so unwinding and remainder reads never
@@ -673,16 +715,20 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 	const reach2 = (employee: string, start: Period) => {
 		const held = again.get(employee) ?? [];
 		const seen = againIds.get(employee) ?? new Set<string>();
+		const added: Period[] = [];
 		for (const period of periodsOf.get(employee) ?? [])
 			if (period.order >= start.order && period.year === start.year && !seen.has(period.id)) {
 				seen.add(period.id);
 				held.push(period);
+				added.push(period);
 			}
 		again.set(employee, held);
 		againIds.set(employee, seen);
+		for (const period of added)
+			for (const earlier of carriedByCarrier.get(`${employee}/${period.id}`) ?? [])
+				reach2(employee, earlier);
 	};
 	// someone left for the next run waits whole: their late entries wait with them
-	const candidateSet = new Set(candidates);
 	const waitingEmployees = new Set(candidates.filter((employee) => !peopleSet.has(employee)));
 	const leftOut = new Set<string>(
 		late
@@ -875,6 +921,15 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 	 * period's back pay counts on its pay date is what the next one's counts on the pay date before.
 	 */
 	const earnings = new Map<string, readonly JsonObject[]>();
+	const earnedClaimedByAsOf = new Map<string, Set<string>>();
+	const earnedClaimedOf = (asOf: string) => {
+		let set = earnedClaimedByAsOf.get(asOf);
+		if (set === undefined) {
+			set = new Set();
+			earnedClaimedByAsOf.set(asOf, set);
+		}
+		return set;
+	};
 	const earnedOn = Effect.fn('payroll.earnedOn')(function* (
 		period: Period,
 		asOf: string,
@@ -897,7 +952,26 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 		}
 		const missing = who.filter((employee) => !earnings.has(keyOf(employee)));
 		if (missing.length > 0) {
-			const { payslips } = yield* priced(period, missing, { termsAsOf: asOf });
+			const claimed = earnedClaimedOf(asOf);
+			const carriedEarlier = new Map<string, { period: Period; who: string[] }>();
+			for (const employee of missing)
+				for (const earlier of carriedByCarrier.get(`${employee}/${period.id}`) ?? []) {
+					if (earnings.has(`${earlier.id}/${asOf}/${employee}`)) continue;
+					const entry = carriedEarlier.get(earlier.id) ?? { period: earlier, who: [] };
+					entry.who.push(employee);
+					carriedEarlier.set(earlier.id, entry);
+				}
+			for (const entry of [...carriedEarlier.values()].toSorted((a, b) =>
+				a.period.order.localeCompare(b.period.order)
+			)) {
+				const prior = yield* priced(entry.period, entry.who, { termsAsOf: asOf, leftOut: claimed });
+				for (const id of prior.pricedLeaveDays) claimed.add(id);
+			}
+			const { payslips, pricedLeaveDays } = yield* priced(period, missing, {
+				termsAsOf: asOf,
+				leftOut: claimed
+			});
+			for (const id of pricedLeaveDays) claimed.add(id);
 			for (const employee of missing)
 				earnings.set(
 					keyOf(employee),

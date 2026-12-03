@@ -21,7 +21,7 @@
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
-	import KingdeeStatusBanner from '../../../lib/ui/kingdee-status-banner.svelte';
+	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import Tile from './tile.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -256,11 +256,13 @@
 	title={ctx.t('component.dashboard')}
 	variant="full"
 >
+	{#snippet actions()}
+		<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
+	{/snippet}
 	<Scroll name="dashboard" size="fill" inset>
 		{#if !Object.values(shown).some(Boolean)}<EmptyState title={ctx.t('dashboard.access')} />
 		{:else}
 			<Stack gap="md">
-				<KingdeeStatusBanner {ctx} instances={kingdeeInstances} />
 				<Grid minimum="compact" gap="sm" onkeydown={viewToggle.root_attrs().onkeydown}>
 					{#if shown.drafts}
 						<Tile

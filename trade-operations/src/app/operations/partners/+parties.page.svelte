@@ -7,7 +7,7 @@
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
-	import KingdeeStatusBanner from '../../../lib/ui/kingdee-status-banner.svelte';
+	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 
 	const kingdeeRead = $derived(
 		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
@@ -23,8 +23,10 @@
 	icon="lucide:building-2"
 	title={ctx.t('component.partners')}
 >
+	{#snippet actions()}
+		<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
+	{/snippet}
 	<Stack size="fill" gap="sm">
-		<KingdeeStatusBanner {ctx} instances={kingdeeInstances} />
 		<Table
 			{ctx}
 			of="parties"

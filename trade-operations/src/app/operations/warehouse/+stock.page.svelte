@@ -7,7 +7,7 @@
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
-	import KingdeeStatusBanner from '../../../lib/ui/kingdee-status-banner.svelte';
+	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import {
 		downloadWorkbook,
 		downloadXlsx,
@@ -274,8 +274,11 @@
 	title={ctx.t('component.stock')}
 	variant="full"
 >
+	{#snippet actions()}
+		<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
+	{/snippet}
 	<Stack size="fill" gap="sm">
-		<KingdeeStatusBanner {ctx} instances={kingdeeInstances} /><Tabs
+		<Tabs
 			value={tab}
 			on_value_change={(value) => (tab = value)}
 			tabs={[

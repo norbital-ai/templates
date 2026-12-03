@@ -5,7 +5,7 @@
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import { openCreate } from '../../../lib/ui/create-values.js';
-	import KingdeeStatusBanner from '../../../lib/ui/kingdee-status-banner.svelte';
+	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import OrderDocumentDialog from '../../../data/model/orders/order-document-dialog.svelte';
 	import { downloadOrderPdfs } from '../../../data/model/orders/order-pdf.js';
 
@@ -88,8 +88,10 @@
 	title={ctx.t('component.orders')}
 	variant={showPurchase ? 'full' : 'page'}
 >
+	{#snippet actions()}
+		<KingdeeStatusBadge {ctx} />
+	{/snippet}
 	<Stack size="fill" gap="sm">
-		<KingdeeStatusBanner {ctx} />
 		{#if showPurchase}
 			<Tabs
 				tabs={[

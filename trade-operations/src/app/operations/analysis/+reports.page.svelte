@@ -10,7 +10,7 @@
 	} from '@norbital-ai/ui';
 	import { AppShell, Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Schema } from 'effect';
-	import KingdeeStatusBanner from '../../../lib/ui/kingdee-status-banner.svelte';
+	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import type { SalesBasis } from '../../../lib/reports.js';
 	import SalesAnalysis from './sales-analysis.svelte';
 	import PurchaseListing from './purchase-listing.svelte';
@@ -100,8 +100,9 @@
 	variant="full"
 >
 	{#snippet actions()}
-		{#if tab === 'sales'}
-			<Cluster gap="sm" align="center">
+		<Cluster gap="sm" align="center">
+			<KingdeeStatusBadge {ctx} />
+			{#if tab === 'sales'}
 				<InputGroup label={ctx.t('reports.sales.date_basis')} for="sales-date-basis">
 					<Combobox
 						id="sales-date-basis"
@@ -129,56 +130,56 @@
 						}}
 					/>
 				</InputGroup>
-			</Cluster>
-		{:else if tab === 'purchases'}
-			<InputGroup label={ctx.t('reports.period')} for="purchase-range">
-				<TimeRangeInput
-					{ctx}
-					id="purchase-range"
-					of="date"
-					precision="month"
-					value={{ from: purchaseFrom, to: purchaseTo }}
-					on_change={(range) => {
-						const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
-						purchaseFrom = bounds.from;
-						purchaseTo = bounds.to;
-					}}
-				/>
-			</InputGroup>
-		{:else if tab === 'aging'}
-			<InputGroup label={ctx.t('component.aging_as_of')} for="ar-aging-date">
-				<TimeInput
-					{ctx}
-					id="ar-aging-date"
-					value={as_of}
-					on_change={(value: string | null) => (as_of = value)}
-				/>
-			</InputGroup>
-		{:else if tab === 'payables'}
-			<InputGroup label={ctx.t('component.aging_as_of')} for="ap-aging-date">
-				<TimeInput
-					{ctx}
-					id="ap-aging-date"
-					value={payablesAsOf}
-					on_change={(value: string | null) => (payablesAsOf = value)}
-				/>
-			</InputGroup>
-		{:else if tab === 'commission'}
-			<InputGroup label={ctx.t('component.price_book_month')} for="commission-month">
-				<TimeInput
-					{ctx}
-					id="commission-month"
-					of="date"
-					precision="month"
-					value={commissionMonth}
-					on_change={(value: string | null) =>
-						(commissionMonth = value ? value.slice(0, 7) + '-01' : null)}
-				/>
-			</InputGroup>
-		{/if}
+			{:else if tab === 'purchases'}
+				<InputGroup label={ctx.t('reports.period')} for="purchase-range">
+					<TimeRangeInput
+						{ctx}
+						id="purchase-range"
+						of="date"
+						precision="month"
+						value={{ from: purchaseFrom, to: purchaseTo }}
+						on_change={(range) => {
+							const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
+							purchaseFrom = bounds.from;
+							purchaseTo = bounds.to;
+						}}
+					/>
+				</InputGroup>
+			{:else if tab === 'aging'}
+				<InputGroup label={ctx.t('component.aging_as_of')} for="ar-aging-date">
+					<TimeInput
+						{ctx}
+						id="ar-aging-date"
+						value={as_of}
+						on_change={(value: string | null) => (as_of = value)}
+					/>
+				</InputGroup>
+			{:else if tab === 'payables'}
+				<InputGroup label={ctx.t('component.aging_as_of')} for="ap-aging-date">
+					<TimeInput
+						{ctx}
+						id="ap-aging-date"
+						value={payablesAsOf}
+						on_change={(value: string | null) => (payablesAsOf = value)}
+					/>
+				</InputGroup>
+			{:else if tab === 'commission'}
+				<InputGroup label={ctx.t('component.price_book_month')} for="commission-month">
+					<TimeInput
+						{ctx}
+						id="commission-month"
+						of="date"
+						precision="month"
+						value={commissionMonth}
+						on_change={(value: string | null) =>
+							(commissionMonth = value ? value.slice(0, 7) + '-01' : null)}
+					/>
+				</InputGroup>
+			{/if}
+		</Cluster>
 	{/snippet}
 	{#if tab !== null}<Stack size="fill" gap="sm">
-			<KingdeeStatusBanner {ctx} /><Tabs
+			<Tabs
 				value={tab}
 				on_value_change={(value) => (chosenTab = value)}
 				tabs={[

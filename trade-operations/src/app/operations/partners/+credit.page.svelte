@@ -2,7 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { EmptyState, Table } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import KingdeeStatusBanner from '../../../lib/ui/kingdee-status-banner.svelte';
+	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const hasReleases = $derived(Boolean(ctx.catalog?.credit_releases));
@@ -47,9 +47,11 @@
 	title={ctx.t('component.credit_exceptions')}
 	variant="full"
 >
+	{#snippet actions()}
+		<KingdeeStatusBadge {ctx} />
+	{/snippet}
 	{#if hasReleases}
 		<Stack size="fill" gap="sm">
-			<KingdeeStatusBanner {ctx} />
 			<Table
 				{ctx}
 				layout="grid"

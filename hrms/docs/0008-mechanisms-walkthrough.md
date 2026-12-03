@@ -40,7 +40,18 @@ flowchart LR
 What to expect:
 
 - **Pay group.** A pay group is one payroll: frequency (monthly, twice a month, every ten days), the pay day of each cycle, how a pay day on a non-working day moves, and the cutoff day.
-- **Cutoff.** With cutoff day 1, a cycle's attendance is its own salary days. With a later mid-month cutoff (`from <= lastAttended < to`), a monthly cycle's attendance runs from last month's cutoff day to the day before this month's; approved unpaid-leave slots already on record through month-end (`lastAttended..coverageEnd`) are also deducted and sealed in that run so the next cycle skips them automatically, while walk-in post-cutoff unpaid leave entered after the run is paid rolls to the next cycle. Pure-arrears schedules (`lastAttended < from`, such as semi-monthly payrolls attending the previous half) keep partial unpaid leave in its own attendance cycle unless the entire period is unpaid.
+- **Cutoff.** With cutoff day 1, a cycle's attendance is its own salary days. With a later mid-month cutoff (`from <= lastAttended < to`), a monthly cycle's attendance runs from last month's cutoff day to the day before this month's; approved unpaid-leave slots already on record through month-end (`lastAttended..coverageEnd`) are also deducted and sealed in that run so the next cycle skips them automatically, while walk-in post-cutoff unpaid leave entered after the run is paid rolls cleanly to the next cycle (priced at the calendar month each leave day fell in via `ownMonthWeight`). Pure-arrears schedules (`lastAttended < from`, such as semi-monthly payrolls attending the previous half) keep partial unpaid leave in its own attendance cycle unless the entire period is unpaid. Full replay & carrier-run details: [corrections and integrity](0007-corrections-and-integrity.md#4-what-writes-an-amendment-row) and [inner mechanisms](0012-inner-mechanisms-diagrams.md#6-cross-period-amendments-balance-unwinding--back-pay-loop).
+
+```text
+  Example: monthly pay group, cutoff day 21
+  Salary period (Apr):   |=========== 1 Apr .. 30 Apr ===========|
+  Attendance window:     |21 Mar .. 20 Apr|
+  Post-cutoff tail:                       |21 Apr .. 30 Apr|
+    - Approved BEFORE Apr runs  --> deducted & sealed in Apr (May skips; early return refunds Apr)
+    - Approved AFTER Apr PAID   --> rolls to May (unless 22..30 Apr turns Apr 100% unpaid -> amends Apr)
+    - Pricing divisor           --> each unpaid day uses its own calendar month's days/working-days
+```
+
 - **Pay methods.** The employer's optional methods are [section 0's](0001-hrms-calculation-architecture.md#company-methods). Each applies only where it pays at least the law. Which rows read them in each country is in [statutory coverage](0009-statutory-coverage.md).
 - **The company screen** shows the company's own fields and its dated facts as one list (fact, value, from), edited in place and saved with the company.
 

@@ -130,10 +130,9 @@ export default model('payroll_run', {
 					],
 					limit: 10000
 				},
-				// every paid period of these companies still to be worked out again: a run takes those of the people it pays
+				// open and closed amendment rows of these companies: open ones are carried, closed ones record which run carried which period
 				pay_amendment: {
 					where: {
-						payroll_run_id: { is_null: true },
 						pay_group_id: { is: { entity_id: { in: entityIds } } }
 					},
 					fields: ['employee_id', 'pay_group_id', 'period', 'payroll_run_id'],
@@ -167,7 +166,9 @@ export default model('payroll_run', {
 				[...known.adhoc_catalog_entry.rows, ...known.claim_catalog_entry.rows].map(({ id }) => id)
 			);
 			// an amended period HR named that is no longer open was carried by another run
-			const open = new Set(known.pay_amendment.rows.map(({ id }) => id));
+			const open = new Set(
+				known.pay_amendment.rows.filter((entry) => entry.payroll_run_id == null).map(({ id }) => id)
+			);
 			const runs = [];
 			for (const [index, row] of input.entries()) {
 				// the run's pay group: the one named, else the company's only one
@@ -542,6 +543,7 @@ export default model('payroll_run', {
 								!leaving.includes(employee) &&
 								!known.pay_amendment.rows.some(
 									(held) =>
+										held.payroll_run_id == null &&
 										held.employee_id === employee &&
 										held.pay_group_id === row.pay_group_id &&
 										held.period === row.period

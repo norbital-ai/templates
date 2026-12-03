@@ -344,12 +344,6 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 			payroll_run_id: { fields: ['pay_date', 'run_number'] },
 			entity_id: { fields: ['settings_code'] }
 		},
-		// the runs that already carried for a period: what they sealed belongs to it
-		pay_amendment: {
-			where: { employee_id: { in: who }, payroll_run_id: { is_null: false } },
-			fields: ['employee_id', 'pay_group_id', 'period', 'payroll_run_id'],
-			limit: 10000
-		},
 		// what records posted outside any payslip, after each person's earliest recalculated period opened
 		ledger_entry: {
 			where: scopedOr(
@@ -572,7 +566,9 @@ export const sliceOf = (
 					(row.encashment === true
 						? child.payroll_run_id != null
 						: inside(child.incurred_on) ||
-							lateHere(child, employee, child.incurred_on) ||
+							(String(child.payroll_run_id) === period.id &&
+								typeof child.incurred_on === 'string' &&
+								child.incurred_on < from) ||
 							(period.frame.deferredSince !== undefined &&
 								typeof child.incurred_on === 'string' &&
 								child.incurred_on >= period.frame.deferredSince &&
