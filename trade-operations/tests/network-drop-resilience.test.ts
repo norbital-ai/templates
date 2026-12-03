@@ -860,16 +860,18 @@ it.live(
 		})
 );
 
-it('workspaceKingdeeSummary classifies not_configured, off, connection_error, attention, and connected states', () => {
+it('workspaceKingdeeSummary classifies not_configured, off, connection_error, attention, failing, and connected states', () => {
 	expect(workspaceKingdeeSummary([])).toEqual({
 		state: 'not_configured',
 		attention: false,
+		failing: false,
 		detail: null,
 		directCreditWrite: false
 	});
 	expect(workspaceKingdeeSummary([{ active: false, status: null }])).toEqual({
 		state: 'off',
 		attention: false,
+		failing: false,
 		detail: null,
 		directCreditWrite: false
 	});
@@ -880,6 +882,7 @@ it('workspaceKingdeeSummary classifies not_configured, off, connection_error, at
 	).toEqual({
 		state: 'off',
 		attention: false,
+		failing: false,
 		detail: null,
 		directCreditWrite: false
 	});
@@ -890,6 +893,7 @@ it('workspaceKingdeeSummary classifies not_configured, off, connection_error, at
 	).toEqual({
 		state: 'connection_error',
 		attention: true,
+		failing: true,
 		detail: 'TCP connection refused',
 		directCreditWrite: false
 	});
@@ -908,6 +912,7 @@ it('workspaceKingdeeSummary classifies not_configured, off, connection_error, at
 	).toEqual({
 		state: 'connected',
 		attention: false,
+		failing: false,
 		detail: null,
 		directCreditWrite: true
 	});
@@ -925,7 +930,27 @@ it('workspaceKingdeeSummary classifies not_configured, off, connection_error, at
 	).toEqual({
 		state: 'connected',
 		attention: true,
+		failing: false,
 		detail: 'Sync window lag',
+		directCreditWrite: false
+	});
+	expect(
+		workspaceKingdeeSummary([
+			{
+				active: true,
+				status: {
+					state: 'connected',
+					databaseVerified: true,
+					failing: { 'transactions.sync.kingdee': '2026-12-03T00:00:00Z' },
+					health: { state: 'attention', message: 'Sync failing' }
+				}
+			}
+		])
+	).toEqual({
+		state: 'connected',
+		attention: true,
+		failing: true,
+		detail: 'Sync failing',
 		directCreditWrite: false
 	});
 });
