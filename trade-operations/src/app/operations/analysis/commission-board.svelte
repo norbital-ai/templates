@@ -29,7 +29,7 @@
 	const day = ctx.clock('day');
 	const period = $derived(monthOf(month));
 	const request = $derived(
-		boardRead(period, ctx.catalog?.source_sales_lines?.output === 'commercial', undefined, 10_000)
+		boardRead(period, ctx.catalog?.source_sales_lines?.output === 'commercial')
 	);
 	const first = $derived(ctx.query(request));
 	type Board = Effect.Success<ReturnType<typeof completeCommissionBoard>>;

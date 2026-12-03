@@ -41,6 +41,7 @@ const fields = {
 		'source_number',
 		'name',
 		'group_code',
+		'group_name',
 		'active',
 		'source_updated_at'
 	],

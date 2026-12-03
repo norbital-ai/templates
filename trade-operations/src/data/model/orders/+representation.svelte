@@ -357,15 +357,25 @@
 	const belowCost = $derived(costRead?.current ? belowInventoryCost(costRead.current) : []);
 	// a line a commercial manager has yet to decide holds the sync; confirmed orders also track fulfilled qty
 	const linesRead = $derived(
-		id && (draft || commercial)
+		id
 			? ctx.query({
 					order_lines: {
 						where: { order: { eq: id } },
-						fields: ['id', 'quantity', 'unit'],
+						fields: ['id', 'quantity', 'unit', 'shipped_quantity', 'line_closed'],
 						limit: 200
 					}
 				})
 			: null
+	);
+	const lineMetaById = $derived(
+		new Map<
+			string,
+			NonNullable<typeof linesRead>['current'] extends infer C
+				? C extends { order_lines: { rows: readonly (infer R)[] } }
+					? R
+					: never
+				: never
+		>((linesRead?.current?.order_lines.rows ?? []).map((row) => [String(row.id), row]))
 	);
 	const linesPending = $derived(
 		Boolean(linesRead?.current?.order_lines.rows.some((line) => line.$approval))
@@ -381,7 +391,7 @@
 		return format({ kind: 'decimal', scale: frac }, shown, { locale: ctx.locale });
 	};
 	const fulfillmentSummary = $derived.by(() => {
-		if (!id || draft || !commercial) return null;
+		if (!id || draft) return null;
 		const rows = linesRead?.current?.order_lines.rows;
 		if (!rows || rows.length === 0) return null;
 		const totals = orderFulfillmentTotals(rows, deliveredMap);
@@ -990,19 +1000,29 @@
 	{#snippet fulfilledCell({ row }: { field: string; row: Row })}
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
 		{@const rowId = typeof row['id'] === 'string' ? row['id'] : null}
+		{@const meta = rowId ? lineMetaById.get(rowId) : undefined}
 		{@const rowUnit = lineUnitOf(row)}
 		{@const rawAgreed = childForm ? childForm.get('quantity') : row['quantity']}
 		{@const agreedText = rawAgreed == null ? null : String(rawAgreed)}
+		{@const rawShipped =
+			typeof row['shipped_quantity'] === 'string'
+				? row['shipped_quantity']
+				: (meta?.shipped_quantity ?? null)}
+		{@const shippedOpt = rawShipped !== null ? BigDecimal.fromString(rawShipped) : null}
 		{@const deliveredBd =
-			rowId && rowUnit
-				? (deliveredMap.get(`${rowId}/${rowUnit}`) ?? BigDecimal.fromBigInt(0n))
-				: BigDecimal.fromBigInt(0n)}
+			shippedOpt && shippedOpt._tag === 'Some'
+				? shippedOpt.value
+				: rowId && rowUnit
+					? (deliveredMap.get(`${rowId}/${rowUnit}`) ?? BigDecimal.fromBigInt(0n))
+					: BigDecimal.fromBigInt(0n)}
+		{@const lineClosed = row['line_closed'] === true || meta?.line_closed === true}
 		{@const agreedOpt = agreedText !== null ? BigDecimal.fromString(agreedText) : null}
 		{@const agreedBd = agreedOpt && agreedOpt._tag === 'Some' ? agreedOpt.value : null}
 		{@const complete =
-			agreedBd !== null &&
-			BigDecimal.isPositive(agreedBd) &&
-			BigDecimal.isGreaterThanOrEqualTo(deliveredBd, agreedBd)}
+			lineClosed ||
+			(agreedBd !== null &&
+				BigDecimal.isPositive(agreedBd) &&
+				BigDecimal.isGreaterThanOrEqualTo(deliveredBd, agreedBd))}
 		{@const over =
 			agreedBd !== null &&
 			BigDecimal.isPositive(agreedBd) &&
@@ -1021,6 +1041,43 @@
 						: 'text-xs tabular-nums text-muted-foreground'}
 		>
 			{unitText ? `${shownDel} / ${shownAgr} ${unitText}` : `${shownDel} / ${shownAgr}`}
+		</span>
+	{/snippet}
+	{#snippet balanceCell({ row }: { field: string; row: Row })}
+		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
+		{@const rowId = typeof row['id'] === 'string' ? row['id'] : null}
+		{@const meta = rowId ? lineMetaById.get(rowId) : undefined}
+		{@const rowUnit = lineUnitOf(row)}
+		{@const rawAgreed = childForm ? childForm.get('quantity') : row['quantity']}
+		{@const agreedText = rawAgreed == null ? null : String(rawAgreed)}
+		{@const rawShipped =
+			typeof row['shipped_quantity'] === 'string'
+				? row['shipped_quantity']
+				: (meta?.shipped_quantity ?? null)}
+		{@const shippedOpt = rawShipped !== null ? BigDecimal.fromString(rawShipped) : null}
+		{@const deliveredBd =
+			shippedOpt && shippedOpt._tag === 'Some'
+				? shippedOpt.value
+				: rowId && rowUnit
+					? (deliveredMap.get(`${rowId}/${rowUnit}`) ?? BigDecimal.fromBigInt(0n))
+					: BigDecimal.fromBigInt(0n)}
+		{@const lineClosed = row['line_closed'] === true || meta?.line_closed === true}
+		{@const agreedOpt = agreedText !== null ? BigDecimal.fromString(agreedText) : null}
+		{@const agreedBd = agreedOpt && agreedOpt._tag === 'Some' ? agreedOpt.value : null}
+		{@const rawDiff =
+			!lineClosed && agreedBd !== null
+				? BigDecimal.subtract(agreedBd, deliveredBd)
+				: BigDecimal.fromBigInt(0n)}
+		{@const remainingBd = BigDecimal.isPositive(rawDiff) ? rawDiff : BigDecimal.fromBigInt(0n)}
+		{@const open = BigDecimal.isPositive(remainingBd)}
+		{@const unitText = displayUnit(rowUnit, ctx.locale)}
+		{@const shownBal = formatDisplayQty(BigDecimal.format(remainingBd), rowUnit)}
+		<span
+			class={open
+				? 'text-xs font-medium tabular-nums'
+				: 'text-xs tabular-nums text-muted-foreground'}
+		>
+			{unitText ? `${shownBal} ${unitText}` : shownBal}
 		</span>
 	{/snippet}
 	{#snippet unitPriceCell({ row }: { field: string; row: Row })}
@@ -1121,10 +1178,16 @@
 				...(!draft
 					? [
 							{
-								field: 'fulfilled',
+								field: 'shipped_quantity',
 								label: ctx.t('component.order_fulfilled'),
 								align: 'end' as const,
 								cell: fulfilledCell
+							},
+							{
+								field: 'balance',
+								label: ctx.t('component.order_line_balance'),
+								align: 'end' as const,
+								cell: balanceCell
 							}
 						]
 					: []),
@@ -1155,7 +1218,23 @@
 					align: 'end',
 					cell: quantityCell
 				},
-				{ field: 'unit', label: label(ctx, 'order_lines', 'unit'), cell: unitCell }
+				{ field: 'unit', label: label(ctx, 'order_lines', 'unit'), cell: unitCell },
+				...(!draft
+					? [
+							{
+								field: 'shipped_quantity',
+								label: ctx.t('component.order_fulfilled'),
+								align: 'end' as const,
+								cell: fulfilledCell
+							},
+							{
+								field: 'balance',
+								label: ctx.t('component.order_line_balance'),
+								align: 'end' as const,
+								cell: balanceCell
+							}
+						]
+					: [])
 			]}
 	<ChildGrid {ctx} of="orders" relation="lines" {...id ? { id } : {}} columns={lineColumns} />
 {/snippet}

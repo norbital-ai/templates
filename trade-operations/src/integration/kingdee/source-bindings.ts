@@ -429,11 +429,13 @@ export function normalizeSourceRow(
 			active: common.active && !flag('detail_deleted', true)
 		};
 	}
+	const group_code = text('group_code', true);
 	return {
 		...row,
 		...common,
 		name: text('name'),
-		group_code: text('group_code', true),
-		group_name: text('group_name', true)
+		group_code,
+		group_name: text('group_name', true) ?? group_code,
+		active: common.active && group_code !== null
 	};
 }

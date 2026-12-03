@@ -248,6 +248,15 @@ export default model('order_lines', {
 			scale: 3,
 			min: 0
 		},
+		shipped_quantity: {
+			kind: 'decimal',
+			scale: 3,
+			optional: true
+		},
+		line_closed: {
+			kind: 'bool',
+			optional: true
+		},
 		unit_price: {
 			kind: 'money',
 			currency: 'currency',
@@ -319,6 +328,8 @@ export default model('order_lines', {
 			'line_key',
 			'product',
 			...cells,
+			'shipped_quantity',
+			'line_closed',
 			'print_values',
 			'source_entry_id',
 			...derived
@@ -344,7 +355,15 @@ export default model('order_lines', {
 		}
 	},
 	update: {
-		fields: ['product', ...cells, 'print_values', 'source_entry_id', ...derived],
+		fields: [
+			'product',
+			...cells,
+			'shipped_quantity',
+			'line_closed',
+			'print_values',
+			'source_entry_id',
+			...derived
+		],
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
 			if (

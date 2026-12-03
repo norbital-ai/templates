@@ -1,7 +1,18 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
-	import { Badge, EmptyState, Show, Table, TableSkeleton, Tabs, type Col } from '@norbital-ai/ui';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		EmptyState,
+		Show,
+		Table,
+		TableSkeleton,
+		Tabs,
+		open_record,
+		type Col
+	} from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import {
 		kingdeeIntegrationRead,
@@ -50,6 +61,7 @@
 			? stockAvailability(inventory.current, Date.parse(clock.now))
 					.map((row) => ({
 						...row,
+						raw_unit: row.unit,
 						region: row.region ?? ctx.t('stock.availability.no_region'),
 						unit: displayUnit(row.unit, ctx.locale) || row.unit,
 						on_hand: qtyToDisplay(row.on_hand, row.unit),
@@ -57,33 +69,84 @@
 						promised_in: qtyToDisplay(row.promised_in, row.unit),
 						projected: qtyToDisplay(row.projected, row.unit)
 					}))
-					.sort((a, b) => a.region.localeCompare(b.region) || a.code.localeCompare(b.code))
+					.sort(
+						(a, b) =>
+							Number(b.active) - Number(a.active) ||
+							a.region.localeCompare(b.region) ||
+							a.code.localeCompare(b.code)
+					)
 			: null
 	);
+	type StockRow = NonNullable<typeof rows>[number];
+	let orderDrilldown = $state<{ row: StockRow; direction: 'out' | 'in' } | null>(null);
+	const drilldownRows = $derived.by(() => {
+		const current = orderDrilldown;
+		if (!current) return [];
+		const list =
+			current.direction === 'out'
+				? current.row.promised_out_orders
+				: current.row.promised_in_orders;
+		return list.map((order) => ({
+			$id: `${order.reference}:${order.order_id ?? ''}`,
+			reference: order.reference,
+			order_id: order.order_id,
+			quantity: qtyToDisplay(order.quantity, current.row.raw_unit),
+			unit: current.row.unit
+		}));
+	});
 	const quantityKind = { kind: 'decimal', scale: 3, optional: true } as const;
-	const stockColumns = $derived<readonly Col<NonNullable<typeof rows>[number]>[]>([
+	const stockColumns = $derived<readonly Col<StockRow>[]>([
 		{ field: 'region', label: ctx.t('models.warehouses.fields.group_code') },
 		{ field: 'code', label: ctx.t('models.products.fields.external_code') },
 		{ field: 'product', label: ctx.t('models.stock_snapshots.fields.product') },
 		{ field: 'unit', label: ctx.t('models.stock_snapshots.fields.unit') },
-		...(['on_hand', 'promised_out', 'promised_in'] as const).map((field) => ({
-			field,
-			label: ctx.t(`stock.availability.${field}`),
+		{
+			field: 'on_hand',
+			label: ctx.t('stock.availability.on_hand'),
 			kind: quantityKind,
-			align: 'end' as const
-		})),
+			align: 'end'
+		},
+		{
+			field: 'promised_out',
+			label: ctx.t('stock.availability.promised_out'),
+			kind: quantityKind,
+			align: 'end',
+			cell: promisedOutCell
+		},
+		{
+			field: 'promised_in',
+			label: ctx.t('stock.availability.promised_in'),
+			kind: quantityKind,
+			align: 'end',
+			cell: promisedInCell
+		},
 		{
 			field: 'projected',
 			label: ctx.t('stock.availability.projected'),
 			kind: quantityKind,
-			align: 'end' as const,
+			align: 'end',
 			cell: projectedCell
+		},
+		{
+			field: 'active',
+			label: ctx.t('models.warehouses.fields.active'),
+			kind: { kind: 'bool' }
 		},
 		{
 			field: 'stock_as_of',
 			label: ctx.t('models.stock_snapshots.fields.as_of'),
 			kind: { kind: 'instant', optional: true }
 		}
+	]);
+	const drilldownColumns = $derived<readonly Col<(typeof drilldownRows)[number]>[]>([
+		{ field: 'reference', label: ctx.t('models.orders.fields.number') },
+		{
+			field: 'quantity',
+			label: ctx.t('stock.availability.remaining_quantity'),
+			kind: quantityKind,
+			align: 'end'
+		},
+		{ field: 'unit', label: ctx.t('models.stock_snapshots.fields.unit') }
 	]);
 	const productColumns = $derived<XlsxColumn[]>(
 		logistics
@@ -209,12 +272,56 @@
 			/>
 		{/snippet}
 	</Table>{/snippet}
-{#snippet projectedCell({ row }: { row: NonNullable<typeof rows>[number] })}<span
-		class="tabular-nums"
-	>
+{#snippet promisedOutCell({ row }: { row: StockRow })}
+	{#if row.promised_out_orders.length > 0 || (row.promised_out !== null && Number(row.promised_out) > 0)}
+		<Button
+			variant="link"
+			class="h-auto p-0 tabular-nums"
+			onclick={() => (orderDrilldown = { row, direction: 'out' })}
+		>
+			<Show {ctx} kind={quantityKind} value={row.promised_out} />
+		</Button>
+	{:else}
+		<span class="tabular-nums"><Show {ctx} kind={quantityKind} value={row.promised_out} /></span>
+	{/if}
+{/snippet}
+{#snippet promisedInCell({ row }: { row: StockRow })}
+	{#if row.promised_in_orders.length > 0 || (row.promised_in !== null && Number(row.promised_in) > 0)}
+		<Button
+			variant="link"
+			class="h-auto p-0 tabular-nums"
+			onclick={() => (orderDrilldown = { row, direction: 'in' })}
+		>
+			<Show {ctx} kind={quantityKind} value={row.promised_in} />
+		</Button>
+	{:else}
+		<span class="tabular-nums"><Show {ctx} kind={quantityKind} value={row.promised_in} /></span>
+	{/if}
+{/snippet}
+{#snippet projectedCell({ row }: { row: StockRow })}<span class="tabular-nums">
 		<Show {ctx} kind={quantityKind} value={row.projected} />
 	</span>{#if row.short}
 		<Badge variant="destructive">{ctx.t('stock.availability.short')}</Badge>{/if}{/snippet}
+{#snippet drilldownTable()}
+	<Table
+		{ctx}
+		layout="grid"
+		of={drilldownRows}
+		key="stock_commitment_orders"
+		columns={drilldownColumns}
+		on_open={(row) => {
+			if (row.order_id) {
+				orderDrilldown = null;
+				open_record('orders', row.order_id);
+			}
+		}}
+		toolbar={false}
+	>
+		{#snippet empty()}
+			<EmptyState title={ctx.t('stock.availability.orders_empty')} />
+		{/snippet}
+	</Table>
+{/snippet}
 {#snippet stock()}
 	{#if inventory?.error}
 		<EmptyState tone="danger" title={inventory.error.message} />
@@ -226,6 +333,7 @@
 			layout="grid"
 			of={rows}
 			key="stock_regions"
+			initial_filter={{ active: { eq: true } }}
 			columns={stockColumns}
 			toolbar={{
 				// a stock past one read says so in the title, where it shifts nothing
@@ -255,10 +363,22 @@
 		</Table>
 	{/if}
 {/snippet}
+{#snippet warehouseRegionCell({ row }: { row: Record<string, unknown> })}
+	{String(row['group_name'] || row['group_code'] || '—')}
+{/snippet}
 {#snippet warehouses()}<Table
 		{ctx}
 		of="warehouses"
-		columns={['external_code', 'name', 'group_code', 'active']}
+		columns={[
+			'external_code',
+			'name',
+			{
+				field: 'group_name',
+				label: ctx.t('models.warehouses.fields.group_code'),
+				cell: warehouseRegionCell
+			},
+			'active'
+		]}
 		toolbar={{ new: false }}
 	>
 		{#snippet empty()}
@@ -289,3 +409,37 @@
 		/>
 	</Stack>
 </AppShell>
+{#if orderDrilldown}
+	<Dialog.Root
+		open
+		on_open_change={(open) => {
+			if (!open) orderDrilldown = null;
+		}}
+	>
+		<Dialog.Content class="max-w-2xl">
+			<Dialog.Title>
+				{orderDrilldown.row.product} · {orderDrilldown.row.region}
+			</Dialog.Title>
+			<Tabs
+				level={2}
+				value={orderDrilldown.direction}
+				on_value_change={(next) => {
+					if (orderDrilldown && (next === 'out' || next === 'in'))
+						orderDrilldown = { ...orderDrilldown, direction: next };
+				}}
+				tabs={[
+					{
+						name: 'out',
+						title: `${ctx.t('stock.availability.promised_out')} (${orderDrilldown.row.promised_out_orders.length})`,
+						body: drilldownTable
+					},
+					{
+						name: 'in',
+						title: `${ctx.t('stock.availability.promised_in')} (${orderDrilldown.row.promised_in_orders.length})`,
+						body: drilldownTable
+					}
+				]}
+			/>
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}

@@ -19,7 +19,9 @@ export const logisticsLine = [
 	'product_code',
 	'product_name',
 	'unit',
-	'quantity'
+	'quantity',
+	'shipped_quantity',
+	'line_closed'
 ] as const;
 export const logisticsDocument = [
 	'order',

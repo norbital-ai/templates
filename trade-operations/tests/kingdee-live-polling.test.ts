@@ -89,10 +89,10 @@ it.effect.skipIf(!password)(
 		Effect.gen(function* () {
 			const { source, sql } = yield* probeDatabase('TradePollingProbe');
 			yield* sql(`
-			CREATE TABLE dbo.SEOrder (FBrNo nvarchar(20), FInterID int, FCancellation bit, FStatus int, FClosed bit, FChangeMark bit);
+			CREATE TABLE dbo.SEOrder (FBrNo nvarchar(20), FInterID int, FBillNo nvarchar(40), FCancellation bit, FStatus int, FClosed bit, FChangeMark bit);
 			CREATE TABLE dbo.SEOrderEntry (FBrNO nvarchar(20), FInterID int, FItemID int, FQty decimal(28,10), FStockQty decimal(28,10), FMrpClosed bit);
-			INSERT dbo.SEOrder VALUES ('0',1,0,0,0,0),('1',1,0,2,0,0),('0',2,0,3,0,0),('0',3,0,1,0,1),('0',4,1,1,0,0),('0',5,0,1,1,0);
-			CREATE TABLE dbo.POOrder (FBrNo nvarchar(20), FInterID int, FCancellation bit, FStatus int, FClosed bit);
+			INSERT dbo.SEOrder VALUES ('0',1,'SO-001',0,0,0,0),('1',1,'SO-001-B',0,2,0,0),('0',2,'SO-002',0,3,0,0),('0',3,'SO-003',0,1,0,1),('0',4,'SO-004',1,1,0,0),('0',5,'SO-005',0,1,1,0);
+			CREATE TABLE dbo.POOrder (FBrNo nvarchar(20), FInterID int, FBillNo nvarchar(40), FCancellation bit, FStatus int, FClosed bit);
 			CREATE TABLE dbo.POOrderEntry (FBrNO nvarchar(20), FInterID int, FItemID int, FQty decimal(28,10), FStockQty decimal(28,10), FMrpClosed bit);
 			INSERT dbo.SEOrderEntry VALUES ('0',1,210,8,2,0),('0',1,210,5,0,1),('1',1,210,1,0,0),('0',2,210,4,0,0),('0',3,210,4,0,0),('0',4,210,4,0,0),('0',5,210,4,0,0);
 			DELETE dbo.ICInventory;
@@ -206,7 +206,17 @@ it.effect.skipIf(!password)(
 			const observed = yield* sales.query(stockAvailabilityRead);
 			const snapshot = firstRow(observed.source_stock_commitments.rows);
 			expect(snapshot.entries).toEqual([
-				{ direction: 'out', product_code: '210', unit: 'kg', warehouse: null, quantity: '7.000' }
+				{
+					direction: 'out',
+					product_code: '210',
+					unit: 'kg',
+					warehouse: null,
+					quantity: '7.000',
+					orders: [
+						{ reference: 'SO-001', order_id: null, quantity: '6.000' },
+						{ reference: 'SO-001-B', order_id: null, quantity: '1.000' }
+					]
+				}
 			]);
 			const stocked = region(observed, 'WH');
 			expect(sameDecimal(stocked.on_hand, '10.500')).toBe(true);
@@ -287,7 +297,7 @@ it.effect.skipIf(!password)(
 			expect(sameDecimal(shipped.projected, '-5')).toBe(true);
 			// an open purchase line is promised in until received; it lifts the projection out of shortfall
 			yield* sql(
-				"INSERT dbo.POOrder VALUES ('0',16901,0,1,0); INSERT dbo.POOrderEntry VALUES ('0',16901,210,7,1,0)"
+				"INSERT dbo.POOrder VALUES ('0',16901,'PO-16901',0,1,0); INSERT dbo.POOrderEntry VALUES ('0',16901,210,7,1,0)"
 			);
 			yield* pull();
 			const incoming = region(yield* sales.query(stockAvailabilityRead), null);

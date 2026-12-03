@@ -32,38 +32,83 @@ export type FulfillmentUnitGroup = {
 	readonly unit: string;
 	readonly delivered: BigDecimal.BigDecimal;
 	readonly agreed: BigDecimal.BigDecimal;
+	readonly remaining: BigDecimal.BigDecimal;
 };
+
+export type FulfillmentLine = Pick<Row<'order_lines'>, 'id' | 'quantity' | 'unit'> & {
+	readonly shipped_quantity?: string | null;
+	readonly line_closed?: boolean | null;
+};
+
+const ZERO = BigDecimal.fromBigInt(0n);
+
+/** Shipped/received quantity for one order line: Kingdee's `shipped_quantity` when synced, else local deliveries. */
+export function lineShipped(
+	line: FulfillmentLine,
+	delivered: ReadonlyMap<string, BigDecimal.BigDecimal>
+): BigDecimal.BigDecimal {
+	if (line.shipped_quantity !== undefined && line.shipped_quantity !== null) {
+		const parsed = BigDecimal.fromString(line.shipped_quantity);
+		if (parsed._tag === 'Some') return parsed.value;
+	}
+	return delivered.get(`${line.id}/${line.unit}`) ?? ZERO;
+}
+
+/** Remaining open balance for one order line: zero once closed in Kingdee or fully fulfilled. */
+export function lineBalance(
+	line: FulfillmentLine,
+	delivered: ReadonlyMap<string, BigDecimal.BigDecimal>
+): BigDecimal.BigDecimal {
+	if (line.line_closed === true) return ZERO;
+	const agreed = BigDecimal.fromStringUnsafe(line.quantity);
+	const shipped = lineShipped(line, delivered);
+	const diff = BigDecimal.subtract(agreed, shipped);
+	return BigDecimal.isPositive(diff) ? diff : ZERO;
+}
 
 /** Delivered vs agreed quantities across an order's lines, grouped by storage unit. */
 export function orderFulfillmentTotals(
-	lines: readonly Pick<Row<'order_lines'>, 'id' | 'quantity' | 'unit'>[],
+	lines: readonly FulfillmentLine[],
 	delivered: ReadonlyMap<string, BigDecimal.BigDecimal>
 ) {
-	const zero = BigDecimal.fromBigInt(0n);
 	const byUnit = new Map<
 		string,
-		{ delivered: BigDecimal.BigDecimal; agreed: BigDecimal.BigDecimal }
+		{
+			delivered: BigDecimal.BigDecimal;
+			agreed: BigDecimal.BigDecimal;
+			remaining: BigDecimal.BigDecimal;
+		}
 	>();
 	let complete = lines.length > 0;
 	let anyDelivered = false;
 	for (const line of lines) {
-		const qtyDelivered = delivered.get(`${line.id}/${line.unit}`) ?? zero;
+		const qtyDelivered = lineShipped(line, delivered);
 		const qtyAgreed = BigDecimal.fromStringUnsafe(line.quantity);
+		const qtyRemaining = lineBalance(line, delivered);
 		if (BigDecimal.isPositive(qtyDelivered)) anyDelivered = true;
-		if (!BigDecimal.isPositive(qtyAgreed) || BigDecimal.isLessThan(qtyDelivered, qtyAgreed))
+		if (
+			line.line_closed !== true &&
+			(!BigDecimal.isPositive(qtyAgreed) || BigDecimal.isLessThan(qtyDelivered, qtyAgreed))
+		)
 			complete = false;
 		const existing = byUnit.get(line.unit);
 		if (existing) {
 			existing.delivered = BigDecimal.sum(existing.delivered, qtyDelivered);
 			existing.agreed = BigDecimal.sum(existing.agreed, qtyAgreed);
+			existing.remaining = BigDecimal.sum(existing.remaining, qtyRemaining);
 		} else {
-			byUnit.set(line.unit, { delivered: qtyDelivered, agreed: qtyAgreed });
+			byUnit.set(line.unit, {
+				delivered: qtyDelivered,
+				agreed: qtyAgreed,
+				remaining: qtyRemaining
+			});
 		}
 	}
 	const groups: FulfillmentUnitGroup[] = [...byUnit.entries()].map(([unit, totals]) => ({
 		unit,
 		delivered: totals.delivered,
-		agreed: totals.agreed
+		agreed: totals.agreed,
+		remaining: totals.remaining
 	}));
 	return { groups, complete, anyDelivered };
 }

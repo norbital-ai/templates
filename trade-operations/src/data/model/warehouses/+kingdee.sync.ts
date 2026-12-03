@@ -15,13 +15,14 @@ export default sync('warehouses', 'kingdee', {
 				ctx,
 				(row) => {
 					const r = columns(row);
+					const group_code = r.text('group_code', null);
 					return {
 						external_code: r.text('external_code'),
 						source_number: r.text('source_number', null),
 						name: r.text('name'),
-						group_code: r.text('group_code', null),
-						group_name: r.text('group_name', null),
-						active: r.bool('active', true),
+						group_code,
+						group_name: r.text('group_name', null) ?? group_code,
+						active: r.bool('active', true) && group_code !== null,
 						source_updated_at: r.instant('source_updated_at')
 					};
 				},

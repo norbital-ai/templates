@@ -18,7 +18,17 @@ export default model('source_stock_commitments', {
 					product_code: { kind: 'text' },
 					warehouse: { kind: 'text', optional: true },
 					unit: { kind: 'text', optional: true },
-					quantity: { kind: 'text' }
+					quantity: { kind: 'text' },
+					orders: {
+						kind: 'object',
+						many: true,
+						optional: true,
+						fields: {
+							reference: { kind: 'text' },
+							order_id: { kind: 'text', optional: true },
+							quantity: { kind: 'text' }
+						}
+					}
 				}
 			}
 		}

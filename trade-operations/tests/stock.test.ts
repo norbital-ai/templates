@@ -125,6 +125,7 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 						source_number: 'WH-EAST',
 						name: 'East WH',
 						group_code: 'EAST',
+						group_name: 'East Region',
 						active: true,
 						source_updated_at: '2026-11-22T08:00:00Z'
 					},
@@ -167,7 +168,8 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 								warehouse: whEast.id,
 								direction: 'out',
 								unit: 'kg',
-								quantity: '30'
+								quantity: '30',
+								orders: [{ reference: 'SEORD0001', order_id: null, quantity: '30' }]
 							},
 							{
 								product_code: 'RESIN-A',
@@ -175,27 +177,45 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 								direction: 'out',
 								unit: 'box',
 								quantity: '5'
+							},
+							{
+								product_code: 'RESIN-A',
+								warehouse: null,
+								direction: 'in',
+								unit: 'kg',
+								quantity: '12',
+								orders: [{ reference: 'POORD0001', order_id: null, quantity: '12' }]
 							}
 						]
 					}
 				]);
 				const answer = yield* as.query(stockAvailabilityRead);
 				const rows = stockAvailability(answer, Date.parse('2026-11-22T08:10:00Z'));
-				const east = rows.find((r) => r.region === 'EAST');
+				const east = rows.find((r) => r.region === 'East Region');
 				const west = rows.find((r) => r.region === 'WEST-ONLY');
-				// Region WEST-ONLY mismatch must NOT blank Region EAST's projected balance.
+				const unassigned = rows.find((r) => r.region === null);
+				// Region WEST-ONLY mismatch must NOT blank Region East's projected balance.
 				expect(east).toMatchObject({
+					region_code: 'EAST',
+					active: true,
 					unit: 'kg',
 					on_hand: '100',
 					promised_out: '30',
-					projected: '70'
+					projected: '70',
+					promised_out_orders: [{ reference: 'SEORD0001', order_id: null, quantity: '30' }]
 				});
 				// Region WEST-ONLY has 0 lots (fallback to product.unit 'kg') vs 'box' commitment -> 'kg / box' and projected null.
 				expect(west).toMatchObject({
+					active: true,
 					unit: 'kg / box',
 					on_hand: '0',
 					promised_out: '5',
 					projected: null
+				});
+				expect(unassigned).toMatchObject({
+					active: false,
+					promised_in: '12',
+					promised_in_orders: [{ reference: 'POORD0001', order_id: null, quantity: '12' }]
 				});
 			})
 	);

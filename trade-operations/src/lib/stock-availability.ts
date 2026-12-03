@@ -13,7 +13,7 @@ export const stockAvailabilityRead = {
 		source: { fields: ['active', 'status'] },
 		limit: 10000
 	},
-	warehouses: { fields: ['name', 'group_code'], limit: 10000 },
+	warehouses: { fields: ['name', 'group_code', 'group_name', 'active'], limit: 10000 },
 	stock_snapshots: {
 		fields: ['source', 'product', 'warehouse', 'unit', 'on_hand', 'as_of'],
 		limit: 10000
@@ -64,10 +64,20 @@ export function stockAvailability(answer: Answer, now: number) {
 	const warehouses = new Map<string, Answer['warehouses']['rows'][number]>(
 		answer.warehouses.rows.map((row) => [row.id, row])
 	);
-	const regionOf = (warehouse: string | null | undefined) => {
+	const regionKeyOf = (warehouse: string | null | undefined) => {
 		const location = warehouse ? warehouses.get(warehouse) : undefined;
 		return location ? location.group_code || location.name : null;
 	};
+	const regionLabelByKey = new Map<string, string>();
+	for (const location of answer.warehouses.rows) {
+		const rKey = location.group_code || location.name;
+		if (!rKey) continue;
+		const display = location.group_name?.trim() || location.group_code?.trim() || location.name;
+		if (!regionLabelByKey.has(rKey) || location.group_name?.trim())
+			regionLabelByKey.set(rKey, display);
+	}
+	const regionLabelOf = (rKey: string | null) =>
+		rKey === null ? null : (regionLabelByKey.get(rKey) ?? rKey);
 	const snapshots = new Map<string, Snapshot>(
 		answer.source_stock_commitments.rows.flatMap((row) =>
 			row.source ? [[row.source.id, row] as const] : []
@@ -103,13 +113,14 @@ export function stockAvailability(answer: Answer, now: number) {
 		const source = product.source;
 		const snapshot = snapshots.get(source);
 		const orderTime = snapshot ? confirmed(source, feeds.commitments) : null;
-		const regions = new Set<string | null>([
-			...lots.map((lot) => regionOf(lot.warehouse)),
-			...commitments.map((row) => regionOf(row.warehouse))
+		const regionKeys = new Set<string | null>([
+			...lots.map((lot) => regionKeyOf(lot.warehouse)),
+			...commitments.map((row) => regionKeyOf(row.warehouse))
 		]);
-		return [...regions].map((region) => {
-			const here = lots.filter((lot) => regionOf(lot.warehouse) === region);
-			const orders = commitments.filter((row) => regionOf(row.warehouse) === region);
+		return [...regionKeys].map((regionKey) => {
+			const region = regionLabelOf(regionKey);
+			const here = lots.filter((lot) => regionKeyOf(lot.warehouse) === regionKey);
+			const orders = commitments.filter((row) => regionKeyOf(row.warehouse) === regionKey);
 			const stockUnits = new Set(
 				here.length
 					? here.map((row) => normalizeUnit(row.unit ?? null))
@@ -139,6 +150,34 @@ export function stockAvailability(answer: Answer, now: number) {
 				snapshot && orderKnown
 					? sum(orders.filter((row) => row.direction === direction).map((row) => row.quantity))
 					: null;
+			const commitmentOrders = (direction: Commitment['direction']) => {
+				const byRef = new Map<
+					string,
+					{ reference: string; order_id: string | null; quantity: BigDecimal.BigDecimal }
+				>();
+				for (const row of orders) {
+					if (row.direction !== direction) continue;
+					for (const order of row.orders ?? []) {
+						const qty = BigDecimal.fromStringUnsafe(order.quantity);
+						const key = `${order.reference}\0${order.order_id ?? ''}`;
+						const existing = byRef.get(key);
+						if (existing) existing.quantity = BigDecimal.sum(existing.quantity, qty);
+						else
+							byRef.set(key, {
+								reference: order.reference,
+								order_id: order.order_id ?? null,
+								quantity: qty
+							});
+					}
+				}
+				return [...byRef.values()]
+					.sort((a, b) => a.reference.localeCompare(b.reference))
+					.map((entry) => ({
+						reference: entry.reference,
+						order_id: entry.order_id,
+						quantity: BigDecimal.format(entry.quantity)
+					}));
+			};
 			const out = promised('out');
 			const incoming = promised('in');
 			const projected =
@@ -151,14 +190,18 @@ export function stockAvailability(answer: Answer, now: number) {
 					? BigDecimal.subtract(BigDecimal.sum(onHand, incoming), out)
 					: null;
 			return {
-				$id: JSON.stringify([product.id, region]),
+				$id: JSON.stringify([product.id, regionKey]),
+				region_code: regionKey,
 				region,
+				active: regionKey !== null,
 				product: product.name,
 				code: product.source_number ?? product.external_code,
 				unit,
 				on_hand: onHand && BigDecimal.format(onHand),
 				promised_out: out && BigDecimal.format(out),
 				promised_in: incoming && BigDecimal.format(incoming),
+				promised_out_orders: commitmentOrders('out'),
+				promised_in_orders: commitmentOrders('in'),
 				projected: projected && BigDecimal.format(projected),
 				short: projected !== null && BigDecimal.isNegative(projected),
 				ledger: snapshot?.source?.name ?? source,

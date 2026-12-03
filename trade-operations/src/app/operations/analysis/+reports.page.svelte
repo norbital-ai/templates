@@ -17,6 +17,7 @@
 	import ReceivablesAging from './receivables-aging.svelte';
 	import PayablesAging from './payables-aging.svelte';
 	import CommissionBoard from './commission-board.svelte';
+	import CreditReport from './credit-report.svelte';
 	let { ctx }: { ctx: PageContext } = $props();
 	const DateBounds = Schema.Struct({
 		from: Schema.NullOr(Schema.String),
@@ -70,9 +71,15 @@
 			ctx.catalog?.source_payables ||
 			(procurementOnly && ctx.catalog?.transactions && ctx.catalog?.source_payments)
 		),
+		credit: Boolean(
+			!procurementOnly &&
+			(ctx.catalog?.credit_snapshots ||
+				ctx.catalog?.source_receivables ||
+				(ctx.catalog?.transactions && ctx.catalog?.source_payments))
+		),
 		commission: Boolean(ctx.catalog?.commission_statements)
 	});
-	const tabNames = ['sales', 'purchases', 'aging', 'payables', 'commission'] as const;
+	const tabNames = ['sales', 'purchases', 'aging', 'payables', 'credit', 'commission'] as const;
 	let chosenTab = $state<string | null>(linked.get('tab'));
 	const tab = $derived(
 		tabNames.find((name) => name === chosenTab && shown[name]) ??
@@ -91,6 +98,7 @@
 {/snippet}
 {#snippet aging()}<ReceivablesAging {ctx} as_of={as_of ?? day.today} />{/snippet}
 {#snippet payables()}<PayablesAging {ctx} as_of={payablesAsOf ?? day.today} />{/snippet}
+{#snippet credit()}<CreditReport {ctx} />{/snippet}
 {#snippet commission()}<CommissionBoard {ctx} period={commissionMonth ?? currentMonth} />{/snippet}
 
 <AppShell
@@ -194,6 +202,9 @@
 						: []),
 					...(shown.payables
 						? [{ name: 'payables', title: ctx.t('component.ap_aging'), body: payables }]
+						: []),
+					...(shown.credit
+						? [{ name: 'credit', title: ctx.t('reports.credit.title'), body: credit }]
 						: []),
 					...(shown.commission
 						? [{ name: 'commission', title: ctx.t('component.commission'), body: commission }]

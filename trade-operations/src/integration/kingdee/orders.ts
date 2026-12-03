@@ -473,7 +473,12 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 					.filter(
 						(order) =>
 							order.lines.length === 0 ||
-							order.lines.some((line) => !line.source_entry_id || state(line) === 'failed')
+							order.lines.some(
+								(line) =>
+									!line.source_entry_id ||
+									line.shipped_quantity === null ||
+									state(line) === 'failed'
+							)
 					)
 					.flatMap((order) => anchors.find((anchor) => anchor.order === order.id)?.uuid ?? [])
 			)
@@ -580,6 +585,8 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 					product: productId,
 					source_entry_id: entry.entry,
 					quantity: fitScale(entry.quantity, 3),
+					shipped_quantity: fitScale(entry.shipped_quantity, 3),
+					line_closed: entry.line_closed,
 					unit_price: kept ? line.unit_price : fitScale(price, 4),
 					discount_pct: kept ? line.discount_pct : '0',
 					tax_rate: fitScale(entry.tax_rate, 2),

@@ -164,7 +164,20 @@ test('warehouses include only leaves and follow parent group changes', () => {
 			configuration,
 			observedAt
 		)
-	).toMatchObject({ external_code: '123', group_code: null, active: true });
+	).toMatchObject({ external_code: '123', group_code: null, group_name: null, active: false });
+	expect(
+		normalizeSourceRow(
+			'warehouses',
+			{ ...identity, name: 'Warehouse', group_code: '2', group_name: 'East Region' },
+			configuration,
+			observedAt
+		)
+	).toMatchObject({
+		external_code: '123',
+		group_code: '2',
+		group_name: 'East Region',
+		active: true
+	});
 });
 
 test('stock sums each product, warehouse and lot grain and leaves unverified accounting values unknown', () => {

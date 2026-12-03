@@ -60,10 +60,18 @@
 						],
 						order_by: { effective_on: 'desc' },
 						limit: 200
-					}
+					},
+					warehouses: { fields: ['group_code', 'group_name'], limit: 1000 }
 				})
 			: null
 	);
+	const regionNames = $derived.by(() => {
+		const map = new Map<string, string>();
+		for (const w of floors?.current?.warehouses.rows ?? []) {
+			if (w.group_code && w.group_name?.trim()) map.set(w.group_code, w.group_name.trim());
+		}
+		return map;
+	});
 	const rates = $derived(
 		floors?.current?.pricing_floors.rows
 			.map((floor) => {
@@ -97,7 +105,7 @@
 					on: floor.effective_on,
 					currency: floor.currency,
 					unit: displayUnit(floor.unit, ctx.locale),
-					group: floor.group_code,
+					group: regionNames.get(floor.group_code) ?? floor.group_code,
 					price: priceToDisplay(net, floor.unit) ?? net
 				};
 			})

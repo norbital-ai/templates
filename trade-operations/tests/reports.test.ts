@@ -10,6 +10,8 @@ import {
 	agingSummary,
 	commissionCalculation,
 	creditExceptions,
+	creditPositionTotals,
+	creditPositions,
 	creditRead,
 	estimateAging,
 	readAgingReport
@@ -347,6 +349,34 @@ test('creditExceptions honors estimated_balance from estimateAging and commissio
 		const cleared = creditExceptions([], estimated, '2026-10-10');
 		expect(cleared.customers).toEqual([]);
 		expect(cleared.invoices).toEqual([]);
+
+		// creditPositions includes customers with current (not yet overdue) balances alongside overdue ones.
+		const currentOnly = creditPositions(
+			[],
+			[
+				{
+					...firstRow(raw),
+					due_on: '2026-10-25',
+					bucket: 'not_due',
+					balance: '250.00'
+				}
+			],
+			'2026-10-10'
+		);
+		expect(currentOnly.customers).toMatchObject([
+			{ party_name: 'Paid via Unapplied', owed: '250.00', overdue: null, is_exception: false }
+		]);
+		expect(creditPositionTotals(currentOnly.customers)).toMatchObject([
+			{
+				currency: 'CNY',
+				customers: 1,
+				figures: [
+					{ field: 'owed', value: '250.00' },
+					{ field: 'overdue', value: '0.00' },
+					{ field: 'over_limit', value: '0.00' }
+				]
+			}
+		]);
 
 		// Commission handles case-insensitive/synonym units ('KG' vs 'kg') and zero-qty price adjustments.
 		const orderId = fixtureId('orders', 'comm-1');

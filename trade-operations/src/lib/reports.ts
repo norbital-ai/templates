@@ -1480,6 +1480,149 @@ export function creditExceptions(
 	const flagged = new Set(customers.flatMap((row) => row.keys));
 	return { customers, invoices: invoices.filter((row) => flagged.has(row.customer)) };
 }
+/**
+ * Every customer who currently owes money or holds an active credit exception `on` a day: combines Kingdee
+ * `credit_snapshots` (limit, used, available, hold) with open receivables (`aging`, both current and overdue).
+ */
+export function creditPositions(
+	snapshots: readonly CreditSnapshot[],
+	aging: readonly (AgingDetail & Partial<AgingEstimate>)[],
+	on: PlainDate
+) {
+	const openInvoices = aging.flatMap((row) => {
+		if (row.bucket === 'unapplied') return [];
+		const balance = row.estimated_balance ?? row.balance;
+		if (!BigDecimal.isPositive(BigDecimal.fromStringUnsafe(balance))) return [];
+		return [
+			{
+				...row,
+				balance,
+				customer: `${row.ledger}:${row.party}:${row.currency}`,
+				days_overdue: daysOverdue(row.due_on, on)
+			}
+		];
+	});
+	const byCustomer = Map.groupBy(openInvoices, (row) => row.customer);
+	const credit = snapshots.map((snapshot) => {
+		const keys = [snapshot.party?.id, snapshot.party?.external_code].flatMap((id) =>
+			id ? [`${snapshot.source}:${id}:${snapshot.currency}`] : []
+		);
+		const over =
+			snapshot.credit_limit !== null && snapshot.credit_used !== null
+				? BigDecimal.subtract(
+						BigDecimal.fromStringUnsafe(snapshot.credit_used),
+						BigDecimal.fromStringUnsafe(snapshot.credit_limit)
+					)
+				: null;
+		const available =
+			snapshot.credit_limit !== null && snapshot.credit_used !== null
+				? BigDecimal.subtract(
+						BigDecimal.fromStringUnsafe(snapshot.credit_limit),
+						BigDecimal.fromStringUnsafe(snapshot.credit_used)
+					)
+				: null;
+		return {
+			keys,
+			party_id: snapshot.party?.id ?? null,
+			party_name: snapshot.party?.name ?? '',
+			currency: snapshot.currency,
+			held: snapshot.credit_hold,
+			credit_limit: snapshot.credit_limit,
+			credit_used: snapshot.credit_used,
+			credit_available: available
+				? fixedDecimal(available, currencyDigits(snapshot.currency))
+				: null,
+			over_limit: over && BigDecimal.isPositive(over) ? BigDecimal.format(over) : null
+		};
+	});
+	const named = new Set(credit.flatMap((row) => row.keys));
+	const uncovered = [...byCustomer].flatMap(([key, [first]]) =>
+		named.has(key) || !first
+			? []
+			: [
+					{
+						keys: [key],
+						party_id: null,
+						party_name: first.party_name,
+						currency: first.currency,
+						held: false,
+						credit_limit: null,
+						credit_used: null,
+						credit_available: null,
+						over_limit: null
+					}
+				]
+	);
+	const customers = [...credit, ...uncovered]
+		.map((row) => {
+			const open = row.keys.flatMap((key) => byCustomer.get(key) ?? []);
+			const overdueRows = open.filter((invoice) => invoice.days_overdue > 0);
+			const totalOwed = open.length
+				? BigDecimal.sumAll(open.map((invoice) => BigDecimal.fromStringUnsafe(invoice.balance)))
+				: null;
+			const overdueSum = overdueRows.length
+				? BigDecimal.sumAll(
+						overdueRows.map((invoice) => BigDecimal.fromStringUnsafe(invoice.balance))
+					)
+				: null;
+			const reasons = [
+				...(row.held ? (['held'] as const) : []),
+				...(row.over_limit !== null ? (['over_limit'] as const) : []),
+				...(overdueSum !== null ? (['overdue'] as const) : [])
+			];
+			return {
+				...row,
+				owed: totalOwed ? fixedDecimal(totalOwed, currencyDigits(row.currency)) : null,
+				overdue: overdueSum ? fixedDecimal(overdueSum, currencyDigits(row.currency)) : null,
+				oldest_overdue: overdueRows.length
+					? Math.max(...overdueRows.map((invoice) => invoice.days_overdue))
+					: null,
+				reasons,
+				is_exception: reasons.length > 0
+			};
+		})
+		.filter(
+			(row) =>
+				row.is_exception ||
+				(row.owed !== null && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.owed))) ||
+				(row.credit_used !== null &&
+					BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.credit_used)))
+		)
+		.toSorted((a, b) => {
+			const aAmt = BigDecimal.fromStringUnsafe(a.owed ?? a.credit_used ?? '0');
+			const bAmt = BigDecimal.fromStringUnsafe(b.owed ?? b.credit_used ?? '0');
+			return (
+				Number(b.held) - Number(a.held) ||
+				(b.oldest_overdue ?? 0) - (a.oldest_overdue ?? 0) ||
+				BigDecimal.Order(bAmt, aAmt) ||
+				a.party_name.localeCompare(b.party_name)
+			);
+		});
+	return { customers, invoices: openInvoices };
+}
+/** Each currency's credit summary: customers owing, total receivable owed, overdue, and over-limit amounts. */
+export const creditPositionTotals = (
+	customers: readonly Pick<
+		ReturnType<typeof creditPositions>['customers'][number],
+		'currency' | 'owed' | 'credit_used' | 'overdue' | 'over_limit'
+	>[]
+) =>
+	[...Map.groupBy(customers, (row) => row.currency)].map(([currency, group]) => ({
+		currency,
+		customers: group.length,
+		figures: (['owed', 'overdue', 'over_limit'] as const).map((field) => ({
+			field,
+			value: fixedDecimal(
+				BigDecimal.sumAll(
+					group.flatMap((row) => {
+						const raw = field === 'owed' ? (row.owed ?? row.credit_used) : row[field];
+						return raw ? [BigDecimal.fromStringUnsafe(raw)] : [];
+					})
+				),
+				currencyDigits(currency)
+			)
+		}))
+	}));
 /** Each currency's credit exceptions: how many customers, and what they owe past due and over their limits. */
 export const creditTotals = (
 	customers: readonly Pick<

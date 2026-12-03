@@ -1094,5 +1094,21 @@ export default messages({
 	'component.warehouses_empty': '暂无仓库',
 	'component.stock_empty': '暂无库存快照',
 	'reports.commission.empty': '本月暂无提成记录',
-	'dashboard.kingdee_not_configured': '未配置'
+	'dashboard.kingdee_not_configured': '未配置',
+	'models.orders.fields.lines': '订单明细',
+	'models.order_lines.fields.shipped_quantity': '已发/已收数量',
+	'models.order_lines.fields.line_closed': '金蝶行关闭',
+	'component.order_line_balance': '未结余额',
+	'stock.availability.remaining_quantity': '未结数量',
+	'stock.availability.orders_title': '未结订单',
+	'stock.availability.orders_empty': '该区域暂无未结订单。',
+	'reports.credit.title': '信用报表',
+	'reports.credit.owed': '当前欠款',
+	'reports.credit.current': '正常',
+	'reports.credit.scope_all':
+		'存在未结应收款或金蝶信用余额的客户，含信用额度、已用额度与逾期发票。',
+	'reports.credit.empty_all': '当前暂无欠款客户。',
+	'reports.credit.filter_all': '全部欠款客户',
+	'reports.credit.filter_exceptions': '仅异常客户',
+	'reports.credit.open_invoices': '未结发票'
 });

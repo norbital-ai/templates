@@ -1108,5 +1108,21 @@ export default messages({
 	'component.warehouses_empty': 'No warehouses yet',
 	'component.stock_empty': 'No stock snapshots yet',
 	'reports.commission.empty': 'No commission records in this month',
-	'dashboard.kingdee_not_configured': 'Not set up'
+	'dashboard.kingdee_not_configured': 'Not set up',
+	'models.orders.fields.lines': 'Order items',
+	'models.order_lines.fields.shipped_quantity': 'Shipped / received',
+	'models.order_lines.fields.line_closed': 'Closed in Kingdee',
+	'component.order_line_balance': 'Balance',
+	'stock.availability.remaining_quantity': 'Remaining',
+	'stock.availability.orders_title': 'Open orders',
+	'stock.availability.orders_empty': 'No open orders in this region.',
+	'reports.credit.title': 'Credit',
+	'reports.credit.owed': 'Total owed',
+	'reports.credit.current': 'Current',
+	'reports.credit.scope_all':
+		'Customers with open receivables or Kingdee credit balances, credit limits, and overdue invoices.',
+	'reports.credit.empty_all': 'No customers currently owe a balance.',
+	'reports.credit.filter_all': 'All owing',
+	'reports.credit.filter_exceptions': 'Exceptions only',
+	'reports.credit.open_invoices': 'Open invoices'
 });

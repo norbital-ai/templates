@@ -77,6 +77,8 @@ test.effect(
 				item,
 				unit: 'kg',
 				quantity: '1',
+				shipped_quantity: '0',
+				line_closed: false,
 				exclusive: '1',
 				inclusive: '1',
 				tax_rate: '0',

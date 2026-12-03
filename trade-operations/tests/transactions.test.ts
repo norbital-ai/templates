@@ -181,7 +181,38 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 			expect(summary.complete).toBe(false);
 			expect(summary.anyDelivered).toBe(true);
 			expect(summary.groups).toEqual([
-				{ unit: 'kg', delivered: decimalText('4'), agreed: decimalText('12') }
+				{
+					unit: 'kg',
+					delivered: decimalText('4'),
+					agreed: decimalText('12'),
+					remaining: decimalText('8')
+				}
+			]);
+			const kingdee = orderFulfillmentTotals(
+				[{ id: own.line, quantity: '12', unit: 'kg', shipped_quantity: '9', line_closed: false }],
+				delivered
+			);
+			expect(kingdee.complete).toBe(false);
+			expect(kingdee.groups).toEqual([
+				{
+					unit: 'kg',
+					delivered: decimalText('9'),
+					agreed: decimalText('12'),
+					remaining: decimalText('3')
+				}
+			]);
+			const closed = orderFulfillmentTotals(
+				[{ id: own.line, quantity: '12', unit: 'kg', shipped_quantity: '9', line_closed: true }],
+				delivered
+			);
+			expect(closed.complete).toBe(true);
+			expect(closed.groups).toEqual([
+				{
+					unit: 'kg',
+					delivered: decimalText('9'),
+					agreed: decimalText('12'),
+					remaining: decimalText('0')
+				}
 			]);
 		})
 	);

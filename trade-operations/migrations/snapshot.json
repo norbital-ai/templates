@@ -894,6 +894,10 @@
 					"kind": "date",
 					"optional": true
 				},
+				"line_closed": {
+					"kind": "bool",
+					"optional": true
+				},
 				"line_key": {
 					"hidden": true,
 					"kind": "text",
@@ -939,6 +943,11 @@
 				"quantity": {
 					"kind": "decimal",
 					"min": 0,
+					"scale": 3
+				},
+				"shipped_quantity": {
+					"kind": "decimal",
+					"optional": true,
 					"scale": 3
 				},
 				"source_entry_id": {
@@ -2593,6 +2602,23 @@
 									"out",
 									"in"
 								]
+							},
+							"orders": {
+								"fields": {
+									"order_id": {
+										"kind": "text",
+										"optional": true
+									},
+									"quantity": {
+										"kind": "text"
+									},
+									"reference": {
+										"kind": "text"
+									}
+								},
+								"kind": "object",
+								"many": true,
+								"optional": true
 							},
 							"product_code": {
 								"kind": "text"

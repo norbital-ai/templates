@@ -75,7 +75,7 @@
 				value: code,
 				label:
 					groupLabel && groupLabel !== code
-						? `${groupLabel} (${code})`
+						? groupLabel
 						: list
 							? `${code} · ${list.join(', ')}`
 							: code
