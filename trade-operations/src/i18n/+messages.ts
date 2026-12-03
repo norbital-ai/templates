@@ -238,6 +238,7 @@ export default messages({
 	'component.kingdee_off': 'Kingdee sync off',
 	'component.kingdee_connected': 'Kingdee connected',
 	'component.kingdee_connection_error': 'Kingdee connection needs attention',
+	'component.kingdee_review_needed': 'Kingdee sync needs review',
 	'component.pdf_preview_failed': 'The PDF preview could not load. Download the PDF to open it.',
 	'component.pdf_previous': 'Previous page',
 	'component.pdf_next': 'Next page',

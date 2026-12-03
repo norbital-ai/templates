@@ -138,6 +138,7 @@ export default messages({
 	'component.kingdee_off': '金蝶同步已关闭',
 	'component.kingdee_connected': '金蝶已连接',
 	'component.kingdee_connection_error': '金蝶连接需要处理',
+	'component.kingdee_review_needed': '金蝶同步需要核对',
 	'component.pdf_preview_failed': '无法加载预览，请下载 PDF 后打开。',
 	'component.pdf_previous': '上一页',
 	'component.pdf_next': '下一页',

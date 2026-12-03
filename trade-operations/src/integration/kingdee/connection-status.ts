@@ -45,6 +45,7 @@ export type WorkspaceKingdeeState = 'not_configured' | 'off' | 'connected' | 'co
 export type WorkspaceKingdeeSummary = {
 	readonly state: WorkspaceKingdeeState;
 	readonly attention: boolean;
+	readonly failing: boolean;
 	readonly detail: string | null;
 	readonly directCreditWrite: boolean;
 };
@@ -65,14 +66,19 @@ export function kingdeeStatusDetail(instance: Pick<KingdeeInstance, 'status'>): 
 	return null;
 }
 
-export function kingdeeHasAttention(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
+export function kingdeeHasFailing(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
 	if (!instance.active) return false;
-	if (Schema.is(AttentionHealth)(instance.status)) return true;
 	return (
 		Schema.is(Failing)(instance.status) &&
 		Predicate.isObject(instance.status.failing) &&
 		Object.keys(instance.status.failing).length > 0
 	);
+}
+
+export function kingdeeHasAttention(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
+	if (!instance.active) return false;
+	if (Schema.is(AttentionHealth)(instance.status)) return true;
+	return kingdeeHasFailing(instance);
 }
 
 export function kingdeeDirectCreditWrite(
@@ -90,13 +96,21 @@ export function workspaceKingdeeSummary(
 	instances: readonly KingdeeInstance[]
 ): WorkspaceKingdeeSummary {
 	if (instances.length === 0)
-		return { state: 'not_configured', attention: false, detail: null, directCreditWrite: false };
+		return {
+			state: 'not_configured',
+			attention: false,
+			failing: false,
+			detail: null,
+			directCreditWrite: false
+		};
 	const connected = instances.filter((one) => kingdeeConnectionStatus(one) === 'connected');
 	if (connected.length > 0) {
-		const attentionOne = connected.find((one) => kingdeeHasAttention(one));
+		const failingOne = connected.find((one) => kingdeeHasFailing(one));
+		const attentionOne = failingOne ?? connected.find((one) => kingdeeHasAttention(one));
 		return {
 			state: 'connected',
 			attention: Boolean(attentionOne),
+			failing: Boolean(failingOne),
 			detail: attentionOne ? kingdeeStatusDetail(attentionOne) : null,
 			directCreditWrite: connected.some((one) => kingdeeDirectCreditWrite(one))
 		};
@@ -106,12 +120,14 @@ export function workspaceKingdeeSummary(
 		return {
 			state: 'connection_error',
 			attention: true,
+			failing: true,
 			detail: kingdeeStatusDetail(errored),
 			directCreditWrite: false
 		};
 	return {
 		state: 'off',
 		attention: false,
+		failing: false,
 		detail: null,
 		directCreditWrite: instances.some((one) => kingdeeDirectCreditWrite(one))
 	};

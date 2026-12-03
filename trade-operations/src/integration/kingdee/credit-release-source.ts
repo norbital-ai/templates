@@ -1096,7 +1096,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			}
 		});
 		for (const tx of transactions.rows) {
-			const match = /^delivery:(\d+)$/.exec(tx.erp_id);
+			const match = /^delivery:(\d+)(?::|$)/.exec(tx.erp_id);
 			if (match?.[1]) deliveryByFid.set(match[1], { id: tx.id, order: tx.order });
 		}
 	}

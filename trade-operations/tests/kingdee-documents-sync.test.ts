@@ -357,3 +357,226 @@ it.live('holds a mixed invoice and its prior evidence while an unrelated order a
 		expect(yield* read(other.order)).toEqual(healthy);
 	})
 );
+
+it.live(
+	'attributes multi-order consolidated deliveries, invoices, and settlements per order without raising documentReview',
+	() =>
+		Effect.gen(function* () {
+			const { t, as, order: orderA, fid: fidA, source } = yield* ownedSale();
+			const other = yield* kingdeeSale(t, source);
+			const orderB = other.order;
+			yield* t.deliver();
+			const fidB = [...source.submissions.values()].at(-1)?.remote;
+			if (!fidB || fidB === fidA) throw new Error('Second native sale required');
+			replaceHeader(source, 'SEOrder', fidB, { checker: '701', checked_on: '2026-10-26' });
+			yield* t.pull('orders');
+
+			// Consolidated delivery 41386: line 1 -> orderA (qty 2), line 2 -> orderB (qty 3), line 3 -> external unowned SO 99999
+			(source.tables.ICStockBill ??= []).push({
+				__key: padded('41386'),
+				fid: '41386',
+				reference: 'DO-41386',
+				type: '21',
+				date: '2026-10-26',
+				checked_on: '2026-10-26',
+				cancelled: false,
+				rob: 1
+			});
+			(source.tables.ICStockBillEntry ??= []).push(
+				{
+					__key: `${padded('41386')}:${padded('1')}`,
+					fid: '41386',
+					entry_id: '1',
+					source_type: '81',
+					source_fid: fidA,
+					source_entry: '1',
+					item_id: '301',
+					unit: 'kg',
+					quantity: '2',
+					lot: 'LOT-A'
+				},
+				{
+					__key: `${padded('41386')}:${padded('2')}`,
+					fid: '41386',
+					entry_id: '2',
+					source_type: '81',
+					source_fid: fidB,
+					source_entry: '1',
+					item_id: '301',
+					unit: 'kg',
+					quantity: '3',
+					lot: 'LOT-B'
+				},
+				{
+					__key: `${padded('41386')}:${padded('3')}`,
+					fid: '41386',
+					entry_id: '3',
+					source_type: '81',
+					source_fid: '99999',
+					source_entry: '1',
+					item_id: '301',
+					unit: 'kg',
+					quantity: '4',
+					lot: 'LOT-EXT'
+				}
+			);
+
+			// Consolidated invoice 32525: line 1 -> DO 41386 entry 1 (orderA, gross 20.00), line 2 -> DO 41386 entry 2 (orderB, gross 30.00), line 3 -> external DO 88888 (gross 50.00)
+			(source.tables.ICSale ??= []).push({
+				__key: padded('32525'),
+				fid: '32525',
+				reference: 'INV-32525',
+				type: '80',
+				date: '2026-10-27',
+				checked_on: '2026-10-27',
+				cancelled: false,
+				rob: 1,
+				currency: 'CNY',
+				due_on: '2026-11-26'
+			});
+			(source.tables.ICSaleEntry ??= []).push(
+				{
+					__key: padded('3252501'),
+					fid: '32525',
+					detail_id: '3252501',
+					entry_id: '1',
+					source_type: '21',
+					source_fid: '41386',
+					source_entry: '1',
+					item_id: '301',
+					unit: 'kg',
+					quantity: '2',
+					net_amount: '17.70',
+					gross_amount: '20.00'
+				},
+				{
+					__key: padded('3252502'),
+					fid: '32525',
+					detail_id: '3252502',
+					entry_id: '2',
+					source_type: '21',
+					source_fid: '41386',
+					source_entry: '2',
+					item_id: '301',
+					unit: 'kg',
+					quantity: '3',
+					net_amount: '26.55',
+					gross_amount: '30.00'
+				},
+				{
+					__key: padded('3252503'),
+					fid: '32525',
+					detail_id: '3252503',
+					entry_id: '3',
+					source_type: '21',
+					source_fid: '88888',
+					source_entry: '1',
+					item_id: '301',
+					unit: 'kg',
+					quantity: '5',
+					net_amount: '44.25',
+					gross_amount: '50.00'
+				}
+			);
+
+			// One settlement of CNY 100.00 across all 3 lines of consolidated invoice 32525 -> 20.00 to orderA, 30.00 to orderB (50.00 belongs to external DO 88888)
+			source.tables.t_rp_CheckEntry = [
+				{
+					__key: padded('1'),
+					fid: '32525',
+					detail_id: '1',
+					check_id: '50001',
+					type: '3',
+					source_type: '5',
+					invoice_id: '32525',
+					invoice_entry: '1',
+					receipt_id: '51001',
+					header_id: '50001',
+					header_direction: '1',
+					header_type: '3',
+					contact_id: '52001',
+					settled_on: '2026-10-28',
+					amount: '100.00',
+					contact_direction: '1',
+					contact_type: '3',
+					contact_invoice: '32525',
+					receipt_reference: 'RC-51001',
+					receipt_direction: '1',
+					receipt_currency: 'RMB'
+				},
+				{
+					__key: padded('2'),
+					fid: '32525',
+					detail_id: '2',
+					check_id: '50001',
+					type: '3',
+					source_type: '5',
+					invoice_id: '32525',
+					invoice_entry: '2',
+					receipt_id: '51001',
+					header_id: '50001',
+					header_direction: '1',
+					header_type: '3',
+					contact_id: '52001',
+					settled_on: '2026-10-28',
+					amount: '100.00',
+					contact_direction: '1',
+					contact_type: '3',
+					contact_invoice: '32525',
+					receipt_reference: 'RC-51001',
+					receipt_direction: '1',
+					receipt_currency: 'RMB'
+				},
+				{
+					__key: padded('3'),
+					fid: '32525',
+					detail_id: '3',
+					check_id: '50001',
+					type: '3',
+					source_type: '5',
+					invoice_id: '32525',
+					invoice_entry: '3',
+					receipt_id: '51001',
+					header_id: '50001',
+					header_direction: '1',
+					header_type: '3',
+					contact_id: '52001',
+					settled_on: '2026-10-28',
+					amount: '100.00',
+					contact_direction: '1',
+					contact_type: '3',
+					contact_invoice: '32525',
+					receipt_reference: 'RC-51001',
+					receipt_direction: '1',
+					receipt_currency: 'RMB'
+				}
+			];
+
+			yield* t.pull('transactions');
+			yield* t.pull('source_sales_lines');
+			yield* t.pull('source_payments');
+
+			const health = (yield* as.query({
+				sys_integration: { where: { id: { eq: instance } }, limit: 1 }
+			})).sys_integration.rows[0]?.status;
+			expect(health).not.toMatchObject({ health: { state: 'attention' } });
+
+			const txA = (yield* as.query({ transactions: { where: { order: { eq: orderA } } } }))
+				.transactions.rows;
+			const txB = (yield* as.query({ transactions: { where: { order: { eq: orderB } } } }))
+				.transactions.rows;
+			expect(txA.map((r) => r.kind).sort()).toEqual(['delivery', 'invoice']);
+			expect(txB.map((r) => r.kind).sort()).toEqual(['delivery', 'invoice']);
+			expect(sameDecimal(txA.find((r) => r.kind === 'invoice')?.total, '20.00')).toBe(true);
+			expect(sameDecimal(txB.find((r) => r.kind === 'invoice')?.total, '30.00')).toBe(true);
+
+			const payA = (yield* as.query({ source_payments: { where: { order: { eq: orderA } } } }))
+				.source_payments.rows;
+			const payB = (yield* as.query({ source_payments: { where: { order: { eq: orderB } } } }))
+				.source_payments.rows;
+			expect(payA).toHaveLength(1);
+			expect(payB).toHaveLength(1);
+			expect(sameDecimal(payA[0]?.amount, '20.00')).toBe(true);
+			expect(sameDecimal(payB[0]?.amount, '30.00')).toBe(true);
+		})
+);

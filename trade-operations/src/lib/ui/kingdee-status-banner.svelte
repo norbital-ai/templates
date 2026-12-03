@@ -31,10 +31,13 @@
 		summary !== null && (summary.state !== 'connected' || summary.attention)
 	);
 	const danger = $derived(
-		summary !== null && (summary.state === 'connection_error' || summary.attention)
+		summary !== null && (summary.state === 'connection_error' || summary.failing)
+	);
+	const review = $derived(
+		summary !== null && summary.state === 'connected' && summary.attention && !summary.failing
 	);
 	const icon = $derived(
-		danger
+		danger || review
 			? 'lucide:triangle-alert'
 			: summary?.state === 'not_configured'
 				? 'lucide:plug-zap'
@@ -47,7 +50,9 @@
 				? ctx.t('component.kingdee_not_configured')
 				: summary.state === 'off'
 					? ctx.t('component.kingdee_off')
-					: ctx.t('component.kingdee_connection_error')
+					: review
+						? ctx.t('component.kingdee_review_needed')
+						: ctx.t('component.kingdee_connection_error')
 	);
 	const detail = $derived(
 		!summary
@@ -67,14 +72,26 @@
 {#if visible}
 	<Surface tone="subtle" padding="sm" radius="control" role={danger ? 'alert' : 'status'}>
 		<Inline align="start" gap="sm">
-			<span class={danger ? 'mt-0.5 text-destructive' : 'mt-0.5 text-muted-foreground'}>
+			<span
+				class={danger
+					? 'mt-0.5 shrink-0 text-destructive'
+					: review
+						? 'mt-0.5 shrink-0 text-tone-warning-text'
+						: 'mt-0.5 shrink-0 text-muted-foreground'}
+			>
 				<Icon name={icon} class="size-4" />
 			</span>
-			<Stack gap="none">
-				<span class={danger ? 'text-sm font-medium text-destructive' : 'text-sm font-medium'}>
+			<Stack gap="none" size="fill">
+				<span
+					class={danger
+						? 'text-sm font-medium break-words text-destructive'
+						: review
+							? 'text-sm font-medium break-words text-tone-warning-text'
+							: 'text-sm font-medium break-words'}
+				>
 					{title}
 				</span>
-				<span class="text-xs text-muted-foreground">{detail}</span>
+				<span class="text-xs break-words text-muted-foreground">{detail}</span>
 			</Stack>
 		</Inline>
 	</Surface>

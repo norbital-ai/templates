@@ -60,6 +60,10 @@ type SalesDocument = {
 	readonly owner: OwnedSales;
 	readonly lines: readonly SalesLine[];
 	readonly total: BigDecimal.BigDecimal | null;
+	/** True when the physical Kingdee document spans multiple orders (its lines are attributed per order). */
+	readonly split?: boolean;
+	/** Full invoice gross across all lines of a split document, used to allocate header settlements proportionally. */
+	readonly documentGrossTotal?: BigDecimal.BigDecimal | null;
 };
 type DocumentIssue = { readonly document: string; readonly column: string };
 type DocumentReview = {
@@ -664,14 +668,26 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 	);
 	const entries = yield* selectByIds(ctx, lineProjection, issuedFids, '', costAccount);
 	const documents = yield* checked(() => {
-		const resolved = new Map<string, SalesDocument>();
-		const byFid = new Map(deliveries.map((delivery) => [delivery.fid, delivery]));
+		const resolvedByFid = new Map<string, SalesDocument[]>();
+		const allDocuments: SalesDocument[] = [];
+		const byFid = new Map<string, SalesDocument[]>();
+		for (const delivery of deliveries) {
+			const list = byFid.get(delivery.fid) ?? [];
+			list.push(delivery);
+			byFid.set(delivery.fid, list);
+		}
 		const rowsByFid = Map.groupBy(entries, (entry) => exactId(entry, 'fid'));
-		const pins = new Map(
-			retained.filter((pin) => pin.kind === kind).map((pin) => [pin.fid, pin.order])
-		);
+		const pins = new Map<string, Set<Id<'orders'>>>();
+		for (const pin of retained) {
+			if (pin.kind !== kind) continue;
+			const set = pins.get(pin.fid) ?? new Set<Id<'orders'>>();
+			set.add(pin.order);
+			pins.set(pin.fid, set);
+		}
 		const byOrderFid = new Map<string, OwnedSales[]>();
+		const touchedOrders = new Set<Id<'orders'>>();
 		for (const order of orders) {
+			touchedOrders.add(order.order);
 			const list = byOrderFid.get(order.fid) ?? [];
 			list.push(order);
 			byOrderFid.set(order.fid, list);
@@ -685,7 +701,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 		};
 		for (const fid of pending) {
 			const pinned = pins.get(fid);
-			if (pinned) issue(fid, 'FCheckDate', new Set([pinned]));
+			if (pinned?.size) issue(fid, 'FCheckDate', pinned);
 		}
 		const issued = headers.filter((header) => !pending.has(exactId(header, 'fid')));
 		// Delivery reversals can refer to an original delivery regardless of their physical ID order.
@@ -695,7 +711,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 			const rows = rowsByFid.get(fid) ?? [];
 			const pinned = pins.get(fid);
 			const affected = new Set<Id<'orders'>>();
-			if (pinned) affected.add(pinned);
+			if (pinned) for (const o of pinned) affected.add(o);
 			if (review) {
 				for (const entry of rows) {
 					const sourceType = String(entry['source_type']);
@@ -703,8 +719,9 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 					if (kind === 'delivery' && sourceType === String(bill.type))
 						for (const order of byOrderFid.get(sourceFid) ?? []) affected.add(order.order);
 					if (sourceType === movement) {
-						const parent = kind === 'delivery' ? resolved.get(sourceFid) : byFid.get(sourceFid);
-						if (parent) affected.add(parent.owner.order);
+						const parents =
+							kind === 'delivery' ? resolvedByFid.get(sourceFid) : byFid.get(sourceFid);
+						for (const parent of parents ?? []) affected.add(parent.owner.order);
 						if (kind === 'delivery')
 							for (const order of related.get(sourceFid) ?? []) affected.add(order);
 					}
@@ -729,57 +746,82 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						'This source document type has no verified transaction mapping'
 					);
 				if (!rows.length) return invalid('FInterID', 'Owned source document has no lines');
-				let owner: OwnedSales | undefined;
-				const lines = rows.map((entry): SalesLine => {
-					const type = exactId(entry, 'source_type');
-					const linkedReturn = kind === 'delivery' && red && type === movement;
-					if (type !== String(sourceType) && !linkedReturn)
+				const signed = (value: BigDecimal.BigDecimal) =>
+					red ? BigDecimal.negate(BigDecimal.abs(value)) : value;
+				const groups = new Map<Id<'orders'>, { owner: OwnedSales; lines: SalesLine[] }>();
+				let hasForeign = false;
+				const allGross: BigDecimal.BigDecimal[] = [];
+				for (const entry of rows) {
+					const lineType = exactId(entry, 'source_type');
+					const linkedReturn = kind === 'delivery' && red && lineType === movement;
+					if (lineType !== String(sourceType) && !linkedReturn)
 						return invalid(
 							'FSourceTranType',
 							'Owned document contains a line without verified order lineage'
 						);
 					const sourceFid = exactId(entry, 'source_fid');
-					const sourceEntry = exactId(entry, 'source_entry');
-					const parent = linkedReturn
-						? resolved.get(sourceFid)
-						: kind === 'invoice'
-							? byFid.get(sourceFid)
-							: undefined;
-					const direct = kind === 'delivery' && !linkedReturn;
-					const candidates = direct
-						? (byOrderFid.get(sourceFid) ?? []).filter(
-								(candidate) =>
-									(!pinned || candidate.order === pinned) &&
-									candidate.lines.some(
-										(line) =>
-											line.entryId === sourceEntry && line.itemId === exactId(entry, 'item_id')
-									)
-							)
-						: parent
-							? [parent.owner]
-							: [];
-					if (candidates.length !== 1)
+					if (sourceFid === '0')
 						return invalid(
 							'FSourceInterId',
 							'This source document has no unique owned order; retain the existing evidence and reconcile it explicitly'
 						);
-					const order = candidates[0];
-					if (pinned && order?.order !== pinned)
-						return invalid(
-							'FSourceInterId',
-							'A retained physical document cannot move to another order'
+					const sourceEntry = exactId(entry, 'source_entry');
+					const direct = kind === 'delivery' && !linkedReturn;
+					let order: OwnedSales | undefined;
+					let source: SalesLine | undefined;
+					if (direct) {
+						const orderPool = byOrderFid.get(sourceFid);
+						if (!orderPool || orderPool.length === 0) {
+							// Valid Kingdee order line belonging to an external or out-of-batch order on a consolidated delivery.
+							hasForeign = true;
+							continue;
+						}
+						const itemId = exactId(entry, 'item_id');
+						const matchingOrders = orderPool.filter((candidate) =>
+							candidate.lines.some((line) => line.entryId === sourceEntry && line.itemId === itemId)
 						);
-					const sourceLines = direct ? order?.lines : parent?.lines;
-					const matches = sourceLines?.filter((line) => line.entryId === sourceEntry) ?? [];
-					const source = matches[0];
-					if (!order || matches.length !== 1 || !source)
+						const pinnedMatches =
+							pinned && matchingOrders.length > 1
+								? matchingOrders.filter((candidate) => pinned.has(candidate.order))
+								: matchingOrders;
+						if (pinnedMatches.length !== 1)
+							return invalid(
+								'FSourceInterId',
+								'This source document has no unique owned order; retain the existing evidence and reconcile it explicitly'
+							);
+						order = pinnedMatches[0];
+						const matches = order?.lines.filter((line) => line.entryId === sourceEntry) ?? [];
+						source = matches.length === 1 ? matches[0] : undefined;
+					} else {
+						const parentPool = (linkedReturn ? resolvedByFid : byFid).get(sourceFid);
+						if (!parentPool || parentPool.length === 0) {
+							// Valid Kingdee delivery line belonging to an external or out-of-batch order on a consolidated invoice/return.
+							hasForeign = true;
+							if (kind === 'invoice') allGross.push(signed(columns(entry).decimal('gross_amount')));
+							continue;
+						}
+						const parentMatches = parentPool.flatMap((parent) =>
+							parent.lines
+								.filter((line) => line.entryId === sourceEntry)
+								.map((line) => ({ parent, line }))
+						);
+						if (parentMatches.length === 0) {
+							// Parent delivery itself is a consolidated delivery whose other lines belong to an external/out-of-batch order.
+							if (parentPool.some((parent) => parent.split)) {
+								hasForeign = true;
+								if (kind === 'invoice')
+									allGross.push(signed(columns(entry).decimal('gross_amount')));
+								continue;
+							}
+							return invalid('FSourceEntryID', 'Document line has no unique owned source line');
+						}
+						if (parentMatches.length !== 1)
+							return invalid('FSourceEntryID', 'Document line has no unique owned source line');
+						order = parentMatches[0]?.parent.owner;
+						source = parentMatches[0]?.line;
+					}
+					if (!order || !source)
 						return invalid('FSourceEntryID', 'Document line has no unique owned source line');
-					if (owner && owner.order !== order.order)
-						return invalid(
-							'FSourceInterId',
-							'A multi-order source document cannot be attributed to one order'
-						);
-					owner = order;
 					const r = columns(entry);
 					const quantity = r.decimal('quantity');
 					if (
@@ -810,9 +852,9 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 							'A blue invoice line has a negative amount requiring an explicit reversal mapping'
 						);
 					const costAmount = r.decimal('cost_amount', null);
-					const signed = (value: BigDecimal.BigDecimal) =>
-						red ? BigDecimal.negate(BigDecimal.abs(value)) : value;
-					return {
+					const grossAmount = kind === 'invoice' ? signed(r.decimal('gross_amount')) : null;
+					if (grossAmount !== null) allGross.push(grossAmount);
+					const line: SalesLine = {
 						entryId: exactId(entry, 'entry_id'),
 						detailId:
 							kind === 'invoice'
@@ -823,47 +865,88 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						quantity: signed(quantity),
 						lotNumber: kind === 'delivery' ? nullableText(entry, 'lot') : source.lotNumber,
 						netAmount: kind === 'invoice' ? signed(r.decimal('net_amount')) : null,
-						grossAmount: kind === 'invoice' ? signed(r.decimal('gross_amount')) : null,
+						grossAmount,
 						...(costAccount ? { costAmount: costAmount === null ? null : signed(costAmount) } : {}),
 						localLine: source.localLine,
 						upstream: { fid: sourceFid, entryId: sourceEntry }
 					};
-				});
-				if (!owner) return invalid('FInterID', 'Document has no owned order');
-				const docCurrency = kind === 'invoice' ? isoCurrency(header) : owner.currency;
-				if (docCurrency !== owner.currency)
-					return invalid('FCurrencyID', 'Invoice currency differs from its order');
+					const bucket = groups.get(order.order);
+					if (bucket) bucket.lines.push(line);
+					else groups.set(order.order, { owner: order, lines: [line] });
+				}
+				if (groups.size === 0) {
+					if (pinned?.size)
+						return invalid(
+							'FSourceInterId',
+							'A retained physical document cannot move to another order'
+						);
+					continue;
+				}
+				const isSplit = groups.size > 1 || hasForeign;
+				if (pinned?.size) {
+					for (const pinnedOrder of pinned) {
+						if (touchedOrders.has(pinnedOrder) && !groups.has(pinnedOrder))
+							return invalid(
+								'FSourceInterId',
+								'A retained physical document cannot move to another order'
+							);
+						if (!isSplit && !groups.has(pinnedOrder))
+							return invalid(
+								'FSourceInterId',
+								'A retained physical document cannot move to another order'
+							);
+					}
+				}
 				const issuedOn = sourceDate(header, 'date');
 				const checkedOn = sourceDate(header, 'checked_on');
 				if (!issuedOn || (!includeDrafts && !checkedOn))
 					return invalid('FCheckDate', 'Owned document is not an issued, dated transaction');
-				resolved.set(fid, {
-					fid,
-					reference: text(header, 'reference'),
-					issuedOn,
-					dueOn: kind === 'invoice' ? sourceDate(header, 'due_on') : null,
-					terms:
-						kind === 'invoice' && bill.invoiceTerms && nullableText(header, 'settlement_code')
-							? {
-									code: text(header, 'settlement_code'),
-									name: nullableText(header, 'settlement_name')
-								}
-							: null,
-					currency: docCurrency,
-					status: flag(header, 'cancelled') ? 'void' : checkedOn ? 'issued' : 'draft',
-					owner,
-					lines,
-					total:
-						kind === 'invoice'
-							? BigDecimal.sumAll(lines.flatMap((line) => line.grossAmount ?? []))
-							: null
-				});
+				const invoiceCurrency = kind === 'invoice' ? isoCurrency(header) : null;
+				const reference = text(header, 'reference');
+				const dueOn = kind === 'invoice' ? sourceDate(header, 'due_on') : null;
+				const terms =
+					kind === 'invoice' && bill.invoiceTerms && nullableText(header, 'settlement_code')
+						? {
+								code: text(header, 'settlement_code'),
+								name: nullableText(header, 'settlement_name')
+							}
+						: null;
+				const status: SalesDocument['status'] = flag(header, 'cancelled')
+					? 'void'
+					: checkedOn
+						? 'issued'
+						: 'draft';
+				const documentGrossTotal = kind === 'invoice' ? BigDecimal.sumAll(allGross) : null;
+				const built: SalesDocument[] = [];
+				for (const { owner, lines } of groups.values()) {
+					const docCurrency = invoiceCurrency ?? owner.currency;
+					if (docCurrency !== owner.currency)
+						return invalid('FCurrencyID', 'Invoice currency differs from its order');
+					built.push({
+						fid,
+						reference,
+						issuedOn,
+						dueOn,
+						terms,
+						currency: docCurrency,
+						status,
+						owner,
+						lines,
+						total:
+							kind === 'invoice'
+								? BigDecimal.sumAll(lines.flatMap((line) => line.grossAmount ?? []))
+								: null,
+						...(isSplit ? { split: true, documentGrossTotal } : {})
+					});
+				}
+				resolvedByFid.set(fid, built);
+				allDocuments.push(...built);
 			} catch (cause) {
 				if (!(cause instanceof SourceRowInvalid) || !issue(fid, cause.column, affected))
 					throw cause;
 			}
 		}
-		return [...resolved.values()];
+		return allDocuments;
 	});
 	return { documents, pendingIds };
 });
@@ -1291,9 +1374,22 @@ export const orderWindow = Effect.fnUntraced(function* (
 		}
 	};
 });
-export const erpId = (existing: readonly string[], kind: string, fid: string) =>
-	existing.find((id) => id === `${kind}:${fid}` || id.startsWith(`${kind}:${fid}:`)) ??
-	`${kind}:${fid}`;
+export const erpId = (
+	existing: readonly string[],
+	kind: string,
+	fid: string,
+	order?: Id<'orders'>,
+	split = false
+) => {
+	if (split && order) return `${kind}:${fid}:${order}`;
+	return (
+		existing.find(
+			(id) =>
+				id === `${kind}:${fid}` ||
+				(order ? id === `${kind}:${fid}:${order}` : id.startsWith(`${kind}:${fid}:`))
+		) ?? `${kind}:${fid}`
+	);
+};
 export const readTransactions = Effect.fnUntraced(function* (
 	instance: Id<'sys_integration'>,
 	cursor: Json | null,
@@ -1381,7 +1477,11 @@ export const readTransactions = Effect.fnUntraced(function* (
 			status === 'draft' ||
 			(status === 'void' &&
 				(document.status !== 'void' ||
-					!existing.rows.some((row) => row.erp_id === erpId(known, bill.ids[kind], document.fid))))
+					!existing.rows.some(
+						(row) =>
+							row.erp_id ===
+							erpId(known, bill.ids[kind], document.fid, document.owner.order, document.split)
+					)))
 		) {
 			graph.held.add(document.owner.order);
 			graph.issues.push({
@@ -1453,7 +1553,13 @@ export const readTransactions = Effect.fnUntraced(function* (
 						: line.netAmount
 				});
 			}
-			const erp_id = erpId(known, bills[document.owner.direction].ids[kind], document.fid);
+			const erp_id = erpId(
+				known,
+				bills[document.owner.direction].ids[kind],
+				document.fid,
+				document.owner.order,
+				document.split
+			);
 			const verdict =
 				kind === 'delivery' && document.owner.direction === 'sales' && document.status !== 'void'
 					? creditVerdicts.get(document.fid)

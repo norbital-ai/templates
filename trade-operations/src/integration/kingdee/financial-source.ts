@@ -65,6 +65,8 @@ export type FinancialDocument = {
 	readonly status: 'issued' | 'void';
 	readonly owner: Owner;
 	readonly lines: readonly FinancialLine[];
+	readonly split?: boolean;
+	readonly documentGrossTotal?: BigDecimal.BigDecimal | null;
 };
 type SalesFact = Pick<
 	StoredRow<'source_sales_lines'>,
@@ -361,9 +363,9 @@ type PaymentFact = Pick<
 	| 'currency'
 	| 'amount'
 	| 'active'
-> & { readonly invoiceFid: string; readonly $id: string };
+> & { readonly invoiceFid: string; readonly split?: boolean; readonly $id: string };
 
-/** A native check-header amount is attributable only when the complete header identifies one invoice and one receipt. */
+/** A native check-header amount is attributable when the complete header identifies one invoice and one receipt; split multi-order invoices allocate proportionally by gross total. */
 export function mapPayments(
 	rows: readonly SqlRow[],
 	invoices: readonly FinancialDocument[],
@@ -374,6 +376,9 @@ export function mapPayments(
 	const { rp, type, source } = bill.settlement;
 	const observed = Instant(observedAt);
 	const base = currency(baseCurrency);
+	const scale =
+		new Intl.NumberFormat('en', { style: 'currency', currency: base }).resolvedOptions()
+			.maximumFractionDigits ?? 2;
 	const grouped = new Map<string, SqlRow[]>();
 	for (const row of rows) {
 		const key = id(row, 'check_id');
@@ -385,13 +390,14 @@ export function mapPayments(
 		if (!first) continue;
 		const invoiceId = id(first, 'invoice_id');
 		const receiptId = id(first, 'receipt_id');
-		const invoice = invoices.find((candidate) => candidate.fid === invoiceId);
-		if (!invoice)
+		const slices = invoices.filter((candidate) => candidate.fid === invoiceId);
+		const firstSlice = slices[0];
+		if (!firstSlice)
 			return invalid(
 				'FInvoiceID',
 				'A settlement header contains an invoice without one verified owned order'
 			);
-		if (invoice.status === 'void')
+		if (slices.some((s) => s.status === 'void'))
 			return invalid(
 				'FCancellation',
 				'A present receipt allocation against a void invoice requires a verified reversal policy'
@@ -402,22 +408,16 @@ export function mapPayments(
 		const receiptCurrency = currency(
 			text(first, 'receipt_currency') === 'RMB' ? 'CNY' : text(first, 'receipt_currency')
 		);
-		if (invoice.currency !== base || receiptCurrency !== base)
+		if (slices.some((s) => s.currency !== base) || receiptCurrency !== base)
 			return invalid(
 				'FCheckAmount',
 				'The verified settlement amount is in base currency; foreign allocation requires a verified original-currency binding'
 			);
-		if (
-			!BigDecimal.equals(
-				BigDecimal.round(amount, {
-					scale:
-						new Intl.NumberFormat('en', { style: 'currency', currency: base }).resolvedOptions()
-							.maximumFractionDigits ?? 2
-				}),
-				amount
-			)
-		)
+		if (!BigDecimal.equals(BigDecimal.round(amount, { scale }), amount))
 			return invalid('FCheckAmount', 'The settlement amount exceeds its currency precision');
+		const isSplit = slices.length > 1 || firstSlice.split === true;
+		const matchedSlices = new Map<Id<'orders'>, FinancialDocument>();
+		let hasForeignEntry = false;
 		const seen = new Set<string>();
 		for (const row of entries) {
 			const detail = id(row, 'detail_id');
@@ -443,8 +443,14 @@ export function mapPayments(
 				id(row, 'receipt_direction') !== String(rp)
 			)
 				return invalid('FContactID', 'Settlement, AR invoice and receipt identities do not agree');
-			if (!invoice.lines.some((line) => line.entryId === id(row, 'invoice_entry')))
-				return invalid('FEntryID', 'Settlement detail has no verified owned invoice line');
+			const invoiceEntry = id(row, 'invoice_entry');
+			const ownerSlice = slices.find((s) => s.lines.some((line) => line.entryId === invoiceEntry));
+			if (!ownerSlice) {
+				if (isSplit) hasForeignEntry = true;
+				else return invalid('FEntryID', 'Settlement detail has no verified owned invoice line');
+			} else {
+				matchedSlices.set(ownerSlice.owner.order, ownerSlice);
+			}
 			if (
 				!BigDecimal.equals(columns(row).decimal('amount'), amount) ||
 				columns(row).date('settled_on') !== settledOn ||
@@ -458,25 +464,96 @@ export function mapPayments(
 				'A negative settlement can be an unallocation; it is not a verified cash refund'
 			);
 		// The native AR settlement is the evidence; an unverified receipt status is not an approval or absence rule.
-		if (BigDecimal.isZero(amount)) continue;
-		const external = `${bill.ids.settlement}:${checkId}`;
-		result.push({
-			$id: external,
-			external_code: external,
-			order: invoice.owner.order,
-			invoiceFid: invoice.fid,
-			kind: bill.ids.settlement,
-			reference: `${reference}/${checkId}`,
-			settled_on: settledOn,
-			source_updated_at: observed,
-			currency: base,
-			amount: new Intl.NumberFormat('en', {
+		if (BigDecimal.isZero(amount) || matchedSlices.size === 0) continue;
+		const formatAmt = (val: BigDecimal.BigDecimal) =>
+			new Intl.NumberFormat('en', {
 				useGrouping: false,
-				minimumFractionDigits: amount.scale,
-				maximumFractionDigits: amount.scale
-			}).format(numeric(BigDecimal.format(amount))),
-			active: true
-		});
+				minimumFractionDigits: val.scale,
+				maximumFractionDigits: val.scale
+			}).format(numeric(BigDecimal.format(val)));
+		if (!isSplit) {
+			const external = `${bill.ids.settlement}:${checkId}`;
+			result.push({
+				$id: external,
+				external_code: external,
+				order: firstSlice.owner.order,
+				invoiceFid: firstSlice.fid,
+				kind: bill.ids.settlement,
+				reference: `${reference}/${checkId}`,
+				settled_on: settledOn,
+				source_updated_at: observed,
+				currency: base,
+				amount: formatAmt(amount),
+				active: true
+			});
+			continue;
+		}
+		const orderedSlices = [...matchedSlices.values()].sort((a, b) =>
+			a.owner.order < b.owner.order ? -1 : a.owner.order > b.owner.order ? 1 : 0
+		);
+		if (!hasForeignEntry && orderedSlices.length === 1) {
+			const sole = orderedSlices[0];
+			if (!sole) continue;
+			const external = `${bill.ids.settlement}:${checkId}:${sole.owner.order}`;
+			result.push({
+				$id: external,
+				external_code: external,
+				order: sole.owner.order,
+				invoiceFid: sole.fid,
+				split: true,
+				kind: bill.ids.settlement,
+				reference: `${reference}/${checkId}`,
+				settled_on: settledOn,
+				source_updated_at: observed,
+				currency: base,
+				amount: formatAmt(amount),
+				active: true
+			});
+			continue;
+		}
+		const sliceGross = orderedSlices.map((s) =>
+			BigDecimal.abs(BigDecimal.sumAll(s.lines.flatMap((line) => line.grossAmount ?? [])))
+		);
+		const ownedGrossSum = BigDecimal.sumAll(sliceGross);
+		const docGross =
+			hasForeignEntry && firstSlice.documentGrossTotal != null
+				? BigDecimal.abs(firstSlice.documentGrossTotal)
+				: ownedGrossSum;
+		if (BigDecimal.isZero(docGross)) continue;
+		let allocated = BigDecimal.make(0n, scale);
+		for (const [idx, slice] of orderedSlices.entries()) {
+			const gross = sliceGross[idx];
+			if (!gross || BigDecimal.isZero(gross)) continue;
+			const isFinalAllOwned = !hasForeignEntry && idx === orderedSlices.length - 1;
+			const share = isFinalAllOwned
+				? BigDecimal.subtract(amount, allocated)
+				: BigDecimal.scale(
+						BigDecimal.round(
+							BigDecimal.divideUnsafe(BigDecimal.multiply(amount, gross), docGross),
+							{
+								scale
+							}
+						),
+						scale
+					);
+			allocated = BigDecimal.sum(allocated, share);
+			if (BigDecimal.isZero(share)) continue;
+			const external = `${bill.ids.settlement}:${checkId}:${slice.owner.order}`;
+			result.push({
+				$id: external,
+				external_code: external,
+				order: slice.owner.order,
+				invoiceFid: slice.fid,
+				split: true,
+				kind: bill.ids.settlement,
+				reference: `${reference}/${checkId}`,
+				settled_on: settledOn,
+				source_updated_at: observed,
+				currency: base,
+				amount: formatAmt(share),
+				active: true
+			});
+		}
 	}
 	return result;
 }
@@ -521,7 +598,7 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 			owned.map((invoice) => invoice.fid)
 		);
 		const mapped = yield* checked(() => {
-			const byFid = new Map(owned.map((invoice) => [invoice.fid, invoice]));
+			const byFid = Map.groupBy(owned, (invoice) => invoice.fid);
 			return [...Map.groupBy(complete, (row) => id(row, 'check_id'))].flatMap(
 				([checkId, entries]) => {
 					try {
@@ -534,9 +611,13 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 						);
 					} catch (cause) {
 						if (!(cause instanceof SourceRowInvalid)) throw cause;
-						const owners = entries.flatMap(
-							(row) => byFid.get(String(row['invoice_id']))?.owner.order ?? []
-						);
+						const owners = [
+							...new Set(
+								entries.flatMap((row) =>
+									(byFid.get(String(row['invoice_id'])) ?? []).map((inv) => inv.owner.order)
+								)
+							)
+						];
 						if (!owners.length) throw cause;
 						for (const owner of owners) graph.held.add(owner);
 						graph.issues.push({ document: `settlement ${checkId}`, column: cause.column });
@@ -549,14 +630,17 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 	}
 	const current = yield* checked(() =>
 		facts
-			.flatMap(({ bill, fact: { invoiceFid, ...fact } }) => {
+			.flatMap(({ bill, fact: { invoiceFid, split, ...fact } }) => {
+				const orderInvoices = invoices.rows.filter((candidate) => candidate.order === fact.order);
 				const erp = erpId(
-					invoices.rows.map((row) => row.erp_id),
+					orderInvoices.map((row) => row.erp_id),
 					bill.ids.invoice,
-					invoiceFid
+					invoiceFid,
+					fact.order,
+					split
 				);
-				const invoice = invoices.rows.find((candidate) => candidate.erp_id === erp);
-				if (!invoice || invoice.order !== fact.order) {
+				const invoice = orderInvoices.find((candidate) => candidate.erp_id === erp);
+				if (!invoice) {
 					graph.held.add(fact.order);
 					graph.issues.push({
 						document: `settlement ${fact.external_code}`,
