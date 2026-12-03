@@ -45,7 +45,8 @@
 			? null
 			: readPayablesAgingAt(ctx, as_of, Boolean(ctx.catalog?.source_payables), {
 					transactions: Boolean(ctx.catalog?.transactions),
-					integrations: Boolean(ctx.catalog?.sys_integration)
+					integrations: Boolean(ctx.catalog?.sys_integration),
+					purchases: Boolean(ctx.catalog?.source_purchase_lines)
 				})
 	);
 	const heads = $derived(aging.current?.heads ?? []);

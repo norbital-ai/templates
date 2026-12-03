@@ -2217,6 +2217,13 @@
 						"product_code",
 						"lot_number"
 					]
+				},
+				{
+					"on": [
+						"source",
+						"kind",
+						"reference"
+					]
 				}
 			],
 			"record_label": "record.reference",

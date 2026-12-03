@@ -1031,7 +1031,7 @@ export const agingRead = (
 type AgingAnswer = ReadAnswer<ReturnType<typeof agingRead>>;
 export const receivablesRead = {
 	source_receivables: {
-		fields: ['source', 'currency', 'observed_at', 'entries'],
+		fields: ['source', 'shard', 'currency', 'observed_at', 'entries'],
 		source: { fields: ['name'] }
 	}
 } as const;
@@ -1094,7 +1094,7 @@ export const readAgingReport = <E>(
 		)
 	);
 
-/** Enrich account-wide AR/AP snapshot invoices with local `transactions.id` and `orders.id`/`number` via indexed reference lookup. */
+/** Enrich account-wide AR/AP snapshot invoices with local `transactions.id` and `orders.id`/`number` via indexed `(source, reference)` lookup. */
 const enrichAgingOrders = <E, R extends AgingDetail>(
 	reader: ReportReader<E>,
 	rows: readonly R[],
@@ -1102,14 +1102,12 @@ const enrichAgingOrders = <E, R extends AgingDetail>(
 ) =>
 	Effect.gen(function* () {
 		if (!canReadTransactions) return [...rows];
-		const refs = [
-			...new Set(
-				rows.flatMap((row) =>
-					row.invoice === null && row.bucket !== 'unapplied' && row.reference ? [row.reference] : []
-				)
-			)
-		];
-		if (refs.length === 0) return [...rows];
+		const targets = rows.filter(
+			(row) => row.invoice === null && row.bucket !== 'unapplied' && Boolean(row.reference)
+		);
+		const refs = [...new Set(targets.map((row) => row.reference))];
+		const ledgers = [...new Set(targets.map((row) => row.ledger))];
+		if (refs.length === 0 || ledgers.length === 0) return [...rows];
 		const pages = yield* Effect.forEach(
 			chunked(refs, 500),
 			(batch) =>
@@ -1117,6 +1115,7 @@ const enrichAgingOrders = <E, R extends AgingDetail>(
 					.query({
 						transactions: {
 							where: {
+								source: { in: ledgers },
 								kind: { eq: 'invoice' as const },
 								status: { eq: 'issued' as const },
 								reference: { in: batch }
@@ -1159,6 +1158,93 @@ const enrichAgingOrders = <E, R extends AgingDetail>(
 		});
 	});
 
+/** Enrich AP snapshot invoices with PO numbers from `source_purchase_lines` (`invoice` -> `order_reference` or `upstream` receipt). */
+const enrichPayablesOrders = <E, R extends AgingDetail>(
+	reader: ReportReader<E>,
+	rows: readonly R[],
+	canReadPurchases: boolean
+) =>
+	Effect.gen(function* () {
+		if (!canReadPurchases) return [...rows];
+		const targets = rows.filter(
+			(row) => !row.order_number && row.bucket !== 'unapplied' && Boolean(row.reference)
+		);
+		const refs = [...new Set(targets.map((row) => row.reference))];
+		const ledgers = [...new Set(targets.map((row) => row.ledger))];
+		if (refs.length === 0 || ledgers.length === 0) return [...rows];
+		const invoicePages = yield* Effect.forEach(
+			chunked(refs, 500),
+			(batch) =>
+				reader
+					.query({
+						source_purchase_lines: {
+							where: {
+								source: { in: ledgers },
+								kind: { eq: 'invoice' as const },
+								reference: { in: batch }
+							},
+							fields: ['source', 'reference', 'order_reference', 'upstream'],
+							limit: 1000
+						}
+					})
+					.pipe(
+						Effect.map((a) => a.source_purchase_lines.rows),
+						Effect.catch(() => Effect.succeed([]))
+					),
+			{ concurrency: 4 }
+		);
+		const invoices = invoicePages.flat();
+		const bySourceRef = new Map<string, string>();
+		const upstreams = new Set<string>();
+		const refToUpstream = new Map<string, string>();
+		for (const inv of invoices) {
+			const key = `${inv.source}:${inv.reference}`;
+			if (inv.order_reference) {
+				if (!bySourceRef.has(key)) bySourceRef.set(key, inv.order_reference);
+			} else if (inv.upstream && !refToUpstream.has(key)) {
+				upstreams.add(inv.upstream);
+				refToUpstream.set(key, `${inv.source}:${inv.upstream}`);
+			}
+		}
+		if (upstreams.size > 0) {
+			const receiptPages = yield* Effect.forEach(
+				chunked([...upstreams], 500),
+				(batch) =>
+					reader
+						.query({
+							source_purchase_lines: {
+								where: {
+									source: { in: ledgers },
+									external_code: { in: batch }
+								},
+								fields: ['source', 'external_code', 'order_reference'],
+								limit: 1000
+							}
+						})
+						.pipe(
+							Effect.map((a) => a.source_purchase_lines.rows),
+							Effect.catch(() => Effect.succeed([]))
+						),
+				{ concurrency: 4 }
+			);
+			const byReceipt = new Map<string, string>();
+			for (const rec of receiptPages.flat()) {
+				if (rec.order_reference)
+					byReceipt.set(`${rec.source}:${rec.external_code}`, rec.order_reference);
+			}
+			for (const [key, upstreamKey] of refToUpstream) {
+				const po = byReceipt.get(upstreamKey);
+				if (po && !bySourceRef.has(key)) bySourceRef.set(key, po);
+			}
+		}
+		if (bySourceRef.size === 0) return [...rows];
+		return rows.map((row) => {
+			if (row.order_number || row.bucket === 'unapplied') return row;
+			const po = bySourceRef.get(`${row.ledger}:${row.reference}`);
+			return po ? { ...row, order_number: po } : row;
+		});
+	});
+
 /**
  * The aging entries on `as_of`, the receivables snapshot heads they used, and related-party keys.
  * `rows` is null for a cutoff before the snapshots' account history starts.
@@ -1170,12 +1256,25 @@ export const readAgingAt = <E>(
 	options: { readonly transactions?: boolean; readonly integrations?: boolean } = {}
 ) =>
 	Effect.gen(function* () {
+		const beforeHistory = as_of < earliestReceivablesCutoff;
+		const emptySnapshots: ReceivablesSnapshot[] = [];
 		const emptyHeads: ReadAnswer<typeof receivablesHeadRead>['source_receivables']['rows'] = [];
-		const [heads, partyPage, integrationPage] = yield* Effect.all(
+		const [snapshotResult, partyPage, integrationPage] = yield* Effect.all(
 			[
 				receivables
-					? reader.query(receivablesHeadRead).pipe(Effect.map((a) => a.source_receivables.rows))
-					: Effect.succeed(emptyHeads),
+					? beforeHistory
+						? reader
+								.query(receivablesHeadRead)
+								.pipe(
+									Effect.map((a) => ({
+										heads: a.source_receivables.rows,
+										snapshots: emptySnapshots
+									}))
+								)
+						: readReceivablesReport(reader).pipe(
+								Effect.map((snapshots) => ({ heads: snapshots, snapshots }))
+							)
+					: Effect.succeed({ heads: emptyHeads, snapshots: emptySnapshots }),
 				reader
 					.query({
 						parties: {
@@ -1199,20 +1298,19 @@ export const readAgingAt = <E>(
 			],
 			{ concurrency: 3 }
 		);
+		const { heads, snapshots } = snapshotResult;
 		const relatedKeys = new Set<string>();
 		for (const party of partyPage.parties.rows) {
 			relatedKeys.add(`${party.source}:${party.external_code}`);
 			relatedKeys.add(`${party.source}:${party.id}`);
 		}
-		if (heads.length > 0 && as_of < earliestReceivablesCutoff)
-			return { heads, rows: null, relatedKeys };
+		if (heads.length > 0 && beforeHistory) return { heads, rows: null, relatedKeys };
 		const covered = [...new Set(heads.flatMap((head) => head.source?.id ?? []))];
 		const allCovered =
 			heads.length > 0 &&
 			integrationPage !== null &&
 			integrationPage.sys_integration.rows.every((row) => covered.includes(row.id));
 		if (allCovered) {
-			const snapshots = yield* readReceivablesReport(reader);
 			const rows = yield* enrichAgingOrders(
 				reader,
 				receivablesDetails(snapshots, as_of),
@@ -1221,13 +1319,7 @@ export const readAgingAt = <E>(
 			return { heads, rows, relatedKeys };
 		}
 		const request = agingRead(as_of, covered);
-		const [first, snapshots] = yield* Effect.all(
-			[
-				reader.query(request),
-				heads.length > 0 ? readReceivablesReport(reader) : Effect.succeed([])
-			],
-			{ concurrency: 2 }
-		);
+		const first = yield* reader.query(request);
 		const raw = yield* readAgingReport(reader, request, first, as_of, Effect.succeed(snapshots));
 		const rows = yield* enrichAgingOrders(reader, raw, options.transactions !== false);
 		return { heads, rows, relatedKeys };
@@ -2071,15 +2163,29 @@ export const readPayablesAgingAt = <E>(
 	reader: ReportReader<E>,
 	as_of: PlainDate,
 	payables: boolean,
-	options: { readonly transactions?: boolean; readonly integrations?: boolean } = {}
+	options: {
+		readonly transactions?: boolean;
+		readonly integrations?: boolean;
+		readonly purchases?: boolean;
+	} = {}
 ) =>
 	Effect.gen(function* () {
+		const beforeHistory = as_of < earliestPayablesCutoff;
+		const emptySnapshots: PayablesSnapshot[] = [];
 		const emptyHeads: ReadAnswer<typeof payablesHeadRead>['source_payables']['rows'] = [];
-		const [heads, partyPage, integrationPage] = yield* Effect.all(
+		const [snapshotResult, partyPage, integrationPage] = yield* Effect.all(
 			[
 				payables
-					? reader.query(payablesHeadRead).pipe(Effect.map((a) => a.source_payables.rows))
-					: Effect.succeed(emptyHeads),
+					? beforeHistory
+						? reader
+								.query(payablesHeadRead)
+								.pipe(
+									Effect.map((a) => ({ heads: a.source_payables.rows, snapshots: emptySnapshots }))
+								)
+						: readPayablesReport(reader).pipe(
+								Effect.map((snapshots) => ({ heads: snapshots, snapshots }))
+							)
+					: Effect.succeed({ heads: emptyHeads, snapshots: emptySnapshots }),
 				reader
 					.query({
 						parties: {
@@ -2103,6 +2209,7 @@ export const readPayablesAgingAt = <E>(
 			],
 			{ concurrency: 3 }
 		);
+		const { heads, snapshots } = snapshotResult;
 		const relatedKeys = new Set<string>();
 		for (const party of partyPage.parties.rows) {
 			relatedKeys.add(`${party.source}:${party.external_code}`);
@@ -2126,27 +2233,23 @@ export const readPayablesAgingAt = <E>(
 					]
 				: [];
 		});
-		if (heads.length > 0 && as_of < earliestPayablesCutoff)
-			return { heads, rows: null, accruals, relatedKeys };
+		if (heads.length > 0 && beforeHistory) return { heads, rows: null, accruals, relatedKeys };
 		const covered = [...new Set(heads.flatMap((head) => head.source?.id ?? []))];
 		const allCovered =
 			heads.length > 0 &&
 			integrationPage !== null &&
 			integrationPage.sys_integration.rows.every((row) => covered.includes(row.id));
 		if (allCovered) {
-			const snapshots = yield* readPayablesReport(reader);
-			const rows = yield* enrichAgingOrders(
+			const withTx = yield* enrichAgingOrders(
 				reader,
 				payablesDetails(snapshots, as_of),
 				options.transactions !== false
 			);
+			const rows = yield* enrichPayablesOrders(reader, withTx, options.purchases !== false);
 			return { heads, accruals, relatedKeys, rows };
 		}
 		const request = agingRead(as_of, covered, 10_000, 'purchasing');
-		const [first, snapshots] = yield* Effect.all(
-			[reader.query(request), heads.length > 0 ? readPayablesReport(reader) : Effect.succeed([])],
-			{ concurrency: 2 }
-		);
+		const first = yield* reader.query(request);
 		const [transactions, sourcePayments] = yield* Effect.all(
 			[
 				reportPages(first.transactions, (after) =>
@@ -2172,7 +2275,8 @@ export const readPayablesAgingAt = <E>(
 			as_of,
 			snapshots
 		);
-		const rows = yield* enrichAgingOrders(reader, raw, options.transactions !== false);
+		const withTx = yield* enrichAgingOrders(reader, raw, options.transactions !== false);
+		const rows = yield* enrichPayablesOrders(reader, withTx, options.purchases !== false);
 		return { heads, accruals, relatedKeys, rows };
 	});
 

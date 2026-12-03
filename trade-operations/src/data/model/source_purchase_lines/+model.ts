@@ -67,7 +67,8 @@ export default model('source_purchase_lines', {
 			text: ['reference', 'supplier_name', 'product_name', 'lot_number', 'order_reference']
 		},
 		by_lot_lookup: { on: ['lot_number', 'active', 'kind'] },
-		by_source_product_lot: { on: ['source', 'product_code', 'lot_number'] }
+		by_source_product_lot: { on: ['source', 'product_code', 'lot_number'] },
+		by_source_kind_reference: { on: ['source', 'kind', 'reference'] }
 	},
 	create: { fields: written },
 	update: { fields: written }

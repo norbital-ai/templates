@@ -569,6 +569,38 @@ test.live(
 				}
 			]);
 
+			yield* t.syncs.write('source_purchase_lines.sync.receipts', [
+				{
+					source: 'kingdee',
+					external_code: 'receipt:901:1',
+					kind: 'receipt',
+					reference: 'RCPT-901',
+					business_on: '2026-09-25',
+					product_code: 'P-1',
+					unit: 't',
+					quantity: '1',
+					currency: 'CNY',
+					order_reference: 'PO-2026-0602',
+					active: true,
+					source_updated_at: '2026-09-25T00:00:00Z'
+				}
+			]);
+			yield* t.syncs.write('source_purchase_lines.sync.invoices', [
+				{
+					source: 'kingdee',
+					external_code: 'invoice:902:1',
+					kind: 'invoice',
+					reference: 'PI-602',
+					business_on: '2026-10-02',
+					product_code: 'P-1',
+					unit: 't',
+					quantity: '1',
+					currency: 'CNY',
+					upstream: 'receipt:901:1',
+					active: true,
+					source_updated_at: '2026-10-02T00:00:00Z'
+				}
+			]);
 			yield* t.syncs.write('source_payables.sync.kingdee', [
 				{
 					source: 'kingdee',
@@ -587,6 +619,18 @@ test.live(
 							due_on: '2026-11-01',
 							remaining: '450.00',
 							settlements: []
+						},
+						{
+							contact_id: '602',
+							kind: 'invoice',
+							supplier_id: partyRow.external_code,
+							supplier: partyRow.name,
+							reference: 'PI-602',
+							order_number: null,
+							business_on: '2026-10-02',
+							due_on: '2026-11-02',
+							remaining: '300.00',
+							settlements: []
 						}
 					],
 					accruals: [
@@ -598,7 +642,8 @@ test.live(
 			]);
 			const ap = yield* readPayablesAgingAt(as, '2026-11-30', true, {
 				transactions: true,
-				integrations: true
+				integrations: true,
+				purchases: true
 			});
 			expect(ap.accruals).toMatchObject([{ period: '2026-07', amount: '250.00' }]);
 			expect(ap.rows).toMatchObject([
@@ -606,6 +651,11 @@ test.live(
 					reference: 'PI-601',
 					order_number: 'PO-2026-0601',
 					balance: '450.00'
+				},
+				{
+					reference: 'PI-602',
+					order_number: 'PO-2026-0602',
+					balance: '300.00'
 				}
 			]);
 		})
