@@ -1263,14 +1263,12 @@ export const readAgingAt = <E>(
 			[
 				receivables
 					? beforeHistory
-						? reader
-								.query(receivablesHeadRead)
-								.pipe(
-									Effect.map((a) => ({
-										heads: a.source_receivables.rows,
-										snapshots: emptySnapshots
-									}))
-								)
+						? reader.query(receivablesHeadRead).pipe(
+								Effect.map((a) => ({
+									heads: a.source_receivables.rows,
+									snapshots: emptySnapshots
+								}))
+							)
 						: readReceivablesReport(reader).pipe(
 								Effect.map((snapshots) => ({ heads: snapshots, snapshots }))
 							)
