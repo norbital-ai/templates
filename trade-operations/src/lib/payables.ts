@@ -21,6 +21,7 @@ export const payableEntries = {
 		kingdee_due_on: { kind: 'date', optional: true },
 		settlement: { kind: 'text', optional: true },
 		received_on: { kind: 'date', optional: true },
+		order_number: { kind: 'text', optional: true },
 		remaining: { kind: 'text' },
 		settlements: {
 			kind: 'object',

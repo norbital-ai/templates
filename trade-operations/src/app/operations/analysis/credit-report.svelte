@@ -37,7 +37,12 @@
 		)
 	);
 	const aging = observe_once(() =>
-		ages ? readAgingAt(ctx, day.today, Boolean(ctx.catalog?.source_receivables)) : null
+		ages
+			? readAgingAt(ctx, day.today, Boolean(ctx.catalog?.source_receivables), {
+					transactions: Boolean(ctx.catalog?.transactions),
+					integrations: Boolean(ctx.catalog?.sys_integration)
+				})
+			: null
 	);
 	const agingRows = $derived(
 		aging.current?.rows
@@ -48,13 +53,21 @@
 	);
 	const positions = $derived(
 		(!hasSnapshots || credit?.current) && (!ages || aging.current || aging.error)
-			? creditPositions(credit?.current?.credit_snapshots.rows ?? [], agingRows, day.today)
+			? creditPositions(
+					credit?.current?.credit_snapshots.rows ?? [],
+					agingRows,
+					day.today,
+					aging.current?.relatedKeys
+				)
 			: null
 	);
 	let filter = $state<'all' | 'exceptions'>('all');
 	const allCustomers = $derived(
 		positions?.customers.map((row) => ({
 			...row,
+			party_relation: ctx.t(
+				row.related_party ? 'reports.party.related' : 'reports.party.third_party'
+			),
 			reasons: row.reasons.map((reason) => ctx.t(`reports.credit.${reason}`))
 		})) ?? null
 	);
@@ -77,6 +90,10 @@
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const daysKind: Kind = { kind: 'int', optional: true };
 </script>
+
+{#snippet relationBadge({ value }: { value: unknown })}<Badge variant="outline">
+		{String(value ?? '—')}
+	</Badge>{/snippet}
 
 {#snippet reasons({ row }: { row: NonNullable<typeof rows>[number] })}
 	<Inline as="span" gap="xs">
@@ -156,8 +173,10 @@
 	{@const list = rows ?? []}
 	{@const columns: readonly Col<(typeof list)[number]>[] = [
 		{ field: 'party_name', label: label(ctx, 'orders', 'party_name') },
+		{ field: 'party_relation', label: ctx.t('reports.party.relation'), cell: relationBadge },
 		{ field: 'reasons', label: ctx.t('reports.credit.reasons'), cell: reasons },
 		{ field: 'owed', label: ctx.t('reports.credit.owed'), kind: moneyKind, align: 'end' },
+		{ field: 'not_due', label: ctx.t('reports.credit.not_due'), kind: moneyKind, align: 'end' },
 		{ field: 'overdue', label: ctx.t('reports.credit.overdue'), kind: moneyKind, align: 'end' },
 		{
 			field: 'oldest_overdue',

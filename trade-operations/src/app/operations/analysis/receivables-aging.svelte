@@ -36,11 +36,19 @@
 	const future = $derived(as_of > day.today);
 	let view = $state<'customers' | 'entries'>('customers');
 	let basis = $state<'estimated' | 'gross'>('estimated');
+	let relation = $state<'all' | 'related' | 'third'>('all');
 	let customer = $state<{ key: string; name: string } | null>(null);
 	const aging = observe_once(() =>
-		as_of > day.today ? null : readAgingAt(ctx, as_of, Boolean(ctx.catalog?.source_receivables))
+		as_of > day.today
+			? null
+			: readAgingAt(ctx, as_of, Boolean(ctx.catalog?.source_receivables), {
+					transactions: Boolean(ctx.catalog?.transactions),
+					integrations: Boolean(ctx.catalog?.sys_integration)
+				})
 	);
 	const heads = $derived(aging.current?.heads ?? []);
+	const relatedKeys = $derived(aging.current?.relatedKeys ?? new Set<string>());
+	const isRelated = (ledger: string, party: string) => relatedKeys.has(`${ledger}:${party}`);
 	const estimated = $derived(heads.length > 0 && basis === 'estimated');
 	const entries = $derived(
 		aging.current?.rows
@@ -72,12 +80,17 @@
 		return agingSummary(entries)
 			.map((row) => {
 				const net = BigDecimal.fromStringUnsafe(row.net);
-				const oldest = (byGroup.get(row.group) ?? []).reduce<number | null>((max, entry) => {
+				const matching = byGroup.get(row.group) ?? [];
+				const first = matching[0];
+				const related = first ? isRelated(first.ledger, first.party) : false;
+				const oldest = matching.reduce<number | null>((max, entry) => {
 					const days = entryOverdueDays(entry);
 					return days !== null && (max === null || days > max) ? days : max;
 				}, null);
 				return {
 					...row,
+					related_party: related,
+					party_relation: ctx.t(related ? 'reports.party.related' : 'reports.party.third_party'),
 					owed: BigDecimal.format(BigDecimal.isPositive(net) ? net : BigDecimal.fromBigInt(0n)),
 					in_credit: BigDecimal.format(
 						BigDecimal.isNegative(net) ? BigDecimal.negate(net) : BigDecimal.fromBigInt(0n)
@@ -90,7 +103,11 @@
 			);
 	});
 	const shownCustomers = $derived(
-		customers?.filter((row) => !customer || row.group === customer.key) ?? []
+		customers?.filter(
+			(row) =>
+				(!customer || row.group === customer.key) &&
+				(relation === 'all' || (relation === 'related' ? row.related_party : !row.related_party))
+		) ?? []
 	);
 	const overdueBuckets = ['1_30', '31_60', '61_90', 'over_90'] as const;
 	const totals = $derived(
@@ -104,15 +121,21 @@
 					overdueBuckets.map((bucket) => BigDecimal.fromStringUnsafe(row[bucket]))
 				)
 			);
+			const relatedOwed = BigDecimal.sumAll(
+				rows.filter((row) => row.related_party).map((row) => BigDecimal.fromStringUnsafe(row.owed))
+			);
 			return {
 				currency,
 				figures: [
 					{ field: 'owed' as const, value: BigDecimal.format(owed) },
+					...(BigDecimal.isPositive(overdue)
+						? [{ field: 'overdue' as const, value: BigDecimal.format(overdue) }]
+						: []),
 					...(BigDecimal.isPositive(inCredit)
 						? [{ field: 'in_credit' as const, value: BigDecimal.format(inCredit) }]
 						: []),
-					...(BigDecimal.isPositive(overdue)
-						? [{ field: 'overdue' as const, value: BigDecimal.format(overdue) }]
+					...(relation === 'all' && BigDecimal.isPositive(relatedOwed)
+						? [{ field: 'related_receivable' as const, value: BigDecimal.format(relatedOwed) }]
 						: [])
 				]
 			};
@@ -120,7 +143,13 @@
 	);
 	const entryRows = $derived(
 		entries
-			?.filter((row) => !customer || agingGroup(row) === customer.key)
+			?.filter((row) => {
+				const related = isRelated(row.ledger, row.party);
+				return (
+					(!customer || agingGroup(row) === customer.key) &&
+					(relation === 'all' || (relation === 'related' ? related : !related))
+				);
+			})
 			.map((row) => ({
 				estimated_applied: null,
 				estimated_balance: null,
@@ -199,6 +228,20 @@
 				/>
 			</InputGroup>
 		{/if}
+		<InputGroup label={ctx.t('reports.party.filter')} for="ar-party-relation">
+			<Combobox
+				id="ar-party-relation"
+				value={relation}
+				options={[
+					{ value: 'all', label: ctx.t('reports.party.all') },
+					{ value: 'related', label: ctx.t('reports.party.related') },
+					{ value: 'third', label: ctx.t('reports.party.third_party') }
+				]}
+				on_change={(value) => {
+					if (value === 'all' || value === 'related' || value === 'third') relation = value;
+				}}
+			/>
+		</InputGroup>
 		{#if customer}
 			<Button
 				variant="outline"
@@ -234,6 +277,7 @@
 {#snippet customersTab()}
 	{@const columns: readonly Col<(typeof shownCustomers)[number]>[] = [
 		{ field: 'party_name', label: label(ctx, 'orders', 'party_name') },
+		{ field: 'party_relation', label: ctx.t('reports.party.relation'), cell: badge },
 		money('owed'),
 		money('in_credit'),
 		...(estimated ? [money('estimated_balance')] : []),
@@ -268,7 +312,7 @@
 			title,
 			description: about,
 			new: false,
-			...(heads.length || customer ? { controls } : {}),
+			controls,
 			actions:
 				shownCustomers.length > 0
 					? [
@@ -323,7 +367,7 @@
 			title,
 			description: about,
 			new: false,
-			...(heads.length || customer ? { controls } : {}),
+			controls,
 			actions:
 				entryRows.length > 0
 					? [

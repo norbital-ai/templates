@@ -159,8 +159,13 @@ export default model('transactions', {
 		logistics: { fields: logisticsDocument, order: { fields: logisticsOrder } }
 	},
 	constraints: { natural_key: { unique: ['source', 'erp_id'], import_key: true } },
-	// aging names each invoice's order
-	indexes: { search: { text: ['reference', 'kind'] } },
+	// aging and sales collection query by order/kind/status, issued_on, and invoice reference
+	indexes: {
+		search: { text: ['reference', 'kind'] },
+		by_order_kind_status: { on: ['order', 'kind', 'status'] },
+		by_kind_status_issued: { on: ['kind', 'status', 'issued_on'] },
+		by_source_reference: { on: ['source', 'reference'] }
+	},
 	// the sync alone writes transactions (no local columns); its rows pass through these checks
 	create: {
 		fields: [

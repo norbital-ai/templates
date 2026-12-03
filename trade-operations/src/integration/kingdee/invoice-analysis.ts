@@ -36,6 +36,7 @@ const fields = {
 	customer: field('customer', 'FName'),
 	customer_id: field('invoice', 'FCustID'),
 	customer_region: field('region', 'FName'),
+	product_code: field('line', 'FItemID'),
 	product: field('product', 'FName'),
 	product_category: field('category', 'FName'),
 	employee: field('employee', 'FName'),
@@ -84,7 +85,7 @@ export const invoiceAnalysisProjection: SourceProjection = {
 	],
 	dates: ['invoiced_on', 'checked_on'],
 	decimals: ['quantity', 'net', 'gross', 'tax'],
-	texts: ['detail_id', 'entry_id', 'customer_id', 'employee_id', 'sign']
+	texts: ['detail_id', 'entry_id', 'customer_id', 'employee_id', 'product_code', 'sign']
 };
 
 function invoiceFact(row: SqlRow, observedAt: string) {
@@ -137,6 +138,7 @@ function invoiceFact(row: SqlRow, observedAt: string) {
 			customer: nullableText(row, 'customer'),
 			customer_id: nullableText(row, 'customer_id'),
 			customer_region: nullableText(row, 'customer_region'),
+			product_code: nullableText(row, 'product_code'),
 			product: nullableText(row, 'product'),
 			product_category:
 				nullableText(row, 'product_category') === '*'

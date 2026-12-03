@@ -320,7 +320,10 @@ export default model('order_lines', {
 		},
 		natural_key: { unique: ['order', 'line_key'], import_key: true }
 	},
-	indexes: { search: { text: ['product', 'product_code'] } },
+	indexes: {
+		search: { text: ['product', 'product_code'] },
+		by_product: { on: ['product'] }
+	},
 	// a line created through its order's `'orders.lines'` layer runs this after the order's own `create.transform`
 	create: {
 		fields: [

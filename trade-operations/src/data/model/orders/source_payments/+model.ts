@@ -97,6 +97,11 @@ export default model('source_payments', {
 		natural_key: { unique: ['source', 'external_code'], import_key: true },
 		one_source_receipt_per_order: { unique: ['order', 'reference'] }
 	},
+	indexes: {
+		by_order_active: { on: ['order', 'active'] },
+		by_invoice_active: { on: ['invoice', 'active'] },
+		by_active_settled: { on: ['active', 'settled_on'] }
+	},
 	// the sync alone writes payments (no local columns); its rows pass through these checks
 	create: {
 		fields: [

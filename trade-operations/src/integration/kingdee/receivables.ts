@@ -112,6 +112,7 @@ SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),c.FID),20) AS __key,
  CONVERT(varchar(10),${dueOn},23) AS due_on,
  CASE WHEN c.FType=3 THEN st.FName END AS settlement,CASE WHEN c.FType=3 THEN st.FNumber END AS settlement_code,
  CONVERT(varchar(10),CASE WHEN c.FType=3 THEN d.delivered_on END,23) AS delivered_on,
+ CASE WHEN c.FType=3 THEN d.order_number END AS order_number,
  CONVERT(varchar(100),c.FRemainAmount) AS remaining,
  CONVERT(bit,CASE WHEN ${kept} THEN 1 ELSE 0 END) AS kept,
  (SELECT CONVERT(varchar(10),k.FCheckDate,23) AS [on],
@@ -123,10 +124,13 @@ FROM dbo.t_RP_Contact c
 LEFT JOIN dbo.ICSale s ON c.FType=3 AND s.FInterID=c.FInvoiceID
 LEFT JOIN dbo.t_Organization o ON o.FItemID=c.FCustomer
 LEFT JOIN dbo.t_Settle st ON st.FItemID=s.FSettleID
--- the invoice's first delivery: a grouped table, which SalesBridge measured far faster than OUTER APPLY on KIS
+-- the invoice's first delivery and linked sales order: a grouped table, which SalesBridge measured far faster than OUTER APPLY on KIS
 LEFT JOIN (
- SELECT e.FInterID, MIN(k.FDate) AS delivered_on FROM dbo.ICSaleEntry e
+ SELECT e.FInterID, MIN(k.FDate) AS delivered_on, MIN(so.FBillNo) AS order_number
+ FROM dbo.ICSaleEntry e
  JOIN dbo.ICStockBill k ON k.FInterID=e.FSourceInterID AND k.FTranType=21
+ LEFT JOIN dbo.ICStockBillEntry de ON de.FInterID=e.FSourceInterID AND de.FEntryID=e.FSourceEntryID AND de.FSourceTranType=81
+ LEFT JOIN dbo.SEOrder so ON so.FInterID=de.FSourceInterID
  WHERE e.FSourceTranType=21 GROUP BY e.FInterID
 ) d ON d.FInterID=s.FInterID
 LEFT JOIN ${plans} p ON p.FInterID=s.FInterID
@@ -273,6 +277,8 @@ function mapEntry(row: SqlRow, rules: typeof SettlementRules.Type) {
 	const rule = code ? rules[code] : undefined;
 	const kingdee_due_on = safeDueDate(sourceDate(row, 'due_on'));
 	const delivered_on = sourceDate(row, 'delivered_on');
+	const order_number =
+		kind === 'invoice' ? clean(nullableText(row, 'order_number') ?? '') || null : null;
 	const remainingAmount = r.decimal('remaining');
 	const remaining = fixedDecimal(remainingAmount, Math.max(0, remainingAmount.scale));
 	return {
@@ -287,6 +293,7 @@ function mapEntry(row: SqlRow, rules: typeof SettlementRules.Type) {
 		kingdee_due_on,
 		settlement,
 		delivered_on,
+		...(order_number ? { order_number } : {}),
 		remaining,
 		settlements: Schema.decodeUnknownSync(settlementsSchema)(r.text('settlements', '[]')).map(
 			(check) => {

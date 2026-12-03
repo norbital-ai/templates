@@ -41,6 +41,7 @@ export default model('source_sales_lines', {
 					customer: { kind: 'text', optional: true },
 					customer_id: { kind: 'text', optional: true },
 					customer_region: { kind: 'text', optional: true },
+					product_code: { kind: 'text', optional: true },
 					product: { kind: 'text', optional: true },
 					product_category: { kind: 'text', optional: true },
 					employee: { kind: 'text', optional: true },
@@ -54,6 +55,11 @@ export default model('source_sales_lines', {
 		commercial: { fields: commercialSalesFields, order }
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
+	indexes: {
+		by_report_range: { on: ['active', 'kind', 'business_on'] },
+		by_order: { on: ['order'] },
+		by_lot: { on: ['lot_number'] }
+	},
 	create: {
 		fields: [
 			'lot_number',

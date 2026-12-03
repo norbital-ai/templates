@@ -131,6 +131,7 @@ SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),c.FID),20) AS __key,
  CASE WHEN c.FType=4 AND c.FInvoiceID>0 THEN st.FName END AS settlement,
  CASE WHEN c.FType=4 AND c.FInvoiceID>0 THEN st.FNumber END AS settlement_code,
  CONVERT(varchar(10),CASE WHEN c.FType=4 AND c.FInvoiceID>0 THEN d.received_on END,23) AS received_on,
+ CASE WHEN c.FType=4 AND c.FInvoiceID>0 THEN pt.order_number END AS order_number,
  CONVERT(varchar(100),c.FRemainAmount) AS remaining,
  CONVERT(bit,CASE WHEN ${kept} THEN 1 ELSE 0 END) AS kept,
  (SELECT CONVERT(varchar(10),k.FCheckDate,23) AS [on],
@@ -148,7 +149,8 @@ LEFT JOIN (
  WHERE ve.FSourceTranType=1 GROUP BY ve.FInterID
 ) d ON c.FType=4 AND c.FInvoiceID>0 AND d.FInterID=c.FInvoiceID
 LEFT JOIN (
- SELECT ve.FInterID, MIN(CASE WHEN po.FSettleID<>0 THEN po.FSettleID END) AS settle_id
+ SELECT ve.FInterID, MIN(CASE WHEN po.FSettleID<>0 THEN po.FSettleID END) AS settle_id,
+  MIN(po.FBillNo) AS order_number
  FROM dbo.ICPurchaseEntry ve
  JOIN dbo.ICStockBillEntry oe ON ve.FSourceTranType=1 AND oe.FInterID=ve.FSourceInterID
   AND oe.FEntryID=ve.FSourceEntryID AND oe.FSourceTranType=71
@@ -344,6 +346,8 @@ export function mapPayableEntry(row: SqlRow, rules: typeof SettlementRules.Type)
 	const rule = code ? rules[code] : undefined;
 	const kingdee_due_on = kind === 'payment' ? null : safeDueDate(sourceDate(row, 'due_on'));
 	const received_on = sourceDate(row, 'received_on');
+	const order_number =
+		kind === 'invoice' ? clean(nullableText(row, 'order_number') ?? '') || null : null;
 	const remainingAmount = r.decimal('remaining');
 	// AP payment plans take precedence when present and valid; absent/out-of-range dates fall back to invoice date + PO terms.
 	const due_on =
@@ -364,6 +368,7 @@ export function mapPayableEntry(row: SqlRow, rules: typeof SettlementRules.Type)
 		kingdee_due_on,
 		settlement,
 		received_on,
+		...(order_number ? { order_number } : {}),
 		remaining: formatDecimal(remainingAmount),
 		settlements: Schema.decodeUnknownSync(settlementsSchema)(r.text('settlements', '[]')).map(
 			(check) => {

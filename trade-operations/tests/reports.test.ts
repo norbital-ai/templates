@@ -14,7 +14,10 @@ import {
 	creditPositions,
 	creditRead,
 	estimateAging,
-	readAgingReport
+	readAgingAt,
+	readAgingReport,
+	readPayablesAgingAt,
+	readSalesAnalysis
 } from '../src/lib/reports.js';
 import { businessRows } from './business-source.js';
 test.live(
@@ -294,150 +297,316 @@ test.live(
 		})
 );
 
-test('creditExceptions honors estimated_balance from estimateAging and commission handles case-insensitive units and zero-qty custom rules', () =>
-	Effect.gen(function* () {
-		const ledger = fixtureId('sys_integration', 'kingdee');
-		const raw: Parameters<typeof estimateAging>[0] = [
-			{
-				contact_id: '10',
-				order: null,
-				order_number: '',
-				invoice: null,
-				ledger,
-				ledger_name: 'Primary',
-				party: '101',
-				party_name: 'Paid via Unapplied',
-				reference: 'INV-OLD',
-				currency: 'CNY',
-				issued_on: '2026-08-01',
-				due_on: '2026-09-01',
-				settled_on: null,
-				settlement: null,
-				delivered_on: null,
-				as_of: '2026-10-10',
-				bucket: '31_60',
-				balance: '100.00',
-				unapplied: '0',
-				overpaid: '0',
-				credit: '0'
-			},
-			{
-				contact_id: '11',
-				order: null,
-				order_number: '',
-				invoice: null,
-				ledger,
-				ledger_name: 'Primary',
-				party: '101',
-				party_name: 'Paid via Unapplied',
-				reference: 'RCPT-1',
-				currency: 'CNY',
-				issued_on: null,
-				due_on: null,
-				settled_on: '2026-09-15',
-				settlement: null,
-				delivered_on: null,
-				as_of: '2026-10-10',
-				bucket: 'unapplied',
-				balance: '0',
-				unapplied: '100.00',
-				overpaid: '0',
-				credit: '0'
-			}
-		];
-		const estimated = estimateAging(raw);
-		const cleared = creditExceptions([], estimated, '2026-10-10');
-		expect(cleared.customers).toEqual([]);
-		expect(cleared.invoices).toEqual([]);
-
-		// creditPositions includes customers with current (not yet overdue) balances alongside overdue ones.
-		const currentOnly = creditPositions(
-			[],
-			[
+test.effect(
+	'creditExceptions honors estimated_balance from estimateAging and commission handles case-insensitive units and zero-qty custom rules',
+	() =>
+		Effect.gen(function* () {
+			const ledger = fixtureId('sys_integration', 'kingdee');
+			const raw: Parameters<typeof estimateAging>[0] = [
 				{
-					...firstRow(raw),
-					due_on: '2026-10-25',
-					bucket: 'not_due',
-					balance: '250.00'
-				}
-			],
-			'2026-10-10'
-		);
-		expect(currentOnly.customers).toMatchObject([
-			{ party_name: 'Paid via Unapplied', owed: '250.00', overdue: null, is_exception: false }
-		]);
-		expect(creditPositionTotals(currentOnly.customers)).toMatchObject([
-			{
-				currency: 'CNY',
-				customers: 1,
-				figures: [
-					{ field: 'owed', value: '250.00' },
-					{ field: 'overdue', value: '0.00' },
-					{ field: 'over_limit', value: '0.00' }
-				]
-			}
-		]);
-
-		// Commission handles case-insensitive/synonym units ('KG' vs 'kg') and zero-qty price adjustments.
-		const orderId = fixtureId('orders', 'comm-1');
-		const lineId = fixtureId('order_lines', 'comm-line-1');
-		const calc = yield* commissionCalculation(
-			{
-				id: orderId,
-				number: 'TR-2026-9999',
-				direction: 'sales',
-				status: 'confirmed',
-				owner: fixtureId('sys_user', 'seller-1'),
-				warehouse: null,
-				currency: 'CNY',
-				ordered_on: '2026-10-01',
-				freight_treatment: 'include',
-				commission: {
-					rule_id: fixtureId('commission_rules', 'rule-1'),
+					contact_id: '10',
+					order: null,
+					order_number: '',
+					invoice: null,
+					ledger,
+					ledger_name: 'Primary',
+					party: '101',
+					party_name: 'Paid via Unapplied',
+					reference: 'INV-OLD',
 					currency: 'CNY',
-					effective_on: '2026-10-01',
-					basis_unit: 't',
-					fixed_rate: '0',
-					spread_pct: '0',
-					eligibility_expression: 'true',
-					amount_expression: 'net * 0.05',
-					engine_version: 'cel-v1',
-					parameters: []
+					issued_on: '2026-08-01',
+					due_on: '2026-09-01',
+					settled_on: null,
+					settlement: null,
+					delivered_on: null,
+					as_of: '2026-10-10',
+					bucket: '31_60',
+					balance: '100.00',
+					unapplied: '0',
+					overpaid: '0',
+					credit: '0'
 				},
-				party: { external_code: '101' },
-				lines: [
+				{
+					contact_id: '11',
+					order: null,
+					order_number: '',
+					invoice: null,
+					ledger,
+					ledger_name: 'Primary',
+					party: '101',
+					party_name: 'Paid via Unapplied',
+					reference: 'RCPT-1',
+					currency: 'CNY',
+					issued_on: null,
+					due_on: null,
+					settled_on: '2026-09-15',
+					settlement: null,
+					delivered_on: null,
+					as_of: '2026-10-10',
+					bucket: 'unapplied',
+					balance: '0',
+					unapplied: '100.00',
+					overpaid: '0',
+					credit: '0'
+				}
+			];
+			const estimated = estimateAging(raw);
+			const cleared = creditExceptions([], estimated, '2026-10-10');
+			expect(cleared.customers).toEqual([]);
+			expect(cleared.invoices).toEqual([]);
+
+			// creditPositions includes customers with current (not yet overdue) balances alongside overdue ones,
+			// tracks not_due separately from overdue, and tags related parties.
+			const currentOnly = creditPositions(
+				[],
+				[
 					{
-						id: lineId,
-						product: fixtureId('products', 'p1'),
-						product_code: 'P1',
-						product_name: 'Resin A',
-						unit: 'kg',
-						quantity: '1000',
-						net: '10000',
-						floor_net: '8'
+						...firstRow(raw),
+						due_on: '2026-10-25',
+						bucket: 'not_due',
+						balance: '250.00'
+					}
+				],
+				'2026-10-10',
+				new Set([`${ledger}:101`])
+			);
+			expect(currentOnly.customers).toMatchObject([
+				{
+					party_name: 'Paid via Unapplied',
+					owed: '250.00',
+					not_due: '250.00',
+					overdue: null,
+					related_party: true,
+					is_exception: false
+				}
+			]);
+			expect(creditPositionTotals(currentOnly.customers)).toMatchObject([
+				{
+					currency: 'CNY',
+					customers: 1,
+					figures: [
+						{ field: 'owed', value: '250.00' },
+						{ field: 'not_due', value: '250.00' },
+						{ field: 'overdue', value: '0.00' },
+						{ field: 'over_limit', value: '0.00' }
+					]
+				}
+			]);
+
+			// Commission handles case-insensitive/synonym units ('KG' vs 'kg') and zero-qty price adjustments.
+			const orderId = fixtureId('orders', 'comm-1');
+			const lineId = fixtureId('order_lines', 'comm-line-1');
+			const calc = yield* commissionCalculation(
+				{
+					id: orderId,
+					number: 'TR-2026-9999',
+					direction: 'sales',
+					status: 'confirmed',
+					owner: fixtureId('sys_user', 'seller-1'),
+					warehouse: null,
+					currency: 'CNY',
+					ordered_on: '2026-10-01',
+					freight_treatment: 'include',
+					commission: {
+						rule_id: fixtureId('commission_rules', 'rule-1'),
+						currency: 'CNY',
+						effective_on: '2026-10-01',
+						basis_unit: 't',
+						fixed_rate: '0',
+						spread_pct: '0',
+						eligibility_expression: 'true',
+						amount_expression: 'net * 0.05',
+						engine_version: 'cel-decimal-v1',
+						parameters: []
+					},
+					party: { external_code: '101' },
+					lines: [
+						{
+							id: lineId,
+							product: fixtureId('products', 'p1'),
+							product_code: 'P1',
+							product_name: 'Resin A',
+							unit: 'kg',
+							quantity: '1000',
+							net: '10000',
+							floor_net: '8'
+						}
+					]
+				},
+				[
+					{
+						id: fixtureId('source_sales_lines', 'f1'),
+						order: orderId,
+						order_line: lineId,
+						kind: 'shipment',
+						reference: 'SHIP-1',
+						unit: 'KG',
+						quantity: '0',
+						currency: 'CNY',
+						net_amount: '2000',
+						active: true,
+						business_on: '2026-10-05'
 					}
 				]
-			},
-			[
+			);
+			expect(calc.unresolved_lines).toBe(0);
+			expect(calc.snapshot.lines[0]).toMatchObject({
+				reason: 'resolved',
+				spread: null,
+				amount: '100.00'
+			});
+		})
+);
+
+test.live(
+	'readSalesAnalysis, readAgingAt, and readPayablesAgingAt trace orders, accruals, related parties, and standalone product codes',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const { order, line } = yield* draft(t);
+			yield* confirm(t, order);
+			const as = yield* t.as(t.admin);
+			const parent = yield* sourceOrder(t, order);
+			const invoice = yield* sourceTransaction(t, { order, line }, parent);
+			yield* sourcePayment(t, parent, invoice.id, '5');
+
+			const orderRow = firstRow(
+				(yield* as.query({ orders: { where: { id: { eq: order } }, fields: ['number', 'party'] } }))
+					.orders.rows
+			);
+			const partyRow = firstRow(
+				(yield* as.query({
+					parties: {
+						where: { id: { eq: orderRow.party } },
+						fields: ['revision', 'external_code', 'name']
+					}
+				})).parties.rows
+			);
+			yield* as.act({
+				'parties.update': [{ target: partyRow, set: { related_party: true } }]
+			});
+
+			// Sync a standalone invoice_only line with source_dimensions.product_code and an order-linked shipment line.
+			yield* t.syncs.write('source_sales_lines.sync.kingdee', [
 				{
-					id: fixtureId('source_sales_lines', 'f1'),
-					order: orderId,
-					order_line: lineId,
-					kind: 'shipment',
-					reference: 'SHIP-1',
-					unit: 'KG',
-					quantity: '0',
+					source: 'kingdee',
+					external_code: 'INV-ONLY-1',
+					kind: 'invoice_only',
+					reference: 'SI-STANDALONE',
+					business_on: '2026-10-12',
+					quantity: '2',
+					unit: 't',
 					currency: 'CNY',
-					net_amount: '2000',
+					net_amount: '1000',
+					tax_amount: '130',
 					active: true,
-					business_on: '2026-10-05'
+					source_updated_at: '2026-10-12T00:00:00Z',
+					source_dimensions: {
+						customer_id: partyRow.external_code,
+						customer: partyRow.name,
+						product_code: 'P-STANDALONE',
+						product: 'Standalone Resin'
+					}
 				}
-			]
-		);
-		expect(calc.unresolved_lines).toBe(0);
-		expect(calc.snapshot.lines[0]).toMatchObject({
-			reason: 'resolved',
-			spread: null,
-			amount: '100.00'
-		});
-	}));
+			]);
+
+			const sales = yield* readSalesAnalysis(
+				as,
+				{ from: '2026-10-01', to: '2026-10-31', basis: 'invoice' },
+				true,
+				{ collection: true, purchases: true }
+			);
+			expect(sales).toMatchObject([
+				{
+					reference: 'SI-STANDALONE',
+					product_code: 'P-STANDALONE',
+					product_name: 'Standalone Resin',
+					related_party: true,
+					net: '1000.00'
+				}
+			]);
+
+			// Sync AR & AP snapshots: AR enriches invoice/order from transactions; AP falls back to latest accrual <= period.
+			const txRow = firstRow(
+				(yield* as.query({
+					transactions: { where: { id: { eq: invoice.id } }, fields: ['reference'] }
+				})).transactions.rows
+			);
+			yield* t.syncs.write('source_receivables.sync.kingdee', [
+				{
+					source: 'kingdee',
+					shard: 0,
+					currency: 'CNY',
+					observed_at: '2026-11-30T00:00:00Z',
+					entries: [
+						{
+							contact_id: '501',
+							kind: 'invoice',
+							customer_id: partyRow.external_code,
+							customer: partyRow.name,
+							reference: txRow.reference,
+							order_number: null,
+							business_on: '2026-10-01',
+							due_on: '2026-10-31',
+							remaining: '120.00',
+							settlements: []
+						}
+					]
+				}
+			]);
+			const ar = yield* readAgingAt(as, '2026-11-30', true, {
+				transactions: true,
+				integrations: true
+			});
+			expect(ar.relatedKeys.has(`kingdee:${partyRow.external_code}`)).toBe(true);
+			expect(ar.rows).toMatchObject([
+				{
+					reference: txRow.reference,
+					invoice: invoice.id,
+					order,
+					order_number: orderRow.number,
+					balance: '120.00'
+				}
+			]);
+
+			yield* t.syncs.write('source_payables.sync.kingdee', [
+				{
+					source: 'kingdee',
+					shard: 0,
+					currency: 'CNY',
+					observed_at: '2026-11-30T00:00:00Z',
+					entries: [
+						{
+							contact_id: '601',
+							kind: 'invoice',
+							supplier_id: partyRow.external_code,
+							supplier: partyRow.name,
+							reference: 'PI-601',
+							order_number: 'PO-2026-0601',
+							business_on: '2026-10-01',
+							due_on: '2026-11-01',
+							remaining: '450.00',
+							settlements: []
+						}
+					],
+					accruals: [
+						{ period: '2026-06', amount: '100.00' },
+						{ period: '2026-07', amount: '250.00' },
+						{ period: '2026-12', amount: '999.00' }
+					]
+				}
+			]);
+			const ap = yield* readPayablesAgingAt(as, '2026-11-30', true, {
+				transactions: true,
+				integrations: true
+			});
+			expect(ap.accruals).toMatchObject([{ period: '2026-07', amount: '250.00' }]);
+			expect(ap.rows).toMatchObject([
+				{
+					reference: 'PI-601',
+					order_number: 'PO-2026-0601',
+					balance: '450.00'
+				}
+			]);
+		})
+);

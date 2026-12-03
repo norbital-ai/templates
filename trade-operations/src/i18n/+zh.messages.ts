@@ -1110,5 +1110,8 @@ export default messages({
 	'reports.credit.empty_all': '当前暂无欠款客户。',
 	'reports.credit.filter_all': '全部欠款客户',
 	'reports.credit.filter_exceptions': '仅异常客户',
-	'reports.credit.open_invoices': '未结发票'
+	'reports.credit.open_invoices': '未结发票',
+	'reports.credit.not_due': '未逾期',
+	'reports.aging.related_receivable': '关联方应收',
+	'reports.sales.total_quantity': '数量'
 });

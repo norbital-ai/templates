@@ -694,6 +694,13 @@
 					}
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"party"
+					]
+				}
+			],
 			"record_label": "record.party.name",
 			"search": {
 				"text": [
@@ -978,6 +985,13 @@
 					"scale": 4
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"product"
+					]
+				}
+			],
 			"record_label": "record.order.number + ' · ' + record.product_name",
 			"search": {
 				"text": [
@@ -1386,6 +1400,25 @@
 					}
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"direction",
+						"status",
+						"ordered_on"
+					]
+				},
+				{
+					"on": [
+						"party"
+					]
+				},
+				{
+					"on": [
+						"owner"
+					]
+				}
+			],
 			"record_label": "record.number",
 			"search": {
 				"text": [
@@ -1902,6 +1935,10 @@
 								"kind": "date",
 								"optional": true
 							},
+							"order_number": {
+								"kind": "text",
+								"optional": true
+							},
 							"received_on": {
 								"kind": "date",
 								"optional": true
@@ -2022,6 +2059,26 @@
 					"kind": "instant"
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"order",
+						"active"
+					]
+				},
+				{
+					"on": [
+						"invoice",
+						"active"
+					]
+				},
+				{
+					"on": [
+						"active",
+						"settled_on"
+					]
+				}
+			],
 			"record_label": "record.reference",
 			"unique": [
 				{
@@ -2146,6 +2203,22 @@
 					"optional": true
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"lot_number",
+						"active",
+						"kind"
+					]
+				},
+				{
+					"on": [
+						"source",
+						"product_code",
+						"lot_number"
+					]
+				}
+			],
 			"record_label": "record.reference",
 			"search": {
 				"text": [
@@ -2391,6 +2464,10 @@
 									"kind": "date",
 									"optional": true
 								},
+								"order_number": {
+									"kind": "text",
+									"optional": true
+								},
 								"reference": {
 									"kind": "text"
 								},
@@ -2555,6 +2632,10 @@
 							"product_category": {
 								"kind": "text",
 								"optional": true
+							},
+							"product_code": {
+								"kind": "text",
+								"optional": true
 							}
 						},
 						"kind": "object"
@@ -2577,6 +2658,25 @@
 					"scale": 8
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"active",
+						"kind",
+						"business_on"
+					]
+				},
+				{
+					"on": [
+						"order"
+					]
+				},
+				{
+					"on": [
+						"lot_number"
+					]
+				}
+			],
 			"record_label": "record.reference",
 			"unique": [
 				{
@@ -2711,6 +2811,14 @@
 					"to": "warehouses"
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"product",
+						"warehouse"
+					]
+				}
+			],
 			"record_label": "record.product.name + ' · ' + record.warehouse.name + (record.lot_number != null ? ' · ' + record.lot_number : '')",
 			"search": {
 				"text": [
@@ -4432,6 +4540,28 @@
 					"optional": true
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"order",
+						"kind",
+						"status"
+					]
+				},
+				{
+					"on": [
+						"kind",
+						"status",
+						"issued_on"
+					]
+				},
+				{
+					"on": [
+						"source",
+						"reference"
+					]
+				}
+			],
 			"record_label": "record.reference",
 			"search": {
 				"text": [

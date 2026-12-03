@@ -41,7 +41,10 @@ export default model('credit_snapshots', {
 		}
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
-	indexes: { search: { text: ['party', 'external_code'] } },
+	indexes: {
+		search: { text: ['party', 'external_code'] },
+		by_party: { on: ['party'] }
+	},
 	create: {
 		fields: [
 			'external_code',

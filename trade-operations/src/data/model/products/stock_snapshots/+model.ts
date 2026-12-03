@@ -45,7 +45,10 @@ export default model('stock_snapshots', {
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
 	// availability names each snapshot's product and warehouse
-	indexes: { search: { text: ['product', 'warehouse', 'lot_number', 'external_code'] } },
+	indexes: {
+		search: { text: ['product', 'warehouse', 'lot_number', 'external_code'] },
+		by_product_warehouse: { on: ['product', 'warehouse'] }
+	},
 	create: {
 		fields: [
 			'lot_number',

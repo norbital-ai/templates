@@ -1124,5 +1124,8 @@ export default messages({
 	'reports.credit.empty_all': 'No customers currently owe a balance.',
 	'reports.credit.filter_all': 'All owing',
 	'reports.credit.filter_exceptions': 'Exceptions only',
-	'reports.credit.open_invoices': 'Open invoices'
+	'reports.credit.open_invoices': 'Open invoices',
+	'reports.credit.not_due': 'Not due',
+	'reports.aging.related_receivable': 'Related-party receivable',
+	'reports.sales.total_quantity': 'Quantity'
 });

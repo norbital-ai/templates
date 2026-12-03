@@ -285,7 +285,12 @@ export default model('orders', {
 	constraints: {
 		natural_key: { unique: ['source_order_key'], import_key: true }
 	},
-	indexes: { search: { text: ['number', 'title', 'party_name'] } },
+	indexes: {
+		search: { text: ['number', 'title', 'party_name'] },
+		by_direction_status_date: { on: ['direction', 'status', 'ordered_on'] },
+		by_party: { on: ['party'] },
+		by_owner: { on: ['owner'] }
+	},
 	create: {
 		// each line prices itself in its own `create.transform`, after this one
 		fields: [

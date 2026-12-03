@@ -16,6 +16,7 @@ export const receivableEntries = {
 			kingdee_due_on: { kind: 'date', optional: true },
 			settlement: { kind: 'text', optional: true },
 			delivered_on: { kind: 'date', optional: true },
+			order_number: { kind: 'text', optional: true },
 			remaining: { kind: 'text' },
 			settlements: {
 				kind: 'object',

@@ -545,7 +545,7 @@ export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
 					order: order?.id ?? null,
 					order_line: source.order_line ?? null,
 					ordered_on: order?.ordered_on ?? null,
-					product_code: line?.product_code ?? null,
+					product_code: line?.product_code ?? dimensions?.product_code ?? null,
 					product: product?.id ?? null,
 					product_category: product?.category ?? dimensions?.product_category ?? null,
 					party: order?.party?.id ?? null,
@@ -884,6 +884,116 @@ export function purchaseChain<
 		};
 	});
 }
+function chunked<T>(items: readonly T[], size = 500): T[][] {
+	const out: T[][] = [];
+	for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+	return out;
+}
+/**
+ * Full paginated & chunked Sales Analysis read: never hits the live-view byte limit or 1,000-item `in` cap
+ * across multi-month or full-year ranges, and joins billing/collection + upstream PO/lot purchase chains.
+ */
+export const readSalesAnalysis = <E>(
+	reader: ReportReader<E>,
+	range: {
+		readonly from: PlainDate | null;
+		readonly to: PlainDate | null;
+		readonly basis: SalesBasis;
+	},
+	commercial: boolean,
+	options: { readonly collection: boolean; readonly purchases: boolean }
+) =>
+	Effect.gen(function* () {
+		const request = salesReadDuring(range, commercial, 500);
+		const first = yield* reader.query(request);
+		const detail = yield* readSalesReport(reader, request, first, range.basis);
+		const orders = [...new Set(detail.flatMap((row) => row.order ?? []))];
+		const lots = [...new Set(detail.flatMap((row) => row.lot_number ?? []))];
+		const [collectionPages, purchasePages] = yield* Effect.all(
+			[
+				options.collection && orders.length > 0
+					? Effect.forEach(
+							chunked(orders, 500),
+							(batch) =>
+								Effect.gen(function* () {
+									const req = salesCollectionRead(batch);
+									const page = yield* reader.query({
+										transactions: { ...req.transactions, limit: 1000 },
+										source_payments: { ...req.source_payments, limit: 1000 }
+									});
+									const [transactions, payments] = yield* Effect.all(
+										[
+											reportPages(page.transactions, (after) =>
+												Effect.map(
+													reader.query({
+														transactions: { ...req.transactions, limit: 1000, after }
+													}),
+													(p) => p.transactions
+												)
+											),
+											reportPages(page.source_payments, (after) =>
+												Effect.map(
+													reader.query({
+														source_payments: { ...req.source_payments, limit: 1000, after }
+													}),
+													(p) => p.source_payments
+												)
+											)
+										],
+										{ concurrency: 2 }
+									);
+									return { transactions, payments };
+								}),
+							{ concurrency: 4 }
+						)
+					: Effect.succeed([]),
+				options.purchases && lots.length > 0
+					? Effect.forEach(
+							chunked(lots, 500),
+							(batch) =>
+								Effect.gen(function* () {
+									const req = purchaseChainRead(batch);
+									const page = yield* reader.query({
+										source_purchase_lines: { ...req.source_purchase_lines, limit: 1000 }
+									});
+									return yield* reportPages(page.source_purchase_lines, (after) =>
+										Effect.map(
+											reader.query({
+												source_purchase_lines: {
+													...req.source_purchase_lines,
+													limit: 1000,
+													after
+												}
+											}),
+											(p) => p.source_purchase_lines
+										)
+									);
+								}),
+							{ concurrency: 4 }
+						)
+					: Effect.succeed([])
+			],
+			{ concurrency: 2 }
+		);
+		const allTx = collectionPages.flatMap((p) => p.transactions);
+		const allPay = collectionPages.flatMap((p) => p.payments);
+		const chained =
+			options.collection && orders.length > 0
+				? salesCollection(detail, {
+						transactions: { rows: allTx, total: allTx.length, next: null },
+						source_payments: { rows: allPay, total: allPay.length, next: null }
+					})
+				: detail.map((row) => ({
+						...row,
+						invoice_numbers: '',
+						invoiced_on: null,
+						due_on: null,
+						collection: null,
+						collected_on: null
+					}));
+		const purchaseLines = purchasePages.flat();
+		return purchaseChain(chained, purchaseLines);
+	});
 /** The aging read on `as_of`: issued invoices with their order, and the active payments settled by then. */
 const agingDirection = (direction: 'sales' | 'purchasing') =>
 	({ order: { is: { direction: { eq: direction } } } }) as const;
@@ -935,7 +1045,7 @@ export const readReceivablesReport = <E>(reader: ReportReader<E>) =>
 	Effect.gen(function* () {
 		const request = {
 			...receivablesRead,
-			source_receivables: { ...receivablesRead.source_receivables, limit: 1 }
+			source_receivables: { ...receivablesRead.source_receivables, limit: 8 }
 		};
 		const first = yield* reader.query(request);
 		return yield* reportPages(first.source_receivables, (after) =>
@@ -984,17 +1094,133 @@ export const readAgingReport = <E>(
 		)
 	);
 
+/** Enrich account-wide AR/AP snapshot invoices with local `transactions.id` and `orders.id`/`number` via indexed reference lookup. */
+const enrichAgingOrders = <E, R extends AgingDetail>(
+	reader: ReportReader<E>,
+	rows: readonly R[],
+	canReadTransactions: boolean
+) =>
+	Effect.gen(function* () {
+		if (!canReadTransactions) return [...rows];
+		const refs = [
+			...new Set(
+				rows.flatMap((row) =>
+					row.invoice === null && row.bucket !== 'unapplied' && row.reference ? [row.reference] : []
+				)
+			)
+		];
+		if (refs.length === 0) return [...rows];
+		const pages = yield* Effect.forEach(
+			chunked(refs, 500),
+			(batch) =>
+				reader
+					.query({
+						transactions: {
+							where: {
+								kind: { eq: 'invoice' as const },
+								status: { eq: 'issued' as const },
+								reference: { in: batch }
+							},
+							fields: ['source', 'reference', 'order'],
+							order: { fields: ['number'] },
+							limit: 1000
+						}
+					})
+					.pipe(Effect.map((a) => a.transactions.rows)),
+			{ concurrency: 4 }
+		);
+		const bySourceRef = new Map<
+			string,
+			{
+				readonly invoice: Id<'transactions'>;
+				readonly order: Id<'orders'> | null;
+				readonly order_number: string;
+			}
+		>();
+		for (const tx of pages.flat()) {
+			const key = `${tx.source}:${tx.reference}`;
+			if (!bySourceRef.has(key))
+				bySourceRef.set(key, {
+					invoice: tx.id,
+					order: tx.order?.id ?? null,
+					order_number: tx.order?.number ?? ''
+				});
+		}
+		return rows.map((row) => {
+			if (row.invoice !== null || row.bucket === 'unapplied') return row;
+			const match = bySourceRef.get(`${row.ledger}:${row.reference}`);
+			if (!match) return row;
+			return {
+				...row,
+				invoice: match.invoice,
+				order: row.order ?? match.order,
+				order_number: row.order_number || match.order_number
+			};
+		});
+	});
+
 /**
- * The aging entries on `as_of` and the receivables snapshot heads they used (`receivables`: the reader holds them).
+ * The aging entries on `as_of`, the receivables snapshot heads they used, and related-party keys.
  * `rows` is null for a cutoff before the snapshots' account history starts.
  */
-export const readAgingAt = <E>(reader: ReportReader<E>, as_of: PlainDate, receivables: boolean) =>
+export const readAgingAt = <E>(
+	reader: ReportReader<E>,
+	as_of: PlainDate,
+	receivables: boolean,
+	options: { readonly transactions?: boolean; readonly integrations?: boolean } = {}
+) =>
 	Effect.gen(function* () {
-		const heads = receivables
-			? (yield* reader.query(receivablesHeadRead)).source_receivables.rows
-			: [];
-		if (heads.length > 0 && as_of < earliestReceivablesCutoff) return { heads, rows: null };
-		const request = agingRead(as_of, [...new Set(heads.flatMap((head) => head.source?.id ?? []))]);
+		const emptyHeads: ReadAnswer<typeof receivablesHeadRead>['source_receivables']['rows'] = [];
+		const [heads, partyPage, integrationPage] = yield* Effect.all(
+			[
+				receivables
+					? reader.query(receivablesHeadRead).pipe(Effect.map((a) => a.source_receivables.rows))
+					: Effect.succeed(emptyHeads),
+				reader
+					.query({
+						parties: {
+							where: { related_party: { eq: true } },
+							fields: ['source', 'external_code'],
+							limit: 1000
+						}
+					})
+					.pipe(Effect.catch(() => Effect.succeed({ parties: { rows: [] } }))),
+				receivables && options.integrations !== false
+					? reader
+							.query({
+								sys_integration: {
+									where: { integration: { eq: 'kingdee' } },
+									fields: ['id'],
+									limit: 100
+								}
+							})
+							.pipe(Effect.catch(() => Effect.succeed(null)))
+					: Effect.succeed(null)
+			],
+			{ concurrency: 3 }
+		);
+		const relatedKeys = new Set<string>();
+		for (const party of partyPage.parties.rows) {
+			relatedKeys.add(`${party.source}:${party.external_code}`);
+			relatedKeys.add(`${party.source}:${party.id}`);
+		}
+		if (heads.length > 0 && as_of < earliestReceivablesCutoff)
+			return { heads, rows: null, relatedKeys };
+		const covered = [...new Set(heads.flatMap((head) => head.source?.id ?? []))];
+		const allCovered =
+			heads.length > 0 &&
+			integrationPage !== null &&
+			integrationPage.sys_integration.rows.every((row) => covered.includes(row.id));
+		if (allCovered) {
+			const snapshots = yield* readReceivablesReport(reader);
+			const rows = yield* enrichAgingOrders(
+				reader,
+				receivablesDetails(snapshots, as_of),
+				options.transactions !== false
+			);
+			return { heads, rows, relatedKeys };
+		}
+		const request = agingRead(as_of, covered);
 		const [first, snapshots] = yield* Effect.all(
 			[
 				reader.query(request),
@@ -1002,10 +1228,9 @@ export const readAgingAt = <E>(reader: ReportReader<E>, as_of: PlainDate, receiv
 			],
 			{ concurrency: 2 }
 		);
-		return {
-			heads,
-			rows: yield* readAgingReport(reader, request, first, as_of, Effect.succeed(snapshots))
-		};
+		const raw = yield* readAgingReport(reader, request, first, as_of, Effect.succeed(snapshots));
+		const rows = yield* enrichAgingOrders(reader, raw, options.transactions !== false);
+		return { heads, rows, relatedKeys };
 	});
 const AGING = [
 	[0, 'not_due'],
@@ -1120,7 +1345,7 @@ export function receivablesDetails(snapshots: readonly ReceivablesSnapshot[], as
 					contact_id: entry.contact_id,
 					settlement: receipt ? null : (entry.settlement ?? null),
 					delivered_on: receipt ? null : (entry.delivered_on ?? null),
-					order_number: '',
+					order_number: receipt ? '' : (entry.order_number ?? ''),
 					party: entry.customer_id,
 					party_name: entry.customer,
 					ledger: snapshot.source.id,
@@ -1487,7 +1712,8 @@ export function creditExceptions(
 export function creditPositions(
 	snapshots: readonly CreditSnapshot[],
 	aging: readonly (AgingDetail & Partial<AgingEstimate>)[],
-	on: PlainDate
+	on: PlainDate,
+	relatedKeys?: ReadonlySet<string>
 ) {
 	const openInvoices = aging.flatMap((row) => {
 		if (row.bucket === 'unapplied') return [];
@@ -1507,6 +1733,9 @@ export function creditPositions(
 		const keys = [snapshot.party?.id, snapshot.party?.external_code].flatMap((id) =>
 			id ? [`${snapshot.source}:${id}:${snapshot.currency}`] : []
 		);
+		const partyKeys = [snapshot.party?.id, snapshot.party?.external_code].flatMap((id) =>
+			id ? [`${snapshot.source}:${id}`] : []
+		);
 		const over =
 			snapshot.credit_limit !== null && snapshot.credit_used !== null
 				? BigDecimal.subtract(
@@ -1525,6 +1754,7 @@ export function creditPositions(
 			keys,
 			party_id: snapshot.party?.id ?? null,
 			party_name: snapshot.party?.name ?? '',
+			related_party: Boolean(relatedKeys && partyKeys.some((k) => relatedKeys.has(k))),
 			currency: snapshot.currency,
 			held: snapshot.credit_hold,
 			credit_limit: snapshot.credit_limit,
@@ -1544,6 +1774,7 @@ export function creditPositions(
 						keys: [key],
 						party_id: null,
 						party_name: first.party_name,
+						related_party: Boolean(relatedKeys?.has(`${first.ledger}:${first.party}`)),
 						currency: first.currency,
 						held: false,
 						credit_limit: null,
@@ -1557,8 +1788,14 @@ export function creditPositions(
 		.map((row) => {
 			const open = row.keys.flatMap((key) => byCustomer.get(key) ?? []);
 			const overdueRows = open.filter((invoice) => invoice.days_overdue > 0);
+			const notDueRows = open.filter((invoice) => invoice.days_overdue === 0);
 			const totalOwed = open.length
 				? BigDecimal.sumAll(open.map((invoice) => BigDecimal.fromStringUnsafe(invoice.balance)))
+				: null;
+			const notDueSum = notDueRows.length
+				? BigDecimal.sumAll(
+						notDueRows.map((invoice) => BigDecimal.fromStringUnsafe(invoice.balance))
+					)
 				: null;
 			const overdueSum = overdueRows.length
 				? BigDecimal.sumAll(
@@ -1570,10 +1807,12 @@ export function creditPositions(
 				...(row.over_limit !== null ? (['over_limit'] as const) : []),
 				...(overdueSum !== null ? (['overdue'] as const) : [])
 			];
+			const digits = currencyDigits(row.currency);
 			return {
 				...row,
-				owed: totalOwed ? fixedDecimal(totalOwed, currencyDigits(row.currency)) : null,
-				overdue: overdueSum ? fixedDecimal(overdueSum, currencyDigits(row.currency)) : null,
+				owed: totalOwed ? fixedDecimal(totalOwed, digits) : null,
+				not_due: notDueSum ? fixedDecimal(notDueSum, digits) : null,
+				overdue: overdueSum ? fixedDecimal(overdueSum, digits) : null,
 				oldest_overdue: overdueRows.length
 					? Math.max(...overdueRows.map((invoice) => invoice.days_overdue))
 					: null,
@@ -1600,17 +1839,17 @@ export function creditPositions(
 		});
 	return { customers, invoices: openInvoices };
 }
-/** Each currency's credit summary: customers owing, total receivable owed, overdue, and over-limit amounts. */
+/** Each currency's credit summary: customers owing, total receivable owed, not due, overdue, and over-limit amounts. */
 export const creditPositionTotals = (
 	customers: readonly Pick<
 		ReturnType<typeof creditPositions>['customers'][number],
-		'currency' | 'owed' | 'credit_used' | 'overdue' | 'over_limit'
+		'currency' | 'owed' | 'not_due' | 'credit_used' | 'overdue' | 'over_limit'
 	>[]
 ) =>
 	[...Map.groupBy(customers, (row) => row.currency)].map(([currency, group]) => ({
 		currency,
 		customers: group.length,
-		figures: (['owed', 'overdue', 'over_limit'] as const).map((field) => ({
+		figures: (['owed', 'not_due', 'overdue', 'over_limit'] as const).map((field) => ({
 			field,
 			value: fixedDecimal(
 				BigDecimal.sumAll(
@@ -1704,7 +1943,7 @@ export const readPayablesReport = <E>(reader: ReportReader<E>) =>
 	Effect.gen(function* () {
 		const request = {
 			...payablesRead,
-			source_payables: { ...payablesRead.source_payables, limit: 1 }
+			source_payables: { ...payablesRead.source_payables, limit: 8 }
 		};
 		const first = yield* reader.query(request);
 		return yield* reportPages(first.source_payables, (after) =>
@@ -1748,7 +1987,7 @@ export function payablesDetails(
 					entry_kind: entry.kind,
 					settlement: payment ? null : (entry.settlement ?? null),
 					delivered_on: payment ? null : (entry.received_on ?? null),
-					order_number: '',
+					order_number: payment ? '' : (entry.order_number ?? ''),
 					party: entry.supplier_id,
 					party_name: entry.supplier,
 					ledger: snapshot.source.id,
@@ -1831,31 +2070,50 @@ export type PayableAccrualSummary = {
 export const readPayablesAgingAt = <E>(
 	reader: ReportReader<E>,
 	as_of: PlainDate,
-	payables: boolean
+	payables: boolean,
+	options: { readonly transactions?: boolean; readonly integrations?: boolean } = {}
 ) =>
 	Effect.gen(function* () {
 		const emptyHeads: ReadAnswer<typeof payablesHeadRead>['source_payables']['rows'] = [];
-		const [heads, partyPage] = yield* Effect.all(
+		const [heads, partyPage, integrationPage] = yield* Effect.all(
 			[
 				payables
 					? reader.query(payablesHeadRead).pipe(Effect.map((a) => a.source_payables.rows))
 					: Effect.succeed(emptyHeads),
-				reader.query({
-					parties: { fields: ['source', 'external_code', 'related_party'], limit: 10_000 }
-				})
+				reader
+					.query({
+						parties: {
+							where: { related_party: { eq: true } },
+							fields: ['source', 'external_code'],
+							limit: 1000
+						}
+					})
+					.pipe(Effect.catch(() => Effect.succeed({ parties: { rows: [] } }))),
+				payables && options.integrations !== false
+					? reader
+							.query({
+								sys_integration: {
+									where: { integration: { eq: 'kingdee' } },
+									fields: ['id'],
+									limit: 100
+								}
+							})
+							.pipe(Effect.catch(() => Effect.succeed(null)))
+					: Effect.succeed(null)
 			],
-			{ concurrency: 2 }
+			{ concurrency: 3 }
 		);
 		const relatedKeys = new Set<string>();
 		for (const party of partyPage.parties.rows) {
-			if (!party.related_party) continue;
 			relatedKeys.add(`${party.source}:${party.external_code}`);
 			relatedKeys.add(`${party.source}:${party.id}`);
 		}
 		const period = as_of.slice(0, 7);
 		const accruals: PayableAccrualSummary[] = heads.flatMap((head) => {
 			if (head.shard !== 0 || !head.source || !head.accruals) return [];
-			const found = head.accruals.find((item) => item.period === period);
+			const found = head.accruals
+				.filter((item) => item.period <= period)
+				.toSorted((a, b) => b.period.localeCompare(a.period))[0];
 			return found
 				? [
 						{
@@ -1871,6 +2129,19 @@ export const readPayablesAgingAt = <E>(
 		if (heads.length > 0 && as_of < earliestPayablesCutoff)
 			return { heads, rows: null, accruals, relatedKeys };
 		const covered = [...new Set(heads.flatMap((head) => head.source?.id ?? []))];
+		const allCovered =
+			heads.length > 0 &&
+			integrationPage !== null &&
+			integrationPage.sys_integration.rows.every((row) => covered.includes(row.id));
+		if (allCovered) {
+			const snapshots = yield* readPayablesReport(reader);
+			const rows = yield* enrichAgingOrders(
+				reader,
+				payablesDetails(snapshots, as_of),
+				options.transactions !== false
+			);
+			return { heads, accruals, relatedKeys, rows };
+		}
 		const request = agingRead(as_of, covered, 10_000, 'purchasing');
 		const [first, snapshots] = yield* Effect.all(
 			[reader.query(request), heads.length > 0 ? readPayablesReport(reader) : Effect.succeed([])],
@@ -1893,19 +2164,16 @@ export const readPayablesAgingAt = <E>(
 			],
 			{ concurrency: 2 }
 		);
-		return {
-			heads,
-			accruals,
-			relatedKeys,
-			rows: payableAgingDetails(
-				{
-					transactions: { ...first.transactions, rows: transactions, next: null },
-					source_payments: { ...first.source_payments, rows: sourcePayments, next: null }
-				},
-				as_of,
-				snapshots
-			)
-		};
+		const raw = payableAgingDetails(
+			{
+				transactions: { ...first.transactions, rows: transactions, next: null },
+				source_payments: { ...first.source_payments, rows: sourcePayments, next: null }
+			},
+			as_of,
+			snapshots
+		);
+		const rows = yield* enrichAgingOrders(reader, raw, options.transactions !== false);
+		return { heads, accruals, relatedKeys, rows };
 	});
 
 /** Split supplier payable and prepaid totals by related-party vs third-party per currency. */
