@@ -208,11 +208,13 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 	const backPaySetting = objectValue(settings?.conversions).back_pay;
 	const paysBack = backPaySetting === true || typeof backPaySetting === 'string';
 	const ownGroupPeriods = periodsByGroup.get(ownGroupId) ?? [];
-	const lastPayDate =
-		ownGroupPeriods
-			.filter((period) => period.payDate < ownPayDate)
-			.map((period) => period.payDate)
-			.at(-1) ?? '';
+	// check across every pay group's latest paid run before this pay date so a person who transferred pay groups
+	// (including into a brand-new group) still enters candidates and receives back pay on their earlier group's periods
+	const priorPayDates = [...periodsByGroup.values()].flatMap((groupList) => {
+		const prev = groupList.filter((period) => period.payDate < ownPayDate).at(-1);
+		return prev === undefined ? [] : [prev.payDate];
+	});
+	const lastPayDate = priorPayDates.toSorted()[0] ?? '';
 	const signedLately =
 		!paysBack || offCycle || lastPayDate === ''
 			? []
@@ -354,8 +356,8 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 			groupIds.add(ownGroupId);
 		}
 		for (const row of mySigned) {
-			groupIds.add(ownGroupId);
-			const reached = ownGroupPeriods
+			for (const groupId of periodsByGroup.keys()) groupIds.add(groupId);
+			const reached = orderedPeriods
 				.filter((period) => String(objectValue(period.run.salary_coverage).to) >= row.from)
 				.map(opensOf)
 				.toSorted()[0];
@@ -566,11 +568,27 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 		since: group.since
 	}));
 
-	const span = yield* loadSpan(read, people, entryBuckets, balanceBuckets, own.data);
+	const paidRunIds = new Set(paidRuns.map((run) => String(run.id)));
+	const chosenClosedAmendments = closedAmendments.filter((row) =>
+		peopleSet.has(String(row.employee_id))
+	);
+	const offCycleCarriers = unique(
+		chosenClosedAmendments
+			.map((row) => String(row.payroll_run_id))
+			.filter((id) => !paidRunIds.has(id))
+	);
+	const span = yield* loadSpan(
+		read,
+		people,
+		entryBuckets,
+		balanceBuckets,
+		own.data,
+		offCycleCarriers
+	);
 	const spanData: RunData = {
 		...span,
 		pay_group: known.groups,
-		pay_amendment: closedAmendments.filter((row) => peopleSet.has(String(row.employee_id)))
+		pay_amendment: chosenClosedAmendments
 	};
 	const indexed = indexSpan(spanData);
 
@@ -829,11 +847,16 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 		}
 		return held;
 	};
+	const lastOnCycleOfPaidMonth = new Map<string, string>();
+	for (const [employee, list] of periodsOf)
+		for (const period of list)
+			lastOnCycleOfPaidMonth.set(`${employee}/${period.payDate.slice(0, 7)}`, period.id);
 	const accountsAtCache = new Map<string, Accounts>();
 	/**
 	 * The balance a period saw: today's, less what was paid at or after it and what records posted after it closed, with
 	 * what this run has carried for earlier periods. Pay and contributions come off every payslip in these totals; leave
-	 * and claims, off this company's.
+	 * and claims, off this company's. A standalone OFF_CYCLE payout in the same paid month is kept when replaying that
+	 * month's last ON_CYCLE run (R17) so monthly statutory caps and rate tiers stay exact across ON_CYCLE + OFF_CYCLE.
 	 */
 	const accountsAt = (employee: string, at: Period): Accounts => {
 		const carriedList = carried.get(employee) ?? [];
@@ -841,8 +864,23 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 		const cached = accountsAtCache.get(cacheKey);
 		if (cached !== undefined) return cached;
 		const moves: Movement[] = [];
+		const atRunNumber = at.run.run_number != null ? Number(at.run.run_number) : undefined;
+		const atMonth = at.payDate.slice(0, 7);
+		const isLastInMonth = lastOnCycleOfPaidMonth.get(`${employee}/${atMonth}`) === at.id;
 		for (const slip of paidOf(employee)) {
-			if (slip.order >= at.order) moves.push(...slip.ownUnwindMoves());
+			const sameMonthStandaloneOffCycle =
+				isLastInMonth &&
+				slip.run.kind === 'OFF_CYCLE' &&
+				slip.carriedEntries().length === 0 &&
+				String(slip.run.pay_date).slice(0, 7) === atMonth;
+			// also unwind runs made strictly after `at` by run_number (e.g., an off-cycle carrier run paid on ctx.today
+			// before an already-paid on-cycle run's scheduled pay_date), except same-month standalone OFF_CYCLE payouts
+			if (
+				!sameMonthStandaloneOffCycle &&
+				(slip.order >= at.order ||
+					(atRunNumber !== undefined && Number(slip.run.run_number ?? 0) > atRunNumber))
+			)
+				moves.push(...slip.ownUnwindMoves());
 			// a carried difference is the period's it is for: one for this period or later comes off
 			for (const entry of slip.carriedUnwindMoves())
 				if (entry.order >= at.order) moves.push(...entry.moves);
@@ -1065,7 +1103,14 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 			for (const row of due?.statutory ?? []) kinds.set(row.code, row.kind);
 			const theirs = slipsOf(employee);
 			const paidSlip = slipByEmployeeRun.get(`${employee}/${period.id}`);
-			const later = theirs.filter(({ order }) => order > period.order);
+			const periodRunNumber = Number(period.run.run_number ?? 0);
+			// include any run made after `period` even if its pay_date was earlier (e.g. an off-cycle run created on
+			// ctx.today < period.payDate that carried an earlier amendment for this period)
+			const later = theirs.filter(
+				(entry) =>
+					String(entry.run.id) !== period.id &&
+					(entry.order > period.order || Number(entry.run.run_number ?? 0) > periodRunNumber)
+			);
 			// a recovery HR has since collected outside payroll is settled: no run takes it again
 			const settled =
 				paidSlip !== undefined &&
@@ -1101,7 +1146,12 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 			const pay = carriedPay.get(employee) ?? {};
 			for (const line of remainder) {
 				const checkpoint = line.subtotal;
-				if (line.party !== 'EMPLOYEE' || line.source === 'statutory_contribution_catalog') continue;
+				if (
+					line.party !== 'EMPLOYEE' ||
+					line.source === 'statutory_contribution_catalog' ||
+					line.source === 'pay_amendment'
+				)
+					continue;
 				if (checkpoint === '') continue;
 				pay[checkpoint] =
 					(pay[checkpoint] ?? 0) + (line.direction === 'DEDUCT' ? -line.amount : line.amount);

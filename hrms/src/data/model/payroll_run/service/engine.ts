@@ -289,14 +289,25 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 					);
 				})();
 	const proration_amount = Math.min(periodBasic, prorationDays * dayPrice(unit) + earlierTerms);
-	// an absent day is a day of its own month, its rate to the minor unit like a no-pay day's
+	// a missed or no-pay day is priced at the salary of the version in force on its date (a day before a raise at the old salary)
+	const nplUnitOn = (date: string) => {
+		if (salary === undefined || salary.amount <= 0) return unit;
+		const version = (input.employed ?? []).find(
+			(held) =>
+				isJsonObject(held.terms) && held.from <= date && (held.to === null || date <= held.to)
+		);
+		return version === undefined || !isJsonObject(version.terms)
+			? unit
+			: (unit * amountOf(version.terms)) / salary.amount;
+	};
+	// an absent day is a day of its own month and salary version, its rate to the minor unit like a no-pay day's
 	const absent = (input.work?.days ?? [])
 		.filter((day) => day.day_type === 'ABS')
 		.reduce(
 			(total, day) =>
 				total +
 				perDay(
-					unit *
+					nplUnitOn(String(day.date)) *
 						(salary === undefined || salary.basis === 'DAY_RATE'
 							? 1
 							: ownMonthWeight(input, coverage, salary.basis, String(day.date)))
@@ -338,17 +349,6 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 			: Math.min(periodBasic - proration_amount, absent);
 	// a no-pay day takes the same share of the salary: an allowance that reads `ctx.paid_share` loses its own share
 	// on its own line, so the wage the day rate divides (allowances included) is not what the line deducts
-	// a no-pay day is priced at the salary of the version in force on its date, a day before a raise at the old salary
-	const nplUnitOn = (date: string) => {
-		if (salary === undefined || salary.amount <= 0) return unit;
-		const version = (input.employed ?? []).find(
-			(held) =>
-				isJsonObject(held.terms) && held.from <= date && (held.to === null || date <= held.to)
-		);
-		return version === undefined || !isJsonObject(version.terms)
-			? unit
-			: (unit * amountOf(version.terms)) / salary.amount;
-	};
 	const baseFields = {
 		subject,
 		allowance: input.allowance,

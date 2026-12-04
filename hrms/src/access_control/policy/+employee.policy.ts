@@ -23,6 +23,7 @@ const claimColumns = [
 ] as const;
 const claimUpdateColumns = ['quantity', 'incurred_on', 'evidence_file'] as const;
 const leaveColumns = ['entity_id', 'employment_id', 'catalog_code', 'evidence_file'] as const;
+const leaveUpdateColumns = ['catalog_code', 'evidence_file'] as const;
 export default policy({
 	description:
 		'Own identity and documents, admitted requests, work, loans, balances, immutable ledger and payslips. User identity is the linked member ID.',
@@ -68,27 +69,19 @@ export default policy({
 			create: {
 				fields: claimColumns,
 				verdict: function* (changes, ctx) {
-					if (
-						!(yield* ownsEmployments(
-							ctx,
-							changes.map((c) => c.after.employment_id)
-						))
-					)
+					const employmentIds = changes.map((c) => c.after.employment_id);
+					if (!(yield* ownsEmployments(ctx, employmentIds)))
 						return yield* ctx.refuse('errors.employee_own_claim_submit');
-					return yield* requestReview(ctx);
+					return yield* requestReview(ctx, employmentIds);
 				}
 			},
 			update: {
 				fields: claimUpdateColumns,
 				verdict: function* (changes, ctx) {
-					if (
-						!(yield* ownsEmployments(
-							ctx,
-							changes.map((c) => c.before.employment_id)
-						))
-					)
+					const employmentIds = changes.map((c) => c.before.employment_id);
+					if (!(yield* ownsEmployments(ctx, employmentIds)))
 						return yield* ctx.refuse('errors.employee_own_claim_update');
-					return yield* requestReview(ctx);
+					return yield* requestReview(ctx, employmentIds);
 				}
 			}
 		},
@@ -98,14 +91,20 @@ export default policy({
 				fields: leaveColumns,
 				leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },
 				verdict: function* (changes, ctx) {
-					if (
-						!(yield* ownsEmployments(
-							ctx,
-							changes.map((c) => c.after.employment_id)
-						))
-					)
+					const employmentIds = changes.map((c) => c.after.employment_id);
+					if (!(yield* ownsEmployments(ctx, employmentIds)))
 						return yield* ctx.refuse('errors.employee_own_leave_request');
-					return yield* requestReview(ctx);
+					return yield* requestReview(ctx, employmentIds);
+				}
+			},
+			update: {
+				fields: leaveUpdateColumns,
+				leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },
+				verdict: function* (changes, ctx) {
+					const employmentIds = changes.map((c) => c.before.employment_id);
+					if (!(yield* ownsEmployments(ctx, employmentIds)))
+						return yield* ctx.refuse('errors.employee_own_leave_update');
+					return yield* requestReview(ctx, employmentIds);
 				}
 			}
 		},

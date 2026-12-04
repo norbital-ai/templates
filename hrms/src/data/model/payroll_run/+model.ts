@@ -113,11 +113,11 @@ export default model('payroll_run', {
 				},
 				// a company's law is the jurisdiction it names, as it stands on the run's pay date
 				entity: { where: { id: { in: entityIds } }, fields: ['settings_code'], limit: 10000 },
-				// year-to-date only moves forward; a paid period worked out again is read off its own run. Every on-cycle run of
-				// the company: an amended period, a late entry or late-signed terms reach back to any of them, and back pay to the
-				// one before. A payslip names its own run when the span reads it.
+				// year-to-date only moves forward; a paid period worked out again is read off its own run. Every run of
+				// the company (on-cycle and off-cycle): on-cycle history feeds replays and back pay, while any unpaid run
+				// in the pay group blocks starting the next on-cycle or off-cycle carrier run.
 				payroll_run: {
-					where: { entity_id: { in: entityIds }, kind: { eq: 'ON_CYCLE' } },
+					where: { entity_id: { in: entityIds } },
 					fields: [
 						'entity_id',
 						'pay_group_id',
@@ -213,6 +213,19 @@ export default model('payroll_run', {
 						field: 'period',
 						values: { later: later.period, period: row.period }
 					});
+				// back-pay, balances and amendments only read finalised PAID runs: close or delete any unpaid run (on-cycle
+				// or off-cycle) in this pay group before starting the next on-cycle run or off-cycle amendment carrier
+				const unpaidPrior =
+					prior.find(
+						(entry) =>
+							entry.state !== 'PAID' && !(entry.kind === 'ON_CYCLE' && entry.period === row.period)
+					) ?? runs.find((entry) => entry.row.pay_group_id === group.id)?.row;
+				if (!offCycle && unpaidPrior !== undefined)
+					return yield* ctx.refuse('errors.payroll_run_prior_unpaid', {
+						row: index,
+						field: 'period',
+						values: { prior: String(unpaidPrior.period), period: row.period }
+					});
 				// a group's schedule may change after it ran: no day of salary is paid by two of its cycles
 				const paid = prior.find(
 					(entry) =>
@@ -239,9 +252,30 @@ export default model('payroll_run', {
 				const carries = new Set(row.amendments.map((entry) => entry.id));
 				if (offCycle && pays.size === 0 && carries.size === 0)
 					return yield* ctx.refuse('errors.payroll_run_choose_pays', { row: index });
-				// a row another run sealed is not paid twice
+				// an off-cycle run is either a standalone payout (adhoc/claim) or an amendment carrier, never both:
+				// mixing them would price the payout entry both inside the replayed period and as an off-cycle own line
+				if (offCycle && pays.size > 0 && carries.size > 0)
+					return yield* ctx.refuse('errors.payroll_run_mix_off_cycle', { row: index });
+				// a row another run sealed (or an earlier row in this batch named) is not paid twice
 				if ([...pays].some((id) => attached.has(id)) || [...carries].some((id) => !open.has(id)))
 					return yield* ctx.refuse('errors.payroll_run_already_attached', { row: index });
+				if (offCycle && carries.size > 0 && unpaidPrior !== undefined)
+					return yield* ctx.refuse('errors.payroll_run_prior_unpaid', {
+						row: index,
+						field: 'period',
+						values: { prior: String(unpaidPrior.period), period: row.period }
+					});
+				const futureCarry = known.pay_amendment.rows.find(
+					(entry) => carries.has(entry.id) && entry.period > row.period
+				);
+				if (offCycle && futureCarry !== undefined)
+					return yield* ctx.refuse('errors.payroll_run_later_ran', {
+						row: index,
+						field: 'period',
+						values: { later: futureCarry.period, period: row.period }
+					});
+				for (const id of pays) attached.add(id);
+				for (const id of carries) open.delete(id);
 				const deferredSince = offCycle
 					? undefined
 					: prior
@@ -292,7 +326,9 @@ export default model('payroll_run', {
 						ctx.query,
 						{ id: id, row: jsonObject(row), frame, data },
 						{
-							runs: known.payroll_run.rows.map((entry) => jsonObject(entry)),
+							runs: known.payroll_run.rows
+								.filter((entry) => entry.kind === 'ON_CYCLE')
+								.map((entry) => jsonObject(entry)),
 							groups: known.pay_group.rows.map((entry) => jsonObject(entry)),
 							amendments: known.pay_amendment.rows.map((entry) => jsonObject(entry)),
 							entities: known.entity.rows.map((entry) => jsonObject(entry)),
@@ -355,6 +391,31 @@ export default model('payroll_run', {
 				{ concurrency: 'unbounded' }
 			);
 			const worked = yield* admitted;
+			// batch safety: no two runs created in the same write may seal the same entry/amendment or pay the same employee twice
+			if (worked.length > 1) {
+				const seenLinks = new Set<string>();
+				const seenEmployees = new Set<string>();
+				for (const { result } of worked) {
+					for (const [layer, ids] of Object.entries(result.attaches)) {
+						for (const itemId of ids) {
+							const key = `${layer}/${itemId}`;
+							if (seenLinks.has(key))
+								return yield* ctx.refuse('errors.payroll_run_already_attached');
+							seenLinks.add(key);
+						}
+					}
+					for (const amendId of result.taken) {
+						const key = `pay_amendment/${amendId}`;
+						if (seenLinks.has(key)) return yield* ctx.refuse('errors.payroll_run_already_attached');
+						seenLinks.add(key);
+					}
+					for (const slip of result.payslips) {
+						if (seenEmployees.has(slip.employee_id))
+							return yield* ctx.refuse('errors.payroll_run_already_attached');
+						seenEmployees.add(slip.employee_id);
+					}
+				}
+			}
 			const calculated = [];
 			const deferred = [];
 			const owing = [];
@@ -587,6 +648,40 @@ export default model('payroll_run', {
 	update: {
 		fields: ['state'],
 		transform: function* (changes, ctx) {
+			const paying = changes
+				.map((change, index) => ({ change, index }))
+				.filter(({ change }) => change.before.state !== 'PAID' && change.after.state === 'PAID');
+			if (paying.length > 0) {
+				const payingIds = new Set(paying.map(({ change }) => change.after.id));
+				const groupIds = [...new Set(paying.map(({ change }) => change.after.pay_group_id))];
+				const { payroll_run: unpaidRuns } = yield* ctx.query({
+					payroll_run: {
+						where: {
+							pay_group_id: { in: groupIds },
+							state: { ne: 'PAID' }
+						},
+						fields: ['id', 'pay_group_id', 'period', 'kind'],
+						limit: 10000
+					}
+				});
+				for (const { change, index } of paying) {
+					const earlierUnpaid = unpaidRuns.rows.find(
+						(entry) =>
+							entry.pay_group_id === change.after.pay_group_id &&
+							!payingIds.has(entry.id) &&
+							(entry.period < change.after.period ||
+								(change.after.kind === 'OFF_CYCLE' &&
+									entry.kind === 'ON_CYCLE' &&
+									entry.period === change.after.period))
+					);
+					if (earlierUnpaid !== undefined)
+						return yield* ctx.refuse('errors.payroll_run_pay_prior_first', {
+							row: index,
+							field: 'state',
+							values: { prior: earlierUnpaid.period, period: change.after.period }
+						});
+				}
+			}
 			yield* validateRegistered(
 				ctx.query,
 				'payroll_run',

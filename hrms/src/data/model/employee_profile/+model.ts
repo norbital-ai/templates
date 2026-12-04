@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { RUN_STINT } from '../../../lib/run_output.js';
-import { amendmentsFor } from '../payroll_run/service/amendments.js';
+import { amendmentsFor, refusing } from '../payroll_run/service/amendments.js';
 import { tap } from '../jurisdiction/service/taps.js';
 
 /** The s.113 register particulars the template owns on the profile: name and address. */
@@ -190,7 +190,7 @@ export default model('employee_profile', {
 						from: '1900-01-01',
 						to: null
 					}))
-				)
+				).pipe(refusing(ctx))
 			};
 		},
 		effect: function* (changes, ctx) {

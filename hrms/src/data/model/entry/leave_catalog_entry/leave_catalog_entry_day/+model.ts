@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { guardSeal } from '../../service/entries.js';
 
 export default model('leave_catalog_entry_day', {
 	description:
@@ -37,6 +38,12 @@ export default model('leave_catalog_entry_day', {
 	// a slot arrives and leaves through its leave, whose write checks the balance and posts to the ledger: no policy
 	// grants these directly
 	create: { fields: ['incurred_on', 'part'] },
-	update: { fields: ['payroll_run_id'] },
+	update: {
+		fields: ['payroll_run_id'],
+		transform: function* (changes, ctx) {
+			yield* guardSeal(ctx, changes);
+			return changes.map((change) => change.set);
+		}
+	},
 	delete: {}
 });

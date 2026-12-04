@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { sealOnly } from '../../service/entries.js';
+import { guardSeal } from '../../service/entries.js';
 import { validateRegistered } from '../../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
 import { tap } from '../../../jurisdiction/service/taps.js';
@@ -109,7 +109,7 @@ export default model('loan_catalog_entry_repayment', {
 			yield* assertOfLoan(ctx, rows);
 			return {
 				sets: changes.map((c) => c.set),
-				on_approved: yield* amendmentsFor(ctx.query, touched(rows))
+				on_approved: yield* amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx))
 			};
 		},
 		effect: function* (changes, ctx) {
@@ -131,7 +131,7 @@ export default model('loan_catalog_entry_repayment', {
 			'employment_id'
 		],
 		transform: function* (changes, ctx) {
-			if (sealOnly(changes)) return changes.map((change) => change.set);
+			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const proposed = changes.map((change) => jsonObject(change.after));
 			yield* validateRegistered(ctx.query, 'loan_catalog_entry_repayment', 'update', proposed);
 			yield* assertOfLoan(
@@ -148,7 +148,7 @@ export default model('loan_catalog_entry_repayment', {
 				on_approved: yield* amendmentsFor(ctx.query, [
 					...touched(changes.map((c) => c.before)),
 					...touched(changes.map((c) => c.after))
-				])
+				]).pipe(refusing(ctx))
 			};
 		},
 		effect: function* (changes, ctx) {
@@ -164,7 +164,7 @@ export default model('loan_catalog_entry_repayment', {
 				'delete',
 				rows.map((row) => jsonObject(row))
 			).pipe(refusing(ctx));
-			return { on_approved: yield* amendmentsFor(ctx.query, touched(rows)) };
+			return { on_approved: yield* amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx)) };
 		}
 	}
 });

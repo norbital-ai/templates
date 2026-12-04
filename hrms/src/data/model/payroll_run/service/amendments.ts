@@ -114,7 +114,8 @@ const carried = (
 						(touch.run != null && String(touch.run) === String(window.run.id)))
 				);
 			});
-		// nothing of a person moves under a run that is being reviewed: what it priced, or anything before it
+		// nothing of a person moves under a run that is being reviewed: what it priced, anything before it,
+		// or anything for a person held by an unpaid off-cycle run
 		const holding = windows.find(
 			(window) =>
 				!isFinal(window.run) &&
@@ -123,14 +124,31 @@ const carried = (
 					return (
 						touch.soft !== true &&
 						(touch.entity === undefined || touch.entity === window.entity) &&
-						(touch.undated === true
-							? touch.run != null && String(touch.run) === String(window.run.id)
-							: touch.from <= wTo)
+						(window.run.kind === 'OFF_CYCLE' ||
+							(touch.run != null && String(touch.run) === String(window.run.id)) ||
+							(touch.undated !== true && touch.from <= wTo))
 					);
 				})
 		);
 		if (holding !== undefined)
 			return yield* Effect.fail(new Refusal({ message: held(holding.run) }));
+		// an off-cycle run is never amended: changing or deleting an entry already paid by a PAID off-cycle run
+		// would either silently diverge from its locked payslip or clear its seal and double-pay it on-cycle
+		const paidOffCycle = windows.find(
+			(window) =>
+				window.run.kind === 'OFF_CYCLE' &&
+				isFinal(window.run) &&
+				(touchedByEmployee.get(window.employee) ?? []).some(
+					(touch) =>
+						touch.soft !== true && touch.run != null && String(touch.run) === String(window.run.id)
+				)
+		);
+		if (paidOffCycle !== undefined)
+			return yield* Effect.fail(
+				new Refusal({
+					message: `Run ${String(paidOffCycle.run.run_number)} is a paid off-cycle run and is locked. Record a separate adjustment entry instead of changing an entry it paid.`
+				})
+			);
 		const has = new Set(
 			open.map(
 				(row) => `${String(row.employee_id)}/${String(row.pay_group_id)}/${String(row.period)}`
@@ -155,6 +173,7 @@ const carried = (
 const RUN = {
 	fields: ['id', 'pay_group_id', 'period', 'kind', 'state', 'salary_coverage', 'run_number']
 } as const;
+const UNPAID_OFF_CYCLE = { state: { eq: 'UNPAID' }, kind: { eq: 'OFF_CYCLE' } } as const;
 /** A window may open a cycle before its salary period: payslips are read from two months before the earliest day. */
 const since = (touched: readonly Touched[]) =>
 	DateTime.formatIsoDate(
@@ -242,7 +261,7 @@ export const amendmentsFor = Effect.fn('payroll.amendmentsFor')(function* (
 		// root read carries `$approval` so provisional PAID runs are treated as holding, not finalized
 		payroll_run: {
 			where: {
-				salary_coverage: { overlaps: { from: first, to: null } }
+				or: [{ salary_coverage: { overlaps: { from: first, to: null } } }, UNPAID_OFF_CYCLE]
 			},
 			fields: [...RUN.fields, 'entity_id'],
 			limit: 10000
@@ -275,6 +294,11 @@ export const amendmentsFor = Effect.fn('payroll.amendmentsFor')(function* (
 								state: { eq: 'UNPAID' },
 								salary_coverage: { overlaps: { from: first, to: null } }
 							}
+						}
+					},
+					{
+						payroll_run_id: {
+							is: UNPAID_OFF_CYCLE
 						}
 					},
 					{ payroll_run_id: { in: sealing } }
@@ -433,7 +457,7 @@ export const amendmentsOf = Effect.fn('payroll.amendmentsOf')(function* (
 		payroll_run: {
 			where: {
 				entity_id: { in: entities },
-				salary_coverage: { overlaps: { from: first, to: null } }
+				or: [{ salary_coverage: { overlaps: { from: first, to: null } } }, UNPAID_OFF_CYCLE]
 			},
 			fields: ['id', 'state'],
 			limit: 10000
@@ -444,9 +468,18 @@ export const amendmentsOf = Effect.fn('payroll.amendmentsOf')(function* (
 				...(named === null ? {} : { employee_id: { in: named } }),
 				...(last === null
 					? {
-							payroll_run_id: {
-								is: { salary_coverage: { overlaps: { from: first, to: null } } }
-							}
+							or: [
+								{
+									payroll_run_id: {
+										is: { salary_coverage: { overlaps: { from: first, to: null } } }
+									}
+								},
+								{
+									payroll_run_id: {
+										is: UNPAID_OFF_CYCLE
+									}
+								}
+							]
 						}
 					: {
 							or: [
@@ -461,6 +494,11 @@ export const amendmentsOf = Effect.fn('payroll.amendmentsOf')(function* (
 											state: { eq: 'UNPAID' },
 											salary_coverage: { overlaps: { from: first, to: null } }
 										}
+									}
+								},
+								{
+									payroll_run_id: {
+										is: UNPAID_OFF_CYCLE
 									}
 								}
 							]

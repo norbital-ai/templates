@@ -1450,7 +1450,13 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 											? [{ date: d, part: rng() < 0.5 ? ('AM' as const) : ('PM' as const) }]
 											: wholeDays(d)
 									);
-									yield* fileSlots(t, rng() < 0.8 ? 'NPL' : 'ANNUAL_LEAVE', slots);
+									const chosenCode = rng() < 0.8 ? 'NPL' : 'ANNUAL_LEAVE';
+									if (chosenCode === 'NPL') {
+										yield* fileSlots(t, 'NPL', slots);
+									} else {
+										const res = yield* fileSlots(t, 'ANNUAL_LEAVE', slots).pipe(Effect.result);
+										if (res._tag === 'Failure') yield* fileSlots(t, 'NPL', slots);
+									}
 								}
 							}
 						}
@@ -1486,16 +1492,38 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 								yield* fileAdhoc(t, 'BONUS', `${targetM}-10`, 100 + Math.floor(rng() * 3) * 50);
 							}
 							for (let step = 0; step < 2; step++) {
-								const entries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 100 } }))
-									.leave_catalog_entry.rows;
+								const allSlotsNow = (yield* storedQuery(t, {
+									leave_catalog_entry_day: { limit: 500 }
+								})).leave_catalog_entry_day.rows;
+								const firstDateOf = new Map<string, string>();
+								for (const s of allSlotsNow) {
+									const key = String(s.leave_entry_id);
+									const d = `${String(s.incurred_on)}:${String(s.part)}`;
+									const cur = firstDateOf.get(key);
+									if (cur === undefined || d < cur) firstDateOf.set(key, d);
+								}
+								const entries = [
+									...(yield* storedQuery(t, { leave_catalog_entry: { limit: 100 } }))
+										.leave_catalog_entry.rows
+								].sort((a, b) =>
+									`${firstDateOf.get(String(a.id)) ?? ''}:${String(a.catalog_code)}`.localeCompare(
+										`${firstDateOf.get(String(b.id)) ?? ''}:${String(b.catalog_code)}`
+									)
+								);
 								if (entries.length === 0 || rng() > 0.7) continue;
 								const target = pick(entries);
-								const slots = (yield* storedQuery(t, {
-									leave_catalog_entry_day: {
-										where: { leave_entry_id: { eq: target.id } },
-										limit: 100
-									}
-								})).leave_catalog_entry_day.rows;
+								const slots = [
+									...(yield* storedQuery(t, {
+										leave_catalog_entry_day: {
+											where: { leave_entry_id: { eq: target.id } },
+											limit: 100
+										}
+									})).leave_catalog_entry_day.rows
+								].sort((a, b) =>
+									`${String(a.incurred_on)}:${String(a.part)}`.localeCompare(
+										`${String(b.incurred_on)}:${String(b.part)}`
+									)
+								);
 								const action = rng();
 								if (action < 0.4 && slots.length > 1) {
 									const delSlot = pick(slots);
@@ -1640,7 +1668,13 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 										? [{ date: d, part: rng() < 0.5 ? ('AM' as const) : ('PM' as const) }]
 										: wholeDays(d)
 								);
-								yield* fileSlots(t, rng() < 0.8 ? 'NPL' : 'ANNUAL_LEAVE', slots);
+								const chosenCode = rng() < 0.8 ? 'NPL' : 'ANNUAL_LEAVE';
+								if (chosenCode === 'NPL') {
+									yield* fileSlots(t, 'NPL', slots);
+								} else {
+									const res = yield* fileSlots(t, 'ANNUAL_LEAVE', slots).pipe(Effect.result);
+									if (res._tag === 'Failure') yield* fileSlots(t, 'NPL', slots);
+								}
 							}
 						}
 						if (rng() < 0.65) {
@@ -1663,16 +1697,38 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 								if (ds.length > 0) yield* fileLeave(t, 'NPL', ds);
 							}
 							for (let step = 0; step < 2; step++) {
-								const entries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 100 } }))
-									.leave_catalog_entry.rows;
+								const allSlotsNow = (yield* storedQuery(t, {
+									leave_catalog_entry_day: { limit: 500 }
+								})).leave_catalog_entry_day.rows;
+								const firstDateOf = new Map<string, string>();
+								for (const s of allSlotsNow) {
+									const key = String(s.leave_entry_id);
+									const d = `${String(s.incurred_on)}:${String(s.part)}`;
+									const cur = firstDateOf.get(key);
+									if (cur === undefined || d < cur) firstDateOf.set(key, d);
+								}
+								const entries = [
+									...(yield* storedQuery(t, { leave_catalog_entry: { limit: 100 } }))
+										.leave_catalog_entry.rows
+								].sort((a, b) =>
+									`${firstDateOf.get(String(a.id)) ?? ''}:${String(a.catalog_code)}`.localeCompare(
+										`${firstDateOf.get(String(b.id)) ?? ''}:${String(b.catalog_code)}`
+									)
+								);
 								if (entries.length === 0 || rng() > 0.75) continue;
 								const target = pick(entries);
-								const slots = (yield* storedQuery(t, {
-									leave_catalog_entry_day: {
-										where: { leave_entry_id: { eq: target.id } },
-										limit: 100
-									}
-								})).leave_catalog_entry_day.rows;
+								const slots = [
+									...(yield* storedQuery(t, {
+										leave_catalog_entry_day: {
+											where: { leave_entry_id: { eq: target.id } },
+											limit: 100
+										}
+									})).leave_catalog_entry_day.rows
+								].sort((a, b) =>
+									`${String(a.incurred_on)}:${String(a.part)}`.localeCompare(
+										`${String(b.incurred_on)}:${String(b.part)}`
+									)
+								);
 								const action = rng();
 								if (action < 0.35 && slots.length > 1) {
 									const delSlot = pick(slots);

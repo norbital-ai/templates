@@ -5,8 +5,32 @@ export const AUTOMATION_LIMITS = { act: '600/min', read: '600/min' } as const;
 export const OWN_EMPLOYEE = { user_id: { eq: { var: 'actor.id' } } } as const;
 export const OWN_EMPLOYMENT = { employee_id: { is: OWN_EMPLOYEE } } as const;
 export const OWN = { employment_id: { is: OWN_EMPLOYMENT } } as const;
+/** Matches only non-confidential legal entities (`confidential = false`). */
+export const NON_CONFIDENTIAL_ENTITY = { confidential: { eq: false } } as const;
+/** Matches only non-confidential legal entities explicitly assigned to the signed-in member. */
+export const ASSIGNED_NON_CONFIDENTIAL_ENTITY = {
+	confidential: { eq: false },
+	hr_controllers: { some: { user_id: { eq: { var: 'actor.id' } } } }
+} as const;
+/** Entity fields editable by non-privileged HR controllers (`confidential` is reserved for HR Manager & above). */
+export const NON_CONFIDENTIAL_ENTITY_FIELDS = [
+	'code',
+	'name',
+	'settings_code',
+	'representative_name',
+	'registered_address',
+	'time_zone',
+	'bank',
+	'source_reference',
+	'late_notice_minutes',
+	'late_notice_policies'
+] as const;
+
+type VerdictQuery = Pick<Clock, 'actor'> & { readonly query: WorkspaceQuery['query'] };
+type ScopeMode = 'non_confidential' | 'assigned';
+
 export const ownsEmployments = Effect.fn('policy.ownsEmployments')(function* (
-	ctx: Pick<Clock, 'actor'> & { readonly query: WorkspaceQuery['query'] },
+	ctx: VerdictQuery,
 	values: readonly (Id<'employment'> | null)[]
 ) {
 	if (ctx.actor.kind !== 'member' || values.some((v) => v === null)) return false;
@@ -26,55 +50,340 @@ export const ownsEmployments = Effect.fn('policy.ownsEmployments')(function* (
 		got.employment.rows.every((c) => c.employee_id?.user_id === actorId)
 	);
 });
+
+/** Non-confidential entities explicitly assigned to the current member via `entity_hr_controller`. */
+export const assignedEntityIds = Effect.fn('policy.assignedEntityIds')(function* (
+	ctx: VerdictQuery
+) {
+	if (ctx.actor.kind !== 'member') return new Set<Id<'entity'>>();
+	const { entity_hr_controller } = yield* ctx.query({
+		entity_hr_controller: {
+			where: { user_id: { eq: ctx.actor.id } },
+			fields: ['entity_id'],
+			limit: 10000
+		}
+	});
+	const candidateIds = [...new Set(entity_hr_controller.rows.map((row) => row.entity_id))];
+	if (candidateIds.length === 0) return new Set<Id<'entity'>>();
+	const { entity } = yield* ctx.query({
+		entity: {
+			where: { id: { in: candidateIds }, confidential: { eq: false } },
+			fields: ['id'],
+			limit: 10000
+		}
+	});
+	return new Set(entity.rows.map((row) => row.id));
+});
+
+const allowedInScope = (
+	entityId: Id<'entity'>,
+	confidential: boolean,
+	assigned: ReadonlySet<Id<'entity'>> | null
+): boolean => !confidential && (assigned === null || assigned.has(entityId));
+
+const scopeSet = (ctx: VerdictQuery, mode: ScopeMode) =>
+	mode === 'assigned'
+		? assignedEntityIds(ctx)
+		: Effect.succeed<ReadonlySet<Id<'entity'>> | null>(null);
+
+const ownsScopedEntities = Effect.fn('policy.ownsScopedEntities')(function* (
+	ctx: VerdictQuery,
+	mode: ScopeMode,
+	values: readonly (Id<'entity'> | null | undefined)[]
+) {
+	if (values.some((v) => v == null)) return false;
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ids.length === 0) return true;
+	const assigned = yield* scopeSet(ctx, mode);
+	if (assigned !== null && assigned.size === 0) return false;
+	const got = yield* ctx.query({
+		entity: { where: { id: { in: ids } }, fields: ['id', 'confidential'], limit: 10000 }
+	});
+	return (
+		got.entity.next === null &&
+		got.entity.rows.length === ids.length &&
+		got.entity.rows.every((row) => allowedInScope(row.id, row.confidential, assigned))
+	);
+});
+
+const ownsScopedEmployments = Effect.fn('policy.ownsScopedEmployments')(function* (
+	ctx: VerdictQuery,
+	mode: ScopeMode,
+	values: readonly (Id<'employment'> | null | undefined)[]
+) {
+	if (values.some((v) => v == null)) return false;
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ids.length === 0) return true;
+	const got = yield* ctx.query({
+		employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
+	});
+	if (got.employment.next !== null || got.employment.rows.length !== ids.length) return false;
+	return yield* ownsScopedEntities(
+		ctx,
+		mode,
+		got.employment.rows.map((row) => row.entity_id)
+	);
+});
+
+const ownsScopedEmployees = Effect.fn('policy.ownsScopedEmployees')(function* (
+	ctx: VerdictQuery,
+	mode: ScopeMode,
+	values: readonly (Id<'employee_profile'> | null | undefined)[]
+) {
+	if (ctx.actor.kind !== 'member' || values.some((v) => v == null)) return false;
+	const actorId = ctx.actor.id;
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ids.length === 0) return true;
+	const assigned = yield* scopeSet(ctx, mode);
+	if (assigned !== null && assigned.size === 0) return false;
+	const got = yield* ctx.query({
+		employee_profile: {
+			where: { id: { in: ids } },
+			fields: ['created_by'],
+			limit: 10000,
+			employment: { fields: ['entity_id'] }
+		}
+	});
+	if (got.employee_profile.next !== null || got.employee_profile.rows.length !== ids.length)
+		return false;
+	const entityIds = [
+		...new Set(got.employee_profile.rows.flatMap((row) => row.employment.map((s) => s.entity_id)))
+	];
+	const confidentialByEntity = new Map<Id<'entity'>, boolean>();
+	if (entityIds.length > 0) {
+		const ent = yield* ctx.query({
+			entity: { where: { id: { in: entityIds } }, fields: ['id', 'confidential'], limit: 10000 }
+		});
+		for (const row of ent.entity.rows) confidentialByEntity.set(row.id, row.confidential);
+	}
+	return got.employee_profile.rows.every((row) => {
+		if (row.employment.some((stint) => confidentialByEntity.get(stint.entity_id) !== false))
+			return false;
+		if (row.employment.length === 0) return row.created_by === actorId;
+		return row.employment.some((stint) =>
+			allowedInScope(stint.entity_id, confidentialByEntity.get(stint.entity_id) ?? true, assigned)
+		);
+	});
+});
+
+const ownsScopedBalances = Effect.fn('policy.ownsScopedBalances')(function* (
+	ctx: VerdictQuery,
+	mode: ScopeMode,
+	values: readonly (Id<'employee_balance'> | null | undefined)[]
+) {
+	if (values.some((v) => v == null)) return false;
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ids.length === 0) return true;
+	const assigned = yield* scopeSet(ctx, mode);
+	if (assigned !== null && assigned.size === 0) return false;
+	const got = yield* ctx.query({
+		employee_balance: {
+			where: { id: { in: ids } },
+			fields: ['employee_id'],
+			limit: 10000,
+			employee_id: {
+				fields: ['name'],
+				employment: { fields: ['entity_id'] }
+			}
+		}
+	});
+	if (got.employee_balance.next !== null || got.employee_balance.rows.length !== ids.length)
+		return false;
+	const entityIds = [
+		...new Set(
+			got.employee_balance.rows.flatMap((row) =>
+				(row.employee_id?.employment ?? []).map((s) => s.entity_id)
+			)
+		)
+	];
+	if (entityIds.length === 0) return false;
+	const ent = yield* ctx.query({
+		entity: { where: { id: { in: entityIds } }, fields: ['id', 'confidential'], limit: 10000 }
+	});
+	const confidentialByEntity = new Map(ent.entity.rows.map((row) => [row.id, row.confidential]));
+	return got.employee_balance.rows.every((row) => {
+		const stints = row.employee_id?.employment ?? [];
+		if (stints.some((stint) => confidentialByEntity.get(stint.entity_id) !== false)) return false;
+		return stints.some((stint) =>
+			allowedInScope(stint.entity_id, confidentialByEntity.get(stint.entity_id) ?? true, assigned)
+		);
+	});
+});
+
+const ownsScopedPayGroups = Effect.fn('policy.ownsScopedPayGroups')(function* (
+	ctx: VerdictQuery,
+	mode: ScopeMode,
+	values: readonly (Id<'pay_group'> | null | undefined)[]
+) {
+	if (values.some((v) => v == null)) return false;
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ids.length === 0) return true;
+	const got = yield* ctx.query({
+		pay_group: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
+	});
+	if (got.pay_group.next !== null || got.pay_group.rows.length !== ids.length) return false;
+	return yield* ownsScopedEntities(
+		ctx,
+		mode,
+		got.pay_group.rows.map((row) => row.entity_id)
+	);
+});
+
+const ownsScopedLeaves = Effect.fn('policy.ownsScopedLeaves')(function* (
+	ctx: VerdictQuery,
+	mode: ScopeMode,
+	values: readonly (Id<'leave_catalog_entry'> | null | undefined)[]
+) {
+	if (values.some((v) => v == null)) return false;
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ids.length === 0) return true;
+	const got = yield* ctx.query({
+		leave_catalog_entry: {
+			where: { id: { in: ids } },
+			fields: ['employment_id'],
+			limit: 10000,
+			employment_id: { fields: ['entity_id'] }
+		}
+	});
+	if (got.leave_catalog_entry.next !== null || got.leave_catalog_entry.rows.length !== ids.length)
+		return false;
+	return yield* ownsScopedEntities(
+		ctx,
+		mode,
+		got.leave_catalog_entry.rows.map((row) => row.employment_id?.entity_id)
+	);
+});
+
+const hasConfidentialEmployment = Effect.fn('policy.hasConfidentialEmployment')(function* (
+	ctx: VerdictQuery,
+	values: readonly (Id<'employment'> | null | undefined)[]
+) {
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ids.length === 0) return false;
+	const got = yield* ctx.query({
+		employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
+	});
+	return yield* hasConfidentialEntity(
+		ctx,
+		got.employment.rows.map((row) => row.entity_id)
+	);
+});
+
+const hasConfidentialEntity = Effect.fn('policy.hasConfidentialEntity')(function* (
+	ctx: VerdictQuery,
+	values: readonly (Id<'entity'> | null | undefined)[]
+) {
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ids.length === 0) return false;
+	const got = yield* ctx.query({
+		entity: { where: { id: { in: ids } }, fields: ['confidential'], limit: 10000 }
+	});
+	return got.entity.rows.some((row) => row.confidential);
+});
+
 const SUPERSEDERS = ['hr_manager', 'senior_management'];
 /**
  * A flow whose approvers are the teams holding each step's policies when the request opens; an HR manager or senior
- * management may decide in any step's place. A step nobody can decide refuses the write.
+ * management may decide in any step's place. When `preferDirectParent` is set on a step, walks the requester's
+ * `sys_team.parent` chain upward and narrows approval to the nearest ancestor team(s) holding the step's policies
+ * (falling back to all teams holding those policies if the team has no matching ancestor). A step nobody can decide
+ * refuses the write.
  */
 const review = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | 'delete'>(
 	ctx: PolicyCtx<M, V>,
-	steps: Arr.NonEmptyReadonlyArray<{ readonly name: string; readonly policies: readonly string[] }>
+	steps: Arr.NonEmptyReadonlyArray<{
+		readonly name: string;
+		readonly policies: readonly string[];
+		readonly preferDirectParent?: boolean;
+	}>
 ) {
 	const { sys_team } = yield* ctx.query({
 		sys_team: {
-			where: {
-				or: [...steps.flatMap((step) => step.policies), ...SUPERSEDERS].map((policy) => ({
-					policies: { has: policy }
-				}))
-			},
-			fields: ['id', 'policies']
+			fields: ['id', 'parent', 'policies'],
+			limit: 10000
 		}
 	});
+	const byId = new Map(sys_team.rows.map((team) => [team.id, team] as const));
 	const holding = (policies: readonly string[]) =>
 		sys_team.rows
 			.filter((team) => team.policies.some((policy) => policies.includes(policy)))
 			.map((team) => team.id);
+	const directParentsHolding = (policies: readonly string[]): readonly Id<'sys_team'>[] => {
+		if (ctx.actor.kind !== 'member' || ctx.actor.teams.length === 0) return [];
+		const found: Id<'sys_team'>[] = [];
+		const seenFound = new Set<string>();
+		for (const startId of ctx.actor.teams) {
+			const visited = new Set<string>([startId]);
+			let cur = byId.get(startId)?.parent ?? null;
+			while (cur !== null && !visited.has(cur)) {
+				visited.add(cur);
+				const ancestor = byId.get(cur);
+				if (ancestor === undefined) break;
+				if (ancestor.policies.some((policy) => policies.includes(policy))) {
+					if (!seenFound.has(ancestor.id)) {
+						seenFound.add(ancestor.id);
+						found.push(ancestor.id);
+					}
+					break;
+				}
+				cur = ancestor.parent ?? null;
+			}
+		}
+		return found;
+	};
 	const decided = steps.flatMap((step) => {
-		const teams = holding(step.policies);
+		const direct = step.preferDirectParent ? directParentsHolding(step.policies) : [];
+		const teams = direct.length > 0 ? direct : holding(step.policies);
 		return Arr.isReadonlyArrayNonEmpty(teams) ? [{ name: step.name, teams }] : [];
 	});
 	if (!Arr.isReadonlyArrayNonEmpty(decided) || decided.length !== steps.length)
 		return yield* ctx.refuse('errors.no_approver');
 	return ctx.approve({ steps: decided, superseded_by: holding(SUPERSEDERS) });
 });
-export const requestReview = <M, V extends 'create' | 'update' | 'delete'>(ctx: PolicyCtx<M, V>) =>
-	review(ctx, [
-		{ name: 'Supervisor review', policies: ['supervisor', 'manager'] },
+/**
+ * Leave & claim approval flow. Confidential-entity employees route strictly to HR Manager & Senior Management
+ * (never supervisor, L1 manager, or HR controller) so held records never leak confidential data to approvers.
+ */
+export const requestReview = Effect.fnUntraced(function* <
+	M,
+	V extends 'create' | 'update' | 'delete'
+>(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[] = []) {
+	if (yield* hasConfidentialEmployment(ctx, employmentIds)) {
+		return yield* review(ctx, [
+			{ name: 'HR Manager review', policies: ['hr_manager', 'senior_management'] }
+		]);
+	}
+	return yield* review(ctx, [
+		{ name: 'Supervisor review', policies: ['supervisor', 'manager'], preferDirectParent: true },
 		{ name: 'HR review', policies: ['hr_controller', 'hr_manager'] }
 	]);
-export const payrollPaymentReview = <M, V extends 'create' | 'update' | 'delete'>(
-	ctx: PolicyCtx<M, V>
-) =>
-	review(ctx, [
+});
+/**
+ * Payroll payment approval flow. Confidential entities route strictly to HR Manager & Senior Management
+ * (never L1 manager).
+ */
+export const payrollPaymentReview = Effect.fnUntraced(function* <
+	M,
+	V extends 'create' | 'update' | 'delete'
+>(ctx: PolicyCtx<M, V>, entityIds: readonly (Id<'entity'> | null | undefined)[] = []) {
+	if (yield* hasConfidentialEntity(ctx, entityIds)) {
+		return yield* review(ctx, [
+			{ name: 'Payroll payment approval', policies: ['hr_manager', 'senior_management'] }
+		]);
+	}
+	return yield* review(ctx, [
 		{
 			name: 'Payroll payment approval',
 			policies: ['hr_manager', 'manager', 'senior_management']
 		}
 	]);
+});
+
 const READ = { outputs: { default: {} } } as const;
 const HISTORY = { outputs: { default: { history: true } } } as const;
 export const READ_ALL = {
 	entity: { outputs: { default: { history: true }, self_service: {} } },
+	entity_hr_controller: READ,
 	pay_group: HISTORY,
 	employee_profile: HISTORY,
 	employment: HISTORY,
@@ -104,6 +413,7 @@ export const READ_ALL = {
 	payslip: HISTORY,
 	pay_amendment: READ,
 	obligation: HISTORY,
+	sys_team: READ,
 	sys_user: READ,
 	sys_invitation: READ
 } as const;
@@ -116,6 +426,7 @@ export const CONFIGURATION = {
 } as const;
 export const HR_OPERATIONS = {
 	entity: { ...READ_ALL.entity, create: {}, update: {} },
+	entity_hr_controller: { ...READ_ALL.entity_hr_controller, create: {}, delete: {} },
 	pay_group: { ...READ_ALL.pay_group, create: {}, update: {} },
 	employee_profile: { ...READ_ALL.employee_profile, create: {}, update: {} },
 	entity_change: { ...READ_ALL.entity_change, create: {}, update: {}, delete: {} },
@@ -183,5 +494,433 @@ export const PAYROLL_STARTS = [
 	'statutory_research',
 	'ledger',
 	'annual_particulars_notice',
+	'contract_renewal',
 	'late_notice'
 ] as const;
+
+type EntityWhere = typeof NON_CONFIDENTIAL_ENTITY | typeof ASSIGNED_NON_CONFIDENTIAL_ENTITY;
+
+/**
+ * Strictly entity-scoped read grants across every HR/payroll model, including nested `employment` relation
+ * filters on `employee_profile`, `employment`, `dependant`, `employee_balance`, `payslip`, and `pay_amendment`
+ * so cross-entity transfers never leak confidential or unassigned stints/salaries.
+ */
+export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
+	const byEntity = { entity_id: { is: entityWhere } } as const;
+	const byEmployment = { employment_id: { is: byEntity } } as const;
+	const scopedPerson = {
+		or: [
+			{ employment: { some: byEntity } },
+			{ created_by: { eq: { var: 'actor.id' } }, employment: { none: {} } }
+		]
+	} as const;
+	const byPerson = { employee_id: { is: scopedPerson } } as const;
+	const entityOut = { default: { history: true, where: byEntity } } as const;
+	const empOut = { default: { history: true, where: byEmployment } } as const;
+	return {
+		jurisdiction: READ_ALL.jurisdiction,
+		jurisdiction_change: READ_ALL.jurisdiction_change,
+		statutory_finding: READ_ALL.statutory_finding,
+		statutory_source: READ_ALL.statutory_source,
+		sys_team: READ_ALL.sys_team,
+		sys_user: READ_ALL.sys_user,
+		sys_invitation: READ_ALL.sys_invitation,
+		entity: {
+			outputs: {
+				default: { history: true, where: entityWhere },
+				self_service: { where: entityWhere }
+			}
+		},
+		entity_hr_controller: { outputs: { default: { where: byEntity } } },
+		entity_change: { outputs: entityOut },
+		pay_group: { outputs: entityOut },
+		holiday: { outputs: entityOut },
+		shift_definition: { outputs: entityOut },
+		shift_pattern: { outputs: entityOut },
+		work_event: { outputs: entityOut },
+		workplace_case_catalog_entry: { outputs: entityOut },
+		obligation: { outputs: entityOut },
+		employee_profile: {
+			outputs: {
+				default: {
+					history: true,
+					where: scopedPerson,
+					employment: { where: byEntity }
+				}
+			}
+		},
+		employment: {
+			outputs: {
+				default: {
+					history: true,
+					where: byEntity,
+					employee_id: { employment: { where: byEntity } }
+				}
+			}
+		},
+		contract_terms: { outputs: empOut },
+		statutory_parameters: { outputs: empOut },
+		dependant: {
+			outputs: {
+				default: {
+					history: true,
+					where: byPerson,
+					employee_id: { employment: { where: byEntity } }
+				}
+			}
+		},
+		employee_balance: {
+			outputs: {
+				default: {
+					where: byPerson,
+					employee_id: { employment: { where: byEntity } }
+				}
+			}
+		},
+		ledger_entry: { outputs: { default: { where: { balance_id: { is: byPerson } } } } },
+		leave_catalog_entry: { outputs: empOut },
+		leave_catalog_entry_day: {
+			outputs: { default: { where: { leave_entry_id: { is: byEmployment } } } }
+		},
+		claim_catalog_entry: { outputs: empOut },
+		adhoc_catalog_entry: { outputs: empOut },
+		loan_catalog_entry: { outputs: empOut },
+		loan_catalog_entry_repayment: { outputs: empOut },
+		roster_entry: { outputs: empOut },
+		payroll_run: { outputs: entityOut },
+		payslip: {
+			outputs: {
+				default: {
+					history: true,
+					where: byEntity,
+					employee_id: { employment: { where: byEntity } }
+				}
+			}
+		},
+		pay_amendment: {
+			outputs: {
+				default: {
+					where: { pay_group_id: { is: byEntity } },
+					employee_id: { employment: { where: byEntity } }
+				}
+			}
+		}
+	} as const;
+};
+
+/**
+ * Strictly entity-scoped HR read + write grants shared by `hr_controller` (all non-confidential entities)
+ * and `entity_hr_controller` (explicitly assigned non-confidential entities only).
+ * Neither role can read/write confidential entities, toggle `entity.confidential`, or modify `entity_hr_controller`.
+ */
+export const scopedHrGrants = <W extends EntityWhere>(
+	entityWhere: W,
+	mode: ScopeMode,
+	options: { readonly allowEntityCreate: boolean }
+) => {
+	const reads = scopedReadGrants(entityWhere);
+	const guardCreateEntity = <M>() => ({
+		verdict: function* (
+			changes: readonly { readonly set: { readonly entity_id: Id<'entity'> } }[],
+			ctx: PolicyCtx<M, 'create'>
+		) {
+			return (yield* ownsScopedEntities(
+				ctx,
+				mode,
+				changes.map(({ set }) => set.entity_id)
+			))
+				? ctx.allow()
+				: yield* ctx.refuse('errors.entity_not_assigned');
+		}
+	});
+	const guardBeforeEntity = <M, V extends 'update' | 'delete'>() => ({
+		verdict: function* (
+			changes: readonly { readonly before: { readonly entity_id: Id<'entity'> } }[],
+			ctx: PolicyCtx<M, V>
+		) {
+			return (yield* ownsScopedEntities(
+				ctx,
+				mode,
+				changes.map(({ before }) => before.entity_id)
+			))
+				? ctx.allow()
+				: yield* ctx.refuse('errors.entity_not_assigned');
+		}
+	});
+	const guardCreateEmployment = <M>() => ({
+		verdict: function* (
+			changes: readonly { readonly set: { readonly employment_id: Id<'employment'> } }[],
+			ctx: PolicyCtx<M, 'create'>
+		) {
+			return (yield* ownsScopedEmployments(
+				ctx,
+				mode,
+				changes.map(({ set }) => set.employment_id)
+			))
+				? ctx.allow()
+				: yield* ctx.refuse('errors.entity_not_assigned');
+		}
+	});
+	const guardBeforeEmployment = <M, V extends 'update' | 'delete'>() => ({
+		verdict: function* (
+			changes: readonly { readonly before: { readonly employment_id: Id<'employment'> } }[],
+			ctx: PolicyCtx<M, V>
+		) {
+			return (yield* ownsScopedEmployments(
+				ctx,
+				mode,
+				changes.map(({ before }) => before.employment_id)
+			))
+				? ctx.allow()
+				: yield* ctx.refuse('errors.entity_not_assigned');
+		}
+	});
+	const entityCrud = <M>() => ({
+		create: guardCreateEntity<M>(),
+		update: guardBeforeEntity<M, 'update'>(),
+		delete: guardBeforeEntity<M, 'delete'>()
+	});
+	const employmentCrud = <M>() => ({
+		create: guardCreateEmployment<M>(),
+		update: guardBeforeEmployment<M, 'update'>(),
+		delete: guardBeforeEmployment<M, 'delete'>()
+	});
+	return {
+		...reads,
+		entity: {
+			...reads.entity,
+			...(options.allowEntityCreate ? { create: { fields: NON_CONFIDENTIAL_ENTITY_FIELDS } } : {}),
+			update: {
+				fields: NON_CONFIDENTIAL_ENTITY_FIELDS,
+				verdict: function* (
+					changes: readonly { readonly before: { readonly id: Id<'entity'> } }[],
+					ctx: PolicyCtx<'entity', 'update'>
+				) {
+					return (yield* ownsScopedEntities(
+						ctx,
+						mode,
+						changes.map(({ before }) => before.id)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			}
+		},
+		entity_change: { ...reads.entity_change, ...entityCrud<'entity_change'>() },
+		pay_group: {
+			...reads.pay_group,
+			create: guardCreateEntity<'pay_group'>(),
+			update: guardBeforeEntity<'pay_group', 'update'>()
+		},
+		holiday: { ...reads.holiday, ...entityCrud<'holiday'>() },
+		shift_definition: { ...reads.shift_definition, ...entityCrud<'shift_definition'>() },
+		shift_pattern: { ...reads.shift_pattern, ...entityCrud<'shift_pattern'>() },
+		work_event: { ...reads.work_event, ...entityCrud<'work_event'>() },
+		workplace_case_catalog_entry: {
+			...reads.workplace_case_catalog_entry,
+			create: guardCreateEntity<'workplace_case_catalog_entry'>(),
+			update: guardBeforeEntity<'workplace_case_catalog_entry', 'update'>()
+		},
+		obligation: {
+			...reads.obligation,
+			create: guardCreateEntity<'obligation'>(),
+			update: {
+				moves: 'all' as const,
+				...guardBeforeEntity<'obligation', 'update'>()
+			},
+			delete: guardBeforeEntity<'obligation', 'delete'>()
+		},
+		employee_profile: {
+			...reads.employee_profile,
+			create: {
+				verdict: function* (
+					_changes: readonly unknown[],
+					ctx: PolicyCtx<'employee_profile', 'create'>
+				) {
+					if (mode === 'non_confidential') return ctx.allow();
+					return (yield* assignedEntityIds(ctx)).size > 0
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			},
+			update: {
+				verdict: function* (
+					changes: readonly { readonly before: { readonly id: Id<'employee_profile'> } }[],
+					ctx: PolicyCtx<'employee_profile', 'update'>
+				) {
+					return (yield* ownsScopedEmployees(
+						ctx,
+						mode,
+						changes.map(({ before }) => before.id)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			}
+		},
+		employment: {
+			...reads.employment,
+			create: guardCreateEntity<'employment'>(),
+			update: {
+				verdict: function* (
+					changes: readonly {
+						readonly before: { readonly entity_id: Id<'entity'> };
+						readonly after: { readonly entity_id: Id<'entity'> };
+					}[],
+					ctx: PolicyCtx<'employment', 'update'>
+				) {
+					return (yield* ownsScopedEntities(
+						ctx,
+						mode,
+						changes.flatMap(({ before, after }) => [before.entity_id, after.entity_id])
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			},
+			delete: guardBeforeEntity<'employment', 'delete'>()
+		},
+		contract_terms: { ...reads.contract_terms, ...employmentCrud<'contract_terms'>() },
+		statutory_parameters: {
+			...reads.statutory_parameters,
+			...employmentCrud<'statutory_parameters'>()
+		},
+		dependant: {
+			...reads.dependant,
+			create: {
+				verdict: function* (
+					changes: readonly { readonly set: { readonly employee_id: Id<'employee_profile'> } }[],
+					ctx: PolicyCtx<'dependant', 'create'>
+				) {
+					return (yield* ownsScopedEmployees(
+						ctx,
+						mode,
+						changes.map(({ set }) => set.employee_id)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			},
+			update: {
+				verdict: function* (
+					changes: readonly { readonly before: { readonly employee_id: Id<'employee_profile'> } }[],
+					ctx: PolicyCtx<'dependant', 'update'>
+				) {
+					return (yield* ownsScopedEmployees(
+						ctx,
+						mode,
+						changes.map(({ before }) => before.employee_id)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			},
+			delete: {
+				verdict: function* (
+					changes: readonly { readonly before: { readonly employee_id: Id<'employee_profile'> } }[],
+					ctx: PolicyCtx<'dependant', 'delete'>
+				) {
+					return (yield* ownsScopedEmployees(
+						ctx,
+						mode,
+						changes.map(({ before }) => before.employee_id)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			}
+		},
+		ledger_entry: {
+			...reads.ledger_entry,
+			create: {
+				verdict: function* (
+					changes: readonly { readonly set: { readonly balance_id: Id<'employee_balance'> } }[],
+					ctx: PolicyCtx<'ledger_entry', 'create'>
+				) {
+					return (yield* ownsScopedBalances(
+						ctx,
+						mode,
+						changes.map(({ set }) => set.balance_id)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			}
+		},
+		leave_catalog_entry: {
+			...reads.leave_catalog_entry,
+			...employmentCrud<'leave_catalog_entry'>()
+		},
+		leave_catalog_entry_day: {
+			...reads.leave_catalog_entry_day,
+			update: {
+				verdict: function* (
+					changes: readonly {
+						readonly before: { readonly leave_entry_id: Id<'leave_catalog_entry'> };
+					}[],
+					ctx: PolicyCtx<'leave_catalog_entry_day', 'update'>
+				) {
+					return (yield* ownsScopedLeaves(
+						ctx,
+						mode,
+						changes.map(({ before }) => before.leave_entry_id)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			}
+		},
+		claim_catalog_entry: {
+			...reads.claim_catalog_entry,
+			...employmentCrud<'claim_catalog_entry'>()
+		},
+		adhoc_catalog_entry: {
+			...reads.adhoc_catalog_entry,
+			...employmentCrud<'adhoc_catalog_entry'>()
+		},
+		loan_catalog_entry: { ...reads.loan_catalog_entry, ...employmentCrud<'loan_catalog_entry'>() },
+		loan_catalog_entry_repayment: {
+			...reads.loan_catalog_entry_repayment,
+			...employmentCrud<'loan_catalog_entry_repayment'>()
+		},
+		roster_entry: { ...reads.roster_entry, ...employmentCrud<'roster_entry'>() },
+		payroll_run: {
+			...reads.payroll_run,
+			create: guardCreateEntity<'payroll_run'>(),
+			update: {
+				moves: 'all' as const,
+				verdict: function* (
+					changes: readonly {
+						readonly before: { readonly entity_id: Id<'entity'> };
+						readonly after: { readonly state: string };
+					}[],
+					ctx: PolicyCtx<'payroll_run', 'update'>
+				) {
+					const entityIds = changes.map(({ before }) => before.entity_id);
+					if (!(yield* ownsScopedEntities(ctx, mode, entityIds)))
+						return yield* ctx.refuse('errors.entity_not_assigned');
+					const paying = changes.some(({ after }) => after.state === 'PAID');
+					return paying ? yield* payrollPaymentReview(ctx, entityIds) : ctx.allow();
+				}
+			},
+			delete: guardBeforeEntity<'payroll_run', 'delete'>()
+		},
+		pay_amendment: {
+			...reads.pay_amendment,
+			update: {
+				verdict: function* (
+					changes: readonly { readonly before: { readonly pay_group_id: Id<'pay_group'> } }[],
+					ctx: PolicyCtx<'pay_amendment', 'update'>
+				) {
+					return (yield* ownsScopedPayGroups(
+						ctx,
+						mode,
+						changes.map(({ before }) => before.pay_group_id)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			}
+		}
+	} as const;
+};

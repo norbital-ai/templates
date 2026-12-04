@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { sealOnly } from '../service/entries.js';
+import { guardSeal } from '../service/entries.js';
 import { isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
-import { amendmentsFor, refusing } from '../../payroll_run/service/amendments.js';
+import { amendmentsFor, refusing, type Touched } from '../../payroll_run/service/amendments.js';
 import { sharesPay } from '../../payroll_run/service/rates.js';
 import {
 	assertLeft,
@@ -129,7 +129,7 @@ export default model('leave_catalog_entry', {
 						unpaid(known, entry)
 					)
 				)
-			);
+			).pipe(refusing(ctx));
 			return {
 				sets: changes.map((c) => c.set),
 				on_approved: {
@@ -150,7 +150,7 @@ export default model('leave_catalog_entry', {
 		fields: ['catalog_code', 'evidence_file', 'payroll_run_id'],
 		leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },
 		transform: function* (changes, ctx) {
-			if (sealOnly(changes)) return changes.map((change) => change.set);
+			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const held = yield* ctx.query({
 				leave_catalog_entry_day: {
 					where: { leave_entry_id: { in: changes.map((change) => change.before.id) } },
@@ -164,9 +164,29 @@ export default model('leave_catalog_entry', {
 			);
 			const actionsOf = (change: { readonly set: Record<string, unknown> }) =>
 				jsonObject(change.set.leave_catalog_entry_day ?? {});
+			const updatesOf = (actions: JsonObject) => {
+				const raw = Array.isArray(actions.update) ? actions.update.filter(isJsonObject) : [];
+				const map = new Map<
+					string,
+					{ readonly item: JsonObject; readonly incurred_on?: string; readonly part?: string }
+				>();
+				for (const item of raw) {
+					const target = isJsonObject(item.target) ? item.target : null;
+					const set = isJsonObject(item.set) ? item.set : null;
+					const id = target !== null ? String(target.id ?? '') : '';
+					if (id === '' || set === null) continue;
+					map.set(id, {
+						item,
+						...(typeof set.incurred_on === 'string' ? { incurred_on: set.incurred_on } : {}),
+						...(typeof set.part === 'string' ? { part: set.part } : {})
+					});
+				}
+				return map;
+			};
 			const proposed = changes.map((change) => {
 				const actions = actionsOf(change);
 				const created = Array.isArray(actions.create) ? actions.create.filter(isJsonObject) : [];
+				const updated = updatesOf(actions);
 				// a child delete names its day at a revision ({ id, revision }), or by id alone
 				const deleted = new Set(
 					Array.isArray(actions.delete)
@@ -176,21 +196,34 @@ export default model('leave_catalog_entry', {
 						: []
 				);
 				const existing = slotsByEntry.get(change.before.id) ?? [];
+				const kept = existing
+					.filter((row) => !deleted.has(row.id))
+					.map((row) => {
+						const patch = updated.get(row.id);
+						const nextDate = patch?.incurred_on ?? row.incurred_on;
+						const nextPart = patch?.part ?? row.part;
+						const movedDate = nextDate !== row.incurred_on;
+						return {
+							...row,
+							incurred_on: nextDate,
+							part: nextPart,
+							// a sealed slot moved to a new date leaves the run that priced it
+							payroll_run_id: movedDate ? null : row.payroll_run_id
+						};
+					});
 				const days = [
-					...existing
-						.filter((row) => !deleted.has(row.id))
-						.map((row) => ({
-							date: row.incurred_on,
-							part: row.part,
-							payroll_run_id: row.payroll_run_id
-						})),
+					...kept.map((row) => ({
+						date: row.incurred_on,
+						part: row.part,
+						payroll_run_id: row.payroll_run_id
+					})),
 					...created.map((row) => ({ date: row.incurred_on, part: row.part }))
 				];
 				return jsonObject({
 					...change.after,
 					days,
 					// rules read the resulting slots, not the change's child actions
-					leave_catalog_entry_day: [...existing.filter((row) => !deleted.has(row.id)), ...created]
+					leave_catalog_entry_day: [...kept, ...created]
 				});
 			});
 			const empty = proposed.findIndex((row) => !Array.isArray(row.days) || row.days.length === 0);
@@ -202,16 +235,27 @@ export default model('leave_catalog_entry', {
 				ctx.approving ? undefined : 'update'
 			).pipe(refusing(ctx));
 			if (!ctx.approving) {
-				// only the days this change adds: a day already filed stands
+				// validate every newly added or date-moved slot against the employee's working calendar
 				yield* assertWorked(
 					known,
 					changes.map((change) => {
 						const actions = actionsOf(change);
+						const updated = updatesOf(actions);
+						const existing = slotsByEntry.get(change.before.id) ?? [];
+						const moved = existing.flatMap((row) => {
+							const patch = updated.get(row.id);
+							if (patch?.incurred_on === undefined || patch.incurred_on === row.incurred_on)
+								return [];
+							return [{ date: patch.incurred_on, part: patch.part ?? row.part }];
+						});
 						return jsonObject({
 							...change.after,
-							days: (Array.isArray(actions.create) ? actions.create : [])
-								.filter(isJsonObject)
-								.map((row) => ({ date: row.incurred_on, part: row.part }))
+							days: [
+								...(Array.isArray(actions.create) ? actions.create : [])
+									.filter(isJsonObject)
+									.map((row) => ({ date: row.incurred_on, part: row.part })),
+								...moved
+							]
 						});
 					})
 				).pipe(refusing(ctx));
@@ -222,8 +266,80 @@ export default model('leave_catalog_entry', {
 					changes.map((change) => jsonObject(change.before))
 				).pipe(refusing(ctx));
 			}
-			// the days it held and the days it holds now: a day removed and a day added both touch their period
+			// On approval (`ctx.approving`), `leave_catalog_entry_day` already holds the provisional slots while removed or
+			// moved slots from before the request are gone: recover every previously-priced period from the parent seal,
+			// prior ledger postings, and paid payslip lines so approval always amends the period the leave left.
+			const approvalPriorTouches: Touched[] = [];
+			if (ctx.approving) {
+				const leaveIds = new Set(changes.map((c) => String(c.before.id)));
+				const empByLeave = new Map(
+					changes.map((c) => [String(c.before.id), String(c.before.employment_id)])
+				);
+				const anchorByLeave = new Map(
+					changes.map((c, index) => {
+						const rowDays = proposed[index]?.days;
+						const firstDay = Array.isArray(rowDays) ? rowDays.find(isJsonObject)?.date : undefined;
+						return [String(c.before.id), typeof firstDay === 'string' ? firstDay : ctx.today];
+					})
+				);
+				for (const c of changes) {
+					if (c.before.payroll_run_id != null) {
+						approvalPriorTouches.push({
+							employment: String(c.before.employment_id),
+							from: anchorByLeave.get(String(c.before.id)) ?? ctx.today,
+							undated: true,
+							run: c.before.payroll_run_id
+						});
+					}
+				}
+				const sources = changes.map((c) => `leave_catalog_entry:${String(c.before.id)}`);
+				const employmentIds = [...new Set(changes.map((c) => c.before.employment_id))];
+				const history = yield* ctx.query({
+					ledger_entry: {
+						where: { source: { in: sources } },
+						fields: ['source', 'effective_on'],
+						limit: 10000
+					},
+					payslip: {
+						where: {
+							employment_id: { in: employmentIds },
+							payroll_run_id: { is: { state: { eq: 'PAID' } } }
+						},
+						fields: ['employment_id', 'payroll_run_id', 'breakdown'],
+						limit: 10000
+					}
+				});
+				for (const row of history.ledger_entry.rows) {
+					const leaveId = String(row.source).slice('leave_catalog_entry:'.length);
+					const employment = empByLeave.get(leaveId);
+					if (employment !== undefined && typeof row.effective_on === 'string') {
+						approvalPriorTouches.push({
+							employment,
+							from: row.effective_on,
+							attendance: true
+						});
+					}
+				}
+				for (const slip of history.payslip.rows) {
+					const breakdown = isJsonObject(slip.breakdown) ? slip.breakdown : null;
+					const lines = breakdown !== null && Array.isArray(breakdown.lines) ? breakdown.lines : [];
+					for (const line of lines) {
+						if (!isJsonObject(line) || !isJsonObject(line.source_id)) continue;
+						if (line.source_id.model !== 'leave_catalog_entry') continue;
+						const leaveId = String(line.source_id.id);
+						if (!leaveIds.has(leaveId)) continue;
+						approvalPriorTouches.push({
+							employment: String(slip.employment_id),
+							from: anchorByLeave.get(leaveId) ?? ctx.today,
+							undated: true,
+							run: slip.payroll_run_id
+						});
+					}
+				}
+			}
+			// the days it held and the days it holds now: a day removed, moved, or added touches its period
 			const amended = yield* amendmentsFor(ctx.query, [
+				...approvalPriorTouches,
 				...changes.flatMap((change, index) => {
 					const beforeRow = jsonObject({
 						...change.before,
@@ -247,9 +363,52 @@ export default model('leave_catalog_entry', {
 						unpaid(known, entry)
 					)
 				)
-			]);
+			]).pipe(refusing(ctx));
+			// rewrite any nested child update that moves a sealed slot's date into delete + create so the moved
+			// slot lands unsealed (`payroll_run_id: null`) for its new period to price and seal
+			const rewrittenSets = changes.map((c) => {
+				const actions = actionsOf(c);
+				const updated = updatesOf(actions);
+				if (updated.size === 0) return c.set;
+				const existingById = new Map(
+					(slotsByEntry.get(c.before.id) ?? []).map((row) => [String(row.id), row])
+				);
+				const keepUpdates: JsonObject[] = [];
+				const extraDeletes: unknown[] = [];
+				const extraCreates: { incurred_on: string; part: 'AM' | 'PM' }[] = [];
+				for (const [id, patch] of updated) {
+					const cur = existingById.get(id);
+					if (
+						cur !== undefined &&
+						cur.payroll_run_id != null &&
+						patch.incurred_on !== undefined &&
+						patch.incurred_on !== cur.incurred_on
+					) {
+						extraDeletes.push(patch.item.target);
+						extraCreates.push({
+							incurred_on: patch.incurred_on,
+							part: (patch.part ?? cur.part) === 'PM' ? 'PM' : 'AM'
+						});
+					} else {
+						keepUpdates.push(patch.item);
+					}
+				}
+				if (extraDeletes.length === 0) return c.set;
+				const nextChild: Record<string, unknown> = { ...actions };
+				if (keepUpdates.length > 0) nextChild.update = keepUpdates;
+				else delete nextChild.update;
+				nextChild.delete = [
+					...(Array.isArray(actions.delete) ? actions.delete : []),
+					...extraDeletes
+				];
+				nextChild.create = [
+					...(Array.isArray(actions.create) ? actions.create : []),
+					...extraCreates
+				];
+				return { ...c.set, leave_catalog_entry_day: nextChild };
+			});
 			return {
-				sets: changes.map((c) => c.set),
+				sets: rewrittenSets,
 				on_approved: {
 					...(yield* entryPostings(known, 'leave_catalog_entry', proposed)),
 					...amended
@@ -302,7 +461,7 @@ export default model('leave_catalog_entry', {
 						entry !== undefined && unpaid(known, entry)
 					);
 				})
-			);
+			).pipe(refusing(ctx));
 			return {
 				on_approved: {
 					...entriesUndone(known, 'leave_catalog_entry', entries),

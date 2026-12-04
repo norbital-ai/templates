@@ -326,7 +326,12 @@
 	{@const shape = kindOf(fact)}
 	{@const control = `${id}-${line.name}`}
 	{@const set = (value: Value) => put(line.name, stored(value))}
-	<FieldControl id={control} label={labelOf(line.name)} readonly={viewing}>
+	<FieldControl
+		id={control}
+		label={labelOf(line.name)}
+		{...shape?.kind.help === undefined ? {} : { help: shape.kind.help }}
+		readonly={viewing}
+	>
 		<Grid tracks="minmax(0, 1fr) auto" gap="xs" align="start">
 			{#if shape?.kind.kind === 'enum' && shape.kind.many !== true}
 				<Combobox

@@ -4,6 +4,11 @@
 	{ "id": "manager", "name": "L1 Manager", "policies": ["employee", "manager"] },
 	{ "id": "senior_management", "name": "Senior Management", "policies": ["senior_management"] },
 	{ "id": "hr_controller", "name": "HQ Payroll HR", "policies": ["hr_controller"] },
+	{
+		"id": "entity_hr_controller",
+		"name": "Entity HR Controller",
+		"policies": ["entity_hr_controller"]
+	},
 	{ "id": "hr_manager", "name": "HR Manager", "policies": ["hr_manager"] },
 	{
 		"id": "manager_hr_controller",

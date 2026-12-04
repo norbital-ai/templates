@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { sealOnly } from '../service/entries.js';
+import { guardSeal } from '../service/entries.js';
 import { tap } from '../../jurisdiction/service/taps.js';
 import { isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import type { Reader } from '../../../../lib/reads.js';
@@ -132,7 +132,7 @@ export default model('workplace_case_catalog_entry', {
 	},
 	update: {
 		transform: function* (changes, ctx) {
-			if (sealOnly(changes)) return changes.map((change) => change.set);
+			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const proposed = changes.map((change) => jsonObject(change.after));
 			const missing = yield* missingInputs(ctx.query, proposed);
 			if (missing !== undefined)

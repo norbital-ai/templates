@@ -221,6 +221,13 @@ describe('two schedules in one company', () => {
 			);
 			yield* run(t, A, '2026-02');
 			yield* run(t, B, '2026-02-1');
+			const b1 = (yield* runs(t)).find(
+				(row) => row.pay_group_id === B && row.period === '2026-02-1'
+			);
+			assert.ok(b1 !== undefined);
+			yield* (yield* t.as(t.admin)).act({
+				'payroll_run.update': [{ target: b1, set: { state: 'PAID' } }]
+			});
 			yield* run(t, B, '2026-02-2');
 			const ran = yield* runs(t);
 			assert.deepEqual(
@@ -397,6 +404,13 @@ describe('a person’s terms and their pay group', () => {
 			assert.deepEqual(yield* termsFrom(t, '2026-02-01'), []);
 			yield* run(t, B, '2026-02');
 			assert.deepEqual(yield* paidBy(t, B, '2026-02'), [SECOND]);
+			const bFeb = (yield* runs(t)).find(
+				(row) => row.pay_group_id === B && row.period === '2026-02'
+			);
+			assert.ok(bFeb !== undefined);
+			yield* (yield* t.as(t.admin)).act({
+				'payroll_run.update': [{ target: bFeb, set: { state: 'PAID' } }]
+			});
 			// the way out: the move starts the first month neither payroll has paid them
 			yield* moveTo(t, '2026-03-01', B);
 			yield* t.run_due();

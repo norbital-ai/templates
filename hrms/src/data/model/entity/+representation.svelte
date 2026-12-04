@@ -8,6 +8,8 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Clock, DateTime, Effect } from 'effect';
 	import {
+		Badge,
+		Button,
 		Combobox,
 		confirm_action,
 		Field,
@@ -23,10 +25,10 @@
 		type FieldEditor,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { COMPANY_FIELDS } from './service/company.js';
 	import { factWrites, factsOf, type Fact } from '../../../lib/dated_facts.js';
-	import { jsonObject } from '../../../lib/foundation.js';
+	import { jsonObject, type Json } from '../../../lib/foundation.js';
 	import DatedFacts from '../../../lib/ui/components/dated_facts.svelte';
 	import { declaredParameters } from '../../../lib/ui/components/parameter_facts.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
@@ -87,6 +89,54 @@
 			? null
 			: ctx.query({ entity_change: { where: { entity_id: { eq: record.id } }, limit: 10000 } })
 	);
+	const assignments = $derived(
+		record == null
+			? null
+			: ctx.query({
+					entity_hr_controller: {
+						where: { entity_id: { eq: record.id } },
+						fields: ['id', 'revision', 'user_id'],
+						limit: 1000,
+						user_id: { fields: ['name', 'email'] }
+					}
+				})
+	);
+	const usersQuery = ctx.query({
+		sys_user: { fields: ['id', 'name', 'email'], order_by: { name: 'asc' }, limit: 1000 }
+	});
+	const canManageAccess = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
+			ctx.policies.includes('hr_manager') ||
+			ctx.policies.includes('senior_management')
+	);
+	const isConfidential = $derived(record?.confidential === true);
+	const storedAssignments = $derived(assignments?.current?.entity_hr_controller.rows ?? []);
+	let controllerDraft = $state<readonly Id<'sys_user'>[] | null>(null);
+	const assignedUserIds = $derived(
+		controllerDraft ??
+			storedAssignments.flatMap((row) => (row.user_id === null ? [] : [row.user_id.id]))
+	);
+	const userById = $derived(
+		new Map((usersQuery.current?.sys_user.rows ?? []).map((u) => [u.id, u] as const))
+	);
+	const availableControllers = $derived<readonly ComboboxOption[]>(
+		(usersQuery.current?.sys_user.rows ?? [])
+			.filter((u) => !assignedUserIds.includes(u.id))
+			.map((u) => ({
+				value: u.id,
+				label: u.name ?? u.email ?? String(u.id),
+				...(u.email ? { description: u.email } : {})
+			}))
+	);
+	const addController = (next: string | null) => {
+		if (!next) return;
+		const id = (usersQuery.current?.sys_user.rows ?? []).find((u) => u.id === next)?.id;
+		if (id === undefined || assignedUserIds.includes(id)) return;
+		controllerDraft = [...assignedUserIds, id];
+	};
+	const removeController = (id: Id<'sys_user'>) => {
+		controllerDraft = assignedUserIds.filter((item) => item !== id);
+	};
 	const rows = $derived((changes?.current?.entity_change.rows ?? []).map(jsonObject));
 	const own = COMPANY_FIELDS.filter(
 		(name) => name !== 'statutory_parameters' && name !== 'pay_methods'
@@ -120,14 +170,31 @@
 			method ?? (own.some((name) => name === fact.name) ? fields[fact.name] : undefined);
 		return field === undefined ? declared(fact.from)[fact.name] : { kind: field };
 	};
-	const acts = () => {
-		if (record === null || draft === null) return {};
-		const writes = factWrites(rows, draft, { entity_id: record.id }, shape);
-		return Object.fromEntries(
-			(['create', 'update', 'delete'] as const).flatMap((verb) =>
-				writes[verb].length === 0 ? [] : [[`entity_change.${verb}`, writes[verb]]]
-			)
-		);
+	const acts = (): Readonly<Record<string, readonly Json[]>> => {
+		if (record === null) return {};
+		const entries: [string, readonly Json[]][] = [];
+		if (draft !== null) {
+			const writes = factWrites(rows, draft, { entity_id: record.id }, shape);
+			for (const verb of ['create', 'update', 'delete'] as const)
+				if (writes[verb].length > 0) entries.push([`entity_change.${verb}`, writes[verb]]);
+		}
+		if (controllerDraft !== null && canManageAccess && !isConfidential) {
+			const nextDraft = controllerDraft;
+			const existingByUser = new Map(
+				storedAssignments.flatMap((row) =>
+					row.user_id === null ? [] : ([[row.user_id.id, row]] as const)
+				)
+			);
+			const toCreate = nextDraft
+				.filter((uid) => !existingByUser.has(uid))
+				.map((user_id) => ({ entity_id: record.id, user_id }));
+			const toDelete = storedAssignments
+				.filter((row) => row.user_id !== null && !nextDraft.includes(row.user_id.id))
+				.map((row) => ({ target: { id: row.id, revision: row.revision } }));
+			if (toCreate.length > 0) entries.push(['entity_hr_controller.create', toCreate]);
+			if (toDelete.length > 0) entries.push(['entity_hr_controller.delete', toDelete]);
+		}
+		return Object.fromEntries(entries);
 	};
 </script>
 
@@ -157,17 +224,84 @@
 		on_outcome={(outcome) => {
 			if (outcome.kind !== 'committed') return;
 			draft = null;
+			controllerDraft = null;
 			if (record) return;
 			const created = outcome.records.find((row) => row.model === 'entity');
 			if (created) open_record('entity', created.id);
 		}}
 	>
 		{#snippet children()}<Stack gap="md">
+				{#if isConfidential}
+					<Cluster gap="xs">
+						<Badge variant="destructive">{t('entity.confidential_badge')}</Badge>
+						<span class="text-meta">{t('entity.confidential_locked_hint')}</span>
+					</Cluster>
+				{/if}
 				{#each ['code', 'name', 'settings_code', 'representative_name', 'registered_address', 'time_zone', 'bank', 'late_notice_minutes', 'late_notice_policies'] as name (name)}<Field
 						{ctx}
 						{name}
 						{...choices[name] === undefined ? {} : { editor: choice }}
 					/>{/each}
+				{#if canManageAccess}
+					<Field {ctx} name="confidential" />
+				{/if}
+				{#if record && !isConfidential}
+					<Section
+						name="entity_hr_controllers"
+						icon="lucide:user-check"
+						title={t('entity.hr_controllers_title')}
+						hint={t('entity.hr_controllers_hint')}
+						collapsible={false}
+					>
+						<Stack gap="sm">
+							{#if assignedUserIds.length === 0}
+								<p class="text-meta">{t('entity.hr_controllers_empty')}</p>
+							{:else}
+								<Cluster gap="xs">
+									{#each assignedUserIds as uid (uid)}
+										{@const assigned = userById.get(uid)}
+										{@const storedUser = storedAssignments.find(
+											(r) => r.user_id?.id === uid
+										)?.user_id}
+										{@const displayName =
+											assigned?.name ||
+											storedUser?.name ||
+											assigned?.email ||
+											storedUser?.email ||
+											uid}
+										{@const displayEmail = assigned?.email || storedUser?.email || ''}
+										<Badge variant="outline">
+											<span>
+												{displayName}{displayEmail && displayEmail !== displayName
+													? ` · ${displayEmail}`
+													: ''}
+											</span>
+											{#if view.mode !== 'view' && canManageAccess}
+												<Button
+													variant="ghost"
+													size="icon"
+													aria-label={t('entity.hr_controllers_remove', { name: displayName })}
+													onclick={() => removeController(uid)}
+												>
+													×
+												</Button>
+											{/if}
+										</Badge>
+									{/each}
+								</Cluster>
+							{/if}
+							{#if view.mode !== 'view' && canManageAccess}
+								<Combobox
+									id="entity-add-hr-controller"
+									value={null}
+									placeholder={t('entity.hr_controllers_add')}
+									options={availableControllers}
+									on_change={addController}
+								/>
+							{/if}
+						</Stack>
+					</Section>
+				{/if}
 				{#if record}
 					<Section
 						name="entity_dated"

@@ -768,6 +768,10 @@
 					"kind": "text",
 					"optional": true
 				},
+				"confidential": {
+					"default": false,
+					"kind": "bool"
+				},
 				"late_notice_minutes": {
 					"kind": "int",
 					"min": 1,
@@ -923,6 +927,31 @@
 						"effective_from"
 					],
 					"name": "one_change"
+				}
+			]
+		},
+		"entity_hr_controller": {
+			"audit": true,
+			"fields": {
+				"entity_id": {
+					"inverse": "hr_controllers",
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "entity"
+				},
+				"user_id": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_user"
+				}
+			},
+			"unique": [
+				{
+					"fields": [
+						"entity_id",
+						"user_id"
+					],
+					"name": "one_assignment"
 				}
 			]
 		},

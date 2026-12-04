@@ -112,21 +112,53 @@ const ytdNet = (t: Kit) =>
 const lines = (slip: { readonly breakdown: unknown } | undefined) =>
 	Schema.decodeUnknownSync(PayslipBreakdown)(slip?.breakdown).lines;
 
+const payRun = (t: Kit, id: string) =>
+	Effect.all([t.as(t.admin), current(t, 'payroll_run', idOf('payroll_run', id))]).pipe(
+		Effect.flatMap(([caller, target]) =>
+			caller.act({ 'payroll_run.update': [{ target, set: { state: 'PAID' } }] })
+		),
+		Effect.andThen(t.run_due())
+	);
+const bonusOffCycle = (t: Kit, period: string) =>
+	Effect.gen(function* () {
+		const admin = yield* t.as(t.admin);
+		yield* admin.act({
+			'adhoc_catalog_entry.create': [
+				{
+					entity_id: ENTITY,
+					employment_id: FIRST,
+					catalog_code: 'BONUS',
+					description: 'Off-cycle bonus',
+					quantity: '200',
+					incurred_on: `${period}-15`
+				}
+			]
+		});
+		const adhoc = (yield* storedQuery(t, {
+			adhoc_catalog_entry: { limit: 10 }
+		})).adhoc_catalog_entry.rows.at(-1);
+		assert.ok(adhoc !== undefined);
+		yield* admin.act({
+			'payroll_run.create': [{ entity_id: ENTITY, period, kind: 'OFF_CYCLE', adhoc: [adhoc] }]
+		});
+		yield* t.run_due();
+	});
+
 describe('deleting a run', () => {
 	it.live('a run a later one counted is refused, and newest first clears both', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* run(t, ENTITY, '2026-01');
-			yield* run(t, ENTITY, '2026-02');
-			const [january, february] = yield* runs(t);
-			assert.ok(january !== undefined && february !== undefined);
+			yield* bonusOffCycle(t, '2026-02');
+			const [january, off] = yield* runs(t);
+			assert.ok(january !== undefined && off !== undefined);
 			const held = yield* ytdNet(t);
 			assert.equal(
 				keyOf(yield* Effect.flip(drop(t, january.id))),
 				'errors.payroll_run_counted_later'
 			);
 			assert.deepEqual(yield* ytdNet(t), held);
-			yield* drop(t, february.id);
+			yield* drop(t, off.id);
 			yield* t.run_due();
 			yield* drop(t, january.id);
 			yield* t.run_due();
@@ -139,7 +171,7 @@ describe('deleting a run', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* run(t, ENTITY, '2026-01');
-			yield* run(t, ENTITY, '2026-02');
+			yield* bonusOffCycle(t, '2026-02');
 			yield* (yield* t.as(t.admin)).act({
 				'payroll_run.delete': (yield* runs(t)).map((target) => ({ target }))
 			});
@@ -152,12 +184,13 @@ describe('deleting a run', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* run(t, ENTITY, '2026-01');
+			const [firstRun] = yield* runs(t);
+			assert.ok(firstRun !== undefined);
+			yield* payRun(t, firstRun.id);
 			yield* run(t, ENTITY, '2026-02');
 			const [january, february] = yield* runs(t);
 			assert.ok(january !== undefined && february !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': [{ target: february, set: { state: 'PAID' } }]
-			});
+			yield* payRun(t, february.id);
 			assert.match(
 				String(yield* Effect.flip(drop(t, february.id))),
 				/This record is locked and cannot be changed/
@@ -167,6 +200,26 @@ describe('deleting a run', () => {
 				'errors.payroll_run_counted_later'
 			);
 		}).pipe(Effect.provide(workspace({ seed: base(), now: '2026-03-20T02:00:00.000Z' })))
+	);
+
+	it.live(
+		'a new on-cycle run is refused while an earlier on-cycle run of the group is unpaid, and paying a later off-cycle run while an earlier on-cycle run is unpaid is refused',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* run(t, ENTITY, '2026-01');
+				assert.equal(
+					keyOf(yield* Effect.flip(run(t, ENTITY, '2026-02'))),
+					'errors.payroll_run_prior_unpaid'
+				);
+				yield* bonusOffCycle(t, '2026-02');
+				const [, off] = yield* runs(t);
+				assert.ok(off !== undefined);
+				assert.equal(
+					keyOf(yield* Effect.flip(payRun(t, off.id))),
+					'errors.payroll_run_pay_prior_first'
+				);
+			}).pipe(Effect.provide(workspace({ seed: base(), now: '2026-03-20T02:00:00.000Z' })))
 	);
 
 	it.live('a later off-cycle run for someone else counted nothing, so it blocks nothing', () => {
@@ -268,12 +321,14 @@ describe('a run posts in its own write', () => {
 					caller.act({ 'payroll_run.create': [{ entity_id: ENTITY, period, kind: 'ON_CYCLE' }] })
 				)
 			);
-	it.live('so the next run enters at once', () =>
+	it.live('so the next run enters at once once paid', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* enter(t, '2026-01');
 			const [only] = yield* runs(t);
-			assert.ok((yield* ledgerRows(t)).some((row) => row.source === `payroll_run:${only?.id}`));
+			assert.ok(only !== undefined);
+			assert.ok((yield* ledgerRows(t)).some((row) => row.source === `payroll_run:${only.id}`));
+			yield* payRun(t, only.id);
 			yield* enter(t, '2026-02');
 			assert.equal((yield* runs(t)).length, 2);
 		}).pipe(Effect.provide(workspace({ seed: base(), now: '2026-03-20T02:00:00.000Z' })))
@@ -350,6 +405,9 @@ describe('order of cycles', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* run(t, ENTITY, '2026-01');
+			const [firstRun] = yield* runs(t);
+			assert.ok(firstRun !== undefined);
+			yield* payRun(t, firstRun.id);
 			yield* run(t, ENTITY, '2026-02');
 			const [held] = yield* ytdNet(t);
 			const [, february] = yield* runs(t);

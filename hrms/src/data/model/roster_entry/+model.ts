@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { RUN_STINT } from '../../../lib/run_output.js';
-import { sealOnly } from '../entry/service/entries.js';
+import { guardSeal } from '../entry/service/entries.js';
 import { jsonObject } from '../../../lib/foundation.js';
 import { validateRegistered } from '../jurisdiction/service/registrations.js';
 import { tap } from '../jurisdiction/service/taps.js';
@@ -140,7 +140,7 @@ export default model('roster_entry', {
 						ctx.query,
 						rows.map((row) => jsonObject(row))
 					).pipe(refusing(ctx)),
-					amendmentsFor(ctx.query, touched(rows))
+					amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx))
 				],
 				{ concurrency: 'unbounded' }
 			);
@@ -169,7 +169,7 @@ export default model('roster_entry', {
 			'consent'
 		],
 		transform: function* (changes, ctx) {
-			if (sealOnly(changes)) return changes.map((change) => change.set);
+			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			// independent reads: they cross together
 			const [warned, findings, on_approved] = yield* Effect.all(
 				[
@@ -187,7 +187,7 @@ export default model('roster_entry', {
 					amendmentsFor(ctx.query, [
 						...touched(changes.map((change) => change.before)),
 						...touched(changes.map((change) => change.after))
-					])
+					]).pipe(refusing(ctx))
 				],
 				{ concurrency: 'unbounded' }
 			);
@@ -219,7 +219,7 @@ export default model('roster_entry', {
 						'delete',
 						rows.map((row) => jsonObject(row))
 					).pipe(refusing(ctx)),
-					amendmentsFor(ctx.query, touched(rows))
+					amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx))
 				],
 				{ concurrency: 'unbounded' }
 			);

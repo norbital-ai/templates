@@ -73,6 +73,14 @@ const run = (t: Kit, period: string) =>
 			)
 		)
 		.pipe(Effect.andThen(t.run_due()));
+const payPeriod = (t: Kit, period: string) =>
+	Effect.gen(function* () {
+		const target = yield* runOf(t, period);
+		assert.ok(target !== undefined, period);
+		const admin = yield* t.as(t.admin);
+		yield* admin.act({ 'payroll_run.update': [{ target, set: { state: 'PAID' } }] });
+		yield* t.run_due();
+	});
 const runIds = (t: Kit) =>
 	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
 		Effect.map(
@@ -137,6 +145,7 @@ describe('leave in an arrears window', () => {
 			yield* run(t, '2026-01-1');
 			assert.deepEqual((yield* sealedBy(t)).slots, [null, null]);
 			assert.equal(lineOf(yield* slipOf(t, '2026-01-1'), 'NPL'), 0);
+			yield* payPeriod(t, '2026-01-1');
 			yield* run(t, '2026-01-2');
 			const ids = yield* runIds(t);
 			assert.deepEqual((yield* sealedBy(t)).slots, [ids.get('2026-01-2'), ids.get('2026-01-2')]);
@@ -171,8 +180,10 @@ describe('a leaver', () => {
 						})
 					)
 				);
-				for (const period of ['2026-01-1', '2026-01-2', '2026-02-1', '2026-02-2'])
+				for (const period of ['2026-01-1', '2026-01-2', '2026-02-1', '2026-02-2']) {
 					yield* run(t, period);
+					if (period !== '2026-02-2') yield* payPeriod(t, period);
+				}
 				const last = yield* slipOf(t, '2026-02-1');
 				assert.equal(lineOf(last, 'BONUS'), 1000);
 				assert.ok(lineOf(last, 'OVERTIME') > 0);
@@ -191,6 +202,7 @@ describe('a change of terms', () => {
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* run(t, '2026-01-1');
+			yield* payPeriod(t, '2026-01-1');
 			yield* run(t, '2026-01-2');
 			const wtax = (slip: PayslipBreakdown | undefined) =>
 				slip?.statutory.find((row) => row.code === 'PCB')?.employee ?? 0;

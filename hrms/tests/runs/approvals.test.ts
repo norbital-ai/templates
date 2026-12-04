@@ -530,6 +530,12 @@ describe('a request and the payroll run', () => {
 			yield* approve(lead, asked.request_id);
 			yield* approve(payroll, asked.request_id);
 			yield* run(t, '2026-02');
+			const [febRun] = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
+			assert.ok(febRun !== undefined);
+			yield* (yield* t.as(t.admin)).act({
+				'payroll_run.update': [{ target: febRun, set: { state: 'PAID' } }]
+			});
+			yield* t.run_due();
 			yield* run(t, '2026-03');
 			assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 80);
 			assert.equal(yield* paidOn(t, '2026-03', 'MEDICAL_CLAIM'), 0);
@@ -622,6 +628,14 @@ describe('a request and the payroll run', () => {
 			yield* approve(payroll, asked.request_id);
 			assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 0);
 			yield* run(t, '2026-03');
+			const marRun = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows.find(
+				(row) => row.period === '2026-03'
+			);
+			assert.ok(marRun !== undefined);
+			yield* (yield* t.as(t.admin)).act({
+				'payroll_run.update': [{ target: marRun, set: { state: 'PAID' } }]
+			});
+			yield* t.run_due();
 			yield* run(t, '2026-04');
 			assert.equal(yield* paidOn(t, '2026-03', 'MEDICAL_CLAIM'), 80);
 			assert.equal(yield* paidOn(t, '2026-04', 'MEDICAL_CLAIM'), 0);

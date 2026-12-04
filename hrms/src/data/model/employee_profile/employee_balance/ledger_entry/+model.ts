@@ -61,7 +61,7 @@ export default model('ledger_entry', {
 			// a manual row's source names its own id, which the created row (not the set) carries
 			const created = changes.map(({ after }) => after);
 			// HR's manual adjustment is the one write by hand, and only of its own shape
-			if (!ctx.policies.includes('hr_controller'))
+			if (!ctx.policies.includes('hr_controller') && !ctx.policies.includes('entity_hr_controller'))
 				return yield* ctx.refuse('errors.ledger_entry_posting_only');
 			const { keys, onApproved } = yield* manualAdjustments(ctx.query, created.map(jsonObject));
 			return {

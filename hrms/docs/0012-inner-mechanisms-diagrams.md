@@ -23,7 +23,7 @@ Visual reference for every runtime, data, calculation, ledger, attendance, compl
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **7 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6` and `onnxruntime-web` WASM) load from pinned CDNs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) and the workspace anti-spoof model (`minifasnet.onnx`) stay in `assets/`.
+The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **8 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6` and `onnxruntime-web` WASM) load from pinned CDNs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) and the workspace anti-spoof model (`minifasnet.onnx`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
@@ -32,7 +32,7 @@ The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **7 auto
 |  [HR Controller Group: src/app/hr_controller/]                                               |
 |   +-- dashboard   (approvals, unpaid runs, open obligations, proposed statutory findings)    |
 |   +-- entities    (legal entities, dated changes, pay groups, shifts, patterns, holidays)    |
-|   +-- people      (workforce 12m turnover/hire chart, employee profiles & stints)            |
+|   +-- people      (workforce 12m chart, employee profiles & stints, org team hierarchy tree) |
 |   +-- events      (7 pages: work board, leave, claims, adhoc, loans, cases, work_events)     |
 |   +-- payroll     (on-cycle & off-cycle runs, payslips, salary listing & OT report exports)  |
 |   +-- obligations (statutory compliance tasks & reminders)                                   |
@@ -68,17 +68,17 @@ The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **7 auto
          Scheduled / Event Triggers                       File Syncs (payroll_run)
                        v                                               v
 +----------------------------------------------+   +-------------------------------------------+
-|         7 BACKGROUND AUTOMATIONS             |   |          BANK PAYMENT FILE SYNCS          |
+|         8 BACKGROUND AUTOMATIONS             |   |          BANK PAYMENT FILE SYNCS          |
 +----------------------------------------------+   +-------------------------------------------+
 | 1. ledger              (cron Jan 1 + wake)   |   | +metro_bank.sync.ts -> Metrobank (.txt)   |
 | 2. registered_effects  (leave/claim/profile) |   | +ocbc_fast.sync.ts  -> OCBC FAST (.txt)   |
 | 3. late_notice         (batch + ctx.wake)    |   +-------------------------------------------+
 | 4. annual_particulars  (cron Jan 1 + HR)     |
-| 5. statutory_research  (Sat 03:00 UTC + HR)  |   +-------------------------------------------+
-| 6. statutory_filing    (serialized max: 1)   |   |   EXTERNAL SOURCES (Research Policy Only) |
-| 7. invitation_profile  (sys_user writes)     |   |   web_search + browser on official HTTPS  |
-+----------------------------------------------+   |   gov/tax/social-security authorities     |
-                                                   +-------------------------------------------+
+| 5. contract_renewal    (daily 09:00 + HR)    |   +-------------------------------------------+
+| 6. statutory_research  (Sat 03:00 UTC + HR)  |   |   EXTERNAL SOURCES (Research Policy Only) |
+| 7. statutory_filing    (serialized max: 1)   |   |   web_search + browser on official HTTPS  |
+| 8. invitation_profile  (sys_user writes)     |   |   gov/tax/social-security authorities     |
++----------------------------------------------+   +-------------------------------------------+
 ```
 
 ---
@@ -251,7 +251,7 @@ Creating a `payroll_run` calculates every payslip, validates every guard, seals 
           |
           v
   [1] INITIAL METADATA READ (1 batch query)
-      pay_group, entity, existing ON_CYCLE payroll_runs, ALL pay_amendments
+      pay_group, entity, existing payroll_runs (ON_CYCLE + OFF_CYCLE), ALL pay_amendments
       (open + closed carrier links in one query — 0 extra DB round trips),
       existing `recovery:%` obligations, already-attached adhoc/claim ids
           |
@@ -261,13 +261,17 @@ Creating a `payroll_run` calculates every payslip, validates every guard, seals 
       * Derive cycle window via `cycleOf(schedule, period)`
       * ON_CYCLE guards:
           - cycleStarted(cycle, today) must hold (`cycle.from <= today`)
+          - No run (ON_CYCLE or OFF_CYCLE) of this pay_group is still `UNPAID` (R15)
           - No later ON_CYCLE period already exists for this pay_group
           - No salary_coverage overlap with another ON_CYCLE run of this pay_group
           - pay_date = payDateOf(schedule, period) (business_day adjusted)
           - attendance = attendanceOf(schedule, cycle) (cutoff-aware window)
       * OFF_CYCLE guards:
-          - Must name at least one `pays` (adhoc/claim) or `carries` (open pay_amendment)
+          - Must name EITHER `pays` (adhoc/claim) XOR `carries` (open pay_amendment) — never both (R16)
           - Named items must be unsealed / amendments must still be open
+          - If `carries`: no run (ON_CYCLE or OFF_CYCLE) of this pay_group is still `UNPAID` (R15)
+          - Refuses carrying any `pay_amendment` with `entry.period > row.period`
+          - Batch `payroll_run.create` rejects cross-run link or employee overlap
           - pay_date = ctx.today; attendance = cycle
           |
           v
@@ -320,8 +324,10 @@ Creating a `payroll_run` calculates every payslip, validates every guard, seals 
 
 **Marking PAID & Deleting UNPAID:**
 
-- `payroll_run.update` (`state: UNPAID -> PAID`): locks the run permanently (`paid_run`), fires `tap('update', 'payroll_run')`, and schedules `ledger` sync for all paid employees (updating service bands/anniversaries).
+- `payroll_run.update` (`state: UNPAID -> PAID`): refuses if ANY earlier-period run (`ON_CYCLE` or `OFF_CYCLE`) — or a same-period `ON_CYCLE` run when paying an `OFF_CYCLE` run — of the same `pay_group` is still `UNPAID` (`payroll_run_pay_prior_first`, **R15**), locks the run permanently (`paid_run`), fires `tap('update', 'payroll_run')`, and schedules `ledger` sync for all paid employees (updating service bands/anniversaries).
+- Formal verification: all conservation, attribution, seal-safety, and assessment-period non-gaming invariants are proven in Lean 4 under [`proofs/`](../proofs/README.md) (`0 sorry`, core Lean axioms only).
 - `payroll_run.delete` (only allowed while `UNPAID`): checks no later `run_number` has a payslip for any shared employee (`payroll_run_counted_later`). On delete: cascades `payslips`, releases every `payroll_run_id` seal via `on_delete: 'set_null'` (including reopening carried `pay_amendment` rows), and carries `undone('payroll_run:<id>')` inverse ledger movements.
+- **Mutable seal guard (`guardSeal` in `entries.ts`):** all 9 sealable models (`adhoc_catalog_entry`, `claim_catalog_entry`, `leave_catalog_entry`, `leave_catalog_entry_day`, `loan_catalog_entry`, `loan_catalog_entry_repayment`, `roster_entry`, `workplace_case_catalog_entry`, `pay_amendment`) pass `update.transform` through a single-pass guard that admits `payroll_run_id` ONLY when linking to a brand-new uncommitted run from `payroll_run.create` (zero extra round trips on ordinary edits; 1 `limit: 1` check on seal writes).
 
 ---
 
@@ -349,7 +355,7 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
           each unpaid leave day uses the calendar/working-day divisor of the month it
           fell in (so cross-cutoff Oct NPL priced in Nov uses Oct's divisor, not Nov's)
       * proration_amount = min(periodBasic, unemployedDays * dayPrice(unit) + midPeriodDelta)
-      * abs_amount       = min(periodBasic - proration_amount, sum(ABS days * perDay(unit)))
+      * abs_amount       = min(periodBasic - proration_amount, sum(ABS days * perDay(nplUnitOn(date) * ownMonthWeight)))
           |
           v
   [B] LINEAR SUBTOTAL CHAIN PASS (1..N, strict predecessor order; cycles/branches refused)
@@ -426,11 +432,18 @@ Paid payslips are immutable forever. Every correction happens in place on the so
    dependant, holiday, work_event, entity_change, jurisdiction_change, shift*, profile)
           |
           v
-  [1] Compute touched `[from .. to]` span(s) (plus `run` seal id if moving a sealed date)
-  [2] Check payslips of touched employees/entities (padded +/- 62 days for cutoff overlap):
+  [1] Compute touched `[from .. to]` span(s) (plus `run` seal id if moving a sealed date;
+      `contract_terms` also emits `signedTouches` for prior/post `signed_on` across tax years;
+      approval-routed `leave_catalog_entry.update` and `claim_catalog_entry.update` recover
+      pre-request paid periods when `ctx.approving === true`)
+  [2] Check payslips of touched employees/entities (padded +/- 62 days + all UNPAID OFF_CYCLE):
           |
-          +--> Any UNPAID run holding employee with `touch.from <= window.to` (non-soft)?
-          |      YES -> REFUSE ("Run N holds this person and is not paid yet.")
+          +--> Any UNPAID run holding employee (`ON_CYCLE` with `touch.from <= window.to`,
+          |    exact `touch.run == run.id`, or ANY unpaid `OFF_CYCLE`, non-soft)?
+          |      YES -> REFUSE (`code: 'refused'`, "Run N holds this person and is not paid yet.")
+          |
+          +--> Any entry sealed by a PAID OFF_CYCLE run (non-soft)?
+          |      YES -> REFUSE (`code: 'refused'`, "Run N is a paid off-cycle run and is locked.")
           |
           +--> For each PAID ON_CYCLE run overlapping touched span (no existing open row):
                  Emit `pay_amendment.create { employee_id, pay_group_id, period }`
@@ -447,11 +460,14 @@ Paid payslips are immutable forever. Every correction happens in place on the so
   New Run (ON_CYCLE for pay_group, OR OFF_CYCLE carrying named open pay_amendments)
           |
           v
-  [1] COLLECT CANDIDATES:
+  [1] COLLECT CANDIDATES (ONLY over prior ON_CYCLE runs already in state = PAID):
       (a) Open `pay_amendment` rows for paying people
       (b) Unsealed late claims/adhoc dated `< own.attendance.from`
-      (c) `contract_terms` signed in `(lastPayDate .. ownPayDate]`
+      (c) `contract_terms` signed in `(lastPayDate .. ownPayDate]` across all pay groups
+          (`priorPayDates` handles mid-year pay-group transfers)
           with `effective_from < own.coverage.from`
+          (requires prior run `PAID` so `lastPayDate` & prior earned periods are final;
+           an `UNPAID` prior draft is mutable and never triggers back-pay carry!)
           |
           v
   [2] APPLY BUDGET & BUCKET SPAN LOAD (1 batch query via `loadSpan`, 0 extra amendment queries)
@@ -459,7 +475,8 @@ Paid payslips are immutable forever. Every correction happens in place on the so
       * Sort candidates oldest `earliest` first; admit whole people up to
         `RECALCULATED_A_RUN = 240` earlier person-periods (others wait for next run)
       * Merge date spans into at most `MAX_BUCKETS = 12` entry buckets & balance buckets
-      * Load historical stints, entries, paid payslips, non-payslip ledger
+      * Load historical stints, entries, paid payslips (including `offCycleCarriers` even
+        when an early off-cycle `pay_date < since`), and non-payslip ledger
           |
           v
   [3] TRANSITIVE EXPANSION OF AMENDED PERIODS PER PERSON (oldest first, same tax year)
@@ -477,7 +494,9 @@ Paid payslips are immutable forever. Every correction happens in place on the so
       +-----------------------------------------------------------------------------------+
       | a) Reconstruct historical balance `accountsAt(employee, P)`:                      |
       |      today's balance                                                              |
-      |      - reverse all paid payslips (and their carried postings) with order >= P     |
+      |      - reverse paid payslips (and their carried postings) with order >= P or      |
+      |        run_number > P.run_number, EXCEPT same-month standalone OFF_CYCLE        |
+      |        payouts when P is the last ON_CYCLE of its paidMonth (R17 cap/tier)      |
       |      - reverse non-payslip ledger rows (leave/claim/adhoc) with effective_on > P  |
       |      + apply carried postings already computed by THIS run for periods < P        |
       | b) `sliceOf(span, law(P.payDate), P)` unseals entries belonging to P:             |
@@ -887,7 +906,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 ### Two-Step Self-Service Approval Flow (`requestReview` in `grants.ts`)
 
 ```text
-  Employee submits leave_catalog_entry (create) or claim_catalog_entry (create / update)
+  Employee submits leave_catalog_entry (create / update) or claim_catalog_entry (create / update)
           |
           v  Policy verdict verifies `ownsEmployments(ctx, ...)` -> `requestReview(ctx)`
   +-------------------------------------------------------------------------------------+
@@ -895,15 +914,19 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   |   * Ledger NOT posted yet; pay_amendment NOT written yet; effects NOT fired yet     |
   |   * Pending leave days still count in `leaveShort()` balance guard to block double- |
   |     booking; any payroll_run covering the entry REFUSES until decided               |
+  |   * Past PAID-period leave edits remain allowed: on approval they amend the closed  |
+  |     period and carry the delta onto the next run                                    |
   +-----------------------------------------+-------------------------------------------+
                                             |
            +--------------------------------+--------------------------------+
            | Standard Path                  | Supersede Shortcut             |
            v                                | (`superseded_by`)              |
   [Step 1: Supervisor review]               |                                |
-   Teams holding `supervisor`               |  Teams holding `hr_manager`    |
-          or `manager`                      |         or `senior_management` |
-   (no self-approval)                       |  (decides in place of steps)   |
+   Walks `sys_team.parent` upward from      |  Teams holding `hr_manager`    |
+   requester's team to nearest ancestor     |         or `senior_management` |
+   holding `supervisor` or `manager`        |  (decides in place of steps)   |
+   (flat fallback if no parent matches;     |                                |
+    no self-approval)                       |                                |
            | approve                        |                                |
            v                                |                                |
   [Step 2: HR review]                       |                                |
@@ -917,6 +940,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
    * Executes `on_approved`: posts `ledger_entry` + `employee_balance` + `pay_amendment`
      (if ledger cannot move, approval fails!)
    * Fires `registered_effects` automation (`payroll_execution`) to raise law obligations
+     (e.g. SG `SHARED_PARENTAL_LEAVE_EXHAUSTED` MSF ProFamily filing once balance hits 0)
 
   Note: HR-keyed leave/claims bypass approval and post immediately in their own write.
         Reject restores checkpoint; requester alone may withdraw.
@@ -924,22 +948,22 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 
 ### Access-Control Authority Matrix (`src/access_control/policy/`, `seed/public/sys_team.json`)
 
-Teams are `sys_team` rows an administrator edits; these are the seeded ones. A flow's approvers and a notice's readers are the teams holding the named policy.
+Teams are `sys_team` rows an administrator edits (also rendered as a live org hierarchy tree on the People page via `sys_team.parent`); these are the seeded ones. A flow's approvers and a notice's readers are the teams holding the named policy.
 
-| Seeded team id          | Display Name            | Policies                        | Apps                           | Key Grants & Boundaries                                                                                                                                                                                                                                       |
-| ----------------------- | ----------------------- | ------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `employee`              | Employee                | `employee`                      | `hr_employee`                  | Own profile (`documents` update only), own stints/terms/params/dependants/balances/ledger/payslips/rosters, `entity` (`self_service` output), `holiday`, `jurisdiction*`, `pay_group`, `shift*`; leave create & claim create/update held via `requestReview`. |
-| `supervisor`            | Supervisor              | `employee`, `supervisor`        | `hr_employee`                  | Employee grants + Step 1 approval authority on `requestReview`.                                                                                                                                                                                               |
-| `production_manager`    | Production Manager      | `employee`, `supervisor`        | `hr_employee`                  | Same as Supervisor.                                                                                                                                                                                                                                           |
-| `manager`               | L1 Manager              | `employee`, `manager`           | `hr_employee`                  | Employee grants + Step 1 approval authority on `requestReview`.                                                                                                                                                                                               |
-| `hr_controller`         | HQ Payroll HR           | `hr_controller`                 | `hr_controller`, `hr_employee` | Full `READ_ALL` (with history), `HR_OPERATIONS`, `CONFIGURATION`, manual `ledger_entry.create` (exclusive to `hr_controller`), manual start of `ledger` & `statutory_research`, Step 2 HR approval.                                                           |
-| `manager_hr_controller` | Manager (HR Controller) | `hr_controller`                 | `hr_controller`, `hr_employee` | Same as HQ Payroll HR.                                                                                                                                                                                                                                        |
-| `hr_manager`            | HR Manager              | `hr_manager`                    | `hr_controller`, `hr_employee` | `READ_ALL`, `HR_OPERATIONS`, `CONFIGURATION`, starts `ledger` & `statutory_research`, Step 2 HR approval + `superseded_by` override. No manual `ledger_entry.create`.                                                                                         |
-| `senior_management`     | Senior Management       | `senior_management`             | `hr_controller`, `hr_employee` | Same grants as HR Manager + `superseded_by` override.                                                                                                                                                                                                         |
-| `attendance_kiosk`      | Attendance Kiosk        | `kiosk`                         | `attendance`                   | `kiosk` named outputs only (`employee_profile`, `employment`, `entity`, `jurisdiction`, `roster_entry`, `sys_file` face_photo meta); `roster_entry` punch create/update; face enrollment `NONE/APPROVED -> APPROVED` only (cannot undo).                      |
-| _(system)_              | —                       | `payroll_execution`             | —                              | Held only by `ledger`, `registered_effects`, `late_notice`. Sole direct writer of `employee_balance` & system `ledger_entry`.                                                                                                                                 |
-| _(system)_              | —                       | `configuration_execution`       | —                              | Held only by `statutory_research`, `statutory_filing`. Grants `web_search` & `browser` tools + `CONFIGURATION`.                                                                                                                                               |
-| _(system)_              | —                       | `invitation_profile_automation` | —                              | Held only by `invitation_profile`. Links/creates `employee_profile` (`user_id`, `invitation_id`) when `sys_user` accepts an internal `sys_invitation`.                                                                                                        |
+| Seeded team id          | Display Name            | Policies                        | Apps                           | Key Grants & Boundaries                                                                                                                                                                                                                                              |
+| ----------------------- | ----------------------- | ------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `employee`              | Employee                | `employee`                      | `hr_employee`                  | Own profile (`documents` update only), own stints/terms/params/dependants/balances/ledger/payslips/rosters, `entity` (`self_service` output), `holiday`, `jurisdiction*`, `pay_group`, `shift*`; leave create/update & claim create/update held via `requestReview`. |
+| `supervisor`            | Supervisor              | `employee`, `supervisor`        | `hr_employee`                  | Employee grants + Step 1 approval authority on `requestReview`.                                                                                                                                                                                                      |
+| `production_manager`    | Production Manager      | `employee`, `supervisor`        | `hr_employee`                  | Same as Supervisor.                                                                                                                                                                                                                                                  |
+| `manager`               | L1 Manager              | `employee`, `manager`           | `hr_employee`                  | Employee grants + Step 1 approval authority on `requestReview`.                                                                                                                                                                                                      |
+| `hr_controller`         | HQ Payroll HR           | `hr_controller`                 | `hr_controller`, `hr_employee` | Full `READ_ALL` (with history), `HR_OPERATIONS`, `CONFIGURATION`, manual `ledger_entry.create` (exclusive to `hr_controller`), manual start of `ledger`, `contract_renewal` & `statutory_research`, Step 2 HR approval.                                              |
+| `manager_hr_controller` | Manager (HR Controller) | `hr_controller`                 | `hr_controller`, `hr_employee` | Same as HQ Payroll HR.                                                                                                                                                                                                                                               |
+| `hr_manager`            | HR Manager              | `hr_manager`                    | `hr_controller`, `hr_employee` | `READ_ALL`, `HR_OPERATIONS`, `CONFIGURATION`, starts `ledger`, `contract_renewal` & `statutory_research`, Step 2 HR approval + `superseded_by` override. No manual `ledger_entry.create`.                                                                            |
+| `senior_management`     | Senior Management       | `senior_management`             | `hr_controller`, `hr_employee` | Same grants as HR Manager + `superseded_by` override.                                                                                                                                                                                                                |
+| `attendance_kiosk`      | Attendance Kiosk        | `kiosk`                         | `attendance`                   | `kiosk` named outputs only (`employee_profile`, `employment`, `entity`, `jurisdiction`, `roster_entry`, `sys_file` face_photo meta); `roster_entry` punch create/update; face enrollment `NONE/APPROVED -> APPROVED` only (cannot undo).                             |
+| _(system)_              | —                       | `payroll_execution`             | —                              | Held only by `ledger`, `registered_effects`, `late_notice`, `contract_renewal`. Sole direct writer of `employee_balance` & system `ledger_entry`.                                                                                                                    |
+| _(system)_              | —                       | `configuration_execution`       | —                              | Held only by `statutory_research`, `statutory_filing`. Grants `web_search` & `browser` tools + `CONFIGURATION`.                                                                                                                                                      |
+| _(system)_              | —                       | `invitation_profile_automation` | —                              | Held only by `invitation_profile`. Links/creates `employee_profile` (`user_id`, `invitation_id`) when `sys_user` accepts an internal `sys_invitation`.                                                                                                               |
 
 **Rate limits (`src/+workspace.ts`):** All member policies allow `act: '600/min'`, `read: '600/min'`, `agent: '100/h'`. All automation policies allow `act: '600/min'`, `read: '600/min'`.
 
@@ -991,7 +1015,7 @@ Teams are `sys_team` rows an administrator edits; these are the seeded ones. A f
     _(Total: 7 + 6 + 9 + 4 + 4 = 30 models.)_
 - **Custom Fields (3):** `bank`, `reads`, `references`
 - **Apps (9):** `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}` (7 apps in 1 group), `hr_employee` (1), `attendance` (1 kiosk shell)
-- **Automations (7):** `annual_particulars_notice`, `invitation_profile`, `late_notice`, `ledger`, `registered_effects`, `statutory_filing`, `statutory_research`
+- **Automations (8):** `annual_particulars_notice`, `contract_renewal`, `invitation_profile`, `late_notice`, `ledger`, `registered_effects`, `statutory_filing`, `statutory_research`
 - **File Syncs (2):** `payroll_run.metro_bank`, `payroll_run.ocbc_fast`
 - **Seeded teams (9, `seed/public/sys_team.json`):** `employee`, `supervisor`, `manager`, `senior_management`, `hr_controller`, `hr_manager`, `manager_hr_controller`, `production_manager`, `attendance_kiosk`
 - **Policies (10):** `employee`, `supervisor`, `manager`, `hr_controller`, `hr_manager`, `senior_management`, `kiosk`, `payroll_execution`, `configuration_execution`, `invitation_profile_automation`

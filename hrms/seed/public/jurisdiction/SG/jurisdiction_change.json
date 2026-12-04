@@ -4243,6 +4243,64 @@
 					"target_action": "create",
 					"effects": "// Child Development Co-Savings Act 2001: obligation/deadline emission.\nconst row = ctx.entry;\nconst last = ctx.reads.leave_catalog_entry_day.map((slot) => slot.incurred_on).toSorted().at(-1);\nreturn [{\n\tentity_id: row.entity_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(last, ctx.lookup.offset_months),\n\toccurrence_key: 'SG:GOVERNMENT_PAID_LEAVE_CLAIM:' + row.id\n}];"
 				},
+				"SHARED_PARENTAL_LEAVE_EXHAUSTED": {
+					"description": "Raise the MSF ProFamily filing obligation when an employee's Shared Parental Leave balance reaches 0.",
+					"name": "Shared Parental Leave exhausted filing",
+					"lookup": {
+						"title": "Shared Parental Leave exhausted — submit MSF ProFamily filing",
+						"offset_months": 3
+					},
+					"references": [
+						{
+							"title": "Child Development Co-Savings Act 2001 ss.12DA–12DD",
+							"locator": "ss.12DA–12DD",
+							"url": "https://www.profamilyleave.msf.gov.sg/",
+							"quote": "Employers submit the Government-Paid Shared Parental Leave reimbursement claim within 3 months after the last day of leave taken.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"source_collection": "leave_catalog_entry",
+					"events": ["create", "update"],
+					"reads": {
+						"employee_balance": {
+							"where": {
+								"employee_id": {
+									"eq": {
+										"var": "ctx.subject.employee.id"
+									}
+								}
+							},
+							"fields": ["id", "employee_id", "account"],
+							"limit": 10
+						},
+						"leave_catalog_entry_day": {
+							"where": {
+								"leave_entry_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["id", "leave_entry_id", "incurred_on", "part"],
+							"limit": 10000
+						},
+						"obligation": {
+							"where": {
+								"employment_id": {
+									"eq": {
+										"var": "ctx.entry.employment_id"
+									}
+								}
+							},
+							"fields": ["id", "occurrence_key"],
+							"limit": 1000
+						}
+					},
+					"condition": "// CDCSA 2001 ss.12DA-12DD: raise filing obligation once Shared Parental Leave remaining balance reaches 0.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'SHARED_PARENTAL_LEAVE') return false;\nconst days = get(ctx, 'reads.leave_catalog_entry_day', []);\nif (days.length === 0) return false;\nconst bal = get(ctx, 'reads.employee_balance', [])[0];\nconst windows = get(bal, 'account.leave.SHARED_PARENTAL_LEAVE', null);\nif (windows == null) return false;\nconst existing = get(ctx, 'reads.obligation', []).map((t) => t.occurrence_key);\nreturn Object.entries(windows).some(([win, measures]) => {\n\tconst entitled = Number(get(measures, 'entitled', 0));\n\tconst carried = Number(get(measures, 'carried', 0));\n\tconst used = Number(get(measures, 'used', 0));\n\tconst key = 'SG:SHARED_PARENTAL_LEAVE_EXHAUSTED:' + row.employment_id + ':' + win;\n\treturn entitled > 0 && entitled + carried - used <= 0 && !existing.includes(key);\n});",
+					"target_collection": "obligation",
+					"target_action": "create",
+					"effects": "// CDCSA 2001 ss.12DA-12DD: emit one MSF filing obligation per exhausted Shared Parental Leave event window.\nconst row = ctx.entry;\nconst bal = get(ctx, 'reads.employee_balance', [])[0];\nconst windows = get(bal, 'account.leave.SHARED_PARENTAL_LEAVE', {});\nconst existing = get(ctx, 'reads.obligation', []).map((t) => t.occurrence_key);\nconst last = ctx.reads.leave_catalog_entry_day.map((slot) => slot.incurred_on).toSorted().at(-1);\nreturn Object.entries(windows)\n\t.filter(([win, measures]) => {\n\t\tconst entitled = Number(get(measures, 'entitled', 0));\n\t\tconst carried = Number(get(measures, 'carried', 0));\n\t\tconst used = Number(get(measures, 'used', 0));\n\t\tconst key = 'SG:SHARED_PARENTAL_LEAVE_EXHAUSTED:' + row.employment_id + ':' + win;\n\t\treturn entitled > 0 && entitled + carried - used <= 0 && !existing.includes(key);\n\t})\n\t.map(([win]) => ({\n\t\tentity_id: row.entity_id,\n\t\temployee_id: ctx.subject.employee.id,\n\t\temployment_id: row.employment_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_months(last, ctx.lookup.offset_months),\n\t\toccurrence_key: 'SG:SHARED_PARENTAL_LEAVE_EXHAUSTED:' + row.employment_id + ':' + win\n\t}));"
+				},
 				"CHILDCARE_LEAVE_CLAIM": {
 					"description": "Raise the childcare and extended childcare leave claim at the year end.",
 					"name": "Childcare and extended childcare leave claim",
@@ -7035,6 +7093,13 @@
 						"title": "Marital status",
 						"enum": ["SINGLE", "MARRIED", "SEPARATED", "DIVORCED", "WIDOWED"]
 					},
+					"shared_parental_leave_weeks": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 10,
+						"title": "Shared parental leave (weeks)",
+						"description": "Weeks of Singapore Shared Parental Leave allocated to this employee from the shared pool (0–6 weeks for births/adoptions before 1 Apr 2026; 0–10 weeks from 1 Apr 2026). Leave empty for the default 50/50 split. Converted to working days using the employee's normal working days per week (full-time and part-time)."
+					},
 					"nationality": {
 						"type": "string",
 						"title": "Nationality",
@@ -7660,7 +7725,7 @@
 						}
 					],
 					"description": "Paid annual leave at full pay: 7 days in the first year, one more for each further year to 14; from 3 months’ service; a first or leaving year prorated by completed months; unused days paid out at the gross daily rate (12 × monthly basic plus fixed allowance ÷ (52 × days a week)) except on dismissal for misconduct (EA s.88A).",
-					"payout": "const terms = ctx.subject.employment.terms;\nconst basic = ctx.month_wage;\nif (get(terms, 'rate.unit', 'MONTHLY') !== 'MONTHLY' || !(basic > 0)) return ctx.day_rate * ctx.entry.quantity;\n// MOM gross rate of pay for salary in lieu of annual leave: the basic day with the fixed allowance on it\nconst allowance = get(terms, 'allowances.FIXED_MONTHLY.amount', 0);\nconst fixed = typeof allowance === 'number' ? allowance : get(allowance, 'value', 0);\nreturn ctx.day_rate * ((basic + fixed) / basic) * ctx.entry.quantity;\n"
+					"payout": "const terms = ctx.subject.employment.terms;\nconst basic = ctx.month_wage;\nconst allowance = get(terms, 'allowances.FIXED_MONTHLY.amount', 0);\nconst fixed = typeof allowance === 'number' ? allowance : get(allowance, 'value', 0);\nconst daily =\n\tget(terms, 'rate.unit', 'MONTHLY') !== 'MONTHLY' || !(basic > 0)\n\t\t? ctx.day_rate\n\t\t: ctx.day_rate * ((basic + fixed) / basic);\n// MOM gross rate of pay for salary in lieu of annual leave (EA s.88A): take max of exact statutory payout and 2-d.p. rounded daily rate so Info-Tech matches without ever underpaying statute\nreturn Math.max(daily * ctx.entry.quantity, round(daily, 0.01, 'HALF_UP') * ctx.entry.quantity);\n"
 				},
 				"SICK_LEAVE": {
 					"lookup": {
@@ -7923,7 +7988,7 @@
 							"ADOPTION": {}
 						},
 						"eligibility_months": 3,
-						"entitlement": "// CDCSA 2001 ss.12DA-12DD & 2nd Sch.: 6 weeks (<2026-04-01) or 10 weeks (>=2026-04-01) shared pool;\n// part-time employees pro-rated to working days/week; defaults to half unless child allocation is recorded.\nconst birth = String(get(ctx, 'event.on', ctx.as_of));\nconst allocated = get(get(ctx.subject.employment, 'family', []).find((member) => member.relation === 'CHILD' && get(member, 'born_on', null) === birth), 'allocations.SHARED_PARENTAL_LEAVE', null);\nif (allocated != null) return Number(allocated);\nconst weeks = birth >= '2026-04-01' ? 10 : Math.round(Number(get(ctx.lookup, 'grant_days', 42)) / 7);\nconst isPt = get(ctx.subject.employment, 'engagement', 'EMPLOYEE') === 'PART_TIME';\nconst daysPerWeek = isPt ? Number(get(ctx.subject.employment, 'terms.normal_days_per_week', 5)) : 7;\nreturn (weeks * daysPerWeek) / 2;"
+						"entitlement": "// CDCSA 2001 ss.12DA-12DD & 2nd Sch.: 6 weeks (<2026-04-01) or 10 weeks (>=2026-04-01) shared pool;\n// defaults to 50/50 split unless shared_parental_leave_weeks is declared in SG statutory parameters;\n// converted to working days using the employee's normal_days_per_week (full-time and part-time alike).\nconst birth = String(get(ctx, 'event.on', ctx.as_of));\nconst poolWeeks = birth >= '2026-04-01' ? 10 : Math.round(Number(get(ctx.lookup, 'grant_days', 42)) / 7);\nconst declared = get(ctx.subject.employment, 'statutory_parameters.shared_parental_leave_weeks', null);\nconst weeks = declared != null ? Math.min(poolWeeks, Math.max(0, Number(declared))) : poolWeeks / 2;\nconst daysPerWeek = Number(get(ctx.subject.employment, 'terms.normal_days_per_week', 5));\nreturn weeks * daysPerWeek;"
 					},
 					"eligibility": "// CDCSA 2001 ss.12DA-12DD: full-time and part-time parents with >=3 continuous months' service.\nreturn calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >= ctx.lookup.eligibility_months;",
 					"references": [
@@ -7949,7 +8014,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Shared parental leave at full pay per birth or adoption: 6 weeks before 1 April 2026 and 10 weeks from 1 April 2026 (CDCSA ss.12DA–12DD)."
+					"description": "Shared parental leave at full pay per birth or adoption: 6 weeks before 1 April 2026 and 10 weeks from 1 April 2026, converted to working days by the employee's normal working days per week (default 50/50 split; configure under Statutory parameters → Shared parental leave (weeks)) (CDCSA ss.12DA–12DD)."
 				},
 				"NS_LEAVE": {
 					"lookup": {},

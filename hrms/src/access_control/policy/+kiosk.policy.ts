@@ -13,7 +13,16 @@ export default policy({
 			outputs: { meta: { where: { field: { eq: 'employee_profile.face_photo' } } } }
 		},
 		employee_profile: {
-			outputs: { kiosk: {} },
+			outputs: {
+				kiosk: {
+					where: {
+						or: [
+							{ employment: { some: { entity_id: { is: { confidential: { eq: false } } } } } },
+							{ employment: { none: {} } }
+						]
+					}
+				}
+			},
 			update: {
 				fields: [
 					'face_embedding',
@@ -39,13 +48,17 @@ export default policy({
 			}
 		},
 		employment: {
-			outputs: { kiosk: {} }
+			outputs: { kiosk: { where: { entity_id: { is: { confidential: { eq: false } } } } } }
 		},
-		// the kiosk output reads no leave
-		entity: { outputs: { kiosk: {} } },
+		// the kiosk output reads no leave and never exposes confidential entities
+		entity: { outputs: { kiosk: { where: { confidential: { eq: false } } } } },
 		jurisdiction: { outputs: { kiosk: {} } },
 		roster_entry: {
-			outputs: { kiosk: {} },
+			outputs: {
+				kiosk: {
+					where: { employment_id: { is: { entity_id: { is: { confidential: { eq: false } } } } } }
+				}
+			},
 			create: {
 				fields: ['employment_id', 'work_date', 'actual_worked_intervals']
 			},

@@ -1,6 +1,6 @@
 import { tap } from '../../jurisdiction/service/taps.js';
 import { model } from '@norbital-ai/fuselage';
-import { amendmentsOf } from '../../payroll_run/service/amendments.js';
+import { amendmentsOf, refusing } from '../../payroll_run/service/amendments.js';
 
 /** The day a published holiday prices, for everyone the company paid or the one person it names. */
 const spans = (
@@ -93,7 +93,7 @@ export default model('holiday', {
 			const rows = changes.map(({ set }) => set);
 			return {
 				sets: rows,
-				on_approved: yield* amendmentsOf(ctx.query, spans(rows))
+				on_approved: yield* amendmentsOf(ctx.query, spans(rows)).pipe(refusing(ctx))
 			};
 		},
 		effect: function* (changes, ctx) {
@@ -128,7 +128,7 @@ export default model('holiday', {
 				on_approved: yield* amendmentsOf(ctx.query, [
 					...spans(moved.map((change) => change.before)),
 					...spans(moved.map((change) => change.after))
-				])
+				]).pipe(refusing(ctx))
 			};
 		},
 		effect: function* (changes, ctx) {
@@ -139,7 +139,7 @@ export default model('holiday', {
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ before }) => before);
 			return {
-				on_approved: yield* amendmentsOf(ctx.query, spans(rows))
+				on_approved: yield* amendmentsOf(ctx.query, spans(rows)).pipe(refusing(ctx))
 			};
 		},
 		effect: function* (changes, ctx) {

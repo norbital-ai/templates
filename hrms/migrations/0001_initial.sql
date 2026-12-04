@@ -1,4 +1,4 @@
--- 0001_initial.sql: 478 step(s), from an empty database to cbe07137ab0bdbaaf6ff22dfa1c17c81d03980cc313edd39d8ac84cde21120d8.
+-- 0001_initial.sql: 486 step(s), from an empty database to 96ada87e5729aa5bccebfb7a59191040af2fd8e0011d20aecf26d2955d4a6c2d.
 -- Edit freely: `verify` replays every file on a scratch database and compares it with the schema.
 -- hazard: additive: adds an object or widens a stored type without discarding existing values.
 
@@ -1620,6 +1620,7 @@ create table "statutory_parameters" ("id" uuid primary key, revision int not nul
 create table "entity" ("id" uuid primary key, revision int not null default 1, created_at timestamptz not null default now(), created_by text, updated_at timestamptz not null default now(), updated_by text,
 	"code" text,
 	"name" text not null,
+	"confidential" boolean default false not null,
 	"settings_code" text not null,
 	"representative_name" text,
 	"registered_address" text,
@@ -1652,6 +1653,13 @@ create table "entity_change" ("id" uuid primary key, revision int not null defau
 	constraint "entity_change__ck__ac87d3fe" check (("statutory_parameters" is null or store_json_valid("statutory_parameters", '{"kind":"json","optional":true,"shape":{"kind":"record","of":{"kind":"json"}}}'::jsonb) is true)),
 	constraint "entity_change__ck__64a2ceb8" check (not jsonb_path_exists(to_jsonb("clears"), 'strict $[*] ? (@.type() != "string")')),
 	constraint "entity_change__uq__27cd9d33" unique nulls not distinct ("entity_id", "effective_from") deferrable initially immediate
+);
+
+-- step create:table:entity_hr_controller (additive)
+create table "entity_hr_controller" ("id" uuid primary key, revision int not null default 1, created_at timestamptz not null default now(), created_by text, updated_at timestamptz not null default now(), updated_by text,
+	"entity_id" uuid not null,
+	"user_id" text not null,
+	constraint "entity_hr_controller__uq__36ea74af" unique nulls not distinct ("entity_id", "user_id") deferrable initially immediate
 );
 
 -- step create:table:holiday (additive)
@@ -2102,10 +2110,13 @@ select fus_history_register('contract_terms','{"audit":true,"fields":{"allowance
 select fus_history_register('statutory_parameters','{"audit":true,"fields":{"clears":{"kind":"text","many":true,"optional":true},"effective_from":{"kind":"date"},"employment_id":{"inverse":"parameters","kind":"ref","on_delete":"cascade","to":"employment"},"parameters":{"kind":"json","optional":true,"shape":{"kind":"record","of":{"kind":"json"}}}},"record_label":"record.effective_from","unique":[{"fields":["employment_id","effective_from"],"name":"one_change"}]}'::jsonb);
 
 -- step create:history:schema:entity (additive)
-select fus_history_register('entity','{"audit":true,"fields":{"bank":{"kind":"custom","of":"bank","optional":true},"code":{"kind":"text","optional":true},"late_notice_minutes":{"kind":"int","min":1,"optional":true},"late_notice_policies":{"kind":"enum","many":true,"optional":true,"values":["supervisor","manager","hr_controller","hr_manager","senior_management"]},"name":{"kind":"text"},"registered_address":{"kind":"text","optional":true},"representative_name":{"kind":"text","optional":true},"settings_code":{"kind":"text"},"source_reference":{"kind":"text","optional":true},"time_zone":{"kind":"text","optional":true}},"record_label":"record.name","search":{"text":["code","name"]},"unique":[{"fields":["code"],"name":"code"}]}'::jsonb);
+select fus_history_register('entity','{"audit":true,"fields":{"bank":{"kind":"custom","of":"bank","optional":true},"code":{"kind":"text","optional":true},"confidential":{"default":false,"kind":"bool"},"late_notice_minutes":{"kind":"int","min":1,"optional":true},"late_notice_policies":{"kind":"enum","many":true,"optional":true,"values":["supervisor","manager","hr_controller","hr_manager","senior_management"]},"name":{"kind":"text"},"registered_address":{"kind":"text","optional":true},"representative_name":{"kind":"text","optional":true},"settings_code":{"kind":"text"},"source_reference":{"kind":"text","optional":true},"time_zone":{"kind":"text","optional":true}},"record_label":"record.name","search":{"text":["code","name"]},"unique":[{"fields":["code"],"name":"code"}]}'::jsonb);
 
 -- step create:history:schema:entity_change (additive)
 select fus_history_register('entity_change','{"audit":true,"fields":{"clears":{"kind":"text","many":true,"optional":true},"effective_from":{"kind":"date"},"entity_id":{"inverse":"changes","kind":"ref","on_delete":"cascade","to":"entity"},"final_pay_loan_floor_percent":{"kind":"int","max":100,"min":0,"optional":true},"pay_methods":{"fields":{"benefit_exclusion":{"kind":"enum","optional":true,"values":["POOLED","EXCESS_TAXED"]},"contribution_split":{"kind":"enum","optional":true,"values":["EVEN","FIRST_RUN"]},"health_billing":{"kind":"enum","optional":true,"values":["CURRENT","ARREARS"]},"night_differential_basis":{"kind":"enum","optional":true,"values":["WORKED","CLOCK_SPAN","WHOLE_NIGHT"]},"overtime_hour_basis":{"kind":"enum","optional":true,"values":["STATUTORY","CONTRACT_WEEKLY"]},"paid_leave":{"kind":"text","many":true,"optional":true},"rest_day_hourly_multiplier":{"kind":"number","min":1,"optional":true}},"kind":"object","optional":true},"statutory_parameters":{"kind":"json","optional":true,"shape":{"kind":"record","of":{"kind":"json"}}}},"record_label":"record.effective_from","unique":[{"fields":["entity_id","effective_from"],"name":"one_change"}]}'::jsonb);
+
+-- step create:history:schema:entity_hr_controller (additive)
+select fus_history_register('entity_hr_controller','{"audit":true,"fields":{"entity_id":{"inverse":"hr_controllers","kind":"ref","on_delete":"cascade","to":"entity"},"user_id":{"kind":"ref","on_delete":"cascade","to":"sys_user"}},"unique":[{"fields":["entity_id","user_id"],"name":"one_assignment"}]}'::jsonb);
 
 -- step create:history:schema:holiday (additive)
 select fus_history_register('holiday','{"audit":true,"fields":{"date":{"kind":"date"},"employee_id":{"inverse":"holiday","kind":"ref","optional":true,"to":"employee_profile"},"entity_id":{"inverse":"holiday","kind":"ref","to":"entity"},"given_to":{"default":"EVERYONE","kind":"enum","values":["EVERYONE","ONLY_IF_OFF_ON_REPLACED_DATE"]},"kind":{"default":"PUBLIC_HOLIDAY","kind":"enum","values":["PUBLIC_HOLIDAY","SPECIAL_HOLIDAY","SUBSTITUTE","DOUBLE_HOLIDAY","DOUBLE_SPECIAL","MAKEUP_WORKDAY"]},"name":{"kind":"text"},"published_at":{"hidden":true,"kind":"instant","optional":true},"replaces":{"kind":"date","optional":true}},"record_label":"record.name + '' · '' + string(record.date)"}'::jsonb);
@@ -2262,6 +2273,12 @@ alter table "statutory_parameters" add constraint "statutory_parameters__fk__7f5
 
 -- step create:fk:entity_change.entity_change__fk__b14b53a8 (additive)
 alter table "entity_change" add constraint "entity_change__fk__b14b53a8" foreign key ("entity_id") references "entity" ("id") on delete cascade on update restrict;
+
+-- step create:fk:entity_hr_controller.entity_hr_controller__fk__b14b53a8 (additive)
+alter table "entity_hr_controller" add constraint "entity_hr_controller__fk__b14b53a8" foreign key ("entity_id") references "entity" ("id") on delete cascade on update restrict;
+
+-- step create:fk:entity_hr_controller.entity_hr_controller__fk__317458ac (additive)
+alter table "entity_hr_controller" add constraint "entity_hr_controller__fk__317458ac" foreign key ("user_id") references "sys_user" ("id") on delete cascade on update restrict;
 
 -- step create:fk:holiday.holiday__fk__70277288 (additive)
 alter table "holiday" add constraint "holiday__fk__70277288" foreign key ("entity_id") references "entity" ("id") on delete restrict on update restrict;
@@ -2680,6 +2697,9 @@ create index "entity_change__gin__b9550c34" on "entity_change" using gin ("clear
 -- step create:index:entity_change.entity_change__gin__242392e1 (additive)
 create index "entity_change__gin__242392e1" on "entity_change" using gin (fus_search);
 
+-- step create:trigger:entity_hr_controller.store_row_rules (additive)
+create trigger store_row_rules before insert or update or delete on "entity_hr_controller" for each row execute function store_row_rules('{"audit":true,"key":["id"],"states":{}}');
+
 -- step create:trigger:holiday.store_row_rules (additive)
 create trigger store_row_rules before insert or update or delete on "holiday" for each row execute function store_row_rules('{"audit":true,"key":["id"],"states":{}}');
 
@@ -2923,6 +2943,12 @@ create index "statutory_parameters__ix__c9f435cb" on "statutory_parameters" ("em
 -- step create:index:entity_change.entity_change__ix__26554388 (additive)
 create index "entity_change__ix__26554388" on "entity_change" ("entity_id");
 
+-- step create:index:entity_hr_controller.entity_hr_controller__ix__26554388 (additive)
+create index "entity_hr_controller__ix__26554388" on "entity_hr_controller" ("entity_id");
+
+-- step create:index:entity_hr_controller.entity_hr_controller__ix__07a01ee1 (additive)
+create index "entity_hr_controller__ix__07a01ee1" on "entity_hr_controller" ("user_id");
+
 -- step create:index:holiday.holiday__ix__26554388 (additive)
 create index "holiday__ix__26554388" on "holiday" ("entity_id");
 
@@ -3059,7 +3085,7 @@ create index "work_event__ix__26554388" on "work_event" ("entity_id");
 create index "work_event__ix__c9f435cb" on "work_event" ("employment_id");
 
 -- step create:history:current (additive)
-update fus_history_current set active=false where active and not (model=any(array['adhoc_catalog_entry','approval_request','claim_catalog_entry','contract_terms','dependant','employee_balance','employee_profile','employment','entity','entity_change','holiday','jurisdiction','jurisdiction_change','leave_catalog_entry','leave_catalog_entry_day','ledger_entry','loan_catalog_entry','loan_catalog_entry_repayment','obligation','pay_amendment','pay_group','payroll_run','payslip','roster_entry','shift_definition','shift_pattern','statutory_finding','statutory_parameters','statutory_source','sys_api_key','sys_conversation','sys_envoy','sys_envoy_channel','sys_file','sys_integration','sys_invitation','sys_team','sys_user','sys_workspace','work_event','workplace_case_catalog_entry']::text[]));
+update fus_history_current set active=false where active and not (model=any(array['adhoc_catalog_entry','approval_request','claim_catalog_entry','contract_terms','dependant','employee_balance','employee_profile','employment','entity','entity_change','entity_hr_controller','holiday','jurisdiction','jurisdiction_change','leave_catalog_entry','leave_catalog_entry_day','ledger_entry','loan_catalog_entry','loan_catalog_entry_repayment','obligation','pay_amendment','pay_group','payroll_run','payslip','roster_entry','shift_definition','shift_pattern','statutory_finding','statutory_parameters','statutory_source','sys_api_key','sys_conversation','sys_envoy','sys_envoy_channel','sys_file','sys_integration','sys_invitation','sys_team','sys_user','sys_workspace','work_event','workplace_case_catalog_entry']::text[]));
 
 -- step create:engine:audit:employee_profile (additive)
 drop trigger if exists fus_audit on "employee_profile";
@@ -3096,6 +3122,10 @@ create trigger fus_audit after insert or update or delete on "entity" for each r
 -- step create:engine:audit:entity_change (additive)
 drop trigger if exists fus_audit on "entity_change";
 create trigger fus_audit after insert or update or delete on "entity_change" for each row when (current_setting('fuselage.write', true) is distinct from statement_timestamp()::text) execute function fus_audit('[]','[["entity_id","entity"]]');
+
+-- step create:engine:audit:entity_hr_controller (additive)
+drop trigger if exists fus_audit on "entity_hr_controller";
+create trigger fus_audit after insert or update or delete on "entity_hr_controller" for each row when (current_setting('fuselage.write', true) is distinct from statement_timestamp()::text) execute function fus_audit('[]','[["entity_id","entity"],["user_id","sys_user"]]');
 
 -- step create:engine:audit:holiday (additive)
 drop trigger if exists fus_audit on "holiday";

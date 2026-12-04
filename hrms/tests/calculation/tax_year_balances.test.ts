@@ -102,7 +102,7 @@ describe('the tax year to date', () => {
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				for (const period of ['2026-01', '2026-02', '2026-12', '2027-01', '2027-02'])
-					yield* run(t, period);
+					yield* pay(t, period);
 				const { ytd, month } = yield* view(t, 'MY', '2027-02-25');
 				assert.ok(Math.abs((ytd['BASIC'] ?? 0) - 2 * salary) < 0.01);
 				assert.equal(month['2027-02.BASIC'], salary);
@@ -141,7 +141,8 @@ describe('the tax year to date', () => {
 				);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				for (const period of [...months(2026), '2027-01']) yield* run(t, period);
+				for (const period of months(2026)) yield* pay(t, period);
+				yield* run(t, '2027-01');
 				assert.equal(yield* basic(t), 8000);
 				const target = (yield* january(t)).payroll_run.rows[0];
 				assert.ok(target !== undefined);
@@ -162,7 +163,7 @@ describe('the tax year to date', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				if (!late) yield* enter(t, 'BONUS', 30_000, '2026-11-10');
-				yield* run(t, '2026-11');
+				yield* pay(t, '2026-11');
 				if (late) yield* enter(t, 'BONUS', 30_000, '2026-12-10');
 				yield* run(t, '2026-12');
 				const november = yield* taxed(t, '2026-11', 'PCB');
@@ -264,7 +265,7 @@ describe('a statutory row below zero with a refund route', () => {
 				const t = yield* TestWorkspace;
 				// a one-month spike withholds at that month's high rate; December settles the year and comes back negative
 				yield* enter(t, 'BONUS_THR', 200_000_000, '2026-10-10');
-				for (const period of ['2026-10', '2026-11', '2026-12']) yield* run(t, period);
+				for (const period of ['2026-10', '2026-11', '2026-12']) yield* pay(t, period);
 				const all = yield* slips(t);
 				const december = all.find((row) => row.period === '2026-12');
 				const refunds = (december?.breakdown.statutory ?? []).filter((row) => row.employee < 0);

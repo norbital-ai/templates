@@ -104,6 +104,6 @@
 			]
 		}}
 		order_by={{ name: 'asc' }}
-		columns={['name', 'settings_code']}
+		columns={['name', 'settings_code', 'confidential']}
 	/>
 </AppShell>

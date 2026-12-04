@@ -6,6 +6,7 @@ import { LATE_NOTICE_POLICIES } from './service/company.js';
 const columns = [
 	'code',
 	'name',
+	'confidential',
 	'settings_code',
 	'representative_name',
 	'registered_address',
@@ -24,6 +25,8 @@ export default model('entity', {
 	fields: {
 		code: { kind: 'text', optional: true },
 		name: { kind: 'text' },
+		/** Strictly restricts all reads, writes, approvals, and alerts to HR Manager, Senior Management, and Admin only. */
+		confidential: { kind: 'bool', default: false },
 		settings_code: { kind: 'text' },
 		representative_name: { kind: 'text', optional: true },
 		registered_address: { kind: 'text', optional: true },
@@ -45,6 +48,7 @@ export default model('entity', {
 		default: {
 			fields: 'all',
 			changes: { fields: 'all' },
+			hr_controllers: { fields: 'all', user_id: { fields: ['name', 'email'] } },
 			pay_groups: { fields: 'all' },
 			shift_definition: { fields: 'all' },
 			employment: {
@@ -121,6 +125,26 @@ export default model('entity', {
 			return changes.map(({ set }) => (set.code == null ? set : { ...set, code: set.code.trim() }));
 		},
 		effect: function* (changes, ctx) {
+			// Turning an entity confidential strips any assigned entity-scoped HR controllers immediately.
+			const newlyConfidential = changes
+				.filter(({ before, after }) => !before.confidential && after.confidential)
+				.map(({ after }) => after.id);
+			if (newlyConfidential.length > 0) {
+				const { entity_hr_controller } = yield* ctx.query({
+					entity_hr_controller: {
+						where: { entity_id: { in: newlyConfidential } },
+						fields: ['id', 'revision'],
+						limit: 10000
+					}
+				});
+				if (entity_hr_controller.rows.length > 0) {
+					yield* ctx.act({
+						'entity_hr_controller.delete': entity_hr_controller.rows.map((row) => ({
+							target: { id: row.id, revision: row.revision }
+						}))
+					});
+				}
+			}
 			// a company's particulars change on the day they are written: its effects read that day as the row's first
 			yield* tap(
 				ctx,

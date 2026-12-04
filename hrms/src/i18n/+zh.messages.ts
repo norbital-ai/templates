@@ -91,6 +91,12 @@ export default messages({
 	'app.people.empty_trend': '没有生效中的法人实体。请选择法人实体。',
 	'app.people.profiles_title': '员工档案',
 	'app.people.tab_profiles': '员工档案',
+	'app.people.tab_organization': '组织架构',
+	'app.people.org_title': '组织架构树',
+	'app.people.org_description':
+		'基于团队上级关系生成的汇报架构。休假与报销申请会优先路由给申请人所在团队最近的上级主管或经理团队。',
+	'app.people.org_empty': '尚未配置任何团队。',
+	'app.people.org_members': '{count} 名成员',
 	'app.people.turnover_12m': '12 个月平均离职率',
 	'app.people.workforce': '人力',
 	'app.people.workforce_description': '当前状态由有效任职推导，而非重复的员工标志。',
@@ -146,6 +152,25 @@ export default messages({
 	'models.entity_change.fields.clears': '自此日期起取消',
 	'entity.tab_holidays': '假期',
 	'entity.tab_pay_groups': '薪资组',
+	'entity.hr_controllers_title': '指派的人事管理员',
+	'entity.hr_controllers_hint':
+		'属于实体人事管理员团队并指派到此处的人员，仅可查看与管理其所指派实体的员工档案、薪资、工资单、休假、报销与发薪批次。可指派多名人员。',
+	'entity.hr_controllers_empty': '尚未指派实体级人事管理员。',
+	'entity.hr_controllers_add': '添加人事管理员…',
+	'entity.hr_controllers_remove': '移除 {name}',
+	'models.entity_hr_controller.label': '指派的人事管理员',
+	'models.entity_hr_controller.singular': '指派的人事管理员',
+	'models.entity_hr_controller.fields.entity_id': '实体',
+	'models.entity_hr_controller.fields.user_id': '人事管理员',
+	'entity.confidential_badge': '机密',
+	'entity.confidential_locked_hint':
+		'仅限人事经理、高层管理及管理员访问。人事管理员、一级经理及打卡终端均无法查看或编辑该实体及其员工信息。',
+	'models.entity.fields.confidential': '机密实体',
+	'models.entity.help.confidential':
+		'将该实体的所有员工档案、薪资、工资单、休假、报销、发薪批次、审批与通知严格限制为仅人事经理、高层管理及管理员可见。',
+	'errors.entity_not_assigned': '您无权访问此实体。',
+	'errors.entity_confidential_no_controller':
+		'机密实体仅限人事经理、高层管理及管理员访问，不能指派实体人事管理员。',
 	'app.payroll.pay_group': '薪资组',
 	'models.jurisdiction.label': '司法管辖区',
 	'models.jurisdiction.singular': '司法管辖区',
@@ -906,10 +931,16 @@ export default messages({
 	'errors.payroll_run_cycle_not_started': '{period} 自 {from} 开始：周期开始后才能生成薪资批次。',
 	'errors.employment_no_law': '此公司尚无生效法律：请先确认其司法管辖区的法律。',
 	'errors.payroll_run_later_ran': '{later} 已执行，因此 {period} 不能在其之后执行。',
+	'errors.payroll_run_prior_unpaid':
+		'{prior} 尚未标记为已支付。请先将其标记为已支付或删除，再运行 {period}。',
+	'errors.payroll_run_pay_prior_first':
+		'{prior} 尚未标记为已支付。请先将其标记为已支付，再支付 {period}。',
 	'errors.payroll_run_cycle_paid':
 		'{group} 的 {period} 已支付 {from} 至 {to}。请执行其后的第一个周期。',
 	'errors.payroll_run_no_law': '{date} 没有生效的 {code} 法律。',
 	'errors.payroll_run_choose_pays': '请选择本次薪资批次支付的内容。',
+	'errors.payroll_run_mix_off_cycle':
+		'周期外薪资批次只能单独支付条目或结转更正期间，不能同时包含两者。请分别创建两个周期外批次。',
 	'errors.payroll_run_not_in_group':
 		'本次薪资批次中有人在该期间不由该薪资组支付：此人属于其他薪资组，或未受雇。请按其所属薪资组、以其最后一天的期间运行。',
 	'errors.payroll_run_carry_takes_back':
@@ -976,6 +1007,7 @@ export default messages({
 	'errors.employee_own_claim_submit': '只能为自己的雇佣关系提交报销。',
 	'errors.employee_own_claim_update': '只能更新自己的报销。',
 	'errors.employee_own_leave_request': '只能为自己的雇佣关系申请休假。',
+	'errors.employee_own_leave_update': '只能更新自己的休假申请。',
 	'errors.no_approver': '没有团队可以审批此申请。请管理员检查团队设置。',
 	'errors.kiosk_face_enrollment_undo': '考勤机负责录入或刷新人脸；绝不撤销批准。',
 	'models.payroll_run.syncs.ocbc_fast.schema.fields.line': '记录',

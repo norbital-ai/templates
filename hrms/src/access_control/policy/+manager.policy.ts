@@ -1,8 +1,8 @@
 import { policy } from '@norbital-ai/fuselage';
-import { READ_ALL } from './grants.js';
+import { NON_CONFIDENTIAL_ENTITY, scopedReadGrants } from './grants.js';
 export default policy({
 	description:
-		'L1 management visibility across HR controller modules plus approval of employee leave/claims and payroll payment requests.',
+		'L1 management read-only visibility across non-confidential HR controller modules plus approval of employee leave/claims and payroll payment requests. Confidential entities are strictly hidden.',
 	capabilities: { apps: ['hr_controller', 'hr_employee'] },
-	grants: { ...READ_ALL }
+	grants: scopedReadGrants(NON_CONFIDENTIAL_ENTITY)
 });

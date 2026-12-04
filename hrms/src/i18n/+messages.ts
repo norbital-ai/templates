@@ -98,6 +98,12 @@ export default messages({
 	'app.people.empty_trend': 'No in-force legal entity. Choose a legal entity.',
 	'app.people.profiles_title': 'Employee profile',
 	'app.people.tab_profiles': 'Employee profile',
+	'app.people.tab_organization': 'Organization',
+	'app.people.org_title': 'Organization hierarchy',
+	'app.people.org_description':
+		'Team reporting structure derived from each team’s parent in Settings. Leave and claim requests route to the requester’s nearest parent supervisor or manager team.',
+	'app.people.org_empty': 'No teams configured yet.',
+	'app.people.org_members': '{count} member(s)',
 	'app.people.turnover_12m': '12-month average turnover',
 	'app.people.workforce': 'Workforce',
 	'app.people.workforce_description':
@@ -177,6 +183,25 @@ export default messages({
 		'What stands from the day picked. A value changed under a day stands from that day; an emptied value takes the fact away from it.',
 	'entity.tab_holidays': 'Holidays',
 	'entity.tab_pay_groups': 'Pay groups',
+	'entity.hr_controllers_title': 'Assigned HR controllers',
+	'entity.hr_controllers_hint':
+		'Users in the Entity HR Controller team assigned here can view and manage only the entities they are assigned to (employees, salaries, payslips, leave, claims, and payroll runs). Multiple users may be assigned.',
+	'entity.hr_controllers_empty': 'No entity-scoped HR controllers assigned.',
+	'entity.hr_controllers_add': 'Add HR controller…',
+	'entity.hr_controllers_remove': 'Remove {name}',
+	'models.entity_hr_controller.label': 'Assigned HR controllers',
+	'models.entity_hr_controller.singular': 'Assigned HR controller',
+	'models.entity_hr_controller.fields.entity_id': 'Entity',
+	'models.entity_hr_controller.fields.user_id': 'HR controller',
+	'entity.confidential_badge': 'CONFIDENTIAL',
+	'entity.confidential_locked_hint':
+		'Restricted strictly to HR Manager, Senior Management, and Admin. HR controllers, L1 managers, and kiosks cannot view or edit this entity or its staff.',
+	'models.entity.fields.confidential': 'Confidential entity',
+	'models.entity.help.confidential':
+		'Strictly restricts all employee profiles, salaries, payslips, leave, claims, payroll runs, approvals, and alerts for this entity to HR Manager, Senior Management, and Admin only.',
+	'errors.entity_not_assigned': 'You do not have access to this entity.',
+	'errors.entity_confidential_no_controller':
+		'Confidential entities are accessible only to HR Manager, Senior Management, and Admin; HR controllers cannot be assigned.',
 	'app.payroll.pay_group': 'Pay group',
 	'models.jurisdiction.label': 'Jurisdictions',
 	'models.jurisdiction.singular': 'Jurisdiction',
@@ -819,10 +844,16 @@ export default messages({
 	'errors.employment_no_law':
 		'No law is in force for this company: confirm its jurisdiction’s law first.',
 	'errors.payroll_run_later_ran': '{later} has already run, so {period} cannot run after it.',
+	'errors.payroll_run_prior_unpaid':
+		'{prior} is still unpaid. Mark it paid or delete it before running {period}.',
+	'errors.payroll_run_pay_prior_first':
+		'{prior} is still unpaid. Mark it paid before paying {period}.',
 	'errors.payroll_run_cycle_paid':
 		'{period} already paid {from} to {to} for {group}. Run the first cycle after it.',
 	'errors.payroll_run_no_law': 'No {code} law is in force on {date}.',
 	'errors.payroll_run_choose_pays': 'Choose what this run pays.',
+	'errors.payroll_run_mix_off_cycle':
+		'An off-cycle run pays either entries or amended periods, not both. Create two separate off-cycle runs.',
 	'errors.payroll_run_not_in_group':
 		'Someone in this run is not paid by this pay group in its period: they are in another group, or were not employed. Run it for their own pay group, on the period of their last day.',
 	'errors.payroll_run_carry_takes_back':
@@ -898,6 +929,7 @@ export default messages({
 	'errors.employee_own_claim_submit': 'Submit a claim for your own employment.',
 	'errors.employee_own_claim_update': 'Update your own claim.',
 	'errors.employee_own_leave_request': 'Request leave on your own employment.',
+	'errors.employee_own_leave_update': 'Update leave on your own employment.',
 	'errors.no_approver': 'No team can decide this request. Ask an administrator to check the teams.',
 	'errors.kiosk_face_enrollment_undo':
 		'A kiosk enrols or refreshes a face; it never undoes an approval.',

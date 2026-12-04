@@ -68,9 +68,9 @@ const runOf = (t: Kit, period: string, kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCL
 			return ran;
 		})
 	);
-const pay = (t: Kit, period: string) =>
+const pay = (t: Kit, period: string, kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCLE') =>
 	Effect.gen(function* () {
-		const ran = yield* runOf(t, period);
+		const ran = yield* runOf(t, period, kind);
 		yield* t
 			.as(t.admin)
 			.pipe(
@@ -407,6 +407,7 @@ describe('a stint ended by mistake', () => {
 				const september = yield* slipOf(t, '2026-09');
 				assert.ok((decimalNumber(september.gross_earnings) ?? 0) >= RATE);
 				assert.equal(signed(september, 'ANNUAL_LEAVE'), 0);
+				yield* pay(t, '2026-09');
 				yield* run(t, '2026-10');
 				assert.equal((yield* slipOf(t, '2026-10')).employment_id, FIRST);
 				assert.deepEqual(yield* held(t, 'ANNUAL_LEAVE'), before);
@@ -536,6 +537,7 @@ describe('a paid run that needs an adjustment', () => {
 				assert.equal(carriedOf(september, '2026-08', 'MEDICAL_CLAIM'), 60 - 80);
 				assert.deepEqual(yield* amendments(t), [['2026-08', (yield* runOf(t, '2026-09')).id]]);
 				// once, and the paid payslip is not rewritten
+				yield* pay(t, '2026-09');
 				yield* run(t, '2026-10');
 				const october = yield* slipOf(t, '2026-10');
 				assert.equal(signed(october, 'BONUS'), 0);
@@ -570,6 +572,7 @@ describe('a paid run that needs an adjustment', () => {
 				);
 				yield* t.run_due();
 				assert.equal(signed(yield* slipOf(t, '2026-08', PERSON, 'OFF_CYCLE'), 'BONUS'), 200);
+				yield* pay(t, '2026-08', 'OFF_CYCLE');
 				yield* run(t, '2026-09');
 				assert.equal(signed(yield* slipOf(t, '2026-09'), 'BONUS'), 0);
 				assert.equal(Number((yield* slipOf(t, '2026-08')).net_pay), Number(paid.net_pay));
@@ -654,6 +657,7 @@ describe('a raise keyed wrongly', () => {
 				);
 				assert.equal(carriedOf(october, '2026-09', 'BASIC'), RIGHT - LOW);
 				assert.deepEqual(yield* amendments(t), [['2026-09', (yield* runOf(t, '2026-10')).id]]);
+				yield* pay(t, '2026-10');
 				yield* run(t, '2026-11');
 				assert.deepEqual(carriedFor(yield* slipOf(t, '2026-11'), '2026-09'), []);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))

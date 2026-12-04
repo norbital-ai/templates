@@ -1,30 +1,19 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
-	READ_ALL,
-	HR_OPERATIONS,
 	CONFIGURATION,
+	NON_CONFIDENTIAL_ENTITY,
 	PAYROLL_STARTS,
-	payrollPaymentReview
+	scopedHrGrants
 } from './grants.js';
+
+const { work_event: _entityScoped, ...LAW_CONFIGURATION } = CONFIGURATION;
+
 export default policy({
 	description:
-		'Authorised HR source, configuration and payroll operations through guarded native workflows. Creating runs is direct; marking a run PAID requires HR Manager or L1 Management approval.',
+		'Authorised HR source, configuration and payroll operations across non-confidential entities only. Confidential entities are restricted exclusively to HR Manager, Senior Management, and Admin. Creating runs is direct; marking a run PAID requires approval.',
 	capabilities: { apps: ['hr_controller', 'hr_employee'], automations: PAYROLL_STARTS },
-	// a manual balance adjustment on the employee profile: the ledger takes only its own shape
 	grants: {
-		...READ_ALL,
-		...HR_OPERATIONS,
-		...CONFIGURATION,
-		payroll_run: {
-			...HR_OPERATIONS.payroll_run,
-			update: {
-				moves: 'all',
-				verdict: function* (changes, ctx) {
-					const paying = changes.some(({ after }) => after.state === 'PAID');
-					return paying ? yield* payrollPaymentReview(ctx) : ctx.allow();
-				}
-			}
-		},
-		ledger_entry: { outputs: { default: {} }, create: {} }
+		...scopedHrGrants(NON_CONFIDENTIAL_ENTITY, 'non_confidential', { allowEntityCreate: true }),
+		...LAW_CONFIGURATION
 	}
 });

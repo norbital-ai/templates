@@ -461,7 +461,7 @@ describe('a leaver’s loan', () => {
 				repayments: []
 			}).create)
 				yield* repay(t, row.amount, row.paid_on);
-			yield* run(t, '2026-08');
+			yield* pay(t, '2026-08');
 			const [august] = yield* slips(t);
 			assert.ok(august !== undefined);
 			yield* ends(t, LAST);
@@ -580,7 +580,7 @@ describe('a leaver’s loan', () => {
 					taken
 				);
 				// the month of the mistaken last day takes no loan line; the next takes its instalment
-				yield* run(t, '2026-09');
+				yield* pay(t, '2026-09');
 				yield* run(t, '2026-10');
 				assert.deepEqual((yield* moved(t)).slice(1), [
 					['2026-10', 'DEDUCT', decimalNumber(spread[0]?.amount)]

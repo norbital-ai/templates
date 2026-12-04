@@ -493,6 +493,12 @@ describe('what a run takes', () => {
 				const t = yield* TestWorkspace;
 				yield* month(t, '01');
 				yield* t.run_due();
+				const janRun = (yield* storedQuery(t, { payroll_run: { limit: 1 } })).payroll_run.rows[0];
+				assert.ok(janRun !== undefined);
+				yield* (yield* t.as(t.admin)).act({
+					'payroll_run.update': [{ target: janRun, set: { state: 'PAID' } }]
+				});
+				yield* t.run_due();
 				const sealed = yield* storedQuery(t, {
 					leave_catalog_entry_day: {
 						where: { payroll_run_id: { is_null: false } },

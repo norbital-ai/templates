@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { sealOnly } from '../service/entries.js';
+import { guardSeal } from '../service/entries.js';
 import { amendmentsFor, refusing } from '../../payroll_run/service/amendments.js';
 import { refuseIneligible, validateRegistered } from '../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../lib/foundation.js';
@@ -29,7 +29,8 @@ const instalmentAmendments = Effect.fnUntraced(function* (
 						{
 							employment: row.employment_id,
 							from: row.paid_on,
-							run: row.payroll_run_id ?? null
+							run: row.payroll_run_id ?? null,
+							attendance: true
 						}
 					]
 		)
@@ -111,7 +112,7 @@ export default model('loan_catalog_entry', {
 			'employment_id'
 		],
 		transform: function* (changes, ctx) {
-			if (sealOnly(changes)) return changes.map((change) => change.set);
+			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const proposed = changes.map((change) => jsonObject(change.after));
 			yield* validateRegistered(ctx.query, 'loan_catalog_entry', 'update', proposed);
 			yield* refuseIneligible(ctx.query, 'loan_catalog_entry', proposed);

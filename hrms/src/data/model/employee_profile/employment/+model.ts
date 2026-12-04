@@ -525,7 +525,25 @@ const datedCheck = Effect.fnUntraced(function* (
 		}
 		const others = (id: string) => now[key].filter((row) => String(row.id) !== id).map(change);
 		const priced = (path: string) => !terms || !UNREAD.has(path);
+		const groupsOf = now.terms.flatMap((row) =>
+			row.pay_group_id == null ? [] : [row.pay_group_id]
+		);
+		const signedTouches = !terms
+			? []
+			: written.flatMap(({ id }) => {
+					const dates = [prior.get(id)?.signed_on, post.get(id)?.signed_on].filter(
+						(d): d is string => typeof d === 'string' && d !== ''
+					);
+					return [...new Set(dates)].map((date) => ({
+						employee: String(now.stint.employee_id),
+						from: date,
+						to: date,
+						unpaid: true,
+						groups: groupsOf
+					}));
+				});
 		touched.push(
+			...signedTouches,
 			...written
 				.flatMap(({ id, before, after, signed }) =>
 					signed
@@ -544,9 +562,7 @@ const datedCheck = Effect.fnUntraced(function* (
 					...(terms
 						? {
 								unpaid: true,
-								groups: now.terms.flatMap((row) =>
-									row.pay_group_id == null ? [] : [row.pay_group_id]
-								)
+								groups: groupsOf
 							}
 						: {})
 				}))

@@ -229,7 +229,9 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 	entryBuckets: readonly EntryBucket[],
 	balanceBuckets: readonly BalanceBucket[],
 	/** The run's own read: reused for company-wide and already-loaded rows, and for limited-claim rules. */
-	own: RunData
+	own: RunData,
+	/** Off-cycle carrier runs that closed amendments for `people` (their `pay_date` may predate the carried period's scheduled `pay_date`). */
+	offCycleCarriers: readonly string[] = []
 ) {
 	const who = idsOf('employee_profile', people);
 	const peopleSet = new Set(people);
@@ -331,17 +333,26 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 			limit: 10000
 		},
 		// what was paid from each person's first recalculated period on, whichever company: with its run and its law, as
-		// a payslip in the same totals took the balance past that period
+		// a payslip in the same totals took the balance past that period (plus any off-cycle carrier runs whose
+		// `pay_date` fell before the carried period's scheduled `pay_date`)
 		payslip: {
-			where: scopedOr(
-				balanceScope.map(({ who: bucketWho, since }) => ({
+			where: scopedOr([
+				...balanceScope.map(({ who: bucketWho, since }) => ({
 					employee_id: { in: bucketWho },
 					payroll_run_id: { is: { pay_date: { gte: since } } }
-				}))
-			),
+				})),
+				...(offCycleCarriers.length === 0
+					? []
+					: [
+							{
+								employee_id: { in: who },
+								payroll_run_id: { in: idsOf('payroll_run', offCycleCarriers) }
+							}
+						])
+			]),
 			fields: ['id', 'employee_id', 'employment_id', 'payroll_run_id', 'entity_id', 'breakdown'],
 			limit: 10000,
-			payroll_run_id: { fields: ['pay_date', 'run_number'] },
+			payroll_run_id: { fields: ['pay_date', 'run_number', 'kind'] },
 			entity_id: { fields: ['settings_code'] }
 		},
 		// what records posted outside any payslip, after each person's earliest recalculated period opened

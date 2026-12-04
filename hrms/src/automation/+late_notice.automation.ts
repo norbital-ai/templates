@@ -55,7 +55,14 @@ export default automation({
 		const { entity: allEnabled, jurisdiction: allZones } = yield* queryRows(ctx.query, {
 			entity: {
 				where: { late_notice_minutes: { is_null: false } },
-				fields: ['id', 'settings_code', 'time_zone', 'late_notice_minutes', 'late_notice_policies'],
+				fields: [
+					'id',
+					'confidential',
+					'settings_code',
+					'time_zone',
+					'late_notice_minutes',
+					'late_notice_policies'
+				],
 				limit: 10000
 			},
 			jurisdiction: { fields: ['code', 'timezone'], limit: 1000 }
@@ -233,9 +240,13 @@ export default automation({
 				const company: JsonObject = companies.get(entityId) ?? EMPTY;
 				const minutes =
 					typeof company.late_notice_minutes === 'number' ? company.late_notice_minutes : 0;
-				const policies = Array.isArray(company.late_notice_policies)
+				const rawPolicies = Array.isArray(company.late_notice_policies)
 					? company.late_notice_policies.filter(notifiable)
 					: [];
+				const policies =
+					company.confidential === true
+						? rawPolicies.filter((p) => p === 'hr_manager' || p === 'senior_management')
+						: rawPolicies;
 				const shift = isJsonObject(row.shift_definition_id) ? row.shift_definition_id : undefined;
 				const zone =
 					valueText(company, 'time_zone') || zones.get(valueText(company, 'settings_code'));

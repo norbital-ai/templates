@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { guardSeal } from '../../entry/service/entries.js';
 
 export default model('pay_amendment', {
 	description:
@@ -47,5 +48,11 @@ export default model('pay_amendment', {
 			return yield* ctx.refuse('errors.pay_amendment_carried_only');
 		}
 	},
-	update: { fields: ['payroll_run_id'] }
+	update: {
+		fields: ['payroll_run_id'],
+		transform: function* (changes, ctx) {
+			yield* guardSeal(ctx, changes);
+			return changes.map((change) => change.set);
+		}
+	}
 });

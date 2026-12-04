@@ -48,17 +48,27 @@ export default model('obligation', {
 	create: {
 		fields: ['entity_id', 'employee_id', 'employment_id', 'title', 'due_on', 'occurrence_key'],
 		effect: function* (changes, ctx) {
+			const loanRows = changes
+				.map(({ after }) => after)
+				.filter((row) => row.occurrence_key.startsWith('LOAN_RECOVERY:'));
+			if (loanRows.length === 0) return;
+			const entityIds = [...new Set(loanRows.map((row) => row.entity_id))];
+			const { entity } = yield* ctx.query({
+				entity: { where: { id: { in: entityIds } }, fields: ['id', 'confidential'], limit: 10000 }
+			});
+			const confidentialIds = new Set(
+				entity.rows.filter((row) => row.confidential).map((row) => row.id)
+			);
 			yield* ctx.notify(
-				changes
-					.map(({ after }) => after)
-					.filter((row) => row.occurrence_key.startsWith('LOAN_RECOVERY:'))
-					.map((row) => ({
-						title: row.title,
-						description: 'The final payroll cannot recover this loan in full. Chase the remainder.',
-						to: [{ policy: 'hr_controller' }],
-						link: { model: 'obligation', id: row.id },
-						once: row.occurrence_key
-					}))
+				loanRows.map((row) => ({
+					title: row.title,
+					description: 'The final payroll cannot recover this loan in full. Chase the remainder.',
+					to: confidentialIds.has(row.entity_id)
+						? [{ policy: 'hr_manager' as const }]
+						: [{ policy: 'hr_controller' as const }],
+					link: { model: 'obligation', id: row.id },
+					once: row.occurrence_key
+				}))
 			);
 		}
 	},

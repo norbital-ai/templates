@@ -171,7 +171,7 @@ describe('a cash-out of days HR granted', () => {
 			// the entry posts, not the run: the days are gone before anything is paid
 			assert.deepEqual(yield* held(t), { entitled: 2, used: 2 });
 			assert.deepEqual(yield* paid(t), []);
-			yield* run(t, '2026-08');
+			yield* pay(t, '2026-08');
 			assert.deepEqual(yield* paid(t), [['2026-08', 'ADD', 2 * PAYOUT, 2]]);
 			assert.deepEqual(yield* held(t), { entitled: 2, used: 2 });
 			// a later run finds nothing left to pay
@@ -196,7 +196,7 @@ describe('a cash-out of days HR granted', () => {
 				yield* cashOut(t, '2026-08-05');
 				assert.deepEqual(yield* amended(t), []);
 				assert.deepEqual(yield* paid(t), []);
-				yield* run(t, '2026-09');
+				yield* pay(t, '2026-09');
 				assert.deepEqual(yield* amended(t), []);
 				assert.equal(net(yield* paid(t)), PAYOUT);
 				yield* run(t, '2026-10');

@@ -305,7 +305,7 @@ describe('contribution split', () => {
 				const t = yield* TestWorkspace;
 				const shares = (period: string) =>
 					Effect.gen(function* () {
-						yield* run(t, period);
+						yield* pay(t, period);
 						const { payslip, payroll_run } = yield* storedQuery(t, {
 							payslip: { limit: 2 },
 							payroll_run: { limit: 2 }
