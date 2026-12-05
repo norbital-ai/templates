@@ -56,7 +56,6 @@ export default messages({
 	'app.payroll.employer_contributions': 'Employer contributions',
 	'app.payroll.paid_basic': 'Paid basic',
 	'app.payroll.gross_pay': 'Gross pay',
-	'app.payroll.gross_earnings': 'Gross earnings',
 	'app.payroll.total_deductions': 'Total deductions',
 	'app.payroll.net_pay': 'Net pay',
 	'app.payroll.total_employer_contributions': 'Total employer contributions',
@@ -98,17 +97,10 @@ export default messages({
 	'app.people.empty_trend': 'No in-force legal entity. Choose a legal entity.',
 	'app.people.profiles_title': 'Employee profile',
 	'app.people.tab_profiles': 'Employee profile',
-	'app.people.tab_organization': 'Organization',
-	'app.people.org_title': 'Organization hierarchy',
-	'app.people.org_description':
-		'Team reporting structure derived from each team’s parent in Settings. Leave and claim requests route to the requester’s nearest parent supervisor or manager team.',
-	'app.people.org_empty': 'No teams configured yet.',
-	'app.people.org_members': '{count} member(s)',
 	'app.people.turnover_12m': '12-month average turnover',
 	'app.people.workforce': 'Workforce',
 	'app.people.workforce_description':
 		'Current status is derived from effective employment contracts, not a duplicated employee flag.',
-	'app.settings.choose_jurisdiction': 'Choose a jurisdiction',
 	'app.settings.choose_jurisdiction_empty': 'Choose a jurisdiction.',
 	'app.settings.header_description':
 		'Effective versions of payroll rules and catalogues. Each legal entity manages its own holiday calendar.',
@@ -120,7 +112,6 @@ export default messages({
 	'app.settings.jurisdiction': 'Jurisdiction',
 	'app.settings.version_in_force': 'In force',
 	'component.amount': 'Amount',
-	'component.references': 'References',
 	'component.references_effective_from': 'In force from {date}',
 	'component.catalogue_leave': 'Leave',
 	'component.catalogue_claim': 'Claim type',
@@ -254,7 +245,6 @@ export default messages({
 	'contract.reason': 'Reason',
 	'contract.takes_effect': 'Takes effect from',
 	'contract.last_day_invalid': 'Choose a last day on or after the first day.',
-	'component.reference': 'Reference',
 	'app.hr_employee.calendar_work': 'Work',
 	'roster.plan_projected': 'Projected',
 	'roster.left_on': 'Left on {date}',
@@ -374,7 +364,6 @@ export default messages({
 	'kiosk.tools': 'Kiosk tools',
 	'kiosk.refused': 'Not recorded',
 	'kiosk.refused_detail': 'This punch was refused. Please see your supervisor.',
-	'kiosk.unchanged': 'Attendance unchanged',
 	'kiosk.unchanged_detail': 'No new attendance time was saved.',
 	'kiosk.unknown_hint': 'No approved profile matches this face. Please ask HR.',
 	'kiosk.unknown_person': 'Identity unknown',
@@ -532,7 +521,6 @@ export default messages({
 	'law_save.always': 'Correct the changes that set these values',
 	'law_save.from_date': 'A new change, from its date of effect',
 	'law_save.date': 'Date of effect',
-	'law_save.save': 'Save',
 	'law_row.new': 'New',
 	'overview.about':
 		'One linear chain, top to bottom. Every checkpoint can read all earlier values. Each catalogue row shows whether it adds (+) or deducts (−), what it calculates, and when it applies.',
@@ -714,7 +702,6 @@ export default messages({
 	'v2.reject_face': 'Reject enrolment',
 	'v2.suspend_face': 'Suspend face access',
 	'v2.reinstate_face': 'Reinstate face access',
-	'v2.face': 'Face enrolment',
 	// refusal keys, field help and captions, kept out of the models
 	'errors.jurisdiction_paid_keeps':
 		'Companies under this law have paid runs. Its currency, time zone and tax year stay as those periods were worked out.',
@@ -865,6 +852,14 @@ export default messages({
 	'errors.payroll_run_already_attached':
 		'An entry or amended period it names is already attached to another payroll run.',
 	'errors.payroll_run_counted_later': 'A later run has already counted this one. Delete it first.',
+	'errors.pay_amendment_cannot_delete':
+		'An amended period of an existing or carried payroll run cannot be deleted.',
+	'errors.obligation_recovery_unpaid_run':
+		'Pay or delete the unpaid payroll run ({period}) for this person before marking this recovery fulfilled.',
+	'errors.obligation_recovery_run_missing':
+		'The paid payroll run ({period}) that raised this recovery task no longer exists.',
+	'errors.obligation_recovery_already_carried':
+		'Period {period} has already been carried by a later payroll run, so this recovery cannot be marked fulfilled outside payroll.',
 	'models.contract_terms.help.engagement':
 		'The contracted role. PAYEE is paid without employment (a commission agent), outside the headcount and separations.',
 	'models.employment.help.effective_range':

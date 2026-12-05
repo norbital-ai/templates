@@ -84,7 +84,7 @@
 				icon: msg ? 'lucide:message-circle-more' : 'lucide:activity',
 				title: row.title,
 				line: [when, ...(who ? [who] : [])],
-				onpick: () => open_record('activities', row.id),
+				interaction: { kind: 'pick', onpick: () => open_record('activities', row.id) },
 				row
 			};
 		})

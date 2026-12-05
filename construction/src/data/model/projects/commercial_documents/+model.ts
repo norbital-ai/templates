@@ -315,8 +315,14 @@ export default model('commercial_documents', {
 					matchPatch = evaluateThreeWayMatch({
 						doc_type: docType,
 						total_amount: totals.total_amount,
-						parent_total: parentAmt,
-						sibling_total: BigDecimal.format(prevSib)
+						parent:
+							parentAmt === undefined
+								? { kind: 'unlinked' }
+								: {
+										kind: 'linked',
+										total: parentAmt,
+										sibling_total: BigDecimal.format(prevSib)
+									}
 					});
 					siblingSums.set(k, BigDecimal.sum(prevSib, toDecimal(totals.total_amount)));
 				}
@@ -456,11 +462,18 @@ export default model('commercial_documents', {
 							siblingSum = BigDecimal.sum(siblingSum, toDecimal(d.total_amount));
 						}
 					}
+					const parentAmt = parentTotals.get(c.after.parent_document_id);
 					matchPatch = evaluateThreeWayMatch({
 						doc_type: c.after.doc_type,
 						total_amount: totals ? totals.total_amount : c.after.total_amount,
-						parent_total: parentTotals.get(c.after.parent_document_id),
-						sibling_total: BigDecimal.format(siblingSum)
+						parent:
+							parentAmt === undefined
+								? { kind: 'unlinked' }
+								: {
+										kind: 'linked',
+										total: parentAmt,
+										sibling_total: BigDecimal.format(siblingSum)
+									}
 					});
 				}
 

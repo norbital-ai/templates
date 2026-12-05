@@ -98,47 +98,49 @@
 	const latest = $derived(read.current?.month_end.rows[0]);
 
 	// the cost-of-funds period: quick picks counted from the as-of day; the financial year starts 1 April
+	type PeriodPreset = 'month' | 'last_month' | 'quarter' | 'fy' | 'year';
+	type PeriodSelection =
+		| { readonly kind: 'preset'; readonly preset: PeriodPreset }
+		| { readonly kind: 'custom'; readonly from: string; readonly to: string };
+	const PRESET_ORDER: readonly PeriodPreset[] = ['month', 'last_month', 'quarter', 'fy', 'year'];
+	const decodeRange = (value: Value): { readonly from: string; readonly to: string } | null =>
+		value_object(value) && typeof value.from === 'string' && typeof value.to === 'string'
+			? { from: value.from, to: value.to }
+			: null;
 	const fy = $derived(
 		`${Number(as_of.slice(0, 4)) - (Number(as_of.slice(5, 7)) < 4 ? 1 : 0)}-04-01`
 	);
-	const thisMonth = $derived({
-		value: 'month',
-		label: t('app.dashboard.this_month'),
-		from: monthStart(as_of),
-		to: as_of
-	});
-	const picks = $derived([
-		thisMonth,
-		{
-			value: 'last_month',
+	const presets = $derived<
+		Record<PeriodPreset, { readonly label: string; readonly from: string; readonly to: string }>
+	>({
+		month: {
+			label: t('app.dashboard.this_month'),
+			from: monthStart(as_of),
+			to: as_of
+		},
+		last_month: {
 			label: t('app.dashboard.last_month'),
 			from: monthStart(addMonths(as_of, -1)),
 			to: monthEnd(addMonths(as_of, -1))
 		},
-		{
-			value: 'quarter',
+		quarter: {
 			label: t('app.dashboard.last_quarter'),
 			from: addMonths(as_of, -3),
 			to: as_of
 		},
-		{ value: 'fy', label: t('app.dashboard.financial_year'), from: fy, to: as_of },
-		{
-			value: 'year',
+		fy: { label: t('app.dashboard.financial_year'), from: fy, to: as_of },
+		year: {
 			label: t('app.dashboard.last_12_months'),
 			from: addDays(as_of, -364),
 			to: as_of
 		}
-	]);
-	let period = $state('month');
-	let selectedRange = $state<Value>(null);
-	const customRange = $derived(
-		value_object(selectedRange) &&
-			typeof selectedRange.from === 'string' &&
-			typeof selectedRange.to === 'string'
-			? { from: selectedRange.from, to: selectedRange.to }
-			: null
+	});
+	let period = $state<PeriodSelection>({ kind: 'preset', preset: 'month' });
+	const window = $derived(
+		period.kind === 'custom'
+			? { from: period.from, to: period.to }
+			: { from: presets[period.preset].from, to: presets[period.preset].to }
 	);
-	const window = $derived(customRange ?? picks.find((p) => p.value === period) ?? thisMonth);
 	const cost = $derived(periodCost(lines, banks, window.from, window.to));
 	const costAll = $derived(cost.find((c) => c.bank === 'all'));
 
@@ -393,11 +395,10 @@
 									<Label for="treasury-period-preset">{t('app.dashboard.period')}</Label>
 									<Combobox
 										id="treasury-period-preset"
-										options={picks.map((p) => ({ value: p.value, label: p.label }))}
-										value={period}
+										options={PRESET_ORDER.map((value) => ({ value, label: presets[value].label }))}
+										value={period.kind === 'preset' ? period.preset : null}
 										on_change={(v) => {
-											period = v ?? 'month';
-											selectedRange = null;
+											period = { kind: 'preset', preset: v ?? 'month' };
 										}}
 									/>
 								</Stack>
@@ -408,8 +409,11 @@
 										id="treasury-cost-period"
 										of="date"
 										precision="month"
-										value={selectedRange ?? { from: window.from, to: window.to }}
-										on_change={(value) => (selectedRange = value)}
+										value={{ from: window.from, to: window.to }}
+										on_change={(value) => {
+											const decoded = decodeRange(value);
+											if (decoded !== null) period = { kind: 'custom', ...decoded };
+										}}
 									/>
 								</Stack>
 							</Grid>

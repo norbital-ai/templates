@@ -1,42 +1,43 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Schema } from 'effect';
 	import { Combobox, Input, Label, Textarea } from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import {
-		PrintValues,
+		type PrintValues,
 		printChoices,
 		printValueLimit,
 		orderedPrintValues
 	} from '../print-details.js';
 
-	let {
-		layout,
-		scope,
-		value,
-		on_change,
-		id,
-		tracks,
-		disabled = false,
-		ctx
-	}: {
+	type CommonProps = {
 		layout: Id<'document_templates'> | null | undefined;
 		scope: 'order' | 'line';
-		value: unknown;
-		on_change?: (value: typeof PrintValues.Type) => void;
+		value: PrintValues | null | undefined;
 		id?: string;
 		tracks?: string;
-		disabled?: boolean;
 		ctx: PageContext;
-	} = $props();
+	};
+	type Props =
+		| (CommonProps & {
+				mode: 'edit';
+				on_change: (value: PrintValues) => void;
+				disabled?: boolean;
+		  })
+		| (CommonProps & {
+				mode: 'readonly';
+				on_change?: never;
+				disabled?: never;
+		  });
+
+	let props: Props = $props();
 
 	const fallbackId = $props.id();
 	const selection = $derived(
-		layout
-			? ctx.query({
+		props.layout
+			? props.ctx.query({
 					document_templates: {
-						where: { id: { eq: layout }, status: { eq: 'published' } },
+						where: { id: { eq: props.layout }, status: { eq: 'published' } },
 						fields: ['print_fields', 'locale'],
 						limit: 1
 					}
@@ -44,32 +45,39 @@
 			: null
 	);
 	const template = $derived(selection?.current?.document_templates.rows[0]);
-	const fields = $derived(template?.print_fields?.filter((f) => f.scope === scope) ?? []);
+	const fields = $derived(template?.print_fields?.filter((f) => f.scope === props.scope) ?? []);
 	// a reader of another language than the layout's sees its translations; the document prints the values
 	const translated = $derived(
-		Boolean(template) && (ctx.locale.startsWith('zh') ? 'zh' : 'en') !== template?.locale
+		Boolean(template) && (props.ctx.locale.startsWith('zh') ? 'zh' : 'en') !== template?.locale
 	);
 	const label = (field: (typeof fields)[number]) =>
 		(translated && field.translation) || field.label;
 	const shown = (field: (typeof fields)[number], text: string) =>
 		(translated && printChoices(field).find(({ value }) => value === text)?.translation) || text;
-	const values = $derived(Schema.is(PrintValues)(value) ? value : []);
+	const values = $derived<PrintValues>(props.value ?? []);
 	const saved = $derived(new Map(values.map(({ key, value }) => [key, value])));
 
-	function change(key: string, value: string) {
-		on_change?.(
-			orderedPrintValues([...values.filter((entry) => entry.key !== key), { key, value }])
+	function change(key: string, nextValue: string) {
+		if (props.mode !== 'edit') return;
+		props.on_change(
+			orderedPrintValues([
+				...values.filter((entry) => entry.key !== key),
+				{ key, value: nextValue }
+			])
 		);
 	}
 </script>
 
-{#if fields.length}
-	<Grid {...tracks ? { tracks } : { minimum: 'compact' }} gap="md">
+{#if selection?.error}
+	<p role="alert" class="text-sm text-destructive">{selection.error.message}</p>
+{:else if fields.length}
+	<Grid {...props.tracks ? { tracks: props.tracks } : { minimum: 'compact' }} gap="md">
 		{#each fields as field (field.key)}
-			{@const fieldId = `${id ?? fallbackId}-${field.key}`}
+			{@const fieldId = `${props.id ?? fallbackId}-${field.key}`}
 			{@const text = saved.get(field.key) ?? field.default_value ?? ''}
 			<Stack gap="xs" class={field.multiline ? 'col-span-full' : undefined}>
-				{#if on_change}
+				{#if props.mode === 'edit'}
+					{@const disabled = props.disabled ?? false}
 					<Label for={fieldId}>{label(field)}</Label>
 					{#if printChoices(field).length}
 						<Combobox
@@ -107,8 +115,8 @@
 			</Stack>
 		{/each}
 	</Grid>
-{:else if on_change}
-	<p class="text-sm text-muted-foreground">{ctx.t('component.no_print_details')}</p>
+{:else if props.mode === 'edit'}
+	<p class="text-sm text-muted-foreground">{props.ctx.t('component.no_print_details')}</p>
 {:else}
 	<span class="text-muted-foreground">—</span>
 {/if}

@@ -31,7 +31,8 @@ const cursorSchema = Schema.Struct({
 	protocol: Schema.Literal('kingdee-open-stock-v3'),
 	account: Schema.String,
 	warehouseDigest: Schema.String,
-	fingerprint: snapshotFingerprint
+	fingerprint: snapshotFingerprint,
+	ordersWatermark: Schema.optionalKey(Schema.String)
 });
 const entriesSchema = Schema.fromJsonString(
 	Schema.Array(
@@ -67,21 +68,20 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 	const prior =
 		cursor === null
 			? null
-			: yield* Effect.orElseSucceed(
-					checked(() => Schema.decodeUnknownSync(cursorSchema)(cursor)),
-					() => null
+			: yield* Schema.decodeUnknownEffect(cursorSchema)(cursor).pipe(
+					Effect.mapError((cause) => invalid('$cursor', String(cause)))
 				);
 	if (prior && prior.account !== account)
 		return yield* invalid(
 			'$cursor',
 			'The verified stock account changed. Review its snapshot before resetting.'
 		);
-	const local = Effect.gen(function* () {
-		const { sys_integration: ledgers, orders } = yield* ctx.query({
+	const checkLedger = Effect.gen(function* () {
+		const { sys_integration: ledgers, orders: orderAgg } = yield* ctx.query({
 			sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] },
 			orders: {
 				where: { ledger: { eq: instance } },
-				fields: ['id', 'kingdee', 'warehouse', 'direction']
+				aggregate: { count: true, max: ['updated_at'] }
 			}
 		});
 		if (
@@ -94,6 +94,15 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			return yield* new SourceUnavailable({
 				reason: 'Enable stock availability on one ledger per account set'
 			});
+		return `${orderAgg.count ?? 0}:${orderAgg.max?.updated_at ?? ''}`;
+	});
+	const loadWarehouses = Effect.gen(function* () {
+		const { orders } = yield* ctx.query({
+			orders: {
+				where: { ledger: { eq: instance } },
+				fields: ['id', 'kingdee', 'warehouse', 'direction']
+			}
+		});
 		const warehouses = new Map<string, { warehouse: string | null; orderId: string | null }>();
 		for (const order of orders.rows) {
 			if (!order.kingdee) continue;
@@ -111,7 +120,12 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 		}
 		return { warehouses, digest: yield* sha256Hex(JSON.stringify([...warehouses].sort())) };
 	});
-	const known = unchanged && prior ? null : yield* local;
+	const ordersWatermark = unchanged && prior ? prior.ordersWatermark : yield* checkLedger;
+	const ordersUnchanged =
+		prior !== null &&
+		(unchanged ||
+			(prior.ordersWatermark !== undefined && prior.ordersWatermark === ordersWatermark));
+	const known = ordersUnchanged ? null : yield* loadWarehouses;
 	const warehouseDigest = known?.digest ?? prior?.warehouseDigest ?? '';
 	const current = yield* readChangedSnapshot(
 		ctx,
@@ -123,11 +137,12 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 		protocol: 'kingdee-open-stock-v3' as const,
 		account,
 		warehouseDigest,
-		fingerprint: current.fingerprint
+		fingerprint: current.fingerprint,
+		...(ordersWatermark === undefined ? {} : { ordersWatermark })
 	};
 	// an unchanged payload comes back without its entries: the committed header stands (freshness is the feed's health)
 	if (current.entries === null) return { rows: [], cursor: checkpoint, more: false };
-	const { warehouses } = known ?? (yield* local);
+	const { warehouses } = known ?? (yield* loadWarehouses);
 	const header = { $id: 'open-stock', observed_at: current.observed_at };
 	const payload = current.entries;
 	const formatDecimal = (value: BigDecimal.BigDecimal) =>

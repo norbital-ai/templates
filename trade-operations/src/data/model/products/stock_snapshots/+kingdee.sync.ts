@@ -6,14 +6,14 @@ import {
 	fromSource
 } from '../../../../integration/kingdee/polling.js';
 import { checked } from '../../../../integration/kingdee/order-source.js';
-import { projections } from '../../../../integration/kingdee/projections.js';
+import { bindings } from '../../../../integration/kingdee/source-bindings.js';
 
 export default sync('stock_snapshots', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
 	read: function* ({ cursor, instance }, ctx) {
 		// an unchanged listing comes back empty: the workspace is asked for its products only to map rows
-		const page = yield* readSource(projections.stock_snapshots, cursor, ctx, (row) => row);
+		const page = yield* readSource(bindings.stock_snapshots, cursor, ctx, (row) => row);
 		if (page.rows.length === 0) return fromSource({ ...page, rows: [] }, instance);
 		const own = { source: { eq: instance } };
 		const { products, warehouses } = yield* ctx.query({

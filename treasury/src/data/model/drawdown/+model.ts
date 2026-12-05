@@ -126,6 +126,37 @@ export default model('drawdown', {
 			},
 			message: 'errors.due_before_start'
 		},
+		settlement_fields: {
+			check: {
+				or: [
+					{
+						and: [
+							{ status: { eq: 'settled' } },
+							{ settlement_date: { is_null: false } },
+							{ settled_by: { is_null: false } }
+						]
+					},
+					{
+						and: [
+							{ status: { ne: 'settled' } },
+							{ settlement_date: { is_null: true } },
+							{ settled_by: { is_null: true } },
+							{ settled_interest: { is_null: true } }
+						]
+					}
+				]
+			}
+		},
+		rate_metadata: {
+			check: {
+				or: [
+					{ and: [{ interest_rate_pct: { is_null: true } }, { rate_source: { is_null: true } }] },
+					{
+						and: [{ interest_rate_pct: { is_null: false } }, { rate_source: { is_null: false } }]
+					}
+				]
+			}
+		},
 		sealed_line: {
 			locked: { status: { in: ['settled', 'cancelled'] } },
 			except: ['is_archived', 'discrepancy_note', 'notes'],

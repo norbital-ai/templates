@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { tap } from '../../jurisdiction/service/taps.js';
+import { tap } from '../../jurisdiction/service/registrations.js';
 
 export default model('payslip', {
 	description:

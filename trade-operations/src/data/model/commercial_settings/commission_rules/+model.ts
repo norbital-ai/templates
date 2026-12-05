@@ -1,4 +1,3 @@
-import { Result } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import {
 	commissionFault,
@@ -10,23 +9,20 @@ type Expressions = {
 	readonly amount: string;
 	readonly parameters: readonly { readonly name: string; readonly value: string }[];
 };
-/** Both expressions compile to their kinds and every parameter has a unique name and a decimal value. */
-const valid = ({ eligibility, amount, parameters }: Expressions) =>
-	Result.isSuccess(
-		Result.try(() => {
-			if (!amount) throw new Error('Missing amount expression');
-			const fault = commissionFault(eligibility, 'bool') ?? commissionFault(amount, 'money');
-			if (fault !== undefined) throw new Error(fault);
-			const names = new Set<string>();
-			for (const parameter of parameters) {
-				if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(parameter.name) || names.has(parameter.name))
-					throw new Error('Duplicate or invalid parameter name');
-				names.add(parameter.name);
-				if (!/^[+-]?\d+(?:\.\d+)?$/.test(parameter.value.trim()))
-					throw new Error('Invalid parameter value');
-			}
-		})
-	);
+/** Returns a validation fault if either expression fails to compile or any parameter is invalid; otherwise `null`. */
+const expressionFault = ({ eligibility, amount, parameters }: Expressions): string | null => {
+	if (!amount) return 'Missing amount expression';
+	const fault = commissionFault(eligibility, 'bool') ?? commissionFault(amount, 'money');
+	if (fault !== undefined) return fault;
+	const names = new Set<string>();
+	for (const parameter of parameters) {
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(parameter.name) || names.has(parameter.name))
+			return 'Duplicate or invalid parameter name';
+		names.add(parameter.name);
+		if (!/^[+-]?\d+(?:\.\d+)?$/.test(parameter.value.trim())) return 'Invalid parameter value';
+	}
+	return null;
+};
 export default model('commission_rules', {
 	description: 'commission rules',
 	record_label: "string(record.currency) + ' · ' + string(record.effective_on)",
@@ -107,7 +103,8 @@ export default model('commission_rules', {
 				amount: after.amount_expression ?? DEFAULT_COMMISSION_EXPRESSION,
 				parameters: after.parameters ?? []
 			}));
-			if (!expressions.every(valid)) yield* ctx.refuse('errors.commission_expression_invalid');
+			if (expressions.some((item) => expressionFault(item) !== null))
+				yield* ctx.refuse('errors.commission_expression_invalid');
 			return changes.map(({ set }) => set);
 		}
 	},
@@ -126,7 +123,8 @@ export default model('commission_rules', {
 				amount: after.amount_expression,
 				parameters: after.parameters ?? []
 			}));
-			if (!expressions.every(valid)) yield* ctx.refuse('errors.commission_expression_invalid');
+			if (expressions.some((item) => expressionFault(item) !== null))
+				yield* ctx.refuse('errors.commission_expression_invalid');
 			return changes.map((c) => c.set);
 		}
 	}

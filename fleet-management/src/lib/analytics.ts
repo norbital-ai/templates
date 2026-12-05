@@ -3,16 +3,22 @@ import { formatBigDecimal, toDecimal } from './geo.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
 
-export type TcoLogSample = {
+type TcoLogSample = {
 	readonly kind: 'inspection' | 'maintenance' | 'fuel' | 'incident';
 	readonly cost?: string | null;
-	readonly details?: {
-		readonly fuel_liters?: number | null;
-		readonly km_per_liter?: number | null;
-	} | null;
+	readonly details?:
+		| { readonly kind: 'inspection' }
+		| { readonly kind: 'maintenance' }
+		| {
+				readonly kind: 'fuel';
+				readonly fuel_liters?: number | null;
+				readonly km_per_liter?: number | null;
+		  }
+		| { readonly kind: 'incident' }
+		| null;
 };
 
-export type TcoSummary = {
+type TcoSummary = {
 	readonly totalAmount: string;
 	readonly maintenanceAmount: string;
 	readonly fuelAmount: string;
@@ -25,14 +31,12 @@ export type TcoSummary = {
 /** Computes unified Total Cost of Ownership (TCO) and fuel efficiency from `vehicle_logs` and distance. */
 export function computeTcoSummary(
 	logs: readonly TcoLogSample[],
-	totalDistanceKm: number | string | null | undefined,
-	defaultCurrency = 'SGD'
+	totalDistanceKm: number | string | null | undefined
 ): TcoSummary {
 	let total = ZERO;
 	let maintenance = ZERO;
 	let fuel = ZERO;
 	let incident = ZERO;
-	const currency = defaultCurrency;
 	let kmlSum = ZERO;
 	let kmlCount = 0;
 
@@ -44,7 +48,12 @@ export function computeTcoSummary(
 			else if (log.kind === 'fuel') fuel = BigDecimal.sum(fuel, amt);
 			else if (log.kind === 'incident') incident = BigDecimal.sum(incident, amt);
 		}
-		if (log.kind === 'fuel' && log.details?.km_per_liter != null && log.details.km_per_liter > 0) {
+		if (
+			log.kind === 'fuel' &&
+			log.details?.kind === 'fuel' &&
+			log.details.km_per_liter != null &&
+			log.details.km_per_liter > 0
+		) {
 			kmlSum = BigDecimal.sum(kmlSum, toDecimal(log.details.km_per_liter, ZERO));
 			kmlCount++;
 		}
@@ -67,13 +76,13 @@ export function computeTcoSummary(
 		maintenanceAmount: formatBigDecimal(maintenance, 2),
 		fuelAmount: formatBigDecimal(fuel, 2),
 		incidentAmount: formatBigDecimal(incident, 2),
-		currency,
+		currency: 'SGD',
 		avgKmPerLiter,
 		costPerKm
 	};
 }
 
-export type DriverScorecard = {
+type DriverScorecard = {
 	readonly completedRoutes: number;
 	readonly totalDistanceKm: string;
 	readonly overspeedCount: number;

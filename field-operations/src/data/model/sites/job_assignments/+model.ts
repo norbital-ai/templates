@@ -1,6 +1,6 @@
 import { model, type WorkspaceQuery } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
-import { dispatchFacts, memberByContact } from '../../../../lib/dispatch.js';
+import { memberByContact } from '../../../../lib/dispatch.js';
 const contacted = (contact: string | null | undefined) => (contact?.trim() ?? '') !== '';
 /** The members a batch's contacts may name, in one read (none when no row names a contact). */
 // ponytail: reads every member's email and phone; filter by contact key once membership nears the read limit
@@ -129,7 +129,11 @@ export default model('job_assignments', {
 				const linked = contacted(row.assignee_contact)
 					? { ...row, assignee_user_id: memberByContact(members, row.assignee_contact) }
 					: row;
-				return { ...linked, ...dispatchFacts(linked, ctx.now) };
+				return {
+					...linked,
+					status: linked.status ?? ('pending' as const),
+					dispatched_at: linked.dispatched_at ?? (linked.assignee_user_id != null ? ctx.now : null)
+				};
 			});
 		},
 		effect: function* (_changes, ctx) {

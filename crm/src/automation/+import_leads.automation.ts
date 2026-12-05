@@ -67,13 +67,13 @@ export default automation({
 				}
 			})).sys_integration.rows;
 			for (const account of accounts) {
-				const label_ids = Option.match(
-					Schema.decodeUnknownOption(ApolloConfiguration)(account.configuration),
-					{
-						onNone: () => [],
-						onSome: (configuration) => configuration.label_ids ?? []
-					}
-				);
+				const configuration =
+					account.configuration == null
+						? {}
+						: yield* Schema.decodeUnknownEffect(ApolloConfiguration)(account.configuration).pipe(
+								Effect.catch(() => ctx.refuse('errors.apollo_configuration'))
+							);
+				const label_ids = configuration.label_ids ?? [];
 				for (let page = 1; page <= APOLLO_PAGES; page++) {
 					const body: Json = {
 						page,

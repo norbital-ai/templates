@@ -55,7 +55,7 @@ const FIXING_READ = {
 	}
 } as const;
 /** A deal's terms as a term sheet, confirmation or banker's proposal prints them. */
-export const FX_TERMS_READ = {
+const FX_TERMS_READ = {
 	bank_code: { kind: 'text', optional: true },
 	bank_reference: { kind: 'text', optional: true },
 	other_references: { kind: 'text', many: true, optional: true },
@@ -161,9 +161,6 @@ export type FxRateRow = {
 };
 
 const base = (pair: string) => pair.slice(0, 3);
-/** A pair's two currencies, as a currency field holds them. */
-export const currencies = (pair: string): Uppercase<string>[] =>
-	[pair.slice(0, 3), pair.slice(3, 6)].filter((c): c is Uppercase<string> => c === c.toUpperCase());
 const quote = (pair: string) => pair.slice(3, 6);
 const dec = (v: string | null) => (v === null ? null : decimal(v));
 const max0 = (v: BigDecimal.BigDecimal) => BigDecimal.max(v, ZERO);
@@ -184,7 +181,7 @@ export function usdOn(currency: string, on: string, rates: readonly FxRateRow[])
 	return best?.usd_per_unit ?? null;
 }
 /** One unit of the base in the quote currency on `on`: crossed through USD. */
-export function pairRate(pair: string, on: string, rates: readonly FxRateRow[]) {
+function pairRate(pair: string, on: string, rates: readonly FxRateRow[]) {
 	const b = usdOn(base(pair), on, rates);
 	const q = usdOn(quote(pair), on, rates);
 	return b === null || q === null
@@ -229,7 +226,7 @@ const WORDS: readonly [RegExp, string][] = [
 	[/at or below|below or at/g, 'below']
 ];
 /** A condition's side and level read from its wording; null when a person must judge it. */
-export function parseCondition(condition: string, strike: BigDecimal.BigDecimal) {
+function parseCondition(condition: string, strike: BigDecimal.BigDecimal) {
 	let t = condition.toLowerCase();
 	for (const [from, to] of WORDS) t = t.replace(from, to);
 	if (/knock|target|between| or /.test(t)) return null;
@@ -265,7 +262,7 @@ type Step = {
 };
 
 /** One fixing at `rate` with `used` of the target already gone; null when it needs a person. */
-export function fixingAt(
+function fixingAt(
 	terms: FxTerms,
 	f: Pick<
 		FxFixingFacts,
@@ -482,7 +479,7 @@ export function gainUsd(pair: string, gain: string, on: string, rates: readonly 
 }
 
 /** Where a deal stands in its life: what people set, else what its fixings say. */
-export function fxState(
+function fxState(
 	status: 'proposal' | 'draft' | 'live',
 	worked: { readonly ended: boolean },
 	terms: Pick<FxTerms, 'ended_on'>,
@@ -519,6 +516,7 @@ export function play(
 	let u = decimal(used);
 	let ended = false;
 	let usd = 0;
+	let unvalued = false;
 	let settled = 0;
 	let reached = false;
 	let ko = knocked.size > 0;
@@ -547,12 +545,22 @@ export function play(
 				: terms.notional_currency === quote(terms.pair)
 					? amount / strike
 					: null;
-		if (units === null) return;
+		if (units === null) {
+			unknown = true;
+			unvalued = true;
+			return;
+		}
 		const gain = (terms.side === 'sell' ? strike - rate : rate - strike) * units;
-		usd += toUsd(terms.pair, gain, rate, usdPerQuote) ?? 0;
+		const gainInUsd = toUsd(terms.pair, gain, rate, usdPerQuote);
+		if (gainInUsd === null) {
+			unknown = true;
+			unvalued = true;
+			return;
+		}
+		usd += gainInUsd;
 	});
 	return {
-		usd,
+		usd: unvalued ? null : usd,
 		settled,
 		of: open.length,
 		knocked_out: ko,
@@ -563,7 +571,7 @@ export function play(
 }
 
 /** DCI at expiry: interest earned less the cost of conversion, in the deposit currency. */
-export function dciResult(terms: FxTerms, rate: number, yieldPct: number, days: number) {
+function dciResult(terms: FxTerms, rate: number, yieldPct: number, days: number) {
 	const deposit = Number(terms.dci_deposit_amount ?? terms.notional ?? 0);
 	const strike = Number(terms.strike ?? 0);
 	const interest = (deposit * yieldPct * days) / 36500;
@@ -608,7 +616,7 @@ export function scenarios(
 }
 
 /** Each open fixing valued at today's rate; only firm fixings count towards the deal's total. */
-export function position(
+function position(
 	terms: FxTerms,
 	open: readonly FxFixingFacts[],
 	spot: number,
@@ -725,11 +733,15 @@ export type Odds = {
 	readonly vol_pct: number;
 	readonly p_knock_out: number | null;
 	readonly p_target: number | null;
-	readonly p_pays: number;
-	readonly typical: number;
-	readonly bad: number;
+	readonly p_pays: number | null;
+	readonly typical: number | null;
+	readonly bad: number | null;
 	readonly p_convert: number | null;
 };
+export type OddsReason = 'no_fixings' | 'no_side' | 'no_business_days' | 'insufficient_history';
+export type OddsResult =
+	| { readonly ok: true; readonly odds: Odds[] }
+	| { readonly ok: false; readonly reason: OddsReason };
 
 /**
  * Bootstrap paths from the pair's own past daily moves (the last 63 and 252 business days, trend removed, moves of 10%
@@ -756,13 +768,12 @@ export function odds(
 		readonly windows?: readonly ('calm' | 'long')[];
 		readonly towards?: { readonly rate: number; readonly by: string | null };
 	} = {}
-): Odds[] | string {
+): OddsResult {
 	const last = open.at(-1)?.fixing_date;
-	if (last === undefined) return 'No fixings left to simulate.';
-	if (terms.structure !== 'dci' && terms.side === null)
-		return 'The deal has no side: say whether the company sells or buys.';
+	if (last === undefined) return { ok: false, reason: 'no_fixings' };
+	if (terms.structure !== 'dci' && terms.side === null) return { ok: false, reason: 'no_side' };
 	const grid = businessDays(today, last);
-	if (grid.length === 0) return 'No business days left before the last fixing.';
+	if (grid.length === 0) return { ok: false, reason: 'no_business_days' };
 	const at_ = open.map((f) =>
 		Math.max(
 			0,
@@ -802,6 +813,7 @@ export function odds(
 		}
 		const random = seeded(`${seed}-${window}-${options.towards === undefined ? 'plain' : 'view'}`);
 		const results: number[] = [];
+		let unvalued = false;
 		let ko = 0;
 		let target = 0;
 		let converted = 0;
@@ -820,13 +832,20 @@ export function odds(
 				const r = dciResult(terms, rate, Number(terms.dci_yield_pct ?? 0), days);
 				if (r.converts) converted += 1;
 				const deposit = terms.dci_deposit_currency ?? base(terms.pair);
-				results.push(
+				const usdValue =
 					deposit === 'USD'
 						? r.result
 						: base(terms.pair) === 'USD'
 							? r.result / rate
-							: r.result * (quote(terms.pair) === 'USD' ? rate : (usdPerQuote ?? 0))
-				);
+							: quote(terms.pair) === 'USD'
+								? r.result * rate
+								: usdPerQuote === null
+									? null
+									: deposit === base(terms.pair)
+										? r.result * rate * usdPerQuote
+										: r.result * usdPerQuote;
+				if (usdValue === null) unvalued = true;
+				else results.push(usdValue);
 				continue;
 			}
 			const knocked = new Set<number>();
@@ -844,7 +863,8 @@ export function odds(
 			const r = play(terms, open, (i) => level[at_[i] ?? 0] ?? spot, used, usdPerQuote, knocked);
 			if (r.knocked_out) ko += 1;
 			if (r.target_reached) target += 1;
-			results.push(r.usd);
+			if (r.usd === null) unvalued = true;
+			else results.push(r.usd);
 		}
 		const sorted = [...results].sort((a, b) => a - b);
 		out.push({
@@ -853,15 +873,13 @@ export function odds(
 			vol_pct: sd * Math.sqrt(252) * 100,
 			p_knock_out: koLevel === null || terms.structure === 'dci' ? null : ko / paths,
 			p_target: terms.target === null ? null : target / paths,
-			p_pays: sorted.filter((v) => v < 0).length / paths,
-			typical: percentile(sorted, 0.5),
-			bad: percentile(sorted, 0.05),
+			p_pays: unvalued ? null : sorted.filter((v) => v < 0).length / paths,
+			typical: unvalued ? null : percentile(sorted, 0.5),
+			bad: unvalued ? null : percentile(sorted, 0.05),
 			p_convert: terms.structure === 'dci' ? converted / paths : null
 		});
 	}
-	return out.length === 0
-		? 'Not enough rate history for this pair yet: at least 40 business days.'
-		: out;
+	return out.length === 0 ? { ok: false, reason: 'insufficient_history' } : { ok: true, odds: out };
 }
 
 /** The ▲ points a treasurer weighs before trading, from the odds (high ends) and today's rate. */
@@ -885,19 +903,22 @@ export function pointsToWeigh(
 			key: 'fx.point.knock_out',
 			values: { pct: Math.round(high((o) => o.p_knock_out) * 100) }
 		});
-	if (odds_.length > 0)
+	const pays = odds_.map((o) => o.p_pays).filter((x): x is number => x !== null);
+	if (pays.length > 0)
 		out.push({
-			warn: high((o) => o.p_pays) > 0.4,
+			warn: Math.max(...pays) > 0.4,
 			key: 'fx.point.pays',
-			values: { pct: Math.round(high((o) => o.p_pays) * 100) }
+			values: { pct: Math.round(Math.max(...pays) * 100) }
 		});
-	const bad = Math.min(...odds_.map((o) => o.bad));
-	if (odds_.length > 0 && remainingUsd !== null)
+	const bads = odds_.map((o) => o.bad).filter((x): x is number => x !== null);
+	if (bads.length > 0 && remainingUsd !== null) {
+		const bad = Math.min(...bads);
 		out.push({
 			warn: bad < -0.1 * remainingUsd,
 			key: 'fx.point.bad',
 			values: { usd: Math.round(bad) }
 		});
+	}
 	const ko = num(terms.knock_out);
 	if (ko !== null)
 		out.push({
@@ -911,19 +932,20 @@ export function pointsToWeigh(
 			key: 'fx.point.convert',
 			values: { pct: Math.round(high((o) => o.p_convert) * 100) }
 		});
-	const lev = Math.max(
-		0,
-		...open.map(
-			(f) =>
-				Number(f.leveraged_notional ?? terms.leveraged_notional ?? 0) /
-				Number(f.notional ?? terms.notional ?? 1)
-		)
-	);
-	out.push(
-		lev > 1
-			? { warn: true, key: 'fx.point.leverage', values: { times: lev.toFixed(1) } }
-			: { warn: false, key: 'fx.point.no_leverage', values: {} }
-	);
+	const ratios = open.flatMap((f) => {
+		const baseNotional = num(f.notional ?? terms.notional);
+		if (baseNotional === null || baseNotional <= 0) return [];
+		const levNotional = num(f.leveraged_notional ?? terms.leveraged_notional);
+		return [levNotional === null ? 0 : levNotional / baseNotional];
+	});
+	if (ratios.length > 0) {
+		const lev = Math.max(...ratios);
+		out.push(
+			lev > 1
+				? { warn: true, key: 'fx.point.leverage', values: { times: lev.toFixed(1) } }
+				: { warn: false, key: 'fx.point.no_leverage', values: {} }
+		);
+	}
 	const strike = num(terms.strike);
 	if (strike !== null && terms.side !== null) {
 		const better = (strike / spot - 1) * 100 * (terms.side === 'buy' ? -1 : 1);

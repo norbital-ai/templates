@@ -3,7 +3,7 @@ import { Schema } from 'effect';
 import { attention } from '../src/lib/attention.js';
 import { describe, expect, it } from '@effect/vitest';
 import { accruedDays, interest, tenorDays } from '../src/lib/calculations.js';
-import { invoiceFindings, poStatus } from '../src/lib/purchasing.js';
+import { invoiceFindings, paymentDay, poStatus, urgentPayment } from '../src/lib/purchasing.js';
 import {
 	adviceChecks,
 	bankSummary,
@@ -11,12 +11,14 @@ import {
 	chargesUsd,
 	compareInvoice,
 	costOfFundsTrend,
+	decodeFeeRow,
 	estimateCharges,
 	feeAmount,
 	headroom,
 	lineFigures,
 	subLimitUsage,
 	lineWarnings,
+	monthEndExportRow,
 	monthEndFrom,
 	maturities,
 	maturityLadder,
@@ -170,7 +172,9 @@ describe('FX and charges', () => {
 		{ currency: 'SGD', rate_date: '2026-01-31', usd_per_unit: '0.75' },
 		{ currency: 'SGD', rate_date: '2026-02-28', usd_per_unit: '0.80' }
 	];
-	const fee = (extra: Partial<FeeRow>): FeeRow => ({
+	type PercentFee = Extract<FeeRow, { method: 'percent' }>;
+	type FlatFee = Extract<FeeRow, { method: 'flat' }>;
+	const fee = (extra: Partial<PercentFee> = {}): PercentFee => ({
 		facility: 'f1',
 		fee_type: 'commission',
 		product: null,
@@ -178,9 +182,19 @@ describe('FX and charges', () => {
 		method: 'percent',
 		currency: 'USD',
 		rate_pct: '0.125',
-		amount: null,
 		minimum_amount: null,
 		minimum_currency: 'USD',
+		include_in_estimates: true,
+		...extra
+	});
+	const flatFee = (extra: Partial<FlatFee> = {}): FlatFee => ({
+		facility: 'f1',
+		fee_type: 'commission',
+		product: null,
+		stage: 'drawdown',
+		method: 'flat',
+		currency: 'USD',
+		amount: '50',
 		include_in_estimates: true,
 		...extra
 	});
@@ -191,7 +205,7 @@ describe('FX and charges', () => {
 		expect(usdPerUnit('USD', '2026-02-15', rates)).toBe('1');
 	});
 	it('applies a fee rule with its minimum in its own currency', () => {
-		expect(feeAmount(fee({}), '100000', '2026-02-15', rates)).toBe('125');
+		expect(feeAmount(fee(), '100000', '2026-02-15', rates)).toBe('125');
 		expect(
 			feeAmount(
 				fee({ minimum_currency: 'SGD', minimum_amount: '200' }),
@@ -200,16 +214,64 @@ describe('FX and charges', () => {
 				rates
 			)
 		).toBe('150');
+		expect(feeAmount(flatFee({ amount: '50', currency: 'SGD' }), '1', '2026-03-01', rates)).toBe(
+			'40'
+		);
 		expect(
-			feeAmount(fee({ method: 'flat', amount: '50', currency: 'SGD' }), '1', '2026-03-01', rates)
-		).toBe('40');
+			feeAmount(flatFee({ amount: '50', currency: 'EUR' }), '100000', '2026-02-15', rates)
+		).toBeNull();
+	});
+	it('rejects malformed fee rules at the boundary and keeps unknown month-end charges null', () => {
 		expect(
-			feeAmount(
-				fee({ method: 'flat', amount: '50', currency: 'EUR' }),
-				'100000',
-				'2026-02-15',
-				rates
-			)
+			decodeFeeRow({
+				facility: 'f1',
+				fee_type: 'commission',
+				product: null,
+				stage: 'drawdown',
+				method: 'flat',
+				currency: 'USD',
+				rate_pct: null,
+				amount: null,
+				minimum_amount: null,
+				minimum_currency: 'USD',
+				include_in_estimates: true
+			})
+		).toBeNull();
+		expect(
+			decodeFeeRow({
+				facility: 'f1',
+				fee_type: 'commission',
+				product: null,
+				stage: 'drawdown',
+				method: 'percent',
+				currency: 'USD',
+				rate_pct: null,
+				amount: null,
+				minimum_amount: null,
+				minimum_currency: 'USD',
+				include_in_estimates: true
+			})
+		).toBeNull();
+		expect(
+			monthEndExportRow({
+				bank_code: 'AAA',
+				product: 'if',
+				reference: 'R-1',
+				supplier: null,
+				currency: 'USD',
+				amount: '1000',
+				fx_rate_to_usd: '1',
+				amount_usd: '1000',
+				interest_rate_pct: '5',
+				day_count_basis: 'actual_360',
+				start_date: '2026-01-01',
+				due_date: '2026-02-01',
+				tenor_days: 31,
+				accrued_days: 31,
+				accrued_interest: '4.31',
+				interest_to_maturity: '4.31',
+				charges: null
+			}).total_payable
 		).toBeNull();
 	});
 	it('keeps the minimum currency separate and refuses an unpriced minimum', () => {
@@ -229,7 +291,7 @@ describe('FX and charges', () => {
 		expect(chargesUsd([{ amount: '200', fx_rate_to_usd: '0.75' }])).toBe('150');
 	});
 	it('keeps an unpriced fee visible and excludes an incomplete comparison from recommendations', () => {
-		const missing = fee({ method: 'flat', amount: '50', currency: 'EUR' });
+		const missing = flatFee({ amount: '50', currency: 'EUR' });
 		const l = { ...line('l', { amount_usd: '100000' }), charge_rate_pct: null };
 		expect(estimateCharges(l, [missing], [], rates, '2026-02-01')).toEqual([
 			{ stage: 'drawdown', charge_type: 'commission', amount: null }
@@ -319,9 +381,9 @@ describe('FX and charges', () => {
 		).toMatchObject({ charges_pct: '0.25', charges_pa: '1.5', all_in_pct: '6.5', rank: 1 });
 	});
 	it('estimates only stages without an actual charge, an agreed rate replacing the commission', () => {
-		const fees = [
-			fee({}),
-			fee({ fee_type: 'cable', method: 'flat', amount: '50' }),
+		const fees: FeeRow[] = [
+			fee(),
+			flatFee({ fee_type: 'cable', amount: '50' }),
 			fee({ stage: 'settlement', rate_pct: '0.1' })
 		];
 		const l = { ...line('l', { amount_usd: '200000' }), charge_rate_pct: null };
@@ -516,6 +578,12 @@ describe('advice and invoice checks', () => {
 		);
 		expect(priced.map((f) => f.key)).toEqual(['finding.price']);
 		expect(poStatus(po)).toBe('over_invoiced');
+		expect(paymentDay('2026-11-24')).toBe(true);
+		expect(paymentDay('2026-11-27')).toBe(true);
+		expect(paymentDay('2026-11-25')).toBe(false);
+		expect(urgentPayment('2026-11-24')).toBe(true);
+		expect(urgentPayment('2026-11-27')).toBe(false);
+		expect(urgentPayment(null)).toBe(false);
 	});
 });
 

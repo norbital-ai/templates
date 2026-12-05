@@ -30,32 +30,81 @@ import {
 } from '../../workbook_rows.js';
 import { contractCategories } from '../person/contract_categories.js';
 
-export const SHEETS = {
+const SHEETS = {
 	entity: 'Entity',
 	profile: 'Employment Profile',
 	contract: 'Employment Contract'
 } as const;
 
-type ValueKind = 'text' | 'number' | 'integer' | 'date' | 'bool' | 'enum';
-export type SheetColumn = {
+type ScalarKind = 'text' | 'number' | 'integer' | 'date' | 'bool';
+type ValueKind = ScalarKind | 'enum';
+type ColumnBase = {
 	readonly label: string;
-	readonly kind: ValueKind | 'list' | 'map' | 'company' | 'employee' | 'pattern';
 	/** The model path this column fills. */
 	readonly path: readonly string[];
 	readonly required: boolean;
-	/** The stored values of an enum; the dropdown shows each through `human`. */
-	readonly values?: readonly string[];
-	/** A list's item type, or a map entry's fields in the order a cell writes them. */
-	readonly item?: ValueKind;
-	readonly fields?: readonly { readonly key: string; readonly kind: ValueKind }[];
-	/** One numbered entry of a list of objects: the cells of an entry form one object at `path`'s parent. */
-	readonly entry?: number;
-	/** One choice of a multi-select: Yes adds this stored value to the list at `path`. */
-	readonly option?: string;
 	readonly help: string;
 	readonly group: string;
 	readonly parent?: string;
 };
+type NoColumnExtras = {
+	readonly entry?: never;
+	readonly values?: never;
+	readonly item?: never;
+	readonly fields?: never;
+	readonly option?: never;
+};
+type SheetColumn = ColumnBase &
+	(
+		| {
+				readonly kind: ScalarKind;
+				/** One numbered entry of a list of objects: the cells of an entry form one object at `path`'s parent. */
+				readonly entry?: number;
+				readonly values?: never;
+				readonly item?: never;
+				readonly fields?: never;
+				readonly option?: never;
+		  }
+		| {
+				readonly kind: 'enum';
+				/** The stored values of an enum; the dropdown shows each through `human`. */
+				readonly values: readonly string[];
+				readonly entry?: number;
+				readonly item?: never;
+				readonly fields?: never;
+				readonly option?: never;
+		  }
+		| {
+				readonly kind: 'bool';
+				/** One choice of a multi-select: Yes adds this stored value to the list at `path`. */
+				readonly option: string;
+				readonly entry?: never;
+				readonly values?: never;
+				readonly item?: never;
+				readonly fields?: never;
+		  }
+		| {
+				readonly kind: 'list';
+				/** A list's item type. */
+				readonly item?: ValueKind;
+				readonly entry?: never;
+				readonly values?: never;
+				readonly fields?: never;
+				readonly option?: never;
+		  }
+		| {
+				readonly kind: 'map';
+				/** A map entry's fields in the order a cell writes them. */
+				readonly fields: readonly { readonly key: string; readonly kind: ValueKind }[];
+				readonly entry?: never;
+				readonly values?: never;
+				readonly item?: never;
+				readonly option?: never;
+		  }
+		| ({ readonly kind: 'company' } & NoColumnExtras)
+		| ({ readonly kind: 'employee' } & NoColumnExtras)
+		| ({ readonly kind: 'pattern' } & NoColumnExtras)
+	);
 export type SettingsFacts = {
 	readonly code: string;
 	readonly timezone: string;
@@ -120,8 +169,7 @@ const enumOf = (spec: JsonObject): readonly string[] | undefined => {
 	return found?.filter((item) => item !== null).map(String);
 };
 const arrayOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
-const valueKind = (spec: JsonObject): ValueKind => {
-	if (enumOf(spec) !== undefined) return 'enum';
+const scalarKind = (spec: JsonObject): ScalarKind => {
 	const type = typeOf(spec);
 	return type === 'boolean'
 		? 'bool'
@@ -133,6 +181,8 @@ const valueKind = (spec: JsonObject): ValueKind => {
 					? 'date'
 					: 'text';
 };
+const valueKind = (spec: JsonObject): ValueKind =>
+	enumOf(spec) !== undefined ? 'enum' : scalarKind(spec);
 
 /** Every leaf of a jurisdiction's statutory parameter declaration as one flat column, however deep the schema nests it. */
 const flatten = (
@@ -182,16 +232,19 @@ const flatten = (
 				for (const [sub, subSpec] of Object.entries(fields)) {
 					if (!isJsonObject(subSpec)) continue;
 					const values = enumOf(subSpec);
-					out.push({
+					const base = {
 						label: `${label} ${entry}: ${clean(subSpec.title) || human(sub)}`,
-						kind: valueKind(subSpec),
 						path: [...root, ...here, sub],
 						entry,
 						required: false,
-						...(values === undefined ? {} : { values }),
 						help: clean(subSpec.description),
 						group
-					});
+					};
+					out.push(
+						values !== undefined
+							? { ...base, kind: 'enum', values }
+							: { ...base, kind: scalarKind(subSpec) }
+					);
 				}
 		} else if (type === 'object') {
 			const inner = isJsonObject(spec.additionalProperties) ? spec.additionalProperties : {};
@@ -236,18 +289,21 @@ const flatten = (
 			});
 		} else {
 			const values = enumOf(spec);
-			out.push({
+			const base = {
 				label,
-				kind: valueKind(spec),
 				path: [...root, ...here],
 				required: must,
-				...(values === undefined ? {} : { values }),
 				help: clean(
 					`${title !== '' && !ASCII.test(title) ? `${human(key)}. ` : ''}${clean(spec.description)}`
 				),
 				group,
 				parent: titles.at(-1) || (owner === '' ? '' : human(owner))
-			});
+			};
+			out.push(
+				values !== undefined
+					? { ...base, kind: 'enum', values }
+					: { ...base, kind: scalarKind(spec) }
+			);
 		}
 	}
 	return out;
@@ -271,13 +327,53 @@ const unique = (columns: readonly SheetColumn[]): readonly SheetColumn[] => {
 	});
 };
 
-const column = (
+type ColumnOptions = { readonly required?: boolean; readonly help?: string };
+function column(
 	label: string,
-	kind: SheetColumn['kind'],
+	kind: ScalarKind | 'company' | 'employee' | 'pattern',
 	path: readonly string[],
 	group: string,
-	options: Partial<Pick<SheetColumn, 'required' | 'values' | 'help' | 'item'>> = {}
-): SheetColumn => ({ label, kind, path, group, required: false, help: '', ...options });
+	options?: ColumnOptions
+): SheetColumn;
+function column(
+	label: string,
+	kind: 'enum',
+	path: readonly string[],
+	group: string,
+	options: ColumnOptions & { readonly values: readonly string[] }
+): SheetColumn;
+function column(
+	label: string,
+	kind: 'list',
+	path: readonly string[],
+	group: string,
+	options?: ColumnOptions & { readonly item?: ValueKind }
+): SheetColumn;
+function column(
+	label: string,
+	kind: ScalarKind | 'enum' | 'list' | 'company' | 'employee' | 'pattern',
+	path: readonly string[],
+	group: string,
+	options: ColumnOptions & {
+		readonly values?: readonly string[];
+		readonly item?: ValueKind;
+	} = {}
+): SheetColumn {
+	const base = {
+		label,
+		path,
+		group,
+		required: options.required ?? false,
+		help: options.help ?? ''
+	};
+	if (kind === 'enum') return { ...base, kind, values: options.values ?? [] };
+	if (kind === 'list')
+		return { ...base, kind, ...(options.item === undefined ? {} : { item: options.item }) };
+	if (kind === 'company') return { ...base, kind };
+	if (kind === 'employee') return { ...base, kind };
+	if (kind === 'pattern') return { ...base, kind };
+	return { ...base, kind };
+}
 
 const bankColumns = (group: string, root: readonly string[] = []): readonly SheetColumn[] =>
 	(['Bank Name', 'Bank Code', 'Bank Account Number', 'Bank Account Name'] as const).map((label) =>
@@ -421,9 +517,9 @@ export const contractColumns = (
 		name: string,
 		values: readonly string[] | undefined
 	) =>
-		column(label, values === undefined ? 'text' : 'enum', [root, name], WORK, {
-			...(values === undefined ? {} : { values })
-		});
+		values === undefined
+			? column(label, 'text', [root, name], WORK)
+			: column(label, 'enum', [root, name], WORK, { values });
 	const held = allowanceKeys(allowances);
 	const titles = [...held.values()];
 	return unique([
@@ -613,10 +709,7 @@ const modelOf = (row: Row, sheet: string, problems: string[]): Record<string, un
 					.map((part) => scalar(item, part, undefined, where, problems))
 			);
 		} else if (column.entry !== undefined) {
-			const kind = column.kind;
-			if (kind === 'map' || kind === 'company' || kind === 'employee' || kind === 'pattern')
-				continue;
-			const parsed = scalar(kind, value, column.values, where, problems);
+			const parsed = scalar(column.kind, value, column.values, where, problems);
 			const path = column.path.slice(0, -1).join('\u0000');
 			const entries = groups.get(path) ?? [];
 			const entry = (entries[column.entry - 1] ??= new Map<string, unknown>());
@@ -638,9 +731,8 @@ const modelOf = (row: Row, sheet: string, problems: string[]): Record<string, un
 					.slice(equals + 1)
 					.split(',')
 					.map((item) => item.trim());
-				const fields = column.fields ?? [];
 				entries[part.slice(0, equals).trim()] = Object.fromEntries(
-					fields.flatMap((field, index) => {
+					column.fields.flatMap((field, index) => {
 						const raw = cells[index] ?? '';
 						const parsed =
 							raw === '' ? undefined : scalar(field.kind, raw, undefined, where, problems);
@@ -772,7 +864,7 @@ const paySchedule = (
 	pay: Record<string, unknown>,
 	where: string,
 	problems: string[]
-): JsonObject | null => {
+): JsonObject => {
 	const frequency = String(pay.frequency ?? '');
 	const anchored = ['MONTHLY', 'SEMI_MONTHLY', 'TEN_DAY', 'INTEGER_MONTHS'].includes(frequency);
 	const weekly = frequency === 'WEEKLY' || frequency === 'BIWEEKLY';
@@ -916,16 +1008,15 @@ export const planDataRequest = (
 				})
 			});
 		const schedule = paySchedule(isJsonObject($pay) ? $pay : {}, where, problems);
-		if (schedule !== null)
-			entitySchedules.set(key, {
-				name,
-				payment_schedule: schedule,
-				pay_cutoff_day: Number(
-					(isJsonObject(entity.payment_schedule)
-						? entity.payment_schedule.pay_cutoff_day
-						: undefined) ?? 1
-				)
-			});
+		entitySchedules.set(key, {
+			name,
+			payment_schedule: schedule,
+			pay_cutoff_day: Number(
+				(isJsonObject(entity.payment_schedule)
+					? entity.payment_schedule.pay_cutoff_day
+					: undefined) ?? 1
+			)
+		});
 		const registrations = registrationsOf(
 			isJsonObject($registration) ? $registration : {},
 			where,

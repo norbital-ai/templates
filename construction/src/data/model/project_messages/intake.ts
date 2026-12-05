@@ -6,10 +6,11 @@ import {
 	type CreateInput,
 	type FileRef,
 	type Id,
+	type Instant,
 	type Row,
 	type Where
 } from '@norbital-ai/fuselage';
-import { bounded, cap, PROMPT_MAX } from '../../../lib/ai.js';
+import { cap, PROMPT_MAX } from '../../../lib/ai.js';
 import { formatTrimmed, moneyStr, toDecimal } from '../../../services/commercial/decimal.js';
 import {
 	conversationId,
@@ -25,9 +26,46 @@ import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../lib/trades.js';
 type Ctx = Pick<AutomationCtx, 'act' | 'ai' | 'convert' | 'now' | 'query' | 'today' | 'tz'>;
 
 const LIMITS = { contacts: 200, projects: 120, window: 30, confidence: 0.8, requeue: 100 } as const;
+const ITEM_MAX = 2_000;
+const ITEMS_MAX = 60;
 const ZERO = BigDecimal.fromBigInt(0n);
 const HUNDRED = BigDecimal.fromBigInt(100n);
 const READABLE = /^(application\/pdf|image\/|text\/)/;
+
+function formatBoundedMessage(title: string, items: readonly string[]): string {
+	const shown = items
+		.slice(0, ITEMS_MAX)
+		.map((item) => `- ${cap(item.replace(/\s+/g, ' ').trim(), ITEM_MAX)}`);
+	const more = items.length - shown.length;
+	const out = `## ${title}\n${shown.join('\n')}${more > 0 ? `\n- …and ${more} more not shown` : ''}`;
+	return cap(out, PROMPT_MAX);
+}
+
+type TranscriptionPatch =
+	| { readonly detail: string; readonly transcription: 'done' }
+	| {
+			readonly detail: string;
+			readonly transcription: 'unavailable' | 'failed';
+			readonly transcription_error: string;
+	  };
+
+type RoutingPatch = {
+	readonly classification: Row<'project_messages'>['classification'];
+	readonly classified_by: 'hard_filter' | 'model';
+	readonly classified_at: Instant;
+	readonly reason: string;
+	readonly project_id: Id<'projects'> | null;
+	readonly contact_id: Id<'contacts'> | null;
+	readonly extraction_status: 'pending' | 'none';
+};
+
+type ExtractionPatch =
+	| { readonly extraction_status: 'failed'; readonly extraction_summary: string }
+	| {
+			readonly extraction_status: 'extracted' | 'none';
+			readonly extraction_summary: string;
+			readonly extracted_at: Instant;
+	  };
 
 const EXTRACTION_OUTPUT = {
 	kind: 'object',
@@ -258,7 +296,9 @@ export const fileMessages = Effect.fnUntraced(function* (
 					.pipe(Effect.map((r) => r.sys_message.rows))
 	]);
 	const classifierByIntegration = new Map(
-		accounts.map((a) => [a.id, readClassifier(a.classifier)])
+		yield* Effect.forEach(accounts, (a) =>
+			readClassifier(a.classifier).pipe(Effect.map((cfg) => [a.id, cfg] as const))
+		)
 	);
 	const participantHandles = new Map(
 		items.map((item) => {
@@ -355,41 +395,33 @@ export const fileMessages = Effect.fnUntraced(function* (
 			sourceRow?.integration != null
 				? (classifierByIntegration.get(sourceRow.integration) ?? { enabled: true })
 				: { enabled: true };
-		let detail = item.detail ?? '';
-		const heard: {
-			detail?: string;
-			transcription?: 'done' | 'failed' | 'unavailable';
-			transcription_error?: string;
-		} = {};
-		if (item.transcription === 'pending' && item.recording != null) {
-			Object.assign(
-				heard,
-				yield* ctx.convert.ingest(item.recording, { diarize: false }).pipe(
-					Effect.map(
-						(got) => (got.kind === 'document' ? got.transcript : undefined)?.segments ?? []
-					),
-					Effect.map((segments) => ({
-						detail: segments.map((s) => s.text.trim()).join(' '),
-						transcription: 'done' as const
-					})),
-					Effect.catchTags({
-						Unavailable: (error) =>
-							Effect.succeed({
-								detail: '[voice note — transcription unavailable]',
-								transcription: 'unavailable' as const,
-								transcription_error: error.reason
-							}),
-						FacilityFailure: (error) =>
-							Effect.succeed({
-								detail: '[voice note — transcription failed]',
-								transcription: 'failed' as const,
-								transcription_error: error.message
-							})
-					})
-				)
-			);
-			detail = heard.detail ?? detail;
-		}
+		const heard: TranscriptionPatch | null =
+			item.transcription === 'pending' && item.recording != null
+				? yield* ctx.convert.ingest(item.recording, { diarize: false }).pipe(
+						Effect.map(
+							(got) => (got.kind === 'document' ? got.transcript : undefined)?.segments ?? []
+						),
+						Effect.map((segments): TranscriptionPatch => ({
+							detail: segments.map((s) => s.text.trim()).join(' '),
+							transcription: 'done'
+						})),
+						Effect.catchTags({
+							Unavailable: (error) =>
+								Effect.succeed<TranscriptionPatch>({
+									detail: '[voice note — transcription unavailable]',
+									transcription: 'unavailable',
+									transcription_error: error.reason
+								}),
+							FacilityFailure: (error) =>
+								Effect.succeed<TranscriptionPatch>({
+									detail: '[voice note — transcription failed]',
+									transcription: 'failed',
+									transcription_error: error.message
+								})
+						})
+					)
+				: null;
+		const detail = heard?.detail ?? item.detail ?? '';
 
 		const groupContacts = (participantHandles.get(item.id) ?? []).flatMap((h) => {
 			const c = matchContact(h, contacts);
@@ -398,7 +430,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 		const contact = matchContact(item.handle ?? '', contacts) ?? groupContacts[0] ?? null;
 		let classification = item.classification;
 		let projectId = item.project_id;
-		const routed: Partial<CreateInput<'project_messages'>> = {};
+		let routed: RoutingPatch | null = null;
 		if (classification === 'pending') {
 			const evident = evidentProject(
 				`${item.subject}\n${detail}`,
@@ -441,17 +473,12 @@ export const fileMessages = Effect.fnUntraced(function* (
 									at: w.source_at ?? w.created_at,
 									contextOnly: true
 								})),
-								message: bounded([
-									{
-										title: 'Message',
-										items: [
-											`Transport: ${item.transport}`,
-											`From: ${item.sender_name ?? item.handle ?? 'unknown'}`,
-											`Subject: ${item.subject}`,
-											detail,
-											...(item.attachments ?? []).map((f) => `Attached: ${f.name} (${f.mime})`)
-										]
-									}
+								message: formatBoundedMessage('Message', [
+									`Transport: ${item.transport}`,
+									`From: ${item.sender_name ?? item.handle ?? 'unknown'}`,
+									`Subject: ${item.subject}`,
+									detail,
+									...(item.attachments ?? []).map((f) => `Attached: ${f.name} (${f.mime})`)
 								]),
 								matched_contact_project: contact === null ? null : projectOfPartner(contact.id),
 								projects: projects.map((p) => ({
@@ -533,23 +560,21 @@ export const fileMessages = Effect.fnUntraced(function* (
 					reason = `${aiUnavailable} Needs manual project assignment.`;
 				}
 			}
-			Object.assign(routed, {
+			routed = {
 				classification,
 				classified_by: classifiedBy,
 				classified_at: ctx.now,
 				reason,
 				project_id: projectId,
 				contact_id: contact?.id ?? null,
-				extraction_status:
-					classification === 'useful' && projectId !== null
-						? ('pending' as const)
-						: ('none' as const)
-			});
+				extraction_status: classification === 'useful' && projectId !== null ? 'pending' : 'none'
+			};
 		}
 
 		let currentRevision = item.revision;
-		const routingSet = { ...heard, ...routed };
-		if (Object.keys(routingSet).length > 0) {
+		const routingSet = { ...(heard ?? {}), ...(routed ?? {}) };
+		const hasRoutingWrite = heard !== null || routed !== null;
+		if (hasRoutingWrite) {
 			const updated = yield* skipRacedWrite(
 				ctx.act(
 					{
@@ -568,7 +593,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 
 		// a run that routes a message leaves its filing to the run its routing write schedules, so the worker hears it once
 		const extractNow =
-			Object.keys(routingSet).length === 0 &&
+			!hasRoutingWrite &&
 			classification === 'useful' &&
 			projectId != null &&
 			item.extraction_status === 'pending';
@@ -578,7 +603,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 				revision: currentRevision,
 				detail,
 				projectId,
-				contactId: routed.contact_id ?? item.contact_id ?? null,
+				contactId: routed?.contact_id ?? item.contact_id ?? null,
 				conversationId: sourceRow?.conversation ?? null
 			});
 		}
@@ -635,10 +660,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 		})
 		.pipe(
 			Effect.map(() => true),
-			Effect.catchTags({
-				FacilityFailure: () => Effect.succeed(false),
-				Unavailable: () => Effect.succeed(false)
-			})
+			Effect.catchTag('Unavailable', () => Effect.succeed(false))
 		);
 	if (!spawned) fallbackQueue.push(...readyForExtraction);
 
@@ -660,7 +682,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 			'contracts.create': [],
 			'commercial_documents.create': []
 		};
-		const extracted: Partial<CreateInput<'project_messages'>> = {};
+		let extracted: ExtractionPatch;
 		const tasks = context.tasks.rows.filter((t) => t.project_id === project.id);
 		const contracts = context.contracts.rows.filter((c) => c.project_id === project.id);
 		const taskById = new Map<string, (typeof tasks)[number]>(tasks.map((t) => [t.id, t]));
@@ -715,10 +737,10 @@ export const fileMessages = Effect.fnUntraced(function* (
 				})
 			);
 		if (Result.isFailure(inferred)) {
-			Object.assign(extracted, {
-				extraction_status: 'failed' as const,
+			extracted = {
+				extraction_status: 'failed',
 				extraction_summary: `Extraction unavailable: ${inferred.failure}`
-			});
+			};
 		} else {
 			const out = inferred.success;
 			const safeDate = instantToLocalDate(item.occurred_at, ctx.tz, ctx.today);
@@ -880,14 +902,14 @@ export const fileMessages = Effect.fnUntraced(function* (
 					? `${writes['commercial_documents.create'].length} commercial doc(s)`
 					: null
 			].filter(Boolean);
-			Object.assign(extracted, {
-				extraction_status: parts.length > 0 ? ('extracted' as const) : ('none' as const),
+			extracted = {
+				extraction_status: parts.length > 0 ? 'extracted' : 'none',
 				extraction_summary:
 					parts.length > 0
 						? `${out.summary} (${parts.join(', ')})`
 						: out.summary || 'No structured updates found in message.',
 				extracted_at: ctx.now
-			});
+			};
 		}
 
 		const target = { id: item.id, revision };
@@ -910,7 +932,35 @@ export const fileMessages = Effect.fnUntraced(function* (
 						]
 					})
 				),
-				Effect.catchTag('ActConflict', () => Effect.succeed(null))
+				Effect.catchTag('ActConflict', () =>
+					Effect.gen(function* () {
+						yield* Effect.logWarning(`ActConflict while filing project_message ${item.id}`);
+						const latest = (yield* ctx.query({
+							project_messages: {
+								where: { id: { eq: item.id } },
+								fields: ['revision'],
+								limit: 1
+							}
+						})).project_messages.rows[0];
+						if (latest === undefined) return null;
+						return yield* ctx.act({
+							'project_messages.update': [
+								{
+									target: { id: item.id, revision: latest.revision },
+									set: {
+										extraction_status: 'failed' as const,
+										extraction_summary: 'Not filed: concurrent edit conflict.'
+									}
+								}
+							]
+						});
+					}).pipe(
+						Effect.tapCause((cause) =>
+							Effect.logWarning(`Failed to record conflict on project_message ${item.id}`, cause)
+						),
+						Effect.catch(() => Effect.succeed(null))
+					)
+				)
 			);
 		if (committed?.kind !== 'committed') continue;
 		for (const rec of committed.records)
@@ -946,5 +996,13 @@ export const requeueMessages = Effect.fnUntraced(function* (
 				set: { classification: 'pending' as const, reason: 'Queued for reclassification.' }
 			}))
 		})
-	).pipe(Effect.catchTag('ActRefused', () => Effect.void));
+	).pipe(
+		Effect.catchTag('ActRefused', (refused) =>
+			Effect.logWarning('requeueMessages refused; skipping message requeue', {
+				code: refused.code,
+				field: refused.field,
+				message: refused.message
+			})
+		)
+	);
 });

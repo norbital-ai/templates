@@ -1,8 +1,27 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { enum_text } from '@norbital-ai/ui';
+import { Option, Schema } from 'effect';
 import { isJsonObject } from '../../foundation.js';
 import { pageLaws } from '../law.svelte.js';
-import { kindsOf } from './listed_kinds.js';
+
+/** Named factual kind codes live in their governing settings' own lookup. */
+const ListedKinds = Schema.Array(
+	Schema.Struct({
+		code: Schema.String.check(Schema.isMinLength(1)),
+		name: Schema.optionalKey(Schema.String)
+	})
+);
+const kindsOf = (
+	value: unknown
+): readonly {
+	readonly code: string;
+	readonly name: string;
+}[] => {
+	const decoded = Schema.decodeUnknownOption(ListedKinds)(value);
+	return Option.isNone(decoded)
+		? []
+		: decoded.value.map(({ code, name }) => ({ code, name: name ?? code }));
+};
 
 /**
  * A stored kind code as the name the law's typed catalogue lists it under (`case_kinds`), across these jurisdictions'

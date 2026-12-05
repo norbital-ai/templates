@@ -2,7 +2,7 @@ import { Schema } from 'effect';
 import type { PayrollResult } from './engine.js';
 import { RECOVERY } from './history_slice.js';
 
-export type BreakdownLineShape = {
+type BreakdownLineShape = {
 	readonly code: string;
 	readonly subtotal: string;
 	readonly direction: string;
@@ -43,8 +43,8 @@ export const PayslipBreakdown = Schema.Struct({
 			/** The code of the subtotal the line posts to. */
 			subtotal: Schema.String,
 			amount: Schema.Number,
-			direction: Schema.String,
-			party: Schema.String,
+			direction: Schema.Literals(['ADD', 'DEDUCT']),
+			party: Schema.Literals(['EMPLOYEE', 'EMPLOYER']),
 			source: Schema.String,
 			quantity: Schema.optional(Schema.Number),
 			unit: Schema.optional(Schema.String),

@@ -198,9 +198,9 @@ or after an explicit operator request. A refresh of the browser never resets a c
   directly into SQL instead of streaming historical closed orders; `order_lines`, `transactions`, `source_payments`,
   and linked `source_sales_lines` skip historical window scans (`skipInitialScan`), seeding their bookmark at
   `MIN_ACTIVE_ROWVERSION()` and reading only owned local orders. Incrementally, `order_lines` polls a joinless UUID
-  window (`headerUuidWindow`). An idle minute costs each master feed one small request for the account and ceiling,
-  and each order or document feed a second for its empty window. A master feed verifies its tables' marker columns
-  hourly, not on every poll.
+  window (`headerUuidWindow`). An idle poll costs each master, order, or document feed **one** small ceiling probe
+  (`MIN_ACTIVE_ROWVERSION()`) — `orderWindow` skips its window query whenever `bookmark === upper` and no draft DOs
+  are watched. A master feed verifies its tables' marker columns hourly, not on every poll.
 - **Period-incremental Purchase Listing and 1-trip idle AR/AP.** `source_purchase_orders` includes per-period,
   masters, and expenses digests in its single checkpoint query: an idle poll costs one request, and a PO, receipt,
   invoice, or payment change re-queries only the affected `YYYY-MM` period(s) (`CONVERT(varchar(7), o.FDate, 23) IN (...)`)
@@ -224,12 +224,16 @@ or after an explicit operator request. A refresh of the browser never resets a c
 - **Kingdee is the only poll.** Pages follow the workspace over one live stream of changes. A health change
   commits a `sys_integration` update, which `source_health` listens to (deduped per instance revision); nothing
   sweeps. A paused or unpaired ledger simply waits.
-- **A quiet poll leaves the workspace asleep.** The engine keeps each feed's instances, cursor and the
-  workspace's write count in memory. When nothing was written here since a feed's last read, its first page is
-  told so (`local_unchanged`), and an order, line, document or AR feed whose Kingdee window is empty answers at
-  once: no workspace query, no commit, no run record. The database (billed while awake) sleeps through an idle
-  ledger. Snapshot feeds (stock; opt-in credit, commitments and lot cost) compare a SHA-256 of their payload in
-  SQL and write only when it moves.
+- **A quiet poll leaves the workspace asleep — even with waiting orders.** The engine keeps each feed's instances,
+  cursor and the workspace's write count in memory. When nothing was written here since a feed's last read, its first
+  page is told so (`local_unchanged`), and every feed (master, purchase, order, line, document, AR/AP, and snapshot)
+  whose Kingdee probe is unchanged answers at once: **zero workspace Postgres queries**, no commit, no run record.
+  Owned-order feeds persist any `attention` health on the `kingdee-owned-v1` cursor so quiet ticks short-circuit even
+  while `cursor.waiting` is non-empty, preserving `attention` without waking the database. Even when another sync
+  writes (`local_unchanged = false`), idle order/document/payment/sales/commitment feeds check single-row SQL
+  aggregates (`count`, `max(updated_at)`) and narrow `in`-scoped projections rather than scanning full local tables.
+  Snapshot feeds (stock; opt-in credit, commitments and lot cost) compare a SHA-256 of their payload in SQL and write
+  only when it moves.
 - **Freshness is the feed's health, not a stamp.** A quiet read writes nothing, so a row's `as_of` or
   `observed_at` is when it last changed. Fuselage lists each failing sync on the ledger with when it began failing
   (`sys_integration.status.failing`, written only when that set changes). Figures are current while the ledger is

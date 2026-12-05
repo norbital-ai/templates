@@ -118,7 +118,7 @@ const deflateZip = async (files: readonly { readonly name: string; readonly text
 it.effect('round-trips SalesBridge 每日基准价格汇总 .xlsx with stamp and date serial headers', () =>
 	Effect.gen(function* () {
 		const days = monthDays('2026-10');
-		const bytes = buildFloorMatrixXlsx(
+		const bytes = yield* buildFloorMatrixXlsx(
 			days,
 			[
 				{
@@ -152,6 +152,9 @@ it.live(
 		Effect.gen(function* () {
 			const serial1 = dayToExcelSerial('2026-10-01');
 			const serial2 = dayToExcelSerial('2026-10-02');
+			expect(serial1).not.toBeNull();
+			expect(serial2).not.toBeNull();
+			expect(dayToExcelSerial('2026-02-30')).toBeNull();
 			const sheetXml =
 				`<?xml version="1.0" encoding="UTF-8"?>` +
 				`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
@@ -245,7 +248,7 @@ it.live(
 			if (!firstExport) throw new Error('Expected exported row');
 
 			// Edit exported workbook: keep 2026-10-01 unchanged, update 2026-10-02 to 21500
-			const editedBytes = buildFloorMatrixXlsx(
+			const editedBytes = yield* buildFloorMatrixXlsx(
 				monthDays('2026-10'),
 				[
 					{
@@ -290,7 +293,7 @@ it.live(
 			});
 
 			// A stale workbook (older stamp than existing row updated_at) modifying 2026-10-02 is refused
-			const staleBytes = buildFloorMatrixXlsx(
+			const staleBytes = yield* buildFloorMatrixXlsx(
 				monthDays('2026-10'),
 				[{ ...firstExport, cells: { '2026-10-02': '20000' } }],
 				{ stamp: '2020-01-01T00:00:00.000Z' }

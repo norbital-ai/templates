@@ -11,7 +11,7 @@ const decimal = (value: string) => BigDecimal.fromStringUnsafe(value);
  * The statement fields of a holding the figures read. `market_value`, `cost_value` and `accrued_interest` are in the
  * line's own currency; `value_base` is the statement's value in base, at the statement's rate.
  */
-export type Statement = {
+type Statement = {
 	readonly currency: string;
 	readonly quantity: string;
 	readonly value_base: string;
@@ -24,7 +24,7 @@ export type Statement = {
 };
 
 /** Base per unit of a currency at the run (1 for base itself); undefined when no rate was read. */
-export type RateOf = (currency: string) => number | undefined;
+type RateOf = (currency: string) => number | undefined;
 
 /** The statement's own rate: base per unit of the line's currency (its base value over its local value); null for an empty line. */
 const statementRate = (row: Statement): D | null =>
@@ -88,7 +88,7 @@ export const isPosition = (row: { readonly asset_class: string }) =>
 	row.asset_class !== 'cash' && row.asset_class !== 'loan';
 
 /** One line as the totals read it: its class and currency, its value now in base and its unrealised P&L in base. */
-export type BookLine = {
+type BookLine = {
 	readonly asset_class: string;
 	readonly currency: string;
 	readonly value: D;
@@ -96,7 +96,7 @@ export type BookLine = {
 };
 
 type Share = { label: string; value: D; weight: D };
-export type Metrics = {
+type Metrics = {
 	readonly total_assets: D;
 	readonly invested: D;
 	readonly cash: D;

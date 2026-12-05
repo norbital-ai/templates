@@ -15,10 +15,9 @@ import {
 } from '../../lib/credit-release.js';
 import { fixedDecimal } from '../../lib/purchase-listing.js';
 
-type SourceReleaseStatus =
-	'blocked' | 'released' | 'cleared' | 'superseded' | 'withdrawn' | 'bypassed';
 import {
 	kingdeeCreditAccount,
+	kingdeeCreditPolicy,
 	kingdeeCreditPolicyOf,
 	kingdeeOrgCreditPolicy
 } from './configuration.js';
@@ -445,15 +444,25 @@ const LogEntriesSchema = Schema.fromJsonString(
 
 const ReleaseBillsSchema = Schema.fromJsonString(Schema.Array(WatchedBillSchema));
 
-const CursorSchema = Schema.Struct({
+const cursorCommon = {
 	account: Schema.String,
-	policy: Schema.optionalKey(Schema.String),
 	fingerprint: Schema.optionalKey(Schema.String),
-	last_log_id: Schema.optionalKey(Schema.String),
-	last_org_fid: Schema.optionalKey(Schema.String),
 	watched: Schema.optionalKey(Schema.Array(Schema.String)),
 	grace_pending: Schema.optionalKey(Schema.Boolean)
-});
+};
+
+const CursorSchema = Schema.Union([
+	Schema.Struct({
+		...cursorCommon,
+		policy: Schema.Literal(kingdeeCreditPolicy),
+		last_log_id: Schema.optionalKey(Schema.String)
+	}),
+	Schema.Struct({
+		...cursorCommon,
+		policy: Schema.Literal(kingdeeOrgCreditPolicy),
+		last_org_fid: Schema.optionalKey(Schema.String)
+	})
+]);
 
 const invalid = (column: string, reason: string) => new SourceRowInvalid({ column, reason });
 const LOG_PAGE_LIMIT = 200;
@@ -527,9 +536,12 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			'The credit account changed. Review the retained credit releases before resetting.'
 		);
 
-	const policyChanged = prior?.policy !== undefined && prior.policy !== policy;
+	const policyChanged = prior !== null && prior.policy !== policy;
 	const watchedFids = prior?.watched ?? [];
-	const priorLastOrgFid = isOrgPolicy && !policyChanged ? (prior?.last_org_fid ?? null) : null;
+	const priorLastOrgFid =
+		prior !== null && prior.policy === kingdeeOrgCreditPolicy && isOrgPolicy
+			? (prior.last_org_fid ?? null)
+			: null;
 	const priorFingerprint = prior?.grace_pending || policyChanged ? '' : (prior?.fingerprint ?? '');
 	const [snapRow] = yield* query(ctx, {
 		op: 'call',
@@ -570,7 +582,10 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	});
 
 	// Query 2 (sales-out policy only): incremental clustered-PK seek on t_Log (FLogID > @last_log_id) for XS100016 releases.
-	const priorLogId = isOrgPolicy || policyChanged ? null : (prior?.last_log_id ?? null);
+	const priorLogId =
+		prior !== null && prior.policy === kingdeeCreditPolicy && !isOrgPolicy
+			? (prior.last_log_id ?? null)
+			: null;
 	let logResult: {
 		readonly nextLogId: string | null;
 		readonly releases: readonly ParsedReleaseLog[];
@@ -655,14 +670,22 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	) {
 		return {
 			rows: [],
-			cursor: {
-				account,
-				policy,
-				fingerprint: snapshot.fingerprint,
-				...(logResult.nextLogId !== null ? { last_log_id: logResult.nextLogId } : {}),
-				...(snapshot.maxDoFid !== null ? { last_org_fid: snapshot.maxDoFid } : {}),
-				...(watchedFids.length ? { watched: watchedFids } : {})
-			},
+			cursor:
+				policy === kingdeeOrgCreditPolicy
+					? {
+							account,
+							policy,
+							fingerprint: snapshot.fingerprint,
+							...(snapshot.maxDoFid !== null ? { last_org_fid: snapshot.maxDoFid } : {}),
+							...(watchedFids.length ? { watched: watchedFids } : {})
+						}
+					: {
+							account,
+							policy,
+							fingerprint: snapshot.fingerprint,
+							...(logResult.nextLogId !== null ? { last_log_id: logResult.nextLogId } : {}),
+							...(watchedFids.length ? { watched: watchedFids } : {})
+						},
 			more: false,
 			health: { state: 'ready' as const }
 		};
@@ -1065,41 +1088,48 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	}
 
 	const partyByExternal = new Map<string, Id<'parties'>>();
-	const customerIdList = [...customerIds];
-	for (let i = 0; i < customerIdList.length; i += 500) {
-		const { parties } = yield* ctx.query({
-			parties: {
-				where: {
-					source: { eq: instance },
-					active: { eq: true },
-					external_code: { in: customerIdList.slice(i, i + 500) }
-				},
-				fields: ['external_code', 'kind', 'currency'],
-				limit: 1000
+	if (customerIds.size > 0) {
+		yield* ctx.query(
+			{
+				parties: {
+					where: {
+						source: { eq: instance },
+						active: { eq: true }
+					},
+					fields: ['external_code', 'kind', 'currency'],
+					limit: 500
+				}
+			},
+			function* (batch) {
+				for (const p of batch) {
+					if (customerIds.has(p.external_code) && p.kind !== 'supplier' && p.currency === 'CNY')
+						partyByExternal.set(p.external_code, p.id);
+				}
 			}
-		});
-		for (const p of parties.rows) {
-			if (p.kind !== 'supplier' && p.currency === 'CNY') partyByExternal.set(p.external_code, p.id);
-		}
+		);
 	}
 
 	const deliveryByFid = new Map<
 		string,
 		{ readonly id: Id<'transactions'>; readonly order: Id<'orders'> }
 	>();
-	const erpIdList = [...deliveryErpIds];
-	for (let i = 0; i < erpIdList.length; i += 500) {
-		const { transactions } = yield* ctx.query({
-			transactions: {
-				where: { source: { eq: instance }, erp_id: { in: erpIdList.slice(i, i + 500) } },
-				fields: ['erp_id', 'order'],
-				limit: 1000
+	if (deliveryErpIds.size > 0) {
+		yield* ctx.query(
+			{
+				transactions: {
+					where: { source: { eq: instance } },
+					fields: ['erp_id', 'order'],
+					limit: 500
+				}
+			},
+			function* (batch) {
+				for (const tx of batch) {
+					if (!deliveryErpIds.has(tx.erp_id)) continue;
+					const match = /^delivery:(\d+)(?::|$)/.exec(tx.erp_id);
+					if (match?.[1]) deliveryByFid.set(match[1], { id: tx.id, order: tx.order });
+				}
 			}
-		});
-		for (const tx of transactions.rows) {
-			const match = /^delivery:(\d+)(?::|$)/.exec(tx.erp_id);
-			if (match?.[1]) deliveryByFid.set(match[1], { id: tx.id, order: tx.order });
-		}
+		);
 	}
 
 	// Also match source SO fid -> orders only when a bill references an SO not already resolved via transactions.
@@ -1126,35 +1156,102 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		}
 	}
 
-	type SyncOutRow = {
+	type SyncOutBase = {
 		readonly $id: string;
 		readonly external_code: string;
-		readonly delivery_fid?: string;
-		readonly bill_number?: string;
-		readonly bill_on?: PlainDate | null;
-		readonly party?: Id<'parties'>;
-		readonly order?: Id<'orders'> | null;
-		readonly delivery?: Id<'transactions'> | null;
-		readonly settlement_name?: string | null;
-		readonly currency?: 'CNY';
-		readonly source_status?: SourceReleaseStatus;
-		readonly bill_amount?: string | null;
+		readonly observed_at: ReturnType<typeof Instant>;
+	};
+	type SyncOutTempBump = SyncOutBase & {
+		readonly temp_bump_status: 'active' | 'restored';
+	};
+	type SyncOutClose = SyncOutBase & {
+		readonly source_status: 'withdrawn' | 'cleared' | 'superseded';
+		readonly temp_bump_status?: 'restored';
+		readonly audit_seen_at: null;
+	};
+	type SyncOutAuditSeen = SyncOutBase & {
+		readonly audit_seen_at: ReturnType<typeof Instant> | null;
+		readonly source_status?: never;
+		readonly bill_amount?: never;
+	};
+	type SyncOutRelease = SyncOutBase & {
+		readonly source_status: 'released' | 'bypassed';
+		readonly temp_bump_status?: 'active' | 'restored';
+		readonly released_by: string;
+		readonly released_at: ReturnType<typeof Instant>;
+		readonly release_log_key: string;
+		readonly content_hash: string;
+		readonly source_oper_date: string;
+		readonly audit_seen_at: null;
+	};
+	type SyncOutRefresh = SyncOutBase & {
+		readonly bill_amount: string;
+		readonly credit_limit: string | null;
+		readonly credit_days: number | null;
+		readonly credit_used: string | null;
+		readonly over_limit: string | null;
+		readonly overdue_days: number | null;
+		readonly oldest_overdue_bill: string | null;
+		readonly block_reasons: readonly CreditBlockReason[];
+		readonly source_oper_date: string;
+		readonly content_hash: string;
+		readonly order: Id<'orders'> | null;
+		readonly delivery: Id<'transactions'> | null;
+		readonly settlement_name: string | null;
+		readonly audit_seen_at: null;
+	};
+	type SyncOutOpenBlocked = SyncOutBase & {
+		readonly delivery_fid: string;
+		readonly bill_number: string;
+		readonly bill_on: PlainDate | null;
+		readonly party: Id<'parties'>;
+		readonly order: Id<'orders'> | null;
+		readonly delivery: Id<'transactions'> | null;
+		readonly settlement_name: string | null;
+		readonly currency: 'CNY';
+		readonly source_status: 'blocked';
+		readonly bill_amount: string;
+		readonly credit_limit: string | null;
+		readonly credit_days: number | null;
+		readonly credit_used: string | null;
+		readonly over_limit: string | null;
+		readonly overdue_days: number | null;
+		readonly oldest_overdue_bill: string | null;
+		readonly block_reasons: readonly CreditBlockReason[];
+		readonly source_oper_date: string;
+		readonly content_hash: string;
+	};
+	type SyncOutOpenBypass = SyncOutBase & {
+		readonly delivery_fid: string;
+		readonly bill_number: string;
+		readonly bill_on: PlainDate | null;
+		readonly party: Id<'parties'>;
+		readonly order: Id<'orders'> | null;
+		readonly delivery: Id<'transactions'> | null;
+		readonly settlement_name: string | null;
+		readonly currency: 'CNY';
+		readonly source_status: 'bypassed';
+		readonly bill_amount: string;
 		readonly credit_limit?: string | null;
-		readonly credit_days?: number | null;
 		readonly credit_used?: string | null;
 		readonly over_limit?: string | null;
 		readonly overdue_days?: number | null;
 		readonly oldest_overdue_bill?: string | null;
-		readonly block_reasons?: readonly CreditBlockReason[] | null;
-		readonly temp_bump_status?: 'none' | 'active' | 'restored';
-		readonly source_oper_date?: string | null;
-		readonly content_hash?: string | null;
-		readonly audit_seen_at?: ReturnType<typeof Instant> | null;
-		readonly released_by?: string | null;
-		readonly released_at?: ReturnType<typeof Instant> | null;
-		readonly release_log_key?: string | null;
-		readonly observed_at: ReturnType<typeof Instant>;
+		readonly block_reasons?: readonly CreditBlockReason[];
+		readonly source_oper_date: string;
+		readonly content_hash: string;
+		readonly released_by: string;
+		readonly released_at: ReturnType<typeof Instant>;
+		readonly release_log_key: string;
 	};
+	type SyncOutRow =
+		| SyncOutTempBump
+		| SyncOutClose
+		| SyncOutAuditSeen
+		| SyncOutRelease
+		| SyncOutRefresh
+		| SyncOutOpenBlocked
+		| SyncOutOpenBypass;
 
 	const outRows: SyncOutRow[] = [];
 	const nextWatched = new Set<string>();
@@ -1177,7 +1274,11 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		const meta = openMetaByFid.get(fid);
 		if (!open || !meta?.tempBumpEnabled) return 'none';
 		const partyCode = partyExternalById.get(meta.party);
-		if (!partyCode) return 'none';
+		if (!partyCode)
+			return yield* invalid(
+				'party',
+				`Cannot restore temporary credit bump for delivery ${fid}: party ${meta.party} has no Kingdee external_code`
+			);
 		closedBumpsThisTick.add(fid);
 		// Check whether any OTHER open approved one-time bump on this customer is still waiting to audit.
 		const otherActiveOpen: {
@@ -1282,8 +1383,10 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			restoredDeferredCodes.add(d.external_code);
 			const existingIdx = outRows.findIndex((r) => r.$id === d.external_code);
 			const existingRow = existingIdx >= 0 ? outRows[existingIdx] : undefined;
-			if (existingRow) {
-				outRows[existingIdx] = { ...existingRow, temp_bump_status: 'restored' };
+			if (existingRow && 'released_by' in existingRow && !('delivery_fid' in existingRow)) {
+				outRows[existingIdx] = { ...existingRow, temp_bump_status: 'restored' as const };
+			} else if (existingRow && 'temp_bump_status' in existingRow) {
+				outRows[existingIdx] = { ...existingRow, temp_bump_status: 'restored' as const };
 			} else {
 				outRows.push({
 					$id: d.external_code,
@@ -1388,16 +1491,18 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 								oper_date: bill.oper_date,
 								content_hash: contentHash,
 								release: null,
-								org_audit: {
-									fid,
-									over_limit: verdict.blocked,
-									credit_limit: customer.row.credit_limit,
-									credit_used: used,
-									over_limit_amount: verdict.blocked ? verdict.over_limit : null,
-									overdue_days: verdict.blocked ? verdict.overdue_days : null,
-									oldest_overdue_bill: verdict.blocked ? verdict.oldest_overdue_bill : null,
-									block_reasons: verdict.blocked ? verdict.reasons : []
-								}
+								org_audit: verdict.blocked
+									? {
+											fid,
+											over_limit: true,
+											credit_limit: customer.row.credit_limit,
+											credit_used: used,
+											over_limit_amount: verdict.over_limit,
+											overdue_days: verdict.overdue_days,
+											oldest_overdue_bill: verdict.oldest_overdue_bill,
+											block_reasons: verdict.reasons
+										}
+									: { fid, over_limit: false }
 							};
 						} else {
 							observation = {
@@ -1701,12 +1806,12 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						bill_amount: billMeta.bill_amount,
 						...(orgAudit
 							? {
-									credit_limit: orgAudit.credit_limit ?? null,
-									credit_used: orgAudit.credit_used ?? null,
-									over_limit: orgAudit.over_limit_amount ?? null,
-									overdue_days: orgAudit.overdue_days ?? null,
-									oldest_overdue_bill: orgAudit.oldest_overdue_bill ?? null,
-									block_reasons: orgAudit.block_reasons ?? (['over_limit'] as const)
+									credit_limit: orgAudit.credit_limit,
+									credit_used: orgAudit.credit_used,
+									over_limit: orgAudit.over_limit_amount,
+									overdue_days: orgAudit.overdue_days,
+									oldest_overdue_bill: orgAudit.oldest_overdue_bill,
+									block_reasons: orgAudit.block_reasons
 								}
 							: {}),
 						source_oper_date: billMeta.oper_date,
@@ -1725,15 +1830,24 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	const recheckNext = gracePending || issues.length > 0;
 	return {
 		rows: outRows,
-		cursor: {
-			account,
-			policy,
-			fingerprint: snapshot.fingerprint,
-			...(logResult.nextLogId !== null ? { last_log_id: logResult.nextLogId } : {}),
-			...(nextOrgFid !== null ? { last_org_fid: nextOrgFid } : {}),
-			...(nextWatchedList.length ? { watched: nextWatchedList } : {}),
-			...(recheckNext ? { grace_pending: true } : {})
-		},
+		cursor:
+			policy === kingdeeOrgCreditPolicy
+				? {
+						account,
+						policy,
+						fingerprint: snapshot.fingerprint,
+						...(nextOrgFid !== null ? { last_org_fid: nextOrgFid } : {}),
+						...(nextWatchedList.length ? { watched: nextWatchedList } : {}),
+						...(recheckNext ? { grace_pending: true } : {})
+					}
+				: {
+						account,
+						policy,
+						fingerprint: snapshot.fingerprint,
+						...(logResult.nextLogId !== null ? { last_log_id: logResult.nextLogId } : {}),
+						...(nextWatchedList.length ? { watched: nextWatchedList } : {}),
+						...(recheckNext ? { grace_pending: true } : {})
+					},
 		more: logResult.more || orgRecentPaged,
 		health:
 			issues.length > 0

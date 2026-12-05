@@ -1,21 +1,36 @@
 import type { Id, Row } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { Clock, DateTime, Effect } from 'effect';
-/** What a punch answers: the half of the day it wrote, or why nothing was written. */
-export type PunchResult = {
-	readonly status: 'in' | 'out' | 'blocked';
+import { Clock, DateTime, Effect, Schema } from 'effect';
+/** Typed failure when a punch cannot run because employer or jurisdiction configuration is missing. */
+export class PunchUnavailable extends Schema.TaggedError<PunchUnavailable>()('PunchUnavailable', {
+	message: Schema.String
+}) {}
+/** A punch that wrote a roster interval. */
+export type CommittedPunch = {
+	readonly status: 'in' | 'out';
 	readonly kind: 'FACE' | 'MANUAL';
-	readonly time?: string;
-	readonly reason?: string;
-	readonly retryAfterMs?: number;
+	readonly time: string;
 };
+/** A punch that did not write a roster interval. */
+export type BlockedPunch =
+	| {
+			readonly status: 'blocked';
+			readonly kind: 'FACE' | 'MANUAL';
+			readonly reason: 'cooldown';
+			readonly retryAfterMs: number;
+	  }
+	| {
+			readonly status: 'blocked';
+			readonly kind: 'FACE' | 'MANUAL';
+			readonly reason: 'pendingApproval' | 'refused';
+	  };
+/** What a punch answers: the half of the day it wrote, or why nothing was written. */
+export type PunchResult = CommittedPunch | BlockedPunch;
 /** A punch's instant as the kiosk shows it, in the device's locale. */
-export const punchTime = (locale: string, time: string | undefined): string =>
-	time === undefined
-		? '—'
-		: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(
-				DateTime.toDateUtc(DateTime.makeUnsafe(time))
-			);
+export const punchTime = (locale: string, time: string): string =>
+	new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(
+		DateTime.toDateUtc(DateTime.makeUnsafe(time))
+	);
 /** Whether a stint's effective range holds the day. */
 export const rangeCovers = (
 	range: { readonly from: string; readonly to: string | null },
@@ -55,7 +70,11 @@ export const punchWork = Effect.fnUntraced(function* (
 		company = assignment.entity.rows[0],
 		employment = assignment.employment.rows[0];
 	if (company === undefined || employment === undefined)
-		throw new Error('Assign the person to a legal employer before recording attendance.');
+		return yield* Effect.fail(
+			new PunchUnavailable({
+				message: 'Assign the person to a legal employer before recording attendance.'
+			})
+		);
 	const policies = yield* ctx.query({
 		jurisdiction: {
 			output: 'kiosk',
@@ -64,7 +83,10 @@ export const punchWork = Effect.fnUntraced(function* (
 		}
 	});
 	const law = policies.jurisdiction.rows[0];
-	if (law === undefined) throw new Error('Attendance requires the jurisdiction time zone.');
+	if (law === undefined)
+		return yield* Effect.fail(
+			new PunchUnavailable({ message: 'Attendance requires the jurisdiction time zone.' })
+		);
 	const day = DateTime.formatIsoDate(
 		DateTime.makeZonedUnsafe(capturedAt, { timeZone: company.time_zone ?? law.timezone })
 	);
@@ -85,11 +107,11 @@ export const punchWork = Effect.fnUntraced(function* (
 		const elapsed = nowMs - lastPunch;
 		if (elapsed >= 0 && elapsed < PUNCH_COOLDOWN_MS)
 			return {
-				status: 'blocked' as const,
+				status: 'blocked',
 				kind,
 				reason: 'cooldown',
 				retryAfterMs: PUNCH_COOLDOWN_MS - elapsed
-			};
+			} satisfies PunchResult;
 	}
 	const time = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
 	if (row == null) {
@@ -104,11 +126,11 @@ export const punchWork = Effect.fnUntraced(function* (
 		});
 		if (created.kind !== 'committed')
 			return {
-				status: 'blocked' as const,
+				status: 'blocked',
 				kind,
 				reason: pending(created) ? 'pendingApproval' : 'refused'
-			};
-		return { status: 'in' as const, kind, time };
+			} satisfies PunchResult;
+		return { status: 'in', kind, time } satisfies PunchResult;
 	}
 	const next: Interval[] =
 		intervals.length === 0 || last?.end != null
@@ -123,13 +145,13 @@ export const punchWork = Effect.fnUntraced(function* (
 	});
 	if (updated.kind !== 'committed')
 		return {
-			status: 'blocked' as const,
+			status: 'blocked',
 			kind,
 			reason: pending(updated) ? 'pendingApproval' : 'refused'
-		};
+		} satisfies PunchResult;
 	return {
-		status: intervals.length === 0 || last?.end != null ? ('in' as const) : ('out' as const),
+		status: intervals.length === 0 || last?.end != null ? 'in' : 'out',
 		kind,
 		time
-	};
+	} satisfies PunchResult;
 });

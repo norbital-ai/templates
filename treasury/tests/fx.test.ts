@@ -3,6 +3,7 @@ import {
 	gainUsd,
 	odds,
 	play,
+	pointsToWeigh,
 	scenarios,
 	schedule,
 	workOut,
@@ -233,12 +234,59 @@ describe('scenarios and schedules', () => {
 		expect(first).toEqual(
 			odds(deal, open, history, 1.3, '2026-07-27', '0', null, 'deal-1', { paths: 400 })
 		);
-		expect(typeof first === 'string' ? first : first.map((o) => o.window)).toEqual([
-			'calm',
-			'long'
-		]);
-		expect(odds(deal, open, history.slice(-20), 1.3, '2026-07-27', '0', null, 'deal-1')).toMatch(
-			/at least 40/
+		expect(first.ok ? first.odds.map((o) => o.window) : first.reason).toEqual(['calm', 'long']);
+		expect(odds(deal, open, history.slice(-20), 1.3, '2026-07-27', '0', null, 'deal-1')).toEqual({
+			ok: false,
+			reason: 'insufficient_history'
+		});
+	});
+
+	it('marks cross-currency USD valuation unknown when official USD rate is missing, and skips leverage without notional', () => {
+		const cross = terms({ pair: 'EURSGD', strike: '1.45', notional: '100000' });
+		const open = fixings([null]);
+		const played = play(cross, open, () => 1.4, '0', null);
+		expect(played.usd).toBeNull();
+		expect(played.unknown).toBe(true);
+		const history: [string, number][] = Array.from({ length: 80 }, (_, i) => {
+			const d = new Date(Date.UTC(2025, 11, 1) + i * 86400000).toISOString().slice(0, 10);
+			return [d, 1.45 * Math.exp(0.004 * Math.sin(i * 1.3))];
+		});
+		const dci = {
+			...terms({
+				structure: 'dci',
+				pair: 'EURSGD',
+				side: null,
+				strike: '1.45',
+				dci_deposit_currency: 'EUR',
+				dci_deposit_amount: '100000'
+			}),
+			forward_reference: null,
+			forward_reference_date: null,
+			spot_reference: null,
+			dci_yield_pct: '4',
+			trade_date: '2026-07-01'
+		};
+		const dciOpen = fixings([null]).map((f) => ({ ...f, fixing_date: '2026-08-20' }));
+		const simulated = odds(dci, dciOpen, history, 1.45, '2026-07-27', '0', null, 'dci-1', {
+			paths: 100
+		});
+		expect(simulated.ok).toBe(true);
+		if (simulated.ok) {
+			expect(simulated.odds[0]?.typical).toBeNull();
+			expect(simulated.odds[0]?.bad).toBeNull();
+			expect(simulated.odds[0]?.p_pays).toBeNull();
+			expect(simulated.odds[0]?.p_convert).not.toBeNull();
+		}
+		const points = pointsToWeigh(
+			terms({ notional: null, leveraged_notional: '200000' }),
+			open,
+			1.3,
+			[],
+			null,
+			'2026-01-01'
 		);
+		expect(
+			points.some((p) => p.key === 'fx.point.leverage' || p.key === 'fx.point.no_leverage')
+		).toBe(false);
 	});
 });

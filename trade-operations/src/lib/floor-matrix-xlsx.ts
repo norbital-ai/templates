@@ -19,8 +19,6 @@ const ISO_DAY_RE = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/;
 const SLASH_DAY_RE = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/;
 const ZH_DAY_RE = /^(\d{1,2})月(\d{1,2})日$/;
 
-export type FloorMatrixErrorCode = 'unreadable' | 'mismatch' | 'wrong_month';
-
 export class FloorMatrixError extends Schema.TaggedError<FloorMatrixError>()('FloorMatrixError', {
 	code: Schema.Literals(['unreadable', 'mismatch', 'wrong_month']),
 	message: Schema.String
@@ -119,10 +117,14 @@ const validCalendarDay = (year: number, month: number, day: number): string | nu
 	return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`;
 };
 
-export const dayToExcelSerial = (day: string): number => {
+export const dayToExcelSerial = (day: string): number | null => {
 	const match = ISO_DAY_RE.exec(day);
-	if (!match) throw new Error(`Invalid day: ${day}`);
-	const utc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+	if (!match) return null;
+	const year = Number(match[1]);
+	const month = Number(match[2]);
+	const dayOfMonth = Number(match[3]);
+	if (validCalendarDay(year, month, dayOfMonth) === null) return null;
+	const utc = Date.UTC(year, month - 1, dayOfMonth);
 	return Math.round((utc - EXCEL_EPOCH) / MS_PER_DAY);
 };
 
@@ -455,108 +457,120 @@ const numericCell = (ref: string, value: string | number, style?: number) =>
  * Builds a SalesBridge-format `每日基准价格汇总` `.xlsx` workbook for one month,
  * with `m"月"d"日"` date headers and an optional hidden `模板信息` export-timestamp sheet.
  */
-export function buildFloorMatrixXlsx(
+export const buildFloorMatrixXlsx = (
 	days: readonly string[],
 	rows: readonly FloorMatrixExportRow[],
 	options: { readonly stamp?: string } = {}
-): Uint8Array<ArrayBuffer> {
-	const headerCells = [
-		...HEADERS.map((label, idx) => inlineStringCell(`${columnName(idx)}1`, label)),
-		...days.map((day, idx) =>
-			numericCell(`${columnName(HEADERS.length + idx)}1`, dayToExcelSerial(day), 1)
-		)
-	].join('');
-	const bodyRows = rows
-		.map((row, rowIndex) => {
-			const r = rowIndex + 2;
-			const parts = [
-				inlineStringCell(`${columnName(0)}${r}`, row.code),
-				inlineStringCell(`${columnName(1)}${r}`, row.spec ?? ''),
-				inlineStringCell(`${columnName(2)}${r}`, row.brand ?? ''),
-				inlineStringCell(`${columnName(3)}${r}`, row.category ?? ''),
-				inlineStringCell(`${columnName(4)}${r}`, ''),
-				row.latestPrice ? numericCell(`${columnName(5)}${r}`, row.latestPrice) : '',
-				inlineStringCell(`${columnName(6)}${r}`, row.groupLabel),
-				...days.map((day, d) => {
-					const value = row.cells[day];
-					return value ? numericCell(`${columnName(HEADERS.length + d)}${r}`, value) : '';
-				})
-			].join('');
-			return `<row r="${r}">${parts}</row>`;
-		})
-		.join('');
-	const mainSheetXml =
-		`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-		`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-		`<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane xSplit="${HEADERS.length}" ySplit="1" topLeftCell="${columnName(HEADERS.length)}2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>` +
-		`<sheetData><row r="1">${headerCells}</row>${bodyRows}</sheetData></worksheet>`;
-	const stylesXml =
-		`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-		`<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-		`<numFmts count="1"><numFmt numFmtId="164" formatCode="m&quot;月&quot;d&quot;日&quot;"/></numFmts>` +
-		`<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
-		`<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
-		`<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
-		`<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-		`<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>` +
-		`</styleSheet>`;
-	const hasStamp = options.stamp !== undefined && STAMP_RE.test(options.stamp);
-	const stampSheetXml = hasStamp
-		? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-			`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
-			`<row r="1">${inlineStringCell('A1', STAMP_LABEL)}${inlineStringCell('B1', options.stamp ?? '')}</row>` +
-			`</sheetData></worksheet>`
-		: null;
-	const entries: { readonly name: string; readonly text: string }[] = [
-		{
-			name: '[Content_Types].xml',
-			text:
-				`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-				`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
-				`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
-				`<Default Extension="xml" ContentType="application/xml"/>` +
-				`<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
-				`<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
-				`<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
-				(hasStamp
-					? `<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
-					: '') +
-				`</Types>`
-		},
-		{
-			name: '_rels/.rels',
-			text:
-				`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-				`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-				`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>` +
-				`</Relationships>`
-		},
-		{
-			name: 'xl/workbook.xml',
-			text:
-				`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-				`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
-				`<sheet name="${xmlEscape(FLOOR_MATRIX_SHEET)}" sheetId="1" r:id="rId1"/>` +
-				(hasStamp
-					? `<sheet name="${xmlEscape(FLOOR_STAMP_SHEET)}" sheetId="2" state="hidden" r:id="rId2"/>`
-					: '') +
-				`</sheets></workbook>`
-		},
-		{
-			name: 'xl/_rels/workbook.xml.rels',
-			text:
-				`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-				`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-				`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
-				(hasStamp
-					? `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>`
-					: '') +
-				`<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
-				`</Relationships>`
-		},
-		{ name: 'xl/styles.xml', text: stylesXml },
-		{ name: 'xl/worksheets/sheet1.xml', text: mainSheetXml },
-		...(stampSheetXml ? [{ name: 'xl/worksheets/sheet2.xml', text: stampSheetXml }] : [])
-	];
-	return zip(entries.map(({ name, text }) => ({ name, bytes: encoder.encode(text) })));
-}
+): Effect.Effect<Uint8Array<ArrayBuffer>, FloorMatrixError> =>
+	Effect.gen(function* () {
+		const dayHeaders: string[] = [];
+		for (const [idx, day] of days.entries()) {
+			const serial = dayToExcelSerial(day);
+			if (serial === null) {
+				return yield* Effect.fail(
+					new FloorMatrixError({
+						code: 'mismatch',
+						message: `Invalid day column: ${day}`
+					})
+				);
+			}
+			dayHeaders.push(numericCell(`${columnName(HEADERS.length + idx)}1`, serial, 1));
+		}
+		const headerCells = [
+			...HEADERS.map((label, idx) => inlineStringCell(`${columnName(idx)}1`, label)),
+			...dayHeaders
+		].join('');
+		const bodyRows = rows
+			.map((row, rowIndex) => {
+				const r = rowIndex + 2;
+				const parts = [
+					inlineStringCell(`${columnName(0)}${r}`, row.code),
+					inlineStringCell(`${columnName(1)}${r}`, row.spec ?? ''),
+					inlineStringCell(`${columnName(2)}${r}`, row.brand ?? ''),
+					inlineStringCell(`${columnName(3)}${r}`, row.category ?? ''),
+					inlineStringCell(`${columnName(4)}${r}`, ''),
+					row.latestPrice ? numericCell(`${columnName(5)}${r}`, row.latestPrice) : '',
+					inlineStringCell(`${columnName(6)}${r}`, row.groupLabel),
+					...days.map((day, d) => {
+						const value = row.cells[day];
+						return value ? numericCell(`${columnName(HEADERS.length + d)}${r}`, value) : '';
+					})
+				].join('');
+				return `<row r="${r}">${parts}</row>`;
+			})
+			.join('');
+		const mainSheetXml =
+			`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+			`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+			`<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane xSplit="${HEADERS.length}" ySplit="1" topLeftCell="${columnName(HEADERS.length)}2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>` +
+			`<sheetData><row r="1">${headerCells}</row>${bodyRows}</sheetData></worksheet>`;
+		const stylesXml =
+			`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+			`<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+			`<numFmts count="1"><numFmt numFmtId="164" formatCode="m&quot;月&quot;d&quot;日&quot;"/></numFmts>` +
+			`<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
+			`<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
+			`<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
+			`<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
+			`<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>` +
+			`</styleSheet>`;
+		const hasStamp = options.stamp !== undefined && STAMP_RE.test(options.stamp);
+		const stampSheetXml = hasStamp
+			? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+				`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+				`<row r="1">${inlineStringCell('A1', STAMP_LABEL)}${inlineStringCell('B1', options.stamp ?? '')}</row>` +
+				`</sheetData></worksheet>`
+			: null;
+		const entries: { readonly name: string; readonly text: string }[] = [
+			{
+				name: '[Content_Types].xml',
+				text:
+					`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+					`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+					`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+					`<Default Extension="xml" ContentType="application/xml"/>` +
+					`<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
+					`<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
+					`<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+					(hasStamp
+						? `<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+						: '') +
+					`</Types>`
+			},
+			{
+				name: '_rels/.rels',
+				text:
+					`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+					`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+					`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>` +
+					`</Relationships>`
+			},
+			{
+				name: 'xl/workbook.xml',
+				text:
+					`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+					`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
+					`<sheet name="${xmlEscape(FLOOR_MATRIX_SHEET)}" sheetId="1" r:id="rId1"/>` +
+					(hasStamp
+						? `<sheet name="${xmlEscape(FLOOR_STAMP_SHEET)}" sheetId="2" state="hidden" r:id="rId2"/>`
+						: '') +
+					`</sheets></workbook>`
+			},
+			{
+				name: 'xl/_rels/workbook.xml.rels',
+				text:
+					`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+					`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+					`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
+					(hasStamp
+						? `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>`
+						: '') +
+					`<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+					`</Relationships>`
+			},
+			{ name: 'xl/styles.xml', text: stylesXml },
+			{ name: 'xl/worksheets/sheet1.xml', text: mainSheetXml },
+			...(stampSheetXml ? [{ name: 'xl/worksheets/sheet2.xml', text: stampSheetXml }] : [])
+		];
+		return zip(entries.map(({ name, text }) => ({ name, bytes: encoder.encode(text) })));
+	});

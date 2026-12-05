@@ -80,60 +80,6 @@
 		importing = true;
 		fork(importDataRequest(ctx).pipe(Effect.ensuring(Effect.sync(() => (importing = false)))));
 	}
-	const orgQuery = ctx.query({
-		sys_team: { fields: ['id', 'name', 'parent', 'policies'], limit: 1000 },
-		sys_user: { fields: ['id', 'name', 'email', 'team'], limit: 10000 }
-	});
-	type OrgNode = {
-		readonly id: string;
-		readonly name: string;
-		readonly policies: readonly string[];
-		readonly members: readonly { readonly id: string; readonly name: string }[];
-		readonly depth: number;
-	};
-	const orgTree = $derived.by((): readonly OrgNode[] => {
-		const teams = orgQuery.current?.sys_team.rows ?? [];
-		const users = orgQuery.current?.sys_user.rows ?? [];
-		if (teams.length === 0) return [];
-		const membersByTeam = new Map<string, { readonly id: string; readonly name: string }[]>();
-		for (const u of users) {
-			if (u.team == null) continue;
-			const list = membersByTeam.get(u.team) ?? [];
-			list.push({ id: u.id, name: u.name || u.email || u.id });
-			membersByTeam.set(u.team, list);
-		}
-		const childrenByParent = new Map<string | null, (typeof teams)[number][]>();
-		const byId = new Set(teams.map((t) => t.id));
-		for (const team of teams) {
-			const parentKey = team.parent != null && byId.has(team.parent) ? team.parent : null;
-			const list = childrenByParent.get(parentKey) ?? [];
-			list.push(team);
-			childrenByParent.set(parentKey, list);
-		}
-		const flat: OrgNode[] = [];
-		const visited = new Set<string>();
-		const visit = (parent: string | null, depth: number) => {
-			const kids = [...(childrenByParent.get(parent) ?? [])].sort((a, b) =>
-				a.name.localeCompare(b.name)
-			);
-			for (const team of kids) {
-				if (visited.has(team.id)) continue;
-				visited.add(team.id);
-				flat.push({
-					id: team.id,
-					name: team.name,
-					policies: team.policies,
-					members: (membersByTeam.get(team.id) ?? []).toSorted((a, b) =>
-						a.name.localeCompare(b.name)
-					),
-					depth
-				});
-				visit(team.id, depth + 1);
-			}
-		};
-		visit(null, 0);
-		return flat;
-	});
 </script>
 
 {#snippet empty(message: string)}
@@ -237,44 +183,6 @@
 	{/if}
 {/snippet}
 
-{#snippet organization()}
-	<Scroll name={ctx.t('app.people.tab_organization')} size="fill" inset>
-		<Stack gap="md">
-			<div class="flex items-center gap-1">
-				<h2 class="text-heading">{ctx.t('app.people.org_title')}</h2>
-				<DescriptionHint text={ctx.t('app.people.org_description')} />
-			</div>
-			{#if orgTree.length === 0}
-				{@render empty(ctx.t('app.people.org_empty'))}
-			{:else}
-				<Stack gap="sm">
-					{#each orgTree as node (node.id)}
-						<div
-							class="rounded-lg border bg-card p-3"
-							style={`margin-left: ${Math.min(node.depth, 6) * 1.5}rem`}
-						>
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<span class="font-medium">{node.name}</span>
-								<span class="text-xs text-muted-foreground">
-									{ctx.t('app.people.org_members', { count: node.members.length })}
-								</span>
-							</div>
-							{#if node.policies.length > 0}
-								<p class="mt-1 text-xs text-muted-foreground">{node.policies.join(' · ')}</p>
-							{/if}
-							{#if node.members.length > 0}
-								<p class="mt-1 text-xs">
-									{node.members.map((m) => m.name).join(', ')}
-								</p>
-							{/if}
-						</div>
-					{/each}
-				</Stack>
-			{/if}
-		</Stack>
-	</Scroll>
-{/snippet}
-
 <AppShell
 	icon="lucide:users"
 	title={ctx.t('app.people.title')}
@@ -295,12 +203,6 @@
 				title: ctx.t('component.tab_overview'),
 				icon: 'lucide:chart-no-axes-combined',
 				body: overview
-			},
-			{
-				name: 'organization',
-				title: ctx.t('app.people.tab_organization'),
-				icon: 'lucide:network',
-				body: organization
 			}
 		]}
 	/>

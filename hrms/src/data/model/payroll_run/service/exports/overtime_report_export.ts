@@ -16,13 +16,13 @@ import {
 } from './xlsx_sheet.js';
 
 /** One evaluated `overtime_catalog` monetary total for one employee in a cutoff period. */
-export type OvertimeCatalogLine = {
+type OvertimeCatalogLine = {
 	readonly code: string;
 	readonly amount: number;
 };
 
 /** One worked day with overtime, rest/holiday work, or banked time-off hours. */
-export type OvertimeDay = {
+type OvertimeDay = {
 	readonly date: string;
 	readonly dayType: string;
 	readonly holiday: string;
@@ -56,7 +56,7 @@ export type OvertimeSheet = {
 	readonly people: readonly OvertimePerson[];
 };
 
-export interface EmployeeOvertimeInput {
+interface EmployeeOvertimeInput {
 	readonly settings: JsonObject;
 	readonly allowance: readonly JsonObject[];
 	readonly overtime: readonly JsonObject[];

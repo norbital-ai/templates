@@ -5,22 +5,13 @@ import {
 	type Row,
 	type StoredRow
 } from '@norbital-ai/fuselage';
-import { DateTime, Option, Schema } from 'effect';
+import { Option, Schema } from 'effect';
 
 const Time = Schema.Struct({
 	dateTime: Schema.optionalKey(Schema.String),
 	date: Schema.optionalKey(Schema.String),
 	timeZone: Schema.optionalKey(Schema.String)
 });
-type Time = typeof Time.Type;
-/** Google all-day dates stay dates; only an explicitly zoned dateTime becomes an instant. */
-export const calendarInstant = ({ dateTime }: Time) => {
-	if (dateTime === undefined) return null;
-	if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(dateTime))
-		throw new RangeError(`An instant needs its time with a zone: ${dateTime}`);
-	return DateTime.formatIso(DateTime.makeUnsafe(dateTime));
-};
-export const calendarDate = ({ date }: Time) => date ?? null;
 
 // ── two-way sync: what HQ writes to Google and how it recognises its own writes coming back ──
 const Person = Schema.Struct({

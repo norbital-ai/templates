@@ -159,7 +159,7 @@ export const remainderLines = (
 		subtotal: String(model.subtotal),
 		amount: Math.abs(amount),
 		direction: amount < 0 ? 'DEDUCT' : 'ADD',
-		party: String(model.party),
+		party: model.party === 'EMPLOYER' ? 'EMPLOYER' : 'EMPLOYEE',
 		source: String(model.source),
 		period,
 		...(typeof model.back_pay_period === 'string' ? { back_pay_period: model.back_pay_period } : {})
@@ -410,7 +410,7 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 });
 
 /** Pre-indexed span rows by employee, built once before the per-period recalculation loop. */
-export interface SpanIndex {
+interface SpanIndex {
 	readonly span: RunData;
 	readonly payGroupById: ReadonlyMap<string, JsonObject>;
 	readonly employmentByEmployee: ReadonlyMap<string, readonly JsonObject[]>;

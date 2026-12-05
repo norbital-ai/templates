@@ -1,5 +1,4 @@
 import { automation } from '@norbital-ai/fuselage';
-import { retryRouting } from '../lib/activity-commands.js';
 import { skipRacedWrite } from '../lib/message-import.js';
 
 const REPLAY_PAGE = 50;
@@ -85,12 +84,24 @@ export default automation({
 					...(owner == null ? {} : { source_user: { eq: owner } }),
 					...(thread == null ? {} : { thread_key: { eq: thread } })
 				},
-				fields: ['source_seq'],
+				fields: ['revision', 'source_seq'],
 				order_by: { source_seq: 'asc' },
 				limit: REPLAY_PAGE
 			}
 		})).activities;
-		for (const message of messages.rows) yield* retryRouting({ target: message.id }, ctx);
+		if (messages.rows.length > 0) {
+			yield* ctx.act({
+				'activities.update': messages.rows.map((message) => ({
+					target: { id: message.id, revision: message.revision },
+					set: {
+						classification: 'pending' as const,
+						classified_by: null,
+						classified_at: null,
+						reason: 'Routing rules changed. Automatic classification will retry.'
+					}
+				}))
+			});
+		}
 		const last = messages.rows.at(-1)?.source_seq;
 		if (messages.rows.length === REPLAY_PAGE && last != null)
 			yield* ctx.schedule(

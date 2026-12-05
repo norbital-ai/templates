@@ -232,12 +232,12 @@ export default model('vehicles', {
 					currentLoc != null
 						? activeZones
 								.filter((z) =>
-									isInsideZone(currentLoc, {
-										shape: z.shape,
-										center: z.center,
-										radius_m: z.radius_m,
-										boundary: z.boundary
-									})
+									isInsideZone(
+										currentLoc,
+										z.shape === 'polygon'
+											? { shape: 'polygon', boundary: z.boundary ?? [] }
+											: { shape: 'circle', center: z.center, radius_m: z.radius_m }
+									)
 								)
 								.map((z) => z.code)
 								.sort()
@@ -474,9 +474,12 @@ export default model('vehicles', {
 						) {
 							waypointsUpdated = true;
 							return {
-								...wp,
+								name: wp.name,
+								lat: wp.lat,
+								lng: wp.lng,
+								...(wp.eta != null ? { eta: wp.eta } : {}),
 								status: 'arrived' as const,
-								...(wp.arrived_at == null && arrivedTime != null ? { arrived_at: arrivedTime } : {})
+								...(arrivedTime != null ? { arrived_at: arrivedTime } : {})
 							};
 						}
 						return wp;

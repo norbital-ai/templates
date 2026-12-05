@@ -71,9 +71,14 @@ const loadVisualRuntime = Effect.gen(function* () {
 	return { ifcApi, THREE };
 });
 
-function loadSourceBytes(source: File | string): Effect.Effect<Uint8Array | null, Error> {
+function loadSourceBytes(source: File | string): Effect.Effect<Uint8Array, Error> {
 	if (typeof source !== 'string') {
-		if (source.size <= 0 || source.size > MAX_WASM_SOURCE_BYTES) return Effect.succeed(null);
+		if (source.size <= 0) {
+			return Effect.fail(new Error('Local IFC file is empty.'));
+		}
+		if (source.size > MAX_WASM_SOURCE_BYTES) {
+			return Effect.fail(new Error(`Local IFC file exceeds 250 MiB limit (${source.size} bytes).`));
+		}
 		return Effect.tryPromise({
 			try: async () => new Uint8Array(await source.arrayBuffer()),
 			catch: (cause) => new Error(`read-local-ifc: ${messageOf(cause)}`)
@@ -81,16 +86,30 @@ function loadSourceBytes(source: File | string): Effect.Effect<Uint8Array | null
 	}
 	return Effect.gen(function* () {
 		const response = yield* fetchEffect(source, 'fetch-ifc-for-snapshots');
-		if (!response.ok) return null;
+		if (!response.ok) {
+			return yield* Effect.fail(
+				new Error(`Failed to fetch IFC file for measurement (HTTP ${response.status}).`)
+			);
+		}
 		const contentLen = Number(response.headers.get('content-length') ?? '0');
-		if (Number.isFinite(contentLen) && contentLen > MAX_WASM_SOURCE_BYTES) return null;
+		if (Number.isFinite(contentLen) && contentLen > MAX_WASM_SOURCE_BYTES) {
+			return yield* Effect.fail(
+				new Error(`Remote IFC file exceeds 250 MiB limit (${contentLen} bytes).`)
+			);
+		}
 		const buf = yield* Effect.tryPromise({
 			try: () => response.arrayBuffer(),
 			catch: (cause) => new Error(`read-remote-ifc: ${messageOf(cause)}`)
 		});
-		return buf.byteLength <= 0 || buf.byteLength > MAX_WASM_SOURCE_BYTES
-			? null
-			: new Uint8Array(buf);
+		if (buf.byteLength <= 0) {
+			return yield* Effect.fail(new Error('Remote IFC file returned empty bytes.'));
+		}
+		if (buf.byteLength > MAX_WASM_SOURCE_BYTES) {
+			return yield* Effect.fail(
+				new Error(`Remote IFC file exceeds 250 MiB limit (${buf.byteLength} bytes).`)
+			);
+		}
+		return new Uint8Array(buf);
 	});
 }
 
@@ -205,7 +224,7 @@ function disposeBuilt(built: {
 	for (const m of built.materials) m.dispose();
 }
 
-export type OverviewSpec = {
+type OverviewSpec = {
 	readonly key: string;
 	readonly label: string;
 	readonly kind: 'building' | 'storey';
@@ -220,7 +239,7 @@ export type Takeoff = {
 	readonly cleanup?: BimCleanupReport;
 };
 
-export function stripTransientTakeoff(extracted: ExtractedBimModel): ExtractedBimModel {
+function stripTransientTakeoff(extracted: ExtractedBimModel): ExtractedBimModel {
 	const { assemblies: _parts, elements: _elements, topology_edges: _edges, ...rest } = extracted;
 	return {
 		...rest,
@@ -238,7 +257,7 @@ export function measureAndPicture(
 		) => Effect.Effect<ReadonlySet<string>, never>;
 		readonly onProgress?: (progress: BimGeometryProgress) => void;
 	}
-): Effect.Effect<Takeoff, never> {
+): Effect.Effect<Takeoff, Error> {
 	const config = resolveBimConfig(options?.config);
 	const onProgress = options?.onProgress;
 	const plain = (): Takeoff => ({
@@ -253,7 +272,6 @@ export function measureAndPicture(
 
 	const task = Effect.gen(function* () {
 		const bytes = yield* loadSourceBytes(source);
-		if (bytes === null) return plain();
 
 		const { ifcApi, THREE } = yield* loadVisualRuntime;
 		const modelID = yield* Effect.acquireRelease(
@@ -261,7 +279,13 @@ export function measureAndPicture(
 				try: () => ifcApi.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false, USE_FAST_BOOLS: true }),
 				catch: (cause) => new Error(`open-ifc-model: ${messageOf(cause)}`)
 			}),
-			(id) => Effect.sync(() => ifcApi.CloseModel(id)).pipe(Effect.ignore)
+			(id) =>
+				Effect.try(() => ifcApi.CloseModel(id)).pipe(
+					Effect.tapError((error) =>
+						Effect.logWarning('[BIM Geometry] Failed to close IFC model', error)
+					),
+					Effect.ignore
+				)
 		);
 
 		const meshes = new Map<number, MeshMeasure | null>();
@@ -334,6 +358,12 @@ export function measureAndPicture(
 			config.max_visual_archetypes,
 			onProgress
 		).pipe(
+			Effect.tapCause((cause) =>
+				Effect.logWarning(
+					'[BIM Geometry] Snapshot rendering failed; degrading to empty views',
+					cause
+				)
+			),
 			Effect.catchCause(() =>
 				Effect.succeed({ pictures: new Map<string, Blob>(), overviews: emptyOverviews })
 			)
@@ -348,7 +378,11 @@ export function measureAndPicture(
 		};
 	}).pipe(Effect.scoped);
 
-	return task.pipe(Effect.catchCause(() => Effect.succeed(plain())));
+	return task.pipe(
+		Effect.tapCause((cause) =>
+			Effect.logError('[BIM Geometry] 3D measurement & cleanup pipeline failed', cause)
+		)
+	);
 }
 
 const OVERVIEW_MAX_STOREYS = 6;
@@ -418,13 +452,25 @@ function picture(
 				},
 				catch: (cause) => new Error(`create-webgl-renderer: ${messageOf(cause)}`)
 			}),
-			(r) => Effect.sync(() => r.dispose()).pipe(Effect.ignore)
+			(r) =>
+				Effect.try(() => r.dispose()).pipe(
+					Effect.tapError((error) =>
+						Effect.logWarning('[BIM Geometry] Failed to dispose WebGL renderer', error)
+					),
+					Effect.ignore
+				)
 		);
 		const edgeMaterial = yield* Effect.acquireRelease(
 			Effect.sync(
 				() => new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.42 })
 			),
-			(mat) => Effect.sync(() => mat.dispose()).pipe(Effect.ignore)
+			(mat) =>
+				Effect.try(() => mat.dispose()).pipe(
+					Effect.tapError((error) =>
+						Effect.logWarning('[BIM Geometry] Failed to dispose edge material', error)
+					),
+					Effect.ignore
+				)
 		);
 
 		const scene = new THREE.Scene();

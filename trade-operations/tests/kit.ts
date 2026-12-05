@@ -48,7 +48,7 @@ export type Synced =
 	| 'source_payables'
 	| 'source_purchase_orders';
 export const workspace = Effect.fnUntraced(function* <P extends TestPorts = never>(
-	over: Extract<TestOptions<P>, { artifact?: never }> & {
+	over: Omit<Extract<TestOptions<P>, { root: string }>, 'root'> & {
 		source?: (
 			op: DatabaseRequest
 		) => Effect.Effect<DatabaseResult, FacilityFailure | FuselageError>;

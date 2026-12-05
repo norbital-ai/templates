@@ -1,4 +1,4 @@
-import { automation, type Row } from '@norbital-ai/fuselage';
+import { automation, type ActInput, type Row } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { matchContact } from '../lib/conversations.js';
 import { activityOf, guestsOf } from '../lib/calendar.js';
@@ -129,6 +129,9 @@ export default automation({
 			])
 		);
 		const seen = new Set<string>();
+		const creates: Extract<ActInput<'activities.create'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<ActInput<'activities.update'>, readonly unknown[]>[number][] = [];
+		const updatedIds = new Set<string>();
 		for (const { entry, event } of events) {
 			const sourceKey = JSON.stringify(['google-calendar', entry.id]);
 			const identity = JSON.stringify([entry.id, entry.external_id]);
@@ -142,6 +145,7 @@ export default automation({
 			const before = activities.get(identity) ?? stamped;
 			const cancelled = entry.event_status === 'cancelled';
 			if (before !== undefined) {
+				if (updatedIds.has(before.id)) continue;
 				// a Google version HQ already applied (its etag and status; a cancellation HQ already holds), or an HQ edit
 				// still on its way to Google (applying the older event would undo it): link only. HQ's own write coming back is
 				// applied once, which records its etag. A cancellation's entry keeps its last event, so it is matched by status.
@@ -156,42 +160,28 @@ export default automation({
 					before.calendar_revision > 0 && before.$sync?.['google_calendar']?.status === 'pending';
 				if (echo || pending) {
 					if (before.source_calendar !== entry.id) {
-						const linked = yield* ctx.act({
-							'activities.update': [
-								{
-									target: { id: before.id, revision: before.revision },
-									set: {
-										source_calendar: entry.id,
-										calendar_account: entry.account,
-										calendar_id: before.calendar_id ?? entry.calendar_id
-									}
-								}
-							]
+						updatedIds.add(before.id);
+						updates.push({
+							target: { id: before.id, revision: before.revision },
+							set: {
+								source_calendar: entry.id,
+								calendar_account: entry.account,
+								calendar_id: before.calendar_id ?? entry.calendar_id
+							}
 						});
-						if (linked.kind !== 'committed')
-							return yield* Effect.fail(
-								new CalendarActivityFailure({ message: 'Calendar activity could not be linked.' })
-							);
 					}
 					continue;
 				}
 				// cancelled in Google: the meeting is kept as it was, only cancelled
 				if (cancelled) {
-					const kept = yield* ctx.act({
-						'activities.update': [
-							{
-								target: { id: before.id, revision: before.revision },
-								set: {
-									calendar_status: 'cancelled',
-									...(before.status === 'done' ? {} : { status: 'cancelled' as const })
-								}
-							}
-						]
+					updatedIds.add(before.id);
+					updates.push({
+						target: { id: before.id, revision: before.revision },
+						set: {
+							calendar_status: 'cancelled',
+							...(before.status === 'done' ? {} : { status: 'cancelled' as const })
+						}
 					});
-					if (kept.kind !== 'committed')
-						return yield* Effect.fail(
-							new CalendarActivityFailure({ message: 'Calendar activity could not be cancelled.' })
-						);
 					continue;
 				}
 			}
@@ -261,33 +251,33 @@ export default automation({
 						classified_at: ctx.now,
 						classified_by: 'calendar' as const
 					};
-			const outcome =
-				before === undefined
-					? yield* ctx.act({
-							'activities.create': [
-								{
-									...scheduled,
-									...routing,
-									kind: 'meeting',
-									source_key: sourceKey,
-									external_id: entry.external_id,
-									source_calendar: entry.id,
-									owner: entry.source_user
-								}
-							]
-						})
-					: yield* ctx.act({
-							'activities.update': [
-								{
-									target: { id: before.id, revision: before.revision },
-									set: {
-										...scheduled,
-										...routing,
-										...(before.source_calendar === entry.id ? {} : { source_calendar: entry.id })
-									}
-								}
-							]
-						});
+			if (before === undefined) {
+				creates.push({
+					...scheduled,
+					...routing,
+					kind: 'meeting',
+					source_key: sourceKey,
+					external_id: entry.external_id,
+					source_calendar: entry.id,
+					owner: entry.source_user
+				});
+			} else {
+				updatedIds.add(before.id);
+				updates.push({
+					target: { id: before.id, revision: before.revision },
+					set: {
+						...scheduled,
+						...routing,
+						...(before.source_calendar === entry.id ? {} : { source_calendar: entry.id })
+					}
+				});
+			}
+		}
+		if (creates.length > 0 || updates.length > 0) {
+			const outcome = yield* ctx.act({
+				...(creates.length > 0 ? { 'activities.create': creates } : {}),
+				...(updates.length > 0 ? { 'activities.update': updates } : {})
+			});
 			if (outcome.kind !== 'committed')
 				return yield* Effect.fail(
 					new CalendarActivityFailure({ message: 'Calendar activity could not be registered.' })

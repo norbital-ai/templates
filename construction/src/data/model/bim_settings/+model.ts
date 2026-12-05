@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { Schema } from 'effect';
 import {
 	DEFAULT_BIM_CONFIG,
 	DEFAULT_EXCLUDE_IFC_CLASSES,
@@ -6,6 +7,14 @@ import {
 	DEFAULT_SERVICE_ALIASES,
 	DEFAULT_SIZE_BANDS_MM
 } from '../../../services/bim/config.js';
+
+const MaterialDensitiesSchema = Schema.Record(
+	Schema.String,
+	Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))
+);
+const ServiceAliasesSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
+const isValidMaterialDensities = Schema.is(MaterialDensitiesSchema);
+const isValidServiceAliases = Schema.is(ServiceAliasesSchema);
 
 const columns = [
 	'code',
@@ -116,6 +125,50 @@ export default model('bim_settings', {
 		valid_variance: { check: { variance_flag_pct: { gte: 1, lte: 100 } } }
 	},
 	outputs: { default: { fields: 'all' } },
-	create: { fields: columns },
-	update: { fields: columns }
+	create: {
+		fields: columns,
+		transform: function* (changes, ctx) {
+			for (const { after } of changes) {
+				if (
+					after.material_densities != null &&
+					!isValidMaterialDensities(after.material_densities)
+				) {
+					return yield* ctx.refuse('errors.invalid_bim_settings', {
+						field: 'material_densities',
+						values: { field: 'material_densities' }
+					});
+				}
+				if (after.service_aliases != null && !isValidServiceAliases(after.service_aliases)) {
+					return yield* ctx.refuse('errors.invalid_bim_settings', {
+						field: 'service_aliases',
+						values: { field: 'service_aliases' }
+					});
+				}
+			}
+			return changes.map(({ set }) => set);
+		}
+	},
+	update: {
+		fields: columns,
+		transform: function* (changes, ctx) {
+			for (const { after } of changes) {
+				if (
+					after.material_densities != null &&
+					!isValidMaterialDensities(after.material_densities)
+				) {
+					return yield* ctx.refuse('errors.invalid_bim_settings', {
+						field: 'material_densities',
+						values: { field: 'material_densities' }
+					});
+				}
+				if (after.service_aliases != null && !isValidServiceAliases(after.service_aliases)) {
+					return yield* ctx.refuse('errors.invalid_bim_settings', {
+						field: 'service_aliases',
+						values: { field: 'service_aliases' }
+					});
+				}
+			}
+			return changes.map(({ set }) => set);
+		}
+	}
 });

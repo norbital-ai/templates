@@ -1,5 +1,6 @@
 <!-- @component High-density virtualized 4D construction programme timeline built for hundreds of subcontractors and daily updates, with work breakdown/Subcontractor/Trade/Zone grouping, quick filters, and inline 4D date scrubber. -->
 <script lang="ts">
+	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -35,8 +36,8 @@
 		readonly trade_specialty: string | null;
 		readonly subcontractor_id?: SubcontractorRef;
 		readonly is_milestone?: boolean | null;
-		readonly status: string;
-		readonly priority: string;
+		readonly status: Row<'tasks'>['status'];
+		readonly priority: Row<'tasks'>['priority'];
 		readonly progress_pct: DecimalLike;
 		readonly schedule_range: { readonly from: string; readonly to: string | null } | null;
 		readonly bim_express_ids: readonly number[] | null;
@@ -145,34 +146,36 @@
 		}
 		if (dates.length === 0) {
 			return {
-				startIso: addCalendarDays(today, -30),
-				endIso: addCalendarDays(today, 120)
+				startIso: addCalendarDays(today, -30) ?? today,
+				endIso: addCalendarDays(today, 120) ?? today
 			};
 		}
 		dates.sort();
 		const minIso = dates[0] ?? today;
 		const maxIso = dates[dates.length - 1] ?? today;
-		const spanDays = Math.max(30, diffCalendarDays(minIso, maxIso));
+		const spanDays = Math.max(30, diffCalendarDays(minIso, maxIso) ?? 30);
 		return {
 			startIso: minIso,
-			endIso: addCalendarDays(minIso, spanDays)
+			endIso: addCalendarDays(minIso, spanDays) ?? maxIso
 		};
 	});
 
-	const totalDays = $derived(Math.max(1, diffCalendarDays(bounds.startIso, bounds.endIso)));
+	const totalDays = $derived(Math.max(1, diffCalendarDays(bounds.startIso, bounds.endIso) ?? 1));
 	const todayOffset = $derived(
-		Math.min(totalDays, Math.max(0, diffCalendarDays(bounds.startIso, today)))
+		Math.min(totalDays, Math.max(0, diffCalendarDays(bounds.startIso, today) ?? 0))
 	);
 
 	let scrubDay = $state<number | null>(null);
 	const currentDay = $derived(Math.min(totalDays, Math.max(0, scrubDay ?? todayOffset)));
-	const currentIso = $derived(addCalendarDays(bounds.startIso, currentDay));
+	const currentIso = $derived(addCalendarDays(bounds.startIso, currentDay) ?? bounds.startIso);
 	const scrubPct = $derived((currentDay / totalDays) * 100);
 	const todayPct = $derived((todayOffset / totalDays) * 100);
 
 	const positionOf = (from: string, to: string | null) => {
-		const sDay = diffCalendarDays(bounds.startIso, from);
-		const eDay = to ? Math.max(diffCalendarDays(bounds.startIso, to), sDay + 1) : sDay + 14;
+		const sDay = diffCalendarDays(bounds.startIso, from) ?? 0;
+		const eDay = to
+			? Math.max(diffCalendarDays(bounds.startIso, to) ?? sDay + 1, sDay + 1)
+			: sDay + 14;
 		const left = Math.max(0, Math.min(100, (sDay / totalDays) * 100));
 		const right = Math.max(left + 1.2, Math.min(100, (eDay / totalDays) * 100));
 		return { left, width: Math.max(1.2, right - left), startDay: sDay, endDay: eDay };
@@ -184,7 +187,7 @@
 		return Math.round(((atDay - startDay) / Math.max(1, endDay - startDay)) * 100);
 	};
 
-	const recentCutoff = $derived(addCalendarDays(today, -2));
+	const recentCutoff = $derived(addCalendarDays(today, -2) ?? today);
 
 	function isTaskBehind(task: TimelineTask): boolean {
 		if (task.status === 'done' || task.status === 'cancelled') return false;
@@ -454,9 +457,11 @@
 			const iso = DateTime.formatIsoDateUtc(cursor);
 			if (iso >= bounds.startIso) {
 				const offset = diffCalendarDays(bounds.startIso, iso);
-				const pct = (offset / totalDays) * 100;
-				const label = monthFormatter.format(DateTime.toEpochMillis(cursor));
-				ticks.push({ label, pct });
+				if (offset !== null) {
+					const pct = (offset / totalDays) * 100;
+					const label = monthFormatter.format(DateTime.toEpochMillis(cursor));
+					ticks.push({ label, pct });
+				}
 			}
 			cursor = DateTime.add(cursor, { months: 1 });
 		}
@@ -472,7 +477,9 @@
 			const from = parseIsoDate(task.schedule_range?.from);
 			if (!from) continue;
 			const to =
-				parseIsoDate(task.schedule_range?.to) ?? addCalendarDays(from, task.is_milestone ? 0 : 14);
+				parseIsoDate(task.schedule_range?.to) ??
+				addCalendarDays(from, task.is_milestone ? 0 : 14) ??
+				from;
 			if (currentIso >= from && currentIso <= to) {
 				active += 1;
 				for (const id of task.bim_express_ids ?? []) activeBimIds.add(id);
@@ -503,7 +510,9 @@
 					if (typeof iso !== 'string') return;
 					const parsed = parseIsoDate(iso);
 					if (parsed === null) return;
-					scrubDay = Math.min(totalDays, Math.max(0, diffCalendarDays(bounds.startIso, parsed)));
+					const offset = diffCalendarDays(bounds.startIso, parsed);
+					if (offset === null) return;
+					scrubDay = Math.min(totalDays, Math.max(0, offset));
 				},
 				jump_today: () => {
 					scrubDay = null;
@@ -529,7 +538,7 @@
 		})
 	);
 
-	const barTone = (status: string) =>
+	const barTone = (status: TimelineTask['status']) =>
 		status === 'done'
 			? 'bg-tone-success-bg border-tone-success-border'
 			: status === 'blocked'
@@ -538,7 +547,7 @@
 					? 'bg-tone-info-bg border-tone-info-border'
 					: 'bg-muted border-border';
 
-	const fillTone = (status: string) =>
+	const fillTone = (status: TimelineTask['status']) =>
 		status === 'done'
 			? 'bg-tone-success-text'
 			: status === 'blocked'

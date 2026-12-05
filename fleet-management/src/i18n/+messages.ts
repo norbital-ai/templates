@@ -45,8 +45,6 @@ export default messages({
 	'app.live.map_title': 'Live Fleet Map',
 	'app.live.alerts_title': 'Live Alerts',
 	'app.live.no_active_alerts': 'All clear — no open or acknowledged fleet alerts.',
-	'app.live.routes_title': 'Dispatch Schedule',
-	'app.live.no_active_routes': 'No planned or en-route trips right now.',
 	'app.live.routes_load_error': 'Unable to load active route overlays.',
 	'app.live.overlay_eta': 'ETA {minutes} min',
 	'app.live.action_refresh_eta': 'Refresh live ETAs',
@@ -107,6 +105,10 @@ export default messages({
 
 	// Errors (refusals)
 	'errors.polygon_min_vertices': 'Polygon geofences require at least 3 boundary vertices.',
+	'errors.vehicle_log_details_kind_mismatch':
+		'Vehicle log details kind must match the selected log kind.',
+	'log_details.corrupt_payload':
+		'Stored details payload is invalid and cannot be edited until corrected.',
 	'errors.dispatch_vehicle_maintenance':
 		'Cannot dispatch {plate} while vehicle status is maintenance.',
 	'errors.dispatch_vehicle_expired':

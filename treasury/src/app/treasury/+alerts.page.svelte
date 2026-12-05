@@ -11,7 +11,12 @@
 		read.current === undefined
 			? []
 			: attention(read.current, day.today).map((item) => ({
-					...item,
+					id: item.id,
+					model: item.model,
+					reference: item.reference,
+					date: item.date,
+					amount: item.money?.amount ?? null,
+					currency: item.money?.currency ?? null,
 					reasons: item.reasons.map((key) => t(key)).join(' · ')
 				}))
 	);

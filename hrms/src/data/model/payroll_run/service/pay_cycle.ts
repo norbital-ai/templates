@@ -6,7 +6,7 @@ export interface PayWindow {
 	readonly from: string;
 	readonly to: string;
 }
-export interface PayCycle extends PayWindow {
+interface PayCycle extends PayWindow {
 	/** The month (`2026-05`), or the month and its part (`2026-05-2`). */
 	readonly key: string;
 }
@@ -91,25 +91,4 @@ export const attendanceOf = (schedule: JsonObject, salary: PayWindow): PayWindow
 		from: DateTime.formatIsoDate(DateTime.subtract(cutoff, { months: 1 })),
 		to: DateTime.formatIsoDate(DateTime.subtract(cutoff, { days: 1 }))
 	};
-};
-
-/** The payroll period a day falls in, by the entity's own schedule: monthly, semi-monthly or ten-day. */
-export const payPeriodOf = (date: string, schedule: JsonObject): string => {
-	const month = date.slice(0, 7);
-	const dayOf = Number(date.slice(8, 10));
-	const frequency = String(schedule.frequency ?? 'MONTHLY');
-	const cutoff = Number(schedule.pay_cutoff_day ?? 1);
-	const next = DateTime.formatIsoDate(
-		DateTime.add(DateTime.startOf(DateTime.makeUnsafe(date), 'month'), { months: 1 })
-	).slice(0, 7);
-	if (frequency === 'TEN_DAY')
-		return cutoff <= 1
-			? `${month}-${Math.ceil(dayOf / 10)}`
-			: dayOf < cutoff
-				? `${month}-1`
-				: `${next}-1`;
-	if (frequency !== 'SEMI_MONTHLY') return cutoff > 1 && dayOf >= cutoff ? next : month;
-	const part = dayOf <= 15 ? 1 : 2;
-	if (cutoff <= 1) return `${month}-${part}`;
-	return part === 1 ? `${month}-2` : `${next}-1`;
 };

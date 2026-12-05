@@ -105,7 +105,7 @@ export const inRange = (
 	range: { readonly from: string; readonly to: string | null }
 ): boolean => range.from <= day && (range.to == null || day <= range.to);
 
-export type DatedEmployee = {
+type DatedEmployee = {
 	readonly id: string;
 	readonly number: string;
 	readonly from: string;

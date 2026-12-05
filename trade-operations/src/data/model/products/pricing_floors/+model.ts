@@ -112,7 +112,8 @@ export default model('pricing_floors', {
 					(set.tax_inclusive === undefined || set.tax_inclusive === before.tax_inclusive);
 				if (
 					import_revision != null &&
-					(unit !== before.unit || (!same && import_revision !== before.revision))
+					((unit !== undefined && unit !== before.unit) ||
+						(!same && import_revision !== before.revision))
 				)
 					yield* ctx.refuse('errors.price_book_stale', { row });
 				rows.push(set);

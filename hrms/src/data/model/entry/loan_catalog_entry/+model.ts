@@ -2,10 +2,13 @@ import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import { guardSeal } from '../service/entries.js';
 import { amendmentsFor, refusing } from '../../payroll_run/service/amendments.js';
-import { refuseIneligible, validateRegistered } from '../../jurisdiction/service/registrations.js';
+import {
+	refuseIneligible,
+	tap,
+	validateRegistered
+} from '../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../lib/foundation.js';
 import type { Id, WriteCtx } from '@norbital-ai/fuselage';
-import { tap } from '../../jurisdiction/service/taps.js';
 
 /** The amendment rows of the paid periods these loans' dated instalments fall in. */
 const instalmentAmendments = Effect.fnUntraced(function* (
@@ -88,8 +91,10 @@ export default model('loan_catalog_entry', {
 		},
 		transform: function* (changes, ctx) {
 			const rows = changes.map((c) => jsonObject(c.after));
-			yield* validateRegistered(ctx.query, 'loan_catalog_entry', 'create', rows);
-			yield* refuseIneligible(ctx.query, 'loan_catalog_entry', rows);
+			yield* validateRegistered(ctx.query, 'loan_catalog_entry', 'create', rows).pipe(
+				refusing(ctx)
+			);
+			yield* refuseIneligible(ctx.query, 'loan_catalog_entry', rows).pipe(refusing(ctx));
 			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
@@ -114,8 +119,10 @@ export default model('loan_catalog_entry', {
 		transform: function* (changes, ctx) {
 			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const proposed = changes.map((change) => jsonObject(change.after));
-			yield* validateRegistered(ctx.query, 'loan_catalog_entry', 'update', proposed);
-			yield* refuseIneligible(ctx.query, 'loan_catalog_entry', proposed);
+			yield* validateRegistered(ctx.query, 'loan_catalog_entry', 'update', proposed).pipe(
+				refusing(ctx)
+			);
+			yield* refuseIneligible(ctx.query, 'loan_catalog_entry', proposed).pipe(refusing(ctx));
 			// the loan's catalogue row says where each instalment lands on a payslip: another row amends every period
 			// that took one
 			const moved = changes.filter((c) => c.changed('catalog_code')).map((c) => c.before.id);

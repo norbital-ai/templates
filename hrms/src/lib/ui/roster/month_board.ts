@@ -10,11 +10,13 @@ export type Interval = {
 	readonly breaks?: readonly { readonly start: string; readonly end: string }[] | null;
 };
 
+type DayType = 'WORK' | 'REST' | 'OFF' | 'ABS';
+
 export type ShiftRow = {
 	readonly id: string;
 	readonly code: string;
 	readonly variant: {
-		readonly day_type: string;
+		readonly day_type: DayType;
 		readonly start_time?: string | null;
 		readonly end_time?: string | null;
 		readonly ends_next_day?: boolean;
@@ -85,7 +87,7 @@ export type Day = {
 	readonly shift: string | null;
 	readonly shiftId: string | null;
 	readonly projectedShift: string | null;
-	readonly plannedDayType: string | null;
+	readonly plannedDayType: DayType | null;
 	readonly plannedMinutes: number | null;
 	readonly plannedOvertimeMinutes: number;
 	/** null: no attendance recorded; []: recorded, nothing worked. */
@@ -123,7 +125,7 @@ export function datesBetween(from: string, to: string): string[] {
 }
 
 /** Cached weekday index (`0 = Sun .. 6 = Sat`) for an ISO date string. */
-export function weekdayOfDate(date: string): number {
+function weekdayOfDate(date: string): number {
 	return DateTime.toPartsUtc(DateTime.makeUnsafe(date)).weekDay;
 }
 

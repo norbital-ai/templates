@@ -8,6 +8,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Chart, ReadonlyMarkdown, RecordShell, format, type RecordView } from '@norbital-ai/ui';
 	let { ctx, view }: { ctx: PageContext; view: RecordView<'report'> } = $props();
+	type ReportRecord = Extract<RecordView<'report'>, { mode: 'view' | 'edit' }>['record'];
 	const t = ctx.t;
 
 	const past = $derived(
@@ -43,12 +44,8 @@
 	 */
 	const currencyTable = (
 		base: string,
-		exposure: readonly {
-			readonly currency: string;
-			readonly value: string;
-			readonly weight: string;
-		}[],
-		rates: readonly { readonly pair: string; readonly rate: string }[]
+		exposure: NonNullable<ReportRecord['exposure']>,
+		rates: NonNullable<ReportRecord['fx_used']>
 	) =>
 		[
 			`| ${t('component.report_currency')} | ${t('component.report_rate', { base })} | ${t('component.report_value', { base })} | ${t('component.report_share')} |`,
@@ -65,19 +62,7 @@
 	 * Every position as the run valued it, a plain Markdown table: value and P&L in base, its weight, the day's move and
 	 * the call where the agent made one.
 	 */
-	const positionTable = (
-		base: string,
-		rows: readonly {
-			readonly instrument: string;
-			readonly symbol?: string | null;
-			readonly value?: string | null;
-			readonly weight?: string | null;
-			readonly change_pct?: string | null;
-			readonly pnl?: string | null;
-			readonly pnl_pct?: string | null;
-			readonly call?: string | null;
-		}[]
-	) =>
+	const positionTable = (base: string, rows: NonNullable<ReportRecord['positions']>) =>
 		[
 			`| ${[
 				t('component.report_position'),
@@ -93,10 +78,10 @@
 				(one) =>
 					`| ${[
 						(one.symbol ?? one.instrument).replaceAll('|', '\\|'),
-						one.value == null ? '—' : decimal(one.value),
-						one.weight == null ? '—' : `${one.weight}%`,
+						decimal(one.value),
+						`${one.weight}%`,
 						move(one.change_pct),
-						one.pnl == null ? '—' : decimal(one.pnl),
+						decimal(one.pnl),
 						move(one.pnl_pct),
 						word(one.call)
 					].join(' | ')} |`
@@ -108,18 +93,7 @@
 	const word = (value: string | null | undefined) =>
 		value == null ? '—' : value.charAt(0).toUpperCase() + value.slice(1);
 	/** The markets as a plain Markdown table: the level, the move over a day, week, month and year, trend and pressure. */
-	const marketTable = (
-		rows: readonly {
-			readonly instrument: string;
-			readonly level: string;
-			readonly change_pct?: string | null;
-			readonly change_1w_pct?: string | null;
-			readonly change_1m_pct?: string | null;
-			readonly change_1y_pct?: string | null;
-			readonly trend?: string | null;
-			readonly pressure?: string | null;
-		}[]
-	) =>
+	const marketTable = (rows: NonNullable<ReportRecord['markets']>) =>
 		[
 			`| ${[
 				t('component.report_instrument'),
@@ -168,7 +142,9 @@
 			</section>
 			<section class="flex flex-col gap-4">
 				<h2 class="text-heading">{t('component.report_book')}</h2>
-				{#if past?.current === undefined}
+				{#if past?.error}
+					<p role="alert" class="text-sm text-destructive">{past.error.message}</p>
+				{:else if past?.current === undefined}
 					<div aria-busy="true"></div>
 				{:else if trend.length > 1}
 					<Chart
@@ -194,12 +170,13 @@
 						title={t('component.report_allocation')}
 					/>
 				{/if}
-				{#if (report.positions ?? []).some((one) => one.pnl !== null)}
+				{#if (report.positions ?? []).length > 0}
 					<Chart
 						{ctx}
-						of={(report.positions ?? []).flatMap((one) =>
-							one.pnl == null ? [] : [{ instrument: one.instrument, profit_and_loss: one.pnl }]
-						)}
+						of={(report.positions ?? []).map((one) => ({
+							instrument: one.instrument,
+							profit_and_loss: one.pnl
+						}))}
 						x="instrument"
 						y="profit_and_loss"
 						kind="bar"
@@ -230,7 +207,7 @@
 				</section>
 			{/if}
 			{#each report.positions ?? [] as item (item.instrument)}
-				{#if item.analysis}
+				{#if item.analysis && item.call && item.headline}
 					<section class="flex flex-col gap-1">
 						<p class="text-muted-foreground text-xs uppercase">
 							{item.symbol ?? item.instrument} · {item.call}

@@ -135,6 +135,7 @@ export default messages({
 	'component.similar_photos_other_assignments_description':
 		'提供给审查代理的跨任务照片精确比对。距离越小，图像越相似。',
 	'component.similar_photos_other_assignments_empty': '未向审查代理提供跨任务照片比对。',
+	'component.similar_photos_load_failed': '无法加载跨任务照片比对。',
 	'section.job': '工作',
 	'section.progress': '进度',
 	'section.completion': '完工',
@@ -145,6 +146,9 @@ export default messages({
 	'errors.job_not_yours': '只能更新分配给您的工作。',
 	'errors.assignment_stamped_once': '只有未审查的工作可以标记为已审查，且只标记一次。',
 	'errors.photo_already_inspected': '只检查尚待提取信息或场景的照片。',
+	'errors.photo_inspection_state_invalid':
+		'照片检查更新必须认领待检查照片、记录哈希、补填场景或记录失败。',
+	'errors.photo_inspection_failure_incomplete': '待检查照片的失败时间和失败原因必须同时填写。',
 	'errors.review_automated_only': '审查只记录自动判断。',
 	'errors.assignment_already_judged': '只判断未审查的工作。',
 	'errors.assignment_already_reviewed': '只审查未审查的工作。',

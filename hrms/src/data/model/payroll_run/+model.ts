@@ -12,8 +12,8 @@ import {
 import { amendedRun, RECOVERY } from './service/amended.js';
 import { loadRun } from './service/run_calculation.js';
 import { lawsAt } from '../jurisdiction/service/law.js';
-import { tap } from '../jurisdiction/service/taps.js';
-import { validateRegistered } from '../jurisdiction/service/registrations.js';
+import { tap, validateRegistered } from '../jurisdiction/service/registrations.js';
+import { refusing } from './service/amendments.js';
 
 const FORMAT_DECIMAL = new Intl.NumberFormat('en', {
 	useGrouping: false,
@@ -24,6 +24,9 @@ const FORMAT_MONEY = new Intl.NumberFormat('en', {
 	maximumFractionDigits: 2,
 	useGrouping: false
 });
+/** A run is finalized paid only once approved: a provisional PAID write still holds its people. */
+const isFinalPaid = (entry: { readonly state: string; readonly $approval?: unknown }) =>
+	entry.state === 'PAID' && entry.$approval == null;
 
 export default model('payroll_run', {
 	description: 'One payroll execution over a company and covered period.',
@@ -101,7 +104,7 @@ export default model('payroll_run', {
 					on_approved: yield* runPostings(
 						ctx.query,
 						changes.map(({ after: run }) => ({ id: run.id, pay_date: String(run.pay_date) }))
-					)
+					).pipe(refusing(ctx))
 				};
 			const input = changes.map(({ after }) => after);
 			const entityIds = [...new Set(input.map((row) => row.entity_id))];
@@ -218,7 +221,7 @@ export default model('payroll_run', {
 				const unpaidPrior =
 					prior.find(
 						(entry) =>
-							entry.state !== 'PAID' && !(entry.kind === 'ON_CYCLE' && entry.period === row.period)
+							!isFinalPaid(entry) && !(entry.kind === 'ON_CYCLE' && entry.period === row.period)
 					) ?? runs.find((entry) => entry.row.pay_group_id === group.id)?.row;
 				if (!offCycle && unpaidPrior !== undefined)
 					return yield* ctx.refuse('errors.payroll_run_prior_unpaid', {
@@ -274,6 +277,19 @@ export default model('payroll_run', {
 						field: 'period',
 						values: { later: futureCarry.period, period: row.period }
 					});
+				const orphanCarry = known.pay_amendment.rows.find(
+					(entry) =>
+						carries.has(entry.id) &&
+						!known.payroll_run.rows.some(
+							(priorRun) =>
+								priorRun.kind === 'ON_CYCLE' &&
+								isFinalPaid(priorRun) &&
+								priorRun.pay_group_id === entry.pay_group_id &&
+								priorRun.period === entry.period
+						)
+				);
+				if (offCycle && orphanCarry !== undefined)
+					return yield* ctx.refuse('errors.payroll_run_already_attached', { row: index });
 				for (const id of pays) attached.add(id);
 				for (const id of carries) open.delete(id);
 				const deferredSince = offCycle
@@ -385,7 +401,7 @@ export default model('payroll_run', {
 						'payroll_run',
 						'create',
 						rows.map((row) => jsonObject(row))
-					),
+					).pipe(refusing(ctx)),
 					Effect.exit(admit)
 				],
 				{ concurrency: 'unbounded' }
@@ -520,6 +536,28 @@ export default model('payroll_run', {
 							),
 							fields: ['revision'],
 							limit: 10000
+						},
+						payroll_run: {
+							where: {
+								payslips: {
+									some: {
+										employee_id: {
+											in: [
+												...new Set(
+													worked.flatMap(({ result }) =>
+														result.payslips.map((slip) =>
+															idOf('employee_profile', slip.employee_id)
+														)
+													)
+												)
+											]
+										}
+									}
+								}
+							},
+							fields: ['id', 'kind', 'period', 'state'],
+							payslips: { fields: ['employee_id'] },
+							limit: 10000
 						}
 					}),
 					// the runs' own refusals below still come first
@@ -532,7 +570,7 @@ export default model('payroll_run', {
 								payslips: payslips.map(jsonObject)
 							})),
 							laws
-						)
+						).pipe(refusing(ctx))
 					)
 				],
 				{ concurrency: 'unbounded' }
@@ -545,7 +583,26 @@ export default model('payroll_run', {
 				const own = new Set(wanted);
 				return rows.filter((row) => own.has(row.id)).map(({ id, revision }) => ({ id, revision }));
 			};
-			for (const { id, row, frame, result, leaving, payslips } of made) {
+			for (const [index, { id, row, frame, result, leaving, payslips }] of made.entries()) {
+				// ON_CYCLE blocks on any unpaid/provisional-PAID OFF_CYCLE run for its employees (even across groups/companies);
+				// an OFF_CYCLE amendment carrier blocks on ANY unpaid/provisional-PAID run for its employees across groups/companies.
+				const isCarrier = frame.carries !== undefined && frame.carries.size > 0;
+				const isOnCycle = frame.pays === undefined;
+				if (isOnCycle || isCarrier) {
+					const empIds = new Set(result.payslips.map((slip) => slip.employee_id));
+					const unpaidForEmp = sealed.payroll_run.rows.find(
+						(other) =>
+							!isFinalPaid(other) &&
+							(isCarrier || other.kind === 'OFF_CYCLE') &&
+							other.payslips.some((slip) => empIds.has(slip.employee_id))
+					);
+					if (unpaidForEmp !== undefined)
+						return yield* ctx.refuse('errors.payroll_run_prior_unpaid', {
+							row: index,
+							field: 'period',
+							values: { prior: unpaidForEmp.period, period: row.period }
+						});
+				}
 				if (frame.pays !== undefined) {
 					// the month's totals hold both companies: on-cycle, each stands alone. A payslip that only carries earlier
 					// periods adds nothing to this month: someone who moved company is paid what the old one owes them
@@ -657,22 +714,28 @@ export default model('payroll_run', {
 				const { payroll_run: unpaidRuns } = yield* ctx.query({
 					payroll_run: {
 						where: {
-							pay_group_id: { in: groupIds },
-							state: { ne: 'PAID' }
+							pay_group_id: { in: groupIds }
 						},
-						fields: ['id', 'pay_group_id', 'period', 'kind'],
+						fields: ['id', 'pay_group_id', 'period', 'kind', 'run_number', 'state'],
 						limit: 10000
 					}
 				});
 				for (const { change, index } of paying) {
+					const targetRunNumber = unpaidRuns.rows.find(
+						(entry) => entry.id === change.after.id
+					)?.run_number;
 					const earlierUnpaid = unpaidRuns.rows.find(
 						(entry) =>
 							entry.pay_group_id === change.after.pay_group_id &&
 							!payingIds.has(entry.id) &&
+							!isFinalPaid(entry) &&
 							(entry.period < change.after.period ||
 								(change.after.kind === 'OFF_CYCLE' &&
 									entry.kind === 'ON_CYCLE' &&
-									entry.period === change.after.period))
+									entry.period === change.after.period) ||
+								(targetRunNumber !== undefined &&
+									entry.period === change.after.period &&
+									entry.run_number < targetRunNumber))
 					);
 					if (earlierUnpaid !== undefined)
 						return yield* ctx.refuse('errors.payroll_run_pay_prior_first', {
@@ -687,7 +750,7 @@ export default model('payroll_run', {
 				'payroll_run',
 				'update',
 				changes.map((change) => jsonObject(change.after))
-			);
+			).pipe(refusing(ctx));
 			return changes.map((change) => change.set);
 		},
 		effect: function* (changes, ctx) {
@@ -757,9 +820,23 @@ export default model('payroll_run', {
 			return { on_approved: yield* undoing };
 		},
 		effect: function* (changes, ctx) {
-			yield* syncLatePosted(
-				ctx,
-				changes.map(({ before }) => `payroll_run:${before.id}`)
+			yield* Effect.all(
+				[
+					syncLatePosted(
+						ctx,
+						changes.map(({ before }) => `payroll_run:${before.id}`)
+					),
+					ctx.schedule('payroll_run_cleanup', {
+						runs: changes.map(({ before }) => ({
+							id: before.id,
+							entity_id: before.entity_id,
+							pay_group_id: before.pay_group_id,
+							period: before.period,
+							kind: before.kind
+						}))
+					})
+				],
+				{ concurrency: 'unbounded' }
 			);
 		}
 	}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
@@ -12,7 +13,6 @@
 		Surface,
 		Table,
 		Tabs,
-		enum_text,
 		open_record
 	} from '@norbital-ai/ui';
 	import { AppShell, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
@@ -20,10 +20,6 @@
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
-	const rawT = (key: string): string => {
-		const words: { t(k: string): string } = ctx;
-		return words.t(key);
-	};
 
 	const clockDay = ctx.clock('day');
 	const canCreate = $derived(ctx.catalog?.routes?.create !== undefined);
@@ -57,15 +53,19 @@
 		})
 	);
 
-	function isoDayOf(instant: string | null | undefined): string {
-		if (!instant) return '';
-		return instant.slice(0, 10);
+	function isoDayOf(instant: string): string {
+		const parsed = DateTime.make(instant);
+		if (Option.isNone(parsed)) {
+			console.warn('[routes] Invalid instant for isoDayOf:', instant);
+			return '';
+		}
+		return DateTime.formatIsoDateUtc(parsed.value);
 	}
 
 	function shiftDay(iso: string, delta: number): string {
-		const parsed = DateTime.make(`${iso}T00:00:00Z`);
-		if (Option.isNone(parsed)) return iso;
-		return DateTime.formatIsoDateUtc(DateTime.add(parsed.value, { days: delta }));
+		return DateTime.formatIsoDateUtc(
+			DateTime.add(DateTime.makeUnsafe(`${iso}T00:00:00Z`), { days: delta })
+		);
 	}
 
 	const dayFormatter = $derived(
@@ -98,20 +98,28 @@
 
 	function formatDayHeading(iso: string): string {
 		const parsed = DateTime.make(`${iso}T00:00:00Z`);
-		if (Option.isNone(parsed)) return iso;
+		if (Option.isNone(parsed)) {
+			console.warn('[routes] Invalid ISO date for day heading:', iso);
+			return '—';
+		}
 		return dayFormatter.format(DateTime.toEpochMillis(parsed.value));
 	}
 
 	function formatDayChip(iso: string): string {
 		const parsed = DateTime.make(`${iso}T00:00:00Z`);
-		if (Option.isNone(parsed)) return iso;
+		if (Option.isNone(parsed)) {
+			console.warn('[routes] Invalid ISO date for day chip:', iso);
+			return '—';
+		}
 		return chipDayFormatter.format(DateTime.toEpochMillis(parsed.value));
 	}
 
-	function formatTime(instant: string | null | undefined): string {
-		if (!instant) return '—';
+	function formatTime(instant: string): string {
 		const parsed = DateTime.make(instant);
-		if (Option.isNone(parsed)) return instant.slice(11, 16) || '—';
+		if (Option.isNone(parsed)) {
+			console.warn('[routes] Invalid instant for time formatting:', instant);
+			return '—';
+		}
 		return timeFormatter.format(DateTime.toEpochMillis(parsed.value));
 	}
 
@@ -168,8 +176,14 @@
 
 	let createOpen = $state(false);
 
-	function statusTone(status: string): 'info' | 'success' | 'warning' | 'destructive' | 'outline' {
+	type RouteStatus = Row<'routes'>['status'];
+
+	function statusTone(
+		status: RouteStatus
+	): 'info' | 'success' | 'warning' | 'destructive' | 'outline' {
 		switch (status) {
+			case 'planned':
+				return 'outline';
 			case 'en_route':
 				return 'info';
 			case 'dispatched':
@@ -179,8 +193,6 @@
 				return 'success';
 			case 'cancelled':
 				return 'destructive';
-			default:
-				return 'outline';
 		}
 	}
 </script>
@@ -325,11 +337,7 @@
 												</Badge>
 											{/if}
 											<Badge variant={statusTone(route.status)}>
-												{enum_text(route.status, {
-													t: rawT,
-													model: 'routes',
-													field: 'status'
-												})}
+												{t(`models.routes.fields.status.${route.status}`)}
 											</Badge>
 										</Cluster>
 									</Cluster>

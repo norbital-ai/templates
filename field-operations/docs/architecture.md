@@ -238,7 +238,7 @@ Tagged union discriminated by `kind`:
   memberByContact() -> unique sys_user.id | null                      |
       |                                                               v
       v                                              reviewStamp = (only suspicion_checked_at)
-  dispatchFacts(linked, ctx.now):                    Compute automatic stamps:
+  Compute create stamps (inline):                    Compute automatic stamps:
   - status = set.status ?? 'pending'                 - assignee_user_id != null &&
   - dispatched_at = set.dispatched_at                  before.dispatched_at == null &&
       ?? (assignee_user_id != null ? now : null)       set.dispatched_at === undefined
@@ -475,7 +475,7 @@ Before `review_job_assignment_suspicion` evaluates any assignment, it calls `bac
                                                 v
     +---------------------------------------------------------------------------------------+
     | C. VISUAL SAMPLE SELECTION (selectInferencePhotos)                                    |
-    |    Exclude inspection_failed_at != null and bytes < 0.                                |
+    |    Exclude inspection_failed_at != null and bytes === null.                             |
     |    Budget: MAX_INFERENCE_IMAGES = 3 AND total bytes <= 4 MiB.                         |
     |    Priority order (deduplicated, then re-sorted chronologically):                     |
     |      1. preferred: own photos matched by nominated scene candidates                   |
@@ -508,11 +508,12 @@ Before `review_job_assignment_suspicion` evaluates any assignment, it calls `bac
                                                 |
                                                 v
     +---------------------------------------------------------------------------------------+
-    | E. DETERMINISTIC VERDICT GATE (judge in suspicion-review-verdict.ts)                  |
-    |    - Blank decision.reason -> throw ReviewDecisionInvalid                             |
+    | E. DETERMINISTIC VERDICT GATE (judge in suspicion-review.ts)                            |
+    |    - Any failed pairTurn logs warning & propagates failure (assignment retried later)   |
+    |    - Blank decision.reason -> fail with ReviewDecisionInvalid                           |
     |    - cited = representatives.find(p => assetName(p) === decision.evidence_asset_name) |
     |    - supported = decision.suspicious && cited != null                                 |
-    |    - reused    = attachedPairs where pairTurn succeeded with same_scene === true      |
+    |    - reused    = attachedPairs where pairTurn returned same_scene === true            |
     |    - suspicious = supported || reused.length > 0                                      |
     |      (Unsupported job-site suspicion without valid attached asset name is downgraded  |
     |       to suspicious=false with explicit audit note; pair prose is replaced with       |

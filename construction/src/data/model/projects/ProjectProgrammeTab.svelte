@@ -4,7 +4,17 @@
 	 */
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Alert, Board, CustomView, Icon, Spinner, Table, enum_text } from '@norbital-ai/ui';
+	import {
+		Alert,
+		Board,
+		CustomView,
+		Icon,
+		Spinner,
+		Table,
+		enum_text,
+		type InsertOf,
+		type RowOf
+	} from '@norbital-ai/ui';
 	import { Bound, Inline, Scroll } from '@norbital-ai/ui/layout';
 	import ProjectTimeline from '../../../lib/ProjectTimeline.svelte';
 	import { toNumber } from '../../../services/commercial/decimal.js';
@@ -21,7 +31,7 @@
 		record: Row<'projects'>;
 		today: string;
 		onInspectBim: (expressIds: readonly number[], label: string) => void;
-		onCreateTask: (values: Record<string, unknown>) => void;
+		onCreateTask: (values: Partial<InsertOf<'tasks'>>) => void;
 	} = $props();
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
@@ -76,60 +86,27 @@
 	/>
 {/snippet}
 
-{#snippet taskBoardCard({
-	row
-}: {
-	row: {
-		readonly title?: unknown;
-		readonly task_code?: unknown;
-		readonly trade_specialty?: unknown;
-		readonly subcontractor_id?: unknown;
-		readonly priority?: unknown;
-		readonly progress_pct?: unknown;
-		readonly is_milestone?: unknown;
-		readonly last_updated_on?: unknown;
-	};
-})}
-	{@const title = typeof row.title === 'string' ? row.title : ''}
-	{@const code = typeof row.task_code === 'string' ? row.task_code : ''}
-	{@const trade = typeof row.trade_specialty === 'string' ? row.trade_specialty : ''}
-	{@const subconObj =
-		row.subcontractor_id && typeof row.subcontractor_id === 'object' ? row.subcontractor_id : null}
-	{@const subcon =
-		subconObj &&
-		'company_name' in subconObj &&
-		typeof subconObj.company_name === 'string' &&
-		subconObj.company_name.trim()
-			? subconObj.company_name.trim()
-			: subconObj && 'full_name' in subconObj && typeof subconObj.full_name === 'string'
-				? subconObj.full_name.trim()
-				: ''}
-	{@const priority = typeof row.priority === 'string' ? row.priority : ''}
-	{@const isMilestone = row.is_milestone === true}
-	{@const pct = Math.round(
-		toNumber(
-			typeof row.progress_pct === 'string' || typeof row.progress_pct === 'number'
-				? row.progress_pct
-				: 0
-		)
-	)}
-	{@const updatedOn = typeof row.last_updated_on === 'string' ? row.last_updated_on : ''}
+{#snippet taskBoardCard({ row }: { row: RowOf<'tasks'> })}
+	{@const pct = Math.round(toNumber(row.progress_pct))}
 	<div class="flex flex-col gap-1 pr-4">
 		<div class="flex items-center gap-1">
-			{#if isMilestone}
+			{#if row.is_milestone}
 				<Icon name="lucide:diamond" class="size-2.5 shrink-0 text-tone-warning-text" />
-			{:else if priority === 'critical' || priority === 'high'}
+			{:else if row.priority === 'critical' || row.priority === 'high'}
 				<span
-					class="size-1.5 shrink-0 rounded-full {priority === 'critical'
+					class="size-1.5 shrink-0 rounded-full {row.priority === 'critical'
 						? 'bg-destructive'
 						: 'bg-warning'}"
-					title={enum_text(priority, { t: rawT, model: 'tasks', field: 'priority' })}
+					title={enum_text(row.priority, { t: rawT, model: 'tasks', field: 'priority' })}
 				></span>
 			{/if}
-			<p class="min-w-0 flex-1 truncate text-xs font-medium leading-tight text-foreground" {title}>
-				{title}
+			<p
+				class="min-w-0 flex-1 truncate text-xs font-medium leading-tight text-foreground"
+				title={row.title}
+			>
+				{row.title}
 			</p>
-			{#if !isMilestone}
+			{#if !row.is_milestone}
 				<span class="shrink-0 text-tiny font-medium tabular-nums text-muted-foreground">
 					{pct}%
 				</span>
@@ -137,18 +114,18 @@
 		</div>
 		<div class="flex items-center justify-between gap-1.5 text-tiny text-muted-foreground">
 			<span class="min-w-0 truncate">
-				{#if code}<span class="font-mono">{code}</span>{/if}
-				{#if code && (subcon || trade)}
+				{#if row.task_code}<span class="font-mono">{row.task_code}</span>{/if}
+				{#if row.task_code && row.trade_specialty}
 					·
 				{/if}
-				{#if subcon}{subcon}{:else if trade}{enum_text(trade, {
+				{#if row.trade_specialty}{enum_text(row.trade_specialty, {
 						t: rawT,
 						model: 'tasks',
 						field: 'trade_specialty'
 					})}{/if}
 			</span>
-			{#if updatedOn}
-				<span class="shrink-0 font-mono tabular-nums">{updatedOn.slice(5)}</span>
+			{#if row.last_updated_on}
+				<span class="shrink-0 font-mono tabular-nums">{row.last_updated_on.slice(5)}</span>
 			{/if}
 		</div>
 	</div>

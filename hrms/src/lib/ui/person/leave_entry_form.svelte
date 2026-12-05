@@ -3,32 +3,35 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import { Field, Form, RecordShell } from '@norbital-ai/ui';
 	import LeaveEntryDays from './leave_entry_days.svelte';
+	type LeaveEntryFormProps = {
+		ctx: PageContext;
+		entityId?: Id<'entity'> | null;
+		employmentId?: Id<'employment'> | null;
+		catalogCode?: string | null;
+		person?: boolean;
+		onDone?: () => void;
+	} & (
+		| { mode?: 'create'; entry?: never; locked?: never }
+		| { mode: 'edit'; entry: Id<'leave_catalog_entry'>; locked?: boolean }
+	);
 	let {
 		ctx,
 		entityId = null,
 		employmentId = null,
-		entry = null,
+		entry,
 		catalogCode = null,
 		person = false,
 		locked = false,
 		onDone
-	}: {
-		ctx: PageContext;
-		entityId?: Id<'entity'> | null;
-		employmentId?: Id<'employment'> | null;
-		entry?: Id<'leave_catalog_entry'> | null;
-		catalogCode?: string | null;
-		person?: boolean;
-		locked?: boolean;
-		onDone?: () => void;
-	} = $props();
+	}: LeaveEntryFormProps = $props();
+	const entryId = $derived(entry ?? null);
 </script>
 
 <RecordShell
 	{ctx}
 	of="leave_catalog_entry"
-	mode={entry === null ? 'create' : 'view'}
-	{...entry === null ? {} : { id: entry }}
+	mode={entryId === null ? 'create' : 'view'}
+	{...entryId === null ? {} : { id: entryId }}
 	on_done={(outcome) => {
 		if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') onDone?.();
 	}}
@@ -36,8 +39,8 @@
 	<Form
 		{ctx}
 		of="leave_catalog_entry"
-		mode={entry === null ? 'create' : 'update'}
-		{...entry === null
+		mode={entryId === null ? 'create' : 'update'}
+		{...entryId === null
 			? {
 					values: {
 						...(entityId === null ? {} : { entity_id: entityId }),
@@ -45,17 +48,17 @@
 						...(catalogCode === null ? {} : { catalog_code: catalogCode })
 					}
 				}
-			: { id: entry }}
+			: { id: entryId }}
 		readonly={locked}
 	>
 		{#snippet children(form)}
 			{@const entity = form.id<'entity'>('entity_id')}
-			{#if entityId === null}<Field {ctx} name="entity_id" />{/if}
+			{#if entryId === null && entityId === null}<Field {ctx} name="entity_id" />{/if}
 			{#if entity !== null}<LeaveEntryDays
 					{ctx}
 					entityId={entity}
 					{employmentId}
-					{entry}
+					entry={entryId}
 					{catalogCode}
 					{person}
 					{locked}

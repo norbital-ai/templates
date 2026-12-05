@@ -27,18 +27,6 @@ export type FindingResolution = {
 	readonly ifcClasses: readonly string[];
 };
 
-export type AssetCleanupFlag = {
-	readonly kind: 'class_cleanup' | 'system_tag' | 'dedup';
-	readonly label: string;
-	readonly detail: string;
-};
-
-export type AssetRevisionAlert = {
-	readonly rule_code: string;
-	readonly rule_name: string;
-	readonly expected: string;
-};
-
 const CLEANUP_METRICS = new Set<SopMetric>([
 	'proxy_ratio_pct',
 	'duplicate_count',
@@ -74,61 +62,4 @@ export function classifyFindingResolution(
 	}
 
 	return { kind: 'bim_revision', requiresBimRevision: true, metric, ifcClasses };
-}
-
-/** Summarizes cleanup tags on an asset plus any read-only lints that require an upstream BIM revision. */
-export function assetDiagnosticsFor(input: {
-	readonly ifc_class: string;
-	readonly cleanup_note: string | null;
-	readonly expressIds: readonly number[];
-	readonly findings: readonly StoredComplianceFinding[];
-	readonly ruleByCode: ReadonlyMap<
-		string,
-		Pick<SopRule, 'metric' | 'threshold_num' | 'ifc_classes'>
-	>;
-}): {
-	readonly cleanupFlags: readonly AssetCleanupFlag[];
-	readonly revisionAlerts: readonly AssetRevisionAlert[];
-} {
-	const cleanupFlags: AssetCleanupFlag[] = [];
-	const revisionAlerts: AssetRevisionAlert[] = [];
-	const idSet = new Set(input.expressIds);
-	const upperClass = input.ifc_class.trim().toUpperCase();
-
-	for (const f of input.findings) {
-		if (f.status === 'pass') continue;
-		const rule = input.ruleByCode.get(f.rule_code) ?? null;
-		const res = classifyFindingResolution(f, rule);
-		if (!res.requiresBimRevision) continue;
-		const idHit = (f.sample_express_ids ?? []).some((id) => idSet.has(id));
-		const classHit =
-			idSet.size === 0 &&
-			res.ifcClasses.length > 0 &&
-			res.ifcClasses.some((c) => c === upperClass || upperClass.startsWith(c));
-		if (idHit || classHit) {
-			revisionAlerts.push({
-				rule_code: f.rule_code,
-				rule_name: f.rule_name,
-				expected: f.expected
-			});
-		}
-	}
-
-	const note = input.cleanup_note?.trim() ?? '';
-	if (note) {
-		for (const part of note
-			.split(/[;,]/)
-			.map((s) => s.trim())
-			.filter(Boolean)) {
-			if (/duplicate|split/i.test(part)) {
-				cleanupFlags.push({ kind: 'dedup', label: 'Hygiene', detail: part });
-			} else if (/upgraded|promoted|reclassified/i.test(part)) {
-				cleanupFlags.push({ kind: 'class_cleanup', label: 'Class cleanup', detail: part });
-			} else {
-				cleanupFlags.push({ kind: 'system_tag', label: 'Metadata', detail: part });
-			}
-		}
-	}
-
-	return { cleanupFlags, revisionAlerts };
 }

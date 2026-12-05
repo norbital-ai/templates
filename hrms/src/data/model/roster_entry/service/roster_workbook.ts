@@ -21,11 +21,11 @@ import {
 	type WorkbookSheetGrids
 } from '../../../../lib/workbook_rows.js';
 
-export type RosterInterval = {
+type RosterInterval = {
 	readonly start: Instant;
 	readonly end: Instant;
 };
-export type RosterStoredInterval = RosterInterval & {
+type RosterStoredInterval = RosterInterval & {
 	readonly break_minutes?: number | null;
 	readonly breaks?: readonly RosterInterval[] | null;
 };
@@ -44,9 +44,11 @@ export type RosterShift = {
 	readonly from: string | null;
 	readonly to: string | null;
 	/** A timed shift's clock hours, which place a night shift's overtime on the right morning. */
-	readonly start_time?: string | null;
-	readonly end_time?: string | null;
-	readonly ends_next_day?: boolean;
+	readonly timed?: {
+		readonly start_time: string;
+		readonly end_time: string;
+		readonly ends_next_day: boolean;
+	} | null;
 };
 export type RosterStored = {
 	readonly employment_id: Id<'employment'>;
@@ -66,7 +68,7 @@ export type RosterKnown = {
 };
 
 /** What a person-day's rows change: the plan's fields, the clocks, or both. */
-export type RosterFields = {
+type RosterFields = {
 	readonly shift_definition_id?: Id<'shift_definition'>;
 	readonly planned_overtime_intervals?: readonly RosterInterval[] | null;
 	readonly overtime_as_time_off?: boolean;
@@ -74,7 +76,7 @@ export type RosterFields = {
 	readonly consent?: Consent | null;
 };
 /** One person-day the import writes: its key and what it changes; a stored day takes only those fields. */
-export type RosterImportRow = RosterFields & {
+type RosterImportRow = RosterFields & {
 	readonly employment_id: Id<'employment'>;
 	readonly work_date: PlainDate;
 };
@@ -245,7 +247,7 @@ export const rosterMonth = (grids: WorkbookSheetGrids): string => rowsOf(grids).
 type Clock = {
 	readonly instant: Instant;
 	readonly explicitDate: boolean;
-	readonly time: string | null;
+	readonly time: string;
 };
 
 const clockAt = (
@@ -362,13 +364,10 @@ const intervalOf = (
 			});
 			return undefined;
 		}
-		const next =
-			end.time == null
-				? null
-				: DateTime.makeZoned(
-						`${DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days: 1 }))}T${end.time}`,
-						{ timeZone: zone, adjustForTimeZone: true }
-					).pipe(Option.map(DateTime.formatIso), Option.getOrNull);
+		const next = DateTime.makeZoned(
+			`${DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days: 1 }))}T${end.time}`,
+			{ timeZone: zone, adjustForTimeZone: true }
+		).pipe(Option.map(DateTime.formatIso), Option.getOrNull);
 		if (next == null || Date.parse(next) <= Date.parse(start.instant)) {
 			problems.push({ issue: `${capital(endName)} is not after ${startName}`, where });
 			return undefined;
@@ -384,16 +383,9 @@ const minutesOf = (time: string): number =>
 /** The day planned overtime's bare times fall on: past midnight, nearer a night shift's end than its next start. */
 const overtimeDay = (row: RawRow, shift: RosterShift | null, zone: string): string => {
 	const start = clockAt(row.first, row.day, zone, '', '', []);
-	if (
-		start == null ||
-		start.explicitDate ||
-		start.time == null ||
-		shift?.ends_next_day !== true ||
-		shift.start_time == null ||
-		shift.end_time == null
-	)
-		return row.day;
-	return minutesOf(start.time) * 2 < minutesOf(shift.start_time) + minutesOf(shift.end_time)
+	if (start == null || start.explicitDate || shift?.timed?.ends_next_day !== true) return row.day;
+	return minutesOf(start.time) * 2 <
+		minutesOf(shift.timed.start_time) + minutesOf(shift.timed.end_time)
 		? DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(row.day), { days: 1 }))
 		: row.day;
 };

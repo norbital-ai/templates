@@ -6,10 +6,10 @@ const tonnes = new Set(['t', 'mt', 'tonne', 'tonnes', '吨', '公吨']);
 const digits = '零壹贰叁肆伍陆柒捌玖';
 const places = ['', '拾', '佰', '仟'];
 
-/** Financial uppercase CNY, from the retained value in fen. */
-export function cnyInWords(total: string) {
-	const [, integer, cents = ''] = /^(\d{1,12})(?:\.(\d{1,2}))?$/.exec(total) ?? [];
-	if (integer === undefined) return '';
+/** Financial uppercase CNY, from the retained value in fen. Returns `null` when malformed or >= 1e12. */
+export function cnyInWords(total: string): string | null {
+	const [, sign, integer, cents = ''] = /^(-?)(\d{1,12})(?:\.(\d{1,2}))?$/.exec(total) ?? [];
+	if (integer === undefined) return null;
 	const whole = integer.padStart(12, '0');
 	const fraction = cents.padEnd(2, '0');
 	let result = '';
@@ -31,7 +31,7 @@ export function cnyInWords(total: string) {
 	const yuan = result ? result + '元' : '';
 	const jiaoText = jiao ? digits[jiao] + '角' : '';
 	const fenText = fen ? (yuan && !jiao ? '零' : '') + digits[fen] + '分' : '整';
-	return yuan + jiaoText + fenText;
+	return (sign === '-' ? '负' : '') + yuan + jiaoText + fenText;
 }
 
 /** A decimal string with its integer part grouped and its fraction kept as written. */
@@ -149,7 +149,7 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 						)
 					)
 				: '',
-			total_cny_words: seal.currency === 'CNY' ? cnyInWords(seal.total) : '',
+			total_cny_words: seal.currency === 'CNY' ? (cnyInWords(seal.total) ?? '') : '',
 			total_grouped: money.format(numeric(seal.total)),
 			net_grouped: money.format(numeric(seal.net)),
 			tax_grouped: money.format(numeric(seal.tax))

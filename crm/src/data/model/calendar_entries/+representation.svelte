@@ -73,7 +73,7 @@
 						}
 					}
 				: {}),
-			onpick: () => open_record('activities', row.id)
+			interaction: { kind: 'pick', onpick: () => open_record('activities', row.id) }
 		}))
 	);
 </script>

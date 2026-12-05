@@ -40,9 +40,8 @@
 	const caseName = listedKindNames(ctx, 'case_kinds', () =>
 		read.stints.flatMap((stint) => read.company(stint.entity_id)?.settings_code ?? [])
 	);
-	let enrolling = $state(false),
-		adjusting = $state(false),
-		saving = $state(false);
+	let modal = $state<'enroll' | 'adjust' | null>(null);
+	let saving = $state(false);
 	function status(value: 'APPROVED' | 'NONE' | 'SUSPENDED') {
 		if (record === null || saving) return;
 		const target = { id: record.id, revision: record.revision };
@@ -205,7 +204,7 @@
 {#snippet ledgerTab()}{#if held}<BalanceLedger
 			{ctx}
 			balanceId={held.id}
-			onadjust={() => (adjusting = true)}
+			onadjust={() => (modal = 'adjust')}
 		/>{/if}{/snippet}
 {#snippet finances()}{#if record}{#if held === undefined}<EmptyState
 				title={t('v2.balances')}
@@ -238,7 +237,7 @@
 				<Button
 					variant="secondary"
 					disabled={saving || faceStatus === 'PENDING' || faceStatus === 'SUSPENDED'}
-					onclick={() => (enrolling = true)}
+					onclick={() => (modal = 'enroll')}
 				>
 					{faceStatus === 'NONE' ? ctx.t('face.enroll') : ctx.t('v2.update_face')}
 				</Button>
@@ -298,21 +297,16 @@
 			]}
 		/>{/if}
 </RecordShell>
-{#if adjusting && record && held}<BalanceAdjustment
+{#if modal === 'adjust' && record && held}<BalanceAdjustment
 		{ctx}
 		employeeId={record.id}
 		balanceId={held.id}
-		onclose={() => (adjusting = false)}
+		onclose={() => (modal = null)}
 	/>{/if}
-{#if enrolling && record}<Sheet
+{#if modal === 'enroll' && record}<Sheet
 		open
-		on_open_change={(open) => !open && (enrolling = false)}
+		on_open_change={(open) => !open && (modal = null)}
 		title={ctx.t('face.enroll')}
 	>
-		<FaceEnrollFlow
-			{ctx}
-			{record}
-			onsaved={() => (enrolling = false)}
-			onclose={() => (enrolling = false)}
-		/>
+		<FaceEnrollFlow {ctx} {record} onsaved={() => (modal = null)} onclose={() => (modal = null)} />
 	</Sheet>{/if}

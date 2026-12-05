@@ -46,7 +46,9 @@ it('converts kg quantities and prices losslessly between storage and tonne displ
 	expect(priceToStorage('12.50', 'pcs')).toBe('12.5');
 
 	expect(qtyToDisplay(null, 'KG')).toBeNull();
+	expect(qtyToDisplay('not-a-number', 'KG')).toBeNull();
 	expect(qtyToStorage('', 'KG')).toBeNull();
 	expect(priceToDisplay(null, 'KG')).toBeNull();
+	expect(priceToDisplay('not-a-number', 'KG')).toBeNull();
 	expect(priceToStorage('', 'KG')).toBeNull();
 });

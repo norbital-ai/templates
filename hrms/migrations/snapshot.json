@@ -2585,8 +2585,14 @@
 					"to": "sys_integration"
 				},
 				"kind": {
-					"kind": "text",
-					"optional": true
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"dm",
+						"group",
+						"email",
+						"task"
+					]
 				},
 				"lease_until": {
 					"kind": "instant",
@@ -2638,7 +2644,12 @@
 				},
 				"status": {
 					"default": "idle",
-					"kind": "text"
+					"kind": "enum",
+					"values": [
+						"idle",
+						"running",
+						"stopped"
+					]
 				},
 				"thread": {
 					"kind": "text",
@@ -2659,6 +2670,22 @@
 			"record_label": "record.title"
 		},
 		"sys_envoy": {
+			"check": {
+				"triage_coherence": {
+					"or": [
+						{
+							"triage": {
+								"eq": true
+							}
+						},
+						{
+							"triage_scope": {
+								"eq": "all"
+							}
+						}
+					]
+				}
+			},
 			"fields": {
 				"active": {
 					"default": true,
@@ -2968,6 +2995,20 @@
 							}
 						}
 					]
+				},
+				"exclusive_outcome": {
+					"or": [
+						{
+							"accepted_at": {
+								"is_null": true
+							}
+						},
+						{
+							"revoked_at": {
+								"is_null": true
+							}
+						}
+					]
 				}
 			},
 			"fields": {
@@ -3032,6 +3073,50 @@
 			"record_label": "record.email"
 		},
 		"sys_message": {
+			"check": {
+				"delivery_status_outbound": {
+					"or": [
+						{
+							"status": {
+								"is_null": true
+							}
+						},
+						{
+							"direction": {
+								"eq": "outbound"
+							}
+						}
+					]
+				},
+				"directed_integration": {
+					"or": [
+						{
+							"direction": {
+								"is_null": true
+							}
+						},
+						{
+							"integration": {
+								"is_null": false
+							}
+						}
+					]
+				},
+				"origin_directed": {
+					"or": [
+						{
+							"origin": {
+								"is_null": true
+							}
+						},
+						{
+							"direction": {
+								"is_null": false
+							}
+						}
+					]
+				}
+			},
 			"fields": {
 				"about": {
 					"kind": "json",
@@ -3088,8 +3173,12 @@
 					"kind": "json"
 				},
 				"direction": {
-					"kind": "text",
-					"optional": true
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"inbound",
+						"outbound"
+					]
 				},
 				"edited_at": {
 					"kind": "instant",
@@ -3126,16 +3215,25 @@
 					"optional": true
 				},
 				"mode": {
-					"kind": "text",
-					"optional": true
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"agent",
+						"plan",
+						"compact"
+					]
 				},
 				"next_attempt_at": {
 					"kind": "instant",
 					"optional": true
 				},
 				"origin": {
-					"kind": "text",
-					"optional": true
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"live",
+						"sync"
+					]
 				},
 				"presume_at": {
 					"kind": "instant",
@@ -3162,8 +3260,14 @@
 					"optional": true
 				},
 				"role": {
-					"kind": "text",
-					"optional": true
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"user",
+						"assistant",
+						"system",
+						"tool"
+					]
 				},
 				"sender": {
 					"kind": "text",
@@ -3185,12 +3289,39 @@
 					"optional": true
 				},
 				"state": {
-					"kind": "text",
-					"optional": true
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"pending",
+						"queued",
+						"scheduled",
+						"consumed",
+						"cancelled",
+						"confirm",
+						"approved",
+						"streaming",
+						"running",
+						"job"
+					]
 				},
 				"status": {
-					"kind": "text",
-					"optional": true
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"queued",
+						"sending",
+						"sent",
+						"uncertain",
+						"deferred",
+						"delivered",
+						"read",
+						"opened",
+						"replied",
+						"bounced",
+						"failed",
+						"complained",
+						"skipped"
+					]
 				},
 				"supersedes": {
 					"kind": "text",
@@ -3518,7 +3649,22 @@
 					"kind": "text"
 				},
 				"cause": {
-					"kind": "text"
+					"kind": "enum",
+					"values": [
+						"cron",
+						"effect",
+						"event",
+						"schedule",
+						"wake",
+						"start",
+						"retry",
+						"handoff",
+						"continue",
+						"provider",
+						"platform",
+						"manual",
+						"direct"
+					]
 				},
 				"depth": {
 					"kind": "int"
@@ -3571,7 +3717,16 @@
 				},
 				"state": {
 					"default": "queued",
-					"kind": "text"
+					"kind": "enum",
+					"values": [
+						"queued",
+						"running",
+						"waiting",
+						"succeeded",
+						"failed",
+						"stopped",
+						"skipped"
+					]
 				},
 				"trigger": {
 					"kind": "json",

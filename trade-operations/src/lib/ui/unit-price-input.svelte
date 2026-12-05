@@ -3,32 +3,32 @@
 	import { format, MoneyInput, watch_pre, type Value } from '@norbital-ai/ui';
 	import { displayUnit, isKgUnit, priceToDisplay, priceToStorage } from '../unit-display.js';
 
-	let {
-		ctx,
-		value,
-		unit,
-		currency,
-		on_change,
-		id,
-		readonly = false,
-		disabled = false,
-		invalid = false,
-		dense = false
-	}: {
+	type CommonProps = {
 		ctx: PageContext;
 		value: Value;
 		unit: string | null | undefined;
 		currency?: string;
-		on_change?: (next: Value) => void;
 		id?: string;
-		readonly?: boolean;
-		disabled?: boolean;
-		invalid?: boolean;
 		dense?: boolean;
-	} = $props();
+	};
+	type Props =
+		| (CommonProps & {
+				readonly: true;
+				on_change?: never;
+				disabled?: never;
+				invalid?: never;
+		  })
+		| (CommonProps & {
+				readonly?: false;
+				on_change: (next: Value) => void;
+				disabled?: boolean;
+				invalid?: boolean;
+		  });
 
-	const kg = $derived(isKgUnit(unit));
-	const shownUnit = $derived(displayUnit(unit, ctx.locale));
+	let props: Props = $props();
+
+	const kg = $derived(isKgUnit(props.unit));
+	const shownUnit = $derived(displayUnit(props.unit, props.ctx.locale));
 	const asText = (v: Value) => (v === null || v === undefined ? null : String(v));
 
 	let displayValue = $state<Value>(null);
@@ -36,7 +36,7 @@
 	let lastUnit: string | null | undefined;
 
 	watch_pre(
-		() => [asText(value), unit] as const,
+		() => [asText(props.value), props.unit] as const,
 		([stored, currentUnit]) => {
 			if (stored !== lastStorage || currentUnit !== lastUnit) {
 				displayValue = priceToDisplay(stored, currentUnit);
@@ -47,41 +47,42 @@
 	);
 
 	function handleChange(next: Value) {
+		if (props.readonly === true) return;
 		displayValue = next;
-		const stored = next === null ? null : priceToStorage(String(next), unit);
+		const stored = next === null ? null : priceToStorage(String(next), props.unit);
 		lastStorage = stored;
-		lastUnit = unit;
-		on_change?.(stored);
+		lastUnit = props.unit;
+		props.on_change(stored);
 	}
 
 	const formattedReadonly = $derived.by(() => {
-		const shown = priceToDisplay(asText(value), unit);
+		const shown = priceToDisplay(asText(props.value), props.unit);
 		if (shown === null) return '—';
 		const money = format({ kind: 'money' }, shown, {
-			locale: ctx.locale,
-			...(currency === undefined ? {} : { currency })
+			locale: props.ctx.locale,
+			...(props.currency === undefined ? {} : { currency: props.currency })
 		});
-		return !dense && shownUnit ? `${money} / ${shownUnit}` : money;
+		return !props.dense && shownUnit ? `${money} / ${shownUnit}` : money;
 	});
 </script>
 
-{#if readonly}
-	<span {id} class="tabular-nums">{formattedReadonly}</span>
+{#if props.readonly === true}
+	<span id={props.id} class="tabular-nums">{formattedReadonly}</span>
 {:else}
 	<div class="flex items-center gap-1.5">
 		<div class="min-w-0 flex-1">
 			<MoneyInput
-				{ctx}
-				{...id ? { id } : {}}
+				ctx={props.ctx}
+				{...props.id ? { id: props.id } : {}}
 				value={displayValue}
 				on_change={handleChange}
-				{...currency ? { currency } : {}}
+				{...props.currency ? { currency: props.currency } : {}}
 				scale={kg ? 1 : 4}
-				{disabled}
-				{invalid}
+				disabled={props.disabled ?? false}
+				invalid={props.invalid ?? false}
 			/>
 		</div>
-		{#if !dense && shownUnit}
+		{#if !props.dense && shownUnit}
 			<span class="shrink-0 text-xs font-medium text-muted-foreground">/ {shownUnit}</span>
 		{/if}
 	</div>

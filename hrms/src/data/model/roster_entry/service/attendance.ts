@@ -68,7 +68,7 @@ interface Span {
 }
 
 /** Where two sets of spans overlap. */
-export const overlapSpans = (a: readonly Span[], b: readonly Span[]): readonly Span[] =>
+const overlapSpans = (a: readonly Span[], b: readonly Span[]): readonly Span[] =>
 	a.flatMap((left) =>
 		b.flatMap((right) => {
 			const start = Math.max(left.start, right.start);
@@ -77,7 +77,7 @@ export const overlapSpans = (a: readonly Span[], b: readonly Span[]): readonly S
 		})
 	);
 
-export const spanMinutes = (spans: readonly Span[]): number =>
+const spanMinutes = (spans: readonly Span[]): number =>
 	spans.reduce(
 		(total, span) => total + Duration.toMinutes(Duration.millis(span.end - span.start)),
 		0
@@ -125,7 +125,7 @@ export const expectedShiftSpans = (
 };
 
 /** Index published holidays by `date` once per run so day lookups stay O(1). */
-export function indexHolidays(
+function indexHolidays(
 	holidays: readonly JsonObject[]
 ): ReadonlyMap<string, readonly JsonObject[]> {
 	const byDate = new Map<string, JsonObject[]>();
@@ -145,7 +145,6 @@ export function holidaysForDay(
 		readonly holidays: readonly JsonObject[];
 		readonly holidays_by_date?: ReadonlyMap<string, readonly JsonObject[]>;
 		readonly roster_day_types?: Readonly<Record<string, string>>;
-		readonly roster_days: readonly JsonObject[];
 		/** Whose day it is: a holiday naming a person is theirs alone. */
 		readonly employee?: string | undefined;
 	}
@@ -172,14 +171,17 @@ const WEEKDAYS = [
 	'SATURDAY'
 ] as const;
 /** What says how a stint's days are planned: the pay group's schedule as its employer, and the company's shifts and patterns by id. */
-export type Plan = {
+type Plan = {
 	readonly employer: JsonObject;
-	readonly shifts: ReadonlyMap<unknown, JsonObject>;
-	readonly patterns: ReadonlyMap<unknown, JsonObject>;
+	readonly shifts: ReadonlyMap<string, JsonObject>;
+	readonly patterns: ReadonlyMap<string, JsonObject>;
 };
 /** A contract's planned day with no roster entry: its pattern's day, else its ordinary week (undefined: no shift). */
 export const plannedWork = (terms: JsonObject, date: string, plan: Plan): boolean | undefined => {
-	const pattern = plan.patterns.get(terms.shift_pattern_id);
+	const pattern =
+		typeof terms.shift_pattern_id === 'string'
+			? plan.patterns.get(terms.shift_pattern_id)
+			: undefined;
 	if (pattern === undefined) return isWorkingDay(date, offDaysFor(terms, plan.employer));
 	const cycle = objectValue(pattern.pattern);
 	const weekly = isJsonObject(cycle.days) ? cycle.days : null;
@@ -218,7 +220,8 @@ export type LeaveDays = Omit<Plan, 'employer'> & {
  */
 export const leaveOffDay = (date: string, own: LeaveDays): 'REST' | 'HOLIDAY' | undefined => {
 	const works = (day: string) => {
-		const shift = own.shifts.get(own.roster.get(day)?.shift_definition_id);
+		const shiftId = own.roster.get(day)?.shift_definition_id;
+		const shift = typeof shiftId === 'string' ? own.shifts.get(shiftId) : undefined;
 		return shift === undefined
 			? plannedWork(own.terms(day), day, { ...own, employer: own.employer(day) })
 			: objectValue(shift.variant).day_type === 'WORK';
@@ -234,7 +237,6 @@ export const leaveOffDay = (date: string, own: LeaveDays): 'REST' | 'HOLIDAY' | 
 		holidaysForDay(date, {
 			holidays: own.holidays,
 			roster_day_types: replaced,
-			roster_days: [],
 			employee: own.employee
 		}).length > 0
 	)
@@ -247,7 +249,7 @@ export const closedSpans = (value: unknown) =>
 		Array.isArray(value) ? value.filter((row) => isJsonObject(row) && row.end != null) : []
 	);
 
-export const scheduledHours = ({ spans, untimed }: ReturnType<typeof scheduled>): number =>
+const scheduledHours = ({ spans, untimed }: ReturnType<typeof scheduled>): number =>
 	spans.reduce(
 		(total, span) => total + Duration.toHours(Duration.millis(span.end - span.start)),
 		untimed
@@ -267,15 +269,18 @@ export function buildWorkDays(input: {
 	readonly termsOf: ReadonlyMap<string, JsonObject>;
 	readonly holidays: readonly JsonObject[];
 	readonly leaves: readonly JsonObject[];
-	readonly shifts: ReadonlyMap<unknown, JsonObject>;
-	readonly patterns: ReadonlyMap<unknown, JsonObject>;
+	readonly shifts: ReadonlyMap<string, JsonObject>;
+	readonly patterns: ReadonlyMap<string, JsonObject>;
 	readonly employer: JsonObject;
 	readonly zone: string;
 }) {
 	const plan: Plan = { employer: input.employer, shifts: input.shifts, patterns: input.patterns };
 	const planned = (terms: JsonObject, date: string) => plannedWork(terms, date, plan);
 	const planOf = (row: JsonObject) => {
-		const shift = input.shifts.get(row.shift_definition_id);
+		const shift =
+			typeof row.shift_definition_id === 'string'
+				? input.shifts.get(row.shift_definition_id)
+				: undefined;
 		return scheduled(row, { zone: input.zone, ...(shift === undefined ? {} : { shift }) });
 	};
 	const rosterDayTypes = new Map<string, Record<string, string>>();
@@ -330,7 +335,6 @@ export function buildWorkDays(input: {
 			holidays: input.holidays,
 			holidays_by_date: holidaysByDate,
 			roster_day_types: rosterDayTypes.get(owner) ?? {},
-			roster_days: [],
 			employee: employeeId
 		});
 		// a makeup workday never masks the holiday it makes up for: every other kind earns its premium

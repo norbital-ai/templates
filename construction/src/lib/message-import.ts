@@ -2,13 +2,21 @@ import { DateTime, Effect, Option, Schema } from 'effect';
 import type { AutomationCtx, Id, LayerWhere } from '@norbital-ai/fuselage';
 import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 
-const instantEpoch = (raw: string): number =>
+class InvalidMessageInstant extends Schema.TaggedError<InvalidMessageInstant>()(
+	'InvalidMessageInstant',
+	{ raw: Schema.String }
+) {}
+
+const parseInstant = (raw: string): Effect.Effect<DateTime.Utc, InvalidMessageInstant> =>
 	Option.match(DateTime.make(raw), {
-		onNone: () => 0,
-		onSome: (dt) => DateTime.toEpochMillis(dt)
+		onNone: () => Effect.fail(new InvalidMessageInstant({ raw })),
+		onSome: Effect.succeed
 	});
 
-const Zoned = Schema.String.check(Schema.isPattern(/(?:Z|[+-]\d{2}:?\d{2})$/i));
+const Zoned = Schema.String.check(
+	Schema.isPattern(/(?:Z|[+-]\d{2}:?\d{2})$/i),
+	Schema.makeFilter((raw) => Option.isSome(DateTime.make(raw)) || 'Invalid zoned timestamp')
+);
 const ImportStart = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal('all') }),
 	Schema.Struct({ kind: Schema.Literal('since'), at: Zoned }),
@@ -31,14 +39,21 @@ export const messageImportAllows = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'refuse'>
 ) {
 	const start = yield* messageImportStart(account.import_start, ctx);
-	if (start?.kind === 'native')
-		return instantEpoch(source.created_at) >= instantEpoch(start.selectedAt);
+	if (start?.kind === 'native') {
+		const [created, selected] = yield* Effect.all([
+			parseInstant(source.created_at),
+			parseInstant(start.selectedAt)
+		]);
+		return DateTime.toEpochMillis(created) >= DateTime.toEpochMillis(selected);
+	}
 	if (start?.kind !== 'since') return true;
 	const at = source.source_at;
-	return at != null && instantEpoch(at) >= instantEpoch(start.at);
+	if (at == null) return false;
+	const [occurred, since] = yield* Effect.all([parseInstant(at), parseInstant(start.at)]);
+	return DateTime.toEpochMillis(occurred) >= DateTime.toEpochMillis(since);
 });
 
-export type MessageImportWhere = LayerWhere<'project_messages', 'project_messages.source_message'>;
+type MessageImportWhere = LayerWhere<'project_messages', 'project_messages.source_message'>;
 
 export const messageImportWhere = Effect.fnUntraced(function* (
 	accounts: readonly ImportAccount[],
@@ -50,9 +65,9 @@ export const messageImportWhere = Effect.fnUntraced(function* (
 		clauses.push({
 			integration: { eq: account.id },
 			...(start?.kind === 'native'
-				? { created_at: { gte: DateTime.formatIso(DateTime.makeUnsafe(start.selectedAt)) } }
+				? { created_at: { gte: DateTime.formatIso(yield* parseInstant(start.selectedAt)) } }
 				: start?.kind === 'since'
-					? { source_at: { gte: DateTime.formatIso(DateTime.makeUnsafe(start.at)) } }
+					? { source_at: { gte: DateTime.formatIso(yield* parseInstant(start.at)) } }
 					: {})
 		});
 	}
@@ -78,10 +93,20 @@ type Lane = {
 	readonly created_at: string;
 };
 
-export const newestOf = <R extends Lane>(rows: readonly R[], take: number) => {
-	const at = (row: R) => instantEpoch(row.source_at ?? row.created_at);
-	return [...rows].sort((a, b) => at(b) - at(a) || b.seq - a.seq).slice(0, take);
-};
+export const newestOf = Effect.fnUntraced(function* <R extends Lane>(
+	rows: readonly R[],
+	take: number
+) {
+	const keyed = yield* Effect.forEach(rows, (row) =>
+		parseInstant(row.source_at ?? row.created_at).pipe(
+			Effect.map((dt) => ({ row, epoch: DateTime.toEpochMillis(dt) }))
+		)
+	);
+	return keyed
+		.sort((a, b) => b.epoch - a.epoch || b.row.seq - a.row.seq)
+		.slice(0, take)
+		.map((entry) => entry.row);
+});
 
 export const selectBatch = <R extends Lane>(
 	oldest: readonly R[],

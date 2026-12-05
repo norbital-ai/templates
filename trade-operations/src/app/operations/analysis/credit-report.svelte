@@ -40,7 +40,8 @@
 		ages
 			? readAgingAt(ctx, day.today, Boolean(ctx.catalog?.source_receivables), {
 					transactions: Boolean(ctx.catalog?.transactions),
-					integrations: Boolean(ctx.catalog?.sys_integration)
+					integrations: Boolean(ctx.catalog?.sys_integration),
+					parties: Boolean(ctx.catalog?.parties)
 				})
 			: null
 	);
@@ -51,8 +52,9 @@
 				: aging.current.rows
 			: []
 	);
+	const error = $derived(credit?.error ?? aging.error);
 	const positions = $derived(
-		(!hasSnapshots || credit?.current) && (!ages || aging.current || aging.error)
+		(!hasSnapshots || credit?.current) && (!ages || aging.current)
 			? creditPositions(
 					credit?.current?.credit_snapshots.rows ?? [],
 					agingRows,
@@ -78,11 +80,17 @@
 				: allCustomers
 			: null
 	);
-	let view = $state<'customers' | 'invoices'>('customers');
-	let customer = $state<{ keys: readonly string[]; name: string } | null>(null);
+	type CreditView =
+		| { readonly tab: 'customers' }
+		| {
+				readonly tab: 'invoices';
+				readonly customer: { readonly keys: readonly string[]; readonly name: string } | null;
+		  };
+	let creditView = $state<CreditView>({ tab: 'customers' });
+	const selectedCustomer = $derived(creditView.tab === 'invoices' ? creditView.customer : null);
 	const invoices = $derived(
 		positions?.invoices.filter((row) => {
-			if (customer) return customer.keys.includes(row.customer);
+			if (selectedCustomer) return selectedCustomer.keys.includes(row.customer);
 			return filter === 'exceptions' ? row.days_overdue > 0 : true;
 		}) ?? []
 	);
@@ -120,12 +128,11 @@
 				if (value === 'all' || value === 'exceptions') filter = value;
 			}}
 		/>
-		{#if customer}
+		{#if selectedCustomer}
 			<Button
 				variant="ghost"
 				onclick={() => {
-					customer = null;
-					view = 'customers';
+					creditView = { tab: 'customers' };
 				}}
 			>
 				{ctx.t('reports.aging.all_customers')}
@@ -216,8 +223,10 @@
 		key="credit_report"
 		{columns}
 		on_open={(row) => {
-			customer = { keys: row.keys, name: [row.party_name, row.currency].join(' · ') };
-			view = 'invoices';
+			creditView = {
+				tab: 'invoices',
+				customer: { keys: row.keys, name: [row.party_name, row.currency].join(' · ') }
+			};
 		}}
 		toolbar={{
 			title: ctx.t('reports.credit.title'),
@@ -249,7 +258,7 @@
 {#snippet invoicesTab()}
 	{@const columns: readonly Col<(typeof invoices)[number]>[] = [
 		{ field: 'reference', label: ctx.t('reports.aging.reference') },
-		...(customer
+		...(selectedCustomer
 			? []
 			: [{ field: 'party_name' as const, label: label(ctx, 'orders', 'party_name') }]),
 		{ field: 'order_number', label: ctx.t('models.orders.singular') },
@@ -278,7 +287,9 @@
 			else if (row.order) open_record('orders', row.order);
 		}}
 		toolbar={{
-			title: [ctx.t('reports.credit.open_invoices'), customer?.name].filter(Boolean).join(' · '),
+			title: [ctx.t('reports.credit.open_invoices'), selectedCustomer?.name]
+				.filter(Boolean)
+				.join(' · '),
 			description: ctx.t('reports.credit.scope_all'),
 			new: false,
 			controls: filterControl,
@@ -295,22 +306,25 @@
 		}}
 	>
 		{#snippet empty()}<EmptyState
-				title={ctx.t(customer ? 'reports.aging.empty' : 'reports.credit.empty_all')}
+				title={ctx.t(selectedCustomer ? 'reports.aging.empty' : 'reports.credit.empty_all')}
 			/>{/snippet}
 	</Table>
 {/snippet}
 
 <Cover size="fill" min_height="18rem" gap="sm" {...totals.length > 0 ? { top: summary } : {}}>
-	{#if credit?.error}<EmptyState tone="danger" title={credit.error.message} />
+	{#if error}<EmptyState
+			tone="danger"
+			title={credit?.error ? credit.error.message : ctx.t('reports.aging.incomplete')}
+		/>
 	{:else if !rows}
 		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
 	{:else}
 		<Tabs
 			level={2}
-			value={view}
+			value={creditView.tab}
 			on_value_change={(next) => {
-				view = next === 'invoices' ? 'invoices' : 'customers';
-				customer = null;
+				creditView =
+					next === 'invoices' ? { tab: 'invoices', customer: null } : { tab: 'customers' };
 			}}
 			tabs={[
 				{ name: 'customers', title: ctx.t('reports.aging.customers'), body: customersTab },

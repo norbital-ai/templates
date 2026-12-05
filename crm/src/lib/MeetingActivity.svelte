@@ -7,9 +7,9 @@
 	 * - `Action items` shows linked tasks.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { id_of, type FileRef, type Id } from '@norbital-ai/fuselage';
+	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { attach, fork, observe } from '@norbital-ai/ui/effect';
-	import { Duration, Effect, Option, Schema, Scope } from 'effect';
+	import { Duration, Effect, Scope } from 'effect';
 	import { captureMeetingAudio } from './meeting-capture.js';
 	import type { RecordSection, RecordView } from '@norbital-ai/ui';
 	import {
@@ -24,6 +24,7 @@
 		Show,
 		Spinner,
 		Table,
+		notify_outcome,
 		use_act
 	} from '@norbital-ai/ui';
 	import { Cluster, Scroll, Stack } from '@norbital-ai/ui/layout';
@@ -203,26 +204,47 @@
 		);
 	}
 
+	type CaptureState =
+		| { readonly kind: 'idle' }
+		| { readonly kind: 'draft'; readonly draft: PersistedRecording }
+		| { readonly kind: 'starting'; readonly priorDraft: PersistedRecording | null }
+		| {
+				readonly kind: 'recording';
+				readonly recorder: MediaRecorder;
+				readonly seconds: number;
+				readonly draft: PersistedRecording | null;
+		  }
+		| {
+				readonly kind: 'paused';
+				readonly recorder: MediaRecorder;
+				readonly seconds: number;
+				readonly draft: PersistedRecording | null;
+		  }
+		| { readonly kind: 'uploading'; readonly priorDraft: PersistedRecording | null };
+
 	let run = $state<string | null>(null);
-	let recorder = $state<MediaRecorder | null>(null);
-	let paused = $state(false);
-	let seconds = $state(0);
+	let captureState = $state<CaptureState>({ kind: 'idle' });
 	let problem = $state<string | null>(null);
-	let saving = $state(false);
-	let pending = $state(false);
-	let savedDraft = $state<PersistedRecording | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	let activeParts: Blob[] = [];
 	let activeMime = '';
 	let startedAtIso = '';
 	let owner = $state.raw<Scope.Scope | undefined>(undefined);
 	const storageKey = $derived(record === null ? null : `activity:${record.id}`);
+	const isBusy = $derived(captureState.kind === 'starting' || captureState.kind === 'uploading');
 
 	$effect(() => {
 		const key = storageKey;
 		if (key === null) return;
-		void loadRecordingDraft(key).then((found) => {
-			if (storageKey === key) savedDraft = found;
+		void loadRecordingDraft(key).then((res) => {
+			if (storageKey !== key) return;
+			if (!res.ok) {
+				if (res.kind === 'failed') problem = res.message;
+				return;
+			}
+			if (captureState.kind === 'idle' || captureState.kind === 'draft') {
+				captureState = res.value !== null ? { kind: 'draft', draft: res.value } : { kind: 'idle' };
+			}
 		});
 	});
 
@@ -277,15 +299,13 @@
 		);
 	}
 
-	function assignSpeakerContact(speaker: SpeakerRow, contactId: string): void {
+	function assignSpeakerContact(speaker: SpeakerRow, contactId: Id<'contacts'> | null): void {
 		act.run(
 			ctx.act({
 				'meeting_speakers.update': [
 					{
 						target: { id: speaker.id, revision: speaker.revision },
-						set: {
-							contact: Option.getOrNull(Schema.decodeUnknownOption(id_of('contacts'))(contactId))
-						}
+						set: { contact: contactId }
 					}
 				]
 			})
@@ -303,16 +323,31 @@
 		if (storageKey === null) return;
 		const segments = [...extraSegments, ...(activeParts.length > 0 ? [activeParts] : [])];
 		if (segments.length === 0) return;
+		const currentDraft =
+			captureState.kind === 'draft'
+				? captureState.draft
+				: captureState.kind === 'recording' || captureState.kind === 'paused'
+					? captureState.draft
+					: null;
+		const elapsedSeconds =
+			captureState.kind === 'recording' || captureState.kind === 'paused'
+				? captureState.seconds
+				: (currentDraft?.elapsedSeconds ?? 0);
 		const draft: PersistedRecording = {
 			key: storageKey,
 			startedAt: startedAtIso || new Date().toISOString(),
-			elapsedSeconds: seconds,
-			mimeType: activeMime || savedDraft?.mimeType || 'audio/webm',
+			elapsedSeconds,
+			mimeType: activeMime || currentDraft?.mimeType || 'audio/webm',
 			segments,
 			updatedAt: new Date().toISOString()
 		};
-		savedDraft = draft;
-		await saveRecordingDraft(draft);
+		if (captureState.kind === 'recording' || captureState.kind === 'paused') {
+			captureState = { ...captureState, draft };
+		} else if (captureState.kind === 'idle' || captureState.kind === 'draft') {
+			captureState = { kind: 'draft', draft };
+		}
+		const res = await saveRecordingDraft(draft);
+		if (!res.ok && res.kind === 'failed') problem = res.message;
 	}
 
 	function record_(existing: PersistedRecording | null = null): void {
@@ -323,13 +358,11 @@
 			meeting === null ||
 			scope === undefined ||
 			key === null ||
-			pending ||
-			saving ||
-			recorder !== null
+			(captureState.kind !== 'idle' && captureState.kind !== 'draft')
 		)
 			return;
 		problem = null;
-		pending = true;
+		captureState = { kind: 'starting', priorDraft: existing };
 		const priorSegments = existing?.segments ?? [];
 		const baseSeconds = existing?.elapsedSeconds ?? 0;
 		startedAtIso = existing?.startedAt ?? new Date().toISOString();
@@ -338,14 +371,18 @@
 		const capture = captureMeetingAudio({
 			denied: t('meetings.mic_denied'),
 			ready: (next) => {
-				seconds = baseSeconds;
-				paused = false;
-				recorder = next;
 				activeMime = next.mimeType || activeMime || 'audio/webm';
-				pending = false;
+				captureState = {
+					kind: 'recording',
+					recorder: next,
+					seconds: baseSeconds,
+					draft: existing
+				};
 			},
 			tick: () => {
-				seconds += 1;
+				if (captureState.kind === 'recording') {
+					captureState = { ...captureState, seconds: captureState.seconds + 1 };
+				}
 			},
 			chunk: (part) => {
 				activeParts.push(part);
@@ -354,9 +391,16 @@
 		}).pipe(
 			Effect.ensuring(
 				Effect.sync(() => {
-					recorder = null;
-					paused = false;
-					pending = false;
+					if (
+						captureState.kind === 'starting' ||
+						captureState.kind === 'recording' ||
+						captureState.kind === 'paused'
+					) {
+						const restDraft =
+							captureState.kind === 'starting' ? captureState.priorDraft : captureState.draft;
+						captureState =
+							restDraft !== null ? { kind: 'draft', draft: restDraft } : { kind: 'idle' };
+					}
 				})
 			)
 		);
@@ -373,133 +417,183 @@
 						problem = error.message;
 					})
 				),
-				Effect.ensuring(
-					Effect.sync(() => {
-						pending = false;
-					})
-				),
 				Effect.forkIn(scope)
 			)
 		);
 	}
 
 	function pause_(): void {
-		if (recorder?.state === 'recording') {
-			recorder.pause();
-			paused = true;
-			void persistMeetingDraft(savedDraft?.segments.slice(0, -1) ?? []);
+		if (captureState.kind === 'recording' && captureState.recorder.state === 'recording') {
+			captureState.recorder.pause();
+			captureState = {
+				kind: 'paused',
+				recorder: captureState.recorder,
+				seconds: captureState.seconds,
+				draft: captureState.draft
+			};
+			void persistMeetingDraft(captureState.draft?.segments.slice(0, -1) ?? []);
 		}
 	}
 
 	function resume_(): void {
-		if (recorder !== null && recorder.state === 'paused') {
-			recorder.resume();
-			paused = false;
+		if (captureState.kind === 'paused' && captureState.recorder.state === 'paused') {
+			captureState.recorder.resume();
+			captureState = {
+				kind: 'recording',
+				recorder: captureState.recorder,
+				seconds: captureState.seconds,
+				draft: captureState.draft
+			};
 			return;
 		}
-		if (recorder === null && savedDraft !== null) {
-			record_(savedDraft);
+		if (captureState.kind === 'draft') {
+			record_(captureState.draft);
 		}
 	}
 
 	async function discard_(): Promise<void> {
-		if (recorder !== null && recorder.state !== 'inactive') recorder.stop();
+		if (
+			(captureState.kind === 'recording' || captureState.kind === 'paused') &&
+			captureState.recorder.state !== 'inactive'
+		) {
+			captureState.recorder.stop();
+		}
 		activeParts = [];
-		seconds = 0;
-		paused = false;
-		savedDraft = null;
-		if (storageKey !== null) await clearRecordingDraft(storageKey);
+		captureState = { kind: 'idle' };
+		if (storageKey !== null) {
+			const res = await clearRecordingDraft(storageKey);
+			if (!res.ok && res.kind === 'failed') problem = res.message;
+		}
 	}
 
 	async function uploadFiles(files: readonly File[]): Promise<void> {
 		const meeting = record;
-		if (meeting === null || files.length === 0 || saving) return;
+		if (
+			meeting === null ||
+			files.length === 0 ||
+			(captureState.kind !== 'idle' && captureState.kind !== 'draft')
+		)
+			return;
+		const priorDraft = captureState.kind === 'draft' ? captureState.draft : null;
 		problem = null;
-		saving = true;
+		captureState = { kind: 'uploading', priorDraft };
 		try {
-			await new Promise<void>((resolve, reject) => {
-				fork(
-					Effect.gen(function* () {
-						const rows = yield* Effect.all(
-							files.map((file) =>
-								ctx
-									.upload(file, 'meeting_recordings.audio')
-									.pipe(Effect.map((audio) => ({ meeting: meeting.id, title: file.name, audio })))
-							),
-							{ concurrency: 2 }
-						);
-						yield* ctx.act({ 'meeting_recordings.create': rows });
-					}).pipe(
-						Effect.tap(() => Effect.sync(() => resolve())),
-						Effect.catch((err) => Effect.sync(() => reject(err)))
-					)
-				);
-			});
+			const outcome = await new Promise<Effect.Success<ReturnType<PageContext['act']>>>(
+				(resolve, reject) => {
+					fork(
+						Effect.gen(function* () {
+							const rows = yield* Effect.all(
+								files.map((file) =>
+									ctx
+										.upload(file, 'meeting_recordings.audio')
+										.pipe(Effect.map((audio) => ({ meeting: meeting.id, title: file.name, audio })))
+								),
+								{ concurrency: 2 }
+							);
+							return yield* ctx.act({ 'meeting_recordings.create': rows });
+						}).pipe(
+							Effect.tap((result) => Effect.sync(() => resolve(result))),
+							Effect.catch((err) => Effect.sync(() => reject(err)))
+						)
+					);
+				}
+			);
+			if (outcome.kind !== 'committed') {
+				notify_outcome(ctx, outcome);
+				problem = t('meetings.failed');
+			}
 		} catch (error) {
 			problem = error instanceof Error ? error.message : String(error);
 		} finally {
-			saving = false;
+			captureState = priorDraft !== null ? { kind: 'draft', draft: priorDraft } : { kind: 'idle' };
 		}
 	}
 
 	async function save_(): Promise<void> {
 		const meeting = record;
 		const key = storageKey;
-		if (meeting === null || key === null || saving) return;
+		if (
+			meeting === null ||
+			key === null ||
+			(captureState.kind !== 'draft' &&
+				captureState.kind !== 'recording' &&
+				captureState.kind !== 'paused')
+		)
+			return;
 		problem = null;
-		saving = true;
+		const activeRecorder =
+			captureState.kind === 'recording' || captureState.kind === 'paused'
+				? captureState.recorder
+				: null;
+		const elapsedSeconds =
+			captureState.kind === 'recording' || captureState.kind === 'paused'
+				? captureState.seconds
+				: captureState.draft.elapsedSeconds;
+		const priorDraft = captureState.draft;
+		captureState = { kind: 'uploading', priorDraft };
+		let draft: PersistedRecording | null = priorDraft;
 		try {
-			if (recorder !== null && recorder.state !== 'inactive') {
-				const active = recorder;
+			if (activeRecorder !== null && activeRecorder.state !== 'inactive') {
 				await new Promise<void>((resolve) => {
-					const prev = active.onstop;
-					active.onstop = (ev) => {
-						prev?.call(active, ev);
+					const prev = activeRecorder.onstop;
+					activeRecorder.onstop = (ev) => {
+						prev?.call(activeRecorder, ev);
 						resolve();
 					};
-					active.stop();
+					activeRecorder.stop();
 				});
 			}
-			const draft =
-				savedDraft ??
+			draft =
+				priorDraft ??
 				(activeParts.length > 0
 					? {
 							key,
 							startedAt: startedAtIso || new Date().toISOString(),
-							elapsedSeconds: seconds,
+							elapsedSeconds,
 							mimeType: activeMime || 'audio/webm',
 							segments: [activeParts],
 							updatedAt: new Date().toISOString()
 						}
 					: null);
-			if (draft === null) return;
+			if (draft === null) {
+				captureState = { kind: 'idle' };
+				return;
+			}
 			const file = await buildRecordingFile(draft, meeting.subject || 'recording');
-			await new Promise<void>((resolve, reject) => {
-				fork(
-					Effect.gen(function* () {
-						const audio = yield* ctx.upload(file, 'meeting_recordings.audio');
-						yield* ctx.act({
-							'meeting_recordings.create': [
-								{
-									meeting: meeting.id,
-									title: file.name,
-									audio
-								}
-							]
-						});
-					}).pipe(
-						Effect.tap(() => Effect.sync(() => resolve())),
-						Effect.catch((err) => Effect.sync(() => reject(err)))
-					)
-				);
-			});
-			await clearRecordingDraft(key);
-			savedDraft = null;
-			activeParts = [];
+			const outcome = await new Promise<Effect.Success<ReturnType<PageContext['act']>>>(
+				(resolve, reject) => {
+					fork(
+						Effect.gen(function* () {
+							const audio = yield* ctx.upload(file, 'meeting_recordings.audio');
+							return yield* ctx.act({
+								'meeting_recordings.create': [
+									{
+										meeting: meeting.id,
+										title: file.name,
+										audio
+									}
+								]
+							});
+						}).pipe(
+							Effect.tap((result) => Effect.sync(() => resolve(result))),
+							Effect.catch((err) => Effect.sync(() => reject(err)))
+						)
+					);
+				}
+			);
+			if (outcome.kind === 'committed') {
+				const cleared = await clearRecordingDraft(key);
+				if (!cleared.ok && cleared.kind === 'failed') problem = cleared.message;
+				activeParts = [];
+				captureState = { kind: 'idle' };
+			} else {
+				notify_outcome(ctx, outcome);
+				problem = t('meetings.failed');
+				captureState = { kind: 'draft', draft };
+			}
 		} catch (error) {
 			problem = error instanceof Error ? error.message : String(error);
-		} finally {
-			saving = false;
+			captureState = draft !== null ? { kind: 'draft', draft } : { kind: 'idle' };
 		}
 	}
 
@@ -554,51 +648,53 @@
 				}}
 			/>
 			<Cluster gap="sm" align="center">
-				{#if recorder === null && savedDraft === null}
-					<Button disabled={pending || saving} onclick={() => record_(null)}>
-						<Icon name="lucide:mic" class="mr-1.5 size-3.5" />
-						{t('meetings.record_start')}
-					</Button>
-					<Button variant="outline" disabled={pending || saving} onclick={() => fileInput?.click()}>
-						<Icon name="lucide:upload" class="mr-1.5 size-3.5" />
-						{t('meetings.upload_audio')}
-					</Button>
-				{:else if recorder === null && savedDraft !== null}
-					<Button disabled={pending || saving} onclick={resume_}>{t('meetings.resume')}</Button>
-					<Button variant="outline" disabled={saving} onclick={() => void save_()}>
+				{#if captureState.kind === 'draft'}
+					<Button disabled={isBusy} onclick={resume_}>{t('meetings.resume')}</Button>
+					<Button variant="outline" disabled={isBusy} onclick={() => void save_()}>
 						{t('meetings.save_recording')}
 					</Button>
-					<Button variant="ghost" disabled={saving} onclick={() => void discard_()}>
+					<Button variant="ghost" disabled={isBusy} onclick={() => void discard_()}>
 						{t('meetings.discard')}
 					</Button>
 					<span class="text-sm tabular-nums" role="status">
 						{t('meetings.paused')}
 						{new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' }).format(
-							Duration.parts(Duration.seconds(savedDraft.elapsedSeconds))
+							Duration.parts(Duration.seconds(captureState.draft.elapsedSeconds))
 						)}
 					</span>
-				{:else}
-					{#if paused}
-						<Button disabled={saving} onclick={resume_}>{t('meetings.resume')}</Button>
+				{:else if captureState.kind === 'recording' || captureState.kind === 'paused'}
+					{#if captureState.kind === 'paused'}
+						<Button disabled={isBusy} onclick={resume_}>{t('meetings.resume')}</Button>
 					{:else}
-						<Button variant="outline" disabled={saving} onclick={pause_}>
+						<Button variant="outline" disabled={isBusy} onclick={pause_}>
 							{t('meetings.pause')}
 						</Button>
 					{/if}
-					<Button disabled={saving} onclick={() => void save_()}>
+					<Button disabled={isBusy} onclick={() => void save_()}>
 						{t('meetings.stop_and_save')}
 					</Button>
-					<Button variant="ghost" disabled={saving} onclick={() => void discard_()}>
+					<Button variant="ghost" disabled={isBusy} onclick={() => void discard_()}>
 						{t('meetings.discard')}
 					</Button>
 					<span class="text-sm tabular-nums" role="status">
-						{t(paused ? 'meetings.paused' : 'meetings.recording')}
+						{t(captureState.kind === 'paused' ? 'meetings.paused' : 'meetings.recording')}
 						{new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' }).format(
-							Duration.parts(Duration.seconds(seconds))
+							Duration.parts(Duration.seconds(captureState.seconds))
 						)}
 					</span>
+				{:else}
+					<Button disabled={isBusy} onclick={() => record_(null)}>
+						<Icon name="lucide:mic" class="mr-1.5 size-3.5" />
+						{t('meetings.record_start')}
+					</Button>
+					<Button variant="outline" disabled={isBusy} onclick={() => fileInput?.click()}>
+						<Icon name="lucide:upload" class="mr-1.5 size-3.5" />
+						{t('meetings.upload_audio')}
+					</Button>
 				{/if}
-				{#if saving}<span class="text-meta" role="status">{t('meetings.uploading')}</span>{/if}
+				{#if captureState.kind === 'uploading'}<span class="text-meta" role="status">
+						{t('meetings.uploading')}
+					</span>{/if}
 			</Cluster>
 			{#if problem !== null}<p class="text-sm text-destructive">{problem}</p>{/if}
 
@@ -700,7 +796,7 @@
 																	value: c.id,
 																	label: c.full_name
 																}))}
-																on_change={(value) => assignSpeakerContact(sp, value ?? '')}
+																on_change={(value) => assignSpeakerContact(sp, value ?? null)}
 															/>
 														</div>
 													{/each}
@@ -748,7 +844,9 @@
 					variant="inset"
 					tone="danger"
 					title={t('meetings.failed')}
-					hint={latestNotesRun.error?.message ?? ''}
+					hint={latestNotesRun.detail === 'summary'
+						? (latestNotesRun.error?.code ?? '')
+						: (latestNotesRun.error?.message ?? latestNotesRun.error?.code ?? '')}
 				/>
 			{:else}
 				<EmptyState variant="inset" title={t('meetings.notes_empty')} />

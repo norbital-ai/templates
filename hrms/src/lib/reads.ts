@@ -4,7 +4,7 @@ import {
 	type Id,
 	type ReadRequest,
 	type ReadRequestBase,
-	type WorkspaceQuery
+	type SnapshotQuery
 } from '@norbital-ai/fuselage';
 import { JsonObject } from './contracts.js';
 import { calculated, getErrorMessage, jsonValues, Refusal } from './foundation.js';
@@ -14,7 +14,7 @@ const decodeObject = Schema.decodeUnknownSync(JsonObject);
 type IdModel = Parameters<typeof id_of>[0];
 
 /** A server body's typed read: every request is a literal over model names, bounded by its `limit`. */
-export type Reader = WorkspaceQuery['query'];
+export type Reader = SnapshotQuery['query'];
 /**
  * One typed, bounded read, its rows as the calculation's plain objects, each typed as its read layer. A root that did
  * not fit its `limit` is refused: no calculation works on a cut page.
@@ -67,26 +67,3 @@ export const objectValue = (value: unknown): JsonObject => {
 	objects.set(decoded, decoded);
 	return decoded;
 };
-/** A registered rule's or effect's reads: one layer per model, its filter, its row limit and the fields it keeps. */
-export const READS_SHAPE = {
-	kind: 'record',
-	of: {
-		kind: 'object',
-		fields: {
-			where: {
-				kind: 'json',
-				optional: true
-			},
-			limit: {
-				kind: 'number',
-				optional: true,
-				min: 1
-			},
-			fields: {
-				kind: 'text',
-				many: true,
-				optional: true
-			}
-		}
-	}
-} as const;

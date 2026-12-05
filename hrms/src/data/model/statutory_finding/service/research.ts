@@ -117,10 +117,11 @@ export type ReportedFinding = {
 	readonly source_quote?: string | null | undefined;
 	readonly notes?: string | null | undefined;
 };
+export type FindingStatus = 'PROPOSED' | 'CONFIRMED' | 'REJECTED';
 export type KnownFinding = {
 	readonly id: string;
 	readonly instrument_key: string;
-	readonly status: string;
+	readonly status: FindingStatus;
 	readonly source_urls: readonly string[];
 };
 const isDate = (value: string | null | undefined): value is string =>
@@ -215,19 +216,35 @@ const step = (value: Json | undefined, key: string): Json | undefined =>
 const at = (value: Json | undefined, path: readonly string[]): Json | undefined =>
 	path.reduce(step, value);
 
-/** `held` with the value at `path` under it replaced, or taken away when `value` is null. */
-const replaced = (held: Json | undefined, path: readonly string[], value: Json): Json => {
+/** `held` with the value at `path` under it replaced, or taken away when `value` is null; `undefined` on invalid array indexing. */
+const replaced = (
+	held: Json | undefined,
+	path: readonly string[],
+	value: Json
+): Json | undefined => {
 	const [key, ...rest] = path;
 	if (key === undefined) return value;
 	const last = rest.length === 0;
 	if (Array.isArray(held)) {
+		if (!/^\d+$/.test(key)) return undefined;
+		const index = Number(key);
+		if (!Number.isInteger(index) || index < 0) return undefined;
 		const copy: Json[] = [...held];
-		if (last && value === null) copy.splice(Number(key), 1);
-		else copy[Number(key)] = replaced(copy[Number(key)], rest, value);
+		if (last && value === null) {
+			if (index >= copy.length) return undefined;
+			copy.splice(index, 1);
+			return copy;
+		}
+		if (index > copy.length) return undefined;
+		const next = replaced(copy[index], rest, value);
+		if (next === undefined) return undefined;
+		copy[index] = next;
 		return copy;
 	}
 	const { [key]: old, ...others } = isJsonObject(held) ? held : {};
-	return last && value === null ? others : { ...others, [key]: replaced(old, rest, value) };
+	if (last && value === null) return others;
+	const next = replaced(old, rest, value);
+	return next === undefined ? undefined : { ...others, [key]: next };
 };
 /** A patch with `value` at `path`; a null stays, because in a patch it takes the value away. */
 const patched = (patch: JsonObject, path: readonly string[], value: Json): JsonObject => {
@@ -319,7 +336,7 @@ export const planChanges = ({
 			continue;
 		}
 		const leaf = path.slice(0, leafLength(LAW_DEPTH, path));
-		const set: Json =
+		const set: Json | undefined =
 			whole && isJsonObject(value)
 				? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'code'))
 				: path.length > leaf.length
@@ -328,6 +345,10 @@ export const planChanges = ({
 						isJsonObject(value) && opens(LAW_DEPTH, leaf)
 						? patchOf(isJsonObject(current) ? current : {}, value, LAW_DEPTH, leaf)
 						: value;
+		if (set === undefined) {
+			skipped.push(label);
+			continue;
+		}
 		if (
 			known.some((other) => {
 				const filed = at(other.law, leaf);

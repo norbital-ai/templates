@@ -28,7 +28,7 @@ type Keyed = {
 	phone_key: string | null;
 };
 
-export const holdsKey = (contact: Keyed, key: string) =>
+const holdsKey = (contact: Keyed, key: string) =>
 	key.includes('@') ? contact.email_key === key : contact.phone_key === key;
 
 /** The contact a WhatsApp or email handle belongs to: exactly one match, else `null`. */
@@ -62,10 +62,12 @@ export function filesOf(files: unknown): { id: string; name: string; mime: strin
 export const voiceNote = (files: unknown) =>
 	filesOf(files).find((file) => file.mime.startsWith('audio/')) ?? null;
 
-/** The first recipient of a stored sent mailbox item. */
-export function sentMailHandle(mail: unknown): string {
+/** The first recipient of a stored sent mailbox item, or `null` when absent. */
+export function sentMailHandle(mail: unknown): string | null {
 	const recipients = jsonField(mail, 'to');
-	return isArray(recipients) ? String(jsonField(recipients[0], 'address') ?? '') : '';
+	if (!isArray(recipients)) return null;
+	const address = jsonField(recipients[0], 'address');
+	return Predicate.isString(address) && address.trim() !== '' ? address : null;
 }
 
 /** A group conversation's member handles (`sys_conversation.kind`/`participants`). */

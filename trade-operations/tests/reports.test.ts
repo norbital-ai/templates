@@ -17,7 +17,10 @@ import {
 	readAgingAt,
 	readAgingReport,
 	readPayablesAgingAt,
-	readSalesAnalysis
+	readSalesAnalysis,
+	type AgingDetail,
+	type AgingOpenItem,
+	type AgingUnapplied
 } from '../src/lib/reports.js';
 import { businessRows } from './business-source.js';
 test.live(
@@ -61,10 +64,8 @@ test('the account estimate uses oldest due date and native contact ties without 
 	const day = '2026-11-06';
 	const main = fixtureId('sys_integration', 'kingdee');
 	const other = fixtureId('sys_integration', 'kingdee-other');
-	const row = (
-		contact_id: string | null,
-		fields: Partial<Parameters<typeof estimateAging>[0][number]> = {}
-	): Parameters<typeof estimateAging>[0][number] => ({
+	const row = (contact_id: string | null, fields: Partial<AgingOpenItem> = {}): AgingOpenItem => ({
+		kind: 'open_item',
 		contact_id,
 		order: null,
 		order_number: '',
@@ -77,7 +78,6 @@ test('the account estimate uses oldest due date and native contact ties without 
 		currency: 'CNY',
 		issued_on: '2026-10-01',
 		due_on: '2026-11-01',
-		settled_on: null,
 		settlement: null,
 		delivered_on: null,
 		as_of: day,
@@ -88,11 +88,28 @@ test('the account estimate uses oldest due date and native contact ties without 
 		credit: '0',
 		...fields
 	});
-	const cash = (id: string, amount: number, party = '123') =>
-		row(id, { party, balance: '0', unapplied: String(amount), bucket: 'unapplied' });
+	const cash = (id: string, amount: number, party = '123'): AgingUnapplied => ({
+		kind: 'unapplied',
+		contact_id: id,
+		order: null,
+		order_number: '',
+		ledger: main,
+		ledger_name: 'Primary',
+		party,
+		party_name: 'Customer',
+		reference: id,
+		currency: 'CNY',
+		settled_on: '2026-10-01',
+		as_of: day,
+		bucket: 'unapplied',
+		balance: '0',
+		unapplied: String(amount),
+		overpaid: '0',
+		credit: '0'
+	});
 	const credit = (id: string, amount: number, party = '123') =>
 		row(id, { party, balance: '0', credit: String(amount) });
-	const raw = [
+	const raw: AgingDetail[] = [
 		row('1', { due_on: null, bucket: 'not_due' }),
 		row('10', { balance: '100' }),
 		row('2', { balance: '40' }),
@@ -302,46 +319,43 @@ test.effect(
 	() =>
 		Effect.gen(function* () {
 			const ledger = fixtureId('sys_integration', 'kingdee');
-			const raw: Parameters<typeof estimateAging>[0] = [
+			const openRow: AgingOpenItem = {
+				kind: 'open_item',
+				contact_id: '10',
+				order: null,
+				order_number: '',
+				invoice: null,
+				ledger,
+				ledger_name: 'Primary',
+				party: '101',
+				party_name: 'Paid via Unapplied',
+				reference: 'INV-OLD',
+				currency: 'CNY',
+				issued_on: '2026-08-01',
+				due_on: '2026-09-01',
+				settlement: null,
+				delivered_on: null,
+				as_of: '2026-10-10',
+				bucket: '31_60',
+				balance: '100.00',
+				unapplied: '0',
+				overpaid: '0',
+				credit: '0'
+			};
+			const raw: AgingDetail[] = [
+				openRow,
 				{
-					contact_id: '10',
-					order: null,
-					order_number: '',
-					invoice: null,
-					ledger,
-					ledger_name: 'Primary',
-					party: '101',
-					party_name: 'Paid via Unapplied',
-					reference: 'INV-OLD',
-					currency: 'CNY',
-					issued_on: '2026-08-01',
-					due_on: '2026-09-01',
-					settled_on: null,
-					settlement: null,
-					delivered_on: null,
-					as_of: '2026-10-10',
-					bucket: '31_60',
-					balance: '100.00',
-					unapplied: '0',
-					overpaid: '0',
-					credit: '0'
-				},
-				{
+					kind: 'unapplied',
 					contact_id: '11',
 					order: null,
 					order_number: '',
-					invoice: null,
 					ledger,
 					ledger_name: 'Primary',
 					party: '101',
 					party_name: 'Paid via Unapplied',
 					reference: 'RCPT-1',
 					currency: 'CNY',
-					issued_on: null,
-					due_on: null,
 					settled_on: '2026-09-15',
-					settlement: null,
-					delivered_on: null,
 					as_of: '2026-10-10',
 					bucket: 'unapplied',
 					balance: '0',
@@ -361,7 +375,7 @@ test.effect(
 				[],
 				[
 					{
-						...firstRow(raw),
+						...openRow,
 						due_on: '2026-10-25',
 						bucket: 'not_due',
 						balance: '250.00'

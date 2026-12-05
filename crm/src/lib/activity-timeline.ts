@@ -2,15 +2,15 @@ import type { Row } from '@norbital-ai/fuselage';
 import { DateTime, Duration } from 'effect';
 
 /** Conversation slices retain source records, account ownership and project boundaries. */
-export type TimelineItem = Pick<Row<'activities'>, 'id' | 'kind' | 'subject' | 'occurred_at'> & {
-	source_key?: string | null;
-	source_user?: string | null;
-	thread_key?: string | null;
-	project_id?: string | null;
-	project_name?: string | null;
-	handle?: string | null;
-	direction?: string | null;
-};
+export type TimelineItem = Pick<Row<'activities'>, 'id' | 'kind' | 'subject' | 'occurred_at'> &
+	Partial<
+		Pick<
+			Row<'activities'>,
+			'source_key' | 'source_user' | 'thread_key' | 'project_id' | 'handle' | 'direction'
+		>
+	> & {
+		project_name?: string | null;
+	};
 
 export function activitySlices<T extends TimelineItem>(rows: readonly T[]) {
 	const ordered = [...new Map(rows.map((row) => [row.id, row])).values()].sort(

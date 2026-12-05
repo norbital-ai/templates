@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { CHARGE_TYPES } from '../../../../lib/charges.js';
 /**
  * An actual charge on a line: commission, cable, SWIFT and the rest, at drawdown or at settlement, from the bank's
  * advice or typed in by Treasury (for example the bank's minimum). A stage with any actual charge, even 0, is no
@@ -12,16 +13,7 @@ export default model('drawdown_charge', {
 		drawdown: { kind: 'ref', to: 'drawdown', inverse: 'charges', on_delete: 'cascade' },
 		charge_type: {
 			kind: 'enum',
-			values: [
-				'commission',
-				'cable',
-				'swift',
-				'cost_of_funds_transfer',
-				'processing',
-				'tr_extension',
-				'penalty',
-				'other'
-			],
+			values: CHARGE_TYPES,
 			default: 'commission'
 		},
 		stage: { kind: 'enum', values: ['drawdown', 'settlement'], default: 'drawdown' },

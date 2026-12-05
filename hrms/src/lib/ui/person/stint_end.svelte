@@ -52,8 +52,10 @@
 	let encashLeave = $state(stint.encash_leave !== false);
 	let expectedPayEdit = $state<number | null>(null);
 	let note = $state('');
-	let saving = $state(false);
-	let failure = $state<string | null>(null);
+	type SubmitState =
+		{ readonly _tag: 'idle'; readonly failure: string | null } | { readonly _tag: 'saving' };
+	let submit = $state<SubmitState>({ _tag: 'idle', failure: null });
+	const saving = $derived(submit._tag === 'saving');
 
 	const code = $derived(read.company(stint.entity_id)?.settings_code);
 	const laws = pageLaws(ctx, () => (code === undefined ? [] : [code]));
@@ -120,13 +122,13 @@
 					? t('contract.recovery_basis_rate')
 					: t('contract.recovery_basis_none')
 	);
-	const floorPercent = $derived(
-		Number(
-			companyOn((held.current?.entity_change.rows ?? []).map(jsonObject), lastDay ?? today)[
-				'final_pay_loan_floor_percent'
-			]
-		)
-	);
+	const floorPercent = $derived.by((): number | null => {
+		if (held.current === undefined) return null;
+		const raw = companyOn(held.current.entity_change.rows.map(jsonObject), lastDay ?? today)[
+			'final_pay_loan_floor_percent'
+		];
+		return numberOf(raw);
+	});
 	const decimals = $derived(
 		new Intl.NumberFormat('en', {
 			style: 'currency',
@@ -134,7 +136,7 @@
 		}).resolvedOptions().maximumFractionDigits ?? 2
 	);
 	const recovery = $derived(
-		expectedPay === null
+		expectedPay === null || floorPercent === null
 			? null
 			: loanRecovery({
 					loans: outstandingLoans.map((item) => ({
@@ -147,21 +149,25 @@
 				})
 	);
 	const valid = $derived(
-		note.trim() !== '' && !lastDayInvalid && (outstandingLoans.length === 0 || recovery !== null)
+		held.current !== undefined &&
+			floorPercent !== null &&
+			note.trim() !== '' &&
+			!lastDayInvalid &&
+			(outstandingLoans.length === 0 || recovery !== null)
 	);
 
 	async function commit() {
 		const day = lastDay;
-		if (!valid || saving || day === null) return;
-		saving = true;
-		failure = null;
+		const floor = floorPercent;
+		if (!valid || saving || day === null || floor === null) return;
+		submit = { _tag: 'saving' };
 		try {
 			const acts: Record<string, Json> = {
 				...recoverLoans(
 					await ctx.query(loansRead(stint.id)),
 					stint,
 					day,
-					{ expectedPay, floorPercent, decimals },
+					{ expectedPay, floorPercent: floor, decimals },
 					(remaining) =>
 						t('contract.loan_recovery_task', { number: stint.employee_number, amount: remaining })
 				),
@@ -180,12 +186,12 @@
 			};
 			const outcome = await run(ctx.act(acts));
 			notify_outcome(ctx, outcome);
+			submit = { _tag: 'idle', failure: null };
 			if (outcome.kind === 'committed') onclose();
 		} catch (error) {
-			failure = error instanceof Error ? error.message : t('component.error');
-			toast.error(failure);
-		} finally {
-			saving = false;
+			const message = error instanceof Error ? error.message : t('component.error');
+			submit = { _tag: 'idle', failure: message };
+			toast.error(message);
 		}
 	}
 </script>
@@ -196,7 +202,9 @@
 	title={t('contract.terminate')}
 >
 	<Stack gap="md">
-		{#if failure !== null}<p class="text-sm text-destructive">{failure}</p>{/if}
+		{#if submit._tag === 'idle' && submit.failure !== null}<p class="text-sm text-destructive">
+				{submit.failure}
+			</p>{/if}
 		<p class="text-sm text-muted-foreground">{t('contract.termination_help')}</p>
 		<Stack gap="xs">
 			<Label for="stint-last-day">{t('contract.last_working_day')}</Label>
@@ -237,7 +245,7 @@
 					/>
 					<span class="text-xs text-muted-foreground">{recoveryBasis}</span>
 				</Stack>
-				{#if recovery !== null}
+				{#if recovery !== null && floorPercent !== null}
 					<p class="text-sm text-muted-foreground">
 						{t('contract.recovery_summary', {
 							outstanding: outstandingLoans.reduce((sum, item) => sum + item.amount, 0),

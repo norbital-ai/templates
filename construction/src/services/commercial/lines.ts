@@ -1,7 +1,8 @@
 /**
  * Commercial line normalization, catalog resolution, document totals, and PO/DO/Invoice 3-way matching.
  */
-import { BigDecimal, Option, Schema } from 'effect';
+import type { Row } from '@norbital-ai/fuselage';
+import { BigDecimal, Option, Result, Schema } from 'effect';
 import {
 	ZERO,
 	formatTrimmed,
@@ -36,8 +37,15 @@ export type PricedLineInput = Omit<NormalizedPricedLine, 'qty' | 'unit_rate' | '
 
 const decodeLinesOption = Schema.decodeUnknownOption(Schema.Array(PricedLineSchema));
 
-export function decodePricedLines(value: unknown): readonly NormalizedPricedLine[] | null {
-	return Array.isArray(value) ? Option.getOrNull(decodeLinesOption(value)) : null;
+export function decodePricedLines(
+	value: unknown
+): Result.Result<readonly NormalizedPricedLine[] | null, string> {
+	if (value == null) return Result.succeed(null);
+	if (!Array.isArray(value)) return Result.fail('Stored priced lines value is not an array.');
+	const decoded = decodeLinesOption(value);
+	return Option.isSome(decoded)
+		? Result.succeed(decoded.value)
+		: Result.fail('Stored priced lines contain malformed entries.');
 }
 
 export type ComputedLinesTotal = {
@@ -111,20 +119,30 @@ export function computeDocumentTotals(input: {
 	};
 }
 
+export type ThreeWayMatchParent =
+	| { readonly kind: 'unlinked' }
+	| {
+			readonly kind: 'linked';
+			readonly total: DecimalLike;
+			readonly sibling_total: DecimalLike;
+	  };
+
 export function evaluateThreeWayMatch(input: {
-	readonly doc_type: string;
+	readonly doc_type: Row<'commercial_documents'>['doc_type'];
 	readonly total_amount: DecimalLike;
-	readonly parent_total: DecimalLike;
-	readonly sibling_total: DecimalLike;
+	readonly parent: ThreeWayMatchParent;
 }): {
 	readonly match_status: 'unmatched' | 'partial' | 'matched' | 'variance';
 	readonly match_notes: string;
 } {
-	if (input.parent_total == null) {
+	if (input.parent.kind === 'unlinked') {
 		return { match_status: 'unmatched', match_notes: 'Not linked to a parent PO or DO.' };
 	}
-	const parentAmt = toDecimal(input.parent_total);
-	const cumulative = BigDecimal.sum(toDecimal(input.sibling_total), toDecimal(input.total_amount));
+	const parentAmt = toDecimal(input.parent.total);
+	const cumulative = BigDecimal.sum(
+		toDecimal(input.parent.sibling_total),
+		toDecimal(input.total_amount)
+	);
 	if (BigDecimal.isGreaterThan(cumulative, parentAmt)) {
 		return {
 			match_status: 'variance',

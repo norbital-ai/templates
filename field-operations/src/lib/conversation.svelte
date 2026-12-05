@@ -9,7 +9,7 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import { Button, EmptyState, Image } from '@norbital-ai/ui';
 	import { Frame, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { DateTime, Duration } from 'effect';
+	import { DateTime, Duration, Option } from 'effect';
 	import { senderName } from './dispatch.js';
 	type Photo = {
 		id: string;
@@ -108,6 +108,8 @@
 					}
 				})
 	);
+	const zonedOf = (instant: string) =>
+		Option.getOrUndefined(DateTime.makeZoned(instant, { timeZone: ctx.tz }));
 	const photos = $derived<Photo[]>(
 		[
 			...(traced?.current?.photo_evidence.rows ?? []).map((row) => ({
@@ -124,6 +126,8 @@
 			const file = row.photo;
 			if (file == null) return [];
 			const message = source?.kind === 'message' ? source : null;
+			const sentAt = message?.sent_at ?? (row.created_at == null ? null : String(row.created_at));
+			if (sentAt === null || zonedOf(sentAt) === undefined) return [];
 			return [
 				{
 					id: String(row.id),
@@ -131,7 +135,7 @@
 					url: ctx.file_url(file, { preview: 1024 }),
 					flags,
 					sender: message ? nameOf(message.sender_id) : t('component.workspace_upload'),
-					sentAt: message?.sent_at ?? String(row.created_at ?? ''),
+					sentAt,
 					messageId: message?.message_id ?? null,
 					system: message == null
 				}
@@ -143,6 +147,7 @@
 		sender: string;
 		text: string | null;
 		sentAt: string;
+		day: string;
 		photos: Photo[];
 		system: boolean;
 	};
@@ -152,27 +157,42 @@
 			(p) => p.messageId
 		);
 		const items: Item[] = [
-			...logs.rows.map((m) => ({
-				id: `message:${m.source_message_id ?? m.id}`,
-				sender: nameOf(m.sender),
-				text: m.message,
-				sentAt: String(m.sent_at),
-				photos:
-					(m.source_message_id == null ? undefined : byMessage.get(m.source_message_id)) ?? [],
-				system: false
-			})),
+			...logs.rows.flatMap((m) => {
+				const sentAt = String(m.sent_at);
+				const zoned = zonedOf(sentAt);
+				if (zoned === undefined) return [];
+				return [
+					{
+						id: `message:${m.source_message_id ?? m.id}`,
+						sender: nameOf(m.sender),
+						text: m.message,
+						sentAt,
+						day: DateTime.formatIsoDate(zoned),
+						photos:
+							(m.source_message_id == null ? undefined : byMessage.get(m.source_message_id)) ?? [],
+						system: false
+					}
+				];
+			}),
 			...photos
 				.filter(
 					(p) => p.messageId == null || !logs.rows.some((m) => m.source_message_id === p.messageId)
 				)
-				.map((p) => ({
-					id: `photo:${p.id}`,
-					sender: p.sender,
-					text: null,
-					sentAt: p.sentAt,
-					photos: [p],
-					system: p.system
-				}))
+				.flatMap((p) => {
+					const zoned = zonedOf(p.sentAt);
+					if (zoned === undefined) return [];
+					return [
+						{
+							id: `photo:${p.id}`,
+							sender: p.sender,
+							text: null,
+							sentAt: p.sentAt,
+							day: DateTime.formatIsoDate(zoned),
+							photos: [p],
+							system: p.system
+						}
+					];
+				})
 		].sort((l, r) => Date.parse(l.sentAt) - Date.parse(r.sentAt));
 		const grouped: Item[] = [];
 		for (const item of items) {
@@ -184,17 +204,14 @@
 				!item.system &&
 				!last.system &&
 				last.sender === item.sender &&
-				DateTime.formatIsoDate(DateTime.makeZonedUnsafe(last.sentAt, { timeZone: ctx.tz })) ===
-					DateTime.formatIsoDate(DateTime.makeZonedUnsafe(item.sentAt, { timeZone: ctx.tz })) &&
+				last.day === item.day &&
 				Math.abs(Date.parse(item.sentAt) - Date.parse(last.sentAt)) <=
 					Duration.toMillis(Duration.minutes(2))
 			)
 				last.photos.push(...item.photos);
 			else grouped.push({ ...item, photos: [...item.photos] });
 		}
-		return Map.groupBy(grouped, (item) =>
-			DateTime.formatIsoDate(DateTime.makeZonedUnsafe(item.sentAt, { timeZone: ctx.tz }))
-		);
+		return Map.groupBy(grouped, (item) => item.day);
 	});
 	const tail = create_stick_to_bottom({ threshold: 24 });
 </script>
@@ -220,15 +237,18 @@
 		{/if}
 		<Stack as="ol" gap="sm">
 			{#each timeline as [day, items] (day)}
-				<li class="text-center text-meta">
-					{new Intl.DateTimeFormat(locale, {
-						timeZone: ctx.tz,
-						weekday: 'short',
-						day: 'numeric',
-						month: 'short',
-						year: 'numeric'
-					}).format(new Date(items[0]!.sentAt))}
-				</li>
+				{@const first = items[0]}
+				{#if first}
+					<li class="text-center text-meta">
+						{new Intl.DateTimeFormat(locale, {
+							timeZone: ctx.tz,
+							weekday: 'short',
+							day: 'numeric',
+							month: 'short',
+							year: 'numeric'
+						}).format(new Date(first.sentAt))}
+					</li>
+				{/if}
 				{#each items as item (item.id)}
 					<li class="rounded-md border bg-card p-2" data-conversation-item>
 						<p class="text-meta">

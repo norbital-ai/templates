@@ -87,7 +87,7 @@ export function replaceStage<
 /** The advice that was read now belongs to the line, applied. */
 export function* documentApplied(
 	document: Id<'bank_document'>,
-	line: Id<'drawdown'> | null,
+	line: Id<'drawdown'>,
 	doc_type: 'drawdown_advice' | 'settlement_advice',
 	ctx: AutomationCtx
 ) {

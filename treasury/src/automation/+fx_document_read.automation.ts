@@ -1,4 +1,4 @@
-import { automation, new_id } from '@norbital-ai/fuselage';
+import { automation, new_id, type ActInput } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { documentSource } from '../lib/documents.js';
 import { dealFrom, FX_READ, refKey } from '../lib/fx.js';
@@ -26,16 +26,26 @@ export default automation({
 	input: { document: { kind: 'ref', to: 'fx_document', many: true, optional: true } },
 	policies: ['fx_reader'],
 	run: function* ({ document }, ctx) {
-		const { fx_document, bank } = yield* ctx.query({
+		const { fx_document, bank, fx_deal } = yield* ctx.query({
 			fx_document: {
 				where: document == null ? { read_status: { eq: 'uploaded' } } : { id: { in: document } },
 				fields: ['revision', 'bank', 'deal', 'kind', 'file'],
 				limit: 100
 			},
-			bank: { fields: ['code', 'name'], limit: 200 }
+			bank: { fields: ['code', 'name'], limit: 200 },
+			fx_deal: {
+				where: { status: { in: ['draft', 'live'] } },
+				fields: ['revision', 'bank', 'bank_reference', 'pair', 'trade_date', 'ended_on'],
+				documents: { fields: ['bank_reference'] },
+				limit: 1000
+			}
 		});
 		const banks = bank.rows.map((b) => `${b.code}: ${b.name}`).join('\n');
 		const failures = [];
+		const dealCreates: Extract<ActInput<'fx_deal.create'>, readonly unknown[]>[number][] = [];
+		const dealUpdates: Extract<ActInput<'fx_deal.update'>, readonly unknown[]>[number][] = [];
+		const docUpdates: Extract<ActInput<'fx_document.update'>, readonly unknown[]>[number][] = [];
+		const endedDealIds = new Set<string>();
 		for (const doc of fx_document.rows) {
 			const parsed = yield* Effect.gen(function* () {
 				const source = yield* documentSource(doc.file, 'fx_document_read', ctx);
@@ -48,10 +58,9 @@ export default automation({
 				});
 			}).pipe(Effect.result);
 			if (Result.isFailure(parsed)) {
-				yield* ctx.act({
-					'fx_document.update': [
-						{ target: doc, set: { read_status: 'failed', read_note: parsed.failure.message } }
-					]
+				docUpdates.push({
+					target: doc,
+					set: { read_status: 'failed', read_note: parsed.failure.message }
 				});
 				failures.push(parsed.failure);
 				continue;
@@ -60,26 +69,17 @@ export default automation({
 			const bankId =
 				doc.bank ?? bank.rows.find((b) => refKey(b.code) === refKey(read.bank_code))?.id ?? null;
 			const { pair, terms, fixings } = dealFrom(read);
-			const { fx_deal } = yield* ctx.query({
-				fx_deal: {
-					where: {
-						status: { in: ['draft', 'live'] },
-						...(bankId === null ? {} : { bank: { eq: bankId } })
-					},
-					fields: ['revision', 'bank_reference', 'pair', 'trade_date', 'ended_on'],
-					documents: { fields: ['bank_reference'] },
-					limit: 1000
-				}
-			});
+			const scopedDeals =
+				bankId === null ? fx_deal.rows : fx_deal.rows.filter((d) => d.bank === bankId);
 			const refs = [read.bank_reference, ...(read.other_references ?? [])]
 				.map(refKey)
 				.filter((k) => k.length > 0);
-			const byRef = fx_deal.rows.filter((d) =>
+			const byRef = scopedDeals.filter((d) =>
 				[d.bank_reference, ...d.documents.map((x) => x.bank_reference)].some((r) =>
 					refs.includes(refKey(r))
 				)
 			);
-			const byTrade = fx_deal.rows.filter(
+			const byTrade = scopedDeals.filter(
 				(d) =>
 					pair !== null &&
 					read.trade_date != null &&
@@ -94,35 +94,44 @@ export default automation({
 			const kind = doc.kind === 'other' ? (read.kind ?? 'other') : doc.kind;
 			const trade = kind === 'term_sheet' || kind === 'confirmation';
 			const fresh = matched === null && trade && pair !== null ? new_id('fx_deal') : null;
-			const ending = fx_deal.rows.find((d) => d.id === matched && d.ended_on === null);
+			const ending = scopedDeals.find(
+				(d) => d.id === matched && d.ended_on === null && !endedDealIds.has(d.id)
+			);
+			if (fresh !== null && pair !== null) {
+				dealCreates.push({
+					id: fresh,
+					bank: bankId,
+					pair,
+					status: 'draft' as const,
+					...terms,
+					fixings
+				});
+			}
+			if (ending !== undefined && read.termination_date != null) {
+				endedDealIds.add(ending.id);
+				dealUpdates.push({ target: ending, set: { ended_on: read.termination_date } });
+			}
+			docUpdates.push({
+				target: doc,
+				set: {
+					kind,
+					bank: bankId,
+					deal: matched ?? fresh,
+					bank_reference: read.bank_reference ?? null,
+					trade_date: read.trade_date ?? null,
+					signed: read.signed ?? null,
+					extracted: read,
+					read_status:
+						matched !== null || fresh !== null ? ('filed' as const) : ('checked' as const),
+					read_note: null
+				}
+			});
+		}
+		if (dealCreates.length > 0 || dealUpdates.length > 0 || docUpdates.length > 0) {
 			yield* ctx.act({
-				...(fresh === null || pair === null
-					? {}
-					: {
-							'fx_deal.create': [
-								{ id: fresh, bank: bankId, pair, status: 'draft' as const, ...terms, fixings }
-							]
-						}),
-				...(ending === undefined || read.termination_date == null
-					? {}
-					: { 'fx_deal.update': [{ target: ending, set: { ended_on: read.termination_date } }] }),
-				'fx_document.update': [
-					{
-						target: doc,
-						set: {
-							kind,
-							bank: bankId,
-							deal: matched ?? fresh,
-							bank_reference: read.bank_reference ?? null,
-							trade_date: read.trade_date ?? null,
-							signed: read.signed ?? null,
-							extracted: read,
-							read_status:
-								matched !== null || fresh !== null ? ('filed' as const) : ('checked' as const),
-							read_note: null
-						}
-					}
-				]
+				...(dealCreates.length > 0 ? { 'fx_deal.create': dealCreates } : {}),
+				...(dealUpdates.length > 0 ? { 'fx_deal.update': dealUpdates } : {}),
+				...(docUpdates.length > 0 ? { 'fx_document.update': docUpdates } : {})
 			});
 		}
 		if (failures[0] !== undefined) return yield* Effect.fail(failures[0]);

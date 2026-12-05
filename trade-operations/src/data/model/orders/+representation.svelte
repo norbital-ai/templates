@@ -1,10 +1,11 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, DateTime, Effect, Schema } from 'effect';
-	import type { Id } from '@norbital-ai/fuselage';
-	import { run } from '@norbital-ai/ui/effect';
+	import type { Id, MessageKey } from '@norbital-ai/fuselage';
+	import { fork } from '@norbital-ai/ui/effect';
+	import catalogue from '../../../i18n/+messages.js';
 	import { orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
-	import { translated } from '../../../lib/ui/message.js';
+	import { PrintValues } from '../../../lib/print-details.js';
 	import {
 		belowInventoryCost,
 		quotationCostRead,
@@ -199,25 +200,26 @@
 			taxRate: rawTax == null ? null : String(rawTax),
 			floors: book.pricing_floors.rows
 		});
+		const floor = evaluation.status === 'missing' ? undefined : evaluation.floor;
+		const floorNet = evaluation.status === 'missing' ? null : evaluation.floorNet;
+		const deltaNet =
+			evaluation.status === 'below' || evaluation.status === 'met' ? evaluation.deltaNet : null;
+		const effectiveOn = evaluation.status === 'missing' ? null : evaluation.effectiveOn;
 		const displayFloorNet =
-			evaluation.floorNet !== null
-				? roundDisplayDecimal(priceToDisplay(evaluation.floorNet, rowUnit), rowUnit)
-				: null;
+			floorNet !== null ? roundDisplayDecimal(priceToDisplay(floorNet, rowUnit), rowUnit) : null;
 		const displayDeltaAbs =
-			evaluation.deltaNet !== null
-				? absDisplayDecimal(priceToDisplay(evaluation.deltaNet, rowUnit), rowUnit)
-				: null;
-		const displayFloorUnit = displayUnit(rowUnit ?? evaluation.floor?.unit, ctx.locale);
+			deltaNet !== null ? absDisplayDecimal(priceToDisplay(deltaNet, rowUnit), rowUnit) : null;
+		const displayFloorUnit = displayUnit(rowUnit ?? floor?.unit, ctx.locale);
 		return {
 			status: evaluation.status,
-			flagged: evaluation.flagged,
+			flagged: evaluation.status === 'missing' || evaluation.status === 'below',
 			rule,
 			currency: orderCurrency,
 			rowUnit,
 			displayFloorNet,
 			displayDeltaAbs,
 			displayFloorUnit,
-			effectiveOn: evaluation.effectiveOn
+			effectiveOn
 		};
 	}
 	const canEditOrderField = (form: FormState, name: 'trade' | 'print_values') =>
@@ -302,7 +304,7 @@
 					}
 				: {}),
 			...(row.notes ? { notes: [{ kind: 'notes', text: row.notes }] } : {}),
-			onpick: () => open_record('activities', row.id)
+			interaction: { kind: 'pick', onpick: () => open_record('activities', row.id) }
 		}))
 	);
 	const preset = createValues<'orders'>();
@@ -540,11 +542,16 @@
 		)
 			form.set('trade', { ...trade, [field]: next });
 	};
+	const isMessageKey = (key: string): key is MessageKey => Object.hasOwn(catalogue, key);
+	const translated = (tCtx: Pick<PageContext, 't'>, key: string) =>
+		isMessageKey(key) ? tCtx.t(key) : key;
+	const printValuesOf = (raw: Value): PrintValues | null =>
+		Schema.is(PrintValues)(raw) ? raw : null;
 	function pickWarehouse(form: FormState, field: FieldEditor, next: Id<'warehouses'> | null) {
 		const before = form.id<'warehouses'>('warehouse');
 		field.on_change(next);
 		const site = form.get('direction') === 'purchasing' ? 'place_of_delivery' : 'place_of_loading';
-		void run(
+		fork(
 			ctx
 				.query({
 					warehouses: {
@@ -557,12 +564,18 @@
 						const name = (w: Id<'warehouses'> | null) =>
 							warehouses.rows.find((row) => row.id === w)?.name ?? null;
 						if (form.id<'warehouses'>('warehouse') === next) {
+							if (form.notice?.text === 'component.catalog_defaults_unavailable')
+								form.notice = null;
 							follow(form, site, name(before), name(next));
 							if (form.get('direction') === 'purchasing')
 								follow(form, 'delivery_place', name(before), name(next));
 						}
 					})
-				)
+				),
+			() => {
+				if (form.id<'warehouses'>('warehouse') === next)
+					form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+			}
 		);
 	}
 	function pickParty(form: FormState, field: FieldEditor, next: Id<'parties'> | null) {
@@ -570,7 +583,7 @@
 		partyPick = { key: id, id: next };
 		field.on_change(next);
 		if (next === null) return form.set('buyer_contact', null);
-		void run(
+		fork(
 			ctx
 				.query({
 					parties: {
@@ -586,6 +599,7 @@
 				.pipe(
 					Effect.map(({ parties, contacts }) => {
 						if (form.id<'parties'>('party') !== next) return;
+						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
 						const address = (p: Id<'parties'> | null) =>
 							parties.rows.find((row) => row.id === p)?.address ?? null;
 						if (form.get('direction') !== 'purchasing') {
@@ -594,7 +608,11 @@
 						}
 						form.set('buyer_contact', contacts.rows[0]?.id ?? null);
 					})
-				)
+				),
+			() => {
+				if (form.id<'parties'>('party') === next)
+					form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+			}
 		);
 	}
 	function archiveOrder(archive: boolean) {
@@ -787,20 +805,28 @@
 			icon="lucide:file-text"
 			title={ctx.t('models.orders.fields.print_values')}
 		>
-			<PrintDetails
-				{ctx}
-				{layout}
-				scope="order"
-				tracks={FIELD_TRACKS}
-				value={form.get('print_values')}
-				{...editable
-					? {
-							on_change: (next) => form.set('print_values', next),
-							id: 'order-print-values',
-							disabled: form.pending
-						}
-					: {}}
-			/>
+			{#if editable}
+				<PrintDetails
+					{ctx}
+					{layout}
+					scope="order"
+					mode="edit"
+					tracks={FIELD_TRACKS}
+					value={printValuesOf(form.get('print_values'))}
+					on_change={(next) => form.set('print_values', next)}
+					id="order-print-values"
+					disabled={form.pending}
+				/>
+			{:else}
+				<PrintDetails
+					{ctx}
+					{layout}
+					scope="order"
+					mode="readonly"
+					tracks={FIELD_TRACKS}
+					value={printValuesOf(form.get('print_values'))}
+				/>
+			{/if}
 		</Section>
 	{/if}
 {/snippet}
@@ -985,17 +1011,26 @@
 		{@const editable = canEditChildField(form, childForm, 'quantity')}
 		{@const error = childForm?.field_errors.get('quantity')}
 		<Stack gap="xs">
-			<UnitQuantityInput
-				{ctx}
-				value={childForm ? childForm.get('quantity') : (row['quantity'] ?? null)}
-				unit={rowUnit}
-				readonly={!editable}
-				disabled={form.pending || Boolean(childForm?.pending)}
-				invalid={Boolean(error)}
-				dense
-				aria_label={label(ctx, 'order_lines', 'quantity')}
-				on_change={(next) => childForm?.set('quantity', next)}
-			/>
+			{#if editable}
+				<UnitQuantityInput
+					{ctx}
+					value={childForm ? childForm.get('quantity') : (row['quantity'] ?? null)}
+					unit={rowUnit}
+					disabled={form.pending || Boolean(childForm?.pending)}
+					invalid={Boolean(error)}
+					dense
+					aria_label={label(ctx, 'order_lines', 'quantity')}
+					on_change={(next) => childForm?.set('quantity', next)}
+				/>
+			{:else}
+				<UnitQuantityInput
+					{ctx}
+					value={childForm ? childForm.get('quantity') : (row['quantity'] ?? null)}
+					unit={rowUnit}
+					readonly
+					dense
+				/>
+			{/if}
 			{#if error}<p class="text-xs text-destructive">{error}</p>{/if}
 		</Stack>
 	{/snippet}
@@ -1095,17 +1130,27 @@
 		{@const error = childForm?.field_errors.get('unit_price')}
 		{@const floor = lineFloorCheck(form, row)}
 		<Stack gap="xs">
-			<UnitPriceInput
-				{ctx}
-				value={childForm ? childForm.get('unit_price') : (row['unit_price'] ?? null)}
-				unit={rowUnit}
-				{...rowCurrency ? { currency: rowCurrency } : {}}
-				readonly={!editable}
-				disabled={form.pending || Boolean(childForm?.pending)}
-				invalid={Boolean(error) || Boolean(floor?.flagged)}
-				dense
-				on_change={(next) => childForm?.set('unit_price', next)}
-			/>
+			{#if editable}
+				<UnitPriceInput
+					{ctx}
+					value={childForm ? childForm.get('unit_price') : (row['unit_price'] ?? null)}
+					unit={rowUnit}
+					{...rowCurrency ? { currency: rowCurrency } : {}}
+					disabled={form.pending || Boolean(childForm?.pending)}
+					invalid={Boolean(error) || Boolean(floor?.flagged)}
+					dense
+					on_change={(next) => childForm?.set('unit_price', next)}
+				/>
+			{:else}
+				<UnitPriceInput
+					{ctx}
+					value={childForm ? childForm.get('unit_price') : (row['unit_price'] ?? null)}
+					unit={rowUnit}
+					{...rowCurrency ? { currency: rowCurrency } : {}}
+					readonly
+					dense
+				/>
+			{/if}
 			{#if error}<p class="text-xs text-destructive">{error}</p>{/if}
 		</Stack>
 	{/snippet}

@@ -7,13 +7,12 @@ import type { MessageKey } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { decimal, ratio, sum, text } from './calculations.js';
 
+const weekday = (date: string) =>
+	DateTime.toPartsUtc(DateTime.makeUnsafe(`${date}T00:00:00Z`)).weekDay;
 /** Treasury pays on Tuesdays (urgent) and Fridays; no date is fine until one is chosen. */
-export const paymentDay = (date: string | null) =>
-	date === null ||
-	[2, 5].includes(DateTime.toPartsUtc(DateTime.makeUnsafe(`${date}T00:00:00Z`)).weekDay);
+export const paymentDay = (date: string | null) => date === null || [2, 5].includes(weekday(date));
 /** A Tuesday payment is the urgent one. */
-export const urgentPayment = (date: string | null) =>
-	date !== null && DateTime.toPartsUtc(DateTime.makeUnsafe(`${date}T00:00:00Z`)).weekDay === 2;
+export const urgentPayment = (date: string | null) => date !== null && weekday(date) === 2;
 
 const PRICE_TOLERANCE = decimal('0.005');
 const QTY_TOLERANCE = decimal('0.001');
@@ -126,7 +125,3 @@ export function poStatus(po: {
 		? 'partly_invoiced'
 		: 'invoiced';
 }
-
-/** LC or T/T, from the payment terms a PO prints. */
-export const facilityFor = (payment_terms: string | null) =>
-	/\bL\/?C\b|LETTER OF CREDIT/i.test(payment_terms ?? '') ? 'lc' : 'tt';

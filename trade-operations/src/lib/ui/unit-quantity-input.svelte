@@ -3,32 +3,33 @@
 	import { format, Input, watch_pre, type Value } from '@norbital-ai/ui';
 	import { displayUnit, isKgUnit, qtyToDisplay, qtyToStorage } from '../unit-display.js';
 
-	let {
-		ctx,
-		value,
-		unit,
-		on_change,
-		id,
-		readonly = false,
-		disabled = false,
-		invalid = false,
-		dense = false,
-		aria_label
-	}: {
+	type CommonProps = {
 		ctx: PageContext;
 		value: Value;
 		unit: string | null | undefined;
-		on_change?: (next: Value) => void;
 		id?: string;
-		readonly?: boolean;
-		disabled?: boolean;
-		invalid?: boolean;
 		dense?: boolean;
-		aria_label?: string;
-	} = $props();
+	};
+	type Props =
+		| (CommonProps & {
+				readonly: true;
+				on_change?: never;
+				disabled?: never;
+				invalid?: never;
+				aria_label?: never;
+		  })
+		| (CommonProps & {
+				readonly?: false;
+				on_change: (next: Value) => void;
+				disabled?: boolean;
+				invalid?: boolean;
+				aria_label?: string;
+		  });
 
-	const kg = $derived(isKgUnit(unit));
-	const shownUnit = $derived(displayUnit(unit, ctx.locale));
+	let props: Props = $props();
+
+	const kg = $derived(isKgUnit(props.unit));
+	const shownUnit = $derived(displayUnit(props.unit, props.ctx.locale));
 	const maxDecimals = $derived(kg ? 6 : 3);
 	const asText = (v: Value) => (v === null || v === undefined ? null : String(v));
 
@@ -37,7 +38,7 @@
 	let lastUnit: string | null | undefined;
 
 	watch_pre(
-		() => [asText(value), unit] as const,
+		() => [asText(props.value), props.unit] as const,
 		([stored, currentUnit]) => {
 			if (stored !== lastStorage || currentUnit !== lastUnit) {
 				text = qtyToDisplay(stored, currentUnit) ?? '';
@@ -48,51 +49,52 @@
 	);
 
 	function handleInput(raw: string) {
+		if (props.readonly === true) return;
 		const clean = raw.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
 		const [whole, fraction] = clean.split('.');
 		text = fraction === undefined ? clean : `${whole ?? ''}.${fraction.slice(0, maxDecimals)}`;
 		if (text === '') {
 			lastStorage = null;
-			lastUnit = unit;
-			on_change?.(null);
+			lastUnit = props.unit;
+			props.on_change(null);
 			return;
 		}
 		if (/^\d+(\.\d+)?$/.test(text)) {
-			const stored = qtyToStorage(text, unit);
+			const stored = qtyToStorage(text, props.unit);
 			if (stored !== null) {
 				lastStorage = stored;
-				lastUnit = unit;
-				on_change?.(stored);
+				lastUnit = props.unit;
+				props.on_change(stored);
 			}
 		}
 	}
 
 	const formattedReadonly = $derived.by(() => {
-		const shown = qtyToDisplay(asText(value), unit);
+		const shown = qtyToDisplay(asText(props.value), props.unit);
 		if (shown === null) return '—';
 		const frac = shown.includes('.') ? Math.min(6, shown.split('.')[1]?.length ?? 0) : 0;
-		const num = format({ kind: 'decimal', scale: frac }, shown, { locale: ctx.locale });
-		return !dense && shownUnit ? `${num} ${shownUnit}` : num;
+		const num = format({ kind: 'decimal', scale: frac }, shown, { locale: props.ctx.locale });
+		return !props.dense && shownUnit ? `${num} ${shownUnit}` : num;
 	});
 </script>
 
-{#if readonly}
-	<span {id} class="tabular-nums">{formattedReadonly}</span>
+{#if props.readonly === true}
+	<span id={props.id} class="tabular-nums">{formattedReadonly}</span>
 {:else}
 	<div class="flex items-center gap-1.5">
 		<Input
-			{id}
+			id={props.id}
 			type="text"
 			inputmode="decimal"
 			autocomplete="off"
-			aria-label={aria_label}
-			aria-invalid={invalid ? 'true' : undefined}
+			aria-label={props.aria_label}
+			aria-invalid={props.invalid ? 'true' : undefined}
 			class="min-w-0 flex-1 text-right tabular-nums"
 			value={text}
-			{disabled}
+			disabled={props.disabled ?? false}
 			oninput={(event) => handleInput(event.currentTarget.value)}
 		/>
-		{#if !dense && shownUnit}
+		{#if !props.dense && shownUnit}
 			<span class="shrink-0 text-xs font-medium text-muted-foreground">{shownUnit}</span>
 		{/if}
 	</div>

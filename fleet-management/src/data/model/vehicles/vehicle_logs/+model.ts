@@ -128,6 +128,14 @@ export default model('vehicle_logs', {
 	create: {
 		fields: [...createColumns],
 		transform: function* (changes, ctx) {
+			for (const { after } of changes) {
+				if (after.details != null && after.details.kind !== after.kind) {
+					return yield* ctx.refuse('errors.vehicle_log_details_kind_mismatch', {
+						field: 'details'
+					});
+				}
+			}
+
 			const vehicleIds = [...new Set(changes.map((c) => c.after.vehicle_id))];
 			const needRoutes = changes.some(
 				(c) => c.after.kind === 'incident' && c.after.driver_id == null
@@ -136,7 +144,8 @@ export default model('vehicle_logs', {
 				(c) =>
 					c.after.kind === 'fuel' &&
 					c.after.odometer_km != null &&
-					c.after.details?.fuel_liters != null &&
+					c.after.details?.kind === 'fuel' &&
+					c.after.details.fuel_liters != null &&
 					c.after.details.fuel_liters > 0
 			);
 
@@ -217,7 +226,8 @@ export default model('vehicle_logs', {
 				if (
 					after.kind === 'fuel' &&
 					after.odometer_km != null &&
-					after.details?.fuel_liters != null &&
+					after.details?.kind === 'fuel' &&
+					after.details.fuel_liters != null &&
 					after.details.fuel_liters > 0 &&
 					after.details.km_per_liter == null
 				) {
@@ -307,7 +317,11 @@ export default model('vehicle_logs', {
 					}
 				}
 
-				if (after.kind === 'inspection' && after.details?.inspection_result === 'critical_defect') {
+				if (
+					after.kind === 'inspection' &&
+					after.details?.kind === 'inspection' &&
+					after.details.inspection_result === 'critical_defect'
+				) {
 					patch.status = 'maintenance';
 					alerts.push({
 						vehicle_id: veh.id,
@@ -321,14 +335,15 @@ export default model('vehicle_logs', {
 				}
 
 				if (after.kind === 'maintenance') {
+					const maintDetails = after.details?.kind === 'maintenance' ? after.details : null;
 					if (after.status === 'in_progress') {
 						patch.status = 'maintenance';
 					} else if (after.status === 'completed') {
 						const interval = veh.service_interval_km ?? 15000;
 						const baseOdo = after.odometer_km ?? veh.odometer_km;
-						if (after.details?.next_service_km != null) {
+						if (maintDetails?.next_service_km != null) {
 							patch.next_service_km = formatBigDecimal(
-								toDecimal(after.details.next_service_km, ZERO),
+								toDecimal(maintDetails.next_service_km, ZERO),
 								1
 							);
 						} else {
@@ -337,13 +352,17 @@ export default model('vehicle_logs', {
 								1
 							);
 						}
-						if (after.details?.next_service_date != null) {
-							patch.next_service_date = after.details.next_service_date;
+						if (maintDetails?.next_service_date != null) {
+							patch.next_service_date = maintDetails.next_service_date;
 						}
 					}
 				}
 
-				if (after.kind === 'fuel' && after.details?.fuel_liters != null) {
+				if (
+					after.kind === 'fuel' &&
+					after.details?.kind === 'fuel' &&
+					after.details.fuel_liters != null
+				) {
 					if (veh.tank_capacity_l != null) {
 						const cap = BigDecimal.toNumberUnsafe(toDecimal(veh.tank_capacity_l, ZERO));
 						if (cap > 0 && after.details.fuel_liters > cap * TANK_OVERFILL_FACTOR) {
@@ -400,6 +419,16 @@ export default model('vehicle_logs', {
 	},
 	update: {
 		fields: [...updateColumns],
+		transform: function* (changes, ctx) {
+			for (const { after } of changes) {
+				if (after.details != null && after.details.kind !== after.kind) {
+					return yield* ctx.refuse('errors.vehicle_log_details_kind_mismatch', {
+						field: 'details'
+					});
+				}
+			}
+			return changes.map((c) => c.set);
+		},
 		effect: function* (changes, ctx) {
 			const maintChanges = changes.filter(
 				(c) => c.after.kind === 'maintenance' && c.changed('status')
@@ -407,8 +436,12 @@ export default model('vehicle_logs', {
 			const defectEscalations = changes.filter(
 				(c) =>
 					c.after.kind === 'inspection' &&
-					c.after.details?.inspection_result === 'critical_defect' &&
-					c.before.details?.inspection_result !== 'critical_defect'
+					c.after.details?.kind === 'inspection' &&
+					c.after.details.inspection_result === 'critical_defect' &&
+					!(
+						c.before.details?.kind === 'inspection' &&
+						c.before.details.inspection_result === 'critical_defect'
+					)
 			);
 			if (maintChanges.length === 0 && defectEscalations.length === 0) return;
 
@@ -459,13 +492,15 @@ export default model('vehicle_logs', {
 					target: { id: veh.id, revision: veh.revision },
 					set: { status: 'maintenance' }
 				});
+				const defectNotes =
+					c.after.details?.kind === 'inspection' ? c.after.details.defect_notes : undefined;
 				alerts.push({
 					vehicle_id: veh.id,
 					...(c.after.driver_id != null ? { driver_id: c.after.driver_id } : {}),
 					alert_type: 'safety_defect',
 					severity: 'critical',
 					recorded_at: c.after.occurred_at,
-					summary: `${veh.registration_no} grounded by DVIR (${c.after.log_number}): ${c.after.details?.defect_notes || c.after.summary}`
+					summary: `${veh.registration_no} grounded by DVIR (${c.after.log_number}): ${defectNotes || c.after.summary}`
 				});
 			}
 
@@ -483,13 +518,16 @@ export default model('vehicle_logs', {
 							l.vehicle_id === veh.id &&
 							l.id !== c.after.id &&
 							((l.kind === 'maintenance' && l.status === 'in_progress') ||
-								(l.kind === 'inspection' && l.details?.inspection_result === 'critical_defect'))
+								(l.kind === 'inspection' &&
+									l.details?.kind === 'inspection' &&
+									l.details.inspection_result === 'critical_defect'))
 					);
+					const maintDetails = c.after.details?.kind === 'maintenance' ? c.after.details : null;
 					const interval = veh.service_interval_km ?? 15000;
 					const baseOdo = c.after.odometer_km ?? veh.odometer_km;
 					const nextKm =
-						c.after.details?.next_service_km != null
-							? formatBigDecimal(toDecimal(c.after.details.next_service_km, ZERO), 1)
+						maintDetails?.next_service_km != null
+							? formatBigDecimal(toDecimal(maintDetails.next_service_km, ZERO), 1)
 							: formatBigDecimal(
 									BigDecimal.sum(toDecimal(baseOdo, ZERO), BigDecimal.fromBigInt(BigInt(interval))),
 									1
@@ -501,8 +539,8 @@ export default model('vehicle_logs', {
 								? { status: 'available' as const }
 								: {}),
 							next_service_km: nextKm,
-							...(c.after.details?.next_service_date != null
-								? { next_service_date: c.after.details.next_service_date }
+							...(maintDetails?.next_service_date != null
+								? { next_service_date: maintDetails.next_service_date }
 								: {})
 						}
 					});

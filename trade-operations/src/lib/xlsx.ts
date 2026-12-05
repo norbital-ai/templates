@@ -1,14 +1,23 @@
 import { BigDecimal, Option } from 'effect';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 
+type XlsxNumericFormat =
+	| { readonly kind: 'number'; readonly scale?: number }
+	| { readonly kind: 'money'; readonly currencyField: string; readonly scale?: number }
+	| { readonly kind: 'money'; readonly currencyField?: never; readonly scale: number };
+
 /** A minimal on-demand XLSX writer: one inline-string sheet, no dependencies, no stored file. */
-export type XlsxColumn = {
-	readonly field: string;
-	readonly label?: string;
-	readonly numeric?: boolean;
-	readonly scale?: number;
-	readonly currencyField?: string;
-};
+export type XlsxColumn =
+	| {
+			readonly field: string;
+			readonly label?: string;
+			readonly format?: undefined;
+	  }
+	| {
+			readonly field: string;
+			readonly label?: string;
+			readonly format: XlsxNumericFormat;
+	  };
 
 const encoder = new TextEncoder();
 const CRC_TABLE = (() => {
@@ -54,15 +63,18 @@ const cellXml = (
 	row?: { readonly [field: string]: unknown }
 ) => {
 	if (value === null || value === undefined) return '';
-	const decimal = column?.numeric && typeof value !== 'boolean' ? parseDecimal(value) : null;
-	if (decimal !== null) {
+	const format = column?.format;
+	const decimal = format && typeof value !== 'boolean' ? parseDecimal(value) : null;
+	if (decimal !== null && format) {
 		const rowCurrency =
-			column?.currencyField && typeof row?.[column.currencyField] === 'string'
-				? String(row[column.currencyField]).trim()
+			format.kind === 'money' &&
+			format.currencyField &&
+			typeof row?.[format.currencyField] === 'string'
+				? String(row[format.currencyField]).trim()
 				: '';
 		const scale =
-			column?.scale !== undefined
-				? column.scale
+			format.scale !== undefined
+				? format.scale
 				: rowCurrency
 					? currencyDigits(rowCurrency)
 					: undefined;
@@ -186,11 +198,40 @@ export function xlsxWorkbook(
 	);
 }
 
+type ReportColumnKind =
+	| { readonly kind: 'money'; readonly currency?: string; readonly scale?: number }
+	| { readonly kind: 'decimal'; readonly scale?: number }
+	| { readonly kind: 'int' | 'number' }
+	| {
+			readonly kind:
+				| 'text'
+				| 'currency'
+				| 'bool'
+				| 'point'
+				| 'date'
+				| 'instant'
+				| 'time'
+				| 'period'
+				| 'enum'
+				| 'state'
+				| 'seq'
+				| 'sum'
+				| 'count'
+				| 'json'
+				| 'file'
+				| 'vector'
+				| 'custom'
+				| 'ref'
+				| 'object'
+				| 'union'
+				| 'record';
+	  };
+
 /** A report's columns as its table declares them: a money or decimal kind writes a number at its scale. */
 type ReportColumn = {
 	readonly field: string;
 	readonly label?: string;
-	readonly kind?: { readonly kind?: string; readonly scale?: number; readonly currency?: string };
+	readonly kind?: ReportColumnKind;
 };
 const currencyColumnLabel = (field: string) => {
 	if (field === 'currency') return 'Currency';
@@ -207,24 +248,39 @@ export function reportColumnsToXlsx(columns: readonly (string | ReportColumn)[])
 		const { field, label, kind }: ReportColumn =
 			typeof column === 'string' ? { field: column } : column;
 		existing.add(field);
-		if (kind?.kind === 'money' && kind.currency) neededCurrencies.add(kind.currency);
-		return {
-			field,
-			label: label ?? field,
-			numeric: kind?.kind === 'money' || kind?.kind === 'decimal' || kind?.kind === 'int',
-			...(kind?.kind === 'money'
-				? {
-						...(kind.currency ? { currencyField: kind.currency } : {}),
-						...(kind.scale !== undefined
-							? { scale: kind.scale }
-							: !kind.currency
-								? { scale: 2 }
-								: {})
+		if (kind?.kind === 'money') {
+			if (kind.currency) {
+				neededCurrencies.add(kind.currency);
+				return {
+					field,
+					label: label ?? field,
+					format: {
+						kind: 'money',
+						currencyField: kind.currency,
+						...(kind.scale !== undefined ? { scale: kind.scale } : {})
 					}
-				: kind?.scale === undefined
-					? {}
-					: { scale: kind.scale })
-		};
+				};
+			}
+			return {
+				field,
+				label: label ?? field,
+				format: { kind: 'money', scale: kind.scale ?? 2 }
+			};
+		}
+		if (kind?.kind === 'decimal') {
+			return {
+				field,
+				label: label ?? field,
+				format: {
+					kind: 'number',
+					...(kind.scale !== undefined ? { scale: kind.scale } : {})
+				}
+			};
+		}
+		if (kind?.kind === 'int' || kind?.kind === 'number') {
+			return { field, label: label ?? field, format: { kind: 'number' } };
+		}
+		return { field, label: label ?? field };
 	});
 	for (const currencyField of neededCurrencies) {
 		if (!existing.has(currencyField)) {

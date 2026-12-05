@@ -1,5 +1,4 @@
 import { automation } from '@norbital-ai/fuselage';
-import { reconsiderJobRules } from '../lib/activity-commands.js';
 
 export default automation({
 	description: 'Reconsiders captured messages when a job’s capture rules change.',
@@ -24,20 +23,38 @@ export default automation({
 						{ project_id: { in: jobs.rows.map((job) => job.id) } },
 						{
 							project_id: { is_null: true },
-							company: { in: jobs.rows.flatMap((job) => (job.company_id ? [job.company_id] : [])) }
+							company: { in: jobs.rows.map((job) => job.company_id) }
 						}
 					]
 				},
-				fields: ['project_id', 'company', 'source_seq'],
+				fields: ['project_id', 'company', 'source_seq', 'classified_by', 'revision'],
 				order_by: { source_seq: 'asc' },
 				limit: 50
 			}
 		})).activities;
-		for (const message of messages.rows) {
+		const toReconsider = messages.rows.filter((message) => {
+			if (message.classified_by === 'manual') return false;
 			const job = jobs.rows.find((row) =>
 				message.project_id ? row.id === message.project_id : row.company_id === message.company
 			);
-			if (job) yield* reconsiderJobRules({ target: message.id, project: job.id }, ctx);
+			return !(
+				job === undefined ||
+				(message.project_id !== job.id &&
+					(message.project_id != null || message.company !== job.company_id))
+			);
+		});
+		if (toReconsider.length > 0) {
+			yield* ctx.act({
+				'activities.update': toReconsider.map((message) => ({
+					target: { id: message.id, revision: message.revision },
+					set: {
+						classification: 'pending' as const,
+						classified_by: null,
+						classified_at: null,
+						reason: 'Job capture rules changed. Automatic classification will retry.'
+					}
+				}))
+			});
 		}
 		const last = messages.rows.at(-1);
 		if (messages.rows.length === 50 && last?.source_seq != null)

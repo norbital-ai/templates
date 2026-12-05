@@ -13,11 +13,10 @@ import {
 	covers,
 	manualOf,
 	refuse,
-	undone,
 	uniqueIds,
 	type Plan
 } from './ledger_store.js';
-import { eventPeriods, grantsOf, opened } from './posting_plans.js';
+import { eventPeriods, grantsOf } from './posting_plans.js';
 import { entryPlans, known, lawOf, personOf, rowOfCatalog, type Known } from './entry_postings.js';
 
 const sourceOf = (row: JsonObject) => `${LEAVE}:${String(row.id)}`;
@@ -56,7 +55,12 @@ export const leaveShort = (
 	replaced: readonly JsonObject[] = []
 ): string | undefined => {
 	const taking = entries.filter((row) => row.encashment !== true);
-	const ids = uniqueIds(entries, 'employment_id');
+	const employeeIds = new Set(
+		entries.flatMap((row) => {
+			const emp = known.parts.get(String(row.employment_id))?.stint.employee_id;
+			return emp == null ? [] : [String(emp)];
+		})
+	);
 	const held = known.entries;
 	const taken = leaveTaken(known, replaced);
 	for (const slot of taking.flatMap((row) => slotsOf(known, row))) {
@@ -64,7 +68,9 @@ export const leaveShort = (
 		taken.add(slot);
 	}
 	const open = held.filter(
-		(row) => row.payroll_run_id == null && ids.includes(String(row.employment_id))
+		(row) =>
+			row.payroll_run_id == null &&
+			employeeIds.has(String(known.parts.get(String(row.employment_id))?.stint.employee_id))
 	);
 	const posted = new Set(known.posted.map((row) => String(row.source)));
 	const editing = new Set(replaced.map(sourceOf));
@@ -224,6 +230,7 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 	const balance = new Map(balances.map((row) => [String(row.employee_id), row]));
 	for (const { employment, on } of facts) {
 		const law = lawIn(lineage.get(String(employment.entity_id)), on);
+		if (law === undefined) continue;
 		const entity = companies.find((row) => row.id === employment.entity_id);
 		// each reads its employer as it stands on the same day
 		const employer =
@@ -241,14 +248,14 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 			held.cumulative.has(String(employment.employee_id))
 		);
 		const subject = {
-			scope: String(law?.code),
+			scope: law.code,
 			started: starts.service_started_on,
 			events: eventsOf(employment)
 		};
 		const own = balance.get(String(employment.employee_id));
 		const leave = accountsOf(own?.account).leave ?? {};
 		const added = manual.get(String(own?.id))?.leave ?? {};
-		for (const row of law?.rows.leave_catalog ?? []) {
+		for (const row of law.rows.leave_catalog) {
 			const { code, lookup } = rowOfCatalog(row);
 			const grants = grantsOf(lookup, subject, personOf(employment, starts, employer));
 			for (const period of eventPeriods(leave[code], subject.scope)) {

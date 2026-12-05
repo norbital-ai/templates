@@ -42,7 +42,7 @@ export function qtyToDisplay(
 	const raw = String(stored).trim();
 	if (raw === '') return null;
 	const parsed = BigDecimal.fromString(raw);
-	if (Option.isNone(parsed)) return raw;
+	if (Option.isNone(parsed)) return null;
 	if (!isKgUnit(unit)) return plainDecimal(parsed.value);
 	return plainDecimal(
 		BigDecimal.scale(
@@ -78,7 +78,7 @@ export function priceToDisplay(
 	const raw = String(stored).trim();
 	if (raw === '') return null;
 	const parsed = BigDecimal.fromString(raw);
-	if (Option.isNone(parsed)) return raw;
+	if (Option.isNone(parsed)) return null;
 	if (!isKgUnit(unit)) return plainDecimal(parsed.value);
 	return plainDecimal(
 		BigDecimal.scale(BigDecimal.round(BigDecimal.multiply(parsed.value, THOUSAND), { scale: 8 }), 8)

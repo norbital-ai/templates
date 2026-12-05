@@ -122,14 +122,23 @@ function handleConvert(message: ConvertRequestMessage): Effect.Effect<void, neve
 					type: 'error',
 					error: error instanceof Error ? messageOf(error) : 'ifc.unable_to_convert'
 				} satisfies WorkerErrorMessage)
-			).pipe(Effect.ignore)
+			).pipe(
+				Effect.tapError((postError) =>
+					Effect.logWarning('[IFCWorker] Failed to post conversion error to main thread', postError)
+				),
+				Effect.ignore
+			)
 		)
 	);
 }
 
 self.onmessage = (event: MessageEvent<unknown>) => {
 	const message = Schema.decodeUnknownOption(ConvertRequestMessageSchema)(event.data);
-	if (message._tag === 'Some') void Effect.runPromise(handleConvert(message.value));
+	if (message._tag === 'Some') {
+		void Effect.runPromise(handleConvert(message.value));
+	} else {
+		self.postMessage({ type: 'error', error: 'ifc.invalid_request' } satisfies WorkerErrorMessage);
+	}
 };
 self.onerror = () => {
 	self.postMessage({ type: 'error', error: 'ifc.worker_crashed' } satisfies WorkerErrorMessage);

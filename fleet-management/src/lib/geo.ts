@@ -20,28 +20,28 @@ export type GeoPoint = {
 	readonly lng: number;
 };
 
-export type RouteWaypoint = {
-	readonly name: string;
+type RouteWaypoint = {
 	readonly lat: number;
 	readonly lng: number;
-	readonly eta?: string | null;
-	readonly arrived_at?: string | null;
-	readonly status?: 'pending' | 'arrived' | 'skipped' | null;
 };
 
-export type TrackPoint = {
+type TrackPoint = {
 	readonly lat: number;
 	readonly lng: number;
 	readonly at: string;
 	readonly speed_kmh: number;
 };
 
-export type GeofenceShapeInput = {
-	readonly shape: 'circle' | 'polygon';
-	readonly center: GeoPoint;
-	readonly radius_m: number;
-	readonly boundary?: readonly GeoPoint[] | null;
-};
+type GeofenceShapeInput =
+	| {
+			readonly shape: 'circle';
+			readonly center: GeoPoint;
+			readonly radius_m: number;
+	  }
+	| {
+			readonly shape: 'polygon';
+			readonly boundary: readonly GeoPoint[];
+	  };
 
 export type NormalizedFix = {
 	readonly transponder_id: string;
@@ -54,7 +54,8 @@ export type NormalizedFix = {
 	readonly fuel_pct: string | null;
 };
 
-export type LicenseClass = 'class_3' | 'class_4' | 'class_5' | 'hazmat' | 'crane';
+type LicenseClass = 'class_3' | 'class_4' | 'class_5' | 'hazmat' | 'crane';
+type VehicleStatus = 'available' | 'en_route' | 'idle' | 'stopped' | 'maintenance' | 'offline';
 
 const EARTH_RADIUS_KM = 6371.0088;
 const ZERO_DEC = BigDecimal.fromBigInt(0n);
@@ -67,20 +68,40 @@ const roundTenths = (v: number): number => Math.round(v * 10) / 10;
 
 const toRadians = (deg: number): number => (deg * Math.PI) / 180;
 
-/** Parses a decimal string or number into an exact Effect BigDecimal (never float arithmetic). */
+/** Parses a decimal string or finite number into an exact Effect BigDecimal; throws on non-empty invalid input. */
+export function toDecimal(value: string | number): BigDecimal.BigDecimal;
 export function toDecimal(
 	value: string | number | null | undefined,
-	fallback: BigDecimal.BigDecimal = ZERO_DEC
+	fallback: BigDecimal.BigDecimal
+): BigDecimal.BigDecimal;
+export function toDecimal(
+	value: string | number | null | undefined,
+	fallback?: BigDecimal.BigDecimal
 ): BigDecimal.BigDecimal {
+	if (value == null) {
+		if (fallback !== undefined) return fallback;
+		throw new RangeError('Expected decimal value, received null or undefined');
+	}
 	if (typeof value === 'string') {
 		const trimmed = value.trim();
-		if (trimmed === '') return fallback;
-		return Option.getOrElse(BigDecimal.fromString(trimmed), () => fallback);
+		if (trimmed === '') {
+			if (fallback !== undefined) return fallback;
+			throw new RangeError('Expected decimal value, received blank string');
+		}
+		const parsed = BigDecimal.fromString(trimmed);
+		if (Option.isNone(parsed)) {
+			throw new RangeError(`Invalid decimal string: ${JSON.stringify(value)}`);
+		}
+		return parsed.value;
 	}
-	if (typeof value === 'number' && Number.isFinite(value)) {
-		return Option.getOrElse(BigDecimal.fromNumber(value), () => fallback);
+	if (!Number.isFinite(value)) {
+		throw new RangeError(`Invalid non-finite decimal number: ${String(value)}`);
 	}
-	return fallback;
+	const parsed = BigDecimal.fromNumber(value);
+	if (Option.isNone(parsed)) {
+		throw new RangeError(`Invalid decimal number: ${String(value)}`);
+	}
+	return parsed.value;
 }
 
 /** Exact fixed-scale formatter for an Effect BigDecimal. */
@@ -141,12 +162,12 @@ export function haversineMeters(a: GeoPoint, b: GeoPoint): number {
 }
 
 /** Whether `point` lies within `radiusM` meters of `center`. */
-export function isInsideGeofence(point: GeoPoint, center: GeoPoint, radiusM: number): boolean {
+function isInsideGeofence(point: GeoPoint, center: GeoPoint, radiusM: number): boolean {
 	return haversineMeters(point, center) <= radiusM;
 }
 
 /** Ray-casting point-in-polygon check for closed WGS84 rings (at least 3 vertices). */
-export function isInsidePolygon(point: GeoPoint, polygon: readonly GeoPoint[]): boolean {
+function isInsidePolygon(point: GeoPoint, polygon: readonly GeoPoint[]): boolean {
 	if (polygon.length < 3) return false;
 	let inside = false;
 	for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
@@ -163,7 +184,7 @@ export function isInsidePolygon(point: GeoPoint, polygon: readonly GeoPoint[]): 
 
 /** Evaluates containment for both circular and polygon geofences. */
 export function isInsideZone(point: GeoPoint, zone: GeofenceShapeInput): boolean {
-	if (zone.shape === 'polygon' && zone.boundary && zone.boundary.length >= 3) {
+	if (zone.shape === 'polygon') {
 		return isInsidePolygon(point, zone.boundary);
 	}
 	return isInsideGeofence(point, zone.center, zone.radius_m);
@@ -305,10 +326,10 @@ export function estimateEtaMinutes(
 
 /** Derives live vehicle operational status from the latest GPS transponder fix using exact BigDecimal speed. */
 export function deriveVehicleStatus(
-	currentStatus: string,
+	currentStatus: VehicleStatus,
 	speedKmh: BigDecimal.BigDecimal,
 	ignitionOn: boolean
-): 'available' | 'en_route' | 'idle' | 'stopped' | 'maintenance' | 'offline' {
+): VehicleStatus {
 	if (currentStatus === 'maintenance') return 'maintenance';
 	if (BigDecimal.isGreaterThan(speedKmh, MOVING_SPEED_KMH)) return 'en_route';
 	if (ignitionOn) return 'idle';

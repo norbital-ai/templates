@@ -1,10 +1,12 @@
 {
-	"snapshot": "4631b0b8b24eb3a7fffc907278b90365e2089904d5e60e455ac61092c0f2882d",
+	"snapshot": "a7785846c6d0ddbc9f8a071e7f30a2edcbfe3f84ee10bc29d9275d33f8269d10",
 	"files": {
-		"0001_initial.sql": "9db984762eb6ae82d694a020df263de746686cbb8fc8f72f1f3e9fbd2ef91eef"
+		"0001_initial.sql": "9db984762eb6ae82d694a020df263de746686cbb8fc8f72f1f3e9fbd2ef91eef",
+		"0002_schema.sql": "ef52e6bfb0a3b54a1792c01e0f9a2895792974dcb50fba0879a0dae4b4f4cbb2"
 	},
 	"physical": {
 		"": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-		"0001_initial.sql": "e4172ab17b9013bcb2a6430b3394732a633ae604fdce8c6d1bd1e340e67c4d98"
+		"0001_initial.sql": "e4172ab17b9013bcb2a6430b3394732a633ae604fdce8c6d1bd1e340e67c4d98",
+		"0002_schema.sql": "ce5efb15ba59696ea9d39c01ffcd2cf82c91f48f7eee8f959dbfa18a861d133e"
 	}
 }

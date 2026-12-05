@@ -1,4 +1,5 @@
 import type {
+	ActInput,
 	AutomationCtx,
 	FileRef,
 	Id,
@@ -7,7 +8,6 @@ import type {
 	Point,
 	Row
 } from '@norbital-ai/fuselage';
-import type { Pair } from './suspicion-review-verdict.js';
 import {
 	assetName,
 	clipText,
@@ -100,11 +100,11 @@ const SIGNAL_WEIGHT: Readonly<Record<PhotoFlag, number>> = {
 	low_quality: 2,
 	missing_geolocation: 0
 };
-export type ReviewPhoto = {
+type ReviewPhoto = {
 	readonly id: Id<'photo_evidence'>;
 	readonly photo: FileRef;
-	/** Byte size, for the attachment budget; `-1` when unknown (then it takes no visual slot). */
-	readonly bytes: number;
+	/** Byte size, for the attachment budget; `null` when unknown (then it takes no visual slot). */
+	readonly bytes: number | null;
 	readonly sha256: string;
 	readonly flags: Row<'photo_evidence'>['flags'];
 	readonly matched_evidence_ids: readonly string[];
@@ -113,12 +113,17 @@ export type ReviewPhoto = {
 	/** Set when the host could not read the photo: it takes no visual slot and never blocks the review. */
 	readonly inspection_failed_at?: string | null;
 };
-export type ReviewCandidate = Omit<
+type ReviewCandidate = Omit<
 	ReviewPhoto,
 	'matched_evidence_ids' | 'created_at' | 'scene_embedding' | 'inspection_failed_at'
 > & {
 	readonly distance: number;
 	readonly matched_photo_ids: readonly Id<'photo_evidence'>[];
+};
+type Pair = {
+	readonly own: ReviewPhoto;
+	readonly candidate: ReviewCandidate;
+	readonly attached: boolean;
 };
 type ReviewFacts = {
 	readonly assignment: {
@@ -185,7 +190,7 @@ function selectInferencePhotos(
 		if (selected.length === MAX_INFERENCE_IMAGES) break;
 		if (
 			selected.includes(photo) ||
-			photo.bytes < 0 ||
+			photo.bytes === null ||
 			bytes + photo.bytes > MAX_INFERENCE_IMAGE_BYTES
 		)
 			continue;
@@ -255,7 +260,7 @@ const pairsOf = (facts: ReviewFacts, representatives: readonly ReviewPhoto[]): P
 						candidate,
 						attached:
 							representatives.includes(photo) &&
-							candidate.bytes >= 0 &&
+							candidate.bytes !== null &&
 							candidate.bytes <= MAX_CANDIDATE_IMAGE_BYTES
 					}
 				];
@@ -365,11 +370,55 @@ const DECISION = {
 		evidence_asset_name: { kind: 'text', max: MAX_ASSET_NAME_CHARS }
 	}
 } as const;
-export type Decision = {
+type Decision = {
 	readonly suspicious: boolean;
 	readonly reason: string;
 	readonly evidence_asset_name: string;
 };
+/**
+ * The verdict a decision supports: a job-site suspicion counts only when it cites an attached job-site asset; each
+ * pair judged the same scene adds its reuse. Model pair prose never enters the log.
+ */
+const judge = Effect.fnUntraced(function* (
+	representatives: readonly ReviewPhoto[],
+	decision: Decision,
+	reused: readonly Pair[]
+) {
+	if (decision.reason.trim() === '') {
+		const { ReviewDecisionInvalid } = yield* Effect.promise(
+			() => import('./suspicion-review-failures.js')
+		);
+		return yield* new ReviewDecisionInvalid({
+			message: 'Suspicion review returned an empty reason.'
+		});
+	}
+	const site = decision;
+	const cited =
+		site.evidence_asset_name === ''
+			? null
+			: (representatives.find((photo) => assetName(photo) === site.evidence_asset_name)?.id ??
+				null);
+	const supported = site.suspicious && cited !== null;
+	const unsupported = site.suspicious && cited === null;
+	const suspicious = supported || reused.length > 0;
+	const reason = clipText(
+		[
+			...(supported ? [site.reason] : []),
+			...reused.map(
+				({ own, candidate }) =>
+					`Cross-assignment photo reuse: ${assetName(own)} and ${assetName(candidate)} were judged to show the same physical scene.`
+			),
+			...(!suspicious && unsupported
+				? [
+						'No suspicion log was created because the review did not identify an attached job-site asset by its supplied name.'
+					]
+				: []),
+			...(!suspicious && !unsupported ? [site.reason] : [])
+		].join(' '),
+		MAX_INFERENCE_REASON_CHARS
+	);
+	return { suspicious, reason, evidence_id: supported ? cited : (reused[0]?.own.id ?? null) };
+});
 /**
  * Nominate at most one foreign photo per own photo, only when it wins by the distinctiveness margin (a dense cluster
  * of look-alike doors nominates nothing), and keep the closest `MAX_CANDIDATES`.
@@ -422,10 +471,8 @@ function nominate<
 }
 // ── the run's reads and writes ──
 const fileFactsOf = Effect.fnUntraced(function* (ctx: Ctx, ref: FileRef) {
-	return yield* ctx.files.meta(ref).pipe(
-		Effect.map((meta) => ({ photo: meta, bytes: meta.bytes })),
-		Effect.catch((failure) => Effect.logWarning(failure).pipe(Effect.as({ photo: ref, bytes: -1 })))
-	);
+	const meta = yield* ctx.files.meta(ref);
+	return { photo: meta, bytes: meta.bytes };
 });
 /**
  * Fill the facts of photos still awaiting them (empty `sha256`): the host's image facts, the scene embedding, the capture
@@ -477,28 +524,54 @@ export const inspectPendingPhotos = Effect.fnUntraced(function* (ctx: Ctx) {
 		: { sites: { rows: [] } };
 	const locationOf = new Map(sites.rows.map((site) => [site.id, site.location]));
 	const siteOf = new Map(jobs.rows.map((job) => [job.id, locationOf.get(job.site_id) ?? null]));
-	let inspected = 0;
+	const unclaimed = [];
 	for (const photo of rows) {
+		if (photo.claimed) {
+			if (photo.job_assignment_id != null) held.add(photo.job_assignment_id);
+		} else {
+			unclaimed.push(photo);
+		}
+	}
+	const claimedRevById = new Map<Id<'photo_evidence'>, number>();
+	if (unclaimed.length > 0) {
+		const claimWritten = yield* ctx
+			.act({
+				'photo_evidence.update': unclaimed.map((photo) => ({
+					target: { id: photo.id, revision: photo.revision },
+					set: { inspection_claimed_at: ctx.now }
+				}))
+			})
+			.pipe(Effect.catchTag('ActConflict', () => Effect.succeed(null)));
+		if (claimWritten === null) {
+			for (const photo of unclaimed) {
+				if (photo.job_assignment_id != null) held.add(photo.job_assignment_id);
+			}
+			return { inspected: 0, failures, settled: [...settled], held: [...held] };
+		}
+		for (const record of claimWritten.records) {
+			const match = unclaimed.find((p) => p.id === record.id);
+			if (match) claimedRevById.set(match.id, record.revision);
+		}
+	}
+	const l2Distance = (a: readonly number[], b: readonly number[]) => {
+		let sum = 0;
+		for (let i = 0; i < a.length && i < b.length; i++) {
+			const d = (a[i] ?? 0) - (b[i] ?? 0);
+			sum += d * d;
+		}
+		return Math.sqrt(sum);
+	};
+	const seenInBatch: {
+		id: Id<'photo_evidence'>;
+		sha256: string;
+		job_assignment_id: Id<'job_assignments'> | null;
+		embedding: readonly number[];
+	}[] = [];
+	const updates: Extract<ActInput<'photo_evidence.update'>, readonly unknown[]>[number][] = [];
+	let inspected = 0;
+	for (const photo of unclaimed) {
 		const own = photo.job_assignment_id;
-		// the revision the claim wrote: the facts below are written at it
-		const claimed = photo.claimed
-			? null
-			: yield* ctx
-					.act({
-						'photo_evidence.update': [
-							{
-								target: { id: photo.id, revision: photo.revision },
-								set: { inspection_claimed_at: ctx.now }
-							}
-						]
-					})
-					.pipe(
-						Effect.map(
-							(written) =>
-								written.records.find((record) => record.id === photo.id)?.revision ?? null
-						),
-						Effect.catchTag('ActConflict', () => Effect.succeed(null))
-					);
+		const claimed = claimedRevById.get(photo.id) ?? null;
 		if (claimed === null) {
 			if (own != null) held.add(own);
 			continue;
@@ -506,15 +579,14 @@ export const inspectPendingPhotos = Effect.fnUntraced(function* (ctx: Ctx) {
 		if (own != null) settled.add(own);
 		const inspectedPhoto = yield* Effect.result(ctx.files.image(photo.photo));
 		if (Result.isFailure(inspectedPhoto)) {
-			const reason = clipText(inspectedPhoto.failure.message, MAX_INSPECTION_FAILURE_REASON_CHARS);
+			const reason = clipText(
+				inspectedPhoto.failure.message.trim() || 'Inspection failed',
+				MAX_INSPECTION_FAILURE_REASON_CHARS
+			);
 			failures.push({ photo_id: photo.id, reason });
-			yield* ctx.act({
-				'photo_evidence.update': [
-					{
-						target: { id: photo.id, revision: claimed },
-						set: { inspection_failed_at: ctx.now, inspection_failure_reason: reason }
-					}
-				]
+			updates.push({
+				target: { id: photo.id, revision: claimed },
+				set: { inspection_failed_at: ctx.now, inspection_failure_reason: reason }
 			});
 			continue;
 		}
@@ -524,12 +596,25 @@ export const inspectPendingPhotos = Effect.fnUntraced(function* (ctx: Ctx) {
 		);
 		const embedding = hexToBinaryEmbedding(facts.pdq);
 		const near = yield* nearest(ctx, { pdq: { vector: embedding } }, 50);
-		const hits = near
-			.filter(
-				(hit) =>
-					hit.$distance <= VISUAL_DUPLICATE_MAX_L2 && hit.id !== photo.id && hit.sha256 !== ''
-			)
-			.map((hit) => ({ id: hit.id, sha256: hit.sha256, job_assignment_id: hit.job_assignment_id }));
+		const hits = [
+			...near
+				.filter(
+					(hit) =>
+						hit.$distance <= VISUAL_DUPLICATE_MAX_L2 && hit.id !== photo.id && hit.sha256 !== ''
+				)
+				.map((hit) => ({
+					id: hit.id,
+					sha256: hit.sha256,
+					job_assignment_id: hit.job_assignment_id
+				})),
+			...seenInBatch
+				.filter((hit) => l2Distance(hit.embedding, embedding) <= VISUAL_DUPLICATE_MAX_L2)
+				.map((hit) => ({
+					id: hit.id,
+					sha256: hit.sha256,
+					job_assignment_id: hit.job_assignment_id
+				}))
+		];
 		const foreign = hits.filter((hit) => hit.job_assignment_id !== own);
 		if (foreign.some((hit) => hit.sha256 === facts.sha256)) flags.add('exact_duplicate');
 		if (foreign.some((hit) => hit.sha256 !== facts.sha256)) flags.add('visual_duplicate');
@@ -543,21 +628,21 @@ export const inspectPendingPhotos = Effect.fnUntraced(function* (ctx: Ctx) {
 			.pipe(Effect.catch((failure) => Effect.logWarning(failure).pipe(Effect.as(null))));
 		const scene_embedding =
 			scene === null || scene[0]?.length !== SCENE_DIMENSIONS ? null : [...scene[0]];
-		yield* ctx.act({
-			'photo_evidence.update': [
-				{
-					target: { id: photo.id, revision: claimed },
-					set: {
-						sha256: facts.sha256,
-						perceptual_embedding: embedding,
-						scene_embedding,
-						flags: [...flags],
-						matched_evidence_ids: foreign.map((hit) => hit.id)
-					}
-				}
-			]
+		updates.push({
+			target: { id: photo.id, revision: claimed },
+			set: {
+				sha256: facts.sha256,
+				perceptual_embedding: embedding,
+				scene_embedding,
+				flags: [...flags],
+				matched_evidence_ids: [...new Set(foreign.map((hit) => hit.id))]
+			}
 		});
+		seenInBatch.push({ id: photo.id, sha256: facts.sha256, job_assignment_id: own, embedding });
 		inspected += 1;
+	}
+	if (updates.length > 0) {
+		yield* ctx.act({ 'photo_evidence.update': updates });
 	}
 	return { inspected, failures, settled: [...settled], held: [...held] };
 });
@@ -595,6 +680,7 @@ export const backfillScenes = Effect.fnUntraced(function* (ctx: Ctx) {
 			yield* Effect.logWarning(answer.failure);
 			return;
 		}
+		const updates = [];
 		for (const [j, row] of batch.entries()) {
 			const scene = answer.success[j];
 			if (scene?.length !== SCENE_DIMENSIONS) {
@@ -604,12 +690,14 @@ export const backfillScenes = Effect.fnUntraced(function* (ctx: Ctx) {
 				});
 				continue;
 			}
-			yield* ctx.act({
-				'photo_evidence.update': [
-					{ target: { id: row.id, revision: row.revision }, set: { scene_embedding: [...scene] } }
-				]
+			updates.push({
+				target: { id: row.id, revision: row.revision },
+				set: { scene_embedding: [...scene] }
 			});
 			filled += 1;
+		}
+		if (updates.length > 0) {
+			yield* ctx.act({ 'photo_evidence.update': updates });
 		}
 	});
 	// SCENE_BATCHES_AT_ONCE native batch requests in flight: each is seconds of provider time, not of this run's
@@ -697,26 +785,27 @@ const loadFacts = Effect.fnUntraced(function* (ctx: Ctx, assignment: ReviewFacts
 		);
 		return yield* new AwaitingInspection({ photoId: waiting.id });
 	}
+	const loadPhoto = Effect.fnUntraced(function* (photo: (typeof photos.rows)[number]) {
+		const file: { readonly photo: FileRef; readonly bytes: number | null } =
+			photo.inspection_failed_at != null
+				? { photo: photo.photo, bytes: null }
+				: yield* fileFactsOf(ctx, photo.photo);
+		return {
+			id: photo.id,
+			...file,
+			sha256: photo.sha256,
+			flags: photo.flags,
+			matched_evidence_ids: photo.matched_evidence_ids,
+			created_at: photo.created_at == null ? null : String(photo.created_at),
+			scene_embedding: photo.scene_embedding,
+			inspection_failed_at:
+				photo.inspection_failed_at == null ? null : String(photo.inspection_failed_at)
+		};
+	});
 	const loadPhotoFacts = () =>
-		Effect.forEach(
-			photos.rows,
-			(photo) =>
-				fileFactsOf(ctx, photo.photo).pipe(
-					Effect.map((file) => ({
-						id: photo.id,
-						...file,
-						sha256: photo.sha256,
-						flags: photo.flags,
-						matched_evidence_ids: photo.matched_evidence_ids,
-						created_at: photo.created_at == null ? null : String(photo.created_at),
-						scene_embedding: photo.scene_embedding,
-						inspection_failed_at:
-							photo.inspection_failed_at == null ? null : String(photo.inspection_failed_at)
-					})),
-					Effect.uninterruptible
-				),
-			{ concurrency: 'unbounded' }
-		);
+		Effect.forEach(photos.rows, (photo) => loadPhoto(photo).pipe(Effect.uninterruptible), {
+			concurrency: 'unbounded'
+		});
 	return {
 		assignment,
 		site:
@@ -829,7 +918,7 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 		});
 	});
 	const files = yield* prepare(representatives.map((p) => p.photo));
-	// Collect failures after every admitted native call drains; an unjudged pair does not count as reuse.
+	// Collect failures after every admitted native call drains; any failed decision or pair turn aborts and retries the assignment.
 	const [decision, ...pairTurns] = yield* Effect.all(
 		[
 			ctx.ai.sys_2.infer({
@@ -843,22 +932,19 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 		{ mode: 'result', concurrency: 'unbounded' }
 	);
 	if (Result.isFailure(decision)) return yield* Effect.fail(decision.failure);
-	const sameScene = pairTurns.map((turn) => Result.isSuccess(turn) && turn.success.same_scene);
-	const { judge, ReviewDecisionInvalid } = yield* Effect.promise(
-		() => import('./suspicion-review-verdict.js')
+	const sameScene: boolean[] = [];
+	for (const turn of pairTurns) {
+		if (Result.isFailure(turn)) {
+			yield* Effect.logWarning(turn.failure);
+			return yield* Effect.fail(turn.failure);
+		}
+		sameScene.push(turn.success.same_scene);
+	}
+	const verdict = yield* judge(
+		representatives,
+		decision.success,
+		attachedPairs.filter((_, i) => sameScene[i])
 	);
-	const verdict = yield* Effect.try({
-		try: () =>
-			judge(
-				representatives,
-				decision.success,
-				attachedPairs.filter((_, i) => sameScene[i])
-			),
-		catch: (cause) =>
-			cause instanceof ReviewDecisionInvalid
-				? cause
-				: new ReviewDecisionInvalid({ message: String(cause) })
-	});
 	const job = assignment.id;
 	// a retried run with the same basis finds its review by the unique key instead of writing a second
 	const written = yield* Effect.result(

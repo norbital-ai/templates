@@ -5,14 +5,21 @@ import { sync } from '@norbital-ai/fuselage';
 export default sync('orders', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '1min',
+	every: '10min',
 	read: function* ({ cursor, instance, local_unchanged }, ctx) {
 		return yield* readKingdeeOrders(instance, cursor, ctx, local_unchanged);
 	},
-	write: function* ({ op, row, instance }, ctx) {
-		if (op === 'delete') return null;
-		// no `$version`: the read brings the order's own state back, which this order does not hold yet
-		const written = yield* pushOrder(row.id, instance, ctx);
-		return written && { $id: written.$id };
+	write: function* (changes, ctx) {
+		const acks = [];
+		for (const { op, row, instance } of changes) {
+			if (op === 'delete') {
+				acks.push(null);
+				continue;
+			}
+			// no `$version`: the read brings the order's own state back, which this order does not hold yet
+			const written = yield* pushOrder(row.id, instance, ctx);
+			acks.push(written ? { id: row.id, $id: written.$id } : null);
+		}
+		return acks;
 	}
 });

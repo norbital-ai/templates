@@ -5,7 +5,7 @@ import { fromSource } from '../../../../integration/kingdee/polling.js';
 export default sync('credit_snapshots', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '1min',
+	every: '10min',
 	read: function* ({ instance, cursor, local_unchanged }, ctx) {
 		return fromSource(yield* readCreditSource(instance, cursor, ctx, local_unchanged), instance);
 	}

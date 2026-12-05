@@ -9,7 +9,6 @@
 	} from '@norbital-ai/ui';
 	import { Schema } from 'effect';
 	import Recovery from '../../../../lib/Recovery.svelte';
-	import { excerpt } from '../../../../lib/summary.js';
 
 	let { view, ctx }: { view: RecordView<'appointments'>; ctx: PageContext } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
@@ -89,7 +88,9 @@
 												})
 											})
 										: t('summary.not_started'),
-								excerpt(typeof r.completion_notes === 'string' ? r.completion_notes : null)
+								typeof r.completion_notes === 'string'
+									? (r.completion_notes.trim().split('\n')[0] ?? '')
+									: ''
 							]
 								.filter(Boolean)
 								.join(' · ');

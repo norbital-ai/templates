@@ -23,6 +23,7 @@
 	import {
 		FACILITY_FIELDS,
 		LINE_FIELDS,
+		decodeFeeRow,
 		estimateCharges,
 		headroom,
 		lineWarnings,
@@ -169,7 +170,10 @@
 			? []
 			: estimateCharges(
 					record,
-					data.facility_fee.rows,
+					data.facility_fee.rows.flatMap((row) => {
+						const decoded = decodeFeeRow(row);
+						return decoded === null ? [] : [decoded];
+					}),
 					actualStages,
 					data.fx_rate.rows,
 					record.start_date ?? day.today
@@ -200,7 +204,7 @@
 							? null
 							: data.supplier_bank.rows
 									.filter((s) => s.supplier === record.supplier)
-									.map((s) => s.bank?.code ?? ''),
+									.flatMap((s) => (s.bank == null ? [] : [s.bank.code])),
 					sub_limits: subLimitUsage(record, data.sub_limit.rows, data.drawdown.rows),
 					today: day.today
 				})
@@ -474,20 +478,14 @@
 			of={{ automation: 'drawdown_close_bill' }}
 			values={{
 				bill: [record.id],
-				how: 'convert',
 				...(record.due_date === null ? {} : { date: record.due_date }),
-				...(converts === undefined ? {} : { new_product: converts })
+				settlement: {
+					how: 'convert',
+					due_date: '',
+					...(converts === undefined ? {} : { new_product: converts })
+				}
 			}}
-			fields={[
-				'how',
-				'date',
-				'new_product',
-				'new_reference',
-				'due_date',
-				'interest_rate_pct',
-				'new_amount',
-				'charges'
-			]}
+			fields={['date', 'settlement', 'charges']}
 			submit={t('app.line.close_bill')}
 			on_outcome={done}
 		/>

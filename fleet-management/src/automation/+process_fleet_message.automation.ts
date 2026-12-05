@@ -8,63 +8,79 @@ const TRANSPORTS = ['whatsapp', 'email'] as const;
 const READABLE_MIME = /^(application\/pdf|image\/|text\/)/;
 
 const EXTRACTION_OUTPUT = {
-	kind: 'object',
-	fields: {
-		category: {
-			kind: 'enum',
-			values: ['pod', 'inspection', 'maintenance', 'fuel', 'incident', 'ignore']
+	kind: 'union',
+	by: 'category',
+	arms: {
+		pod: {
+			delivery_number: { kind: 'text', optional: true },
+			do_reference: { kind: 'text', optional: true },
+			summary: { kind: 'text' },
+			delivery_status: {
+				kind: 'enum',
+				values: ['delivered', 'partial', 'failed']
+			},
+			recipient_name: { kind: 'text', optional: true },
+			pod_signed: { kind: 'bool', optional: true },
+			delivered_qty: { kind: 'number', optional: true },
+			failure_reason: {
+				kind: 'enum',
+				values: [
+					'recipient_absent',
+					'wrong_address',
+					'refused_damaged',
+					'refused_wrong_item',
+					'site_closed',
+					'other'
+				],
+				optional: true
+			}
 		},
-		vehicle_plate: { kind: 'text', optional: true },
-		delivery_number: { kind: 'text', optional: true },
-		do_reference: { kind: 'text', optional: true },
-		summary: { kind: 'text' },
-		// POD fields
-		delivery_status: {
-			kind: 'enum',
-			values: ['delivered', 'partial', 'failed'],
-			optional: true
+		inspection: {
+			vehicle_plate: { kind: 'text', optional: true },
+			summary: { kind: 'text' },
+			odometer_km: { kind: 'number', optional: true },
+			cost_amount: { kind: 'number', optional: true },
+			inspection_result: {
+				kind: 'enum',
+				values: ['pass', 'minor_defect', 'critical_defect']
+			},
+			defect_notes: { kind: 'text', optional: true }
 		},
-		recipient_name: { kind: 'text', optional: true },
-		pod_signed: { kind: 'bool', optional: true },
-		delivered_qty: { kind: 'number', optional: true },
-		failure_reason: {
-			kind: 'enum',
-			values: [
-				'recipient_absent',
-				'wrong_address',
-				'refused_damaged',
-				'refused_wrong_item',
-				'site_closed',
-				'other'
-			],
-			optional: true
+		maintenance: {
+			vehicle_plate: { kind: 'text', optional: true },
+			summary: { kind: 'text' },
+			odometer_km: { kind: 'number', optional: true },
+			cost_amount: { kind: 'number', optional: true },
+			service_type: {
+				kind: 'enum',
+				values: ['preventive', 'corrective', 'tyre', 'body', 'statutory_inspection']
+			},
+			vendor_name: { kind: 'text', optional: true },
+			invoice_ref: { kind: 'text', optional: true }
 		},
-		// Shared vehicle_logs fields
-		odometer_km: { kind: 'number', optional: true },
-		cost_amount: { kind: 'number', optional: true },
-		cost_currency: { kind: 'text', optional: true },
-		inspection_result: {
-			kind: 'enum',
-			values: ['pass', 'minor_defect', 'critical_defect'],
-			optional: true
+		fuel: {
+			vehicle_plate: { kind: 'text', optional: true },
+			summary: { kind: 'text' },
+			odometer_km: { kind: 'number', optional: true },
+			cost_amount: { kind: 'number', optional: true },
+			fuel_liters: { kind: 'number', optional: true },
+			station_name: { kind: 'text', optional: true }
 		},
-		defect_notes: { kind: 'text', optional: true },
-		service_type: {
-			kind: 'enum',
-			values: ['preventive', 'corrective', 'tyre', 'body', 'statutory_inspection'],
-			optional: true
+		incident: {
+			vehicle_plate: { kind: 'text', optional: true },
+			summary: { kind: 'text' },
+			odometer_km: { kind: 'number', optional: true },
+			cost_amount: { kind: 'number', optional: true },
+			incident_type: {
+				kind: 'enum',
+				values: ['traffic_summons', 'accident', 'breakdown', 'cargo_damage']
+			},
+			reference_no: { kind: 'text', optional: true },
+			authority_or_insurer: { kind: 'text', optional: true }
 		},
-		vendor_name: { kind: 'text', optional: true },
-		invoice_ref: { kind: 'text', optional: true },
-		fuel_liters: { kind: 'number', optional: true },
-		station_name: { kind: 'text', optional: true },
-		incident_type: {
-			kind: 'enum',
-			values: ['traffic_summons', 'accident', 'breakdown', 'cargo_damage'],
-			optional: true
-		},
-		reference_no: { kind: 'text', optional: true },
-		authority_or_insurer: { kind: 'text', optional: true }
+		ignore: {
+			summary: { kind: 'text' }
+		}
 	}
 } as const;
 
@@ -130,7 +146,8 @@ export default automation({
 		fields: {
 			processed: { kind: 'int' },
 			deliveries_updated: { kind: 'int' },
-			logs_created: { kind: 'int' }
+			logs_created: { kind: 'int' },
+			failed: { kind: 'int' }
 		}
 	},
 	policies: ['fleet_automation'],
@@ -143,7 +160,7 @@ export default automation({
 			}
 		})).sys_integration.rows;
 		if (conns.length === 0) {
-			return { processed: 0, deliveries_updated: 0, logs_created: 0 };
+			return { processed: 0, deliveries_updated: 0, logs_created: 0, failed: 0 };
 		}
 		const connIds = conns.map((c) => c.id);
 
@@ -172,7 +189,7 @@ export default automation({
 		})).sys_message.rows;
 
 		if (messages.length === 0) {
-			return { processed: 0, deliveries_updated: 0, logs_created: 0 };
+			return { processed: 0, deliveries_updated: 0, logs_created: 0, failed: 0 };
 		}
 
 		const msgIds = messages.map((m) => m.id);
@@ -233,6 +250,30 @@ export default automation({
 		let processed = 0;
 		let deliveriesUpdated = 0;
 		let logsCreated = 0;
+		let failed = 0;
+
+		const convIds = [
+			...new Set(
+				messages.flatMap((msg) => {
+					if (filedMessageIds.has(msg.id) || !msg.conversation) return [];
+					const id = Option.getOrNull(
+						Schema.decodeUnknownOption(id_of('sys_conversation'))(msg.conversation)
+					);
+					return id === null ? [] : [id];
+				})
+			)
+		];
+		const convRows =
+			convIds.length === 0
+				? []
+				: (yield* ctx.query({
+						sys_conversation: {
+							where: { id: { in: convIds } },
+							fields: ['inputs'],
+							limit: convIds.length
+						}
+					})).sys_conversation.rows;
+		const convById = new Map(convRows.map((row) => [row.id, row]));
 
 		for (const msg of messages) {
 			if (filedMessageIds.has(msg.id)) continue;
@@ -240,16 +281,7 @@ export default automation({
 			const convId = msg.conversation
 				? Option.getOrNull(Schema.decodeUnknownOption(id_of('sys_conversation'))(msg.conversation))
 				: null;
-			const conv =
-				convId !== null
-					? (yield* ctx.query({
-							sys_conversation: {
-								where: { id: { eq: convId } },
-								fields: ['inputs'],
-								limit: 1
-							}
-						})).sys_conversation.rows[0]
-					: undefined;
+			const conv = convId !== null ? convById.get(convId) : undefined;
 			const attachments = extractMessageFiles(conv?.inputs, msg.id);
 			const subject = readEmailSubject(msg.email);
 			const bodyText = [subject, msg.text ?? ''].filter(Boolean).join('\n').trim();
@@ -291,7 +323,14 @@ export default automation({
 					})
 				);
 
-			if (Result.isFailure(inferred)) continue;
+			if (Result.isFailure(inferred)) {
+				failed++;
+				yield* Effect.logWarning('Fleet message AI extraction failed', {
+					message_id: msg.id,
+					reason: inferred.failure
+				});
+				continue;
+			}
 			processed++;
 			const out = inferred.success;
 			if (out.category === 'ignore') continue;
@@ -315,9 +354,9 @@ export default automation({
 							{
 								target: { id: targetDelivery.id, revision: targetDelivery.revision },
 								set: {
-									status: out.delivery_status ?? 'delivered',
+									status: out.delivery_status,
 									...(out.recipient_name ? { recipient_name: out.recipient_name } : {}),
-									pod_signed: out.pod_signed ?? true,
+									pod_signed: out.pod_signed ?? false,
 									pod_captured_at: occurredAt,
 									...(out.delivered_qty != null
 										? { delivered_qty: formatDecimal(out.delivered_qty, 2) }
@@ -346,22 +385,26 @@ export default automation({
 			const details =
 				out.category === 'inspection'
 					? {
-							inspection_result: out.inspection_result ?? ('minor_defect' as const),
+							kind: 'inspection' as const,
+							inspection_result: out.inspection_result,
 							...(out.defect_notes ? { defect_notes: out.defect_notes } : {})
 						}
 					: out.category === 'maintenance'
 						? {
-								service_type: out.service_type ?? ('corrective' as const),
+								kind: 'maintenance' as const,
+								service_type: out.service_type,
 								...(out.vendor_name ? { vendor_name: out.vendor_name } : {}),
 								...(out.invoice_ref ? { invoice_ref: out.invoice_ref } : {})
 							}
 						: out.category === 'fuel'
 							? {
+									kind: 'fuel' as const,
 									...(out.fuel_liters != null ? { fuel_liters: out.fuel_liters } : {}),
 									...(out.station_name ? { station_name: out.station_name } : {})
 								}
 							: {
-									incident_type: out.incident_type ?? ('traffic_summons' as const),
+									kind: 'incident' as const,
+									incident_type: out.incident_type,
 									...(out.reference_no ? { reference_no: out.reference_no } : {}),
 									...(out.authority_or_insurer
 										? { authority_or_insurer: out.authority_or_insurer }
@@ -394,6 +437,11 @@ export default automation({
 			if (outcome.kind === 'committed') logsCreated++;
 		}
 
-		return { processed, deliveries_updated: deliveriesUpdated, logs_created: logsCreated };
+		return {
+			processed,
+			deliveries_updated: deliveriesUpdated,
+			logs_created: logsCreated,
+			failed
+		};
 	}
 });

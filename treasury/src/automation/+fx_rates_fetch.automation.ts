@@ -1,4 +1,4 @@
-import { automation, instance_id } from '@norbital-ai/fuselage';
+import { automation, instance_id, type ActInput } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Schema } from 'effect';
 import { businessDays } from '../lib/fx.js';
 import { addDays, decimal, text } from '../lib/calculations.js';
@@ -43,6 +43,8 @@ export default automation({
 			}
 		});
 		const final = new Set(fx_rate.rows.filter((r) => !r.preliminary).map((r) => r.rate_date));
+		const creates: Extract<ActInput<'fx_rate.create'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<ActInput<'fx_rate.update'>, readonly unknown[]>[number][] = [];
 		for (const day of days.filter((d) => !final.has(d))) {
 			const answer = yield* ctx.request(instance_id('mas_rates', account), {
 				method: 'GET',
@@ -70,16 +72,24 @@ export default automation({
 				usd_per_unit: text(BigDecimal.divideUnsafe(perUnit, usd), 12),
 				preliminary
 			}));
-			yield* ctx.act({
-				'fx_rate.create': rows
+			creates.push(
+				...rows
 					.filter((r) => r.currency !== 'USD' && !existing.some((e) => e.currency === r.currency))
-					.map((r) => ({ ...r, rate_date: day })),
-				'fx_rate.update': existing.flatMap((target) => {
+					.map((r) => ({ ...r, rate_date: day }))
+			);
+			updates.push(
+				...existing.flatMap((target) => {
 					const r = rows.find((x) => x.currency === target.currency);
 					return r === undefined
 						? []
 						: [{ target, set: { usd_per_unit: r.usd_per_unit, preliminary } }];
 				})
+			);
+		}
+		if (creates.length > 0 || updates.length > 0) {
+			yield* ctx.act({
+				...(creates.length > 0 ? { 'fx_rate.create': creates } : {}),
+				...(updates.length > 0 ? { 'fx_rate.update': updates } : {})
 			});
 		}
 	}

@@ -100,32 +100,43 @@ export default sync('orders', 'lines', {
 				limit: 10000
 			}
 		});
+		if (lines.rows.length === 0) return [];
 		const orderIds = [...new Set(lines.rows.map((line) => line.order))];
 		const productIds = [...new Set(lines.rows.map((line) => line.product))];
 		const { orders, products } = yield* ctx.query({
-			orders: { where: { id: { in: orderIds } }, fields: ['id', 'number'] },
+			orders: {
+				where: { id: { in: orderIds } },
+				fields: ['id', 'number'],
+				limit: orderIds.length
+			},
 			products: {
 				where: { id: { in: productIds } },
-				fields: ['id', 'external_code', 'source_number']
+				fields: ['id', 'external_code', 'source_number'],
+				limit: productIds.length
 			}
 		});
 		const orderNumber = new Map(orders.rows.map((order) => [order.id, order.number]));
 		const productCode = new Map(
 			products.rows.map((product) => [product.id, product.source_number ?? product.external_code])
 		);
-		return lines.rows
-			.map((line) => ({
-				order_number: orderNumber.get(line.order) ?? '',
+		const exported = [];
+		for (const line of lines.rows) {
+			const order_number = orderNumber.get(line.order);
+			if (order_number === undefined) return yield* ctx.refuse('errors.evidence_sealed');
+			const product_code = productCode.get(line.product);
+			if (product_code === undefined) return yield* ctx.refuse('errors.evidence_sealed');
+			exported.push({
+				order_number,
 				line_key: line.line_key ?? line.id,
-				product_code: productCode.get(line.product) ?? '',
+				product_code,
 				quantity: Number(String(line.quantity)),
 				unit_price: Number(String(line.unit_price)),
 				discount_pct: Number(String(line.discount_pct)),
 				tax_rate: Number(String(line.tax_rate))
-			}))
-			.sort(
-				(a, b) =>
-					a.order_number.localeCompare(b.order_number) || a.line_key.localeCompare(b.line_key)
-			);
+			});
+		}
+		return exported.sort(
+			(a, b) => a.order_number.localeCompare(b.order_number) || a.line_key.localeCompare(b.line_key)
+		);
 	}
 });

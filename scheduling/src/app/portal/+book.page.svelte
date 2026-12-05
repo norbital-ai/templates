@@ -103,36 +103,45 @@
 		orientation: 'both',
 		control: { id: 'portal:service', label: 'Services' }
 	});
+	type LocationOverride =
+		{ readonly _tag: 'inherit' } | { readonly _tag: 'set'; readonly value: Point | null };
+	type ProviderChoice =
+		{ readonly kind: 'any' } | { readonly kind: 'preferred'; readonly provider: Id<'providers'> };
+	type WizardStep =
+		| { readonly _tag: 'details' }
+		| {
+				readonly _tag: 'time';
+				readonly availability: Id<'availability_requests'>;
+				readonly start: string | null;
+		  }
+		| { readonly _tag: 'done'; readonly request: Id<'booking_requests'> };
+
 	let nameOverride = $state<string | null>(null);
 	let addressOverride = $state<string | null>(null);
-	let locationOverride = $state<Point | null | undefined>(undefined);
+	let locationOverride = $state<LocationOverride>({ _tag: 'inherit' });
 	const name = $derived(nameOverride ?? known?.name ?? '');
 	const address = $derived(addressOverride ?? known?.address ?? '');
 	const location = $derived<Point | null>(
-		locationOverride === undefined ? (known?.location ?? null) : locationOverride
+		locationOverride._tag === 'inherit' ? (known?.location ?? null) : locationOverride.value
 	);
 
 	let repeat = $state<(typeof REPEATS)[number]>('once');
 	let notes = $state('');
-	let preference = $state<'any' | 'preferred'>('any');
-	let provider = $state<Id<'providers'> | null>(null);
-	let availability = $state<Id<'availability_requests'> | null>(null);
-	let step = $state<'details' | 'time' | 'done'>('details');
-	let start = $state<string | null>(null);
-	let request = $state<Id<'booking_requests'> | null>(null);
+	let providerChoice = $state<ProviderChoice>({ kind: 'any' });
+	let wizard = $state<WizardStep>({ _tag: 'details' });
 
 	function changeAddress(next: string | null) {
-		if (next !== address) locationOverride = null;
+		if (next !== address) locationOverride = { _tag: 'set', value: null };
 		addressOverride = next ?? '';
 	}
 
 	const quote = $derived(
-		availability === null
+		wizard._tag !== 'time'
 			? null
 			: ctx.query({
 					availability_requests: {
 						output: 'customer',
-						where: { id: { eq: availability } },
+						where: { id: { eq: wizard.availability } },
 						limit: 1
 					}
 				})
@@ -148,12 +157,12 @@
 	});
 
 	const settled = $derived(
-		request === null
+		wizard._tag !== 'done'
 			? null
 			: ctx.query({
 					booking_requests: {
 						output: 'customer',
-						where: { id: { eq: request } },
+						where: { id: { eq: wizard.request } },
 						fields: ['status', 'number', 'start', 'booking'],
 						limit: 1
 					}
@@ -162,8 +171,9 @@
 	const settledRow = $derived(settled?.current?.booking_requests.rows[0]);
 	const chosen = $derived(answer?.services?.rows.find((s) => s.id === service));
 	const mismatch = $derived.by(() => {
-		if (preference !== 'preferred' || provider === null || chosen === undefined) return false;
-		const row = answer?.providers?.rows.find((p) => p.id === provider);
+		if (providerChoice.kind !== 'preferred' || chosen === undefined) return false;
+		const preferredId = providerChoice.provider;
+		const row = answer?.providers?.rows.find((p) => p.id === preferredId);
 		if (row === undefined) return false;
 		const want = normalizeSkill(chosen.skill);
 		return !row.skills.some((s) => normalizeSkill(s) === want);
@@ -257,11 +267,7 @@
 	}
 
 	const ready = $derived(
-		me !== null &&
-			service !== null &&
-			name.trim() !== '' &&
-			address.trim() !== '' &&
-			(preference === 'any' || (provider !== null && !mismatch))
+		me !== null && service !== null && name.trim() !== '' && address.trim() !== '' && !mismatch
 	);
 	const save = use_act(ctx);
 
@@ -269,8 +275,7 @@
 		const phone = me?.phone;
 		const selectedService = service;
 		if (!ready || phone == null || selectedService === null) return;
-		start = null;
-		availability = null;
+		const choice = providerChoice;
 		save.run(
 			ctx.act({
 				'availability_requests.create': [
@@ -279,9 +284,9 @@
 						service: selectedService,
 						address: address.trim(),
 						...(location === null ? {} : { location }),
-						preference,
+						preference: choice.kind,
 						repeat,
-						...(preference === 'preferred' && provider !== null ? { provider } : {})
+						...(choice.kind === 'preferred' ? { provider: choice.provider } : {})
 					}
 				]
 			}),
@@ -292,23 +297,22 @@
 							? outcome.records.find((r) => r.model === 'availability_requests')
 							: undefined;
 					if (record === undefined) return;
-					availability = record.id;
-					step = 'time';
+					wizard = { _tag: 'time', availability: record.id, start: null };
 				}
 			}
 		);
 	}
 
 	function confirm() {
+		if (wizard._tag !== 'time') return;
 		const phone = me?.phone;
 		const selectedService = service;
-		const selectedStart = start;
-		const selectedAvailability = availability;
+		const selectedStart = wizard.start;
+		const selectedAvailability = wizard.availability;
 		if (
 			phone == null ||
 			selectedService === null ||
 			selectedStart === null ||
-			selectedAvailability === null ||
 			quoted?.status !== 'ready'
 		)
 			return;
@@ -334,17 +338,14 @@
 							? outcome.records.find((r) => r.model === 'booking_requests')
 							: undefined;
 					if (record === undefined) return;
-					request = record.id;
-					step = 'done';
+					wizard = { _tag: 'done', request: record.id };
 				}
 			}
 		);
 	}
 
 	function again() {
-		request = null;
-		start = null;
-		step = 'details';
+		wizard = { _tag: 'details' };
 	}
 </script>
 
@@ -363,8 +364,8 @@
 						<Inline as="ol" gap="lg" class="text-sm" aria-label={t('app.portal.title')}>
 							{#each STEPS as s, i (s)}
 								<li
-									aria-current={step === s ? 'step' : undefined}
-									class={step === s ? 'text-label' : 'text-muted-foreground'}
+									aria-current={wizard._tag === s ? 'step' : undefined}
+									class={wizard._tag === s ? 'text-label' : 'text-muted-foreground'}
 								>
 									{i + 1}. {t(`app.portal.step_${s}`)}
 								</li>
@@ -373,7 +374,7 @@
 					</Stack>
 				</Surface>
 
-				{#if step === 'details'}
+				{#if wizard._tag === 'details'}
 					{#if me === null}
 						<Stack gap="lg">
 							{#if catalog?.error}
@@ -480,7 +481,6 @@
 										}))}
 										on_change={(value) => {
 											service = value;
-											start = null;
 										}}
 									/>
 									{#if chosen}
@@ -518,7 +518,7 @@
 									on_address={changeAddress}
 									on_change={(next) => {
 										queueMicrotask(() => {
-											locationOverride = next;
+											locationOverride = { _tag: 'set', value: next };
 										});
 									}}
 								/>
@@ -540,7 +540,7 @@
 									<Label for={`${uid}-provider`}>{t('app.booking.provider')}</Label>
 									<Combobox
 										id={`${uid}-provider`}
-										value={provider}
+										value={providerChoice.kind === 'preferred' ? providerChoice.provider : null}
 										clearable
 										placeholder={t('app.booking.no_preference')}
 										options={(answer.providers?.rows ?? []).map((p) => ({
@@ -548,8 +548,8 @@
 											label: p.name
 										}))}
 										on_change={(value) => {
-											provider = value;
-											preference = provider === null ? 'any' : 'preferred';
+											providerChoice =
+												value === null ? { kind: 'any' } : { kind: 'preferred', provider: value };
 										}}
 									/>
 									{#if mismatch}
@@ -586,7 +586,7 @@
 							</Button>
 						</Stack>
 					{/if}
-				{:else if step === 'time'}
+				{:else if wizard._tag === 'time'}
 					<Stack gap="lg">
 						<p class="text-sm text-muted-foreground">{chosen?.name} · {address}</p>
 						{#if quote?.error}
@@ -610,10 +610,12 @@
 							<SlotPicker
 								{days}
 								minutes={chosen?.duration_minutes ?? 60}
-								value={start}
+								value={wizard.start}
 								locale={ctx.locale}
 								{zone}
-								onPick={(s) => (start = s)}
+								onPick={(s) => {
+									if (wizard._tag === 'time') wizard = { ...wizard, start: s };
+								}}
 								{t}
 							/>
 						{/if}
@@ -625,7 +627,7 @@
 								variant="brand"
 								size="lg"
 								class="w-full"
-								disabled={start === null || save.pending || quoted?.status !== 'ready'}
+								disabled={wizard.start === null || save.pending || quoted?.status !== 'ready'}
 								onclick={confirm}
 							>
 								{#if save.pending}<Spinner class="size-4" />{/if}{t('app.portal.confirm')}
@@ -634,9 +636,7 @@
 								variant="ghost"
 								class="w-full"
 								onclick={() => {
-									step = 'details';
-									start = null;
-									availability = null;
+									wizard = { _tag: 'details' };
 								}}
 							>
 								{t('app.portal.back')}
@@ -709,7 +709,7 @@
 					{/if}
 				{/if}
 
-				{#if me !== null && step !== 'done'}
+				{#if me !== null && wizard._tag !== 'done'}
 					<a class="text-center text-sm underline underline-offset-4" href="appointments">
 						{t('app.portal.my_bookings')}
 					</a>

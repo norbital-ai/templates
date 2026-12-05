@@ -84,7 +84,8 @@ it.layer(
 							amount: '100000',
 							start_date: '2026-01-01',
 							due_date: '2026-02-01',
-							interest_rate_pct: '5'
+							interest_rate_pct: '5',
+							rate_source: 'manual'
 						}
 					]
 				});

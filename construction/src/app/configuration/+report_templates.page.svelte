@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Table, open_record } from '@norbital-ai/ui';
-	import { AppShell, Stack } from '@norbital-ai/ui/layout';
+	import { Alert, Badge, Spinner, Table, open_record } from '@norbital-ai/ui';
+	import { AppShell, Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { newestReportTemplateFirst } from '../../services/reports/report-document.js';
 	import { openCreate } from '../../services/ui/create-values.js';
 
@@ -29,18 +29,20 @@
 	};
 
 	const cases = $derived(
-		kinds.flatMap((kind) =>
-			locales.map((locale) => {
-				const { current, draft } = slot(kind, locale);
-				return {
-					id: `${kind}:${locale}`,
-					kind,
-					locale,
-					current: current?.title ?? '',
-					draft: draft?.version ?? null
-				};
-			})
-		)
+		read.current
+			? kinds.flatMap((kind) =>
+					locales.map((locale) => {
+						const { current, draft } = slot(kind, locale);
+						return {
+							id: `${kind}:${locale}`,
+							kind,
+							locale,
+							current: current?.title ?? '',
+							draft: draft?.version ?? null
+						};
+					})
+				)
+			: []
 	);
 	type Case = (typeof cases)[number];
 
@@ -95,40 +97,55 @@
 	title={t('reports.nav_title')}
 	icon="lucide:file-spreadsheet"
 >
-	<Table
-		{ctx}
-		of={cases}
-		key="construction:report_templates"
-		columns={[
-			{ field: 'kind', label: t('models.report_templates.fields.kind'), cell: caseName },
-			{ field: 'locale', label: t('models.report_templates.fields.locale'), cell: localeCell },
-			{
-				field: 'current',
-				label: t('models.report_templates.fields.status.published'),
-				cell: publishedCell
-			},
-			{
-				field: 'draft',
-				label: t('models.report_templates.fields.status.draft'),
-				cell: draftCell
-			}
-		]}
-		on_open={(row) => {
-			const { current, draft } = slot(row.kind, row.locale);
-			if (current) open_record('report_templates', current.id);
-			else if (draft) open_record('report_templates', draft.id);
-			else revise(row.kind, row.locale, undefined);
-		}}
-		actions={[
-			{
-				label: t('reports.revise'),
-				run: (row) => {
-					const { current, draft } = slot(row.kind, row.locale);
-					if (draft) open_record('report_templates', draft.id);
-					else revise(row.kind, row.locale, current);
+	{#if read.loading && !read.current}
+		<Bound size="content" inset>
+			<Inline gap="sm" align="center" aria-busy="true">
+				<Spinner />
+				<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
+			</Inline>
+		</Bound>
+	{:else if read.error}
+		<Bound size="content" inset>
+			<Alert.Root variant="destructive">
+				<Alert.Title>{read.error.message}</Alert.Title>
+			</Alert.Root>
+		</Bound>
+	{:else}
+		<Table
+			{ctx}
+			of={cases}
+			key="construction:report_templates"
+			columns={[
+				{ field: 'kind', label: t('models.report_templates.fields.kind'), cell: caseName },
+				{ field: 'locale', label: t('models.report_templates.fields.locale'), cell: localeCell },
+				{
+					field: 'current',
+					label: t('models.report_templates.fields.status.published'),
+					cell: publishedCell
+				},
+				{
+					field: 'draft',
+					label: t('models.report_templates.fields.status.draft'),
+					cell: draftCell
 				}
-			}
-		]}
-		toolbar={{ title: false, description: t('reports.page_help'), new: false }}
-	/>
+			]}
+			on_open={(row) => {
+				const { current, draft } = slot(row.kind, row.locale);
+				if (current) open_record('report_templates', current.id);
+				else if (draft) open_record('report_templates', draft.id);
+				else revise(row.kind, row.locale, undefined);
+			}}
+			actions={[
+				{
+					label: t('reports.revise'),
+					run: (row) => {
+						const { current, draft } = slot(row.kind, row.locale);
+						if (draft) open_record('report_templates', draft.id);
+						else revise(row.kind, row.locale, current);
+					}
+				}
+			]}
+			toolbar={{ title: false, description: t('reports.page_help'), new: false }}
+		/>
+	{/if}
 </AppShell>

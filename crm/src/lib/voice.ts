@@ -235,7 +235,10 @@ export const loadVoiceModel = Effect.fnUntraced(function* () {
 			catch: failed
 		}),
 		(session) =>
-			Effect.tryPromise({ try: () => session.release(), catch: failed }).pipe(Effect.ignore)
+			Effect.tryPromise({ try: () => session.release(), catch: failed }).pipe(
+				Effect.tapCause((cause) => Effect.logWarning('Voice model session release failed', cause)),
+				Effect.ignore
+			)
 	);
 });
 

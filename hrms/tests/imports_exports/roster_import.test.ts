@@ -70,9 +70,11 @@ const known: RosterKnown = {
 			code: 'DAY',
 			from: '2025-01-01',
 			to: null,
-			start_time: '08:00',
-			end_time: '16:00',
-			ends_next_day: false
+			timed: {
+				start_time: '08:00',
+				end_time: '16:00',
+				ends_next_day: false
+			}
 		}
 	],
 	entries: []

@@ -330,7 +330,8 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
        |       - Pass 2: promote draft -> confirmed & stamp commission + freight_treatment
        |
        +---> Order waiting on missing master (party/product/settlement):
-               - Queued in cursor waiting list (up to 500 UUIDs); retried on token change
+               - Queued in cursor waiting list (up to 500 UUIDs) with persisted cursor.attention;
+                 quiet ticks make 0 DB queries while preserving health and retry only on token change
 ```
 
 ---
@@ -344,39 +345,45 @@ contamination when multiple Kingdee account sets are connected.
 ```text
 +----------------------------------------------------------------------------------------------+
 | PATTERN A: ROWVERSION [bookmark, upper) KEYSET PAGING (readSource, polling.ts)               |
-|  Syncs: parties(1m), products(1m), warehouses(1m), contacts(1m),                             |
+|  Syncs: parties, products, warehouses, contacts,                                             |
 |         source_purchase_lines (receipts/invoices 5m), source_sales_lines (invoice_only)      |
 |                                                                                              |
 |  1. Hourly SCHEMA_CHECK_MS (1h): verify rowversion columns have SQL system_type_id = 189     |
-|  2. Freeze upper = MIN_ACTIVE_ROWVERSION(); page 999 rows (+1 lookahead) in                  |
-|     Latin1_General_BIN2 order; commit rows + cursor atomically                               |
-|  3. Master feeds run preserveSource 2-phase absence check (sourceKeys) -> active=false       |
-|  4. If window duration > maxWindowMinutes (default 15m) -> set health { state:'attention',   |
+|  2. Freeze upper = MIN_ACTIVE_ROWVERSION(); when upper == bookmark, skip page query (1-trip  |
+|     idle); purchase feeds skip sys_integration check when local_unchanged = true             |
+|  3. Page 999 rows (+1 lookahead) in Latin1_General_BIN2 order; commit rows + cursor together |
+|  4. Master feeds run preserveSource 2-phase absence check (sourceKeys) -> active=false       |
+|  5. If window duration > maxWindowMinutes (default 15m) -> set health { state:'attention',   |
 |     code:'windowLag' } on sys_integration                                                    |
 +----------------------------------------------------------------------------------------------+
 
 +----------------------------------------------------------------------------------------------+
 | PATTERN B: SERVER-SIDE SHA-256 FINGERPRINTED SNAPSHOTS (readChangedSnapshot)                 |
-|  Syncs: settlements(1m), stock_snapshots, credit_snapshots(1m), source_lot_costs,            |
-|         source_stock_commitments(5m), credit_releases(1m, + incremental t_Log.FLogID seek)   |
+|  Syncs: settlements, stock_snapshots, credit_snapshots, source_lot_costs,                    |
+|         source_stock_commitments(5m), credit_releases (+ incremental t_Log.FLogID seek)      |
 |                                                                                              |
 |  SQL computes HASHBYTES('SHA2_256', @data) over canonical JSON/rows on SQL Server            |
 |   +-- Hash == cursor.hash --> return 0 rows (zero payload transfer, zero tenant wake)        |
+|   +-- stock_commitments gates full orders load on !local_unchanged via orders aggregate      |
+|   +-- credit_snapshots skips credit_snapshots/parties reads when Kingdee hash is unchanged   |
 |   +-- Hash != cursor.hash --> fetch full snapshot (1 MiB transfer bound) & update cursor     |
 +----------------------------------------------------------------------------------------------+
 
 +----------------------------------------------------------------------------------------------+
 | PATTERN C: OWNED ORDER & DOCUMENT WINDOWS (orderWindow / readOrderGraph, kingdee-owned-v1)   |
-|  Syncs: orders(1m), order_lines(1m), transactions(5m), source_payments(5m),                  |
+|  Syncs: orders, order_lines, transactions, source_payments(5m),                              |
 |         source_sales_lines[kingdee]                                                          |
 |                                                                                              |
-|  1. Orders: headerWindow pushes FChangeMark=0 + non-empty FUUID/FTplOrderID (+ open-only on  |
-|     cold start); order_lines uses joinless headerUuidWindow incrementally                    |
-|  2. Cold start (cursor=null): order_lines & readOrderGraph set skipInitialScan=true,         |
-|     bookmarking at MIN_ACTIVE_ROWVERSION() in 1 query and reading only owned local orders    |
-|  3. Incremental documents: poll FOperDate on ICStockBill / ICSale / ICPurchase +             |
+|  1. Idle 1-trip Kingdee + 0-query Neon: orderWindow skips movedSql when bookmark == upper    |
+|     and no draft DOs are watched; when local_unchanged = true, quietOwnedPage returns 0 DB   |
+|     queries even with cursor.waiting non-empty (preserving cursor.attention health)          |
+|  2. Non-quiet idle O(1) Neon reads: aggregate watermarks (max(updated_at) / count) gate full |
+|     reads; orders/transactions/payments/sales_lines load projected fields & affected IDs     |
+|  3. Cold start (cursor=null): orders pushes FChangeMark=0 + FUUID + open-only into SQL;      |
+|     order_lines & readOrderGraph set skipInitialScan=true, bookmarking in 1 query            |
+|  4. Incremental documents: poll FOperDate on ICStockBill / ICSale / ICPurchase +             |
 |     t_RP_Contact.FModifyTime + watched draft DOs -> collect affected confirmed order FIDs    |
-|  4. readSourceOrderFamilies double-read coherence check -> readSalesDocuments lineage ->     |
+|  5. readSourceOrderFamilies double-read coherence check -> readSalesDocuments lineage ->     |
 |     ambiguous/unstable order quarantined in per-order `held` + `documentReview` health note  |
 +----------------------------------------------------------------------------------------------+
 

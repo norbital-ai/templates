@@ -1,4 +1,4 @@
-import { automation, type Cursor } from '@norbital-ai/fuselage';
+import { automation, type ActInput } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { ADVICE } from '../lib/charges.js';
 import { documentSource } from '../lib/documents.js';
@@ -36,7 +36,39 @@ export default automation({
 			bank: { fields: ['code', 'name'], limit: 200 }
 		});
 		const banks = bank.rows.map((b) => `${b.code}: ${b.name}`).join('\n');
+		const openDrawdowns: {
+			readonly id: (typeof bank_document.rows)[number]['drawdown'] & string;
+			readonly bank_reference: string | null;
+			readonly lc_number: string | null;
+			readonly bill_number: string | null;
+			readonly currency: string;
+			readonly facility: {
+				readonly name: string;
+				readonly bank: {
+					readonly id: (typeof bank.rows)[number]['id'];
+					readonly code: string;
+				} | null;
+			} | null;
+			readonly invoices: readonly { readonly bank_bill_number: string | null }[];
+		}[] = [];
+		if (bank_document.rows.some((doc) => doc.drawdown === null)) {
+			yield* ctx.query(
+				{
+					drawdown: {
+						where: { status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
+						fields: ['bank_reference', 'lc_number', 'bill_number', 'currency'],
+						facility: { fields: ['name'], bank: { fields: ['code'] } },
+						invoices: { fields: ['bank_bill_number'] },
+						limit: 1000
+					}
+				},
+				function* (batch) {
+					openDrawdowns.push(...batch);
+				}
+			);
+		}
 		const failures = [];
+		const updates: Extract<ActInput<'bank_document.update'>, readonly unknown[]>[number][] = [];
 		for (const doc of bank_document.rows) {
 			const parsed = yield* Effect.gen(function* () {
 				const source = yield* documentSource(doc.file, 'bank_document_read', ctx);
@@ -62,10 +94,9 @@ export default automation({
 				});
 			}).pipe(Effect.result);
 			if (Result.isFailure(parsed)) {
-				yield* ctx.act({
-					'bank_document.update': [
-						{ target: doc, set: { read_status: 'failed', read_note: parsed.failure.message } }
-					]
+				updates.push({
+					target: doc,
+					set: { read_status: 'failed', read_note: parsed.failure.message }
 				});
 				failures.push(parsed.failure);
 				continue;
@@ -75,59 +106,37 @@ export default automation({
 			const refs = [read.bank_reference, read.lc_number, read.bill_number]
 				.map(key)
 				.filter((k) => k.length >= 6);
-			const readLines = (after: Cursor | null) =>
-				ctx.query({
-					drawdown: {
-						where: { status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
-						fields: ['bank_reference', 'lc_number', 'bill_number', 'currency'],
-						facility: { fields: ['name'], bank: { fields: ['code'] } },
-						invoices: { fields: ['bank_bill_number'] },
-						order_by: { bank_reference: 'asc' },
-						limit: 1000,
-						...(after === null ? {} : { after })
-					}
-				});
-			const { drawdown } =
+			const matches =
 				doc.drawdown !== null || refs.length === 0
-					? { drawdown: { rows: [], next: null } }
-					: yield* readLines(null);
-			const isMatch = (d: (typeof drawdown.rows)[number]) =>
-				(issuer === null || d.facility?.bank?.id === issuer) &&
-				(read.currency == null || read.currency === d.currency) &&
-				[
-					d.bank_reference,
-					d.lc_number,
-					d.bill_number,
-					...d.invoices.map((i) => i.bank_bill_number)
-				].some((r) => refs.includes(key(r)) && key(r) !== '');
-			const matches = drawdown.rows.filter(isMatch);
-			let next = drawdown.next;
-			// A later page can contain another match; two matches already establish ambiguity.
-			while (next !== null && matches.length < 2) {
-				const page = yield* readLines(next);
-				matches.push(...page.drawdown.rows.filter(isMatch));
-				next = page.drawdown.next;
-			}
+					? []
+					: openDrawdowns.filter(
+							(d) =>
+								(issuer === null || d.facility?.bank?.id === issuer) &&
+								(read.currency == null || read.currency === d.currency) &&
+								[
+									d.bank_reference,
+									d.lc_number,
+									d.bill_number,
+									...d.invoices.map((i) => i.bank_bill_number)
+								].some((r) => refs.includes(key(r)) && key(r) !== '')
+						);
 			const match = matches.length === 1 ? matches[0] : undefined;
-			yield* ctx.act({
-				'bank_document.update': [
-					{
-						target: doc,
-						set: {
-							extracted: read,
-							read_status: 'checked' as const,
-							read_note: null,
-							...(doc.doc_type === 'other' && inferredType != null
-								? { doc_type: inferredType }
-								: {}),
-							advice_reference: doc.advice_reference ?? read.bank_reference ?? null,
-							advice_date: doc.advice_date ?? advice_date ?? null,
-							bank: issuer ?? match?.facility?.bank?.id ?? null,
-							...(match === undefined ? {} : { drawdown: match.id })
-						}
-					}
-				]
+			updates.push({
+				target: doc,
+				set: {
+					extracted: read,
+					read_status: 'checked' as const,
+					read_note: null,
+					...(doc.doc_type === 'other' && inferredType != null ? { doc_type: inferredType } : {}),
+					advice_reference: doc.advice_reference ?? read.bank_reference ?? null,
+					advice_date: doc.advice_date ?? advice_date ?? null,
+					bank: issuer ?? match?.facility?.bank?.id ?? null,
+					...(match === undefined ? {} : { drawdown: match.id })
+				}
 			});
+		}
+		if (updates.length > 0) {
+			yield* ctx.act({ 'bank_document.update': updates });
 		}
 		if (failures[0] !== undefined) return yield* Effect.fail(failures[0]);
 	}

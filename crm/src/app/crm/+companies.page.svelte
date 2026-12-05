@@ -9,9 +9,11 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const act = use_act(ctx);
-	let panel = $state<'import' | 'cohorts' | 'logs' | null>(null);
-	let exportTarget = $state<{ company: Id<'companies'>; key: string } | null>(null);
-	let exportOpen = $state(false);
+	let activeSheet = $state<
+		| { readonly kind: 'closed' }
+		| { readonly kind: 'panel'; readonly panel: 'import' | 'cohorts' | 'logs' }
+		| { readonly kind: 'export'; readonly company: Id<'companies'>; readonly key: string }
+	>({ kind: 'closed' });
 
 	const catalogue = ctx.query({
 		template_documents: {
@@ -19,7 +21,9 @@
 			fields: ['title', 'key', 'version']
 		}
 	});
-	const exportTemplates = $derived(latestByKey(catalogue.current?.template_documents.rows ?? []));
+	const exportTemplates = $derived(
+		catalogue.error ? [] : latestByKey(catalogue.current?.template_documents.rows ?? [])
+	);
 </script>
 
 <AppShell
@@ -27,6 +31,9 @@
 	title={t('companies.title')}
 	description={t('companies.description')}
 >
+	{#if catalogue.error}
+		<p role="alert" class="mb-2 text-sm text-destructive">{t('documents.preview_failed')}</p>
+	{/if}
 	<Table
 		{ctx}
 		of="companies"
@@ -46,21 +53,21 @@
 					icon: 'lucide:upload',
 					name: t('leads.import'),
 					run: () => {
-						panel = 'import';
+						activeSheet = { kind: 'panel', panel: 'import' };
 					}
 				},
 				{
 					icon: 'lucide:users-round',
 					name: t('cohorts.title'),
 					run: () => {
-						panel = 'cohorts';
+						activeSheet = { kind: 'panel', panel: 'cohorts' };
 					}
 				},
 				{
 					icon: 'lucide:list-filter',
 					name: t('configuration.logs'),
 					run: () => {
-						panel = 'logs';
+						activeSheet = { kind: 'panel', panel: 'logs' };
 					}
 				},
 				...exportTemplates.map((template) => ({
@@ -72,8 +79,7 @@
 					run: (ids: readonly Id<'companies'>[]) => {
 						const company = ids[0];
 						if (company === undefined) return;
-						exportTarget = { company, key: template.key };
-						exportOpen = true;
+						activeSheet = { kind: 'export', company, key: template.key };
 					}
 				}))
 			]
@@ -81,25 +87,34 @@
 	/>
 </AppShell>
 
-{#if exportTarget !== null}
+{#if activeSheet.kind === 'export'}
 	<DocumentPreviewSheet
 		{ctx}
-		company={exportTarget.company}
-		templateKey={exportTarget.key}
-		bind:open={exportOpen}
+		company={activeSheet.company}
+		templateKey={activeSheet.key}
+		open={true}
+		on_open_change={(open) => {
+			if (!open) activeSheet = { kind: 'closed' };
+		}}
 	/>
 {/if}
 
 <Sheet
-	open={panel !== null}
-	on_open_change={(open) => !open && (panel = null)}
+	open={activeSheet.kind === 'panel'}
+	on_open_change={(open) => {
+		if (!open) activeSheet = { kind: 'closed' };
+	}}
 	title={t(
-		panel === 'cohorts' ? 'cohorts.title' : panel === 'logs' ? 'configuration.logs' : 'leads.import'
+		activeSheet.kind === 'panel' && activeSheet.panel === 'cohorts'
+			? 'cohorts.title'
+			: activeSheet.kind === 'panel' && activeSheet.panel === 'logs'
+				? 'configuration.logs'
+				: 'leads.import'
 	)}
 >
-	{#if panel === 'import'}
+	{#if activeSheet.kind === 'panel' && activeSheet.panel === 'import'}
 		<Form {ctx} of={{ automation: 'import_leads' }} fields={['file', 'owner']} />
-	{:else if panel === 'cohorts'}
+	{:else if activeSheet.kind === 'panel' && activeSheet.panel === 'cohorts'}
 		<Table
 			{ctx}
 			of="cohorts"
@@ -107,7 +122,7 @@
 			columns={['name', 'sequence', 'status', 'member_count', 'replied_count', 'meeting_count']}
 			toolbar={{ title: false }}
 		/>
-	{:else if panel === 'logs'}
+	{:else if activeSheet.kind === 'panel' && activeSheet.panel === 'logs'}
 		<Table
 			{ctx}
 			of="activities"

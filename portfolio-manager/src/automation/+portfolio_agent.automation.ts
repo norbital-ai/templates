@@ -1,5 +1,6 @@
-import { BigDecimal, DateTime, Effect, Option, Predicate } from 'effect';
-import { automation, is_instance, type CreateInput, type Id } from '@norbital-ai/fuselage';
+import { BigDecimal, DateTime, Effect, Option, Result } from 'effect';
+import { automation, is_instance, type CreateInput } from '@norbital-ai/fuselage';
+import { isConnected } from '../lib/portfolio/channel.ts';
 import {
 	NEWS_URL,
 	QUOTE_URL,
@@ -38,30 +39,30 @@ const WRITING = [
 	'6. Never invent a figure, a headline or a source.'
 ].join('\n');
 
-/** A figure as the stored decimal, two places; null stays null. */
-const fixed = (value: number | null) =>
-	value === null
-		? null
-		: BigDecimal.format(
-				BigDecimal.scale(
-					BigDecimal.round(BigDecimal.fromNumberUnsafe(value), {
-						scale: 2,
-						mode: 'half-from-zero'
-					}),
-					2
-				)
-			);
+/** A figure as the stored decimal, two places. */
+const fixed = (value: number): string =>
+	BigDecimal.format(
+		BigDecimal.scale(
+			BigDecimal.round(BigDecimal.fromNumberUnsafe(value), {
+				scale: 2,
+				mode: 'half-from-zero'
+			}),
+			2
+		)
+	);
+/** Nullable variant of `fixed`: null stays null. */
+const fixedOrNull = (value: number | null): string | null => (value === null ? null : fixed(value));
 /** The signals as stored on a holding and a markets row. */
 const signals = (quote: Quote) => ({
-	change_1w_pct: fixed(quote.change_1w_pct),
-	change_1m_pct: fixed(quote.change_1m_pct),
-	change_1y_pct: fixed(quote.change_1y_pct),
+	change_1w_pct: fixedOrNull(quote.change_1w_pct),
+	change_1m_pct: fixedOrNull(quote.change_1m_pct),
+	change_1y_pct: fixedOrNull(quote.year?.change_1y_pct ?? null),
 	trend: quote.trend,
-	money_flow: fixed(quote.money_flow),
-	pressure: quote.pressure,
-	rsi: fixed(quote.rsi),
-	from_high_pct: fixed(quote.from_high_pct),
-	volatility_pct: fixed(quote.volatility_pct)
+	money_flow: fixedOrNull(quote.flow?.money_flow ?? null),
+	pressure: quote.flow?.pressure ?? null,
+	rsi: fixedOrNull(quote.rsi),
+	from_high_pct: fixedOrNull(quote.year?.from_high_pct ?? null),
+	volatility_pct: fixedOrNull(quote.volatility_pct)
 });
 /** The trading in words for the model: only what the bars carried. */
 const tradingOf = (quote: Quote) =>
@@ -69,16 +70,16 @@ const tradingOf = (quote: Quote) =>
 		quote.change_pct === null ? '' : `day ${quote.change_pct}%`,
 		quote.change_1w_pct === null ? '' : `week ${quote.change_1w_pct}%`,
 		quote.change_1m_pct === null ? '' : `month ${quote.change_1m_pct}%`,
-		quote.change_1y_pct === null ? '' : `year ${quote.change_1y_pct}%`,
+		quote.year === null ? '' : `year ${quote.year.change_1y_pct}%`,
 		quote.trend === null
 			? ''
 			: `trend ${quote.trend} (price and 50-session average against the 200-session average)`,
-		quote.money_flow === null
+		quote.flow === null
 			? ''
-			: `20-session money flow ${quote.money_flow} (${quote.pressure} pressure)`,
+			: `20-session money flow ${quote.flow.money_flow} (${quote.flow.pressure} pressure)`,
 		quote.volume_ratio === null ? '' : `volume ${quote.volume_ratio}x its 20-session average`,
 		quote.rsi === null ? '' : `RSI(14) ${quote.rsi}`,
-		quote.from_high_pct === null ? '' : `${quote.from_high_pct}% from the 52-week high`,
+		quote.year === null ? '' : `${quote.year.from_high_pct}% from the 52-week high`,
 		quote.volatility_pct === null ? '' : `volatility ${quote.volatility_pct}% a year`
 	]
 		.filter((part) => part.length > 0)
@@ -97,7 +98,11 @@ export default automation({
 	policies: ['portfolio_automation'],
 	run: function* (input, ctx) {
 		const log: string[] = [];
-		const read = (url: string, raw = false) => ctx.web.read(url, { raw }).pipe(Effect.option);
+		const read = (url: string, raw = false) =>
+			ctx.web.read(url, { raw }).pipe(
+				Effect.tapCause((cause) => Effect.logWarning(`web.read failed for ${url}`, cause)),
+				Effect.result
+			);
 
 		const { holding, portfolio_settings, report_subscription } = yield* ctx.query({
 			holding: { order_by: { value_base: 'desc' }, limit: 200 },
@@ -133,8 +138,6 @@ export default automation({
 			is_instance('discord', one)
 				? one.id
 				: null;
-		const isConnected = (status: unknown): boolean =>
-			Predicate.isObject(status) && status['state'] === 'connected';
 		const activeEnvoys = new Set(sys_envoy.rows.map((e) => e.id));
 		const envoyChannelIds = new Set(
 			sys_envoy_channel.rows.filter((ec) => activeEnvoys.has(ec.envoy)).map((ec) => ec.integration)
@@ -171,11 +174,19 @@ export default automation({
 		if (subscribers.length > 0) log.push(deliveryLog);
 
 		const ratesPage = yield* read(RATES_URL(base));
-		const rates = Option.match(ratesPage, {
-			onNone: () => new Map<string, number>(),
-			onSome: (page) => parseRates(page.text, base)
-		});
-		log.push(`rates ${base}: ${rates.size > 0 ? `${rates.size} currencies` : 'did not answer'}`);
+		let rates: ReadonlyMap<string, number> = new Map();
+		if (Result.isFailure(ratesPage)) {
+			log.push(`rates ${base}: fetch failed (${ratesPage.failure.message})`);
+		} else {
+			const parsedRates = parseRates(ratesPage.success.text, base);
+			if (Result.isFailure(parsedRates)) {
+				yield* Effect.logWarning(`rates ${base} parse failed: ${parsedRates.failure}`);
+				log.push(`rates ${base}: ${parsedRates.failure}`);
+			} else {
+				rates = parsedRates.success;
+				log.push(`rates ${base}: ${rates.size} currencies`);
+			}
+		}
 
 		/** Each tickered line priced from the market; the rest keep their last values. */
 		type Live = ReturnType<typeof signals> & {
@@ -196,9 +207,22 @@ export default automation({
 		const rateOf = (code: string) => (code === base ? 1 : rates.get(code));
 		for (const row of holding.rows) {
 			const ticker = row.symbol ? quoteSymbol(row.symbol) : null;
-			const page = ticker ? yield* read(QUOTE_URL(ticker)) : Option.none();
-			const quote = Option.isSome(page) ? parseQuote(page.value.text) : null;
-			if (ticker) log.push(`quote ${ticker}: ${quote ? quote.price : 'no answer'}`);
+			let quote: Quote | null = null;
+			if (ticker) {
+				const page = yield* read(QUOTE_URL(ticker));
+				if (Result.isFailure(page)) {
+					log.push(`quote ${ticker}: fetch failed (${page.failure.message})`);
+				} else {
+					const parsed = parseQuote(page.success.text);
+					if (Result.isFailure(parsed)) {
+						yield* Effect.logWarning(`quote ${ticker} parse failed: ${parsed.failure}`);
+						log.push(`quote ${ticker}: ${parsed.failure}`);
+					} else {
+						quote = parsed.success;
+						log.push(`quote ${ticker}: ${quote.price}`);
+					}
+				}
+			}
 			const valued =
 				quote === null ? null : { price: quote.price, currency: quote.currency ?? row.currency };
 			const value = lineValue(row, valued, rateOf);
@@ -274,12 +298,13 @@ export default automation({
 				index < RESEARCHED ? [...(yield* search(ctx, `${name} stock news`, 2, log))] : [];
 			if (pages.length === 0) {
 				const feed = yield* read(NEWS_URL(`${name} stock`), true);
-				const headlines = Option.match(feed, {
-					onNone: () => [],
-					onSome: (page) => parseHeadlines(page.html ?? page.text)
-				});
-				log.push(`news ${name}: ${headlines.length} item(s)`);
-				pages.push(...headlines.map((one) => ({ label: one.title, url: one.url, text: '' })));
+				if (Result.isFailure(feed)) {
+					log.push(`news ${name}: fetch failed (${feed.failure.message})`);
+				} else {
+					const headlines = parseHeadlines(feed.success.html ?? feed.success.text);
+					log.push(`news ${name}: ${headlines.length} item(s)`);
+					pages.push(...headlines.map((one) => ({ label: one.title, url: one.url, text: '' })));
+				}
 			}
 			for (const source of row.sources ?? []) {
 				const text = yield* readPage(ctx, source.url);
@@ -326,44 +351,48 @@ export default automation({
 			const name = row.symbol ?? row.instrument;
 			const sources = [QUOTE_SOURCE, ...pages.map(sourceOf)];
 			/** A line with news read or a quote gets a call: the quote's trading is itself a source ([1]). */
-			const call =
+			const callResult =
 				pages.length === 0 && quote === null
 					? null
-					: Option.getOrNull(
-							yield* ctx.ai.sys_2
-								.infer({
-									label: name,
-									system: `You write one short section on one holding for the owner of the book.\n${WRITING}`,
-									prompt: [
-										`Today is ${ctx.today}. The book is valued in ${base}.`,
-										`Holding: ${row.instrument} (${row.symbol ?? 'no ticker'}), ${row.asset_class}, ${row.currency}.`,
-										`Per [1]: cost ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(cost, { scale: 2, mode: 'half-from-zero' }), 2)))}, worth ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' }), 2)))}, P&L ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(pnl, { scale: 2, mode: 'half-from-zero' }), 2)))}${pnl_pct === null ? '' : ` (${BigDecimal.format(pnl_pct)}%)`}.`,
-										quote ? `Per [1], the trading: ${tradingOf(quote)}.` : '',
-										row.research_direction ? `Research direction: ${row.research_direction}.` : '',
-										'Sources:',
-										`[1] ${QUOTE_SOURCE.publisher}: ${QUOTE_SOURCE.title}`,
-										...pages.map(
-											(one, index) =>
-												`[${index + 2}] ${sourceOf(one).publisher}: ${one.label}${one.text ? ` — ${one.text.slice(0, 900)}` : ''}`
-										),
-										'headline: a plain headline. happened: one paragraph on what happened. matters: one paragraph on why it matters for this book. reason: one or two sentences behind the call. happened, matters and reason each cite at least one source as [n].'
-									]
-										.filter((part) => part.length > 0)
-										.join('\n'),
-									output: {
-										kind: 'object',
-										fields: {
-											headline: { kind: 'text' },
-											happened: { kind: 'text' },
-											matters: { kind: 'text' },
-											call: { kind: 'enum', values: ['buy', 'sell', 'hold', 'watch'] },
-											reason: { kind: 'text' },
-											confidence: { kind: 'decimal', scale: 2, optional: true }
-										}
+					: yield* ctx.ai.sys_2
+							.infer({
+								label: name,
+								system: `You write one short section on one holding for the owner of the book.\n${WRITING}`,
+								prompt: [
+									`Today is ${ctx.today}. The book is valued in ${base}.`,
+									`Holding: ${row.instrument} (${row.symbol ?? 'no ticker'}), ${row.asset_class}, ${row.currency}.`,
+									`Per [1]: cost ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(cost, { scale: 2, mode: 'half-from-zero' }), 2)))}, worth ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' }), 2)))}, P&L ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(pnl, { scale: 2, mode: 'half-from-zero' }), 2)))}${pnl_pct === null ? '' : ` (${BigDecimal.format(pnl_pct)}%)`}.`,
+									quote ? `Per [1], the trading: ${tradingOf(quote)}.` : '',
+									row.research_direction ? `Research direction: ${row.research_direction}.` : '',
+									'Sources:',
+									`[1] ${QUOTE_SOURCE.publisher}: ${QUOTE_SOURCE.title}`,
+									...pages.map(
+										(one, index) =>
+											`[${index + 2}] ${sourceOf(one).publisher}: ${one.label}${one.text ? ` — ${one.text.slice(0, 900)}` : ''}`
+									),
+									'headline: a plain headline. happened: one paragraph on what happened. matters: one paragraph on why it matters for this book. reason: one or two sentences behind the call. happened, matters and reason each cite at least one source as [n].'
+								]
+									.filter((part) => part.length > 0)
+									.join('\n'),
+								output: {
+									kind: 'object',
+									fields: {
+										headline: { kind: 'text' },
+										happened: { kind: 'text' },
+										matters: { kind: 'text' },
+										call: { kind: 'enum', values: ['buy', 'sell', 'hold', 'watch'] },
+										reason: { kind: 'text' },
+										confidence: { kind: 'decimal', scale: 2, optional: true }
 									}
-								})
-								.pipe(Effect.option)
-						);
+								}
+							})
+							.pipe(
+								Effect.tapCause((cause) =>
+									Effect.logWarning(`model infer failed for ${name}`, cause)
+								),
+								Effect.result
+							);
+			const call = callResult !== null && Result.isSuccess(callResult) ? callResult.success : null;
 			const happened = call && cite(call.happened, sources);
 			const matters = call && cite(call.matters, sources);
 			const reason = call && cite(call.reason, sources);
@@ -393,24 +422,35 @@ export default automation({
 			const section =
 				call && happened && matters && reason
 					? {
-							...line,
-							call: call.call,
-							headline: call.headline,
-							analysis: [
-								`**What happened:** ${happened.text}`,
-								`**Why it matters for the book:** ${matters.text}`,
-								`**Call:** ${call.call.toUpperCase()}. ${reason.text}`
-							].join('\n\n'),
-							confidence: call.confidence ?? null
+							entry: {
+								...line,
+								call: call.call,
+								headline: call.headline,
+								analysis: [
+									`**What happened:** ${happened.text}`,
+									`**Why it matters for the book:** ${matters.text}`,
+									`**Call:** ${call.call.toUpperCase()}. ${reason.text}`
+								].join('\n\n'),
+								confidence: call.confidence ?? null
+							},
+							sources: [...happened.sources, ...matters.sources, ...reason.sources]
 						}
 					: null;
-			positions.push(section ?? line);
+			positions.push(section ? section.entry : line);
 			log.push(
-				`model ${name}: ${pages.length === 0 && quote === null ? 'nothing read' : call === null ? 'no answer' : section ? call.call : 'dropped, uncited'}`
+				`model ${name}: ${
+					callResult === null
+						? 'nothing read'
+						: Result.isFailure(callResult)
+							? `failed (${callResult.failure.message})`
+							: section
+								? callResult.success.call
+								: 'dropped, uncited'
+				}`
 			);
-			if (section && happened && matters && reason) {
-				sections.push(section);
-				cited.push(...happened.sources, ...matters.sources, ...reason.sources);
+			if (section) {
+				sections.push(section.entry);
+				cited.push(...section.sources);
 			}
 			writes.push({
 				target: row,
@@ -438,7 +478,7 @@ export default automation({
 						.slice(-PNL_DAYS),
 					...(pages.length > 0
 						? {
-								research_summary: section ? section.analysis : row.research_summary,
+								research_summary: section ? section.entry.analysis : row.research_summary,
 								research_at: ctx.now,
 								insights: pages.slice(0, 6).map((one) => ({
 									headline: one.label.slice(0, 300),
@@ -450,26 +490,39 @@ export default automation({
 				}
 			});
 		}
-		if (writes.length > 0) yield* ctx.act({ 'holding.update': writes });
+		if (writes.length > 0) {
+			const holdingsAnswer = yield* ctx.act({ 'holding.update': writes });
+			if (holdingsAnswer.kind !== 'committed')
+				return yield* ctx.refuse('errors.holdings_not_updated');
+		}
 
 		/** A markets row: the price, the move over a day, a week, a month and a year, the trend and the pressure. */
 		const marketRow = (instrument: string, quote: Quote) => ({
 			instrument,
-			level: fixed(quote.price) ?? '0',
-			change_pct: fixed(quote.change_pct),
-			change_1w_pct: fixed(quote.change_1w_pct),
-			change_1m_pct: fixed(quote.change_1m_pct),
-			change_1y_pct: fixed(quote.change_1y_pct),
+			level: fixed(quote.price),
+			change_pct: fixedOrNull(quote.change_pct),
+			change_1w_pct: fixedOrNull(quote.change_1w_pct),
+			change_1m_pct: fixedOrNull(quote.change_1m_pct),
+			change_1y_pct: fixedOrNull(quote.year?.change_1y_pct ?? null),
 			trend: quote.trend,
-			pressure: quote.pressure
+			pressure: quote.flow?.pressure ?? null
 		});
 		/** The benchmarks the settings name, quoted like the book's lines; one that does not answer is left out. */
 		const benchmarks = [];
 		for (const one of settings?.benchmarks ?? []) {
 			const page = yield* read(QUOTE_URL(one.symbol));
-			const quote = Option.isSome(page) ? parseQuote(page.value.text) : null;
-			log.push(`benchmark ${one.symbol}: ${quote ? quote.price : 'no answer'}`);
-			if (quote) benchmarks.push(marketRow(one.name ?? one.symbol, quote));
+			if (Result.isFailure(page)) {
+				log.push(`benchmark ${one.symbol}: fetch failed (${page.failure.message})`);
+				continue;
+			}
+			const parsed = parseQuote(page.success.text);
+			if (Result.isFailure(parsed)) {
+				yield* Effect.logWarning(`benchmark ${one.symbol} parse failed: ${parsed.failure}`);
+				log.push(`benchmark ${one.symbol}: ${parsed.failure}`);
+				continue;
+			}
+			log.push(`benchmark ${one.symbol}: ${parsed.success.price}`);
+			benchmarks.push(marketRow(one.name ?? one.symbol, parsed.success));
 		}
 		/** The benchmarks, then every quoted line of the book. */
 		const markets = [
@@ -531,33 +584,38 @@ export default automation({
 		const leadSources = [
 			...new Set([QUOTE_SOURCE, RATES_SOURCE, ...market.map(sourceOf), ...cited])
 		];
-		const view = Option.getOrNull(
-			yield* ctx.ai.sys_2
-				.infer({
-					label: 'lead',
-					system: `You write the lead and the market paragraph of a daily portfolio report for the owner of the book.\n${WRITING}`,
-					prompt: [
-						`Today is ${ctx.today}. Per [1] and [2]: ${totals}; invested ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.invested, { scale: 2, mode: 'half-from-zero' }), 2)))}, cash ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.cash, { scale: 2, mode: 'half-from-zero' }), 2)))}, owed ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.liabilities, { scale: 2, mode: 'half-from-zero' }), 2)))}.`,
-						`Per [1]: ${markets.map((one) => `${one.instrument} ${one.change_pct === null ? 'no change read' : `${one.change_pct}% on the day`}${one.change_1m_pct === null ? '' : `, ${one.change_1m_pct}% on the month`}${one.trend === null ? '' : `, trend ${one.trend}`}${one.pressure === null ? '' : `, ${one.pressure} pressure`}`).join('; ')}.`,
-						'Sections in this report:',
-						sections
-							.map((one) => `- ${one.symbol ?? one.instrument}: ${one.headline}`)
-							.join('\n') || '- none',
-						'What the agent read on the market:',
-						market.map((one) => `- ${one.label}: ${one.text.slice(0, 1200)}`).join('\n') ||
-							'- nothing',
-						'Sources:',
-						numbered(leadSources),
-						'lead: one sentence, the single most important thing for this book today. market: one short paragraph explaining the move. Both cite at least one source as [n].'
-					].join('\n'),
-					output: { kind: 'object', fields: { lead: { kind: 'text' }, market: { kind: 'text' } } }
-				})
-				.pipe(Effect.option)
-		);
+		const viewResult = yield* ctx.ai.sys_2
+			.infer({
+				label: 'lead',
+				system: `You write the lead and the market paragraph of a daily portfolio report for the owner of the book.\n${WRITING}`,
+				prompt: [
+					`Today is ${ctx.today}. Per [1] and [2]: ${totals}; invested ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.invested, { scale: 2, mode: 'half-from-zero' }), 2)))}, cash ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.cash, { scale: 2, mode: 'half-from-zero' }), 2)))}, owed ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.liabilities, { scale: 2, mode: 'half-from-zero' }), 2)))}.`,
+					`Per [1]: ${markets.map((one) => `${one.instrument} ${one.change_pct === null ? 'no change read' : `${one.change_pct}% on the day`}${one.change_1m_pct === null ? '' : `, ${one.change_1m_pct}% on the month`}${one.trend === null ? '' : `, trend ${one.trend}`}${one.pressure === null ? '' : `, ${one.pressure} pressure`}`).join('; ')}.`,
+					'Sections in this report:',
+					sections.map((one) => `- ${one.symbol ?? one.instrument}: ${one.headline}`).join('\n') ||
+						'- none',
+					'What the agent read on the market:',
+					market.map((one) => `- ${one.label}: ${one.text.slice(0, 1200)}`).join('\n') ||
+						'- nothing',
+					'Sources:',
+					numbered(leadSources),
+					'lead: one sentence, the single most important thing for this book today. market: one short paragraph explaining the move. Both cite at least one source as [n].'
+				].join('\n'),
+				output: { kind: 'object', fields: { lead: { kind: 'text' }, market: { kind: 'text' } } }
+			})
+			.pipe(
+				Effect.tapCause((cause) => Effect.logWarning('model lead infer failed', cause)),
+				Effect.result
+			);
+		const view = Result.isSuccess(viewResult) ? viewResult.success : null;
 		const lead = view && cite(view.lead, leadSources);
 		const move = view && cite(view.market, leadSources);
 		log.push(
-			`model lead: ${view === null ? 'no answer' : `${lead ? 'cited' : 'dropped, uncited'}; market ${move ? 'cited' : 'dropped, uncited'}`}`
+			`model lead: ${
+				Result.isFailure(viewResult)
+					? `failed (${viewResult.failure.message})`
+					: `${lead ? 'cited' : 'dropped, uncited'}; market ${move ? 'cited' : 'dropped, uncited'}`
+			}`
 		);
 		const headline =
 			lead?.text ??

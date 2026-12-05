@@ -203,8 +203,12 @@
 			toast.error(ctx.t('app.payroll.separate_runs'));
 			return;
 		}
+		if (group === undefined) return;
 		const period = cycleOn(schedule, day)?.key;
-		if (period === undefined || group === undefined) return;
+		if (period === undefined) {
+			toast.error(ctx.t('component.error'));
+			return;
+		}
 		create({
 			entity_id: companyId,
 			pay_group_id: group.id,

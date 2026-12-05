@@ -16,12 +16,21 @@ export default custom_field({
 			asset_key: { kind: 'text' },
 			ifc_class: { kind: 'text' },
 			classification: { kind: 'text' },
-			discipline: { kind: 'text' },
+			discipline: {
+				kind: 'enum',
+				values: ['architecture', 'structural', 'mep', 'civil', 'preliminaries', 'general']
+			},
 			storey: { kind: 'text' },
 			element_count: { kind: 'int' },
 			measured_qty: { kind: 'text' },
-			unit: { kind: 'text' },
-			quantity_basis: { kind: 'text' },
+			unit: {
+				kind: 'enum',
+				values: ['ea', 'm', 'm2', 'm3', 'kg', 'ls', 'month', 'pct']
+			},
+			quantity_basis: {
+				kind: 'enum',
+				values: ['count', 'length', 'area', 'volume', 'weight', 'lump_sum', 'pct_of_bim', 'derived']
+			},
 			matrix_code: { kind: 'text', optional: true },
 			unit_rate: { kind: 'text' },
 			waste_factor_pct: { kind: 'text' },
@@ -47,9 +56,28 @@ export default custom_field({
 				Option.isNone(BigDecimal.fromString(row.measured_qty.trim())) ||
 				Option.isNone(BigDecimal.fromString(row.unit_rate.trim())) ||
 				Option.isNone(BigDecimal.fromString(row.waste_factor_pct.trim())) ||
-				Option.isNone(BigDecimal.fromString(row.carbon_factor.trim()))
+				Option.isNone(BigDecimal.fromString(row.priced_qty.trim())) ||
+				Option.isNone(BigDecimal.fromString(row.amount.trim())) ||
+				Option.isNone(BigDecimal.fromString(row.carbon_factor.trim())) ||
+				Option.isNone(BigDecimal.fromString(row.carbon.trim()))
 			) {
-				return 'Measured quantity, unit rate, waste factor, and carbon factor must be valid decimal values.';
+				return 'Measured quantity, unit rate, waste factor, priced quantity, amount, carbon factor, and carbon must be valid decimal values.';
+			}
+			const hasCode = Boolean(row.matrix_code?.trim());
+			if ((row.status === 'matched' || row.status === 'rate_missing') && !hasCode) {
+				return `BIM takeoff row with status '${row.status}' requires a matrix_code.`;
+			}
+			if (row.status === 'unmatched' && hasCode) {
+				return 'Unmatched BIM takeoff rows cannot carry a matrix_code.';
+			}
+			if (
+				(row.match_method === 'ai_sys1' || row.match_method === 'ai_sys2') &&
+				(row.match_confidence == null ||
+					!Number.isFinite(row.match_confidence) ||
+					row.match_confidence < 0 ||
+					row.match_confidence > 1)
+			) {
+				return 'AI-matched BIM takeoff rows require a match_confidence between 0 and 1.';
 			}
 		}
 		return undefined;

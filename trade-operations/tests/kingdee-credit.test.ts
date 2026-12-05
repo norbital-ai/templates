@@ -136,14 +136,14 @@ it.live(
 			expect(sameDecimal(row.credit_available, '99887')).toBe(true);
 			const identity = row.id;
 			s.state.rows = [{ ...credit, invoices_paid: '112.00' }];
-			s.state.observed = '2026-11-17T03:01:00.000Z';
-			s.t.clock.advance('1min');
+			s.state.observed = '2026-11-17T03:10:00.000Z';
+			s.t.clock.advance('10min');
 			yield* s.t.run_due();
 			row = firstRow((yield* s.read()).credit_snapshots.rows);
 			expect(row.id).toBe(identity);
 			expect(sameDecimal(row.credit_used, '88')).toBe(true);
 			expect(sameDecimal(row.credit_available, '99912')).toBe(true);
-			s.state.observed = '2026-11-17T03:02:00.000Z';
+			s.state.observed = '2026-11-17T03:11:00.000Z';
 			const transfers = s.state.transfers;
 			const changed = row;
 			yield* s.t.pull('credit_snapshots');
@@ -152,7 +152,7 @@ it.live(
 			expect(s.state.transfers).toBe(transfers);
 			row = firstRow((yield* s.read()).credit_snapshots.rows);
 			expect(row).toEqual(changed);
-			expect(row.as_of).toBe('2026-11-17T03:01:00.000Z');
+			expect(row.as_of).toBe('2026-11-17T03:10:00.000Z');
 			const retained = row;
 			for (const broken of [
 				[{ ...credit, known_customer: false }],

@@ -27,7 +27,7 @@ export const printFieldKind = {
 export const PrintValues = Schema.Array(
 	Schema.Struct({ key: Schema.String, value: Schema.String })
 );
-type PrintValues = typeof PrintValues.Type;
+export type PrintValues = typeof PrintValues.Type;
 type PrintField = {
 	key: string;
 	label: string;
@@ -77,15 +77,6 @@ export function validPrintFields(fields: readonly PrintField[]) {
 /** Canonical stored order for hashing and comparing revisions. Empty entries explicitly clear defaults. */
 export const orderedPrintValues = (values: PrintValues) =>
 	[...values].sort((a, b) => a.key.localeCompare(b.key));
-
-export function samePrintValues(
-	a: PrintValues | null | undefined,
-	b: PrintValues | null | undefined
-) {
-	return (
-		JSON.stringify(orderedPrintValues(a ?? [])) === JSON.stringify(orderedPrintValues(b ?? []))
-	);
-}
 
 export function printDetailFields(
 	fields: readonly PrintField[] | null,

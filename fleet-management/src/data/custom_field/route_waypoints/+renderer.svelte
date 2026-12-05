@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { CustomFieldView } from '@norbital-ai/fuselage';
+	import type { CustomFieldView, PlainTime } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, Icon, Input, Label, TimeInput, type UiContext } from '@norbital-ai/ui';
 	import { Grid, Inline, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
@@ -7,6 +7,7 @@
 	import WaypointStatus from './waypoint-status.svelte';
 
 	type WaypointRow = NonNullable<CustomFieldView<'route_waypoints'>['value']>[number];
+	type StopStatus = WaypointRow['status'];
 
 	let {
 		ctx,
@@ -34,9 +35,79 @@
 		return t('waypoints.status.pending');
 	}
 
-	function updateStop(index: number, patch: Partial<WaypointRow>): void {
+	function updateStopBase(
+		index: number,
+		patch: {
+			readonly name?: string;
+			readonly lat?: number;
+			readonly lng?: number;
+			readonly eta?: PlainTime | null;
+		}
+	): void {
 		if (view.mode !== 'edit') return;
-		const next = stops.map((stop, i) => (i === index ? { ...stop, ...patch } : stop));
+		const next = stops.map((stop, i): WaypointRow => {
+			if (i !== index) return stop;
+			const base = {
+				name: patch.name ?? stop.name,
+				lat: patch.lat ?? stop.lat,
+				lng: patch.lng ?? stop.lng,
+				...(patch.eta !== undefined
+					? patch.eta !== null
+						? { eta: patch.eta }
+						: {}
+					: stop.eta != null
+						? { eta: stop.eta }
+						: {})
+			};
+			if (stop.status === 'arrived') {
+				return {
+					...base,
+					status: 'arrived',
+					...(stop.arrived_at != null ? { arrived_at: stop.arrived_at } : {})
+				};
+			}
+			return { ...base, status: stop.status };
+		});
+		view.on_change(next);
+	}
+
+	function updateStopStatus(index: number, status: StopStatus): void {
+		if (view.mode !== 'edit') return;
+		const next = stops.map((stop, i): WaypointRow => {
+			if (i !== index) return stop;
+			const base = {
+				name: stop.name,
+				lat: stop.lat,
+				lng: stop.lng,
+				...(stop.eta != null ? { eta: stop.eta } : {})
+			};
+			if (status === 'arrived') {
+				return {
+					...base,
+					status: 'arrived',
+					...(stop.status === 'arrived' && stop.arrived_at != null
+						? { arrived_at: stop.arrived_at }
+						: {})
+				};
+			}
+			return { ...base, status };
+		});
+		view.on_change(next);
+	}
+
+	function updateStopArrivedAt(index: number, arrivedAt: PlainTime | null): void {
+		if (view.mode !== 'edit') return;
+		const next = stops.map((stop, i): WaypointRow => {
+			if (i !== index || stop.status !== 'arrived') return stop;
+			return {
+				name: stop.name,
+				lat: stop.lat,
+				lng: stop.lng,
+				...(stop.eta != null ? { eta: stop.eta } : {}),
+				status: 'arrived',
+				...(arrivedAt !== null ? { arrived_at: arrivedAt } : {})
+			};
+		});
 		view.on_change(next);
 	}
 
@@ -76,7 +147,7 @@
 									id={`${uid}-name-${idx}`}
 									value={stop.name}
 									disabled={view.disabled}
-									oninput={(e) => updateStop(idx, { name: e.currentTarget.value })}
+									oninput={(e) => updateStopBase(idx, { name: e.currentTarget.value })}
 								/>
 							</Stack>
 							<Stack gap="xs">
@@ -93,7 +164,7 @@
 										const raw = e.currentTarget.value.trim();
 										if (raw === '') return;
 										const n = Number(raw);
-										if (Number.isFinite(n) && n >= -90 && n <= 90) updateStop(idx, { lat: n });
+										if (Number.isFinite(n) && n >= -90 && n <= 90) updateStopBase(idx, { lat: n });
 									}}
 								/>
 							</Stack>
@@ -111,7 +182,8 @@
 										const raw = e.currentTarget.value.trim();
 										if (raw === '') return;
 										const n = Number(raw);
-										if (Number.isFinite(n) && n >= -180 && n <= 180) updateStop(idx, { lng: n });
+										if (Number.isFinite(n) && n >= -180 && n <= 180)
+											updateStopBase(idx, { lng: n });
 									}}
 								/>
 							</Stack>
@@ -124,32 +196,34 @@
 									value={stop.eta ?? null}
 									disabled={view.disabled}
 									on_change={(next: string | null) =>
-										updateStop(idx, { eta: parsePlainTime(next) })}
+										updateStopBase(idx, { eta: parsePlainTime(next) })}
 								/>
 							</Stack>
-							<Stack gap="xs">
-								<Label for={`${uid}-arrived-${idx}`}>{t('waypoints.col_arrived_at')}</Label>
-								<TimeInput
-									{ctx}
-									of="time"
-									id={`${uid}-arrived-${idx}`}
-									value={stop.arrived_at ?? null}
-									disabled={view.disabled}
-									on_change={(next: string | null) =>
-										updateStop(idx, { arrived_at: parsePlainTime(next) })}
-								/>
-							</Stack>
+							{#if stop.status === 'arrived'}
+								<Stack gap="xs">
+									<Label for={`${uid}-arrived-${idx}`}>{t('waypoints.col_arrived_at')}</Label>
+									<TimeInput
+										{ctx}
+										of="time"
+										id={`${uid}-arrived-${idx}`}
+										value={stop.arrived_at ?? null}
+										disabled={view.disabled}
+										on_change={(next: string | null) =>
+											updateStopArrivedAt(idx, parsePlainTime(next))}
+									/>
+								</Stack>
+							{/if}
 							<Stack gap="xs">
 								<span id={`${uid}-status-${idx}`} class="text-label">
 									{t('waypoints.col_status')}
 								</span>
 								<WaypointStatus
-									value={stop.status ?? 'pending'}
+									value={stop.status}
 									disabled={view.disabled}
 									labelled_by={`${uid}-status-${idx}`}
 									index={idx}
 									label_of={statusLabel}
-									on_change={(status) => updateStop(idx, { status })}
+									on_change={(status) => updateStopStatus(idx, status)}
 								/>
 							</Stack>
 						</Grid>
@@ -195,7 +269,9 @@
 								{stop.lat.toFixed(4)}, {stop.lng.toFixed(4)}
 							</td>
 							<td class="px-3 py-2 text-meta">{stop.eta ?? '—'}</td>
-							<td class="px-3 py-2 text-meta">{stop.arrived_at ?? '—'}</td>
+							<td class="px-3 py-2 text-meta">
+								{stop.status === 'arrived' ? (stop.arrived_at ?? '—') : '—'}
+							</td>
 							<td class="px-3 py-2">
 								<Badge variant={badgeVariant(stop.status)}>
 									{statusLabel(stop.status)}

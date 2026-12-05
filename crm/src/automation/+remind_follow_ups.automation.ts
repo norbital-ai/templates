@@ -1,4 +1,4 @@
-import { automation, type Cursor } from '@norbital-ai/fuselage';
+import { automation } from '@norbital-ai/fuselage';
 import { workspaceChannels } from '../lib/conversations.js';
 import { leadFollowUps, reminderFor, reminderMail, type Step } from '../lib/follow-ups.js';
 import { DateTime } from 'effect';
@@ -50,10 +50,9 @@ export default automation({
 			DateTime.add(DateTime.makeUnsafe(ctx.today), { days: 1 })
 		);
 		const via = yield* workspaceChannels(ctx);
-		let after: Cursor | undefined;
-		let total = 0;
-		do {
-			const page = (yield* ctx.query({
+		const initial: number = 0;
+		const total = yield* ctx.query(
+			{
 				tasks: {
 					where: {
 						status: { eq: 'open' },
@@ -62,44 +61,45 @@ export default automation({
 					},
 					fields: ['subject', 'due_on', 'reminder', 'created_by', 'owner', 'revision'],
 					limit: 500,
-					...(after === undefined ? {} : { after }),
 					company: { fields: ['name'] }
 				}
-			})).tasks;
-			const owed = page.rows.flatMap((f) => {
-				if (f.due_on == null) return [];
-				const step = reminderFor(f.due_on, ctx.today, f.reminder);
-				return step === null ? [] : [{ f, due_on: f.due_on, step }];
-			});
-			for (const { f, due_on, step } of owed) {
-				const mail = reminderMail(step, {
-					title: f.subject,
-					due_on,
-					about: f.company?.name ?? null
+			},
+			function* (rows, { acc }) {
+				const owed = rows.flatMap((f) => {
+					if (f.due_on == null) return [];
+					const step = reminderFor(f.due_on, ctx.today, f.reminder);
+					return step === null ? [] : [{ f, due_on: f.due_on, step }];
 				});
-				const readers = [f.owner, step === 'escalated' ? f.created_by : null].filter(
-					(id): id is NonNullable<typeof id> => id != null
-				);
-				if (readers.length > 0)
-					yield* ctx.notify({
-						to: [...new Set(readers)].map((user) => ({ user })),
-						via,
-						title: mail.subject,
-						description: mail.text,
-						link: { model: 'tasks', id: f.id },
-						once: `${f.id}:${step}:${due_on}`
+				for (const { f, due_on, step } of owed) {
+					const mail = reminderMail(step, {
+						title: f.subject,
+						due_on,
+						about: f.company?.name ?? null
 					});
-			}
-			if (owed.length > 0)
-				yield* ctx.act({
-					'tasks.update': owed.map(({ f, step }) => ({
-						target: { id: f.id, revision: f.revision },
-						set: { reminder: step satisfies Step, reminded_at: ctx.now }
-					}))
-				});
-			total += owed.length;
-			after = page.next ?? undefined;
-		} while (after !== undefined);
+					const readers = [f.owner, step === 'escalated' ? f.created_by : null].filter(
+						(id): id is NonNullable<typeof id> => id != null
+					);
+					if (readers.length > 0)
+						yield* ctx.notify({
+							to: [...new Set(readers)].map((user) => ({ user })),
+							via,
+							title: mail.subject,
+							description: mail.text,
+							link: { model: 'tasks', id: f.id },
+							once: `${f.id}:${step}:${due_on}`
+						});
+				}
+				if (owed.length > 0)
+					yield* ctx.act({
+						'tasks.update': owed.map(({ f, step }) => ({
+							target: { id: f.id, revision: f.revision },
+							set: { reminder: step satisfies Step, reminded_at: ctx.now }
+						}))
+					});
+				return acc + owed.length;
+			},
+			{ initial }
+		);
 		yield* ctx.progress({ text: `${planned.length} lead follow-ups planned, ${total} reminders` });
 	}
 });

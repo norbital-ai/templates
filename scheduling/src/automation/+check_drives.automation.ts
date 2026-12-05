@@ -1,4 +1,4 @@
-import { automation, type Cursor, type Id } from '@norbital-ai/fuselage';
+import { automation, type Id } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import {
@@ -94,7 +94,13 @@ export default automation({
 							.join('|')}`
 					}
 				)
-				.pipe(Effect.catchTags({ ActConflict: () => Effect.void, ActRefused: () => Effect.void }));
+				.pipe(
+					// Concurrent runs may cache one of the same directed legs; log conflicts/refusals rather than hiding them.
+					Effect.catchTags({
+						ActConflict: (error) => Effect.logWarning(error),
+						ActRefused: (error) => Effect.logWarning(error)
+					})
+				);
 		const late = new Map<Id<'providers'>, Id<'appointments'>[]>();
 		for (const day of days) {
 			const [first, ...rest] = day;
@@ -115,36 +121,48 @@ export default automation({
 				else late.set(b.provider, [...(late.get(b.provider) ?? []), b.id]);
 			}
 		}
+		let retryConflict = false;
 		if (late.size > 0) {
+			const allLateIds = [...new Set([...late.values()].flat())];
+			const { rows: allLateRows } = (yield* ctx.query(
+				appointmentsToMove({
+					id: { in: allLateIds },
+					status: { eq: 'scheduled' },
+					shift_check: HELD_SHIFT
+				})
+			)).appointments;
 			for (const [provider, ids] of late) {
-				const { rows } = (yield* ctx.query(
-					appointmentsToMove({
-						id: { in: ids },
-						status: { eq: 'scheduled' },
-						shift_check: HELD_SHIFT
-					})
-				)).appointments;
+				const idSet = new Set(ids);
+				const rows = allLateRows.filter((row) => idSet.has(row.id));
 				yield* reassign(ctx, rows, provider).pipe(
-					Effect.catchTag('ActConflict', () => Effect.void)
+					Effect.catchTag('ActConflict', (error) =>
+						Effect.logWarning(error).pipe(
+							Effect.andThen(
+								Effect.sync(() => {
+									retryConflict = true;
+								})
+							)
+						)
+					)
 				);
 			}
 		} else {
 			yield* optimise(ctx, { ...pool, drive }).pipe(
-				Effect.catchTag('ActConflict', () => Effect.void)
+				Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
 			);
 		}
 
 		const continuation = DateTime.toEpochMillis(DateTime.add(now, { minutes: 5 }));
-		let next = todo.size > MAX_CALLS && learned.length > 0 ? continuation : Infinity;
+		let next =
+			retryConflict || (todo.size > MAX_CALLS && learned.length > 0) ? continuation : Infinity;
 		// Once the first occupied stop ends, the next stop becomes the route's first leg from home.
 		for (const [first, second] of days) {
 			if (second !== undefined) next = Math.min(next, epochMs(first.slot.end));
 		}
 		// A later booking becomes eligible when the moving horizon reaches its slot.
 		const lead = DateTime.toEpochMillis(horizon) - DateTime.toEpochMillis(now);
-		let after: Cursor | undefined;
-		do {
-			const page = (yield* ctx.query({
+		yield* ctx.query(
+			{
 				appointments: {
 					where: {
 						status: { eq: 'scheduled' },
@@ -153,16 +171,16 @@ export default automation({
 						slot: { starts_within: { start: until, end: null } }
 					},
 					fields: ['slot'],
-					limit: 1000,
-					...(after === undefined ? {} : { after })
+					limit: 1000
 				}
-			})).appointments;
-			for (const { slot } of page.rows) {
-				const entry = epochMs(slot.start) - lead + 1;
-				next = Math.min(next, entry);
+			},
+			function* (rows) {
+				for (const { slot } of rows) {
+					const entry = epochMs(slot.start) - lead + 1;
+					next = Math.min(next, entry);
+				}
 			}
-			after = page.next ?? undefined;
-		} while (after !== undefined);
+		);
 		if (Number.isFinite(next))
 			yield* ctx.schedule(
 				'check_drives',

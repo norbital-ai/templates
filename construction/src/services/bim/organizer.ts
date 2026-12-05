@@ -4,50 +4,7 @@
  * Groups dynamically by each item's workspace `item_matrix` trade/code prefix & discipline (or
  * canonical IFC service/class for raw archetypes) — zero hardcoded regional SMM2 package tables.
  */
-import { BigDecimal } from 'effect';
-import { ZERO, moneyStr, toDecimal } from '../commercial/decimal.js';
 import type { BimTakeoffLine, ContinuityMode, ExtractedBimModel } from './schema.js';
-
-export type OrganizedSubgroup = {
-	readonly key: string;
-	readonly label: string;
-	readonly ifc_class: string;
-	readonly matrix_code: string | null;
-	readonly element_count: number;
-	readonly measured_summary: string;
-	readonly amount: string;
-	readonly status: BimTakeoffLine['status'];
-	readonly express_ids: readonly number[];
-};
-
-export type OrganizedTradeGroup = {
-	readonly key: string;
-	readonly package_code: string;
-	readonly package_name: string;
-	readonly discipline: string;
-	readonly element_count: number;
-	readonly line_count: number;
-	readonly matched_count: number;
-	readonly unmatched_count: number;
-	readonly length_m: number;
-	readonly area_m2: number;
-	readonly volume_m3: number;
-	readonly weight_kg: number;
-	readonly amount: string;
-	readonly carbon: string;
-	readonly express_ids: readonly number[];
-	readonly subgroups: readonly OrganizedSubgroup[];
-};
-
-export type OrganizedStoreyGroup = {
-	readonly storey: string;
-	readonly element_count: number;
-	readonly line_count: number;
-	readonly unmatched_count: number;
-	readonly amount: string;
-	readonly carbon: string;
-	readonly express_ids: readonly number[];
-};
 
 const titleCase = (raw: string): string =>
 	raw
@@ -90,207 +47,6 @@ export function tradePackageOf(input: {
 			? `${titleCase(discipline)} · ${titleCase(cls.toLowerCase())}`
 			: titleCase(discipline),
 		discipline
-	};
-}
-
-const addIds = (set: Set<number>, ids: readonly number[] | null | undefined, cap: number) => {
-	for (const id of ids ?? []) {
-		if (set.size >= cap) break;
-		set.add(id);
-	}
-};
-const r2 = (n: number) => Math.round(n * 100) / 100;
-
-export function organizeTakeoffLines(
-	lines: readonly BimTakeoffLine[],
-	tradeByCode?: ReadonlyMap<string, string>
-): {
-	readonly trades: readonly OrganizedTradeGroup[];
-	readonly storeys: readonly OrganizedStoreyGroup[];
-} {
-	type SubAcc = {
-		key: string;
-		label: string;
-		ifc_class: string;
-		matrix_code: string | null;
-		element_count: number;
-		qty: number;
-		unit: string;
-		amount: BigDecimal.BigDecimal;
-		status: BimTakeoffLine['status'];
-		express_ids: Set<number>;
-	};
-	type TradeAcc = {
-		key: string;
-		package_code: string;
-		package_name: string;
-		discipline: string;
-		element_count: number;
-		line_count: number;
-		matched_count: number;
-		unmatched_count: number;
-		length_m: number;
-		area_m2: number;
-		volume_m3: number;
-		weight_kg: number;
-		amount: BigDecimal.BigDecimal;
-		carbon: BigDecimal.BigDecimal;
-		express_ids: Set<number>;
-		subMap: Map<string, SubAcc>;
-	};
-	type StoreyAcc = {
-		storey: string;
-		element_count: number;
-		line_count: number;
-		unmatched_count: number;
-		amount: BigDecimal.BigDecimal;
-		carbon: BigDecimal.BigDecimal;
-		express_ids: Set<number>;
-	};
-
-	const tradeMap = new Map<string, TradeAcc>();
-	const storeyMap = new Map<string, StoreyAcc>();
-
-	for (const line of lines) {
-		const pkg = tradePackageOf({
-			ifc_class: line.ifc_class,
-			discipline: line.discipline,
-			matrix_code: line.matrix_code ?? null,
-			trade_specialty: line.matrix_code ? (tradeByCode?.get(line.matrix_code) ?? null) : null
-		});
-		const tradeKey = `${pkg.discipline}::${pkg.code}`;
-		let t = tradeMap.get(tradeKey);
-		if (!t) {
-			t = {
-				key: tradeKey,
-				package_code: pkg.code,
-				package_name: pkg.name,
-				discipline: pkg.discipline,
-				element_count: 0,
-				line_count: 0,
-				matched_count: 0,
-				unmatched_count: 0,
-				length_m: 0,
-				area_m2: 0,
-				volume_m3: 0,
-				weight_kg: 0,
-				amount: ZERO,
-				carbon: ZERO,
-				express_ids: new Set(),
-				subMap: new Map()
-			};
-			tradeMap.set(tradeKey, t);
-		}
-		const isUnmatched = line.status === 'unmatched' || line.status === 'rate_missing';
-		const qtyNum = Number(line.measured_qty);
-		const amt = toDecimal(line.amount);
-		const carb = toDecimal(line.carbon);
-
-		t.element_count += line.element_count;
-		t.line_count += 1;
-		if (isUnmatched) t.unmatched_count += line.element_count;
-		else t.matched_count += line.element_count;
-		if (Number.isFinite(qtyNum)) {
-			if (line.quantity_basis === 'length') t.length_m += qtyNum;
-			else if (line.quantity_basis === 'area') t.area_m2 += qtyNum;
-			else if (line.quantity_basis === 'volume') t.volume_m3 += qtyNum;
-			else if (line.quantity_basis === 'weight') t.weight_kg += qtyNum;
-		}
-		t.amount = BigDecimal.sum(t.amount, amt);
-		t.carbon = BigDecimal.sum(t.carbon, carb);
-		addIds(t.express_ids, line.sample_express_ids, 250);
-
-		const subKey = line.matrix_code ?? `UNM::${line.ifc_class}::${line.classification}`;
-		let sub = t.subMap.get(subKey);
-		if (!sub) {
-			sub = {
-				key: subKey,
-				label: line.classification,
-				ifc_class: line.ifc_class,
-				matrix_code: line.matrix_code ?? null,
-				element_count: 0,
-				qty: 0,
-				unit: line.unit,
-				amount: ZERO,
-				status: line.status,
-				express_ids: new Set()
-			};
-			t.subMap.set(subKey, sub);
-		}
-		sub.element_count += line.element_count;
-		if (Number.isFinite(qtyNum)) sub.qty += qtyNum;
-		sub.amount = BigDecimal.sum(sub.amount, amt);
-		addIds(sub.express_ids, line.sample_express_ids, 100);
-
-		const stKey = line.storey || 'Unassigned';
-		let st = storeyMap.get(stKey);
-		if (!st) {
-			st = {
-				storey: stKey,
-				element_count: 0,
-				line_count: 0,
-				unmatched_count: 0,
-				amount: ZERO,
-				carbon: ZERO,
-				express_ids: new Set()
-			};
-			storeyMap.set(stKey, st);
-		}
-		st.element_count += line.element_count;
-		st.line_count += 1;
-		if (isUnmatched) st.unmatched_count += line.element_count;
-		st.amount = BigDecimal.sum(st.amount, amt);
-		st.carbon = BigDecimal.sum(st.carbon, carb);
-		addIds(st.express_ids, line.sample_express_ids, 250);
-	}
-
-	return {
-		trades: [...tradeMap.values()]
-			.sort(
-				(a, b) =>
-					a.discipline.localeCompare(b.discipline) || a.package_code.localeCompare(b.package_code)
-			)
-			.map((t) => ({
-				key: t.key,
-				package_code: t.package_code,
-				package_name: t.package_name,
-				discipline: t.discipline,
-				element_count: t.element_count,
-				line_count: t.line_count,
-				matched_count: t.matched_count,
-				unmatched_count: t.unmatched_count,
-				length_m: r2(t.length_m),
-				area_m2: r2(t.area_m2),
-				volume_m3: r2(t.volume_m3),
-				weight_kg: r2(t.weight_kg),
-				amount: moneyStr(t.amount),
-				carbon: moneyStr(t.carbon),
-				express_ids: [...t.express_ids],
-				subgroups: [...t.subMap.values()]
-					.sort((a, b) => b.element_count - a.element_count || a.label.localeCompare(b.label))
-					.map((s) => ({
-						key: s.key,
-						label: s.label,
-						ifc_class: s.ifc_class,
-						matrix_code: s.matrix_code,
-						element_count: s.element_count,
-						measured_summary: `${r2(s.qty)} ${s.unit}`,
-						amount: moneyStr(s.amount),
-						status: s.status,
-						express_ids: [...s.express_ids]
-					}))
-			})),
-		storeys: [...storeyMap.values()]
-			.sort((a, b) => a.storey.localeCompare(b.storey))
-			.map((s) => ({
-				storey: s.storey,
-				element_count: s.element_count,
-				line_count: s.line_count,
-				unmatched_count: s.unmatched_count,
-				amount: moneyStr(s.amount),
-				carbon: moneyStr(s.carbon),
-				express_ids: [...s.express_ids]
-			}))
 	};
 }
 
@@ -412,10 +168,16 @@ export type CleanIfcStats = {
 	readonly qs_overrides_applied: number;
 };
 
-export type CleanIfcResult = {
-	readonly ifcText: string;
-	readonly stats: CleanIfcStats;
-};
+export type CleanIfcResult =
+	| {
+			readonly ok: true;
+			readonly ifcText: string;
+			readonly stats: CleanIfcStats;
+	  }
+	| {
+			readonly ok: false;
+			readonly error: string;
+	  };
 
 /** Canonical IFC4 9-attribute distribution & building classes safe for in-place STEP promotion. */
 const IFC4_PROMOTABLE_9ARG = new Set([
@@ -585,15 +347,8 @@ export function cleanAndOrganizeIfcStep(
 		dataStart >= 0 ? rawIfcText.indexOf('ENDSEC;', dataStart) : rawIfcText.lastIndexOf('ENDSEC;');
 	if (dataStart < 0 || endIdx < 0) {
 		return {
-			ifcText: rawIfcText,
-			stats: {
-				total_elements_tagged: 0,
-				classes_promoted: 0,
-				duplicates_removed: 0,
-				systems_created: 0,
-				trade_groups_created: 0,
-				qs_overrides_applied: 0
-			}
+			ok: false,
+			error: 'Malformed IFC STEP file: missing DATA; ... ENDSEC; section.'
 		};
 	}
 
@@ -872,6 +627,7 @@ export function cleanAndOrganizeIfcStep(
 
 	const rebuilt = `${rawIfcText.slice(0, dataStart)}\n${keptStatements.join('\n')}\n${injected.join('\n')}\n${rawIfcText.slice(endIdx)}`;
 	return {
+		ok: true,
 		ifcText: rebuilt,
 		stats: {
 			total_elements_tagged: taggedElems.size,

@@ -31,7 +31,8 @@
 		TabStrip,
 		toast,
 		use_act,
-		type ComboboxOption
+		type ComboboxOption,
+		type InsertOf
 	} from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
 	import {
@@ -55,10 +56,12 @@
 		recomputeEstimateAfterReclassify,
 		resolveTappedElement,
 		suggestNewMatrixItemDefaults,
-		type AssetMappingRef
+		type AssetMappingRef,
+		type ReclassifyOverride
 	} from '../../../services/bim/reclassify.js';
 	import {
 		ExtractedBimModelSchema,
+		toMatrixItem,
 		type BimTakeoffLine,
 		type ContinuityMode,
 		type ExtractedBimModel,
@@ -81,11 +84,84 @@
 
 	type WorkbenchLens = 'classify' | 'costing' | 'tasks' | 'compliance' | 'sustainability';
 	type MatrixUnit = Row<'item_matrix'>['unit'];
-	type MatrixBasis = Row<'item_matrix'>['quantity_basis'];
+	type DirectMatrixBasis = Exclude<Row<'item_matrix'>['quantity_basis'], 'derived'>;
 	type MatrixDiscipline = Row<'item_matrix'>['discipline'];
+	type BimViewerFocus =
+		| (IFCViewerFocus & { readonly kind: 'highlight' })
+		| (IFCViewerFocus & { readonly kind: 'task'; readonly task: Id<'tasks'> });
+
+	type ReclassifyTarget =
+		| {
+				readonly source: 'tapped_element';
+				readonly mapping: AssetMappingRef | null;
+				readonly archetypeId: string | null;
+				readonly lineKey: string | null;
+				readonly expressId: number;
+				readonly storey: string | null;
+				readonly previousMatrixCode: string | null;
+				readonly previousClassification: string | null;
+				readonly ifcClass: string;
+				readonly service: string | null;
+				readonly label: string;
+		  }
+		| {
+				readonly source: 'classify_row';
+				readonly mapping: AssetMappingRef | null;
+				readonly archetypeId: string | null;
+				readonly lineKey: string | null;
+				readonly previousMatrixCode: string | null;
+				readonly previousClassification: string | null;
+				readonly ifcClass: string;
+				readonly service: string | null;
+				readonly label: string;
+		  };
+
+	type NewItemDraft = {
+		readonly code: string;
+		readonly name: string;
+		readonly discipline: MatrixDiscipline;
+		readonly trade: TradeSpecialty;
+		readonly unit: MatrixUnit;
+		readonly basis: DirectMatrixBasis;
+		readonly rate: string | number;
+		readonly waste: string | number;
+		readonly carbon: string | number;
+	};
+
+	type AddItemSheetState =
+		| { readonly status: 'closed' }
+		| {
+				readonly status: 'editing' | 'submitting';
+				readonly target: ReclassifyTarget | null;
+				readonly draft: NewItemDraft;
+		  };
+
+	type TakeoffLoadState =
+		| { readonly status: 'idle' }
+		| { readonly status: 'loading'; readonly takeoffId: string }
+		| { readonly status: 'ready'; readonly takeoffId: string; readonly model: ExtractedBimModel }
+		| { readonly status: 'error'; readonly takeoffId: string; readonly message: string };
+
+	type PipelineState =
+		| { readonly status: 'idle'; readonly notice?: string }
+		| { readonly status: 'uploading' }
+		| { readonly status: 'streaming'; readonly notice: string | null }
+		| { readonly status: 'starting'; readonly baselineAt: string | null }
+		| {
+				readonly status: 'running';
+				readonly run: { readonly id: string };
+				readonly baselineAt: string | null;
+		  }
+		| { readonly status: 'failed'; readonly error: string };
 
 	const UNIT_VALUES: readonly MatrixUnit[] = ['ea', 'm', 'm2', 'm3', 'kg', 'ls', 'month', 'pct'];
-	const BASIS_VALUES: readonly MatrixBasis[] = ['count', 'length', 'area', 'volume', 'weight'];
+	const BASIS_VALUES: readonly DirectMatrixBasis[] = [
+		'count',
+		'length',
+		'area',
+		'volume',
+		'weight'
+	];
 	const DISCIPLINE_VALUES: readonly MatrixDiscipline[] = [
 		'architecture',
 		'structural',
@@ -96,11 +172,6 @@
 	];
 
 	const decodeTakeoff = Schema.decodeUnknownEffect(Schema.fromJsonString(ExtractedBimModelSchema));
-	const optNum = (raw: string | number | null | undefined): number | null => {
-		if (raw == null) return null;
-		const n = typeof raw === 'number' ? raw : Number(raw);
-		return Number.isFinite(n) ? n : null;
-	};
 
 	let {
 		ctx,
@@ -114,9 +185,9 @@
 		ctx: PageContext;
 		record: Row<'projects'>;
 		today: string;
-		focus: (IFCViewerFocus & { readonly task?: string }) | null;
-		onFocusChange: (next: (IFCViewerFocus & { readonly task?: string }) | null) => void;
-		onCreateTask: (values: Record<string, unknown>) => void;
+		focus: BimViewerFocus | null;
+		onFocusChange: (next: BimViewerFocus | null) => void;
+		onCreateTask: (values: Partial<InsertOf<'tasks'>>) => void;
 		onCreateSustainabilityLog: () => void;
 	} = $props();
 
@@ -259,14 +330,10 @@
 	const matrixByCode = $derived(new Map(matrixRows.map((r) => [r.code, r] as const)));
 	const matrixIdByCode = $derived(new Map(matrixRows.map((r) => [r.code, r.id] as const)));
 	const matrixItems = $derived<readonly MatrixItem[]>(
-		matrixRows.map((r) => ({
-			...r,
-			ifc_classes: r.ifc_classes ?? [],
-			match_keywords: r.match_keywords ?? [],
-			system_services: r.system_services ?? [],
-			min_size_mm: optNum(r.min_size_mm),
-			max_size_mm: optNum(r.max_size_mm)
-		}))
+		matrixRows.flatMap((r) => {
+			const item = toMatrixItem(r);
+			return item ? [item] : [];
+		})
 	);
 	const ruleByCode = $derived(
 		new Map<string, Pick<SopRule, 'metric' | 'threshold_num' | 'ifc_classes'>>(
@@ -279,17 +346,13 @@
 	});
 
 	// Load full ExtractedBimModel JSON once when `record.bim_takeoff` is present
-	let extractedModel = $state.raw<ExtractedBimModel | null>(null);
-	let loadedTakeoffId = $state<string | null>(null);
-	$effect(() => {
-		const takeoffRef = record.bim_takeoff;
-		if (!takeoffRef) {
-			extractedModel = null;
-			loadedTakeoffId = null;
-			return;
-		}
-		if (loadedTakeoffId === takeoffRef.id) return;
-		loadedTakeoffId = takeoffRef.id;
+	let takeoffLoad = $state.raw<TakeoffLoadState>({ status: 'idle' });
+	const extractedModel = $derived(takeoffLoad.status === 'ready' ? takeoffLoad.model : null);
+	const takeoffError = $derived(takeoffLoad.status === 'error' ? takeoffLoad.message : null);
+
+	function loadTakeoff(takeoffRef: NonNullable<Row<'projects'>['bim_takeoff']>) {
+		const takeoffId = takeoffRef.id;
+		takeoffLoad = { status: 'loading', takeoffId };
 		const url = ctx.file_url(takeoffRef);
 		fork(
 			fetchEffect(url, 'fetch-bim-takeoff').pipe(
@@ -299,62 +362,63 @@
 								try: () => res.text(),
 								catch: (cause) => new Error(String(cause))
 							})
-						: Effect.fail(new Error('takeoff-http-error'))
+						: Effect.fail(new Error(`Failed to fetch BIM takeoff (HTTP ${res.status}).`))
 				),
 				Effect.flatMap(decodeTakeoff),
 				Effect.match({
-					onFailure: () => {
-						extractedModel = null;
+					onFailure: (err) => {
+						const message = 'message' in err ? err.message : String(err);
+						if (takeoffLoad.status === 'loading' && takeoffLoad.takeoffId === takeoffId) {
+							takeoffLoad = { status: 'error', takeoffId, message };
+						}
+						toast.error(message);
 					},
 					onSuccess: (model) => {
-						if (loadedTakeoffId === takeoffRef.id) extractedModel = model;
+						if (takeoffLoad.status === 'loading' && takeoffLoad.takeoffId === takeoffId) {
+							takeoffLoad = { status: 'ready', takeoffId, model };
+						}
 					}
 				})
 			)
 		);
+	}
+
+	$effect(() => {
+		const takeoffRef = record.bim_takeoff;
+		if (!takeoffRef) {
+			takeoffLoad = { status: 'idle' };
+			return;
+		}
+		if (takeoffLoad.status !== 'idle' && takeoffLoad.takeoffId === takeoffRef.id) return;
+		loadTakeoff(takeoffRef);
 	});
 
 	// ── State ──
 	let activeLens = $state<WorkbenchLens>('classify');
 	let classifyFilter = $state<'all' | 'unmatched' | 'proposals'>('all');
 	let focusedRowKey = $state<string | null>(null);
-	let activeRun = $state<{ readonly id: string } | null>(null);
-	let startingRun = $state(false);
-	let runBaselineAt = $state<string | null | undefined>(undefined);
-	let bimStreaming = $state(false);
-	let bimUploading = $state(false);
+	let pipeline = $state<PipelineState>({ status: 'idle' });
 	let cleaningIfc = $state(false);
-	let bimStreamNotice = $state<string | null>(null);
-	let bimStreamError = $state<string | null>(null);
 	let bimUploadInput = $state<HTMLInputElement | null>(null);
 	let taskBindingBusy = $state(false);
 	let reclassifying = $state(false);
 	let unlockingEstimate = $state(false);
 
+	// Clear active run baseline once server finishes updating `bim_summary.analyzed_at` or fails.
+	$effect(() => {
+		if (pipeline.status !== 'running') return;
+		const currentAnalyzedAt = record.bim_summary?.analyzed_at ?? null;
+		if (currentAnalyzedAt !== pipeline.baselineAt || record.bim_costing_error != null) {
+			pipeline = { status: 'idle' };
+		}
+	});
+
 	// New Item Matrix item sheet state (shared by 3D tap card and Classify lens)
-	let addItemOpen = $state(false);
-	let addItemTarget = $state<{
-		readonly mapping: AssetMappingRef | null;
-		readonly archetypeId: string | null;
-		readonly lineKey: string | null;
-		readonly expressId?: number | null;
-		readonly storey?: string | null;
-		readonly previousMatrixCode: string | null;
-		readonly previousClassification: string | null;
-		readonly ifcClass: string;
-		readonly service: string | null;
-		readonly label: string;
-	} | null>(null);
-	let creatingItem = $state(false);
-	let newCode = $state('');
-	let newName = $state('');
-	let newDiscipline = $state<MatrixDiscipline>('architecture');
-	let newTrade = $state<TradeSpecialty>('general');
-	let newUnit = $state<MatrixUnit>('ea');
-	let newBasis = $state<MatrixBasis>('count');
-	let newRate = $state<string | number>('0');
-	let newWaste = $state<string | number>('5');
-	let newCarbon = $state<string | number>('0');
+	let addItemSheet = $state<AddItemSheetState>({ status: 'closed' });
+	function patchAddItemDraft(patch: Partial<NewItemDraft>) {
+		if (addItemSheet.status !== 'editing') return;
+		addItemSheet = { ...addItemSheet, draft: { ...addItemSheet.draft, ...patch } };
+	}
 	const numText = (raw: string | number | null | undefined, fallback = '0'): string => {
 		const s = String(raw ?? '').trim();
 		return s.length > 0 ? s : fallback;
@@ -378,14 +442,26 @@
 	const hasClassification = $derived(
 		activeEstimate != null || mappings.length > 0 || record.bim_compliance != null
 	);
-	const runError = $derived(bimStreamError ?? record.bim_costing_error ?? null);
+	const activeRun = $derived(pipeline.status === 'running' ? pipeline.run : null);
+	const bimStreamNotice = $derived(
+		pipeline.status === 'streaming'
+			? pipeline.notice
+			: pipeline.status === 'idle'
+				? (pipeline.notice ?? null)
+				: null
+	);
+	const bimUploading = $derived(pipeline.status === 'uploading');
+	const bimStreaming = $derived(pipeline.status === 'streaming');
+	const runError = $derived(
+		pipeline.status === 'failed' ? pipeline.error : (record.bim_costing_error ?? null)
+	);
 	const isRunning = $derived(
-		bimStreaming ||
-			(record.bim_takeoff != null && record.bim_costing_dirty && !record.bim_costing_error) ||
-			(startingRun && !runError) ||
-			(runBaselineAt !== undefined &&
-				!runError &&
-				(record.bim_summary?.analyzed_at ?? null) === runBaselineAt)
+		pipeline.status === 'streaming' ||
+			pipeline.status === 'starting' ||
+			(pipeline.status === 'running' &&
+				!record.bim_costing_error &&
+				(record.bim_summary?.analyzed_at ?? null) === pipeline.baselineAt) ||
+			(record.bim_takeoff != null && record.bim_costing_dirty && !record.bim_costing_error)
 	);
 
 	// ── Live BOQ figures ──
@@ -476,11 +552,13 @@
 		)
 	);
 	const rawTaskById = $derived(
-		new Map<string, (typeof rawBimTasks)[number]>(
+		new Map<Id<'tasks'>, (typeof rawBimTasks)[number]>(
 			rawBimTasks.map((task) => [task.id, task] as const)
 		)
 	);
-	const focusedTask = $derived(focus?.task ? (rawTaskById.get(focus.task) ?? null) : null);
+	const focusedTask = $derived(
+		focus?.kind === 'task' ? (rawTaskById.get(focus.task) ?? null) : null
+	);
 
 	const markerGroups = $derived.by<IFCViewerMarkerGroup[]>(() => {
 		if (activeLens === 'tasks') {
@@ -564,19 +642,20 @@
 			return;
 		}
 		focusedRowKey = rowKey;
-		onFocusChange({ label, expressIds: [...expressIds] });
+		onFocusChange({ kind: 'highlight', label, expressIds: [...expressIds] });
 	}
 
-	function focusTask(taskId: string) {
+	function focusTask(taskId: Id<'tasks'>) {
 		const task = rawTaskById.get(taskId);
 		if (!task) return;
-		if (focus?.task === taskId) {
+		if (focus?.kind === 'task' && focus.task === taskId) {
 			focusedRowKey = null;
 			onFocusChange(null);
 			return;
 		}
 		focusedRowKey = taskId;
 		onFocusChange({
+			kind: 'task',
 			task: taskId,
 			label: `${task.task_code} · ${task.title}`,
 			expressIds: [...(task.bim_express_ids ?? [])]
@@ -624,6 +703,7 @@
 						onSuccess: () => {
 							taskBindingBusy = false;
 							onFocusChange({
+								kind: 'task',
 								task: task.id,
 								label: `${task.task_code} · ${task.title}`,
 								expressIds: nextIds
@@ -673,15 +753,48 @@
 		);
 	}
 
+	function buildReclassifyOverride(
+		target: ReclassifyTarget,
+		extracted: ExtractedBimModel | null,
+		patch: {
+			readonly nextItem: MatrixItem | null;
+			readonly ifcClass?: string;
+			readonly service?: string | null;
+			readonly continuity?: ContinuityMode;
+		}
+	): ReclassifyOverride {
+		const common = {
+			nextItem: patch.nextItem,
+			...(patch.ifcClass ? { ifcClass: patch.ifcClass } : {}),
+			...(patch.service !== undefined ? { service: patch.service } : {}),
+			...(patch.continuity ? { continuity: patch.continuity } : {})
+		};
+		if (extracted !== null) {
+			return {
+				mode: 'archetype',
+				signature: target.mapping?.signature ?? null,
+				archetypeId: target.archetypeId,
+				...common
+			};
+		}
+		return {
+			mode: 'estimate_line',
+			lineKey: target.lineKey,
+			...(target.source === 'tapped_element'
+				? {
+						expressId: target.expressId,
+						...(target.storey ? { storey: target.storey } : {})
+					}
+				: {}),
+			previousMatrixCode: target.previousMatrixCode,
+			previousClassification: target.previousClassification,
+			previousIfcClass: target.ifcClass,
+			...common
+		};
+	}
+
 	function applyManualReclassification(input: {
-		readonly mapping: AssetMappingRef | null;
-		readonly archetypeId: string | null;
-		readonly lineKey: string | null;
-		readonly expressId?: number | null;
-		readonly storey?: string | null;
-		readonly previousMatrixCode: string | null;
-		readonly previousClassification: string | null;
-		readonly previousIfcClass: string;
+		readonly target: ReclassifyTarget;
 		readonly nextItemId: Id<'item_matrix'> | null;
 		readonly ifcClass?: string;
 		readonly service?: string | null;
@@ -689,19 +802,10 @@
 		readonly extraMatrixItem?: MatrixItem;
 	}) {
 		if (reclassifying) return;
+		const { target } = input;
 		const nextRow = input.nextItemId ? (matrixById.get(input.nextItemId) ?? null) : null;
 		const nextItem: MatrixItem | null =
-			input.extraMatrixItem ??
-			(nextRow
-				? {
-						...nextRow,
-						ifc_classes: nextRow.ifc_classes ?? [],
-						match_keywords: nextRow.match_keywords ?? [],
-						system_services: nextRow.system_services ?? [],
-						min_size_mm: optNum(nextRow.min_size_mm),
-						max_size_mm: optNum(nextRow.max_size_mm)
-					}
-				: null);
+			input.extraMatrixItem ?? (nextRow ? toMatrixItem(nextRow) : null);
 
 		const allMatrix = input.extraMatrixItem ? [...matrixItems, input.extraMatrixItem] : matrixItems;
 		const recomputed = recomputeEstimateAfterReclassify({
@@ -711,20 +815,12 @@
 			currency: record.currency,
 			matrix: allMatrix,
 			mappings,
-			override: {
-				signature: input.mapping?.signature ?? null,
-				archetypeId: input.archetypeId,
-				lineKey: input.lineKey,
-				...(input.expressId != null ? { expressId: input.expressId } : {}),
-				...(input.storey ? { storey: input.storey } : {}),
-				previousMatrixCode: input.previousMatrixCode,
-				previousClassification: input.previousClassification,
-				previousIfcClass: input.previousIfcClass,
+			override: buildReclassifyOverride(target, extractedModel, {
 				nextItem,
 				...(input.ifcClass ? { ifcClass: input.ifcClass } : {}),
 				...(input.service !== undefined ? { service: input.service } : {}),
 				...(input.continuity ? { continuity: input.continuity } : {})
-			}
+			})
 		});
 
 		const nextLines = (recomputed.bim_assets ?? []).map((line) => ({
@@ -732,19 +828,19 @@
 			...(line.sample_express_ids ? { sample_express_ids: [...line.sample_express_ids] } : {})
 		}));
 		const mappingWrite =
-			input.mapping && canEditMapping && input.mapping.$approval == null
+			target.mapping && canEditMapping && target.mapping.$approval == null
 				? [
 						{
-							target: { id: input.mapping.id, revision: input.mapping.revision },
+							target: { id: target.mapping.id, revision: target.mapping.revision },
 							set: {
 								item_id: input.nextItemId,
-								...(input.ifcClass && input.ifcClass !== input.mapping.ifc_class
+								...(input.ifcClass && input.ifcClass !== target.mapping.ifc_class
 									? { ifc_class: input.ifcClass }
 									: {}),
-								...(input.service !== undefined && input.service !== input.mapping.service
+								...(input.service !== undefined && input.service !== target.mapping.service
 									? { service: input.service }
 									: {}),
-								...(input.continuity && input.continuity !== input.mapping.continuity
+								...(input.continuity && input.continuity !== target.mapping.continuity
 									? { continuity: input.continuity }
 									: {})
 							}
@@ -798,10 +894,21 @@
 
 	function syncEstimateAfterTunnelChange() {
 		if (!singleEstimate || costingLocked || !canEditCosting || !record.bim_takeoff) return;
-		fork(ctx.run('analyze_bim_file', { project_id: record.id, phase: 'cost' }).pipe(Effect.ignore));
+		fork(
+			ctx.run('analyze_bim_file', { project_id: record.id, phase: 'cost' }).pipe(
+				Effect.match({
+					onFailure: (error) => {
+						toast.error('message' in error ? error.message : String(error));
+					},
+					onSuccess: (res) => {
+						if (res.kind !== 'committed') notify_outcome(ctx, res);
+					}
+				})
+			)
+		);
 	}
 
-	function basisForUnit(unit: MatrixUnit): MatrixBasis {
+	function basisForUnit(unit: MatrixUnit): DirectMatrixBasis {
 		switch (unit) {
 			case 'm':
 				return 'length';
@@ -816,62 +923,54 @@
 		}
 	}
 
-	function openAddNewItemSheet(
-		target: {
-			readonly mapping: AssetMappingRef | null;
-			readonly archetypeId: string | null;
-			readonly lineKey: string | null;
-			readonly expressId?: number | null;
-			readonly storey?: string | null;
-			readonly previousMatrixCode: string | null;
-			readonly previousClassification: string | null;
-			readonly ifcClass: string;
-			readonly service: string | null;
-			readonly label: string;
-		} | null
-	) {
-		addItemTarget = target;
+	function openAddNewItemSheet(target: ReclassifyTarget | null) {
 		const suggested = suggestNewMatrixItemDefaults({
 			label: target?.label ?? null,
 			ifcClass: target?.ifcClass ?? null,
 			service: target?.service ?? null,
 			existingCodes: [...matrixByCode.keys()]
 		});
-		newCode = target ? suggested.code : '';
-		newName = target ? suggested.name : '';
-		newDiscipline = suggested.discipline;
-		newTrade = suggested.trade_specialty;
-		newUnit = suggested.unit;
-		newBasis = suggested.quantity_basis;
-		newRate = '0';
-		newWaste = '5';
-		newCarbon = '0';
-		addItemOpen = true;
+		addItemSheet = {
+			status: 'editing',
+			target,
+			draft: {
+				code: target ? suggested.code : '',
+				name: target ? suggested.name : '',
+				discipline: suggested.discipline,
+				trade: suggested.trade_specialty,
+				unit: suggested.unit,
+				basis: suggested.quantity_basis,
+				rate: '0',
+				waste: '5',
+				carbon: '0'
+			}
+		};
 	}
 
 	function handleCreateAndAssignItem() {
-		const code = newCode
+		if (addItemSheet.status !== 'editing') return;
+		const { target, draft } = addItemSheet;
+		const code = draft.code
 			.trim()
 			.toUpperCase()
 			.replace(/[^A-Z0-9-]+/g, '-');
-		const name = newName.trim();
-		if (!canCreateItem || creatingItem || !code || !name) return;
+		const name = draft.name.trim();
+		if (!canCreateItem || !code || !name) return;
 		const newItemId = new_id('item_matrix');
-		const target = addItemTarget;
-		const rateVal = numText(newRate);
-		const wasteVal = numText(newWaste);
-		const carbonVal = numText(newCarbon);
+		const rateVal = numText(draft.rate);
+		const wasteVal = numText(draft.waste);
+		const carbonVal = numText(draft.carbon);
 		const createdMatrixItem: MatrixItem = {
 			code,
 			name,
 			category: 'bim_asset',
-			discipline: newDiscipline,
-			trade_specialty: newTrade,
+			discipline: draft.discipline,
+			trade_specialty: draft.trade,
 			ifc_classes: target ? [target.ifcClass] : [],
 			match_keywords: [],
 			system_services: target?.service ? [target.service] : [],
-			unit: newUnit,
-			quantity_basis: newBasis,
+			unit: draft.unit,
+			quantity_basis: draft.basis,
 			currency: record.currency,
 			unit_rate: rateVal,
 			waste_factor_pct: wasteVal,
@@ -887,17 +986,9 @@
 					currency: record.currency,
 					matrix: [...matrixItems, createdMatrixItem],
 					mappings,
-					override: {
-						signature: target.mapping?.signature ?? null,
-						archetypeId: target.archetypeId,
-						lineKey: target.lineKey,
-						...(target.expressId != null ? { expressId: target.expressId } : {}),
-						...(target.storey ? { storey: target.storey } : {}),
-						previousMatrixCode: target.previousMatrixCode,
-						previousClassification: target.previousClassification,
-						previousIfcClass: target.ifcClass,
+					override: buildReclassifyOverride(target, extractedModel, {
 						nextItem: createdMatrixItem
-					}
+					})
 				})
 			: null;
 
@@ -908,9 +999,7 @@
 				}))
 			: null;
 
-		creatingItem = true;
-		addItemOpen = false;
-		addItemTarget = null;
+		addItemSheet = { status: 'submitting', target, draft };
 		fork(
 			ctx
 				.act({
@@ -920,12 +1009,12 @@
 							code,
 							name,
 							category: 'bim_asset' as const,
-							discipline: newDiscipline,
-							trade_specialty: newTrade,
+							discipline: draft.discipline,
+							trade_specialty: draft.trade,
 							...(target ? { ifc_classes: [target.ifcClass] } : {}),
 							...(target?.service ? { system_services: [target.service] } : {}),
-							unit: newUnit,
-							quantity_basis: newBasis,
+							unit: draft.unit,
+							quantity_basis: draft.basis,
 							currency: record.currency,
 							unit_rate: rateVal,
 							waste_factor_pct: wasteVal,
@@ -958,13 +1047,11 @@
 				.pipe(
 					Effect.match({
 						onFailure: (err) => {
-							creatingItem = false;
-							addItemTarget = target;
-							addItemOpen = true;
+							addItemSheet = { status: 'editing', target, draft };
 							toast.error('message' in err ? err.message : String(err));
 						},
 						onSuccess: (res) => {
-							creatingItem = false;
+							addItemSheet = { status: 'closed' };
 							editedLines = null;
 							editedEstimateId = null;
 							if (res.kind === 'committed') toast.success(t('bim_step.item_created', { code }));
@@ -976,28 +1063,34 @@
 	}
 
 	function startAnalyzeRun(phase: 'all' | 'prepare' | 'cost' = 'all') {
-		if (startingRun || bimStreaming || !projectBimFile) return;
-		bimStreamError = null;
+		if (
+			pipeline.status === 'uploading' ||
+			pipeline.status === 'streaming' ||
+			pipeline.status === 'starting' ||
+			!projectBimFile
+		) {
+			return;
+		}
 		if (record.bim_takeoff == null) {
 			fork(takeOff(record.id, ctx.file_url(projectBimFile)));
 			return;
 		}
-		startingRun = true;
-		runBaselineAt = record.bim_summary?.analyzed_at ?? null;
+		const baselineAt = record.bim_summary?.analyzed_at ?? null;
+		pipeline = { status: 'starting', baselineAt };
 		fork(
 			ctx.run('analyze_bim_file', { project_id: record.id, phase }).pipe(
 				Effect.match({
 					onFailure: (error) => {
-						startingRun = false;
-						runBaselineAt = undefined;
-						toast.error('message' in error ? error.message : String(error));
+						const message = 'message' in error ? error.message : String(error);
+						pipeline = { status: 'failed', error: message };
+						toast.error(message);
 					},
 					onSuccess: (res) => {
-						startingRun = false;
 						if (res.kind === 'committed') {
-							activeRun = { id: res.output.id };
+							pipeline = { status: 'running', run: { id: res.output.id }, baselineAt };
 						} else {
-							runBaselineAt = undefined;
+							pipeline = { status: 'idle' };
+							notify_outcome(ctx, res);
 						}
 					}
 				})
@@ -1006,27 +1099,26 @@
 	}
 
 	const takeOff = (projectId: Id<'projects'>, source: File | string) => {
-		bimStreamError = null;
-		bimStreamNotice = null;
-		bimStreaming = true;
+		pipeline = { status: 'streaming', notice: null };
 		return storeProjectTakeoff(ctx, projectId, source, (progress) => {
-			bimStreamNotice = takeoffProgressText(t, progress);
+			pipeline = { status: 'streaming', notice: takeoffProgressText(t, progress) };
 		}).pipe(
 			Effect.match({
 				onFailure: (error) => {
-					bimStreaming = false;
-					bimStreamNotice = null;
-					bimStreamError = 'message' in error ? error.message : String(error);
+					const message = 'message' in error ? error.message : String(error);
+					pipeline = { status: 'failed', error: message };
 				},
 				onSuccess: (res) => {
-					bimStreaming = false;
-					bimStreamNotice = t('bim_costing.streaming_done', {
-						assets: res.extracted.total_asset_count,
-						archetypes: res.extracted.archetypes.length,
-						visuals: res.visualCapturedCount,
-						duplicates: res.duplicates,
-						ms: res.durationMs
-					});
+					pipeline = {
+						status: 'idle',
+						notice: t('bim_costing.streaming_done', {
+							assets: res.extracted.total_asset_count,
+							archetypes: res.extracted.archetypes.length,
+							visuals: res.visualCapturedCount,
+							duplicates: res.duplicates,
+							ms: res.durationMs
+						})
+					};
 				}
 			})
 		);
@@ -1037,9 +1129,8 @@
 		if (!(target instanceof HTMLInputElement)) return;
 		const file = target.files?.[0];
 		target.value = '';
-		if (!file || bimUploading || bimStreaming) return;
-		bimStreamError = null;
-		bimUploading = true;
+		if (!file || pipeline.status === 'uploading' || pipeline.status === 'streaming') return;
+		pipeline = { status: 'uploading' };
 		const projectId = record.id;
 		const revision = record.revision;
 		fork(
@@ -1051,14 +1142,17 @@
 				),
 				Effect.match({
 					onFailure: (error) => {
-						bimUploading = false;
 						const message = 'message' in error ? error.message : String(error);
-						bimStreamError = message;
+						pipeline = { status: 'failed', error: message };
 						toast.error(message);
 						return false;
 					},
-					onSuccess: () => {
-						bimUploading = false;
+					onSuccess: (res) => {
+						if (res.kind !== 'committed') {
+							pipeline = { status: 'idle' };
+							notify_outcome(ctx, res);
+							return false;
+						}
 						return true;
 					}
 				}),
@@ -1103,6 +1197,10 @@
 					onSuccess: (rawIfc) => {
 						cleaningIfc = false;
 						const cleaned = cleanAndOrganizeIfcStep(rawIfc, snapExtracted, overrides);
+						if (!cleaned.ok) {
+							toast.error(cleaned.error);
+							return;
+						}
 						downloadTextFile(
 							cleaned.ifcText,
 							`${safeFilename(record.project_name, 'model')}_CLEAN.ifc`,
@@ -1137,7 +1235,7 @@
 			label: enum_text(value, { t: rawT, model: 'item_matrix', field: 'unit' })
 		}))
 	);
-	const basisOptions = $derived<readonly ComboboxOption<MatrixBasis>[]>(
+	const basisOptions = $derived<readonly ComboboxOption<DirectMatrixBasis>[]>(
 		BASIS_VALUES.map((value) => ({
 			value,
 			label: enum_text(value, { t: rawT, model: 'item_matrix', field: 'quantity_basis' })
@@ -1249,6 +1347,7 @@
 							class="h-6 shrink-0 px-2 text-micro"
 							onclick={() =>
 								openAddNewItemSheet({
+									source: 'tapped_element',
 									mapping: match?.mapping ?? null,
 									archetypeId: match?.archetypeId ?? null,
 									lineKey: match?.matchedLines[0]?.asset_key ?? null,
@@ -1297,14 +1396,19 @@
 					on_change={(nextId) => {
 						if (nextId === currentItemId) return;
 						applyManualReclassification({
-							mapping: match?.mapping ?? null,
-							archetypeId: match?.archetypeId ?? null,
-							lineKey: match?.matchedLines[0]?.asset_key ?? null,
-							expressId: element.expressId,
-							storey: elementStoreyHint(element),
-							previousMatrixCode: match?.matrixCode ?? null,
-							previousClassification: match?.label ?? element.title,
-							previousIfcClass: match?.ifcClass ?? element.subtitle ?? 'IFCBUILDINGELEMENTPROXY',
+							target: {
+								source: 'tapped_element',
+								mapping: match?.mapping ?? null,
+								archetypeId: match?.archetypeId ?? null,
+								lineKey: match?.matchedLines[0]?.asset_key ?? null,
+								expressId: element.expressId,
+								storey: elementStoreyHint(element),
+								previousMatrixCode: match?.matrixCode ?? null,
+								previousClassification: match?.label ?? element.title,
+								ifcClass: match?.ifcClass ?? element.subtitle ?? 'IFCBUILDINGELEMENTPROXY',
+								service: match?.service ?? null,
+								label: match?.label ?? element.title
+							},
 							nextItemId: nextId
 						});
 					}}
@@ -1348,7 +1452,7 @@
 {/snippet}
 
 {#snippet taskRowActions(row: { readonly id: Id<'tasks'> })}
-	{@const active = focus?.task === row.id}
+	{@const active = focus?.kind === 'task' && focus.task === row.id}
 	<div class="flex items-center px-1">
 		<Button
 			size="icon"
@@ -1398,12 +1502,17 @@
 			onHighlight={highlightIn3d}
 			onReclassify={({ target, nextItemId, ifcClass, service, continuity }) =>
 				applyManualReclassification({
-					mapping: target.mapping,
-					archetypeId: target.archetype_id,
-					lineKey: target.line_key,
-					previousMatrixCode: target.matrix_code,
-					previousClassification: target.label,
-					previousIfcClass: target.ifc_class,
+					target: {
+						source: 'classify_row',
+						mapping: target.mapping,
+						archetypeId: target.archetype_id,
+						lineKey: target.line_key,
+						previousMatrixCode: target.matrix_code,
+						previousClassification: target.label,
+						ifcClass: target.ifc_class,
+						service: target.service,
+						label: target.label
+					},
 					nextItemId,
 					...(ifcClass ? { ifcClass } : {}),
 					...(service !== undefined ? { service } : {}),
@@ -1413,6 +1522,7 @@
 				openAddNewItemSheet(
 					target
 						? {
+								source: 'classify_row',
 								mapping: target.mapping,
 								archetypeId: target.archetype_id,
 								lineKey: target.line_key,
@@ -1497,7 +1607,9 @@
 					order_by={{ task_code: 'asc' }}
 					on_open={(row) => focusTask(row.id)}
 					row_class={(row) =>
-						row.id === focus?.task ? 'bg-accent/40 [&>td]:bg-accent' : undefined}
+						focus?.kind === 'task' && row.id === focus.task
+							? 'bg-accent/40 [&>td]:bg-accent'
+							: undefined}
 					row_trailing={taskRowActions}
 					toolbar={{
 						title: false,
@@ -1676,7 +1788,7 @@
 							const next = lensOptions.find((option) => option.name === name)?.name;
 							if (next === undefined) return;
 							activeLens = next;
-							if (next !== 'tasks' && focus?.task) {
+							if (next !== 'tasks' && focus?.kind === 'task') {
 								focusedRowKey = null;
 								onFocusChange(null);
 							}
@@ -1705,6 +1817,25 @@
 				</Alert.Root>
 			{/if}
 
+			{#if takeoffError}
+				<Alert.Root variant="destructive">
+					<Inline align="center" justify="between" gap="sm">
+						<Alert.Description>{takeoffError}</Alert.Description>
+						{#if record.bim_takeoff}
+							{@const takeoffRef = record.bim_takeoff}
+							<Button
+								variant="outline"
+								class="h-6 shrink-0 px-2 text-micro"
+								onclick={() => loadTakeoff(takeoffRef)}
+							>
+								<Icon name="lucide:refresh-cw" class="size-3" />
+								{t('bim_workflow.retry_step1')}
+							</Button>
+						{/if}
+					</Inline>
+				</Alert.Root>
+			{/if}
+
 			<Split
 				size="fill"
 				ratio={activeLens === 'tasks' ? 'wide' : activeLens === 'classify' ? 'half' : 'third'}
@@ -1718,142 +1849,161 @@
 {/if}
 
 <Sheet
-	open={addItemOpen}
+	open={addItemSheet.status !== 'closed'}
 	on_open_change={(open) => {
-		if (!open) {
-			addItemOpen = false;
-			addItemTarget = null;
+		if (!open && addItemSheet.status !== 'submitting') {
+			addItemSheet = { status: 'closed' };
 		}
 	}}
 	title={t('bim_step.new_matrix_title')}
 	memory="construction:bim-add-item"
 >
-	<Bound size="content" inset>
-		<Stack gap="md">
-			{#if addItemTarget}
-				<Surface tone="subtle" padding="xs" radius="control">
-					<span class="text-xs font-medium text-foreground">
-						{t('bim_bench.assign_to_asset', { label: addItemTarget.label })}
-					</span>
-				</Surface>
-			{/if}
-			<Grid minimum="compact" gap="sm">
-				<Stack gap="xs">
-					<span class="text-overline">{t('models.item_matrix.fields.code')}</span>
-					<Input
-						bind:value={newCode}
-						placeholder={t('models.item_matrix.fields.code')}
-						aria-label={t('models.item_matrix.fields.code')}
-						class="font-mono text-xs"
-					/>
-				</Stack>
-				<Stack gap="xs">
-					<span class="text-overline">{t('models.item_matrix.fields.name')}</span>
-					<Input
-						bind:value={newName}
-						aria-label={t('models.item_matrix.fields.name')}
-						class="text-xs"
-					/>
-				</Stack>
-				<Stack gap="xs">
-					<span class="text-overline">{t('models.item_matrix.fields.discipline')}</span>
-					<Combobox
-						options={disciplineOptions}
-						value={newDiscipline}
-						searchable={false}
-						aria-label={t('models.item_matrix.fields.discipline')}
-						on_change={(next) => {
-							if (next) newDiscipline = next;
-						}}
-					/>
-				</Stack>
-				<Stack gap="xs">
-					<span class="text-overline">{t('models.item_matrix.fields.trade_specialty')}</span>
-					<Combobox
-						options={tradeOptions}
-						value={newTrade}
-						searchable={true}
-						aria-label={t('models.item_matrix.fields.trade_specialty')}
-						on_change={(next) => {
-							if (next) newTrade = next;
-						}}
-					/>
-				</Stack>
-				<Stack gap="xs">
-					<span class="text-overline">{t('models.item_matrix.fields.unit')}</span>
-					<Combobox
-						options={unitOptions}
-						value={newUnit}
-						searchable={false}
-						aria-label={t('models.item_matrix.fields.unit')}
-						on_change={(next) => {
-							if (next) {
-								newUnit = next;
-								newBasis = basisForUnit(next);
-							}
-						}}
-					/>
-				</Stack>
-				<Stack gap="xs">
-					<span class="text-overline">{t('models.item_matrix.fields.quantity_basis')}</span>
-					<Combobox
-						options={basisOptions}
-						value={newBasis}
-						searchable={false}
-						aria-label={t('models.item_matrix.fields.quantity_basis')}
-						on_change={(next) => {
-							if (next) newBasis = next;
-						}}
-					/>
-				</Stack>
-				<Stack gap="xs">
-					<span class="text-overline">
-						{`${t('models.item_matrix.fields.unit_rate')} (${record.currency})`}
-					</span>
-					<Input
-						bind:value={newRate}
-						type="number"
-						aria-label={t('models.item_matrix.fields.unit_rate')}
-						class="text-right font-mono text-xs tabular-nums"
-					/>
-				</Stack>
-				<Stack gap="xs">
-					<span class="text-overline">{t('models.item_matrix.fields.waste_factor_pct')}</span>
-					<Input
-						bind:value={newWaste}
-						type="number"
-						aria-label={t('models.item_matrix.fields.waste_factor_pct')}
-						class="text-right font-mono text-xs tabular-nums"
-					/>
-				</Stack>
-				<Stack gap="xs">
-					<span class="text-overline">{t('models.item_matrix.fields.carbon_factor')}</span>
-					<Input
-						bind:value={newCarbon}
-						type="number"
-						aria-label={t('models.item_matrix.fields.carbon_factor')}
-						class="text-right font-mono text-xs tabular-nums"
-					/>
-				</Stack>
-			</Grid>
+	{#if addItemSheet.status !== 'closed'}
+		{@const sheetTarget = addItemSheet.target}
+		{@const draft = addItemSheet.draft}
+		{@const submitting = addItemSheet.status === 'submitting'}
+		<Bound size="content" inset>
+			<Stack gap="md">
+				{#if sheetTarget}
+					<Surface tone="subtle" padding="xs" radius="control">
+						<span class="text-xs font-medium text-foreground">
+							{t('bim_bench.assign_to_asset', { label: sheetTarget.label })}
+						</span>
+					</Surface>
+				{/if}
+				<Grid minimum="compact" gap="sm">
+					<Stack gap="xs">
+						<span class="text-overline">{t('models.item_matrix.fields.code')}</span>
+						<Input
+							value={draft.code}
+							oninput={(e) => patchAddItemDraft({ code: e.currentTarget.value })}
+							disabled={submitting}
+							placeholder={t('models.item_matrix.fields.code')}
+							aria-label={t('models.item_matrix.fields.code')}
+							class="font-mono text-xs"
+						/>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-overline">{t('models.item_matrix.fields.name')}</span>
+						<Input
+							value={draft.name}
+							oninput={(e) => patchAddItemDraft({ name: e.currentTarget.value })}
+							disabled={submitting}
+							aria-label={t('models.item_matrix.fields.name')}
+							class="text-xs"
+						/>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-overline">{t('models.item_matrix.fields.discipline')}</span>
+						<Combobox
+							options={disciplineOptions}
+							value={draft.discipline}
+							disabled={submitting}
+							searchable={false}
+							aria-label={t('models.item_matrix.fields.discipline')}
+							on_change={(next) => {
+								if (next) patchAddItemDraft({ discipline: next });
+							}}
+						/>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-overline">{t('models.item_matrix.fields.trade_specialty')}</span>
+						<Combobox
+							options={tradeOptions}
+							value={draft.trade}
+							disabled={submitting}
+							searchable={true}
+							aria-label={t('models.item_matrix.fields.trade_specialty')}
+							on_change={(next) => {
+								if (next) patchAddItemDraft({ trade: next });
+							}}
+						/>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-overline">{t('models.item_matrix.fields.unit')}</span>
+						<Combobox
+							options={unitOptions}
+							value={draft.unit}
+							disabled={submitting}
+							searchable={false}
+							aria-label={t('models.item_matrix.fields.unit')}
+							on_change={(next) => {
+								if (next) patchAddItemDraft({ unit: next, basis: basisForUnit(next) });
+							}}
+						/>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-overline">{t('models.item_matrix.fields.quantity_basis')}</span>
+						<Combobox
+							options={basisOptions}
+							value={draft.basis}
+							disabled={submitting}
+							searchable={false}
+							aria-label={t('models.item_matrix.fields.quantity_basis')}
+							on_change={(next) => {
+								if (next) patchAddItemDraft({ basis: next });
+							}}
+						/>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-overline">
+							{`${t('models.item_matrix.fields.unit_rate')} (${record.currency})`}
+						</span>
+						<Input
+							value={draft.rate}
+							oninput={(e) => patchAddItemDraft({ rate: e.currentTarget.value })}
+							disabled={submitting}
+							type="number"
+							aria-label={t('models.item_matrix.fields.unit_rate')}
+							class="text-right font-mono text-xs tabular-nums"
+						/>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-overline">{t('models.item_matrix.fields.waste_factor_pct')}</span>
+						<Input
+							value={draft.waste}
+							oninput={(e) => patchAddItemDraft({ waste: e.currentTarget.value })}
+							disabled={submitting}
+							type="number"
+							aria-label={t('models.item_matrix.fields.waste_factor_pct')}
+							class="text-right font-mono text-xs tabular-nums"
+						/>
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-overline">{t('models.item_matrix.fields.carbon_factor')}</span>
+						<Input
+							value={draft.carbon}
+							oninput={(e) => patchAddItemDraft({ carbon: e.currentTarget.value })}
+							disabled={submitting}
+							type="number"
+							aria-label={t('models.item_matrix.fields.carbon_factor')}
+							class="text-right font-mono text-xs tabular-nums"
+						/>
+					</Stack>
+				</Grid>
 
-			<Cluster justify="end" gap="xs">
-				<Button variant="ghost" onclick={() => (addItemOpen = false)}>
-					{t('bim_step.cancel')}
-				</Button>
-				<Button
-					variant="brand"
-					disabled={creatingItem || !newCode.trim() || !newName.trim()}
-					onclick={handleCreateAndAssignItem}
-				>
-					{#if creatingItem}
-						<Spinner class="size-3.5" />
-					{:else}
-						<Icon name="lucide:plus" class="size-3.5" />
-					{/if}
-					{t('bim_step.create_matrix_item')}
-				</Button>
-			</Cluster>
-		</Stack>
-	</Bound>
+				<Cluster justify="end" gap="xs">
+					<Button
+						variant="ghost"
+						disabled={submitting}
+						onclick={() => (addItemSheet = { status: 'closed' })}
+					>
+						{t('bim_step.cancel')}
+					</Button>
+					<Button
+						variant="brand"
+						disabled={submitting || !draft.code.trim() || !draft.name.trim()}
+						onclick={handleCreateAndAssignItem}
+					>
+						{#if submitting}
+							<Spinner class="size-3.5" />
+						{:else}
+							<Icon name="lucide:plus" class="size-3.5" />
+						{/if}
+						{t('bim_step.create_matrix_item')}
+					</Button>
+				</Cluster>
+			</Stack>
+		</Bound>
+	{/if}
 </Sheet>

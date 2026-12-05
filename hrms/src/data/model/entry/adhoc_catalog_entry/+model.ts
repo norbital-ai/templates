@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { amendmentsFor } from '../../payroll_run/service/amendments.js';
 import { entryCreate, entryDelete, entryUpdate } from '../service/entries.js';
-import { tap } from '../../jurisdiction/service/taps.js';
+import { tap } from '../../jurisdiction/service/registrations.js';
 
 export default model('adhoc_catalog_entry', {
 	description: 'One ad-hoc payment or deduction for an employment.',

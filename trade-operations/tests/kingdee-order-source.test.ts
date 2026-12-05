@@ -14,9 +14,14 @@ import {
 	readOwnedSales,
 	readNativeRows,
 	readSalesDocuments,
+	readTransactions,
 	type OrderSourceContext
 } from '../src/integration/kingdee/order-source.js';
 import { readKingdeeOrderLines, readKingdeeOrders } from '../src/integration/kingdee/orders.js';
+import {
+	readPaymentSource,
+	readSalesFactSource
+} from '../src/integration/kingdee/financial-source.js';
 import { SourceUnavailable, type SqlRow } from '../src/integration/kingdee/polling.js';
 
 const key = (value: number) => String(value).padStart(20, '0');
@@ -516,7 +521,7 @@ test.effect(
 			expect(closed.cursor).toMatchObject({
 				protocol: 'kingdee-owned-v1',
 				bookmark: '0x0000000000774337',
-				finish: true
+				phase: 'finished'
 			});
 		})
 );
@@ -606,16 +611,23 @@ test.effect(
 							}
 						}
 					}
-					const out: Record<string, { rows: unknown[] }> = {};
+					const out: Record<string, unknown> = {};
 					if ('orders' in req) {
 						const ord = req['orders'];
-						const status =
-							Predicate.isObject(ord) &&
-							Predicate.isObject(ord['where']) &&
-							Predicate.isObject(ord['where']['status'])
-								? ord['where']['status']['eq']
-								: undefined;
-						out['orders'] = { rows: status === 'draft' ? [] : ownedRows };
+						if (Predicate.isObject(ord) && Predicate.isObject(ord['aggregate'])) {
+							out['orders'] = {
+								count: ownedRows.length,
+								max: { updated_at: ownedRows[0]?.updated_at ?? null }
+							};
+						} else {
+							const status =
+								Predicate.isObject(ord) &&
+								Predicate.isObject(ord['where']) &&
+								Predicate.isObject(ord['where']['status'])
+									? ord['where']['status']['eq']
+									: undefined;
+							out['orders'] = { rows: status === 'draft' ? [] : ownedRows };
+						}
 					}
 					if ('order_lines' in req) {
 						const ol = req['order_lines'];
@@ -639,20 +651,44 @@ test.effect(
 								)
 						};
 					}
-					if ('products' in req)
-						out['products'] = {
-							rows: [{ id: prodId, external_code: '5861', name: 'Resin', spec: null, unit: 'kg' }]
-						};
-					if ('parties' in req)
-						out['parties'] = {
-							rows: [{ id: partyId, external_code: '101', name: 'Cust', kind: 'customer' }]
-						};
-					if ('settlements' in req) out['settlements'] = { rows: [{ id: settleId, code: 'JF01' }] };
+					if ('products' in req) {
+						const p = req['products'];
+						out['products'] =
+							Predicate.isObject(p) && Predicate.isObject(p['aggregate'])
+								? { count: 1 }
+								: {
+										rows: [
+											{ id: prodId, external_code: '5861', name: 'Resin', spec: null, unit: 'kg' }
+										]
+									};
+					}
+					if ('parties' in req) {
+						const p = req['parties'];
+						out['parties'] =
+							Predicate.isObject(p) && Predicate.isObject(p['aggregate'])
+								? { count: 1 }
+								: {
+										rows: [{ id: partyId, external_code: '101', name: 'Cust', kind: 'customer' }]
+									};
+					}
+					if ('settlements' in req) {
+						const s = req['settlements'];
+						out['settlements'] =
+							Predicate.isObject(s) && Predicate.isObject(s['aggregate'])
+								? { count: 1 }
+								: { rows: [{ id: settleId, code: 'JF01' }] };
+					}
 					if ('sys_user' in req) out['sys_user'] = { rows: [] };
 					if ('user_profiles' in req) out['user_profiles'] = { rows: [] };
 					if ('commission_rules' in req) out['commission_rules'] = { rows: [] };
 					if ('commercial_settings' in req) out['commercial_settings'] = { rows: [] };
-					if ('transactions' in req) out['transactions'] = { rows: [] };
+					if ('transactions' in req) {
+						const tx = req['transactions'];
+						out['transactions'] =
+							Predicate.isObject(tx) && Predicate.isObject(tx['aggregate'])
+								? { count: 0 }
+								: { rows: [] };
+					}
 					return Effect.succeed(out);
 				}),
 				request: (op: DatabaseRequest) => {
@@ -696,7 +732,7 @@ test.effect(
 				if (!page.more) break;
 			} while (orderPages < 20);
 			expect(orderPages).toBeGreaterThan(1);
-			expect(orderCursor).toMatchObject({ finish: true, bookmark: '0x0000000000774337' });
+			expect(orderCursor).toMatchObject({ phase: 'finished', bookmark: '0x0000000000774337' });
 			expect(orderCursor).not.toHaveProperty('ownedAfter');
 
 			// 2. readKingdeeOrderLines chunks where.order.in <= 500 and paginates >1000 orders cleanly
@@ -715,7 +751,7 @@ test.effect(
 			} while (linePages < 30);
 			expect(maxInSize).toBeLessThanOrEqual(500);
 			expect(linePages).toBeGreaterThan(1);
-			expect(lineCursor).toMatchObject({ finish: true, bookmark: '0x0000000000774337' });
+			expect(lineCursor).toMatchObject({ phase: 'finished', bookmark: '0x0000000000774337' });
 			expect(lineCursor).not.toHaveProperty('ownedAfter');
 
 			// 3. readOrderGraph paginates >1000 touched orders cleanly while preserving local token across pages
@@ -749,10 +785,185 @@ test.effect(
 			expect(graphPages).toBeGreaterThan(1);
 			expect(totalAffected).toBe(N);
 			expect(graphCursor).toMatchObject({
-				finish: true,
+				phase: 'finished',
 				bookmark: '0x0000000000774337',
 				token: '2026-10-10T00:00:00.000Z|cost:abc'
 			});
 			expect(graphCursor).not.toHaveProperty('ownedAfter');
+		})
+);
+
+test.effect(
+	'quiet ticks with waiting orders make zero workspace queries while preserving attention, and non-quiet idle ticks avoid full-table reads',
+	() =>
+		Effect.gen(function* () {
+			const inst = Schema.decodeUnknownSync(
+				Schema.declare<InstanceId<'kingdee'>>(
+					(input): input is InstanceId<'kingdee'> => typeof input === 'string' && input.length > 0
+				)
+			)('kingdee');
+			const decodeQuery = Schema.decodeUnknownSync(
+				Schema.declare<OrderSourceContext['query']>(
+					(input): input is OrderSourceContext['query'] => typeof input === 'function'
+				)
+			);
+			const recordedQueries: Record<string, unknown>[] = [];
+			const kingdeeStmts: string[] = [];
+			const makeCtx = (): OrderSourceContext => ({
+				configuration: {
+					baseCurrency: 'CNY',
+					branchNo: '0',
+					maxWindowMinutes: 15,
+					directApproveOrders: false,
+					directWriteCreditLimit: false
+				},
+				query: decodeQuery((spec: unknown) => {
+					const req = Predicate.isObject(spec) ? spec : {};
+					recordedQueries.push(req);
+					const out: Record<string, unknown> = {};
+					for (const [model, q] of Object.entries(req)) {
+						if (Predicate.isObject(q) && Predicate.isObject(q['aggregate'])) {
+							out[model] =
+								model === 'orders'
+									? { count: 1697, max: { updated_at: '2026-10-10T00:00:00.000Z' } }
+									: { count: 100 };
+						} else {
+							out[model] = { rows: [] };
+						}
+					}
+					return Effect.succeed(out);
+				}),
+				request: (op: DatabaseRequest) => {
+					const stmt =
+						op.op === 'call' && typeof op.arguments.stmt === 'string' ? op.arguments.stmt : '';
+					kingdeeStmts.push(stmt);
+					if (stmt.includes('database_guid'))
+						return Effect.succeed({
+							rows: [
+								{
+									database_guid: '11111111-1111-1111-1111-111111111111',
+									recovery_fork_guid: '22222222-2222-2222-2222-222222222222',
+									observed_at: '2026-10-10T01:00:00.000Z',
+									upper: '0x0000000000774337',
+									po_corr_col: 'FTplOrderID',
+									po_has_cess: 1
+								}
+							]
+						});
+					return Effect.succeed({ rows: [] });
+				}
+			});
+
+			// Build a valid finished cursor that carries 46 waiting UUIDs + stored attention health.
+			const baseWin = yield* orderWindow(makeCtx(), null, 500, () => '', { skipInitialScan: true });
+			const waiting = Array.from(
+				{ length: 46 },
+				(_, i) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`
+			);
+			const seedOrders = yield* baseWin.with('token-orders').close(waiting, undefined, undefined, {
+				code: 'orderSource',
+				message: '46 orders waiting'
+			});
+			const seedGraph = yield* baseWin
+				.with('2026-10-10T00:00:00.000Z|100')
+				.close(waiting, undefined, undefined, {
+					code: 'documentReview',
+					message: 'held for review'
+				});
+			const seedTx = yield* baseWin
+				.with('2026-10-10T00:00:00.000Z|')
+				.close(waiting, undefined, undefined, {
+					code: 'documentReview',
+					message: 'held for review'
+				});
+
+			// 1. Quiet ticks (`local_unchanged = true`) with waiting orders: ZERO workspace Postgres queries,
+			//    1 Kingdee ceiling probe per feed (0 window scans), and attention health preserved.
+			recordedQueries.length = 0;
+			kingdeeStmts.length = 0;
+			const quietOrders = yield* readKingdeeOrders(inst, seedOrders.cursor, makeCtx(), true);
+			const quietLines = yield* readKingdeeOrderLines(inst, seedOrders.cursor, makeCtx(), true);
+			const quietTx = yield* readTransactions(inst, seedTx.cursor, makeCtx(), true);
+			const quietPay = yield* readPaymentSource(inst, seedGraph.cursor, makeCtx(), true);
+			const quietSales = yield* readSalesFactSource(inst, seedTx.cursor, makeCtx(), true);
+			expect(recordedQueries).toHaveLength(0);
+			expect(kingdeeStmts).toHaveLength(5);
+			expect(kingdeeStmts.every((stmt) => stmt.includes('database_guid'))).toBe(true);
+			expect(quietOrders.health).toEqual({
+				state: 'attention',
+				code: 'orderSource',
+				message: '46 orders waiting'
+			});
+			expect(quietLines.health).toEqual(quietOrders.health);
+			expect(quietTx.health).toEqual({
+				state: 'attention',
+				code: 'documentReview',
+				message: 'held for review'
+			});
+			expect(quietPay.health).toEqual(quietTx.health);
+			expect(quietSales.health).toEqual(quietTx.health);
+
+			// 2. Non-quiet ticks (`local_unchanged = false`) with 0 Kingdee changes and unchanged local watermarks:
+			//    never scan confirmed orders, parties, source_payments, source_sales_lines, or full transactions.
+			recordedQueries.length = 0;
+			const firstOrders = yield* readKingdeeOrders(inst, seedOrders.cursor, makeCtx(), false);
+			recordedQueries.length = 0;
+			const idleOrders = yield* readKingdeeOrders(inst, firstOrders.cursor, makeCtx(), false);
+			expect(idleOrders.rows).toEqual([]);
+			expect(recordedQueries).toHaveLength(1);
+			// Only drafts + count aggregates + user_profiles — never confirmed orders or party rows.
+			expect(recordedQueries[0]?.['parties']).toMatchObject({ aggregate: { count: true } });
+			expect(recordedQueries[0]?.['settlements']).toMatchObject({ aggregate: { count: true } });
+			expect(recordedQueries[0]?.['orders']).toMatchObject({
+				where: { status: { eq: 'draft' } }
+			});
+
+			recordedQueries.length = 0;
+			const idleTx = yield* readTransactions(inst, seedTx.cursor, makeCtx(), false);
+			expect(idleTx.rows).toEqual([]);
+			expect(idleTx.health).toEqual({
+				state: 'attention',
+				code: 'documentReview',
+				message: 'held for review'
+			});
+			// Only 1 aggregate watermark query on orders + 1 narrow draft-deliveries query; zero full orders/transactions scans.
+			expect(recordedQueries).toHaveLength(2);
+			expect(recordedQueries[0]?.['orders']).toMatchObject({
+				aggregate: { max: ['updated_at'] }
+			});
+			expect(recordedQueries[1]?.['transactions']).toMatchObject({
+				where: { kind: { eq: 'delivery' }, status: { eq: 'draft' } }
+			});
+
+			recordedQueries.length = 0;
+			const idlePay = yield* readPaymentSource(inst, seedGraph.cursor, makeCtx(), false);
+			expect(idlePay.rows).toEqual([]);
+			expect(idlePay.health).toEqual({
+				state: 'attention',
+				code: 'documentReview',
+				message: 'held for review'
+			});
+			// Only 2 aggregate queries (orders max updated_at + invoice count); zero source_payments or transaction row reads.
+			expect(recordedQueries).toHaveLength(2);
+			expect(recordedQueries[0]?.['orders']).toMatchObject({
+				aggregate: { max: ['updated_at'] }
+			});
+			expect(recordedQueries[1]?.['transactions']).toMatchObject({
+				aggregate: { count: true }
+			});
+
+			recordedQueries.length = 0;
+			const idleSales = yield* readSalesFactSource(inst, seedTx.cursor, makeCtx(), false);
+			expect(idleSales.rows).toEqual([]);
+			expect(idleSales.health).toEqual({
+				state: 'attention',
+				code: 'documentReview',
+				message: 'held for review'
+			});
+			// Only 1 aggregate query (orders max updated_at); zero source_sales_lines or order row reads.
+			expect(recordedQueries).toHaveLength(1);
+			expect(recordedQueries[0]?.['orders']).toMatchObject({
+				aggregate: { max: ['updated_at'] }
+			});
 		})
 );

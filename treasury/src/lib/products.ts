@@ -99,7 +99,3 @@ export const CONVERTIBLE: Partial<Record<Product, readonly Product[]>> = {
 	da: ['if_after_lc_or_da'],
 	tb: ['if_after_lc_or_da']
 };
-
-/** Invoice financing and its after-a-bill variant compare and filter as one product. */
-export const family = (product: Product): readonly Product[] =>
-	product === 'if' ? ['if', 'if_after_lc_or_da'] : [product];

@@ -1,11 +1,6 @@
-import { sync } from '@norbital-ai/fuselage';
-import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../lib/trades.js';
-
-const TRADE_SET = new Set<string>(TRADE_SPECIALTIES);
-const asTrade = (v: string | null | undefined): TradeSpecialty => {
-	const k = v?.trim().toLowerCase() ?? '';
-	return TRADE_SET.has(k) ? (TRADE_SPECIALTIES.find((t) => t === k) ?? 'general') : 'general';
-};
+import { sync, type Finding } from '@norbital-ai/fuselage';
+import { BigDecimal, Option } from 'effect';
+import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
 
 const CATEGORIES = ['bim_asset', 'additional_cost'] as const;
 const DISCIPLINES = [
@@ -30,15 +25,6 @@ const BASES = [
 const INSULATED_MODES = ['any', 'insulated', 'uninsulated'] as const;
 const TOPOLOGY_MODES = ['auto', 'discontiguous', 'contiguous_linear', 'contiguous_planar'] as const;
 
-const pick = <T extends string>(
-	list: readonly T[],
-	raw: string | null | undefined,
-	fallback: T
-): T => {
-	const k = raw?.trim().toLowerCase() ?? '';
-	return list.find((item) => item === k) ?? fallback;
-};
-
 const splitTokens = (raw: string | null | undefined): string[] =>
 	(raw ?? '')
 		.split(/[;,]/)
@@ -54,18 +40,18 @@ export default sync('item_matrix', 'matrix', {
 	schema: {
 		code: { kind: 'text' },
 		name: { kind: 'text' },
-		category: { kind: 'text', optional: true },
-		discipline: { kind: 'text', optional: true },
-		trade_specialty: { kind: 'text', optional: true },
+		category: { kind: 'enum', values: CATEGORIES, optional: true },
+		discipline: { kind: 'enum', values: DISCIPLINES, optional: true },
+		trade_specialty: { kind: 'enum', values: TRADE_SPECIALTIES, optional: true },
 		ifc_classes: { kind: 'text', optional: true },
 		match_keywords: { kind: 'text', optional: true },
 		system_services: { kind: 'text', optional: true },
 		min_size_mm: { kind: 'text', optional: true },
 		max_size_mm: { kind: 'text', optional: true },
-		insulated: { kind: 'text', optional: true },
-		topology_mode: { kind: 'text', optional: true },
-		unit: { kind: 'text', optional: true },
-		quantity_basis: { kind: 'text', optional: true },
+		insulated: { kind: 'enum', values: INSULATED_MODES, optional: true },
+		topology_mode: { kind: 'enum', values: TOPOLOGY_MODES, optional: true },
+		unit: { kind: 'enum', values: UNITS, optional: true },
+		quantity_basis: { kind: 'enum', values: BASES, optional: true },
 		currency: { kind: 'currency', optional: true },
 		unit_rate: { kind: 'text' },
 		waste_factor_pct: { kind: 'text', optional: true },
@@ -76,34 +62,81 @@ export default sync('item_matrix', 'matrix', {
 		active: { kind: 'bool', optional: true }
 	},
 	read: function* ({ records }) {
-		return {
-			rows: records
-				.filter((r) => r.code.trim() && r.name.trim())
-				.map((r) => ({
-					code: r.code.trim(),
-					name: r.name.trim(),
-					category: pick(CATEGORIES, r.category, 'bim_asset'),
-					discipline: pick(DISCIPLINES, r.discipline, 'mep'),
-					trade_specialty: asTrade(r.trade_specialty),
-					ifc_classes: splitTokens(r.ifc_classes),
-					match_keywords: splitTokens(r.match_keywords),
-					system_services: splitTokens(r.system_services),
-					min_size_mm: r.min_size_mm?.trim() || null,
-					max_size_mm: r.max_size_mm?.trim() || null,
-					insulated: pick(INSULATED_MODES, r.insulated, 'any'),
-					topology_mode: pick(TOPOLOGY_MODES, r.topology_mode, 'auto'),
-					unit: pick(UNITS, r.unit, 'ea'),
-					quantity_basis: pick(BASES, r.quantity_basis, 'count'),
-					currency: r.currency ?? ('SGD' as const),
-					unit_rate: r.unit_rate.trim() || '0',
-					waste_factor_pct: r.waste_factor_pct?.trim() || '0',
-					carbon_factor: r.carbon_factor?.trim() || '0',
-					derived_from: r.derived_from?.trim() || null,
-					ratio: r.ratio?.trim() || null,
-					stands_in_for: r.stands_in_for?.trim() || null,
-					active: r.active ?? true
-				}))
-		};
+		const findings: Finding[] = [];
+		const rows = [];
+		for (const r of records) {
+			const code = r.code.trim();
+			const name = r.name.trim();
+			const unitRate = r.unit_rate.trim();
+			if (!code) {
+				findings.push({
+					at: r.$at,
+					field: 'code',
+					message: 'Item code is required.',
+					severity: 'refuse'
+				});
+			}
+			if (!name) {
+				findings.push({
+					at: r.$at,
+					field: 'name',
+					message: 'Item name is required.',
+					severity: 'refuse'
+				});
+			}
+			if (!unitRate || Option.isNone(BigDecimal.fromString(unitRate))) {
+				findings.push({
+					at: r.$at,
+					field: 'unit_rate',
+					message: 'Unit rate must be a valid decimal number.',
+					severity: 'refuse'
+				});
+			}
+			const waste = r.waste_factor_pct?.trim();
+			if (waste && Option.isNone(BigDecimal.fromString(waste))) {
+				findings.push({
+					at: r.$at,
+					field: 'waste_factor_pct',
+					message: 'Waste factor must be a valid decimal number.',
+					severity: 'refuse'
+				});
+			}
+			const carbon = r.carbon_factor?.trim();
+			if (carbon && Option.isNone(BigDecimal.fromString(carbon))) {
+				findings.push({
+					at: r.$at,
+					field: 'carbon_factor',
+					message: 'Carbon factor must be a valid decimal number.',
+					severity: 'refuse'
+				});
+			}
+			if (findings.length > 0) continue;
+			rows.push({
+				code,
+				name,
+				category: r.category ?? 'bim_asset',
+				discipline: r.discipline ?? 'mep',
+				trade_specialty: r.trade_specialty ?? 'general',
+				ifc_classes: splitTokens(r.ifc_classes),
+				match_keywords: splitTokens(r.match_keywords),
+				system_services: splitTokens(r.system_services),
+				min_size_mm: r.min_size_mm?.trim() || null,
+				max_size_mm: r.max_size_mm?.trim() || null,
+				insulated: r.insulated ?? 'any',
+				topology_mode: r.topology_mode ?? 'auto',
+				unit: r.unit ?? 'ea',
+				quantity_basis: r.quantity_basis ?? 'count',
+				currency: r.currency ?? ('SGD' as const),
+				unit_rate: unitRate,
+				waste_factor_pct: waste || '0',
+				carbon_factor: carbon || '0',
+				derived_from: r.derived_from?.trim() || null,
+				ratio: r.ratio?.trim() || null,
+				stands_in_for: r.stands_in_for?.trim() || null,
+				active: r.active ?? true
+			});
+		}
+		return findings.length > 0 ? { rows: [], findings } : { rows };
 	},
 	write: function* (_input, ctx) {
 		const { item_matrix } = yield* ctx.query({

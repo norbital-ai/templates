@@ -1,8 +1,9 @@
 import { automation } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 import type { JsonObject } from '../lib/contracts.js';
 import { LAW_ROWS, lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
 import { queryRows, valueText } from '../lib/reads.js';
-import { jsonObject, type Json } from '../lib/foundation.js';
+import { jsonObject, Refusal, type Json } from '../lib/foundation.js';
 import {
 	FAMILIES,
 	FAMILY_NOTES,
@@ -68,7 +69,8 @@ export default automation({
 			statutory_source: { where: { jurisdiction_code: { eq: code } }, limit: 10000 }
 		});
 		const law = lawsOf(held)(code, ctx.today);
-		if (law === undefined) return;
+		if (law === undefined)
+			return yield* Effect.fail(new Refusal({ message: `${code}: unknown jurisdiction.` }));
 		/** The dates of the changes in force that have yet to start. */
 		const ahead = (held.jurisdiction_change ?? [])
 			.filter((row) => standing(row) && valueText(row, 'effective_from') > ctx.today)
@@ -79,7 +81,10 @@ export default automation({
 
 		if (finding !== null) {
 			const instrument = findings.find((row) => row.id === finding);
-			if (instrument === undefined) return;
+			if (instrument === undefined)
+				return yield* Effect.fail(
+					new Refusal({ message: `${code}/${finding}: statutory finding not found.` })
+				);
 			const rows = byCode(LAW_ROWS.flatMap((name) => (name === family ? law.rows[name] : [])));
 			const answer = yield* ctx.ai.sys_2.infer({
 				model: 'strong',

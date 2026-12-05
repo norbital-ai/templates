@@ -9,9 +9,9 @@
  *   clean 10-table fallback without SQL Server compile-time column binding errors (`Msg 207`).
  */
 
-export const sqlLiteral = (sql: string) => `N'${sql.replaceAll("'", "''")}'`;
+const sqlLiteral = (sql: string) => `N'${sql.replaceAll("'", "''")}'`;
 
-export const FULL_KIS_EXPOSURE_GUARD =
+const FULL_KIS_EXPOSURE_GUARD =
 	"OBJECT_ID('dbo.t_rp_ARBillOfSH','U') IS NOT NULL" +
 	" AND OBJECT_ID('dbo.t_Rp_BegData','U') IS NOT NULL" +
 	" AND OBJECT_ID('dbo.t_Rp_BegDataEntry','U') IS NOT NULL" +
@@ -22,9 +22,9 @@ export const FULL_KIS_EXPOSURE_GUARD =
 	" AND COL_LENGTH('dbo.ICSale','FAdjustAmount') IS NOT NULL" +
 	" AND COL_LENGTH('dbo.t_RP_NewReceiveBill','FClassTypeID') IS NOT NULL";
 
-export const FULL_KIS_OVERDUE_GUARD = "OBJECT_ID('dbo.v_IC_CreditPlan_AR','V') IS NOT NULL";
+const FULL_KIS_OVERDUE_GUARD = "OBJECT_ID('dbo.v_IC_CreditPlan_AR','V') IS NOT NULL";
 
-export const EXPOSURE_TABLE_DECL = `DECLARE @exp TABLE (
+const EXPOSURE_TABLE_DECL = `DECLARE @exp TABLE (
  customer_id int PRIMARY KEY,
  invoices_audited numeric(28,4) NOT NULL,
  invoices_paid numeric(28,4) NOT NULL,
@@ -41,7 +41,7 @@ export const EXPOSURE_TABLE_DECL = `DECLARE @exp TABLE (
  */
 export function populateExposureSql(
 	customerSourceSql: string,
-	options?: { readonly paramDecl?: string; readonly paramPass?: string }
+	options?: { readonly paramDecl: string; readonly paramPass: string }
 ): string {
 	const fullQuery = `CREATE TABLE #cust (FItemID int PRIMARY KEY);
 INSERT INTO #cust SELECT DISTINCT FItemID FROM (${customerSourceSql}) src WHERE FItemID IS NOT NULL;
@@ -175,9 +175,7 @@ LEFT JOIN (
  GROUP BY b.FSupplyID
 ) d ON d.customer_id=c.FItemID`;
 
-	const execArgs = options?.paramDecl
-		? `, N'${options.paramDecl}', ${options.paramPass ?? ''}`
-		: '';
+	const execArgs = options ? `, N'${options.paramDecl}', ${options.paramPass}` : '';
 	return `${EXPOSURE_TABLE_DECL}
 DECLARE @expSql nvarchar(max);
 IF ${FULL_KIS_EXPOSURE_GUARD}
@@ -187,7 +185,7 @@ ELSE
 INSERT INTO @exp EXEC sys.sp_executesql @expSql${execArgs};`;
 }
 
-export const OVERDUE_SUMMARY_TABLE_DECL = `DECLARE @ovSummary TABLE (
+const OVERDUE_SUMMARY_TABLE_DECL = `DECLARE @ovSummary TABLE (
  customer_id int PRIMARY KEY,
  oldest_days int NULL,
  invalid_terms int NOT NULL
@@ -219,7 +217,7 @@ ELSE
 INSERT INTO @ovSummary EXEC sys.sp_executesql @ovSql;`;
 }
 
-export const OVERDUE_ITEMS_TABLE_DECL = `DECLARE @ovItems TABLE (
+const OVERDUE_ITEMS_TABLE_DECL = `DECLARE @ovItems TABLE (
  customer_id int NOT NULL,
  bill_no nvarchar(200) NOT NULL,
  basis_date varchar(10) NULL,
@@ -230,7 +228,7 @@ export const OVERDUE_ITEMS_TABLE_DECL = `DECLARE @ovItems TABLE (
 /** Populates `@ovItems` (open AR rows per customer) from `v_IC_CreditPlan_AR` or `t_RP_Contact` + `ICSale`. */
 export function populateOverdueItemsSql(
 	customerSourceSql: string,
-	options?: { readonly paramDecl?: string; readonly paramPass?: string }
+	options?: { readonly paramDecl: string; readonly paramPass: string }
 ): string {
 	const fullQuery = `SELECT p.FCustID AS customer_id,
  LTRIM(RTRIM(ISNULL(p.FBillNo,''))) AS bill_no,
@@ -249,9 +247,7 @@ FROM (${customerSourceSql}) c
 JOIN dbo.t_RP_Contact a ON a.FCustomer=c.FItemID AND a.FRP=1 AND a.FType=3 AND a.FRemainAmount>0
 JOIN dbo.ICSale s ON s.FInterID=a.FInvoiceID AND s.FStatus<>0 AND s.FCancellation=0`;
 
-	const execArgs = options?.paramDecl
-		? `, N'${options.paramDecl}', ${options.paramPass ?? ''}`
-		: '';
+	const execArgs = options ? `, N'${options.paramDecl}', ${options.paramPass}` : '';
 	return `${OVERDUE_ITEMS_TABLE_DECL}
 DECLARE @ovItemsSql nvarchar(max);
 IF ${FULL_KIS_OVERDUE_GUARD}

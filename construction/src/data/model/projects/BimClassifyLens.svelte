@@ -111,11 +111,15 @@
 		return words.t(key);
 	};
 
-	let editingId = $state<string | null>(null);
-	let itemDraft = $state<Id<'item_matrix'> | null>(null);
-	let classDraft = $state('');
-	let serviceDraft = $state('');
-	let continuityDraft = $state<ContinuityMode>('discontiguous');
+	type EditDraft = {
+		readonly id: string;
+		readonly itemId: Id<'item_matrix'> | null;
+		readonly ifcClass: string;
+		readonly service: string;
+		readonly continuity: ContinuityMode;
+	};
+
+	let editDraft = $state<EditDraft | null>(null);
 	let proposalBusyId = $state<string | null>(null);
 
 	const archBySig = $derived(
@@ -258,18 +262,26 @@
 
 	type TableRow = (typeof visibleRows)[number];
 
-	const editingItem = $derived(
-		editingId === null ? null : (allRows.find((r) => r.id === editingId) ?? null)
-	);
+	const editingItem = $derived.by(() => {
+		const draft = editDraft;
+		return draft === null ? null : (allRows.find((r) => r.id === draft.id) ?? null);
+	});
 
-	export function openEditorFor(item: ClassifyRowItem): void {
-		editingId = item.id;
-		itemDraft =
-			item.mapping?.item_id?.id ??
-			(item.matrix_code ? (matrixIdByCode.get(item.matrix_code) ?? null) : null);
-		classDraft = item.ifc_class;
-		serviceDraft = item.service ?? '';
-		continuityDraft = item.continuity;
+	function openEditorFor(item: ClassifyRowItem): void {
+		editDraft = {
+			id: item.id,
+			itemId:
+				item.mapping?.item_id?.id ??
+				(item.matrix_code ? (matrixIdByCode.get(item.matrix_code) ?? null) : null),
+			ifcClass: item.ifc_class,
+			service: item.service ?? '',
+			continuity: item.continuity
+		};
+	}
+
+	function patchEditDraft(patch: Partial<Omit<EditDraft, 'id'>>): void {
+		if (!editDraft) return;
+		editDraft = { ...editDraft, ...patch };
 	}
 
 	const continuityOptions = $derived<readonly ComboboxOption<ContinuityMode>[]>([
@@ -354,15 +366,16 @@
 
 	function saveEdit(): void {
 		const target = editingItem;
-		if (!target) return;
+		const draft = editDraft;
+		if (!target || !draft) return;
 		onReclassify({
 			target,
-			nextItemId: itemDraft,
-			ifcClass: classDraft.trim().toUpperCase() || target.ifc_class,
-			service: serviceDraft.trim().toLowerCase() || null,
-			continuity: continuityDraft
+			nextItemId: draft.itemId,
+			ifcClass: draft.ifcClass.trim().toUpperCase() || target.ifc_class,
+			service: draft.service.trim().toLowerCase() || null,
+			continuity: draft.continuity
 		});
-		editingId = null;
+		editDraft = null;
 	}
 </script>
 
@@ -616,13 +629,14 @@
 </Stack>
 
 <Sheet
-	open={editingItem !== null}
-	on_open_change={(open) => !open && (editingId = null)}
+	open={editingItem !== null && editDraft !== null}
+	on_open_change={(open) => !open && (editDraft = null)}
 	title={editingItem?.label ?? t('bim_bench.reclassify')}
 	memory="construction:bim-reclassify-asset"
 >
-	{#if editingItem}
+	{#if editingItem && editDraft}
 		{@const item = editingItem}
+		{@const draft = editDraft}
 		<Bound size="content" inset>
 			<Stack gap="md">
 				{#if item.mapping?.picture}
@@ -651,7 +665,7 @@
 								class="h-6 px-2 text-micro"
 								onclick={() => {
 									const current = item;
-									editingId = null;
+									editDraft = null;
 									onOpenNewItem(current);
 								}}
 							>
@@ -668,9 +682,9 @@
 							quantity_basis: { ne: 'derived' },
 							active: { eq: true }
 						}}
-						value={itemDraft}
+						value={draft.itemId}
 						disabled={!canEdit || item.status === 'proposal'}
-						on_change={(next) => (itemDraft = next)}
+						on_change={(next) => patchEditDraft({ itemId: next })}
 					/>
 				</Stack>
 
@@ -679,7 +693,8 @@
 						<Stack gap="xs">
 							<span class="text-overline">{t('models.asset_mappings.fields.ifc_class')}</span>
 							<Input
-								bind:value={classDraft}
+								value={draft.ifcClass}
+								oninput={(e) => patchEditDraft({ ifcClass: e.currentTarget.value })}
 								disabled={!canEdit || item.status === 'proposal'}
 								aria-label={t('models.asset_mappings.fields.ifc_class')}
 								class="font-mono text-xs"
@@ -689,19 +704,20 @@
 							<span class="text-overline">{t('models.asset_mappings.fields.continuity')}</span>
 							<Combobox
 								options={continuityOptions}
-								value={continuityDraft}
+								value={draft.continuity}
 								searchable={false}
 								disabled={!canEdit || item.status === 'proposal'}
 								aria-label={t('models.asset_mappings.fields.continuity')}
 								on_change={(next) => {
-									if (next) continuityDraft = next;
+									if (next) patchEditDraft({ continuity: next });
 								}}
 							/>
 						</Stack>
 						<Stack gap="xs">
 							<span class="text-overline">{t('models.asset_mappings.fields.service')}</span>
 							<Input
-								bind:value={serviceDraft}
+								value={draft.service}
+								oninput={(e) => patchEditDraft({ service: e.currentTarget.value })}
 								disabled={!canEdit || item.status === 'proposal'}
 								placeholder={t('bim_review.service_placeholder')}
 								aria-label={t('models.asset_mappings.fields.service')}
@@ -722,7 +738,7 @@
 						<span></span>
 					{/if}
 					<Cluster gap="xs">
-						<Button variant="ghost" onclick={() => (editingId = null)}>
+						<Button variant="ghost" onclick={() => (editDraft = null)}>
 							{t('bim_step.cancel')}
 						</Button>
 						{#if canEdit && item.status !== 'proposal'}

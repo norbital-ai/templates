@@ -37,7 +37,13 @@ export default model('bank_document', {
 		read_status: {
 			kind: 'enum',
 			values: ['uploaded', 'checked', 'applied', 'failed'],
-			default: 'uploaded'
+			default: 'uploaded',
+			transitions: {
+				uploaded: ['checked', 'failed'],
+				checked: ['applied', 'uploaded', 'failed'],
+				failed: ['uploaded'],
+				applied: []
+			}
 		},
 		read_note: { kind: 'text', optional: true }
 	},
@@ -45,6 +51,21 @@ export default model('bank_document', {
 		submitted_advice: {
 			locked: { read_status: { eq: 'applied' } },
 			message: 'errors.advice_submitted'
+		},
+		applied_evidence: {
+			check: {
+				or: [
+					{ read_status: { ne: 'applied' } },
+					{
+						and: [
+							{ drawdown: { is_null: false } },
+							{ extracted: { is_null: false } },
+							{ doc_type: { ne: 'other' } }
+						]
+					}
+				]
+			},
+			message: 'errors.advice_unmatched'
 		}
 	},
 	outputs: {

@@ -1,8 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { guardSeal } from '../../service/entries.js';
-import { validateRegistered } from '../../../jurisdiction/service/registrations.js';
+import { tap, validateRegistered } from '../../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
-import { tap } from '../../../jurisdiction/service/taps.js';
 import { repaymentProblem } from '../service/loan_schedule.js';
 import type { Id, WriteCtx } from '@norbital-ai/fuselage';
 import { amendmentsFor, refusing } from '../../../payroll_run/service/amendments.js';
@@ -105,7 +104,7 @@ export default model('loan_catalog_entry_repayment', {
 				'loan_catalog_entry_repayment',
 				'create',
 				rows.map((row) => jsonObject(row))
-			);
+			).pipe(refusing(ctx));
 			yield* assertOfLoan(ctx, rows);
 			return {
 				sets: changes.map((c) => c.set),
@@ -133,7 +132,9 @@ export default model('loan_catalog_entry_repayment', {
 		transform: function* (changes, ctx) {
 			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const proposed = changes.map((change) => jsonObject(change.after));
-			yield* validateRegistered(ctx.query, 'loan_catalog_entry_repayment', 'update', proposed);
+			yield* validateRegistered(ctx.query, 'loan_catalog_entry_repayment', 'update', proposed).pipe(
+				refusing(ctx)
+			);
 			yield* assertOfLoan(
 				ctx,
 				changes.map((change) => change.after)

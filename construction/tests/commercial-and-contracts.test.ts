@@ -68,24 +68,21 @@ it('computes exact BigDecimal lines, 3-way match, commercial valuation, retentio
 		evaluateThreeWayMatch({
 			doc_type: 'invoice',
 			total_amount: '10000.00',
-			parent_total: '21800.00',
-			sibling_total: '0'
+			parent: { kind: 'linked', total: '21800.00', sibling_total: '0' }
 		}).match_status
 	).toBe('partial');
 	expect(
 		evaluateThreeWayMatch({
 			doc_type: 'invoice',
 			total_amount: '11800.00',
-			parent_total: '21800.00',
-			sibling_total: '10000.00'
+			parent: { kind: 'linked', total: '21800.00', sibling_total: '10000.00' }
 		}).match_status
 	).toBe('matched');
 	expect(
 		evaluateThreeWayMatch({
 			doc_type: 'invoice',
 			total_amount: '12000.00',
-			parent_total: '21800.00',
-			sibling_total: '10000.00'
+			parent: { kind: 'linked', total: '21800.00', sibling_total: '10000.00' }
 		}).match_status
 	).toBe('variance');
 
@@ -266,7 +263,12 @@ it('totals embodied carbon by item from model lines and live ad-hoc costs', () =
 		unit: 'm3',
 		carbon_factor: '300'
 	};
-	const line = { classification: 'Slab', discipline: 'structural', unit: 'm3', status: 'matched' };
+	const line = {
+		classification: 'Slab',
+		discipline: 'structural',
+		unit: 'm3',
+		status: 'matched' as const
+	};
 	const carbon = computeProjectCarbon({
 		bim_assets: [
 			{ ...line, matrix_code: 'X-1', priced_qty: '2', carbon_factor: '300', carbon: '600' },

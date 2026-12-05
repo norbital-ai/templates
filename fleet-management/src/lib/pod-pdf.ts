@@ -1,22 +1,23 @@
-import type { PageContext } from '@norbital-ai/fuselage/page';
-import { Effect } from 'effect';
+type DeliveryStatus = 'pending' | 'en_route' | 'arrived' | 'delivered' | 'partial' | 'failed';
+type PodVerificationStatus =
+	'pending' | 'verified' | 'off_site' | 'unsigned' | 'quantity_mismatch' | 'duplicate_photo';
 
-export type PodReceiptData = {
+type PodReceiptData = {
 	readonly delivery_number: string;
 	readonly do_reference?: string | null;
-	readonly tracking_token: string;
+	readonly tracking_token: string | null;
 	readonly consignee_name: string;
 	readonly consignee_phone?: string | null;
 	readonly address: string;
 	readonly cargo_summary?: string | null;
 	readonly ordered_qty: string;
 	readonly delivered_qty?: string | null;
-	readonly status: string;
+	readonly status: DeliveryStatus;
 	readonly recipient_name?: string | null;
 	readonly pod_signed: boolean;
 	readonly pod_captured_at?: string | null;
 	readonly pod_distance_m?: number | null;
-	readonly pod_verification_status: string;
+	readonly pod_verification_status: PodVerificationStatus;
 	readonly route_number?: string | null;
 	readonly vehicle_reg?: string | null;
 	readonly driver_name?: string | null;
@@ -54,7 +55,7 @@ export function buildPodReceiptHtml(data: PodReceiptData): string {
 		</div>
 		<div style="text-align:right">
 			<span style="display:inline-block;padding:4px 10px;border-radius:4px;font-size:11px;font-weight:700;text-transform:uppercase;background:${badgeBg}">${escapeHtml(data.pod_verification_status.replaceAll('_', ' '))}</span>
-			<div style="color:#71717a;font-size:11px;margin-top:4px">Tracking: ${escapeHtml(data.tracking_token)}</div>
+			<div style="color:#71717a;font-size:11px;margin-top:4px">Tracking: ${escapeHtml(data.tracking_token && data.tracking_token.trim() !== '' ? data.tracking_token : '—')}</div>
 		</div>
 	</div>
 
@@ -86,9 +87,3 @@ export function buildPodReceiptHtml(data: PodReceiptData): string {
 </body>
 </html>`;
 }
-
-/** Renders an A4 PDF byte buffer for a Proof of Delivery receipt via Fuselage's native `preview_pdf`. */
-export const renderPodReceiptPdf = (ctx: PageContext, data: PodReceiptData) =>
-	ctx
-		.preview_pdf({ html: buildPodReceiptHtml(data) }, { page: 'A4' })
-		.pipe(Effect.map((bytes) => new Uint8Array(bytes)));

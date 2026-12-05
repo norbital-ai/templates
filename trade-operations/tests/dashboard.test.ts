@@ -1,12 +1,16 @@
 import { expect, it as test } from '@effect/vitest';
 import { fixtureId } from './test-runtime.js';
-import { agingSummary, creditTotals, overdueTotals } from '../src/lib/reports.js';
+import {
+	agingSummary,
+	creditTotals,
+	overdueTotals,
+	type AgingOpenItem
+} from '../src/lib/reports.js';
 
 test('overdue receivables and credit exceptions total per currency, never across currencies', () => {
 	const ledger = fixtureId('sys_integration', 'kingdee');
-	const entry = (
-		fields: Partial<Parameters<typeof agingSummary>[0][number]>
-	): Parameters<typeof agingSummary>[0][number] => ({
+	const entry = (fields: Partial<AgingOpenItem>): AgingOpenItem => ({
+		kind: 'open_item',
 		contact_id: null,
 		order: null,
 		order_number: '',
@@ -19,7 +23,6 @@ test('overdue receivables and credit exceptions total per currency, never across
 		currency: 'CNY',
 		issued_on: '2026-09-01',
 		due_on: '2026-10-01',
-		settled_on: null,
 		settlement: null,
 		delivered_on: null,
 		as_of: '2026-11-20',

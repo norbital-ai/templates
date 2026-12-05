@@ -24,24 +24,34 @@ export default automation({
 				return yield* ctx.refuse('errors.provider_already_inactive', {
 					values: { name: provider.name }
 				});
-			const after = DateTime.formatIso(
-				DateTime.add(
-					DateTime.makeZonedUnsafe(last_day, { timeZone: ctx.tz, adjustForTimeZone: true }),
-					{ days: 1 }
-				)
-			);
-			const { rows: later } = (yield* ctx.query({
-				appointments: {
-					where: {
-						provider: { eq: provider.id },
-						status: { eq: 'scheduled' },
-						slot: { overlaps: { start: after, end: null } }
-					},
-					fields: ['revision', 'number', 'slot', 'location', 'skill', 'booking'],
-					limit: 500,
-					booking: { fields: ['customer'] }
-				}
-			})).appointments;
+		}
+		const after = DateTime.formatIso(
+			DateTime.add(
+				DateTime.makeZonedUnsafe(last_day, { timeZone: ctx.tz, adjustForTimeZone: true }),
+				{ days: 1 }
+			)
+		);
+		const { rows: allLater } = (yield* ctx.query({
+			appointments: {
+				where: {
+					provider: { in: targets.map((p) => p.id) },
+					status: { eq: 'scheduled' },
+					slot: { overlaps: { start: after, end: null } }
+				},
+				fields: ['provider', 'revision', 'number', 'slot', 'location', 'skill', 'booking'],
+				limit: Math.max(500, targets.length * 500),
+				booking: { fields: ['customer'] }
+			}
+		})).appointments;
+		const laterByProvider = new Map<string, (typeof allLater)[number][]>();
+		for (const a of allLater) {
+			if (a.provider === null) continue;
+			const list = laterByProvider.get(a.provider) ?? [];
+			list.push(a);
+			laterByProvider.set(a.provider, list);
+		}
+		for (const provider of targets) {
+			const later = laterByProvider.get(provider.id) ?? [];
 			const starts = later.map((a) => a.slot.start).sort((a, b) => epochMs(a) - epochMs(b));
 			const first = starts.at(0);
 			const last = starts.at(-1);

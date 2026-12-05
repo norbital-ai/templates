@@ -94,7 +94,7 @@
 					: []),
 				...(a.completion_notes ? [{ kind: 'notes', text: a.completion_notes }] : [])
 			],
-			onpick: () => open_record('appointments', a.id)
+			interaction: { kind: 'pick', onpick: () => open_record('appointments', a.id) }
 		}))
 	);
 

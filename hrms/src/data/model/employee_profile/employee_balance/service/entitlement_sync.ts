@@ -14,7 +14,6 @@ import { employerOn } from '../../../entity/service/company.js';
 import { employmentOn, startsOf } from '../../service/person.js';
 import { lawsWith, type Law } from '../../../jurisdiction/service/law.js';
 import {
-	BATCH,
 	FIELDS,
 	MANUAL,
 	covers,
@@ -26,7 +25,7 @@ import {
 	type Ctx,
 	type Plan
 } from './ledger_store.js';
-import { entitlementPlans, opened } from './posting_plans.js';
+import { entitlementPlans } from './posting_plans.js';
 import { personOf } from './entry_postings.js';
 
 type CompanyData = Readonly<
@@ -222,6 +221,7 @@ const syncPeople = Effect.fnUntraced(function* (
 		// the stint covering today, as it stands today
 		const contract = employmentOn(now, day);
 		const law = lawIn(contract.entity_id, day);
+		if (law === undefined) continue;
 		const rows = rowsOf(law);
 		const starts = startsOf(
 			now.stint,
@@ -230,7 +230,7 @@ const syncPeople = Effect.fnUntraced(function* (
 			now.profile.cumulative_service === true
 		);
 		const subject = {
-			scope: String(law?.code),
+			scope: law.code,
 			started: starts.service_started_on,
 			events: eventsOf(contract)
 		};
@@ -275,22 +275,20 @@ export const retire = Effect.fn('ledger.retire')(function* (ctx: Ctx) {
 		const movements = expired(accountsOf(balance.account), today, YEARS_HELD);
 		return movements.length === 0 ? [] : [{ balance, movements }];
 	});
-	for (let at = 0; at < due.length; at += BATCH) {
-		const batch = due.slice(at, at + BATCH);
-		const acts: Record<string, Json> = {
-			'ledger_entry.create': batch.flatMap(({ balance, movements }) =>
-				// `REMOVE` only drops the emptied key from the balance: the ledger keeps the movement that emptied it
-				movements
-					.filter((row) => row.operation !== 'REMOVE')
-					.map((row) => jsonObject({ ...row, balance_id: balance.id }))
-			),
-			'employee_balance.update': batch.map(({ balance, movements }) => ({
-				target: { id: balance.id, revision: balance.revision },
-				set: jsonObject({ account: apply(accountsOf(balance.account), movements) })
-			}))
-		};
-		yield* ctx.act(acts);
-	}
+	if (due.length === 0) return;
+	const acts: Record<string, Json> = {
+		'ledger_entry.create': due.flatMap(({ balance, movements }) =>
+			// `REMOVE` only drops the emptied key from the balance: the ledger keeps the movement that emptied it
+			movements
+				.filter((row) => row.operation !== 'REMOVE')
+				.map((row) => jsonObject({ ...row, balance_id: balance.id }))
+		),
+		'employee_balance.update': due.map(({ balance, movements }) => ({
+			target: { id: balance.id, revision: balance.revision },
+			set: jsonObject({ account: apply(accountsOf(balance.account), movements) })
+		}))
+	};
+	yield* ctx.act(acts);
 });
 
 /** The leave postings and manual adjustments of these rows in a window that has closed. */

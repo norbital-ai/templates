@@ -23,10 +23,11 @@ export type SourceProjection = {
 	}[];
 	readonly filters?: readonly (
 		| { readonly field: Column; readonly op: 'in'; readonly value: readonly Scalar[] }
+		| { readonly field: Column; readonly op: 'eq' | 'ne'; readonly value: Scalar }
 		| {
 				readonly field: Column;
-				readonly op: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte';
-				readonly value: Scalar;
+				readonly op: 'gt' | 'gte' | 'lt' | 'lte';
+				readonly value: Exclude<Scalar, null>;
 		  }
 	)[];
 	readonly groupBy?: readonly Column[];
@@ -165,15 +166,15 @@ const projection = (source: SourceProjection, bind: (value: Scalar) => string) =
 				...(filter.value.includes(null) ? [`${field} IS NULL`] : [])
 			];
 			predicates.push(options.length === 0 ? '1=0' : `(${options.join(' OR ')})`);
-		} else {
-			const operator = { eq: '=', ne: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' }[filter.op];
-			if (filter.value === null && filter.op !== 'eq' && filter.op !== 'ne')
-				throw new Error('Invalid NULL comparison');
+		} else if (filter.op === 'eq' || filter.op === 'ne') {
 			predicates.push(
 				filter.value === null
 					? `${field} IS${filter.op === 'ne' ? ' NOT' : ''} NULL`
-					: `${field} ${operator} ${bind(filter.value)}`
+					: `${field} ${filter.op === 'eq' ? '=' : '<>'} ${bind(filter.value)}`
 			);
+		} else {
+			const operator = { gt: '>', gte: '>=', lt: '<', lte: '<=' }[filter.op];
+			predicates.push(`${field} ${operator} ${bind(filter.value)}`);
 		}
 	}
 	const field = (name: string) => {

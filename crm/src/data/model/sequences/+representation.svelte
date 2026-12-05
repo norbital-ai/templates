@@ -88,7 +88,7 @@
 				value={chosen}
 				on_change={(next) => (chosen = next)}
 				on_search={(query) => (search = query)}
-				loading={found.loading}
+				status={found.error ? 'failed' : found.loading ? 'loading' : 'idle'}
 				placeholder={t('sequences.choose_contact')}
 				clearable
 			/>
@@ -102,7 +102,9 @@
 								day: step.day_offset
 							})}
 						</span>
-						{#if step.subject}<p class="text-sm font-medium">{step.subject}</p>{/if}
+						{#if step.channel === 'email' && step.subject}<p class="text-sm font-medium">
+								{step.subject}
+							</p>{/if}
 						<ReadonlyMarkdown value={step.body} />
 					</Stack>
 				{/each}

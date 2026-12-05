@@ -311,11 +311,14 @@
 	const fields = (row: JsonObject | undefined): JsonObject =>
 		Object.fromEntries(Object.entries(row ?? {}).filter(([name]) => name !== 'code'));
 	const title = (name: string) => label(ctx, 'law', name);
-	/** What the open fields will write: a new change from a date, or a correction of the changes that set the values. */
-	let writing = $state<'change' | 'correction' | null>(null);
-	const always = $derived(writing === 'correction');
-	let chosen = $state<string | null>(null);
-	let saving = $state(false);
+	/** What the open fields will write: viewing, adding a change from a date, or correcting the changes that set the values. */
+	type SheetMode =
+		| { readonly _tag: 'view' }
+		| { readonly _tag: 'change'; readonly date: string | null; readonly saving: boolean }
+		| { readonly _tag: 'correction'; readonly saving: boolean };
+	let mode = $state<SheetMode>({ _tag: 'view' });
+	const always = $derived(mode._tag === 'correction');
+	const saving = $derived(mode._tag !== 'view' && mode.saving);
 	/** The dates of the changes that set this row's values: where a correction is written. */
 	const setOn = $derived.by(() => {
 		if (target === null || target.code === null) return [];
@@ -331,8 +334,7 @@
 	});
 	const stop = () => {
 		edits = {};
-		writing = null;
-		chosen = null;
+		mode = { _tag: 'view' };
 	};
 	const close = () => {
 		target = null;
@@ -342,14 +344,20 @@
 	watch(
 		() => adding,
 		(isNew) => {
-			if (isNew) writing = 'change';
+			if (isNew) mode = { _tag: 'change', date: null, saving: false };
 		}
 	);
 	function write(patch: JsonObject) {
+		if (mode._tag === 'view' || mode.saving) return;
 		if (Object.keys(patch).length === 0) return close();
-		const writes = lawWrites(chain, law, patch, always ? null : (chosen ?? law.on));
+		const writes = lawWrites(
+			chain,
+			law,
+			patch,
+			mode._tag === 'correction' ? null : (mode.date ?? law.on)
+		);
 		if (writes.create.length === 0 && writes.update.length === 0) return close();
-		saving = true;
+		mode = { ...mode, saving: true };
 		fork(
 			ctx
 				.act({
@@ -368,7 +376,11 @@
 							toast.error(error instanceof Error ? error.message : ctx.t('component.error'))
 						)
 					),
-					Effect.ensuring(Effect.sync(() => (saving = false)))
+					Effect.ensuring(
+						Effect.sync(() => {
+							if (mode._tag !== 'view') mode = { ...mode, saving: false };
+						})
+					)
 				)
 		);
 	}
@@ -395,7 +407,7 @@
 		id="law-row-{name}"
 		label={title(name)}
 		{...helped ? { help: ctx.t(`models.law.help.${helped}`) } : {}}
-		readonly={writing === null}
+		readonly={mode._tag === 'view'}
 	>
 		{#if kind === 'code'}
 			<CodeEditor
@@ -403,7 +415,7 @@
 				wrap
 				value={String(value[name] ?? '')}
 				aria-label={title(name)}
-				readonly={writing === null}
+				readonly={mode._tag === 'view'}
 				on_change={(next) => (edits[name] = next === '' ? null : next)}
 			/>
 		{:else if kind === 'subtotal'}
@@ -412,7 +424,7 @@
 				clearable
 				options={subtotals}
 				value={typeof value[name] === 'string' ? value[name] : null}
-				readonly={writing === null}
+				readonly={mode._tag === 'view'}
 				on_change={(next) => (edits[name] = next)}
 			/>
 		{:else if kind.kind === 'enum' && kind.many !== true}
@@ -423,7 +435,7 @@
 					label: label(ctx, 'law', `${name}.${option}`, enum_text(option))
 				}))}
 				value={typeof value[name] === 'string' ? value[name] : null}
-				readonly={writing === null}
+				readonly={mode._tag === 'view'}
 				on_change={(next) => (edits[name] = next)}
 			/>
 		{:else}
@@ -434,7 +446,7 @@
 				{kind}
 				value={value[name] ?? null}
 				row={value}
-				readonly={writing === null}
+				readonly={mode._tag === 'view'}
 				disabled={name === 'code' && !adding}
 				on_change={(next) => (edits[name] = next)}
 			/>
@@ -445,7 +457,7 @@
 <Sheet
 	open={target !== null}
 	on_open_change={(open) => {
-		if (!open) close();
+		if (!open && !saving) close();
 	}}
 	title={target === null
 		? ''
@@ -456,13 +468,18 @@
 		<div class="flex h-full min-h-0 flex-col gap-4">
 			<div class="min-h-0 flex-1 overflow-auto">
 				<Stack gap="md">
-					{#if writing === 'change'}
+					{#if mode._tag === 'change'}
 						<LawSave
 							{ctx}
 							id="law-row-effective-from"
-							bind:date={() => chosen ?? law.on, (next) => (chosen = next)}
+							bind:date={
+								() => (mode._tag === 'change' ? (mode.date ?? law.on) : law.on),
+								(next) => {
+									if (mode._tag === 'change') mode = { ...mode, date: next };
+								}
+							}
 						/>
-					{:else if writing === 'correction'}
+					{:else if mode._tag === 'correction'}
 						<p class="text-sm text-muted-foreground" role="note">
 							{ctx.t('law_row.correcting')}
 							{setOn.map((day) => format({ kind: 'date' }, day, { locale: ctx.locale })).join(', ')}
@@ -493,11 +510,13 @@
 				</Stack>
 			</div>
 			<Cluster as="footer" gap="sm" justify="end">
-				{#if writing === null}
-					<Button variant="outline" onclick={() => (writing = 'correction')}>
+				{#if mode._tag === 'view'}
+					<Button variant="outline" onclick={() => (mode = { _tag: 'correction', saving: false })}>
 						{ctx.t('law_row.correct')}
 					</Button>
-					<Button onclick={() => (writing = 'change')}>{ctx.t('law_row.add_change')}</Button>
+					<Button onclick={() => (mode = { _tag: 'change', date: null, saving: false })}>
+						{ctx.t('law_row.add_change')}
+					</Button>
 				{:else}
 					{#if !adding}
 						<Button variant="destructive" disabled={saving} onclick={remove}>

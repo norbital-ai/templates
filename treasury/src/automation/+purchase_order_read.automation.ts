@@ -60,6 +60,7 @@ export default automation({
 			},
 			business_partner: { fields: ['name', 'aliases'], limit: 1000 }
 		});
+		const readings = [];
 		for (const order of purchase_order.rows) {
 			const document = po_document.rows.find((d) => d.po === order.id);
 			if (document === undefined) continue;
@@ -75,37 +76,46 @@ export default automation({
 			const supplier = business_partner.rows.find((p) =>
 				[p.name, ...(p.aliases ?? [])].some((n) => key(n) !== '' && key(n) === key(read.supplier))
 			);
-			const { purchase_order: taken } =
-				order.po_number !== null || read.po_number == null
-					? { purchase_order: { rows: [] } }
-					: yield* ctx.query({
-							purchase_order: {
-								where: { po_number: { eq: read.po_number } },
-								fields: ['po_number'],
-								limit: 1
-							}
-						});
-			const first = order.lines.length === 0;
-			yield* ctx.act({
-				'purchase_order.update': [
-					{
-						target: order,
-						set: {
-							po_number:
-								taken.rows.length === 0 ? blank(order.po_number, read.po_number) : order.po_number,
-							po_date: blank(order.po_date, read.po_date),
-							supplier: order.supplier ?? supplier?.id ?? null,
-							salesperson: blank(order.salesperson, read.salesperson),
-							ship_to_country: blank(order.ship_to_country, read.ship_to_country),
-							notes: blank(order.notes, read.remarks),
-							...(first && read.currency != null ? { currency: read.currency } : {}),
-							...(first && (read.items ?? []).length > 0
-								? { lines: { create: read.items ?? [] } }
-								: {})
-						}
-					}
-				]
-			});
+			readings.push({ order, read, supplier });
 		}
+		if (readings.length === 0) return;
+		const candidatePoNumbers = [
+			...new Set(
+				readings.flatMap(({ order, read }) =>
+					order.po_number !== null || read.po_number == null ? [] : [read.po_number]
+				)
+			)
+		];
+		const takenNumbers = new Set(
+			candidatePoNumbers.length === 0
+				? []
+				: (yield* ctx.query({
+						purchase_order: {
+							where: { po_number: { in: candidatePoNumbers } },
+							fields: ['po_number'],
+							limit: candidatePoNumbers.length
+						}
+					})).purchase_order.rows.flatMap((row) => (row.po_number === null ? [] : [row.po_number]))
+		);
+		const updates = readings.map(({ order, read, supplier }) => {
+			const canClaim =
+				order.po_number === null && read.po_number != null && !takenNumbers.has(read.po_number);
+			if (canClaim && read.po_number != null) takenNumbers.add(read.po_number);
+			const first = order.lines.length === 0;
+			return {
+				target: order,
+				set: {
+					po_number: canClaim ? blank(order.po_number, read.po_number) : order.po_number,
+					po_date: blank(order.po_date, read.po_date),
+					supplier: order.supplier ?? supplier?.id ?? null,
+					salesperson: blank(order.salesperson, read.salesperson),
+					ship_to_country: blank(order.ship_to_country, read.ship_to_country),
+					notes: blank(order.notes, read.remarks),
+					...(first && read.currency != null ? { currency: read.currency } : {}),
+					...(first && (read.items ?? []).length > 0 ? { lines: { create: read.items ?? [] } } : {})
+				}
+			};
+		});
+		yield* ctx.act({ 'purchase_order.update': updates });
 	}
 });

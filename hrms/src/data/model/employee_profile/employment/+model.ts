@@ -6,7 +6,7 @@ import {
 	type Id,
 	type WriteCtx
 } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
+import { Data, Effect } from 'effect';
 import { amendmentsFor, refusing, type Touched } from '../../payroll_run/service/amendments.js';
 import { reachOf } from '../../../../lib/dated.js';
 import { reconcile } from '../service/dependants.js';
@@ -34,9 +34,8 @@ import {
 	stableJson,
 	type JsonObject
 } from '../../../../lib/foundation.js';
-import { rangeObject, validateRegistered } from '../../jurisdiction/service/registrations.js';
+import { rangeObject, tap, validateRegistered } from '../../jurisdiction/service/registrations.js';
 import { type Reader, idOf, idsOf, queryRows } from '../../../../lib/reads.js';
-import { tap } from '../../jurisdiction/service/taps.js';
 
 type Verb = 'create' | 'update' | 'delete';
 type Family = 'contract_terms' | 'statutory_parameters';
@@ -75,6 +74,41 @@ const OTHER_PAY_GROUP = 'errors.contract_terms_pay_group_other_company' as const
 const OVERLONG = 'errors.contract_terms_shift_overlong' as const;
 const OTHER_PATTERN = 'errors.contract_terms_shift_pattern_other_company' as const;
 
+type PlainRefusalKey =
+	| typeof DATES
+	| typeof REQUIRED
+	| typeof NO_PAY_GROUP
+	| typeof OTHER_PAY_GROUP
+	| typeof OTHER_PATTERN
+	| 'errors.contract_terms_rate_positive'
+	| 'errors.contract_terms_hours_per_day'
+	| 'errors.contract_terms_hours_per_week'
+	| 'errors.contract_terms_days_allowed'
+	| 'errors.contract_terms_days_per_week'
+	| 'errors.contract_terms_work_category'
+	| 'errors.contract_terms_work_region';
+
+type KeyRefusalSpec =
+	| { readonly key: PlainRefusalKey }
+	| {
+			readonly key: typeof OVERLONG;
+			readonly values: { readonly code: string; readonly lasts: string; readonly hours: number };
+	  };
+
+class PlainKeyRefusal extends Data.TaggedError('KeyRefusal')<{
+	readonly key: PlainRefusalKey;
+}> {}
+
+class OverlongKeyRefusal extends Data.TaggedError('KeyRefusal')<{
+	readonly key: typeof OVERLONG;
+	readonly values: { readonly code: string; readonly lasts: string; readonly hours: number };
+}> {}
+
+type KeyRefusal = PlainKeyRefusal | OverlongKeyRefusal;
+
+const keyRefusal = (spec: KeyRefusalSpec): KeyRefusal =>
+	spec.key === OVERLONG ? new OverlongKeyRefusal(spec) : new PlainKeyRefusal(spec);
+
 const dayFrom = addDays;
 /** A stint with its range as `{ from, to }`: an effect's row holds it as stored, half-open. */
 const ranged = (row: JsonObject): JsonObject => ({
@@ -83,7 +117,10 @@ const ranged = (row: JsonObject): JsonObject => ({
 });
 const daysOf = (stint: JsonObject) => {
 	const range = rangeObject(stint.effective_range);
-	return { from: String(range?.from), to: typeof range?.to === 'string' ? range.to : null };
+	return {
+		from: typeof range?.from === 'string' ? range.from : '',
+		to: typeof range?.to === 'string' ? range.to : null
+	};
 };
 const present = <T>(value: T | undefined): readonly T[] => (value === undefined ? [] : [value]);
 
@@ -465,7 +502,7 @@ const datedCheck = Effect.fnUntraced(function* (
 					!(day === first || day.endsWith('-01'))
 			)
 		)
-			return DATES;
+			return yield* Effect.fail(keyRefusal({ key: DATES }));
 		const prior = new Map(was[key].map((row) => [String(row.id), row]));
 		const post = new Map(now[key].map((row) => [String(row.id), row]));
 		const written = [...own].flatMap((id) => {
@@ -504,21 +541,22 @@ const datedCheck = Effect.fnUntraced(function* (
 				agreed.normal_hours_per_week == null ||
 				agreed.normal_days_per_week == null
 			)
-				return REQUIRED;
-			if (employment.pay_group_id == null) return NO_PAY_GROUP;
+				return yield* Effect.fail(keyRefusal({ key: REQUIRED }));
+			if (employment.pay_group_id == null)
+				return yield* Effect.fail(keyRefusal({ key: NO_PAY_GROUP }));
 			if (
 				!got.groups.some(
 					(group) =>
 						group.id === employment.pay_group_id && group.entity_id === employment.entity_id
 				)
 			)
-				return OTHER_PAY_GROUP;
+				return yield* Effect.fail(keyRefusal({ key: OTHER_PAY_GROUP }));
 			const pattern = isJsonObject(employment.terms) ? employment.terms.shift_pattern_id : null;
 			if (
 				pattern != null &&
 				got.patterns.some((row) => row.id === pattern && row.entity_id !== employment.entity_id)
 			)
-				return OTHER_PATTERN;
+				return yield* Effect.fail(keyRefusal({ key: OTHER_PATTERN }));
 			checked.push({ employment, on: day });
 			entries.push(entryOn(now, day));
 			stood.push(stoodOn(was, key, verb, day));
@@ -588,13 +626,14 @@ const datedCheck = Effect.fnUntraced(function* (
 		});
 		const views = checked.map(({ employment }) => employment);
 		const overlong = overlongShift(views, got.patterns, limits.shift_definition ?? []);
-		if (overlong !== null) return { key: OVERLONG, values: overlong };
+		if (overlong !== null)
+			return yield* Effect.fail(keyRefusal({ key: OVERLONG, values: overlong }));
 		const laws = lawsOf(limits);
 		const refusal = assertLaw(
 			views,
 			checked.map(({ employment, on }) => laws(got.lawCodeOf.get(String(employment.entity_id)), on))
 		);
-		if (refusal !== null) return refusal;
+		if (refusal !== null) return yield* Effect.fail(keyRefusal({ key: refusal }));
 	}
 	yield* assertFactsHold(read, checked);
 	const carried: CarriedWrites = yield* amendmentsFor(read, touched);
@@ -608,14 +647,12 @@ export const datedWrite = <M extends Family>(
 	family: M,
 	changes: readonly Change[]
 ) =>
-	Effect.gen(function* () {
-		const result = yield* datedCheck(ctx.query, verb, family, writtenOf(changes)).pipe(
-			refusing(ctx)
-		);
-		if (typeof result === 'string') return yield* ctx.refuse(result);
-		if (result.key !== undefined) return yield* ctx.refuse(result.key, { values: result.values });
-		return result;
-	});
+	datedCheck(ctx.query, verb, family, writtenOf(changes)).pipe(
+		refusing(ctx),
+		Effect.catchTag('KeyRefusal', (err) =>
+			err.key === OVERLONG ? ctx.refuse(err.key, { values: err.values }) : ctx.refuse(err.key)
+		)
+	);
 
 /**
  * After a write to dated rows: the law's registered effects read the stint on each written row's day (a deleted row's
@@ -784,7 +821,7 @@ const stintWrite = Effect.fnUntraced(function* (
 			!rooted(parts) ||
 			[parts.terms, parts.parameters].some((rows) => new Set(days(rows)).size < rows.length)
 		)
-			return DATES;
+			return yield* Effect.fail(keyRefusal({ key: DATES }));
 		moved.terms.push(...moves(held.terms, was, from));
 		moved.parameters.push(...moves(held.parameters, was, from));
 		if (agreedOn(parts, from)) entries.push(entryOn(parts, from));
@@ -1015,12 +1052,22 @@ export default model('employment', {
 				...existing.employee_profile.rows.map((row) => [row.id, row.number] as const),
 				...existing.employment.rows.map((row) => [row.employee_id, row.employee_number] as const)
 			]);
-			return {
-				sets: rows.map((row) =>
+			const sets = [];
+			for (const [index, row] of rows.entries()) {
+				const number =
 					row.employee_number != null && row.employee_number !== ''
-						? row
-						: { ...row, employee_number: numbers.get(row.employee_id) ?? '' }
-				),
+						? row.employee_number
+						: numbers.get(row.employee_id);
+				if (number === undefined || number === '')
+					return yield* ctx.refuse('errors.payroll_refused', {
+						row: index,
+						field: 'employee_number',
+						values: { message: 'An employment requires an employee number.' }
+					});
+				sets.push(row.employee_number === number ? row : { ...row, employee_number: number });
+			}
+			return {
+				sets,
 				// a stint over paid periods amends them: the next run works each out again
 				on_approved: yield* amendmentsFor(
 					ctx.query,
@@ -1057,9 +1104,14 @@ export default model('employment', {
 				return yield* ctx.refuse('errors.employment_service_after_start', {
 					field: 'service_started_on'
 				});
-			const result = yield* stintWrite(ctx.query, written).pipe(refusing(ctx));
-			if (typeof result === 'string')
-				return yield* ctx.refuse(result, { field: 'effective_range' });
+			const result = yield* stintWrite(ctx.query, written).pipe(
+				refusing(ctx),
+				Effect.catchTag('KeyRefusal', (err) =>
+					err.key === OVERLONG
+						? ctx.refuse(err.key, { field: 'effective_range', values: err.values })
+						: ctx.refuse(err.key, { field: 'effective_range' })
+				)
+			);
 			const { terms, parameters } = result.moved;
 			return {
 				sets: changes.map(({ set }) => set),

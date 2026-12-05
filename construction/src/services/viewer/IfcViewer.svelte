@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Effect } from 'effect';
 	import { Badge, Button, Icon, Spinner, Surface, cn } from '@norbital-ai/ui';
-	import { attach, fork, run } from '@norbital-ai/ui/effect';
+	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { Bound, Grid, Imposter, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import {
 		create_disclosure,
@@ -77,6 +77,16 @@
 	);
 	const markerGroupsKey = $derived(JSON.stringify(normalizedMarkerGroups));
 
+	type HiddenElement = { readonly expressId: number; readonly label: string };
+	type VisibilityState =
+		| { readonly mode: 'all' }
+		| { readonly mode: 'isolated'; readonly expressId: number }
+		| {
+				readonly mode: 'hidden';
+				readonly categories: readonly string[];
+				readonly elements: readonly HiddenElement[];
+		  };
+
 	let framedFocusKey = '';
 	let selectedItem = $state<IFCSelectedElement | null>(null);
 	let loadBanner = $state<LoadBanner>('none');
@@ -85,14 +95,9 @@
 	let navMode = $state<NavMode>(initialNavMode);
 	let shiftPanning = $state(false);
 	let propertiesOpen = $state(false);
-	let sectionPanelOpen = $state(false);
-	let visibilityPanelOpen = $state(false);
+	let activePanel = $state<'none' | 'section' | 'visibility'>('none');
 	let modelCategories = $state<readonly ViewerCategory[]>([]);
-	let hiddenCategories = $state<readonly string[]>([]);
-	let hiddenElements = $state<readonly { readonly expressId: number; readonly label: string }[]>(
-		[]
-	);
-	let isolatedExpressId = $state<number | null>(null);
+	let visibility = $state<VisibilityState>({ mode: 'all' });
 	let modelBounds = $state<ModelBounds | null>(null);
 	let cutX = $state(100);
 	let cutY = $state(100);
@@ -110,9 +115,14 @@
 		return picked === undefined ? [] : tasks.filter((task) => task.expressIds.includes(picked));
 	});
 	const sectionActive = $derived(cutX < 100 || cutY < 100 || cutZ < 100);
-	const hiddenCategorySet = $derived(new Set(hiddenCategories));
+	const hiddenCategorySet = $derived(
+		visibility.mode === 'hidden' ? new Set(visibility.categories) : new Set<string>()
+	);
+	const hiddenElements = $derived(visibility.mode === 'hidden' ? visibility.elements : []);
+	const isolatedExpressId = $derived(visibility.mode === 'isolated' ? visibility.expressId : null);
 	const hiddenIdCount = $derived.by(() => {
-		if (isolatedExpressId !== null)
+		if (visibility.mode === 'all') return 0;
+		if (visibility.mode === 'isolated')
 			return Math.max(1, modelCategories.reduce((sum, c) => sum + c.ids.length, 0) - 1);
 		const ids = new Set<number>();
 		for (const cat of modelCategories) {
@@ -120,12 +130,10 @@
 				for (const id of cat.ids) ids.add(id);
 			}
 		}
-		for (const el of hiddenElements) ids.add(el.expressId);
+		for (const el of visibility.elements) ids.add(el.expressId);
 		return ids.size;
 	});
-	const visibilityActive = $derived(
-		isolatedExpressId !== null || hiddenCategories.length > 0 || hiddenElements.length > 0
-	);
+	const visibilityActive = $derived(visibility.mode !== 'all');
 	const effectivePan = $derived(navMode === 'pan' || shiftPanning);
 	const loadingMessage = $derived(
 		loadBanner === 'downloading'
@@ -146,66 +154,82 @@
 					: 'cursor-grab active:cursor-grabbing touch-none'
 	);
 
+	function logViewerFailure(action: string) {
+		return (failure: unknown) => {
+			console.warn(`[IFCViewer] ${action} failed:`, messageOf(failure));
+		};
+	}
+
 	function resetAxes() {
 		cutX = 100;
 		cutY = 100;
 		cutZ = 100;
 	}
 	function resetVisibilityState() {
-		hiddenCategories = [];
-		hiddenElements = [];
-		isolatedExpressId = null;
+		visibility = { mode: 'all' };
 	}
 	function syncVisibility(runtime: IFCViewerRuntime | null = viewer) {
 		if (!runtime?.currentGroup) return;
-		if (isolatedExpressId !== null) {
-			const keep = isolatedExpressId;
+		if (visibility.mode === 'isolated') {
+			const keep = visibility.expressId;
 			fork(
 				listModelGeometryIdsEffect(runtime).pipe(
 					Effect.andThen((all) =>
 						applyVisibilityEffect(runtime, new Set(all.filter((id) => id !== keep)))
 					)
 				),
-				() => {}
+				logViewerFailure('isolate-visibility')
 			);
 			return;
 		}
 		const hidden = new Set<number>();
-		for (const cat of modelCategories) {
-			if (hiddenCategorySet.has(cat.name)) {
-				for (const id of cat.ids) hidden.add(id);
+		if (visibility.mode === 'hidden') {
+			for (const cat of modelCategories) {
+				if (hiddenCategorySet.has(cat.name)) {
+					for (const id of cat.ids) hidden.add(id);
+				}
 			}
+			for (const el of visibility.elements) hidden.add(el.expressId);
 		}
-		for (const el of hiddenElements) hidden.add(el.expressId);
-		fork(applyVisibilityEffect(runtime, hidden), () => {});
+		fork(applyVisibilityEffect(runtime, hidden), logViewerFailure('apply-visibility'));
 	}
 	function showAllAssets() {
 		resetVisibilityState();
 		syncVisibility();
 	}
 	function toggleCategoryVisibility(categoryName: string) {
-		isolatedExpressId = null;
-		hiddenCategories = hiddenCategorySet.has(categoryName)
-			? hiddenCategories.filter((c) => c !== categoryName)
-			: [...hiddenCategories, categoryName];
+		const prevCats = visibility.mode === 'hidden' ? visibility.categories : [];
+		const prevEls = visibility.mode === 'hidden' ? visibility.elements : [];
+		const nextCats = prevCats.includes(categoryName)
+			? prevCats.filter((c) => c !== categoryName)
+			: [...prevCats, categoryName];
+		visibility =
+			nextCats.length === 0 && prevEls.length === 0
+				? { mode: 'all' }
+				: { mode: 'hidden', categories: nextCats, elements: prevEls };
 	}
 	function hideSelectedElement() {
 		if (!selectedItem) return;
 		const { expressId, title } = selectedItem;
-		isolatedExpressId = null;
-		if (!hiddenElements.some((el) => el.expressId === expressId)) {
-			hiddenElements = [...hiddenElements, { expressId, label: title }];
-		}
+		const prevCats = visibility.mode === 'hidden' ? visibility.categories : [];
+		const prevEls = visibility.mode === 'hidden' ? visibility.elements : [];
+		const nextEls = prevEls.some((el) => el.expressId === expressId)
+			? prevEls
+			: [...prevEls, { expressId, label: title }];
+		visibility = { mode: 'hidden', categories: prevCats, elements: nextEls };
 		clearSelection();
 	}
 	function isolateSelectedElement() {
 		if (!selectedItem) return;
-		hiddenCategories = [];
-		hiddenElements = [];
-		isolatedExpressId = selectedItem.expressId;
+		visibility = { mode: 'isolated', expressId: selectedItem.expressId };
 	}
 	function unhideElement(expressId: number) {
-		hiddenElements = hiddenElements.filter((el) => el.expressId !== expressId);
+		if (visibility.mode !== 'hidden') return;
+		const nextEls = visibility.elements.filter((el) => el.expressId !== expressId);
+		visibility =
+			visibility.categories.length === 0 && nextEls.length === 0
+				? { mode: 'all' }
+				: { mode: 'hidden', categories: visibility.categories, elements: nextEls };
 	}
 	function resetSelectionState() {
 		propertiesOpen = false;
@@ -216,16 +240,18 @@
 	}
 	function clearSelection() {
 		resetSelectionState();
-		if (viewer) void run(clearSelectionEffect(viewer));
+		if (viewer) fork(clearSelectionEffect(viewer), logViewerFailure('clear-selection'));
 	}
 	function framePreset(preset: CameraPreset) {
-		if (viewer) fork(framePresetEffect(viewer, modelBounds, preset, true), () => {});
+		if (viewer)
+			fork(framePresetEffect(viewer, modelBounds, preset, true), logViewerFailure('frame-preset'));
 	}
 	function zoomBy(direction: 1 | -1) {
-		if (viewer) fork(zoomByEffect(viewer, modelBounds, direction), () => {});
+		if (viewer) fork(zoomByEffect(viewer, modelBounds, direction), logViewerFailure('zoom-camera'));
 	}
 	function focusSelected() {
-		if (viewer && selectedItem?.pin) fork(focusSelectedEffect(viewer, selectedItem.pin), () => {});
+		if (viewer && selectedItem?.pin)
+			fork(focusSelectedEffect(viewer, selectedItem.pin), logViewerFailure('focus-selected'));
 	}
 
 	function cancelMarkerFrame() {
@@ -291,7 +317,12 @@
 									viewer = null;
 									resetSelectionState();
 								}
-								yield* disposeRuntime(rt).pipe(Effect.ignore);
+								yield* disposeRuntime(rt).pipe(
+									Effect.tapError((error) =>
+										Effect.logWarning('[IFCViewer] Failed to dispose viewer runtime', error)
+									),
+									Effect.ignore
+								);
 							})
 						),
 						resolveFragmentBytes(
@@ -384,7 +415,7 @@
 		const nudge = nudgeCameraEffect(viewer, modelBounds, event.key);
 		if (nudge) {
 			event.preventDefault();
-			fork(nudge, () => {});
+			fork(nudge, logViewerFailure('nudge-camera'));
 		}
 	}
 
@@ -411,7 +442,7 @@
 		}
 	);
 	watch(
-		() => [hiddenCategories, hiddenElements, isolatedExpressId, modelCategories] as const,
+		() => [visibility, modelCategories] as const,
 		() => {
 			syncVisibility();
 		}
@@ -426,7 +457,7 @@
 				showWholeModelEffect(viewer, modelBounds).pipe(
 					Effect.andThen(Effect.sync(scheduleMarkerVisualization))
 				),
-				() => {}
+				logViewerFailure('show-whole-model')
 			);
 		}
 	);
@@ -487,17 +518,15 @@
 		on_open_change: (n) => (propertiesOpen = n)
 	});
 	const sectionDisclosure = create_disclosure({
-		open: () => sectionPanelOpen,
+		open: () => activePanel === 'section',
 		on_open_change: (n) => {
-			sectionPanelOpen = n;
-			if (n) visibilityPanelOpen = false;
+			activePanel = n ? 'section' : activePanel === 'section' ? 'none' : activePanel;
 		}
 	});
 	const visibilityDisclosure = create_disclosure({
-		open: () => visibilityPanelOpen,
+		open: () => activePanel === 'visibility',
 		on_open_change: (n) => {
-			visibilityPanelOpen = n;
-			if (n) sectionPanelOpen = false;
+			activePanel = n ? 'visibility' : activePanel === 'visibility' ? 'none' : activePanel;
 		}
 	});
 	const lockSwitch = create_switch({
@@ -513,9 +542,9 @@
 			state: () => ({
 				selected_express_id: selectedItem?.expressId ?? null,
 				nav_mode: navMode,
-				section_panel_open: sectionPanelOpen,
-				visibility_panel_open: visibilityPanelOpen,
-				hidden_categories: hiddenCategories,
+				section_panel_open: activePanel === 'section',
+				visibility_panel_open: activePanel === 'visibility',
+				hidden_categories: visibility.mode === 'hidden' ? visibility.categories : [],
 				hidden_element_count: hiddenIdCount,
 				isolated_express_id: isolatedExpressId,
 				cut_x: cutX,
@@ -648,7 +677,7 @@
 				<Button
 					{...visibilityDisclosure.trigger_attrs()}
 					size="icon"
-					variant={visibilityPanelOpen || visibilityActive ? 'secondary' : 'ghost'}
+					variant={activePanel === 'visibility' || visibilityActive ? 'secondary' : 'ghost'}
 					class="size-7"
 					hint={t('component.visibility_panel')}
 				>
@@ -657,7 +686,7 @@
 				<Button
 					{...sectionDisclosure.trigger_attrs()}
 					size="icon"
-					variant={sectionPanelOpen || sectionActive ? 'secondary' : 'ghost'}
+					variant={activePanel === 'section' || sectionActive ? 'secondary' : 'ghost'}
 					class="size-7"
 					hint={t('component.axis_section_scrubbers')}
 				>
@@ -692,7 +721,7 @@
 				</div>
 			{/if}
 
-			{#if visibilityPanelOpen && modelBounds}
+			{#if activePanel === 'visibility' && modelBounds}
 				<div {...visibilityDisclosure.content_attrs()} class="w-56">
 					<Surface tone="popover" padding="xs" radius="control">
 						<Stack gap="sm">
@@ -782,7 +811,7 @@
 				</div>
 			{/if}
 
-			{#if sectionPanelOpen && modelBounds}
+			{#if activePanel === 'section' && modelBounds}
 				<div {...sectionDisclosure.content_attrs()} class="w-44">
 					<Surface tone="popover" padding="xs" radius="control">
 						<Stack gap="sm">

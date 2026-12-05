@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { Effect } from 'effect';
 	let { ctx }: { ctx: PageContext } = $props();
 	import {
 		Badge,
@@ -175,67 +176,68 @@
 					{
 						field: 'unit_price',
 						label: ctx.t('models.products.fields.unit_price'),
-						numeric: true,
-						scale: 4
+						format: { kind: 'number', scale: 4 }
 					},
 					{
 						field: 'tax_rate',
 						label: ctx.t('models.products.fields.tax_rate'),
-						numeric: true,
-						scale: 2
+						format: { kind: 'number', scale: 2 }
 					},
 					{ field: 'active', label: ctx.t('models.products.fields.active') }
 				]
 	);
-	async function exportProducts() {
-		const answer = logistics
-			? await ctx.query({
-					products: {
-						output: 'logistics',
-						fields: [
-							'external_code',
-							'name',
-							'category',
-							'spec',
-							'producing_area',
-							'brand',
-							'brand_en',
-							'unit',
-							'active'
-						],
-						limit: 10000
-					}
-				})
-			: await ctx.query({
-					products: {
-						fields: [
-							'external_code',
-							'source_number',
-							'name',
-							'category',
-							'spec',
-							'producing_area',
-							'brand',
-							'brand_en',
-							'unit',
-							'currency',
-							'unit_price',
-							'tax_rate',
-							'active'
-						],
-						limit: 10000
-					}
-				});
-		const mapped = answer.products.rows.map((row) => ({
-			...row,
-			unit: displayUnit(row.unit, ctx.locale) || row.unit,
-			...('unit_price' in row && (typeof row.unit_price === 'string' || row.unit_price === null)
-				? { unit_price: priceToDisplay(row.unit_price, row.unit) }
-				: {})
-		}));
-		const bytes = xlsxWorkbook('products', productColumns, mapped);
-		downloadWorkbook('products.xlsx', bytes);
-	}
+	const exportProducts = (): Effect.Effect<void, Error> =>
+		Effect.gen(function* () {
+			const answer = logistics
+				? yield* ctx.query({
+						products: {
+							output: 'logistics',
+							fields: [
+								'external_code',
+								'name',
+								'category',
+								'spec',
+								'producing_area',
+								'brand',
+								'brand_en',
+								'unit',
+								'active'
+							],
+							limit: 10000
+						}
+					})
+				: yield* ctx.query({
+						products: {
+							fields: [
+								'external_code',
+								'source_number',
+								'name',
+								'category',
+								'spec',
+								'producing_area',
+								'brand',
+								'brand_en',
+								'unit',
+								'currency',
+								'unit_price',
+								'tax_rate',
+								'active'
+							],
+							limit: 10000
+						}
+					});
+			const mapped = answer.products.rows.map((row) => ({
+				...row,
+				unit: displayUnit(row.unit, ctx.locale) || row.unit,
+				...('unit_price' in row && (typeof row.unit_price === 'string' || row.unit_price === null)
+					? { unit_price: priceToDisplay(row.unit_price, row.unit) }
+					: {})
+			}));
+			const bytes = xlsxWorkbook('products', productColumns, mapped);
+			downloadWorkbook('products.xlsx', bytes);
+		}).pipe(
+			Effect.mapError((cause) => (cause instanceof Error ? cause : new Error(String(cause))))
+		);
 </script>
 
 {#snippet unitCell({ value }: { value: unknown })}{displayUnit(
@@ -259,7 +261,7 @@
 						{
 							icon: 'lucide:file-spreadsheet',
 							name: ctx.t('component.export_xlsx'),
-							run: () => void exportProducts()
+							run: () => exportProducts()
 						}
 					]
 				: []

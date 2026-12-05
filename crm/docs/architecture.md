@@ -751,8 +751,6 @@ One seeded team (`sys_team` row `sales`, name `Sales`, in `seed/public/sys_team.
       import_leads, research_lead, send_message, update_requirements, transcribe_meeting,
       meeting_notes, activities_file, meeting_speakers_save_voice, launch_cohort, sync_cohort
   - `template_documents_new_version`: NOT in `sales` -> Workspace Admin only.
-  - `activities_classify`, `activities_reconsider_job_rules`, `activities_retry_routing`:
-      `agent: 'never'` -> internal automation helpers only.
   - `import_leads`, `research_lead`, `launch_cohort`, `sync_cohort`:
       `agent: 'confirm'` -> Norbius must ask explicit confirmation before running.
   - `activities_file`, `meeting_notes` (non-system), `meeting_speakers_save_voice`:

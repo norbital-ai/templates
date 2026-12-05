@@ -53,8 +53,3 @@ export type KioskPhraseKey = keyof typeof KIOSK_PHRASES;
 /** The language a locale tag speaks in this list: any Chinese locale is `zh`, everything else `en`. */
 export const kioskVoiceLanguage = (locale: string): KioskVoiceLanguage =>
 	locale.toLowerCase().replace('_', '-').split('-')[0] === 'zh' ? 'zh' : 'en';
-
-/** Narration of actual native capture refusals, shared by the camera consumer and edge case tests. */
-export function kioskCaptureRefusalPhrase(reason: unknown): KioskPhraseKey {
-	return reason === 'cooldown' ? 'too_soon' : reason === 'refused' ? 'refused' : 'unchanged';
-}

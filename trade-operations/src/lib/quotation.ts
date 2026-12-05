@@ -8,9 +8,6 @@ import {
 	type PurchaseLotCosts
 } from './lot-cost.js';
 import { confirmedAt, feeds, type Ledger } from '../integration/kingdee/connection-status.js';
-/** One draft's quotation read: the order with its party and lines. */
-export const quotationRead = (order: Id<'orders'>) =>
-	({ orders: { where: { id: { eq: order } }, limit: 1, party: {}, lines: {} } }) as const;
 /** The saved order facts that scope its cost read. */
 export const quotationScopeRead = (order: Id<'orders'>) =>
 	({
@@ -28,13 +25,15 @@ export const quotationCostRead = (
 	const products = [...new Set(order.lines.map((line) => line.product))];
 	return {
 		orders: {
-			...quotationRead(order.id).orders,
 			// a concurrent edit refreshes the scope before these lots can price it
 			where: {
 				id: { eq: order.id },
 				revision: { eq: order.revision },
 				lines: { every: { product: { in: products } } }
-			}
+			},
+			limit: 1,
+			party: {},
+			lines: {}
 		},
 		stock_snapshots: {
 			where: { product: { in: products } },

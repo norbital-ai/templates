@@ -3,6 +3,7 @@
 	 * Project Hub shell: Record form + tabs composed from focused co-located tab components
 	 * (`ProjectProgrammeTab`, `ProjectBimTab`, `ProjectFinanceTab`).
 	 */
+	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Field,
@@ -12,6 +13,7 @@
 		Section,
 		Sheet,
 		Table,
+		type InsertOf,
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
@@ -29,7 +31,7 @@
 	type CreateSheet =
 		| null
 		| { kind: 'file' }
-		| { kind: 'task'; values: Record<string, unknown> }
+		| { kind: 'task'; values: Partial<InsertOf<'tasks'>> }
 		| {
 				kind: 'contract';
 				direction: 'upstream' | 'downstream';
@@ -38,8 +40,12 @@
 		| { kind: 'adhoc_cost' }
 		| { kind: 'sustainability_log' };
 
+	type BimViewerFocus =
+		| (IFCViewerFocus & { readonly kind: 'highlight' })
+		| (IFCViewerFocus & { readonly kind: 'task'; readonly task: Id<'tasks'> });
+
 	let createSheet = $state<CreateSheet>(null);
-	let focus = $state<(IFCViewerFocus & { readonly task?: string }) | null>(null);
+	let focus = $state<BimViewerFocus | null>(null);
 
 	const siteSummary = $derived(
 		[
@@ -113,7 +119,8 @@
 			{ctx}
 			{record}
 			today={day.today}
-			onInspectBim={(expressIds, label) => (focus = { label, expressIds: [...expressIds] })}
+			onInspectBim={(expressIds, label) =>
+				(focus = { kind: 'highlight', label, expressIds: [...expressIds] })}
 			onCreateTask={(values) => (createSheet = { kind: 'task', values })}
 		/>
 	{/if}

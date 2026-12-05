@@ -93,7 +93,7 @@ ${selectCreditObjectSql}; /* kingdee-credit-limit-write */`;
  * Idempotently raises `dbo.ICCreditObject.FAmount` / `FCreditDays` to at least `@target_amt` / `@target_days`
  * for an approved one-time delivery release. Retrying never double-adds.
  */
-export const applyTempCreditBumpSql = `SET XACT_ABORT ON;
+const applyTempCreditBumpSql = `SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
 ${requireWriteAccount}
 ${creditObjectGuardSql(true)}
@@ -132,7 +132,7 @@ ${selectCreditObjectSql}; /* kingdee-temp-credit-bump-apply */`;
  * Idempotently deducts a temporary one-time credit bump from `dbo.ICCreditObject.FAmount` / `FCreditDays`,
  * floored at `@floor_amt` / `@floor_days` so retries never double-deduct and concurrent raises are preserved.
  */
-export const restoreTempCreditBumpSql = `SET XACT_ABORT ON;
+const restoreTempCreditBumpSql = `SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
 ${requireWriteAccount}
 ${creditObjectGuardSql(false)}
@@ -194,13 +194,13 @@ const CreditWriteConfig = Schema.Struct({
 	directWriteCreditLimit: Schema.optionalKey(Schema.NullOr(Schema.Boolean))
 });
 
-export type WriteCreditLimitInput = {
+type WriteCreditLimitInput = {
 	readonly partyCode: string;
 	readonly limit?: string | null;
 	readonly creditDays?: number | null;
 };
 
-export type ApplyTempCreditBumpInput = {
+type ApplyTempCreditBumpInput = {
 	readonly partyCode: string;
 	readonly baseLimit: string | null;
 	readonly bumpAmount: string | null;
@@ -248,13 +248,16 @@ const resolveCreditWriteAccount = Effect.fnUntraced(function* (
 	return target.account;
 });
 
+const decodeCreditDays = (raw: string) =>
+	Schema.decodeUnknownSync(Schema.Int)(Schema.decodeUnknownSync(Schema.NumberFromString)(raw));
+
 const parseCreditWriteRow = Effect.fnUntraced(function* (rows: readonly SqlRow[]) {
 	const row = rows[0];
 	if (!row) return yield* invalid('Kingdee did not return the updated ICCreditObject row.');
 	const header = yield* Effect.try({
 		try: () => {
 			const r = columns(row);
-			return { status: r.text('status', 'ok'), detail: r.text('detail', 'Msg 229') };
+			return { status: r.one('status', ['ok', 'denied']), detail: r.text('detail', 'Msg 229') };
 		},
 		catch: (cause) => invalid(cause instanceof Error ? cause.message : String(cause))
 	});
@@ -268,7 +271,7 @@ const parseCreditWriteRow = Effect.fnUntraced(function* (rows: readonly SqlRow[]
 			return {
 				customerId: r.text('customer_id'),
 				creditLimit: r.text('credit_limit'),
-				creditDays: Number(r.text('credit_days', '0'))
+				creditDays: decodeCreditDays(r.text('credit_days'))
 			};
 		},
 		catch: (cause) => invalid(cause instanceof Error ? cause.message : String(cause))
@@ -330,7 +333,7 @@ export const testCreditLimitWrite = Effect.fnUntraced(function* (
 	const parsed = yield* Effect.try({
 		try: () => {
 			const r = columns(row);
-			return { status: r.text('status', 'ok'), detail: r.text('detail', 'Msg 229') };
+			return { status: r.one('status', ['ok', 'denied']), detail: r.text('detail', 'Msg 229') };
 		},
 		catch: (cause) =>
 			new SourceUnavailable({ reason: cause instanceof Error ? cause.message : String(cause) })

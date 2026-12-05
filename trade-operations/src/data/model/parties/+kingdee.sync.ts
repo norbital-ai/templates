@@ -6,17 +6,17 @@ import {
 	fromSource,
 	sanitizePhone
 } from '../../../integration/kingdee/polling.js';
-import { projections } from '../../../integration/kingdee/projections.js';
+import { bindings } from '../../../integration/kingdee/source-bindings.js';
 import { preserveSource } from '../../../integration/kingdee/reconciliation.js';
 
 export default sync('parties', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '1min',
+	every: '10min',
 	read: function* ({ cursor, instance }, ctx) {
 		return fromSource(
 			yield* readSource(
-				projections.parties,
+				bindings.parties,
 				cursor,
 				ctx,
 				(row) => {
@@ -34,30 +34,36 @@ export default sync('parties', 'kingdee', {
 						source_updated_at: r.instant('source_updated_at')
 					};
 				},
-				preserveSource({ model: 'parties', instance, projection: projections.parties, ctx })
+				preserveSource({ model: 'parties', instance, projection: bindings.parties, ctx })
 			),
 			instance
 		);
 	},
-	write: function* ({ op, row, changed, instance }, ctx) {
-		const limitChanged = changed.includes('credit_limit_target');
-		const daysChanged = changed.includes('credit_days_target');
-		if (
-			op !== 'update' ||
-			row.source !== instance ||
-			row.kind === 'supplier' ||
-			row.currency !== 'CNY' ||
-			(!limitChanged && !daysChanged)
-		)
-			return null;
-		const written = yield* writeCustomerCreditLimit(
-			{
-				partyCode: row.external_code,
-				...(limitChanged ? { limit: row.credit_limit_target } : {}),
-				...(daysChanged ? { creditDays: row.credit_days_target } : {})
-			},
-			ctx
-		);
-		return written && { $id: row.external_code };
+	write: function* (changes, ctx) {
+		const acks = [];
+		for (const { op, row, changed, instance } of changes) {
+			const limitChanged = changed.includes('credit_limit_target');
+			const daysChanged = changed.includes('credit_days_target');
+			if (
+				op !== 'update' ||
+				row.source !== instance ||
+				row.kind === 'supplier' ||
+				row.currency !== 'CNY' ||
+				(!limitChanged && !daysChanged)
+			) {
+				acks.push(null);
+				continue;
+			}
+			const written = yield* writeCustomerCreditLimit(
+				{
+					partyCode: row.external_code,
+					...(limitChanged ? { limit: row.credit_limit_target } : {}),
+					...(daysChanged ? { creditDays: row.credit_days_target } : {})
+				},
+				ctx
+			);
+			acks.push(written ? { id: row.id, $id: row.external_code } : null);
+		}
+		return acks;
 	}
 });

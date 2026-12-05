@@ -15,34 +15,36 @@ import { fixedDecimal } from '../../../lib/purchase-listing.js';
 export default sync('credit_releases', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '1min',
+	every: '10min',
 	read: function* ({ cursor, instance, local_unchanged }, ctx) {
 		return fromSource(
 			yield* readCreditReleaseSource(instance, cursor, ctx, local_unchanged),
 			instance
 		);
 	},
-	write: function* ({ op, row, changed, instance }, ctx) {
-		if (
-			op !== 'update' ||
-			row.source !== instance ||
-			row.approval_status !== 'approved' ||
-			row.source_status !== 'blocked' ||
-			!changed.some(
-				(field) =>
-					field === 'approval_status' ||
-					field === 'route' ||
-					field === 'proposed_limit' ||
-					field === 'temp_bump_amount' ||
-					field === 'temp_bump_days'
-			)
-		)
-			return null;
-		// Re-read the live row so a delayed outbox delivery after a network outage never bumps a DO
-		// that was already released, cleared, superseded, or withdrawn while offline.
-		const live = (yield* ctx.query({
+	write: function* (changes, ctx) {
+		const eligible = changes.filter(
+			({ op, row, changed, instance }) =>
+				op === 'update' &&
+				row.source === instance &&
+				row.approval_status === 'approved' &&
+				row.source_status === 'blocked' &&
+				changed.some(
+					(field) =>
+						field === 'approval_status' ||
+						field === 'route' ||
+						field === 'proposed_limit' ||
+						field === 'temp_bump_amount' ||
+						field === 'temp_bump_days'
+				)
+		);
+		if (eligible.length === 0) return changes.map(() => null);
+
+		// Batch-load live rows, parties, and concurrently active approved one-time bumps before looping.
+		const rowIds = [...new Set(eligible.map((c) => c.row.id))];
+		const { credit_releases: liveRows } = yield* ctx.query({
 			credit_releases: {
-				where: { id: { eq: row.id } },
+				where: { id: { in: rowIds } },
 				fields: [
 					'external_code',
 					'party',
@@ -56,94 +58,131 @@ export default sync('credit_releases', 'kingdee', {
 					'temp_bump_days',
 					'temp_bump_status'
 				],
-				limit: 1
+				limit: rowIds.length
 			}
-		})).credit_releases.rows[0];
-		if (!live || live.source_status !== 'blocked' || live.approval_status !== 'approved')
-			return null;
-		const party = (yield* ctx.query({
-			parties: {
-				where: { id: { eq: live.party } },
-				fields: ['external_code', 'kind', 'currency'],
-				limit: 1
+		});
+		const liveById = new Map(liveRows.rows.map((r) => [r.id, r]));
+		const partyIds = [...new Set(liveRows.rows.map((r) => r.party))];
+		const { parties: partyRows, credit_releases: waveRows } =
+			partyIds.length > 0
+				? yield* ctx.query({
+						parties: {
+							where: { id: { in: partyIds } },
+							fields: ['external_code', 'kind', 'currency'],
+							limit: partyIds.length
+						},
+						credit_releases: {
+							where: {
+								party: { in: partyIds },
+								approval_status: { eq: 'approved' },
+								route: { eq: 'one_time' },
+								temp_bump_status: { ne: 'restored' }
+							},
+							fields: [
+								'source',
+								'party',
+								'source_status',
+								'credit_limit',
+								'credit_days',
+								'temp_bump_amount',
+								'temp_bump_days',
+								'temp_bump_status'
+							],
+							limit: 500
+						}
+					})
+				: { parties: { rows: [] }, credit_releases: { rows: [] } };
+		const partyById = new Map(partyRows.rows.map((p) => [p.id, p]));
+
+		const acks = [];
+		for (const { op, row, changed, instance } of changes) {
+			if (
+				op !== 'update' ||
+				row.source !== instance ||
+				row.approval_status !== 'approved' ||
+				row.source_status !== 'blocked' ||
+				!changed.some(
+					(field) =>
+						field === 'approval_status' ||
+						field === 'route' ||
+						field === 'proposed_limit' ||
+						field === 'temp_bump_amount' ||
+						field === 'temp_bump_days'
+				)
+			) {
+				acks.push(null);
+				continue;
 			}
-		})).parties.rows[0];
-		if (!party || party.kind === 'supplier' || party.currency !== 'CNY') return null;
-		if (live.route === 'permanent' && live.proposed_limit != null) {
-			const written = yield* writeCustomerCreditLimit(
-				{ partyCode: party.external_code, limit: live.proposed_limit },
-				ctx
-			);
-			return written && { $id: live.external_code };
-		}
-		if (
-			live.route === 'one_time' &&
-			kingdeeCreditPolicyOf(ctx.configuration.creditPolicy) !== kingdeeOrgCreditPolicy &&
-			live.temp_bump_status !== 'restored' &&
-			(live.temp_bump_amount != null || live.temp_bump_days != null)
-		) {
-			// Accumulate across any concurrently active approved one-time bumps on the same customer
-			// so overlapping DOs have enough combined headroom without shifting the unbumped baseline.
-			const { credit_releases: sameParty } = yield* ctx.query({
-				credit_releases: {
-					where: {
-						source: { eq: instance },
-						party: { eq: live.party },
-						approval_status: { eq: 'approved' },
-						route: { eq: 'one_time' },
-						temp_bump_status: { ne: 'restored' }
-					},
-					fields: [
-						'source_status',
-						'credit_limit',
-						'credit_days',
-						'temp_bump_amount',
-						'temp_bump_days',
-						'temp_bump_status'
-					],
-					limit: 200
-				}
-			});
-			const activeWave = sameParty.rows.filter(
-				(r) => r.id === live.id || r.source_status === 'blocked' || r.temp_bump_status === 'active'
-			);
-			let baseLimit: BigDecimal.BigDecimal | null = null;
-			let totalBump = BigDecimal.fromBigInt(0n);
-			let hasBumpAmount = false;
-			let baseDays: number | null = null;
-			let maxBumpDays: number | null = null;
-			for (const entry of activeWave) {
-				if (entry.credit_limit != null) {
-					const val = BigDecimal.fromStringUnsafe(entry.credit_limit);
-					if (baseLimit === null || BigDecimal.isLessThan(val, baseLimit)) baseLimit = val;
-				}
-				if (entry.temp_bump_amount != null) {
-					const amt = BigDecimal.fromStringUnsafe(entry.temp_bump_amount);
-					if (BigDecimal.isPositive(amt)) {
-						totalBump = BigDecimal.sum(totalBump, amt);
-						hasBumpAmount = true;
+			const live = liveById.get(row.id);
+			if (!live || live.source_status !== 'blocked' || live.approval_status !== 'approved') {
+				acks.push(null);
+				continue;
+			}
+			const party = partyById.get(live.party);
+			if (!party || party.kind === 'supplier' || party.currency !== 'CNY') {
+				acks.push(null);
+				continue;
+			}
+			if (live.route === 'permanent' && live.proposed_limit != null) {
+				const written = yield* writeCustomerCreditLimit(
+					{ partyCode: party.external_code, limit: live.proposed_limit },
+					ctx
+				);
+				acks.push(written ? { id: row.id, $id: live.external_code } : null);
+				continue;
+			}
+			if (
+				live.route === 'one_time' &&
+				kingdeeCreditPolicyOf(ctx.configuration.creditPolicy) !== kingdeeOrgCreditPolicy &&
+				live.temp_bump_status !== 'restored' &&
+				(live.temp_bump_amount != null || live.temp_bump_days != null)
+			) {
+				const activeWave = waveRows.rows.filter(
+					(r) =>
+						r.source === instance &&
+						r.party === live.party &&
+						(r.id === live.id || r.source_status === 'blocked' || r.temp_bump_status === 'active')
+				);
+				let baseLimit: BigDecimal.BigDecimal | null = null;
+				let totalBump = BigDecimal.fromBigInt(0n);
+				let hasBumpAmount = false;
+				let baseDays: number | null = null;
+				let maxBumpDays: number | null = null;
+				for (const entry of activeWave) {
+					if (entry.credit_limit != null) {
+						const val = BigDecimal.fromStringUnsafe(entry.credit_limit);
+						if (baseLimit === null || BigDecimal.isLessThan(val, baseLimit)) baseLimit = val;
+					}
+					if (entry.temp_bump_amount != null) {
+						const amt = BigDecimal.fromStringUnsafe(entry.temp_bump_amount);
+						if (BigDecimal.isPositive(amt)) {
+							totalBump = BigDecimal.sum(totalBump, amt);
+							hasBumpAmount = true;
+						}
+					}
+					if (entry.credit_days != null) {
+						if (baseDays === null || entry.credit_days < baseDays) baseDays = entry.credit_days;
+					}
+					if (entry.temp_bump_days != null && entry.temp_bump_days > 0) {
+						if (maxBumpDays === null || entry.temp_bump_days > maxBumpDays)
+							maxBumpDays = entry.temp_bump_days;
 					}
 				}
-				if (entry.credit_days != null) {
-					if (baseDays === null || entry.credit_days < baseDays) baseDays = entry.credit_days;
-				}
-				if (entry.temp_bump_days != null && entry.temp_bump_days > 0) {
-					if (maxBumpDays === null || entry.temp_bump_days > maxBumpDays)
-						maxBumpDays = entry.temp_bump_days;
-				}
+				const written = yield* applyTempCreditBump(
+					{
+						partyCode: party.external_code,
+						baseLimit: baseLimit !== null ? fixedDecimal(baseLimit, 2) : live.credit_limit,
+						bumpAmount: hasBumpAmount ? fixedDecimal(totalBump, 2) : live.temp_bump_amount,
+						baseDays: baseDays ?? live.credit_days,
+						bumpDays: maxBumpDays ?? live.temp_bump_days
+					},
+					ctx
+				);
+				acks.push(written ? { id: row.id, $id: live.external_code } : null);
+				continue;
 			}
-			const written = yield* applyTempCreditBump(
-				{
-					partyCode: party.external_code,
-					baseLimit: baseLimit !== null ? fixedDecimal(baseLimit, 2) : live.credit_limit,
-					bumpAmount: hasBumpAmount ? fixedDecimal(totalBump, 2) : live.temp_bump_amount,
-					baseDays: baseDays ?? live.credit_days,
-					bumpDays: maxBumpDays ?? live.temp_bump_days
-				},
-				ctx
-			);
-			return written && { $id: live.external_code };
+			acks.push(null);
 		}
-		return null;
+		return acks;
 	}
 });

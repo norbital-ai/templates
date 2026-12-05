@@ -241,6 +241,47 @@ export default model('credit_releases', {
 					});
 					continue;
 				}
+				const decisionChanged =
+					set.route !== undefined ||
+					set.proposed_limit !== undefined ||
+					set.temp_bump_amount !== undefined ||
+					set.temp_bump_days !== undefined;
+				if (decisionChanged) {
+					if (before.approval_status === 'approved')
+						return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
+					if (after.route === null) {
+						if (
+							after.proposed_limit != null ||
+							after.temp_bump_amount != null ||
+							after.temp_bump_days != null
+						)
+							return yield* ctx.refuse('errors.credit_route_required', { row: i, field: 'route' });
+					} else if (after.route === 'one_time') {
+						if (after.proposed_limit != null)
+							return yield* ctx.refuse('errors.credit_proposed_limit', {
+								row: i,
+								field: 'proposed_limit'
+							});
+					} else if (after.route === 'permanent') {
+						if (after.temp_bump_amount != null || after.temp_bump_days != null)
+							return yield* ctx.refuse('errors.credit_route_required', { row: i, field: 'route' });
+						if (after.proposed_limit != null) {
+							const proposed = BigDecimal.fromStringUnsafe(after.proposed_limit);
+							const current =
+								before.credit_limit == null
+									? null
+									: BigDecimal.fromStringUnsafe(before.credit_limit);
+							if (
+								BigDecimal.isNegative(proposed) ||
+								(current !== null && !BigDecimal.isGreaterThan(proposed, current))
+							)
+								return yield* ctx.refuse('errors.credit_proposed_limit', {
+									row: i,
+									field: 'proposed_limit'
+								});
+						}
+					}
+				}
 				sets.push(set);
 			}
 			return sets;

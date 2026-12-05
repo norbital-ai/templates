@@ -133,7 +133,7 @@ function decisionOf(
 			};
 }
 
-export const labelOfArchetype = (arch: BimArchetype): string =>
+const labelOfArchetype = (arch: BimArchetype): string =>
 	cap(
 		[
 			...new Set([
@@ -432,6 +432,9 @@ export const persistAssetMappings = Effect.fnUntraced(function* (input: {
 							for: 'asset_mappings.picture'
 						})
 					),
+					Effect.tapCause((cause) =>
+						Effect.logWarning(`Failed to copy archetype thumbnail for ${a.signature}`, cause)
+					),
 					Effect.orElseSucceed(() => null)
 				);
 				return [a.signature, copied] as const;
@@ -573,16 +576,32 @@ export const proposeUnseenItems = Effect.fnUntraced(function* (
 			}),
 			output: PROPOSAL_OUTPUT
 		})
-		.pipe(Effect.option);
-	if (answer._tag === 'None') return 0;
+		.pipe(
+			Effect.catchTags({
+				Unavailable: (error) =>
+					Effect.logWarning('System 2 unavailable for Item Matrix proposals', {
+						reason: error.reason
+					}).pipe(Effect.as(null)),
+				FacilityFailure: (error) =>
+					Effect.logWarning('System 2 failed while proposing Item Matrix entries', {
+						message: error.message
+					}).pipe(Effect.as(null))
+			})
+		);
+	if (answer === null) return 0;
 
 	const taken = new Set(matrix.map((r) => r.code));
-	let proposed = 0;
-	for (const p of answer.value.proposals) {
+	const claimedMappings = new Set<string>();
+	const itemCreates = [];
+	const mappingUpdates = [];
+	const allSignatures: string[] = [];
+	for (const p of answer.proposals) {
 		const covered = p.assets.flatMap((i) => {
 			const a = assets[i];
 			const m = a?.signature ? mappings.get(a.signature) : undefined;
-			return a && m ? [{ a, m }] : [];
+			if (!a || !m || claimedMappings.has(m.id)) return [];
+			claimedMappings.add(m.id);
+			return [{ a, m }];
 		});
 		if (covered.length === 0) continue;
 		const stem =
@@ -598,55 +617,56 @@ export const proposeUnseenItems = Effect.fnUntraced(function* (
 		const continuities = [
 			...new Set(covered.flatMap(({ a }) => (a.continuity ? [a.continuity] : [])))
 		];
-		const outcome = yield* ctx
-			.act(
-				{
-					'item_matrix.create': [
-						{
-							id: item,
-							code,
-							name: cap(p.name, 160),
-							category: 'bim_asset' as const,
-							discipline: p.discipline,
-							trade_specialty: p.trade_specialty,
-							ifc_classes: [...new Set(covered.map(({ a }) => a.ifc_class))],
-							match_keywords: [],
-							...(services.length > 0 ? { system_services: services } : {}),
-							insulated: covered.every(({ a }) => a.insulated === true)
-								? ('insulated' as const)
-								: ('any' as const),
-							topology_mode:
-								continuities.length === 1 && continuities[0] ? continuities[0] : ('auto' as const),
-							unit: UNIT_OF[p.quantity_basis],
-							quantity_basis: p.quantity_basis,
-							currency,
-							unit_rate: moneyStr(toDecimal(Math.max(0, p.unit_rate))),
-							waste_factor_pct: '0',
-							carbon_factor: String(Math.max(0, Math.round(p.carbon_factor * 1000) / 1000)),
-							rate_basis: 'assumption' as const,
-							active: true,
-							notes: cap(
-								`Proposed by System 2 for ${covered.map(({ a }) => labelOfArchetype(a)).join('; ')}. ${p.rationale}`,
-								2000
-							)
-						}
-					],
-					'asset_mappings.update': covered.map(({ m }) => ({
-						target: { id: m.id, revision: m.revision },
-						set: {
-							item_id: item,
-							source: 'proposal' as const,
-							review_status: 'flagged' as const,
-							note: 'Item Matrix proposal awaiting commercial approval.'
-						}
-					}))
-				},
-				{
-					key: `bim-proposal:${runScope ? `${runScope}:` : ''}${covered.map(({ a }) => a.signature).join(',')}`
-				}
+		itemCreates.push({
+			id: item,
+			code,
+			name: cap(p.name, 160),
+			category: 'bim_asset' as const,
+			discipline: p.discipline,
+			trade_specialty: p.trade_specialty,
+			ifc_classes: [...new Set(covered.map(({ a }) => a.ifc_class))],
+			match_keywords: [],
+			...(services.length > 0 ? { system_services: services } : {}),
+			insulated: covered.every(({ a }) => a.insulated === true)
+				? ('insulated' as const)
+				: ('any' as const),
+			topology_mode:
+				continuities.length === 1 && continuities[0] ? continuities[0] : ('auto' as const),
+			unit: UNIT_OF[p.quantity_basis],
+			quantity_basis: p.quantity_basis,
+			currency,
+			unit_rate: moneyStr(toDecimal(Math.max(0, p.unit_rate))),
+			waste_factor_pct: '0',
+			carbon_factor: String(Math.max(0, Math.round(p.carbon_factor * 1000) / 1000)),
+			rate_basis: 'assumption' as const,
+			active: true,
+			notes: cap(
+				`Proposed by System 2 for ${covered.map(({ a }) => labelOfArchetype(a)).join('; ')}. ${p.rationale}`,
+				2000
 			)
-			.pipe(Effect.option);
-		if (outcome._tag === 'Some') proposed += 1;
+		});
+		for (const { a, m } of covered) {
+			if (a.signature) allSignatures.push(a.signature);
+			mappingUpdates.push({
+				target: { id: m.id, revision: m.revision },
+				set: {
+					item_id: item,
+					source: 'proposal' as const,
+					review_status: 'flagged' as const,
+					note: 'Item Matrix proposal awaiting commercial approval.'
+				}
+			});
+		}
 	}
-	return proposed;
+	if (itemCreates.length === 0) return 0;
+	yield* ctx.act(
+		{
+			'item_matrix.create': itemCreates,
+			'asset_mappings.update': mappingUpdates
+		},
+		{
+			key: `bim-proposal:${runScope ? `${runScope}:` : ''}${allSignatures.join(',')}`
+		}
+	);
+	return itemCreates.length;
 });

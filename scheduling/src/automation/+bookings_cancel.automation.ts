@@ -21,13 +21,25 @@ export default automation({
 		let lateCount = 0;
 		for (const booking of targets) {
 			if (booking.status === 'cancelled') return yield* ctx.refuse('errors.booking_cancelled');
-			const { rows } = (yield* ctx.query({
-				appointments: {
-					where: { booking: { eq: booking.id }, status: { eq: 'scheduled' } },
-					fields: ['slot', 'revision'],
-					limit: 500
-				}
-			})).appointments;
+		}
+		const { rows: allAppointments } = (yield* ctx.query({
+			appointments: {
+				where: {
+					booking: { in: targets.map((booking) => booking.id) },
+					status: { eq: 'scheduled' }
+				},
+				fields: ['booking', 'slot', 'revision'],
+				limit: Math.max(500, targets.length * 500)
+			}
+		})).appointments;
+		const appointmentsByBooking = new Map<string, (typeof allAppointments)[number][]>();
+		for (const a of allAppointments) {
+			const list = appointmentsByBooking.get(a.booking) ?? [];
+			list.push(a);
+			appointmentsByBooking.set(a.booking, list);
+		}
+		for (const booking of targets) {
+			const rows = appointmentsByBooking.get(booking.id) ?? [];
 			updates.push(
 				...rows.map((a) => ({
 					target: targetOf(a),

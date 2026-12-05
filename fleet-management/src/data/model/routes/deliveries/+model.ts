@@ -52,11 +52,12 @@ const updateColumns = [
 	'notes'
 ] as const;
 
+type DeliveryStatus = 'pending' | 'en_route' | 'arrived' | 'delivered' | 'partial' | 'failed';
 type PodStatus =
 	'pending' | 'verified' | 'off_site' | 'unsigned' | 'quantity_mismatch' | 'duplicate_photo';
 
 function evaluatePodStatus(args: {
-	readonly status: string;
+	readonly status: DeliveryStatus;
 	readonly orderedQty: string;
 	readonly deliveredQty: string | null;
 	readonly podSigned: boolean;

@@ -3,8 +3,7 @@ import { Effect } from 'effect';
 import { RUN_STINT } from '../../../lib/run_output.js';
 import { guardSeal } from '../entry/service/entries.js';
 import { jsonObject } from '../../../lib/foundation.js';
-import { validateRegistered } from '../jurisdiction/service/registrations.js';
-import { tap } from '../jurisdiction/service/taps.js';
+import { tap, validateRegistered } from '../jurisdiction/service/registrations.js';
 import { rosterFindings } from './service/roster_warnings.js';
 import { amendmentsFor, refusing } from '../payroll_run/service/amendments.js';
 
@@ -135,7 +134,7 @@ export default model('roster_entry', {
 						'roster_entry',
 						'create',
 						rows.map((row) => jsonObject(row))
-					),
+					).pipe(refusing(ctx)),
 					rosterFindings(
 						ctx.query,
 						rows.map((row) => jsonObject(row))
@@ -178,7 +177,7 @@ export default model('roster_entry', {
 						'roster_entry',
 						'update',
 						changes.map((change) => jsonObject(change.after))
-					),
+					).pipe(refusing(ctx)),
 					rosterFindings(
 						ctx.query,
 						changes.map((change) => jsonObject(change.after))

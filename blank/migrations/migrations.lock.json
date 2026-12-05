@@ -1,10 +1,12 @@
 {
-	"snapshot": "40bdf5e1d2ad186fdf8c6f2edac5e02a90a9bf87209e901f378c659b0fa1b117",
+	"snapshot": "6ba3088826ce8c8c92cb74f0ebaadf825b0d14d5f27e2b7672aab82ca75578ba",
 	"files": {
-		"0001_initial.sql": "cf56acca2a2c603f7c89580fefbf5c92fde3c6baf22b099e1df67c5cb4e5789d"
+		"0001_initial.sql": "cf56acca2a2c603f7c89580fefbf5c92fde3c6baf22b099e1df67c5cb4e5789d",
+		"0002_schema.sql": "498c2f7e4b0c32d02ede1b1dffd241473d1c9ce29d46e9b3a876af87eda246a2"
 	},
 	"physical": {
 		"": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-		"0001_initial.sql": "c123d995d1354362e3d745a6a3d9e23f2ee99bd595d4bc1d8159b0b0d4c2e8f2"
+		"0001_initial.sql": "c123d995d1354362e3d745a6a3d9e23f2ee99bd595d4bc1d8159b0b0d4c2e8f2",
+		"0002_schema.sql": "4357932c7d59a5d026f1c96ede073d31da1caf1abb1cb3543c1864aaa4592f2e"
 	}
 }

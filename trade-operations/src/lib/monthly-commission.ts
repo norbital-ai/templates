@@ -26,8 +26,8 @@ const statementFields = [
 ] as const;
 const invoiceFields = ['order', 'reference', 'total', 'currency', 'issued_on'] as const;
 const paymentFields = ['order', 'invoice', 'kind', 'amount', 'settled_on', 'active'] as const;
-export type CommissionInvoice = Pick<Row<'transactions'>, 'id' | (typeof invoiceFields)[number]>;
-export type CommissionPayment = Pick<Row<'source_payments'>, 'id' | (typeof paymentFields)[number]>;
+type CommissionInvoice = Pick<Row<'transactions'>, 'id' | (typeof invoiceFields)[number]>;
+type CommissionPayment = Pick<Row<'source_payments'>, 'id' | (typeof paymentFields)[number]>;
 
 const isSettled = (total: BigDecimal.BigDecimal, collected: BigDecimal.BigDecimal) =>
 	BigDecimal.isNegative(total)
@@ -133,7 +133,7 @@ export const boardRead = (
 	} as const;
 };
 
-export const monthlyCommission = Effect.fnUntraced(function* (
+const monthlyCommission = Effect.fnUntraced(function* (
 	orders: readonly MonthlyOrder[],
 	statements: readonly Pick<
 		Row<'commission_statements'>,
@@ -209,6 +209,7 @@ export const monthlyCommission = Effect.fnUntraced(function* (
 										? null
 										: fixedDecimal(current.amount, Math.max(0, current.amount.scale)),
 								unresolved_lines: current.unresolved_lines,
+								// retained to satisfy commission_statements.snapshot JSON shape until schema retirement
 								awaiting_approval: false
 							},
 							// the board's detail, outside the signed snapshot: each settled invoice line, its basis quantity and settlement date
@@ -248,19 +249,17 @@ export const monthlyCommission = Effect.fnUntraced(function* (
 					const snapshot = orders.map((row) => row.summary);
 					const lines = orders.flatMap((row) => row.lines);
 					const unresolved_lines = snapshot.reduce((n, row) => n + row.unresolved_lines, 0);
-					const awaiting_approval = snapshot.filter((row) => row.awaiting_approval).length;
 					const digits = currencyDigits(group.currency);
-					const amount =
-						unresolved_lines || awaiting_approval
-							? null
-							: fixedDecimal(
-									BigDecimal.sumAll(
-										snapshot.flatMap((row) =>
-											row.amount === null ? [] : [BigDecimal.fromStringUnsafe(row.amount)]
-										)
-									),
-									digits
-								);
+					const amount = unresolved_lines
+						? null
+						: fixedDecimal(
+								BigDecimal.sumAll(
+									snapshot.flatMap((row) =>
+										row.amount === null ? [] : [BigDecimal.fromStringUnsafe(row.amount)]
+									)
+								),
+								digits
+							);
 					return hash({
 						owner: group.owner,
 						period,
@@ -285,19 +284,16 @@ export const monthlyCommission = Effect.fnUntraced(function* (
 								snapshot,
 								lines,
 								unresolved_lines,
-								awaiting_approval,
 								latest_amount: latest?.amount ?? null,
 								latest_statement: latest?.id ?? null,
 								latest_number: latest?.number ?? null,
-								state: awaiting_approval
-									? ('awaiting_approval' as const)
-									: unresolved_lines
-										? ('unresolved' as const)
-										: !latest
-											? ('unacknowledged' as const)
-											: latest.calculation_hash === calculation_hash
-												? ('current' as const)
-												: ('changed' as const)
+								state: unresolved_lines
+									? ('unresolved' as const)
+									: !latest
+										? ('unacknowledged' as const)
+										: latest.calculation_hash === calculation_hash
+											? ('current' as const)
+											: ('changed' as const)
 							};
 						})
 					);

@@ -91,7 +91,8 @@ export default automation({
 			statutory_source: { where: { jurisdiction_code: { eq: code } }, limit: 10000 }
 		});
 		const law = lawsOf(held)(code, ctx.today);
-		if (law === undefined) return;
+		if (law === undefined)
+			return yield* Effect.fail(new Refusal({ message: `${code}: unknown jurisdiction.` }));
 		const changes = held.jurisdiction_change ?? [];
 		const findings = held.statutory_finding ?? [];
 		const sources = held.statutory_source ?? [];
@@ -112,7 +113,10 @@ export default automation({
 		const finding = text(input.finding);
 		if (finding !== null) {
 			const instrument = findings.find((row) => row.id === finding);
-			if (instrument === undefined) return;
+			if (instrument === undefined)
+				return yield* Effect.fail(
+					new Refusal({ message: `${code}/${finding}: statutory finding not found.` })
+				);
 			const patchOf = (row: JsonObject) => ({
 				effective_from: valueText(row, 'effective_from'),
 				law: objectValue(row.law)
@@ -185,12 +189,19 @@ export default automation({
 		);
 		const { fresh, merged } = sortFindings(
 			answer.findings ?? [],
-			findings.map((row) => ({
-				id: valueText(row, 'id'),
-				instrument_key: valueText(row, 'instrument_key'),
-				status: valueText(row, 'status'),
-				source_urls: (Array.isArray(row.source_urls) ? row.source_urls : []).map(String)
-			}))
+			findings.flatMap((row) => {
+				const status = valueText(row, 'status');
+				return status === 'PROPOSED' || status === 'CONFIRMED' || status === 'REJECTED'
+					? [
+							{
+								id: valueText(row, 'id'),
+								instrument_key: valueText(row, 'instrument_key'),
+								status,
+								source_urls: (Array.isArray(row.source_urls) ? row.source_urls : []).map(String)
+							}
+						]
+					: [];
+			})
 		);
 		if (live.length > active.length)
 			yield* write({
@@ -251,9 +262,16 @@ export default automation({
 					}
 		);
 		// an official citation the law already carries needs no second review; every active source records this check
-		const newlyOpened = bootstrapped.flatMap((row, index) =>
-			row.status === 'ACTIVE' ? [String(opened[index]?.id)] : []
-		);
+		const newlyOpened: string[] = [];
+		for (const [index, row] of bootstrapped.entries()) {
+			if (row.status !== 'ACTIVE') continue;
+			const id = opened[index]?.id;
+			if (typeof id !== 'string' || id === '')
+				return yield* Effect.fail(
+					new Refusal({ message: `${code}/${family}: created source record missing id.` })
+				);
+			newlyOpened.push(id);
+		}
 		const checked = [...active.map((row) => valueText(row, 'id')), ...newlyOpened];
 		if (checked.length > 0) {
 			const sourceTargets = targetsById(active);

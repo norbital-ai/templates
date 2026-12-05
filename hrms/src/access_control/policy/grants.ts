@@ -13,7 +13,7 @@ export const ASSIGNED_NON_CONFIDENTIAL_ENTITY = {
 	hr_controllers: { some: { user_id: { eq: { var: 'actor.id' } } } }
 } as const;
 /** Entity fields editable by non-privileged HR controllers (`confidential` is reserved for HR Manager & above). */
-export const NON_CONFIDENTIAL_ENTITY_FIELDS = [
+const NON_CONFIDENTIAL_ENTITY_FIELDS = [
 	'code',
 	'name',
 	'settings_code',
@@ -52,9 +52,7 @@ export const ownsEmployments = Effect.fn('policy.ownsEmployments')(function* (
 });
 
 /** Non-confidential entities explicitly assigned to the current member via `entity_hr_controller`. */
-export const assignedEntityIds = Effect.fn('policy.assignedEntityIds')(function* (
-	ctx: VerdictQuery
-) {
+const assignedEntityIds = Effect.fn('policy.assignedEntityIds')(function* (ctx: VerdictQuery) {
 	if (ctx.actor.kind !== 'member') return new Set<Id<'entity'>>();
 	const { entity_hr_controller } = yield* ctx.query({
 		entity_hr_controller: {
@@ -362,7 +360,7 @@ export const requestReview = Effect.fnUntraced(function* <
  * Payroll payment approval flow. Confidential entities route strictly to HR Manager & Senior Management
  * (never L1 manager).
  */
-export const payrollPaymentReview = Effect.fnUntraced(function* <
+const payrollPaymentReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
 >(ctx: PolicyCtx<M, V>, entityIds: readonly (Id<'entity'> | null | undefined)[] = []) {

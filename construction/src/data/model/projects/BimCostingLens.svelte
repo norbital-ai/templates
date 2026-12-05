@@ -4,6 +4,7 @@
 	 * Auto-updates whenever classifications change; supports discipline filtering, inline qty/rate
 	 * editing, bulk +/- % rate adjustment, CSV export, and hover Eye to isolate elements in 3D.
 	 */
+	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, EmptyState, Icon, Input, Show, Table, TabStrip } from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
@@ -68,9 +69,10 @@
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const money = { kind: 'money', currency: 'currency' } as const;
 
-	let disciplineFilter = $state<string>('all');
+	type DisciplineFilter = 'all' | Row<'item_matrix'>['discipline'];
+	let disciplineFilter = $state<DisciplineFilter>('all');
 
-	function shortDisciplineLabel(disc: string): string {
+	function shortDisciplineLabel(disc: DisciplineFilter): string {
 		switch (disc) {
 			case 'all':
 				return t('timeline.filter_all');
@@ -86,17 +88,16 @@
 				return t('bim_bench.disc_preliminaries');
 			case 'general':
 				return t('bim_bench.disc_general');
-			default:
-				return disc.toUpperCase();
 		}
 	}
 
-	const disciplineOptions = $derived(
-		['all', ...[...new Set(lines.map((r) => r.discipline).filter(Boolean))].sort()].map((disc) => ({
+	const disciplineOptions = $derived([
+		{ name: 'all' as const, title: shortDisciplineLabel('all') },
+		...[...new Set(lines.map((r) => r.discipline))].sort().map((disc) => ({
 			name: disc,
 			title: shortDisciplineLabel(disc)
 		}))
-	);
+	]);
 
 	type BoqTableRow = {
 		readonly id: string;
@@ -191,7 +192,10 @@
 		<TabStrip
 			items={disciplineOptions}
 			value={disciplineFilter}
-			on_value_change={(name) => (disciplineFilter = name)}
+			on_value_change={(name) => {
+				const next = disciplineOptions.find((option) => option.name === name)?.name;
+				if (next !== undefined) disciplineFilter = next;
+			}}
 			label={t('models.item_matrix.fields.discipline')}
 			level={3}
 		/>

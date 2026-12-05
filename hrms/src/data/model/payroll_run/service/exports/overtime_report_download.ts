@@ -316,8 +316,8 @@ const buildTargetSheet = (
 		termsOf: new Map(employments.map((row) => [stretchOf(row), objectValue(row.terms)])),
 		holidays: data.holiday ?? [],
 		leaves: data.leave_catalog_entry ?? [],
-		shifts: new Map((data.shift_definition ?? []).map((row) => [row.id, row])),
-		patterns: new Map((data.shift_pattern ?? []).map((row) => [row.id, row])),
+		shifts: new Map((data.shift_definition ?? []).map((row) => [String(row.id), row])),
+		patterns: new Map((data.shift_pattern ?? []).map((row) => [String(row.id), row])),
 		employer,
 		zone: String(settings.timezone)
 	});

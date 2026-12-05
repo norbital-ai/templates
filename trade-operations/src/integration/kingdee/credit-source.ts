@@ -304,29 +304,9 @@ export const readCreditSource = Effect.fnUntraced(function* (
 	if (current.rows === null && unchanged) return { rows: [], cursor, more: false };
 	const native = current.rows;
 	const customerIds = native ? native.map((row) => row.customer_id) : [];
-	const { sys_integration: ledgers, credit_snapshots: existing } = yield* ctx.query({
-		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] },
-		credit_snapshots: {
-			where: { source: { eq: instance } },
-			fields: ['external_code', 'party', 'currency'],
-			limit: 2000
-		}
+	const { sys_integration: ledgers } = yield* ctx.query({
+		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
 	});
-	const partyRows: { id: string; external_code: string; kind: string; currency: string }[] = [];
-	for (let i = 0; i < customerIds.length; i += 500) {
-		const { parties } = yield* ctx.query({
-			parties: {
-				where: {
-					source: { eq: instance },
-					active: { eq: true },
-					external_code: { in: customerIds.slice(i, i + 500) }
-				},
-				fields: ['external_code', 'kind', 'currency'],
-				limit: 1000
-			}
-		});
-		partyRows.push(...parties.rows);
-	}
 	if (
 		ledgers.rows.some(
 			(row) => row.id !== instance && kingdeeCreditAccount(row.configuration) === account
@@ -337,6 +317,44 @@ export const readCreditSource = Effect.fnUntraced(function* (
 		});
 	const cursorAfter = { account, fingerprint: current.fingerprint };
 	if (native === null) return { rows: [], cursor: cursorAfter, more: false };
+	const { credit_snapshots: existing } = yield* ctx.query({
+		credit_snapshots: {
+			where: { source: { eq: instance } },
+			fields: ['external_code', 'party', 'currency'],
+			limit: 2000
+		}
+	});
+	const partyRows: { id: string; external_code: string; kind: string; currency: string }[] = [];
+	if (customerIds.length > 0 && customerIds.length <= 1000) {
+		const { parties } = yield* ctx.query({
+			parties: {
+				where: {
+					source: { eq: instance },
+					active: { eq: true },
+					external_code: { in: customerIds }
+				},
+				fields: ['external_code', 'kind', 'currency'],
+				limit: 1000
+			}
+		});
+		partyRows.push(...parties.rows);
+	} else if (customerIds.length > 1000) {
+		const customerIdSet = new Set(customerIds);
+		yield* ctx.query(
+			{
+				parties: {
+					where: { source: { eq: instance }, active: { eq: true } },
+					fields: ['external_code', 'kind', 'currency'],
+					limit: 500
+				}
+			},
+			function* (batch) {
+				for (const row of batch) {
+					if (customerIdSet.has(row.external_code)) partyRows.push(row);
+				}
+			}
+		);
+	}
 	const rows = yield* checked(() =>
 		native.map((row) => {
 			const party = partyRows.filter(

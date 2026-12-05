@@ -18,7 +18,7 @@ export default automation({
 		if (row >= 0) return yield* ctx.refuse('errors.file_captured_only', { row });
 		const read = yield* ctx.query({
 			contacts: { where: { id: { in: input.contact == null ? [] : [input.contact] } } },
-			projects: { where: { id: { in: input.project == null ? [] : [input.project] } } }
+			projects: { where: { id: { eq: input.project } }, limit: 1 }
 		});
 		const chosenContact = read.contacts.rows[0] ?? null;
 		const chosenProject = read.projects.rows[0] ?? null;
@@ -27,10 +27,7 @@ export default automation({
 			(chosenContact === null || chosenContact.company_id !== input.company)
 		)
 			return yield* ctx.refuse('errors.contact_not_customer');
-		if (
-			input.project != null &&
-			(chosenProject === null || chosenProject.company_id !== input.company)
-		)
+		if (chosenProject === null || chosenProject.company_id !== input.company)
 			return yield* ctx.refuse('errors.project_not_customer');
 		yield* ctx.act({
 			'activities.update': input.activities.map((target) => ({
@@ -38,7 +35,7 @@ export default automation({
 				set: {
 					company: input.company,
 					contact_id: input.contact ?? null,
-					project_id: input.project ?? null,
+					project_id: input.project,
 					classification: 'useful',
 					classified_by: 'manual',
 					reason: 'Customer assignment changed manually.',

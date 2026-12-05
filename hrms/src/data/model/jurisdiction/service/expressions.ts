@@ -1148,7 +1148,7 @@ const checkOnce = (
 	if (seen !== undefined) seen.add(scope);
 	else checked.set(source, new Set([scope]));
 };
-export function evaluateExact(
+function evaluateExact(
 	source: string,
 	phase: Phase,
 	context: object,

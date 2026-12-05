@@ -25,7 +25,7 @@ const TimelineRows = Schema.Array(
 		occurred_at: ofKind({ kind: 'instant' }),
 		source_key: Schema.NullOr(Schema.String),
 		thread_key: Schema.NullOr(Schema.String),
-		project_id: Schema.NullOr(Schema.String)
+		project_id: Schema.NullOr(idOf('projects'))
 	})
 );
 it.live('keeps the conversation chronological while follow-ups use native task completion', () =>

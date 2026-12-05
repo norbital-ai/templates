@@ -268,7 +268,10 @@ describe('catalogue salary listing', () => {
 			{ ...slip, breakdown: {} },
 			{ ...slip, tax_withheld: undefined },
 			{ ...slip, net_pay: 'not money' },
-			{ ...slip, breakdown: { ...person.breakdown, lines: [line({ direction: 'UNKNOWN' })] } }
+			{
+				...slip,
+				breakdown: { ...person.breakdown, lines: [{ ...line({}), direction: 'UNKNOWN' }] }
+			}
 		])
 			assert.throws(() => sheetsOf({ ...read, slips: [bad] }), /salary listing/);
 	});

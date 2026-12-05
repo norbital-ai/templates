@@ -46,7 +46,8 @@
 			: readPayablesAgingAt(ctx, as_of, Boolean(ctx.catalog?.source_payables), {
 					transactions: Boolean(ctx.catalog?.transactions),
 					integrations: Boolean(ctx.catalog?.sys_integration),
-					purchases: Boolean(ctx.catalog?.source_purchase_lines)
+					purchases: Boolean(ctx.catalog?.source_purchase_lines),
+					parties: Boolean(ctx.catalog?.parties)
 				})
 	);
 	const heads = $derived(aging.current?.heads ?? []);
@@ -189,6 +190,12 @@
 					estimated_applied: null,
 					estimated_balance: null,
 					...row,
+					issued_on: row.kind === 'open_item' ? row.issued_on : null,
+					delivered_on: row.kind === 'open_item' ? row.delivered_on : null,
+					due_on: row.kind === 'open_item' ? row.due_on : null,
+					settlement: row.kind === 'open_item' ? row.settlement : null,
+					invoice: row.kind === 'open_item' ? row.invoice : null,
+					settled_on: row.kind === 'unapplied' ? row.settled_on : null,
 					entry_kind_label: kind ? ctx.t(`reports.payables.kind.${kind}`) : '',
 					days_overdue: entryOverdueDays(row),
 					bucket_label: ctx.t(`reports.aging.${row.bucket}`)

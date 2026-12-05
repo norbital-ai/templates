@@ -13,7 +13,7 @@ import { measureAndPicture, type BimGeometryProgress } from './geometry-pass.js'
 import takeoffWorkerUrl from './takeoff.worker.ts?worker&url';
 import { fetchEffect, messageOf, moduleWorkerSource } from './types.js';
 
-export type BimStreamProgress = {
+type BimStreamProgress = {
 	readonly phase: 'streaming';
 	readonly percent: number;
 	readonly bytesRead: number;
@@ -22,7 +22,7 @@ export type BimStreamProgress = {
 };
 export type BimTakeoffProgress = BimStreamProgress | BimGeometryProgress;
 
-export type BimStreamResult = {
+type BimStreamResult = {
 	readonly extracted: ExtractedBimModel;
 	readonly pictures: ReadonlyMap<string, Blob>;
 	readonly duplicates: number;
@@ -167,6 +167,12 @@ function loadWorkspaceBimConfig(ctx: Pick<PageContext, 'query'>): Effect.Effect<
 					res.bim_settings.rows.find((r) => r.code === 'default') ?? res.bim_settings.rows[0]
 				)
 			),
+			Effect.tapError((error) =>
+				Effect.logWarning(
+					'[BIM Takeoff] Failed to load bim_settings; falling back to defaults',
+					error
+				)
+			),
 			Effect.catch(() => Effect.succeed(resolveBimConfig()))
 		);
 }
@@ -205,6 +211,12 @@ export const storeProjectTakeoff = (
 						})
 						.pipe(
 							Effect.map((res) => new Set(res.asset_mappings.rows.map((r) => r.signature))),
+							Effect.tapError((error) =>
+								Effect.logWarning(
+									'[BIM Takeoff] Failed to resolve known asset_mappings signatures',
+									error
+								)
+							),
 							Effect.catch(() => Effect.succeed(new Set<string>()))
 						);
 
@@ -226,7 +238,7 @@ export const storeProjectTakeoff = (
 			config,
 			resolveKnownSignatures,
 			...(onProgress ? { onProgress } : {})
-		});
+		}).pipe(Effect.mapError((cause) => new BimStreamError({ message: messageOf(cause) })));
 		const taken: BimStreamResult = {
 			extracted: measured.extracted,
 			pictures: measured.pictures,
@@ -279,7 +291,11 @@ export const storeProjectTakeoff = (
 		const row = (yield* ctx.query({
 			projects: { where: { id: { eq: project } }, fields: ['revision'], limit: 1 }
 		})).projects.rows[0];
-		if (row === undefined) return taken;
+		if (row === undefined) {
+			return yield* Effect.fail(
+				new BimStreamError({ message: `Target project ${project} could not be read.` })
+			);
+		}
 		yield* ctx.act({
 			'projects.update': [
 				{
@@ -289,31 +305,22 @@ export const storeProjectTakeoff = (
 			]
 		});
 		if (extracted.element_global_ids) {
-			yield* ctx
-				.query({
-					tasks: {
-						where: { project_id: { eq: project }, kind: { eq: 'bim' } },
-						fields: ['revision', 'bim_express_ids', 'bim_global_ids'],
-						limit: 500
-					}
-				})
-				.pipe(
-					Effect.flatMap((res) => {
-						const remaps = remapTaskExpressIdsFromGlobalIds(
-							res.tasks.rows,
-							extracted.element_global_ids
-						);
-						return remaps.length > 0
-							? ctx.act({
-									'tasks.update': remaps.map((r) => ({
-										target: { id: r.id, revision: r.revision },
-										set: { bim_express_ids: r.bim_express_ids }
-									}))
-								})
-							: Effect.void;
-					}),
-					Effect.ignore
-				);
+			const res = yield* ctx.query({
+				tasks: {
+					where: { project_id: { eq: project }, kind: { eq: 'bim' } },
+					fields: ['revision', 'bim_express_ids', 'bim_global_ids'],
+					limit: 500
+				}
+			});
+			const remaps = remapTaskExpressIdsFromGlobalIds(res.tasks.rows, extracted.element_global_ids);
+			if (remaps.length > 0) {
+				yield* ctx.act({
+					'tasks.update': remaps.map((r) => ({
+						target: { id: r.id, revision: r.revision },
+						set: { bim_express_ids: r.bim_express_ids }
+					}))
+				});
+			}
 		}
 		return taken;
 	});

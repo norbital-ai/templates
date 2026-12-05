@@ -15,7 +15,7 @@ import {
 	syncLatePosted,
 	type Known
 } from '../../employee_profile/employee_balance/service/service.js';
-import { tap } from '../../jurisdiction/service/taps.js';
+import { tap } from '../../jurisdiction/service/registrations.js';
 
 const unpaid = (known: Known, entry: JsonObject): boolean => {
 	const catalog = lawOf(known, entry)?.rows.leave_catalog.find(
@@ -36,15 +36,22 @@ const touched = (
 		const date = day.date ?? day.incurred_on;
 		return typeof date === 'string'
 			? [
-					{
-						employment: String(employment),
-						from: date,
-						run: day.payroll_run_id ?? null,
-						// unpaid/partial-pay leave inside a period's salary coverage can turn that period full-unpaid or back out
-						...(paySharing && cashOut !== true ? {} : { attendance: true }),
-						// a cash-out's days are placeholders: only the run that paid it is touched
-						...(cashOut === true ? { undated: true } : {})
-					}
+					cashOut === true
+						? ({
+								employment: String(employment),
+								from: date,
+								run: day.payroll_run_id ?? null,
+								attendance: true,
+								// a cash-out's days are placeholders: only the run that paid it is touched
+								undated: true
+							} satisfies Touched)
+						: ({
+								employment: String(employment),
+								from: date,
+								run: day.payroll_run_id ?? null,
+								// unpaid/partial-pay leave inside a period's salary coverage can turn that period full-unpaid or back out
+								...(paySharing ? {} : { attendance: true })
+							} satisfies Touched)
 				]
 			: [];
 	});

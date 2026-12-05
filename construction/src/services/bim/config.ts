@@ -153,6 +153,7 @@ const numOr = (
 	min: number,
 	max: number
 ): number => {
+	if (typeof value === 'string' && value.trim() === '') return fallback;
 	const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
 	return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
@@ -249,7 +250,7 @@ export function resolveBimConfig(row?: BimSettingsRow | Partial<BimConfig> | nul
 	};
 }
 
-export type ServiceMatcher = (text: string) => string | null;
+type ServiceMatcher = (text: string) => string | null;
 
 export function createServiceMatcher(config: BimConfig): ServiceMatcher {
 	const ranked = Object.entries(config.service_aliases)
@@ -282,14 +283,14 @@ export function snapSizeBandLabel(sizeMm: number | null, bands: readonly number[
 }
 
 /** ISO 16739 IFC linear element classes. */
-export const LINEAR_IFC_CLASSES = new Set(
+const LINEAR_IFC_CLASSES = new Set(
 	'IFCPIPESEGMENT IFCDUCTSEGMENT IFCCABLESEGMENT IFCCABLECARRIERSEGMENT IFCFLOWSEGMENT IFCBEAM IFCBEAMSTANDARDCASE IFCMEMBER IFCMEMBERSTANDARDCASE IFCRAILING IFCREINFORCINGBAR IFCTENDON IFCKERB'.split(
 		' '
 	)
 );
 
 /** ISO 16739 IFC planar element classes. */
-export const PLANAR_IFC_CLASSES = new Set(
+const PLANAR_IFC_CLASSES = new Set(
 	'IFCWALL IFCWALLSTANDARDCASE IFCWALLELEMENTEDCASE IFCSLAB IFCSLABSTANDARDCASE IFCSLABELEMENTEDCASE IFCCOVERING IFCROOF IFCCURTAINWALL IFCPLATE IFCPLATESTANDARDCASE IFCPAVEMENT IFCSURFACEFEATURE IFCREINFORCINGMESH'.split(
 		' '
 	)

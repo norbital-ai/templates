@@ -20,6 +20,13 @@ export default model('sub_limit', {
 		},
 		limit: { kind: 'decimal', scale: 2 }
 	},
+	constraints: {
+		scoped_cap: {
+			check: {
+				or: [{ product: { is_null: false } }, { supplier: { is_null: false } }]
+			}
+		}
+	},
 	outputs: {
 		default: { fields: 'all', facility: { fields: ['name'] } }
 	},

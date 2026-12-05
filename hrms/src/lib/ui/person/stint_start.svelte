@@ -77,11 +77,16 @@
 	let parametersEdit = $state<Value | null>(null);
 	let settleLoans = $state(false);
 	let note = $state('');
-	let saving = $state(false);
-	let failure = $state<string | null>(null);
-	/** The write sent and not settled: its outcome unknown or still running, the form holds still until it is. */
-	let sent = $state.raw<{ readonly acts: Writes; readonly key: string } | null>(null);
-	const locked = $derived(saving || sent !== null);
+	type SentRequest = { readonly acts: Writes; readonly key: string };
+	type WriteState =
+		| { readonly _tag: 'idle' }
+		| { readonly _tag: 'failed'; readonly message: string }
+		| { readonly _tag: 'sending'; readonly request: SentRequest | null }
+		| { readonly _tag: 'awaiting_retry'; readonly request: SentRequest };
+	/** The write lifecycle: once sent with an unknown/running outcome, the form stays locked until settled or retried. */
+	let writeState = $state<WriteState>({ _tag: 'idle' });
+	const saving = $derived(writeState._tag === 'sending');
+	const locked = $derived(writeState._tag === 'sending' || writeState._tag === 'awaiting_retry');
 
 	const lastDay = $derived(
 		from === null || firstDay === null
@@ -229,13 +234,16 @@
 		return { acts, key: crypto.randomUUID() };
 	}
 	async function commit() {
-		if (saving) return;
-		saving = true;
-		failure = null;
+		if (writeState._tag === 'sending') return;
+		const existing = writeState._tag === 'awaiting_retry' ? writeState.request : null;
+		writeState = { _tag: 'sending', request: existing };
 		try {
-			const request = sent ?? (await prepared());
-			if (request === null) return;
-			sent = request;
+			const request = existing ?? (await prepared());
+			if (request === null) {
+				writeState = { _tag: 'idle' };
+				return;
+			}
+			writeState = { _tag: 'sending', request };
 			const outcome = await run(
 				ctx.act(request.acts, { key: request.key }).pipe(
 					Effect.catchTags({
@@ -247,22 +255,29 @@
 			);
 			notify_outcome(ctx, outcome);
 			// not known yet: the same write goes again under its key, and answers from its commit if it made one
-			if (outcome.kind === 'unknown' || outcome.kind === 'running') return;
-			sent = null;
-			if (outcome.kind === 'refused') failure = outcome.message;
-			else if (outcome.kind !== 'conflict') onclose();
+			if (outcome.kind === 'unknown' || outcome.kind === 'running') {
+				writeState = { _tag: 'awaiting_retry', request };
+				return;
+			}
+			if (outcome.kind === 'refused') {
+				writeState = { _tag: 'failed', message: outcome.message };
+				return;
+			}
+			writeState = { _tag: 'idle' };
+			if (outcome.kind !== 'conflict') onclose();
 		} catch (error) {
-			failure = error instanceof Error ? error.message : t('component.error');
-			toast.error(failure);
-		} finally {
-			saving = false;
+			const message = error instanceof Error ? error.message : t('component.error');
+			writeState = { _tag: 'failed', message };
+			toast.error(message);
 		}
 	}
 </script>
 
-<Sheet open on_open_change={(open) => !open && !saving && onclose()} {title}>
+<Sheet open on_open_change={(open) => !open && !locked && onclose()} {title}>
 	<Stack gap="md">
-		{#if failure !== null}<p class="text-sm text-destructive">{failure}</p>{/if}
+		{#if writeState._tag === 'failed'}<p class="text-sm text-destructive">
+				{writeState.message}
+			</p>{/if}
 		{#if from !== null}
 			<p class="text-sm text-muted-foreground">{t('contract.change_help')}</p>
 			<Stack gap="xs">
@@ -392,8 +407,13 @@
 			{/if}
 		{/if}
 		<Cluster gap="sm" justify="end">
-			<Button variant="outline" disabled={saving} onclick={onclose}>{t('component.cancel')}</Button>
-			<Button disabled={saving || (sent === null && !valid)} onclick={commit}>{title}</Button>
+			<Button variant="outline" disabled={locked} onclick={onclose}>{t('component.cancel')}</Button>
+			<Button
+				disabled={saving || (writeState._tag !== 'awaiting_retry' && !valid)}
+				onclick={commit}
+			>
+				{title}
+			</Button>
 		</Cluster>
 	</Stack>
 </Sheet>

@@ -1,6 +1,0 @@
-name = "hrms_proofs"
-version = "0.1.0"
-defaultTargets = ["Hrms"]
-
-[[lean_lib]]
-name = "Hrms"

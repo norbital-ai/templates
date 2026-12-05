@@ -1,11 +1,5 @@
 import { DateTime, Duration, Effect, Result, Schema } from 'effect';
-import {
-	automation,
-	type AutomationCtx,
-	type Cursor,
-	type FileRef,
-	type Id
-} from '@norbital-ai/fuselage';
+import { automation, type AutomationCtx, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
 import { addressee, documentValues, latestByKey, render, valuesRead } from '../lib/documents.js';
 import { mergeGenerated, PROFILE_ANSWER } from '../lib/extracted.js';
@@ -167,7 +161,13 @@ const processCompany = Effect.fnUntraced(function* (
 						.pipe(
 							Effect.flatMap(Schema.decodeUnknownEffect(ApolloOrganization)),
 							Effect.map((answer) => answer.organization),
-							Effect.orElseSucceed(() => null)
+							Effect.tapCause((cause) =>
+								Effect.logWarning('Apollo organization enrichment failed', cause)
+							),
+							Effect.catchTags({
+								FacilityFailure: () => Effect.succeed(null),
+								Unavailable: () => Effect.succeed(null)
+							})
 						);
 		const knownPhone = outreach.contacts.rows.find((row) => row.id === known?.id)?.phone ?? null;
 		const person =
@@ -190,7 +190,11 @@ const processCompany = Effect.fnUntraced(function* (
 						.pipe(
 							Effect.flatMap(Schema.decodeUnknownEffect(ApolloPerson)),
 							Effect.map((answer) => answer.person),
-							Effect.orElseSucceed(() => null)
+							Effect.tapCause((cause) => Effect.logWarning('Apollo person match failed', cause)),
+							Effect.catchTags({
+								FacilityFailure: () => Effect.succeed(null),
+								Unavailable: () => Effect.succeed(null)
+							})
 						);
 		const industry = missing(stored.industry, organization?.industry);
 		const description = missing(extra.description, organization?.short_description);
@@ -223,9 +227,15 @@ const processCompany = Effect.fnUntraced(function* (
 		const home =
 			site === null
 				? null
-				: yield* ctx.web
-						.read(site.includes('://') ? site : `https://${site}`)
-						.pipe(Effect.orElseSucceed(() => null));
+				: yield* ctx.web.read(site.includes('://') ? site : `https://${site}`).pipe(
+						Effect.tapCause((cause) =>
+							Effect.logWarning(`Homepage read failed for ${site}`, cause)
+						),
+						Effect.catchTags({
+							FacilityFailure: () => Effect.succeed(null),
+							Unavailable: () => Effect.succeed(null)
+						})
+					);
 
 		const values = documentValues(data, ctx.today, pic);
 		const productPrompt =
@@ -410,6 +420,7 @@ const processCompany = Effect.fnUntraced(function* (
 									? inlineProjects
 									: undefined;
 							})();
+				let projectsError: string | null = null;
 				const resolvedProjects =
 					settings === undefined
 						? []
@@ -440,7 +451,16 @@ const processCompany = Effect.fnUntraced(function* (
 											Effect.map((res) =>
 												res.projects.map((s) => s.trim()).filter((s) => s !== '')
 											),
-											Effect.orElseSucceed(() => [])
+											Effect.catchTags({
+												FacilityFailure: (error) => {
+													projectsError = `Potential projects failed: ${error.message}`;
+													return Effect.logWarning(projectsError).pipe(Effect.as([]));
+												},
+												Unavailable: (error) => {
+													projectsError = `Potential projects unavailable: ${error.reason}`;
+													return Effect.logWarning(projectsError).pipe(Effect.as([]));
+												}
+											})
 										)
 								: [];
 				const afterRank = Math.max(0, ...decided.map((row) => row.rank));
@@ -459,7 +479,9 @@ const processCompany = Effect.fnUntraced(function* (
 											researched_at: ctx.now,
 											research_error: null
 										}
-									: {})
+									: projectsError !== null
+										? { research_error: projectsError }
+										: {})
 							}
 						}
 					],
@@ -704,6 +726,12 @@ export default automation({
 	concurrency: { max: 10 },
 	agent: 'confirm',
 	run: function* (input, ctx) {
+		if (
+			(input.company != null && input.companies != null) ||
+			(input.company == null && (input.force || input.attempt != null))
+		) {
+			return yield* ctx.refuse('errors.invalid_research_input');
+		}
 		if (input.company != null) {
 			// Only an explicit manual trigger for a specific company may force re-research once researched_at is set.
 			const allowForce = input.force && ctx.trigger.kind === 'person';
@@ -718,27 +746,27 @@ export default automation({
 		}
 		// Sweep mode: page through all companies where `researched_at == null` and enqueue per-company jobs
 		// with the same dedupe key as `companies.create.effect` so in-flight creates are never researched twice.
-		let after: Cursor | undefined;
-		let total = 0;
-		do {
-			const page = (yield* ctx.query({
+		const initial: number = 0;
+		const total = yield* ctx.query(
+			{
 				companies: {
 					where: { researched_at: { is_null: true } },
 					fields: ['id'],
-					limit: 500,
-					...(after === undefined ? {} : { after })
+					limit: 500
 				}
-			})).companies;
-			for (const row of page.rows) {
-				yield* ctx.schedule(
-					'research_lead',
-					{ company: row.id },
-					{ at: ctx.now, key: `hq:research:${row.id}` }
-				);
-			}
-			total += page.rows.length;
-			after = page.next ?? undefined;
-		} while (after !== undefined);
+			},
+			function* (rows, { acc }) {
+				for (const row of rows) {
+					yield* ctx.schedule(
+						'research_lead',
+						{ company: row.id },
+						{ at: ctx.now, key: `hq:research:${row.id}` }
+					);
+				}
+				return acc + rows.length;
+			},
+			{ initial }
+		);
 		yield* ctx.progress({ text: `Scheduled research for ${total} unresearched companies` });
 	}
 });

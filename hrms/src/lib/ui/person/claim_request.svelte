@@ -21,11 +21,7 @@
 	let chosen = $state<Id<'employment'> | null>(fixedEmployment);
 </script>
 
-{#snippet catalog(field: FieldEditor)}<CatalogueEditor
-		{ctx}
-		family="claim_catalog"
-		{field}
-	/>{/snippet}
+{#snippet catalog(field: FieldEditor)}<CatalogueEditor {ctx} {field} />{/snippet}
 <Sheet open title={ctx.t('claim.request_title')} on_open_change={(open) => !open && onclose()}>
 	<RecordShell {ctx} of="claim_catalog_entry" mode="create" on_done={onsaved}>
 		<Form

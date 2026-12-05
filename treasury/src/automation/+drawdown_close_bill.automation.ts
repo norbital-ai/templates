@@ -19,14 +19,22 @@ export default automation({
 	description: 'Close an LC, import bill or DA bill: paid in cash, or converted into financing.',
 	input: {
 		bill: { kind: 'rows', of: 'drawdown' },
-		how: { kind: 'enum', values: ['cash', 'convert'] },
 		date: { kind: 'date' },
 		charges: CHARGES_INPUT,
-		new_product: { kind: 'enum', values: PRODUCT_CODES, optional: true },
-		new_reference: { kind: 'text', optional: true },
-		due_date: { kind: 'date', optional: true },
-		interest_rate_pct: { kind: 'decimal', scale: 6, optional: true },
-		new_amount: { kind: 'decimal', scale: 2, optional: true }
+		settlement: {
+			kind: 'union',
+			by: 'how',
+			arms: {
+				cash: {},
+				convert: {
+					due_date: { kind: 'date' },
+					new_product: { kind: 'enum', values: PRODUCT_CODES, optional: true },
+					new_reference: { kind: 'text', optional: true },
+					interest_rate_pct: { kind: 'decimal', scale: 6, optional: true },
+					new_amount: { kind: 'decimal', scale: 2, optional: true }
+				}
+			}
+		}
 	},
 	output: {
 		kind: 'object',
@@ -50,7 +58,7 @@ export default automation({
 			invoice: { where: { drawdown: { eq: bill.id } }, fields: ['po', 'revision'] },
 			po_financing: { where: { drawdown: { eq: bill.id } }, fields: ['purchase_order'] }
 		});
-		if (input.how === 'cash') {
+		if (input.settlement.how === 'cash') {
 			yield* ctx.act({
 				'drawdown.update': [
 					{
@@ -65,10 +73,9 @@ export default automation({
 			});
 			return {};
 		}
-		const product = input.new_product ?? options[0];
+		const product = input.settlement.new_product ?? options[0];
 		if (product === undefined || !options.includes(product))
 			return yield* ctx.refuse('errors.conversion_product');
-		if (input.due_date == null) return yield* ctx.refuse('errors.conversion_due');
 		const converted = new_id('drawdown');
 		const keepsBill = ['da', 'import_bill', 'tb'].includes(bill.product);
 		const byPo = new Map<Id<'purchase_order'>, typeof invoice.rows>();
@@ -80,23 +87,26 @@ export default automation({
 				supplier: bill.supplier,
 				product,
 				status: 'active',
-				bank_reference: input.new_reference ?? null,
+				bank_reference: input.settlement.new_reference ?? null,
 				lc_number: bill.lc_number ?? (bill.product === 'lc' ? bill.bank_reference : null),
 				bill_number: bill.bill_number ?? (keepsBill ? bill.bank_reference : null),
 				currency: bill.currency,
-				amount: input.new_amount ?? bill.amount,
+				amount: input.settlement.new_amount ?? bill.amount,
 				fx_rate_to_usd: bill.fx_rate_to_usd,
 				application_date: input.date,
 				released_date: input.date,
 				start_date: input.date,
-				due_date: input.due_date,
+				due_date: input.settlement.due_date,
 				day_count_basis: bill.day_count_basis,
 				charge_rate_pct: bill.charge_rate_pct,
 				purpose: bill.purpose,
 				converted_from: bill.id,
-				...(input.interest_rate_pct == null
+				...(input.settlement.interest_rate_pct == null
 					? {}
-					: { interest_rate_pct: input.interest_rate_pct, rate_source: 'bank_advice' as const }),
+					: {
+							interest_rate_pct: input.settlement.interest_rate_pct,
+							rate_source: 'bank_advice' as const
+						}),
 				charges: replaceStage([], 'drawdown', input.charges ?? []).create
 			}
 		];

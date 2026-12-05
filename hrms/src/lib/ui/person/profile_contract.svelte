@@ -113,16 +113,17 @@
 			? PAID_QUESTION
 			: null);
 
-	let moving = $state<StintRow | null>(null);
-	let firstDay = $state<PlainDate | null>(null);
-	let saving = $state(false);
+	type MoveState =
+		| null
+		| { readonly _tag: 'editing'; readonly stint: StintRow; readonly firstDay: PlainDate | null }
+		| { readonly _tag: 'saving'; readonly stint: StintRow; readonly firstDay: PlainDate };
+	let moveState = $state<MoveState>(null);
 	/** The first day moves in one write: the stint carries its first terms and statutory parameters along. */
 	function move() {
-		const stint = moving;
-		const day = firstDay;
-		if (stint === null || day === null || saving) return;
+		if (moveState === null || moveState._tag !== 'editing' || moveState.firstDay === null) return;
+		const { stint, firstDay: day } = moveState;
 		const range = { from: day, to: stint.effective_range.to ?? null };
-		saving = true;
+		moveState = { _tag: 'saving', stint, firstDay: day };
 		fork(
 			saved(
 				ctx,
@@ -138,8 +139,12 @@
 						]
 					})
 			).pipe(
-				Effect.tap((done) => Effect.sync(() => done && (moving = null))),
-				Effect.ensuring(Effect.sync(() => (saving = false)))
+				Effect.tap((done) => Effect.sync(() => done && (moveState = null))),
+				Effect.ensuring(
+					Effect.sync(() => {
+						if (moveState?._tag === 'saving') moveState = { _tag: 'editing', stint, firstDay: day };
+					})
+				)
 			)
 		);
 	}
@@ -224,8 +229,7 @@
 					<Button
 						variant="outline"
 						onclick={() => {
-							firstDay = stint.effective_range.from;
-							moving = stint;
+							moveState = { _tag: 'editing', stint, firstDay: stint.effective_range.from };
 						}}
 					>
 						{t('person.move_first_day')}
@@ -318,29 +322,41 @@
 	<StintEnd {ctx} stint={ending} {read} onclose={() => (ending = null)} />
 {/if}
 <Sheet
-	open={moving !== null}
-	on_open_change={(next) => !next && !saving && (moving = null)}
+	open={moveState !== null}
+	on_open_change={(next) => !next && moveState?._tag !== 'saving' && (moveState = null)}
 	title={t('person.move_first_day')}
 >
-	<Stack gap="md">
-		<p class="text-sm text-muted-foreground">{t('person.move_first_day_help')}</p>
-		<Stack gap="xs">
-			<Label for="stint-first-day">{t('person.first_day')}</Label>
-			<Editor
-				{ctx}
-				id="stint-first-day"
-				name="first_day"
-				kind={{ kind: 'date' }}
-				value={firstDay}
-				disabled={saving}
-				on_change={(next) => (firstDay = next == null ? null : String(next))}
-			/>
+	{#if moveState !== null}
+		{@const active = moveState}
+		<Stack gap="md">
+			<p class="text-sm text-muted-foreground">{t('person.move_first_day_help')}</p>
+			<Stack gap="xs">
+				<Label for="stint-first-day">{t('person.first_day')}</Label>
+				<Editor
+					{ctx}
+					id="stint-first-day"
+					name="first_day"
+					kind={{ kind: 'date' }}
+					value={active.firstDay}
+					disabled={active._tag === 'saving'}
+					on_change={(next) => {
+						if (moveState?._tag === 'editing')
+							moveState = { ...moveState, firstDay: next == null ? null : String(next) };
+					}}
+				/>
+			</Stack>
+			<Cluster gap="sm" justify="end">
+				<Button
+					variant="outline"
+					disabled={active._tag === 'saving'}
+					onclick={() => (moveState = null)}
+				>
+					{t('component.cancel')}
+				</Button>
+				<Button disabled={active._tag === 'saving' || active.firstDay === null} onclick={move}>
+					{t('person.save')}
+				</Button>
+			</Cluster>
 		</Stack>
-		<Cluster gap="sm" justify="end">
-			<Button variant="outline" disabled={saving} onclick={() => (moving = null)}>
-				{t('component.cancel')}
-			</Button>
-			<Button disabled={saving || firstDay === null} onclick={move}>{t('person.save')}</Button>
-		</Cluster>
-	</Stack>
+	{/if}
 </Sheet>

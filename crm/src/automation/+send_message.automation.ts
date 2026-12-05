@@ -25,6 +25,13 @@ export default automation({
 		const text = input.text?.trim() ?? '';
 		if (text === '' && input.template == null) return yield* ctx.refuse('errors.message_empty');
 		if (input.activity != null) {
+			if (
+				input.contact != null ||
+				input.template != null ||
+				input.project != null ||
+				input.subject != null
+			)
+				return yield* ctx.refuse('errors.invalid_message_mode');
 			const thread =
 				(yield* ctx.query({
 					activities: {
@@ -71,8 +78,9 @@ export default automation({
 				yield* ctx.send(account.id, { to: conversation, text });
 				return;
 			}
+			if (!thread.handle) return yield* ctx.refuse('errors.recipient_missing');
 			yield* ctx.send(account.id, {
-				to: [thread.handle ?? ''],
+				to: [thread.handle],
 				subject: thread.subject.startsWith('Re:') ? thread.subject : `Re: ${thread.subject}`,
 				text,
 				...(chat?.thread == null ? {} : { thread: chat.thread })

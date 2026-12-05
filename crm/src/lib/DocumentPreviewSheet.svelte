@@ -26,13 +26,15 @@
 		ctx,
 		company,
 		templateKey,
-		open = $bindable(false),
+		open,
+		on_open_change,
 		project
 	}: {
 		ctx: PageContext;
 		company: Id<'companies'>;
 		templateKey: string | null;
 		open: boolean;
+		on_open_change: (open: boolean) => void;
 		project?: Id<'projects'>;
 	} = $props();
 
@@ -74,14 +76,23 @@
 					key: termsKey(signed.template_version.id, signed.terms)
 				}
 	);
+	type PreviewState =
+		| { readonly status: 'paper' }
+		| { readonly status: 'loading_pdf' }
+		| { readonly status: 'pdf'; readonly url: string }
+		| { readonly status: 'error'; readonly message: string };
+
 	let viewing = $state<'current' | 'signed'>('current');
 	let uploading = $state(false);
 	let run = $state<string | null>(null);
 	const act = use_act(ctx);
-	let problem = $state<string | null>(null);
-	let pdfBusy = $state(false);
-	let pdfObjectUrl = $state<string | null>(null);
-	let viewMode = $state<'paper' | 'pdf'>('paper');
+	let previewState = $state<PreviewState>({ status: 'paper' });
+	const pdfBusy = $derived(previewState.status === 'loading_pdf');
+
+	function transitionPreview(next: PreviewState): void {
+		if (previewState.status === 'pdf') URL.revokeObjectURL(previewState.url);
+		previewState = next;
+	}
 
 	const shown = $derived(viewing === 'signed' && frozen ? frozen.body : current?.body);
 	const signature = $derived(
@@ -98,8 +109,7 @@
 
 	async function buildPdfBytes(): Promise<Uint8Array | null> {
 		if (shown === undefined) return null;
-		problem = null;
-		pdfBusy = true;
+		transitionPreview({ status: 'loading_pdf' });
 		try {
 			let image: { mime: string; bytes: Uint8Array } | undefined;
 			if (signature) {
@@ -109,22 +119,29 @@
 			}
 			return await settle(ctx.preview_pdf({ markdown: documentForPdf(shown, image) }));
 		} catch (error) {
-			problem = error instanceof Error ? error.message : String(error);
+			transitionPreview({
+				status: 'error',
+				message: error instanceof Error ? error.message : String(error)
+			});
 			return null;
-		} finally {
-			pdfBusy = false;
 		}
 	}
 
 	async function renderPdfPreview() {
 		const bytes = await buildPdfBytes();
 		if (bytes === null) return;
-		if (pdfObjectUrl) URL.revokeObjectURL(pdfObjectUrl);
-		pdfObjectUrl = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/pdf' }));
-		viewMode = 'pdf';
+		const url = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/pdf' }));
+		transitionPreview({ status: 'pdf', url });
 	}
 
 	async function download() {
+		if (previewState.status === 'pdf') {
+			const link = document.createElement('a');
+			link.href = previewState.url;
+			link.download = `${name || 'document'}.pdf`;
+			link.click();
+			return;
+		}
 		const bytes = await buildPdfBytes();
 		if (bytes === null) return;
 		const link = document.createElement('a');
@@ -132,6 +149,7 @@
 		link.download = `${name || 'document'}.pdf`;
 		link.click();
 		URL.revokeObjectURL(link.href);
+		transitionPreview({ status: 'paper' });
 	}
 
 	const send = () => {
@@ -147,25 +165,29 @@
 	};
 
 	$effect(() => {
+		void company;
+		void templateKey;
+		void project;
 		if (!open) {
 			viewing = 'current';
-			viewMode = 'paper';
-			problem = null;
-			if (pdfObjectUrl) {
-				URL.revokeObjectURL(pdfObjectUrl);
-				pdfObjectUrl = null;
-			}
+			uploading = false;
+			run = null;
+			transitionPreview({ status: 'paper' });
+			return;
 		}
+		viewing = 'current';
+		run = null;
+		transitionPreview({ status: 'paper' });
+		return () => {
+			if (previewState.status === 'pdf') {
+				URL.revokeObjectURL(previewState.url);
+				previewState = { status: 'paper' };
+			}
+		};
 	});
 </script>
 
-<Sheet
-	{open}
-	on_open_change={(next) => {
-		open = next;
-	}}
-	title={name || t('customer.documents')}
->
+<Sheet {open} {on_open_change} title={name || t('customer.documents')}>
 	<Scroll name="document-preview" size="fill" inset>
 		<Stack gap="md">
 			<Cluster gap="sm" align="center">
@@ -178,10 +200,13 @@
 				<Button
 					variant="outline"
 					disabled={shown === undefined || pdfBusy}
-					onclick={() => void (viewMode === 'pdf' ? (viewMode = 'paper') : renderPdfPreview())}
+					onclick={() =>
+						void (previewState.status === 'pdf'
+							? transitionPreview({ status: 'paper' })
+							: renderPdfPreview())}
 				>
 					{#if pdfBusy}<Spinner class="mr-1.5 size-3.5" />{/if}
-					{viewMode === 'pdf' ? t('documents.view_wysiwyg') : t('documents.render_pdf')}
+					{previewState.status === 'pdf' ? t('documents.view_wysiwyg') : t('documents.render_pdf')}
 				</Button>
 				<Button
 					variant="outline"
@@ -193,7 +218,9 @@
 				{#if run}<RunStatus {ctx} automation="send_message" {run} />{/if}
 			</Cluster>
 
-			{#if problem}<p role="alert" class="text-sm text-destructive">{problem}</p>{/if}
+			{#if previewState.status === 'error'}<p role="alert" class="text-sm text-destructive">
+					{previewState.message}
+				</p>{/if}
 			{#if current && current.missing.length > 0}
 				<p role="status" class="text-sm">
 					{t('documents.missing', { names: current.missing.join(', ') })}
@@ -224,7 +251,7 @@
 							variant="ghost"
 							onclick={() => {
 								viewing = viewing === 'signed' ? 'current' : 'signed';
-								viewMode = 'paper';
+								transitionPreview({ status: 'paper' });
 							}}
 						>
 							{t(viewing === 'signed' ? 'documents.view_current' : 'documents.view_terms')}
@@ -238,9 +265,9 @@
 				<p role="alert" class="text-sm text-destructive">{t('documents.preview_failed')}</p>
 			{:else if shown === undefined}
 				<EmptyState variant="inset" title={t('documents.preview_loading')} />
-			{:else if viewMode === 'pdf' && pdfObjectUrl}
+			{:else if previewState.status === 'pdf'}
 				<iframe
-					src={pdfObjectUrl}
+					src={previewState.url}
 					title={name || 'PDF preview'}
 					class="h-[72vh] w-full rounded-lg border bg-white"
 				></iframe>

@@ -1,4 +1,4 @@
-import { automation, type Cursor, type Id } from '@norbital-ai/fuselage';
+import { automation, type Id } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import {
@@ -137,46 +137,91 @@ export default automation({
 				const key = `${a.provider} ${day.start}`;
 				if (!days.has(key)) days.set(key, { provider: a.provider, day, lapsed });
 			}
-		for (const d of days.values()) {
-			const { rows } = (yield* ctx.query(
-				appointmentsToMove({
-					provider: { eq: d.provider },
-					status: { eq: 'scheduled' },
-					slot: { overlaps: d.day }
-				})
-			)).appointments;
-			const date = DateTime.formatIsoDate(
-				DateTime.makeZonedUnsafe(d.day.start, { timeZone: ctx.tz })
+		const dayEntries = [...days.values()].map((d) => ({
+			...d,
+			date: DateTime.formatIsoDate(DateTime.makeZonedUnsafe(d.day.start, { timeZone: ctx.tz }))
+		}));
+		const [firstDay] = dayEntries;
+		if (firstDay !== undefined) {
+			const dayProviders = [...new Set(dayEntries.map((d) => d.provider))];
+			const minStart = dayEntries.reduce(
+				(acc, d) => (epochMs(d.day.start) < epochMs(acc) ? d.day.start : acc),
+				firstDay.day.start
 			);
-			const existing = (yield* ctx.query({
-				provider_time_off: {
-					where: { provider: { eq: d.provider }, period: { overlaps: { from: date, to: date } } },
-					limit: 1
-				}
-			})).provider_time_off;
-			if (existing.rows.length === 0)
+			const maxEnd = dayEntries.reduce(
+				(acc, d) => (epochMs(d.day.end) > epochMs(acc) ? d.day.end : acc),
+				firstDay.day.end
+			);
+			const minDate = dayEntries.reduce((acc, d) => (d.date < acc ? d.date : acc), firstDay.date);
+			const maxDate = dayEntries.reduce((acc, d) => (d.date > acc ? d.date : acc), firstDay.date);
+			const [{ appointments: allMove }, { provider_time_off: allOff }] = yield* Effect.all([
+				ctx.query(
+					appointmentsToMove({
+						provider: { in: dayProviders },
+						status: { eq: 'scheduled' },
+						slot: { overlaps: { start: minStart, end: maxEnd } }
+					})
+				),
+				ctx.query({
+					provider_time_off: {
+						where: {
+							provider: { in: dayProviders },
+							period: { overlaps: { from: minDate, to: maxDate } }
+						},
+						fields: ['provider', 'period'],
+						limit: 1000
+					}
+				})
+			]);
+			const timeOffCreates = dayEntries
+				.filter(
+					(d) =>
+						!allOff.rows.some(
+							(off) =>
+								off.provider === d.provider &&
+								off.period.from <= d.date &&
+								(off.period.to === null || off.period.to >= d.date)
+						)
+				)
+				.map((d) => ({
+					provider: d.provider,
+					period: { from: d.date, to: d.date },
+					reason: 'unavailable' as const
+				}));
+			if (timeOffCreates.length > 0) {
 				yield* ctx
 					.act(
+						{ 'provider_time_off.create': timeOffCreates },
 						{
-							'provider_time_off.create': [
-								{
-									provider: d.provider,
-									period: { from: date, to: date },
-									reason: 'unavailable'
-								}
-							]
-						},
-						{ key: `time-off:${d.provider}:${date}` }
+							key: `time-off:${timeOffCreates
+								.map((t) => `${t.provider}:${t.period.from}`)
+								.sort()
+								.join(',')}`
+						}
 					)
-					.pipe(Effect.catchTag('ActConflict', () => Effect.void));
-			yield* recommend(ctx, rows, d.provider, d.lapsed).pipe(
-				Effect.catchTag('ActConflict', () => Effect.void)
-			);
+					.pipe(
+						// Optimistic concurrency: another write may have recorded time off concurrently; log and continue to recovery.
+						Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
+					);
+			}
+			for (const d of dayEntries) {
+				const dayStartMs = epochMs(d.day.start);
+				const dayEndMs = epochMs(d.day.end);
+				const rows = allMove.rows.filter(
+					(a) =>
+						a.provider === d.provider &&
+						epochMs(a.slot.start) < dayEndMs &&
+						(a.slot.end === null || epochMs(a.slot.end) > dayStartMs)
+				);
+				yield* recommend(ctx, rows, d.provider, d.lapsed).pipe(
+					// Optimistic concurrency: a concurrent edit updated one of these appointments; log and let the next watch pass re-evaluate.
+					Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
+				);
+			}
 		}
 		let next = Infinity;
-		let after: Cursor | undefined;
-		do {
-			const { appointments } = yield* ctx.query({
+		yield* ctx.query(
+			{
 				appointments: {
 					where: {
 						status: { eq: 'scheduled' },
@@ -190,18 +235,18 @@ export default automation({
 						]
 					},
 					fields: ['slot', 'shift_check', 'shift_asked_at'],
-					limit: 500,
-					...(after === undefined ? {} : { after })
+					limit: 500
 				}
-			});
-			for (const a of appointments.rows) {
-				if (a.shift_check === 'asked' && a.shift_asked_at !== null)
-					next = Math.min(next, epochMs(a.shift_asked_at) + reply);
-				else if (a.shift_check === 'declined') next = Math.min(next, nowMs);
-				else if (a.shift_check === 'not_due') next = Math.min(next, epochMs(a.slot.start) - lead);
+			},
+			function* (rows) {
+				for (const a of rows) {
+					if (a.shift_check === 'asked' && a.shift_asked_at !== null)
+						next = Math.min(next, epochMs(a.shift_asked_at) + reply);
+					else if (a.shift_check === 'declined') next = Math.min(next, nowMs);
+					else if (a.shift_check === 'not_due') next = Math.min(next, epochMs(a.slot.start) - lead);
+				}
 			}
-			after = appointments.next ?? undefined;
-		} while (after !== undefined);
+		);
 		if (Number.isFinite(next))
 			yield* ctx.schedule(
 				'shift_watch',

@@ -229,8 +229,8 @@ it.live(
 				})
 			);
 			yield* setQuantity(s.t, s.sale.line, '15');
-			// each line's write sends the whole order: both attempts of this pass abort
-			s.fixture.state.abortAmendments = 2;
+			// the batched write sends the whole order once: this attempt aborts
+			s.fixture.state.abortAmendments = 1;
 			yield* s.t.deliver();
 			// the amendment is one Kingdee transaction: nothing of it landed
 			expect(s.entries()).toHaveLength(1);
@@ -720,7 +720,7 @@ it.live('a salesperson changed on the Kingdee SO moves the order to the bound ow
 	})
 );
 
-it.live('an idle read asks Kingdee only for its rowversion ceiling and an empty window', () =>
+it.live('an idle read asks Kingdee only for its rowversion ceiling and skips empty windows', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
 		yield* s.pull;
@@ -729,10 +729,10 @@ it.live('an idle read asks Kingdee only for its rowversion ceiling and an empty 
 		const idle = s.fixture.calls
 			.slice(before)
 			.map((call) => (call.op === 'call' ? String(call.arguments.stmt) : ''));
-		// two feeds (orders, lines), each one ceiling and one window: no SO header, family or entry is read again
-		expect(idle).toHaveLength(4);
+		// two feeds (orders, lines), each one ceiling probe only: empty `[bookmark, bookmark)` windows are skipped
+		expect(idle).toHaveLength(2);
 		expect(idle.filter((stmt) => stmt.includes('MIN_ACTIVE_ROWVERSION'))).toHaveLength(2);
-		expect(idle.filter((stmt) => stmt.includes('kingdee-order-window'))).toHaveLength(2);
+		expect(idle.filter((stmt) => stmt.includes('kingdee-order-window'))).toHaveLength(0);
 		// a Kingdee edit moves its header: only then is the SO read
 		kingdeeQuantity(s, '12');
 		yield* s.pull;

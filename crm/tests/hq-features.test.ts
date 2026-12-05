@@ -2,7 +2,6 @@ import { expect, it } from '@effect/vitest';
 import { Effect, Layer, Schema } from 'effect';
 import { Convert, Port } from '@norbital-ai/fuselage/engine';
 import { JobResult } from '@norbital-ai/fuselage-cli/test';
-import { createActivityDraft } from '../src/lib/activity-create.js';
 import { linkCitations, parseResearch, parseUseCase } from '../src/lib/research.js';
 import { answeringModel, scriptedModel } from './model.js';
 import { pageOf, recordOf, runRows, targetOf, workspace } from './workspace.js';
@@ -40,20 +39,6 @@ it('parses use cases into title + body and links shared citations', () => {
 	expect(linkCitations(uc.body, parsed.byNumber)).toBe(
 		'Mobile checklists with timestamped photos [[1]](#hq-ref-1).'
 	);
-});
-
-it('builds the discriminated union activity drafts cleanly', () => {
-	const now = '2026-11-17T10:00:00.000Z';
-	const rec = createActivityDraft('recording', now);
-	expect(rec.type).toBe('recording');
-	const note = createActivityDraft('note', now);
-	expect(note.type).toBe('note');
-	const mtg = createActivityDraft('meeting', now);
-	expect(mtg.type).toBe('meeting');
-	if (mtg.type === 'meeting') {
-		expect(mtg.scheduled_start_at).toBe('2026-11-17T10:00:00.000Z');
-		expect(mtg.scheduled_end_at).toBe('2026-11-17T11:00:00.000Z');
-	}
 });
 
 it.live(

@@ -113,7 +113,13 @@
 
 	// receivables on today, as the aging and credit tabs read them
 	const aging = observe_once(() =>
-		ages ? readAgingAt(ctx, day.today, Boolean(ctx.catalog?.source_receivables)) : null
+		ages
+			? readAgingAt(ctx, day.today, Boolean(ctx.catalog?.source_receivables), {
+					transactions: Boolean(ctx.catalog?.transactions),
+					integrations: Boolean(ctx.catalog?.sys_integration),
+					parties: Boolean(ctx.catalog?.parties)
+				})
+			: null
 	);
 	const agingRows = $derived(
 		aging.current?.rows
@@ -147,7 +153,7 @@
 			.length ?? 0
 	);
 	const creditExceptionCustomers = $derived(
-		credit?.current && (!ages || aging.current || aging.error)
+		credit?.current && (!ages || aging.current)
 			? creditExceptions(credit.current.credit_snapshots.rows, agingRows, day.today).customers
 			: null
 	);
@@ -352,7 +358,10 @@
 							icon="lucide:shield-alert"
 							href={ctx.href('operations/partners', 'credit')}
 						>
-							{@render count(creditHeadline, credit?.error ?? creditReleases?.error)}
+							{@render count(
+								creditHeadline,
+								credit?.error ?? creditReleases?.error ?? (ages ? aging.error : null)
+							)}
 							{@render meta([
 								[ctx.t('dashboard.credit_blocked'), blockedReleases],
 								[ctx.t('dashboard.credit_bypassed'), bypassedReleases]

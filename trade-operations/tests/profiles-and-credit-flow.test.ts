@@ -991,31 +991,31 @@ it('evaluateSalesLineFloor classifies met/below/missing and tolerates partial nu
 	};
 	expect(evaluateSalesLineFloor({ ...base, unitPrice: '10.00' })).toMatchObject({
 		status: 'met',
-		flagged: false
+		floorNet: '10.00'
 	});
 	expect(evaluateSalesLineFloor({ ...base, unitPrice: '9.99' })).toMatchObject({
 		status: 'below',
-		flagged: true
+		floorNet: '10.00'
 	});
 	expect(evaluateSalesLineFloor({ ...base, unitPrice: '12.' })).toMatchObject({
 		status: 'met',
-		flagged: false
+		floorNet: '10.00'
 	});
 	expect(evaluateSalesLineFloor({ ...base, unitPrice: '.' })).toMatchObject({
 		status: 'guide',
-		flagged: false
+		floorNet: '10.00'
 	});
 	expect(evaluateSalesLineFloor({ ...base, unitPrice: '-' })).toMatchObject({
 		status: 'guide',
-		flagged: false
+		floorNet: '10.00'
 	});
 	expect(evaluateSalesLineFloor({ ...base, unitPrice: '' })).toMatchObject({
 		status: 'guide',
-		flagged: false
+		floorNet: '10.00'
 	});
-	expect(evaluateSalesLineFloor({ ...base, product: prodOther, unitPrice: '10.00' })).toMatchObject(
-		{ status: 'missing', flagged: true }
-	);
+	expect(evaluateSalesLineFloor({ ...base, product: prodOther, unitPrice: '10.00' })).toEqual({
+		status: 'missing'
+	});
 });
 
 it.effect(

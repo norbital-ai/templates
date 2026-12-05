@@ -22,7 +22,7 @@ import {
 	type DayBasis,
 	type Rounding
 } from './calculations.js';
-import { PRODUCTS, family, type Bucket, type Product } from './products.js';
+import { PRODUCTS, type Bucket, type Product } from './products.js';
 
 export type Status = 'earmarked' | 'applied' | 'active' | 'settled' | 'cancelled' | 'unclear';
 export type Stage = 'drawdown' | 'settlement';
@@ -53,19 +53,54 @@ export type LineRow = {
 	readonly settlement_date: string | null;
 	readonly facility: string | null;
 };
-export type FeeRow = {
+type FeeRowBase = {
 	readonly facility: string;
 	readonly fee_type: string;
 	readonly product: Product | null;
 	readonly stage: Stage;
-	readonly method: 'percent' | 'flat';
 	readonly currency: string;
+	readonly include_in_estimates: boolean;
+};
+export type FeeRow =
+	| (FeeRowBase & {
+			readonly method: 'flat';
+			readonly amount: string;
+	  })
+	| (FeeRowBase & {
+			readonly method: 'percent';
+			readonly rate_pct: string;
+			readonly minimum_amount: string | null;
+			readonly minimum_currency: string;
+	  });
+export type RawFeeRow = FeeRowBase & {
+	readonly method: 'percent' | 'flat';
 	readonly rate_pct: string | null;
 	readonly amount: string | null;
 	readonly minimum_amount: string | null;
 	readonly minimum_currency: string;
-	readonly include_in_estimates: boolean;
 };
+export function decodeFeeRow(row: RawFeeRow): FeeRow | null {
+	const base: FeeRowBase = {
+		facility: row.facility,
+		fee_type: row.fee_type,
+		product: row.product,
+		stage: row.stage,
+		currency: row.currency,
+		include_in_estimates: row.include_in_estimates
+	};
+	if (row.method === 'flat') {
+		if (row.amount === null) return null;
+		return { ...base, method: 'flat', amount: row.amount };
+	}
+	if (row.rate_pct === null) return null;
+	return {
+		...base,
+		method: 'percent',
+		rate_pct: row.rate_pct,
+		minimum_amount: row.minimum_amount,
+		minimum_currency: row.minimum_currency
+	};
+}
 export type FxRow = {
 	readonly currency: string;
 	readonly rate_date: string;
@@ -466,20 +501,21 @@ export function feeAmount(fee: FeeRow, amount_usd: string, on: string, rates: re
 	if (fee.method === 'flat') {
 		const fx = usdPerUnit(fee.currency, on, rates);
 		if (fx === null) return null;
-		return text(money(BigDecimal.multiply(decimal(fee.amount ?? 0), decimal(fx))));
+		return text(money(BigDecimal.multiply(decimal(fee.amount), decimal(fx))));
 	}
 	const value = BigDecimal.divideUnsafe(
-		BigDecimal.multiply(decimal(amount_usd), decimal(fee.rate_pct ?? 0)),
+		BigDecimal.multiply(decimal(amount_usd), decimal(fee.rate_pct)),
 		decimal(100)
 	);
-	const minimumFx = fee.minimum_amount === null ? '1' : usdPerUnit(fee.minimum_currency, on, rates);
+	if (fee.minimum_amount === null) return text(money(value));
+	const minimumFx = usdPerUnit(fee.minimum_currency, on, rates);
 	if (minimumFx === null) return null;
-	const minimum = BigDecimal.multiply(decimal(fee.minimum_amount ?? 0), decimal(minimumFx));
+	const minimum = BigDecimal.multiply(decimal(fee.minimum_amount), decimal(minimumFx));
 	return text(money(BigDecimal.max(value, minimum)));
 }
 
 /** The rules that apply to a product on a facility: its own, and those for every product. */
-export const feesFor = (fees: readonly FeeRow[], facility: string, product: Product) =>
+const feesFor = (fees: readonly FeeRow[], facility: string, product: Product) =>
 	fees.filter(
 		(f) =>
 			f.facility === facility &&
@@ -793,7 +829,11 @@ export function compareInvoice(
 		.filter((f) => f.status === 'active' && BigDecimal.isPositive(decimal(f.limit)))
 		.map((f) => {
 			const mine = started.filter((l) => l.facility === f.id);
-			const product = mine.filter((l) => family(input.product).includes(l.product));
+			const product = mine.filter((l) =>
+				input.product === 'if'
+					? l.product === 'if' || l.product === 'if_after_lc_or_da'
+					: l.product === input.product
+			);
 			const recent = product.filter((l) => l.start > recentFrom);
 			const last = [...product].sort((a, b) => b.start.localeCompare(a.start))[0];
 			const lastTrade = [...mine].sort((a, b) => b.start.localeCompare(a.start))[0];
@@ -1052,7 +1092,8 @@ export function monthEndExportRow(l: {
 	readonly charges: string | null;
 }) {
 	const fx = decimal(l.fx_rate_to_usd);
-	const convertedCharges = BigDecimal.isPositive(fx) ? ratio(decimal(l.charges ?? 0), fx) : null;
+	const convertedCharges =
+		l.charges === null || !BigDecimal.isPositive(fx) ? null : ratio(decimal(l.charges), fx);
 	return {
 		bank: l.bank_code,
 		product: l.product,

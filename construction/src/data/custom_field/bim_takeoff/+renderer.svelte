@@ -71,8 +71,9 @@
 		switch (row.status) {
 			case 'matched':
 				if (row.match_method === 'ai_sys1' || row.match_method === 'ai_sys2') {
-					const pct = row.match_confidence != null ? Math.round(row.match_confidence * 100) : 90;
-					return t('bim_costing.status_ai_matched', { pct });
+					return row.match_confidence != null
+						? t('bim_costing.status_ai_matched', { pct: Math.round(row.match_confidence * 100) })
+						: t('bim_costing.status_matched');
 				}
 				return row.match_method === 'rule'
 					? t('bim_costing.status_rule_matched')

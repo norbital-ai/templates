@@ -21,14 +21,21 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { attach } from '@norbital-ai/ui/effect';
-	import type { Id } from '@norbital-ai/fuselage';
+	import type { Id, Instant, PlainDate } from '@norbital-ai/fuselage';
 	import { Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { Effect, Stream } from 'effect';
+	import { DateTime, Effect, Stream } from 'effect';
 	import { getContext, untrack } from 'svelte';
 	import SlotPicker from '../../../lib/SlotPicker.svelte';
-	import { REPEATS } from '../../../lib/matching.js';
+	import {
+		availableSlots,
+		BOOKING_AHEAD,
+		normalizeSkill,
+		occurrences,
+		REPEATS,
+		type Point,
+		type Pool
+	} from '../../../lib/matching.js';
 	import { livePool } from '../../../lib/pool.svelte.js';
-	import { bookingSlots, bookingWindow } from '../../../lib/slots.js';
 
 	const BOOKING_DONE = Symbol.for('scheduling.booking_done');
 
@@ -68,25 +75,113 @@
 		}
 	]);
 
+	type ProviderPreference =
+		| { readonly mode: 'any' }
+		| { readonly mode: 'preferred'; readonly providers: readonly Id<'providers'>[] };
+
+	type BookingSlotRefusal =
+		| { readonly key: 'errors.customer_service_required' }
+		| { readonly key: 'errors.preferred_provider_required' }
+		| { readonly key: 'errors.provider_unavailable' }
+		| { readonly key: 'errors.provider_lacks_skill'; readonly values: { readonly name: string } };
+
+	const dayOf = (base: PlainDate, i: number): PlainDate =>
+		DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(base), { days: i }));
+
+	function bookingWindow(
+		input: {
+			readonly from: PlainDate;
+			readonly days: number;
+			readonly repeat: (typeof REPEATS)[number];
+			readonly appointments?: number;
+		},
+		tz: string
+	) {
+		const days = Array.from({ length: input.days }, (_, i) => dayOf(input.from, i));
+		const midnight = (i: number) =>
+			DateTime.formatIso(
+				DateTime.makeZonedUnsafe(dayOf(input.from, i), { timeZone: tz, adjustForTimeZone: true })
+			);
+		const edge = { from: midnight(0), to: midnight(input.days - 1) };
+		return {
+			days,
+			from: edge.from,
+			to:
+				occurrences(edge.to, input.repeat, input.appointments ?? BOOKING_AHEAD, tz).at(-1) ??
+				edge.to
+		};
+	}
+
+	function bookingSlots(
+		targetCustomer: { readonly location: Point | null } | null,
+		targetService: {
+			readonly skill: string;
+			readonly duration_minutes: number;
+			readonly active: boolean;
+		} | null,
+		input: {
+			readonly preference: ProviderPreference;
+			readonly repeat: (typeof REPEATS)[number];
+			readonly appointments?: number;
+		},
+		days: readonly PlainDate[],
+		currentPool: Pool,
+		tz: string,
+		now: string
+	):
+		| readonly { readonly day: PlainDate; readonly starts: readonly Instant[] }[]
+		| BookingSlotRefusal {
+		if (targetCustomer === null || targetService === null || !targetService.active)
+			return { key: 'errors.customer_service_required' };
+		const preferred = input.preference.mode === 'preferred' ? input.preference.providers : [];
+		if (input.preference.mode === 'preferred' && preferred.length === 0)
+			return { key: 'errors.preferred_provider_required' };
+		const wantSkill = normalizeSkill(targetService.skill);
+		for (const id of preferred) {
+			const p = currentPool.providers.find((row) => row.id === id);
+			if (p === undefined) return { key: 'errors.provider_unavailable' };
+			if (!p.skills.some((s) => normalizeSkill(s) === wantSkill))
+				return { key: 'errors.provider_lacks_skill', values: { name: p.name } };
+		}
+		return availableSlots(
+			{
+				skill: targetService.skill,
+				minutes: targetService.duration_minutes,
+				location: targetCustomer.location
+			},
+			days,
+			currentPool,
+			tz,
+			now,
+			input.repeat,
+			input.appointments ?? BOOKING_AHEAD,
+			preferred
+		);
+	}
+
 	let customer = $state<Id<'customers'> | null>(
 		untrack(() => (view.mode === 'create' ? (view.values.customer ?? null) : null))
 	);
 	let service = $state<Id<'services'> | null>(
 		untrack(() => (view.mode === 'create' ? (view.values.service ?? null) : null))
 	);
-	let preference = $state<'any' | 'preferred'>('any');
-	let providers = $state<Id<'providers'>[]>([]);
+	let preference = $state<ProviderPreference>({ mode: 'any' });
 	let fromOverride = $state<string | null>(null);
 	const from = $derived(fromOverride ?? dayClock.today);
 	let start = $state<string | null>(null);
 	let repeat = $state<(typeof REPEATS)[number]>('once');
 	let started = $state<string | null>(null);
+	let runError = $state<string | null>(null);
 
 	const names = $derived(
-		providers.length === 0
+		preference.mode !== 'preferred' || preference.providers.length === 0
 			? null
 			: ctx.query({
-					providers: { where: { id: { in: providers } }, fields: ['name', 'skills'], limit: 5 }
+					providers: {
+						where: { id: { in: preference.providers } },
+						fields: ['name', 'skills'],
+						limit: 5
+					}
 				})
 	);
 	const chosen = $derived(
@@ -111,7 +206,8 @@
 	const pool = livePool(
 		ctx,
 		() =>
-			chosen?.current !== undefined && (preference === 'any' || providers.length > 0)
+			chosen?.current !== undefined &&
+			(preference.mode === 'any' || preference.providers.length > 0)
 				? { from: horizon.from, to: horizon.to, spots: [target?.location ?? null] }
 				: null,
 		() => zone
@@ -122,7 +218,7 @@
 			: bookingSlots(
 					target,
 					chosenService,
-					{ preference, repeat, ...(preference === 'preferred' ? { providers } : {}) },
+					{ preference, repeat },
 					horizon.days,
 					pool.current,
 					zone,
@@ -139,19 +235,20 @@
 			customer !== null &&
 			service !== null &&
 			start !== null &&
-			(preference === 'any' || providers.length > 0) &&
+			(preference.mode === 'any' || preference.providers.length > 0) &&
 			shown?.some((d) => d.starts.some((s) => s === start)) === true
 	);
 
 	const save = use_act(ctx);
 	function book() {
 		if (!ready || customer === null || service === null || start === null) return;
+		runError = null;
 		save.run(
 			ctx.run('bookings_book', {
 				customer,
 				service,
-				preference,
-				...(preference === 'preferred' ? { providers } : {}),
+				preference: preference.mode,
+				...(preference.mode === 'preferred' ? { providers: [...preference.providers] } : {}),
 				start,
 				repeat
 			}),
@@ -166,21 +263,27 @@
 		return attach(() =>
 			Stream.runForEach(runs('bookings_book', { where: { id: { eq: runId } }, limit: 1 }), (page) =>
 				Effect.sync(() => {
+					runError = null;
 					const row = page.rows[0];
 					if (row?.status !== 'succeeded') return;
-					const out = row.result;
-					const bookingId =
-						typeof out === 'object' &&
-						out !== null &&
-						'booking' in out &&
-						typeof out.booking === 'string'
+					const out = row.detail === 'full' ? row.result : undefined;
+					const rawBooking =
+						typeof out === 'object' && out !== null && !Array.isArray(out) && 'booking' in out
 							? out.booking
-							: null;
+							: undefined;
+					const bookingId = typeof rawBooking === 'string' ? rawBooking : null;
 					started = null;
 					closeParent?.();
 					if (bookingId !== null) open_record('bookings', bookingId);
 				})
-			).pipe(Effect.ignore)
+			).pipe(
+				Effect.tapCause(Effect.logWarning),
+				Effect.catch((error) =>
+					Effect.sync(() => {
+						runError = error.message;
+					})
+				)
+			)
 		);
 	});
 </script>
@@ -200,6 +303,11 @@
 {/snippet}
 
 {#snippet createFooter()}
+	{#if runError}
+		<Alert.Root variant="destructive">
+			<Alert.Title>{runError}</Alert.Title>
+		</Alert.Root>
+	{/if}
 	{#if started}
 		<RunStatus {ctx} automation="bookings_book" run={started} />
 	{/if}
@@ -272,14 +380,19 @@
 						<Label for={`${uid}-preference`}>{t('app.schedule.step_preference')}</Label>
 						<Combobox
 							id={`${uid}-preference`}
-							value={preference}
+							value={preference.mode}
 							options={[
 								{ value: 'any', label: t('app.schedule.no_preference') },
 								{ value: 'preferred', label: t('app.schedule.has_preference') }
 							]}
 							on_change={(value) => {
 								if (value !== null) {
-									preference = value;
+									preference =
+										value === 'any'
+											? { mode: 'any' }
+											: preference.mode === 'preferred'
+												? preference
+												: { mode: 'preferred', providers: [] };
 									start = null;
 								}
 							}}
@@ -305,7 +418,8 @@
 				</Grid>
 			</Section>
 
-			{#if preference === 'preferred'}
+			{#if preference.mode === 'preferred'}
+				{@const preferredProviders = preference.providers}
 				<Section
 					icon="lucide:users"
 					collapsible={false}
@@ -314,14 +428,17 @@
 				>
 					<Stack gap="sm">
 						<Cluster gap="xs" align="center">
-							{#each providers as p, i (p)}
+							{#each preferredProviders as p, i (p)}
 								{@const providerName =
 									names?.current?.providers.rows.find((r) => r.id === p)?.name ?? '—'}
 								<Button
 									variant="secondary"
 									aria-label={t('app.booking.remove_provider', { name: providerName })}
 									onclick={() => {
-										providers = providers.filter((x) => x !== p);
+										preference = {
+											mode: 'preferred',
+											providers: preferredProviders.filter((x) => x !== p)
+										};
 										start = null;
 									}}
 								>
@@ -330,10 +447,10 @@
 								</Button>
 							{/each}
 						</Cluster>
-						{#if providers.length < 5}
+						{#if preferredProviders.length < 5}
 							<Stack gap="xs">
 								<Label for={`${uid}-add-provider`}>{t('app.booking.add_provider')}</Label>
-								{#key providers.length}
+								{#key preferredProviders.length}
 									<Picker
 										{ctx}
 										id={`${uid}-add-provider`}
@@ -341,8 +458,11 @@
 										where={{ status: { eq: 'active' } }}
 										value={null}
 										on_change={(id) => {
-											if (id !== null && !providers.includes(id)) {
-												providers = [...providers, id];
+											if (id !== null && !preferredProviders.includes(id)) {
+												preference = {
+													mode: 'preferred',
+													providers: [...preferredProviders, id]
+												};
 												start = null;
 											}
 										}}
@@ -393,7 +513,7 @@
 					/>
 				{:else if shown}
 					<p class="text-caption">{t('app.schedule.not_free')}</p>
-				{:else if preference === 'preferred' && providers.length === 0}
+				{:else if preference.mode === 'preferred' && preference.providers.length === 0}
 					<p class="text-caption">{t('errors.preferred_provider_required')}</p>
 				{:else if customer !== null && service !== null && !chosen?.error && !pool.error && refusedMessage === null}
 					<Surface tone="subtle" padding="sm" radius="control" aria-busy="true">

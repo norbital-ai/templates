@@ -1,11 +1,11 @@
 import { model } from '@norbital-ai/fuselage';
 import { guardSeal } from '../service/entries.js';
-import { tap } from '../../jurisdiction/service/taps.js';
 import { isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import type { Reader } from '../../../../lib/reads.js';
 import { lawOn } from '../../jurisdiction/service/law.js';
 import { Effect } from 'effect';
-import { validateRegistered } from '../../jurisdiction/service/registrations.js';
+import { tap, validateRegistered } from '../../jurisdiction/service/registrations.js';
+import { refusing } from '../../payroll_run/service/amendments.js';
 
 /**
  * A case carries the inputs its catalogue row marks as required: one rule for every jurisdiction. The row is the one
@@ -118,7 +118,9 @@ export default model('workplace_case_catalog_entry', {
 					field: 'inputs',
 					values: { inputs: missing.inputs }
 				});
-			yield* validateRegistered(ctx.query, 'workplace_case_catalog_entry', 'create', rows);
+			yield* validateRegistered(ctx.query, 'workplace_case_catalog_entry', 'create', rows).pipe(
+				refusing(ctx)
+			);
 			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
@@ -141,7 +143,9 @@ export default model('workplace_case_catalog_entry', {
 					field: 'inputs',
 					values: { inputs: missing.inputs }
 				});
-			yield* validateRegistered(ctx.query, 'workplace_case_catalog_entry', 'update', proposed);
+			yield* validateRegistered(ctx.query, 'workplace_case_catalog_entry', 'update', proposed).pipe(
+				refusing(ctx)
+			);
 			return changes.map((change) => change.set);
 		},
 		effect: function* (changes, ctx) {

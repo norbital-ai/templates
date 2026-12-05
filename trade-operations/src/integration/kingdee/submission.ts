@@ -1,6 +1,5 @@
 import { importedOrderIdentity } from './order-identity.js';
 import { BigDecimal, Effect, Schema } from 'effect';
-import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { type DatabaseContext, query, SourceRowInvalid, SourceUnavailable } from './polling.js';
 import { sha256Hex, numeric } from '../../lib/commercial.js';
 import {
@@ -25,6 +24,14 @@ import { kingdeeWriteTarget, SettlementRules } from './configuration.js';
 import { requireWriteAccount } from './sql.js';
 import { bills, type Direction } from './bills.js';
 export type { OrderPayload } from './order-batch.js';
+
+export class SourceOrderConflict extends Schema.TaggedError<SourceOrderConflict>()(
+	'SourceOrderConflict',
+	{
+		reason: Schema.Literals(['moved', 'locked', 'diverged']),
+		message: Schema.String
+	}
+) {}
 
 const failure = (cause: unknown) =>
 	cause instanceof SourceRowInvalid
@@ -526,9 +533,8 @@ export const submitOrder = Effect.fnUntraced(function* (
 			? amendmentFingerprint(payload, batch)
 			: JSON.stringify({ order: payload.order_id, header: batch.header, items: batch.items })
 	);
-	const result = yield* decode(
-		Receipt,
-		yield* ctx.request({
+	const rawResult = yield* ctx
+		.request({
 			op: 'call',
 			procedure: { schema: 'sys', name: 'sp_executesql' },
 			arguments: {
@@ -575,11 +581,21 @@ export const submitOrder = Effect.fnUntraced(function* (
 			transaction: 'serializable',
 			max_rows: 1
 		})
-	);
+		.pipe(
+			Effect.mapError((err) => {
+				if (err._tag !== 'FacilityFailure') return err;
+				if (err.message.includes('unaudited and open'))
+					return new SourceOrderConflict({ reason: 'locked', message: err.message });
+				if (err.message.includes('differs from the submission'))
+					return new SourceOrderConflict({ reason: 'diverged', message: err.message });
+				return err;
+			})
+		);
+	const result = yield* decode(Receipt, rawResult);
 	const receipt = result.rows[0];
 	if (receipt?.remote === 'moved')
-		return yield* new FacilityFailure({
-			kind: 'upstream',
+		return yield* new SourceOrderConflict({
+			reason: 'moved',
 			message: 'Kingdee changed the order while it was being written; it is read again and retried.'
 		});
 	if (result.rows.length !== 1 || receipt === undefined || receipt.hash !== fingerprint)

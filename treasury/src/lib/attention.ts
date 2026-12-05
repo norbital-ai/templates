@@ -57,8 +57,7 @@ export type AttentionItem = {
 		'drawdown' | 'facility' | 'purchase_order' | 'facility_form' | 'fx_deal' | 'fx_document';
 	readonly reference: string;
 	readonly date: string | null;
-	readonly amount: string | null;
-	readonly currency: string;
+	readonly money: { readonly amount: string; readonly currency: string } | null;
 	readonly reasons: readonly MessageKey[];
 };
 
@@ -100,8 +99,7 @@ export function attention(data: ReadAnswer<typeof ATTENTION_READ>, today: string
 				model: 'drawdown',
 				reference: line.bank_reference ?? line.product.toUpperCase(),
 				date: line.due_date ?? line.expected_draw_date,
-				amount: line.amount,
-				currency: line.currency,
+				money: { amount: line.amount, currency: line.currency },
 				reasons
 			});
 	}
@@ -122,8 +120,7 @@ export function attention(data: ReadAnswer<typeof ATTENTION_READ>, today: string
 				model: 'facility',
 				reference: facility.name,
 				date: facility.review_date,
-				amount: null,
-				currency: 'USD',
+				money: null,
 				reasons
 			});
 	}
@@ -142,8 +139,7 @@ export function attention(data: ReadAnswer<typeof ATTENTION_READ>, today: string
 				model: 'purchase_order',
 				reference: po.po_number ?? '—',
 				date: po.payment_date ?? po.po_date,
-				amount: po.amount,
-				currency: po.currency,
+				money: po.amount === null ? null : { amount: po.amount, currency: po.currency },
 				reasons
 			});
 	}
@@ -159,8 +155,10 @@ export function attention(data: ReadAnswer<typeof ATTENTION_READ>, today: string
 			model: 'facility_form',
 			reference: form.po_number ?? '—',
 			date: form.pay_by_date,
-			amount: form.amount,
-			currency: form.currency ?? 'USD',
+			money:
+				form.amount === null || form.currency === null
+					? null
+					: { amount: form.amount, currency: form.currency },
 			reasons: ['app.alerts.tt']
 		});
 	}
@@ -180,8 +178,10 @@ export function attention(data: ReadAnswer<typeof ATTENTION_READ>, today: string
 				model: 'fx_deal',
 				reference: deal.bank_reference ?? deal.pair,
 				date: waiting[0] ?? deal.trade_date,
-				amount: deal.notional,
-				currency: deal.notional_currency ?? deal.pair.slice(0, 3),
+				money:
+					deal.notional === null
+						? null
+						: { amount: deal.notional, currency: deal.notional_currency ?? deal.pair.slice(0, 3) },
 				reasons
 			});
 	}
@@ -191,8 +191,7 @@ export function attention(data: ReadAnswer<typeof ATTENTION_READ>, today: string
 			model: 'fx_document',
 			reference: doc.bank_reference ?? doc.kind,
 			date: doc.trade_date,
-			amount: null,
-			currency: '',
+			money: null,
 			reasons: [doc.read_status === 'failed' ? 'app.alerts.fx_failed' : 'app.alerts.fx_document']
 		});
 	return items.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'));

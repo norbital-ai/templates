@@ -1,19 +1,4 @@
 /**
- * What filing a job stamps on it: pending until completed, and dispatched the moment a contractor is linked.
- * `job_assignments`' create callback runs it for every job filed, a job nested under its site included.
- */
-export const dispatchFacts = <T>(
-	job: {
-		readonly assignee_user_id?: string | null | undefined;
-		readonly status?: 'pending' | 'completed' | null | undefined;
-		readonly dispatched_at?: T | null | undefined;
-	},
-	now: T
-) => ({
-	status: job.status ?? 'pending',
-	dispatched_at: job.dispatched_at ?? (job.assignee_user_id != null ? now : null)
-});
-/**
  * The keys a contractor's email or phone number matches a member by: a lower-cased email, or the phone's digits with
  * and without Singapore's 65 (an 8-digit local number and its +65 form are one member, as `sys_user.phone_key` stores
  * whichever was entered).

@@ -6,6 +6,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Cluster, Column, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
+		Alert,
 		Badge,
 		Button,
 		Field,
@@ -15,6 +16,7 @@
 		Section,
 		type FieldEditor,
 		type FieldView,
+		type FormState,
 		type RecordView
 	} from '@norbital-ai/ui';
 
@@ -26,24 +28,42 @@
 	let newSvcKey = $state('');
 	let newSvcTerms = $state('');
 
-	function toDensityEntries(raw: unknown): readonly { key: string; value: number }[] {
-		if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return [];
-		return Object.entries(raw)
-			.map(([key, v]) => ({ key, value: typeof v === 'number' ? v : Number(v) }))
-			.filter((e) => Number.isFinite(e.value))
-			.sort((a, b) => a.key.localeCompare(b.key));
+	function toDensityEntries(raw: unknown): {
+		readonly entries: readonly { key: string; value: number }[];
+		readonly invalid: boolean;
+	} {
+		if (raw == null) return { entries: [], invalid: false };
+		if (typeof raw !== 'object' || Array.isArray(raw)) return { entries: [], invalid: true };
+		let invalid = false;
+		const entries: { key: string; value: number }[] = [];
+		for (const [key, v] of Object.entries(raw)) {
+			const n = typeof v === 'number' ? v : Number(v);
+			if (Number.isFinite(n) && n > 0) entries.push({ key, value: n });
+			else invalid = true;
+		}
+		entries.sort((a, b) => a.key.localeCompare(b.key));
+		return { entries, invalid };
 	}
 
-	function toAliasEntries(raw: unknown): readonly { key: string; terms: string }[] {
-		if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return [];
-		return Object.entries(raw)
-			.map(([key, v]) => ({
-				key,
-				terms: Array.isArray(v)
-					? v.filter((x): x is string => typeof x === 'string').join(', ')
-					: ''
-			}))
-			.sort((a, b) => a.key.localeCompare(b.key));
+	function toAliasEntries(raw: unknown): {
+		readonly entries: readonly { key: string; terms: string }[];
+		readonly invalid: boolean;
+	} {
+		if (raw == null) return { entries: [], invalid: false };
+		if (typeof raw !== 'object' || Array.isArray(raw)) return { entries: [], invalid: true };
+		let invalid = false;
+		const entries: { key: string; terms: string }[] = [];
+		for (const [key, v] of Object.entries(raw)) {
+			if (!Array.isArray(v)) {
+				invalid = true;
+				continue;
+			}
+			const strings = v.filter((x): x is string => typeof x === 'string');
+			if (strings.length !== v.length) invalid = true;
+			entries.push({ key, terms: strings.join(', ') });
+		}
+		entries.sort((a, b) => a.key.localeCompare(b.key));
+		return { entries, invalid };
 	}
 
 	function parseTerms(raw: string): string[] {
@@ -53,59 +73,89 @@
 			.filter(Boolean);
 	}
 
-	function applyPreset(
-		form: { set(field: string, value: unknown): void },
-		preset: 'corenet_strict' | 'tender_1pct' | 'concept'
-	): void {
-		if (preset === 'corenet_strict') {
-			form.set('min_confidence', '0.80');
-			form.set('duplicate_center_tol_m', '0.030');
-			form.set('shape_tolerance_pct', '2.0');
-			form.set('connection_gap_tol_m', '0.050');
-			form.set('variance_flag_pct', '5.0');
-			form.set('auto_reclassify_generic', true);
-			form.set('auto_split_multi_storey', true);
-			form.set('auto_deduplicate', true);
-		} else if (preset === 'tender_1pct') {
-			form.set('min_confidence', '0.75');
-			form.set('duplicate_center_tol_m', '0.050');
-			form.set('shape_tolerance_pct', '2.5');
-			form.set('connection_gap_tol_m', '0.050');
-			form.set('variance_flag_pct', '10.0');
-			form.set('auto_reclassify_generic', true);
-			form.set('auto_split_multi_storey', true);
-			form.set('auto_deduplicate', true);
-		} else {
-			form.set('min_confidence', '0.62');
-			form.set('duplicate_center_tol_m', '0.080');
-			form.set('shape_tolerance_pct', '5.0');
-			form.set('connection_gap_tol_m', '0.100');
-			form.set('variance_flag_pct', '20.0');
-			form.set('auto_reclassify_generic', true);
-			form.set('auto_split_multi_storey', false);
-			form.set('auto_deduplicate', true);
+	type PresetField =
+		| 'min_confidence'
+		| 'duplicate_center_tol_m'
+		| 'shape_tolerance_pct'
+		| 'connection_gap_tol_m'
+		| 'variance_flag_pct'
+		| 'auto_reclassify_generic'
+		| 'auto_split_multi_storey'
+		| 'auto_deduplicate';
+	type PresetKey = 'corenet_strict' | 'tender_1pct' | 'concept';
+
+	const PRESETS: Readonly<
+		Record<PresetKey, readonly (readonly [PresetField, string | boolean])[]>
+	> = {
+		corenet_strict: [
+			['min_confidence', '0.80'],
+			['duplicate_center_tol_m', '0.030'],
+			['shape_tolerance_pct', '2.0'],
+			['connection_gap_tol_m', '0.050'],
+			['variance_flag_pct', '5.0'],
+			['auto_reclassify_generic', true],
+			['auto_split_multi_storey', true],
+			['auto_deduplicate', true]
+		],
+		tender_1pct: [
+			['min_confidence', '0.75'],
+			['duplicate_center_tol_m', '0.050'],
+			['shape_tolerance_pct', '2.5'],
+			['connection_gap_tol_m', '0.050'],
+			['variance_flag_pct', '10.0'],
+			['auto_reclassify_generic', true],
+			['auto_split_multi_storey', true],
+			['auto_deduplicate', true]
+		],
+		concept: [
+			['min_confidence', '0.62'],
+			['duplicate_center_tol_m', '0.080'],
+			['shape_tolerance_pct', '5.0'],
+			['connection_gap_tol_m', '0.100'],
+			['variance_flag_pct', '20.0'],
+			['auto_reclassify_generic', true],
+			['auto_split_multi_storey', false],
+			['auto_deduplicate', true]
+		]
+	};
+
+	function applyPreset(form: FormState, preset: PresetKey): void {
+		for (const [field, value] of PRESETS[preset]) {
+			form.set(field, value);
 		}
 	}
 </script>
 
 {#snippet densitiesView(field: FieldView)}
-	{@const entries = toDensityEntries(field.value)}
-	{#if entries.length === 0}
-		<span class="text-sm text-muted-foreground">{t('component.no_value')}</span>
-	{:else}
-		<Cluster gap="xs">
-			{#each entries as item (item.key)}
-				<Badge variant="outline" class="font-mono text-micro">
-					{`${item.key}: ${item.value} kg/m³`}
-				</Badge>
-			{/each}
-		</Cluster>
-	{/if}
+	{@const { entries, invalid } = toDensityEntries(field.value)}
+	<Stack gap="xs">
+		{#if invalid}
+			<Alert.Root variant="destructive">
+				<Alert.Title>{t('bim_settings.invalid_map')}</Alert.Title>
+			</Alert.Root>
+		{/if}
+		{#if entries.length === 0}
+			<span class="text-sm text-muted-foreground">{t('component.no_value')}</span>
+		{:else}
+			<Cluster gap="xs">
+				{#each entries as item (item.key)}
+					<Badge variant="outline" class="font-mono text-micro">
+						{`${item.key}: ${item.value} kg/m³`}
+					</Badge>
+				{/each}
+			</Cluster>
+		{/if}
+	</Stack>
 {/snippet}
 
 {#snippet densitiesEditor(field: FieldEditor)}
-	{@const entries = toDensityEntries(field.value)}
+	{@const { entries, invalid } = toDensityEntries(field.value)}
 	<Stack gap="xs">
+		{#if invalid}
+			<Alert.Root variant="destructive">
+				<Alert.Title>{t('bim_settings.invalid_map')}</Alert.Title>
+			</Alert.Root>
+		{/if}
 		<Surface tone="card" padding="none" radius="control">
 			<Stack gap="none" divided>
 				{#each entries as item (item.key)}
@@ -194,24 +244,36 @@
 {/snippet}
 
 {#snippet aliasesView(field: FieldView)}
-	{@const entries = toAliasEntries(field.value)}
-	{#if entries.length === 0}
-		<span class="text-sm text-muted-foreground">{t('component.no_value')}</span>
-	{:else}
-		<Stack gap="xs">
-			{#each entries as item (item.key)}
-				<Cluster gap="sm" align="baseline">
-					<Badge variant="outline" class="font-mono text-tiny">{item.key}</Badge>
-					<span class="text-meta">{item.terms}</span>
-				</Cluster>
-			{/each}
-		</Stack>
-	{/if}
+	{@const { entries, invalid } = toAliasEntries(field.value)}
+	<Stack gap="xs">
+		{#if invalid}
+			<Alert.Root variant="destructive">
+				<Alert.Title>{t('bim_settings.invalid_map')}</Alert.Title>
+			</Alert.Root>
+		{/if}
+		{#if entries.length === 0}
+			<span class="text-sm text-muted-foreground">{t('component.no_value')}</span>
+		{:else}
+			<Stack gap="xs">
+				{#each entries as item (item.key)}
+					<Cluster gap="sm" align="baseline">
+						<Badge variant="outline" class="font-mono text-tiny">{item.key}</Badge>
+						<span class="text-meta">{item.terms}</span>
+					</Cluster>
+				{/each}
+			</Stack>
+		{/if}
+	</Stack>
 {/snippet}
 
 {#snippet aliasesEditor(field: FieldEditor)}
-	{@const entries = toAliasEntries(field.value)}
+	{@const { entries, invalid } = toAliasEntries(field.value)}
 	<Stack gap="xs">
+		{#if invalid}
+			<Alert.Root variant="destructive">
+				<Alert.Title>{t('bim_settings.invalid_map')}</Alert.Title>
+			</Alert.Root>
+		{/if}
 		<Surface tone="card" padding="none" radius="control">
 			<Stack gap="none" divided>
 				{#each entries as item (item.key)}
@@ -299,7 +361,7 @@
 	</Stack>
 {/snippet}
 
-{#snippet presetActions(form: { set(field: string, value: unknown): void } | undefined)}
+{#snippet presetActions(form: FormState | undefined)}
 	{#if form}
 		<Cluster gap="xs" align="center">
 			<Button variant="ghost" onclick={() => applyPreset(form, 'corenet_strict')}>

@@ -114,6 +114,34 @@ const tested = (value: Json | undefined, test: JsonObject): boolean =>
 							: held <= wanted;
 		}
 	});
+/** Validates every operator in a declared `where` upfront so `matches` never throws. */
+const invalidWhere = (where: JsonObject): string | undefined => {
+	for (const [key, test] of Object.entries(where)) {
+		if (key === 'or') {
+			if (!Array.isArray(test)) continue;
+			for (const one of test) {
+				if (!isJsonObject(one)) continue;
+				const bad = invalidWhere(one);
+				if (bad !== undefined) return bad;
+			}
+			continue;
+		}
+		if (!isJsonObject(test)) continue;
+		if (isJsonObject(test.some)) {
+			const bad = invalidWhere(test.some);
+			if (bad !== undefined) return bad;
+			continue;
+		}
+		if (isJsonObject(test.is)) {
+			const bad = invalidWhere(test.is);
+			if (bad !== undefined) return bad;
+			continue;
+		}
+		if (!Object.keys(test).every((op) => TESTS.has(op)))
+			return `${key}: a registered read cannot test ${Object.keys(test).join(', ')}.`;
+	}
+	return undefined;
+};
 /** Whether a row answers a declared `where`: its tests, `or`, and `is` through a ref the read answered as its row. */
 const matches = (row: JsonObject, where: JsonObject): boolean =>
 	Object.entries(where).every(([key, test]) => {
@@ -132,11 +160,7 @@ const matches = (row: JsonObject, where: JsonObject): boolean =>
 			const through = row[key];
 			return isJsonObject(through) && matches(through, test.is);
 		}
-		if (!Object.keys(test).every((op) => TESTS.has(op)))
-			throw new Refusal({
-				message: `${key}: a registered read cannot test ${Object.keys(test).join(', ')}.`
-			});
-		return tested(row[key], test);
+		return Object.keys(test).every((op) => TESTS.has(op)) && tested(row[key], test);
 	});
 
 /** An ISO date the database takes as one. */
@@ -247,7 +271,7 @@ const inChunks = <T>(values: readonly T[]): readonly (readonly T[])[] =>
 				values.slice(index * IN_LIMIT, (index + 1) * IN_LIMIT)
 			);
 
-export type Need = { readonly model: string; readonly layer: JsonObject };
+type Need = { readonly model: string; readonly layer: JsonObject };
 /**
  * Every declared read of a batch, in one typed request. Each answer is its need's rows: those its own `where` picks,
  * a ref the read reached through given back as its id.
@@ -255,7 +279,7 @@ export type Need = { readonly model: string; readonly layer: JsonObject };
 export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readonly Need[]) {
 	const keyed = new Map<string, Set<string>>();
 	for (const { model, layer } of needs) {
-		const problem = unreadable(model, layer);
+		const problem = unreadable(model, layer) ?? invalidWhere(whereOf(layer));
 		if (problem !== undefined) return yield* Effect.fail(new Refusal({ message: problem }));
 		const key = keyOf(model, layer);
 		if (key === undefined) continue;

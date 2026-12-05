@@ -138,9 +138,12 @@ export default model('projects', {
 						fields: {
 							rule_code: { kind: 'text' },
 							rule_name: { kind: 'text' },
-							authority: { kind: 'text' },
-							severity: { kind: 'text' },
-							status: { kind: 'text' },
+							authority: {
+								kind: 'enum',
+								values: ['corenet_x', 'bca', 'scdf', 'pub', 'ura', 'company_sop']
+							},
+							severity: { kind: 'enum', values: ['error', 'warning', 'info'] },
+							status: { kind: 'enum', values: ['pass', 'warning', 'fail'] },
 							actual: { kind: 'text' },
 							expected: { kind: 'text' },
 							affected_count: { kind: 'int' },
@@ -209,7 +212,12 @@ export default model('projects', {
 	},
 	constraints: {
 		project_number: { unique: ['project_number'] },
-		valid_gfa: { check: { or: [{ gfa_m2: { is_null: true } }, { gfa_m2: { gt: 0 } }] } }
+		valid_gfa: { check: { or: [{ gfa_m2: { is_null: true } }, { gfa_m2: { gt: 0 } }] } },
+		valid_bim_costing_state: {
+			check: {
+				or: [{ bim_costing_error: { is_null: true } }, { bim_costing_dirty: { eq: false } }]
+			}
+		}
 	},
 	indexes: { find: { text: ['project_name', 'project_number'] } },
 	outputs: {
@@ -241,10 +249,15 @@ export default model('projects', {
 		transform: function* (changes) {
 			return changes.map((c) => {
 				// a takeoff just stored waits for its pricing (`analyze_bim_file` runs on this write)
-				if (!c.changed('bim_file'))
-					return c.changed('bim_takeoff') && c.after.bim_takeoff != null
-						? { ...c.set, bim_costing_dirty: true, bim_costing_error: null }
-						: c.set;
+				if (!c.changed('bim_file')) {
+					if (c.changed('bim_takeoff') && c.after.bim_takeoff != null) {
+						return { ...c.set, bim_costing_dirty: true, bim_costing_error: null };
+					}
+					if (c.after.bim_costing_error != null && c.after.bim_costing_dirty) {
+						return { ...c.set, bim_costing_dirty: false };
+					}
+					return c.set;
+				}
 				// a new model's takeoff is made afresh: the old one belongs to a file that is gone
 				return {
 					...c.set,

@@ -138,7 +138,7 @@ export const priceBookDefaultsRead = (
 		}
 	}) as const;
 
-export type PriceCell = {
+type PriceCell = {
 	readonly id: Id<'pricing_floors'>;
 	readonly revision: number;
 	readonly effective_on: string;
@@ -342,7 +342,7 @@ export function buildFloorMatrixExportRows(input: {
 		.sort((a, b) => a.code.localeCompare(b.code) || a.groupLabel.localeCompare(b.groupLabel));
 }
 
-export type FloorMatrixImportReason =
+type FloorMatrixImportReason =
 	| 'invalid_price'
 	| 'missing_code'
 	| 'unknown_product'
@@ -360,7 +360,7 @@ export type FloorMatrixImportIssue = {
 	readonly raw?: string;
 };
 
-export type FloorMatrixImportRow = {
+type FloorMatrixImportRow = {
 	readonly product: Id<'products'>;
 	readonly group_code: string;
 	readonly currency: CurrencyCode;
@@ -371,7 +371,7 @@ export type FloorMatrixImportRow = {
 	readonly tax_rate: string;
 };
 
-export type FloorMatrixImportPlan = {
+type FloorMatrixImportPlan = {
 	readonly rows: readonly FloorMatrixImportRow[];
 	readonly unchanged: number;
 	readonly issues: readonly FloorMatrixImportIssue[];
@@ -445,7 +445,6 @@ export function planFloorMatrixImport(input: {
 		if (fromGroup) return fromGroup;
 		const fromWarehouse = byWarehouseName.get(trimmed);
 		if (fromWarehouse) return fromWarehouse;
-		if (groupCodes.size === 0) return trimmed;
 		return null;
 	};
 

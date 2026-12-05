@@ -7,10 +7,6 @@ export const UNITS = ['DAY', 'CALENDAR_DAY', 'HOUR', 'MONEY', 'COUNT'] as const;
 export type Unit = (typeof UNITS)[number];
 export type Party = 'EMPLOYEE' | 'EMPLOYER';
 export type Direction = 'ADD' | 'DEDUCT';
-export interface Period {
-	readonly from: string;
-	readonly to: string;
-}
 
 export const Lookup = Schema.Record(Schema.String, Schema.Json);
 export type Lookup = typeof Lookup.Type;
@@ -26,9 +22,19 @@ export const lookupOf = (owner: { readonly lookup?: unknown }): Lookup => {
 	return decoded;
 };
 
+const RoundingMode = Schema.Literals(['HALF_UP', 'HALF_EVEN', 'UP', 'DOWN', 'TRUNCATE']);
+const RoundingScale = Schema.Number.check(
+	Schema.isInt(),
+	Schema.isBetween({ minimum: 0, maximum: 12 })
+);
 const Rounding = Schema.Struct({
-	mode: Schema.Literals(['HALF_UP', 'HALF_EVEN', 'UP', 'DOWN', 'TRUNCATE']),
-	scale: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 12 }))
+	mode: RoundingMode,
+	scale: RoundingScale
+});
+const RoundingConfig = Schema.Struct({
+	mode: RoundingMode,
+	scale: RoundingScale,
+	day_rate: Schema.optional(Schema.NullOr(Schema.Literals(['RATE', 'AMOUNT'])))
 });
 export type Rounding = typeof Rounding.Type;
 /** HR's rounding modes as `BigDecimal.round` names them; TRUNCATE and DOWN both go toward zero. */
@@ -115,7 +121,10 @@ const settingsView = (settings: JsonObject): Lookup => {
 	const conversions = isPlainObject(settings.conversions) ? settings.conversions : {};
 	const day = isPlainObject(conversions.day) ? conversions.day : null;
 	const hour = isPlainObject(conversions.hour) ? conversions.hour : null;
-	const rounding = isPlainObject(conversions.rounding) ? conversions.rounding : {};
+	const rounding =
+		conversions.rounding == null
+			? ({ mode: 'HALF_UP', scale: 2, day_rate: 'RATE' } as const)
+			: Schema.decodeUnknownSync(RoundingConfig)(conversions.rounding);
 	const ledger = isPlainObject(settings.ledger) ? settings.ledger : {};
 	return {
 		...lookup,
@@ -123,8 +132,8 @@ const settingsView = (settings: JsonObject): Lookup => {
 		day_basis: day,
 		hour_basis: hour,
 		proration_basis: conversions.proration ?? null,
-		rounding: rounding.mode ?? 'HALF_UP',
-		rounding_scale: typeof rounding.scale === 'number' ? rounding.scale : 2,
+		rounding: rounding.mode,
+		rounding_scale: rounding.scale,
 		day_rate_rounding: rounding.day_rate === 'AMOUNT' ? 'AMOUNT' : 'RATE',
 		ytd_scope: ledger.ytd_scope === 'EMPLOYER' ? 'EMPLOYER' : 'JURISDICTION'
 	};

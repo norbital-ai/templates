@@ -336,6 +336,19 @@ export type OpenCreditRelease<O = string, D = string> = {
 	readonly temp_bump_active?: boolean;
 };
 
+export type OrgAuditObservation =
+	| { readonly fid: string; readonly over_limit: false }
+	| {
+			readonly fid: string;
+			readonly over_limit: true;
+			readonly credit_limit: string;
+			readonly credit_used: string;
+			readonly over_limit_amount: string | null;
+			readonly overdue_days: number | null;
+			readonly oldest_overdue_bill: string | null;
+			readonly block_reasons: readonly CreditBlockReason[];
+	  };
+
 export type BillCreditObservation<O = string, D = string> =
 	| { readonly kind: 'gone' }
 	| { readonly kind: 'undetectable'; readonly oper_date: string; readonly content_hash: string }
@@ -344,16 +357,7 @@ export type BillCreditObservation<O = string, D = string> =
 			readonly oper_date: string;
 			readonly content_hash: string;
 			readonly release: ParsedReleaseLog | null;
-			readonly org_audit?: {
-				readonly fid: string;
-				readonly over_limit: boolean;
-				readonly credit_limit?: string | null;
-				readonly credit_used?: string | null;
-				readonly over_limit_amount?: string | null;
-				readonly overdue_days?: number | null;
-				readonly oldest_overdue_bill?: string | null;
-				readonly block_reasons?: readonly CreditBlockReason[];
-			} | null;
+			readonly org_audit?: OrgAuditObservation | null;
 	  }
 	| {
 			readonly kind: 'unaudited';

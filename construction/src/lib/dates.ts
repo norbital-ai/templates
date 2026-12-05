@@ -28,42 +28,47 @@ export function parseScheduleDate(raw: string | null | undefined): string | null
 	return parseIsoDate(`${match[1]}-${match[2]}-${match[3]}`);
 }
 
-/** Adds signed calendar days to a YYYY-MM-DD string using Effect DateTime. */
-export function addCalendarDays(isoDate: string, days: number): string {
+/** Adds signed calendar days to a YYYY-MM-DD string using Effect DateTime; returns `null` on invalid input. */
+export function addCalendarDays(isoDate: string, days: number): string | null {
+	if (!Number.isFinite(days)) return null;
 	const valid = parseIsoDate(isoDate);
-	if (!valid) return isoDate;
+	if (!valid) return null;
 	const match = valid.match(ISO_DATE_RE);
-	if (!match) return isoDate;
-	const base = DateTime.makeUnsafe({
+	if (!match) return null;
+	const base = DateTime.make({
 		year: Number(match[1]),
 		month: Number(match[2]),
 		day: Number(match[3])
 	});
+	if (Option.isNone(base)) return null;
 	const shifted =
 		days >= 0
-			? DateTime.addDuration(base, Duration.days(days))
-			: DateTime.subtractDuration(base, Duration.days(-days));
+			? DateTime.addDuration(base.value, Duration.days(days))
+			: DateTime.subtractDuration(base.value, Duration.days(-days));
 	return DateTime.formatIsoDateUtc(shifted);
 }
 
-/** Whole calendar days between two YYYY-MM-DD dates (`b - a`). */
-export function diffCalendarDays(a: string, b: string): number {
+/** Whole calendar days between two YYYY-MM-DD dates (`b - a`), or `null` if either date is invalid. */
+export function diffCalendarDays(a: string, b: string): number | null {
 	const va = parseIsoDate(a);
 	const vb = parseIsoDate(b);
-	if (!va || !vb) return 0;
+	if (!va || !vb) return null;
 	const ma = va.match(ISO_DATE_RE);
 	const mb = vb.match(ISO_DATE_RE);
-	if (!ma || !mb) return 0;
-	const da = DateTime.makeUnsafe({ year: Number(ma[1]), month: Number(ma[2]), day: Number(ma[3]) });
-	const db = DateTime.makeUnsafe({ year: Number(mb[1]), month: Number(mb[2]), day: Number(mb[3]) });
-	return Math.round((DateTime.toEpochMillis(db) - DateTime.toEpochMillis(da)) / 86_400_000);
+	if (!ma || !mb) return null;
+	const da = DateTime.make({ year: Number(ma[1]), month: Number(ma[2]), day: Number(ma[3]) });
+	const db = DateTime.make({ year: Number(mb[1]), month: Number(mb[2]), day: Number(mb[3]) });
+	if (Option.isNone(da) || Option.isNone(db)) return null;
+	return Math.round(
+		(DateTime.toEpochMillis(db.value) - DateTime.toEpochMillis(da.value)) / 86_400_000
+	);
 }
 
-/** Converts an ISO instant to its YYYY-MM-DD calendar date in the given IANA workspace timezone. */
+/** Converts an ISO instant to its YYYY-MM-DD calendar date in the given IANA workspace timezone; returns `fallback` on invalid instant or timezone. */
 export function instantToLocalDate(instant: string, tz: string, fallback: string): string {
 	const dt = DateTime.make(instant);
 	if (Option.isNone(dt)) return fallback;
 	const zone = DateTime.zoneMakeNamed(tz);
-	if (Option.isNone(zone)) return DateTime.formatIsoDateUtc(dt.value);
+	if (Option.isNone(zone)) return fallback;
 	return DateTime.formatIsoDate(DateTime.setZone(dt.value, zone.value));
 }

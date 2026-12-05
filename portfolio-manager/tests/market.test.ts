@@ -7,7 +7,7 @@ import {
 	quoteSymbol,
 	signalsOf
 } from '../src/lib/portfolio/market.ts';
-import { BigDecimal } from 'effect';
+import { BigDecimal, Result } from 'effect';
 import { computeMetrics, costInBase, lineValue } from '../src/lib/portfolio/book.ts';
 
 it('reads tickers, a quote, a rate answer and a headline feed', () => {
@@ -26,28 +26,32 @@ it('reads tickers, a quote, a rate answer and a headline feed', () => {
 			]
 		}
 	};
-	expect(parseQuote(JSON.stringify(chart))).toEqual({
-		price: 500,
-		change_pct: 2.04,
-		volume_ratio: 4,
-		change_1w_pct: null,
-		change_1m_pct: null,
-		change_1y_pct: null,
-		trend: null,
-		money_flow: null,
-		pressure: null,
-		rsi: null,
-		from_high_pct: null,
-		volatility_pct: null
-	});
-	expect(parseQuote('not json')).toBeNull();
+	const parsedChart = parseQuote(JSON.stringify(chart));
+	expect(Result.isSuccess(parsedChart)).toBe(true);
+	if (Result.isSuccess(parsedChart)) {
+		expect(parsedChart.success).toEqual({
+			price: 500,
+			currency: null,
+			change_pct: 2.04,
+			volume_ratio: 4,
+			change_1w_pct: null,
+			change_1m_pct: null,
+			year: null,
+			trend: null,
+			flow: null,
+			rsi: null,
+			volatility_pct: null
+		});
+	}
+	expect(Result.isFailure(parseQuote('not json'))).toBe(true);
 
 	const rates = parseRates(
 		JSON.stringify({ result: 'success', rates: { USD: 1, EUR: 0.8 } }),
 		'USD'
 	);
-	expect(rates.get('EUR')).toBeCloseTo(1.25, 6);
-	expect(parseRates('{"result":"error"}', 'USD').size).toBe(0);
+	expect(Result.isSuccess(rates)).toBe(true);
+	if (Result.isSuccess(rates)) expect(rates.success.get('EUR')).toBeCloseTo(1.25, 6);
+	expect(Result.isFailure(parseRates('{"result":"error"}', 'USD'))).toBe(true);
 
 	const headlines = parseHeadlines(
 		'<rss><item><title>Acme &amp; partners</title><link>https://example.com/a</link></item><item><title>ACME stock price today</title><link>https://example.com/b</link></item></rss>'
@@ -141,11 +145,15 @@ it('values a line at the run’s rates: a quote in its own currency, a statement
 			]
 		}
 	};
-	expect(parseQuote(JSON.stringify(chart))).toMatchObject({
-		price: 2.5,
-		currency: 'GBP',
-		change_pct: 25
-	});
+	const londonQuote = parseQuote(JSON.stringify(chart));
+	expect(Result.isSuccess(londonQuote)).toBe(true);
+	if (Result.isSuccess(londonQuote)) {
+		expect(londonQuote.success).toMatchObject({
+			price: 2.5,
+			currency: 'GBP',
+			change_pct: 25
+		});
+	}
 	/** Priced since its statement but not today: its last priced value; a newer statement wins over it. */
 	const priced = line({
 		currency: 'USD',
@@ -182,12 +190,10 @@ it('reads a year of bars: the moves, the trend, who leads, momentum and the dist
 	}));
 	expect(signalsOf(349, rising)).toMatchObject({
 		change_1w_pct: 1.45,
-		change_1y_pct: 249,
+		year: { change_1y_pct: 249, from_high_pct: 0 },
 		trend: 'up',
-		money_flow: 1,
-		pressure: 'buying',
-		rsi: 100,
-		from_high_pct: 0
+		flow: { money_flow: 1, pressure: 'buying' },
+		rsi: 100
 	});
 	expect(signalsOf(349, rising).volatility_pct).toBeGreaterThan(0);
 
@@ -199,16 +205,14 @@ it('reads a year of bars: the moves, the trend, who leads, momentum and the dist
 	}));
 	expect(signalsOf(101, falling)).toMatchObject({
 		trend: 'down',
-		money_flow: -1,
-		pressure: 'selling',
+		flow: { money_flow: -1, pressure: 'selling' },
 		rsi: 0,
-		from_high_pct: -71.31
+		year: { from_high_pct: -71.31 }
 	});
 
 	/** A month of bars carries no year, trend or 52-week high. */
 	expect(signalsOf(129, rising.slice(0, 30))).toMatchObject({
-		change_1y_pct: null,
-		trend: null,
-		from_high_pct: null
+		year: null,
+		trend: null
 	});
 });

@@ -8,6 +8,7 @@
 		Combobox,
 		CustomView,
 		InputGroup,
+		notify_outcome,
 		TableSkeleton,
 		TimeInput,
 		use_act
@@ -131,10 +132,11 @@
 	const rows = $derived(book?.current ? priceBookRows(book.current, month) : []);
 
 	const save = use_act(ctx);
-	let readingDefaults = $state(false);
-	let uploading = $state(false);
-	let error = $state<string | null>(null);
-	let notice = $state<string | null>(null);
+	type BookOperation = 'idle' | 'reading_defaults' | 'uploading';
+	type BookFeedback = { readonly kind: 'error' | 'notice'; readonly message: string };
+	let operation = $state<BookOperation>('idle');
+	let feedbackMessage = $state<BookFeedback | null>(null);
+	const busy = $derived(operation !== 'idle' || save.pending);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	const keyOf = (row: PriceRow, day: string) => `${row.key}|${day}`;
 	const rowByKey = $derived(new Map(rows.map((row) => [row.key, row])));
@@ -154,7 +156,7 @@
 			!/^\d+(\.\d+)?$/.test(value) ||
 			!BigDecimal.isPositive(BigDecimal.fromStringUnsafe(value))
 		) {
-			error = ctx.t('component.price_floor_positive');
+			feedbackMessage = { kind: 'error', message: ctx.t('component.price_floor_positive') };
 			return;
 		}
 		if (
@@ -165,8 +167,7 @@
 			)
 		)
 			return;
-		error = null;
-		notice = null;
+		feedbackMessage = null;
 		const scope = { group, currency };
 		// The day's floor is one keyed upsert; only a blank cell needs the latest row's metadata.
 		const write = (defaults: Pick<PriceRow['latest'], 'unit' | 'tax_inclusive' | 'tax_rate'>) =>
@@ -191,7 +192,7 @@
 			);
 		if (existing) write(existing);
 		else {
-			readingDefaults = true;
+			operation = 'reading_defaults';
 			fork(
 				ctx.query(priceBookDefaultsRead(scope.group, scope.currency, row.product)).pipe(
 					Effect.tap((answer) =>
@@ -199,18 +200,18 @@
 					),
 					Effect.ensuring(
 						Effect.sync(() => {
-							readingDefaults = false;
+							operation = 'idle';
 						})
 					)
 				),
 				(cause) => {
-					error = cause.message;
+					feedbackMessage = { kind: 'error', message: cause.message };
 				}
 			);
 		}
 	}
 	const cellEdit = create_inline_edit({
-		disabled: () => save.pending || readingDefaults || uploading,
+		disabled: () => busy,
 		value: (id) => {
 			const parsed = parseCellId(id);
 			const cell = parsed?.row.cells[parsed.day];
@@ -249,7 +250,7 @@
 				priorFloors: priorAnswer.pricing_floors.rows
 			});
 			const stamp = DateTime.formatIso(yield* DateTime.now);
-			const bytes = buildFloorMatrixXlsx(targetDays, exportRows, { stamp });
+			const bytes = yield* buildFloorMatrixXlsx(targetDays, exportRows, { stamp });
 			downloadWorkbook(`price-book-${targetCurrency}-${targetMonth}.xlsx`, bytes);
 		}).pipe(
 			Effect.mapError((cause) => (cause instanceof Error ? cause : new Error(String(cause))))
@@ -266,10 +267,9 @@
 		if (!(input instanceof HTMLInputElement)) return;
 		const file = input.files?.[0];
 		input.value = '';
-		if (!file) return;
-		error = null;
-		notice = null;
-		uploading = true;
+		if (!file || busy) return;
+		feedbackMessage = null;
+		operation = 'uploading';
 		const targetCurrency = activeCurrency;
 		const targetMonth = month;
 		const warehouses = catalog.current?.warehouses.rows ?? [];
@@ -306,46 +306,55 @@
 					const stale = plan.issues.some((issue) => issue.reason === 'stale');
 					const preview = plan.issues.slice(0, 5).map(describeIssue).join('; ');
 					const extra = plan.issues.length > 5 ? ` (+${plan.issues.length - 5})` : '';
-					error = stale
-						? `${ctx.t('errors.price_book_stale')} (${preview}${extra})`
-						: `${ctx.t('component.price_book_upload_errors', { count: String(plan.issues.length) })} ${preview}${extra}`;
+					feedbackMessage = {
+						kind: 'error',
+						message: stale
+							? `${ctx.t('errors.price_book_stale')} (${preview}${extra})`
+							: `${ctx.t('component.price_book_upload_errors', { count: String(plan.issues.length) })} ${preview}${extra}`
+					};
 					return;
 				}
 				if (plan.rows.length === 0) {
-					notice = ctx.t('component.price_book_no_changes');
+					feedbackMessage = { kind: 'notice', message: ctx.t('component.price_book_no_changes') };
 					return;
 				}
-				const saved = ctx.t('component.price_book_uploaded', {
-					count: String(plan.rows.length)
-				});
-				save.run(
-					ctx.act({
-						'pricing_floors.import': {
-							rows: plan.rows,
-							on_conflict: 'update'
-						}
-					}),
-					{
-						saved,
-						then: () => {
-							notice = saved;
-						}
+				const outcome = yield* ctx.act({
+					'pricing_floors.import': {
+						rows: plan.rows,
+						on_conflict: 'update'
 					}
-				);
+				});
+				if (outcome.kind === 'committed') {
+					feedbackMessage = {
+						kind: 'notice',
+						message: ctx.t('component.price_book_uploaded', {
+							count: String(plan.rows.length)
+						})
+					};
+				} else {
+					notify_outcome(ctx, outcome);
+					feedbackMessage =
+						outcome.kind === 'pending_approval'
+							? { kind: 'notice', message: ctx.t('component.sync_pending_approval') }
+							: null;
+				}
 			}).pipe(
 				Effect.catch((cause) =>
 					Effect.sync(() => {
-						error =
-							cause instanceof FloorMatrixError
-								? ctx.t(`component.price_book_issue.${cause.code}`)
-								: cause instanceof Error
-									? cause.message
-									: String(cause);
+						feedbackMessage = {
+							kind: 'error',
+							message:
+								cause instanceof FloorMatrixError
+									? ctx.t(`component.price_book_issue.${cause.code}`)
+									: 'message' in cause && typeof cause.message === 'string'
+										? cause.message
+										: String(cause)
+						};
 					})
 				),
 				Effect.ensuring(
 					Effect.sync(() => {
-						uploading = false;
+						operation = 'idle';
 					})
 				)
 			)
@@ -413,8 +422,11 @@
 {/snippet}
 
 {#snippet feedback()}
-	{#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
-	{#if notice}<p role="status" class="text-sm text-muted-foreground">{notice}</p>{/if}
+	{#if feedbackMessage?.kind === 'error'}
+		<p role="alert" class="text-sm text-destructive">{feedbackMessage.message}</p>
+	{:else if feedbackMessage?.kind === 'notice'}
+		<p role="status" class="text-sm text-muted-foreground">{feedbackMessage.message}</p>
+	{/if}
 {/snippet}
 
 {#snippet bookState()}
@@ -462,8 +474,7 @@
 							{
 								icon: 'lucide:upload',
 								name: ctx.t('component.price_book_upload_xlsx'),
-								disabled: () =>
-									uploading || save.pending ? ctx.t('component.price_book_uploading') : null,
+								disabled: () => (busy ? ctx.t('component.price_book_uploading') : null),
 								run: () => {
 									fileInput?.click();
 								}
@@ -547,10 +558,9 @@
 													type="button"
 													class="group/cell hover:bg-muted flex h-8 w-full items-center justify-end px-1.5 tabular-nums"
 													aria-label={`${row.name} ${day}`}
-													disabled={save.pending || readingDefaults || uploading}
+													disabled={busy}
 													onclick={() => {
-														error = null;
-														notice = null;
+														feedbackMessage = null;
 														cellEdit.begin(key, 'imperative');
 													}}
 												>

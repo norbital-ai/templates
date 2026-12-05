@@ -14,12 +14,10 @@
 			<Field {ctx} name="lot_number" />
 			<Field {ctx} name="unit" />
 			<Field {ctx} name="on_hand" />
-			<Field {ctx} name="erp_committed" />
 			<Field {ctx} name="currency" />
 			<Field {ctx} name="unit_cost" />
 			<Field {ctx} name="external_code" />
 			<Field {ctx} name="as_of" />
-			<Field {ctx} name="orders_as_of" />
 		</Grid>
 	</Section>
 </RecordForm>

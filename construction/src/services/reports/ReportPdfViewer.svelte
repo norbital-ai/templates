@@ -7,16 +7,19 @@
 	import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 	import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
+	type PdfViewerState =
+		| { readonly status: 'loading' }
+		| { readonly status: 'ready'; readonly pdf: PDFDocumentProxy; readonly renderedPage: number }
+		| { readonly status: 'error' };
+
 	let { url, title, ctx }: { url: string; title: string; ctx: PageContext } = $props();
-	let pdf = $state.raw<PDFDocumentProxy>();
+	let viewerState = $state.raw<PdfViewerState>({ status: 'loading' });
 	let canvas = $state<HTMLCanvasElement>();
 	let pageNumber = $state(1);
-	let renderedPage = $state(0);
-	let failed = $state(false);
 
 	const pager = create_pagination({
 		page: () => pageNumber,
-		total_pages: () => pdf?.numPages ?? 1,
+		total_pages: () => (viewerState.status === 'ready' ? viewerState.pdf.numPages : 1),
 		on_page_change: (next) => {
 			pageNumber = next;
 		},
@@ -26,6 +29,8 @@
 	$effect(() => {
 		const signal = getAbortSignal();
 		const source = url;
+		viewerState = { status: 'loading' };
+		pageNumber = 1;
 		let task: PDFDocumentLoadingTask | undefined;
 		async function load() {
 			const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist');
@@ -34,12 +39,15 @@
 			task = getDocument({ url: source, useWasm: false });
 			const document = await task.promise;
 			if (!signal.aborted) {
-				pdf = document;
+				viewerState = { status: 'ready', pdf: document, renderedPage: 0 };
 				pageNumber = 1;
 			}
 		}
-		void load().catch(() => {
-			if (!signal.aborted) failed = true;
+		void load().catch((cause: unknown) => {
+			if (!signal.aborted) {
+				console.error('ReportPdfViewer load failed:', cause);
+				viewerState = { status: 'error' };
+			}
 		});
 		return () => {
 			void task?.destroy().catch(() => {});
@@ -48,7 +56,7 @@
 
 	$effect(() => {
 		const target = canvas;
-		const document = pdf;
+		const document = viewerState.status === 'ready' ? viewerState.pdf : null;
 		const number = pageNumber;
 		if (!target || !document) return;
 		const signal = getAbortSignal();
@@ -61,20 +69,27 @@
 			target.height = Math.ceil(viewport.height);
 			task = page.render({ canvas: target, viewport });
 			await task.promise;
-			if (!signal.aborted) renderedPage = number;
+			if (!signal.aborted && viewerState.status === 'ready' && viewerState.pdf === document) {
+				viewerState = { status: 'ready', pdf: document, renderedPage: number };
+			}
 		}
-		void render(target, document).catch(() => {
-			if (!signal.aborted) failed = true;
+		void render(target, document).catch((cause: unknown) => {
+			if (!signal.aborted) {
+				console.error('ReportPdfViewer render failed:', cause);
+				viewerState = { status: 'error' };
+			}
 		});
 		return () => task?.cancel();
 	});
 </script>
 
-{#if failed}
+{#if viewerState.status === 'error'}
 	<p role="alert" class="text-sm text-destructive">{ctx.t('reports.pdf_preview_failed')}</p>
 {:else}
+	{@const readyPdf = viewerState.status === 'ready' ? viewerState.pdf : null}
+	{@const renderedPage = viewerState.status === 'ready' ? viewerState.renderedPage : 0}
 	<Stack gap="sm">
-		{#if pdf && pdf.numPages > 1}
+		{#if readyPdf && readyPdf.numPages > 1}
 			<Cluster gap="sm" align="center">
 				<Button variant="outline" disabled={!pager.has_previous} onclick={pager.previous}>
 					{ctx.t('reports.pdf_previous')}

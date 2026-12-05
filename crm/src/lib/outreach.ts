@@ -11,28 +11,39 @@ import { render, type Values } from './documents.js';
 export const STEPS_FIELD = {
 	kind: 'json',
 	shape: {
-		kind: 'object',
+		kind: 'union',
+		by: 'channel',
 		many: true,
-		fields: {
-			day_offset: { kind: 'int', min: 0 },
-			channel: { kind: 'enum', values: ['email', 'call'] },
-			subject: { kind: 'text', optional: true },
-			body: { kind: 'text' }
+		arms: {
+			email: {
+				day_offset: { kind: 'int', min: 0 },
+				subject: { kind: 'text', optional: true },
+				body: { kind: 'text' }
+			},
+			call: {
+				day_offset: { kind: 'int', min: 0 },
+				body: { kind: 'text' }
+			}
 		}
 	}
 } as const;
-export type Step = {
-	readonly day_offset: number;
-	readonly channel: 'email' | 'call';
-	readonly subject?: string | null | undefined;
-	readonly body: string;
-};
+export type Step =
+	| {
+			readonly day_offset: number;
+			readonly channel: 'email';
+			readonly subject?: string | null | undefined;
+			readonly body: string;
+	  }
+	| {
+			readonly day_offset: number;
+			readonly channel: 'call';
+			readonly body: string;
+	  };
 /** The variables a step may use. */
 export const VARIABLES = ['first_name', 'company', 'potential_projects', 'sender_name'] as const;
 
 /** The steps in send order. */
-export const ordered = (steps: readonly Step[]) =>
-	[...steps].sort((a, b) => a.day_offset - b.day_offset);
+const ordered = (steps: readonly Step[]) => [...steps].sort((a, b) => a.day_offset - b.day_offset);
 
 /** A company's kept projects, by rank, as the bullets `{{potential_projects}}` renders. */
 export const bullets = (projects: readonly { summary: string; rank: number; status: string }[]) =>
@@ -57,11 +68,18 @@ export const leadValues = (lead: {
 
 /** Each step as one lead receives it. */
 export const renderSteps = (steps: readonly Step[], values: Values) =>
-	ordered(steps).map((step) => ({
-		...step,
-		subject: step.subject == null ? null : render(step.subject, values),
-		body: render(step.body, values)
-	}));
+	ordered(steps).map((step) =>
+		step.channel === 'email'
+			? {
+					...step,
+					subject: step.subject == null ? null : render(step.subject, values),
+					body: render(step.body, values)
+				}
+			: {
+					...step,
+					body: render(step.body, values)
+				}
+	);
 
 /** What the potential-project prompt answers: 3–5 one-sentence app ideas. */
 export const PROJECTS_ANSWER = {

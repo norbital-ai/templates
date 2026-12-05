@@ -148,10 +148,10 @@ export type ValuesData = {
 	}>;
 };
 /** What `documentRead` answers. */
-export type DocumentData = ValuesData & { readonly template_documents: Rows<Template> };
+type DocumentData = ValuesData & { readonly template_documents: Rows<Template> };
 
 /** The latest version of the template read. */
-export const latestTemplate = (data: Pick<DocumentData, 'template_documents'>) =>
+const latestTemplate = (data: Pick<DocumentData, 'template_documents'>) =>
 	latestByKey(data.template_documents.rows)[0];
 /** Each key's latest version, in first-seen key order. */
 export const latestByKey = <T extends { readonly key: string; readonly version: number }>(

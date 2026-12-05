@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Schema } from 'effect';
+	import { Exit, Schema } from 'effect';
 	import { enum_text, format, Icon, RecordShell, Tooltip, type RecordView } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -30,14 +30,12 @@
 
 	let { view, ctx }: { view: RecordView<'payslip'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	const breakdown = $derived.by(() => {
-		if (record === null) return emptyPayslipBreakdown;
-		try {
-			return Schema.decodeUnknownSync(PayslipBreakdown)(record.breakdown);
-		} catch {
-			return emptyPayslipBreakdown;
-		}
+	const breakdownState = $derived.by(() => {
+		if (record === null) return { ok: true as const, value: emptyPayslipBreakdown };
+		const exit = Schema.decodeUnknownExit(PayslipBreakdown)(record.breakdown);
+		return Exit.isSuccess(exit) ? { ok: true as const, value: exit.value } : { ok: false as const };
 	});
+	const breakdown = $derived(breakdownState.ok ? breakdownState.value : emptyPayslipBreakdown);
 
 	const currentEmployee = $derived(
 		breakdown.lines.filter(
@@ -332,7 +330,9 @@
 	mode={view.mode}
 	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
 >
-	{#if record !== null}
+	{#if record !== null && !breakdownState.ok}
+		<p role="alert" class="text-sm text-destructive">{ctx.t('component.error')}</p>
+	{:else if record !== null}
 		<Stack gap="lg">
 			{#if contextLine !== '' || currency !== undefined}
 				<Inline justify="between" align="center" gap="md" class="text-xs text-muted-foreground">

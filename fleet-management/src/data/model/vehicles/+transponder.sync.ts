@@ -159,8 +159,8 @@ export default sync('vehicles', 'transponder', {
 		const nextCursor = maxInstant !== null ? DateTime.formatIso(maxInstant) : (cursor ?? null);
 		return { rows, cursor: nextCursor };
 	},
-	write: function* () {
-		// Telemetry sync is inbound only; returning null keeps vehicle records editable locally.
-		return null;
+	write: function* (changes) {
+		// Telemetry sync is inbound only; returning null per change keeps vehicle records editable locally.
+		return changes.map(() => null);
 	}
 });

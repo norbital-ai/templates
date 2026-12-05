@@ -197,9 +197,12 @@
 				text: item.status,
 				variant: item.isLatest ? ('brand' as const) : ('outline' as const)
 			},
-			expanded: opened === item.id,
-			ontoggle: () => {
-				opened = opened === item.id ? '' : item.id;
+			interaction: {
+				kind: 'expand' as const,
+				expanded: opened === item.id,
+				ontoggle: () => {
+					opened = opened === item.id ? '' : item.id;
+				}
 			},
 			item
 		}))

@@ -813,13 +813,13 @@ it.effect.skipIf(!password)(
 					}
 				});
 			// The link to Kingdee is metered: the first read pays for each feed's moved SO family and documents; after it a
-			// quiet poll is each feed's checkpoint and change window, two trips.
+			// quiet poll is each feed's checkpoint probe alone (empty `[bookmark, bookmark)` windows are skipped).
 			const beforeFirstInbound = requests;
 			yield* synchronize();
 			expect(requests - beforeFirstInbound).toBeLessThanOrEqual(38);
 			const beforeQuietInbound = requests;
 			yield* synchronize();
-			expect(requests - beforeQuietInbound).toBe(10);
+			expect(requests - beforeQuietInbound).toBe(5);
 			expect(deliveryCostReads).toBe(0);
 			expect(
 				(yield* evidence()).source_sales_lines.rows.every((row) => row.booked_cost === null)

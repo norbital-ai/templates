@@ -7,16 +7,16 @@ import {
 	SourceRowInvalid
 } from '../../../../integration/kingdee/polling.js';
 import { checked } from '../../../../integration/kingdee/order-source.js';
-import { projections } from '../../../../integration/kingdee/projections.js';
+import { bindings } from '../../../../integration/kingdee/source-bindings.js';
 
 // The one contact a Kingdee customer or supplier master keeps is its party's primary contact; a blank one removes it.
 // Other contacts are local: the write acknowledges them without reaching Kingdee.
 export default sync('contacts', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '1min',
+	every: '10min',
 	read: function* ({ cursor, instance }, ctx) {
-		const page = yield* readSource(projections.contacts, cursor, ctx, (row) => row);
+		const page = yield* readSource(bindings.contacts, cursor, ctx, (row) => row);
 		const externalCodes = yield* checked(() =>
 			page.rows
 				.filter((row) => columns(row).text('name', null) !== null)
@@ -57,7 +57,7 @@ export default sync('contacts', 'kingdee', {
 		return { ...page, rows };
 	},
 	// contacts added here stay here; members never edit the Kingdee contact (their policies refuse it)
-	write: function* () {
-		return null;
+	write: function* (changes) {
+		return changes.map(() => null);
 	}
 });

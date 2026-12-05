@@ -317,7 +317,7 @@ export const appointmentsToMove = (where: Where<'appointments'>) =>
 	({
 		appointments: {
 			where,
-			fields: ['revision', 'number', 'slot', 'location', 'skill', 'booking'],
+			fields: ['provider', 'revision', 'number', 'slot', 'location', 'skill', 'booking'],
 			limit: 500,
 			booking: { fields: ['preference', 'customer'] }
 		}
@@ -353,7 +353,7 @@ export const targetOf = <C extends string>(row: {
 export const whatsapp = (phone: string): string => `${phone.replace(/\D/g, '')}@s.whatsapp.net`;
 
 /** Plan automatic reassignment of appointments away from `away`. */
-export const planReassignment = Effect.fnUntraced(function* (
+const planReassignment = Effect.fnUntraced(function* (
 	ctx: Reads,
 	appointments: readonly AppointmentMove[],
 	away: Id<'providers'>

@@ -16,5 +16,18 @@ export default custom_field({
 			camera_y: { kind: 'number', optional: true },
 			camera_z: { kind: 'number', optional: true }
 		}
+	},
+	validate: (value) => {
+		const pointCount = [value.x, value.y, value.z].filter((c) => c != null).length;
+		if (pointCount !== 0 && pointCount !== 3) {
+			return '3D point coordinates (x, y, z) must be all set or all omitted.';
+		}
+		const camCount = [value.camera_x, value.camera_y, value.camera_z].filter(
+			(c) => c != null
+		).length;
+		if (camCount !== 0 && camCount !== 3) {
+			return '3D camera coordinates (camera_x, camera_y, camera_z) must be all set or all omitted.';
+		}
+		return undefined;
 	}
 });

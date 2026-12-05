@@ -9,7 +9,7 @@
 	 * - Auto-save: always in edit mode when writable; debounced save status lives in the footer.
 	 * - Activity tab: polymorphic `<ActivityTimeline>`.
 	 */
-	import { id_of, type FileRef } from '@norbital-ai/fuselage';
+	import { id_of, type FileRef, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { create_clipboard } from '@norbital-ai/ui/behaviors';
 	import {
@@ -32,6 +32,7 @@
 		FieldControl,
 		type FieldEditor,
 		Form,
+		format,
 		Icon,
 		Image,
 		Input,
@@ -49,11 +50,35 @@
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 	import { toNumber } from '../../../../services/commercial/decimal.js';
 	import SegmentedToggle from '../../../../services/ui/SegmentedToggle.svelte';
-	import { STATUS_ICON, STATUS_TONE, formatDateRange } from '../../../../services/ui/task-meta.js';
 	import type {
 		IFCSelectedElement,
 		IFCViewerMarkerGroup
 	} from '../../../../services/viewer/types.js';
+
+	type TaskStatus = Row<'tasks'>['status'];
+	const STATUS_ICON: Readonly<Record<TaskStatus, string>> = {
+		todo: 'lucide:circle',
+		in_progress: 'lucide:circle-dot',
+		blocked: 'lucide:octagon-alert',
+		done: 'lucide:circle-check-big',
+		cancelled: 'lucide:circle-x'
+	};
+	const STATUS_TONE: Readonly<Record<TaskStatus, string>> = {
+		todo: 'text-muted-foreground',
+		in_progress: 'text-tone-info-text',
+		blocked: 'text-tone-destructive-text',
+		done: 'text-tone-success-text',
+		cancelled: 'text-muted-foreground'
+	};
+	function formatDateRange(
+		range: { readonly from?: string | null; readonly to?: string | null } | null | undefined,
+		locale: string
+	): string | null {
+		if (!range || (!range.from && !range.to)) return null;
+		const from = range.from ? format({ kind: 'date' }, range.from, { locale }) : '…';
+		const to = range.to ? format({ kind: 'date' }, range.to, { locale }) : '…';
+		return `${from} → ${to}`;
+	}
 
 	let { view, ctx }: { view: RecordView<'tasks'>; ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);

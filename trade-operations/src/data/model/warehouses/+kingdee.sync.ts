@@ -1,16 +1,16 @@
 import { sync } from '@norbital-ai/fuselage';
 import { columns, readSource, fromSource } from '../../../integration/kingdee/polling.js';
-import { projections } from '../../../integration/kingdee/projections.js';
+import { bindings } from '../../../integration/kingdee/source-bindings.js';
 import { preserveSource } from '../../../integration/kingdee/reconciliation.js';
 
 export default sync('warehouses', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '1min',
+	every: '10min',
 	read: function* ({ cursor, instance }, ctx) {
 		return fromSource(
 			yield* readSource(
-				projections.warehouses,
+				bindings.warehouses,
 				cursor,
 				ctx,
 				(row) => {
@@ -29,7 +29,7 @@ export default sync('warehouses', 'kingdee', {
 				preserveSource({
 					model: 'warehouses',
 					instance,
-					projection: projections.warehouses,
+					projection: bindings.warehouses,
 					ctx
 				})
 			),

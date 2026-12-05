@@ -1,16 +1,16 @@
 <script lang="ts">
 	/** Who gets the daily report, and which connected envoy channel delivers it. */
-	import { Effect, Predicate } from 'effect';
+	import { Effect } from 'effect';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, Table, toast } from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { AppShell, Cover, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { isConnected } from '../../lib/portfolio/channel.ts';
 
 	let { ctx }: { ctx: PageContext } = $props();
 
 	const CHAT_DRIVERS = new Set(['whatsapp', 'telegram', 'slack', 'discord']);
-	const isConnected = (status: unknown): boolean =>
-		Predicate.isObject(status) && status['state'] === 'connected';
+	const AUTO_CHANNEL = '__auto__' as const;
 
 	const overview = ctx.query({
 		portfolio_settings: {
@@ -72,10 +72,14 @@
 	let saving = $state(false);
 	const saveChannel = (next: string | null) => {
 		if (saving) return;
-		const channelId =
-			next === null || next === '__auto__'
-				? null
-				: (channels.find((c) => c.id === next)?.id ?? null);
+		let channelId: (typeof channels)[number]['id'] | null;
+		if (next === null || next === AUTO_CHANNEL) {
+			channelId = null;
+		} else {
+			const matched = channels.find((c) => c.id === next);
+			if (matched === undefined) return;
+			channelId = matched.id;
+		}
 		if (channelId === selectedId) return;
 		saving = true;
 		const write: Effect.Effect<void, { readonly message: string }> =
@@ -117,7 +121,7 @@
 
 	const channelOptions = $derived([
 		{
-			value: '__auto__',
+			value: AUTO_CHANNEL,
 			label: ctx.t('component.subscribers.channel_auto')
 		},
 		...channels.map((one) => ({
@@ -195,7 +199,7 @@
 						aria-label={ctx.t('component.subscribers.delivery_channel')}
 						disabled={saving}
 						options={channelOptions}
-						value={selectedId ?? '__auto__'}
+						value={selectedId ?? AUTO_CHANNEL}
 						on_change={(value) => saveChannel(value)}
 					/>
 				</Inline>
@@ -204,12 +208,29 @@
 	</Stack>
 {/snippet}
 
+{#snippet deliveryError()}
+	<Stack gap="xs" role="alert" class="rounded-control border border-destructive/40 bg-card p-3.5">
+		<p class="text-sm font-medium text-destructive">
+			{ctx.t('component.subscribers.delivery_channel')}
+		</p>
+		<p class="text-xs text-muted-foreground">{overview.error?.message}</p>
+	</Stack>
+{/snippet}
+
 <AppShell
 	title={ctx.t('component.subscribers.title')}
 	description={ctx.t('component.subscribers.description')}
 	icon="lucide:bell"
 >
-	<Cover size="fill" gap="md" {...overview.current !== undefined ? { top: deliveryBar } : {}}>
+	<Cover
+		size="fill"
+		gap="md"
+		{...overview.error !== undefined
+			? { top: deliveryError }
+			: overview.current !== undefined
+				? { top: deliveryBar }
+				: {}}
+	>
 		<Table
 			{ctx}
 			of="report_subscription"

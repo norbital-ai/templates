@@ -30,7 +30,7 @@ const AccUpdateResponseSchema = Schema.Struct({
 	updatedAt: Schema.optional(Schema.NullOr(Schema.String))
 });
 
-const decodeSchedule = Schema.decodeUnknownOption(AccScheduleResponseSchema);
+const decodeSchedule = Schema.decodeUnknownEffect(AccScheduleResponseSchema);
 const decodeUpdate = Schema.decodeUnknownOption(AccUpdateResponseSchema);
 
 const trimmed = (v: string | null | undefined): string | null => {
@@ -68,9 +68,8 @@ export default sync('tasks', 'autodesk_schedule', {
 				query: cursor ? { updatedSince: String(cursor) } : {},
 				output: { kind: 'json' }
 			});
-			const decoded = decodeSchedule(response);
-			if (Option.isNone(decoded)) continue;
-			const items = 'results' in decoded.value ? decoded.value.results : decoded.value;
+			const decoded = yield* decodeSchedule(response);
+			const items = 'results' in decoded ? decoded.results : decoded;
 			for (const rec of items) {
 				const extId = trimmed(rec.id) ?? trimmed(rec.externalId);
 				const code = trimmed(rec.code) ?? trimmed(rec.activityId) ?? extId;
@@ -105,28 +104,41 @@ export default sync('tasks', 'autodesk_schedule', {
 
 		return { rows, cursor: rows.length > 0 ? ctx.now : (cursor ?? null) };
 	},
-	write: function* ({ op, row, $id, $version }, ctx) {
-		if (op !== 'update' || $id === null) return null;
-		const sep = $id.indexOf(':');
-		if (sep <= 0) return null;
-		const accProjectId = $id.slice(0, sep);
-		const activityId = $id.slice(sep + 1);
-		if (!accProjectId || !activityId) return null;
+	write: function* (changes, ctx) {
+		const acks = [];
+		for (const { op, row, $id, $version } of changes) {
+			if (op !== 'update' || $id === null) {
+				acks.push(null);
+				continue;
+			}
+			const sep = $id.indexOf(':');
+			if (sep <= 0) {
+				acks.push(null);
+				continue;
+			}
+			const accProjectId = $id.slice(0, sep);
+			const activityId = $id.slice(sep + 1);
+			if (!accProjectId || !activityId) {
+				acks.push(null);
+				continue;
+			}
 
-		const pct = Number(row.progress_pct);
-		const response = yield* ctx.request({
-			method: 'PATCH',
-			path: `/construction/schedule/v1/projects/${encodeURIComponent(accProjectId)}/activities/${encodeURIComponent(activityId)}`,
-			headers: $version ? { 'If-Match': $version } : {},
-			body: {
-				...(Number.isFinite(pct) ? { percentComplete: pct } : {}),
-				...(row.actual_range?.from ? { actualStart: row.actual_range.from } : {}),
-				...(row.actual_range?.to ? { actualFinish: row.actual_range.to } : {})
-			},
-			output: { kind: 'json' }
-		});
-		const decoded = decodeUpdate(response);
-		const nextVersion = Option.isSome(decoded) ? trimmed(decoded.value.updatedAt) : null;
-		return { $id, ...(nextVersion ? { $version: nextVersion } : {}) };
+			const pct = Number(row.progress_pct);
+			const response = yield* ctx.request({
+				method: 'PATCH',
+				path: `/construction/schedule/v1/projects/${encodeURIComponent(accProjectId)}/activities/${encodeURIComponent(activityId)}`,
+				headers: $version ? { 'If-Match': $version } : {},
+				body: {
+					...(Number.isFinite(pct) ? { percentComplete: pct } : {}),
+					...(row.actual_range?.from ? { actualStart: row.actual_range.from } : {}),
+					...(row.actual_range?.to ? { actualFinish: row.actual_range.to } : {})
+				},
+				output: { kind: 'json' }
+			});
+			const decoded = decodeUpdate(response);
+			const nextVersion = Option.isSome(decoded) ? trimmed(decoded.value.updatedAt) : null;
+			acks.push({ id: row.id, $id, ...(nextVersion ? { $version: nextVersion } : {}) });
+		}
+		return acks;
 	}
 });

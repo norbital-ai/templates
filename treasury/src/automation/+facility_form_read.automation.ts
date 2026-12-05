@@ -1,7 +1,6 @@
-import { automation, type ValueOf } from '@norbital-ai/fuselage';
+import { automation, type ActInput, type ValueOf } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { decimal } from '../lib/calculations.js';
-import { facilityFor } from '../lib/purchasing.js';
 import { blank, documentSource } from '../lib/documents.js';
 
 const KINDS = ['purchase_order', 'proforma', 'customer_po', 'planning_detail', 'other'] as const;
@@ -43,19 +42,27 @@ export default automation({
 	input: { form: { kind: 'rows', of: 'facility_form' } },
 	policies: ['facility_forms'],
 	run: function* ({ form }, ctx) {
+		const { facility_attachment: allAttachments } = yield* ctx.query({
+			facility_attachment: {
+				where: { form: { in: form.map((f) => f.id) } },
+				fields: ['form', 'revision', 'kind', 'title', 'file'],
+				order_by: [{ created_at: 'desc' }, { kind: 'asc' }],
+				limit: Math.max(500, form.length * 50)
+			}
+		});
+		const attachmentsByForm = new Map<string, (typeof allAttachments.rows)[number][]>();
+		for (const att of allAttachments.rows) {
+			const list = attachmentsByForm.get(att.form) ?? [];
+			list.push(att);
+			attachmentsByForm.set(att.form, list);
+		}
+		const planned = [];
 		for (const f of form) {
-			const { facility_attachment } = yield* ctx.query({
-				facility_attachment: {
-					where: { form: { eq: f.id } },
-					fields: ['revision', 'kind', 'title', 'file'],
-					order_by: [{ created_at: 'desc' }, { kind: 'asc' }]
-				}
-			});
-			if (facility_attachment.rows.length === 0)
-				return yield* ctx.refuse('errors.form_no_attachments');
+			const formAttachments = attachmentsByForm.get(f.id) ?? [];
+			if (formAttachments.length === 0) return yield* ctx.refuse('errors.form_no_attachments');
 			const readings: { kind: string; read: ValueOf<typeof READ> }[] = [];
 			const named = [];
-			for (const attachment of facility_attachment.rows) {
+			for (const attachment of formAttachments) {
 				const known = attachment.kind !== 'other';
 				let kind: (typeof KINDS)[number] = attachment.kind;
 				// ponytail: an attachment that reads as `other` is read again on each run; few forms carry one.
@@ -93,7 +100,12 @@ export default automation({
 				notes.push(
 					`The PO currency is ${po.currency}; the form currency is ${f.currency}. Review the currency.`
 				);
-			const facility = po?.payment_terms == null ? null : facilityFor(po.payment_terms);
+			const facility: 'lc' | 'tt' | null =
+				po?.payment_terms == null
+					? null
+					: /\bL\/?C\b|LETTER OF CREDIT/i.test(po.payment_terms)
+						? 'lc'
+						: 'tt';
 			if (f.facility_required !== null && facility !== null && facility !== f.facility_required)
 				notes.push('The PO payment terms differ from the selected facility. Review T/T versus LC.');
 			const amount = f.amount ?? po?.total_amount;
@@ -107,19 +119,31 @@ export default automation({
 			if (proforma?.currency != null && currency != null && proforma.currency !== currency)
 				notes.push('The proforma currency differs from the PO currency.');
 			const po_number = f.po_number ?? po?.po_number ?? null;
-			const { purchase_order } =
-				po_number === null || f.purchase_order !== null
-					? { purchase_order: { rows: [] } }
-					: yield* ctx.query({
-							purchase_order: {
-								where: { po_number: { eq: po_number } },
-								fields: ['po_number'],
-								limit: 1
-							}
-						});
-			yield* ctx.act({
-				'facility_form.update': [
-					{
+			const facility_required: 'lc' | 'tt' | null = blank(f.facility_required, facility);
+			planned.push({ f, po, proforma, customer, facility_required, notes, po_number, named });
+		}
+		const lookupPoNumbers = [
+			...new Set(
+				planned.flatMap(({ f, po_number }) =>
+					po_number === null || f.purchase_order !== null ? [] : [po_number]
+				)
+			)
+		];
+		const poRows =
+			lookupPoNumbers.length === 0
+				? []
+				: (yield* ctx.query({
+						purchase_order: {
+							where: { po_number: { in: lookupPoNumbers } },
+							fields: ['po_number'],
+							limit: lookupPoNumbers.length
+						}
+					})).purchase_order.rows;
+		const poByNumber = new Map(poRows.map((row) => [row.po_number, row.id]));
+		if (planned.length > 0) {
+			const formUpdates: Extract<ActInput<'facility_form.update'>, readonly unknown[]>[number][] =
+				planned.map(
+					({ f, po, proforma, customer, facility_required, notes, po_number, named }) => ({
 						target: f,
 						set: {
 							po_number,
@@ -130,7 +154,7 @@ export default automation({
 							requested_by: blank(f.requested_by, po?.requested_by),
 							buyer: blank(f.buyer, po?.buyer),
 							vendor: blank(f.vendor, po?.vendor),
-							facility_required: blank(f.facility_required, facility),
+							facility_required,
 							currency: blank(f.currency, po?.currency),
 							shipment_from: blank(f.shipment_from, po?.vendor_country?.toUpperCase()),
 							shipment_to: blank(f.shipment_to, po?.consignee_country?.toUpperCase()),
@@ -143,13 +167,15 @@ export default automation({
 									? null
 									: `For ${customer.customer ?? 'the customer'} PO ${customer.customer_po_number}`
 							),
-							purchase_order: f.purchase_order ?? purchase_order.rows[0]?.id ?? null,
+							purchase_order:
+								f.purchase_order ??
+								(po_number === null ? null : (poByNumber.get(po_number) ?? null)),
 							read_note: notes.join('\n'),
 							...(named.length === 0 ? {} : { attachments: { update: named } })
 						}
-					}
-				]
-			});
+					})
+				);
+			yield* ctx.act({ 'facility_form.update': formUpdates });
 		}
 	}
 });

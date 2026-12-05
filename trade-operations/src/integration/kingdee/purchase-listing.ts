@@ -452,8 +452,8 @@ export function mapPurchaseListingEntry(
 	row: SqlRow,
 	share: { readonly duty: string | null; readonly import_vat: string | null },
 	rules: typeof SettlementRules.Type,
-	moneyScale = 2,
-	invoiceNumbers?: string | null
+	moneyScale: number,
+	invoiceNumbers: string | null
 ): Entry {
 	const order_id = exactId(row, 'order_id');
 	const entry_id = exactId(row, 'entry_id');
@@ -505,10 +505,6 @@ export function mapPurchaseListingEntry(
 		)
 			? invoice_amount
 			: rawPaid;
-	const resolvedInvoiceNos =
-		invoiceNumbers !== undefined
-			? invoiceNumbers
-			: cleanOrNull(nullableText(row, 'invoice_numbers'));
 	return {
 		order_id,
 		entry_id,
@@ -526,7 +522,7 @@ export function mapPurchaseListingEntry(
 		amount_base: decimalOrNull(row, 'amount_base', moneyScale),
 		received_qty,
 		last_received_on: sourceDate(row, 'last_received_on'),
-		invoice_numbers: resolvedInvoiceNos,
+		invoice_numbers: invoiceNumbers,
 		invoiced_on,
 		invoiced_qty,
 		invoice_amount,
@@ -649,7 +645,7 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 		);
 	const denomination = yield* checked(() => currency(ctx.configuration.baseCurrency));
 	const digits = currencyDigits(denomination);
-	const rules = kingdeeSettlementRules(ctx.configuration);
+	const rules = yield* kingdeeSettlementRules(ctx.configuration);
 	const scope = yield* sha256Hex(JSON.stringify([account, denomination, rules]));
 	const before = yield* sourceCheckpoint(ctx, account);
 	// When nothing changed in Kingdee or local settlement rules, wake neither the read joins nor the tenant DB.

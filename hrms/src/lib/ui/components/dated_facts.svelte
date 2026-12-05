@@ -103,8 +103,12 @@
 
 	/** A change being added: its day, before anything is typed under it. */
 	let drafted = $state<string | null>(null);
-	/** The row opened (a change's day, or an entry's key): until the viewer picks, the change that stands today; `null` once they close every one. */
-	let picked = $state<string | null | undefined>(undefined);
+	/** The row opened (a change's day, or an entry's key): until the viewer picks, the change that stands today; closed once they close every one. */
+	type PickedState =
+		| { readonly kind: 'auto' }
+		| { readonly kind: 'closed' }
+		| { readonly kind: 'selected'; readonly key: string };
+	let picked = $state<PickedState>({ kind: 'auto' });
 	/** The days something changed, newest first. */
 	const days = $derived(
 		[
@@ -125,19 +129,22 @@
 			: null
 	);
 	const shown = $derived(
-		picked === undefined
+		picked.kind === 'auto'
 			? // facts that no longer hold (an ended stint) open only when asked
 				until != null && until < clock.today
 				? null
 				: standing
-			: picked !== null && days.includes(picked)
-				? picked
+			: picked.kind === 'selected' && days.includes(picked.key)
+				? picked.key
 				: null
 	);
 	/** The accordion's open row: the change shown, else an entry the viewer opened. */
-	const opened = $derived(
-		shown ?? (picked != null && entries.some((entry) => entry.key === picked) ? picked : '')
-	);
+	const opened = $derived.by(() => {
+		if (shown !== null) return shown;
+		if (picked.kind !== 'selected') return '';
+		const selectedKey = picked.key;
+		return entries.some((entry) => entry.key === selectedKey) ? selectedKey : '';
+	});
 	/** A fact whose value needs the row to itself: a structure, a list, or one with its own editor. */
 	const wide = (name: string, value: Json, on: string) => {
 		const kind = kindOf({ name, value, from: on })?.kind;
@@ -196,17 +203,17 @@
 		if (on === null || next === '' || next === on) return;
 		onchange(facts.map((fact) => (fact.from === on ? { ...fact, from: next } : fact)));
 		if (drafted === on) drafted = next;
-		picked = next;
+		picked = { kind: 'selected', key: next };
 	};
 	const add = () => {
 		drafted = from ?? clock.today;
-		picked = drafted;
+		picked = { kind: 'selected', key: drafted };
 	};
 	const drop = () => {
 		const on = shown;
 		onchange(facts.filter((fact) => fact.from !== on));
 		if (drafted === on) drafted = null;
-		picked = undefined;
+		picked = { kind: 'auto' };
 	};
 	const summary = (on: string) => {
 		const changed = facts
@@ -247,9 +254,13 @@
 					...(entry.on === current
 						? { mark: { text: t('dated.current'), variant: 'outline' as const } }
 						: {}),
-					expanded: opened === entry.on,
-					ontoggle: () => {
-						picked = opened === entry.on ? null : entry.on;
+					interaction: {
+						kind: 'expand' as const,
+						expanded: opened === entry.on,
+						ontoggle: () => {
+							picked =
+								opened === entry.on ? { kind: 'closed' } : { kind: 'selected', key: entry.on };
+						}
 					},
 					source: entry
 				};
@@ -260,9 +271,13 @@
 					icon: 'lucide:bookmark',
 					title: day(entry.on),
 					line: entry.line,
-					expanded: opened === entry.key,
-					ontoggle: () => {
-						picked = opened === entry.key ? null : entry.key;
+					interaction: {
+						kind: 'expand' as const,
+						expanded: opened === entry.key,
+						ontoggle: () => {
+							picked =
+								opened === entry.key ? { kind: 'closed' } : { kind: 'selected', key: entry.key };
+						}
 					},
 					source: entry
 				};

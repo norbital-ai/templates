@@ -3,6 +3,7 @@ import { BigDecimal, Effect, Predicate } from 'effect';
 import type { CurrencyCode, StoredRow, Id, Json } from '@norbital-ai/fuselage';
 import {
 	erpId,
+	quietOwnedPage,
 	readOrderGraph,
 	selectByIds,
 	type NativeProjection,
@@ -565,16 +566,15 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 	ctx: OrderSourceContext,
 	unchanged: boolean
 ) {
-	// read once, and only if Kingdee moved or something changed here
-	const known = yield* Effect.cached(
+	// a settlement waits for its invoice to arrive here; count with a single aggregate instead of loading all invoices
+	const invoiceCount = Effect.suspend(() =>
 		ctx.query({
 			transactions: {
 				where: { source: { eq: instance }, kind: { eq: 'invoice' } },
-				fields: ['erp_id', 'order']
+				aggregate: { count: true }
 			}
 		})
-	);
-	// a settlement waits for its invoice to arrive here
+	).pipe(Effect.map(({ transactions }) => String(transactions.count ?? 0)));
 	const graph = yield* readOrderGraph(
 		directionsOf(ctx.configuration),
 		instance,
@@ -582,10 +582,10 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 		ctx,
 		unchanged,
 		undefined,
-		known.pipe(Effect.map(({ transactions }) => String(transactions.rows.length)))
+		invoiceCount
 	);
-	if (graph === null) return { rows: [], cursor, more: false };
-	const { transactions: invoices } = yield* known;
+	if (graph === null) return quietOwnedPage(cursor);
+	if (graph.affected.size === 0 && graph.invoices.length === 0) return yield* graph.page([]);
 	const facts: { readonly bill: Bill; readonly fact: PaymentFact }[] = [];
 	for (const bill of Object.values(bills)) {
 		const owned = graph.invoices.filter(
@@ -628,6 +628,20 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 		});
 		facts.push(...mapped.map((fact) => ({ bill, fact })));
 	}
+	const factOrderIds = [...new Set(facts.map(({ fact }) => fact.order))];
+	const invoices =
+		factOrderIds.length > 0
+			? (yield* ctx.query({
+					transactions: {
+						where: {
+							source: { eq: instance },
+							kind: { eq: 'invoice' },
+							order: { in: factOrderIds }
+						},
+						fields: ['erp_id', 'order']
+					}
+				})).transactions
+			: { rows: [] };
 	const current = yield* checked(() =>
 		facts
 			.flatMap(({ bill, fact: { invoiceFid, split, ...fact } }) => {
@@ -652,12 +666,20 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 			})
 			.filter((fact) => !graph.held.has(fact.order))
 	);
-	const { source_payments: previous } = yield* ctx.query({
-		source_payments: {
-			where: { source: { eq: instance } },
-			fields: ['external_code', 'active', 'order']
-		}
-	});
+	const affectedIds = [...graph.affected];
+	const previous =
+		affectedIds.length > 0
+			? (yield* ctx.query({
+					source_payments: {
+						where: {
+							source: { eq: instance },
+							active: { eq: true },
+							order: { in: affectedIds }
+						},
+						fields: ['external_code', 'active', 'order']
+					}
+				})).source_payments
+			: { rows: [] };
 	const present = new Set(current.map((fact) => fact.external_code));
 	const rows = [
 		...current,
@@ -703,7 +725,7 @@ export const readSalesFactSource = Effect.fnUntraced(function* (
 		costAccount ?? undefined,
 		Effect.succeed(costing)
 	);
-	if (graph === null) return { rows: [], cursor, more: false };
+	if (graph === null) return quietOwnedPage(cursor);
 	const facts = yield* checked(() =>
 		mapSalesFacts(
 			graph.deliveries.filter(
@@ -716,12 +738,63 @@ export const readSalesFactSource = Effect.fnUntraced(function* (
 			costCurrency
 		)
 	);
-	const { source_sales_lines: previous } = yield* ctx.query({
-		source_sales_lines: {
-			where: { source: { eq: instance }, order: { is_null: false } },
-			fields: ['external_code', 'order', 'source_updated_at', 'active', 'booked_cost_currency']
-		}
-	});
+	if (graph.affected.size === 0 && facts.length === 0) return yield* graph.page([]);
+	const salesLineFields = [
+		'external_code',
+		'order',
+		'source_updated_at',
+		'active',
+		'booked_cost_currency'
+	] as const;
+	const affectedIds = [...graph.affected];
+	const affectedPrevious =
+		affectedIds.length > 0
+			? (yield* ctx.query({
+					source_sales_lines: {
+						where: { source: { eq: instance }, order: { in: affectedIds } },
+						fields: salesLineFields
+					}
+				})).source_sales_lines.rows
+			: [];
+	const previousById = new Map<string, (typeof affectedPrevious)[number]>();
+	const seenCodes = new Set<string>();
+	for (const row of affectedPrevious) {
+		previousById.set(row.id, row);
+		seenCodes.add(row.external_code);
+	}
+	const missingFactCodes = [
+		...new Set(facts.map((fact) => fact.external_code).filter((code) => !seenCodes.has(code)))
+	];
+	if (missingFactCodes.length > 0 && missingFactCodes.length <= 1000) {
+		const { source_sales_lines: extra } = yield* ctx.query({
+			source_sales_lines: {
+				where: {
+					source: { eq: instance },
+					order: { is_null: false },
+					external_code: { in: missingFactCodes }
+				},
+				fields: salesLineFields
+			}
+		});
+		for (const row of extra.rows) previousById.set(row.id, row);
+	} else if (missingFactCodes.length > 1000) {
+		const missingSet = new Set(missingFactCodes);
+		yield* ctx.query(
+			{
+				source_sales_lines: {
+					where: { source: { eq: instance }, order: { is_null: false } },
+					fields: salesLineFields,
+					limit: 500
+				}
+			},
+			function* (batch) {
+				for (const row of batch) {
+					if (missingSet.has(row.external_code)) previousById.set(row.id, row);
+				}
+			}
+		);
+	}
+	const previous = { rows: [...previousById.values()] };
 	yield* checked(() => {
 		for (const fact of facts) {
 			const old = previous.rows.find((candidate) => candidate.external_code === fact.external_code);

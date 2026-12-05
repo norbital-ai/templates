@@ -38,14 +38,14 @@
 	type BoardEntry = {
 		readonly id: string;
 		readonly employment_id: string;
-		readonly payroll_run_id?: string | null;
+		readonly payroll_run_id: string | null;
 		readonly work_date: string;
-		readonly shift_definition_id?: string | null;
-		readonly planned_overtime_intervals?: unknown;
-		readonly overtime_as_time_off?: boolean;
-		readonly actual_worked_intervals?: unknown;
-		readonly findings?: unknown;
-		readonly consent?: unknown;
+		readonly shift_definition_id: string | null;
+		readonly planned_overtime_intervals: unknown;
+		readonly overtime_as_time_off: boolean;
+		readonly actual_worked_intervals: unknown;
+		readonly findings: unknown;
+		readonly consent: unknown;
 	};
 	type BoardPerson = Person & {
 		readonly number: string;
@@ -315,14 +315,21 @@
 		)
 	);
 	const leaveRows = $derived(
-		(monthData.current?.leave_catalog_entry.rows ?? []).map((row) => ({
-			...row,
-			days: (row.leave_catalog_entry_day ?? []).map((child) => ({
-				date: String(child.incurred_on),
-				part: String(child.part)
-			})),
-			employee: String(stintById.get(String(row.employment_id))?.employee_id?.id)
-		}))
+		(monthData.current?.leave_catalog_entry.rows ?? []).flatMap((row) => {
+			const employee = stintById.get(String(row.employment_id))?.employee_id?.id;
+			return employee == null
+				? []
+				: [
+						{
+							...row,
+							days: (row.leave_catalog_entry_day ?? []).map((child) => ({
+								date: String(child.incurred_on),
+								part: String(child.part)
+							})),
+							employee: String(employee)
+						}
+					];
+		})
 	);
 	// Lazy memoized cell builder: only computes `Day` objects for the visible virtual slice.
 	const boardIndex = $derived(
@@ -499,7 +506,16 @@
 				];
 			})
 		);
-		fork(Effect.promise(() => downloadRosterWorkbook(from.slice(0, 7), rows, timeZone)));
+		fork(
+			Effect.tryPromise({
+				try: () => downloadRosterWorkbook(from.slice(0, 7), rows, timeZone),
+				catch: (err) => (err instanceof Error ? err : new Error(String(err)))
+			}).pipe(
+				Effect.catch((err) =>
+					Effect.sync(() => toast.error(err.message || ctx.t('component.error')))
+				)
+			)
+		);
 	}
 </script>
 

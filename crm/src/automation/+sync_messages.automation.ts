@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
-import { automation, type Where } from '@norbital-ai/fuselage';
+import { automation, new_id, type Where } from '@norbital-ai/fuselage';
 import {
 	conversationId,
 	filesOf,
@@ -14,7 +14,7 @@ import {
 	selectBatch,
 	skipRacedWrite
 } from '../lib/message-import.js';
-import { autoProcessEnabled } from '../lib/classifier.js';
+import { readClassifier } from '../lib/classifier.js';
 
 /** Old history read per run: filed rows past the prefix drop out, and still a full batch unfiled can remain. */
 const OLDEST_PAGE = 50;
@@ -39,7 +39,7 @@ export default automation({
 				fields: ['integration', 'import_start', 'classifier']
 			}
 		})).sys_integration;
-		const owned = connections.rows.filter((r) => autoProcessEnabled(r.classifier));
+		const owned = connections.rows.filter((r) => readClassifier(r.classifier).enabled);
 		if (owned.length === 0) return;
 		const transportOf = new Map(owned.map((r) => [r.id, r.integration]));
 		const boundary = {
@@ -161,28 +161,54 @@ export default automation({
 		);
 		const messages = selectBatch(oldest.rows, recent, taken, batch);
 		if (messages.length === 0) return;
+		const messageIds = messages.map((m) => m.id);
+		const contentRows = (yield* ctx.query({
+			sys_message: {
+				where: { id: { in: messageIds } },
+				fields: ['text', 'email', 'conversation'],
+				limit: messageIds.length
+			}
+		})).sys_message.rows;
+		const contentById = new Map(contentRows.map((row) => [row.id, row]));
+		const convIds = [
+			...new Set(
+				contentRows.flatMap((row) =>
+					row.conversation === null ? [] : [conversationId(row.conversation)]
+				)
+			)
+		];
+		const convRows =
+			convIds.length === 0
+				? []
+				: (yield* ctx.query({
+						sys_conversation: {
+							where: { id: { in: convIds } },
+							fields: ['inputs'],
+							limit: convIds.length
+						}
+					})).sys_conversation.rows;
+		const convById = new Map(convRows.map((row) => [row.id, row]));
+
+		const creates = [];
+		const voiceNotes: {
+			id: ReturnType<typeof new_id<'activities'>>;
+			note: NonNullable<ReturnType<typeof voiceNote>>;
+		}[] = [];
 		for (const metadata of messages) {
-			// the message and its conversation's inputs: a message's files are the inputs that name it
-			const content = (yield* ctx.query({
-				sys_message: {
-					where: { id: { eq: metadata.id } },
-					fields: ['text', 'email', 'conversation'],
-					limit: 1
-				}
-			})).sys_message.rows[0];
+			const content = contentById.get(metadata.id);
 			if (content === undefined) continue;
 			const conversation =
 				content.conversation === null
 					? undefined
-					: (yield* ctx.query({
-							sys_conversation: {
-								where: { id: { eq: conversationId(content.conversation) } },
-								fields: ['inputs'],
-								limit: 1
-							}
-						})).sys_conversation.rows[0];
+					: convById.get(conversationId(content.conversation));
 			const m = { ...metadata, ...content };
 			const transport = m.integration === null ? undefined : transportOf.get(m.integration);
+			if (transport === undefined) {
+				yield* Effect.logWarning(
+					`Skipping message ${m.id}: unmapped integration ${m.integration ?? 'null'}`
+				);
+				continue;
+			}
 			// a voice note with no text is filed as its transcript, the audio kept as the activity's recording
 			const inputs = conversation?.inputs;
 			const own = isArray(inputs)
@@ -191,78 +217,82 @@ export default automation({
 			const note = (m.text ?? '') === '' ? voiceNote(own) : null;
 			// images and documents the message carried, read with its text when its job's scope is extracted
 			const attachments = filesOf(own).filter((file) => file.id !== note?.id);
-			// the account, its member and the thread are the source message's own (the activities transform derives them)
-			// the import selection may change after this run read it: that message is skipped, not the run
-			const outcome = yield* skipRacedWrite(
-				ctx.act({
-					'activities.create': [
-						{
-							kind: 'message' as const,
-							external_id: m.id,
-							source_message: m.id,
-							source_seq: m.seq,
-							transport: transport ?? 'whatsapp',
-							subject: String(
-								jsonField(m.email, 'subject') ?? m.sender_name ?? m.sender ?? 'Message'
-							),
-							// a Telegram, Slack or Discord sender is a user id: prefixed so it is never read as a phone number
-							handle:
-								transport === 'email' && m.direction === 'outbound'
-									? sentMailHandle(m.email)
-									: (transport === 'telegram' ||
-												transport === 'slack' ||
-												transport === 'discord') &&
-										  m.sender != null
-										? `${transport}:${m.sender}`
-										: (m.sender ?? ''),
-							detail: m.text ?? '',
-							direction: m.direction === 'outbound' ? ('outbound' as const) : ('inbound' as const),
-							occurred_at: m.source_at ?? m.sent_at ?? m.created_at,
-							...(attachments.length > 0 ? { attachments: attachments.map(file_ref) } : {}),
-							// a voice note awaits classification until its transcript is the detail; the meeting transcriber never queues it
-							...(note === null
-								? { classification: 'pending' as const }
-								: { recording: file_ref(note), transcription: 'none' as const })
-						}
-					]
-				})
-			);
-			if (outcome === null) continue;
-			if (outcome.kind !== 'committed')
-				return yield* ctx.refuse('errors.intake_failed', { values: { kind: outcome.kind } });
-			if (note === null) continue;
-			// transcribed once the activity holds the recording: the run reads the file through it
-			const activity = outcome.records.find((r) => r.model === 'activities');
-			if (activity === undefined) continue;
-			const heard = yield* ctx.convert.ingest(file_ref(note), { diarize: false }).pipe(
-				Effect.map((got) => (got.kind === 'document' ? got.transcript : undefined)?.segments ?? []),
-				Effect.map((segments) => ({
-					detail: segments.map((segment) => segment.text.trim()).join(' '),
-					transcription: 'done' as const
-				})),
-				Effect.catchTags({
-					Unavailable: (error) =>
-						Effect.succeed({
-							detail: '[voice note — transcription unavailable]',
-							transcription: 'unavailable' as const,
-							transcription_error: error.reason
-						}),
-					FacilityFailure: (error) =>
-						Effect.succeed({
-							detail: '[voice note — transcription failed]',
-							transcription: 'failed' as const,
-							transcription_error: error.message
-						})
-				})
-			);
-			yield* ctx.act({
-				'activities.update': [
-					{
-						target: { id: activity.id, revision: activity.revision },
-						set: { ...heard, classification: 'pending' }
-					}
-				]
+			const id = new_id('activities');
+			if (note !== null) voiceNotes.push({ id, note });
+			creates.push({
+				id,
+				kind: 'message' as const,
+				external_id: m.id,
+				source_message: m.id,
+				source_seq: m.seq,
+				transport,
+				subject: String(jsonField(m.email, 'subject') ?? m.sender_name ?? m.sender ?? 'Message'),
+				// a Telegram, Slack or Discord sender is a user id: prefixed so it is never read as a phone number
+				handle:
+					transport === 'email' && m.direction === 'outbound'
+						? sentMailHandle(m.email)
+						: (transport === 'telegram' || transport === 'slack' || transport === 'discord') &&
+							  m.sender != null
+							? `${transport}:${m.sender}`
+							: (m.sender ?? ''),
+				detail: m.text ?? '',
+				direction: m.direction === 'outbound' ? ('outbound' as const) : ('inbound' as const),
+				occurred_at: m.source_at ?? m.sent_at ?? m.created_at,
+				...(attachments.length > 0 ? { attachments: attachments.map(file_ref) } : {}),
+				// a voice note awaits classification until its transcript is the detail; the meeting transcriber never queues it
+				...(note === null
+					? { classification: 'pending' as const }
+					: { recording: file_ref(note), transcription: 'none' as const })
 			});
+		}
+		if (creates.length > 0) {
+			// the account, its member and the thread are the source message's own (the activities transform derives them)
+			// the import selection may change after this run read it: that batch is skipped, not the run
+			const outcome = yield* skipRacedWrite(ctx.act({ 'activities.create': creates }));
+			if (outcome !== null) {
+				if (outcome.kind !== 'committed')
+					return yield* ctx.refuse('errors.intake_failed', { values: { kind: outcome.kind } });
+				if (voiceNotes.length > 0) {
+					const revisionById = new Map(
+						outcome.records.filter((r) => r.model === 'activities').map((r) => [r.id, r.revision])
+					);
+					const voiceUpdates = [];
+					for (const { id, note } of voiceNotes) {
+						const revision = revisionById.get(id);
+						if (revision === undefined) continue;
+						const heard = yield* ctx.convert.ingest(file_ref(note), { diarize: false }).pipe(
+							Effect.map(
+								(got) => (got.kind === 'document' ? got.transcript : undefined)?.segments ?? []
+							),
+							Effect.map((segments) => ({
+								detail: segments.map((segment) => segment.text.trim()).join(' '),
+								transcription: 'done' as const
+							})),
+							Effect.catchTags({
+								Unavailable: (error) =>
+									Effect.succeed({
+										detail: '[voice note — transcription unavailable]',
+										transcription: 'unavailable' as const,
+										transcription_error: error.reason
+									}),
+								FacilityFailure: (error) =>
+									Effect.succeed({
+										detail: '[voice note — transcription failed]',
+										transcription: 'failed' as const,
+										transcription_error: error.message
+									})
+							})
+						);
+						voiceUpdates.push({
+							target: { id, revision },
+							set: { ...heard, classification: 'pending' as const }
+						});
+					}
+					if (voiceUpdates.length > 0) {
+						yield* ctx.act({ 'activities.update': voiceUpdates });
+					}
+				}
+			}
 		}
 		yield* ctx.schedule(
 			'classify_messages',

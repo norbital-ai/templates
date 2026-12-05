@@ -16,7 +16,7 @@ import { Effect, Layer, Schema, Stream } from 'effect';
 const root = `${process.cwd()}/`;
 export const CONTROLLER = ['field_ops_controller'];
 export const CONTRACTOR = ['field_ops_contractor'];
-type Options<P extends TestPorts> = Omit<Extract<TestOptions<P>, { artifact?: never }>, 'root'>;
+type Options<P extends TestPorts> = Omit<Extract<TestOptions<P>, { root: string }>, 'root'>;
 /** The host every fixture runs on: one model class, and a deterministic scene vector per input. */
 const TestAi = Layer.succeed(Ai, {
 	ask: () => Port.unavailable('ai'),
@@ -31,15 +31,19 @@ const TestAi = Layer.succeed(Ai, {
 			inputs.map(() => Array.from({ length: dimensions }, (_, index) => (index === 0 ? 1 : 0)))
 		)
 });
-export const workspace = <P extends TestPorts = never>(options: Options<P> = {}) =>
-	options.ports === undefined
-		? acquireWorkspace({ root, seed: 'none', ...options, ports: TestAi })
+export const workspace = <P extends TestPorts = never>(options: Options<P> = {}) => {
+	const { ports, fakes, ...rest } = options;
+	return ports === undefined && fakes === undefined
+		? acquireWorkspace({ root, seed: 'none', ...rest, ports: TestAi })
 		: acquireWorkspace({ root, seed: 'none', ...options });
+};
 /** One workspace a whole file shares through `layer(...)`: its tests read it with `yield* TestWorkspace`. */
-export const shared = <P extends TestPorts = never>(options: Options<P> = {}) =>
-	options.ports === undefined
-		? TestWorkspace.layer({ root, seed: 'none', ...options, ports: TestAi })
+export const shared = <P extends TestPorts = never>(options: Options<P> = {}) => {
+	const { ports, fakes, ...rest } = options;
+	return ports === undefined && fakes === undefined
+		? TestWorkspace.layer({ root, seed: 'none', ...rest, ports: TestAi })
 		: TestWorkspace.layer({ root, seed: 'none', ...options });
+};
 /** The ids an act committed, or the outcome as the failure. */
 export function committed(outcome: NativeActAnswer) {
 	if (outcome.kind !== 'committed') throw new Error(JSON.stringify(outcome));

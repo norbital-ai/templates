@@ -1,7 +1,16 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Button, Combobox, FieldControl, Icon, Input, Surface } from '@norbital-ai/ui';
+	import {
+		Alert,
+		Badge,
+		Button,
+		Combobox,
+		FieldControl,
+		Icon,
+		Input,
+		Surface
+	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
 	import { formatTrimmed, moneyStr, toDecimal } from '../services/commercial/decimal.js';
@@ -296,12 +305,21 @@
 	{/each}
 
 	{#if !disabled}
+		{#if catalogQuery.error}
+			<Alert.Root variant="destructive">
+				<Alert.Title>{catalogQuery.error.message}</Alert.Title>
+			</Alert.Root>
+		{/if}
 		<Cluster align="center" gap="sm">
 			<div class="min-w-64 flex-1">
 				<Combobox
 					options={pickerOptions}
 					value={pickerValue}
-					loading={catalogQuery.loading && !catalogQuery.current}
+					status={catalogQuery.error
+						? 'failed'
+						: catalogQuery.loading && !catalogQuery.current
+							? 'loading'
+							: 'idle'}
 					placeholder={t('priced_lines.pick_catalog_line')}
 					on_change={handlePick}
 				/>

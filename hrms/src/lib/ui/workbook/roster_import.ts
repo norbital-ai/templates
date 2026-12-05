@@ -105,9 +105,14 @@ export const runRosterImport = (
 					code: row.code,
 					from: row.effective_range?.from ?? null,
 					to: row.effective_range?.to ?? null,
-					start_time: row.variant.start_time ?? null,
-					end_time: row.variant.end_time ?? null,
-					ends_next_day: row.variant.ends_next_day === true
+					timed:
+						row.variant.start_time != null && row.variant.end_time != null
+							? {
+									start_time: row.variant.start_time,
+									end_time: row.variant.end_time,
+									ends_next_day: row.variant.ends_next_day === true
+								}
+							: null
 				}));
 				const stored: RosterStored[] = entries.map((entry) => ({
 					employment_id: entry.employment_id,

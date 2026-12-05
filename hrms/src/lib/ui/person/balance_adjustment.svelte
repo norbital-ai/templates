@@ -163,7 +163,7 @@
 				{options}
 				value={chosen}
 				disabled={saving}
-				loading={stints.loading || laws.loading}
+				status={stints.loading || laws.loading ? 'loading' : 'idle'}
 				on_change={(next) => (chosen = next)}
 			/>
 		</label>

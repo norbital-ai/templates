@@ -7,8 +7,12 @@
 import type { FileRef, Id } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import type { TradeSpecialty } from '../../lib/trades.js';
-import { formatTrimmed, toDecimal, toNumber, type DecimalLike } from '../commercial/decimal.js';
-import { buildBimCostEstimateFromExtracted, recomputeCostEstimateTotals } from './pricing.js';
+import { formatTrimmed, toDecimal, type DecimalLike } from '../commercial/decimal.js';
+import {
+	buildBimCostEstimateFromExtracted,
+	computeDerivedTakeoffLines,
+	recomputeCostEstimateTotals
+} from './pricing.js';
 import type {
 	ArchetypeDecision,
 	BimTakeoffLine,
@@ -56,20 +60,30 @@ export type BimTapMatch = {
 	readonly elementCount: number;
 };
 
-export type ReclassifyOverride = {
-	readonly signature?: string | null;
-	readonly archetypeId?: string | null;
-	readonly lineKey?: string | null;
-	readonly expressId?: number | null;
-	readonly storey?: string | null;
-	readonly previousMatrixCode?: string | null;
-	readonly previousClassification?: string | null;
-	readonly previousIfcClass?: string | null;
+type ReclassifyOverrideCommon = {
 	readonly nextItem: MatrixItem | null;
 	readonly ifcClass?: string;
 	readonly service?: string | null;
 	readonly continuity?: ContinuityMode;
 };
+
+export type ReclassifyOverride = ReclassifyOverrideCommon &
+	(
+		| {
+				readonly mode: 'archetype';
+				readonly signature?: string | null;
+				readonly archetypeId?: string | null;
+		  }
+		| {
+				readonly mode: 'estimate_line';
+				readonly lineKey?: string | null;
+				readonly expressId?: number | null;
+				readonly storey?: string | null;
+				readonly previousMatrixCode?: string | null;
+				readonly previousClassification?: string | null;
+				readonly previousIfcClass?: string | null;
+		  }
+	);
 
 export type NewMatrixItemSuggestion = {
 	readonly code: string;
@@ -336,10 +350,11 @@ export function recomputeEstimateAfterReclassify(input: {
 			}
 		}
 
+		const archOverride = override?.mode === 'archetype' ? override : null;
 		const isOverrideArch = (arch: ExtractedBimModel['archetypes'][number]) => {
-			if (!override) return false;
-			if (override.signature && arch.signature === override.signature) return true;
-			if (override.archetypeId && arch.archetype_id === override.archetypeId) return true;
+			if (!archOverride) return false;
+			if (archOverride.signature && arch.signature === archOverride.signature) return true;
+			if (archOverride.archetypeId && arch.archetype_id === archOverride.archetypeId) return true;
 			return false;
 		};
 
@@ -351,13 +366,13 @@ export function recomputeEstimateAfterReclassify(input: {
 				return {
 					...a,
 					ifc_class:
-						(ovHit && override?.ifcClass) || (m?.source === 'qs' ? m.ifc_class : a.ifc_class),
+						(ovHit && archOverride?.ifcClass) || (m?.source === 'qs' ? m.ifc_class : a.ifc_class),
 					continuity:
-						(ovHit && override?.continuity) ||
+						(ovHit && archOverride?.continuity) ||
 						(m?.source === 'qs' ? m.continuity : (a.continuity ?? 'discontiguous')),
 					service:
-						ovHit && override?.service !== undefined
-							? override.service
+						ovHit && archOverride?.service !== undefined
+							? archOverride.service
 							: m?.source === 'qs'
 								? m.service
 								: (a.service ?? null)
@@ -367,13 +382,13 @@ export function recomputeEstimateAfterReclassify(input: {
 
 		const decisions: Record<string, ArchetypeDecision> = {};
 		for (const arch of nextExtracted.archetypes) {
-			if (isOverrideArch(arch) && override) {
+			if (isOverrideArch(arch) && archOverride) {
 				decisions[arch.archetype_id] = {
-					matrix_code: override.nextItem?.code ?? null,
+					matrix_code: archOverride.nextItem?.code ?? null,
 					method: 'override',
 					confidence: 1,
-					reason: override.nextItem
-						? `Manual reclassification → ${override.nextItem.code}`
+					reason: archOverride.nextItem
+						? `Manual reclassification → ${archOverride.nextItem.code}`
 						: 'Unassigned by user'
 				};
 				continue;
@@ -422,14 +437,16 @@ export function recomputeEstimateAfterReclassify(input: {
 	}
 
 	// Estimate-only fallback (e.g., seeded projects whose full takeoff JSON has not been re-parsed yet)
+	const lineOverride = override?.mode === 'estimate_line' ? override : null;
 	const matchesTarget = (line: BimTakeoffLine): boolean => {
-		if (!override || line.quantity_basis === 'derived') return false;
-		if (override.previousMatrixCode) return line.matrix_code === override.previousMatrixCode;
-		if (override.lineKey) return line.asset_key === override.lineKey;
-		if (override.previousClassification && override.previousIfcClass) {
+		if (!lineOverride || line.quantity_basis === 'derived') return false;
+		if (lineOverride.previousMatrixCode)
+			return line.matrix_code === lineOverride.previousMatrixCode;
+		if (lineOverride.lineKey) return line.asset_key === lineOverride.lineKey;
+		if (lineOverride.previousClassification && lineOverride.previousIfcClass) {
 			return (
-				line.classification === override.previousClassification &&
-				normalizeClass(line.ifc_class) === normalizeClass(override.previousIfcClass)
+				line.classification === lineOverride.previousClassification &&
+				normalizeClass(line.ifc_class) === normalizeClass(lineOverride.previousIfcClass)
 			);
 		}
 		return false;
@@ -438,10 +455,10 @@ export function recomputeEstimateAfterReclassify(input: {
 	const nonDerived = estimateLines.filter((l) => l.quantity_basis !== 'derived');
 	let matchedAny = false;
 	const patched: BimTakeoffLine[] = nonDerived.map((line) => {
-		if (!matchesTarget(line) || !override) return line;
+		if (!matchesTarget(line) || !lineOverride) return line;
 		matchedAny = true;
-		const nextItem = override.nextItem;
-		const nextIfcClass = override.ifcClass?.trim().toUpperCase() || line.ifc_class;
+		const nextItem = lineOverride.nextItem;
+		const nextIfcClass = lineOverride.ifcClass?.trim().toUpperCase() || line.ifc_class;
 		if (!nextItem) {
 			return {
 				...line,
@@ -457,10 +474,14 @@ export function recomputeEstimateAfterReclassify(input: {
 				match_reason: 'Unassigned by user'
 			};
 		}
+		const basisChangedFromCount =
+			line.quantity_basis === 'count' && nextItem.quantity_basis !== 'count';
 		const measuredQty =
 			nextItem.quantity_basis === 'count' && line.element_count > 0
 				? String(line.element_count)
-				: line.measured_qty;
+				: basisChangedFromCount
+					? '0'
+					: line.measured_qty;
 		return {
 			...line,
 			asset_key: `${nextItem.code}::${line.storey}`,
@@ -474,20 +495,24 @@ export function recomputeEstimateAfterReclassify(input: {
 			unit_rate: String(nextItem.unit_rate),
 			waste_factor_pct: String(nextItem.waste_factor_pct),
 			carbon_factor: String(nextItem.carbon_factor),
-			status: toNumber(nextItem.unit_rate) > 0 ? ('override' as const) : ('rate_missing' as const),
+			status: BigDecimal.isPositive(toDecimal(nextItem.unit_rate))
+				? ('override' as const)
+				: ('rate_missing' as const),
 			match_method: 'override' as const,
 			match_confidence: 1,
-			match_reason: `Manual reclassification → ${nextItem.code}`
+			match_reason: basisChangedFromCount
+				? `Manual reclassification → ${nextItem.code} (re-parse IFC to measure ${nextItem.quantity_basis})`
+				: `Manual reclassification → ${nextItem.code}`
 		};
 	});
 
 	// If the user classified an unmapped 3D element not yet represented in any BOQ line, append it so BOQ & Carbon update immediately.
-	if (!matchedAny && override?.nextItem) {
-		const nextItem = override.nextItem;
-		const storey = override.storey?.trim() || 'Unassigned';
+	if (!matchedAny && lineOverride?.nextItem) {
+		const nextItem = lineOverride.nextItem;
+		const storey = lineOverride.storey?.trim() || 'Unassigned';
 		const ifcClass =
-			override.ifcClass?.trim().toUpperCase() ||
-			override.previousIfcClass?.trim().toUpperCase() ||
+			lineOverride.ifcClass?.trim().toUpperCase() ||
+			lineOverride.previousIfcClass?.trim().toUpperCase() ||
 			'IFCBUILDINGELEMENTPROXY';
 		patched.push({
 			asset_key: `${nextItem.code}::${storey}`,
@@ -496,7 +521,7 @@ export function recomputeEstimateAfterReclassify(input: {
 			discipline: nextItem.discipline,
 			storey,
 			element_count: 1,
-			measured_qty: '1',
+			measured_qty: nextItem.quantity_basis === 'count' ? '1' : '0',
 			unit: nextItem.unit,
 			quantity_basis: nextItem.quantity_basis,
 			matrix_code: nextItem.code,
@@ -506,11 +531,11 @@ export function recomputeEstimateAfterReclassify(input: {
 			amount: '0',
 			carbon_factor: String(nextItem.carbon_factor),
 			carbon: '0',
-			status: toNumber(nextItem.unit_rate) > 0 ? 'override' : 'rate_missing',
+			status: BigDecimal.isPositive(toDecimal(nextItem.unit_rate)) ? 'override' : 'rate_missing',
 			match_method: 'override',
 			match_confidence: 1,
 			match_reason: `Manual classification → ${nextItem.code}`,
-			sample_express_ids: override.expressId != null ? [override.expressId] : []
+			sample_express_ids: lineOverride.expressId != null ? [lineOverride.expressId] : []
 		});
 	}
 
@@ -535,44 +560,18 @@ export function recomputeEstimateAfterReclassify(input: {
 		}
 	}
 
-	// Recompute derived rules (e.g. formwork/rebar derived from concrete) across storeys
-	const storeys = [...new Set([...merged.values()].map((l) => l.storey))];
-	for (const rule of activeCurrencyMatrix) {
-		if (rule.category !== 'bim_asset' || rule.quantity_basis !== 'derived' || !rule.derived_from)
-			continue;
-		const ratio = toDecimal(rule.ratio ?? '0');
-		if (!BigDecimal.isPositive(ratio)) continue;
-		for (const storey of storeys) {
-			const source = merged.get(`${rule.derived_from}::${storey}`);
-			if (!source || !BigDecimal.isPositive(toDecimal(source.measured_qty))) continue;
-			const modelled = rule.stands_in_for
-				? merged.get(`${rule.stands_in_for}::${storey}`)
-				: undefined;
-			if (modelled && BigDecimal.isPositive(toDecimal(modelled.measured_qty))) continue;
-			const derivedQty = BigDecimal.multiply(toDecimal(source.measured_qty), ratio);
-			merged.set(`${rule.code}::${storey}`, {
-				asset_key: `${rule.code}::${storey}`,
-				ifc_class: '',
-				classification: rule.name,
-				discipline: rule.discipline,
-				storey,
-				element_count: 0,
-				measured_qty: formatTrimmed(derivedQty, 3),
-				unit: rule.unit,
-				quantity_basis: 'derived',
-				matrix_code: rule.code,
-				unit_rate: String(rule.unit_rate),
-				waste_factor_pct: String(rule.waste_factor_pct),
-				priced_qty: '0',
-				amount: '0',
-				carbon_factor: String(rule.carbon_factor),
-				carbon: '0',
-				status: toNumber(rule.unit_rate) > 0 ? 'matched' : 'rate_missing',
-				match_method: 'rule',
-				match_reason: `Derived: ${formatTrimmed(ratio, 4)} ${rule.unit} per ${source.unit} of ${rule.derived_from}.`,
-				sample_express_ids: []
-			});
-		}
+	// Recompute derived rules (e.g. formwork/rebar derived from concrete) via shared pricing logic
+	const sourceMap = new Map(
+		[...merged.entries()].map(
+			([key, line]) =>
+				[
+					key,
+					{ storey: line.storey, measured_qty: toDecimal(line.measured_qty), unit: line.unit }
+				] as const
+		)
+	);
+	for (const derived of computeDerivedTakeoffLines(activeCurrencyMatrix, sourceMap)) {
+		merged.set(derived.asset_key, derived);
 	}
 
 	const sorted = [...merged.values()].sort((a, b) => a.asset_key.localeCompare(b.asset_key));

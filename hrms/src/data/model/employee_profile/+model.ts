@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { RUN_STINT } from '../../../lib/run_output.js';
 import { amendmentsFor, refusing } from '../payroll_run/service/amendments.js';
-import { tap } from '../jurisdiction/service/taps.js';
+import { tap } from '../jurisdiction/service/registrations.js';
 
 /** The s.113 register particulars the template owns on the profile: name and address. */
 export const registerChanged = <

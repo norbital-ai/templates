@@ -69,12 +69,21 @@ export default automation({
 						? []
 						: [{ target: targetOf(row), set: { starts } }];
 				});
-				if (updates.length > 0)
-					yield* ctx
-						.act({ 'openings.update': updates })
-						.pipe(Effect.catchTag('ActConflict', () => Effect.void));
-				yield* nextRefresh(ctx, next);
-				return;
+				const pruned =
+					updates.length === 0
+						? true
+						: yield* ctx.act({ 'openings.update': updates }).pipe(
+								Effect.as(true),
+								// Fall through to full recomputation on optimistic-concurrency conflict so openings never stay stale.
+								Effect.catchTag('ActConflict', (error) =>
+									Effect.logWarning(error).pipe(Effect.as(false))
+								)
+							);
+				if (pruned) {
+					yield* nextRefresh(ctx, next);
+					return;
+				}
+				next = Infinity;
 			}
 		}
 
@@ -135,6 +144,7 @@ export default automation({
 			}
 		}
 		const gone = [...have.values()].map(targetOf);
+		let conflicted = false;
 		if (creates.length + updates.length + gone.length > 0)
 			yield* ctx
 				.act({
@@ -142,7 +152,18 @@ export default automation({
 					...(updates.length > 0 ? { 'openings.update': updates } : {}),
 					...(gone.length > 0 ? { 'openings.delete': gone.map((target) => ({ target })) } : {})
 				})
-				.pipe(Effect.catchTag('ActConflict', () => Effect.void));
-		if (services.rows.length > 0) yield* nextRefresh(ctx, next);
+				.pipe(
+					Effect.catchTag('ActConflict', (error) =>
+						Effect.logWarning(error).pipe(
+							Effect.andThen(
+								Effect.sync(() => {
+									conflicted = true;
+								})
+							)
+						)
+					)
+				);
+		if (conflicted) yield* nextRefresh(ctx, epochMs(ctx.now));
+		else if (services.rows.length > 0) yield* nextRefresh(ctx, next);
 	}
 });

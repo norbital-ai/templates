@@ -43,17 +43,14 @@
 		},
 		amount: string | null,
 		strike: string | null
-	) => {
+	): number | null => {
 		const rate = usdOn(deal.pair.slice(0, 3), day.today, rates);
+		if (amount === null || rate === null) return null;
+		if (deal.notional_currency === null || deal.notional_currency === deal.pair.slice(0, 3))
+			return Number(amount) * Number(rate);
 		const k = Number(strike ?? deal.strike ?? 0);
-		if (amount === null || rate === null) return 0;
-		const units =
-			deal.notional_currency === null || deal.notional_currency === deal.pair.slice(0, 3)
-				? Number(amount)
-				: k > 0
-					? Number(amount) / k
-					: 0;
-		return units * Number(rate);
+		if (k <= 0) return null;
+		return (Number(amount) / k) * Number(rate);
 	};
 	const tiles = $derived.by(() => {
 		const valued = live.filter((d) => d.view.position?.total_usd != null);
@@ -66,6 +63,20 @@
 					usd: baseUsd(d.deal, f.notional ?? d.deal.notional, f.strike)
 				}))
 		);
+		const soonFirm = soon.filter((s) => s.firm);
+		const soonFirmValued = soonFirm.filter(
+			(s): s is { firm: boolean; usd: number } => s.usd !== null
+		);
+		const soonFirmUsd =
+			soonFirm.length === 0
+				? usd(0)
+				: soonFirmValued.length === 0
+					? '—'
+					: usd(soonFirmValued.reduce((s, x) => s + x.usd, 0));
+		const soonHint =
+			soonFirmValued.length < soonFirm.length
+				? `${soonFirmUsd} · ${t('fx.tile.unvalued', { count: soonFirm.length - soonFirmValued.length })}`
+				: soonFirmUsd;
 		const ko = live
 			.map((d) => d.view.position?.ko_distance_pct ?? null)
 			.filter((x): x is number => x !== null);
@@ -86,7 +97,7 @@
 			{
 				title: t('fx.tile.next_14'),
 				value: String(soon.length),
-				hint: usd(soon.filter((s) => s.firm).reduce((s, x) => s + x.usd, 0)),
+				hint: soonHint,
 				warn: false
 			},
 			{
@@ -108,23 +119,23 @@
 			)
 			.sort((a, b) => Number(b.warn) - Number(a.warn))
 	);
-	const ladder = $derived(
-		Array.from({ length: 6 }, (_, i) => addMonths(day.today, i).slice(0, 7)).map((month) => ({
-			month,
-			usd: String(
-				Math.round(
-					live.reduce(
-						(s, d) =>
-							s +
-							d.view.open
-								.filter((f) => f.firm && f.fixing_date.startsWith(month))
-								.reduce((x, f) => x + baseUsd(d.deal, f.notional ?? d.deal.notional, f.strike), 0),
-						0
-					)
-				)
-			)
-		}))
+	const ladderData = $derived(
+		Array.from({ length: 6 }, (_, i) => addMonths(day.today, i).slice(0, 7)).map((month) => {
+			let total = 0;
+			let unvalued = 0;
+			for (const d of live) {
+				for (const f of d.view.open) {
+					if (!f.firm || !f.fixing_date.startsWith(month)) continue;
+					const v = baseUsd(d.deal, f.notional ?? d.deal.notional, f.strike);
+					if (v === null) unvalued += 1;
+					else total += v;
+				}
+			}
+			return { month, usd: String(Math.round(total)), unvalued };
+		})
 	);
+	const ladder = $derived(ladderData.map(({ month, usd }) => ({ month, usd })));
+	const ladderUnvalued = $derived(ladderData.reduce((s, m) => s + m.unvalued, 0));
 	const table = $derived(
 		live.map(({ deal, view }) => ({
 			id: deal.id,
@@ -231,9 +242,23 @@
 					</Stack>
 				{/if}
 				<div class="rounded-md border border-border bg-card p-4">
-					<Bound height="20rem">
-						<Chart {ctx} of={ladder} x="month" y="usd" kind="bar" title={t('fx.overview.ladder')} />
-					</Bound>
+					<Stack gap="xs">
+						<Bound height="20rem">
+							<Chart
+								{ctx}
+								of={ladder}
+								x="month"
+								y="usd"
+								kind="bar"
+								title={t('fx.overview.ladder')}
+							/>
+						</Bound>
+						{#if ladderUnvalued > 0}
+							<p class="text-meta">
+								{t('fx.overview.unvalued_fixings', { count: ladderUnvalued })}
+							</p>
+						{/if}
+					</Stack>
 				</div>
 				<div class="rounded-md border border-border bg-card p-4">
 					<Stack gap="sm">

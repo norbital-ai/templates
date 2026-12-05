@@ -5,7 +5,7 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Bound, Inline } from '@norbital-ai/ui/layout';
-	import { RecordShell, Spinner, Table, Tabs } from '@norbital-ai/ui';
+	import { Alert, RecordShell, Spinner, Table, Tabs } from '@norbital-ai/ui';
 	import { Effect } from 'effect';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -85,6 +85,12 @@
 				<Spinner />
 				<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
 			</Inline>
+		</Bound>
+	{:else if settingsQuery.error}
+		<Bound size="content" inset>
+			<Alert.Root variant="destructive">
+				<Alert.Title>{settingsQuery.error.message}</Alert.Title>
+			</Alert.Root>
 		</Bound>
 	{:else if defaultSetting}
 		<RecordShell {ctx} of="bim_settings" header={false} mode="view" id={defaultSetting.id} />

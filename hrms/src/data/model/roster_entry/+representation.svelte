@@ -20,8 +20,8 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { DateTime, Result } from 'effect';
-	import { isJsonObject, jsonObject } from '../../../lib/foundation.js';
+	import { DateTime, Option } from 'effect';
+	import { isIsoDate, isJsonObject, jsonObject } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import {
@@ -45,7 +45,6 @@
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const paid = paidPeriods(ctx);
 	const clock = ctx.clock('day');
-	const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 	const lockedEmployment = $derived(
 		record !== null || (view.mode === 'create' && view.values.employment_id != null)
@@ -94,7 +93,7 @@
 	const timeZone = $derived(
 		stint?.entity_id?.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 	);
-	const validDate = $derived(workDate !== null && DAY.test(workDate) ? workDate : null);
+	const validDate = $derived(workDate !== null && isIsoDate(workDate) ? workDate : null);
 
 	const contextQuery = $derived(
 		entityId === null || validDate === null || employmentId === null
@@ -190,24 +189,20 @@
 		});
 	});
 
-	const instantAt = (date: string, hhmm: string, zone: string): string =>
-		Result.getOrElse(
-			Result.try(() =>
-				DateTime.formatIso(
-					DateTime.makeZonedUnsafe(`${date}T${hhmm}:00`, {
-						timeZone: zone,
-						adjustForTimeZone: true
-					})
-				)
-			),
-			() => `${date}T${hhmm}:00.000Z`
-		);
+	const instantAt = (date: string, hhmm: string, zone: string): string | null =>
+		!isIsoDate(date)
+			? null
+			: DateTime.makeZoned(`${date}T${hhmm}:00`, {
+					timeZone: zone,
+					adjustForTimeZone: true
+				}).pipe(Option.map(DateTime.formatIso), Option.getOrNull);
 
 	const nextDayOf = (date: string): string =>
 		DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(date), { days: 1 }));
 
 	const defaultInterval = (forOvertime: boolean): EditableInterval => {
 		const day = validDate ?? String(clock.today);
+		if (!isIsoDate(day)) return { start: null, end: null };
 		const variant = projected.shift?.variant;
 		if (forOvertime) {
 			const startClock =
@@ -216,7 +211,10 @@
 					: '18:00';
 			const startDay = variant?.ends_next_day === true ? nextDayOf(day) : day;
 			const start = instantAt(startDay, startClock, timeZone);
-			const end = DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(start), { hours: 2 }));
+			const end =
+				start === null
+					? null
+					: DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(start), { hours: 2 }));
 			return { start, end };
 		}
 		if (

@@ -17,3 +17,8 @@ export class ReviewPersistenceFailed extends Schema.TaggedError<ReviewPersistenc
 	'ReviewPersistenceFailed',
 	{ message: Schema.String }
 ) {}
+
+export class ReviewDecisionInvalid extends Schema.TaggedError<ReviewDecisionInvalid>()(
+	'ReviewDecisionInvalid',
+	{ message: Schema.String }
+) {}

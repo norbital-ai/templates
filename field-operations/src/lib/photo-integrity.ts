@@ -1,6 +1,18 @@
 import type { ImageFacts, Instant, Point, ValueOf } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
-import { exceedsSiteTolerance } from './geo.js';
+/** A capture point farther than this from its site contradicts the site. */
+const SITE_LOCATION_TOLERANCE_M = 500;
+/** Great-circle distance in whole metres. */
+function haversineMeters(left: Point, right: Point): number {
+	const R = 6371000;
+	const toRad = (deg: number) => (deg * Math.PI) / 180;
+	const dLat = toRad(right.lat - left.lat);
+	const dLng = toRad(right.lng - left.lng);
+	const a =
+		Math.sin(dLat / 2) ** 2 +
+		Math.cos(toRad(left.lat)) * Math.cos(toRad(right.lat)) * Math.sin(dLng / 2) ** 2;
+	return Math.round(2 * R * Math.asin(Math.sqrt(a)));
+}
 /**
  * The template's photo rules over the host's `ctx.files.image` facts (§5.8.1): the host decodes (JPEG, PNG, HEIC),
  * hashes (SHA-256, PDQ) and reads EXIF; what counts as a duplicate, an anomaly or a mismatch is decided here.
@@ -69,6 +81,7 @@ export function imageFlags(
 	if (facts.width < 640 || facts.height < 480) flags.add('low_quality');
 	const gps = facts.exif.gps;
 	if (gps == null) flags.add('missing_geolocation');
-	else if (site != null && exceedsSiteTolerance(gps, site)) flags.add('location_mismatch');
+	else if (site != null && haversineMeters(gps, site) > SITE_LOCATION_TOLERANCE_M)
+		flags.add('location_mismatch');
 	return [...flags];
 }

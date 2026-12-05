@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { BigDecimal } from 'effect';
+	import { BigDecimal, Effect, Schema } from 'effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { run } from '@norbital-ai/ui/effect';
-	import { selectOrderProduct } from '../../../../lib/ui/order-product-defaults.js';
+	import { PrintValues } from '../../../../lib/print-details.js';
 	import {
 		Field,
 		Icon,
@@ -135,21 +135,25 @@
 			taxRate: rawTax == null ? null : String(rawTax),
 			floors: book.pricing_floors.rows
 		});
+		const floor = evaluation.status === 'missing' ? undefined : evaluation.floor;
+		const floorNet = evaluation.status === 'missing' ? null : evaluation.floorNet;
+		const deltaNet =
+			evaluation.status === 'below' || evaluation.status === 'met' ? evaluation.deltaNet : null;
 		return {
-			floor: evaluation.floor,
+			floor,
 			displayFloorNet:
-				evaluation.floorNet !== null
-					? roundDisplay(priceToDisplay(evaluation.floorNet, resolvedUnit), resolvedUnit)
+				floorNet !== null
+					? roundDisplay(priceToDisplay(floorNet, resolvedUnit), resolvedUnit)
 					: null,
 			displayDeltaAbs:
-				evaluation.deltaNet !== null
-					? roundDisplay(priceToDisplay(evaluation.deltaNet, resolvedUnit), resolvedUnit, true)
+				deltaNet !== null
+					? roundDisplay(priceToDisplay(deltaNet, resolvedUnit), resolvedUnit, true)
 					: null,
-			displayFloorUnit: displayUnit(resolvedUnit ?? evaluation.floor?.unit, ctx.locale),
+			displayFloorUnit: displayUnit(resolvedUnit ?? floor?.unit, ctx.locale),
 			below: evaluation.status === 'below',
 			rule,
 			status: evaluation.status,
-			flagged: evaluation.flagged
+			flagged: evaluation.status === 'missing' || evaluation.status === 'below'
 		};
 	}
 	const savedFloorState = $derived.by(() => {
@@ -205,12 +209,14 @@
 			},
 			header.tax_inclusive
 		);
+		const savedDeltaNet =
+			evaluated.status === 'below' || evaluated.status === 'met' ? evaluated.deltaNet : null;
 		return {
 			status: below ? ('below' as const) : ('met' as const),
 			displayFloorNet: roundDisplay(priceToDisplay(floorNet, rec.unit), rec.unit),
 			displayDeltaAbs:
-				evaluated.deltaNet !== null
-					? roundDisplay(priceToDisplay(evaluated.deltaNet, rec.unit), rec.unit, true)
+				savedDeltaNet !== null
+					? roundDisplay(priceToDisplay(savedDeltaNet, rec.unit), rec.unit, true)
 					: null,
 			displayFloorUnit: displayUnit(rec.unit, ctx.locale),
 			floorOn
@@ -220,6 +226,57 @@
 		view.mode === 'create' ? { ...preset, ...view.values } : {}
 	);
 	let added = $state(0);
+
+	const selectOrderProduct = Effect.fnUntraced(function* (
+		form: FormState,
+		field: FieldEditor,
+		id: Id<'products'> | null,
+		defaults: boolean = true
+	) {
+		field.on_change(id);
+		if (!defaults) return;
+		form.set('unit_price', null);
+		form.set('tax_rate', null);
+		if (id === null) return;
+		const orderId = form.id<'orders'>('order');
+		if (orderId === null) return;
+		const oldPrice = form.get('unit_price'),
+			oldTax = form.get('tax_rate');
+		const current = () => form.id('product') === id && form.id('order') === orderId;
+		yield* ctx
+			.query({
+				products: { where: { id: { eq: id } }, limit: 1 },
+				orders: { where: { id: { eq: orderId } }, limit: 1 }
+			})
+			.pipe(
+				Effect.tap(({ products, orders }) =>
+					Effect.sync(() => {
+						const productRow = products.rows[0],
+							orderHeader = orders.rows[0];
+						if (!current() || productRow === undefined || orderHeader === undefined) return;
+						chosenCurrency = orderHeader.currency;
+						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
+						if (form.get('tax_rate') === oldTax)
+							form.set('tax_rate', productRow.tax_rate?.toString() ?? null);
+						if (form.get('unit_price') === oldPrice)
+							form.set(
+								'unit_price',
+								orderHeader.direction === 'sales' && orderHeader.currency === productRow.currency
+									? (productRow.unit_price?.toString() ?? null)
+									: null
+							);
+					})
+				),
+				Effect.catch(() =>
+					Effect.sync(() => {
+						if (current())
+							form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+					})
+				)
+			);
+	});
+	const printValuesOf = (raw: unknown): PrintValues | null =>
+		Schema.is(PrintValues)(raw) ? raw : null;
 </script>
 
 {#snippet product(field: FieldEditor)}
@@ -233,18 +290,7 @@
 		invalid={Boolean(field.error)}
 		on_change={(id) => {
 			chosenProduct = id;
-			void run(
-				selectOrderProduct(
-					ctx,
-					field.form,
-					field,
-					id,
-					(value) => {
-						chosenCurrency = value;
-					},
-					view.mode === 'create'
-				)
-			);
+			void run(selectOrderProduct(field.form, field, id, view.mode === 'create'));
 		}}
 	/>
 {/snippet}
@@ -375,14 +421,15 @@
 		{ctx}
 		{layout}
 		scope="line"
-		value={field.value}
+		mode="edit"
+		value={printValuesOf(field.value)}
 		on_change={field.on_change}
 		id={field.id}
 		disabled={field.disabled}
 	/>
 {/snippet}
 {#snippet printDetailsView(field: FieldView)}
-	<PrintDetails {ctx} {layout} scope="line" value={field.value} />
+	<PrintDetails {ctx} {layout} scope="line" mode="readonly" value={printValuesOf(field.value)} />
 {/snippet}
 {#key added}
 	<RecordForm

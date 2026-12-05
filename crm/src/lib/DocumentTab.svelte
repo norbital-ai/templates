@@ -106,8 +106,8 @@
 				image = { mime: signature.mime, bytes: new Uint8Array(await response.arrayBuffer()) };
 			}
 			return settle(ctx.preview_pdf({ markdown: documentForPdf(shown, image) }));
-		})().catch((error: { message: string }) => {
-			problem = error.message;
+		})().catch((error: unknown) => {
+			problem = error instanceof Error ? error.message : String(error);
 			return null;
 		});
 		if (bytes === null) return;

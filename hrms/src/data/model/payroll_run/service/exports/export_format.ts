@@ -14,7 +14,7 @@ export interface PayrollExportRow {
 	readonly net_pay: number;
 }
 
-export type ExportRecord = Readonly<Record<string, string | number | null>>;
+type ExportRecord = Readonly<Record<string, string | number | null>>;
 
 /** Every format module exposes the same shape, so a model sync is one line. */
 export interface ExportFormat {

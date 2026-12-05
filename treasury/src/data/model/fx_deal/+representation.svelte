@@ -26,8 +26,8 @@
 		pointsToWeigh,
 		scenarios,
 		watch,
-		currencies,
-		FX_DEAL_READ
+		FX_DEAL_READ,
+		type Odds
 	} from '../../../lib/fx.js';
 	let { view, ctx }: { view: RecordView<'fx_deal'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -102,7 +102,16 @@
 			? null
 			: ctx.query({
 					fx_deal: { ...FX_DEAL_READ.fx_deal, where: { id: { eq: record.id } }, limit: 1 },
-					fx_rate: { ...FX_DEAL_READ.fx_rate, where: { currency: { in: currencies(pair) } } }
+					fx_rate: {
+						...FX_DEAL_READ.fx_rate,
+						where: {
+							currency: {
+								in: [pair.slice(0, 3), pair.slice(3, 6)].filter(
+									(c): c is Uppercase<string> => c === c.toUpperCase()
+								)
+							}
+						}
+					}
 				})
 	);
 	const rows = $derived(read?.current?.fx_rate.rows ?? []);
@@ -149,7 +158,7 @@
 				).map((s) => ({
 					rate: s.rate.toString(),
 					vs_today: `${s.vs_today_pct >= 0 ? '+' : ''}${s.vs_today_pct.toFixed(1)}%`,
-					usd: s.usd.toFixed(0),
+					usd: s.usd === null ? null : s.usd.toFixed(0),
 					settle: `${s.settled} / ${s.of}`,
 					what: [
 						s.knocked_out ? t('fx.scenario.knocked_out') : '',
@@ -174,7 +183,7 @@
 			v.usdPerQuote,
 			deal.id
 		);
-		if (typeof plain === 'string') return { plain, view: null };
+		if (!plain.ok) return { plain, view: null };
 		const rate =
 			record?.view_rate != null
 				? Number(record.view_rate)
@@ -199,23 +208,13 @@
 							towards: { rate, by: record?.view_date ?? null }
 						}
 					);
-		return { plain, view: typeof tilted === 'string' ? null : tilted };
+		return { plain, view: tilted !== null && tilted.ok ? tilted.odds : null };
 	});
-	const range = (
-		pick: (o: {
-			p_pays: number;
-			typical: number;
-			bad: number;
-			p_knock_out: number | null;
-			p_target: number | null;
-			p_convert: number | null;
-		}) => number | null,
-		money = false
-	) => {
+	const range = (pick: (o: Odds) => number | null, money = false) => {
 		const all =
-			likely === null || typeof likely.plain === 'string'
+			likely === null || !likely.plain.ok
 				? []
-				: likely.plain.map(pick).filter((x): x is number => x !== null);
+				: likely.plain.odds.map(pick).filter((x): x is number => x !== null);
 		if (all.length === 0) return '—';
 		const [lo, hi] = [Math.min(...all), Math.max(...all)];
 		const f = (x: number) => (money ? `USD ${num(x)}` : pct(x));
@@ -340,8 +339,8 @@
 			<Button variant="outline" onclick={() => (showOdds = true)}>{t('fx.work_out_odds')}</Button>
 		{:else if likely === null}
 			<p class="text-meta">{t('fx.no_rate')}</p>
-		{:else if typeof likely.plain === 'string'}
-			<p class="text-meta">{likely.plain}</p>
+		{:else if !likely.plain.ok}
+			<p class="text-meta">{t(`fx.odds.${likely.plain.reason}`)}</p>
 		{:else if deal !== null && v !== null && v.spot !== null}
 			<Grid minimum="compact">
 				{#each [[t('fx.p_knock_out'), range((o) => o.p_knock_out)], [t('fx.p_target'), range((o) => o.p_target)], [t('fx.p_pays'), range((o) => o.p_pays)], [t('fx.typical'), range((o) => o.typical, true)], [t('fx.bad_case'), range((o) => o.bad, true)], [t('fx.p_convert'), range((o) => o.p_convert)]] as const as [title, value] (title)}
@@ -354,7 +353,7 @@
 				{/each}
 			</Grid>
 			<p class="text-meta">{t('fx.odds_basis')}</p>
-			{#each pointsToWeigh(deal, v.open, v.spot, likely.plain, v.position?.total_usd == null ? null : Math.abs(v.position.total_usd), day.today) as p (p.key)}
+			{#each pointsToWeigh(deal, v.open, v.spot, likely.plain.odds, v.position?.total_usd == null ? null : Math.abs(v.position.total_usd), day.today) as p (p.key)}
 				<Alert.Root variant={p.warn ? 'warning' : 'default'}>
 					<Alert.Description>
 						<Inline gap="xs" align="center">
@@ -366,18 +365,20 @@
 			{/each}
 			{#if likely.view !== null && likely.view[0] !== undefined}
 				{@const o = likely.view[0]}
-				<Alert.Root variant={o.typical < 0 ? 'warning' : 'default'}>
-					<Alert.Description>
-						{t(
-							o.typical > 0 && o.p_pays < 0.5
-								? 'fx.view.fits'
-								: o.typical < 0
-									? 'fx.view.against'
-									: 'fx.view.mixed',
-							{ typical: num(o.typical), pays: pct(o.p_pays) }
-						)}
-					</Alert.Description>
-				</Alert.Root>
+				{#if o.typical !== null && o.p_pays !== null}
+					<Alert.Root variant={o.typical < 0 ? 'warning' : 'default'}>
+						<Alert.Description>
+							{t(
+								o.typical > 0 && o.p_pays < 0.5
+									? 'fx.view.fits'
+									: o.typical < 0
+										? 'fx.view.against'
+										: 'fx.view.mixed',
+								{ typical: num(o.typical), pays: pct(o.p_pays) }
+							)}
+						</Alert.Description>
+					</Alert.Root>
+				{/if}
 			{/if}
 		{/if}
 	</Stack>

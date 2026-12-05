@@ -77,7 +77,7 @@
 				variant: row.status === 'completed' ? ('success' as const) : ('outline' as const)
 			},
 			...(row.summary ? { notes: [{ kind: 'summary', text: row.summary }] } : {}),
-			onpick: () => open_record('job_assignments', row.id)
+			interaction: { kind: 'pick', onpick: () => open_record('job_assignments', row.id) }
 		}))
 	);
 </script>

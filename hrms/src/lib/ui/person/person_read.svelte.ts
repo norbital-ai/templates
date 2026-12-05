@@ -86,8 +86,3 @@ export function personRead(
 }
 export type PersonRead = ReturnType<typeof personRead>;
 export type StintRow = PersonRead['stints'][number];
-
-/** Whether a stint covers a day. */
-export const covers = (stint: StintRow, day: string) =>
-	stint.effective_range.from <= day &&
-	(stint.effective_range.to == null || day <= stint.effective_range.to);

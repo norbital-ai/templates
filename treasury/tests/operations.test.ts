@@ -264,12 +264,14 @@ it.layer(
 					'drawdown_close_bill',
 					{
 						bill: [lc],
-						how: 'convert',
 						date: '2026-03-20',
-						new_product: 'if',
-						new_reference: 'IF-77',
-						due_date: '2026-07-18',
-						interest_rate_pct: '5.5'
+						settlement: {
+							how: 'convert',
+							new_product: 'if',
+							new_reference: 'IF-77',
+							due_date: '2026-07-18',
+							interest_rate_pct: '5.5'
+						}
 					},
 					JobResult
 				)
@@ -362,6 +364,7 @@ it.layer(
 						bank_reference: 'M-1',
 						amount: '360000.00',
 						interest_rate_pct: '10',
+						rate_source: 'manual',
 						start_date: '2026-02-01',
 						due_date: '2026-04-02'
 					}
@@ -518,6 +521,7 @@ it.live(
 						start_date: '2026-02-01',
 						due_date: '2026-04-02',
 						interest_rate_pct: '10',
+						rate_source: 'manual',
 						charges: [{ charge_type: 'cable', stage: 'drawdown', amount: '20' }]
 					}
 				]

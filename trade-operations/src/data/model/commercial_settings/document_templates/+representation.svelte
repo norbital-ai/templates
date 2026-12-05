@@ -6,13 +6,13 @@
 		open_record,
 		RecordForm,
 		Section,
+		Textarea,
 		type FieldEditor,
 		type InsertOf,
 		type RecordView,
 		use_enum_text
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
-	import LongText from '../../../../lib/ui/long-text.svelte';
 	import { createValues } from '../../../../lib/ui/create-values.js';
 	let {
 		view,
@@ -31,7 +31,16 @@
 	let added = $state(0);
 </script>
 
-{#snippet longText(field: FieldEditor)}<LongText {field} />{/snippet}
+{#snippet longText(field: FieldEditor)}
+	<Textarea
+		id={field.id}
+		value={typeof field.value === 'string' ? field.value : ''}
+		rows={10}
+		disabled={field.disabled}
+		aria-invalid={Boolean(field.error)}
+		oninput={(event) => field.on_change(event.currentTarget.value)}
+	/>
+{/snippet}
 <!-- a state moves along its edges: the stored state and the moves out of it -->
 {#snippet statusMoves(field: FieldEditor)}
 	{@const from = view.mode === 'create' ? '' : view.record.status}

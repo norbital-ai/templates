@@ -192,8 +192,8 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 				])
 		).values()
 	];
-	const shifts = new Map((data.shift_definition ?? []).map((row) => [row.id, row]));
-	const patterns = new Map((data.shift_pattern ?? []).map((row) => [row.id, row]));
+	const shifts = new Map((data.shift_definition ?? []).map((row) => [String(row.id), row]));
+	const patterns = new Map((data.shift_pattern ?? []).map((row) => [String(row.id), row]));
 	const {
 		workDays,
 		rosterDayTypes,
@@ -430,7 +430,6 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 									holidays: data.holiday ?? [],
 									holidays_by_date: holidaysByDate,
 									roster_day_types: rosterDayTypes.get(stretchOf(contract)) ?? {},
-									roster_days: [],
 									employee: employeeId
 								}).length > 0
 							)
@@ -513,7 +512,6 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 					...allRosterDayTypes,
 					...(rosterDayTypes.get(stretchOf(active)) ?? {})
 				},
-				roster_days: [],
 				employee: employeeId
 			});
 			return !dayHolidays.some((h) => h.kind !== 'MAKEUP_WORKDAY');
@@ -544,7 +542,6 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 						...allRosterDayTypes,
 						...(rosterDayTypes.get(stretchOf(active)) ?? {})
 					},
-					roster_days: [],
 					employee: employeeId
 				}).filter((h) => h.kind !== 'MAKEUP_WORKDAY');
 				if (dayHolidays.length === 0) continue;

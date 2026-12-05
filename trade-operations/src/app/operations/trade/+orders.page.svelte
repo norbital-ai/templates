@@ -1,13 +1,15 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
+	import { Effect } from 'effect';
 	import { Table, Tabs } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import { openCreate } from '../../../lib/ui/create-values.js';
+	import { zip } from '../../../lib/xlsx.js';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import OrderDocumentDialog from '../../../data/model/orders/order-document-dialog.svelte';
-	import { downloadOrderPdfs } from '../../../data/model/orders/order-pdf.js';
+	import { orderPdf } from '../../../data/model/orders/order-pdf.js';
 
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const canCreate = (direction: 'sales' | 'purchasing') =>
@@ -36,6 +38,22 @@
 	);
 	let selectedOrder = $state<Id<'orders'> | null>(null);
 	const day = ctx.clock('day');
+	const downloadOrderPdfs = (orderIds: readonly Id<'orders'>[], name: string) =>
+		Effect.forEach(orderIds, (order) => orderPdf(ctx, order, true)).pipe(
+			Effect.map((files) => {
+				const url = URL.createObjectURL(
+					new Blob(
+						[zip(files.map(({ document, bytes }) => ({ name: document.filename, bytes })))],
+						{
+							type: 'application/zip'
+						}
+					)
+				);
+				const link = Object.assign(document.createElement('a'), { href: url, download: name });
+				link.click();
+				URL.revokeObjectURL(url);
+			})
+		);
 </script>
 
 {#snippet orders(direction: 'sales' | 'purchasing')}
@@ -73,7 +91,7 @@
 								icon: 'lucide:file-down',
 								name: ctx.t('component.download_pdfs'),
 								requires_selection: true,
-								run: (ids) => downloadOrderPdfs(ctx, ids, `${direction}-orders-${day.today}.zip`)
+								run: (ids) => downloadOrderPdfs(ids, `${direction}-orders-${day.today}.zip`)
 							}
 						]
 					: []

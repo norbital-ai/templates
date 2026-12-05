@@ -1,4 +1,4 @@
-import { tap } from '../jurisdiction/service/taps.js';
+import { tap } from '../jurisdiction/service/registrations.js';
 import { model } from '@norbital-ai/fuselage';
 import { LATE_NOTICE_POLICIES } from './service/company.js';
 

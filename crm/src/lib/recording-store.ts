@@ -20,9 +20,16 @@ const PersistedRecordingSchema = Schema.Struct({
 export type PersistedRecording = typeof PersistedRecordingSchema.Type;
 const decodeDraft = Schema.decodeUnknownOption(PersistedRecordingSchema);
 
-function openDb(): Promise<IDBDatabase> {
+export type DraftStoreResult<T = void> =
+	| { readonly ok: true; readonly value: T }
+	| { readonly ok: false; readonly kind: 'unavailable' | 'failed'; readonly message: string };
+
+const errorMessage = (error: unknown): string =>
+	error instanceof Error ? error.message : String(error);
+
+function openDb(): Promise<IDBDatabase | null> {
 	return new Promise((resolve, reject) => {
-		if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
+		if (typeof indexedDB === 'undefined') return resolve(null);
 		const req = indexedDB.open(DB_NAME, 1);
 		req.onupgradeneeded = () => {
 			if (!req.result.objectStoreNames.contains(STORE_NAME)) {
@@ -34,45 +41,58 @@ function openDb(): Promise<IDBDatabase> {
 	});
 }
 
-export async function loadRecordingDraft(key: string): Promise<PersistedRecording | null> {
+export async function loadRecordingDraft(
+	key: string
+): Promise<DraftStoreResult<PersistedRecording | null>> {
 	try {
 		const db = await openDb();
-		return await new Promise((resolve, reject) => {
+		if (db === null) return { ok: false, kind: 'unavailable', message: 'IndexedDB unavailable' };
+		const raw = await new Promise<unknown>((resolve, reject) => {
 			const tx = db.transaction(STORE_NAME, 'readonly');
 			const req = tx.objectStore(STORE_NAME).get(key);
-			req.onsuccess = () => resolve(Option.getOrNull(decodeDraft(req.result)));
-			req.onerror = () => reject(req.error);
+			req.onsuccess = () => resolve(req.result);
+			req.onerror = () => reject(req.error ?? new Error('IndexedDB read failed'));
 		});
-	} catch {
-		return null;
+		if (raw === undefined) return { ok: true, value: null };
+		const decoded = decodeDraft(raw);
+		if (Option.isNone(decoded)) {
+			return { ok: false, kind: 'failed', message: 'Saved recording draft is corrupted.' };
+		}
+		return { ok: true, value: decoded.value };
+	} catch (error) {
+		return { ok: false, kind: 'failed', message: errorMessage(error) };
 	}
 }
 
-export async function saveRecordingDraft(draft: PersistedRecording): Promise<void> {
+export async function saveRecordingDraft(draft: PersistedRecording): Promise<DraftStoreResult> {
 	try {
 		const db = await openDb();
+		if (db === null) return { ok: false, kind: 'unavailable', message: 'IndexedDB unavailable' };
 		await new Promise<void>((resolve, reject) => {
 			const tx = db.transaction(STORE_NAME, 'readwrite');
 			tx.objectStore(STORE_NAME).put(draft);
 			tx.oncomplete = () => resolve();
-			tx.onerror = () => reject(tx.error);
+			tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'));
 		});
-	} catch {
-		// IndexedDB unavailable in private/test environments: in-memory capture still runs.
+		return { ok: true, value: undefined };
+	} catch (error) {
+		return { ok: false, kind: 'failed', message: errorMessage(error) };
 	}
 }
 
-export async function clearRecordingDraft(key: string): Promise<void> {
+export async function clearRecordingDraft(key: string): Promise<DraftStoreResult> {
 	try {
 		const db = await openDb();
+		if (db === null) return { ok: false, kind: 'unavailable', message: 'IndexedDB unavailable' };
 		await new Promise<void>((resolve, reject) => {
 			const tx = db.transaction(STORE_NAME, 'readwrite');
 			tx.objectStore(STORE_NAME).delete(key);
 			tx.oncomplete = () => resolve();
-			tx.onerror = () => reject(tx.error);
+			tx.onerror = () => reject(tx.error ?? new Error('IndexedDB delete failed'));
 		});
-	} catch {
-		// Ignore cleanup failure when IndexedDB is unavailable.
+		return { ok: true, value: undefined };
+	} catch (error) {
+		return { ok: false, kind: 'failed', message: errorMessage(error) };
 	}
 }
 
@@ -148,11 +168,6 @@ export async function buildRecordingFile(
 		const rendered = await offline.startRendering();
 		const wav = encodeWav([rendered.getChannelData(0)], targetRate);
 		return new File([wav], `${baseName}.wav`, { type: 'audio/wav' });
-	} catch {
-		const last = later.at(-1) ?? only;
-		const type = draft.mimeType.split(';')[0] || 'audio/webm';
-		const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
-		return new File([...last], `${baseName}.${ext}`, { type });
 	} finally {
 		await audioCtx.close();
 	}

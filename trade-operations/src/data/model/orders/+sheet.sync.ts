@@ -302,22 +302,21 @@ export default sync('orders', 'sheet', {
 				buyer_contact: { fields: ['name'] }
 			}
 		});
+		if (orders.rows.length === 0) return [];
+		const partyIds = [...new Set(orders.rows.map((order) => order.party))];
+		const warehouseIds = [
+			...new Set(orders.rows.flatMap((order) => (order.warehouse ? [order.warehouse] : [])))
+		];
 		const { parties, warehouses } = yield* ctx.query({
 			parties: {
-				where: {
-					id: { in: [...new Set(orders.rows.map((order) => order.party))] }
-				},
-				fields: ['external_code']
+				where: { id: { in: partyIds } },
+				fields: ['external_code'],
+				limit: partyIds.length
 			},
 			warehouses: {
-				where: {
-					id: {
-						in: [
-							...new Set(orders.rows.flatMap((order) => (order.warehouse ? [order.warehouse] : [])))
-						]
-					}
-				},
-				fields: ['external_code']
+				where: { id: { in: warehouseIds } },
+				fields: ['external_code'],
+				limit: Math.max(1, warehouseIds.length)
 			}
 		});
 		const partyCode = new Map(parties.rows.map((party) => [party.id, party.external_code]));
@@ -325,18 +324,23 @@ export default sync('orders', 'sheet', {
 			warehouses.rows.map((warehouse) => [warehouse.id, warehouse.external_code])
 		);
 		const date = <T>(value: T | null | undefined) => value ?? null;
-		return orders.rows.map((order) => {
+		const exported = [];
+		for (const order of orders.rows) {
+			const party_code = partyCode.get(order.party);
+			if (party_code === undefined) return yield* ctx.refuse('errors.evidence_sealed');
+			const warehouse_code = order.warehouse === null ? '' : warehouseCode.get(order.warehouse);
+			if (warehouse_code === undefined) return yield* ctx.refuse('errors.evidence_sealed');
 			const foreign = order.trade.kind === 'foreign' ? order.trade : null;
-			return {
+			exported.push({
 				trade_kind: order.trade.kind,
 				delivery_place: order.trade.kind === 'domestic' ? date(order.trade.delivery_place) : null,
 				delivery_date: order.trade.kind === 'domestic' ? date(order.trade.delivery_date) : null,
 				number: order.number,
 				direction: order.direction,
-				party_code: partyCode.get(order.party) ?? '',
+				party_code,
 				title: order.title,
 				owner: order.owner,
-				warehouse_code: order.warehouse ? (warehouseCode.get(order.warehouse) ?? '') : '',
+				warehouse_code,
 				ordered_on: date(order.ordered_on),
 				currency: order.currency,
 				tax_inclusive: order.tax_inclusive,
@@ -357,7 +361,8 @@ export default sync('orders', 'sheet', {
 				delivery_address: date(order.delivery_address),
 				logistics_handler: date(order.logistics_handler),
 				notes: date(order.notes)
-			};
-		});
+			});
+		}
+		return exported;
 	}
 });

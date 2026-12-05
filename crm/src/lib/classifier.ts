@@ -11,5 +11,3 @@ export const readClassifier = (value: unknown): ClassifierConfig =>
 	Option.getOrElse(Schema.decodeUnknownOption(ClassifierConfigSchema)(value), () => ({
 		enabled: true
 	}));
-
-export const autoProcessEnabled = (value: unknown): boolean => readClassifier(value).enabled;

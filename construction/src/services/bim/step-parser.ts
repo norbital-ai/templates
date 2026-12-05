@@ -20,7 +20,7 @@ import type {
 	ParsedIfcModel
 } from './schema.js';
 
-export const ASSET_CLASSES = new Set(
+const ASSET_CLASSES = new Set(
 	'IFCWALL IFCWALLSTANDARDCASE IFCWALLELEMENTEDCASE IFCSLAB IFCSLABSTANDARDCASE IFCSLABELEMENTEDCASE IFCCOLUMN IFCCOLUMNSTANDARDCASE IFCBEAM IFCBEAMSTANDARDCASE IFCROOF IFCSTAIR IFCSTAIRFLIGHT IFCDOOR IFCDOORSTANDARDCASE IFCWINDOW IFCWINDOWSTANDARDCASE IFCCOVERING IFCCURTAINWALL IFCPLATE IFCPLATESTANDARDCASE IFCMEMBER IFCMEMBERSTANDARDCASE IFCFOOTING IFCPILE IFCRAILING IFCRAMP IFCRAMPFLIGHT IFCCHIMNEY IFCSHADINGDEVICE IFCBUILDINGELEMENTPROXY IFCBUILDINGELEMENTPART IFCREINFORCINGBAR IFCREINFORCINGMESH IFCTENDON IFCFASTENER IFCMECHANICALFASTENER IFCDISCRETEACCESSORY IFCTRANSPORTELEMENT IFCCIVILELEMENT IFCGEOGRAPHICELEMENT IFCPAVEMENT IFCKERB IFCEARTHWORKSCUT IFCEARTHWORKSFILL IFCSURFACEFEATURE IFCFURNISHINGELEMENT IFCFURNITURE IFCSYSTEMFURNITUREELEMENT IFCFLOWTERMINAL IFCFLOWCONTROLLER IFCFLOWSEGMENT IFCFLOWFITTING IFCFLOWMOVINGDEVICE IFCFLOWSTORAGEDEVICE IFCENERGYCONVERSIONDEVICE IFCFLOWTREATMENTDEVICE IFCDISTRIBUTIONCONTROLELEMENT IFCDISTRIBUTIONFLOWELEMENT IFCDISTRIBUTIONCHAMBERELEMENT IFCELECTRICDISTRIBUTIONBOARD IFCELECTRICDISTRIBUTIONPOINT IFCELECTRICAPPLIANCE IFCLIGHTFIXTURE IFCOUTLET IFCSWITCHINGDEVICE IFCCABLESEGMENT IFCCABLEFITTING IFCCABLECARRIERSEGMENT IFCCABLECARRIERFITTING IFCPROTECTIVEDEVICE IFCSANITARYTERMINAL IFCFIRESUPPRESSIONTERMINAL IFCAIRTERMINAL IFCPIPESEGMENT IFCPIPEFITTING IFCDUCTSEGMENT IFCDUCTFITTING IFCVALVE IFCPUMP IFCFAN IFCCHILLER IFCBOILER IFCCOMPRESSOR IFCCONDENSER IFCEVAPORATOR IFCHEATEXCHANGER IFCCOOLINGTOWER IFCUNITARYEQUIPMENT IFCTANK IFCINTERCEPTOR IFCSENSOR IFCALARM IFCACTUATOR IFCCONTROLLER IFCSOLARDEVICE IFCAUDIOVISUALAPPLIANCE IFCCOMMUNICATIONSAPPLIANCE'.split(
 		' '
 	)
@@ -213,7 +213,7 @@ function parseStepNumber(token: string | undefined): number | null {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-export function parseNominalSizeMm(raw: string): number | null {
+function parseNominalSizeMm(raw: string): number | null {
 	const s = raw.trim();
 	if (!s) return null;
 	const pos = (v: number) => (Number.isFinite(v) && v > 0 ? r1(v) : null);
@@ -273,7 +273,7 @@ const isRelevantEntity = (entity: string): boolean =>
 	STRUCTURAL_ENTITIES.has(entity) ||
 	(entity.length > 7 && entity.startsWith('IFC') && entity.endsWith('TYPE'));
 
-export function normalizeInstanceName(raw: string): string {
+function normalizeInstanceName(raw: string): string {
 	let s = raw.trim();
 	if (!s) return '';
 	const parts = s
@@ -297,7 +297,7 @@ export function normalizeInstanceName(raw: string): string {
 		.replace(/\s+/g, ' ');
 }
 
-export function computeArchetypeSignature(elem: BimAssetRecord, config: BimConfig): string {
+function computeArchetypeSignature(elem: BimAssetRecord, config: BimConfig): string {
 	const layerSig = (elem.material_layers.length > 0 ? elem.material_layers : elem.materials)
 		.map((s) => s.toLowerCase())
 		.join('+');
@@ -1714,10 +1714,4 @@ export function extractFromParsedModel(
 		elements: parsed.assets,
 		...(parsed.topology_edges.length > 0 ? { topology_edges: parsed.topology_edges } : {})
 	};
-}
-
-export function parseIfcStep(text: string, config?: BimSettingsRow | null): ParsedIfcModel {
-	const parser = createIfcStepStreamParser(config);
-	parser.push(text);
-	return parser.finishFull();
 }

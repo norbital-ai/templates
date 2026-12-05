@@ -98,7 +98,10 @@ export default automation({
 						}
 					}
 				})
-				.pipe(Effect.catch(() => Effect.succeed(null)));
+				.pipe(
+					Effect.tapCause((cause) => Effect.logWarning('Google Routes ETA lookup failed', cause)),
+					Effect.catch(() => Effect.succeed(null))
+				);
 			const first = answer?.[0];
 			if (first?.condition === 'ROUTE_EXISTS' && first.duration != null) {
 				const seconds = parseFloat(first.duration);
@@ -124,7 +127,14 @@ export default automation({
 			}
 
 			const plannedOpt = DateTime.make(route.planned_arrival);
-			if (Option.isNone(plannedOpt)) continue;
+			if (Option.isNone(plannedOpt)) {
+				yield* Effect.logWarning('Skipping route delay check: invalid planned_arrival instant', {
+					route_id: route.id,
+					route_number: route.route_number,
+					planned_arrival: route.planned_arrival
+				});
+				continue;
+			}
 			const projectedDt = DateTime.addDuration(nowDt, Duration.minutes(nextEta));
 			if (DateTime.isLessThanOrEqualTo(projectedDt, plannedOpt.value)) continue;
 			const delayMinutes = Math.round(

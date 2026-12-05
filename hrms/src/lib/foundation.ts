@@ -63,12 +63,16 @@ export type Calculated<T> = T extends string | number | boolean | null | undefin
 						: Calculated<T[K]>;
 				}
 			: T;
-/** Whether `row`'s own decimal facts are numbers: all that sets the calculation's copy of a row apart from the row. */
-const factsAreNumbers = (row: unknown): boolean =>
-	!isDynObject(row) ||
-	Object.entries(row).every(
-		([k, v]) => !DECIMAL_FIELDS.has(k) || typeof v !== 'string' || !DECIMAL_TEXT.test(v)
+/** Whether `value` and its nested objects/arrays hold decimal facts as numbers rather than decimal text. */
+const factsAreNumbers = (value: unknown): boolean => {
+	if (Array.isArray(value)) return value.every(factsAreNumbers);
+	if (!isDynObject(value)) return true;
+	return Object.entries(value).every(
+		([k, v]) =>
+			(!DECIMAL_FIELDS.has(k) || typeof v !== 'string' || !DECIMAL_TEXT.test(v)) &&
+			factsAreNumbers(v)
 	);
+};
 /** A read's roots as the calculation holds them: each root's rows typed as its read layer, decimal facts as numbers. */
 export type CalculatedRoots<Answer> = {
 	readonly [C in keyof Answer]: Answer[C] extends { readonly rows: infer Rows }

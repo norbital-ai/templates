@@ -37,7 +37,7 @@ export default automation({
 			return;
 		}
 		if (doc.doc_type === 'settlement_advice') {
-			if (read.due_date == null || read.principal == null)
+			if (read.due_date == null || read.principal == null || read.interest_amount == null)
 				return yield* ctx.refuse('errors.advice_incomplete');
 			yield* ctx.schedule(
 				'drawdown_settle',
@@ -45,7 +45,7 @@ export default automation({
 					line: [doc.drawdown],
 					settlement_date: read.due_date,
 					principal: read.principal,
-					interest: read.interest_amount ?? '0',
+					interest: read.interest_amount,
 					...(read.interest_rate_pct == null ? {} : { interest_rate_pct: read.interest_rate_pct }),
 					charges,
 					document: doc.id

@@ -53,10 +53,9 @@
 			}
 		})
 	);
-	const report = $derived(stored.current?.month_end.rows[0]);
-	const locked = $derived(report?.is_locked === true);
+	const storedReport = $derived(stored.current?.month_end.rows[0]);
 	const live = $derived(
-		stored.current === undefined || locked
+		stored.current === undefined || storedReport?.is_locked === true
 			? null
 			: ctx.query({
 					drawdown: {
@@ -69,48 +68,68 @@
 					fx_rate: { fields: ['currency', 'rate_date', 'usd_per_unit'] }
 				})
 	);
-	const computed = $derived(
-		live?.current === undefined
-			? null
-			: monthEndFrom(
-					month,
-					live.current.drawdown.rows,
-					live.current.facility.rows,
-					live.current.fx_rate.rows
-				)
+	const view = $derived.by(() => {
+		if (stored.error || live?.error)
+			return { kind: 'error' as const, error: stored.error ?? live?.error };
+		if (stored.current === undefined) return { kind: 'loading' as const };
+		const report = stored.current.month_end.rows[0];
+		if (report?.is_locked === true) {
+			return report.source === 'excel'
+				? { kind: 'locked_imported' as const, report }
+				: { kind: 'locked' as const, report };
+		}
+		if (live?.current === undefined) return { kind: 'loading_live' as const, report };
+		return {
+			kind: 'live' as const,
+			report,
+			computed: monthEndFrom(
+				month,
+				live.current.drawdown.rows,
+				live.current.facility.rows,
+				live.current.fx_rate.rows
+			)
+		};
+	});
+	const figures = $derived(
+		view.kind === 'locked_imported' || view.kind === 'locked'
+			? view.report
+			: view.kind === 'live'
+				? view.computed.figures
+				: undefined
 	);
-	const figures = $derived(locked && report !== undefined ? report : computed?.figures);
 	const usd = (value: string | null | undefined) =>
 		value == null ? '—' : format({ kind: 'money' }, value, { locale: ctx.locale, currency: 'USD' });
 	const pct = (value: string | null | undefined) =>
 		value == null ? '—' : `${Number(value).toFixed(3)}%`;
-	const actions = $derived(
-		report?.source === 'excel'
-			? []
-			: [
-					...(report === undefined
-						? []
-						: [
-								{
-									icon: 'lucide:history',
-									name: t('app.month_end.details'),
-									run: () => open_record('month_end', report.id)
-								}
-							]),
-					...(!locked
-						? (['xlsx', 'csv'] as const).map((to) => ({
-								icon: 'lucide:download',
-								name: `${t('app.month_end.export')} ${to.toUpperCase()}`,
-								run: () =>
-									ctx.sync_control('month_end_line', 'sheet', {
-										mode: 'export',
-										to,
-										context: { month }
-									})
-							}))
-						: [])
-				]
-	);
+	const actions = $derived.by(() => {
+		if (view.kind === 'locked_imported' || view.kind === 'loading' || view.kind === 'error')
+			return [];
+		const currentReport = view.report;
+		const details =
+			currentReport === undefined
+				? []
+				: [
+						{
+							icon: 'lucide:history',
+							name: t('app.month_end.details'),
+							run: () => open_record('month_end', currentReport.id)
+						}
+					];
+		if (view.kind === 'locked') return details;
+		return [
+			...details,
+			...(['xlsx', 'csv'] as const).map((to) => ({
+				icon: 'lucide:download',
+				name: `${t('app.month_end.export')} ${to.toUpperCase()}`,
+				run: () =>
+					ctx.sync_control('month_end_line', 'sheet', {
+						mode: 'export',
+						to,
+						context: { month }
+					})
+			}))
+		];
+	});
 	const kpis = $derived(
 		figures === undefined
 			? []
@@ -198,37 +217,36 @@
 	<Stack gap="sm">
 		<Cluster justify="between" align="center" gap="sm">
 			<Cluster gap="sm" align="center">
-				{#if stored.current !== undefined}
-					<Badge variant={locked ? 'success' : 'info'}>
-						{locked ? t('app.month_end.status_locked') : t('app.month_end.status_live')}
+				{#if view.kind !== 'loading' && view.kind !== 'error'}
+					{@const isLocked = view.kind === 'locked' || view.kind === 'locked_imported'}
+					<Badge variant={isLocked ? 'success' : 'info'}>
+						{isLocked ? t('app.month_end.status_locked') : t('app.month_end.status_live')}
 					</Badge>
 				{/if}
 				<p class="text-meta">
-					{locked
+					{view.kind === 'locked' || view.kind === 'locked_imported'
 						? t('app.month_end.locked_note', { end: monthEnd(month) })
 						: t('app.month_end.live_note', { end: monthEnd(month) })}
 				</p>
 			</Cluster>
-			{#if stored.current !== undefined && report?.source !== 'excel'}
-				{#if locked && report !== undefined}
-					<Button
-						variant="outline"
-						disabled={act.pending}
-						onclick={() => act.run(ctx.run('month_end_unlock', { report: [report.id] }))}
-					>
-						<Icon name="lucide:lock-open" class="size-4" />
-						{t('app.month_end.unlock')}
-					</Button>
-				{:else}
-					<Button
-						variant="brand"
-						disabled={act.pending}
-						onclick={() => act.run(ctx.run('month_end_lock', { month }))}
-					>
-						<Icon name="lucide:lock" class="size-4" />
-						{t('app.month_end.lock')}
-					</Button>
-				{/if}
+			{#if view.kind === 'locked'}
+				<Button
+					variant="outline"
+					disabled={act.pending}
+					onclick={() => act.run(ctx.run('month_end_unlock', { report: [view.report.id] }))}
+				>
+					<Icon name="lucide:lock-open" class="size-4" />
+					{t('app.month_end.unlock')}
+				</Button>
+			{:else if (view.kind === 'live' || view.kind === 'loading_live') && view.report?.source !== 'excel'}
+				<Button
+					variant="brand"
+					disabled={act.pending}
+					onclick={() => act.run(ctx.run('month_end_lock', { month }))}
+				>
+					<Icon name="lucide:lock" class="size-4" />
+					{t('app.month_end.lock')}
+				</Button>
 			{/if}
 		</Cluster>
 		{#if figures === undefined}
@@ -274,20 +292,20 @@
 	description={t('app.month_end.description')}
 	actions={pick}
 >
-	{#if stored.error || live?.error}
-		<EmptyState title={t('app.dashboard.error')} hint={String(stored.error ?? live?.error)} />
+	{#if view.kind === 'error'}
+		<EmptyState title={t('app.dashboard.error')} hint={String(view.error)} />
 	{:else}
 		<Cover size="fill" gap="md" top={summary}>
-			{#if stored.current === undefined || (!locked && live?.current === undefined)}
+			{#if view.kind === 'loading' || view.kind === 'loading_live'}
 				<div aria-busy="true"><TableSkeleton /></div>
-			{:else if locked && report?.source === 'excel'}
+			{:else if view.kind === 'locked_imported'}
 				<EmptyState title={t('app.month_end.imported')} hint={t('app.month_end.imported_hint')} />
-			{:else if locked && report !== undefined}
+			{:else if view.kind === 'locked'}
 				<Table
 					{ctx}
 					of="month_end_line"
 					key="frozen"
-					where={{ month_end: { eq: report.id } }}
+					where={{ month_end: { eq: view.report.id } }}
 					order_by={{ bank_code: 'asc' }}
 					columns={[
 						'bank_code',
@@ -327,7 +345,7 @@
 			{:else}
 				<Table
 					{ctx}
-					of={computed?.lines ?? []}
+					of={view.computed.lines}
 					controlled
 					columns={[
 						{ field: 'bank_code', label: t('app.month_end.col_bank_code') },

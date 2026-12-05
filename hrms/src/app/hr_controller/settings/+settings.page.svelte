@@ -27,10 +27,9 @@
 	import LawTable from '../../../lib/ui/settings/law_table.svelte';
 	import CalculationOverview from './calculation_overview.svelte';
 	import CatalogTabs from './catalog_tabs.svelte';
-	import { jurisdictions } from './jurisdiction_scope.svelte.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
-	const all = jurisdictions(ctx);
+	const all = ctx.query({ jurisdiction: { order_by: { code: 'asc' }, limit: 1000 } });
 	const clock = ctx.clock('day');
 	let chosen = $state<string | null>(null);
 	let picked = $state<string | null>(null);

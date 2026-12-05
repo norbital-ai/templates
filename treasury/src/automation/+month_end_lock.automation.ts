@@ -1,4 +1,4 @@
-import { automation, type AutomationCtx, type Id } from '@norbital-ai/fuselage';
+import { automation, type AutomationCtx, type Id, type ReadAnswer } from '@norbital-ai/fuselage';
 import { monthStart } from '../lib/calculations.js';
 import { FACILITY_FIELDS, MONTH_END_LINE_FIELDS, monthEndFrom } from '../lib/treasury.js';
 /** Calculate every source page and freeze its detail and totals in one native write. */
@@ -18,7 +18,7 @@ export default automation({
 		if (existing?.source === 'excel') return yield* ctx.refuse('errors.month_imported');
 		if (existing?.is_locked) return yield* ctx.refuse('errors.month_locked');
 		const book = yield* closingBook(ctx, existing === undefined ? [] : [existing.id]);
-		const report = monthEndFrom(month, book.drawdown.rows, book.facility.rows, book.fx_rate.rows);
+		const report = monthEndFrom(month, book.drawdown, book.facility, book.fx_rate);
 		const set = { ...report.figures, is_locked: true, locked_at: ctx.now };
 		if (existing === undefined)
 			yield* ctx.act({ 'month_end.create': [{ month, ...set, lines: report.lines }] });
@@ -27,70 +27,52 @@ export default automation({
 				'month_end.update': [
 					{
 						target: existing,
-						set: { ...set, lines: { delete: book.month_end_line.rows, create: report.lines } }
+						set: { ...set, lines: { delete: book.month_end_line, create: report.lines } }
 					}
 				]
 			});
 	}
 });
 function* closingBook(ctx: AutomationCtx, ids: readonly Id<'month_end'>[]) {
-	const drawdowns = {
-		where: { status: { in: ['applied', 'active', 'settled'] } },
-		fields: [...MONTH_END_LINE_FIELDS],
-		limit: 500,
-		supplier: { fields: ['name'] },
-		charges: { fields: ['amount', 'fx_rate_to_usd', 'stage'] }
+	const request = {
+		drawdown: {
+			where: { status: { in: ['applied', 'active', 'settled'] } },
+			fields: [...MONTH_END_LINE_FIELDS],
+			limit: 500,
+			supplier: { fields: ['name'] },
+			charges: { fields: ['amount', 'fx_rate_to_usd', 'stage'] }
+		},
+		facility: {
+			limit: 500,
+			fields: [...FACILITY_FIELDS],
+			bank: { fields: ['code'] }
+		},
+		fx_rate: { limit: 500, fields: ['currency', 'rate_date', 'usd_per_unit'] },
+		month_end_line: {
+			where: { month_end: { in: ids } },
+			limit: 500,
+			fields: ['revision', 'month_end']
+		}
 	} as const;
-	const facilities = {
-		limit: 500,
-		fields: [...FACILITY_FIELDS],
-		bank: { fields: ['code'] }
-	} as const;
-	const rates = { limit: 500, fields: ['currency', 'rate_date', 'usd_per_unit'] } as const;
-	const oldLines = {
-		where: { month_end: { in: ids } },
-		limit: 500,
-		fields: ['revision', 'month_end']
-	} as const;
-	const first = yield* ctx.query({
-		drawdown: drawdowns,
-		facility: facilities,
-		fx_rate: rates,
-		month_end_line: oldLines
-	});
-	const lines = [...first.drawdown.rows],
-		limits = [...first.facility.rows],
-		fx = [...first.fx_rate.rows],
-		previous = [...first.month_end_line.rows];
-	let d = first.drawdown.next,
-		f = first.facility.next,
-		x = first.fx_rate.next,
-		l = first.month_end_line.next;
+	type Book = ReadAnswer<typeof request>;
+	const drawdown: Book['drawdown']['rows'][number][] = [];
+	const facility: Book['facility']['rows'][number][] = [];
+	const fx_rate: Book['fx_rate']['rows'][number][] = [];
+	const month_end_line: Book['month_end_line']['rows'][number][] = [];
 	// Closing must read the whole book, never freeze a truncated page. Native run budgets fail the write atomically.
-	while (d !== null || f !== null || x !== null || l !== null) {
-		const page = yield* ctx.query({
-			drawdown: { ...drawdowns, ...(d === null ? { where: { id: { in: [] } } } : { after: d }) },
-			facility: { ...facilities, ...(f === null ? { where: { id: { in: [] } } } : { after: f }) },
-			fx_rate: { ...rates, ...(x === null ? { where: { id: { in: [] } } } : { after: x }) },
-			month_end_line: {
-				...oldLines,
-				...(l === null ? { where: { id: { in: [] } } } : { after: l })
-			}
+	yield* ctx.query({ drawdown: request.drawdown }, function* (batch) {
+		drawdown.push(...batch);
+	});
+	yield* ctx.query({ facility: request.facility }, function* (batch) {
+		facility.push(...batch);
+	});
+	yield* ctx.query({ fx_rate: request.fx_rate }, function* (batch) {
+		fx_rate.push(...batch);
+	});
+	if (ids.length > 0) {
+		yield* ctx.query({ month_end_line: request.month_end_line }, function* (batch) {
+			month_end_line.push(...batch);
 		});
-		lines.push(...page.drawdown.rows);
-		limits.push(...page.facility.rows);
-		fx.push(...page.fx_rate.rows);
-		previous.push(...page.month_end_line.rows);
-		d = page.drawdown.next;
-		f = page.facility.next;
-		x = page.fx_rate.next;
-		l = page.month_end_line.next;
 	}
-	return {
-		...first,
-		drawdown: { ...first.drawdown, rows: lines },
-		facility: { ...first.facility, rows: limits },
-		fx_rate: { ...first.fx_rate, rows: fx },
-		month_end_line: { ...first.month_end_line, rows: previous }
-	};
+	return { drawdown, facility, fx_rate, month_end_line };
 }

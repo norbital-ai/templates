@@ -1,4 +1,4 @@
-import { BigDecimal, Effect, Option, Schema } from 'effect';
+import { BigDecimal, Effect, Option, Result, Schema } from 'effect';
 import type { AutomationCtx } from '@norbital-ai/fuselage';
 
 /** Free, keyless sources the daily agent reads over plain HTTP. */
@@ -64,21 +64,26 @@ export const unlinked = (text: string) => text.replace(/\[([^\]]+)\]\([^)]+\)/g,
 
 /**
  * What one unit of each currency is worth in `base`. The source quotes the base against everything,
- * so each is inverted. An unreadable answer is an empty map: the caller keeps its recorded values.
+ * so each is inverted. Returns a failure description on schema drift or API error status.
  */
-const decodeRates = Schema.decodeUnknownOption(
+const decodeRates = Schema.decodeUnknownResult(
 	Schema.fromJsonString(
 		Schema.Struct({ result: Schema.String, rates: Schema.Record(Schema.String, Schema.Number) })
 	)
 );
-export const parseRates = (payload: string, base: string): ReadonlyMap<string, number> => {
+export const parseRates = (
+	payload: string,
+	base: string
+): Result.Result<ReadonlyMap<string, number>, string> => {
 	const body = decodeRates(payload);
+	if (Result.isFailure(body)) return Result.fail(`invalid rates payload: ${body.failure.message}`);
+	if (body.success.result !== 'success')
+		return Result.fail(`rates API returned result "${body.success.result}"`);
 	const rates = new Map<string, number>();
-	if (Option.isNone(body) || body.value.result !== 'success') return rates;
-	for (const [code, quoted] of Object.entries(body.value.rates))
+	for (const [code, quoted] of Object.entries(body.success.rates))
 		if (quoted > 0) rates.set(code.toUpperCase(), 1 / quoted);
 	rates.set(base.toUpperCase(), 1);
-	return rates;
+	return Result.succeed(rates);
 };
 
 /** A held ticker as the quote source names it: Bloomberg-style "AAPL UW" or "700 HK" gets a market suffix. */
@@ -103,19 +108,23 @@ export const quoteSymbol = (symbol: string): string | null => {
 export type Signals = {
 	readonly change_1w_pct: number | null;
 	readonly change_1m_pct: number | null;
-	readonly change_1y_pct: number | null;
+	readonly year: {
+		readonly change_1y_pct: number;
+		readonly from_high_pct: number;
+	} | null;
 	readonly trend: 'up' | 'sideways' | 'down' | null;
-	readonly money_flow: number | null;
-	readonly pressure: 'buying' | 'balanced' | 'selling' | null;
+	readonly flow: {
+		readonly money_flow: number;
+		readonly pressure: 'buying' | 'balanced' | 'selling';
+	} | null;
 	readonly rsi: number | null;
-	readonly from_high_pct: number | null;
 	readonly volatility_pct: number | null;
 };
 export type Quote = Signals & {
 	/** In major units of `currency`: a quote in pence (GBp) is read in pounds. */
 	readonly price: number;
-	/** The quote's own currency; undefined when the answer names none (then the line's). */
-	readonly currency: string | undefined;
+	/** The quote's own currency; null when the answer names none (then the line's). */
+	readonly currency: string | null;
 	readonly change_pct: number | null;
 	readonly volume_ratio: number | null;
 };
@@ -181,10 +190,17 @@ export const signalsOf = (price: number, bars: readonly Bar[]): Signals => {
 				Math.sqrt(252) *
 				100
 			: null;
+	const change1y = year ? pctFrom(price, closes[0]) : null;
+	const fromHigh = year
+		? pctFrom(price, Math.max(price, ...bars.slice(-252).map((one) => one.high ?? one.close)))
+		: null;
 	return {
 		change_1w_pct: pctFrom(price, closes.at(-6)),
 		change_1m_pct: pctFrom(price, closes.at(-22)),
-		change_1y_pct: year ? pctFrom(price, closes[0]) : null,
+		year:
+			change1y !== null && fromHigh !== null
+				? { change_1y_pct: change1y, from_high_pct: fromHigh }
+				: null,
 		trend:
 			sma50 === null || sma200 === null
 				? null
@@ -193,12 +209,14 @@ export const signalsOf = (price: number, bars: readonly Bar[]): Signals => {
 					: price < sma200 && sma50 < sma200
 						? 'down'
 						: 'sideways',
-		money_flow: flow === null ? null : round2(flow),
-		pressure: flow === null ? null : flow > 0.05 ? 'buying' : flow < -0.05 ? 'selling' : 'balanced',
+		flow:
+			flow === null
+				? null
+				: {
+						money_flow: round2(flow),
+						pressure: flow > 0.05 ? 'buying' : flow < -0.05 ? 'selling' : 'balanced'
+					},
 		rsi: rsi === null ? null : round2(rsi),
-		from_high_pct: year
-			? pctFrom(price, Math.max(price, ...bars.slice(-252).map((one) => one.high ?? one.close)))
-			: null,
 		volatility_pct: volatility === null ? null : round2(volatility)
 	};
 };
@@ -227,7 +245,7 @@ const Chart = Schema.Struct({
 		)
 	})
 });
-const decodeChart = Schema.decodeUnknownOption(Schema.fromJsonString(Chart));
+const decodeChart = Schema.decodeUnknownResult(Schema.fromJsonString(Chart));
 /** Exchanges that quote in a minor unit: the major currency it is a hundredth of. */
 const MINOR: Readonly<Record<string, string>> = { GBp: 'GBP', GBX: 'GBP', ZAc: 'ZAR', ILA: 'ILS' };
 const positive = (values: readonly (number | null)[] | undefined) =>
@@ -235,16 +253,18 @@ const positive = (values: readonly (number | null)[] | undefined) =>
 
 /**
  * The last price, its change on the day, the last complete session's volume against the twenty before it, and the
- * signals of the year's bars (`Signals`), from a chart answer; null when unreadable.
+ * signals of the year's bars (`Signals`), from a chart answer; returns a failure description when unreadable.
  */
-export const parseQuote = (payload: string): Quote | null => {
+export const parseQuote = (payload: string): Result.Result<Quote, string> => {
 	const body = decodeChart(payload);
-	const result = Option.isSome(body) ? body.value.chart.result[0] : undefined;
-	if (!result) return null;
+	if (Result.isFailure(body)) return Result.fail(`invalid quote payload: ${body.failure.message}`);
+	const result = body.success.chart.result[0];
+	if (!result) return Result.fail('quote payload contained no chart result');
 	const series = result.indicators.quote[0];
 	const closes = positive(series?.close);
 	const quoted = result.meta.regularMarketPrice ?? closes.at(-1);
-	if (quoted === undefined || quoted <= 0) return null;
+	if (quoted === undefined || quoted <= 0)
+		return Result.fail('quote payload contained no positive price');
 	const named = result.meta.currency ?? undefined;
 	const major = named === undefined ? undefined : MINOR[named];
 	const price = major === undefined ? quoted : quoted / 100;
@@ -266,10 +286,10 @@ export const parseQuote = (payload: string): Quote | null => {
 					}
 				]
 	);
-	return {
+	return Result.succeed({
 		...signalsOf(quoted, bars),
 		price,
-		currency: major ?? named,
+		currency: major ?? named ?? null,
 		change_pct: previous
 			? BigDecimal.toNumberUnsafe(
 					BigDecimal.scale(
@@ -293,7 +313,7 @@ export const parseQuote = (payload: string): Quote | null => {
 						)
 					)
 				: null
-	};
+	});
 };
 
 /** How busy a line traded, from its volume against its average. */
@@ -308,7 +328,7 @@ export const movementOf = (ratio: number | null) =>
 					? 'quiet'
 					: 'normal';
 
-export type Headline = { readonly title: string; readonly url: string };
+type Headline = { readonly title: string; readonly url: string };
 
 const decodeEntities = (value: string) =>
 	value
@@ -349,8 +369,12 @@ const clip = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 1800);
 /** One page's readable text: as the browser renders it, else as a plain read; none when neither answers. */
 export const readPage = (reader: Reader, url: string) =>
 	reader.browser.navigate(url).pipe(
+		Effect.tapCause((cause) =>
+			Effect.logWarning(`browser.navigate failed for ${url}; falling back to web.read`, cause)
+		),
 		Effect.catch(() => reader.web.read(url)),
 		Effect.map((page) => clip(page.text)),
+		Effect.tapCause((cause) => Effect.logWarning(`web.read failed for ${url}`, cause)),
 		Effect.option,
 		Effect.map(Option.filter((text) => text.length > 0))
 	);
@@ -361,7 +385,7 @@ const ENGINES = [
 	{ name: 'duckduckgo', url: 'https://html.duckduckgo.com/html/?q=', selector: 'a.result__a' },
 	{ name: 'mojeek', url: 'https://www.mojeek.com/search?q=', selector: 'ul.results-standard h2 a' }
 ] as const;
-const decodeLinks = Schema.decodeUnknownOption(
+const decodeLinks = Schema.decodeUnknownResult(
 	Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String }))
 );
 
@@ -379,21 +403,44 @@ export const search = Effect.fnUntraced(function* (
 		const opened = yield* reader.browser.navigate(`${engine.url}${encodeURIComponent(query)}`).pipe(
 			Effect.as('open' as const),
 			Effect.catchTag('Unavailable', () => Effect.succeed('no browser' as const)),
-			Effect.catchTag('FacilityFailure', () => Effect.succeed('failed' as const))
+			Effect.catchTag('FacilityFailure', (failure) =>
+				Effect.logWarning(`search ${engine.name} navigate failed for "${query}"`, failure).pipe(
+					Effect.as('failed' as const)
+				)
+			)
 		);
 		if (opened === 'no browser') {
 			log.push(`search "${query}": no browser`);
 			return [];
 		}
-		const found =
-			opened === 'failed'
-				? Option.none()
-				: yield* reader.browser
-						.evaluate(
-							`Array.from(document.querySelectorAll(${JSON.stringify(engine.selector)})).slice(0, ${keep}).map((a) => ({ title: (a.textContent || '').trim(), url: a.href }))`
-						)
-						.pipe(Effect.option, Effect.map(Option.flatMap(decodeLinks)));
-		const links = Option.getOrElse(found, () => []).filter(
+		if (opened === 'failed') {
+			log.push(`search ${engine.name} "${query}": navigation failed`);
+			continue;
+		}
+		const evaluated = yield* reader.browser
+			.evaluate(
+				`Array.from(document.querySelectorAll(${JSON.stringify(engine.selector)})).slice(0, ${keep}).map((a) => ({ title: (a.textContent || '').trim(), url: a.href }))`
+			)
+			.pipe(
+				Effect.tapCause((cause) =>
+					Effect.logWarning(`search ${engine.name} evaluate failed for "${query}"`, cause)
+				),
+				Effect.option
+			);
+		if (Option.isNone(evaluated)) {
+			log.push(`search ${engine.name} "${query}": evaluate failed`);
+			continue;
+		}
+		const decoded = decodeLinks(evaluated.value);
+		if (Result.isFailure(decoded)) {
+			yield* Effect.logWarning(
+				`search ${engine.name} link decode failed for "${query}"`,
+				decoded.failure
+			);
+			log.push(`search ${engine.name} "${query}": invalid result payload`);
+			continue;
+		}
+		const links = decoded.success.filter(
 			(one) => one.title.length > 0 && one.url.startsWith('http')
 		);
 		log.push(`search ${engine.name} "${query}": ${links.length} result(s)`);

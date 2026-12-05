@@ -32,8 +32,6 @@ export default messages({
 	'partners.orders_tab': 'Orders & Contracts',
 	'partners.transactions_tab': 'Transactions (DO / Invoices)',
 	'partners.tasks_tab': 'Assigned Tasks',
-	'contacts.title': 'Business Partners',
-	'contacts.description': 'Customers, material vendors, trade subcontractors, and consultants.',
 	'item_matrix.title': 'Item matrix',
 	'item_matrix.description':
 		'Items with a unit rate and carbon factor, matched to BIM asset classes and non-BIM costs.',
@@ -61,27 +59,11 @@ export default messages({
 	'bim.camera_z': 'Camera Z',
 
 	// BIM Cost Estimation pipeline
-	'bim.tab_model_tasks': '3D Model & Tasks',
-	'bim.tasks_title': 'BIM tasks',
-	'bim.tasks_hint':
-		'Select a task to isolate the elements it builds; the rest of the model goes translucent.',
 	'bim.open_task': 'Open task',
 	'bim.focus_4d': 'Active on {date}',
-	'bim_costing.status_no_model': 'Upload a BIM model to cost it.',
-	'bim_costing.status_needs_takeoff': 'Not priced yet: run the takeoff and costing.',
-	'bim_costing.status_pricing': 'Pricing the model…',
-	'bim_costing.status_failed': 'Pricing failed: {reason}',
-	'bim_costing.status_priced': 'Priced {when}',
 	'bim_costing.locked_hint':
 		'This estimate is baselined and locked. Unlock it to draft to reclassify or adjust rates.',
-	'bim_costing.assets_title': 'Assets',
-	'bim_costing.assets_hint':
-		'Each unique asset in the model and what it is priced as. Correct one and the next pricing remembers it.',
 	'bim_costing.assets_empty': 'Price the model to list its assets.',
-	'bim_costing.estimates_title': 'BIM Costing',
-	'bim_costing.run_pipeline': 'Run BIM takeoff & costing',
-	'bim_costing.run_pipeline_desc':
-		'Take the model off in this browser (measure every element, merge identical assets, picture each from four angles), then price each unique asset once against the Item Matrix with System 1.',
 	'bim_costing.streaming_progress':
 		'Streaming IFC in browser ({percent}%) · {assets} elements found…',
 	'bim_costing.snapshots_progress':
@@ -130,21 +112,12 @@ export default messages({
 	'tasks.sub_tasks': 'Sub-tasks',
 	'tasks.no_sub_tasks': 'No sub-tasks yet.',
 	'tasks.add_sub_task': 'Add sub-task',
-	'tasks.add_description_hint': 'Add description…',
 	'tasks.description_placeholder': "Write description, or type '/' for commands…",
 	'tasks.copy_code': 'Copy task ID',
 	'tasks.copied_code': 'Copied',
 	'tasks.group_schedule': 'Schedule',
 	'tasks.group_programme': 'Programme & 4D BIM',
 	'tasks.wbs_prefix': 'WBS {path}',
-	'tasks.prop_status': 'Status',
-	'tasks.prop_priority': 'Priority',
-	'tasks.prop_progress': 'Progress',
-	'tasks.prop_trade': 'Trade',
-	'tasks.prop_zone': 'Zone',
-	'tasks.prop_planned': 'Planned',
-	'tasks.prop_actual': 'Actual',
-	'tasks.prop_baseline': 'Baseline',
 	'tasks.prop_type': 'Type',
 	'section.activity': 'Activity',
 	'activities.log': 'Log activity',
@@ -161,14 +134,7 @@ export default messages({
 	'tasks.bim_linked_count': '{count} BIM element(s) linked',
 	'timeline.scrubber_label': 'Programme time axis',
 	'timeline.today': 'Today',
-	'timeline.jump_today': 'Jump to today',
-	'timeline.highlight_bim_active': 'Highlight {count} in BIM',
-	'timeline.scrub_hint': 'Drag scrubber to inspect programme, milestones & 4D BIM progress by date',
-	'timeline.active_on_date': 'Active on date',
-	'timeline.planned_complete': 'Planned complete',
-	'timeline.milestones_hit': 'Milestones hit',
 	'timeline.milestone_badge': 'Milestone',
-	'timeline.ratio_pair': '{done} / {total}',
 	'timeline.empty_title': 'No scheduled tasks yet',
 	'timeline.empty_hint':
 		'Import a Primavera P6 (.xer), MS Project (.xml), CSV/XLSX schedule, sync Autodesk ACC, or add tasks.',
@@ -212,8 +178,6 @@ export default messages({
 	'commercial.projected_margin': 'Projected margin',
 	'commercial.margin_pct_value': '{pct}%',
 	'commercial.overall_progress': 'Overall progress',
-	'commercial.tab_contracts': 'Orders & Contracts',
-	'commercial.tab_documents': 'Transactions (DO / Invoices)',
 	'commercial.tab_so': 'Client contracts',
 	'commercial.tab_po': 'Subcontracts & supply',
 	'commercial.tab_vo': 'Variation Orders (VO)',
@@ -234,9 +198,7 @@ export default messages({
 	'commercial.col_net': 'Net · In less committed out',
 
 	// Priced lines
-	'priced_lines.label': 'BIM & catalog line items',
 	'priced_lines.col_source': 'Source',
-	'priced_lines.col_unit': 'Unit',
 	'priced_lines.col_qty': 'Qty',
 	'priced_lines.col_rate': 'Unit rate',
 	'priced_lines.col_amount': 'Amount',
@@ -248,13 +210,10 @@ export default messages({
 	'priced_lines.group_adhoc_catalog': 'Ad-hoc Cost Catalog',
 	'priced_lines.pick_catalog_line': 'Add BIM asset or catalog item…',
 	'priced_lines.copy_parent_lines': 'Copy {count} line(s) from PO / Contract',
-	'priced_lines.add_line': 'Add line',
 	'priced_lines.remove_line': 'Remove line',
 
 	// Cashflow
 	'cashflow.net_projected': 'Projected cashflow',
-	'cashflow.overdue_in': 'In · Overdue from client: {amount}',
-	'cashflow.overdue_out': 'Out · Overdue to subcontractors: {amount}',
 	'cashflow.ledger_chart': 'Money in and money out by month',
 	'cashflow.ledger_description':
 		'In is what you claim from the client. Out is what you pay subcontractors, suppliers and ad-hoc costs. Net is in less out.',
@@ -267,10 +226,8 @@ export default messages({
 	// Sections
 	'section.project': 'Project',
 	'section.task_properties': 'Properties',
-	'section.task_progress': 'Progress',
 	'section.asset_priced_as': 'Priced as',
 	'section.asset_identity': 'Asset identity',
-	'section.programme_and_links': 'WBS & 4D BIM links',
 	'section.contract': 'Contract / variation details',
 	'section.commercial_terms': 'Commercial terms & schedule of values',
 	'section.scope_and_docs': 'Scope, BIM pin & attachments',
@@ -294,7 +251,6 @@ export default messages({
 
 	// Shared component strings
 	'component.no_value': '—',
-	'component.open_tasks_count': '{tasks} open tasks',
 	'component.showing_focus_only': 'Showing {label}',
 	'component.element_tasks_count': 'Built by {count} task(s)',
 	'component.element_no_task': 'No BIM task builds this element yet.',
@@ -307,8 +263,6 @@ export default messages({
 	'component.converting_ifc_model': 'Converting 3D geometry (cached locally after first open)…',
 	'component.loading_ifc_model': 'Loading 3D scene…',
 	'component.no_ifc_model': 'No BIM IFC model attached',
-	'component.link_ifc_document':
-		'Upload a project .ifc model to open the 3D viewer and automated BIM costing.',
 	'component.upload_ifc_model': 'Upload BIM IFC model',
 	'component.replace_ifc_model': 'Replace BIM IFC model',
 	'component.ifc_model_preview': '3D BIM IFC model viewport',
@@ -703,26 +657,15 @@ export default messages({
 		'The stored BIM takeoff could not be read; take the model off again.',
 	'errors.bim_ai_unavailable':
 		'System 1 could not classify the BIM assets ({reason}); nothing was priced. Run the costing again once it is available.',
+	'errors.invalid_bim_settings': 'Invalid BIM settings map ({field}).',
+	'bim_settings.invalid_map':
+		'Stored configuration contains invalid entries and should be repaired.',
 	'project.tab_finance': 'Finance',
 	'finance.overview': 'Overview',
-	'project.tab_sustainability': 'Sustainability',
-	'sustainability.overview': 'Overview',
-	'sustainability.by_item': 'Carbon by item',
-	'sustainability.by_item_description':
-		'Embodied carbon per Item Matrix item: model quantities after waste and ad-hoc costs that are not cancelled, multiplied by each item’s carbon factor.',
 	'sustainability.total': 'Embodied carbon',
-	'sustainability.from_model': 'From the building model',
-	'sustainability.from_other': 'From ad-hoc costs',
-	'sustainability.uncounted': 'Lines without a carbon factor',
-	'sustainability.series_carbon': 'Embodied carbon (tCO₂e)',
-	'sustainability.chart_title': 'Embodied carbon by discipline',
-	'sustainability.col_quantity': 'Quantity',
-	'sustainability.model_out_of_date':
-		'The building model changed since its last analysis; its carbon updates when the analysis runs again.',
 	'sustainability.empty':
 		'Analyse the building model or add ad-hoc costs whose items carry a carbon factor.',
 	'section.site': 'Site',
-	'bim.model_meta': '{schema} · {assets} elements · {storeys} storeys',
 	'component.show_whole_model': 'Show whole model',
 	'tasks.wbs_path_help':
 		'Where this work sits in the work breakdown structure (WBS): 3.1.2 sits under 3.1, which sits under 3. The programme nests work by this code.',
@@ -734,9 +677,6 @@ export default messages({
 	'models.tasks.fields.wbs_path': 'Breakdown code',
 
 	// BIM Settings & Human-in-the-Loop Asset Verification
-	'bim_settings.title': 'BIM Rules',
-	'bim_settings.description':
-		'Configure BIM takeoff tolerances, cleanup rules, densities, and service mapping.',
 	'section.bim_cleanup': 'Automatic BIM cleanup',
 	'section.bim_metrology': 'Geometry metrology & tolerances',
 	'section.bim_ai_classification': 'AI classification & service mapping',
@@ -786,41 +726,13 @@ export default messages({
 	'models.asset_mappings.fields.review_status.verified': 'Verified',
 	'models.asset_mappings.fields.review_status.flagged': 'Flagged',
 	'models.asset_mappings.fields.cleanup_note': 'Auto-cleanup audit',
-	'bim_review.filter_needs_review': 'Needs review ({count})',
-	'bim_review.filter_unmatched': 'Unmatched ({count})',
-	'bim_review.filter_cleaned': 'Auto-cleaned ({count})',
-	'bim_review.filter_verified': 'Verified ({count})',
-	'bim_review.filter_all': 'All ({count})',
-	'bim_review.verify': 'Verify',
-	'bim_review.verified': 'Verified',
 	'bim_review.inspect_3d': '3D',
-	'bim_review.bulk_verify': 'Verify high-confidence ({count})',
-	'bim_review.empty_filter': 'No assets match this review filter.',
 	'bim_review.col_asset': 'Asset & cleanup',
-	'bim_review.col_class': 'Class & continuity',
-	'bim_review.col_cleanup_notes': 'Cleanup & advisories',
-	'bim_review.col_actions': 'Actions',
-	'bim_review.col_waste_carbon': 'Waste / Carbon',
-	'bim_review.table_summary':
-		'{total} assets · {revisions} need BIM model revision · {verified} verified',
-	'bim_review.filter_bim_revision': 'Needs BIM revision ({count})',
-	'bim_review.no_file_mutation': 'Classification & metadata only',
-	'bim_review.inspect_edit': 'Inspect & edit',
 	'bim_review.open_record': 'Open full record',
-	'bim_review.proposal_rationale': 'AI proposal rationale',
-	'bim_review.tab_matrix': 'Proposed Item Matrix',
-	'bim_review.tab_compliance_issues': 'Compliance Report ({count} issues · {pct}%)',
-	'bim_review.lint_revision_callout':
-		'{revisions} require BIM revision · {cleanup} resolved by cleanup',
 	'bim_review.service_placeholder': 'Service tag (e.g. hydronic_hvac)',
-	'bim_review.summary_progress':
-		'{verified}/{total} verified · {flagged} flagged · {unmatched} unmatched',
-	'bim_costing.cleanup_summary':
-		'BIM cleanup: {upgraded} classes upgraded · {services} services traced · {splits} multi-storey splits · {duplicates} duplicates removed',
 	'bim_costing.bulk_adjust_rate': 'Apply % to rates',
 	'bim_costing.bulk_pct_placeholder': '+/- %',
 	'bim_costing.search_boq': 'Search BOQ lines…',
-	'bim_costing.saving_figures': 'Saving…',
 	'section.bim_advanced': 'Advanced parsing & AI limits',
 
 	// Dynamic SOP / BCA / CORENET X Compliance & Auto-Organized IFC
@@ -882,9 +794,6 @@ export default messages({
 	'models.sop_rules.fields.clause_ref': 'Standard / SOP clause',
 	'models.sop_rules.fields.remediation': 'Remediation guidance',
 	'models.sop_rules.fields.active': 'Active',
-	'sop_rules.description':
-		'Configurable BCA, CORENET X, and tender SOP rules checked on every BIM takeoff.',
-	'sop_rules.tab_title': 'Compliance & SOP',
 	'sop_rules.toggle_active': 'Toggle active',
 	'sop_rules.toggle_active_desc': 'Enable or disable the selected compliance rules.',
 	'bim_settings.preset_corenet': 'CORENET X Strict (SG)',
@@ -895,151 +804,30 @@ export default messages({
 	'bim_settings.add_service_terms_placeholder':
 		'Comma-separated keywords (e.g. chw, chilled water)',
 	'bim_settings.add_row': 'Add',
-	'bim_compliance.title': 'Compliance & SOP Lints',
-	'bim_compliance.empty': 'Run Step 1 to parse the BIM file and evaluate compliance rules.',
-	'bim_compliance.checked_at': 'Evaluated {when}',
-	'bim_compliance.recheck': 'Re-run lints',
 	'bim_compliance.score_label': 'Compliance score',
-	'bim_compliance.passed': 'Passed',
-	'bim_compliance.warnings': 'Warnings',
-	'bim_compliance.failures': 'Failures',
 	'bim_compliance.expected': 'Required',
-	'bim_compliance.report_heading': 'Current Model Compliance & SOP Report',
-	'bim_compliance.readonly_badge': 'Read-only diagnostic',
-	'bim_compliance.resolution_banner':
-		'Clean BIM only cleans labels/metadata and classifies assets (no geometry changes). {cleanup} issue(s) are resolved by cleanup & classification; {revisions} require modifying the source BIM file.',
 	'bim_compliance.col_status': 'Status',
 	'bim_compliance.col_rule': 'Rule & Clause',
 	'bim_compliance.col_current': 'Current model',
-	'bim_compliance.col_resolution': 'Action required',
-	'bim_compliance.already_compliant': 'Compliant',
-	'bim_compliance.resolved_by_cleanup': 'Resolved by metadata cleanup',
-	'bim_compliance.resolved_by_classification': 'Resolved by classification',
-	'bim_compliance.requires_bim_revision': 'Requires BIM file revision',
-	'bim_compliance.not_auto_corrected': 'Geometry / authoring change — not auto-modified',
 
 	// 2-Step Repeatable BIM Costing Workflow
-	'bim_step.step1_pill': '1. Clean BIM, Matrix & Lints',
-	'bim_step.step2_pill': '2. Classification & Costing',
-	'bim_step.repeatable_hint': 'Both steps can be re-run anytime',
-	'bim_step.phase1_title': 'Step 1 · Proposed Clean BIM, Item Matrix & Compliance',
-	'bim_step.phase1_empty_hint':
-		'Run Step 1 to parse the BIM file, propose cleaned BIM attributes, propose missing Item Matrix entries with unit rates, and run compliance lints.',
-	'bim_step.run_phase1': 'Run Step 1',
-	'bim_step.rerun_phase1': 'Re-run Step 1',
-	'bim_step.reparse_ifc': 'Re-parse IFC',
 	'bim_step.download_clean_ifc': 'Download Clean BIM (.ifc)',
-	'bim_step.download_clean_done':
-		'Exported clean BIM: {tagged} elements tagged · {promoted} classes promoted · {duplicates} duplicates removed · {overrides} QS edits applied',
-	'bim_step.proceed_phase2': 'Step 2: Generate Costing',
-	'bim_step.run_phase2_hint':
-		'Generate or refresh the classification and BOQ costing matrix from the reviewed Clean BIM and Item Matrix.',
-	'bim_step.phase2_title': 'Step 2 · Classification & Costing Matrix',
-	'bim_step.phase2_ready_hint':
-		'Step 1 preparation is complete. Generate the classification and BOQ costing matrix from your reviewed Clean BIM and Item Matrix.',
-	'bim_step.phase2_needs_phase1':
-		'Complete Step 1 first to parse the BIM file, review proposed Clean BIM & Item Matrix rates, and run compliance lints.',
-	'bim_step.goto_phase1': 'Go to Step 1',
-	'bim_step.generate_phase2': 'Generate Costing Matrix',
-	'bim_step.regenerate_phase2': 'Regenerate Costing',
-	'bim_step.phase1_updated_hint':
-		'Step 1 inputs changed — click Regenerate Costing to refresh the BOQ matrix.',
-	'bim_step.status_needs_prepare':
-		'Ready for Step 1: parse BIM, propose Clean BIM & Item Matrix, and lint.',
-	'bim_step.status_preparing':
-		'Running Step 1: cleaning BIM, proposing Item Matrix & running compliance lints…',
-	'bim_step.status_prepared_ready': 'Step 1 completed {when} — review items below or run Step 2.',
-	'bim_step.tab_clean_bim': 'Proposed Clean BIM ({count})',
-	'bim_step.tab_compliance': 'Compliance Lints',
-	'bim_step.clean_bim_heading': 'Proposed Clean BIM Assets',
 	'bim_step.held_by_proposal': 'Pending Item Matrix proposal',
-	'bim_step.review_proposal': 'Review proposal',
-	'bim_step.matrix_heading': 'Proposed Item Matrix & Costings',
-	'bim_step.matrix_hint':
-		'Edit proposed item names, measurement bases, unit rates, waste, and carbon factors inline before generating Step 2 costing.',
-	'bim_step.pending_approval_count': '{count} awaiting approval',
 	'bim_step.pending_approval': 'Proposed · Pending approval',
 	'bim_step.approve': 'Approve',
-	'bim_step.approve_and_save': 'Approve & Save',
 	'bim_step.reject': 'Reject',
-	'bim_step.approve_all': 'Approve all ({count})',
 	'bim_step.save_item': 'Save',
 	'bim_step.cancel': 'Cancel',
-	'bim_step.add_matrix_item': 'Add item',
 	'bim_step.new_matrix_title': 'New Item Matrix entry',
 	'bim_step.create_matrix_item': 'Create item',
-	'bim_step.link_unmatched_asset': 'Optional: assign to an unmatched BIM asset…',
-	'bim_step.filter_proposed': 'Proposed & Pending ({count})',
-	'bim_step.filter_all_matrix': 'All Project Items ({count})',
-	'bim_step.no_pending_proposals':
-		'No pending Item Matrix proposals for this model. Switch to All Project Items to adjust matched rates or add a new item.',
-	'bim_step.no_matrix_items': 'No Item Matrix entries linked to this model yet.',
-	'bim_step.used_by_assets': 'Used by {count} asset(s)',
 	'bim_step.proposal_approved': 'Approved {code}',
 	'bim_step.proposal_rejected': 'Rejected {code}',
-	'bim_step.approved_all': 'Approved {count} Item Matrix proposals',
-	'bim_step.item_saved': 'Saved {code}',
 	'bim_step.item_created': 'Created Item Matrix entry {code}',
 
 	// Phased tunneled BIM Costing workflow
-	'bim_workflow.back': 'Back to Cost Estimate',
-	'bim_workflow.start_process': 'Start costing process',
-	'bim_workflow.continue_process': 'Continue process',
-	'bim_workflow.resume_process': 'Resume process',
-	'bim_workflow.view_progress': 'View progress',
-	'bim_workflow.open_process': 'BIM process',
-	'bim_workflow.empty_title': 'No cost estimate yet',
-	'bim_workflow.empty_no_model_hint':
-		'Upload a federated BIM IFC model first, then start the phased costing workflow.',
-	'bim_workflow.empty_start_hint':
-		'Start the 3-step BIM costing workflow to parse your IFC model, review proposed clean BIM & rates, and generate a cost estimate.',
-	'bim_workflow.empty_in_progress_title': 'Costing process in progress',
-	'bim_workflow.empty_step1_running_hint': 'Step 1 of 3 · {detail}',
-	'bim_workflow.empty_step3_running_hint':
-		'Step 3 of 3 · Generating classification & BOQ cost estimate…',
-	'bim_workflow.empty_paused_title': 'Costing process paused',
-	'bim_workflow.empty_paused_hint': 'Step 1 encountered an error: {reason}',
-	'bim_workflow.empty_ready_review_title': 'Costing process in progress — ready for review',
-	'bim_workflow.empty_ready_review_hint':
-		'Step 1 complete ({elements} elements · {unique} unique assets · {score}% compliance). Continue to Step 2 to review proposed assets & rates, then generate your cost estimate.',
-	'bim_workflow.badge_step_progress': 'Step {step} of {total} · {label}',
-	'bim_workflow.step1_short': 'Parse & Analyze',
-	'bim_workflow.step2_short': 'Review Proposals & Lints',
-	'bim_workflow.step3_short': 'Generate Cost Estimate',
-	'bim_workflow.step1_pill': '1. Parse & Analyze',
-	'bim_workflow.step2_pill': '2. Review Proposals & Lints',
-	'bim_workflow.step3_pill': '3. Generate Costing',
-	'bim_workflow.step_locked_hint': 'Complete Step 1 first to unlock this step.',
-	'bim_workflow.step1_heading': 'Step 1 of 3 · Parse & Analyze BIM Model',
-	'bim_workflow.step1_desc':
-		'Extracts geometry & quantities from the IFC file, cleans asset classes, proposes missing Item Matrix rates, and runs compliance lints.',
-	'bim_workflow.start_step1': 'Start parsing & analysis',
-	'bim_workflow.rerun_step1': 'Re-run analysis',
 	'bim_workflow.retry_step1': 'Retry Step 1',
 	'bim_workflow.step1_running_title': 'Parsing & analyzing model…',
-	'bim_workflow.step1_analyzing_detail':
-		'Cleaning BIM assets, proposing Item Matrix rates & evaluating compliance lints…',
 	'bim_workflow.step1_failed_title': 'Step 1 could not complete',
-	'bim_workflow.step1_complete': 'Step 1 complete · Analyzed {when}',
-	'bim_workflow.durable_back_hint':
-		'You can go back anytime — progress stays saved and continues in the background.',
-	'bim_workflow.stat_elements': 'BIM elements',
-	'bim_workflow.stat_unique_assets': 'Unique assets',
-	'bim_workflow.stat_storeys': 'Storeys',
-	'bim_workflow.continue_step2': 'Continue to Step 2: Review',
-	'bim_workflow.step2_heading': 'Step 2 of 3 · Review Proposed Clean BIM, Rates & Compliance',
-	'bim_workflow.step2_desc':
-		'Review and approve proposed Item Matrix rates, verify cleaned BIM classifications, and inspect compliance findings before generating costing.',
-	'bim_workflow.continue_step3': 'Continue to Step 3: Generate Costing',
-	'bim_workflow.back_to_step2': 'Back to Step 2',
-	'bim_workflow.step3_heading': 'Step 3 of 3 · Generate Cost Estimate',
-	'bim_workflow.step3_desc':
-		'Builds the project BOQ cost estimate from your reviewed Clean BIM classifications and approved Item Matrix rates.',
-	'bim_workflow.step3_running_title': 'Generating cost estimate…',
-	'bim_workflow.step3_complete': 'Cost estimate generated and ready to review.',
-	'bim_workflow.view_estimate': 'View Cost Estimate',
-	'bim_workflow.pending_proposals_warning':
-		'{count} Item Matrix proposal(s) are still awaiting approval in Step 2 — unapproved items will remain unmatched until approved.',
 
 	// Task 3D BIM element tagging
 	'tasks.bim_tagged_legend': 'Tagged to task',
@@ -1063,16 +851,8 @@ export default messages({
 	'section.site_energy_emissions': 'Site Energy & Scope 1–2 Emissions',
 	'section.site_water_waste': 'Site Water & C&D Waste (GRI 303 / 306)',
 	'sustainability.intensity_label': 'Embodied intensity (GFA)',
-	'sustainability.baseline_vs': 'BCA ref {baseline} ({delta})',
 	'sustainability.site_emissions': 'Site A4–A5 (Scope 1 & 2)',
 	'sustainability.waste_diverted': 'C&D waste diverted',
-	'sustainability.logs_title': 'Site logs',
-	'sustainability.logs_description':
-		'Monthly site electricity, diesel, A4 transport, water/NEWater, and C&D waste logs for BCA Green Mark WLC and GRI 302–306 reporting.',
-	'sustainability.col_stage': 'Stage',
-	'sustainability.col_epd': 'EPD / Factor Source',
-	'sustainability.col_recycled': 'Recycled',
-	'compliance.no_bim_lints': 'No BIM compliance lints yet',
 	'compliance.no_bim_lints_hint':
 		'Run BIM classification to evaluate CORENET X, BCA, SCDF, PUB, and SOP rules against the project model.',
 
@@ -1090,31 +870,21 @@ export default messages({
 	'bim_bench.new_item_short': 'New item',
 	'bim_bench.new_task_short': 'New task',
 	'bim_bench.unlock_estimate': 'Unlock',
-	'bim_bench.no_match_hint': 'No matching item in the catalog?',
-	'bim_bench.new_item_auto_hint':
-		'Adds this item to the catalog, assigns it to the asset, and updates costing & carbon.',
 	'bim_bench.disc_architecture': 'Arch',
 	'bim_bench.disc_structural': 'Struct',
 	'bim_bench.disc_mep': 'MEP',
 	'bim_bench.disc_civil': 'Civil',
 	'bim_bench.disc_preliminaries': 'Prelim',
 	'bim_bench.disc_general': 'General',
-	'bim_bench.reprice_auto_hint': 'Costing and embodied carbon update automatically on save.',
 	'bim_bench.reclassified_toast': 'Reclassified to {code} · Costing updated',
 	'bim_bench.unassigned_toast': 'Classification cleared · Costing updated',
 	'bim_bench.clean_ifc_downloaded': 'Downloaded clean BIM (.ifc)',
 	'bim_bench.bind_element': 'Add',
 	'bim_bench.unbind_element': 'Remove',
-	'bim_bench.select_task_hint': 'Select a task to bind elements',
-	'bim_bench.tasks_tap_hint': 'Select a task, then click 3D elements to bind or unbind them.',
-	'bim_bench.binding_active': 'Binding {code} ({count} linked) — click 3D elements',
 	'bim_bench.binding_compact': '{code} · {count} linked',
 	'bim_bench.done_binding': 'Done',
 	'bim_bench.highlight_task': 'Isolate in 3D',
 	'bim_bench.isolate_same_type': 'Isolate all of this type',
-	'bim_bench.steps_btn': 'Steps',
-	'bim_bench.steps_title': 'BIM classification steps',
-	'bim_bench.back_to_bim': 'Back to BIM',
 	'bim_bench.empty_upload_hint':
 		'Upload an IFC model to classify assets, estimate cost, bind 4D tasks, lint compliance, and track embodied carbon.',
 	'bim_bench.start_classify_title': 'Classify & clean BIM model',
@@ -1137,7 +907,6 @@ export default messages({
 		'Customize versioned HTML print templates, declarations, letterheads, and stamps for Sustainability and Compliance PDF reports.',
 	'reports.page_help':
 		'Each report kind and language prints from its latest published version. Revise a template to edit its HTML layout or declaration and publish when ready.',
-	'reports.preview_export': 'Preview & Export PDF',
 	'reports.preview_sustainability_title': 'Sustainability Report Preview',
 	'reports.preview_compliance_title': 'Compliance Report Preview',
 	'reports.template_version': 'v{version}',

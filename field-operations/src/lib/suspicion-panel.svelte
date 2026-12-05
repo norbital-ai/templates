@@ -96,11 +96,12 @@
 		<section class="rounded-md border p-3" aria-label={t('component.evidence_facts')}>
 			<h4 class="text-label">{t('component.evidence_facts')}</h4>
 			<p class="text-tiny text-muted-foreground">{t('component.evidence_facts_description')}</p>
-			{#if flagged.length === 0}<EmptyState
+			{#if photos.error}<p class="pt-2 text-tiny text-destructive" role="alert">
+					{t('component.evidence_load_failed')}
+				</p>{:else if flagged.length === 0}<EmptyState
 					variant="inset"
 					title={t('component.evidence_facts_empty')}
-				/>{/if}
-			{#if flagged.length > 0}<Stack gap="sm" class="pt-2">
+				/>{:else}<Stack gap="sm" class="pt-2">
 					{#each flagged as photo (photo.id)}
 						<Inline
 							as="button"
@@ -143,11 +144,15 @@
 			<p class="text-tiny text-muted-foreground">
 				{t('component.similar_photos_other_assignments_description')}
 			</p>
-			{#if pairs.length === 0}<EmptyState
+			{#if reviews.error || others?.error || photos.error}<p
+					class="pt-2 text-tiny text-destructive"
+					role="alert"
+				>
+					{t('component.similar_photos_load_failed')}
+				</p>{:else if pairs.length === 0}<EmptyState
 					variant="inset"
 					title={t('component.similar_photos_other_assignments_empty')}
-				/>{/if}
-			{#if pairs.length > 0}<Stack gap="sm" class="pt-2">
+				/>{:else}<Stack gap="sm" class="pt-2">
 					{#each pairs as pair (pair.id)}
 						<article class="rounded-md border p-2">
 							<p class="text-micro text-muted-foreground">
@@ -187,8 +192,7 @@
 			<h4 class="text-label">{t('component.suspicion_judgements')}</h4>
 			{#if logs?.error}<p class="text-tiny text-destructive" role="alert">
 					{t('component.suspicion_load_failed')}
-				</p>{/if}
-			{#if logs?.current?.suspicious_activity_logs.rows.length === 0}<EmptyState
+				</p>{:else if logs?.current?.suspicious_activity_logs.rows.length === 0}<EmptyState
 					variant="inset"
 					title={t('component.suspicion_logs_empty')}
 				/>{/if}

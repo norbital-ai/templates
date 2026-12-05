@@ -1,13 +1,23 @@
 /// <reference lib="webworker" />
-import type { BimConfig, ExtractedBimModel } from '../bim/schema.js';
+import { Schema } from 'effect';
+import { BimConfigSchema, type BimConfig, type ExtractedBimModel } from '../bim/schema.js';
 import { createIfcStepStreamParser } from '../bim/step-parser.js';
 
 declare const self: DedicatedWorkerGlobalScope;
 const SLICE_BYTES = 4 * 1024 * 1024;
 
-type TakeoffRequest =
-	| { readonly type: 'extract-file'; readonly file: File; readonly config?: Partial<BimConfig> }
-	| { readonly type: 'extract-url'; readonly url: string; readonly config?: Partial<BimConfig> };
+const TakeoffRequestSchema = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal('extract-file'),
+		file: Schema.instanceOf(File),
+		config: Schema.optionalKey(BimConfigSchema)
+	}),
+	Schema.Struct({
+		type: Schema.Literal('extract-url'),
+		url: Schema.String,
+		config: Schema.optionalKey(BimConfigSchema)
+	})
+]);
 
 type TakeoffWorkerMessage =
 	| {
@@ -41,7 +51,7 @@ async function finishParser(
 	});
 }
 
-async function extractFromFile(file: File, config?: Partial<BimConfig>): Promise<void> {
+async function extractFromFile(file: File, config?: BimConfig): Promise<void> {
 	const started = performance.now();
 	const parser = createIfcStepStreamParser(config);
 	const totalBytes = file.size;
@@ -60,7 +70,7 @@ async function extractFromFile(file: File, config?: Partial<BimConfig>): Promise
 	await finishParser(parser, started);
 }
 
-async function extractFromUrl(url: string, config?: Partial<BimConfig>): Promise<void> {
+async function extractFromUrl(url: string, config?: BimConfig): Promise<void> {
 	const started = performance.now();
 	const response = await fetch(url, { credentials: 'include' });
 	if (!response.ok) throw new Error(`Unable to fetch IFC file (HTTP ${response.status}).`);
@@ -103,15 +113,13 @@ async function extractFromUrl(url: string, config?: Partial<BimConfig>): Promise
 	await finishParser(parser, started);
 }
 
-function isTakeoffRequest(value: unknown): value is TakeoffRequest {
-	if (typeof value !== 'object' || value === null || !('type' in value)) return false;
-	if (value.type === 'extract-file' && 'file' in value && value.file instanceof File) return true;
-	return value.type === 'extract-url' && 'url' in value && typeof value.url === 'string';
-}
-
 self.onmessage = (event: MessageEvent<unknown>) => {
-	if (!isTakeoffRequest(event.data)) return;
-	const req = event.data;
+	const decoded = Schema.decodeUnknownOption(TakeoffRequestSchema)(event.data);
+	if (decoded._tag === 'None') {
+		post({ type: 'error', error: 'Invalid IFC takeoff worker request.' });
+		return;
+	}
+	const req = decoded.value;
 	const run =
 		req.type === 'extract-file'
 			? extractFromFile(req.file, req.config)

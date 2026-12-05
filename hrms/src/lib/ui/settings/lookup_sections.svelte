@@ -33,10 +33,7 @@
 		typeof item === 'object' &&
 		(!Array.isArray(item) || item.some((row) => row !== null && typeof row === 'object'));
 	const isCode = (item: unknown): item is string => typeof item === 'string' && item.includes('\n');
-	/** The few keys whose name is not a sentence on its own. */
-	const LABELS: Record<string, string> = {};
-	const title = (key: string) =>
-		LABELS[key] ?? `${key[0]?.toUpperCase()}${key.slice(1).replaceAll('_', ' ')}`;
+	const title = (key: string) => `${key[0]?.toUpperCase()}${key.slice(1).replaceAll('_', ' ')}`;
 </script>
 
 <script lang="ts">

@@ -19,32 +19,43 @@
 		ctx: PageContext;
 	} = $props();
 
-	let file = $state<{ title: string; url: string; name: string } | null>(null);
-	let error = $state<string | null>(null);
+	type DialogState =
+		| { readonly status: 'loading' }
+		| {
+				readonly status: 'ready';
+				readonly title: string;
+				readonly url: string;
+				readonly name: string;
+		  }
+		| { readonly status: 'error'; readonly message: string };
+
+	let dialogState = $state<DialogState>({ status: 'loading' });
 	let stampAvailable = $state(false);
 	// sales documents are stamped unless a clean copy is asked for
 	let includeStamp = $state(true);
 	const loadPdf = attach(() => {
 		const stamp = includeStamp;
 		return Effect.gen(function* () {
-			file = null;
-			error = null;
+			dialogState = { status: 'loading' };
 			const { document, bytes } = yield* orderPdf(ctx, order, stamp);
 			stampAvailable = document.stamp != null;
 			const url = yield* Effect.acquireRelease(
 				Effect.sync(() => URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))),
 				(url) => Effect.sync(() => URL.revokeObjectURL(url))
 			);
-			file = { title: document.title, url, name: document.filename };
+			dialogState = { status: 'ready', title: document.title, url, name: document.filename };
 			yield* Effect.never;
 		}).pipe(
 			Effect.catch((cause) =>
 				Effect.sync(() => {
-					error =
-						cause instanceof DocumentUnavailable &&
-						cause.message === 'errors.document_layout_unpublished'
-							? ctx.t('errors.document_layout_unpublished')
-							: ctx.t('component.document_unavailable');
+					dialogState = {
+						status: 'error',
+						message:
+							cause instanceof DocumentUnavailable &&
+							cause.message === 'errors.document_layout_unpublished'
+								? ctx.t('errors.document_layout_unpublished')
+								: ctx.t('component.document_unavailable')
+					};
 				})
 			)
 		);
@@ -67,13 +78,15 @@
 						<Label for="include-company-stamp">{ctx.t('component.include_company_stamp')}</Label>
 					</Inline>
 				{/if}
-				{#if file}
+				{#if dialogState.status === 'ready'}
 					<Stack gap="md">
-						<OrderPdfViewer {ctx} url={file.url} title={file.title} />
-						<Button href={file.url} download={file.name}>{ctx.t('component.export_pdf')}</Button>
+						<OrderPdfViewer {ctx} url={dialogState.url} title={dialogState.title} />
+						<Button href={dialogState.url} download={dialogState.name}>
+							{ctx.t('component.export_pdf')}
+						</Button>
 					</Stack>
-				{:else if error}
-					<p role="alert">{error}</p>
+				{:else if dialogState.status === 'error'}
+					<p role="alert">{dialogState.message}</p>
 				{:else}
 					<p role="status">{ctx.t('component.preparing_pdf')}</p>
 				{/if}

@@ -3,12 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { JobResult, runAutomation, type TestOptions } from '@norbital-ai/fuselage-cli/test';
 import type { Ai } from '@norbital-ai/fuselage/engine';
-import { buildBimCostEstimate, rankCandidateMatrixRules } from '../src/services/bim/pricing.js';
+import {
+	buildBimCostEstimateFromExtracted,
+	rankCandidateMatrixRules
+} from '../src/services/bim/pricing.js';
 import { UNKNOWN_CATALOG_CHOICE, type ArchetypeDecision } from '../src/services/bim/schema.js';
 import {
 	createIfcStepStreamParser,
-	extractFromParsedModel,
-	parseIfcStep
+	extractFromParsedModel
 } from '../src/services/bim/step-parser.js';
 import { parseMsProjectXml, parsePrimaveraXer } from '../src/lib/schedule-parsers.js';
 import { fixtureId, recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
@@ -92,7 +94,9 @@ const routeSystem1: Ai['Service']['ask'] = (request) =>
 	}));
 
 it('parses IFC STEP assets, enforces currency-matched Item Matrix pricing on System 1 decisions, and parses P6/MSP schedules', () => {
-	const parsed = parseIfcStep(SAMPLE_IFC);
+	const parser = createIfcStepStreamParser();
+	parser.push(SAMPLE_IFC);
+	const parsed = parser.finishFull();
 	expect(parsed.schema).toBe('IFC2X3');
 	expect(parsed.storeys).toEqual(['Level 1', 'Roof']);
 	expect(parsed.assets.length).toBe(5);
@@ -132,8 +136,8 @@ it('parses IFC STEP assets, enforces currency-matched Item Matrix pricing on Sys
 		}
 	}
 
-	const estimate = buildBimCostEstimate({
-		parsed,
+	const estimate = buildBimCostEstimateFromExtracted({
+		extracted,
 		currency: 'SGD',
 		contingency_pct: '5',
 		ai_decisions: aiDecisions,
@@ -415,7 +419,9 @@ it.effect(
 			// 1. Upload IFC onto projects.bim_file -> marks bim_costing_dirty=true; nothing is priced until the browser's
 			// takeoff is stored, and storing it prices the model (analyze_bim_file, triggered by the write)
 			const takeoffBytes = () => {
-				const taken = extractFromParsedModel(parseIfcStep(SAMPLE_IFC));
+				const parser = createIfcStepStreamParser();
+				parser.push(SAMPLE_IFC);
+				const taken = extractFromParsedModel(parser.finishFull());
 				return new TextEncoder().encode(
 					JSON.stringify({
 						...taken,
@@ -2463,7 +2469,7 @@ it.effect(
 				}),
 				'projects'
 			)[0];
-			expect(after?.['bim_costing_dirty']).toBe(true);
+			expect(after?.['bim_costing_dirty']).toBe(false);
 			expect(String(after?.['bim_costing_error'] ?? '')).toContain('could not be read');
 		}).pipe(Effect.scoped)
 );

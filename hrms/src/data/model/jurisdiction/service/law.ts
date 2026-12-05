@@ -196,21 +196,6 @@ export const lawsAt = (read: Reader, codes: Iterable<unknown>) =>
 		fresh.length === 0 ? Effect.succeed(NO_LAW) : queryRows(read, law)
 	).pipe(Effect.map(({ laws }) => laws));
 
-/** `lawRead` for the laws of these companies: one small read of their codes first. */
-export const lawReadOf = Effect.fn('payroll.lawReadOf')(function* (
-	read: Reader,
-	entities: readonly string[]
-) {
-	const { entity } = yield* queryRows(read, {
-		entity: {
-			where: { id: { in: entities.map((id) => idOf('entity', id)) } },
-			fields: ['settings_code'],
-			limit: 50
-		}
-	});
-	return lawRead(entity.map((row) => row.settings_code));
-});
-
 const refId = (value: unknown): string | undefined =>
 	typeof value === 'string' ? value : isJsonObject(value) ? String(value.id) : undefined;
 

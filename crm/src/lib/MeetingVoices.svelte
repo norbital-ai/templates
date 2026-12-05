@@ -76,11 +76,35 @@
 		)
 	);
 
-	let embeddings = $state.raw<Record<string, number[]> | null>(null);
-	let analysing = $state(false);
-	let problem = $state<string | null>(null);
-	let saving = $state<string | null>(null);
-	let voiceRun = $state<string | null>(null);
+	type AnalysisState =
+		| { readonly status: 'idle' }
+		| { readonly status: 'analysing' }
+		| { readonly status: 'ready'; readonly embeddings: Record<string, number[]> }
+		| { readonly status: 'error'; readonly message: string };
+
+	type EnrollmentState =
+		| { readonly status: 'idle' }
+		| { readonly status: 'saving'; readonly speakerId: Id<'meeting_speakers'> }
+		| {
+				readonly status: 'running';
+				readonly speakerId: Id<'meeting_speakers'>;
+				readonly runId: string;
+		  }
+		| { readonly status: 'done'; readonly runId: string }
+		| { readonly status: 'error'; readonly message: string; readonly runId: string | null };
+
+	let analysis = $state.raw<AnalysisState>({ status: 'idle' });
+	let enrollment = $state<EnrollmentState>({ status: 'idle' });
+	const enrollmentBusy = $derived(
+		enrollment.status === 'saving' || enrollment.status === 'running'
+	);
+	const voiceRun = $derived(
+		enrollment.status === 'running' || enrollment.status === 'done'
+			? enrollment.runId
+			: enrollment.status === 'error'
+				? enrollment.runId
+				: null
+	);
 	const attempted = new Set<string>();
 	const act = use_act(ctx);
 	let owner = $state.raw<Scope.Scope | undefined>(undefined);
@@ -93,9 +117,14 @@
 
 	const analyse = () => {
 		const scope = owner;
-		if (scope === undefined || audio == null || analysing || embeddings !== null) return;
-		analysing = true;
-		problem = null;
+		if (
+			scope === undefined ||
+			audio == null ||
+			analysis.status === 'analysing' ||
+			analysis.status === 'ready'
+		)
+			return;
+		analysis = { status: 'analysing' };
 		const segs: readonly Segment[] = segments ?? [];
 		fork(
 			Effect.scoped(
@@ -104,11 +133,20 @@
 						[loadVoiceModel(), decodeRecording(ctx.file_url(audio))],
 						{ concurrency: 2 }
 					);
-					embeddings = yield* embedSpeakers(session, decoded, segs);
+					const embedded = yield* embedSpeakers(session, decoded, segs);
+					analysis = { status: 'ready', embeddings: embedded };
 				})
 			).pipe(
-				Effect.catch((error) => Effect.sync(() => (problem = error.message))),
-				Effect.ensuring(Effect.sync(() => (analysing = false))),
+				Effect.catch((error) =>
+					Effect.sync(() => {
+						analysis = { status: 'error', message: error.message };
+					})
+				),
+				Effect.onInterrupt(() =>
+					Effect.sync(() => {
+						if (analysis.status === 'analysing') analysis = { status: 'idle' };
+					})
+				),
 				Effect.forkIn(scope)
 			)
 		);
@@ -127,12 +165,11 @@
 	};
 	const save = (speaker: Speaker, contact: Profile, automatic: boolean, consent = false) => {
 		const scope = owner;
-		const voice = embeddings?.[speaker.label];
-		if (scope === undefined || voice === undefined || saving !== null) return;
-		saving = speaker.id;
-		voiceRun = null;
+		if (scope === undefined || analysis.status !== 'ready' || enrollmentBusy) return;
+		const voice = analysis.embeddings[speaker.label];
+		if (voice === undefined) return;
+		enrollment = { status: 'saving', speakerId: speaker.id };
 		attempted.add(`${speaker.id}:${speaker.contact?.id ?? ''}`);
-		problem = null;
 		fork(
 			Effect.gen(function* () {
 				const handle = ctx.run('meeting_speakers_save_voice', {
@@ -143,7 +180,7 @@
 					consent
 				});
 				yield* handle;
-				voiceRun = handle.id;
+				enrollment = { status: 'running', speakerId: speaker.id, runId: handle.id };
 				const finished = yield* ctx
 					.runs('meeting_speakers_save_voice', { where: { id: { eq: handle.id } }, limit: 1 })
 					.pipe(
@@ -154,27 +191,54 @@
 						Stream.runHead
 					);
 				const row = Option.getOrUndefined(finished);
-				if (row?.status !== 'succeeded')
-					problem = row?.error?.message ?? row?.status ?? 'Run unavailable';
+				if (row?.status === 'succeeded') {
+					enrollment = { status: 'done', runId: handle.id };
+				} else {
+					const message =
+						row === undefined
+							? 'Run unavailable'
+							: row.detail === 'summary'
+								? (row.error?.code ?? row.status)
+								: (row.error?.message ?? row.error?.code ?? row.status);
+					enrollment = {
+						status: 'error',
+						message,
+						runId: handle.id
+					};
+				}
 			}).pipe(
-				Effect.catch((error) => Effect.sync(() => (problem = error.message))),
-				Effect.ensuring(Effect.sync(() => (saving = null))),
+				Effect.catch((error) =>
+					Effect.sync(() => {
+						enrollment = {
+							status: 'error',
+							message: error.message,
+							runId: enrollment.status === 'running' ? enrollment.runId : null
+						};
+					})
+				),
+				Effect.onInterrupt(() =>
+					Effect.sync(() => {
+						if (enrollment.status === 'saving' || enrollment.status === 'running') {
+							enrollment = { status: 'idle' };
+						}
+					})
+				),
 				Effect.forkIn(scope)
 			)
 		);
 	};
 	const taken = $derived(new Set(rows.flatMap((s) => (s.contact == null ? [] : [s.contact.id]))));
 	watch(
-		() => ({ owner, embeddings, rows, known, saving }),
+		() => ({ owner, analysis, rows, known, enrollmentBusy }),
 		() => {
-			if (owner === undefined || embeddings === null || saving !== null) return;
+			if (owner === undefined || analysis.status !== 'ready' || enrollmentBusy) return;
 			for (const speaker of rows) {
 				if (
 					speaker.voice_enrolled_at != null ||
 					attempted.has(`${speaker.id}:${speaker.contact?.id ?? ''}`)
 				)
 					continue;
-				const voice = embeddings[speaker.label];
+				const voice = analysis.embeddings[speaker.label];
 				if (voice === undefined) continue;
 				if (speaker.contact?.voice_consent_at != null) {
 					save(speaker, speaker.contact, false);
@@ -195,13 +259,15 @@
 	<Stack gap="xs">
 		<Inline align="center" justify="between">
 			<span class="text-xs font-medium text-muted-foreground">{t('voice.title')}</span>
-			{#if embeddings === null && audio != null}
-				<Button variant="outline" disabled={analysing} onclick={analyse}>
+			{#if analysis.status !== 'ready' && audio != null}
+				<Button variant="outline" disabled={analysis.status === 'analysing'} onclick={analyse}>
 					{t('voice.analyse')}
 				</Button>
 			{/if}
 		</Inline>
-		{#if analysing}<p class="text-meta" role="status">{t('voice.analysing')}</p>{/if}
+		{#if analysis.status === 'analysing'}<p class="text-meta" role="status">
+				{t('voice.analysing')}
+			</p>{/if}
 		{#if voiceRun !== null}
 			<RunStatus
 				{ctx}
@@ -210,12 +276,15 @@
 				title={t('voice.enrol')}
 			/>
 		{/if}
-		{#if problem !== null}<p class="text-sm text-destructive">
-				{t('voice.failed')}: {problem}
+		{#if analysis.status === 'error'}<p role="alert" class="text-sm text-destructive">
+				{t('voice.failed')}: {analysis.message}
 			</p>{/if}
-		{#if embeddings !== null}
+		{#if enrollment.status === 'error'}<p role="alert" class="text-sm text-destructive">
+				{t('voice.failed')}: {enrollment.message}
+			</p>{/if}
+		{#if analysis.status === 'ready'}
 			{#each rows as speaker (speaker.id)}
-				{@const voice = embeddings[speaker.label]}
+				{@const voice = analysis.embeddings[speaker.label]}
 				{@const pretty = labelMap.get(speaker.label) ?? speaker.label}
 				{#if speaker.contact == null}
 					{@const match =
@@ -229,7 +298,7 @@
 						<Cluster gap="sm" align="center">
 							<span class="text-sm">{pretty}</span>
 							<Button
-								disabled={saving !== null || act.pending}
+								disabled={enrollmentBusy || act.pending}
 								onclick={() =>
 									act.run(
 										ctx.act({
@@ -259,7 +328,7 @@
 						{#if voice !== undefined}
 							<Button
 								variant="outline"
-								disabled={saving !== null}
+								disabled={enrollmentBusy}
 								onclick={() => save(speaker, contact, false, true)}
 							>
 								{t('voice.enrol', { name })}

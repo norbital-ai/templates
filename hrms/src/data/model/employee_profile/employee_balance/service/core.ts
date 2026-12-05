@@ -12,12 +12,12 @@ import {
  * posted there: `diff` compares that with what the source has posted, so a repeat posts nothing.
  */
 export type Unit = 'DAY' | 'CALENDAR_DAY' | 'HOUR' | 'MONEY' | 'COUNT';
-export const MEASURES = ['total', 'used', 'entitled', 'carried', 'limit', 'paid'] as const;
+const MEASURES = ['total', 'used', 'entitled', 'carried', 'limit', 'paid'] as const;
 export type Measure = (typeof MEASURES)[number];
-export type PeriodLetter = 'Y' | 'M' | 'D' | 'S' | 'B' | 'L' | 'E';
+type PeriodLetter = 'Y' | 'M' | 'D' | 'S' | 'B' | 'L' | 'E';
 /** `<scope>.<window letter>.<window start>`: the only shape a balance period may take. */
 export type PeriodKey = `${string}.${PeriodLetter}.${string}`;
-export type Key = {
+type Key = {
 	readonly account: string;
 	readonly code: string;
 	readonly period: PeriodKey;
@@ -29,14 +29,24 @@ export type Wanted = Key & {
 	readonly unit?: Unit | undefined;
 	readonly effective_on: string;
 };
-/** One ledger row: `amount` is never negative. */
-export type Movement = Key & {
-	readonly operation: 'ADD' | 'DEDUCT' | 'REMOVE';
+/** One persisted ledger row: `amount` is never negative. */
+export type PersistedMovement = Key & {
+	readonly operation: 'ADD' | 'DEDUCT';
 	readonly amount: number;
 	readonly unit?: Unit | undefined;
 	readonly effective_on: string;
 	readonly source: string;
 };
+/** One balance movement: persisted (`ADD`/`DEDUCT`) or key removal (`REMOVE`). */
+export type Movement =
+	| PersistedMovement
+	| (Key & {
+			readonly operation: 'REMOVE';
+			readonly amount: number;
+			readonly unit?: Unit | undefined;
+			readonly effective_on: string;
+			readonly source: string;
+	  });
 export type Accounts = Record<string, Record<string, Record<string, Record<string, number>>>>;
 
 const MEASURE_SET: ReadonlySet<string> = new Set(MEASURES);
@@ -63,7 +73,7 @@ export const diff = (
 	source: string,
 	wanted: readonly Wanted[],
 	posted: readonly Omit<Movement, 'source'>[]
-): readonly Movement[] => {
+): readonly PersistedMovement[] => {
 	const lines = new Map<string, Wanted>();
 	for (const row of wanted) {
 		const path = pathOf(row);

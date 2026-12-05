@@ -8,15 +8,22 @@ import { moves } from '../../../../lib/notice-delivery.js';
 export default sync('customer_notices', 'mail', {
 	with: 'email',
 	policies: ['notice_mail'],
-	write: function* ({ op, row }, ctx) {
-		if (op !== 'create' || row.to_address === null) return null;
-		const $id = yield* ctx.send({
-			to: [row.to_address],
-			subject: row.subject,
-			text: row.body,
-			thread: row.id
-		});
-		return { $id };
+	write: function* (changes, ctx) {
+		const acks = [];
+		for (const { op, row } of changes) {
+			if (op !== 'create' || row.to_address === null) {
+				acks.push(null);
+				continue;
+			}
+			const $id = yield* ctx.send({
+				to: [row.to_address],
+				subject: row.subject,
+				text: row.body,
+				thread: row.id
+			});
+			acks.push({ id: row.id, $id });
+		}
+		return acks;
 	},
 	read: function* ({ deliveries }) {
 		const mails = new Map<string, SyncRow<'customer_notices'>>();

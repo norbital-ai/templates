@@ -137,6 +137,7 @@
 		const events: CalendarEvent[] = [];
 		if (loading || error || incomplete || timeZone == null || data.current == null)
 			return { events, error: null };
+		const tz = timeZone;
 		try {
 			const native = Schema.decodeUnknownSync(
 				Schema.Record(Schema.String, Schema.Array(JsonObject))
@@ -149,15 +150,13 @@
 			);
 			const selected = rosterDays;
 			const plans = selected.map((row) => {
-				const date = String(row.work_date),
-					zone = timeZone;
-				if (zone == null) throw new Error(ctx.t('app.hr_employee.calendar_zone_missing'));
+				const date = String(row.work_date);
 				const shift = native.shift_definition?.find((s) => s.id === row.shift_definition_id);
 				return {
 					row,
 					date,
-					zone,
-					plan: scheduled(row, { zone, ...(shift == null ? {} : { shift }) })
+					zone: tz,
+					plan: scheduled(row, { zone: tz, ...(shift == null ? {} : { shift }) })
 				};
 			});
 			const dayTypes = Object.fromEntries(plans.map((p) => [p.date, p.plan.day_type]));
@@ -177,8 +176,7 @@
 					continue;
 				const observed = holidaysForDay(date, {
 					holidays: native.holiday ?? [],
-					roster_day_types: dayTypes,
-					roster_days: selected
+					roster_day_types: dayTypes
 				});
 				for (const holiday of observed)
 					events.push({
@@ -207,16 +205,15 @@
 								date
 							);
 				const projected = native.shift_definition?.find((s) => s.id === projectedId);
-				const projectedZone = timeZone;
-				if (projected != null && projectedZone != null && observed.length === 0 && !absent) {
-					const plan = scheduled({ work_date: date }, { zone: projectedZone, shift: projected });
+				if (projected != null && observed.length === 0 && !absent) {
+					const plan = scheduled({ work_date: date }, { zone: tz, shift: projected });
 					const first = plan.spans[0],
 						last = plan.spans.at(-1);
 					if (plan.day_type === 'WORK')
 						events.push({
 							id: `projected:${date}`,
 							title: ctx.t('roster.plan_projected'),
-							start: first == null ? stamp(date) : local(first.start, projectedZone),
+							start: first == null ? stamp(date) : local(first.start, tz),
 							end:
 								last == null
 									? stamp(
@@ -224,7 +221,7 @@
 												DateTime.add(DateTime.makeUnsafe(date), { days: 1 })
 											)
 										)
-									: local(last.end, projectedZone),
+									: local(last.end, tz),
 							all_day: first == null,
 							color: 'var(--muted-foreground)'
 						});

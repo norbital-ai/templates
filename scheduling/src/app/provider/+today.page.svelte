@@ -155,8 +155,10 @@
 	const locationReady = $derived(providerLocation.ready);
 
 	const save = use_act(ctx);
-	let completing = $state<(typeof appointments)[number] | null>(null);
-	let notes = $state('');
+	let completing = $state<{
+		readonly appointment: (typeof appointments)[number];
+		notes: string;
+	} | null>(null);
 
 	const confirmShift = (id: Id<'appointments'>) =>
 		save.run(ctx.run('appointments_confirm_shift', { targets: [id] }));
@@ -172,8 +174,9 @@
 		);
 	function complete() {
 		if (completing === null) return;
-		const row = appointments.find((a) => a.id === completing?.id) ?? completing;
-		const completionNotes = notes.trim();
+		const draft = completing;
+		const row = appointments.find((a) => a.id === draft.appointment.id) ?? draft.appointment;
+		const completionNotes = draft.notes.trim();
 		save.run(
 			ctx.act({
 				'appointments.update': [
@@ -190,7 +193,6 @@
 				then: (outcome) => {
 					if (outcome.kind !== 'committed') return;
 					completing = null;
-					notes = '';
 				}
 			}
 		);
@@ -326,7 +328,7 @@
 						variant="brand"
 						size="lg"
 						disabled={save.pending || !locationReady}
-						onclick={() => (completing = a)}
+						onclick={() => (completing = { appointment: a, notes: '' })}
 					>
 						{t('app.provider.complete')}
 					</Button>
@@ -375,7 +377,7 @@
 			{ctx}
 			id={`${uid}-date`}
 			value={selectedDay}
-			on_change={(day: string | null) => (dayOverride = day ?? today)}
+			on_change={(day: string | null) => (dayOverride = day)}
 		/>
 	{/snippet}
 
@@ -499,14 +501,17 @@
 	{#if completing}
 		<Stack gap="md">
 			<p class="text-sm text-muted-foreground">
-				{completing.booking?.customer?.name ?? ''} · {completing.address}
+				{completing.appointment.booking?.customer?.name ?? ''} · {completing.appointment.address}
 			</p>
 			<Stack gap="xs">
 				<Label for={`${uid}-notes`}>{t('app.provider.notes')}</Label>
 				<Textarea
 					id={`${uid}-notes`}
 					rows={4}
-					bind:value={notes}
+					value={completing.notes}
+					oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) => {
+						if (completing !== null) completing.notes = e.currentTarget.value;
+					}}
 					placeholder={t('app.provider.notes_hint')}
 				/>
 			</Stack>

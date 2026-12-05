@@ -26,6 +26,7 @@ import { resolveBimConfig } from '../services/bim/config.js';
 import { buildBimCostEstimateFromExtracted } from '../services/bim/pricing.js';
 import {
 	ExtractedBimModelSchema,
+	toMatrixItem,
 	type ArchetypeDecision,
 	type BimArchetype,
 	type BimComplianceFinding,
@@ -35,11 +36,6 @@ import {
 } from '../services/bim/schema.js';
 
 const decodeTakeoff = Schema.decodeUnknownEffect(Schema.fromJsonString(ExtractedBimModelSchema));
-const optNum = (raw: string | number | null | undefined): number | null => {
-	if (raw == null) return null;
-	const n = typeof raw === 'number' ? raw : Number(raw);
-	return Number.isFinite(n) ? n : null;
-};
 
 export default automation({
 	description:
@@ -178,14 +174,10 @@ export default automation({
 					r.validity == null ||
 					(r.validity.from <= today && (r.validity.to == null || r.validity.to >= today))
 			)
-			.map((r) => ({
-				...r,
-				ifc_classes: r.ifc_classes ?? [],
-				match_keywords: r.match_keywords ?? [],
-				system_services: r.system_services ?? [],
-				min_size_mm: optNum(r.min_size_mm),
-				max_size_mm: optNum(r.max_size_mm)
-			}));
+			.flatMap((r) => {
+				const item = toMatrixItem(r);
+				return item ? [item] : [];
+			});
 		const itemIdByCode = new Map(loaded.item_matrix.rows.map((r) => [r.code, r.id] as const));
 
 		// Says why Step 1 stopped, on the project as it is now (the failure may be a write that lost a race).
@@ -195,17 +187,28 @@ export default automation({
 					Effect.forEach(
 						projects.rows,
 						(row) =>
-							ctx.act({
-								'projects.update': [
-									{
-										target: { id, revision: row.revision },
-										set: { bim_costing_error: cap(reason, 500) }
-									}
-								]
-							}),
+							ctx
+								.act({
+									'projects.update': [
+										{
+											target: { id, revision: row.revision },
+											set: { bim_costing_dirty: false, bim_costing_error: cap(reason, 500) }
+										}
+									]
+								})
+								.pipe(
+									Effect.tap((outcome) =>
+										outcome.kind === 'committed'
+											? Effect.void
+											: Effect.logWarning(
+													`recordFailure(${id}): projects.update returned ${outcome.kind}`
+												)
+									)
+								),
 						{ discard: true }
 					)
 				),
+				Effect.tapCause((cause) => Effect.logWarning(`recordFailure(${id}) failed`, cause)),
 				Effect.ignore
 			);
 		const priced: Id<'cost_estimates'>[] = [];
@@ -385,10 +388,7 @@ export default automation({
 										rule_name: f.rule_name,
 										authority: rule.authority,
 										severity: rule.severity,
-										status:
-											f.status === 'pass' || f.status === 'warning' || f.status === 'fail'
-												? f.status
-												: 'warning',
+										status: f.status,
 										actual: f.actual,
 										expected: f.expected,
 										affected_count: f.affected_count,
@@ -473,8 +473,13 @@ export default automation({
 						{ 'projects.update': [projectWrite] },
 						{ key: `bim-prepare:${project.id}:${takeoff.id}:r${project.revision}` }
 					);
-					if (prepared.kind !== 'committed')
+					if (prepared.kind !== 'committed') {
+						yield* recordFailure(
+							project.id,
+							`Unable to save BIM analysis preparation (${prepared.kind}).`
+						);
 						return yield* ctx.refuse('errors.bim_estimate_write_failed');
+					}
 					yield* ctx.progress({
 						text: `Phase 1 complete: ${extracted.archetypes.length} unique BIM assets cleaned & linted (${compliance.score_pct}% compliance)`,
 						ratio: 1
@@ -524,8 +529,10 @@ export default automation({
 							},
 					{ key: `bim-estimate:${project.id}:${takeoff.id}:r${project.revision}` }
 				);
-				if (committed.kind !== 'committed')
+				if (committed.kind !== 'committed') {
+					yield* recordFailure(project.id, `Unable to save BIM cost estimate (${committed.kind}).`);
 					return yield* ctx.refuse('errors.bim_estimate_write_failed');
+				}
 				const saved =
 					committed.records.find((r) => r.model === 'cost_estimates')?.id ?? estimate?.id;
 				if (saved !== undefined) priced.push(saved);

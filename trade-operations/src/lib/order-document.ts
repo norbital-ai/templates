@@ -7,20 +7,33 @@ import { contract, shipmentText, snapshot, type Terms } from './commercial.js';
 import { commercialDocument, escape, paragraphs } from './commercial-document.js';
 
 type ConvertSource = Parameters<AutomationCtx['convert']['document']>[0];
+export class DocumentUnavailable extends Schema.TaggedError<DocumentUnavailable>()(
+	'DocumentUnavailable',
+	{
+		message: Schema.String
+	}
+) {}
+
 const variables = ['reference', 'title', 'agreement', 'version'];
-export function validateDocumentTemplate(body: string) {
-	if (!body.trim() || !body.includes('{agreement}')) throw new Error('Agreement required');
+export function validateDocumentTemplate(body: string): Effect.Effect<void, DocumentUnavailable> {
+	if (!body.trim() || !body.includes('{agreement}'))
+		return Effect.fail(new DocumentUnavailable({ message: 'Agreement required' }));
 	for (const [, key] of body.matchAll(/\{([^{}]+)\}/g))
-		if (!variables.some((name) => name === key)) throw new Error('Unknown variable');
+		if (!variables.some((name) => name === key))
+			return Effect.fail(new DocumentUnavailable({ message: 'Unknown variable' }));
+	return Effect.void;
 }
 export function renderOrderDocument(
 	title: string,
 	body: string,
 	values: Readonly<Record<string, string>>
-) {
-	validateDocumentTemplate(body);
-	const text = body.replace(/\{([^{}]+)\}/g, (_, key: string) => values[key] ?? '');
-	return documentPage(title, paragraphs(text));
+): Effect.Effect<string, DocumentUnavailable> {
+	return validateDocumentTemplate(body).pipe(
+		Effect.map(() => {
+			const text = body.replace(/\{([^{}]+)\}/g, (_, key: string) => values[key] ?? '');
+			return documentPage(title, paragraphs(text));
+		})
+	);
 }
 const tableStyles = `
 	h1 { text-align: center; margin: 0 0 5mm; }
@@ -53,7 +66,7 @@ type DocumentKind = DocumentTemplate['kind'];
 export const contractKind = (direction: Row<'orders'>['direction']): DocumentKind =>
 	direction === 'purchasing' ? 'purchase_contract' : 'sales_contract';
 /** What an order prints as: a sales order is a quotation until it syncs to Kingdee. */
-export const documentKind = (order: Pick<Row<'orders'>, 'direction' | 'status'>): DocumentKind =>
+const documentKind = (order: Pick<Row<'orders'>, 'direction' | 'status'>): DocumentKind =>
 	order.direction === 'sales' && order.status !== 'confirmed'
 		? 'quotation'
 		: contractKind(order.direction);
@@ -85,24 +98,28 @@ function renderTableDocument(
 	seal: DocumentSnapshot,
 	reference: string,
 	date: string
-) {
-	const { html } = commercialDocument(seal, template.locale, reference, date);
-	const values: Record<string, string> = templateValues(template, seal, reference);
-	const content = template.body
-		.split('{agreement}')
-		.map((part) => {
-			const text = part.replace(/\{([^{}]+)\}/g, (_, key: string) => values[key] ?? '').trim();
-			return text ? paragraphs(text) : '';
+): Effect.Effect<string, DocumentUnavailable> {
+	return validateDocumentTemplate(template.body).pipe(
+		Effect.map(() => {
+			const { html } = commercialDocument(seal, template.locale, reference, date);
+			const values: Record<string, string> = templateValues(template, seal, reference);
+			const content = template.body
+				.split('{agreement}')
+				.map((part) => {
+					const text = part.replace(/\{([^{}]+)\}/g, (_, key: string) => values[key] ?? '').trim();
+					return text ? paragraphs(text) : '';
+				})
+				.join(html);
+			return documentPage(template.title, content, template.locale);
 		})
-		.join(html);
-	return documentPage(template.title, content, template.locale);
+	);
 }
-export function agreementText(
+function agreementText(
 	template: Pick<DocumentTemplate, 'body' | 'version' | 'locale' | 'layout'>,
 	seal: DocumentSnapshot,
 	reference: string,
 	date: string
-) {
+): Effect.Effect<string, DocumentUnavailable> {
 	const agreement =
 		template.layout === 'table_v1'
 			? commercialDocument(seal, template.locale, reference, date).text
@@ -120,20 +137,15 @@ function templateBody(
 	seal: DocumentSnapshot,
 	reference: string,
 	agreement: string
-) {
+): Effect.Effect<string, DocumentUnavailable> {
 	const values: Record<string, string> = {
 		agreement,
 		...templateValues(template, seal, reference)
 	};
-	validateDocumentTemplate(template.body);
-	return template.body.replace(/\{([^{}]+)\}/g, (_, key: string) => values[key] ?? '');
+	return validateDocumentTemplate(template.body).pipe(
+		Effect.map(() => template.body.replace(/\{([^{}]+)\}/g, (_, key: string) => values[key] ?? ''))
+	);
 }
-export class DocumentUnavailable extends Schema.TaggedError<DocumentUnavailable>()(
-	'DocumentUnavailable',
-	{
-		message: Schema.String
-	}
-) {}
 type PrintFields = Readonly<Record<string, string>>;
 /** A payment method as each document language prints it. */
 const paymentMethods = {
@@ -154,6 +166,7 @@ function printValues(
 	reference: string,
 	date: string,
 	agreement: string,
+	termsText: string,
 	context: PrintContext
 ) {
 	if (!template.print_layout) return null;
@@ -203,7 +216,7 @@ function printValues(
 			owner: context.owner,
 			logistics_handler: context.logistics_handler,
 			...printDetailFields(template.print_fields, 'order', seal.print_values),
-			terms: templateBody(template, seal, reference, '').trim(),
+			terms: termsText.trim(),
 			agreement,
 			net: seal.net,
 			tax: seal.tax,
@@ -232,21 +245,35 @@ export function renderPrintLayout(
 	source: string,
 	fields: PrintFields,
 	lines: readonly PrintFields[]
-): string {
-	const fill = (html: string, values: PrintFields) =>
-		html.replace(/\{\{([a-z_][a-z0-9_]*)\}\}/g, (_, key: string) => {
-			if (!Object.hasOwn(values, key)) throw new Error(`Unknown print field: ${key}`);
-			return escape(values[key] ?? '');
-		});
+): Effect.Effect<string, DocumentUnavailable> {
 	const sections = source.split(/\{\{#lines\}\}([\s\S]*?)\{\{\/lines\}\}/);
 	if (sections.length > 3 || sections.some((part) => /\{\{[#/]/.test(part)))
-		throw new Error('Use one matched print line block');
+		return Effect.fail(new DocumentUnavailable({ message: 'Use one matched print line block' }));
+	const fill = (html: string, values: PrintFields): Effect.Effect<string, DocumentUnavailable> => {
+		let missing: string | null = null;
+		const rendered = html.replace(/\{\{([a-z_][a-z0-9_]*)\}\}/g, (_, key: string) => {
+			if (!Object.hasOwn(values, key)) {
+				missing ??= key;
+				return '';
+			}
+			return escape(values[key] ?? '');
+		});
+		return missing !== null
+			? Effect.fail(new DocumentUnavailable({ message: `Unknown print field: ${missing}` }))
+			: Effect.succeed(rendered);
+	};
 	const [head, block, tail] = sections;
-	return head !== undefined && block !== undefined && tail !== undefined
-		? fill(head, fields) +
-				lines.map((line) => fill(block, { ...fields, ...line })).join('') +
-				fill(tail, fields)
-		: fill(source, fields);
+	if (head !== undefined && block !== undefined && tail !== undefined) {
+		return Effect.gen(function* () {
+			const renderedHead = yield* fill(head, fields);
+			const renderedLines = yield* Effect.forEach(lines, (line) =>
+				fill(block, { ...fields, ...line })
+			);
+			const renderedTail = yield* fill(tail, fields);
+			return renderedHead + renderedLines.join('') + renderedTail;
+		});
+	}
+	return fill(source, fields);
 }
 
 /** One order's terms, party, lines, and published layouts. */
@@ -329,42 +356,52 @@ export const orderDocument = Effect.fnUntraced(function* (
 	};
 	const names = new Map(answer.sys_user.rows.map((user) => [user.id, user.name]));
 	const title = template.title;
-	const text = agreementText(template, terms, reference, order.ordered_on);
+	const text = yield* agreementText(template, terms, reference, order.ordered_on);
+	const termsText = yield* templateBody(template, terms, reference, '');
+	const html =
+		template.layout === 'table_v1'
+			? yield* renderTableDocument({ ...template, title }, terms, reference, order.ordered_on)
+			: yield* renderOrderDocument(title, '{agreement}', { agreement: text });
 	const confirmed = order.status === 'confirmed';
 	return {
 		title,
-		html:
-			template.layout === 'table_v1'
-				? renderTableDocument({ ...template, title }, terms, reference, order.ordered_on)
-				: renderOrderDocument(title, '{agreement}', { agreement: text }),
+		html,
 		filename: `${reference}-${confirmed ? 'contract' : !purchase ? 'quotation' : template.print_layout ? 'draft' : 'purchase-commitment'}.pdf`,
 		reference,
 		template_version: template.version,
 		// the seller's stamp goes on its quotations and sales contracts, never on a purchase contract
 		stamp: purchase ? null : (template.contract_stamp ?? null),
 		letterhead: template.letterhead ?? null,
-		print: printValues({ ...template, title }, terms, reference, order.ordered_on, text, {
-			owner: names.get(order.owner) ?? '',
-			logistics_handler: (order.logistics_handler && names.get(order.logistics_handler)) ?? '',
-			party_address: order.party.address ?? '',
-			party_phone: order.party.phone ?? '',
-			products: new Map(
-				order.lines.flatMap(({ product }) =>
-					product
-						? [
-								[
-									product.id,
-									{
-										brand: product.brand ?? '',
-										brand_en: product.brand_en ?? '',
-										producing_area: product.producing_area ?? ''
-									}
-								] as const
-							]
-						: []
+		print: printValues(
+			{ ...template, title },
+			terms,
+			reference,
+			order.ordered_on,
+			text,
+			termsText,
+			{
+				owner: names.get(order.owner) ?? '',
+				logistics_handler: (order.logistics_handler && names.get(order.logistics_handler)) ?? '',
+				party_address: order.party.address ?? '',
+				party_phone: order.party.phone ?? '',
+				products: new Map(
+					order.lines.flatMap(({ product }) =>
+						product
+							? [
+									[
+										product.id,
+										{
+											brand: product.brand ?? '',
+											brand_en: product.brand_en ?? '',
+											producing_area: product.producing_area ?? ''
+										}
+									] as const
+								]
+							: []
+					)
 				)
-			)
-		})
+			}
+		)
 	};
 });
 
@@ -398,20 +435,18 @@ export function documentSource<E>(
 		if (document.print) {
 			const print = document.print;
 			const bytes = yield* read(print.file, '3MiB');
-			const layout_html = yield* Effect.try({
-				try: () => {
-					const layout = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-					return renderPrintLayout(
-						layout,
-						{ ...print.fields, letterhead, stamp, signature: '' },
-						print.lines
-					);
-				},
+			const layout = yield* Effect.try({
+				try: () => new TextDecoder('utf-8', { fatal: true }).decode(bytes),
 				catch: (error) =>
 					new DocumentUnavailable({
 						message: error instanceof Error ? error.message : 'Print layout is unavailable'
 					})
 			});
+			const layout_html = yield* renderPrintLayout(
+				layout,
+				{ ...print.fields, letterhead, stamp, signature: '' },
+				print.lines
+			);
 			return { layout_html } satisfies ConvertSource;
 		}
 		let { html } = document;

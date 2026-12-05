@@ -129,33 +129,32 @@ const priorBeforeApproval = <M extends Dated>(ctx: WriteCtx<M>, model: M, ids: r
 				limit: 10000
 			}
 		});
-		const byInstant = Map.groupBy(reqs.rows, (row) => String(row.created_at));
-		for (const [createdAt, group] of byInstant) {
-			const ms = Date.parse(createdAt);
-			if (!Number.isFinite(ms)) continue;
-			const beforeAt = new Date(ms - 1).toISOString();
-			const groupIds = group.map((row) => String(row.record_id));
-			if (model === 'claim_catalog_entry') {
-				const { claim_catalog_entry: found } = yield* ctx.query({
-					claim_catalog_entry: {
-						where: { id: { in: idsOf('claim_catalog_entry', groupIds) } },
-						as_of: beforeAt,
-						fields: ['employment_id', 'incurred_on', 'payroll_run_id'],
-						limit: 10000
-					}
-				});
-				out.push(...found.rows);
-			} else {
-				const { adhoc_catalog_entry: found } = yield* ctx.query({
-					adhoc_catalog_entry: {
-						where: { id: { in: idsOf('adhoc_catalog_entry', groupIds) } },
-						as_of: beforeAt,
-						fields: ['employment_id', 'incurred_on', 'payroll_run_id'],
-						limit: 10000
-					}
-				});
-				out.push(...found.rows);
-			}
+		const times = reqs.rows
+			.map((row) => Date.parse(String(row.created_at)))
+			.filter(Number.isFinite);
+		if (times.length === 0) return out;
+		const beforeAt = new Date(Math.min(...times) - 1).toISOString();
+		const heldIds = reqs.rows.map((row) => String(row.record_id));
+		if (model === 'claim_catalog_entry') {
+			const { claim_catalog_entry: found } = yield* ctx.query({
+				claim_catalog_entry: {
+					where: { id: { in: idsOf('claim_catalog_entry', heldIds) } },
+					as_of: beforeAt,
+					fields: ['employment_id', 'incurred_on', 'payroll_run_id'],
+					limit: 10000
+				}
+			});
+			out.push(...found.rows);
+		} else {
+			const { adhoc_catalog_entry: found } = yield* ctx.query({
+				adhoc_catalog_entry: {
+					where: { id: { in: idsOf('adhoc_catalog_entry', heldIds) } },
+					as_of: beforeAt,
+					fields: ['employment_id', 'incurred_on', 'payroll_run_id'],
+					limit: 10000
+				}
+			});
+			out.push(...found.rows);
 		}
 		return out;
 	});

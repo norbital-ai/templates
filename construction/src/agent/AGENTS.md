@@ -27,9 +27,9 @@ Generic contractor workspace (`norbital-construction`) for both main contractors
 - **Services (`src/services/`):**
   - `src/services/commercial/` — `decimal.ts` (`BigDecimal`), `lines.ts` (line totals, 3-way match, catalog resolution), `analytics.ts` (project commercial, cashflow, catalog ledger, embodied carbon).
   - `src/services/bim/` — `schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `organizer.ts`, `classifier.ts` (zero hardcoded business/SOP/regional trade tables; driven by `bim_settings`, `sop_rules`, and `item_matrix`).
-  - `src/services/reports/` — `template-validation.ts`, `report-document.ts`, `report-pdf.ts`, `ReportPdfViewer.svelte`, `ReportPreviewDialog.svelte` (A4 PDF previewer & customizable HTML template engine for BCA Green Mark Sustainability & CORENET X / BCA / SCDF / PUB / SOP Compliance reports).
+  - `src/services/reports/` — `template-validation.ts`, `report-document.ts`, `ReportPdfViewer.svelte`, `ReportPreviewDialog.svelte` (A4 PDF previewer & customizable HTML template engine for BCA Green Mark Sustainability & CORENET X / BCA / SCDF / PUB / SOP Compliance reports).
   - `src/services/viewer/` — `types.ts`, `runtime.d.ts`, `engine.ts`, `IfcViewer.svelte`, `converter.ts`, `converter.worker.ts`, `geometry-pass.ts`, `takeoff.ts`, `takeoff.worker.ts`.
-  - `src/services/ui/` — `SegmentedToggle.svelte`, `create-values.ts`, `download.ts`, `task-meta.ts`.
+  - `src/services/ui/` — `SegmentedToggle.svelte`, `create-values.ts`, `download.ts`.
 - **Libraries (`src/lib/`):** `ActivityTimeline.svelte`, `CatalogLinesEditor.svelte`, `ProjectTimeline.svelte`, `record-editor.svelte`, `schedule-parsers.ts`, `trades.ts`, `zones.ts`, `dates.ts`, `conversations.ts`, `message-import.ts`, `classifier.ts`, `ai.ts`.
 - **Co-located project hub tabs & BIM workbench lenses (`src/data/model/projects/`):** `ProjectProgrammeTab.svelte`, `ProjectBimTab.svelte`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`, `ProjectFinanceTab.svelte`.
 

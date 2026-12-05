@@ -34,8 +34,6 @@ export const money = (value: BigDecimal.BigDecimal, rounding: Rounding = 'neares
 		2
 	);
 
-export const basisDays = (basis: DayBasis) => (basis === 'actual_365' ? 365 : 360);
-
 const at = (date: string) => DateTime.makeUnsafe(`${date}T00:00:00Z`);
 /** Whole days from `from` to `to` (negative when `to` is earlier). */
 export const daysBetween = (from: string, to: string) =>
@@ -63,7 +61,7 @@ export function interest(
 	if (principal === null || rate_pct === null || days === null) return null;
 	const raw = BigDecimal.divideUnsafe(
 		BigDecimal.multiply(BigDecimal.multiply(decimal(principal), decimal(rate_pct)), decimal(days)),
-		decimal(100 * basisDays(basis))
+		decimal(100 * (basis === 'actual_365' ? 365 : 360))
 	);
 	return text(money(raw, rounding));
 }

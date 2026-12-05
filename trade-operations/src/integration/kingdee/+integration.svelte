@@ -4,13 +4,141 @@
 
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Stack } from '@norbital-ai/ui/layout';
-	import CommercialSettingsForm from '../../lib/ui/commercial-settings-form.svelte';
-	import KingdeeStatusBanner from '../../lib/ui/kingdee-status-banner.svelte';
+	import { Form, Icon, RecordShell } from '@norbital-ai/ui';
+	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { kingdeeIntegrationRead, workspaceKingdeeSummary } from './connection-status.js';
+
 	let { ctx }: { ctx: PageContext } = $props();
+
+	const integrationQuery = $derived(
+		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
+	);
+	const summary = $derived.by(() => {
+		const rows = integrationQuery?.current?.sys_integration.rows;
+		return rows ? workspaceKingdeeSummary(rows) : null;
+	});
+	const isAdmin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
+
+	type BannerState = {
+		readonly tone: 'danger' | 'review' | 'muted';
+		readonly icon: string;
+		readonly title: string;
+		readonly detail: string;
+	} | null;
+
+	const banner = $derived.by<BannerState>(() => {
+		if (integrationQuery?.error) {
+			return {
+				tone: 'danger',
+				icon: 'lucide:triangle-alert',
+				title: ctx.t('component.kingdee_connection_error'),
+				detail: integrationQuery.error.message || ctx.t('dashboard.unavailable')
+			};
+		}
+		if (!summary) return null;
+		switch (summary.state) {
+			case 'not_configured':
+				return {
+					tone: 'muted',
+					icon: 'lucide:plug-zap',
+					title: ctx.t('component.kingdee_not_configured'),
+					detail: ctx.t(
+						isAdmin
+							? 'component.kingdee_not_configured_admin_hint'
+							: 'component.kingdee_not_configured_hint'
+					)
+				};
+			case 'off':
+				return {
+					tone: 'muted',
+					icon: 'lucide:unplug',
+					title: ctx.t('component.kingdee_off'),
+					detail: ctx.t('component.kingdee_off_hint')
+				};
+			case 'connection_error':
+				return {
+					tone: 'danger',
+					icon: 'lucide:triangle-alert',
+					title: ctx.t('component.kingdee_connection_error'),
+					detail: summary.detail ?? ctx.t('component.kingdee_attention_hint')
+				};
+			case 'connected':
+				if (summary.health.status === 'healthy') return null;
+				if (summary.health.status === 'failing') {
+					return {
+						tone: 'danger',
+						icon: 'lucide:triangle-alert',
+						title: ctx.t('component.kingdee_connection_error'),
+						detail: summary.health.detail ?? ctx.t('component.kingdee_attention_hint')
+					};
+				}
+				return {
+					tone: 'review',
+					icon: 'lucide:triangle-alert',
+					title: ctx.t('component.kingdee_review_needed'),
+					detail: summary.health.detail ?? ctx.t('component.kingdee_attention_hint')
+				};
+		}
+	});
+
+	const settings = ctx.query({
+		commercial_settings: { where: { code: { eq: 'default' } }, limit: 1 }
+	});
+	const settingsRow = $derived(settings.current?.commercial_settings.rows[0]);
 </script>
 
 <Stack gap="md">
-	<KingdeeStatusBanner {ctx} />
-	<CommercialSettingsForm {ctx} fields={['stock_fresh_minutes']} />
+	{#if banner}
+		<Surface
+			tone="subtle"
+			padding="sm"
+			radius="control"
+			role={banner.tone === 'danger' ? 'alert' : 'status'}
+		>
+			<Inline align="start" gap="sm">
+				<span
+					class={banner.tone === 'danger'
+						? 'mt-0.5 shrink-0 text-destructive'
+						: banner.tone === 'review'
+							? 'mt-0.5 shrink-0 text-tone-warning-text'
+							: 'mt-0.5 shrink-0 text-muted-foreground'}
+				>
+					<Icon name={banner.icon} class="size-4" />
+				</span>
+				<Stack gap="none" size="fill">
+					<span
+						class={banner.tone === 'danger'
+							? 'text-sm font-medium break-words text-destructive'
+							: banner.tone === 'review'
+								? 'text-sm font-medium break-words text-tone-warning-text'
+								: 'text-sm font-medium break-words'}
+					>
+						{banner.title}
+					</span>
+					<span class="text-xs break-words text-muted-foreground">{banner.detail}</span>
+				</Stack>
+			</Inline>
+		</Surface>
+	{/if}
+
+	{#if settingsRow}
+		<RecordShell {ctx} of="commercial_settings" id={settingsRow.id}>
+			<Form
+				{ctx}
+				of="commercial_settings"
+				mode="update"
+				id={settingsRow.id}
+				record={settingsRow}
+				fields={['stock_fresh_minutes']}
+			/>
+		</RecordShell>
+	{:else if settings.error}
+		<p role="alert" class="text-sm text-destructive">{settings.error.message}</p>
+	{:else if settings.loading}
+		<p role="status" class="text-sm text-muted-foreground">
+			{ctx.t('component.settings_loading')}
+		</p>
+	{:else}
+		<p role="alert" class="text-sm text-destructive">{ctx.t('dashboard.unavailable')}</p>
+	{/if}
 </Stack>

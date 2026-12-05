@@ -19,7 +19,9 @@
 </script>
 
 {#snippet subscribe()}
-	{#if mine.current}
+	{#if mine.error}
+		<span role="alert" class="text-xs text-destructive">{mine.error.message}</span>
+	{:else if mine.current}
 		<Button variant="outline" disabled={save.pending} onclick={toggle}>
 			{ctx.t(subscription === null ? 'component.subscribe' : 'component.unsubscribe')}
 		</Button>

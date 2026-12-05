@@ -248,13 +248,13 @@ describe('statutory research planning', () => {
 		const on_file = {
 			id: 'f1',
 			instrument_key: 'act-1-2027',
-			status: 'PROPOSED',
+			status: 'PROPOSED' as const,
 			source_urls: ['https://b.gov.my/2']
 		};
 		assert.deepEqual(sortFindings([reported], [on_file]).merged, [
 			['f1', ['https://b.gov.my/2', 'https://a.gov.my/1']]
 		]);
-		for (const status of ['REJECTED', 'CONFIRMED'])
+		for (const status of ['REJECTED', 'CONFIRMED'] as const)
 			assert.deepEqual(sortFindings([reported], [{ ...on_file, status }]), {
 				fresh: [],
 				merged: [],

@@ -717,7 +717,7 @@ it.live(
 			const initialCursor = yield* readCursor();
 			const shardedCursor = {
 				...initialCursor,
-				sharded: true,
+				mode: 'sharded_whole',
 				next_shard: 1,
 				whole_upper: '0x0000000000000020'
 			};
@@ -732,7 +732,7 @@ it.live(
 			// Reconnect completes shards 3..7 and lands bookmark at preserved whole_upper 0x...0020 (NOT 0x...0030)!
 			yield* t.pull('source_receivables');
 			const afterWhole = yield* readCursor();
-			expect(afterWhole.sharded).toBe(true);
+			expect(afterWhole.mode).toBe('sharded_idle');
 			expect(afterWhole.next_shard).toBeUndefined();
 			expect(afterWhole.bookmark).toBe('0x0000000000000020');
 
@@ -749,12 +749,14 @@ it.live(
 
 			// Cursor must still hold bookmark 0x...0020 and pending_shards: [5] so shard 5 is NOT skipped!
 			const midDirty = yield* readCursor();
+			expect(midDirty.mode).toBe('sharded_dirty');
 			expect(midDirty.bookmark).toBe('0x0000000000000020');
 			expect(midDirty.pending_shards).toEqual([5]);
 
 			// Reconnect drains pending shard 5 and advances bookmark to 0x...0040!
 			yield* t.pull('source_receivables');
 			const doneDirty = yield* readCursor();
+			expect(doneDirty.mode).toBe('sharded_idle');
 			expect(doneDirty.bookmark).toBe('0x0000000000000040');
 			expect(doneDirty.pending_shards).toBeUndefined();
 			const shards = (yield* admin.query({ source_receivables: {} })).source_receivables.rows;
@@ -861,41 +863,20 @@ it.live(
 );
 
 it('workspaceKingdeeSummary classifies not_configured, off, connection_error, attention, failing, and connected states', () => {
-	expect(workspaceKingdeeSummary([])).toEqual({
-		state: 'not_configured',
-		attention: false,
-		failing: false,
-		detail: null,
-		directCreditWrite: false
-	});
-	expect(workspaceKingdeeSummary([{ active: false, status: null }])).toEqual({
-		state: 'off',
-		attention: false,
-		failing: false,
-		detail: null,
-		directCreditWrite: false
-	});
+	expect(workspaceKingdeeSummary([])).toEqual({ state: 'not_configured' });
+	expect(workspaceKingdeeSummary([{ active: false, status: null }])).toEqual({ state: 'off' });
 	expect(
 		workspaceKingdeeSummary([
 			{ active: true, status: { state: 'connected', databaseVerified: false } }
 		])
-	).toEqual({
-		state: 'off',
-		attention: false,
-		failing: false,
-		detail: null,
-		directCreditWrite: false
-	});
+	).toEqual({ state: 'off' });
 	expect(
 		workspaceKingdeeSummary([
 			{ active: true, status: { state: 'error', error: 'TCP connection refused' } }
 		])
 	).toEqual({
 		state: 'connection_error',
-		attention: true,
-		failing: true,
-		detail: 'TCP connection refused',
-		directCreditWrite: false
+		detail: 'TCP connection refused'
 	});
 	expect(
 		workspaceKingdeeSummary([
@@ -911,9 +892,7 @@ it('workspaceKingdeeSummary classifies not_configured, off, connection_error, at
 		])
 	).toEqual({
 		state: 'connected',
-		attention: false,
-		failing: false,
-		detail: null,
+		health: { status: 'healthy' },
 		directCreditWrite: true
 	});
 	expect(
@@ -929,9 +908,7 @@ it('workspaceKingdeeSummary classifies not_configured, off, connection_error, at
 		])
 	).toEqual({
 		state: 'connected',
-		attention: true,
-		failing: false,
-		detail: 'Sync window lag',
+		health: { status: 'attention', detail: 'Sync window lag' },
 		directCreditWrite: false
 	});
 	expect(
@@ -948,9 +925,7 @@ it('workspaceKingdeeSummary classifies not_configured, off, connection_error, at
 		])
 	).toEqual({
 		state: 'connected',
-		attention: true,
-		failing: true,
-		detail: 'Sync failing',
+		health: { status: 'failing', detail: 'Sync failing' },
 		directCreditWrite: false
 	});
 });

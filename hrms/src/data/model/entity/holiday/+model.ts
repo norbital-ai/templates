@@ -1,6 +1,7 @@
-import { tap } from '../../jurisdiction/service/taps.js';
+import { tap } from '../../jurisdiction/service/registrations.js';
 import { model } from '@norbital-ai/fuselage';
 import { amendmentsOf, refusing } from '../../payroll_run/service/amendments.js';
+import { HOLIDAY_KINDS } from '../service/holiday_kind.js';
 
 /** The day a published holiday prices, for everyone the company paid or the one person it names. */
 const spans = (
@@ -50,14 +51,7 @@ export default model('holiday', {
 		},
 		kind: {
 			kind: 'enum',
-			values: [
-				'PUBLIC_HOLIDAY',
-				'SPECIAL_HOLIDAY',
-				'SUBSTITUTE',
-				'DOUBLE_HOLIDAY',
-				'DOUBLE_SPECIAL',
-				'MAKEUP_WORKDAY'
-			],
+			values: HOLIDAY_KINDS,
 			default: 'PUBLIC_HOLIDAY'
 		},
 		// set by the calendar's Publish action, shown in its table, never typed

@@ -15,7 +15,7 @@ type ModelTarget = Parameters<typeof id_of>[0];
 
 /** Each caller owns this workspace's scope. */
 export const workspace = Effect.fnUntraced(function* (options: TestOptions) {
-	const services = yield* Layer.build(TestWorkspace.layer({ ...options }));
+	const services = yield* Layer.build(TestWorkspace.layer(options));
 	return Context.get(services, TestWorkspace);
 });
 

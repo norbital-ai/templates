@@ -29,13 +29,20 @@ const context = (over: Partial<Parameters<typeof commissionContext>[0]> = {}) =>
 	});
 const cents = (amount: BigDecimal.BigDecimal) =>
 	BigDecimal.format(BigDecimal.round(amount, { scale: 2, mode: 'half-from-zero' }));
+const evalAmount = (
+	eligibility: string,
+	amount: string,
+	values: ReturnType<typeof commissionContext>
+) => {
+	const result = evaluateCommission(eligibility, amount, values);
+	if (!result.ok) throw new Error(`${result.phase}: ${result.error}`);
+	return result.amount;
+};
 test('CEL decimals configure tiers, eligibility, caps and exact large monetary values', () => {
-	expect(cents(evaluateCommission('true', DEFAULT_COMMISSION_EXPRESSION, context()).amount)).toBe(
-		'210'
-	);
+	expect(cents(evalAmount('true', DEFAULT_COMMISSION_EXPRESSION, context()))).toBe('210');
 	expect(
 		cents(
-			evaluateCommission(
+			evalAmount(
 				'quantity >= 1000 && product.code == "SKU-1"',
 				'min(net * params.rate, params.cap)',
 				context({
@@ -44,30 +51,31 @@ test('CEL decimals configure tiers, eligibility, caps and exact large monetary v
 						{ name: 'cap', value: '250' }
 					]
 				})
-			).amount
+			)
 		)
 	).toBe('250');
 	expect(evaluateCommission('quantity > 1000', 'net * decimal("0.05")', context())).toMatchObject({
+		ok: true,
 		eligible: false
 	});
 	expect(
 		cents(
-			evaluateCommission(
+			evalAmount(
 				'true',
 				'net >= 2000 ? net * decimal("0.1") : net * decimal("0.05")',
 				context({ floor_net: null, factor: null })
-			).amount
+			)
 		)
 	).toBe('200');
 	expect(
-		cents(
-			evaluateCommission('true', 'net + decimal("0.01")', context({ net: '9007199254740993.12' }))
-				.amount
-		)
+		cents(evalAmount('true', 'net + decimal("0.01")', context({ net: '9007199254740993.12' })))
 	).toBe('9007199254740993.13');
 	for (const source of ['net / 0', '"not money"', 'unknown_fact * 2'])
-		expect(() => evaluateCommission('true', source, context())).toThrow();
-	expect(() => evaluateCommission('net', 'net', context())).toThrow();
+		expect(evaluateCommission('true', source, context())).toMatchObject({ ok: false });
+	expect(evaluateCommission('net', 'net', context())).toMatchObject({
+		ok: false,
+		phase: 'eligibility_compile'
+	});
 });
 layer(shared(), { excludeTestServices: true })('configured commission', (test) => {
 	test.effect(

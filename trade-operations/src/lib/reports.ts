@@ -1,4 +1,4 @@
-import { BigDecimal, DateTime, Duration, Effect, Option, Result, Schema, Stream } from 'effect';
+import { BigDecimal, DateTime, Duration, Effect, Option, Schema, Stream } from 'effect';
 import {
 	commissionContext,
 	evaluateCommission,
@@ -158,85 +158,91 @@ function commissionLines(
 				? floorNetInUnit(resolvedFloor, line.unit)
 				: null
 			: line.floor_net;
-		const evaluated = Result.try(() => {
-			if (rule.engine_version && rule.engine_version !== COMMISSION_ENGINE)
-				throw new Error('Unknown commission engine');
-			const ratio = rule.basis_unit ? unitRatio(line.unit, rule.basis_unit) : null;
-			const factor = ratio && BigDecimal.isPositive(ratio) ? BigDecimal.format(ratio) : null;
-			const context = commissionContext({
-				quantity,
-				net,
-				floor_net: floorNet,
-				factor,
-				product_code: line.product_code,
-				product_name: line.product_name,
-				unit: line.unit,
-				currency: order.currency,
-				ordered_on: order.ordered_on,
-				party_code: order.party?.external_code ?? '',
-				fixed_rate: rule.fixed_rate,
-				spread_pct: rule.spread_pct,
-				parameters: rule.parameters ?? []
-			});
-			const result = evaluateCommission(
-				rule.eligibility_expression ?? 'true',
-				rule.amount_expression ?? DEFAULT_COMMISSION_EXPRESSION,
-				context
-			);
-			const qtyBd = BigDecimal.fromStringUnsafe(quantity);
-			const spread =
-				floorNet && factor && BigDecimal.isPositive(qtyBd)
-					? BigDecimal.scale(
-							BigDecimal.round(
-								BigDecimal.divideUnsafe(
-									BigDecimal.subtract(
-										BigDecimal.scale(
-											BigDecimal.round(
-												BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(net), qtyBd),
-												{ scale: 18 }
-											),
-											18
-										),
-										BigDecimal.fromStringUnsafe(floorNet)
-									),
-									BigDecimal.fromStringUnsafe(factor)
-								),
-								{ scale: 8 }
-							),
-							8
-						)
-					: null;
-			const negative =
-				fact?.kind === 'return' ||
-				(fact !== undefined &&
-					(BigDecimal.isNegative(BigDecimal.fromStringUnsafe(fact.quantity)) ||
-						(fact.net_amount !== null &&
-							BigDecimal.isNegative(BigDecimal.fromStringUnsafe(fact.net_amount)))));
-			return {
-				...base,
-				spread,
-				amount: BigDecimal.scale(
-					BigDecimal.round(negative ? BigDecimal.negate(result.amount) : result.amount, {
-						scale: currencyDigits(order.currency)
-					}),
-					currencyDigits(order.currency)
-				),
-				reason: result.eligible ? ('resolved' as const) : ('ineligible' as const)
-			};
+		if (rule.engine_version && rule.engine_version !== COMMISSION_ENGINE)
+			return { ...base, reason: 'expression_error' as const };
+		const parameters = rule.parameters ?? [];
+		if (
+			[quantity, net, rule.fixed_rate, rule.spread_pct, ...parameters.map((p) => p.value)].some(
+				(value) => Option.isNone(BigDecimal.fromString(value))
+			) ||
+			(floorNet !== null && Option.isNone(BigDecimal.fromString(floorNet)))
+		)
+			return { ...base, reason: 'expression_error' as const };
+		const ratio = rule.basis_unit ? unitRatio(line.unit, rule.basis_unit) : null;
+		const factor = ratio && BigDecimal.isPositive(ratio) ? BigDecimal.format(ratio) : null;
+		const context = commissionContext({
+			quantity,
+			net,
+			floor_net: floorNet,
+			factor,
+			product_code: line.product_code,
+			product_name: line.product_name,
+			unit: line.unit,
+			currency: order.currency,
+			ordered_on: order.ordered_on,
+			party_code: order.party?.external_code ?? '',
+			fixed_rate: rule.fixed_rate,
+			spread_pct: rule.spread_pct,
+			parameters
 		});
-		if (Result.isSuccess(evaluated)) return evaluated.success;
-		{
-			const convertible = rule.basis_unit ? unitRatio(line.unit, rule.basis_unit) !== null : false;
+		const evaluated = evaluateCommission(
+			rule.eligibility_expression ?? 'true',
+			rule.amount_expression ?? DEFAULT_COMMISSION_EXPRESSION,
+			context
+		);
+		if (!evaluated.ok) {
+			const isDefaultExpr =
+				!rule.amount_expression || rule.amount_expression === DEFAULT_COMMISSION_EXPRESSION;
 			const reason =
-				rule.amount_expression && rule.amount_expression !== DEFAULT_COMMISSION_EXPRESSION
-					? ('expression_error' as const)
-					: !floorNet
+				evaluated.phase === 'amount_eval' && isDefaultExpr
+					? !floorNet
 						? ('floor_missing' as const)
-						: !convertible
+						: !factor
 							? ('unit_mismatch' as const)
-							: ('expression_error' as const);
+							: ('expression_error' as const)
+					: ('expression_error' as const);
 			return { ...base, reason };
 		}
+		const qtyBd = BigDecimal.fromStringUnsafe(quantity);
+		const spread =
+			floorNet && factor && BigDecimal.isPositive(qtyBd)
+				? BigDecimal.scale(
+						BigDecimal.round(
+							BigDecimal.divideUnsafe(
+								BigDecimal.subtract(
+									BigDecimal.scale(
+										BigDecimal.round(
+											BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(net), qtyBd),
+											{ scale: 18 }
+										),
+										18
+									),
+									BigDecimal.fromStringUnsafe(floorNet)
+								),
+								BigDecimal.fromStringUnsafe(factor)
+							),
+							{ scale: 8 }
+						),
+						8
+					)
+				: null;
+		const negative =
+			fact?.kind === 'return' ||
+			(fact !== undefined &&
+				(BigDecimal.isNegative(BigDecimal.fromStringUnsafe(fact.quantity)) ||
+					(fact.net_amount !== null &&
+						BigDecimal.isNegative(BigDecimal.fromStringUnsafe(fact.net_amount)))));
+		return {
+			...base,
+			spread,
+			amount: BigDecimal.scale(
+				BigDecimal.round(negative ? BigDecimal.negate(evaluated.amount) : evaluated.amount, {
+					scale: currencyDigits(order.currency)
+				}),
+				currencyDigits(order.currency)
+			),
+			reason: evaluated.eligible ? ('resolved' as const) : ('ineligible' as const)
+		};
 	});
 }
 export const commissionCalculation = Effect.fnUntraced(function* (
@@ -1095,19 +1101,27 @@ export const readAgingReport = <E>(
 	);
 
 /** Enrich account-wide AR/AP snapshot invoices with local `transactions.id` and `orders.id`/`number` via indexed `(source, reference)` lookup. */
-const enrichAgingOrders = <E, R extends AgingDetail>(
+const fetchAgingOrderMatches = <E>(
 	reader: ReportReader<E>,
-	rows: readonly R[],
+	rows: readonly AgingDetail[],
 	canReadTransactions: boolean
 ) =>
 	Effect.gen(function* () {
-		if (!canReadTransactions) return [...rows];
+		const bySourceRef = new Map<
+			string,
+			{
+				readonly invoice: Id<'transactions'>;
+				readonly order: Id<'orders'> | null;
+				readonly order_number: string;
+			}
+		>();
+		if (!canReadTransactions) return bySourceRef;
 		const targets = rows.filter(
-			(row) => row.invoice === null && row.bucket !== 'unapplied' && Boolean(row.reference)
+			(row) => row.kind === 'open_item' && row.invoice === null && Boolean(row.reference)
 		);
 		const refs = [...new Set(targets.map((row) => row.reference))];
 		const ledgers = [...new Set(targets.map((row) => row.ledger))];
-		if (refs.length === 0 || ledgers.length === 0) return [...rows];
+		if (refs.length === 0 || ledgers.length === 0) return bySourceRef;
 		const pages = yield* Effect.forEach(
 			chunked(refs, 500),
 			(batch) =>
@@ -1128,14 +1142,6 @@ const enrichAgingOrders = <E, R extends AgingDetail>(
 					.pipe(Effect.map((a) => a.transactions.rows)),
 			{ concurrency: 4 }
 		);
-		const bySourceRef = new Map<
-			string,
-			{
-				readonly invoice: Id<'transactions'>;
-				readonly order: Id<'orders'> | null;
-				readonly order_number: string;
-			}
-		>();
 		for (const tx of pages.flat()) {
 			const key = `${tx.source}:${tx.reference}`;
 			if (!bySourceRef.has(key))
@@ -1145,8 +1151,38 @@ const enrichAgingOrders = <E, R extends AgingDetail>(
 					order_number: tx.order?.number ?? ''
 				});
 		}
-		return rows.map((row) => {
-			if (row.invoice !== null || row.bucket === 'unapplied') return row;
+		return bySourceRef;
+	});
+
+const enrichAgingOrders = <E>(
+	reader: ReportReader<E>,
+	rows: readonly AgingDetail[],
+	canReadTransactions: boolean
+): Effect.Effect<AgingDetail[], E> =>
+	Effect.map(fetchAgingOrderMatches(reader, rows, canReadTransactions), (bySourceRef) => {
+		if (bySourceRef.size === 0) return [...rows];
+		return rows.map((row): AgingDetail => {
+			if (row.kind !== 'open_item' || row.invoice !== null) return row;
+			const match = bySourceRef.get(`${row.ledger}:${row.reference}`);
+			if (!match) return row;
+			return {
+				...row,
+				invoice: match.invoice,
+				order: row.order ?? match.order,
+				order_number: row.order_number || match.order_number
+			};
+		});
+	});
+
+const enrichPayableTransactions = <E>(
+	reader: ReportReader<E>,
+	rows: readonly PayableAgingDetail[],
+	canReadTransactions: boolean
+): Effect.Effect<PayableAgingDetail[], E> =>
+	Effect.map(fetchAgingOrderMatches(reader, rows, canReadTransactions), (bySourceRef) => {
+		if (bySourceRef.size === 0) return [...rows];
+		return rows.map((row): PayableAgingDetail => {
+			if (row.kind !== 'open_item' || row.invoice !== null) return row;
 			const match = bySourceRef.get(`${row.ledger}:${row.reference}`);
 			if (!match) return row;
 			return {
@@ -1159,15 +1195,15 @@ const enrichAgingOrders = <E, R extends AgingDetail>(
 	});
 
 /** Enrich AP snapshot invoices with PO numbers from `source_purchase_lines` (`invoice` -> `order_reference` or `upstream` receipt). */
-const enrichPayablesOrders = <E, R extends AgingDetail>(
+const enrichPayablesOrders = <E>(
 	reader: ReportReader<E>,
-	rows: readonly R[],
+	rows: readonly PayableAgingDetail[],
 	canReadPurchases: boolean
-) =>
+): Effect.Effect<PayableAgingDetail[], E> =>
 	Effect.gen(function* () {
 		if (!canReadPurchases) return [...rows];
 		const targets = rows.filter(
-			(row) => !row.order_number && row.bucket !== 'unapplied' && Boolean(row.reference)
+			(row) => row.kind === 'open_item' && !row.order_number && Boolean(row.reference)
 		);
 		const refs = [...new Set(targets.map((row) => row.reference))];
 		const ledgers = [...new Set(targets.map((row) => row.ledger))];
@@ -1187,10 +1223,7 @@ const enrichPayablesOrders = <E, R extends AgingDetail>(
 							limit: 1000
 						}
 					})
-					.pipe(
-						Effect.map((a) => a.source_purchase_lines.rows),
-						Effect.catch(() => Effect.succeed([]))
-					),
+					.pipe(Effect.map((a) => a.source_purchase_lines.rows)),
 			{ concurrency: 4 }
 		);
 		const invoices = invoicePages.flat();
@@ -1221,10 +1254,7 @@ const enrichPayablesOrders = <E, R extends AgingDetail>(
 								limit: 1000
 							}
 						})
-						.pipe(
-							Effect.map((a) => a.source_purchase_lines.rows),
-							Effect.catch(() => Effect.succeed([]))
-						),
+						.pipe(Effect.map((a) => a.source_purchase_lines.rows)),
 				{ concurrency: 4 }
 			);
 			const byReceipt = new Map<string, string>();
@@ -1238,8 +1268,8 @@ const enrichPayablesOrders = <E, R extends AgingDetail>(
 			}
 		}
 		if (bySourceRef.size === 0) return [...rows];
-		return rows.map((row) => {
-			if (row.order_number || row.bucket === 'unapplied') return row;
+		return rows.map((row): PayableAgingDetail => {
+			if (row.kind !== 'open_item' || row.order_number) return row;
 			const po = bySourceRef.get(`${row.ledger}:${row.reference}`);
 			return po ? { ...row, order_number: po } : row;
 		});
@@ -1253,7 +1283,11 @@ export const readAgingAt = <E>(
 	reader: ReportReader<E>,
 	as_of: PlainDate,
 	receivables: boolean,
-	options: { readonly transactions?: boolean; readonly integrations?: boolean } = {}
+	options: {
+		readonly transactions?: boolean;
+		readonly integrations?: boolean;
+		readonly parties?: boolean;
+	} = {}
 ) =>
 	Effect.gen(function* () {
 		const beforeHistory = as_of < earliestReceivablesCutoff;
@@ -1273,25 +1307,23 @@ export const readAgingAt = <E>(
 								Effect.map((snapshots) => ({ heads: snapshots, snapshots }))
 							)
 					: Effect.succeed({ heads: emptyHeads, snapshots: emptySnapshots }),
-				reader
-					.query({
-						parties: {
-							where: { related_party: { eq: true } },
-							fields: ['source', 'external_code'],
-							limit: 1000
-						}
-					})
-					.pipe(Effect.catch(() => Effect.succeed({ parties: { rows: [] } }))),
+				options.parties !== false
+					? reader.query({
+							parties: {
+								where: { related_party: { eq: true } },
+								fields: ['source', 'external_code'],
+								limit: 1000
+							}
+						})
+					: Effect.succeed({ parties: { rows: [] } }),
 				receivables && options.integrations !== false
-					? reader
-							.query({
-								sys_integration: {
-									where: { integration: { eq: 'kingdee' } },
-									fields: ['id'],
-									limit: 100
-								}
-							})
-							.pipe(Effect.catch(() => Effect.succeed(null)))
+					? reader.query({
+							sys_integration: {
+								where: { integration: { eq: 'kingdee' } },
+								fields: ['id'],
+								limit: 100
+							}
+						})
 					: Effect.succeed(null)
 			],
 			{ concurrency: 3 }
@@ -1384,6 +1416,7 @@ export function arAging(answer: AgingAnswer, as_of: PlainDate) {
 		return [
 			{
 				...agingAccount(order, invoice.source),
+				kind: 'open_item' as const,
 				contact_id: null,
 				settlement: null,
 				delivered_on: null,
@@ -1392,7 +1425,6 @@ export function arAging(answer: AgingAnswer, as_of: PlainDate) {
 				currency: invoice.currency,
 				issued_on: invoice.issued_on,
 				due_on: invoice.due_on,
-				settled_on: null,
 				as_of,
 				balance,
 				overpaid,
@@ -1404,9 +1436,12 @@ export function arAging(answer: AgingAnswer, as_of: PlainDate) {
 	});
 }
 /** The AR contact is the balance identity. Settlements after the cutoff restore its earlier position. */
-export function receivablesDetails(snapshots: readonly ReceivablesSnapshot[], as_of: PlainDate) {
+export function receivablesDetails(
+	snapshots: readonly ReceivablesSnapshot[],
+	as_of: PlainDate
+): AgingDetail[] {
 	return snapshots.flatMap((snapshot) =>
-		snapshot.entries.flatMap((entry) => {
+		snapshot.entries.flatMap((entry): AgingDetail[] => {
 			if (!snapshot.source || entry.business_on > as_of) return [];
 			const digits =
 				new Intl.NumberFormat('en', {
@@ -1428,33 +1463,46 @@ export function receivablesDetails(snapshots: readonly ReceivablesSnapshot[], as
 				digits
 			);
 			if (BigDecimal.isZero(amount)) return [];
-			const receipt = entry.kind === 'receipt';
+			const base = {
+				order: null,
+				contact_id: entry.contact_id,
+				party: entry.customer_id,
+				party_name: entry.customer,
+				ledger: snapshot.source.id,
+				ledger_name: snapshot.source.name,
+				reference: entry.reference,
+				currency: snapshot.currency,
+				as_of,
+				overpaid: zero
+			};
+			if (entry.kind === 'receipt') {
+				return [
+					{
+						...base,
+						kind: 'unapplied',
+						order_number: '',
+						settled_on: entry.business_on,
+						balance: zero,
+						credit: zero,
+						unapplied: formatExact(amount),
+						bucket: 'unapplied'
+					}
+				];
+			}
 			return [
 				{
-					order: null,
-					contact_id: entry.contact_id,
-					settlement: receipt ? null : (entry.settlement ?? null),
-					delivered_on: receipt ? null : (entry.delivered_on ?? null),
-					order_number: receipt ? '' : (entry.order_number ?? ''),
-					party: entry.customer_id,
-					party_name: entry.customer,
-					ledger: snapshot.source.id,
-					ledger_name: snapshot.source.name,
+					...base,
+					kind: 'open_item',
+					settlement: entry.settlement ?? null,
+					delivered_on: entry.delivered_on ?? null,
+					order_number: entry.order_number ?? '',
 					invoice: null,
-					reference: entry.reference,
-					currency: snapshot.currency,
-					issued_on: receipt ? null : entry.business_on,
-					due_on: receipt ? null : (entry.due_on ?? null),
-					settled_on: receipt ? entry.business_on : null,
-					as_of,
-					balance: receipt || BigDecimal.isNegative(amount) ? zero : formatExact(amount),
-					overpaid: zero,
-					credit:
-						!receipt && BigDecimal.isNegative(amount)
-							? formatExact(BigDecimal.negate(amount))
-							: zero,
-					unapplied: receipt ? formatExact(amount) : zero,
-					bucket: receipt ? ('unapplied' as const) : agingBucket(entry.due_on ?? null, as_of)
+					issued_on: entry.business_on,
+					due_on: entry.due_on ?? null,
+					balance: BigDecimal.isNegative(amount) ? zero : formatExact(amount),
+					credit: BigDecimal.isNegative(amount) ? formatExact(BigDecimal.negate(amount)) : zero,
+					unapplied: zero,
+					bucket: agingBucket(entry.due_on ?? null, as_of)
 				}
 			];
 		})
@@ -1469,33 +1517,29 @@ export function agingDetails(
 	return [
 		...receivablesDetails(snapshots, as_of),
 		...arAging(answer, as_of).filter((invoice) => !covered.has(invoice.ledger)),
-		...answer.source_payments.rows.flatMap((payment) =>
+		...answer.source_payments.rows.flatMap((payment): AgingUnapplied[] =>
 			payment.invoice || !payment.order || covered.has(payment.source)
 				? []
 				: [
 						{
 							...agingAccount(payment.order, payment.source),
+							kind: 'unapplied',
 							contact_id: null,
-							settlement: null,
-							delivered_on: null,
-							invoice: null,
 							reference: payment.reference,
 							currency: payment.currency,
-							issued_on: null,
-							due_on: null,
 							settled_on: payment.settled_on,
 							as_of,
 							balance: zero,
 							overpaid: zero,
 							credit: zero,
 							unapplied: payment.amount,
-							bucket: 'unapplied' as const
+							bucket: 'unapplied'
 						}
 					]
 		)
 	];
 }
-export type AgingDetail = {
+type AgingDetailBase = {
 	order: Id<'orders'> | null;
 	order_number: string;
 	party: string;
@@ -1503,22 +1547,30 @@ export type AgingDetail = {
 	ledger: Id<'sys_integration'>;
 	ledger_name: string;
 	contact_id: string | null;
-	invoice: Id<'transactions'> | null;
 	reference: string;
 	currency: Row<'transactions'>['currency'];
-	issued_on: PlainDate | null;
-	due_on: PlainDate | null;
-	settled_on: PlainDate | null;
-	/** An account-wide entry's own settlement method and first delivery; a linked invoice has neither here. */
-	settlement: string | null;
-	delivered_on: PlainDate | null;
 	as_of: PlainDate;
 	balance: string;
 	overpaid: string;
 	credit: string;
 	unapplied: string;
-	bucket: AgingBucket | 'unapplied';
 };
+export type AgingOpenItem = AgingDetailBase & {
+	kind: 'open_item';
+	invoice: Id<'transactions'> | null;
+	issued_on: PlainDate | null;
+	due_on: PlainDate | null;
+	/** An account-wide entry's own settlement method and first delivery; a linked invoice has neither here. */
+	settlement: string | null;
+	delivered_on: PlainDate | null;
+	bucket: AgingBucket;
+};
+export type AgingUnapplied = AgingDetailBase & {
+	kind: 'unapplied';
+	settled_on: PlainDate;
+	bucket: 'unapplied';
+};
+export type AgingDetail = AgingOpenItem | AgingUnapplied;
 export const agingGroup = (row: AgingDetail) =>
 	JSON.stringify([row.ledger, row.party, row.currency]);
 type AgingEstimate = {
@@ -1527,16 +1579,16 @@ type AgingEstimate = {
 };
 
 /** Apply the SalesBridge estimate to complete account snapshots within one customer, ledger and currency. */
-export function estimateAging(details: readonly AgingDetail[]) {
+export function estimateAging<R extends AgingDetail>(details: readonly R[]): (R & AgingEstimate)[] {
 	const groups = new Map<
 		string,
-		{ invoices: { row: AgingDetail; id: bigint }[]; available: BigDecimal.BigDecimal }
+		{ invoices: { row: AgingOpenItem; id: bigint }[]; available: BigDecimal.BigDecimal }
 	>();
 	for (const row of details) {
 		if (row.contact_id === null) continue;
 		const key = agingGroup(row);
 		const group = groups.get(key) ?? { invoices: [], available: BigDecimal.fromBigInt(0n) };
-		if (BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.balance)))
+		if (row.kind === 'open_item' && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.balance)))
 			group.invoices.push({ row, id: BigInt(row.contact_id) });
 		group.available = BigDecimal.sum(
 			BigDecimal.sum(group.available, BigDecimal.fromStringUnsafe(row.unapplied)),
@@ -1698,7 +1750,8 @@ export function creditExceptions(
 	on: PlainDate
 ) {
 	const invoices = aging.flatMap((row) => {
-		const days = row.bucket === 'unapplied' ? 0 : daysOverdue(row.due_on, on);
+		if (row.kind === 'unapplied') return [];
+		const days = daysOverdue(row.due_on, on);
 		const balance = row.estimated_balance ?? row.balance;
 		return days > 0 && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(balance))
 			? [
@@ -1806,7 +1859,7 @@ export function creditPositions(
 	relatedKeys?: ReadonlySet<string>
 ) {
 	const openInvoices = aging.flatMap((row) => {
-		if (row.bucket === 'unapplied') return [];
+		if (row.kind === 'unapplied') return [];
 		const balance = row.estimated_balance ?? row.balance;
 		if (!BigDecimal.isPositive(BigDecimal.fromStringUnsafe(balance))) return [];
 		return [
@@ -2048,9 +2101,9 @@ export const readPayablesReport = <E>(reader: ReportReader<E>) =>
 export function payablesDetails(
 	snapshots: readonly PayablesSnapshot[],
 	as_of: PlainDate
-): (AgingDetail & { readonly entry_kind: 'invoice' | 'expense' | 'payment' })[] {
+): PayableAgingDetail[] {
 	return snapshots.flatMap((snapshot) =>
-		snapshot.entries.flatMap((entry) => {
+		snapshot.entries.flatMap((entry): PayableAgingDetail[] => {
 			if (!snapshot.source || entry.business_on > as_of) return [];
 			const digits = currencyDigits(snapshot.currency);
 			const amount = BigDecimal.scale(
@@ -2068,42 +2121,58 @@ export function payablesDetails(
 				digits
 			);
 			if (BigDecimal.isZero(amount)) return [];
-			const payment = entry.kind === 'payment';
 			const formatted = (value: BigDecimal.BigDecimal) => fixedDecimal(value, digits);
+			const base = {
+				order: null,
+				contact_id: entry.contact_id,
+				party: entry.supplier_id,
+				party_name: entry.supplier,
+				ledger: snapshot.source.id,
+				ledger_name: snapshot.source.name,
+				reference: entry.reference,
+				currency: snapshot.currency,
+				as_of,
+				overpaid: zero
+			};
+			if (entry.kind === 'payment') {
+				return [
+					{
+						...base,
+						kind: 'unapplied',
+						entry_kind: 'payment',
+						order_number: '',
+						settled_on: entry.business_on,
+						balance: zero,
+						credit: zero,
+						unapplied: formatted(amount),
+						bucket: 'unapplied'
+					}
+				];
+			}
 			return [
 				{
-					order: null,
-					contact_id: entry.contact_id,
+					...base,
+					kind: 'open_item',
 					entry_kind: entry.kind,
-					settlement: payment ? null : (entry.settlement ?? null),
-					delivered_on: payment ? null : (entry.received_on ?? null),
-					order_number: payment ? '' : (entry.order_number ?? ''),
-					party: entry.supplier_id,
-					party_name: entry.supplier,
-					ledger: snapshot.source.id,
-					ledger_name: snapshot.source.name,
+					settlement: entry.settlement ?? null,
+					delivered_on: entry.received_on ?? null,
+					order_number: entry.order_number ?? '',
 					invoice: null,
-					reference: entry.reference,
-					currency: snapshot.currency,
-					issued_on: payment ? null : entry.business_on,
-					due_on: payment ? null : (entry.due_on ?? null),
-					settled_on: payment ? entry.business_on : null,
-					as_of,
-					balance: payment || BigDecimal.isNegative(amount) ? zero : formatted(amount),
-					overpaid: zero,
-					credit:
-						!payment && BigDecimal.isNegative(amount) ? formatted(BigDecimal.negate(amount)) : zero,
-					unapplied: payment ? formatted(amount) : zero,
-					bucket: payment ? ('unapplied' as const) : agingBucket(entry.due_on ?? null, as_of)
+					issued_on: entry.business_on,
+					due_on: entry.due_on ?? null,
+					balance: BigDecimal.isNegative(amount) ? zero : formatted(amount),
+					credit: BigDecimal.isNegative(amount) ? formatted(BigDecimal.negate(amount)) : zero,
+					unapplied: zero,
+					bucket: agingBucket(entry.due_on ?? null, as_of)
 				}
 			];
 		})
 	);
 }
 
-export type PayableAgingDetail = AgingDetail & {
-	readonly entry_kind?: 'invoice' | 'expense' | 'payment';
-};
+export type PayableAgingDetail =
+	| (AgingOpenItem & { readonly entry_kind?: 'invoice' | 'expense' })
+	| (AgingUnapplied & { readonly entry_kind?: 'payment' });
 
 export function payableAgingDetails(
 	answer: AgingAnswer,
@@ -2115,29 +2184,25 @@ export function payableAgingDetails(
 		...payablesDetails(snapshots, as_of),
 		...arAging(answer, as_of)
 			.filter((invoice) => !covered.has(invoice.ledger))
-			.map((invoice) => ({ ...invoice, entry_kind: 'invoice' as const })),
-		...answer.source_payments.rows.flatMap((payment) =>
+			.map((invoice): PayableAgingDetail => ({ ...invoice, entry_kind: 'invoice' })),
+		...answer.source_payments.rows.flatMap((payment): PayableAgingDetail[] =>
 			payment.invoice || !payment.order || covered.has(payment.source)
 				? []
 				: [
 						{
 							...agingAccount(payment.order, payment.source),
+							kind: 'unapplied',
 							contact_id: null,
-							entry_kind: 'payment' as const,
-							settlement: null,
-							delivered_on: null,
-							invoice: null,
+							entry_kind: 'payment',
 							reference: payment.reference,
 							currency: payment.currency,
-							issued_on: null,
-							due_on: null,
 							settled_on: payment.settled_on,
 							as_of,
 							balance: zero,
 							overpaid: zero,
 							credit: zero,
 							unapplied: payment.amount,
-							bucket: 'unapplied' as const
+							bucket: 'unapplied'
 						}
 					]
 		)
@@ -2165,6 +2230,7 @@ export const readPayablesAgingAt = <E>(
 		readonly transactions?: boolean;
 		readonly integrations?: boolean;
 		readonly purchases?: boolean;
+		readonly parties?: boolean;
 	} = {}
 ) =>
 	Effect.gen(function* () {
@@ -2184,25 +2250,23 @@ export const readPayablesAgingAt = <E>(
 								Effect.map((snapshots) => ({ heads: snapshots, snapshots }))
 							)
 					: Effect.succeed({ heads: emptyHeads, snapshots: emptySnapshots }),
-				reader
-					.query({
-						parties: {
-							where: { related_party: { eq: true } },
-							fields: ['source', 'external_code'],
-							limit: 1000
-						}
-					})
-					.pipe(Effect.catch(() => Effect.succeed({ parties: { rows: [] } }))),
+				options.parties !== false
+					? reader.query({
+							parties: {
+								where: { related_party: { eq: true } },
+								fields: ['source', 'external_code'],
+								limit: 1000
+							}
+						})
+					: Effect.succeed({ parties: { rows: [] } }),
 				payables && options.integrations !== false
-					? reader
-							.query({
-								sys_integration: {
-									where: { integration: { eq: 'kingdee' } },
-									fields: ['id'],
-									limit: 100
-								}
-							})
-							.pipe(Effect.catch(() => Effect.succeed(null)))
+					? reader.query({
+							sys_integration: {
+								where: { integration: { eq: 'kingdee' } },
+								fields: ['id'],
+								limit: 100
+							}
+						})
 					: Effect.succeed(null)
 			],
 			{ concurrency: 3 }
@@ -2238,7 +2302,7 @@ export const readPayablesAgingAt = <E>(
 			integrationPage !== null &&
 			integrationPage.sys_integration.rows.every((row) => covered.includes(row.id));
 		if (allCovered) {
-			const withTx = yield* enrichAgingOrders(
+			const withTx = yield* enrichPayableTransactions(
 				reader,
 				payablesDetails(snapshots, as_of),
 				options.transactions !== false
@@ -2273,7 +2337,7 @@ export const readPayablesAgingAt = <E>(
 			as_of,
 			snapshots
 		);
-		const withTx = yield* enrichAgingOrders(reader, raw, options.transactions !== false);
+		const withTx = yield* enrichPayableTransactions(reader, raw, options.transactions !== false);
 		const rows = yield* enrichPayablesOrders(reader, withTx, options.purchases !== false);
 		return { heads, accruals, relatedKeys, rows };
 	});
@@ -2846,5 +2910,50 @@ export function purchaseListingTotals(rows: readonly PurchaseListingRow[]) {
 			field,
 			value: sum(group.map((row) => row[field]))
 		}))
+	}));
+}
+
+/** Per-salesperson margin series by cost currency; a total is unknown if any constituent line lacks its consumed-lot cost. Unowned rows are excluded. */
+export function marginSeries(
+	rows: readonly {
+		readonly owner: string | null;
+		readonly source_owner?: string | null;
+		readonly owner_name: string;
+		readonly currency: string;
+		readonly cost_currency?: string | null;
+		readonly margin?: string | null;
+	}[]
+) {
+	const groups = new Map<
+		string,
+		{
+			currency: string;
+			salesperson: string;
+			margin: BigDecimal.BigDecimal;
+			unknown: boolean;
+		}
+	>();
+	for (const row of rows) {
+		const owner = row.owner?.trim();
+		const sourceOwner = row.source_owner?.trim();
+		const ownerKey = owner ? `owner:${owner}` : sourceOwner ? `source:${sourceOwner}` : null;
+		if (ownerKey === null) continue;
+		// a margin is in its cost's currency
+		const currency = row.cost_currency ?? row.currency;
+		const key = `${ownerKey}/${currency}`;
+		const group = groups.get(key) ?? {
+			currency,
+			salesperson: row.owner_name,
+			margin: BigDecimal.fromBigInt(0n),
+			unknown: false
+		};
+		if (row.margin == null) group.unknown = true;
+		else group.margin = BigDecimal.sum(group.margin, BigDecimal.fromStringUnsafe(row.margin));
+		groups.set(key, group);
+	}
+	return [...groups.values()].map((row) => ({
+		currency: row.currency,
+		salesperson: row.salesperson,
+		margin: row.unknown ? null : BigDecimal.format(row.margin)
 	}));
 }

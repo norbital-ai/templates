@@ -64,9 +64,7 @@
 	const employment = $derived(
 		active.length === 1 ? active[0] : active.find((row) => row.id === chosen)
 	);
-	let requesting = $state(false);
-	let enrolling = $state(false);
-	let claiming = $state(false);
+	let activeModal = $state<'leave' | 'claim' | 'enroll' | null>(null);
 	const employmentId = $derived(employment?.id ?? null);
 	const company = $derived(employment == null ? undefined : entityById.get(employment.entity_id));
 	const laws = pageLaws(ctx, () => (company == null ? [] : [company.settings_code]));
@@ -242,17 +240,17 @@
 
 {#snippet leave()}
 	<Cover gap="md" size="fill" {...needsGate ? { top: gate } : {}}>
-		{#if requesting && employmentId != null && employment?.entity_id != null}
+		{#if activeModal === 'leave' && employmentId != null && employment?.entity_id != null}
 			<Sheet
 				open
-				on_open_change={(open) => !open && (requesting = false)}
+				on_open_change={(open) => !open && (activeModal = null)}
 				title={ctx.t('app.hr_employee.my_leave_title')}
 			>
 				<LeaveEntryForm
 					{ctx}
 					entityId={employment.entity_id}
 					{employmentId}
-					onDone={() => (requesting = false)}
+					onDone={() => (activeModal = null)}
 				/>
 			</Sheet>
 		{/if}
@@ -264,7 +262,7 @@
 				title: ctx.t('app.hr_employee.my_leave_title'),
 				actions: false,
 				export: false,
-				new: employmentId == null ? false : () => (requesting = true)
+				new: employmentId == null ? false : () => (activeModal = 'leave')
 			}}
 			where={mine}
 			order_by={{ created_at: 'desc' }}
@@ -274,12 +272,12 @@
 {/snippet}
 {#snippet claims()}
 	<Cover gap="md" size="fill" {...needsGate ? { top: gate } : {}}>
-		{#if claiming && employmentId != null && employment != null}<ClaimRequest
+		{#if activeModal === 'claim' && employmentId != null && employment != null}<ClaimRequest
 				{ctx}
 				{employmentId}
 				companyId={employment.entity_id}
-				onsaved={() => (claiming = false)}
-				onclose={() => (claiming = false)}
+				onsaved={() => (activeModal = null)}
+				onclose={() => (activeModal = null)}
 			/>{/if}
 		<Table
 			{ctx}
@@ -289,7 +287,7 @@
 				title: ctx.t('app.hr_employee.my_claims_title'),
 				actions: false,
 				export: false,
-				new: employmentId == null ? false : () => (claiming = true)
+				new: employmentId == null ? false : () => (activeModal = 'claim')
 			}}
 			where={mine}
 			order_by={{ incurred_on: 'desc' }}
@@ -373,7 +371,7 @@
 				<Button
 					variant="secondary"
 					disabled={(me.face_enrollment_status ?? 'NONE') === 'PENDING'}
-					onclick={() => (enrolling = true)}
+					onclick={() => (activeModal = 'enroll')}
 				>
 					<Icon name="lucide:scan-face" class="size-3.5" />
 					{(me.face_enrollment_status ?? 'NONE') === 'NONE'
@@ -408,17 +406,17 @@
 			}
 		]}
 	/>
-	{#if enrolling && me}<Sheet
+	{#if activeModal === 'enroll' && me}<Sheet
 			open
-			on_open_change={(open) => !open && (enrolling = false)}
+			on_open_change={(open) => !open && (activeModal = null)}
 			title={ctx.t('face.enroll')}
 		>
 			<FaceEnrollFlow
 				{ctx}
 				record={me}
 				self
-				onsaved={() => (enrolling = false)}
-				onclose={() => (enrolling = false)}
+				onsaved={() => (activeModal = null)}
+				onclose={() => (activeModal = null)}
 			/>
 		</Sheet>{/if}
 </AppShell>

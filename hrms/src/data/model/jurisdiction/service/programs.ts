@@ -12,7 +12,7 @@ export type Program = {
 const number = Schema.Number;
 const boolean = Schema.Boolean;
 
-export const PROGRAMS: Readonly<Record<string, Program>> = {
+const PROGRAMS: Readonly<Record<string, Program>> = {
 	overtime_catalog: {
 		roots: [
 			'work_events',

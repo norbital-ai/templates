@@ -15,6 +15,7 @@ import type {
 	BimComplianceReport,
 	BimCostEstimateResult,
 	ExtractedBimModel,
+	SopMetric,
 	SopOperator,
 	SopRule
 } from './schema.js';
@@ -28,9 +29,11 @@ type EvalOutcome = {
 };
 
 const numThreshold = (rule: SopRule, fallback = 0): number => {
+	if (rule.threshold_num == null) return fallback;
+	if (typeof rule.threshold_num === 'string' && rule.threshold_num.trim() === '') return fallback;
 	const n =
 		typeof rule.threshold_num === 'number' ? rule.threshold_num : Number(rule.threshold_num);
-	return rule.threshold_num != null && Number.isFinite(n) ? n : fallback;
+	return Number.isFinite(n) ? n : fallback;
 };
 
 const compareNum = (actual: number, op: SopOperator, target: number): boolean =>
@@ -153,12 +156,161 @@ function makeFinding(rule: SopRule, outcome: EvalOutcome): BimComplianceFinding 
 	};
 }
 
-function evalModelOrEstimate(
+type DimensionMetric =
+	| 'min_width_mm'
+	| 'min_height_mm'
+	| 'min_thickness_mm'
+	| 'max_thickness_mm'
+	| 'max_riser_mm'
+	| 'min_tread_mm'
+	| 'max_slope_pct';
+
+type RequiredAttributeMetric = 'required_property' | 'required_material' | 'required_service';
+type DeterministicMetric = Exclude<SopMetric, 'semantic_check'>;
+
+const DIM_READERS: Readonly<
+	Record<
+		DimensionMetric,
+		{ readonly read: (a: BimArchetype) => number | null; readonly unit: string }
+	>
+> = {
+	min_width_mm: { read: (a) => a.min_width_mm ?? null, unit: ' mm' },
+	min_height_mm: { read: (a) => a.min_height_mm ?? null, unit: ' mm' },
+	min_thickness_mm: { read: (a) => a.min_thickness_mm ?? a.nominal_size_mm ?? null, unit: ' mm' },
+	max_thickness_mm: { read: (a) => a.max_thickness_mm ?? a.nominal_size_mm ?? null, unit: ' mm' },
+	max_riser_mm: { read: (a) => a.max_riser_mm ?? null, unit: ' mm' },
+	min_tread_mm: { read: (a) => a.min_tread_mm ?? null, unit: ' mm' },
+	max_slope_pct: { read: (a) => a.max_slope_pct ?? null, unit: '%' }
+};
+
+function evalDimensionRule(
 	rule: SopRule,
+	metric: DimensionMetric,
+	extracted: ExtractedBimModel,
+	idx: ComplianceIndex
+): EvalOutcome {
+	const filter = compileRuleFilter(rule);
+	const matched = extracted.archetypes.filter((a) => matchesElement(a, filter, idx.hayByArch));
+	const dimReader = DIM_READERS[metric];
+	const unit = dimReader.unit;
+	if (matched.length === 0) {
+		return {
+			ok: true,
+			actual: 'No applicable elements',
+			expected: rule.threshold_text ?? fmtExpected(rule.operator, numThreshold(rule, 0), unit),
+			affected: 0
+		};
+	}
+
+	let failed = 0,
+		checked = 0;
+	const ids: number[] = [];
+	const seen = new Set<number>();
+	const target = numThreshold(rule, 0);
+	let worst: number | null = null;
+	for (const a of matched) {
+		const val = dimReader.read(a);
+		if (val === null || !Number.isFinite(val) || val <= 0) continue;
+		checked += a.total_count;
+		if (!compareNum(val, rule.operator, target)) {
+			failed += a.total_count;
+			archetypeIds(idx, a.archetype_id, ids, seen, 30);
+			if (worst === null || (rule.operator === 'lte' ? val > worst : val < worst)) worst = val;
+		}
+	}
+	const ok = failed === 0;
+	const worstTxt =
+		worst === null ? '0' : unit === '%' ? worst.toFixed(1) : String(Math.round(worst));
+	return {
+		ok,
+		actual:
+			checked === 0
+				? 'No measured dimensions'
+				: ok
+					? `All ${checked} compliant`
+					: `${failed}/${checked} non-compliant (worst ${worstTxt}${unit})`,
+		expected: fmtExpected(rule.operator, target, unit),
+		affected: failed,
+		ids
+	};
+}
+
+function evalAttributeRule(
+	rule: SopRule,
+	metric: RequiredAttributeMetric,
+	extracted: ExtractedBimModel,
+	idx: ComplianceIndex
+): EvalOutcome {
+	const filter = compileRuleFilter(rule);
+	const matched = extracted.archetypes.filter((a) => matchesElement(a, filter, idx.hayByArch));
+	if (matched.length === 0) {
+		return {
+			ok: true,
+			actual: 'No applicable elements',
+			expected: rule.threshold_text ?? fmtExpected(rule.operator, numThreshold(rule, 0), ' mm'),
+			affected: 0
+		};
+	}
+
+	let failed = 0,
+		checked = 0;
+	const ids: number[] = [];
+	const seen = new Set<number>();
+	const propKey = (rule.threshold_text ?? '').trim().toLowerCase();
+	const checkPred = (a: BimArchetype): boolean => {
+		switch (metric) {
+			case 'required_material':
+				return a.materials.length > 0 || a.material_layers.length > 0;
+			case 'required_service':
+				return Boolean(a.service);
+			case 'required_property':
+				return (
+					propKey.length > 0 &&
+					(a.properties.some((p) => {
+						const eq = p.indexOf('=');
+						const k = (eq > 0 ? p.slice(0, eq) : p).trim().toLowerCase();
+						const v = eq > 0 ? p.slice(eq + 1).trim() : '';
+						return (k === propKey || k.includes(propKey)) && v.length > 0;
+					}) ||
+						(propKey.includes('classification') &&
+							(a.classification_code != null || a.classification_name != null)))
+				);
+		}
+	};
+
+	for (const a of matched) {
+		checked += a.total_count;
+		if (!checkPred(a)) {
+			failed += a.total_count;
+			archetypeIds(idx, a.archetype_id, ids, seen, 30);
+		}
+	}
+	const ok = failed === 0;
+	const label =
+		metric === 'required_material'
+			? { pass: 'have material assigned', fail: 'missing material', exp: 'Material present' }
+			: metric === 'required_service'
+				? { pass: 'assigned to a service', fail: 'missing MEP service', exp: 'Service present' }
+				: {
+						pass: `carry ${rule.threshold_text ?? 'property'}`,
+						fail: `missing ${rule.threshold_text ?? 'property'}`,
+						exp: `${rule.threshold_text ?? 'Property'} present`
+					};
+	return {
+		ok,
+		actual: ok ? `All ${checked} ${label.pass}` : `${failed}/${checked} ${label.fail}`,
+		expected: label.exp,
+		affected: failed,
+		ids
+	};
+}
+
+function evalDeterministicRule(
+	rule: SopRule & { readonly metric: DeterministicMetric },
 	extracted: ExtractedBimModel,
 	estimate: BimCostEstimateResult | null,
 	idx: ComplianceIndex
-): EvalOutcome | null {
+): EvalOutcome {
 	const total = Math.max(0, extracted.total_asset_count);
 	const ids: number[] = [];
 	const seen = new Set<number>();
@@ -332,124 +484,23 @@ function evalModelOrEstimate(
 				ids
 			};
 		}
-		default:
-			return null;
-	}
-}
-
-const DIM_READERS: Readonly<
-	Partial<
-		Record<
-			SopRule['metric'],
-			{ readonly read: (a: BimArchetype) => number | null; readonly unit: string }
-		>
-	>
-> = {
-	min_width_mm: { read: (a) => a.min_width_mm ?? null, unit: ' mm' },
-	min_height_mm: { read: (a) => a.min_height_mm ?? null, unit: ' mm' },
-	min_thickness_mm: { read: (a) => a.min_thickness_mm ?? a.nominal_size_mm ?? null, unit: ' mm' },
-	max_thickness_mm: { read: (a) => a.max_thickness_mm ?? a.nominal_size_mm ?? null, unit: ' mm' },
-	max_riser_mm: { read: (a) => a.max_riser_mm ?? null, unit: ' mm' },
-	min_tread_mm: { read: (a) => a.min_tread_mm ?? null, unit: ' mm' },
-	max_slope_pct: { read: (a) => a.max_slope_pct ?? null, unit: '%' }
-};
-
-function evalElementRule(
-	rule: SopRule,
-	extracted: ExtractedBimModel,
-	idx: ComplianceIndex
-): EvalOutcome {
-	const filter = compileRuleFilter(rule);
-	const matched = extracted.archetypes.filter((a) => matchesElement(a, filter, idx.hayByArch));
-	const dimReader = DIM_READERS[rule.metric];
-	const unit = dimReader?.unit ?? ' mm';
-	if (matched.length === 0) {
-		return {
-			ok: true,
-			actual: 'No applicable elements',
-			expected: rule.threshold_text ?? fmtExpected(rule.operator, numThreshold(rule, 0), unit),
-			affected: 0
-		};
-	}
-
-	let failed = 0,
-		checked = 0;
-	const ids: number[] = [];
-	const seen = new Set<number>();
-	const recordFail = (a: BimArchetype) => {
-		failed += a.total_count;
-		archetypeIds(idx, a.archetype_id, ids, seen, 30);
-	};
-
-	if (dimReader) {
-		const target = numThreshold(rule, 0);
-		let worst: number | null = null;
-		for (const a of matched) {
-			const val = dimReader.read(a);
-			if (val === null || !Number.isFinite(val) || val <= 0) continue;
-			checked += a.total_count;
-			if (!compareNum(val, rule.operator, target)) {
-				recordFail(a);
-				if (worst === null || (rule.operator === 'lte' ? val > worst : val < worst)) worst = val;
-			}
+		case 'min_width_mm':
+		case 'min_height_mm':
+		case 'min_thickness_mm':
+		case 'max_thickness_mm':
+		case 'max_riser_mm':
+		case 'min_tread_mm':
+		case 'max_slope_pct':
+			return evalDimensionRule(rule, rule.metric, extracted, idx);
+		case 'required_property':
+		case 'required_material':
+		case 'required_service':
+			return evalAttributeRule(rule, rule.metric, extracted, idx);
+		default: {
+			const _exhaustive: never = rule.metric;
+			return _exhaustive;
 		}
-		const ok = failed === 0;
-		const worstTxt =
-			worst === null ? '0' : unit === '%' ? worst.toFixed(1) : String(Math.round(worst));
-		return {
-			ok,
-			actual:
-				checked === 0
-					? 'No measured dimensions'
-					: ok
-						? `All ${checked} compliant`
-						: `${failed}/${checked} non-compliant (worst ${worstTxt}${unit})`,
-			expected: fmtExpected(rule.operator, target, unit),
-			affected: failed,
-			ids
-		};
 	}
-
-	const propKey = (rule.threshold_text ?? '').trim().toLowerCase();
-	const checkPred = (a: BimArchetype): boolean => {
-		if (rule.metric === 'required_material')
-			return a.materials.length > 0 || a.material_layers.length > 0;
-		if (rule.metric === 'required_service') return Boolean(a.service);
-		return (
-			propKey.length > 0 &&
-			(a.properties.some((p) => {
-				const eq = p.indexOf('=');
-				const k = (eq > 0 ? p.slice(0, eq) : p).trim().toLowerCase();
-				const v = eq > 0 ? p.slice(eq + 1).trim() : '';
-				return (k === propKey || k.includes(propKey)) && v.length > 0;
-			}) ||
-				(propKey.includes('classification') &&
-					(a.classification_code != null || a.classification_name != null)))
-		);
-	};
-
-	for (const a of matched) {
-		checked += a.total_count;
-		if (!checkPred(a)) recordFail(a);
-	}
-	const ok = failed === 0;
-	const label =
-		rule.metric === 'required_material'
-			? { pass: 'have material assigned', fail: 'missing material', exp: 'Material present' }
-			: rule.metric === 'required_service'
-				? { pass: 'assigned to a service', fail: 'missing MEP service', exp: 'Service present' }
-				: {
-						pass: `carry ${rule.threshold_text ?? 'property'}`,
-						fail: `missing ${rule.threshold_text ?? 'property'}`,
-						exp: `${rule.threshold_text ?? 'Property'} present`
-					};
-	return {
-		ok,
-		actual: ok ? `All ${checked} ${label.pass}` : `${failed}/${checked} ${label.fail}`,
-		expected: label.exp,
-		affected: failed,
-		ids
-	};
 }
 
 const SEMANTIC_LINT_OUTPUT = {
@@ -728,16 +779,14 @@ export function evaluateComplianceRules(input: {
 	readonly checkedAt: string;
 }): BimComplianceReport {
 	const idx = buildComplianceIndex(input.extracted);
+	const deterministicRules = input.rules.filter(
+		(r): r is SopRule & { readonly metric: DeterministicMetric } =>
+			r.active && r.metric !== 'semantic_check'
+	);
 	const findings = [
-		...input.rules
-			.filter((r) => r.active && r.metric !== 'semantic_check')
-			.map((rule) =>
-				makeFinding(
-					rule,
-					evalModelOrEstimate(rule, input.extracted, input.estimate ?? null, idx) ??
-						evalElementRule(rule, input.extracted, idx)
-				)
-			),
+		...deterministicRules.map((rule) =>
+			makeFinding(rule, evalDeterministicRule(rule, input.extracted, input.estimate ?? null, idx))
+		),
 		...(input.semanticFindings ?? [])
 	];
 	let passCount = 0,

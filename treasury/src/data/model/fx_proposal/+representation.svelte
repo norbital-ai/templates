@@ -107,7 +107,7 @@
 			const v = dealView(d, rates, day.today);
 			const o =
 				v.spot === null
-					? 'No rate'
+					? null
 					: odds(
 							d,
 							v.open,
@@ -118,7 +118,7 @@
 							v.usdPerQuote,
 							d.id
 						);
-			const list = typeof o === 'string' ? [] : o;
+			const list = o !== null && o.ok ? o.odds : [];
 			const largest = Math.max(
 				0,
 				...v.open.map((f) =>
@@ -126,16 +126,18 @@
 				)
 			);
 			const strike = d.strike === null ? null : Number(d.strike);
-			const at = (p: number) =>
-				v.spot === null
-					? '—'
-					: play(
-							d,
-							v.open,
-							() => (v.spot ?? 0) * (1 + p / 100),
-							v.worked.target_used,
-							v.usdPerQuote
-						).usd.toFixed(0);
+			const at = (p: number) => {
+				if (v.spot === null) return '—';
+				const spot = v.spot;
+				const played = play(
+					d,
+					v.open,
+					() => spot * (1 + p / 100),
+					v.worked.target_used,
+					v.usdPerQuote
+				);
+				return played.usd === null ? '—' : played.usd.toFixed(0);
+			};
 			return {
 				id: d.id,
 				name: d.notes ?? `${d.pair} ${d.structure}`,

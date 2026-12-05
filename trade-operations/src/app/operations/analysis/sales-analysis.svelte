@@ -18,8 +18,7 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { observe_once } from '@norbital-ai/ui/effect';
-	import { marginSeries } from '../../../lib/financial-series.js';
-	import { readSalesAnalysis, type SalesBasis } from '../../../lib/reports.js';
+	import { marginSeries, readSalesAnalysis, type SalesBasis } from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 	import { displayUnit, priceToDisplay, qtyToDisplay } from '../../../lib/unit-display.js';
 

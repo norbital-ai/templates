@@ -23,7 +23,6 @@ export interface PayLine {
 	readonly coverage: { readonly from: string; readonly to: string };
 	readonly quantity?: number;
 	readonly unit?: Unit;
-	readonly rate_code?: string;
 	readonly back_pay_period?: string;
 	readonly source_id: { readonly model: string; readonly id: string };
 }
@@ -309,7 +308,6 @@ export function line(input: {
 	readonly model: string;
 	readonly quantity?: number;
 	readonly unit?: Unit;
-	readonly rate_code?: string;
 	readonly back_pay_period?: string;
 }): PayLine {
 	return {
@@ -328,7 +326,6 @@ export function line(input: {
 		},
 		...(input.quantity === undefined ? {} : { quantity: input.quantity }),
 		...(input.unit === undefined ? {} : { unit: input.unit }),
-		...(input.rate_code === undefined ? {} : { rate_code: input.rate_code }),
 		...(input.back_pay_period === undefined ? {} : { back_pay_period: input.back_pay_period })
 	};
 }

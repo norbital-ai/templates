@@ -25,7 +25,14 @@
 		Stack
 	} from '@norbital-ai/ui/layout';
 	import ManualTab from './manual.svelte';
-	import { punchTime, punchWork, rangeCovers, type PunchResult } from './punch.js';
+	import {
+		punchTime,
+		punchWork,
+		rangeCovers,
+		type BlockedPunch,
+		type CommittedPunch,
+		type PunchResult
+	} from './punch.js';
 	import {
 		createAnalyseCanvas,
 		drawVideoFrame,
@@ -38,7 +45,7 @@
 	import { faceDistance, KIOSK_MATCH_THRESHOLD } from './embed.ts';
 	import { readKioskSettings, writeKioskSettings } from './settings.ts';
 	import { browserNarratorPlatform, createKioskNarrator } from './voice.ts';
-	import { kioskVoiceLanguage, kioskCaptureRefusalPhrase, type KioskPhraseKey } from './phrases.ts';
+	import { kioskVoiceLanguage, type KioskPhraseKey } from './phrases.ts';
 	import {
 		faceInsideSilhouette,
 		fitFrame,
@@ -54,9 +61,9 @@
 		boot: {};
 		scan: { readonly hint: Hint | null };
 		challenge: { readonly candidate: Candidate | null; readonly hold: KioskHold };
-		working: { readonly candidate: Candidate };
-		done: { readonly candidate: Candidate; readonly punch: PunchResult };
-		blocked: { readonly candidate: Candidate; readonly punch: PunchResult };
+		working: { readonly candidate: Candidate; readonly probe: readonly number[] };
+		done: { readonly candidate: Candidate; readonly punch: CommittedPunch };
+		blocked: { readonly candidate: Candidate; readonly punch: BlockedPunch };
 		unknown: {};
 		rejected: { readonly candidate: Candidate | null; readonly notice: KioskStatus };
 		unavailable: { readonly models: readonly string[] };
@@ -112,7 +119,6 @@
 	const candidate = $derived('candidate' in phase ? phase.candidate : null);
 	const notice = $derived(phase._tag === 'rejected' ? phase.notice : null);
 	const hint = $derived(phase._tag === 'scan' ? phase.hint : null);
-	let hold = $state.raw<KioskHold | null>(null);
 	const challengeLeft = $derived(phase._tag === 'challenge' ? kioskSecondsLeft(phase.hold) : 0);
 	let voiceEnabled = $state(settings.voiceEnabled);
 	let now = $state(new Date());
@@ -213,36 +219,29 @@
 			month: 'long'
 		}).format(now)
 	);
-	const blockedStatus = (punch: PunchResult): KioskStatus => {
-		if (punch?.reason === 'pendingApproval')
+	const blockedStatus = (punch: BlockedPunch): KioskStatus => {
+		if (punch.reason === 'pendingApproval')
 			return {
 				tone: 'warning',
 				icon: 'lucide:clock',
 				title: ctx.t('offboarding.pending'),
 				detail: ctx.t('kiosk.pending_approval_detail')
 			};
-		if (punch?.reason === 'cooldown')
+		if (punch.reason === 'cooldown')
 			return {
 				tone: 'warning',
 				icon: 'lucide:timer-reset',
 				title: ctx.t('kiosk.too_soon'),
 				detail: ctx.t('kiosk.too_soon_detail', {
-					seconds: Math.ceil((punch.retryAfterMs ?? 0) / 1000)
+					seconds: Math.ceil(punch.retryAfterMs / 1000)
 				})
 			};
 		// a punch the server refused was not saved: say so, never "unchanged"
-		if (punch?.reason === 'refused')
-			return {
-				tone: 'error',
-				icon: 'lucide:circle-x',
-				title: ctx.t('kiosk.refused'),
-				detail: ctx.t('kiosk.refused_detail')
-			};
 		return {
-			tone: 'warning',
-			icon: 'lucide:circle-alert',
-			title: ctx.t('kiosk.unchanged'),
-			detail: ctx.t('kiosk.unchanged_detail')
+			tone: 'error',
+			icon: 'lucide:circle-x',
+			title: ctx.t('kiosk.refused'),
+			detail: ctx.t('kiosk.refused_detail')
 		};
 	};
 	const hintStatus = (kind: Hint): KioskStatus =>
@@ -390,7 +389,6 @@
 		clearResetTimer();
 		handles.scanSession = {};
 		handles.matchInFlight = false;
-		hold = null;
 		clearHints();
 		phase = Phase.scan({ hint: null });
 	};
@@ -415,7 +413,6 @@
 		clearResetTimer();
 		handles.scanSession = {};
 		handles.matchInFlight = false;
-		hold = null;
 		tab = next;
 		if (phase._tag !== 'boot' && phase._tag !== 'error' && phase._tag !== 'unavailable')
 			phase = Phase.scan({ hint: null });
@@ -447,7 +444,6 @@
 		preserveIdentity = false
 	) => {
 		const held = preserveIdentity ? candidate : null;
-		hold = null;
 		phase = Phase.rejected({ candidate: held, notice: next });
 		if (phrase !== null) narrator.say(phrase);
 		scheduleResume();
@@ -456,20 +452,15 @@
 	const acceptPunch = (result: PunchResult) => {
 		if (tab !== 'scan' || phase._tag !== 'working') return;
 		const held = phase.candidate;
-		phase =
-			result.status === 'blocked'
-				? Phase.blocked({ candidate: held, punch: result })
-				: Phase.done({ candidate: held, punch: result });
-		handles.completedProbe = hold?.probe ?? null;
-		hold = null;
-		if (result.reason !== 'pendingApproval')
-			narrator.say(
-				phase._tag === 'blocked'
-					? kioskCaptureRefusalPhrase(result.reason)
-					: result.status === 'out'
-						? 'checked_out'
-						: 'checked_in'
-			);
+		handles.completedProbe = phase.probe;
+		if (result.status === 'blocked') {
+			phase = Phase.blocked({ candidate: held, punch: result });
+			if (result.reason !== 'pendingApproval')
+				narrator.say(result.reason === 'cooldown' ? 'too_soon' : 'refused');
+			return;
+		}
+		phase = Phase.done({ candidate: held, punch: result });
+		narrator.say(result.status === 'out' ? 'checked_out' : 'checked_in');
 	};
 	const failPunch = (error: unknown) => {
 		if (tab !== 'scan' || phase._tag !== 'working') return;
@@ -507,7 +498,7 @@
 		if (
 			tab !== 'scan' ||
 			phase._tag !== 'challenge' ||
-			hold?.probe !== holdProbe ||
+			phase.hold.probe !== holdProbe ||
 			companyId !== requestedCompanyId
 		)
 			return;
@@ -647,7 +638,6 @@
 			const nowMs = Duration.toMillis(Duration.nanos(yield* Clock.monotonicTimeNanos));
 			if (face?.embedding === undefined) {
 				handles.completedProbe = null;
-				hold = null;
 				phase = Phase.scan({ hint: null });
 				if (result.face.length > 0) {
 					handles.absentSince = 0;
@@ -683,34 +673,35 @@
 				start: scoreStart,
 				detail: { score: liveScore, box: face.box }
 			});
-			const previousProbe = hold?.probe;
-			hold = observeKioskHold(
-				hold,
+			const currentHold = phase._tag === 'challenge' ? phase.hold : null;
+			const previousProbe = currentHold?.probe;
+			const nextHold = observeKioskHold(
+				currentHold,
 				{ embedding: face.embedding, liveScore },
 				Duration.toMillis(Duration.nanos(yield* Clock.monotonicTimeNanos))
 			);
-			if (hold === null) {
+			if (nextHold === null) {
 				phase = Phase.scan({ hint: null });
 				showHint('live_face_required');
 				return;
 			}
 			handles.unreadableSince = 0;
 			handles.absentSince = 0;
-			phase = Phase.challenge({ hold, candidate: hold.probe !== previousProbe ? null : candidate });
-			if (candidate === null && !handles.matchInFlight && kioskSecondsLeft(hold) === 0) {
+			const nextCandidate = nextHold.probe !== previousProbe ? null : candidate;
+			phase = Phase.challenge({ hold: nextHold, candidate: nextCandidate });
+			if (nextCandidate === null && !handles.matchInFlight && kioskSecondsLeft(nextHold) === 0) {
 				// Two seconds of live frames, and the last reply named nobody.
-				hold = null;
 				phase = Phase.unknown();
 				narrator.say('identity_unknown');
 				scheduleResume(5500);
 				return;
 			}
-			if (candidate === null && !handles.matchInFlight) {
+			if (nextCandidate === null && !handles.matchInFlight) {
 				handles.matchInFlight = true;
-				const holdProbe = hold.probe;
+				const holdProbe = nextHold.probe;
 				const matchStart = Duration.toMillis(Duration.nanos(yield* Clock.monotonicTimeNanos));
 				yield* Effect.forkScoped(
-					matchFace(activeCompanyId, hold.embedding, KIOSK_MATCH_THRESHOLD).pipe(
+					matchFace(activeCompanyId, nextHold.embedding, KIOSK_MATCH_THRESHOLD).pipe(
 						Effect.tap((matched) =>
 							Effect.sync(() => {
 								performance.clearMeasures('kiosk.match');
@@ -723,7 +714,8 @@
 							Effect.sync(() => {
 								if (
 									activeSession !== handles.scanSession ||
-									hold?.probe !== holdProbe ||
+									phase._tag !== 'challenge' ||
+									phase.hold.probe !== holdProbe ||
 									handles.disposed
 								)
 									return;
@@ -739,16 +731,15 @@
 				);
 			}
 			if (
-				candidate !== null &&
-				candidate.companyId === activeCompanyId &&
-				kioskSecondsLeft(hold) === 0
+				nextCandidate !== null &&
+				nextCandidate.companyId === activeCompanyId &&
+				kioskSecondsLeft(nextHold) === 0
 			) {
-				const selectedCandidate = candidate;
-				phase = Phase.working({ candidate: selectedCandidate });
+				phase = Phase.working({ candidate: nextCandidate, probe: nextHold.probe });
 				const punchStart = Duration.toMillis(Duration.nanos(yield* Clock.monotonicTimeNanos));
 				performance.clearMeasures('kiosk.hold');
-				performance.measure('kiosk.hold', { start: hold.startedAt });
-				const employment = selectedCandidate.employmentId;
+				performance.measure('kiosk.hold', { start: nextHold.startedAt });
+				const employment = nextCandidate.employmentId;
 				yield* punchWork(ctx, employment, 'FACE').pipe(
 					Effect.tap((result) =>
 						Effect.sync(() => {
@@ -789,7 +780,6 @@
 			handles.stream = null;
 			handles.human = null;
 			handles.antiSpoof = null;
-			hold = null;
 			phase = Phase.boot();
 			clearHints();
 		},
@@ -816,7 +806,6 @@
 		disposed: () => {
 			handles.disposed = true;
 			handles.scanSession = {};
-			hold = null;
 			handles.stream = null;
 			handles.human = null;
 			handles.antiSpoof = null;

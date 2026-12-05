@@ -1,6 +1,16 @@
 import { model } from '@norbital-ai/fuselage';
 import { photoSourceKey, uninspectedPhotoFacts } from '../../../../../lib/photo-integrity.js';
 const PROBE = { vector: { kind: 'number', many: true } } as const;
+type PhotoInspectionState = 'pending' | 'inspected_without_scene' | 'inspected' | 'failed';
+const inspectionState = (row: {
+	readonly sha256: string;
+	readonly inspection_failed_at: unknown;
+	readonly scene_embedding: unknown;
+}): PhotoInspectionState => {
+	if (row.inspection_failed_at != null) return 'failed';
+	if (row.sha256 === '') return 'pending';
+	return row.scene_embedding == null ? 'inspected_without_scene' : 'inspected';
+};
 /**
  * One photo filed against one job assignment, with its integrity facts. A photo is born
  * uninspected (`sha256` empty, a zero `perceptual_embedding`); the suspicion review fills the facts from
@@ -125,7 +135,55 @@ export default model('photo_evidence', {
 			'scene_embedding',
 			'flags',
 			'matched_evidence_ids'
-		]
+		],
+		transform: function* (changes, ctx) {
+			for (const [row, { before, after, set }] of changes.entries()) {
+				const state = inspectionState(before);
+				if (state === 'failed' || state === 'inspected')
+					return yield* ctx.refuse('errors.photo_already_inspected', { row });
+				const keys = Object.keys(set);
+				if (state === 'inspected_without_scene') {
+					if (
+						keys.length === 0 ||
+						keys.some((key) => key !== 'scene_embedding') ||
+						set.scene_embedding == null
+					)
+						return yield* ctx.refuse('errors.photo_already_inspected', { row });
+					continue;
+				}
+				const failing =
+					set.inspection_failed_at !== undefined || set.inspection_failure_reason !== undefined;
+				const completing = set.sha256 !== undefined && set.sha256 !== '';
+				const claiming =
+					keys.length === 1 &&
+					keys[0] === 'inspection_claimed_at' &&
+					set.inspection_claimed_at != null;
+				if (claiming) continue;
+				if (failing && completing)
+					return yield* ctx.refuse('errors.photo_inspection_state_invalid', { row });
+				if (failing) {
+					const hasReason = (after.inspection_failure_reason ?? '').trim() !== '';
+					if (
+						after.inspection_failed_at == null ||
+						!hasReason ||
+						after.sha256 !== '' ||
+						set.perceptual_embedding !== undefined ||
+						set.scene_embedding !== undefined ||
+						set.flags !== undefined ||
+						set.matched_evidence_ids !== undefined
+					)
+						return yield* ctx.refuse('errors.photo_inspection_failure_incomplete', { row });
+					continue;
+				}
+				if (completing) {
+					if (after.inspection_failed_at != null || after.inspection_failure_reason != null)
+						return yield* ctx.refuse('errors.photo_inspection_state_invalid', { row });
+					continue;
+				}
+				return yield* ctx.refuse('errors.photo_inspection_state_invalid', { row });
+			}
+			return changes.map(({ set }) => set);
+		}
 	},
 	delete: {}
 });

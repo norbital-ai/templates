@@ -23,14 +23,15 @@
 	] as const;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	let adding = $state(false);
-	let run = $state<string | null>(null);
-	let automation = $state<'launch_cohort' | 'sync_cohort'>('launch_cohort');
+	let activeRun = $state<{
+		readonly automation: 'launch_cohort' | 'sync_cohort';
+		readonly id: string;
+	} | null>(null);
 	const act = use_act(ctx);
 	const start = (which: 'launch_cohort' | 'sync_cohort') => {
 		if (record === null) return;
 		const handle = ctx.run(which, { cohort: record.id });
-		automation = which;
-		run = handle.id;
+		activeRun = { automation: which, id: handle.id };
 		act.run(handle);
 	};
 </script>
@@ -46,7 +47,11 @@
 			{t('cohorts.sync')}
 		</Button>
 	{/if}
-	{#if run}<RunStatus {ctx} {automation} {run} />{/if}
+	{#if activeRun !== null}<RunStatus
+			{ctx}
+			automation={activeRun.automation}
+			run={activeRun.id}
+		/>{/if}
 {/snippet}
 {#snippet members()}
 	{#if record}<Table

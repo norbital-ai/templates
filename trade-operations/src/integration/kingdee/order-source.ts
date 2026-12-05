@@ -1,5 +1,5 @@
-import { BigDecimal, Duration, Effect, Schema } from 'effect';
-import type { Id, Row, SyncCtx, Json } from '@norbital-ai/fuselage';
+import { BigDecimal, Duration, Effect, Option, Schema } from 'effect';
+import type { Health, Id, Row, SyncCtx, Json } from '@norbital-ai/fuselage';
 import { FacilityFailure, type ReadFailed } from '@norbital-ai/fuselage/errors';
 import { hash, sha256Hex, numeric } from '../../lib/commercial.js';
 import { sourceOrderUuid } from './submission.js';
@@ -10,7 +10,7 @@ import {
 	kingdeeCreditPolicyOf,
 	kingdeeSettlementRules
 } from './configuration.js';
-import { evaluateDeliveriesCredit } from './credit-check.js';
+import { evaluateDeliveriesCredit, type DeliveryCreditVerdict } from './credit-check.js';
 import { termDueOn } from './order-batch.js';
 import {
 	columns,
@@ -105,7 +105,7 @@ export const sourceDate = (row: SqlRow, name: string) => {
 		: PlainDate(value.slice(0, 10));
 };
 /** KIS leaves both approval columns NULL on an ordinary unapproved SO. */
-export const sourceChecker = (row: SqlRow) =>
+const sourceChecker = (row: SqlRow) =>
 	row['checker'] === null && sourceDate(row, 'checked_on') === null ? '0' : exactId(row, 'checker');
 
 /** Static SQL belongs to this template. The existing database call API binds every data value. */
@@ -225,7 +225,7 @@ export const selectByIds = Effect.fnUntraced(function* (
 });
 
 /** Runtime-detected POOrder schema capabilities (KIS uses `FTplOrderID` + `FCess`; minimal/simulator schemas use `FUUID` + `FTaxRate`). */
-export type PoSchema = {
+type PoSchema = {
 	readonly corrCol: 'FUUID' | 'FTplOrderID' | null;
 	readonly hasCess: boolean;
 };
@@ -348,7 +348,7 @@ WHERE head.FBrNo=@branch AND EXISTS (
  AND anchor.${corrColumnOf(bill, poSchema)} IN ${ids})`
 });
 /** One owned order family: its live header, every archived version, and their lines. */
-export type SourceFamily = {
+type SourceFamily = {
 	readonly order: Id<'orders'>;
 	readonly reference: string;
 	readonly headers: readonly SqlRow[];
@@ -539,8 +539,16 @@ export function pairLines<
 	}
 	return pairs;
 }
-/** The confirmed orders of one direction this ledger receives, with the FUUID each one's Kingdee order carries. */
-export const ownedOrders = Effect.fnUntraced(function* (
+const buildAnchors = <O extends { readonly id: Id<'orders'>; readonly source_order_key: string }>(
+	owned: readonly O[]
+) =>
+	Effect.forEach(owned, (order) =>
+		sourceOrderUuid(order.id, order.source_order_key).pipe(
+			Effect.map((uuid) => ({ order: order.id, uuid }))
+		)
+	);
+/** Confirmed order headers (no lines) for `orders.sync.kingdee`. */
+export const ownedOrderHeaders = Effect.fnUntraced(function* (
 	direction: Direction,
 	instance: Id<'sys_integration'>,
 	ctx: Pick<OrderSourceContext, 'query'>
@@ -552,8 +560,8 @@ export const ownedOrders = Effect.fnUntraced(function* (
 				direction: { eq: direction },
 				status: { eq: 'confirmed' }
 			},
-			party: { fields: ['external_code'] },
-			lines: {}
+			fields: ['write_target', 'source_order_key', 'owner', 'kingdee'],
+			party: { fields: ['external_code'] }
 		}
 	});
 	const owned = orders.rows.flatMap((order) =>
@@ -561,12 +569,71 @@ export const ownedOrders = Effect.fnUntraced(function* (
 			? [{ ...order, source_order_key: order.source_order_key }]
 			: []
 	);
-	const anchors = yield* Effect.forEach(owned, (order) =>
-		sourceOrderUuid(order.id, order.source_order_key).pipe(
-			Effect.map((uuid) => ({ order: order.id, uuid }))
-		)
+	return { owned, anchors: yield* buildAnchors(owned) };
+});
+/** Confirmed orders with projected line fields for `order_lines.sync.kingdee`. */
+export const ownedOrderLines = Effect.fnUntraced(function* (
+	direction: Direction,
+	instance: Id<'sys_integration'>,
+	ctx: Pick<OrderSourceContext, 'query'>
+) {
+	const { orders } = yield* ctx.query({
+		orders: {
+			where: {
+				ledger: { eq: instance },
+				direction: { eq: direction },
+				status: { eq: 'confirmed' }
+			},
+			fields: ['write_target', 'source_order_key', 'tax_inclusive', 'currency'],
+			lines: {
+				fields: [
+					'revision',
+					'line_key',
+					'source_entry_id',
+					'shipped_quantity',
+					'product',
+					'product_code',
+					'product_name',
+					'product_spec',
+					'unit_price',
+					'discount_pct',
+					'floor_net',
+					'floor_on'
+				]
+			}
+		}
+	});
+	const owned = orders.rows.flatMap((order) =>
+		order.write_target && order.source_order_key
+			? [{ ...order, source_order_key: order.source_order_key }]
+			: []
 	);
-	return { owned, anchors };
+	return { owned, anchors: yield* buildAnchors(owned) };
+});
+/** Minimal confirmed order headers (no party or lines) for `readOrderGraph`. */
+const ownedGraphHeaders = Effect.fnUntraced(function* (
+	direction: Direction,
+	instance: Id<'sys_integration'>,
+	ctx: Pick<OrderSourceContext, 'query'>,
+	updatedAfter?: string
+) {
+	const { orders } = yield* ctx.query({
+		orders: {
+			where: {
+				ledger: { eq: instance },
+				direction: { eq: direction },
+				status: { eq: 'confirmed' },
+				...(updatedAfter ? { updated_at: { gt: updatedAfter } } : {})
+			},
+			fields: ['write_target', 'source_order_key', 'updated_at', 'kingdee', 'currency']
+		}
+	});
+	const owned = orders.rows.flatMap((order) =>
+		order.write_target && order.source_order_key
+			? [{ ...order, source_order_key: order.source_order_key }]
+			: []
+	);
+	return { owned, anchors: yield* buildAnchors(owned) };
 });
 /** Each owned order's live Kingdee order, its entries paired with the order's lines. */
 export const readOwnedSales = Effect.fnUntraced(function* (
@@ -983,18 +1050,20 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	const activeDirections = window.poHasUuid
 		? directions
 		: directions.filter((d) => d !== 'purchasing');
-	const sides = yield* Effect.forEach(activeDirections, (direction) =>
-		ownedOrders(direction, instance, ctx).pipe(
-			Effect.map((side) => ({ bill: bills[direction], ...side }))
-		)
-	);
-	const anchors = sides.flatMap((side) => side.anchors);
-	const uuid = (order: Id<'orders'>) => anchors.find((anchor) => anchor.order === order)?.uuid;
-	// an order's documents are read when one of them moves in Kingdee, or when the order itself moved here: its SO
-	// or PO was just read, audited or bound. Nothing lists every order's documents.
-	const latest = sides
-		.flatMap((side) => side.owned)
-		.reduce((max, order) => (order.updated_at > max ? order.updated_at : max), '');
+	// Check the latest confirmed order timestamp with a single aggregate before loading any order rows.
+	const { orders: orderWatermark } = yield* ctx.query({
+		orders: {
+			where: {
+				ledger: { eq: instance },
+				direction: { in: [...activeDirections] },
+				status: { eq: 'confirmed' },
+				write_target: { is_null: false },
+				source_order_key: { is_null: false }
+			},
+			aggregate: { max: ['updated_at'] }
+		}
+	});
+	const latest = orderWatermark.max?.updated_at ?? '';
 	const localToken = yield* local;
 	const { retry, close } = window.with(`${latest}|${localToken}`);
 	const before = window.before?.split('|')[0] ?? '';
@@ -1003,17 +1072,33 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 		latest === before || !before
 			? before
 			: new Date(Date.parse(before) - Duration.toMillis(Duration.minutes(10))).toISOString();
+	const ownedAfter = window.ownedAfter;
+	const hasMovedOrders = window.first && latest !== '' && latest !== before;
+	const needsOrders =
+		window.headers.length > 0 ||
+		(window.first && retry.length > 0) ||
+		ownedAfter !== null ||
+		hasMovedOrders;
+	const incrementalOnly =
+		needsOrders &&
+		window.headers.length === 0 &&
+		retry.length === 0 &&
+		ownedAfter === null &&
+		before !== '';
+	const sides = needsOrders
+		? yield* Effect.forEach(activeDirections, (direction) =>
+				ownedGraphHeaders(direction, instance, ctx, incrementalOnly ? since : undefined).pipe(
+					Effect.map((side) => ({ bill: bills[direction], ...side }))
+				)
+			)
+		: [];
+	const anchors = sides.flatMap((side) => side.anchors);
+	const uuid = (order: Id<'orders'>) => anchors.find((anchor) => anchor.order === order)?.uuid;
 	const moved = new Set(
 		yield* checked(() =>
 			window.headers.map((row) => `${text(row, 'direction')}:${exactId(row, 'fid')}`)
 		)
 	);
-	const { transactions: retained } = yield* ctx.query({
-		transactions: {
-			where: { source: { eq: instance }, status: { eq: 'issued' } },
-			fields: ['erp_id', 'order']
-		}
-	});
 	const GRAPH_BATCH = 80;
 	const allTouched = sides
 		.flatMap(({ bill, owned }) =>
@@ -1028,7 +1113,6 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 				.map((order) => ({ bill, order }))
 		)
 		.sort((a, b) => (a.order.id < b.order.id ? -1 : a.order.id > b.order.id ? 1 : 0));
-	const ownedAfter = window.ownedAfter;
 	const remaining =
 		ownedAfter === null ? allTouched : allTouched.filter(({ order }) => order.id > ownedAfter);
 	const touchedBatch = remaining.slice(0, GRAPH_BATCH);
@@ -1038,58 +1122,81 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	const deliveries: SalesDocument[] = [];
 	const invoices: SalesDocument[] = [];
 	const affected = new Set<Id<'orders'>>();
-	for (const { bill } of sides) {
-		const touched = touchedBatch
-			.filter((entry) => entry.bill.direction === bill.direction)
-			.map((entry) => entry.order);
-		for (const order of touched) affected.add(order.id);
-		const orders = yield* readOwnedSales(
-			bill,
-			touched.flatMap((order) => {
-				const anchor = uuid(order.id);
-				return anchor
-					? [{ order: order.id, uuid: anchor, currency: order.currency, lines: order.lines }]
-					: [];
-			}),
-			ctx,
-			window.poSchema
-		);
-		const pattern = new RegExp(`^(${bill.ids.delivery}|${bill.ids.invoice}):(\\d+)(?::|$)`);
-		const pins = retained.rows.flatMap((row) => {
-			const match = pattern.exec(row.erp_id);
-			return match?.[1] && match[2]
-				? [
-						{
-							kind: match[1] === bill.ids.delivery ? 'delivery' : 'invoice',
-							fid: match[2],
-							order: row.order
-						}
-					]
-				: [];
+	if (touchedBatch.length > 0) {
+		const touchedIds = touchedBatch.map((entry) => entry.order.id);
+		const { transactions: retained, orders: touchedOrders } = yield* ctx.query({
+			transactions: {
+				where: { source: { eq: instance }, status: { eq: 'issued' } },
+				fields: ['erp_id', 'order']
+			},
+			orders: {
+				where: { id: { in: touchedIds } },
+				fields: ['currency'],
+				lines: { fields: ['source_entry_id', 'product_code', 'product_name'] }
+			}
 		});
-		const delivery = yield* readSalesDocuments(
-			bill,
-			orders,
-			ctx,
-			'delivery',
-			[],
-			pins,
-			costAccount,
-			review,
-			includeDraftDeliveries
-		);
-		const invoice = yield* readSalesDocuments(
-			bill,
-			orders,
-			ctx,
-			'invoice',
-			delivery.documents.filter((doc) => doc.status !== 'draft'),
-			pins,
-			undefined,
-			review
-		);
-		deliveries.push(...delivery.documents);
-		invoices.push(...invoice.documents);
+		const linesByOrder = new Map(touchedOrders.rows.map((order) => [order.id, order.lines]));
+		for (const { bill } of sides) {
+			const touched = touchedBatch
+				.filter((entry) => entry.bill.direction === bill.direction)
+				.map((entry) => entry.order);
+			if (touched.length === 0) continue;
+			for (const order of touched) affected.add(order.id);
+			const orders = yield* readOwnedSales(
+				bill,
+				touched.flatMap((order) => {
+					const anchor = uuid(order.id);
+					return anchor
+						? [
+								{
+									order: order.id,
+									uuid: anchor,
+									currency: order.currency,
+									lines: linesByOrder.get(order.id) ?? []
+								}
+							]
+						: [];
+				}),
+				ctx,
+				window.poSchema
+			);
+			const pattern = new RegExp(`^(${bill.ids.delivery}|${bill.ids.invoice}):(\\d+)(?::|$)`);
+			const pins = retained.rows.flatMap((row) => {
+				const match = pattern.exec(row.erp_id);
+				return match?.[1] && match[2]
+					? [
+							{
+								kind: match[1] === bill.ids.delivery ? 'delivery' : 'invoice',
+								fid: match[2],
+								order: row.order
+							}
+						]
+					: [];
+			});
+			const delivery = yield* readSalesDocuments(
+				bill,
+				orders,
+				ctx,
+				'delivery',
+				[],
+				pins,
+				costAccount,
+				review,
+				includeDraftDeliveries
+			);
+			const invoice = yield* readSalesDocuments(
+				bill,
+				orders,
+				ctx,
+				'invoice',
+				delivery.documents.filter((doc) => doc.status !== 'draft'),
+				pins,
+				undefined,
+				review
+			);
+			deliveries.push(...delivery.documents);
+			invoices.push(...invoice.documents);
+		}
 	}
 	return {
 		...review,
@@ -1108,27 +1215,52 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 				drafts,
 				nextOwnedAfter === undefined
 					? undefined
-					: { after: nextOwnedAfter, holdToken: `${before}|${localToken}` }
+					: { after: nextOwnedAfter, holdToken: `${before}|${localToken}` },
+				reviewAttention(review)
 			);
-			return reviewedPage<R>({ rows, cursor: closed.cursor, more: closed.more }, review);
+			return {
+				rows,
+				cursor: closed.cursor,
+				more: closed.more,
+				...(closed.health ? { health: closed.health } : {})
+			};
 		})
 	};
 });
-const Cursor = Schema.Struct({
+export type CursorAttention = { readonly code: string; readonly message: string };
+const CursorAttention = Schema.Struct({
+	code: Schema.String,
+	message: Schema.String
+});
+const cursorKey = Schema.String.check(Schema.isPattern(/^(?:[\x21-\x7e]{1,512})?$/));
+const cursorBase = {
 	protocol: Schema.Literal('kingdee-owned-v1'),
 	source: Schema.String,
-	after: Schema.String.check(Schema.isPattern(/^(?:[\x21-\x7e]{1,512})?$/)),
-	finish: Schema.Boolean,
-	// the order reads: the rowversion every header below has been read to, the ceiling of a window still being paged,
-	// the SOs whose read is waiting on something local, what they were waiting against, active draft DOs to watch,
-	// and an owned-order cursor when a large sweep pages across invocations
-	bookmark: Schema.optionalKey(Schema.String),
-	upper: Schema.optionalKey(Schema.String),
+	bookmark: Schema.String,
+	token: Schema.String,
 	waiting: Schema.optionalKey(Schema.Array(Schema.String)),
-	token: Schema.optionalKey(Schema.String),
 	drafts: Schema.optionalKey(Schema.Array(Schema.String)),
-	ownedAfter: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^(?:[\x21-\x7e]{1,512})?$/)))
-});
+	attention: Schema.optionalKey(CursorAttention)
+};
+const Cursor = Schema.Union([
+	Schema.Struct({
+		...cursorBase,
+		phase: Schema.Literal('finished')
+	}),
+	Schema.Struct({
+		...cursorBase,
+		phase: Schema.Literal('window'),
+		after: cursorKey,
+		upper: Schema.String
+	}),
+	Schema.Struct({
+		...cursorBase,
+		phase: Schema.Literal('owned_sweep'),
+		after: cursorKey,
+		upper: Schema.String,
+		ownedAfter: cursorKey
+	})
+]);
 const verifyOwnedCursor = Effect.fnUntraced(function* (cursor: Json | null, source: string) {
 	const previous =
 		cursor === null
@@ -1222,11 +1354,11 @@ ${directions
 const invalidCursor = (reason: string) => new SourceRowInvalid({ column: '$cursor', reason });
 /**
  * The order headers of the branch whose native rowversion moved since the bookmark, a page at a time: `[bookmark, upper)`
- * with `upper` the server's oldest active rowversion, captured before any row. Nothing is listed in full: a header
- * that did not move is not read, and Kingdee's deletes are soft, so they move a header too. An SO whose read waits on
- * something local (a customer not synchronized yet) is kept by UUID and read again when the token, the caller's summary
- * of what it could be waiting on, changes. The window is read before the caller looks at the workspace, so a read that
- * finds it `quiet` while nothing changed here answers its cursor without querying the workspace.
+ * with `upper` the server's oldest active rowversion, captured before any row. Nothing is listed in full: when `upper`
+ * equals `bookmark` and no draft DOs are watched, the window query itself is skipped (one probe only). An SO whose read
+ * waits on something local (a customer not synchronized yet) is kept by UUID and read again only when the token, the
+ * caller's summary of what it could be waiting on, changes; any `attention` health is stored on the cursor so a quiet
+ * tick answers without querying or waking the workspace database even while orders wait.
  */
 export const orderWindow = Effect.fnUntraced(function* (
 	ctx: DatabaseContext & { readonly configuration: { readonly branchNo: string } },
@@ -1251,15 +1383,23 @@ export const orderWindow = Effect.fnUntraced(function* (
 	});
 	const scope = `${yield* sha256Hex(JSON.stringify({ database: observed.database, fork: observed.fork }))}:${yield* sha256Hex(ctx.configuration.branchNo)}`;
 	const previous = yield* verifyOwnedCursor(cursor, scope);
-	const open = previous && !previous.finish && previous.upper ? previous : null;
+	const open = previous && previous.phase !== 'finished' ? previous : null;
 	const from = previous?.bookmark ?? '0x0000000000000000';
 	const initial = from === '0x0000000000000000';
 	const to = open?.upper ?? observed.upper;
 	const after = open?.after ?? '';
 	if (to < from)
 		return yield* invalidCursor('The source rowversion moved behind the saved bookmark');
-	const skipScan = initial && options?.skipInitialScan === true;
-	const ownedAfter = previous?.ownedAfter ?? null;
+	const watchedDrafts = previous?.drafts ?? [];
+	const ownedAfter = previous?.phase === 'owned_sweep' ? previous.ownedAfter : null;
+	const emptyWindow =
+		!initial &&
+		previous !== null &&
+		after === '' &&
+		to === from &&
+		ownedAfter === null &&
+		watchedDrafts.length === 0;
+	const skipScan = (initial && options?.skipInitialScan === true) || emptyWindow;
 	const page = skipScan
 		? []
 		: yield* Effect.gen(function* () {
@@ -1267,7 +1407,6 @@ export const orderWindow = Effect.fnUntraced(function* (
 					typeof moved === 'function'
 						? moved(observed.poHasUuid, observed.poSchema, initial)
 						: moved;
-				const watchedDrafts = previous?.drafts ?? [];
 				const draftsXml = watchedDrafts.length
 					? yield* checked(
 							() =>
@@ -1310,16 +1449,11 @@ export const orderWindow = Effect.fnUntraced(function* (
 		/** The last owned order id paged when an owned-order sweep spans invocations, else `null`. */
 		ownedAfter,
 		/**
-		 * Nothing moved since the bookmark and nothing waits: with nothing changed here either, the read has nothing to do.
-		 * An order still waiting keeps its feed looking (its health says why), so the attention is never dropped unread.
+		 * Nothing moved since the bookmark and no sweep is open: with nothing changed here either, any waiting orders
+		 * cannot have changed their local retry token, so the read answers its cursor and stored health without querying
+		 * the workspace.
 		 */
-		quiet:
-			previous !== null &&
-			first &&
-			headers.length === 0 &&
-			!more &&
-			kept.length === 0 &&
-			ownedAfter === null,
+		quiet: previous !== null && first && headers.length === 0 && !more && ownedAfter === null,
 		/** The waiting orders `token` sends again, and the cursor this page leaves with the orders still waiting. */
 		with: (token: string) => {
 			const retry = first && previous?.token !== token ? kept : [];
@@ -1328,24 +1462,37 @@ export const orderWindow = Effect.fnUntraced(function* (
 				close: Effect.fnUntraced(function* (
 					waiting: readonly string[],
 					drafts?: readonly string[],
-					ownedPage?: { readonly after: string; readonly holdToken?: string }
+					ownedPage?: { readonly after: string; readonly holdToken?: string },
+					attention?: CursorAttention | ((backlog: boolean) => CursorAttention | undefined)
 				) {
 					const next = [...new Set([...kept.filter((uuid) => !retry.includes(uuid)), ...waiting])];
+					const backlog = next.length > WAITING;
+					const fresh = typeof attention === 'function' ? attention(backlog) : attention;
+					const resolved =
+						fresh ??
+						(next.length > 0 && retry.length === 0 && headers.length === 0
+							? previous?.attention
+							: undefined);
+					const health: Health | undefined = resolved
+						? { state: 'attention', code: resolved.code, message: resolved.message }
+						: undefined;
 					const base = {
 						protocol: 'kingdee-owned-v1' as const,
 						source: scope,
 						...(next.length ? { waiting: next.slice(0, WAITING) } : {}),
 						...(drafts?.length ? { drafts: drafts.slice(0, 200) } : {}),
+						...(resolved ? { attention: resolved } : {}),
 						token: ownedPage?.holdToken ?? token
 					};
 					if (ownedPage !== undefined) {
 						return {
-							backlog: next.length > WAITING,
+							backlog,
 							more: true,
+							...(health ? { health } : {}),
 							cursor: {
 								...base,
+								phase: 'owned_sweep' as const,
 								after,
-								finish: false,
 								bookmark: from,
 								upper: to,
 								ownedAfter: ownedPage.after
@@ -1354,20 +1501,20 @@ export const orderWindow = Effect.fnUntraced(function* (
 					}
 					const last = headers.at(-1);
 					return {
-						backlog: next.length > WAITING,
+						backlog,
 						more,
+						...(health ? { health } : {}),
 						cursor: more
 							? {
 									...base,
+									phase: 'window' as const,
 									after: yield* checked(() => text(last ?? {}, '__key')),
-									finish: false,
 									bookmark: from,
 									upper: to
 								}
 							: {
 									...base,
-									after: '',
-									finish: true,
+									phase: 'finished' as const,
 									// an empty incremental window keeps its bookmark so nothing is committed;
 									// an initial read (from === 0x0) always advances to `to` so history is not re-scanned
 									bookmark:
@@ -1379,6 +1526,21 @@ export const orderWindow = Effect.fnUntraced(function* (
 		}
 	};
 });
+/** Quiet no-op page that preserves any attention health recorded on a `kingdee-owned-v1` cursor. */
+export const quietOwnedPage = (cursor: Json | null): SourcePage<never> => {
+	const parsed = cursor === null ? Option.none() : Schema.decodeUnknownOption(Cursor)(cursor);
+	const attention = Option.isSome(parsed) ? parsed.value.attention : undefined;
+	return {
+		rows: [],
+		cursor,
+		more: false,
+		...(attention
+			? {
+					health: { state: 'attention' as const, code: attention.code, message: attention.message }
+				}
+			: {})
+	};
+};
 export const erpId = (
 	existing: readonly string[],
 	kind: string,
@@ -1411,24 +1573,18 @@ export const readTransactions = Effect.fnUntraced(function* (
 				const { credit_snapshots, credit_releases } = yield* ctx.query({
 					credit_snapshots: {
 						where: { source: { eq: instance } },
-						fields: ['as_of', 'credit_limit', 'credit_used', 'credit_hold'],
-						limit: 1000
+						aggregate: { count: true, max: ['updated_at'] }
 					},
 					credit_releases: {
 						where: { source: { eq: instance } },
-						fields: ['source_status', 'approval_status', 'observed_at'],
-						limit: 1000
+						aggregate: { count: true, max: ['updated_at'] }
 					}
 				});
 				return yield* hash([
-					credit_snapshots.rows.map((r) => [
-						r.id,
-						r.as_of,
-						r.credit_limit,
-						r.credit_used,
-						r.credit_hold
-					]),
-					credit_releases.rows.map((r) => [r.id, r.source_status, r.approval_status, r.observed_at])
+					credit_snapshots.count ?? 0,
+					credit_snapshots.max?.updated_at ?? null,
+					credit_releases.count ?? 0,
+					credit_releases.max?.updated_at ?? null
 				]).pipe(
 					Effect.mapError(
 						(cause) => new SourceRowInvalid({ column: '$credit', reason: cause.message })
@@ -1446,20 +1602,72 @@ export const readTransactions = Effect.fnUntraced(function* (
 		creditLocal,
 		true
 	);
-	if (graph === null) return { rows: [], cursor, more: false };
-	const { transactions: existing, orders } = yield* ctx.query({
+	if (graph === null) return quietOwnedPage(cursor);
+	const txFields = [
+		'erp_id',
+		'order',
+		'kind',
+		'status',
+		'credit_check',
+		'credit_check_detail'
+	] as const;
+	const { transactions: draftDeliveries } = yield* ctx.query({
 		transactions: {
-			where: { source: { eq: instance } },
-			fields: ['erp_id', 'order', 'kind', 'status', 'credit_check', 'credit_check_detail']
-		},
-		orders: {
-			where: { ledger: { eq: instance }, direction: { in: [...directions] } },
-			fields: ['kingdee', 'direction']
+			where: { source: { eq: instance }, kind: { eq: 'delivery' }, status: { eq: 'draft' } },
+			fields: txFields
 		}
 	});
+	const affectedIds = [...graph.affected];
+	const affectedTx =
+		affectedIds.length > 0
+			? (yield* ctx.query({
+					transactions: {
+						where: { source: { eq: instance }, order: { in: affectedIds } },
+						fields: txFields
+					}
+				})).transactions.rows
+			: [];
+	const existingById = new Map<string, (typeof draftDeliveries.rows)[number]>();
+	for (const row of draftDeliveries.rows) existingById.set(row.id, row);
+	for (const row of affectedTx) existingById.set(row.id, row);
+	const existing = { rows: [...existingById.values()] };
+	const neededOrderIds = [
+		...new Set([...affectedIds, ...draftDeliveries.rows.map((row) => row.order)])
+	];
+	const orderRows: Array<{
+		readonly id: Id<'orders'>;
+		readonly kingdee: Row<'orders'>['kingdee'];
+		readonly direction: Row<'orders'>['direction'];
+	}> = [];
+	if (neededOrderIds.length > 0 && neededOrderIds.length <= 1000) {
+		const { orders: batch } = yield* ctx.query({
+			orders: {
+				where: { id: { in: neededOrderIds } },
+				fields: ['kingdee', 'direction']
+			}
+		});
+		orderRows.push(...batch.rows);
+	} else if (neededOrderIds.length > 1000) {
+		const idSet = new Set(neededOrderIds);
+		yield* ctx.query(
+			{
+				orders: {
+					where: { ledger: { eq: instance }, direction: { in: [...directions] } },
+					fields: ['kingdee', 'direction'],
+					limit: 500
+				}
+			},
+			function* (batch) {
+				for (const row of batch) {
+					if (idSet.has(row.id)) orderRows.push(row);
+				}
+			}
+		);
+	}
+	const orders = { rows: orderRows };
 	const known = existing.rows.map((row) => row.erp_id);
 	// an invoice is due by its order's terms from its first delivery, else when Kingdee dates it
-	const rules = kingdeeSettlementRules(ctx.configuration);
+	const rules = yield* kingdeeSettlementRules(ctx.configuration);
 	const delivered = new Map(graph.deliveries.map((document) => [document.fid, document.issuedOn]));
 	const dueOf = (document: SalesDocument) => {
 		const rule = document.terms ? rules[document.terms.code] : undefined;
@@ -1519,7 +1727,7 @@ export const readTransactions = Effect.fnUntraced(function* (
 		: [];
 	const creditVerdicts = creditCheckFids.length
 		? yield* evaluateDeliveriesCredit(instance, creditCheckFids, ctx)
-		: new Map();
+		: new Map<string, DeliveryCreditVerdict>();
 	const rows = yield* checked(() =>
 		eligible.map(({ kind, document }) => {
 			const items = new Map<
@@ -1683,17 +1891,13 @@ export const readTransactions = Effect.fnUntraced(function* (
 	return yield* graph.page([...rows, ...missing, ...refreshedCredit], nextDrafts);
 });
 
-export const reviewedPage = <R>(page: SourcePage<R>, review: DocumentReview): SourcePage<R> =>
+const reviewAttention = (review: DocumentReview): CursorAttention | undefined =>
 	review.issues.length === 0
-		? page
+		? undefined
 		: {
-				...page,
-				health: {
-					state: 'attention',
-					code: 'documentReview',
-					message: `Review Kingdee ${review.issues
-						.slice(0, 3)
-						.map(({ document, column }) => `${document} (${column})`)
-						.join(', ')}. Existing evidence is retained for ${review.held.size} affected order(s).`
-				}
+				code: 'documentReview',
+				message: `Review Kingdee ${review.issues
+					.slice(0, 3)
+					.map(({ document, column }) => `${document} (${column})`)
+					.join(', ')}. Existing evidence is retained for ${review.held.size} affected order(s).`
 			};

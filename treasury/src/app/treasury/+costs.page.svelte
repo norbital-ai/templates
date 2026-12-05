@@ -24,12 +24,14 @@
 		bankSummary,
 		chargesSummary,
 		compareInvoice,
+		decodeFeeRow,
 		rateByMonth
 	} from '../../lib/treasury.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
-	let report = $state('calculator');
+	type CostReport = 'calculator' | 'comparison' | 'rates';
+	let report = $state<CostReport>('calculator');
 	const read = ctx.query({
 		facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] } },
 		drawdown: {
@@ -64,6 +66,12 @@
 	const incomplete = $derived(Object.values(read.current ?? {}).some((page) => page.next != null));
 	const lines = $derived(read.current?.drawdown.rows ?? []);
 	const banks = $derived(new Map(facilities.map((f) => [f.id, f.bank?.code ?? '—'])));
+	const fees = $derived(
+		(read.current?.facility_fee.rows ?? []).flatMap((row) => {
+			const decoded = decodeFeeRow(row);
+			return decoded === null ? [] : [decoded];
+		})
+	);
 
 	let amount = $state('500000');
 	let tenor = $state('150');
@@ -71,7 +79,11 @@
 	let supplier = $state<string | null>(null);
 	const chosen = $derived(read.current?.business_partner.rows.find((s) => s.id === supplier));
 	const eligible = $derived(
-		chosen === undefined ? null : new Set(chosen.eligible_banks.map((e) => e.bank?.code ?? ''))
+		chosen === undefined
+			? null
+			: new Set(
+					chosen.eligible_banks.map((e) => e.bank?.code).filter((c): c is string => c != null)
+				)
 	);
 	const NOTES = {
 		supplier: 'app.costs.note_supplier',
@@ -93,7 +105,7 @@
 					},
 					facilities,
 					lines,
-					read.current?.facility_fee.rows ?? [],
+					fees,
 					read.current?.fx_rate.rows ?? [],
 					read.current?.sub_limit.rows ?? []
 				).map((q) => ({
@@ -109,13 +121,7 @@
 			facilities,
 			lines,
 			day.today,
-			chargesSummary(
-				lines,
-				banks,
-				read.current?.facility_fee.rows ?? [],
-				read.current?.fx_rate.rows ?? [],
-				day.today
-			)
+			chargesSummary(lines, banks, fees, read.current?.fx_rate.rows ?? [], day.today)
 		).map((row) => ({
 			...row,
 			facility_name: facilityNames.get(row.facility) ?? '—'
@@ -366,7 +372,9 @@
 >
 	<Tabs
 		value={report}
-		on_value_change={(value) => (report = value)}
+		on_value_change={(value) => {
+			if (value === 'calculator' || value === 'comparison' || value === 'rates') report = value;
+		}}
 		tabs={[
 			{ name: 'calculator', title: t('app.costs.calculator'), body: calculator },
 			{ name: 'comparison', title: t('app.costs.comparison'), body: comparison },

@@ -83,7 +83,7 @@ const marked = (input: Edit, before: StoredTree<'projects', 'update'> | undefine
 type Signer = {
 	readonly row: number;
 	readonly signatory: Id<'contacts'>;
-	readonly customer: Id<'companies'> | null;
+	readonly customer: Id<'companies'>;
 };
 /** The signer must be a contact of the job's customer. */
 const signersBelong = Effect.fnUntraced(function* (
@@ -134,7 +134,7 @@ export default model('projects', {
 		},
 		target_on: { kind: 'date', optional: true },
 		summary: { kind: 'text', optional: true },
-		company_id: { kind: 'ref', to: 'companies', inverse: 'projects', optional: true },
+		company_id: { kind: 'ref', to: 'companies', inverse: 'projects' },
 		lead_contact_id: { kind: 'ref', to: 'contacts', inverse: 'led_projects', optional: true },
 		signatory: {
 			kind: 'ref',
@@ -150,14 +150,11 @@ export default model('projects', {
 		fields: columns,
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
-			const row = rows.findIndex((input) => input.company_id == null);
-			if (row >= 0)
-				return yield* ctx.refuse('errors.job_needs_customer', { field: 'company_id', row });
 			yield* signersBelong(
 				rows.flatMap((input, row) =>
 					input.signatory == null
 						? []
-						: [{ row, signatory: input.signatory, customer: input.company_id ?? null }]
+						: [{ row, signatory: input.signatory, customer: input.company_id }]
 				),
 				ctx
 			);
@@ -168,10 +165,7 @@ export default model('projects', {
 		fields: columns,
 		transform: function* (changes, ctx) {
 			const row = changes.findIndex(
-				({ before, set }) =>
-					before.company_id != null &&
-					set.company_id !== undefined &&
-					set.company_id !== before.company_id
+				({ before, set }) => set.company_id !== undefined && set.company_id !== before.company_id
 			);
 			if (row >= 0)
 				return yield* ctx.refuse('errors.job_customer_fixed', { field: 'company_id', row });

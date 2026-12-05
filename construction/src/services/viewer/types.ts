@@ -32,9 +32,7 @@ export type IFCViewerPinCoords = {
 	readonly x: number;
 	readonly y: number;
 	readonly z: number;
-	readonly camera_x?: number | null | undefined;
-	readonly camera_y?: number | null | undefined;
-	readonly camera_z?: number | null | undefined;
+	readonly camera?: { readonly x: number; readonly y: number; readonly z: number } | null;
 };
 
 export type IFCSelectedElement = {
@@ -73,7 +71,7 @@ export type IFCViewerProps = {
 	excludeClasses?: readonly string[];
 };
 
-export interface ViewerVector3 {
+interface ViewerVector3 {
 	x: number;
 	y: number;
 	z: number;
@@ -81,19 +79,19 @@ export interface ViewerVector3 {
 	sub(v: ViewerVector3): this;
 	length(): number;
 }
-export interface ViewerVector3Constructor {
+interface ViewerVector3Constructor {
 	new (x?: number, y?: number, z?: number): ViewerVector3;
 }
-export interface ViewerMatrix4 {
+interface ViewerMatrix4 {
 	fromArray(array: readonly number[]): this;
 }
-export interface ViewerMatrix4Constructor {
+interface ViewerMatrix4Constructor {
 	new (): ViewerMatrix4;
 }
-export interface ViewerBufferAttribute {
+interface ViewerBufferAttribute {
 	readonly count: number;
 }
-export interface ViewerBufferAttributeConstructor {
+interface ViewerBufferAttributeConstructor {
 	new (array: Float32Array | Uint32Array, itemSize: number): ViewerBufferAttribute;
 }
 export interface ViewerBufferGeometry {

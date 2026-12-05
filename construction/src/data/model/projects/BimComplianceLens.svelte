@@ -50,25 +50,27 @@
 		return words.t(key);
 	};
 
+	type AuthorityFilter = 'all' | Row<'sop_rules'>['authority'];
+	type FindingStatus = 'fail' | 'warning' | 'pass';
+
 	const compliance = $derived(record.bim_compliance ?? null);
 	const findings = $derived(compliance?.findings ?? []);
 
-	let authorityFilter = $state<string>('all');
+	let authorityFilter = $state<AuthorityFilter>('all');
 	let reportOpen = $state(false);
 	let inspectingCode = $state<string | null>(null);
 
-	const authorityOptions = $derived(
-		['all', ...[...new Set(findings.map((f) => f.authority))].sort()].map((auth) => ({
+	const authorityOptions = $derived([
+		{ name: 'all' as const, title: t('timeline.filter_all') },
+		...[...new Set(findings.map((f) => f.authority))].sort().map((auth) => ({
 			name: auth,
-			title:
-				auth === 'all'
-					? t('timeline.filter_all')
-					: enum_text(auth, { t: rawT, model: 'sop_rules', field: 'authority' })
+			title: enum_text(auth, { t: rawT, model: 'sop_rules', field: 'authority' })
 		}))
-	);
+	]);
 
 	const rows = $derived.by(() => {
-		const rank = (status: string) => (status === 'fail' ? 0 : status === 'warning' ? 1 : 2);
+		const rank = (status: FindingStatus): number =>
+			status === 'fail' ? 0 : status === 'warning' ? 1 : 2;
 		return findings
 			.filter((f) => authorityFilter === 'all' || f.authority === authorityFilter)
 			.sort((a, b) => rank(a.status) - rank(b.status) || a.rule_code.localeCompare(b.rule_code))
@@ -95,7 +97,10 @@
 		<TabStrip
 			items={authorityOptions}
 			value={authorityFilter}
-			on_value_change={(name) => (authorityFilter = name)}
+			on_value_change={(name) => {
+				const next = authorityOptions.find((option) => option.name === name)?.name;
+				if (next !== undefined) authorityFilter = next;
+			}}
 			label={t('models.sop_rules.fields.authority')}
 			level={3}
 		/>

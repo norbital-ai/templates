@@ -24,7 +24,7 @@ it('writes an XLSX workbook with the displayed columns and numeric cells', () =>
 		'Sales analysis',
 		[
 			{ field: 'order_number', label: 'Order' },
-			{ field: 'net', label: 'Net', numeric: true, scale: 2 }
+			{ field: 'net', label: 'Net', format: { kind: 'number', scale: 2 } }
 		],
 		[
 			{ order_number: 'TR-2026-0001', net: '22.60' },

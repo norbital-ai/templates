@@ -33,7 +33,7 @@ export default automation({
 			}
 		});
 		const cohort = read.cohorts.rows[0];
-		if (cohort === undefined) return;
+		if (cohort === undefined) return yield* ctx.refuse('errors.record_unavailable');
 		const sequence = cohort.apollo_sequence_id ?? null;
 		if (sequence === null) return yield* ctx.refuse('errors.cohort_not_launched');
 		const search = Effect.fnUntraced(function* (filter: Readonly<Record<string, string>>) {

@@ -28,9 +28,9 @@
 	} = $props();
 
 	const parsed = $derived(parseResearch(research));
-	let activeRef = $state<Reference | null>(null);
-	let popoverOpen = $state(false);
-	let anchor = $state<HTMLElement | null>(null);
+	let activePopover = $state<{ readonly ref: Reference; readonly anchor: HTMLElement } | null>(
+		null
+	);
 	let copiedIndex = $state<number | null>(null);
 	const clipboard = create_clipboard({ text: '', timeout_ms: 1500 });
 
@@ -42,9 +42,7 @@
 		const n = Number(href.slice('#hq-ref-'.length));
 		const found = parsed.byNumber.get(n);
 		if (found === undefined || !(target instanceof HTMLElement)) return;
-		anchor = target;
-		activeRef = found;
-		popoverOpen = true;
+		activePopover = { ref: found, anchor: target };
 	}
 
 	async function copyUseCase(text: string, index: number) {
@@ -95,25 +93,31 @@
 	</div>
 {/if}
 
-<Popover.Root bind:open={popoverOpen}>
+<Popover.Root
+	open={activePopover !== null}
+	on_open_change={(open) => {
+		if (!open) activePopover = null;
+	}}
+>
 	<Popover.Content
-		custom_anchor={anchor}
+		custom_anchor={activePopover?.anchor ?? null}
 		side="top"
 		align="start"
 		class="z-50 w-80 rounded-lg border bg-popover p-3 text-popover-foreground shadow-md"
 	>
-		{#if activeRef}
+		{#if activePopover !== null}
+			{@const ref = activePopover.ref}
 			<Stack gap="xs">
 				<Cluster align="center" justify="between" gap="xs">
 					<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-micro font-medium">
-						[{activeRef.n}]
+						[{ref.n}]
 					</span>
-					<span class="text-micro text-muted-foreground">{activeRef.host}</span>
+					<span class="text-micro text-muted-foreground">{ref.host}</span>
 				</Cluster>
-				<p class="text-sm font-medium leading-snug">{activeRef.title}</p>
+				<p class="text-sm font-medium leading-snug">{ref.title}</p>
 				<Cluster align="center" justify="start" gap="sm" class="pt-1">
 					<a
-						href={activeRef.url}
+						href={ref.url}
 						target="_blank"
 						rel="noopener noreferrer"
 						class="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-2 hover:underline"

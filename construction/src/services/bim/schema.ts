@@ -3,6 +3,7 @@
  * pricing, compliance evaluation, and IFC organization.
  */
 import { Schema } from 'effect';
+import type { Row } from '@norbital-ai/fuselage';
 import type { DecimalLike } from '../commercial/decimal.js';
 
 export const ContinuityModeSchema = Schema.Literals([
@@ -33,25 +34,28 @@ export const BimConfigSchema = Schema.Struct({
 });
 export type BimConfig = typeof BimConfigSchema.Type;
 
-export type BimSettingsRow = {
-	readonly min_confidence?: string | number | null;
-	readonly duplicate_center_tol_m?: string | number | null;
-	readonly shape_tolerance_pct?: string | number | null;
-	readonly size_band_step_mm?: string | number | null;
-	readonly connection_gap_tol_m?: string | number | null;
-	readonly variance_flag_pct?: string | number | null;
-	readonly auto_reclassify_generic?: boolean | null;
-	readonly auto_split_multi_storey?: boolean | null;
-	readonly auto_deduplicate?: boolean | null;
-	readonly exclude_ifc_classes?: readonly string[] | null;
-	readonly size_bands_mm?: unknown;
-	readonly material_densities?: unknown;
-	readonly service_aliases?: unknown;
-	readonly extra_property_keys?: readonly string[] | null;
-	readonly max_visual_archetypes?: number | null;
-	readonly max_proposals?: number | null;
-	readonly max_candidates?: number | null;
-};
+export type BimSettingsRow = Partial<
+	Pick<
+		Row<'bim_settings'>,
+		| 'min_confidence'
+		| 'duplicate_center_tol_m'
+		| 'shape_tolerance_pct'
+		| 'size_band_step_mm'
+		| 'connection_gap_tol_m'
+		| 'variance_flag_pct'
+		| 'auto_reclassify_generic'
+		| 'auto_split_multi_storey'
+		| 'auto_deduplicate'
+		| 'exclude_ifc_classes'
+		| 'size_bands_mm'
+		| 'material_densities'
+		| 'service_aliases'
+		| 'extra_property_keys'
+		| 'max_visual_archetypes'
+		| 'max_proposals'
+		| 'max_candidates'
+	>
+>;
 
 export const BimCleanupReportSchema = Schema.Struct({
 	upgraded_classes: Schema.Number,
@@ -228,11 +232,16 @@ export type IfcStreamStats = {
 	readonly raw_assets: number;
 };
 
-export type MatrixItem = {
+export type MatrixDiscipline = Row<'item_matrix'>['discipline'];
+export type MatrixUnit = Row<'item_matrix'>['unit'];
+export type MatrixQuantityBasis = Row<'item_matrix'>['quantity_basis'];
+export type DirectQuantityBasis = Exclude<MatrixQuantityBasis, 'derived'>;
+
+type MatrixItemBase = {
 	readonly code: string;
 	readonly name: string;
 	readonly category: 'bim_asset' | 'additional_cost';
-	readonly discipline: string;
+	readonly discipline: MatrixDiscipline;
 	readonly trade_specialty: string | null;
 	readonly ifc_classes: readonly string[];
 	readonly match_keywords: readonly string[];
@@ -242,12 +251,7 @@ export type MatrixItem = {
 	readonly insulated?: 'any' | 'insulated' | 'uninsulated' | null;
 	readonly topology_mode?:
 		'auto' | 'discontiguous' | 'contiguous_linear' | 'contiguous_planar' | null;
-	readonly unit: string;
-	readonly quantity_basis:
-		'count' | 'length' | 'area' | 'volume' | 'weight' | 'lump_sum' | 'pct_of_bim' | 'derived';
-	readonly derived_from?: string | null;
-	readonly ratio?: DecimalLike | null;
-	readonly stands_in_for?: string | null;
+	readonly unit: MatrixUnit;
 	readonly currency: string;
 	readonly unit_rate: DecimalLike;
 	readonly waste_factor_pct: DecimalLike;
@@ -255,6 +259,95 @@ export type MatrixItem = {
 	readonly active: boolean;
 	readonly notes?: string | null;
 };
+
+export type DerivedMatrixItem = MatrixItemBase & {
+	readonly quantity_basis: 'derived';
+	readonly derived_from: string;
+	readonly ratio: DecimalLike;
+	readonly stands_in_for?: string | null;
+};
+
+export type DirectMatrixItem = MatrixItemBase & {
+	readonly quantity_basis: DirectQuantityBasis;
+	readonly derived_from?: null;
+	readonly ratio?: null;
+	readonly stands_in_for?: null;
+};
+
+export type MatrixItem = DirectMatrixItem | DerivedMatrixItem;
+
+const optNum = (raw: string | number | null | undefined): number | null => {
+	if (raw == null) return null;
+	if (typeof raw === 'string' && raw.trim() === '') return null;
+	const n = typeof raw === 'number' ? raw : Number(raw);
+	return Number.isFinite(n) ? n : null;
+};
+
+/** Narrows a queried `item_matrix` row into a validated `MatrixItem` union member. */
+export function toMatrixItem(
+	r: Pick<
+		Row<'item_matrix'>,
+		| 'code'
+		| 'name'
+		| 'category'
+		| 'discipline'
+		| 'trade_specialty'
+		| 'ifc_classes'
+		| 'match_keywords'
+		| 'system_services'
+		| 'min_size_mm'
+		| 'max_size_mm'
+		| 'insulated'
+		| 'topology_mode'
+		| 'unit'
+		| 'quantity_basis'
+		| 'currency'
+		| 'unit_rate'
+		| 'waste_factor_pct'
+		| 'carbon_factor'
+		| 'derived_from'
+		| 'ratio'
+		| 'stands_in_for'
+		| 'active'
+		| 'notes'
+	>
+): MatrixItem | null {
+	const base: MatrixItemBase = {
+		code: r.code,
+		name: r.name,
+		category: r.category,
+		discipline: r.discipline,
+		trade_specialty: r.trade_specialty,
+		ifc_classes: r.ifc_classes ?? [],
+		match_keywords: r.match_keywords ?? [],
+		system_services: r.system_services ?? [],
+		min_size_mm: optNum(r.min_size_mm),
+		max_size_mm: optNum(r.max_size_mm),
+		insulated: r.insulated,
+		topology_mode: r.topology_mode,
+		unit: r.unit,
+		currency: r.currency,
+		unit_rate: r.unit_rate,
+		waste_factor_pct: r.waste_factor_pct,
+		carbon_factor: r.carbon_factor,
+		active: r.active,
+		notes: r.notes
+	};
+	if (r.quantity_basis === 'derived') {
+		if (!r.derived_from || r.ratio == null) return null;
+		return {
+			...base,
+			quantity_basis: 'derived',
+			derived_from: r.derived_from,
+			ratio: r.ratio,
+			stands_in_for: r.stands_in_for
+		};
+	}
+	return {
+		...base,
+		quantity_basis: r.quantity_basis
+	};
+}
 
 export type MatchMethod = 'rule' | 'ai_sys1' | 'ai_sys2' | 'override';
 export const UNKNOWN_CATALOG_CHOICE = 'unknown_unseen_catalog' as const;
@@ -266,29 +359,7 @@ export type ArchetypeDecision = {
 	readonly reason: string;
 };
 
-export type BimTakeoffLine = {
-	readonly asset_key: string;
-	readonly ifc_class: string;
-	readonly classification: string;
-	readonly discipline: string;
-	readonly storey: string;
-	readonly element_count: number;
-	readonly measured_qty: string;
-	readonly unit: string;
-	readonly quantity_basis: string;
-	readonly matrix_code?: string | null;
-	readonly unit_rate: string;
-	readonly waste_factor_pct: string;
-	readonly priced_qty: string;
-	readonly amount: string;
-	readonly carbon_factor: string;
-	readonly carbon: string;
-	readonly status: 'matched' | 'unmatched' | 'rate_missing' | 'override';
-	readonly match_method?: MatchMethod | null;
-	readonly match_confidence?: number | null;
-	readonly match_reason?: string | null;
-	readonly sample_express_ids?: readonly number[] | null;
-};
+export type BimTakeoffLine = NonNullable<Row<'cost_estimates'>['bim_assets']>[number];
 
 export type BimCostEstimateResult = {
 	readonly bim_asset_count: number;

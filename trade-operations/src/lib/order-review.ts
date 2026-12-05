@@ -61,12 +61,12 @@ type Basis = Pick<
 	'direction' | 'currency' | 'ordered_on' | 'tax_inclusive' | 'warehouse'
 >;
 /** A sales line as a write leaves it: blank price cells take the product's, as the line's own transform fills them. */
-export type FloorLine = {
+type FloorLine = {
 	readonly order: Basis;
 	readonly product: Id<'products'>;
 	readonly quantity?: string | null | undefined;
 	readonly unit_price?: string | null | undefined;
-	readonly discount_pct?: string | number | null | undefined;
+	readonly discount_pct?: string | null | undefined;
 	readonly tax_rate?: string | null | undefined;
 };
 /**
@@ -115,6 +115,7 @@ export const floorReview = Effect.fnUntraced(function* (
 			quoteBelowFloor(
 				{
 					unit_price,
+					// the field's `default: 0` reaches policy callbacks as a number, not its decimal text
 					discount_pct: String(line.discount_pct ?? '0'),
 					tax_rate,
 					floor_net

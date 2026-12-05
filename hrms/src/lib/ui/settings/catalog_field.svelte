@@ -72,7 +72,7 @@
 		{...value === null ? {} : { display: value }}
 		disabled={field.disabled}
 		invalid={field.error !== undefined}
-		loading={laws.loading}
+		status={laws.loading ? 'loading' : 'idle'}
 		on_change={(next) => field.on_change(next)}
 	/>
 {/snippet}

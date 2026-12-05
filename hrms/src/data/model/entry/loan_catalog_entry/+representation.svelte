@@ -19,7 +19,6 @@
 	import { Bound, Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import { Effect } from 'effect';
-	import { untrack } from 'svelte';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { isJsonObject, numberOf } from '../../../../lib/foundation.js';
@@ -46,55 +45,70 @@
 		readonly paid_on: string | null;
 		readonly payroll_run_id: Id<'payroll_run'> | null;
 	};
-	let rows = $state<readonly Repayment[]>([]);
-	let draft = $state<readonly Repayment[] | null>(null);
-	let edited = $state(false);
-	let loaded = $state(false);
-	let reload = $state(0);
+	type DraftState =
+		{ readonly mode: 'auto' } | { readonly mode: 'manual'; readonly draft: readonly Repayment[] };
+	type ScheduleState =
+		| { readonly status: 'create'; readonly mode: 'auto' }
+		| { readonly status: 'create'; readonly mode: 'manual'; readonly draft: readonly Repayment[] }
+		| { readonly status: 'loading' }
+		| { readonly status: 'error'; readonly message: string }
+		| {
+				readonly status: 'ready';
+				readonly rows: readonly Repayment[];
+				readonly draft: readonly Repayment[] | null;
+		  };
+	let draftState = $state<DraftState>({ mode: 'auto' });
 	let nextLocal = 0;
 
 	const moneyText = (amount: number) =>
 		new Intl.NumberFormat('en', { useGrouping: false, maximumFractionDigits: 20 }).format(amount);
 
-	// One read when the record opens and after each committed save; edits stay in draft until Save.
-	$effect(() => {
-		const id = record?.id ?? null;
-		void reload;
-		if (id === null || view.mode === 'create') {
-			rows = [];
-			draft = null;
-			edited = false;
-			loaded = true;
-			return;
+	const repaymentsQuery = $derived(
+		record === null || view.mode === 'create'
+			? null
+			: ctx.query({
+					loan_catalog_entry_repayment: {
+						where: { loan_id: { eq: record.id } },
+						fields: ['id', 'revision', 'amount', 'paid_on', 'payroll_run_id'],
+						order_by: { paid_on: 'asc' },
+						limit: 10000
+					}
+				})
+	);
+
+	watch(
+		() => record?.id ?? null,
+		() => {
+			draftState = { mode: 'auto' };
 		}
-		loaded = false;
-		untrack(() => {
-			void (async () => {
-				try {
-					const answer = await ctx.query({
-						loan_catalog_entry_repayment: {
-							where: { loan_id: { eq: id } },
-							fields: ['id', 'revision', 'amount', 'paid_on', 'payroll_run_id'],
-							order_by: { paid_on: 'asc' },
-							limit: 10000
-						}
-					});
-					rows = answer.loan_catalog_entry_repayment.rows.map((row) => ({
-						key: String(row.id),
-						id: row.id,
-						revision: row.revision,
-						amount: row.amount,
-						paid_on: row.paid_on ?? null,
-						payroll_run_id: row.payroll_run_id ?? null
-					}));
-					draft = null;
-					edited = false;
-				} finally {
-					loaded = true;
-				}
-			})();
-		});
+	);
+
+	const loadState = $derived.by<ScheduleState>(() => {
+		if (record === null || view.mode === 'create') {
+			return draftState.mode === 'manual'
+				? { status: 'create', mode: 'manual', draft: draftState.draft }
+				: { status: 'create', mode: 'auto' };
+		}
+		if (repaymentsQuery?.error !== undefined) {
+			return { status: 'error', message: repaymentsQuery.error.message };
+		}
+		const answer = repaymentsQuery?.current;
+		if (answer === undefined) return { status: 'loading' };
+		const rows: readonly Repayment[] = answer.loan_catalog_entry_repayment.rows.map((row) => ({
+			key: String(row.id),
+			id: row.id,
+			revision: row.revision,
+			amount: row.amount,
+			paid_on: row.paid_on ?? null,
+			payroll_run_id: row.payroll_run_id ?? null
+		}));
+		return {
+			status: 'ready',
+			rows,
+			draft: draftState.mode === 'manual' ? draftState.draft : null
+		};
 	});
+	const canEditSchedule = $derived(loadState.status === 'create' || loadState.status === 'ready');
 
 	const fixedEntity = $derived(
 		record?.entity_id ??
@@ -127,7 +141,7 @@
 	});
 
 	const createAutoRows = $derived.by<readonly Repayment[]>(() => {
-		if (record !== null || edited) return [];
+		if (loadState.status !== 'create' || loadState.mode !== 'auto') return [];
 		if (loanScheduleState({ ...createTerms, repayments: [] }) === 'NO_TERMS') return [];
 		return buildLoanSchedule({ ...createTerms, repayments: [] }).create.map((row) => ({
 			key: `auto:${row.paid_on}`,
@@ -139,7 +153,15 @@
 		}));
 	});
 
-	const shown = $derived(draft ?? (record === null ? createAutoRows : rows));
+	const shown = $derived<readonly Repayment[]>(
+		loadState.status === 'create'
+			? loadState.mode === 'manual'
+				? loadState.draft
+				: createAutoRows
+			: loadState.status === 'ready'
+				? (loadState.draft ?? loadState.rows)
+				: []
+	);
 
 	// On create, keep the parent form's nested `repayments` layer in lockstep with the inline matrix.
 	watch(
@@ -235,29 +257,34 @@
 	};
 
 	const updateRow = (key: string, patch: { amount?: string; paid_on?: string | null }) => {
-		edited = true;
-		draft = shown.map((row) => (row.key === key ? { ...row, ...patch } : row));
+		if (!canEditSchedule) return;
+		draftState = {
+			mode: 'manual',
+			draft: shown.map((row) => (row.key === key ? { ...row, ...patch } : row))
+		};
 	};
 	const removeRow = (key: string) => {
-		edited = true;
-		draft = shown.filter((row) => row.key !== key);
+		if (!canEditSchedule) return;
+		draftState = { mode: 'manual', draft: shown.filter((row) => row.key !== key) };
 	};
 	const addRow = (form: FormState) => {
-		if (!loaded) return;
+		if (!canEditSchedule) return;
 		const schedule = scheduleFor(form);
 		nextLocal += 1;
-		edited = true;
-		draft = [
-			...shown,
-			{
-				key: `new:${nextLocal}`,
-				id: null,
-				revision: null,
-				amount: '0',
-				paid_on: schedule.from !== '' ? schedule.from : `${String(clock.today).slice(0, 7)}-01`,
-				payroll_run_id: null
-			}
-		];
+		draftState = {
+			mode: 'manual',
+			draft: [
+				...shown,
+				{
+					key: `new:${nextLocal}`,
+					id: null,
+					revision: null,
+					amount: '0',
+					paid_on: schedule.from !== '' ? schedule.from : `${String(clock.today).slice(0, 7)}-01`,
+					payroll_run_id: null
+				}
+			]
+		};
 	};
 	const applySchedule = (schedule: ReturnType<typeof scheduleFor>) => {
 		let plan: ReturnType<typeof buildLoanSchedule>;
@@ -280,11 +307,11 @@
 				payroll_run_id: null
 			};
 		});
-		edited = record !== null;
-		draft = record === null ? null : [...kept, ...added];
+		draftState =
+			record === null ? { mode: 'auto' } : { mode: 'manual', draft: [...kept, ...added] };
 	};
 	const regenerate = (form: FormState) => {
-		if (!loaded) return;
+		if (!canEditSchedule) return;
 		const schedule = scheduleFor(form);
 		if (shown.length === 0) {
 			applySchedule(schedule);
@@ -306,17 +333,19 @@
 
 	// Commit every repayment create/update/delete atomically in the loan Form's single Save.
 	const repaymentActs = (): Readonly<Record<string, readonly Value[]>> => {
-		if (record === null || draft === null) return {};
+		if (record === null || loadState.status !== 'ready' || loadState.draft === null) return {};
+		const storedRows = loadState.rows;
+		const nextDraft = loadState.draft;
 		const storedById = new Map(
-			rows.flatMap((row) => (row.id === null ? [] : [[String(row.id), row] as const]))
+			storedRows.flatMap((row) => (row.id === null ? [] : [[String(row.id), row] as const]))
 		);
-		const keptIds = new Set(draft.flatMap((row) => (row.id === null ? [] : [String(row.id)])));
-		const deletes: Value[] = rows.flatMap((row) =>
+		const keptIds = new Set(nextDraft.flatMap((row) => (row.id === null ? [] : [String(row.id)])));
+		const deletes: Value[] = storedRows.flatMap((row) =>
 			row.id !== null && row.revision !== null && !keptIds.has(String(row.id))
 				? [{ target: { id: row.id, revision: row.revision } }]
 				: []
 		);
-		const updates: Value[] = draft.flatMap((row) => {
+		const updates: Value[] = nextDraft.flatMap((row) => {
 			if (row.id === null || row.revision === null) return [];
 			const before = storedById.get(String(row.id));
 			if (before === undefined) return [];
@@ -327,7 +356,7 @@
 				? []
 				: [{ target: { id: row.id, revision: row.revision }, set }];
 		});
-		const creates: Value[] = draft.flatMap((row) =>
+		const creates: Value[] = nextDraft.flatMap((row) =>
 			row.id === null
 				? [
 						{
@@ -363,9 +392,7 @@
 	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
 	on_done={(outcome) => {
 		if (outcome.kind === 'committed') {
-			draft = null;
-			edited = false;
-			reload += 1;
+			draftState = { mode: 'auto' };
 		}
 	}}
 >
@@ -378,13 +405,12 @@
 			? { values: view.mode === 'create' ? view.values : {}, validate: validateCreate }
 			: { id: record.id, record, acts: repaymentActs }}
 		on_reset={() => {
-			draft = null;
-			edited = false;
+			draftState = { mode: 'auto' };
 		}}
 	>
 		{#snippet children(form)}
 			{@const viewing = form.mode === 'view'}
-			{@const locked = !loaded || viewing}
+			{@const locked = !canEditSchedule || viewing}
 			{@const schedule = scheduleFor(form)}
 			{@const scheduleState = loanScheduleState(schedule)}
 			{@const problems =
@@ -460,7 +486,7 @@
 									variant="outline"
 									aria-label={ctx.t('loan.add_repayment')}
 									hint={ctx.t('loan.add_repayment_hint')}
-									disabled={!loaded}
+									disabled={!canEditSchedule}
 									onclick={() => addRow(form)}
 								>
 									<Icon name="lucide:plus" class="size-4" />
@@ -472,7 +498,7 @@
 										? ctx.t('loan.recalculate')
 										: ctx.t('loan.regenerate')}
 									hint={ctx.t('loan.schedule_hint')}
-									disabled={!loaded || scheduleState === 'NO_TERMS'}
+									disabled={!canEditSchedule || scheduleState === 'NO_TERMS'}
 									onclick={() => regenerate(form)}
 								>
 									<Icon name="lucide:refresh-cw" class="size-4" />
@@ -480,6 +506,9 @@
 							</Cluster>
 						{/if}
 					</Cluster>
+					{#if loadState.status === 'error'}
+						<p role="alert" class="text-sm text-destructive">{loadState.message}</p>
+					{/if}
 					<Bound class="rounded-md border">
 						<Table
 							{ctx}

@@ -20,12 +20,8 @@ import {
 	type ElementMeasure,
 	type MeshMeasure
 } from '../src/services/bim/geometry.js';
-import {
-	buildTenderBoqCsv,
-	cleanAndOrganizeIfcStep,
-	organizeTakeoffLines
-} from '../src/services/bim/organizer.js';
-import { assetDiagnosticsFor, classifyFindingResolution } from '../src/services/bim/remediation.js';
+import { buildTenderBoqCsv, cleanAndOrganizeIfcStep } from '../src/services/bim/organizer.js';
+import { classifyFindingResolution } from '../src/services/bim/remediation.js';
 import {
 	recomputeEstimateAfterReclassify,
 	remapTaskExpressIdsFromGlobalIds,
@@ -999,16 +995,10 @@ it('achieves < 1.0% cost estimation error rate on a full 6-storey commercial bui
 	expect(strictSlabReport.fail_count).toBe(1);
 	expect(strictSlabReport.findings[0]?.rule_code).toBe('SOP-SLAB-250');
 
-	// 5. Verify Auto-Organizer (SMM2 trade packages + storeys reconcile identically to bim_subtotal) & Organized IFC / CSV export
-	const organized = organizeTakeoffLines(estimate.bim_assets);
-	expect(organized.trades.length).toBeGreaterThanOrEqual(8);
-	expect(organized.storeys).toHaveLength(6);
-	const tradeSum = organized.trades.reduce((s, tr) => s + Number(tr.amount), 0);
-	expect(tradeSum).toBeCloseTo(Number(estimate.bim_subtotal), 2);
-	const storeySum = organized.storeys.reduce((s, st) => s + Number(st.amount), 0);
-	expect(storeySum).toBeCloseTo(Number(estimate.bim_subtotal), 2);
-
+	// 5. Verify Organized IFC / CSV export
 	const cleaned = cleanAndOrganizeIfcStep(tower.ifcText, extracted);
+	expect(cleaned.ok).toBe(true);
+	if (!cleaned.ok) throw new Error(cleaned.error);
 	expect(cleaned.ifcText).toContain('Pset_NorbitalOrganized');
 	expect(cleaned.ifcText).toContain('TradePackage');
 	expect(cleaned.ifcText).toContain('CanonicalIfcClass');
@@ -1294,6 +1284,8 @@ it.effect(
 						])
 					: undefined
 			);
+			expect(cleaned.ok).toBe(true);
+			if (!cleaned.ok) throw new Error(cleaned.error);
 			expect(cleaned.stats.duplicates_removed).toBe(2);
 			expect(cleaned.stats.classes_promoted).toBe(2); // both inline fire spool proxies promoted to IFCPIPESEGMENT!
 			expect(cleaned.stats.systems_created).toBeGreaterThanOrEqual(4); // fire, cw, sanitary, electrical IFCDISTRIBUTIONSYSTEMs!
@@ -1364,29 +1356,6 @@ it('separates cleanup/classification lints from lints requiring an upstream BIM 
 			{ metric: 'max_unmatched_count', threshold_num: 0, ifc_classes: null }
 		)
 	).toMatchObject({ kind: 'classification', requiresBimRevision: false });
-
-	const diag = assetDiagnosticsFor({
-		ifc_class: 'IFCDOOR',
-		cleanup_note: 'Upgraded IFCBUILDINGELEMENTPROXY → IFCDOOR',
-		expressIds: [101, 102],
-		findings: [
-			{
-				...base,
-				rule_code: 'BCA-ACC-DOOR-W',
-				rule_name: 'Accessible Door Clear Width',
-				actual: '2/10 non-compliant',
-				expected: '≥ 850 mm',
-				sample_express_ids: [101]
-			}
-		],
-		ruleByCode: new Map([
-			['BCA-ACC-DOOR-W', { metric: 'min_width_mm', threshold_num: 850, ifc_classes: ['IFCDOOR'] }]
-		])
-	});
-	expect(diag.revisionAlerts).toHaveLength(1);
-	expect(diag.revisionAlerts[0]?.rule_code).toBe('BCA-ACC-DOOR-W');
-	expect(diag.cleanupFlags).toHaveLength(1);
-	expect(diag.cleanupFlags[0]?.kind).toBe('class_cleanup');
 });
 
 it('resolves tapped 3D elements, auto-reprices BOQ & embodied carbon on manual reclassification, and remaps task GlobalIds across IFC re-exports', () => {
@@ -1487,6 +1456,7 @@ it('resolves tapped 3D elements, auto-reprices BOQ & embodied carbon on manual r
 		matrix: [wallItem, paintDerived, drywallItem],
 		mappings: [],
 		override: {
+			mode: 'archetype',
 			signature: 'PLN|WALL||150mm',
 			archetypeId: 'A1',
 			nextItem: drywallItem
@@ -1513,6 +1483,7 @@ it('resolves tapped 3D elements, auto-reprices BOQ & embodied carbon on manual r
 		matrix: [wallItem, paintDerived, drywallItem],
 		mappings: [],
 		override: {
+			mode: 'estimate_line',
 			previousMatrixCode: 'ARC-WALL-150',
 			nextItem: drywallItem
 		}
@@ -1570,6 +1541,7 @@ it('resolves tapped 3D elements, auto-reprices BOQ & embodied carbon on manual r
 		matrix: [wallItem, paintDerived, drywallItem, newCustomItem],
 		mappings: [],
 		override: {
+			mode: 'estimate_line',
 			expressId: 99999,
 			storey: 'Level 1',
 			previousIfcClass: 'IFCFURNISHINGELEMENT',

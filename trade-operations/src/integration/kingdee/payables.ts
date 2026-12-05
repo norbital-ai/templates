@@ -382,19 +382,36 @@ export function mapPayableEntry(row: SqlRow, rules: typeof SettlementRules.Type)
 	};
 }
 
-const Cursor = Schema.Struct({
+const cursorBase = {
 	protocol: Schema.Literal('kingdee-ap-v1'),
 	account: Schema.String,
 	scope: Schema.String,
 	bookmark: Schema.String,
 	buckets: Schema.Array(Schema.String),
 	accruals_digest: Schema.String,
-	observed_at: Schema.String,
-	sharded: Schema.optionalKey(Schema.Boolean),
-	next_shard: Schema.optionalKey(Schema.Int),
-	pending_shards: Schema.optionalKey(Schema.Array(Schema.Int)),
-	whole_upper: Schema.optionalKey(Schema.String)
-});
+	observed_at: Schema.String
+};
+const Cursor = Schema.Union([
+	Schema.Struct({
+		...cursorBase,
+		mode: Schema.Literal('unsharded')
+	}),
+	Schema.Struct({
+		...cursorBase,
+		mode: Schema.Literal('sharded_idle')
+	}),
+	Schema.Struct({
+		...cursorBase,
+		mode: Schema.Literal('sharded_whole'),
+		next_shard: Schema.Int,
+		whole_upper: Schema.String
+	}),
+	Schema.Struct({
+		...cursorBase,
+		mode: Schema.Literal('sharded_dirty'),
+		pending_shards: Schema.Array(Schema.Int)
+	})
+]);
 const MOVED = 5000;
 
 export const readPayables = Effect.fnUntraced(function* (
@@ -439,7 +456,7 @@ export const readPayables = Effect.fnUntraced(function* (
 	const excludedSet = new Set(excludedContacts);
 	const ids = exclusionsXml(excludedContacts);
 	const denomination = yield* checked(() => currency(ctx.configuration.baseCurrency));
-	const rules = kingdeeSettlementRules(ctx.configuration);
+	const rules = yield* kingdeeSettlementRules(ctx.configuration);
 	const scope = yield* sha256Hex(JSON.stringify([account, denomination, excludedContacts, rules]));
 	const before = yield* sourceCheckpoint(ctx, account, ids, denomination);
 	if (before.unclassified !== '0' || before.undated !== '0')
@@ -469,6 +486,7 @@ export const readPayables = Effect.fnUntraced(function* (
 				],
 				cursor: {
 					protocol: 'kingdee-ap-v1' as const,
+					mode: 'unsharded' as const,
 					account,
 					scope,
 					bookmark: before.upper,
@@ -480,11 +498,10 @@ export const readPayables = Effect.fnUntraced(function* (
 			};
 		});
 
-	const publishShard = (
+	const buildShardRows = (
 		shard: number,
 		rows: readonly SqlRow[],
-		priorBuckets: readonly string[],
-		wholeUpper?: string
+		priorBuckets: readonly string[]
 	) =>
 		Effect.gen(function* () {
 			const idsForShard = shardBuckets(shard);
@@ -510,8 +527,6 @@ export const readPayables = Effect.fnUntraced(function* (
 				const digest = shardDigests[b];
 				if (digest !== undefined) mergedBuckets[b] = digest;
 			}
-			const nextShard = shard + 1 < SHARDS ? shard + 1 : undefined;
-			const anchorUpper = wholeUpper ?? before.upper;
 			return {
 				rows: [
 					{
@@ -523,27 +538,88 @@ export const readPayables = Effect.fnUntraced(function* (
 						...(shard === 0 ? { accruals: before.accruals } : {})
 					}
 				],
-				cursor: {
-					protocol: 'kingdee-ap-v1' as const,
-					account,
-					scope,
-					// Preserve shard 0's rowversion ceiling until the final shard finishes so updates on earlier shards aren't skipped.
-					bookmark: nextShard !== undefined ? before.upper : anchorUpper,
-					buckets: mergedBuckets,
-					accruals_digest: before.accrualsDigest,
-					observed_at: before.observed_at,
-					sharded: true,
-					...(nextShard !== undefined ? { next_shard: nextShard, whole_upper: anchorUpper } : {})
-				},
+				mergedBuckets
+			};
+		});
+
+	const publishWholeShard = (
+		shard: number,
+		rows: readonly SqlRow[],
+		priorBuckets: readonly string[],
+		anchorUpper: string
+	) =>
+		Effect.map(buildShardRows(shard, rows, priorBuckets), ({ rows: outRows, mergedBuckets }) => {
+			const nextShard = shard + 1 < SHARDS ? shard + 1 : undefined;
+			const common = {
+				protocol: 'kingdee-ap-v1' as const,
+				account,
+				scope,
+				buckets: mergedBuckets,
+				accruals_digest: before.accrualsDigest,
+				observed_at: before.observed_at
+			};
+			return {
+				rows: outRows,
+				cursor:
+					nextShard !== undefined
+						? {
+								...common,
+								mode: 'sharded_whole' as const,
+								bookmark: before.upper,
+								next_shard: nextShard,
+								whole_upper: anchorUpper
+							}
+						: {
+								...common,
+								mode: 'sharded_idle' as const,
+								// Preserve shard 0's rowversion ceiling until the final shard finishes so updates on earlier shards aren't skipped.
+								bookmark: anchorUpper
+							},
 				more: nextShard !== undefined
 			};
 		});
 
+	const publishDirtyShard = (
+		shard: number,
+		rows: readonly SqlRow[],
+		priorBuckets: readonly string[],
+		priorBookmark: string,
+		priorAccrualsDigest: string,
+		remaining: readonly number[]
+	) =>
+		Effect.map(buildShardRows(shard, rows, priorBuckets), ({ rows: outRows, mergedBuckets }) => {
+			const common = {
+				protocol: 'kingdee-ap-v1' as const,
+				account,
+				scope,
+				buckets: mergedBuckets,
+				accruals_digest: shard === 0 ? before.accrualsDigest : priorAccrualsDigest,
+				observed_at: before.observed_at
+			};
+			return {
+				rows: outRows,
+				cursor:
+					remaining.length > 0
+						? {
+								...common,
+								mode: 'sharded_dirty' as const,
+								bookmark: priorBookmark,
+								pending_shards: [...remaining]
+							}
+						: {
+								...common,
+								mode: 'sharded_idle' as const,
+								bookmark: before.upper
+							},
+				more: remaining.length > 0
+			};
+		});
+
 	const whole = Effect.gen(function* () {
-		if (before.total > SHARD_THRESHOLD || prior?.sharded) {
+		if (before.total > SHARD_THRESHOLD || (prior !== null && prior.mode !== 'unsharded')) {
 			const buckets = shardBuckets(0).map(String);
 			const rows = yield* selectByIds(ctx, entriesByBucket, buckets, '', account);
-			return yield* publishShard(
+			return yield* publishWholeShard(
 				0,
 				rows,
 				Array.from({ length: BUCKETS }, () => ''),
@@ -570,7 +646,7 @@ export const readPayables = Effect.fnUntraced(function* (
 	});
 
 	if (prior === null || prior.scope !== scope) return yield* whole;
-	if (prior.sharded && prior.next_shard !== undefined) {
+	if (prior.mode === 'sharded_whole') {
 		const shard = prior.next_shard;
 		const rows = yield* selectByIds(
 			ctx,
@@ -579,9 +655,9 @@ export const readPayables = Effect.fnUntraced(function* (
 			'',
 			account
 		);
-		return yield* publishShard(shard, rows, prior.buckets, prior.whole_upper);
+		return yield* publishWholeShard(shard, rows, prior.buckets, prior.whole_upper);
 	}
-	if (prior.sharded && prior.pending_shards && prior.pending_shards.length > 0) {
+	if (prior.mode === 'sharded_dirty') {
 		const [shard, ...rest] = prior.pending_shards;
 		if (shard !== undefined) {
 			const rows = yield* selectByIds(
@@ -591,22 +667,18 @@ export const readPayables = Effect.fnUntraced(function* (
 				'',
 				account
 			);
-			const res = yield* publishShard(shard, rows, prior.buckets);
-			const { next_shard: _next, whole_upper: _upper, ...cleanCursor } = res.cursor;
-			return {
-				rows: res.rows,
-				cursor: {
-					...cleanCursor,
-					bookmark: rest.length > 0 ? prior.bookmark : before.upper,
-					accruals_digest: shard === 0 ? before.accrualsDigest : prior.accruals_digest,
-					...(rest.length > 0 ? { pending_shards: rest } : {})
-				},
-				more: rest.length > 0
-			};
+			return yield* publishDirtyShard(
+				shard,
+				rows,
+				prior.buckets,
+				prior.bookmark,
+				prior.accruals_digest,
+				rest
+			);
 		}
 	}
 	// Transitioning from unsharded (<= threshold) to sharded (> threshold) must rebuild all 8 shards cleanly.
-	if (!prior.sharded && before.total > SHARD_THRESHOLD) return yield* whole;
+	if (prior.mode === 'unsharded' && before.total > SHARD_THRESHOLD) return yield* whole;
 	const movedRows =
 		prior.bookmark === before.upper
 			? []
@@ -627,7 +699,7 @@ export const readPayables = Effect.fnUntraced(function* (
 	)
 		return { rows: [], cursor, more: false };
 
-	if (prior.sharded) {
+	if (prior.mode !== 'unsharded') {
 		const dirtyShards = new Set<number>();
 		if (accrualsMoved) dirtyShards.add(0);
 		for (const id of changed) dirtyShards.add(shardOf(Number(id) % BUCKETS));
@@ -638,7 +710,11 @@ export const readPayables = Effect.fnUntraced(function* (
 			return {
 				rows: [],
 				cursor: {
-					...prior,
+					protocol: 'kingdee-ap-v1' as const,
+					mode: 'sharded_idle' as const,
+					account,
+					scope,
+					buckets: prior.buckets,
 					bookmark: before.upper,
 					accruals_digest: before.accrualsDigest,
 					observed_at: before.observed_at
@@ -652,18 +728,14 @@ export const readPayables = Effect.fnUntraced(function* (
 			'',
 			account
 		);
-		const res = yield* publishShard(nextDirty, rows, prior.buckets);
-		const { next_shard: _next, whole_upper: _upper, ...cleanCursor } = res.cursor;
-		return {
-			rows: res.rows,
-			cursor: {
-				...cleanCursor,
-				bookmark: remainingDirty.length > 0 ? prior.bookmark : before.upper,
-				accruals_digest: nextDirty === 0 ? before.accrualsDigest : prior.accruals_digest,
-				...(remainingDirty.length > 0 ? { pending_shards: remainingDirty } : {})
-			},
-			more: remainingDirty.length > 0
-		};
+		return yield* publishDirtyShard(
+			nextDirty,
+			rows,
+			prior.buckets,
+			prior.bookmark,
+			prior.accruals_digest,
+			remainingDirty
+		);
 	}
 
 	const { source_payables: local } = yield* ctx.query({

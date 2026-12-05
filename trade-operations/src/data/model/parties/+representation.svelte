@@ -26,11 +26,11 @@
 		ctx: PageContext;
 	} = $props();
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
-	const supplier = $derived(
-		view.mode !== 'create' && ['supplier', 'both'].includes(view.record.kind)
+	const isCustomer = $derived(
+		view.mode !== 'create' && (view.record.kind === 'customer' || view.record.kind === 'both')
 	);
 	const creditQuery = $derived(
-		id && !supplier
+		id && isCustomer
 			? ctx.query({
 					credit_snapshots: {
 						where: { party: { eq: id } },
@@ -82,7 +82,7 @@
 						}
 					}
 				: {}),
-			onpick: () => open_record('credit_snapshots', row.id)
+			interaction: { kind: 'pick', onpick: () => open_record('credit_snapshots', row.id) }
 		}))
 	);
 	const canClassify = $derived(Boolean(ctx.catalog?.parties?.update));
@@ -94,11 +94,11 @@
 		if (!rows) return null;
 		const sourceId = view.mode !== 'create' ? view.record.source : null;
 		const matched = sourceId ? rows.filter((r) => r.id === sourceId) : rows;
-		return workspaceKingdeeSummary(matched.length > 0 ? matched : rows);
+		return workspaceKingdeeSummary(matched);
 	});
 	const syncFailure = $derived(
 		view.mode !== 'create' && view.record.$sync?.kingdee?.status === 'failed'
-			? (view.record.$sync.kingdee.message ?? '')
+			? { message: view.record.$sync.kingdee.message?.trim() || null }
 			: null
 	);
 </script>
@@ -121,7 +121,7 @@
 			toolbar={{ new: false }}
 		/>{/if}{/snippet}
 
-{#snippet credit()}{#if id && !supplier}
+{#snippet credit()}{#if id && isCustomer}
 		<Section title={ctx.t('models.credit_snapshots.label')} icon="lucide:landmark">
 			<Timeline entries={creditEntries} label={ctx.t('models.credit_snapshots.label')}>
 				{#snippet empty()}
@@ -167,7 +167,7 @@
 			<Field {ctx} name="profile_notes" wide />
 		</Grid>
 	</Section>
-	{#if id && !supplier}
+	{#if id && isCustomer}
 		<Section
 			name="credit_target"
 			icon="lucide:sliders-horizontal"
@@ -192,7 +192,9 @@
 				{/if}
 				{#if syncFailure}
 					<Surface tone="subtle" padding="sm" radius="control">
-						<p class="text-xs text-destructive">{syncFailure}</p>
+						<p class="text-xs text-destructive">
+							{syncFailure.message ?? ctx.t('dashboard.kingdee_failed')}
+						</p>
 					</Surface>
 				{/if}
 				<Grid gap="md" minimum="compact">

@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import { automation } from '@norbital-ai/fuselage';
+import { automation, type ActInput } from '@norbital-ai/fuselage';
 import { learnLegs, loadPool, settingsOf, targetOf } from '../lib/dispatch.js';
 import {
 	availableSlots,
@@ -24,28 +24,40 @@ export default automation({
 				limit: ids.length + 1
 			}
 		})).availability_requests;
+		const serviceIds = [...new Set(rows.map((r) => r.service))];
+		const phones = [...new Set(rows.map((r) => r.phone))];
+		const { services: servicesPage, customers: customersPage } =
+			rows.length === 0
+				? { services: { rows: [] }, customers: { rows: [] } }
+				: yield* ctx.query({
+						services: { where: { id: { in: serviceIds } }, limit: serviceIds.length },
+						customers: {
+							where: { phone: { in: phones } },
+							limit: Math.max(phones.length * 2, 100)
+						}
+					});
+		const serviceById = new Map(servicesPage.rows.map((s) => [s.id, s]));
+		const customerByPhone = new Map(customersPage.rows.map((c) => [c.phone, c]));
+		const updates: Extract<ActInput<'availability_requests.update'>, readonly unknown[]>[number][] =
+			[];
+		const learnedDrives = new Map<string, number>();
 		for (const r of rows) {
-			const service =
-				(yield* ctx.query({ services: { where: { id: { eq: r.service } }, limit: 1 } })).services
-					.rows[0] ?? null;
-			const fail = Effect.fnUntraced(function* (problem: string) {
-				return yield* ctx.act({
-					'availability_requests.update': [
-						{ target: targetOf(r), set: { status: 'failed', problem, checked_at: ctx.now } }
-					]
+			const service = serviceById.get(r.service) ?? null;
+			const fail = (problem: string) => {
+				updates.push({
+					target: targetOf(r),
+					set: { status: 'failed', problem, checked_at: ctx.now }
 				});
-			});
+			};
 			if (service === null || !service.active) {
-				yield* fail('Select an active service.');
+				fail('Select an active service.');
 				continue;
 			}
 			if (r.preference === 'preferred' && r.provider === null) {
-				yield* fail('Select a preferred provider.');
+				fail('Select a preferred provider.');
 				continue;
 			}
-			const known = (yield* ctx.query({
-				customers: { where: { phone: { eq: r.phone } }, limit: 1 }
-			})).customers.rows[0];
+			const known = customerByPhone.get(r.phone);
 			const savedLocation =
 				r.location ?? (known?.address === r.address ? known.location : null) ?? null;
 			const hits =
@@ -69,19 +81,19 @@ export default automation({
 			);
 			const end = occurrences(last, r.repeat, BOOKING_AHEAD, ctx.tz).at(-1);
 			if (end === undefined) {
-				yield* fail('The booking has no scheduled occurrences.');
+				fail('The booking has no scheduled occurrences.');
 				continue;
 			}
 			const pool = yield* loadPool(ctx, from, end, [location]);
 			const preferred = r.preference === 'preferred' && r.provider !== null ? [r.provider] : [];
 			const selected = pool.providers.find((p) => p.id === r.provider);
 			if (r.preference === 'preferred' && selected === undefined) {
-				yield* fail('The selected provider is not available.');
+				fail('The selected provider is not available.');
 				continue;
 			}
 			const wantSkill = normalizeSkill(service.skill);
 			if (selected && !selected.skills.some((s) => normalizeSkill(s) === wantSkill)) {
-				yield* fail(`${selected.name} is not qualified for the selected service.`);
+				fail(`${selected.name} is not qualified for the selected service.`);
 				continue;
 			}
 			const drive = new Map(pool.drive);
@@ -119,31 +131,33 @@ export default automation({
 				BOOKING_AHEAD,
 				preferred
 			).flatMap((d) => d.starts);
-			const timed = [...drive]
-				.filter(([leg]) => !pool.drive?.has(leg))
-				.map(([leg, minutes]) => ({ leg, minutes }));
-			if (timed.length > 0)
-				yield* ctx
-					.act(
-						{ 'drive_times.create': timed },
-						{
-							key: `drives:${timed
-								.map((row) => row.leg)
-								.sort()
-								.join('|')}`
-						}
-					)
-					.pipe(
-						Effect.catchTags({ ActConflict: () => Effect.void, ActRefused: () => Effect.void })
-					);
-			yield* ctx.act({
-				'availability_requests.update': [
-					{
-						target: targetOf(r),
-						set: { status: 'ready', starts, location, estimated: keyMissing, checked_at: ctx.now }
-					}
-				]
+			for (const [leg, minutes] of drive) {
+				if (!pool.drive?.has(leg)) learnedDrives.set(leg, minutes);
+			}
+			updates.push({
+				target: targetOf(r),
+				set: { status: 'ready', starts, location, estimated: keyMissing, checked_at: ctx.now }
 			});
+		}
+		const timed = [...learnedDrives].map(([leg, minutes]) => ({ leg, minutes }));
+		if (timed.length > 0)
+			yield* ctx
+				.act(
+					{ 'drive_times.create': timed },
+					{
+						key: `drives:${timed
+							.map((row) => row.leg)
+							.sort()
+							.join('|')}`
+					}
+				)
+				.pipe(
+					Effect.tapError(Effect.logWarning),
+					// Concurrent availability runs may cache one of the same directed legs at the same time.
+					Effect.catchTags({ ActConflict: () => Effect.void, ActRefused: () => Effect.void })
+				);
+		if (updates.length > 0) {
+			yield* ctx.act({ 'availability_requests.update': updates });
 		}
 	}
 });

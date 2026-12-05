@@ -115,6 +115,7 @@ export default messages({
 		'The exact cross-assignment photo comparisons supplied to the review agent. A lower distance means the images are more visually alike.',
 	'component.similar_photos_other_assignments_empty':
 		'No cross-assignment photo comparison was supplied to the review agent.',
+	'component.similar_photos_load_failed': 'Could not load cross-assignment photo comparisons.',
 	'component.shown_to_review_agent': 'Shown to review agent',
 	'component.similar_photo_distance': 'Distance {distance}',
 	'component.similar_photo_assignment_unavailable': 'Assignment context unavailable',
@@ -155,6 +156,10 @@ export default messages({
 	'errors.job_not_yours': 'Only the jobs assigned to you can be updated.',
 	'errors.assignment_stamped_once': 'Only an unchecked assignment is stamped checked, once.',
 	'errors.photo_already_inspected': 'Only a photo awaiting its facts or its scene is inspected.',
+	'errors.photo_inspection_state_invalid':
+		'A photo inspection update must claim a pending photo, record its hash, backfill its scene, or record a failure.',
+	'errors.photo_inspection_failure_incomplete':
+		'Inspection failure timestamp and reason must be written together on a pending photo.',
 	'errors.review_automated_only': 'The review records automated judgements only.',
 	'errors.assignment_already_judged': 'Only an unchecked assignment is judged.',
 	'errors.assignment_already_reviewed': 'Only an unchecked assignment is reviewed.',

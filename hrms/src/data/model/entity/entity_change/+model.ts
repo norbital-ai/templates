@@ -6,8 +6,7 @@ import { reachOf } from '../../../../lib/dated.js';
 import { syncLedgerOn } from '../../jurisdiction/service/configuration.js';
 import { jsonObject, stableJson, type JsonObject } from '../../../../lib/foundation.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
-import { validateRegistered } from '../../jurisdiction/service/registrations.js';
-import { tap } from '../../jurisdiction/service/taps.js';
+import { tap, validateRegistered } from '../../jurisdiction/service/registrations.js';
 
 type Verb = 'create' | 'update' | 'delete';
 

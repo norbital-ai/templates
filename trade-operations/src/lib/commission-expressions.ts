@@ -1,5 +1,5 @@
 import type { Row } from '@norbital-ai/fuselage';
-import { BigDecimal, Predicate } from 'effect';
+import { BigDecimal, Predicate, Result } from 'effect';
 import { compile, context, evaluate, formula } from '@norbital-ai/fuselage';
 
 export const DEFAULT_COMMISSION_EXPRESSION =
@@ -121,13 +121,38 @@ export const commissionFault = (source: string, result: 'bool' | 'money') =>
 	source.trim() === '' || source.length > 8000
 		? 'A commission expression must have 1–8000 characters.'
 		: formula(commission, result)(source);
-export function evaluateCommission(eligibility: string, amount: string, values: CommissionValues) {
+export type CommissionEvaluation =
+	| { readonly ok: true; readonly eligible: boolean; readonly amount: BigDecimal.BigDecimal }
+	| {
+			readonly ok: false;
+			readonly phase: 'eligibility_compile' | 'eligibility_eval' | 'amount_compile' | 'amount_eval';
+			readonly error: string;
+	  };
+
+export function evaluateCommission(
+	eligibility: string,
+	amount: string,
+	values: CommissionValues
+): CommissionEvaluation {
 	const eligible = compile(commission, eligibility, 'bool');
-	if ('error' in eligible) throw new Error(eligible.error);
-	if (!evaluate(eligible, values)) return { eligible: false, amount: BigDecimal.fromBigInt(0n) };
+	if ('error' in eligible)
+		return { ok: false, phase: 'eligibility_compile', error: eligible.error };
+	const isEligible = Result.try({
+		try: () => evaluate(eligible, values),
+		catch: (cause) => (cause instanceof Error ? cause.message : String(cause))
+	});
+	if (Result.isFailure(isEligible))
+		return { ok: false, phase: 'eligibility_eval', error: isEligible.failure };
+	if (!isEligible.success) return { ok: true, eligible: false, amount: BigDecimal.fromBigInt(0n) };
 	const result = compile(commission, amount, 'money');
-	if ('error' in result) throw new Error(result.error);
-	return { eligible: true, amount: evaluate(result, values) };
+	if ('error' in result) return { ok: false, phase: 'amount_compile', error: result.error };
+	const computed = Result.try({
+		try: () => evaluate(result, values),
+		catch: (cause) => (cause instanceof Error ? cause.message : String(cause))
+	});
+	if (Result.isFailure(computed))
+		return { ok: false, phase: 'amount_eval', error: computed.failure };
+	return { ok: true, eligible: true, amount: computed.success };
 }
 
 /** The commission rule in force for an order's currency and day, as the order keeps it. */

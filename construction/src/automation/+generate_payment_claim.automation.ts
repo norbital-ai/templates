@@ -111,9 +111,13 @@ export default automation({
 			}
 		})).commercial_documents.rows[0];
 
+		if (!stored?.document_number) {
+			return yield* ctx.refuse('errors.claim_create_failed');
+		}
+
 		return {
 			document_id: created.id,
-			document_number: stored?.document_number ?? '',
+			document_number: stored.document_number,
 			currency: project.currency,
 			gross_work_done: summary.gross_work_done,
 			upstream_variations: summary.upstream_variations,

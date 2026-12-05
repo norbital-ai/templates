@@ -1,4 +1,5 @@
-import { Option, Schema } from 'effect';
+import { Effect, Schema } from 'effect';
+import { SourceRowInvalid } from './polling.js';
 
 export const kingdeeCreditPolicy = 'kis-sales-out-v1';
 export const kingdeeOrgCreditPolicy = 'kis-org-credit-v1';
@@ -133,13 +134,24 @@ export const SettlementRules = Schema.Record(
 		fromMonthEnd: Schema.Boolean
 	})
 );
-/** The ledger's term rules, none while they are unset or unreadable (an order write refuses such terms on its own). */
-export const kingdeeSettlementRules = (configuration: unknown): typeof SettlementRules.Type =>
-	isConfiguration(configuration) && typeof configuration['settlementRules'] === 'string'
-		? Option.getOrElse(
-				Schema.decodeUnknownOption(Schema.fromJsonString(SettlementRules))(
-					configuration['settlementRules']
-				),
-				() => ({})
-			)
-		: {};
+/** The ledger's term rules: empty when unset or blank; fails loudly if configured JSON is malformed. */
+export const kingdeeSettlementRules = (
+	configuration: unknown
+): Effect.Effect<typeof SettlementRules.Type, SourceRowInvalid> => {
+	if (!isConfiguration(configuration)) return Effect.succeed({});
+	const raw = configuration['settlementRules'];
+	if (raw === undefined || raw === null) return Effect.succeed({});
+	if (typeof raw !== 'string')
+		return Effect.fail(
+			new SourceRowInvalid({
+				column: 'settlementRules',
+				reason: 'Expected settlementRules to be a JSON string'
+			})
+		);
+	if (raw.trim() === '') return Effect.succeed({});
+	return Schema.decodeUnknownEffect(Schema.fromJsonString(SettlementRules))(raw).pipe(
+		Effect.mapError(
+			(cause) => new SourceRowInvalid({ column: 'settlementRules', reason: String(cause) })
+		)
+	);
+};

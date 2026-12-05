@@ -59,6 +59,7 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 								start_date: '2026-11-01',
 								due_date: '2026-12-01',
 								interest_rate_pct: '5.25',
+								rate_source: 'manual',
 								charges: [{ charge_type: 'commission', amount: '125.00' }]
 							}
 						]
@@ -85,7 +86,11 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 								id: Schema.decodeUnknownSync(id_of('drawdown'))(line.id),
 								revision: line.revision
 							},
-							set: { status: 'settled' }
+							set: {
+								status: 'settled',
+								settlement_date: '2026-11-15',
+								settled_by: 'repaid'
+							}
 						}
 					]
 				});

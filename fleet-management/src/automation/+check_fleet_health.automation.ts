@@ -1,4 +1,4 @@
-import { BigDecimal, DateTime, Duration, Option } from 'effect';
+import { BigDecimal, DateTime, Duration, Effect, Option } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
 import { toDecimal } from '../lib/geo.js';
 
@@ -9,9 +9,9 @@ const SERVICE_LEAD_KM = BigDecimal.fromBigInt(500n);
 const ZERO = BigDecimal.fromBigInt(0n);
 
 function addDaysIso(isoDate: string, days: number): string {
-	const parsed = DateTime.make(`${isoDate}T00:00:00Z`);
-	if (Option.isNone(parsed)) return isoDate;
-	return DateTime.formatIsoDateUtc(DateTime.add(parsed.value, { days }));
+	return DateTime.formatIsoDateUtc(
+		DateTime.add(DateTime.makeUnsafe(`${isoDate}T00:00:00Z`), { days })
+	);
 }
 
 export default automation({
@@ -110,7 +110,13 @@ export default automation({
 				vehicle.last_ping_at !== null
 			) {
 				const pingOpt = DateTime.make(vehicle.last_ping_at);
-				if (Option.isSome(pingOpt)) {
+				if (Option.isNone(pingOpt)) {
+					yield* Effect.logWarning('Skipping heartbeat check: invalid last_ping_at instant', {
+						vehicle_id: vehicle.id,
+						registration_no: vehicle.registration_no,
+						last_ping_at: vehicle.last_ping_at
+					});
+				} else {
 					const expires = DateTime.addDuration(pingOpt.value, OFFLINE_THRESHOLD);
 					if (DateTime.isGreaterThan(expires, nowDt)) {
 						next = Math.min(next, DateTime.toEpochMillis(expires));

@@ -25,7 +25,7 @@ import sys_team from '../seed/test/sys_team.json' with { type: 'json' };
 
 const root = `${process.cwd()}/`;
 type WorkspaceOptions<P extends TestPorts> = Omit<
-	Extract<TestOptions<P>, { artifact?: never }>,
+	Extract<TestOptions<P>, { root: string }>,
 	'root'
 >;
 /** The real source workspace, one per test. */

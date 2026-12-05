@@ -899,7 +899,7 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 		const employer =
 			lookup.below_zero === 'REFUND' && employerOwed < 0
 				? -round(input.settings, -employerOwed)
-				: round(input.settings, amount(employerOwed, `${code}.employer_amount`));
+				: round(input.settings, Math.max(0, employerOwed));
 		statutoryValues[code] = { employee, employer };
 		const employeeYtd = Number(statutoryPaid[`${code}.employee`] ?? 0) + employee;
 		const employerYtd = Number(statutoryPaid[`${code}.employer`] ?? 0) + employer;

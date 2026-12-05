@@ -61,7 +61,27 @@ export default model('source_purchase_lines', {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } }
 	},
 	outputs: { default: { fields: 'all' } },
-	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
+	constraints: {
+		natural_key: { unique: ['source', 'external_code'], import_key: true },
+		receipt_no_payable: {
+			check: {
+				or: [
+					{ kind: { eq: 'invoice' } },
+					{
+						billed_amount: { is_null: true },
+						open_amount: { is_null: true },
+						due_on: { is_null: true },
+						paid_on: { is_null: true }
+					}
+				]
+			}
+		},
+		invoice_no_order_reference: {
+			check: {
+				or: [{ kind: { eq: 'receipt' } }, { order_reference: { is_null: true } }]
+			}
+		}
+	},
 	indexes: {
 		search: {
 			text: ['reference', 'supplier_name', 'product_name', 'lot_number', 'order_reference']

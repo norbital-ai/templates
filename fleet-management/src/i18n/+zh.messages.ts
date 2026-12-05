@@ -35,8 +35,6 @@ export default messages({
 	'app.live.map_title': '实时车队地图',
 	'app.live.alerts_title': '实时告警',
 	'app.live.no_active_alerts': '一切正常 — 暂无未处理或已确认的车队告警。',
-	'app.live.routes_title': '调度排班',
-	'app.live.no_active_routes': '当前没有计划中或在途行程。',
 	'app.live.routes_load_error': '无法加载在途路线覆盖层。',
 	'app.live.overlay_eta': '预计 {minutes} 分钟到达',
 	'app.live.action_refresh_eta': '刷新实时ETA',
@@ -93,6 +91,8 @@ export default messages({
 
 	// 拒绝错误提示
 	'errors.polygon_min_vertices': '多边形电子围栏至少需要3个边界顶点。',
+	'errors.vehicle_log_details_kind_mismatch': '车辆日志明细类型必须与所选日志类型一致。',
+	'log_details.corrupt_payload': '已存储的明细数据格式无效，修复前无法编辑。',
 	'errors.dispatch_vehicle_maintenance': '车辆 {plate} 正处于维修状态，无法派车调度。',
 	'errors.dispatch_vehicle_expired': '车辆 {plate} 的保险、路税或年检已过期，禁止发车。',
 	'errors.dispatch_driver_inactive': '驾驶员 {driver} 当前非在岗状态，无法指派活动路线。',

@@ -21,6 +21,10 @@
 	} = $props();
 	// a floor opened from the price book (`openCreate`) carries its region, currency and day: fixed, not asked
 	const preset = createValues<'pricing_floors'>();
+	const scoped = $derived(
+		Object.keys(preset).length > 0 ||
+			(view.mode === 'create' && Object.keys(view.values ?? {}).length > 0)
+	);
 	const values: Partial<InsertOf<'pricing_floors'>> = $derived(
 		view.mode === 'create' ? { unit: '吨', ...preset, ...view.values } : {}
 	);
@@ -36,7 +40,7 @@
 		on_done={(o) => {
 			if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
 			// a create its opener scopes stays open for the next one
-			if (Object.keys(values).length > 0) added++;
+			if (scoped) added++;
 			else open_record(view.model, o.records[0].id);
 		}}
 		view={view.mode === 'create' ? { ...view, values } : view}

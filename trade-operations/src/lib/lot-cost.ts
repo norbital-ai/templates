@@ -100,7 +100,8 @@ export function estimateFifoCost(
 		}
 	>();
 	for (const lot of selected) {
-		const name = lot.lot_number ?? '';
+		const name = lot.lot_number;
+		if (!name) return null;
 		const receipt = costs.get(name);
 		const receiptRatio = receipt ? unitRatio(receipt.unit, input.unit) : null;
 		const lotQuantity = convertQty(lot.on_hand, lot.unit, input.unit);

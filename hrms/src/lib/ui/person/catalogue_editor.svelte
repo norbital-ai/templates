@@ -10,11 +10,9 @@
 	import { pageLaws } from '../law.svelte.js';
 	let {
 		ctx,
-		family,
 		field
 	}: {
 		ctx: PageContext;
-		family: 'leave_catalog' | 'claim_catalog' | 'adhoc_catalog' | 'loan_catalog';
 		field: FieldEditor;
 	} = $props();
 	const form = use_form();
@@ -25,7 +23,7 @@
 	const incurredOn = $derived(form?.get('incurred_on'));
 	// a claim is offered against what the person's balance holds for it: their stint, then their one balance
 	const stint = $derived(
-		family !== 'claim_catalog' || typeof employmentId !== 'string'
+		typeof employmentId !== 'string'
 			? null
 			: ctx.query({
 					employment: {
@@ -68,8 +66,8 @@
 			: null;
 	// the rows of the company's law in force on the entry's date; a capped claim with nothing left is not offered
 	const choices = $derived(
-		(laws.on(code, day)?.rows[family] ?? []).filter((row) => {
-			const left = family === 'claim_catalog' ? leftFor(row) : null;
+		(laws.on(code, day)?.rows.claim_catalog ?? []).filter((row) => {
+			const left = leftFor(row);
 			return left === null || left > 0;
 		})
 	);
@@ -80,13 +78,14 @@
 	id={field.id}
 	disabled={field.disabled}
 	value={catalogCode}
-	options={choices.map((row) => ({
-		value: String(row.code),
-		label: typeof row.description === 'string' ? row.description : String(row.code),
-		description: String(row.code),
-		...(family === 'claim_catalog' && leftFor(row) !== null
-			? { suffix: ctx.t('claim.left', { amount: amount(leftFor(row) ?? 0) }) }
-			: {})
-	}))}
+	options={choices.map((row) => {
+		const left = leftFor(row);
+		return {
+			value: String(row.code),
+			label: typeof row.description === 'string' ? row.description : String(row.code),
+			description: String(row.code),
+			...(left !== null ? { suffix: ctx.t('claim.left', { amount: amount(left) }) } : {})
+		};
+	})}
 	on_change={(value) => field.on_change(value)}
 />

@@ -162,7 +162,11 @@ export const closeCamera = (stream: MediaStream | null): void =>
  */
 export const showStream = (node: HTMLVideoElement, stream: MediaStream | null): void => {
 	if (node.srcObject !== stream) node.srcObject = stream;
-	if (stream !== null) void node.play().catch(() => {});
+	if (stream !== null)
+		void node.play().catch((error: unknown) => {
+			if (!(error instanceof DOMException && error.name === 'NotAllowedError'))
+				console.warn('Video playback failed:', error);
+		});
 };
 
 /** One analyse frame buffer per caller. Created lazily so module import never touches DOM. */
@@ -253,7 +257,9 @@ export const sampleFromFace = (
 	const snapshot = document.createElement('canvas');
 	snapshot.width = canvas.width;
 	snapshot.height = canvas.height;
-	snapshot.getContext('2d')?.drawImage(canvas, 0, 0);
+	const context = snapshot.getContext('2d');
+	if (context === null) return null;
+	context.drawImage(canvas, 0, 0);
 	return {
 		canvas: snapshot,
 		dataUrl: snapshot.toDataURL('image/jpeg', 0.7),

@@ -71,7 +71,7 @@ export interface RunFrame {
 	readonly deferredSince?: string;
 }
 
-export const refOf = (value: unknown) => String(isJsonObject(value) ? value.id : value);
+const refOf = (value: unknown) => String(isJsonObject(value) ? value.id : value);
 
 /**
  * A claim on a limited row pays what it posted: the ledger, not the entry, knows what was left when it came in. One with

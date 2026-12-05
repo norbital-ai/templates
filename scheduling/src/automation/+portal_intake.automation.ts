@@ -20,11 +20,35 @@ export default automation({
 				limit: ids.length + 1
 			}
 		})).booking_requests;
+		const phones = [...new Set(rows.map((r) => r.phone))];
+		const availIds = [
+			...new Set(rows.flatMap((r) => (r.availability === null ? [] : [r.availability])))
+		];
+		const preloadedCustomers =
+			phones.length === 0
+				? []
+				: (yield* ctx.query({
+						customers: { where: { phone: { in: phones } }, limit: Math.max(phones.length * 2, 100) }
+					})).customers.rows;
+		const preloadedAvail =
+			availIds.length === 0
+				? []
+				: (yield* ctx.query({
+						availability_requests: { where: { id: { in: availIds } }, limit: availIds.length }
+					})).availability_requests.rows;
+		const customerByPhone = new Map<
+			string,
+			{
+				readonly id: (typeof preloadedCustomers)[number]['id'];
+				readonly address: string;
+				readonly location: (typeof preloadedCustomers)[number]['location'];
+			}
+		>(preloadedCustomers.map((c) => [c.phone, c]));
+		const availById = new Map(preloadedAvail.map((a) => [a.id, a]));
 		for (const r of rows) {
-			const known = (yield* ctx.query({
-				customers: { where: { phone: { eq: r.phone } }, limit: 1 }
-			})).customers.rows[0];
+			const known = customerByPhone.get(r.phone);
 			let customer = known?.id;
+			let profile = known ?? null;
 			if (customer === undefined) {
 				const hits = yield* ctx.geo
 					.search(r.address)
@@ -47,19 +71,10 @@ export default automation({
 				const created = records.find((record) => record.model === 'customers');
 				if (created === undefined) return yield* ctx.refuse('errors.customer_not_created');
 				customer = created.id;
+				profile = { id: customer, address: r.address, location: point ?? null };
+				customerByPhone.set(r.phone, profile);
 			}
-			const availability =
-				r.availability === null
-					? null
-					: ((yield* ctx.query({
-							availability_requests: { where: { id: { eq: r.availability } }, limit: 1 }
-						})).availability_requests.rows[0] ?? null);
-			const profile =
-				known ??
-				(yield* ctx.query({
-					customers: { where: { id: { eq: customer } }, fields: ['address', 'location'], limit: 1 }
-				})).customers.rows[0] ??
-				null;
+			const availability = r.availability === null ? null : (availById.get(r.availability) ?? null);
 			const destination =
 				availability?.location ?? (profile?.address === r.address ? profile.location : null);
 			const preferred =
@@ -88,9 +103,7 @@ export default automation({
 				)
 			);
 			if (Result.isSuccess(booked)) continue;
-			const why = Result.isFailure(booked)
-				? booked.failure.message
-				: 'The booking could not be confirmed automatically.';
+			const why = booked.failure.message;
 			const when = formatInstant(r.start, ctx.tz);
 			yield* ctx.act(
 				{

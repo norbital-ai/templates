@@ -1,8 +1,11 @@
 import { model } from '@norbital-ai/fuselage';
-import { Result } from 'effect';
+import { Effect } from 'effect';
 import { validateDocumentTemplate } from '../../../../lib/order-document.js';
 import { printFieldKind, validPrintFields } from '../../../../lib/print-details.js';
-const valid = (body: string) => Result.isSuccess(Result.try(() => validateDocumentTemplate(body)));
+
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
+const parseVersion = (version: string) =>
+	POSITIVE_INT_RE.test(version) ? Number.parseInt(version, 10) : null;
 export default model('document_templates', {
 	record_label: 'record.title',
 	description:
@@ -44,10 +47,25 @@ export default model('document_templates', {
 		// a new layout is the case's next version in its language
 		filled: { fields: ['version'] },
 		transform: function* (changes, ctx) {
-			if (changes.some(({ after }) => after.body !== undefined && !valid(after.body)))
-				return yield* ctx.refuse('errors.document_template_invalid');
-			if (changes.some(({ after }) => !validPrintFields(after.print_fields ?? [])))
-				return yield* ctx.refuse('errors.print_fields_invalid', { field: 'print_fields' });
+			for (const [i, { after }] of changes.entries()) {
+				if (after.body !== undefined) {
+					yield* validateDocumentTemplate(after.body).pipe(
+						Effect.catchTag('DocumentUnavailable', () =>
+							ctx.refuse('errors.document_template_invalid', { row: i, field: 'body' })
+						)
+					);
+				}
+				if (after.version && parseVersion(after.version) === null)
+					return yield* ctx.refuse('errors.document_template_invalid', {
+						row: i,
+						field: 'version'
+					});
+				if (!validPrintFields(after.print_fields ?? []))
+					return yield* ctx.refuse('errors.print_fields_invalid', {
+						row: i,
+						field: 'print_fields'
+					});
+			}
 			const { document_templates: existing } = yield* ctx.query({
 				document_templates: {
 					where: { kind: { in: changes.map(({ after }) => after.kind) } },
@@ -56,13 +74,16 @@ export default model('document_templates', {
 			});
 			const taken = existing.rows.map((row) => ({ ...row }));
 			return changes.map(({ set, after }) => {
-				if (after.version) return set;
+				if (after.version) {
+					taken.push({ ...after, version: after.version });
+					return set;
+				}
 				const version = String(
 					Math.max(
 						0,
 						...taken
 							.filter((row) => row.kind === after.kind && row.locale === after.locale)
-							.map((row) => Number(row.version) || 0)
+							.map((row) => parseVersion(row.version) ?? 0)
 					) + 1
 				);
 				taken.push({ ...after, version });
@@ -82,10 +103,17 @@ export default model('document_templates', {
 			'status'
 		],
 		transform: function* (changes, ctx) {
-			for (const { set, after } of changes) {
-				if (!valid(after.body)) return yield* ctx.refuse('errors.document_template_invalid');
+			for (const [i, { set, after }] of changes.entries()) {
+				yield* validateDocumentTemplate(after.body).pipe(
+					Effect.catchTag('DocumentUnavailable', () =>
+						ctx.refuse('errors.document_template_invalid', { row: i, field: 'body' })
+					)
+				);
 				if (set.print_fields != null && !validPrintFields(set.print_fields))
-					return yield* ctx.refuse('errors.print_fields_invalid', { field: 'print_fields' });
+					return yield* ctx.refuse('errors.print_fields_invalid', {
+						row: i,
+						field: 'print_fields'
+					});
 			}
 			return changes.map(({ set }) =>
 				set.status === 'published' ? { ...set, published_at: ctx.now } : set

@@ -26,7 +26,7 @@ import {
 	type LeavePerson,
 	type LeaveRow
 } from './entitlement.js';
-import { carry, manualOf, unitOf, type Plan } from './ledger_store.js';
+import { unitOf, type Plan } from './ledger_store.js';
 
 export type Subject = {
 	readonly scope: string;
@@ -241,10 +241,8 @@ export const grantsOf = (lookup: JsonObject, subject: Subject, person: LeavePers
 	return grants;
 };
 /** A window sync has opened: it posted what the window grants or carries, beside HR's manual days in it. */
-export const opened = (
-	measures: Readonly<Record<string, number>> | undefined,
-	manualDays: number
-) => measures?.carried !== undefined || (measures?.entitled ?? manualDays) !== manualDays;
+const opened = (measures: Readonly<Record<string, number>> | undefined, manualDays: number) =>
+	measures?.carried !== undefined || (measures?.entitled ?? manualDays) !== manualDays;
 export const eventPeriods = (
 	periods: Accounts[string][string] | undefined,
 	scope: string

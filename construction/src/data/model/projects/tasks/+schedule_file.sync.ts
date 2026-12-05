@@ -1,7 +1,25 @@
 import { sync, type Finding } from '@norbital-ai/fuselage';
+import { BigDecimal, Option } from 'effect';
 import { parseIsoDate } from '../../../../lib/dates.js';
-import { parseMsProjectXml, parsePrimaveraXer } from '../../../../lib/schedule-parsers.js';
+import {
+	parseMsProjectXml,
+	parsePrimaveraXer,
+	type ParsedScheduleTask
+} from '../../../../lib/schedule-parsers.js';
 import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../../lib/trades.js';
+
+const toSyncRecord = (t: ParsedScheduleTask) => ({
+	$at: t.$at,
+	task_code: t.task_code,
+	wbs_path: t.wbs_path,
+	title: t.title,
+	is_milestone: t.is_milestone,
+	...(t.start_date !== null ? { start_date: t.start_date } : {}),
+	...(t.end_date !== null ? { end_date: t.end_date } : {}),
+	...(t.progress_pct !== null ? { progress_pct: t.progress_pct } : {}),
+	trade_specialty: t.trade_specialty,
+	external_id: t.external_id
+});
 
 const TRADE_SET = new Set<string>(TRADE_SPECIALTIES);
 const asTrade = (raw: string | null | undefined): TradeSpecialty => {
@@ -24,7 +42,7 @@ export default sync('tasks', 'schedule_file', {
 			parse: function* (file, ctx) {
 				const bytes = yield* ctx.files.get(file, { max: '4MiB' });
 				const text = new TextDecoder('utf-8').decode(bytes);
-				return parsePrimaveraXer(text);
+				return parsePrimaveraXer(text).map(toSyncRecord);
 			}
 		},
 		{
@@ -33,7 +51,7 @@ export default sync('tasks', 'schedule_file', {
 			parse: function* (file, ctx) {
 				const bytes = yield* ctx.files.get(file, { max: '4MiB' });
 				const text = new TextDecoder('utf-8').decode(bytes);
-				return parseMsProjectXml(text);
+				return parseMsProjectXml(text).map(toSyncRecord);
 			}
 		}
 	],
@@ -69,6 +87,21 @@ export default sync('tasks', 'schedule_file', {
 			const from = parseIsoDate(r.start_date);
 			const to = parseIsoDate(r.end_date) ?? from;
 			const range = from ? { from, to: to && to >= from ? to : from } : null;
+			const rawPct = r.progress_pct?.trim();
+			let progressPct = '0';
+			if (rawPct) {
+				const parsedPct = BigDecimal.fromString(rawPct);
+				if (Option.isNone(parsedPct)) {
+					findings.push({
+						at: r.$at,
+						field: 'progress_pct',
+						message: `Invalid progress percentage "${rawPct}"; defaulting to 0.`,
+						severity: 'warn'
+					});
+				} else {
+					progressPct = rawPct;
+				}
+			}
 			rows.push({
 				project_id: context.project_id,
 				task_code: code,
@@ -79,7 +112,7 @@ export default sync('tasks', 'schedule_file', {
 				trade_specialty: asTrade(r.trade_specialty),
 				schedule_range: range,
 				baseline_range: range,
-				progress_pct: r.progress_pct?.trim() || '0'
+				progress_pct: progressPct
 			});
 		}
 		return { rows, findings };

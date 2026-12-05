@@ -49,8 +49,13 @@ export function readCachedFragments(cacheKey: string): Effect.Effect<Uint8Array 
 			rememberInMemory(cacheKey, bytes);
 			return bytes;
 		},
-		catch: () => null
-	}).pipe(Effect.catch(() => Effect.succeed(null)));
+		catch: (cause) => cause
+	}).pipe(
+		Effect.tapCause((cause) =>
+			Effect.logWarning('[IFCViewer] Failed to read cached fragments from Cache API', cause)
+		),
+		Effect.catch(() => Effect.succeed(null))
+	);
 }
 
 export function writeCachedFragments(
@@ -70,8 +75,13 @@ export function writeCachedFragments(
 				})
 			);
 		},
-		catch: () => undefined
-	}).pipe(Effect.ignore);
+		catch: (cause) => cause
+	}).pipe(
+		Effect.tapCause((cause) =>
+			Effect.logWarning('[IFCViewer] Failed to persist fragments to Cache API', cause)
+		),
+		Effect.ignore
+	);
 }
 
 class WorkerConnectionError extends Schema.TaggedError<WorkerConnectionError>()(

@@ -193,7 +193,9 @@ type Stint = Readonly<Record<string, unknown>>;
 
 const rangeOf = (stint: Stint) => {
 	const range = isDynObject(stint.effective_range) ? stint.effective_range : {};
-	return { from: String(range.from), to: typeof range.to === 'string' ? range.to : null };
+	if (typeof range.from !== 'string' || range.from === '')
+		throw new RangeError('employment: effective_range.from must be an ISO date string.');
+	return { from: range.from, to: typeof range.to === 'string' ? range.to : null };
 };
 
 const dayBefore = (day: string) =>

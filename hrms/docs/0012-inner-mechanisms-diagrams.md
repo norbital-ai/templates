@@ -32,7 +32,7 @@ The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **8 auto
 |  [HR Controller Group: src/app/hr_controller/]                                               |
 |   +-- dashboard   (approvals, unpaid runs, open obligations, proposed statutory findings)    |
 |   +-- entities    (legal entities, dated changes, pay groups, shifts, patterns, holidays)    |
-|   +-- people      (workforce 12m chart, employee profiles & stints, org team hierarchy tree) |
+|   +-- people      (workforce 12m turnover/hire chart, employee profiles & stints)            |
 |   +-- events      (7 pages: work board, leave, claims, adhoc, loans, cases, work_events)     |
 |   +-- payroll     (on-cycle & off-cycle runs, payslips, salary listing & OT report exports)  |
 |   +-- obligations (statutory compliance tasks & reminders)                                   |
@@ -324,9 +324,8 @@ Creating a `payroll_run` calculates every payslip, validates every guard, seals 
 
 **Marking PAID & Deleting UNPAID:**
 
-- `payroll_run.update` (`state: UNPAID -> PAID`): refuses if ANY earlier-period run (`ON_CYCLE` or `OFF_CYCLE`) — or a same-period `ON_CYCLE` run when paying an `OFF_CYCLE` run — of the same `pay_group` is still `UNPAID` (`payroll_run_pay_prior_first`, **R15**), locks the run permanently (`paid_run`), fires `tap('update', 'payroll_run')`, and schedules `ledger` sync for all paid employees (updating service bands/anniversaries).
-- Formal verification: all conservation, attribution, seal-safety, and assessment-period non-gaming invariants are proven in Lean 4 under [`proofs/`](../proofs/README.md) (`0 sorry`, core Lean axioms only).
-- `payroll_run.delete` (only allowed while `UNPAID`): checks no later `run_number` has a payslip for any shared employee (`payroll_run_counted_later`). On delete: cascades `payslips`, releases every `payroll_run_id` seal via `on_delete: 'set_null'` (including reopening carried `pay_amendment` rows), and carries `undone('payroll_run:<id>')` inverse ledger movements.
+- `payroll_run.update` (`state: UNPAID -> PAID`): refuses if ANY earlier-period run (`ON_CYCLE` or `OFF_CYCLE`), a same-period `ON_CYCLE` run when paying an `OFF_CYCLE` run, or a same-period earlier `run_number` of the same `pay_group` is still `UNPAID` or awaiting payment approval (`payroll_run_pay_prior_first`), locks the run permanently (`paid_run`), fires `tap('update', 'payroll_run')`, and schedules `ledger` sync for all paid employees (updating service bands/anniversaries).
+- `payroll_run.delete` (only allowed while `UNPAID`): checks no later `run_number` has a payslip for any shared employee (`payroll_run_counted_later`). On delete: cascades `payslips`, releases every `payroll_run_id` seal via `on_delete: 'set_null'` (including reopening carried `pay_amendment` rows), carries `undone('payroll_run:<id>')` inverse ledger movements, and schedules `payroll_run_cleanup` to remove orphan deferred `pay_amendment` rows and `OPEN` leaver `recovery:` obligations.
 - **Mutable seal guard (`guardSeal` in `entries.ts`):** all 9 sealable models (`adhoc_catalog_entry`, `claim_catalog_entry`, `leave_catalog_entry`, `leave_catalog_entry_day`, `loan_catalog_entry`, `loan_catalog_entry_repayment`, `roster_entry`, `workplace_case_catalog_entry`, `pay_amendment`) pass `update.transform` through a single-pass guard that admits `payroll_run_id` ONLY when linking to a brand-new uncommitted run from `payroll_run.create` (zero extra round trips on ordinary edits; 1 `limit: 1` check on seal writes).
 
 ---
@@ -948,7 +947,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 
 ### Access-Control Authority Matrix (`src/access_control/policy/`, `seed/public/sys_team.json`)
 
-Teams are `sys_team` rows an administrator edits (also rendered as a live org hierarchy tree on the People page via `sys_team.parent`); these are the seeded ones. A flow's approvers and a notice's readers are the teams holding the named policy.
+Teams are `sys_team` rows an administrator edits; these are the seeded ones. A flow's approvers and a notice's readers are the teams holding the named policy.
 
 | Seeded team id          | Display Name            | Policies                        | Apps                           | Key Grants & Boundaries                                                                                                                                                                                                                                              |
 | ----------------------- | ----------------------- | ------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

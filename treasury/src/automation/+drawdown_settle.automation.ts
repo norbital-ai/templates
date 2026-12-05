@@ -22,6 +22,10 @@ export default automation({
 	output: { kind: 'object', fields: { discrepancies: { kind: 'int' } } },
 	policies: ['bank_advices'],
 	run: function* (input, ctx) {
+		if (input.line.length === 0) return yield* ctx.refuse('errors.line_not_open');
+		const single = input.line[0];
+		if (input.document != null && (input.line.length !== 1 || single === undefined))
+			return yield* ctx.refuse('errors.one_advice');
 		const row = input.line.findIndex((d) => !['applied', 'active', 'unclear'].includes(d.status));
 		if (row >= 0) return yield* ctx.refuse('errors.line_not_open', { row });
 		const ids = input.line.map((d) => d.id);
@@ -84,12 +88,12 @@ export default automation({
 					}
 				};
 			}),
-			...(input.document == null
+			...(input.document == null || single === undefined
 				? {}
 				: {
 						'bank_document.update': yield* documentApplied(
 							input.document,
-							input.line[0]?.id ?? null,
+							single.id,
 							'settlement_advice',
 							ctx
 						)

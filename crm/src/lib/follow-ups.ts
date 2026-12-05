@@ -3,7 +3,7 @@ import type { CreateInput, Id } from '@norbital-ai/fuselage';
 import { DateTime, Duration } from 'effect';
 
 export type Step = 'before' | 'due' | 'overdue' | 'escalated';
-export type Reminder = 'none' | Step;
+type Reminder = 'none' | Step;
 const ORDER: readonly Reminder[] = ['none', 'before', 'due', 'overdue', 'escalated'];
 /** Days past due before a follow-up is escalated to whoever raised it. */
 const ESCALATE_AFTER_DAYS = 3;

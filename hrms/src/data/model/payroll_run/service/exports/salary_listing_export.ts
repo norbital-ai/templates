@@ -113,12 +113,7 @@ export const sheetsOf = ({ runs, slips, stints }: ListingRead): readonly Sheet[]
 							'A payslip is missing its employment or saved breakdown; the salary listing was not exported.'
 						);
 					for (const line of breakdown.value.lines)
-						if (
-							!Number.isFinite(line.amount) ||
-							line.amount < 0 ||
-							!['ADD', 'DEDUCT'].includes(line.direction) ||
-							!['EMPLOYEE', 'EMPLOYER'].includes(line.party)
-						)
+						if (!Number.isFinite(line.amount) || line.amount < 0)
 							throw new Error(
 								'A payslip contains an invalid saved line; the salary listing was not exported.'
 							);

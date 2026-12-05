@@ -108,12 +108,17 @@
 	let archive = $state.raw<
 		{ owner: typeof context; rows: TimelineItem[]; next: Cursor | null | undefined } | undefined
 	>();
-	let loadingOlder = $state(false);
-	let olderFailed = $state(false);
+	let olderState = $state<
+		| { readonly kind: 'idle' }
+		| { readonly kind: 'loading'; readonly owner: typeof context }
+		| { readonly kind: 'failed'; readonly owner: typeof context }
+	>({ kind: 'idle' });
+	const loadingOlder = $derived(olderState.kind === 'loading' && olderState.owner === context);
+	const olderFailed = $derived(olderState.kind === 'failed' && olderState.owner === context);
 	const older = $derived(archive?.owner === context ? archive.rows : []);
-	let create = $state(false);
-	let initialChoice = $state<ActivityKindChoice | undefined>(undefined);
+	let createSheet = $state<{ readonly initial?: ActivityKindChoice } | null>(null);
 	let pendingDraft = $state<PersistedRecording | null>(null);
+	let draftError = $state<string | null>(null);
 	const expanded = new SvelteSet<string>();
 	const slices = $derived(activitySlices([...(current?.rows ?? []), ...older]));
 	const next = $derived(archive?.owner === context ? archive.next : current?.next);
@@ -152,8 +157,11 @@
 						...(projectName ? [projectName] : []),
 						t('timeline.message_count', { count: slice.messages.length })
 					],
-					expanded: isOpen,
-					ontoggle: () => (isOpen ? expanded.delete(slice.id) : expanded.add(slice.id)),
+					interaction: {
+						kind: 'expand',
+						expanded: isOpen,
+						ontoggle: () => (isOpen ? expanded.delete(slice.id) : expanded.add(slice.id))
+					},
 					slice
 				};
 			}
@@ -170,33 +178,41 @@
 					}),
 					...(projectName ? [projectName] : [])
 				],
-				expanded: false,
-				onpick: () => open_record('activities', slice.id),
+				interaction: { kind: 'pick', onpick: () => open_record('activities', slice.id) },
 				slice
 			};
 		})
 	);
 	watch(
 		() => context,
-		() => expanded.clear()
+		() => {
+			expanded.clear();
+			olderState = { kind: 'idle' };
+		}
 	);
 	$effect(() => {
 		if (!allowNew) {
 			pendingDraft = null;
+			draftError = null;
 			return;
 		}
 		const key = storageKey;
-		if (!create) {
-			void loadRecordingDraft(key).then((found) => {
-				if (storageKey === key) pendingDraft = found;
+		if (createSheet === null) {
+			void loadRecordingDraft(key).then((res) => {
+				if (storageKey !== key) return;
+				if (!res.ok) {
+					if (res.kind === 'failed') draftError = res.message;
+					return;
+				}
+				draftError = null;
+				pendingDraft = res.value;
 			});
 		}
 	});
 	const more = () => {
 		if (next == null || loadingOlder) return;
 		const owner = context;
-		loadingOlder = true;
-		olderFailed = false;
+		olderState = { kind: 'loading', owner };
 		fork(
 			read(owner, next).pipe(
 				Effect.map(({ activities: page }) => {
@@ -205,10 +221,14 @@
 						rows: [...(archive?.owner === owner ? archive.rows : []), ...page.rows.map(item)],
 						next: page.next
 					};
-				}),
-				Effect.ensuring(Effect.sync(() => (loadingOlder = false)))
+					if (olderState.kind === 'loading' && olderState.owner === owner) {
+						olderState = { kind: 'idle' };
+					}
+				})
 			),
-			() => (olderFailed = true)
+			() => {
+				if (context === owner) olderState = { kind: 'failed', owner };
+			}
 		);
 	};
 </script>
@@ -218,18 +238,15 @@
 		<Inline align="center" justify="between">
 			<h3 class="text-sm font-medium">{t('crm.section.activities')}</h3>
 			{#if allowNew}
-				<Button
-					variant="outline"
-					onclick={() => {
-						initialChoice = undefined;
-						create = true;
-					}}
-				>
+				<Button variant="outline" onclick={() => (createSheet = {})}>
 					{t('timeline.new')}
 				</Button>
 			{/if}
 		</Inline>
 	</div>
+	{#if draftError !== null}
+		<p role="alert" class="my-2 text-sm text-destructive">{draftError}</p>
+	{/if}
 	{#if allowNew && pendingDraft !== null}
 		<Alert.Root class="my-3">
 			<Alert.Description class="flex flex-wrap items-center justify-between gap-2">
@@ -242,18 +259,15 @@
 					})}
 				</span>
 				<Cluster gap="xs">
-					<Button
-						onclick={() => {
-							initialChoice = 'recording';
-							create = true;
-						}}
-					>
+					<Button onclick={() => (createSheet = { initial: 'recording' })}>
 						{t('meetings.resume')}
 					</Button>
 					<Button
 						variant="ghost"
 						onclick={() => {
-							void clearRecordingDraft(storageKey);
+							void clearRecordingDraft(storageKey).then((res) => {
+								if (!res.ok && res.kind === 'failed') draftError = res.message;
+							});
 							pendingDraft = null;
 						}}
 					>
@@ -292,16 +306,13 @@
 
 {#if allowNew}
 	<Sheet
-		open={create}
+		open={createSheet !== null}
 		on_open_change={(open) => {
-			if (!open) {
-				create = false;
-				initialChoice = undefined;
-			}
+			if (!open) createSheet = null;
 		}}
 		title={t('timeline.new')}
 	>
-		{#if create}
+		{#if createSheet !== null}
 			<ActivityCreate
 				{ctx}
 				values={{
@@ -309,11 +320,10 @@
 					...(project ? { project_id: project } : {}),
 					...(contact ? { contact_id: contact } : {})
 				}}
-				initial={initialChoice}
+				initial={createSheet.initial}
 				on_done={(outcome) => {
 					if (outcome.kind !== 'committed' && outcome.kind !== 'pending_approval') return;
-					create = false;
-					initialChoice = undefined;
+					createSheet = null;
 					pendingDraft = null;
 					const activity = outcome.records.find(
 						(record: { model: string; id: string }) => record.model === 'activities'

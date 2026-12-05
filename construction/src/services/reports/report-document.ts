@@ -46,7 +46,7 @@ export const newestReportTemplateFirst = (
 	b: Pick<ReportTemplate, 'id' | 'version'>
 ) => Number(b.version) - Number(a.version) || b.id.localeCompare(a.id);
 
-export function currentReportTemplate<
+function currentReportTemplate<
 	T extends Pick<ReportTemplate, 'id' | 'kind' | 'locale' | 'status' | 'version'>
 >(rows: readonly T[], kind: ReportKind, locale: ReportLocale): T | undefined {
 	return rows
@@ -54,7 +54,7 @@ export function currentReportTemplate<
 		.sort(newestReportTemplateFirst)[0];
 }
 
-export function escapeHtml(text: string): string {
+function escapeHtml(text: string): string {
 	return text
 		.replace(/&/g, '&amp;')
 		.replace(/</g, '&lt;')
@@ -63,8 +63,8 @@ export function escapeHtml(text: string): string {
 		.replace(/'/g, '&#x27;');
 }
 
-export type PrintFields = Readonly<Record<string, string>>;
-export type PrintSections = Readonly<Record<string, readonly PrintFields[]>>;
+type PrintFields = Readonly<Record<string, string>>;
+type PrintSections = Readonly<Record<string, readonly PrintFields[]>>;
 
 /**
  * Renders a customizable HTML print layout supporting `{{field}}` placeholders and named
@@ -217,7 +217,7 @@ export const projectReportRead = (projectId: Id<'projects'>) =>
 		}
 	}) as const;
 
-export type ProjectReportAnswer = ReadAnswer<ReturnType<typeof projectReportRead>>;
+type ProjectReportAnswer = ReadAnswer<ReturnType<typeof projectReportRead>>;
 
 export type BuiltReportDocument = {
 	readonly kind: ReportKind;
@@ -326,18 +326,20 @@ export function summarizeSiteSustainability(
 function renderTemplateNotes(
 	template: Pick<ReportTemplate, 'body' | 'title' | 'version' | 'standard_ref'>,
 	reference: string
-): { readonly intro: string; readonly closing: string } {
-	const raw = validateReportTemplateBody(template.body) ? template.body : '{report}';
+): Effect.Effect<{ readonly intro: string; readonly closing: string }, ReportUnavailable> {
+	if (!validateReportTemplateBody(template.body)) {
+		return Effect.fail(new ReportUnavailable({ message: 'errors.report_template_invalid' }));
+	}
 	const values: Record<string, string> = {
 		reference,
 		title: template.title,
 		version: template.version,
 		standard: template.standard_ref ?? ''
 	};
-	const [before = '', ...rest] = raw.split('{report}');
+	const [before = '', ...rest] = template.body.split('{report}');
 	const fillVars = (chunk: string) =>
 		chunk.replace(/\{([^{}]+)\}/g, (_, k: string) => values[k] ?? '').trim();
-	return { intro: fillVars(before), closing: fillVars(rest.join('\n')) };
+	return Effect.succeed({ intro: fillVars(before), closing: fillVars(rest.join('\n')) });
 }
 
 export const buildProjectReport = Effect.fnUntraced(function* (
@@ -363,7 +365,7 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		(kind === 'sustainability_report'
 			? 'BCA Green Mark 2021 (CN1.1) · EN 15978 · ISO 21930 · SGX / GRI 301–306'
 			: 'BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA / SCDF / PUB / URA · Company SOP');
-	const { intro, closing } = renderTemplateNotes(template, reference);
+	const { intro, closing } = yield* renderTemplateNotes(template, reference);
 
 	const zh = locale === 'zh';
 

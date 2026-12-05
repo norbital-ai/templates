@@ -19,40 +19,49 @@ export function createKioskSession(options: {
 	readonly failed: (failure: unknown) => void;
 	readonly disposed: () => void;
 }) {
-	let reset: Fiber.Fiber<void, never> | null = null;
-	let startReset: ((effect: Effect.Effect<void>) => Fiber.Fiber<void, never>) | null = null;
-	let mounted: object | null = null;
+	type SessionState =
+		| { readonly status: 'idle' }
+		| {
+				readonly status: 'mounted';
+				readonly token: object;
+				readonly runReset: (effect: Effect.Effect<void>) => Fiber.Fiber<void, never>;
+				resetFiber: Fiber.Fiber<void, never> | null;
+		  };
+	let state: SessionState = { status: 'idle' };
+	const isCurrent = (token: object) => state.status === 'mounted' && state.token === token;
 	const cancelReset = () => {
-		reset?.interruptUnsafe();
-		reset = null;
+		if (state.status !== 'mounted') return;
+		state.resetFiber?.interruptUnsafe();
+		state.resetFiber = null;
 	};
 	return {
 		cancelReset,
 		resumeAfter: (delay: number, resume: () => void) => {
+			if (state.status !== 'mounted') return;
 			cancelReset();
-			if (startReset !== null)
-				reset = startReset(Effect.sleep(delay).pipe(Effect.andThen(Effect.sync(resume))));
+			state.resetFiber = state.runReset(
+				Effect.sleep(delay).pipe(Effect.andThen(Effect.sync(resume)))
+			);
 		},
 		attach: attach<HTMLElement>(() => {
-			const attachment = {};
+			const token = {};
 			return Effect.gen(function* () {
-				mounted = attachment;
 				cancelReset();
 				options.boot();
+				const runReset = yield* FiberSet.makeRuntime<never, void, never>();
+				state = { status: 'mounted', token, runReset, resetFiber: null };
 				yield* Effect.addFinalizer(() =>
 					Effect.sync(() => {
-						if (mounted !== attachment) return;
-						mounted = null;
+						if (!isCurrent(token)) return;
 						cancelReset();
-						startReset = null;
+						state = { status: 'idle' };
 						options.disposed();
 					})
 				);
-				startReset = yield* FiberSet.makeRuntime<never, void, never>();
 				yield* Effect.forkScoped(
 					Effect.gen(function* () {
 						const now = new Date(yield* Clock.currentTimeMillis);
-						if (mounted === attachment) options.clock(now);
+						if (isCurrent(token)) options.clock(now);
 					}).pipe(Effect.repeat(Schedule.spaced('1 second')))
 				);
 				yield* Effect.scoped(
@@ -75,14 +84,14 @@ export function createKioskSession(options: {
 							},
 							{ concurrency: 'unbounded' }
 						);
-						if (mounted !== attachment) return;
+						if (!isCurrent(token)) return;
 						options.ready(stream, human, spoof);
 						yield* options.scan().pipe(Effect.repeat(Schedule.spaced(KIOSK_LOOP_MS)));
 					})
 				).pipe(
 					Effect.catch((failure) =>
 						Effect.sync(() => {
-							if (mounted === attachment) options.failed(failure);
+							if (isCurrent(token)) options.failed(failure);
 						})
 					)
 				);

@@ -13,6 +13,7 @@ import {
 	type Accounts,
 	type Movement,
 	type PeriodKey,
+	type PersistedMovement,
 	type Unit,
 	type Wanted
 } from './core.js';
@@ -131,7 +132,7 @@ export const stintsRead = (people: readonly Id<'employee_profile'>[]) =>
 		dependant: { where: { employee_id: { in: people } }, limit: 10000 }
 	}) as const;
 /** The laws the companies of these stints follow (`stintsRead` reads each stint's company code): reuses the invocation cache. */
-export const lawsFrom = (read: Reader, stints: readonly JsonObject[]) =>
+const lawsFrom = (read: Reader, stints: readonly JsonObject[]) =>
 	lawsAt(
 		read,
 		stints.flatMap((row) =>
@@ -175,7 +176,7 @@ export const carry = (
 		employee_balance: { update }
 	} satisfies CarriedWrites;
 	const held = Map.groupBy(posted, (row) => planKey(String(row.balance_id), String(row.source)));
-	const moves = new Map<string, Movement[]>();
+	const moves = new Map<string, PersistedMovement[]>();
 	for (const plan of plans) {
 		const movements = diff(
 			plan.source,
@@ -207,9 +208,9 @@ const FORMAT_AMOUNT = new Intl.NumberFormat('en', {
 	maximumFractionDigits: 100
 });
 const balanceIdOf = Schema.decodeUnknownSync(id_of('employee_balance'));
-const ledgerRow = (balance: Id<'employee_balance'>, row: Movement): LedgerRow => ({
+const ledgerRow = (balance: Id<'employee_balance'>, row: PersistedMovement): LedgerRow => ({
 	balance_id: balance,
-	operation: row.operation === 'DEDUCT' ? 'DEDUCT' : 'ADD',
+	operation: row.operation,
 	account: row.account,
 	code: row.code,
 	period: row.period,
@@ -252,6 +253,8 @@ export const settle = Effect.fn('ledger.settle')(function* (ctx: Ctx, plans: rea
 		),
 		{ concurrency: 'unbounded' }
 	);
+	const ledgerCreate = [];
+	const balanceUpdate = [];
 	for (const { due, found } of read) {
 		const { ledger_entry, employee_balance } = carry(
 			due,
@@ -259,11 +262,14 @@ export const settle = Effect.fn('ledger.settle')(function* (ctx: Ctx, plans: rea
 			found.employee_balance
 		);
 		if (ledger_entry.create.length === 0) continue;
-		yield* ctx.act({
-			'ledger_entry.create': ledger_entry.create,
-			'employee_balance.update': employee_balance.update
-		});
+		ledgerCreate.push(...ledger_entry.create);
+		balanceUpdate.push(...employee_balance.update);
 	}
+	if (ledgerCreate.length === 0) return;
+	yield* ctx.act({
+		'ledger_entry.create': ledgerCreate,
+		'employee_balance.update': balanceUpdate
+	});
 });
 
 /** What records that are gone posted, inverted exactly: what their delete carries. */

@@ -27,12 +27,14 @@
 		onworkingchange: (value: boolean) => void;
 	} = $props();
 
+	type Submission =
+		| { readonly status: 'idle' }
+		| { readonly status: 'working' }
+		| { readonly status: 'done'; readonly tone: 'success' | 'warning'; readonly message: string }
+		| { readonly status: 'error'; readonly message: string };
 	let term = $state('');
 	let chosenId = $state<Id<'employee_profile'> | null>(null);
-	let working = $state(false);
-	let result = $state<string | null>(null);
-	let resultTone = $state<'success' | 'warning'>('success');
-	let error = $state<string | null>(null);
+	let submission = $state<Submission>({ status: 'idle' });
 	const peopleQuery = $derived.by(() =>
 		companyId == null || term.trim().length < 2
 			? null
@@ -55,9 +57,7 @@
 			const match = people.find((person) => person.id === id);
 			if (match === undefined) return;
 			chosenId = match.id;
-			result = null;
-			resultTone = 'success';
-			error = null;
+			submission = { status: 'idle' };
 		},
 		label: ctx.t('kiosk.search_employee'),
 		control: { id: 'hrms:kiosk-employee', label: ctx.t('kiosk.search_employee') }
@@ -94,26 +94,33 @@
 	);
 
 	const acceptPunch = (outcome: PunchResult) => {
-		resultTone = outcome.status === 'blocked' ? 'warning' : 'success';
-		result =
+		submission =
 			outcome.status === 'blocked'
-				? ctx.t('kiosk.manual_refused', {
-						reason:
-							outcome.reason === 'cooldown'
-								? ctx.t('kiosk.too_soon_detail', {
-										seconds: Math.ceil((outcome.retryAfterMs ?? 0) / 1000)
-									})
-								: ctx.t('kiosk.unchanged_detail')
-					})
-				: ctx.t('kiosk.manual_recorded', {
-						action:
-							outcome.status === 'in' ? ctx.t('kiosk.recorded_in') : ctx.t('kiosk.recorded_out'),
-						time: punchTime(ctx.locale, outcome.time)
-					});
+				? {
+						status: 'done',
+						tone: 'warning',
+						message: ctx.t('kiosk.manual_refused', {
+							reason:
+								outcome.reason === 'cooldown'
+									? ctx.t('kiosk.too_soon_detail', {
+											seconds: Math.ceil(outcome.retryAfterMs / 1000)
+										})
+									: ctx.t('kiosk.unchanged_detail')
+						})
+					}
+				: {
+						status: 'done',
+						tone: 'success',
+						message: ctx.t('kiosk.manual_recorded', {
+							action:
+								outcome.status === 'in' ? ctx.t('kiosk.recorded_in') : ctx.t('kiosk.recorded_out'),
+							time: punchTime(ctx.locale, outcome.time)
+						})
+					};
 	};
 
 	const failPunch = (failure: unknown) => {
-		error = getErrorMessage(failure);
+		submission = { status: 'error', message: getErrorMessage(failure) };
 	};
 	let submit = $state<((effect: Effect.Effect<void>) => Fiber.Fiber<void, never>) | null>(null);
 	const ownPunches = attach<HTMLElement>(() =>
@@ -128,11 +135,9 @@
 		})
 	);
 	const recordPunch = (employmentId: Id<'employment'>) => {
-		if (working || submit === null) return;
-		working = true;
+		if (submission.status === 'working' || submit === null) return;
+		submission = { status: 'working' };
 		onworkingchange(true);
-		result = null;
-		error = null;
 		submit(
 			punchWork(ctx, employmentId, 'MANUAL').pipe(
 				Effect.tap((outcome) => Effect.sync(() => acceptPunch(outcome))),
@@ -140,7 +145,7 @@
 				Effect.asVoid,
 				Effect.ensuring(
 					Effect.sync(() => {
-						working = false;
+						if (submission.status === 'working') submission = { status: 'idle' };
 						onworkingchange(false);
 					})
 				)
@@ -179,8 +184,8 @@
 				{#if companyId == null}<p class="text-sm text-muted-foreground">
 						{ctx.t('kiosk.choose_entity_before_punch')}
 					</p>{/if}
-				{#if error !== null}
-					<p role="alert" class="text-sm text-destructive">{error}</p>
+				{#if submission.status === 'error'}
+					<p role="alert" class="text-sm text-destructive">{submission.message}</p>
 				{/if}
 				{#if peopleQuery?.error?.message}
 					<p role="alert" class="text-sm text-destructive">{peopleQuery?.error?.message}</p>
@@ -251,7 +256,10 @@
 									</p>
 									<p class="mt-1 font-mono text-meta">{employment.employee_number}</p>
 								</div>
-								<Button disabled={working} onclick={() => recordPunch(employment.id)}>
+								<Button
+									disabled={submission.status === 'working'}
+									onclick={() => recordPunch(employment.id)}
+								>
 									<Icon icon="lucide:clock" class="size-4" />
 									{ctx.t('kiosk.record_punch')}
 								</Button>
@@ -261,20 +269,20 @@
 				</Stack>
 			{/if}
 
-			{#if result !== null}
+			{#if submission.status === 'done'}
 				<Inline
 					align="start"
 					gap="sm"
-					class="rounded-lg p-4 {resultTone === 'warning'
+					class="rounded-lg p-4 {submission.tone === 'warning'
 						? 'bg-warning/10 text-warning-foreground'
 						: 'bg-success/10 text-success'}"
 					role="status"
 				>
 					<Icon
-						icon={resultTone === 'warning' ? 'lucide:circle-alert' : 'lucide:circle-check'}
+						icon={submission.tone === 'warning' ? 'lucide:circle-alert' : 'lucide:circle-check'}
 						class="mt-0.5 size-5 shrink-0"
 					/>
-					<p class="text-sm font-medium">{result}</p>
+					<p class="text-sm font-medium">{submission.message}</p>
 				</Inline>
 			{/if}
 

@@ -375,7 +375,12 @@ export const subjectsOf = Effect.fnUntraced(function* (
 /** How a declared read names stints: one of these, by `eq`. */
 const STINT_KEYS = ['id', 'employee_id', 'entity_id'] as const;
 /** The one field and value a declared read of `employment` filters on; no field reads every stint. */
-const stintFilter = (layer: Layer) => {
+const stintFilter = (
+	layer: Layer
+): Effect.Effect<
+	{ readonly key: (typeof STINT_KEYS)[number]; readonly value: string | undefined },
+	Refusal
+> => {
 	const entries = Object.entries(whereOf(layer));
 	const [field, test] = entries[0] ?? [];
 	const key = STINT_KEYS.find((name) => name === field);
@@ -386,8 +391,10 @@ const stintFilter = (layer: Layer) => {
 		Object.keys(test).length !== 1 ||
 		!('eq' in test)
 	)
-		throw new Refusal({ message: 'employment: an employment is read by id, person or company.' });
-	return { key, value: refId(test.eq) };
+		return Effect.fail(
+			new Refusal({ message: 'employment: an employment is read by id, person or company.' })
+		);
+	return Effect.succeed({ key, value: refId(test.eq) });
 };
 /**
  * Every read a batch of rows declares, for every rule at once (`requests[rule][row]`), in as few requests as their roots
@@ -433,7 +440,7 @@ export const batchRead = Effect.fnUntraced(function* (
 			wanted.filter(({ key }) => !cache.has(key)).map((need) => [need.key, need] as const)
 		).values()
 	];
-	const filters = stints.map(({ layer }) => stintFilter(layer));
+	const filters = yield* Effect.forEach(stints, ({ layer }) => stintFilter(layer));
 	const keys = (key: (typeof STINT_KEYS)[number]) =>
 		idsIn(filters.map((filter) => (filter.key === key ? filter.value : undefined)));
 	const [found, held] = yield* Effect.all(
@@ -505,7 +512,13 @@ export const batchRead = Effect.fnUntraced(function* (
  * A declared read of a law family never reaches the database: the law in force answers it with the family's rows, those
  * `where.code` names (`eq` or `in`), cut to `fields` and `limit`. The other layers are `stored`.
  */
-export const readLaw = (law: Law, request: JsonObject) => {
+export const readLaw = (
+	law: Law,
+	request: JsonObject
+): Effect.Effect<
+	{ readonly stored: Record<string, Json>; readonly held: Record<string, readonly JsonObject[]> },
+	Refusal
+> => {
 	const stored: Record<string, Json> = {};
 	const held: Record<string, readonly JsonObject[]> = {};
 	for (const [name, declared] of Object.entries(request)) {
@@ -519,7 +532,7 @@ export const readLaw = (law: Law, request: JsonObject) => {
 		const test = isJsonObject(code) ? code : {};
 		const codes = Array.isArray(test.in) ? test.in : 'eq' in test ? [test.eq ?? null] : undefined;
 		if (Object.keys(other).length > 0 || (code !== undefined && codes === undefined))
-			throw new Refusal({ message: `${name}: a law family is read by code.` });
+			return Effect.fail(new Refusal({ message: `${name}: a law family is read by code.` }));
 		const fields = Array.isArray(layer.fields) ? layer.fields : undefined;
 		const rows = law.rows[family]
 			.filter((row) => codes === undefined || codes.includes(row.code ?? null))
@@ -530,7 +543,7 @@ export const readLaw = (law: Law, request: JsonObject) => {
 			);
 		held[name] = typeof layer.limit === 'number' ? rows.slice(0, layer.limit) : rows;
 	}
-	return { stored, held };
+	return Effect.succeed({ stored, held });
 };
 
 /** A rule or effect that reads a lookup key it does not hold reads the jurisdiction's. */

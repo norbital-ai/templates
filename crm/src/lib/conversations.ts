@@ -78,7 +78,7 @@ type Keyed = {
  * Whether a contact holds a `handleKey`: a Slack or Discord key leads with its platform, a Telegram key with `@`, an
  * address holds one, a number has none.
  */
-export const holdsKey = (contact: Keyed, key: string) =>
+const holdsKey = (contact: Keyed, key: string) =>
 	key.startsWith('slack:')
 		? contact.slack_key === key
 		: key.startsWith('discord:')

@@ -31,7 +31,7 @@ import {
 	payslipWanted
 } from './posting_plans.js';
 
-export type Family = 'leave' | 'claim';
+type Family = 'leave' | 'claim';
 export const rowOfCatalog = (row: JsonObject): LeaveRow => ({
 	code: String(row.code),
 	lookup: objectValue(row.lookup)
@@ -67,7 +67,7 @@ export const personOf = (
 	};
 };
 
-export type Entries = 'leave_catalog_entry' | 'claim_catalog_entry' | 'adhoc_catalog_entry';
+type Entries = 'leave_catalog_entry' | 'claim_catalog_entry' | 'adhoc_catalog_entry';
 /**
  * What a batch of entries reads, in two requests: every stint of their people, then those stints' dated rows and
  * dependants, the people's balances, what the batch's entries posted and the laws their companies answer to. A leave
@@ -285,7 +285,7 @@ export const lawOf = (known: Known, entry: JsonObject): Law | undefined => {
 		? undefined
 		: known.laws(known.lineage.get(String(stint.entity_id)), dayOf(known, entry));
 };
-export const dayOf = (known: Known, entry: JsonObject): string =>
+const dayOf = (known: Known, entry: JsonObject): string =>
 	typeof entry.incurred_on === 'string'
 		? entry.incurred_on
 		: ((Array.isArray(entry.days) ? entry.days : (known.captures.get(String(entry.id)) ?? []))
@@ -497,13 +497,27 @@ export const runPostings = Effect.fn('ledger.runPostings')(function* (
 	const lawFor = (slip: JsonObject) =>
 		lawIn(lineage.get(String(slip.entity_id)), String(payDate.get(String(slip.payroll_run_id))));
 	const codesOf = (rows: readonly JsonObject[]) => rows.map((row) => String(row.code));
-	// the ledger write boundary: a payslip may only post a code its law declares
+	// the ledger write boundary: a payslip may only post a code its law declares, for an existing stint under an active law
+	const validated: { readonly slip: JsonObject; readonly law: Law }[] = [];
 	for (const slip of slips) {
 		const law = lawFor(slip);
+		if (law === undefined)
+			return yield* Effect.fail(
+				new Refusal({
+					message: 'Payslip cannot post without the jurisdiction law in force on this pay date.'
+				})
+			);
+		if (!stint.has(String(slip.employment_id)))
+			return yield* Effect.fail(
+				new Refusal({
+					message: 'Payslip cannot post because its employment stint could not be found.'
+				})
+			);
+		validated.push({ slip, law });
 		const codes = new Set(
-			codesOf([...(law?.rows.subtotal ?? []), ...(law?.rows.statutory_contribution_catalog ?? [])])
+			codesOf([...law.rows.subtotal, ...law.rows.statutory_contribution_catalog])
 		);
-		const leaveCodes = new Set(codesOf(law?.rows.leave_catalog ?? []));
+		const leaveCodes = new Set(codesOf(law.rows.leave_catalog));
 		for (const key of ['checkpoints', 'statutory', 'time_off']) {
 			const rows = objectValue(slip.breakdown)[key];
 			for (const row of Array.isArray(rows) ? rows : [])
@@ -518,11 +532,9 @@ export const runPostings = Effect.fn('ledger.runPostings')(function* (
 	// a payslip with no balance row would be paid with nothing on the ledger
 	if (slips.some((slip) => !balance.has(String(slip.employee_id))))
 		return yield* Effect.fail(new Refusal({ message: UNOPENED }));
-	const plans = slips.flatMap((slip) => {
+	const plans = validated.map(({ slip, law }) => {
 		const balance_id = String(balance.get(String(slip.employee_id)));
 		const run = String(slip.payroll_run_id);
-		const law = lawFor(slip);
-		if (law === undefined || !stint.has(String(slip.employment_id))) return [];
 		const own = law.settings;
 		// the catalog rows own the posting window: a monthly checkpoint or scheme posts to the month as well as the year
 		const monthly = (rows: readonly JsonObject[]) =>
@@ -534,24 +546,22 @@ export const runPostings = Effect.fn('ledger.runPostings')(function* (
 				`${code}.employer`
 			])
 		];
-		return [
-			{
-				source: `payroll_run:${run}`,
-				balance_id,
-				wanted: [
-					...payslipWanted(objectValue(slip.breakdown), String(payDate.get(run)), {
-						scope: totalsScope(own, slip.entity_id),
-						// a payslip posts to calendar windows, which no service start moves
-						started: String(payDate.get(run)),
-						events: [],
-						taxYearStart: Number(own.tax_year_start_month ?? 1),
-						byMonth
-					}),
-					// what it carries for earlier periods posts to those periods, as its breakdown records
-					...carriedFor(slip.breakdown).flatMap((entry) => entry.postings)
-				]
-			}
-		];
+		return {
+			source: `payroll_run:${run}`,
+			balance_id,
+			wanted: [
+				...payslipWanted(objectValue(slip.breakdown), String(payDate.get(run)), {
+					scope: totalsScope(own, slip.entity_id),
+					// a payslip posts to calendar windows, which no service start moves
+					started: String(payDate.get(run)),
+					events: [],
+					taxYearStart: Number(own.tax_year_start_month ?? 1),
+					byMonth
+				}),
+				// what it carries for earlier periods posts to those periods, as its breakdown records
+				...carriedFor(slip.breakdown).flatMap((entry) => entry.postings)
+			]
+		};
 	});
 	return carry(plans, posted, balances);
 });

@@ -19,22 +19,22 @@ import type {
 	ArchetypeDecision,
 	BimArchetype,
 	BimCostEstimateResult,
-	BimSettingsRow,
 	BimStoreyBucket,
 	BimTakeoffLine,
 	ExtractedBimModel,
 	MatchMethod,
+	MatrixDiscipline,
 	MatrixItem,
-	ParsedIfcModel
+	MatrixQuantityBasis,
+	MatrixUnit
 } from './schema.js';
-import { extractFromParsedModel } from './step-parser.js';
 
 const MEP_RE =
 	/FLOW|ELECTRIC|LIGHT|RECEPTACLE|SWITCH|PANEL|PIPE|DUCT|CABLE|SMOKE|SPRINKLER|FIRESUPPRESSION|ALARM|SENSOR|VALVE|PUMP|FAN|CHILLER|BOILER|HVAC|HYDRONIC|ACMV|SANITARY|NATURAL_GAS|DOMESTIC_|DISTRIBUTION|TRANSPORT|LIFT|ELEVATOR/;
 const STRUCT_RE = /COLUMN|BEAM|FOOTING|PILE|SLAB|REINFORC|SHEAR|PRECAST/;
 const CIVIL_RE = /SITE|CIVIL|GEOGRAPHIC|PAVEMENT|KERB|ROAD|EARTH|PLAYGROUND|LANDSCAP|EPDM|DRAIN/;
 
-export function inferDiscipline(ifcClass: string, text: string): string {
+export function inferDiscipline(ifcClass: string, text: string): MatrixDiscipline {
 	const u = `${ifcClass} ${text}`.toUpperCase();
 	if (MEP_RE.test(u)) return 'mep';
 	if (STRUCT_RE.test(u)) return 'structural';
@@ -262,12 +262,12 @@ export function buildBimCostEstimateFromExtracted(input: {
 	type GroupAcc = {
 		ifc_class: string;
 		classification: string;
-		discipline: string;
+		discipline: MatrixDiscipline;
 		storey: string;
 		element_count: number;
 		measured_qty: BigDecimal.BigDecimal;
-		unit: string;
-		quantity_basis: string;
+		unit: MatrixUnit;
+		quantity_basis: MatrixQuantityBasis;
 		matrix_code: string | null;
 		unit_rate: DecimalLike;
 		waste_factor_pct: DecimalLike;
@@ -357,80 +357,46 @@ export function buildBimCostEstimateFromExtracted(input: {
 		}
 	}
 
-	const storeys = [...new Set([...grouped.values()].map((g) => g.storey))];
-	for (const rule of activeCurrencyMatrix) {
-		if (rule.category !== 'bim_asset' || rule.quantity_basis !== 'derived' || !rule.derived_from)
-			continue;
-		const ratio = toDecimal(rule.ratio ?? '0');
-		if (!BigDecimal.isPositive(ratio)) continue;
-		for (const storey of storeys) {
-			const source = grouped.get(`${rule.derived_from}::${storey}`);
-			if (!source || !BigDecimal.isPositive(source.measured_qty)) continue;
-			const modelled = rule.stands_in_for
-				? grouped.get(`${rule.stands_in_for}::${storey}`)
-				: undefined;
-			if (modelled && BigDecimal.isPositive(modelled.measured_qty)) continue;
-			grouped.set(`${rule.code}::${storey}`, {
-				ifc_class: '',
-				classification: rule.name,
-				discipline: rule.discipline,
-				storey,
-				element_count: 0,
-				measured_qty: BigDecimal.multiply(source.measured_qty, ratio),
-				unit: rule.unit,
-				quantity_basis: 'derived',
-				matrix_code: rule.code,
-				unit_rate: rule.unit_rate,
-				waste_factor_pct: rule.waste_factor_pct,
-				carbon_factor: rule.carbon_factor,
-				status: BigDecimal.isPositive(toDecimal(rule.unit_rate)) ? 'matched' : 'rate_missing',
-				match_method: 'rule',
-				match_confidence: null,
-				match_reason: `Derived: ${formatTrimmed(ratio, 4)} ${rule.unit} per ${source.unit} of ${rule.derived_from}${rule.stands_in_for ? ` (${rule.stands_in_for} is not modelled on this storey)` : ''}.`,
-				warnings: [],
-				express_ids: [],
-				unmeasured: 0
-			});
-		}
-	}
+	const derivedLines = computeDerivedTakeoffLines(activeCurrencyMatrix, grouped);
 
 	let bimSubtotal = ZERO;
-	const bimAssets: BimTakeoffLine[] = [...grouped.entries()]
-		.sort((a, b) => a[0].localeCompare(b[0]))
-		.map(([assetKey, g]) => {
-			const c = priceLineCalc(g.measured_qty, g.waste_factor_pct, g.unit_rate, g.carbon_factor);
-			bimSubtotal = BigDecimal.sum(bimSubtotal, c.amount);
-			const reasons = [
-				g.match_reason,
-				g.unmeasured > 0
-					? `${g.unmeasured} of ${g.element_count} elements have no measurable ${g.quantity_basis}; they are not priced.`
-					: null,
-				...g.warnings
-			].filter((s): s is string => Boolean(s));
-			return {
-				asset_key: assetKey,
-				ifc_class: g.ifc_class,
-				classification: g.classification,
-				discipline: g.discipline,
-				storey: g.storey,
-				element_count: g.element_count,
-				measured_qty: formatTrimmed(g.measured_qty, 3),
-				unit: g.unit,
-				quantity_basis: g.quantity_basis,
-				matrix_code: g.matrix_code,
-				unit_rate: moneyStr(c.rate),
-				waste_factor_pct: formatTrimmed(c.waste, 1),
-				priced_qty: formatTrimmed(c.pricedQty, 3),
-				amount: moneyStr(c.amount),
-				carbon_factor: formatTrimmed(c.carbonFactor, 3),
-				carbon: formatTrimmed(c.carbon, 2),
-				status: g.status,
-				...(g.match_method ? { match_method: g.match_method } : {}),
-				...(g.match_confidence !== null ? { match_confidence: g.match_confidence } : {}),
-				...(reasons.length > 0 ? { match_reason: reasons.join(' · ') } : {}),
-				sample_express_ids: g.express_ids
-			};
-		});
+	const directAssets: BimTakeoffLine[] = [...grouped.entries()].map(([assetKey, g]) => {
+		const c = priceLineCalc(g.measured_qty, g.waste_factor_pct, g.unit_rate, g.carbon_factor);
+		const reasons = [
+			g.match_reason,
+			g.unmeasured > 0
+				? `${g.unmeasured} of ${g.element_count} elements have no measurable ${g.quantity_basis}; they are not priced.`
+				: null,
+			...g.warnings
+		].filter((s): s is string => Boolean(s));
+		return {
+			asset_key: assetKey,
+			ifc_class: g.ifc_class,
+			classification: g.classification,
+			discipline: g.discipline,
+			storey: g.storey,
+			element_count: g.element_count,
+			measured_qty: formatTrimmed(g.measured_qty, 3),
+			unit: g.unit,
+			quantity_basis: g.quantity_basis,
+			matrix_code: g.matrix_code,
+			unit_rate: moneyStr(c.rate),
+			waste_factor_pct: formatTrimmed(c.waste, 1),
+			priced_qty: formatTrimmed(c.pricedQty, 3),
+			amount: moneyStr(c.amount),
+			carbon_factor: formatTrimmed(c.carbonFactor, 3),
+			carbon: formatTrimmed(c.carbon, 2),
+			status: g.status,
+			...(g.match_method ? { match_method: g.match_method } : {}),
+			...(g.match_confidence !== null ? { match_confidence: g.match_confidence } : {}),
+			...(reasons.length > 0 ? { match_reason: reasons.join(' · ') } : {}),
+			sample_express_ids: g.express_ids
+		};
+	});
+	const bimAssets = [...directAssets, ...derivedLines].sort((a, b) =>
+		a.asset_key.localeCompare(b.asset_key)
+	);
+	for (const line of bimAssets) bimSubtotal = BigDecimal.sum(bimSubtotal, toDecimal(line.amount));
 
 	const contingencyAmount = pctOf(
 		bimSubtotal,
@@ -449,21 +415,62 @@ export function buildBimCostEstimateFromExtracted(input: {
 	};
 }
 
-export function buildBimCostEstimate(input: {
-	readonly parsed: ParsedIfcModel;
-	readonly matrix: readonly MatrixItem[];
-	readonly currency: string;
-	readonly ai_decisions?: Readonly<Record<string, ArchetypeDecision>>;
-	readonly contingency_pct?: DecimalLike;
-	readonly config?: BimSettingsRow | null;
-}): BimCostEstimateResult {
-	return buildBimCostEstimateFromExtracted({
-		extracted: extractFromParsedModel(input.parsed, input.config),
-		matrix: input.matrix,
-		currency: input.currency,
-		...(input.ai_decisions ? { ai_decisions: input.ai_decisions } : {}),
-		...(input.contingency_pct !== undefined ? { contingency_pct: input.contingency_pct } : {})
-	});
+/**
+ * Computes derived BIM takeoff lines (e.g. formwork/rebar/paint derived per storey from modelled items)
+ * using exact `BigDecimal` arithmetic; shared by full takeoff pricing and estimate-only reclassification.
+ */
+export function computeDerivedTakeoffLines(
+	activeCurrencyMatrix: readonly MatrixItem[],
+	sourceByCodeAndStorey: ReadonlyMap<
+		string,
+		{ readonly storey: string; readonly measured_qty: BigDecimal.BigDecimal; readonly unit: string }
+	>
+): BimTakeoffLine[] {
+	const storeys = [...new Set([...sourceByCodeAndStorey.values()].map((s) => s.storey))];
+	const out: BimTakeoffLine[] = [];
+	for (const rule of activeCurrencyMatrix) {
+		if (rule.category !== 'bim_asset' || rule.quantity_basis !== 'derived') continue;
+		const ratio = toDecimal(rule.ratio);
+		if (!BigDecimal.isPositive(ratio)) continue;
+		for (const storey of storeys) {
+			const source = sourceByCodeAndStorey.get(`${rule.derived_from}::${storey}`);
+			if (!source || !BigDecimal.isPositive(source.measured_qty)) continue;
+			const modelled = rule.stands_in_for
+				? sourceByCodeAndStorey.get(`${rule.stands_in_for}::${storey}`)
+				: undefined;
+			if (modelled && BigDecimal.isPositive(modelled.measured_qty)) continue;
+			const measuredQty = BigDecimal.multiply(source.measured_qty, ratio);
+			const c = priceLineCalc(
+				measuredQty,
+				rule.waste_factor_pct,
+				rule.unit_rate,
+				rule.carbon_factor
+			);
+			out.push({
+				asset_key: `${rule.code}::${storey}`,
+				ifc_class: '',
+				classification: rule.name,
+				discipline: rule.discipline,
+				storey,
+				element_count: 0,
+				measured_qty: formatTrimmed(measuredQty, 3),
+				unit: rule.unit,
+				quantity_basis: 'derived',
+				matrix_code: rule.code,
+				unit_rate: moneyStr(c.rate),
+				waste_factor_pct: formatTrimmed(c.waste, 1),
+				priced_qty: formatTrimmed(c.pricedQty, 3),
+				amount: moneyStr(c.amount),
+				carbon_factor: formatTrimmed(c.carbonFactor, 3),
+				carbon: formatTrimmed(c.carbon, 2),
+				status: BigDecimal.isPositive(c.rate) ? 'matched' : 'rate_missing',
+				match_method: 'rule',
+				match_reason: `Derived: ${formatTrimmed(ratio, 4)} ${rule.unit} per ${source.unit} of ${rule.derived_from}${rule.stands_in_for ? ` (${rule.stands_in_for} is not modelled on this storey)` : ''}.`,
+				sample_express_ids: []
+			});
+		}
+	}
+	return out;
 }
 
 export function recomputeCostEstimateTotals(input: {

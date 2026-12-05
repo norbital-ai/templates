@@ -282,9 +282,11 @@ describe('roster workbook', () => {
 					code: 'DAY',
 					from: '2026-01-01',
 					to: null,
-					start_time: '20:30',
-					end_time: '06:30',
-					ends_next_day: true
+					timed: {
+						start_time: '20:30',
+						end_time: '06:30',
+						ends_next_day: true
+					}
 				}
 			]
 		};

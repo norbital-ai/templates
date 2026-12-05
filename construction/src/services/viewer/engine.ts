@@ -37,7 +37,7 @@ export class ViewerOperationFailed extends Schema.TaggedError<ViewerOperationFai
 	}
 ) {}
 
-export const viewerFailure = (operation: string) => (cause: unknown) =>
+const viewerFailure = (operation: string) => (cause: unknown) =>
 	new ViewerOperationFailed({ operation, message: messageOf(cause), cause });
 
 const viewerLibraries = Effect.cached(
@@ -138,10 +138,15 @@ export function normalizeFileUrlForSameOrigin(
 			return { fetchUrl: parsed.href, cacheKey: parsed.href };
 		},
 		catch: viewerFailure('normalize-model-url')
-	}).pipe(Effect.catch(() => Effect.succeed({ fetchUrl: rawUrl, cacheKey: rawUrl })));
+	}).pipe(
+		Effect.tapError((error) =>
+			Effect.logWarning('[IFCViewer] Failed to normalize model URL; using raw URL', error)
+		),
+		Effect.catch(() => Effect.succeed({ fetchUrl: rawUrl, cacheKey: rawUrl }))
+	);
 }
 
-export function resolveCssColor(css: string): string {
+function resolveCssColor(css: string): string {
 	const computed = getComputedStyle(document.documentElement);
 	const raw = css.startsWith('var(')
 		? computed.getPropertyValue(css.slice(4, -1).trim()).trim()
@@ -159,7 +164,7 @@ export function resolveCssColor(css: string): string {
 	return `rgb(${r}, ${g}, ${b})`;
 }
 
-export function modelGeometryInfo(bounds: ModelBounds) {
+function modelGeometryInfo(bounds: ModelBounds) {
 	const cx = (bounds.minX + bounds.maxX) * 0.5;
 	const cy = (bounds.minY + bounds.maxY) * 0.5;
 	const cz = (bounds.minZ + bounds.maxZ) * 0.5;
@@ -268,7 +273,7 @@ function handleProportionalWheel(runtime: IFCViewerRuntime, event: WheelEvent): 
 	}
 }
 
-export function tuneCameraControls(
+function tuneCameraControls(
 	runtime: IFCViewerRuntime,
 	bounds: ModelBounds | null,
 	pan: boolean
@@ -322,7 +327,7 @@ export function framePresetEffect(
 		yield* Effect.tryPromise({
 			try: () => controls.setLookAt(px, py, pz, cx, cy, cz, transition),
 			catch: viewerFailure('frame-preset')
-		}).pipe(Effect.ignore);
+		});
 		if (!transition) controls.update(0);
 	});
 }
@@ -343,14 +348,14 @@ export function zoomByEffect(
 		return Effect.tryPromise({
 			try: () => dollyTo.call(controls, nextDist, true),
 			catch: viewerFailure('zoom-camera')
-		}).pipe(Effect.ignore);
+		});
 	}
 	const dolly = controls.dolly;
 	if (!dolly) return Effect.void;
 	return Effect.tryPromise({
 		try: () => dolly.call(controls, current - nextDist, true),
 		catch: viewerFailure('zoom-camera')
-	}).pipe(Effect.ignore);
+	});
 }
 
 const IFC_CATEGORY_LABELS: Record<string, string> = {
@@ -418,11 +423,21 @@ export function loadModelCategoriesEffect(
 			Effect.tryPromise({
 				try: () => getCategories.call(group),
 				catch: viewerFailure('list-categories')
-			}).pipe(Effect.catch(() => Effect.succeed<readonly string[]>([]))),
+			}).pipe(
+				Effect.tapError((error) =>
+					Effect.logWarning('[IFCViewer] Failed to list IFC categories', error)
+				),
+				Effect.catch(() => Effect.succeed<readonly string[]>([]))
+			),
 			Effect.tryPromise({
 				try: () => group.getItemsIdsWithGeometry(),
 				catch: viewerFailure('list-geometry-ids')
-			}).pipe(Effect.catch(() => Effect.succeed<readonly number[]>([])))
+			}).pipe(
+				Effect.tapError((error) =>
+					Effect.logWarning('[IFCViewer] Failed to list IFC geometry IDs', error)
+				),
+				Effect.catch(() => Effect.succeed<readonly number[]>([]))
+			)
 		]);
 		if (categories.length === 0) return [];
 		const geomSet = new Set(geometryIds);
@@ -432,7 +447,12 @@ export function loadModelCategoriesEffect(
 		const byCategory = yield* Effect.tryPromise({
 			try: () => getItemsOfCategories.call(group, escaped),
 			catch: viewerFailure('category-items')
-		}).pipe(Effect.catch(() => Effect.succeed<Record<string, number[]>>({})));
+		}).pipe(
+			Effect.tapError((error) =>
+				Effect.logWarning('[IFCViewer] Failed to resolve IFC category items', error)
+			),
+			Effect.catch(() => Effect.succeed<Record<string, number[]>>({}))
+		);
 		const result: ViewerCategory[] = [];
 		for (const [name, rawIds] of Object.entries(byCategory)) {
 			const ids = rawIds.filter((id) => geomSet.has(id));
@@ -448,7 +468,7 @@ export function loadModelCategoriesEffect(
 export function applyVisibilityEffect(
 	runtime: IFCViewerRuntime,
 	hiddenIds: ReadonlySet<number>
-): Effect.Effect<void, never> {
+): Effect.Effect<void, ViewerOperationFailed> {
 	return Effect.gen(function* () {
 		const group = runtime.currentGroup;
 		if (!group) return;
@@ -457,27 +477,27 @@ export function applyVisibilityEffect(
 			yield* Effect.tryPromise({
 				try: () => resetVisible.call(group),
 				catch: viewerFailure('reset-visible')
-			}).pipe(Effect.ignore);
+			});
 		} else if (typeof group.setVisible === 'function') {
 			const setVisible = group.setVisible;
 			yield* Effect.tryPromise({
 				try: () => setVisible.call(group, undefined, true),
 				catch: viewerFailure('show-all')
-			}).pipe(Effect.ignore);
+			});
 		}
 		if (hiddenIds.size > 0 && typeof group.setVisible === 'function') {
 			const setVisible = group.setVisible;
 			yield* Effect.tryPromise({
 				try: () => setVisible.call(group, [...hiddenIds], false),
 				catch: viewerFailure('hide-elements')
-			}).pipe(Effect.ignore);
+			});
 		}
 		if (typeof runtime.fragments.core.update === 'function') {
 			const update = runtime.fragments.core.update;
 			yield* Effect.tryPromise({
 				try: () => update.call(runtime.fragments.core, true),
 				catch: viewerFailure('update-visibility')
-			}).pipe(Effect.ignore);
+			});
 		}
 	});
 }
@@ -485,22 +505,25 @@ export function applyVisibilityEffect(
 /** Lists all geometry-bearing express IDs in the currently loaded model (used for element isolation). */
 export function listModelGeometryIdsEffect(
 	runtime: IFCViewerRuntime
-): Effect.Effect<readonly number[], never> {
+): Effect.Effect<readonly number[], ViewerOperationFailed> {
 	const group = runtime.currentGroup;
 	if (!group) return Effect.succeed([]);
 	return Effect.tryPromise({
 		try: () => group.getItemsIdsWithGeometry(),
 		catch: viewerFailure('list-geometry-ids')
-	}).pipe(Effect.catch(() => Effect.succeed<readonly number[]>([])));
+	});
 }
 
-export function focusSelectedEffect(runtime: IFCViewerRuntime, pin: IFCViewerPinCoords) {
+export function focusSelectedEffect(
+	runtime: IFCViewerRuntime,
+	pin: IFCViewerPinCoords
+): Effect.Effect<void, ViewerOperationFailed> {
 	const setTarget = runtime.world.camera.controls.setTarget;
 	if (typeof setTarget !== 'function') return Effect.void;
 	return Effect.tryPromise({
 		try: () => setTarget.call(runtime.world.camera.controls, pin.x, pin.y, pin.z, true),
 		catch: viewerFailure('focus-selected')
-	}).pipe(Effect.ignore);
+	});
 }
 
 /** Keyboard WASD / Arrow / Q / E camera nudge; returns `null` when key is not a nav key. */
@@ -508,7 +531,7 @@ export function nudgeCameraEffect(
 	runtime: IFCViewerRuntime,
 	bounds: ModelBounds | null,
 	key: string
-): Effect.Effect<void, never> | null {
+): Effect.Effect<void, ViewerOperationFailed> | null {
 	const controls = runtime.world.camera.controls;
 	const step = Math.max((bounds ? modelGeometryInfo(bounds).radius : 12) * 0.08, 0.8);
 	const lower = key.toLowerCase();
@@ -520,8 +543,8 @@ export function nudgeCameraEffect(
 		const dist = lower === 'w' || key === 'ArrowUp' ? step : -step;
 		return Effect.tryPromise({
 			try: () => dolly.call(controls, dist, true),
-			catch: () => undefined
-		}).pipe(Effect.ignore);
+			catch: viewerFailure('nudge-camera')
+		});
 	}
 	if (typeof controls.truck !== 'function') return null;
 	const truck = controls.truck;
@@ -538,8 +561,8 @@ export function nudgeCameraEffect(
 	return delta
 		? Effect.tryPromise({
 				try: () => truck.call(controls, delta[0], delta[1], true),
-				catch: () => undefined
-			}).pipe(Effect.ignore)
+				catch: viewerFailure('nudge-camera')
+			})
 		: null;
 }
 
@@ -625,17 +648,19 @@ function clearMarkerVisualization(runtime: IFCViewerRuntime) {
 	});
 }
 
-export function clearSelectionEffect(runtime: IFCViewerRuntime) {
+export function clearSelectionEffect(
+	runtime: IFCViewerRuntime
+): Effect.Effect<void, ViewerOperationFailed> {
 	const hl = runtime.highlighter;
 	return hl
 		? Effect.tryPromise({
 				try: () => hl.clear('select'),
 				catch: viewerFailure('clear-selection')
-			}).pipe(Effect.ignore)
+			})
 		: Effect.void;
 }
 
-export function clearModel(runtime: IFCViewerRuntime) {
+function clearModel(runtime: IFCViewerRuntime) {
 	return Effect.gen(function* () {
 		yield* clearMarkerVisualization(runtime);
 		const hl = runtime.highlighter;
@@ -644,7 +669,12 @@ export function clearModel(runtime: IFCViewerRuntime) {
 				Effect.tryPromise({
 					try: () => hl.clear(id),
 					catch: viewerFailure('clear-highlight')
-				}).pipe(Effect.ignore)
+				}).pipe(
+					Effect.tapError((error) =>
+						Effect.logWarning(`[IFCViewer] Failed to clear highlight "${id}" during reset`, error)
+					),
+					Effect.ignore
+				)
 			);
 		}
 		const group = runtime.currentGroup;
@@ -722,7 +752,7 @@ export function createViewerRuntime(container: HTMLDivElement, pan: boolean) {
 	});
 }
 
-export function ensureInteractionSystems(runtime: IFCViewerRuntime): ViewerHighlighter {
+function ensureInteractionSystems(runtime: IFCViewerRuntime): ViewerHighlighter {
 	if (runtime.highlighter !== null) return runtime.highlighter;
 	const { OBC, OBF, THREE, components, world } = runtime;
 	components.get(OBC.Raycasters).get(world);
@@ -809,7 +839,15 @@ export function loadFragmentsIntoRuntime(
 				new URL(fetchUrl, window.location.href).pathname.split('/').pop()?.trim() ??
 				'ifc-model.ifc',
 			catch: viewerFailure('read-model-name')
-		}).pipe(Effect.catch(() => Effect.succeed('ifc-model.ifc')));
+		}).pipe(
+			Effect.tapError((error) =>
+				Effect.logWarning(
+					'[IFCViewer] Failed to parse model filename from URL; using default',
+					error
+				)
+			),
+			Effect.catch(() => Effect.succeed('ifc-model.ifc'))
+		);
 
 		const group = yield* withTimeout(
 			Effect.tryPromise({
@@ -956,6 +994,9 @@ export function showWholeModelEffect(runtime: IFCViewerRuntime, bounds: ModelBou
 		if (hl !== null) {
 			yield* Effect.forEach([GHOST_STYLE_ID, FOCUS_STYLE_ID], (id) =>
 				Effect.tryPromise({ try: () => hl.clear(id), catch: viewerFailure('clear-focus') }).pipe(
+					Effect.tapError((error) =>
+						Effect.logWarning(`[IFCViewer] Failed to clear focus highlight "${id}"`, error)
+					),
 					Effect.ignore
 				)
 			);
@@ -987,7 +1028,12 @@ export function pickElementEffect(
 				? yield* Effect.tryPromise({
 						try: () => castRay.call(raycaster),
 						catch: viewerFailure('cast-pin-ray')
-					}).pipe(Effect.catch(() => Effect.succeed(null)))
+					}).pipe(
+						Effect.tapError((error) =>
+							Effect.logWarning('[IFCViewer] Pin raycast failed; using model center', error)
+						),
+						Effect.catch(() => Effect.succeed(null))
+					)
 				: null;
 		const fallback = new runtime.THREE.Vector3(0, 0, 0);
 		group.box.getCenter(fallback);
@@ -998,9 +1044,11 @@ export function pickElementEffect(
 			x: r3(point.x),
 			y: r3(point.y),
 			z: r3(point.z),
-			camera_x: r3(camPos.x),
-			camera_y: r3(camPos.y),
-			camera_z: r3(camPos.z)
+			camera: {
+				x: r3(camPos.x),
+				y: r3(camPos.y),
+				z: r3(camPos.z)
+			}
 		};
 
 		const selectedModel = runtime.fragments.list.get(modelId);

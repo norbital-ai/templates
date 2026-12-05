@@ -12,7 +12,8 @@ import {
 	normalizeTransponderPayload,
 	parseInstant,
 	PlainTimeSchema,
-	simplifyTrack
+	simplifyTrack,
+	toDecimal
 } from '../src/lib/geo.js';
 import { computeDriverScorecard, computeTcoSummary } from '../src/lib/analytics.js';
 import { buildPodReceiptHtml } from '../src/lib/pod-pdf.js';
@@ -67,18 +68,15 @@ it('computes geometry, polygon geofences, compressed tracks, Traccar normalizati
 		{ lat: 1.306, lng: 103.725 },
 		{ lat: 1.306, lng: 103.715 }
 	];
-	expect(
-		isInsideZone(
-			{ lat: 1.309, lng: 103.72 },
-			{ shape: 'polygon', center: { lat: 1.309, lng: 103.72 }, radius_m: 50, boundary: portPoly }
-		)
-	).toBe(true);
-	expect(
-		isInsideZone(
-			{ lat: 1.32, lng: 103.72 },
-			{ shape: 'polygon', center: { lat: 1.309, lng: 103.72 }, radius_m: 50, boundary: portPoly }
-		)
-	).toBe(false);
+	expect(isInsideZone({ lat: 1.309, lng: 103.72 }, { shape: 'polygon', boundary: portPoly })).toBe(
+		true
+	);
+	expect(isInsideZone({ lat: 1.32, lng: 103.72 }, { shape: 'polygon', boundary: portPoly })).toBe(
+		false
+	);
+	expect(isInsideZone({ lat: 1.309, lng: 103.72 }, { shape: 'polygon', boundary: [] })).toBe(false);
+	expect(() => toDecimal('not-a-number')).toThrow(RangeError);
+	expect(() => toDecimal(Number.NaN)).toThrow(RangeError);
 
 	// Compressed track thinning filters stationary noise and simplifies collinear points
 	const t1 = appendCompressedTrackPoint([], {
@@ -151,7 +149,7 @@ it('computes geometry, polygon geofences, compressed tracks, Traccar normalizati
 	// TCO, scorecard, and POD receipt HTML helpers
 	const tco = computeTcoSummary(
 		[
-			{ kind: 'fuel', cost: '200.00', details: { km_per_liter: 6.5 } },
+			{ kind: 'fuel', cost: '200.00', details: { kind: 'fuel', km_per_liter: 6.5 } },
 			{ kind: 'maintenance', cost: '800.00' },
 			{ kind: 'incident', cost: '100.00' }
 		],
@@ -977,7 +975,23 @@ it.effect(
 			if (rRes.kind !== 'committed') throw new Error('Route failed');
 			const routeRef = recordOf(rRes.records, 'routes');
 
-			// 1. Polymorphic vehicle_logs: fuel baseline -> fuel fill (auto km/L + overfill anomaly) -> summons (auto driver attribution)
+			// 1. Polymorphic vehicle_logs: mismatched details kind is refused
+			const mismatchedLog = yield* dispatcher
+				.act({
+					'vehicle_logs.create': [
+						{
+							kind: 'fuel',
+							vehicle_id: vehA.id,
+							occurred_at: '2026-06-14T10:00:00.000Z',
+							summary: 'Mismatched details',
+							details: { kind: 'inspection', inspection_result: 'pass' }
+						}
+					]
+				})
+				.pipe(Effect.flip);
+			expect(mismatchedLog._tag).toBe('ActRefused');
+
+			// Polymorphic vehicle_logs: fuel baseline -> fuel fill (auto km/L + overfill anomaly) -> summons (auto driver attribution)
 			const fuelBase = yield* dispatcher.act({
 				'vehicle_logs.create': [
 					{
@@ -987,7 +1001,7 @@ it.effect(
 						odometer_km: '20000.0',
 						summary: 'Baseline fill',
 						cost: '150.00',
-						details: { fuel_liters: 60 }
+						details: { kind: 'fuel', fuel_liters: 60 }
 					}
 				]
 			});
@@ -1003,7 +1017,7 @@ it.effect(
 						summary: 'Suspicious overfill',
 						cost: '280.00',
 						// 600 km / 120 L = 5.00 km/L AND 120 L > 100 L * 1.05 -> fuel_anomaly alert
-						details: { fuel_liters: 120, station_name: 'Tuas Station' }
+						details: { kind: 'fuel', fuel_liters: 120, station_name: 'Tuas Station' }
 					},
 					{
 						kind: 'incident',
@@ -1011,7 +1025,7 @@ it.effect(
 						occurred_at: '2026-06-15T08:45:00.000Z',
 						summary: 'Traffic camera summons',
 						cost: '150.00',
-						details: { incident_type: 'traffic_summons', reference_no: 'TP-9001' }
+						details: { kind: 'incident', incident_type: 'traffic_summons', reference_no: 'TP-9001' }
 					}
 				]
 			});
@@ -1028,6 +1042,7 @@ it.effect(
 						occurred_at: '2026-06-15T08:50:00.000Z',
 						summary: 'Brake air leak',
 						details: {
+							kind: 'inspection',
 							inspection_result: 'critical_defect',
 							brakes_ok: false,
 							defect_notes: 'Air line hiss'
@@ -1058,7 +1073,11 @@ it.effect(
 						odometer_km: '20600.0',
 						summary: 'Replace brake air line + 15k service',
 						cost: '620.00',
-						details: { service_type: 'corrective', vendor_name: 'Central Workshop' }
+						details: {
+							kind: 'maintenance',
+							service_type: 'corrective',
+							vendor_name: 'Central Workshop'
+						}
 					}
 				]
 			});
@@ -1089,6 +1108,7 @@ it.effect(
 			expect(vAfterWo?.['next_service_km']).toBe('35600.0');
 
 			const FuelDetailsShape = Schema.Struct({
+				kind: Schema.Literal('fuel'),
 				fuel_liters: Schema.optional(Schema.Number),
 				km_per_liter: Schema.optional(Schema.Number)
 			});

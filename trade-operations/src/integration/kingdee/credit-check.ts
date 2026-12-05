@@ -15,7 +15,7 @@ import {
 } from './configuration.js';
 import { populateExposureSql, populateOverdueItemsSql } from './credit-sql.js';
 import { checked } from './order-source.js';
-import { columns, Instant, query, type DatabaseContext } from './polling.js';
+import { columns, Instant, query, SourceRowInvalid, type DatabaseContext } from './polling.js';
 import { requireReadAccount } from './sql.js';
 
 export type DeliveryCreditCheck = 'passed' | 'failed' | 'released' | 'bypassed' | 'unchecked';
@@ -257,6 +257,7 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 		return results;
 
 	const isOrgPolicy = policy === kingdeeOrgCreditPolicy;
+	const uniqueFidSet = new Set(uniqueFids);
 	const releaseRows: {
 		readonly delivery_fid: string;
 		readonly approval_status: string | null;
@@ -267,10 +268,10 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 		readonly temp_bump_status: string | null;
 		readonly released_by: string | null;
 	}[] = [];
-	for (let i = 0; i < uniqueFids.length; i += 500) {
-		const { credit_releases } = yield* ctx.query({
+	yield* ctx.query(
+		{
 			credit_releases: {
-				where: { source: { eq: instance }, delivery_fid: { in: uniqueFids.slice(i, i + 500) } },
+				where: { source: { eq: instance } },
 				fields: [
 					'delivery_fid',
 					'approval_status',
@@ -281,11 +282,15 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 					'temp_bump_status',
 					'released_by'
 				],
-				limit: 1000
+				limit: 500
 			}
-		});
-		releaseRows.push(...credit_releases.rows);
-	}
+		},
+		function* (batch) {
+			for (const row of batch) {
+				if (uniqueFidSet.has(row.delivery_fid)) releaseRows.push(row);
+			}
+		}
+	);
 	const credit_releases = { rows: releaseRows };
 	const directWriteCreditLimit = ctx.configuration.directWriteCreditLimit === true;
 	const approvedByFid = new Set(
@@ -322,7 +327,11 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 				ids: idsXml
 			}
 		});
-		if (!row) continue;
+		if (!row)
+			return yield* new SourceRowInvalid({
+				column: 'payload',
+				reason: 'Kingdee credit check returned no row'
+			});
 		const parsed = yield* checked(() => {
 			const r = columns(row);
 			const observedAt = Instant(r.text('observed_at'));

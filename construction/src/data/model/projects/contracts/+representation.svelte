@@ -3,6 +3,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
+		Alert,
 		Field,
 		type FieldEditor,
 		Form,
@@ -15,7 +16,7 @@
 		Table,
 		use_record_controller
 	} from '@norbital-ai/ui';
-	import { Option, Schema } from 'effect';
+	import { Option, Result, Schema } from 'effect';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 	import CatalogLinesEditor from '../../../../lib/CatalogLinesEditor.svelte';
 	import { decodePricedLines } from '../../../../services/commercial/lines.js';
@@ -81,14 +82,21 @@
 {/snippet}
 
 {#snippet catalogLinesEditor(field: FieldEditor)}
-	<CatalogLinesEditor
-		{ctx}
-		value={decodePricedLines(field.value)}
-		disabled={field.disabled}
-		projectId={scopedProject}
-		parentContractId={scopedParentContract}
-		onChange={(next) => field.on_change(next ? [...next] : null)}
-	/>
+	{@const decoded = decodePricedLines(field.value)}
+	{#if Result.isFailure(decoded)}
+		<Alert.Root variant="destructive">
+			<Alert.Title>{decoded.failure}</Alert.Title>
+		</Alert.Root>
+	{:else}
+		<CatalogLinesEditor
+			{ctx}
+			value={decoded.success}
+			disabled={field.disabled}
+			projectId={scopedProject}
+			parentContractId={scopedParentContract}
+			onChange={(next) => field.on_change(next ? [...next] : null)}
+		/>
+	{/if}
 {/snippet}
 
 {#snippet contractSections()}

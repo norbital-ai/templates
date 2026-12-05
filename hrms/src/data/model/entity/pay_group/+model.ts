@@ -1,4 +1,4 @@
-import { tap } from '../../jurisdiction/service/taps.js';
+import { tap } from '../../jurisdiction/service/registrations.js';
 import { model } from '@norbital-ai/fuselage';
 import { paidUnder } from '../../payroll_run/service/amendments.js';
 import { jsonObject, stableJson } from '../../../../lib/foundation.js';

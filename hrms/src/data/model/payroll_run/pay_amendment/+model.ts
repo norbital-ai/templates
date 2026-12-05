@@ -54,5 +54,23 @@ export default model('pay_amendment', {
 			yield* guardSeal(ctx, changes);
 			return changes.map((change) => change.set);
 		}
+	},
+	delete: {
+		transform: function* (changes, ctx) {
+			// only an open deferred amendment whose originating draft ON_CYCLE run was deleted may be removed
+			if (changes.some(({ before }) => before.payroll_run_id != null))
+				return yield* ctx.refuse('errors.pay_amendment_cannot_delete');
+			const groupIds = [...new Set(changes.map(({ before }) => before.pay_group_id))];
+			const { payroll_run } = yield* ctx.query({
+				payroll_run: {
+					where: { pay_group_id: { in: groupIds }, kind: { eq: 'ON_CYCLE' } },
+					fields: ['pay_group_id', 'period'],
+					limit: 10000
+				}
+			});
+			const existing = new Set(payroll_run.rows.map((row) => `${row.pay_group_id}/${row.period}`));
+			if (changes.some(({ before }) => existing.has(`${before.pay_group_id}/${before.period}`)))
+				return yield* ctx.refuse('errors.pay_amendment_cannot_delete');
+		}
 	}
 });

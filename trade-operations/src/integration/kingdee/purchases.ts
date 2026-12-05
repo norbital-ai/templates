@@ -63,7 +63,7 @@ const common = {
 } as const;
 
 /** Purchase receipt lines (`ICStockBill` type 1): the lot, its warehouse and cost, and the order it received. */
-export const purchaseReceiptProjection: SourceProjection = (() => {
+const purchaseReceiptProjection: SourceProjection = (() => {
 	const fields = {
 		...line('receipt'),
 		net: field('line', 'FAmount'),
@@ -99,7 +99,7 @@ export const purchaseReceiptProjection: SourceProjection = (() => {
  * (`t_RP_Contact` FRP=0, FType=4): its amount, what remains open, its due date and the last payment against it.
  * A payment moves the payable's own rowversion, so the invoice is read again.
  */
-export const purchaseInvoiceProjection: SourceProjection = (() => {
+const purchaseInvoiceProjection: SourceProjection = (() => {
 	const lineFields = {
 		...line('invoice'),
 		net: field('line', 'FAmount'),
@@ -176,6 +176,9 @@ function purchaseLine(
 	const business_on = sourceDate(row, 'business_on');
 	if (!business_on)
 		throw new SourceRowInvalid({ column: 'FDate', reason: 'Expected a dated purchase document' });
+	const quantity = rounded(row, 'quantity', 3);
+	if (quantity === null)
+		throw new SourceRowInvalid({ column: 'FQty', reason: 'Expected a purchase line quantity' });
 	const money = (name: string) => rounded(row, name, minorUnits(denomination));
 	return {
 		external_code: `${kind}:${identity(row)}`,
@@ -189,7 +192,7 @@ function purchaseLine(
 		lot_number: null,
 		warehouse_code: null,
 		unit: nullableText(row, 'unit') ?? '',
-		quantity: rounded(row, 'quantity', 3) ?? '0',
+		quantity,
 		currency: currency(denomination),
 		net_amount: money('net'),
 		tax_amount: null,
@@ -234,24 +237,29 @@ const invoiceLine = (row: SqlRow, observedAt: string) => {
 /** The purchase feeds share one verified account, enabled on one ledger per account set. */
 const purchaseAccount = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
-	ctx: SyncCtx<'kingdee'>
+	ctx: SyncCtx<'kingdee'>,
+	unchanged: boolean
 ) {
 	const account = kingdeePurchaseAccount(ctx.configuration);
 	if (account === null)
 		return yield* new SourceUnavailable({
 			reason: 'Purchase documents require a verified database and recovery fork identity'
 		});
-	const { sys_integration: ledgers } = yield* ctx.query({
-		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
-	});
-	if (
-		ledgers.rows.some(
-			(ledger) => ledger.id !== instance && kingdeePurchaseAccount(ledger.configuration) === account
-		)
-	)
-		return yield* new SourceUnavailable({
-			reason: 'Enable purchase documents on just one Kingdee ledger per account set'
+	// one ledger per account set: what the last read proved stands while nothing changed here
+	if (!unchanged) {
+		const { sys_integration: ledgers } = yield* ctx.query({
+			sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
 		});
+		if (
+			ledgers.rows.some(
+				(ledger) =>
+					ledger.id !== instance && kingdeePurchaseAccount(ledger.configuration) === account
+			)
+		)
+			return yield* new SourceUnavailable({
+				reason: 'Enable purchase documents on just one Kingdee ledger per account set'
+			});
+	}
 	return account;
 });
 const reader =
@@ -259,10 +267,15 @@ const reader =
 		projection: SourceProjection,
 		build: (ctx: SyncCtx<'kingdee'>) => (row: SqlRow, observedAt: string) => R
 	) =>
-	(instance: InstanceId<'kingdee'>, cursor: Json | null, ctx: SyncCtx<'kingdee'>) =>
+	(
+		instance: InstanceId<'kingdee'>,
+		cursor: Json | null,
+		ctx: SyncCtx<'kingdee'>,
+		unchanged = false
+	) =>
 		Effect.gen(function* () {
 			if (!ctx.configuration.purchaseAccount?.trim()) return { rows: [], cursor, more: false };
-			const account = yield* purchaseAccount(instance, ctx);
+			const account = yield* purchaseAccount(instance, ctx, unchanged && cursor !== null);
 			return yield* readSource(projection, cursor, ctx, build(ctx), undefined, account);
 		});
 export const readPurchaseReceipts = reader(purchaseReceiptProjection, (ctx) =>

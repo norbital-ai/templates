@@ -285,10 +285,10 @@ export function quoteBelowFloor(
 	inclusive: boolean
 ) {
 	if (line.floor_net === null) return false;
-	const unitPrice = BigDecimal.fromString(line.unit_price.trim());
-	const discountPct = BigDecimal.fromString(line.discount_pct.trim());
-	const taxRate = BigDecimal.fromString(line.tax_rate.trim());
-	const floor = BigDecimal.fromString(line.floor_net.trim());
+	const unitPrice = BigDecimal.fromString(String(line.unit_price).trim());
+	const discountPct = BigDecimal.fromString(String(line.discount_pct).trim());
+	const taxRate = BigDecimal.fromString(String(line.tax_rate).trim());
+	const floor = BigDecimal.fromString(String(line.floor_net).trim());
 	if (
 		Option.isNone(unitPrice) ||
 		Option.isNone(discountPct) ||
@@ -310,15 +310,22 @@ export function quoteBelowFloor(
 	);
 }
 
-export type SalesLineFloorEvaluation<F extends Floor = Floor> = {
-	readonly status: 'missing' | 'guide' | 'below' | 'met';
-	readonly flagged: boolean;
-	readonly floor: F | undefined;
-	readonly floorNet: string | null;
-	/** Signed difference (`quotedNet - floorNet`) in the line's storage unit, or `null` when unavailable. */
-	readonly deltaNet: string | null;
-	readonly effectiveOn: string | null;
-};
+export type SalesLineFloorEvaluation<F extends Floor = Floor> =
+	| { readonly status: 'missing' }
+	| {
+			readonly status: 'guide';
+			readonly floor: F;
+			readonly floorNet: string;
+			readonly effectiveOn: string;
+	  }
+	| {
+			readonly status: 'below' | 'met';
+			readonly floor: F;
+			readonly floorNet: string;
+			/** Signed difference (`quotedNet - floorNet`) in the line's storage unit, or `null` when unavailable. */
+			readonly deltaNet: string | null;
+			readonly effectiveOn: string;
+	  };
 
 /** Evaluates a live or saved sales line against the pricing floor book without throwing on partial numeric input. */
 export function evaluateSalesLineFloor<F extends Floor>(input: {
@@ -346,28 +353,19 @@ export function evaluateSalesLineFloor<F extends Floor>(input: {
 	const floorNet =
 		floor && resolvedUnit ? floorNetInUnit(floor, resolvedUnit) : (floor?.floor_net ?? null);
 	if (!floor || floorNet === null) {
-		return {
-			status: 'missing',
-			flagged: true,
-			floor: undefined,
-			floorNet: null,
-			deltaNet: null,
-			effectiveOn: null
-		};
+		return { status: 'missing' };
 	}
 	const priceText = input.unitPrice?.trim() ?? '';
 	const parsedPrice = priceText === '' ? Option.none() : BigDecimal.fromString(priceText);
 	if (Option.isNone(parsedPrice)) {
 		return {
 			status: 'guide',
-			flagged: false,
 			floor,
 			floorNet,
-			deltaNet: null,
 			effectiveOn: floor.effective_on
 		};
 	}
-	const discountText = input.discountPct?.trim() || '0';
+	const discountText = input.discountPct != null ? String(input.discountPct).trim() || '0' : '0';
 	const taxText = input.taxRate?.trim() || '0';
 	const parsedDiscount = BigDecimal.fromString(discountText);
 	const parsedTax = BigDecimal.fromString(taxText);
@@ -375,10 +373,8 @@ export function evaluateSalesLineFloor<F extends Floor>(input: {
 	if (Option.isNone(parsedDiscount) || Option.isNone(parsedTax) || Option.isNone(parsedFloor)) {
 		return {
 			status: 'guide',
-			flagged: false,
 			floor,
 			floorNet,
-			deltaNet: null,
 			effectiveOn: floor.effective_on
 		};
 	}
@@ -410,7 +406,6 @@ export function evaluateSalesLineFloor<F extends Floor>(input: {
 	);
 	return {
 		status: below ? 'below' : 'met',
-		flagged: below,
 		floor,
 		floorNet,
 		deltaNet,

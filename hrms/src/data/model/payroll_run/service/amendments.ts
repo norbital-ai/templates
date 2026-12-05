@@ -10,28 +10,48 @@ import { idOf, idsOf, objectValue, queryRows, type Reader } from '../../../../li
  * that has no open row yet. A write held for approval carries them in the approving decision, as it does its postings.
  */
 
+type TouchedSubject =
+	| {
+			readonly employment: string;
+			readonly employee?: never;
+			readonly unpaid?: never;
+			readonly groups?: never;
+	  }
+	| {
+			readonly employee: string;
+			readonly employment?: never;
+			/**
+			 * Days of a stint or its terms (the person is named by `employee`): a paid period of their pay group that gave them
+			 * no payslip is reached too. `groups` names the pay groups of terms the write itself brings.
+			 */
+			readonly unpaid?: boolean;
+			readonly groups?: readonly unknown[];
+	  };
+type TouchedTiming =
+	| {
+			readonly from: string;
+			/** The one day `from` when left out; `null` is everything from `from` on. */
+			readonly to?: string | null;
+			/** The run that priced the row, when one did: its period is touched whatever the row's date. */
+			readonly run?: unknown;
+			readonly undated?: false;
+			/** Amends a paid period it reaches, and is not held by an unpaid run: that run has not settled anything yet. */
+			readonly soft?: boolean;
+			/** Priced inside the run's attendance cutoff window (or a leaver's exit day), not full salary coverage. */
+			readonly attendance?: boolean;
+	  }
+	| {
+			readonly from: string;
+			readonly to?: never;
+			/** The run that priced the row: required when `undated` is true because `from` is only a placeholder. */
+			readonly run: unknown;
+			/** The date is a placeholder (a cash-out's): only the run that priced the row is touched. */
+			readonly undated: true;
+			readonly soft?: boolean;
+			readonly attendance?: boolean;
+	  };
 /** What a write touches: one person, by a stint of theirs or by themself, from a day to a day. */
-export interface Touched {
-	readonly employment?: string;
-	readonly employee?: string;
-	readonly from: string;
-	/** The one day `from` when left out; `null` is everything from `from` on. */
-	readonly to?: string | null;
-	/** The run that priced the row, when one did: its period is touched whatever the row's date. */
-	readonly run?: unknown;
-	/** The date is a placeholder (a cash-out's): only the run that priced the row is touched. */
-	readonly undated?: boolean;
-	/** Amends a paid period it reaches, and is not held by an unpaid run: that run has not settled anything yet. */
-	readonly soft?: boolean;
-	/**
-	 * Days of a stint or its terms (the person is named by `employee`): a paid period of their pay group that gave them
-	 * no payslip is reached too. `groups` names the pay groups of terms the write itself brings.
-	 */
-	readonly unpaid?: boolean;
-	readonly groups?: readonly unknown[];
-	/** Priced inside the run's attendance cutoff window (or a leaver's exit day), not full salary coverage. */
-	readonly attendance?: boolean;
-}
+export type Touched = TouchedSubject & TouchedTiming;
 
 /** A correction reaching more person-periods than this is made by pay group or by year. */
 const REACH = 10000;
@@ -175,7 +195,7 @@ const RUN = {
 } as const;
 const UNPAID_OFF_CYCLE = { state: { eq: 'UNPAID' }, kind: { eq: 'OFF_CYCLE' } } as const;
 /** A window may open a cycle before its salary period: payslips are read from two months before the earliest day. */
-const since = (touched: readonly Touched[]) =>
+const since = (touched: readonly { readonly from: string }[]) =>
 	DateTime.formatIsoDate(
 		DateTime.add(
 			DateTime.makeUnsafe(touched.map((touch) => touch.from).toSorted()[0] ?? '9999-12-31'),
@@ -183,7 +203,7 @@ const since = (touched: readonly Touched[]) =>
 		)
 	);
 /** And to two months after the latest, unless a day runs on (`null`): a later cycle may attend it. */
-const until = (touched: readonly Touched[]) =>
+const until = (touched: readonly { readonly from: string; readonly to?: string | null }[]) =>
 	touched.some((touch) => touch.to === null)
 		? null
 		: DateTime.formatIsoDate(
@@ -428,7 +448,7 @@ export const followers = Effect.fn('payroll.followers')(function* (
 });
 
 /** A company's days: everyone it paid for them, or the one person named. */
-export interface Span {
+interface Span {
 	readonly entity: string;
 	readonly from: string;
 	readonly to: string | null;

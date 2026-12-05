@@ -7,6 +7,29 @@
 	import CompanyScope from '../scopes/company_picker.svelte';
 	import type { CompanyScope as CompanyScopeState } from '../scopes/company_scope.svelte.js';
 
+	type EventPageBase = {
+		ctx: PageContext;
+		scope: CompanyScopeState;
+		title: string;
+		description: string;
+		icon: string;
+		creating?: boolean;
+		children: Snippet<[Id<'entity'>]>;
+	};
+	type EventPageProps = EventPageBase &
+		(
+			| {
+					createOf: 'adhoc_catalog_entry' | 'loan_catalog_entry' | 'workplace_case_catalog_entry';
+					createTitle?: string;
+					create?: never;
+			  }
+			| {
+					create: Snippet<[Id<'entity'>]>;
+					createOf?: never;
+					createTitle?: never;
+			  }
+		);
+
 	/** Shared company-scoped layout and create sheet for HR controller event pages. */
 	let {
 		ctx,
@@ -19,18 +42,7 @@
 		createTitle,
 		children,
 		create
-	}: {
-		ctx: PageContext;
-		scope: CompanyScopeState;
-		title: string;
-		description: string;
-		icon: string;
-		creating?: boolean;
-		createOf?: 'adhoc_catalog_entry' | 'loan_catalog_entry' | 'workplace_case_catalog_entry';
-		createTitle?: string;
-		children: Snippet<[Id<'entity'>]>;
-		create?: Snippet<[Id<'entity'>]>;
-	} = $props();
+	}: EventPageProps = $props();
 </script>
 
 <AppShell {title} {description} {icon}>

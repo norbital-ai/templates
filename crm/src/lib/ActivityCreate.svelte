@@ -63,22 +63,57 @@
 		}).pipe(Effect.ensuring(Effect.sync(() => (owner = undefined))))
 	);
 
-	let recorder = $state<MediaRecorder | null>(null);
-	let paused = $state(false);
-	let seconds = $state(0);
-	let busy = $state<'starting' | 'saving' | null>(null);
+	type CaptureState =
+		| { readonly kind: 'idle' }
+		| { readonly kind: 'draft'; readonly draft: PersistedRecording }
+		| { readonly kind: 'starting'; readonly priorDraft: PersistedRecording | null }
+		| {
+				readonly kind: 'recording';
+				readonly recorder: MediaRecorder;
+				readonly seconds: number;
+				readonly draft: PersistedRecording | null;
+		  }
+		| {
+				readonly kind: 'paused';
+				readonly recorder: MediaRecorder;
+				readonly seconds: number;
+				readonly draft: PersistedRecording | null;
+		  }
+		| { readonly kind: 'saving'; readonly draft: PersistedRecording | null };
+
+	let captureState = $state<CaptureState>({ kind: 'idle' });
 	let problem = $state<string | null>(null);
-	let savedDraft = $state<PersistedRecording | null>(null);
 	let queuedFiles = $state<File[]>([]);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	let activeParts: Blob[] = [];
 	let activeMime = '';
 	let startedAtIso = '';
 
+	const savedDraft = $derived(
+		captureState.kind === 'draft'
+			? captureState.draft
+			: captureState.kind === 'starting'
+				? captureState.priorDraft
+				: captureState.kind === 'recording' ||
+					  captureState.kind === 'paused' ||
+					  captureState.kind === 'saving'
+					? captureState.draft
+					: null
+	);
+	const isBusy = $derived(captureState.kind === 'starting' || captureState.kind === 'saving');
+	const isCapturing = $derived(captureState.kind === 'recording' || captureState.kind === 'paused');
+
 	$effect(() => {
 		const key = storageKey;
-		void loadRecordingDraft(key).then((found) => {
-			if (storageKey === key) savedDraft = found;
+		void loadRecordingDraft(key).then((res) => {
+			if (storageKey !== key) return;
+			if (!res.ok) {
+				if (res.kind === 'failed') problem = res.message;
+				return;
+			}
+			if (captureState.kind === 'idle' || captureState.kind === 'draft') {
+				captureState = res.value !== null ? { kind: 'draft', draft: res.value } : { kind: 'idle' };
+			}
 		});
 	});
 
@@ -90,22 +125,32 @@
 	async function persistCurrent(extraSegments: readonly (readonly Blob[])[] = []) {
 		const segments = [...extraSegments, ...(activeParts.length > 0 ? [activeParts] : [])];
 		if (segments.length === 0) return;
+		const elapsedSeconds =
+			captureState.kind === 'recording' || captureState.kind === 'paused'
+				? captureState.seconds
+				: (savedDraft?.elapsedSeconds ?? 0);
 		const draft: PersistedRecording = {
 			key: storageKey,
 			startedAt: startedAtIso || new Date().toISOString(),
-			elapsedSeconds: seconds,
+			elapsedSeconds,
 			mimeType: activeMime || savedDraft?.mimeType || 'audio/webm',
 			segments,
 			updatedAt: new Date().toISOString()
 		};
-		savedDraft = draft;
-		await saveRecordingDraft(draft);
+		if (captureState.kind === 'recording' || captureState.kind === 'paused') {
+			captureState = { ...captureState, draft };
+		} else if (captureState.kind === 'idle' || captureState.kind === 'draft') {
+			captureState = { kind: 'draft', draft };
+		}
+		const res = await saveRecordingDraft(draft);
+		if (!res.ok && res.kind === 'failed') problem = res.message;
 	}
 
 	function startCapture(existing: PersistedRecording | null = null) {
-		if (owner === undefined || busy !== null || recorder !== null) return;
+		if (owner === undefined || (captureState.kind !== 'idle' && captureState.kind !== 'draft'))
+			return;
 		problem = null;
-		busy = 'starting';
+		captureState = { kind: 'starting', priorDraft: existing };
 		const priorSegments = existing?.segments ?? [];
 		const baseSeconds = existing?.elapsedSeconds ?? 0;
 		startedAtIso = existing?.startedAt ?? new Date().toISOString();
@@ -115,14 +160,18 @@
 		const capture = captureMeetingAudio({
 			denied: t('meetings.mic_denied'),
 			ready: (next) => {
-				seconds = baseSeconds;
-				paused = false;
-				recorder = next;
 				activeMime = next.mimeType || activeMime || 'audio/webm';
-				busy = null;
+				captureState = {
+					kind: 'recording',
+					recorder: next,
+					seconds: baseSeconds,
+					draft: existing
+				};
 			},
 			tick: () => {
-				seconds += 1;
+				if (captureState.kind === 'recording') {
+					captureState = { ...captureState, seconds: captureState.seconds + 1 };
+				}
 			},
 			chunk: (part) => {
 				activeParts.push(part);
@@ -131,9 +180,16 @@
 		}).pipe(
 			Effect.ensuring(
 				Effect.sync(() => {
-					recorder = null;
-					paused = false;
-					busy = null;
+					if (
+						captureState.kind === 'starting' ||
+						captureState.kind === 'recording' ||
+						captureState.kind === 'paused'
+					) {
+						const restDraft =
+							captureState.kind === 'starting' ? captureState.priorDraft : captureState.draft;
+						captureState =
+							restDraft !== null ? { kind: 'draft', draft: restDraft } : { kind: 'idle' };
+					}
 				})
 			)
 		);
@@ -152,50 +208,60 @@
 						problem = error.message;
 					})
 				),
-				Effect.ensuring(
-					Effect.sync(() => {
-						busy = null;
-					})
-				),
 				Effect.forkIn(owner)
 			)
 		);
 	}
 
 	function pauseCapture() {
-		if (recorder === null) return;
-		if (recorder.state === 'recording') {
-			recorder.pause();
-			paused = true;
-			void persistCurrent(savedDraft?.segments.slice(0, -1) ?? []);
+		if (captureState.kind !== 'recording') return;
+		if (captureState.recorder.state === 'recording') {
+			captureState.recorder.pause();
+			captureState = {
+				kind: 'paused',
+				recorder: captureState.recorder,
+				seconds: captureState.seconds,
+				draft: captureState.draft
+			};
+			void persistCurrent(captureState.draft?.segments.slice(0, -1) ?? []);
 		}
 	}
 
 	function resumeCapture() {
-		if (recorder !== null && recorder.state === 'paused') {
-			recorder.resume();
-			paused = false;
+		if (captureState.kind === 'paused' && captureState.recorder.state === 'paused') {
+			captureState.recorder.resume();
+			captureState = {
+				kind: 'recording',
+				recorder: captureState.recorder,
+				seconds: captureState.seconds,
+				draft: captureState.draft
+			};
 			return;
 		}
-		if (recorder === null && savedDraft !== null) {
-			startCapture(savedDraft);
+		if (captureState.kind === 'draft') {
+			startCapture(captureState.draft);
 		}
 	}
 
 	async function discardCapture() {
-		if (recorder !== null && recorder.state !== 'inactive') {
-			recorder.stop();
+		if (
+			(captureState.kind === 'recording' || captureState.kind === 'paused') &&
+			captureState.recorder.state !== 'inactive'
+		) {
+			captureState.recorder.stop();
 		}
 		activeParts = [];
-		seconds = 0;
-		paused = false;
-		savedDraft = null;
-		await clearRecordingDraft(storageKey);
+		captureState = { kind: 'idle' };
+		const res = await clearRecordingDraft(storageKey);
+		if (!res.ok && res.kind === 'failed') problem = res.message;
 	}
 
-	async function uploadRecordingsForActivity(activityId: Id<'activities'>, files: readonly File[]) {
-		if (files.length === 0) return;
-		await new Promise<void>((resolve, reject) => {
+	async function uploadRecordingsForActivity(
+		activityId: Id<'activities'>,
+		files: readonly File[]
+	): Promise<Outcome | null> {
+		if (files.length === 0) return null;
+		return await new Promise<Outcome>((resolve, reject) => {
 			fork(
 				Effect.gen(function* () {
 					const uploaded = yield* Effect.all(
@@ -206,9 +272,9 @@
 						),
 						{ concurrency: 2 }
 					);
-					yield* ctx.act({ 'meeting_recordings.create': uploaded });
+					return yield* ctx.act({ 'meeting_recordings.create': uploaded });
 				}).pipe(
-					Effect.tap(() => Effect.sync(() => resolve())),
+					Effect.tap((outcome) => Effect.sync(() => resolve(outcome))),
 					Effect.catch((err) => Effect.sync(() => reject(err)))
 				)
 			);
@@ -216,43 +282,65 @@
 	}
 
 	async function saveRecordedDraft(formValues: Record<string, unknown>) {
-		if (owner === undefined || busy !== null) return;
+		if (
+			owner === undefined ||
+			(captureState.kind !== 'draft' &&
+				captureState.kind !== 'recording' &&
+				captureState.kind !== 'paused')
+		)
+			return;
 		problem = null;
-		busy = 'saving';
+		const activeRecorder =
+			captureState.kind === 'recording' || captureState.kind === 'paused'
+				? captureState.recorder
+				: null;
+		const elapsedSeconds =
+			captureState.kind === 'recording' || captureState.kind === 'paused'
+				? captureState.seconds
+				: captureState.draft.elapsedSeconds;
+		const priorDraft = captureState.draft;
+		captureState = { kind: 'saving', draft: priorDraft };
+		let draft: PersistedRecording | null = priorDraft;
 		try {
-			if (recorder !== null && recorder.state !== 'inactive') {
-				const active = recorder;
+			if (activeRecorder !== null && activeRecorder.state !== 'inactive') {
 				await new Promise<void>((resolve) => {
-					const prev = active.onstop;
-					active.onstop = (ev) => {
-						prev?.call(active, ev);
+					const prev = activeRecorder.onstop;
+					activeRecorder.onstop = (ev) => {
+						prev?.call(activeRecorder, ev);
 						resolve();
 					};
-					active.stop();
+					activeRecorder.stop();
 				});
 			}
-			const draft =
-				savedDraft ??
+			draft =
+				priorDraft ??
 				(activeParts.length > 0
 					? {
 							key: storageKey,
 							startedAt: startedAtIso || new Date().toISOString(),
-							elapsedSeconds: seconds,
+							elapsedSeconds,
 							mimeType: activeMime || 'audio/webm',
 							segments: [activeParts],
 							updatedAt: new Date().toISOString()
 						}
 					: null);
-			if (draft === null) return;
-			const file = await buildRecordingFile(draft, 'recording');
+			if (draft === null) {
+				captureState = { kind: 'idle' };
+				return;
+			}
+			const recordedDraft = draft;
+			const file = await buildRecordingFile(recordedDraft, 'recording');
 			const allFiles = [file, ...queuedFiles];
-			const outcome = await new Promise<Outcome>((resolve, reject) => {
+			const result = await new Promise<{
+				readonly activity: Outcome;
+				readonly recordings: Outcome | null;
+			}>((resolve, reject) => {
 				fork(
 					Effect.gen(function* () {
 						const at =
 							typeof formValues['occurred_at'] === 'string' && formValues['occurred_at'] !== ''
 								? formValues['occurred_at']
-								: draft.startedAt;
+								: recordedDraft.startedAt;
 						const subject =
 							typeof formValues['subject'] === 'string' && formValues['subject'].trim() !== ''
 								? formValues['subject'].trim()
@@ -278,52 +366,68 @@
 								}
 							]
 						});
-						if (created.kind === 'committed') {
-							const row = created.records.find(
-								(r: { model: string; id: string }) => r.model === 'activities'
-							);
-							if (row !== undefined) {
-								const meeting = yield* Schema.decodeUnknownEffect(id_of('activities'))(row.id);
-								const uploaded = yield* Effect.all(
-									allFiles.map((f) =>
-										ctx.upload(f, 'meeting_recordings.audio').pipe(
-											Effect.map((audio) => ({
-												meeting,
-												title: f.name,
-												audio
-											}))
-										)
-									),
-									{ concurrency: 2 }
-								);
-								yield* ctx.act({ 'meeting_recordings.create': uploaded });
-							}
+						if (created.kind !== 'committed') {
+							return { activity: created, recordings: null };
 						}
-						return created;
+						const row = created.records.find(
+							(r: { model: string; id: string }) => r.model === 'activities'
+						);
+						if (row === undefined) {
+							return { activity: created, recordings: null };
+						}
+						const meeting = yield* Schema.decodeUnknownEffect(id_of('activities'))(row.id);
+						const uploaded = yield* Effect.all(
+							allFiles.map((f) =>
+								ctx.upload(f, 'meeting_recordings.audio').pipe(
+									Effect.map((audio) => ({
+										meeting,
+										title: f.name,
+										audio
+									}))
+								)
+							),
+							{ concurrency: 2 }
+						);
+						const recordings = yield* ctx.act({ 'meeting_recordings.create': uploaded });
+						return { activity: created, recordings };
 					}).pipe(
-						Effect.tap((result) => Effect.sync(() => resolve(result))),
+						Effect.tap((outcome) => Effect.sync(() => resolve(outcome))),
 						Effect.catch((err) => Effect.sync(() => reject(err)))
 					)
 				);
 			});
-			await clearRecordingDraft(storageKey);
-			savedDraft = null;
-			activeParts = [];
-			queuedFiles = [];
-			notify_outcome(ctx, outcome);
-			if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') {
-				if (on_done) on_done(outcome);
+			notify_outcome(ctx, result.activity);
+			if (
+				result.activity.kind === 'committed' &&
+				result.recordings !== null &&
+				result.recordings.kind === 'committed'
+			) {
+				const cleared = await clearRecordingDraft(storageKey);
+				if (!cleared.ok && cleared.kind === 'failed') problem = cleared.message;
+				activeParts = [];
+				queuedFiles = [];
+				captureState = { kind: 'idle' };
+				if (on_done) on_done(result.activity);
 				else {
-					const created = outcome.records.find(
+					const created = result.activity.records.find(
 						(r: { model: string; id: string }) => r.model === 'activities'
 					);
 					if (created !== undefined) open_record('activities', created.id);
 				}
+			} else {
+				captureState = { kind: 'draft', draft };
+				if (result.recordings !== null && result.recordings.kind !== 'committed') {
+					notify_outcome(ctx, result.recordings);
+					problem = t('meetings.failed');
+				} else if (result.activity.kind === 'refused') {
+					problem = result.activity.message;
+				} else {
+					problem = t('meetings.failed');
+				}
 			}
 		} catch (error) {
 			problem = error instanceof Error ? error.message : String(error);
-		} finally {
-			busy = null;
+			captureState = draft !== null ? { kind: 'draft', draft } : { kind: 'idle' };
 		}
 	}
 
@@ -397,11 +501,7 @@
 	{:else}
 		<Stack gap="md">
 			<Cluster align="center" justify="between">
-				<Button
-					variant="ghost"
-					disabled={recorder !== null || busy !== null}
-					onclick={() => (choice = null)}
-				>
+				<Button variant="ghost" disabled={isCapturing || isBusy} onclick={() => (choice = null)}>
 					<Icon name="lucide:arrow-left" class="mr-1.5 size-3.5" />
 					{t('activities.change_type')}
 				</Button>
@@ -416,20 +516,25 @@
 					fields={['subject', 'occurred_at', 'contact_id', 'detail']}
 					on_outcome={async (outcome) => {
 						if (outcome.kind === 'committed') {
-							void clearRecordingDraft(storageKey);
-							savedDraft = null;
 							const created = outcome.records.find(
 								(r: { model: string; id: string }) => r.model === 'activities'
 							);
 							if (created !== undefined && queuedFiles.length > 0) {
 								try {
-									await uploadRecordingsForActivity(
+									const recOutcome = await uploadRecordingsForActivity(
 										Schema.decodeUnknownSync(id_of('activities'))(created.id),
 										queuedFiles
 									);
-									queuedFiles = [];
+									if (recOutcome === null || recOutcome.kind === 'committed') {
+										queuedFiles = [];
+									} else {
+										notify_outcome(ctx, recOutcome);
+										problem = t('meetings.failed');
+										return;
+									}
 								} catch (error) {
 									problem = error instanceof Error ? error.message : String(error);
+									return;
 								}
 							}
 						}
@@ -458,29 +563,29 @@
 										}
 									}}
 								/>
-								{#if savedDraft !== null && recorder === null}
+								{#if captureState.kind === 'draft'}
 									<Alert.Root>
 										<Alert.Description class="flex flex-wrap items-center justify-between gap-2">
 											<span class="text-sm">
 												{t('activities.draft_resume_hint', {
-													duration: formatDuration(savedDraft.elapsedSeconds)
+													duration: formatDuration(captureState.draft.elapsedSeconds)
 												})}
 											</span>
 											<Cluster gap="xs">
-												<Button disabled={busy !== null} onclick={resumeCapture}>
+												<Button disabled={isBusy} onclick={resumeCapture}>
 													<Icon name="lucide:play" class="mr-1 size-3.5" />
 													{t('meetings.resume')}
 												</Button>
 												<Button
 													variant="outline"
-													disabled={busy !== null}
+													disabled={isBusy}
 													onclick={() => void saveRecordedDraft(form.values)}
 												>
 													{t('meetings.save_recording')}
 												</Button>
 												<Button
 													variant="ghost"
-													disabled={busy !== null}
+													disabled={isBusy}
 													onclick={() => void discardCapture()}
 												>
 													{t('meetings.discard')}
@@ -488,52 +593,44 @@
 											</Cluster>
 										</Alert.Description>
 									</Alert.Root>
-								{:else if recorder === null}
+								{:else if captureState.kind === 'recording' || captureState.kind === 'paused'}
 									<Cluster gap="sm" align="center">
-										<Button disabled={busy !== null} onclick={() => startCapture(null)}>
-											<Icon name="lucide:mic" class="mr-1.5 size-3.5" />
-											{t('meetings.record')}
-										</Button>
-										<Button
-											variant="outline"
-											disabled={busy !== null}
-											onclick={() => fileInput?.click()}
-										>
-											<Icon name="lucide:upload" class="mr-1.5 size-3.5" />
-											{t('meetings.upload_audio')}
-										</Button>
-									</Cluster>
-								{:else}
-									<Cluster gap="sm" align="center">
-										{#if paused}
-											<Button disabled={busy !== null} onclick={resumeCapture}>
+										{#if captureState.kind === 'paused'}
+											<Button disabled={isBusy} onclick={resumeCapture}>
 												<Icon name="lucide:play" class="mr-1.5 size-3.5" />
 												{t('meetings.resume')}
 											</Button>
 										{:else}
-											<Button variant="outline" disabled={busy !== null} onclick={pauseCapture}>
+											<Button variant="outline" disabled={isBusy} onclick={pauseCapture}>
 												<Icon name="lucide:pause" class="mr-1.5 size-3.5" />
 												{t('meetings.pause')}
 											</Button>
 										{/if}
 										<Button
 											variant="default"
-											disabled={busy !== null}
+											disabled={isBusy}
 											onclick={() => void saveRecordedDraft(form.values)}
 										>
 											{t('meetings.stop_and_save')}
 										</Button>
-										<Button
-											variant="ghost"
-											disabled={busy !== null}
-											onclick={() => void discardCapture()}
-										>
+										<Button variant="ghost" disabled={isBusy} onclick={() => void discardCapture()}>
 											{t('meetings.discard')}
 										</Button>
 										<span class="text-sm tabular-nums" role="status">
-											{t(paused ? 'meetings.paused' : 'meetings.recording')}
-											{formatDuration(seconds)}
+											{t(captureState.kind === 'paused' ? 'meetings.paused' : 'meetings.recording')}
+											{formatDuration(captureState.seconds)}
 										</span>
+									</Cluster>
+								{:else}
+									<Cluster gap="sm" align="center">
+										<Button disabled={isBusy} onclick={() => startCapture(null)}>
+											<Icon name="lucide:mic" class="mr-1.5 size-3.5" />
+											{t('meetings.record')}
+										</Button>
+										<Button variant="outline" disabled={isBusy} onclick={() => fileInput?.click()}>
+											<Icon name="lucide:upload" class="mr-1.5 size-3.5" />
+											{t('meetings.upload_audio')}
+										</Button>
 									</Cluster>
 								{/if}
 								{#if queuedFiles.length > 0}
@@ -552,7 +649,7 @@
 										{/each}
 									</div>
 								{/if}
-								{#if busy === 'saving'}
+								{#if captureState.kind === 'saving'}
 									<p class="text-xs text-muted-foreground" role="status">
 										{t('meetings.uploading')}
 									</p>

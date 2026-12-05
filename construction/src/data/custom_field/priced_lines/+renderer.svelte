@@ -38,7 +38,9 @@
 			source_label:
 				line.source === 'adhoc_catalog'
 					? t('priced_lines.badge_catalog')
-					: t('priced_lines.badge_bim'),
+					: line.source === 'bim_asset'
+						? t('priced_lines.badge_bim')
+						: t('component.no_value'),
 			description: line.description,
 			qty_display: `${line.qty} ${line.unit}`,
 			unit_rate: line.unit_rate,

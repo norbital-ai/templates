@@ -2,8 +2,8 @@ import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
 import { DateTime, Effect } from 'effect';
 
 export type XlsxWorkbook = InstanceType<typeof ExcelJSBrowser.Workbook>;
-export type XlsxWorksheet = ReturnType<XlsxWorkbook['addWorksheet']>;
-export type ThinSide = { readonly style: 'thin'; readonly color: { readonly argb: string } };
+type XlsxWorksheet = ReturnType<XlsxWorkbook['addWorksheet']>;
+type ThinSide = { readonly style: 'thin'; readonly color: { readonly argb: string } };
 
 /** `2026-10` → `OCT 2026`, `2026-10-1` → `OCT 2026 1ST HALF`. */
 export const monthOf = (period: string): string => {

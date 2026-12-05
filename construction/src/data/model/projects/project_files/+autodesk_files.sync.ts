@@ -22,7 +22,7 @@ const AccUpdateResponseSchema = Schema.Struct({
 	updatedAt: Schema.optional(Schema.NullOr(Schema.String))
 });
 
-const decodeSheets = Schema.decodeUnknownOption(AccSheetsResponseSchema);
+const decodeSheets = Schema.decodeUnknownEffect(AccSheetsResponseSchema);
 const decodeUpdate = Schema.decodeUnknownOption(AccUpdateResponseSchema);
 
 const trimmed = (v: string | null | undefined): string | null => {
@@ -57,9 +57,8 @@ export default sync('project_files', 'autodesk_files', {
 				query: cursor ? { updatedSince: String(cursor) } : {},
 				output: { kind: 'json' }
 			});
-			const decoded = decodeSheets(response);
-			if (Option.isNone(decoded)) continue;
-			const items = 'results' in decoded.value ? decoded.value.results : decoded.value;
+			const decoded = yield* decodeSheets(response);
+			const items = 'results' in decoded ? decoded.results : decoded;
 			for (const rec of items) {
 				const urn = trimmed(rec.urn) ?? trimmed(rec.id);
 				const number = trimmed(rec.number) ?? urn;
@@ -86,22 +85,35 @@ export default sync('project_files', 'autodesk_files', {
 
 		return { rows, cursor: rows.length > 0 ? ctx.now : (cursor ?? null) };
 	},
-	write: function* ({ op, row, $id }, ctx) {
-		if (op !== 'update' || $id === null || !row.autodesk_urn) return null;
-		const sep = $id.indexOf(':');
-		if (sep <= 0) return null;
-		const accProjectId = $id.slice(0, sep);
-		const sheetId = $id.slice(sep + 1);
-		if (!accProjectId || !sheetId) return null;
+	write: function* (changes, ctx) {
+		const acks = [];
+		for (const { op, row, $id } of changes) {
+			if (op !== 'update' || $id === null || !row.autodesk_urn) {
+				acks.push(null);
+				continue;
+			}
+			const sep = $id.indexOf(':');
+			if (sep <= 0) {
+				acks.push(null);
+				continue;
+			}
+			const accProjectId = $id.slice(0, sep);
+			const sheetId = $id.slice(sep + 1);
+			if (!accProjectId || !sheetId) {
+				acks.push(null);
+				continue;
+			}
 
-		const response = yield* ctx.request({
-			method: 'PATCH',
-			path: `/construction/sheets/v1/projects/${encodeURIComponent(accProjectId)}/sheets/${encodeURIComponent(sheetId)}`,
-			body: { title: row.title },
-			output: { kind: 'json' }
-		});
-		const decoded = decodeUpdate(response);
-		const nextVersion = Option.isSome(decoded) ? trimmed(decoded.value.updatedAt) : null;
-		return { $id, ...(nextVersion ? { $version: nextVersion } : {}) };
+			const response = yield* ctx.request({
+				method: 'PATCH',
+				path: `/construction/sheets/v1/projects/${encodeURIComponent(accProjectId)}/sheets/${encodeURIComponent(sheetId)}`,
+				body: { title: row.title },
+				output: { kind: 'json' }
+			});
+			const decoded = decodeUpdate(response);
+			const nextVersion = Option.isSome(decoded) ? trimmed(decoded.value.updatedAt) : null;
+			acks.push({ id: row.id, $id, ...(nextVersion ? { $version: nextVersion } : {}) });
+		}
+		return acks;
 	}
 });

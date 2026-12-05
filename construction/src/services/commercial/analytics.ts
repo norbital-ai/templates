@@ -1,7 +1,9 @@
 /**
  * Project commercial valuation, monthly cashflow, catalog budget reconciliation, and embodied carbon.
  */
+import type { Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
+import type { BimTakeoffLine } from '../bim/schema.js';
 import {
 	HUNDRED,
 	ZERO,
@@ -15,6 +17,16 @@ import {
 	type DecimalLike
 } from './decimal.js';
 import type { PricedLineInput } from './lines.js';
+
+type ContractDirection = Row<'contracts'>['direction'];
+type ContractType = Row<'contracts'>['contract_type'];
+type ContractStatus = Row<'contracts'>['status'];
+type TaskStatus = Row<'tasks'>['status'];
+type DocumentType = Row<'commercial_documents'>['doc_type'];
+type DocumentDirection = Row<'commercial_documents'>['direction'];
+type DocumentStatus = Row<'commercial_documents'>['status'];
+type AdhocCostStatus = Row<'adhoc_costs'>['status'];
+type TakeoffStatus = BimTakeoffLine['status'];
 
 export type CommercialSummary = {
 	readonly original_contract_sum: string;
@@ -35,11 +47,15 @@ export type CommercialSummary = {
 	readonly net_claimable_with_tax: string;
 };
 
-const IN_FORCE = new Set(['active', 'completed']);
+const IN_FORCE = new Set<ContractStatus>(['active', 'completed']);
 
 /** First upstream, non-variation contract in force: defines project retention & tax terms. */
 export const clientContractOf = <
-	C extends { readonly direction: string; readonly contract_type: string; readonly status: string }
+	C extends {
+		readonly direction: ContractDirection;
+		readonly contract_type: ContractType;
+		readonly status: ContractStatus;
+	}
 >(
 	contracts: readonly C[]
 ): C | undefined =>
@@ -50,19 +66,19 @@ export const clientContractOf = <
 
 export function computeProjectCommercial(input: {
 	readonly contracts: readonly {
-		readonly direction: string;
-		readonly contract_type: string;
-		readonly status: string;
+		readonly direction: ContractDirection;
+		readonly contract_type: ContractType;
+		readonly status: ContractStatus;
 		readonly contract_value: DecimalLike;
 		readonly retention_rate: DecimalLike;
 		readonly retention_cap_rate: DecimalLike;
 		readonly tax_rate: DecimalLike;
 	}[];
-	readonly tasks: readonly { readonly progress_pct: DecimalLike; readonly status: string }[];
+	readonly tasks: readonly { readonly progress_pct: DecimalLike; readonly status: TaskStatus }[];
 	readonly documents: readonly {
-		readonly doc_type: string;
-		readonly direction: string;
-		readonly status: string;
+		readonly doc_type: DocumentType;
+		readonly direction: DocumentDirection;
+		readonly status: DocumentStatus;
 		readonly total_amount: DecimalLike;
 		readonly certified_amount: DecimalLike;
 		readonly net_amount: DecimalLike;
@@ -179,15 +195,15 @@ export type CashflowSummary = {
 	readonly months: readonly CashflowMonth[];
 };
 
-const PENDING_CASH_STATUSES = new Set(['issued', 'verified', 'certified']);
+const PENDING_CASH_STATUSES = new Set<DocumentStatus>(['issued', 'verified', 'certified']);
 const toRoundedNum = (d: BigDecimal.BigDecimal) =>
 	BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(d, { scale: 2 }), 2));
 
 export function computeProjectCashflow(
 	docs: readonly {
-		readonly doc_type: string;
-		readonly direction: string;
-		readonly status: string;
+		readonly doc_type: DocumentType;
+		readonly direction: DocumentDirection;
+		readonly status: DocumentStatus;
 		readonly total_amount: DecimalLike;
 		readonly certified_amount: DecimalLike;
 		readonly net_amount: DecimalLike;
@@ -299,10 +315,10 @@ export function computeCatalogCashflowBreakdown(input: {
 		readonly classification: string;
 		readonly unit: string;
 		readonly amount: DecimalLike;
-		readonly status: string;
+		readonly status: TakeoffStatus;
 	}[];
 	readonly adhoc_costs: readonly {
-		readonly status: string;
+		readonly status: AdhocCostStatus;
 		readonly catalog_code: string | null;
 		readonly catalog_name: string | null;
 		readonly title: string;
@@ -310,14 +326,14 @@ export function computeCatalogCashflowBreakdown(input: {
 		readonly amount: DecimalLike;
 	}[];
 	readonly contracts: readonly {
-		readonly direction: string;
-		readonly status: string;
+		readonly direction: ContractDirection;
+		readonly status: ContractStatus;
 		readonly lines?: readonly PricedLineInput[] | null;
 	}[];
 	readonly documents: readonly {
-		readonly doc_type: string;
-		readonly direction: string;
-		readonly status: string;
+		readonly doc_type: DocumentType;
+		readonly direction: DocumentDirection;
+		readonly status: DocumentStatus;
 		readonly lines?: readonly PricedLineInput[] | null;
 	}[];
 }): {
@@ -479,10 +495,10 @@ export function computeProjectCarbon(input: {
 		readonly priced_qty: DecimalLike;
 		readonly carbon_factor: DecimalLike;
 		readonly carbon: DecimalLike;
-		readonly status: string;
+		readonly status: TakeoffStatus;
 	}[];
 	readonly adhoc_costs: readonly {
-		readonly status: string;
+		readonly status: AdhocCostStatus;
 		readonly qty: DecimalLike;
 		readonly item: {
 			readonly code: string;

@@ -102,9 +102,6 @@ export const initialGuidedCapture = (): GuidedCaptureState => ({
 export const targetPose = (state: GuidedCaptureState): GuidedPose | null =>
 	GUIDED_POSES[state.captured.length] ?? null;
 
-export const guidedCaptureComplete = (state: GuidedCaptureState): boolean =>
-	state.captured.length === GUIDED_POSES.length;
-
 /** 0 to 1: how much of the hold the current pose has satisfied. Captured poses read 1. */
 export const poseProgress = (state: GuidedCaptureState, pose: GuidedPose, now: number): number => {
 	if (state.captured.includes(pose)) return 1;

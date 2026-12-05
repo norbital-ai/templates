@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
-import { automation, type Where } from '@norbital-ai/fuselage';
+import { automation, type Id, type Where } from '@norbital-ai/fuselage';
 import {
 	conversationId,
 	filesOf,
@@ -14,7 +14,7 @@ import {
 	selectBatch,
 	skipRacedWrite
 } from '../lib/message-import.js';
-import { autoProcessEnabled } from '../lib/classifier.js';
+import { readClassifier } from '../lib/classifier.js';
 
 const OLDEST_PAGE = 50;
 const BATCH = 25;
@@ -40,9 +40,19 @@ export default automation({
 				limit: 200
 			}
 		})).sys_integration;
-		const owned = connections.rows.filter((r) => autoProcessEnabled(r.classifier));
+		const owned: (typeof connections.rows)[number][] = [];
+		const transportOf = new Map<Id<'sys_integration'>, SyncTransport>();
+		for (const r of connections.rows) {
+			if (!(yield* readClassifier(r.classifier)).enabled) continue;
+			if (!isSyncTransport(r.integration)) {
+				return yield* ctx.refuse('errors.intake_failed', {
+					values: { kind: `unsupported_transport:${r.integration}` }
+				});
+			}
+			owned.push(r);
+			transportOf.set(r.id, r.integration);
+		}
 		if (owned.length === 0) return;
-		const transportOf = new Map(owned.map((r) => [r.id, r.integration]));
 		const boundary = {
 			...(yield* messageImportWhere(owned, ctx)),
 			deleted_at: { is_null: true }
@@ -137,7 +147,7 @@ export default automation({
 							],
 							{ concurrency: 3 }
 						);
-						return newestOf([...dated.rows, ...undated.rows], 4);
+						return yield* newestOf([...dated.rows, ...undated.rows], 4);
 					}),
 					{ concurrency: 3 }
 				)
@@ -187,6 +197,7 @@ export default automation({
 					})).sys_conversation.rows;
 		const convById = new Map(convRows.map((row) => [row.id, row]));
 
+		const creates = [];
 		for (const metadata of messages) {
 			const content = contentById.get(metadata.id);
 			if (content === undefined) continue;
@@ -195,8 +206,19 @@ export default automation({
 					? undefined
 					: convById.get(conversationId(content.conversation));
 			const m = { ...metadata, ...content };
-			const rawTransport = m.integration === null ? undefined : transportOf.get(m.integration);
-			const transport: SyncTransport = isSyncTransport(rawTransport) ? rawTransport : 'whatsapp';
+			const transport = m.integration === null ? undefined : transportOf.get(m.integration);
+			if (transport === undefined) {
+				return yield* ctx.refuse('errors.intake_failed', { values: { kind: 'unknown_transport' } });
+			}
+			const direction =
+				m.direction === 'outbound'
+					? ('outbound' as const)
+					: m.direction === 'inbound'
+						? ('inbound' as const)
+						: null;
+			if (direction === null) {
+				return yield* ctx.refuse('errors.intake_failed', { values: { kind: 'unknown_direction' } });
+			}
 			const inputs = conversation?.inputs;
 			const own = isArray(inputs)
 				? inputs.filter((file) => jsonField(file, 'message') === m.id)
@@ -204,38 +226,36 @@ export default automation({
 			const note = (m.text ?? '') === '' ? voiceNote(own) : null;
 			const attachments = filesOf(own).filter((file) => file.id !== note?.id);
 			const handle =
-				transport === 'email' && m.direction === 'outbound'
-					? sentMailHandle(m.email)
+				transport === 'email' && direction === 'outbound'
+					? (sentMailHandle(m.email) ?? '')
 					: (m.sender ?? '');
+			creates.push({
+				source_message: m.id,
+				source_seq: m.seq,
+				transport,
+				direction,
+				subject: String(
+					jsonField(m.email, 'subject') ?? m.sender_name ?? m.sender ?? 'Site message'
+				),
+				sender_name: m.sender_name ?? m.sender ?? null,
+				handle,
+				detail: m.text ?? '',
+				occurred_at: m.source_at ?? m.sent_at ?? m.created_at,
+				...(attachments.length > 0 ? { attachments: attachments.map(file_ref) } : {}),
+				...(note === null
+					? { classification: 'pending' as const, transcription: 'none' as const }
+					: {
+							recording: file_ref(note),
+							classification: 'pending' as const,
+							transcription: 'pending' as const
+						})
+			});
+		}
+		if (creates.length > 0) {
 			const outcome = yield* skipRacedWrite(
 				ctx.act(
-					{
-						'project_messages.create': [
-							{
-								source_message: m.id,
-								source_seq: m.seq,
-								transport,
-								direction:
-									m.direction === 'outbound' ? ('outbound' as const) : ('inbound' as const),
-								subject: String(
-									jsonField(m.email, 'subject') ?? m.sender_name ?? m.sender ?? 'Site message'
-								),
-								sender_name: m.sender_name ?? m.sender ?? null,
-								handle,
-								detail: m.text ?? '',
-								occurred_at: m.source_at ?? m.sent_at ?? m.created_at,
-								...(attachments.length > 0 ? { attachments: attachments.map(file_ref) } : {}),
-								...(note === null
-									? { classification: 'pending' as const, transcription: 'none' as const }
-									: {
-											recording: file_ref(note),
-											classification: 'pending' as const,
-											transcription: 'pending' as const
-										})
-							}
-						]
-					},
-					{ key: `sync-msg:${m.id}` }
+					{ 'project_messages.create': creates },
+					{ key: `sync-msg:${creates.map((row) => row.source_message).join(',')}` }
 				)
 			);
 			if (outcome !== null && outcome.kind !== 'committed') {

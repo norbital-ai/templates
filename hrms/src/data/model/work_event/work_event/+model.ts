@@ -1,7 +1,6 @@
 import { jsonObject } from '../../../../lib/foundation.js';
-import { validateRegistered } from '../../jurisdiction/service/registrations.js';
+import { tap, validateRegistered } from '../../jurisdiction/service/registrations.js';
 import { syncLedgerOn } from '../../jurisdiction/service/configuration.js';
-import { tap } from '../../jurisdiction/service/taps.js';
 import {
 	amendmentsFor,
 	amendmentsIn,

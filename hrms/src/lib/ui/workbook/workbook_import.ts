@@ -96,7 +96,7 @@ export const workbookImportError = (cause: unknown): WorkbookImportError => {
 	return new WorkbookImportError({ message: getErrorMessage(cause), detail: [] });
 };
 
-export type WorkbookImportSummary = {
+type WorkbookImportSummary = {
 	readonly imported: number;
 	readonly overwritten?: readonly string[];
 	readonly warnings?: readonly string[];
@@ -104,7 +104,7 @@ export type WorkbookImportSummary = {
 type StepSummary = WorkbookImportSummary | { readonly skipped: true };
 
 /** One picked workbook and its report; the caller owns the writes. */
-const runSelectedWorkbook = Effect.fnUntraced(function* <P>(
+export const runWorkbookImportSteps = Effect.fnUntraced(function* <P>(
 	ctx: Pick<Ctx, 't'>,
 	options: {
 		readonly recordLabel: string;
@@ -182,7 +182,7 @@ export const runWorkbookImport = Effect.fnUntraced(function* <const A extends st
 		afterImport?(payload: ActInput<A>): void;
 	}
 ) {
-	yield* runSelectedWorkbook<ActInput<A>>(ctx, {
+	yield* runWorkbookImportSteps<ActInput<A>>(ctx, {
 		recordLabel: options.recordLabel,
 		buildPayload: (grids) =>
 			Effect.try({
@@ -212,19 +212,4 @@ export const runWorkbookImport = Effect.fnUntraced(function* <const A extends st
 			}),
 		...(options.afterImport == null ? {} : { afterImport: options.afterImport })
 	});
-});
-
-/** The same picker and toasts for an import that writes through more than one callable. */
-export const runWorkbookImportSteps = Effect.fnUntraced(function* <P>(
-	ctx: Pick<Ctx, 't'>,
-	options: {
-		readonly recordLabel: string;
-		buildPayload(grids: WorkbookGrids): Effect.Effect<P, WorkbookImportError>;
-		submit(
-			payload: P
-		): Effect.Effect<WorkbookImportSummary, WorkbookImportError | ActFailure | ProtocolFailed>;
-		afterImport?(payload: P): void;
-	}
-) {
-	yield* runSelectedWorkbook(ctx, options);
 });

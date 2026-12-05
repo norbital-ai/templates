@@ -40,15 +40,20 @@ export type KingdeeInstance = {
 	readonly configuration?: unknown;
 };
 
-export type WorkspaceKingdeeState = 'not_configured' | 'off' | 'connected' | 'connection_error';
+type WorkspaceKingdeeHealth =
+	| { readonly status: 'healthy' }
+	| { readonly status: 'attention'; readonly detail: string | null }
+	| { readonly status: 'failing'; readonly detail: string | null };
 
-export type WorkspaceKingdeeSummary = {
-	readonly state: WorkspaceKingdeeState;
-	readonly attention: boolean;
-	readonly failing: boolean;
-	readonly detail: string | null;
-	readonly directCreditWrite: boolean;
-};
+type WorkspaceKingdeeSummary =
+	| { readonly state: 'not_configured' }
+	| { readonly state: 'off' }
+	| { readonly state: 'connection_error'; readonly detail: string | null }
+	| {
+			readonly state: 'connected';
+			readonly health: WorkspaceKingdeeHealth;
+			readonly directCreditWrite: boolean;
+	  };
 
 export const kingdeeIntegrationRead = {
 	sys_integration: {
@@ -66,7 +71,7 @@ export function kingdeeStatusDetail(instance: Pick<KingdeeInstance, 'status'>): 
 	return null;
 }
 
-export function kingdeeHasFailing(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
+function kingdeeHasFailing(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
 	if (!instance.active) return false;
 	return (
 		Schema.is(Failing)(instance.status) &&
@@ -75,15 +80,13 @@ export function kingdeeHasFailing(instance: Pick<KingdeeInstance, 'active' | 'st
 	);
 }
 
-export function kingdeeHasAttention(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
+function kingdeeHasAttention(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
 	if (!instance.active) return false;
 	if (Schema.is(AttentionHealth)(instance.status)) return true;
 	return kingdeeHasFailing(instance);
 }
 
-export function kingdeeDirectCreditWrite(
-	instance: Pick<KingdeeInstance, 'configuration'>
-): boolean {
+function kingdeeDirectCreditWrite(instance: Pick<KingdeeInstance, 'configuration'>): boolean {
 	if (!Schema.is(DirectCreditConfig)(instance.configuration)) return false;
 	return (
 		instance.configuration.directWriteCreditLimit === true &&
@@ -95,23 +98,19 @@ export function kingdeeDirectCreditWrite(
 export function workspaceKingdeeSummary(
 	instances: readonly KingdeeInstance[]
 ): WorkspaceKingdeeSummary {
-	if (instances.length === 0)
-		return {
-			state: 'not_configured',
-			attention: false,
-			failing: false,
-			detail: null,
-			directCreditWrite: false
-		};
+	if (instances.length === 0) return { state: 'not_configured' };
 	const connected = instances.filter((one) => kingdeeConnectionStatus(one) === 'connected');
 	if (connected.length > 0) {
 		const failingOne = connected.find((one) => kingdeeHasFailing(one));
-		const attentionOne = failingOne ?? connected.find((one) => kingdeeHasAttention(one));
+		const attentionOne = failingOne ? null : connected.find((one) => kingdeeHasAttention(one));
+		const health: WorkspaceKingdeeHealth = failingOne
+			? { status: 'failing', detail: kingdeeStatusDetail(failingOne) }
+			: attentionOne
+				? { status: 'attention', detail: kingdeeStatusDetail(attentionOne) }
+				: { status: 'healthy' };
 		return {
 			state: 'connected',
-			attention: Boolean(attentionOne),
-			failing: Boolean(failingOne),
-			detail: attentionOne ? kingdeeStatusDetail(attentionOne) : null,
+			health,
 			directCreditWrite: connected.some((one) => kingdeeDirectCreditWrite(one))
 		};
 	}
@@ -119,18 +118,9 @@ export function workspaceKingdeeSummary(
 	if (errored)
 		return {
 			state: 'connection_error',
-			attention: true,
-			failing: true,
-			detail: kingdeeStatusDetail(errored),
-			directCreditWrite: false
+			detail: kingdeeStatusDetail(errored)
 		};
-	return {
-		state: 'off',
-		attention: false,
-		failing: false,
-		detail: null,
-		directCreditWrite: instances.some((one) => kingdeeDirectCreditWrite(one))
-	};
+	return { state: 'off' };
 }
 
 /** The Kingdee feeds whose figures a page judges for freshness. */

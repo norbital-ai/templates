@@ -34,9 +34,16 @@ export default custom_field({
 			if (!line.unit.trim()) return 'Each priced line requires a measurable catalog unit.';
 			if (
 				Option.isNone(BigDecimal.fromString(line.qty.trim())) ||
-				Option.isNone(BigDecimal.fromString(line.unit_rate.trim()))
+				Option.isNone(BigDecimal.fromString(line.unit_rate.trim())) ||
+				Option.isNone(BigDecimal.fromString(line.amount.trim()))
 			) {
-				return 'Quantity and unit rate must be valid exact decimal values.';
+				return 'Quantity, unit rate, and amount must be valid exact decimal values.';
+			}
+			if (
+				line.source === 'adhoc_catalog' &&
+				(line.bim_asset_key != null || (line.bim_express_ids?.length ?? 0) > 0)
+			) {
+				return 'Ad-hoc catalog lines cannot carry BIM asset keys or express IDs.';
 			}
 		}
 		return undefined;

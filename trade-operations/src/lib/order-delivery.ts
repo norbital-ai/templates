@@ -28,14 +28,14 @@ export function deliveredByLine(deliveries: readonly Pick<Row<'transactions'>, '
 	return quantities;
 }
 
-export type FulfillmentUnitGroup = {
+type FulfillmentUnitGroup = {
 	readonly unit: string;
 	readonly delivered: BigDecimal.BigDecimal;
 	readonly agreed: BigDecimal.BigDecimal;
 	readonly remaining: BigDecimal.BigDecimal;
 };
 
-export type FulfillmentLine = Pick<Row<'order_lines'>, 'id' | 'quantity' | 'unit'> & {
+type FulfillmentLine = Pick<Row<'order_lines'>, 'id' | 'quantity' | 'unit'> & {
 	readonly shipped_quantity?: string | null;
 	readonly line_closed?: boolean | null;
 };
@@ -43,7 +43,7 @@ export type FulfillmentLine = Pick<Row<'order_lines'>, 'id' | 'quantity' | 'unit
 const ZERO = BigDecimal.fromBigInt(0n);
 
 /** Shipped/received quantity for one order line: Kingdee's `shipped_quantity` when synced, else local deliveries. */
-export function lineShipped(
+function lineShipped(
 	line: FulfillmentLine,
 	delivered: ReadonlyMap<string, BigDecimal.BigDecimal>
 ): BigDecimal.BigDecimal {
@@ -55,7 +55,7 @@ export function lineShipped(
 }
 
 /** Remaining open balance for one order line: zero once closed in Kingdee or fully fulfilled. */
-export function lineBalance(
+function lineBalance(
 	line: FulfillmentLine,
 	delivered: ReadonlyMap<string, BigDecimal.BigDecimal>
 ): BigDecimal.BigDecimal {

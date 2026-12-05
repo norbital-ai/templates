@@ -10,8 +10,6 @@ The rule is [section 0's](0001-hrms-calculation-architecture.md#corrections): th
 2. **One active draft at a time per pay group.** Mark every `UNPAID` run (`ON_CYCLE` or `OFF_CYCLE`) `PAID` — or delete it — before starting the next `ON_CYCLE` run or `OFF_CYCLE` amendment carrier, and mark runs `PAID` in chronological order.
 3. **Pure off-cycle runs.** An `OFF_CYCLE` run is either a standalone payout (`adhoc`/`claim`) or an amendment carrier (`amendments`), never both in the same run.
 
-All conservation, attribution, statutory/off-cycle cap, ledger, loan, cutoff leave-ownership, and chunking-termination guarantees below are machine-checked in Lean 4 ([`proofs/README.md`](../proofs/README.md), 8 modules, 104 theorems, `0 sorry`, core Lean axioms only).
-
 **Example: missed overtime.** Two hours of overtime on 10 March were not keyed, and March is paid. HR opens the roster day, adds the hours and saves. The March payslip does not change. The April payslip shows, under "Adjustments for earlier periods", the overtime for March and what it moves in contributions and tax, each tagged March. HR works out nothing and keys no amount.
 
 **Example: a backdated raise.** In September the company signs a raise from 1 June. HR adds a terms row from 1 June with the new rate and its signed date. September's payslip shows the new salary plus line-by-line back-pay deltas for June to August on each item's own catalogue (`BASIC`, `OVERTIME`, `NPL`, etc., tagged with `back_pay_period`), with September's contributions and tax worked out on them by each item's subtotal and the law's rule for back pay (so overtime arrears stay outside EPF and HRDF while basic arrears enter them). June to August do not change.

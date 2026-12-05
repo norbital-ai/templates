@@ -34,7 +34,6 @@ export const DEFAULTS = {
 	/** Rescheduling or cancelling inside this window before start is marked a late change. */
 	free_change_hours: 24
 };
-export type Settings = typeof DEFAULTS;
 
 /** Default number of recurring occurrences booked ahead. */
 export const BOOKING_AHEAD = 8;
@@ -420,7 +419,7 @@ export function availableSlots(
 	pool: Pool,
 	zone: string,
 	now: string,
-	repeat = 'once',
+	repeat: (typeof REPEATS)[number] = 'once',
 	count = BOOKING_AHEAD,
 	preferred: readonly Id<'providers'>[] = []
 ) {
@@ -539,7 +538,12 @@ function skillSimilarity(a: readonly string[], b: readonly string[]): number {
 }
 
 /** Start instants of each occurrence at the same local wall time each week, fortnight or month. */
-export function occurrences(start: string, repeat: string, count: number, zone: string): Instant[] {
+export function occurrences(
+	start: string,
+	repeat: (typeof REPEATS)[number],
+	count: number,
+	zone: string
+): Instant[] {
 	const first = DateTime.makeZonedUnsafe(start, { timeZone: zone });
 	const n = repeat === 'once' ? 1 : count;
 	return Array.from({ length: n }, (_, i) =>

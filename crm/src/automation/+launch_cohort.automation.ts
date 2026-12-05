@@ -53,7 +53,8 @@ export default automation({
 		});
 		const cohort = read.cohorts.rows[0];
 		const settings = read.outreach_settings.rows[0];
-		if (cohort === undefined || cohort.sequence === null) return;
+		if (cohort === undefined || cohort.sequence === null)
+			return yield* ctx.refuse('errors.record_unavailable');
 		if (cohort.status === 'done') return yield* ctx.refuse('errors.cohort_done');
 		if (settings === undefined) return yield* ctx.refuse('errors.outreach_settings_missing');
 		// a member whose PIC or company the run cannot read is left out

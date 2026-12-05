@@ -16,40 +16,56 @@ import {
 } from '../src/lib/order-document.js';
 import { documentOf } from './reads.js';
 import { snapshot } from '../src/lib/commercial.js';
-it('document templates keep agreement content and escape all substituted text', () => {
-	expect(() => validateDocumentTemplate('{title}')).toThrow();
-	expect(() => validateDocumentTemplate('{agreement} {unknown}')).toThrow();
-	expect(() => validateDocumentTemplate('{agreement} {amendment}')).toThrow();
-	const html = renderOrderDocument('<script>Title</script>', '{agreement}\n{reference}', {
-		agreement: '<img src="https://example.test" onerror="alert(1)">\n{amendment}',
-		reference: '<script>alert(1)</script>'
-	});
-	expect(html).not.toContain('<script>');
-	expect(html).not.toContain('<img');
-	expect(html).toContain('&lt;img');
-	expect(html).toContain('{amendment}');
-	expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
-});
-it('a print layout escapes fields and rejects unknown fields or repeated line blocks', () => {
-	const fields = { reference: 'A<&' };
-	const lines = [{ product: '<first>' }, { product: '&second' }];
-	const table = '<h1>{{reference}}</h1>{{#lines}}<p>{{product}}</p>{{/lines}}';
-	expect(renderPrintLayout(table, fields, lines)).toBe(
-		'<h1>A&lt;&amp;</h1><p>&lt;first&gt;</p><p>&amp;second</p>'
-	);
-	expect(() => renderPrintLayout('{{cost2}}', fields, lines)).toThrow('Unknown print field');
-	expect(() => renderPrintLayout(table + table, fields, lines)).toThrow('matched print line block');
-	expect(() => renderPrintLayout('{{#lines}}{{cost}}', fields, lines)).toThrow(
-		'matched print line block'
-	);
-});
+it.effect('document templates keep agreement content and escape all substituted text', () =>
+	Effect.gen(function* () {
+		expect(yield* Effect.flip(validateDocumentTemplate('{title}'))).toMatchObject({
+			_tag: 'DocumentUnavailable'
+		});
+		expect(yield* Effect.flip(validateDocumentTemplate('{agreement} {unknown}'))).toMatchObject({
+			_tag: 'DocumentUnavailable'
+		});
+		expect(yield* Effect.flip(validateDocumentTemplate('{agreement} {amendment}'))).toMatchObject({
+			_tag: 'DocumentUnavailable'
+		});
+		const html = yield* renderOrderDocument('<script>Title</script>', '{agreement}\n{reference}', {
+			agreement: '<img src="https://example.test" onerror="alert(1)">\n{amendment}',
+			reference: '<script>alert(1)</script>'
+		});
+		expect(html).not.toContain('<script>');
+		expect(html).not.toContain('<img');
+		expect(html).toContain('&lt;img');
+		expect(html).toContain('{amendment}');
+		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+	})
+);
+it.effect('a print layout escapes fields and rejects unknown fields or repeated line blocks', () =>
+	Effect.gen(function* () {
+		const fields = { reference: 'A<&' };
+		const lines = [{ product: '<first>' }, { product: '&second' }];
+		const table = '<h1>{{reference}}</h1>{{#lines}}<p>{{product}}</p>{{/lines}}';
+		expect(yield* renderPrintLayout(table, fields, lines)).toBe(
+			'<h1>A&lt;&amp;</h1><p>&lt;first&gt;</p><p>&amp;second</p>'
+		);
+		expect((yield* Effect.flip(renderPrintLayout('{{cost2}}', fields, lines))).message).toContain(
+			'Unknown print field'
+		);
+		expect((yield* Effect.flip(renderPrintLayout(table + table, fields, lines))).message).toContain(
+			'matched print line block'
+		);
+		expect(
+			(yield* Effect.flip(renderPrintLayout('{{#lines}}{{cost}}', fields, lines))).message
+		).toContain('matched print line block');
+	})
+);
 
 it('writes retained CNY amounts in financial uppercase without dropping zero positions', () => {
 	expect(cnyInWords('0.00')).toBe('零元整');
 	expect(cnyInWords('0.50')).toBe('伍角整');
+	expect(cnyInWords('-12.50')).toBe('负壹拾贰元伍角整');
 	expect(cnyInWords('100000001.01')).toBe('壹亿零壹元零壹分');
 	expect(cnyInWords('562450.00')).toBe('伍拾陆万贰仟肆佰伍拾元整');
-	expect(cnyInWords('1000000000000.00')).toBe('');
+	expect(cnyInWords('1000000000000.00')).toBeNull();
+	expect(cnyInWords('bad')).toBeNull();
 });
 const converted: string[] = [];
 const printed: string[] = [];
@@ -211,10 +227,9 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			expect(print?.file.id).toBe(upload.output.id);
 			if (!print) throw new Error('Print layout required');
 			printed.length = 0;
-			expect(yield* renderPreview(t, document)).toBe(
-				renderPrintLayout(html, print.fields, print.lines)
-			);
-			expect(printed).toEqual([renderPrintLayout(html, print.fields, print.lines)]);
+			const renderedLayout = yield* renderPrintLayout(html, print.fields, print.lines);
+			expect(yield* renderPreview(t, document)).toBe(renderedLayout);
+			expect(printed).toEqual([renderedLayout]);
 			expect(printed[0]).toContain('<h1>Approved print layout</h1>');
 			expect(printed[0]).toContain('<b>21.80</b><p>Delivery by arrangement.</p>');
 			expect(printed[0]).toContain('0.010 t · 2,180.00 · Synthetic &amp; Co');

@@ -74,7 +74,10 @@ export const limits = (
 
 type Finding = { code: string; message: string };
 
-const idIn = (ref: unknown) => String(isJsonObject(ref) ? ref.id : ref);
+const idIn = (ref: unknown): string | null => {
+	const raw = isJsonObject(ref) ? ref.id : ref;
+	return typeof raw === 'string' && raw !== '' ? raw : null;
+};
 /**
  * Why a roster day may not be written, if it may not: its date falls outside its stint, its shift is another company's,
  * or its intervals are ones no run could price. The stint and the shift are rows already read.
@@ -87,10 +90,16 @@ export const rosterDayProblem = (
 	const date = day(entry.work_date);
 	if (date === null || stint === undefined) return undefined;
 	const range = isJsonObject(stint.effective_range) ? stint.effective_range : {};
-	if (date < String(range.from) || (typeof range.to === 'string' && date > range.to))
+	if (typeof range.from !== 'string' || range.from === '')
+		return `${date}: employment has no start date.`;
+	if (date < range.from || (typeof range.to === 'string' && date > range.to))
 		return `${date} is outside this employment.`;
-	if (shift !== undefined && idIn(shift.entity_id) !== idIn(stint.entity_id))
-		return `${date}: the shift belongs to another company.`;
+	if (shift !== undefined) {
+		const shiftEntity = idIn(shift.entity_id);
+		const stintEntity = idIn(stint.entity_id);
+		if (shiftEntity === null || stintEntity === null || shiftEntity !== stintEntity)
+			return `${date}: the shift belongs to another company.`;
+	}
 	for (const intervals of [entry.planned_overtime_intervals, entry.actual_worked_intervals])
 		try {
 			// an interval still open is clocked in: it ends whenever it ends
@@ -336,16 +345,22 @@ export const rosterFindings = Effect.fn('payroll.rosterFindings')(function* (
 		const caps = capsOf.get(employment);
 		if (caps === undefined) continue;
 		// a supplied day replaces the stored one: an employment has one entry a day
-		const days = new Map<string | null, JsonObject>(
+		const days = new Map<string, JsonObject>(
 			[...got.roster_entry, ...before]
 				.filter((row) => row.employment_id === employment)
-				.map((row) => [day(row.work_date), row] as const)
+				.flatMap((row) => {
+					const workDate = day(row.work_date);
+					return workDate === null ? [] : [[workDate, row] as const];
+				})
 		);
 		const entries = indexes.flatMap((index) => {
 			const entry = supplied[index];
 			return entry === undefined ? [] : [{ index, entry }];
 		});
-		for (const { entry } of entries) days.set(day(entry.work_date), entry);
+		for (const { entry } of entries) {
+			const workDate = day(entry.work_date);
+			if (workDate !== null) days.set(workDate, entry);
+		}
 		const own = dayFindings(caps, [...days.values()], typeOf);
 		for (const { index, entry } of entries) findings[index] = own(entry);
 	}

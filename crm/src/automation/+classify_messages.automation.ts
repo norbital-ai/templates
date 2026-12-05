@@ -7,9 +7,9 @@ import {
 	type Row
 } from '@norbital-ai/fuselage';
 import { bounded, cap } from '../lib/ai.js';
-import { classifyActivity } from '../lib/activity-commands.js';
 import { readClassifier, type ClassifierConfig } from '../lib/classifier.js';
 import {
+	messageImportAllows,
 	messageImportWhere,
 	skipRacedWrite,
 	type MessageImportWhere
@@ -330,18 +330,84 @@ function evidentJob(text: string, customer: Company['id'] | null, projects: read
 	return open.length === 1 ? open[0] : undefined;
 }
 
+type ClassifierOutcome =
+	| { readonly kind: 'disabled' }
+	| { readonly kind: 'ok'; readonly reading: Reading }
+	| { readonly kind: 'unavailable'; readonly reason: string };
+
+const classifyActivity = Effect.fnUntraced(function* (
+	input: {
+		readonly target: Id<'activities'>;
+		readonly classification: 'pending' | 'useful' | 'ignored' | 'review';
+		readonly reason: string;
+		readonly classified_by: 'hard_filter' | 'model' | 'manual' | 'calendar';
+		readonly company: Id<'companies'> | null;
+		readonly contact_id: Id<'contacts'> | null;
+		readonly project_id: Id<'projects'> | null;
+	},
+	ctx: Pick<AutomationCtx, 'query' | 'act' | 'now' | 'refuse'>
+) {
+	const { target: targetId, ...classification } = input;
+	const target =
+		(yield* ctx.query({ activities: { where: { id: { eq: targetId } }, limit: 1 } })).activities
+			.rows[0] ?? null;
+	if (target === null) return yield* ctx.refuse('errors.record_unavailable');
+	if (target.kind !== 'message' || !['pending', 'review'].includes(target.classification ?? ''))
+		return false;
+	if (target.source_message != null) {
+		const source =
+			(yield* ctx.query({
+				sys_message: {
+					where: { id: { eq: target.source_message } },
+					fields: ['integration', 'source_at', 'created_at'],
+					limit: 1
+				}
+			})).sys_message.rows[0] ?? null;
+		const account =
+			source?.integration == null
+				? null
+				: ((yield* ctx.query({
+						sys_integration: {
+							where: { id: { eq: source.integration } },
+							fields: ['import_start'],
+							limit: 1
+						}
+					})).sys_integration.rows[0] ?? null);
+		if (source === null || account === null) return yield* ctx.refuse('errors.source_unavailable');
+		if (!(yield* messageImportAllows(account, source, ctx))) return false;
+	}
+	const outcome = yield* ctx.act({
+		'activities.update': [
+			{
+				target,
+				set: {
+					...classification,
+					classified_at: ctx.now
+				}
+			}
+		]
+	});
+	return outcome.kind === 'committed';
+});
+
 /** Routing is a pure table: the only accepted associations are supplied candidate ids. */
 function route(input: {
-	classifierEnabled: boolean;
+	classifier: ClassifierOutcome;
 	contact: Contact | null;
 	evident: Project | undefined;
-	reading?: Reading;
 	companies: readonly Company[];
 	projects: readonly Project[];
 	directoryComplete: boolean;
-	unavailable?: string | null;
 }): Route {
-	const reading = input.reading;
+	if (input.classifier.kind === 'disabled')
+		return {
+			kind: 'classifierOff',
+			...ROUTE_TABLE.classifierOff,
+			company: input.contact?.company_id ?? null,
+			contact_id: input.contact?.id ?? null,
+			project_id: null
+		};
+	const reading = input.classifier.kind === 'ok' ? input.classifier.reading : undefined;
 	const company =
 		reading === undefined
 			? undefined
@@ -371,8 +437,6 @@ function route(input: {
 		contact_id: input.contact?.id ?? null,
 		project_id: useful && project !== undefined ? project.id : null
 	};
-	if (!input.classifierEnabled)
-		return { kind: 'classifierOff', ...ROUTE_TABLE.classifierOff, ...refs };
 	if (useful) return { kind: 'useful', ...ROUTE_TABLE.useful, ...refs };
 	if (reading?.relevance.choice === 'ignored' && confident)
 		return { kind: 'ignored', ...ROUTE_TABLE.ignored, ...refs };
@@ -388,7 +452,8 @@ function route(input: {
 		kind: 'retry',
 		...ROUTE_TABLE.retry,
 		...refs,
-		reason: input.unavailable ?? ROUTE_TABLE.retry.reason
+		reason:
+			input.classifier.kind === 'unavailable' ? input.classifier.reason : ROUTE_TABLE.retry.reason
 	};
 }
 
@@ -661,12 +726,14 @@ export default automation({
 						: companies
 					: companies.filter((company) => company.id === contact.company_id);
 			const candidateIds = new Set(candidates.map((company) => company.id));
-			const projectCandidates = projects.filter(
-				(project) => project.company_id !== null && candidateIds.has(project.company_id)
-			);
-			let reading: Reading | undefined;
+			const projectCandidates = projects.filter((project) => candidateIds.has(project.company_id));
 			const skipAi = item.source_message != null && !classifier.enabled;
-			if (!skipAi && inferenceUnavailable === null) {
+			let classifierOutcome: ClassifierOutcome;
+			if (skipAi) {
+				classifierOutcome = { kind: 'disabled' };
+			} else if (inferenceUnavailable !== null) {
+				classifierOutcome = { kind: 'unavailable', reason: inferenceUnavailable };
+			} else {
 				const answer = yield* ctx.ai.sys_1
 					.decide({
 						state: {
@@ -757,11 +824,15 @@ export default automation({
 							onSuccess: (answer) => ({ answer })
 						})
 					);
-				if ('failure' in answer) inferenceUnavailable = answer.failure;
-				else reading = answer.answer.answers;
+				if ('failure' in answer) {
+					inferenceUnavailable = answer.failure;
+					classifierOutcome = { kind: 'unavailable', reason: answer.failure };
+				} else {
+					classifierOutcome = { kind: 'ok', reading: answer.answer.answers };
+				}
 			}
 			const chosen = route({
-				classifierEnabled: item.source_message != null ? classifier.enabled : true,
+				classifier: classifierOutcome,
 				contact,
 				evident:
 					projects.length > ROUTING_LIMITS.projects
@@ -771,15 +842,13 @@ export default automation({
 								contact?.company_id ?? null,
 								projectCandidates
 							),
-				...(reading === undefined ? {} : { reading }),
 				companies: candidates,
 				projects: projectCandidates,
 				directoryComplete:
 					contacts.length <= ROUTING_LIMITS.contacts &&
 					projects.length <= ROUTING_LIMITS.projects &&
 					(contact?.company_id != null || contextRows.directoryCount <= ROUTING_LIMITS.companies) &&
-					contextRows.historyComplete,
-				unavailable: inferenceUnavailable
+					contextRows.historyComplete
 			});
 			const { kind, ...input } = chosen;
 			const applied = yield* skipRacedWrite(classifyActivity({ target: item.id, ...input }, ctx));
@@ -789,8 +858,8 @@ export default automation({
 				applied &&
 				chosen.classification === 'useful' &&
 				chosen.company !== null &&
-				reading !== undefined &&
-				reading.needs_update.noul > 0.5
+				classifierOutcome.kind === 'ok' &&
+				classifierOutcome.reading.needs_update.noul > 0.5
 			) {
 				actionable.push({
 					item,
@@ -829,7 +898,7 @@ export default automation({
 					}))
 				})
 			);
-			yield* ctx.ai.sys_2
+			const intakeFailure = yield* ctx.ai.sys_2
 				.task({
 					key: 'intake',
 					description: `Apply CRM updates from ${actionable.length} message(s)`,
@@ -846,11 +915,42 @@ export default automation({
 					...(files.length > 0 ? { files } : {})
 				})
 				.pipe(
+					Effect.as(null),
 					Effect.catchTags({
-						FacilityFailure: () => Effect.void,
-						Unavailable: () => Effect.void
+						FacilityFailure: (error) =>
+							Effect.logWarning(`Intake agent failed (${error.kind}): ${error.message}`).pipe(
+								Effect.as(`System 2 intake ${error.kind}. Automatic classification will retry.`)
+							),
+						Unavailable: (error) =>
+							Effect.logWarning(`Intake agent unavailable: ${error.message}`).pipe(
+								Effect.as('System 2 intake unavailable. Automatic classification will retry.')
+							)
 					})
 				);
+			if (intakeFailure !== null) {
+				const current = (yield* ctx.query({
+					activities: {
+						where: { id: { in: actionable.map((entry) => entry.item.id) } },
+						fields: ['revision'],
+						limit: actionable.length
+					}
+				})).activities.rows;
+				if (current.length > 0) {
+					yield* skipRacedWrite(
+						ctx.act({
+							'activities.update': current.map((row) => ({
+								target: { id: row.id, revision: row.revision },
+								set: {
+									classification: 'pending' as const,
+									classified_by: 'model' as const,
+									classified_at: ctx.now,
+									reason: intakeFailure
+								}
+							}))
+						})
+					);
+				}
+			}
 		}
 
 		yield* continueRouting(raced || moreBoundary || items.rows.length === ROUTING_LIMITS.messages);

@@ -263,6 +263,12 @@
 				<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
 			</Inline>
 		</Bound>
+	{:else if financeQuery.error}
+		<Bound size="content" inset>
+			<Alert.Root variant="destructive">
+				<Alert.Title>{financeQuery.error.message}</Alert.Title>
+			</Alert.Root>
+		</Bound>
 	{:else}
 		<Table
 			{ctx}

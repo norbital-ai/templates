@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { CHARGE_TYPES } from '../../../../lib/charges.js';
 import { PRODUCT_CODES } from '../../../../lib/products.js';
 /**
  * How a bank charges on a line, used to estimate charges until its advice arrives.
@@ -11,16 +12,7 @@ export default model('facility_fee', {
 		facility: { kind: 'ref', to: 'facility', inverse: 'fees', on_delete: 'cascade' },
 		fee_type: {
 			kind: 'enum',
-			values: [
-				'commission',
-				'cable',
-				'swift',
-				'cost_of_funds_transfer',
-				'processing',
-				'tr_extension',
-				'penalty',
-				'other'
-			],
+			values: CHARGE_TYPES,
 			default: 'commission'
 		},
 		product: { kind: 'enum', values: PRODUCT_CODES, optional: true },
@@ -33,6 +25,29 @@ export default model('facility_fee', {
 		minimum_currency: { kind: 'currency', default: 'USD' },
 		include_in_estimates: { kind: 'bool', default: true },
 		notes: { kind: 'text', optional: true }
+	},
+	constraints: {
+		method_fields: {
+			check: {
+				or: [
+					{
+						and: [
+							{ method: { eq: 'percent' } },
+							{ rate_pct: { is_null: false } },
+							{ amount: { is_null: true } }
+						]
+					},
+					{
+						and: [
+							{ method: { eq: 'flat' } },
+							{ amount: { is_null: false } },
+							{ rate_pct: { is_null: true } },
+							{ minimum_amount: { is_null: true } }
+						]
+					}
+				]
+			}
+		}
 	},
 	outputs: {
 		default: { fields: 'all', facility: { fields: ['name'], bank: { fields: ['code'] } } }

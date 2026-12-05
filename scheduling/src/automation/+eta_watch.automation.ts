@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import { automation, type Cursor } from '@norbital-ai/fuselage';
+import { automation } from '@norbital-ai/fuselage';
 import { settingsOf } from '../lib/dispatch.js';
 import { epochMs } from '../lib/format.js';
 
@@ -22,9 +22,8 @@ export default automation({
 		const event =
 			ctx.trigger.kind === 'system' && ctx.trigger.cause === 'event' ? ctx.trigger : null;
 		const locationChange = event?.model === 'providers';
-		let after: Cursor | undefined;
-		do {
-			const { appointments } = yield* ctx.query({
+		yield* ctx.query(
+			{
 				appointments: {
 					where: {
 						status: { eq: 'scheduled' },
@@ -39,30 +38,30 @@ export default automation({
 					},
 					fields: ['slot', 'eta_minutes', 'eta_checked_at'],
 					provider: { fields: ['last_location_at'] },
-					limit: 500,
-					...(after === undefined ? {} : { after })
+					limit: 500
 				}
-			});
-			yield* Effect.forEach(
-				appointments.rows.filter((a) => {
-					if (!locationChange || a.eta_checked_at === null) return true;
-					const fix = a.provider?.last_location_at ?? null;
-					return fix === null ? a.eta_minutes !== null : epochMs(fix) > epochMs(a.eta_checked_at);
-				}),
-				(a) =>
-					ctx.schedule(
-						'eta_check',
-						{ appointment: a.id },
-						{
-							at: DateTime.formatIso(
-								DateTime.makeUnsafe(Math.max(now, epochMs(a.slot.start) - lead))
-							),
-							key: `eta-${a.id}`
-						}
-					),
-				{ concurrency: 'unbounded', discard: true }
-			);
-			after = appointments.next ?? undefined;
-		} while (after !== undefined);
+			},
+			function* (rows) {
+				yield* Effect.forEach(
+					rows.filter((a) => {
+						if (!locationChange || a.eta_checked_at === null) return true;
+						const fix = a.provider?.last_location_at ?? null;
+						return fix === null ? a.eta_minutes !== null : epochMs(fix) > epochMs(a.eta_checked_at);
+					}),
+					(a) =>
+						ctx.schedule(
+							'eta_check',
+							{ appointment: a.id },
+							{
+								at: DateTime.formatIso(
+									DateTime.makeUnsafe(Math.max(now, epochMs(a.slot.start) - lead))
+								),
+								key: `eta-${a.id}`
+							}
+						),
+					{ concurrency: 'unbounded', discard: true }
+				);
+			}
+		);
 	}
 });

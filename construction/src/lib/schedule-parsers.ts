@@ -11,20 +11,18 @@ export type ParsedScheduleTask = {
 	readonly wbs_path: string;
 	readonly title: string;
 	readonly is_milestone: boolean;
-	readonly start_date: string;
-	readonly end_date: string;
-	readonly progress_pct: string;
+	readonly start_date: string | null;
+	readonly end_date: string | null;
+	readonly progress_pct: string | null;
 	readonly trade_specialty: string;
 	readonly external_id: string;
 };
 
-function toIsoDate(raw: string | undefined): string {
-	return parseScheduleDate(raw) ?? '';
-}
-
-function clampPctString(raw: string | undefined): string {
-	const n = Number(raw ?? '0');
-	if (!Number.isFinite(n)) return '0';
+function parsePctString(raw: string | undefined): string | null {
+	const trimmed = raw?.trim() ?? '';
+	if (trimmed === '') return null;
+	const n = Number(trimmed);
+	if (!Number.isFinite(n)) return null;
 	return String(Math.max(0, Math.min(100, Math.round(n * 10) / 10)));
 }
 
@@ -89,13 +87,13 @@ export function parsePrimaveraXer(text: string): ParsedScheduleTask[] {
 
 			const taskType = row['task_type'] ?? '';
 			const isMilestone = taskType === 'TT_Mile' || taskType === 'TT_FinMile';
-			const startDate = toIsoDate(
+			const startDate = parseScheduleDate(
 				row['target_start_date'] || row['early_start_date'] || row['act_start_date']
 			);
 			const endDate =
-				toIsoDate(row['target_end_date'] || row['early_end_date'] || row['act_end_date']) ||
+				parseScheduleDate(row['target_end_date'] || row['early_end_date'] || row['act_end_date']) ??
 				startDate;
-			const pct = clampPctString(row['phys_complete_pct'] || row['complete_pct']);
+			const pct = parsePctString(row['phys_complete_pct'] || row['complete_pct']);
 
 			out.push({
 				$at: i + 1,
@@ -149,9 +147,9 @@ export function parseMsProjectXml(text: string): ParsedScheduleTask[] {
 			continue;
 		}
 		const isMilestone = xmlTag(block, 'Milestone') === '1';
-		const startDate = toIsoDate(xmlTag(block, 'Start'));
-		const endDate = toIsoDate(xmlTag(block, 'Finish')) || startDate;
-		const pct = clampPctString(xmlTag(block, 'PercentComplete'));
+		const startDate = parseScheduleDate(xmlTag(block, 'Start'));
+		const endDate = parseScheduleDate(xmlTag(block, 'Finish')) ?? startDate;
+		const pct = parsePctString(xmlTag(block, 'PercentComplete'));
 		const code = outline ? `WBS-${outline}` : `MSP-${uid || index}`;
 
 		out.push({

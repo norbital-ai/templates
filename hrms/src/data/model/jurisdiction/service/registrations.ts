@@ -123,9 +123,9 @@ const loadRegisteredReads = Effect.fnUntraced(function* <
 		cache,
 		needs
 	);
-	const declared = applied.map((item) => {
+	const declared = yield* Effect.forEach(applied, (item) => {
 		const stated = statedOf(item);
-		return item.at.map((index) =>
+		return Effect.forEach(item.at, (index) =>
 			readLaw(
 				item.law,
 				jsonObject(resolveRead(stated, { entry: rows[index], subject: subjects[index] }))
@@ -201,9 +201,11 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 			}
 			const validate = rule.validate;
 			if (typeof validate !== 'string' || validate.trim() === '')
-				throw new Refusal({
-					message: `${code}: a registered rule needs its validation expression.`
-				});
+				return yield* Effect.fail(
+					new Refusal({
+						message: `${code}: a registered rule needs its validation expression.`
+					})
+				);
 			const answer = evaluate(validate, 'CALCULATION', context, `${code}.validate`);
 			if (!truth(answer)) refused.set(index, code);
 		}
@@ -279,7 +281,9 @@ export const refuseIneligible = Effect.fn('payroll.refuseIneligible')(function* 
 			roots
 		);
 		if (typeof answer !== 'boolean')
-			throw new Refusal({ message: `${code}.eligibility: must return a boolean.` });
+			return yield* Effect.fail(
+				new Refusal({ message: `${code}.eligibility: must return a boolean.` })
+			);
 		if (!answer) {
 			const who = pathValue(subject, 'employment.employee_number');
 			const why = typeof item.description === 'string' ? ` (${item.description})` : '';
@@ -289,7 +293,7 @@ export const refuseIneligible = Effect.fn('payroll.refuseIneligible')(function* 
 			);
 		}
 	}
-	if (refused.length > 0) throw new Refusal({ message: refused.join('\n') });
+	if (refused.length > 0) return yield* Effect.fail(new Refusal({ message: refused.join('\n') }));
 });
 
 /**
@@ -361,7 +365,9 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 		const condition = effect.condition;
 		const body = effect.effects;
 		if (typeof body !== 'string' || body.trim() === '')
-			throw new Refusal({ message: `${code}: a registered effect needs its expression.` });
+			return yield* Effect.fail(
+				new Refusal({ message: `${code}: a registered effect needs its expression.` })
+			);
 		const input: JsonObject[] = [];
 		for (const [own, index] of at.entries()) {
 			const change = changes[index];
@@ -392,3 +398,6 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 	if (Object.keys(acts).length === 0) return;
 	yield* ctx.act(acts);
 });
+
+/** Post-commit dispatch: every registered effect for this collection and operation runs here. */
+export const tap = applyRegisteredEffects;
