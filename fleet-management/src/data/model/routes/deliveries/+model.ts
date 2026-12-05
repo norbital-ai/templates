@@ -5,53 +5,6 @@ import { haversineMeters, toDecimal } from '../../../../lib/geo.js';
 const ZERO = BigDecimal.fromBigInt(0n);
 const MAX_POD_DISTANCE_M = 300;
 
-const createColumns = [
-	'route_id',
-	'stop_sequence',
-	'do_reference',
-	'consignee_name',
-	'consignee_phone',
-	'address',
-	'location',
-	'cargo_summary',
-	'ordered_qty',
-	'delivered_qty',
-	'tracking_token',
-	'recipient_name',
-	'pod_signed',
-	'pod_captured_at',
-	'pod_location',
-	'pod_photos',
-	'pod_photo_sha256',
-	'failure_reason',
-	'source_message_id',
-	'notes'
-] as const;
-
-const updateColumns = [
-	'route_id',
-	'stop_sequence',
-	'do_reference',
-	'consignee_name',
-	'consignee_phone',
-	'address',
-	'location',
-	'cargo_summary',
-	'ordered_qty',
-	'delivered_qty',
-	'status',
-	'recipient_name',
-	'pod_signed',
-	'pod_captured_at',
-	'pod_location',
-	'pod_photos',
-	'pod_photo_sha256',
-	'pod_verification_status',
-	'failure_reason',
-	'source_message_id',
-	'notes'
-] as const;
-
 type DeliveryStatus = 'pending' | 'en_route' | 'arrived' | 'delivered' | 'partial' | 'failed';
 type PodStatus =
 	'pending' | 'verified' | 'off_site' | 'unsigned' | 'quantity_mismatch' | 'duplicate_photo';
@@ -247,7 +200,7 @@ export default model('deliveries', {
 		}
 	},
 	create: {
-		fields: [...createColumns],
+		fields: { exclude: ['status', 'pod_distance_m', 'pod_verification_status'] },
 		transform: function* (changes, ctx) {
 			const hashes = [
 				...new Set(
@@ -314,7 +267,7 @@ export default model('deliveries', {
 		}
 	},
 	update: {
-		fields: [...updateColumns],
+		fields: { exclude: ['tracking_token', 'pod_distance_m'] },
 		transform: function* (changes, ctx) {
 			const routeIds = [
 				...new Set(

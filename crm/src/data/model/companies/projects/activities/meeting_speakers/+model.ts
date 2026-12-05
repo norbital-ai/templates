@@ -46,7 +46,7 @@ export default model('meeting_speakers', {
 		// a speaker's contact by name: the voice profile stays with the Sales policy
 		crm: { fields: 'all', contact: { fields: ['full_name'] } }
 	},
-	create: { fields: ['meeting', 'recording', 'label', 'name', 'contact'] },
+	create: { fields: { exclude: ['voice_enrolled_at'] } },
 	update: {
 		fields: ['name', 'contact', 'voice_enrolled_at'],
 		// a speaker assigned to another contact is no longer enrolled for this meeting

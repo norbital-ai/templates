@@ -1,37 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { FX_STRUCTURES } from '../../../lib/fx.js';
 
-const TERMS = [
-	'bank',
-	'bank_reference',
-	'structure',
-	'structure_as_written',
-	'pair',
-	'side',
-	'trade_date',
-	'notional_currency',
-	'notional',
-	'leveraged_notional',
-	'strike',
-	'knock_out',
-	'knock_out_type',
-	'knock_in',
-	'spot_reference',
-	'forward_reference',
-	'forward_reference_date',
-	'target',
-	'target_rule',
-	'dci_deposit_currency',
-	'dci_deposit_amount',
-	'dci_yield_pct',
-	'terms',
-	'status',
-	'ended_on',
-	'view_direction',
-	'view_rate',
-	'view_date',
-	'notes'
-] as const;
 const FIXING_FIELDS = [
 	'fixing_date',
 	'settlement_date',
@@ -124,7 +93,7 @@ export default model('fx_deal', {
 		}
 	},
 	create: {
-		fields: [...TERMS, 'proposal'],
+		fields: 'all',
 		fixings: { fields: [...FIXING_FIELDS] },
 		transform: function* (changes, ctx) {
 			const row = changes.findIndex((c) => pairOf(c.after.pair) === null);
@@ -133,7 +102,7 @@ export default model('fx_deal', {
 		}
 	},
 	update: {
-		fields: [...TERMS],
+		fields: { exclude: ['proposal'] },
 		fixings: { fields: [...FIXING_FIELDS] },
 		transform: function* (changes, ctx) {
 			const row = changes.findIndex((c) => c.changed('pair') && pairOf(c.after.pair) === null);

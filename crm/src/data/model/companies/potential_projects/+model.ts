@@ -1,7 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = ['summary', 'rank', 'status', 'company'] as const;
-
 /**
  * One app the delivery team could build for a company, in one short sentence ("Driver dispatch board with proof-of-delivery
  * photos"). `research_lead` proposes 3–5 with the outreach prompt and records its `prompt_version`; a person keeps or
@@ -21,7 +19,7 @@ export default model('potential_projects', {
 	},
 	indexes: { by_company: { on: ['company', 'rank'] } },
 	outputs: { default: { fields: 'all', company: { fields: ['name'] } } },
-	create: { fields: [...columns, 'prompt_version'] },
-	update: { fields: columns },
+	create: { fields: 'all' },
+	update: { fields: { exclude: ['prompt_version'] } },
 	delete: {}
 });

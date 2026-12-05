@@ -1,7 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = ['seller_name', 'offering_summary', 'research_focus'] as const;
-
 /**
  * Runtime workspace offering & research configuration (one row). Decoupled from `agreement_settings` so
  * teams that do not use legal document templates (e.g. an Airwallex AE) can configure who they are,
@@ -18,7 +16,7 @@ export default model('offering_settings', {
 		research_focus: { kind: 'text', format: 'markdown', optional: true }
 	},
 	constraints: { one_offering_settings: { unique: ['scope'] } },
-	outputs: { default: { fields: 'all' } },
-	create: { fields: columns },
-	update: { fields: columns }
+	outputs: { default: 'all' },
+	create: { fields: { exclude: ['scope'] } },
+	update: { fields: { exclude: ['scope'] } }
 });

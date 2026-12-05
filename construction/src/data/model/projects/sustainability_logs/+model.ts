@@ -1,19 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = [
-	'project_id',
-	'reporting_period',
-	'electricity_kwh',
-	'diesel_litres',
-	'transport_tco2e',
-	'water_m3',
-	'newater_m3',
-	'waste_generated_t',
-	'waste_diverted_t',
-	'waste_hazardous_t',
-	'notes'
-] as const;
-
 export default model('sustainability_logs', {
 	icon: 'lucide:leaf',
 	record_label:
@@ -68,7 +54,7 @@ export default model('sustainability_logs', {
 			project_id: { fields: ['project_name', 'project_number'] }
 		}
 	},
-	create: { fields: columns },
-	update: { fields: columns.filter((f) => f !== 'project_id') },
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

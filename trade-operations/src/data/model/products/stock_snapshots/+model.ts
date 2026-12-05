@@ -27,20 +27,11 @@ export default model('stock_snapshots', {
 		warehouse: { kind: 'ref', to: 'warehouses' }
 	},
 	outputs: {
-		default: { fields: 'all', product: { fields: 'all' }, warehouse: { fields: 'all' } },
+		default: { fields: 'all', product: 'all', warehouse: 'all' },
 		logistics: {
-			fields: [
-				'lot_number',
-				'external_code',
-				'unit',
-				'on_hand',
-				'as_of',
-				'source',
-				'product',
-				'warehouse'
-			],
+			fields: { exclude: ['currency', 'unit_cost'] },
 			product: { fields: logisticsProduct },
-			warehouse: { fields: 'all' }
+			warehouse: 'all'
 		}
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
@@ -49,33 +40,7 @@ export default model('stock_snapshots', {
 		search: { text: ['product', 'warehouse', 'lot_number', 'external_code'] },
 		by_product_warehouse: { on: ['product', 'warehouse'] }
 	},
-	create: {
-		fields: [
-			'lot_number',
-			'currency',
-			'unit_cost',
-			'external_code',
-			'unit',
-			'on_hand',
-			'as_of',
-			'source',
-			'product',
-			'warehouse'
-		]
-	},
-	update: {
-		fields: [
-			'lot_number',
-			'currency',
-			'unit_cost',
-			'external_code',
-			'unit',
-			'on_hand',
-			'as_of',
-			'source',
-			'product',
-			'warehouse'
-		]
-	},
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

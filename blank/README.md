@@ -4,7 +4,7 @@
 
 Blank is a clean, unopinionated Norbital workspace built for teams that want to design their own operational software from first principles instead of adapting an existing industry template. Rather than forcing bespoke processes into rigid off-the-shelf tools or running day-to-day operations across scattered spreadsheets, chat threads, and manual handoffs, teams start with an uncluttered foundation and introduce only the records, screens, roles, and workflows their business actually needs.
 
-Out of the box, the workspace includes the core Norbital shell, bilingual English and Simplified Chinese support, an approvals inbox, built-in change history, and Norbius—the workspace assistant—ready to help turn plain-language requirements into structured record types, custom applications, and guarded workflows. Teams can build incrementally through Norbius in Workspace Studio, preview drafts safely before publishing, or work directly with an engineering team as requirements mature.
+Out of the box, the workspace includes the core Norbital shell, bilingual English and Simplified Chinese support, an approvals inbox, built-in change history, and Norbius—the workspace assistant—ready to help turn plain-language requirements into structured record types, custom applications, and guarded workflows. Teams can build incrementally through Norbius in Foundry, preview drafts safely before publishing, or work directly with an engineering team as requirements mature.
 
 ## Expected Business Impact
 

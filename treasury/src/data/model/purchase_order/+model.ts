@@ -75,17 +75,7 @@ export default model('purchase_order', {
 		}
 	},
 	create: {
-		fields: [
-			'po_number',
-			'po_date',
-			'supplier',
-			'salesperson',
-			'currency',
-			'ship_to_country',
-			'lc_requested',
-			'payment_date',
-			'notes'
-		],
+		fields: { exclude: ['is_cancelled', 'no_financing'] },
 		lines: { fields: ['item', 'quantity', 'amount'] },
 		documents: { fields: ['kind', 'file'] },
 		transform: function* (changes, ctx) {
@@ -95,19 +85,7 @@ export default model('purchase_order', {
 		}
 	},
 	update: {
-		fields: [
-			'po_number',
-			'po_date',
-			'supplier',
-			'salesperson',
-			'currency',
-			'ship_to_country',
-			'lc_requested',
-			'is_cancelled',
-			'payment_date',
-			'no_financing',
-			'notes'
-		],
+		fields: 'all',
 		lines: { fields: ['item', 'quantity', 'amount'] },
 		// a payment date already on the order stays; a new one is a Tuesday or a Friday
 		transform: function* (changes, ctx) {

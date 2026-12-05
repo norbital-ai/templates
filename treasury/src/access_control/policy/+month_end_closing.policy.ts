@@ -3,13 +3,13 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'Calculate, close and reopen month-end ledgers.',
 	grants: {
-		bank: { outputs: { default: {} } },
-		business_partner: { outputs: { default: {} } },
-		facility: { outputs: { default: {} } },
-		drawdown: { outputs: { default: {} } },
-		drawdown_charge: { outputs: { default: {} } },
-		fx_rate: { outputs: { default: {} } },
-		month_end: { outputs: { default: {} }, create: {}, update: {} },
-		month_end_line: { outputs: { default: {} } }
+		bank: { read: true },
+		business_partner: { read: true },
+		facility: { read: true },
+		drawdown: { read: true },
+		drawdown_charge: { read: true },
+		fx_rate: { read: true },
+		month_end: { read: true, create: {}, update: {} },
+		month_end_line: { read: true }
 	}
 });

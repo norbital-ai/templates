@@ -1,26 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = [
-	'for_date',
-	'base_currency',
-	'headline',
-	'summary',
-	'markets',
-	'market_view',
-	'research_log',
-	'net_assets',
-	'invested',
-	'cash',
-	'liabilities',
-	'unrealised_pl',
-	'day_change',
-	'allocation',
-	'exposure',
-	'fx_used',
-	'positions',
-	'sources'
-] as const;
-
 /**
  * One day's report, written to be read in a minute: the lead, what is in it, the markets table with the data line and
  * the move, and one section per line with cited news. Every claim links its source; `sources` keeps them. The book's
@@ -143,8 +122,8 @@ export default model('report', {
 	},
 	constraints: { one_per_day: { unique: ['for_date'], message: 'errors.report_exists' } },
 	indexes: { find: { text: ['headline', 'summary', 'market_view'] } },
-	outputs: { default: { fields: 'all' } },
-	create: { fields: columns },
-	update: { fields: columns },
+	outputs: { default: 'all' },
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

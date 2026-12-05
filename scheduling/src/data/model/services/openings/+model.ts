@@ -18,7 +18,7 @@ export default model('openings', {
 		default: { fields: 'all', service: { fields: ['name'] } },
 		portal: { fields: ['service', 'day', 'starts'] }
 	},
-	create: { fields: ['service', 'day', 'starts'] },
+	create: { fields: 'all' },
 	update: { fields: ['starts'] },
 	delete: {}
 });

@@ -1,20 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { validateProjectZones } from '../../../../lib/zones.js';
 
-const columns = [
-	'document_number',
-	'title',
-	'project_id',
-	'kind',
-	'discipline',
-	'status',
-	'zone',
-	'current_version',
-	'autodesk_urn',
-	'file',
-	'notes'
-] as const;
-
 export default model('project_files', {
 	description:
 		'Filed project drawings, specifications, schedules, contract documents, handover records, and Autodesk ACC sheets. Record history keeps each earlier version.',
@@ -62,14 +48,14 @@ export default model('project_files', {
 		}
 	},
 	create: {
-		fields: columns.filter((f) => f !== 'status'),
+		fields: { exclude: ['status'] },
 		transform: function* (changes, ctx) {
 			yield* validateProjectZones(changes, ctx);
 			return changes.map(({ set }) => set);
 		}
 	},
 	update: {
-		fields: columns.filter((f) => f !== 'project_id'),
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			yield* validateProjectZones(changes, ctx);
 			return changes.map(({ set }) => set);

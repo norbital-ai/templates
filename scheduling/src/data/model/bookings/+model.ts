@@ -51,7 +51,7 @@ export default model('bookings', {
 		}
 	},
 	create: {
-		fields: ['customer', 'service', 'address', 'location', 'preference', 'repeat', 'notes'],
+		fields: { exclude: ['status'] },
 		preferred_providers: { fields: ['provider', 'rank'] },
 		appointments: { fields: ['slot', 'address', 'location', 'skill', 'provider', 'attention'] },
 		effect: function* (_, ctx) {

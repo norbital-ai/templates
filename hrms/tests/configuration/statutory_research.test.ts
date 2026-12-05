@@ -142,6 +142,7 @@ const scenario = (
 								name: 'web_search',
 								description: 'The host search the cassette never calls.',
 								input: { type: 'object' },
+								read_only: true,
 								behavior: {},
 								call: async () => []
 							}

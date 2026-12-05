@@ -8,35 +8,7 @@ import {
 } from '@norbital-ai/fuselage';
 import { messageImportAllows } from '../../../lib/message-import.js';
 
-const columns = [
-	'subject',
-	'transport',
-	'direction',
-	'handle',
-	'sender_name',
-	'detail',
-	'occurred_at',
-	'attachments',
-	'recording',
-	'transcription',
-	'transcription_error',
-	'project_id',
-	'contact_id',
-	'classification',
-	'classified_by',
-	'classified_at',
-	'reason',
-	'extraction_status',
-	'extraction_summary',
-	'extracted_at',
-	'source_message',
-	'source_user',
-	'source_key',
-	'thread_key',
-	'source_seq'
-] as const;
-
-const SOURCE = new Set<string>([
+const SOURCE = [
 	'source_message',
 	'source_user',
 	'source_key',
@@ -45,9 +17,9 @@ const SOURCE = new Set<string>([
 	'transport',
 	'handle',
 	'direction'
-]);
+] as const;
 
-type Patch = { readonly [K in (typeof columns)[number]]?: CreateInput<'project_messages'>[K] };
+type Patch = Partial<CreateInput<'project_messages'>>;
 type Entry = {
 	readonly input: Patch;
 	readonly after: Patch;
@@ -222,7 +194,7 @@ export default model('project_messages', {
 		}
 	},
 	create: {
-		fields: columns,
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const patches = yield* derived(
 				changes.map(({ set, after }) => ({ input: set, before: undefined, after })),
@@ -238,7 +210,7 @@ export default model('project_messages', {
 		}
 	},
 	update: {
-		fields: columns.filter((f) => !SOURCE.has(f)),
+		fields: { exclude: SOURCE },
 		transform: function* (changes, ctx) {
 			const patches = yield* derived(
 				changes.map(({ before, set, after }) => ({ input: set, before, after })),

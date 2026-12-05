@@ -92,16 +92,14 @@
 			const dayStarts = starts.get(next) ?? [];
 			if (value !== null && !dayStarts.includes(value)) onPick(null);
 		},
-		orientation: 'horizontal',
-		control: { id: 'slot-picker:day', label: 'Appointment day' }
+		orientation: 'horizontal'
 	});
 
 	const slotGroup = create_radio_group({
 		items: () => starts.get(day) ?? [],
 		value: () => value ?? undefined,
 		on_change: (next) => onPick(next),
-		orientation: 'horizontal',
-		control: { id: 'slot-picker:time', label: 'Appointment time' }
+		orientation: 'horizontal'
 	});
 </script>
 

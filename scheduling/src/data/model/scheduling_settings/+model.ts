@@ -1,16 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = [
-	'slot_interval_minutes',
-	'buffer_minutes',
-	'booking_horizon_days',
-	'eta_limit_minutes',
-	'eta_check_lead_minutes',
-	'shift_check_lead_minutes',
-	'shift_reply_minutes',
-	'free_change_hours'
-] as const;
-
 /** Singleton scheduling and dispatch rules. Missing row falls back to `DEFAULTS` in `lib/matching.ts`. */
 export default model('scheduling_settings', {
 	description:
@@ -34,9 +23,9 @@ export default model('scheduling_settings', {
 			check: { shift_reply_minutes: { lt: { field: 'shift_check_lead_minutes' } } }
 		}
 	},
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: 'all' },
 	create: {
-		fields: columns,
+		fields: { exclude: ['name'] },
 		effect: function* (_, ctx) {
 			yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
 			yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
@@ -45,7 +34,7 @@ export default model('scheduling_settings', {
 		}
 	},
 	update: {
-		fields: columns,
+		fields: { exclude: ['name'] },
 		effect: function* (changes, ctx) {
 			if (
 				changes.some((c) =>

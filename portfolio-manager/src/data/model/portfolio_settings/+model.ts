@@ -26,8 +26,8 @@ export default model('portfolio_settings', {
 			on_delete: 'set_null'
 		}
 	},
-	outputs: { default: { fields: 'all' } },
-	create: { fields: ['base_currency', 'benchmarks', 'report_channel'] },
-	update: { fields: ['base_currency', 'benchmarks', 'report_channel'] },
+	outputs: { default: 'all' },
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

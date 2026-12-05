@@ -1,14 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
 
-const INVOICE_FIELDS = [
-	'invoice_number',
-	'invoice_date',
-	'currency',
-	'amount',
-	'bank_bill_number',
-	'drawdown',
-	'notes'
-] as const;
 const EARMARK_FIELDS = [
 	'status',
 	'supplier',
@@ -39,14 +30,14 @@ export default policy({
 		]
 	},
 	grants: {
-		bank: { outputs: { default: {} } },
-		watch_point: { outputs: { default: {} } },
-		letter_of_offer: { outputs: { default: {} } },
-		facility: { outputs: { default: {} } },
-		facility_fee: { outputs: { default: {} } },
-		sub_limit: { outputs: { default: {} } },
+		bank: { read: true },
+		watch_point: { read: true },
+		letter_of_offer: { read: true },
+		facility: { read: true },
+		facility_fee: { read: true },
+		sub_limit: { read: true },
 		business_partner: {
-			outputs: { default: {} },
+			read: true,
 			create: {
 				fields: ['name', 'role', 'aliases', 'country', 'payment_terms', 'products', 'notes']
 			},
@@ -54,62 +45,36 @@ export default policy({
 				fields: ['name', 'role', 'aliases', 'country', 'payment_terms', 'products', 'notes']
 			}
 		},
-		supplier_bank: { outputs: { default: {} } },
+		supplier_bank: { read: true },
 		drawdown: {
-			outputs: { default: {} },
+			read: true,
 			create: {
 				fields: [...EARMARK_FIELDS],
-				verdict: function* (changes, ctx) {
-					const row = changes.findIndex(({ after }) => after.status !== 'earmarked');
-					return row < 0 ? ctx.allow() : yield* ctx.refuse('errors.finance_earmarks_only', { row });
-				}
+				where: { status: { eq: 'earmarked' } },
+				refuse: 'errors.finance_earmarks_only'
 			},
 			update: {
 				fields: [...EARMARK_FIELDS],
-				verdict: function* (changes, ctx) {
-					const row = changes.findIndex(({ before }) => before.status !== 'earmarked');
-					return row < 0 ? ctx.allow() : yield* ctx.refuse('errors.finance_earmarks_only', { row });
-				}
+				where: { status: { eq: 'earmarked' } },
+				refuse: 'errors.finance_earmarks_only'
 			}
 		},
-		drawdown_charge: { outputs: { default: {} } },
-		bank_document: { outputs: { default: {} } },
-		month_end: { outputs: { default: {} } },
-		month_end_line: { outputs: { default: {} } },
-		fx_rate: { outputs: { default: {} } },
-		fx_deal: { outputs: { default: {} } },
-		fx_fixing: { outputs: { default: {} } },
-		fx_document: { outputs: { default: {} } },
-		fx_proposal: { outputs: { default: {} } },
-		purchase_order: {
-			outputs: { default: {} },
-			update: {
-				fields: [
-					'po_number',
-					'po_date',
-					'supplier',
-					'salesperson',
-					'currency',
-					'ship_to_country',
-					'lc_requested',
-					'is_cancelled',
-					'payment_date',
-					'no_financing',
-					'notes'
-				],
-				lines: { fields: ['item', 'quantity', 'amount'] },
-				invoices: {
-					fields: [...INVOICE_FIELDS],
-					lines: { fields: ['po_line', 'quantity', 'amount'] }
-				}
-			}
-		},
-		po_line: { outputs: { default: {} } },
-		invoice: { outputs: { default: {} } },
-		invoice_line: { outputs: { default: {} } },
-		po_document: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		po_financing: { outputs: { default: {} } },
-		facility_form: { outputs: { default: {} } },
-		facility_attachment: { outputs: { default: {} } }
+		drawdown_charge: { read: true },
+		bank_document: { read: true },
+		month_end: { read: true },
+		month_end_line: { read: true },
+		fx_rate: { read: true },
+		fx_deal: { read: true },
+		fx_fixing: { read: true },
+		fx_document: { read: true },
+		fx_proposal: { read: true },
+		purchase_order: { read: true, update: {} },
+		po_line: { read: true },
+		invoice: { read: true },
+		invoice_line: { read: true },
+		po_document: { crud: true },
+		po_financing: { read: true },
+		facility_form: { read: true },
+		facility_attachment: { read: true }
 	}
 });

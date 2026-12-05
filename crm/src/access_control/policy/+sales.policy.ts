@@ -5,7 +5,7 @@ export default policy({
 		'Personal connections, private calendar entries, and the CRM apps and automations for sales users.',
 	grants: {
 		calendar_entries: {
-			outputs: { default: { where: { source_user: { eq: { var: 'actor.id' } } } } }
+			read: { where: { source_user: { eq: { var: 'actor.id' } } } }
 		}
 	},
 	capabilities: {

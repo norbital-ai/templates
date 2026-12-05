@@ -12,14 +12,14 @@ export default policy({
 		'The WhatsApp envoy may read every site and job assignment and update any one: its status, completion and summary, the photos sent and the messages they came in.',
 	grants: {
 		job_assignments: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: ['status', 'completed_at', 'summary'],
 				photo_evidence: { fields: ['photo', 'source'] },
 				communication_logs: { fields: ['message', 'sent_at', 'sender', 'source_message_id'] }
 			}
 		},
-		sites: { outputs: { default: {} } },
+		sites: { read: true },
 		communication_logs: { create: {} },
 		sys_user: { outputs: { directory: {} } }
 	}

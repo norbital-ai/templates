@@ -31,13 +31,13 @@ export default model('letter_of_offer', {
 		default: { fields: 'all', bank: { fields: ['code'] } }
 	},
 	create: {
-		fields: ['bank', 'facility', 'title', 'offer_date', 'next_review_date', 'document', 'notes'],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			return { sets: changes.map((c) => c.set), with: yield* reviewDates(changes, ctx) };
 		}
 	},
 	update: {
-		fields: ['bank', 'facility', 'title', 'offer_date', 'next_review_date', 'document', 'notes'],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			return { sets: changes.map((c) => c.set), with: yield* reviewDates(changes, ctx) };
 		}

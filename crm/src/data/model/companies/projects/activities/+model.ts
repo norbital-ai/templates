@@ -6,53 +6,8 @@ import { deriveFrom } from '../../../../../lib/derive.js';
 import { messageImportAllows } from '../../../../../lib/message-import.js';
 import { calendarAccountOf, syncedChange } from '../../../../../lib/calendar.js';
 
-const columns = [
-	'subject',
-	'kind',
-	'occurred_at',
-	'happened_on',
-	'scheduled_start_at',
-	'scheduled_end_at',
-	'scheduled_start_on',
-	'scheduled_end_on',
-	'calendar_status',
-	'calendar_manual',
-	'location',
-	'attendees',
-	'calendar_account',
-	'calendar_id',
-	'calendar_etag',
-	'calendar_revision',
-	'calendar_notify',
-	'company',
-	'project_id',
-	'contact_id',
-	'detail',
-	'recording',
-	'attachments',
-	'source_key',
-	'thread_key',
-	'source_user',
-	'source_message',
-	'source_calendar',
-	'external_id',
-	'source_seq',
-	'transport',
-	'handle',
-	'direction',
-	'classification',
-	'reason',
-	'classified_at',
-	'classified_by',
-	'owner',
-	'status',
-	'transcription',
-	'transcription_error',
-	'notes',
-	'notes_at'
-] as const;
 /** What identifies a captured message's source: set once, never edited. */
-const SOURCE = new Set<string>([
+const SOURCE = [
 	'source_key',
 	'thread_key',
 	'source_user',
@@ -62,10 +17,10 @@ const SOURCE = new Set<string>([
 	'transport',
 	'handle',
 	'direction'
-]);
+] as const;
 
 /** What a write sends and what the transform derives: any of the writable columns, as a writer may send them. */
-type Patch = { readonly [K in (typeof columns)[number]]?: CreateInput<'activities'>[K] };
+type Patch = Partial<CreateInput<'activities'>>;
 type Entry = {
 	readonly input: Patch;
 	/** The row after the write: on update, the stored row with `input` applied. */
@@ -409,7 +364,7 @@ export default model('activities', {
 		}
 	},
 	create: {
-		fields: columns,
+		fields: 'all',
 		filled: { fields: ['company', 'occurred_at', 'status'] },
 		transform: function* (changes, ctx) {
 			const patches = yield* derived(
@@ -439,7 +394,7 @@ export default model('activities', {
 		}
 	},
 	update: {
-		fields: columns.filter((field) => !SOURCE.has(field)),
+		fields: { exclude: SOURCE },
 		transform: function* (changes, ctx) {
 			const patches = yield* derived(
 				changes.map(({ before, set, after }) => ({ input: set, before, after })),

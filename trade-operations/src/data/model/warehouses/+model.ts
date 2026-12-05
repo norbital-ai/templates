@@ -31,28 +31,6 @@ export default model('warehouses', {
 	outputs: { default: { fields: 'all', source: { fields: ['name', 'active', 'status'] } } },
 	constraints: { source_code: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: { search: { text: ['name', 'external_code', 'group_code', 'group_name'] } },
-	create: {
-		fields: [
-			'external_code',
-			'source_number',
-			'name',
-			'group_code',
-			'group_name',
-			'active',
-			'source_updated_at',
-			'source'
-		]
-	},
-	update: {
-		fields: [
-			'external_code',
-			'source_number',
-			'name',
-			'group_code',
-			'group_name',
-			'active',
-			'source_updated_at',
-			'source'
-		]
-	}
+	create: { fields: 'all' },
+	update: { fields: 'all' }
 });

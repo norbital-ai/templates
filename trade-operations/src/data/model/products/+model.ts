@@ -78,42 +78,6 @@ export default model('products', {
 		}
 	},
 	indexes: { search: { text: ['name', 'external_code'] } },
-	create: {
-		fields: [
-			'external_code',
-			'source_number',
-			'name',
-			'spec',
-			'category',
-			'producing_area',
-			'brand',
-			'brand_en',
-			'unit',
-			'currency',
-			'unit_price',
-			'tax_rate',
-			'active',
-			'source_updated_at',
-			'source'
-		]
-	},
-	update: {
-		fields: [
-			'external_code',
-			'source_number',
-			'name',
-			'spec',
-			'category',
-			'producing_area',
-			'brand',
-			'brand_en',
-			'unit',
-			'currency',
-			'unit_price',
-			'tax_rate',
-			'active',
-			'source_updated_at',
-			'source'
-		]
-	}
+	create: { fields: 'all' },
+	update: { fields: 'all' }
 });

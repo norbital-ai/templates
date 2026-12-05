@@ -1,21 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = [
-	'signature',
-	'label',
-	'ifc_class',
-	'continuity',
-	'service',
-	'size_mm',
-	'picture',
-	'item_id',
-	'source',
-	'review_status',
-	'confidence',
-	'cleanup_note',
-	'note'
-] as const;
-
 /**
  * What a unique BIM asset is priced as, remembered by its dimension-aware signature across takeoffs and projects.
  * System 1 decides it once; a human QS verifying or amending the item, class, continuity, or service makes it
@@ -76,9 +60,9 @@ export default model('asset_mappings', {
 			item_id: { fields: ['code', 'name', 'unit', 'active', 'trade_specialty'] }
 		}
 	},
-	create: { fields: columns },
+	create: { fields: 'all' },
 	update: {
-		fields: columns,
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			// A person amending the item, class, continuity, service, or verifying makes it a QS override that wins from then on.
 			return changes.map((c) => {

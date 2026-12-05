@@ -6,36 +6,6 @@ const ZERO = BigDecimal.fromBigInt(0n);
 const FUEL_STATION_MAX_DIST_M = 1000;
 const TANK_OVERFILL_FACTOR = 1.05;
 
-const createColumns = [
-	'kind',
-	'vehicle_id',
-	'driver_id',
-	'route_id',
-	'occurred_at',
-	'odometer_km',
-	'summary',
-	'cost',
-	'location',
-	'details',
-	'attachments',
-	'source_message_id',
-	'notes'
-] as const;
-
-const updateColumns = [
-	'driver_id',
-	'route_id',
-	'occurred_at',
-	'odometer_km',
-	'status',
-	'summary',
-	'cost',
-	'location',
-	'details',
-	'attachments',
-	'notes'
-] as const;
-
 /**
  * Unified polymorphic operational log under `vehicles`:
  * - `inspection` (Pre-trip DVIR): critical defect grounds vehicle & raises `safety_defect` alert.
@@ -126,7 +96,7 @@ export default model('vehicle_logs', {
 		}
 	},
 	create: {
-		fields: [...createColumns],
+		fields: { exclude: ['status'] },
 		transform: function* (changes, ctx) {
 			for (const { after } of changes) {
 				if (after.details != null && after.details.kind !== after.kind) {
@@ -418,7 +388,7 @@ export default model('vehicle_logs', {
 		}
 	},
 	update: {
-		fields: [...updateColumns],
+		fields: { exclude: ['kind', 'vehicle_id', 'source_message_id'] },
 		transform: function* (changes, ctx) {
 			for (const { after } of changes) {
 				if (after.details != null && after.details.kind !== after.kind) {

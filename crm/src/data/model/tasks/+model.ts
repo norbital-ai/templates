@@ -44,18 +44,7 @@ export default model('tasks', {
 		}
 	},
 	create: {
-		fields: [
-			'subject',
-			'kind',
-			'detail',
-			'attachments',
-			'due_on',
-			'owner',
-			'company',
-			'project_id',
-			'contact_id',
-			'meeting'
-		],
+		fields: { exclude: ['status', 'reminder', 'reminded_at'] },
 		transform: function* (changes, ctx) {
 			const companies = yield* taskCompanies(
 				changes.map((c) => c.after),
@@ -65,21 +54,7 @@ export default model('tasks', {
 		}
 	},
 	update: {
-		fields: [
-			'subject',
-			'kind',
-			'detail',
-			'attachments',
-			'due_on',
-			'owner',
-			'status',
-			'company',
-			'project_id',
-			'contact_id',
-			'meeting',
-			'reminder',
-			'reminded_at'
-		],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const companies = yield* taskCompanies(
 				changes.map((c) => c.after),

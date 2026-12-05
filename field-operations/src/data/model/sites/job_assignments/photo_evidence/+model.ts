@@ -126,16 +126,7 @@ export default model('photo_evidence', {
 		}
 	},
 	update: {
-		fields: [
-			'sha256',
-			'inspection_failed_at',
-			'inspection_failure_reason',
-			'inspection_claimed_at',
-			'perceptual_embedding',
-			'scene_embedding',
-			'flags',
-			'matched_evidence_ids'
-		],
+		fields: { exclude: ['job_assignment_id', 'photo', 'source_key', 'source'] },
 		transform: function* (changes, ctx) {
 			for (const [row, { before, after, set }] of changes.entries()) {
 				const state = inspectionState(before);

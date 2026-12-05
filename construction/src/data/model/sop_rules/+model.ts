@@ -1,23 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = [
-	'code',
-	'name',
-	'authority',
-	'severity',
-	'scope',
-	'metric',
-	'operator',
-	'threshold_num',
-	'threshold_text',
-	'ifc_classes',
-	'name_contains',
-	'service_filter',
-	'clause_ref',
-	'remediation',
-	'active'
-] as const;
-
 /**
  * Dynamic, configurable BCA / SCDF / PUB / CORENET X statutory and company tender SOP rules
  * automatically checked against every BIM takeoff and cost estimate.
@@ -100,8 +82,8 @@ export default model('sop_rules', {
 		by_authority: { on: ['authority', 'active'] },
 		find: { text: ['code', 'name', 'clause_ref', 'remediation'] }
 	},
-	outputs: { default: { fields: 'all' } },
-	create: { fields: columns },
-	update: { fields: columns },
+	outputs: { default: 'all' },
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

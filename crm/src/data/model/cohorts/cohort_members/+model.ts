@@ -1,16 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-/** What `launch_cohort` and `sync_cohort` record; a person records only the booked meeting. */
-const tracked = [
-	'enrolled_on',
-	'step',
-	'replied',
-	'meeting_booked',
-	'stopped',
-	'projects_sent',
-	'apollo_contact_id'
-] as const;
-
 /**
  * A lead (a PIC and their company) in a cohort: when Apollo enrolled them, the step they reached, whether they replied,
  * booked a meeting, bounced or unsubscribed, and the `{{potential_projects}}` bullets they were sent. A lead may join
@@ -78,6 +67,6 @@ export default model('cohort_members', {
 			return sets;
 		}
 	},
-	update: { fields: tracked },
+	update: { fields: { exclude: ['cohort', 'contact', 'company', 'active'] } },
 	delete: {}
 });

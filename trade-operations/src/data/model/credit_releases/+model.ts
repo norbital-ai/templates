@@ -9,34 +9,14 @@ import {
 type Recipient =
 	{ readonly policy: 'manager' | 'finance' | 'logistics' } | { readonly user: Id<'sys_user'> };
 
-const syncFields = [
-	'external_code',
-	'source',
-	'delivery_fid',
-	'bill_number',
-	'bill_on',
-	'party',
-	'order',
-	'delivery',
-	'settlement_name',
-	'currency',
-	'source_status',
-	'bill_amount',
-	'credit_limit',
-	'credit_days',
-	'credit_used',
-	'over_limit',
-	'overdue_days',
-	'oldest_overdue_bill',
-	'block_reasons',
-	'source_oper_date',
-	'content_hash',
-	'audit_seen_at',
-	'temp_bump_status',
-	'released_by',
-	'released_at',
-	'release_log_key',
-	'observed_at'
+const APPROVAL_FIELDS = [
+	'approval_status',
+	'route',
+	'proposed_limit',
+	'temp_bump_amount',
+	'temp_bump_days',
+	'reason',
+	'approved_content_hash'
 ] as const;
 
 const orderOwners = Effect.fnUntraced(function* (
@@ -140,7 +120,7 @@ export default model('credit_releases', {
 		search: { text: ['bill_number', 'delivery_fid', 'oldest_overdue_bill', 'released_by'] }
 	},
 	create: {
-		fields: [...syncFields],
+		fields: { exclude: APPROVAL_FIELDS },
 		effect: function* (changes, ctx) {
 			if (ctx.event.kind !== 'write') return;
 			const owners = yield* orderOwners(
@@ -183,16 +163,7 @@ export default model('credit_releases', {
 		}
 	},
 	update: {
-		fields: [
-			...syncFields,
-			'approval_status',
-			'route',
-			'proposed_limit',
-			'temp_bump_amount',
-			'temp_bump_days',
-			'reason',
-			'approved_content_hash'
-		],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const sets = [];
 			for (const [i, { before, set, after }] of changes.entries()) {

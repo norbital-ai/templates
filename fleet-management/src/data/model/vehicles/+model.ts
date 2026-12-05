@@ -13,36 +13,6 @@ import {
 	toDecimal
 } from '../../../lib/geo.js';
 
-const columns = [
-	'registration_no',
-	'vehicle_name',
-	'vehicle_type',
-	'transponder_id',
-	'status',
-	'driver_id',
-	'required_license_class',
-	'tank_capacity_l',
-	'insurance_expiry',
-	'road_tax_expiry',
-	'inspection_expiry',
-	'service_interval_km',
-	'next_service_km',
-	'next_service_date',
-	'last_location',
-	'current_speed_kmh',
-	'speed_limit_kmh',
-	'heading_deg',
-	'ignition_on',
-	'odometer_km',
-	'fuel_pct',
-	'destination_label',
-	'destination_location',
-	'last_ping_at',
-	'idle_since',
-	'active_geofences',
-	'notes'
-] as const;
-
 const ZERO = BigDecimal.fromBigInt(0n);
 const CRITICAL_EXCESS_KMH = BigDecimal.fromBigInt(15n);
 const DEFAULT_MAX_IDLE_MIN = 20;
@@ -158,7 +128,7 @@ export default model('vehicles', {
 		}
 	},
 	create: {
-		fields: [...columns],
+		fields: 'all',
 		effect: function* (changes, ctx) {
 			if (changes.some(({ after }) => hasActiveHeartbeat(after))) {
 				yield* ctx.schedule('check_fleet_health', {}, { key: 'fleet-health:heartbeat' });
@@ -166,7 +136,7 @@ export default model('vehicles', {
 		}
 	},
 	update: {
-		fields: [...columns],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const hasLocationChange = changes.some(
 				(c) => c.changed('last_location') || c.changed('last_ping_at')

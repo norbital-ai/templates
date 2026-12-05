@@ -49,7 +49,7 @@ export default model('suspicious_activity_logs', {
 		}
 	},
 	create: {
-		fields: ['job_assignment_id', 'origin', 'basis', 'review_id', 'evidence_id', 'reason'],
+		fields: { exclude: ['resolved_by', 'source_key', 'resolution', 'resolved_at'] },
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
 			const reviewIds = [

@@ -374,10 +374,10 @@ contamination when multiple Kingdee account sets are connected.
 |  Syncs: orders, order_lines, transactions, source_payments(5m),                              |
 |         source_sales_lines[kingdee]                                                          |
 |                                                                                              |
-|  1. Idle 1-trip Kingdee + 0-query Neon: orderWindow skips movedSql when bookmark == upper    |
+|  1. Idle 1-trip Kingdee + 0-query DB: orderWindow skips movedSql when bookmark == upper      |
 |     and no draft DOs are watched; when local_unchanged = true, quietOwnedPage returns 0 DB   |
 |     queries even with cursor.waiting non-empty (preserving cursor.attention health)          |
-|  2. Non-quiet idle O(1) Neon reads: aggregate watermarks (max(updated_at) / count) gate full |
+|  2. Non-quiet idle O(1) DB reads: aggregate watermarks (max(updated_at) / count) gate full   |
 |     reads; orders/transactions/payments/sales_lines load projected fields & affected IDs     |
 |  3. Cold start (cursor=null): orders pushes FChangeMark=0 + FUUID + open-only into SQL;      |
 |     order_lines & readOrderGraph set skipInitialScan=true, bookmarking in 1 query            |

@@ -76,7 +76,7 @@ export default model('bank_document', {
 		}
 	},
 	create: {
-		fields: ['bank', 'drawdown', 'doc_type', 'advice_reference', 'advice_date', 'file'],
+		fields: { exclude: ['extracted', 'read_status', 'read_note'] },
 		effect: function* (changes, ctx) {
 			for (const { after } of changes)
 				yield* ctx.schedule(
@@ -87,17 +87,7 @@ export default model('bank_document', {
 		}
 	},
 	update: {
-		fields: [
-			'bank',
-			'drawdown',
-			'doc_type',
-			'advice_reference',
-			'advice_date',
-			'file',
-			'extracted',
-			'read_status',
-			'read_note'
-		],
+		fields: 'all',
 		transform: function* (changes) {
 			return changes.map((change) =>
 				change.changed('file') ||

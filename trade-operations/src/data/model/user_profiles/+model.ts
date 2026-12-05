@@ -60,32 +60,15 @@ export default model('user_profiles', {
 	},
 	constraints: { user: { unique: ['user_id'] } },
 	indexes: { search: { text: ['name', 'kingdee_employee_id', 'kingdee_customer_id'] } },
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: 'all' },
 	create: {
-		fields: [
-			'user_id',
-			'name',
-			'kingdee_employee_id',
-			'kingdee_department_id',
-			'kingdee_biller_id',
-			'kingdee_customer_id',
-			'phone',
-			'notes'
-		],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			return yield* normalizeProfileSets(changes, ctx);
 		}
 	},
 	update: {
-		fields: [
-			'name',
-			'kingdee_employee_id',
-			'kingdee_department_id',
-			'kingdee_biller_id',
-			'kingdee_customer_id',
-			'phone',
-			'notes'
-		],
+		fields: { exclude: ['user_id'] },
 		transform: function* (changes, ctx) {
 			return yield* normalizeProfileSets(changes, ctx);
 		}

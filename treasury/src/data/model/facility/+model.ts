@@ -61,23 +61,7 @@ export default model('facility', {
 		}
 	},
 	create: {
-		fields: [
-			'bank',
-			'name',
-			'currency',
-			'limit',
-			'status',
-			'margin_pct',
-			'pricing_basis',
-			'day_count_basis',
-			'interest_rounding',
-			'max_tenor_days',
-			'tenor_start_rule',
-			'early_settlement_penalty',
-			'review_date',
-			'expiry_date',
-			'security'
-		],
+		fields: 'all',
 		sub_limits: { fields: ['name', 'product', 'supplier', 'limit'] },
 		fees: {
 			fields: [
@@ -96,23 +80,7 @@ export default model('facility', {
 		}
 	},
 	update: {
-		fields: [
-			'bank',
-			'name',
-			'currency',
-			'limit',
-			'status',
-			'margin_pct',
-			'pricing_basis',
-			'day_count_basis',
-			'interest_rounding',
-			'max_tenor_days',
-			'tenor_start_rule',
-			'early_settlement_penalty',
-			'review_date',
-			'expiry_date',
-			'security'
-		],
+		fields: 'all',
 		sub_limits: { fields: ['name', 'product', 'supplier', 'limit'] },
 		fees: {
 			fields: [

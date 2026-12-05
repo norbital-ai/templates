@@ -13,14 +13,14 @@ export default model('provider_time_off', {
 	constraints: { one_absence: { no_overlap: 'period', per: ['provider'] } },
 	outputs: { default: { fields: 'all', provider: { fields: ['name'] } } },
 	create: {
-		fields: ['provider', 'period', 'reason'],
+		fields: 'all',
 		effect: function* (_, ctx) {
 			yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
 			yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
 		}
 	},
 	update: {
-		fields: ['period', 'reason'],
+		fields: 'all',
 		effect: function* (changes, ctx) {
 			if (!changes.some((c) => c.changed('period'))) return;
 			yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });

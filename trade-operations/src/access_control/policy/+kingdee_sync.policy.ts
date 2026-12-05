@@ -2,53 +2,21 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'The Kingdee syncs mirror ledger rows.',
 	grants: {
-		sys_user: { outputs: { default: {} } },
-		user_profiles: { outputs: { default: {} } },
-		sys_integration: {
-			outputs: { default: { where: { integration: { eq: 'kingdee' } } } }
-		},
+		sys_user: { read: true },
+		user_profiles: { read: true },
+		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// an SO created in Kingdee is confirmed here under the rule and freight treatment in force
-		commission_rules: { outputs: { default: {} } },
-		commercial_settings: { outputs: { default: {} } },
-		parties: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		products: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		warehouses: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		settlements: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		contacts: {
-			outputs: { default: {} },
-			create: {},
-			update: {},
-			delete: {}
-		},
-		stock_snapshots: {
-			outputs: { default: {} },
-			create: {},
-			update: {},
-			delete: {}
-		},
-		credit_snapshots: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
+		commission_rules: { read: true },
+		commercial_settings: { read: true },
+		parties: { read: true, create: {}, update: {} },
+		products: { read: true, create: {}, update: {} },
+		warehouses: { read: true, create: {}, update: {} },
+		settlements: { read: true, create: {}, update: {} },
+		contacts: { crud: true },
+		stock_snapshots: { crud: true },
+		credit_snapshots: { read: true, create: {}, update: {} },
 		credit_releases: {
-			outputs: { default: {} },
+			read: true,
 			create: {},
 			update: {
 				fields: [
@@ -82,61 +50,16 @@ export default policy({
 				]
 			}
 		},
-		source_lot_costs: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		source_stock_commitments: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		source_receivables: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		source_payables: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		source_purchase_orders: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		source_sales_lines: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		source_payments: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		source_purchase_lines: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		transactions: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		orders: {
-			outputs: { default: {} },
-			create: {},
-			update: { moves: { status: ['draft->confirmed'] } }
-		},
-		order_lines: {
-			outputs: { default: {} },
-			create: {},
-			update: {},
-			delete: {}
-		}
+		source_lot_costs: { read: true, create: {}, update: {} },
+		source_stock_commitments: { read: true, create: {}, update: {} },
+		source_receivables: { read: true, create: {}, update: {} },
+		source_payables: { read: true, create: {}, update: {} },
+		source_purchase_orders: { read: true, create: {}, update: {} },
+		source_sales_lines: { read: true, create: {}, update: {} },
+		source_payments: { read: true, create: {}, update: {} },
+		source_purchase_lines: { read: true, create: {}, update: {} },
+		transactions: { read: true, create: {}, update: {} },
+		orders: { read: true, create: {}, update: { moves: { status: ['draft->confirmed'] } } },
+		order_lines: { crud: true }
 	}
 });

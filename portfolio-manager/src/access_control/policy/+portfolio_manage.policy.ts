@@ -6,15 +6,15 @@ export default policy({
 		'Full access to the book and the reports, and the agent that researches and reports on it.',
 	capabilities: { apps: ['portfolio'], automations: ['portfolio_agent'] },
 	grants: {
-		holding: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
+		holding: { crud: true },
 		/** Reports are what the agent saw on a day: read and delete them, never edit them. */
-		report: { outputs: { default: {} }, delete: {} },
-		portfolio_settings: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		sys_integration: { outputs: { default: {} } },
-		sys_envoy: { outputs: { default: {} } },
-		sys_envoy_channel: { outputs: { default: {} } },
-		report_subscription: { outputs: { default: {} }, create: {}, delete: {} },
+		report: { read: true, delete: {} },
+		portfolio_settings: { crud: true },
+		sys_integration: { read: true },
+		sys_envoy: { read: true },
+		sys_envoy_channel: { read: true },
+		report_subscription: { read: true, create: {}, delete: {} },
 		/** The users who may be subscribed to the report. */
-		sys_user: { outputs: { default: {} } }
+		sys_user: { read: true }
 	}
 });

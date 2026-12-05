@@ -15,58 +15,39 @@ import {
 const own = {
 	order: { is: { direction: { eq: 'sales' }, owner: { eq: { var: 'actor.id' } } } }
 } as const;
+const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
+const LOCAL_CONTACT = { primary: { eq: false } } as const;
+
 export default policy({
 	description: 'sales commercial work scoped by order.',
 	capabilities: { apps: ['operations'] },
 	grants: {
-		sys_integration: {
-			outputs: { default: { where: { integration: { eq: 'kingdee' } } } }
-		},
+		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: {
 			// themselves, and the Logistics staff an order's logistics handler names
-			outputs: {
-				default: {
-					where: {
-						or: [
-							{ id: { eq: { var: 'actor.id' } } },
-							{ team: { is: { policies: { has: 'logistics' } } } }
-						]
-					}
+			read: {
+				where: {
+					or: [
+						{ id: { eq: { var: 'actor.id' } } },
+						{ team: { is: { policies: { has: 'logistics' } } } }
+					]
 				}
 			}
 		},
-		source_stock_commitments: {
-			outputs: { default: {} }
-		},
-		document_templates: {
-			outputs: { default: { where: { status: { eq: 'published' } } } }
-		},
-		transactions: {
-			outputs: { default: { where: own, history: true } }
-		},
+		source_stock_commitments: { read: true },
+		document_templates: { read: { where: { status: { eq: 'published' } } } },
+		transactions: { read: { where: own, history: true } },
 		commission_statements: {
-			outputs: { default: { where: { owner: { eq: { var: 'actor.id' } } }, history: true } }
+			read: { where: { owner: { eq: { var: 'actor.id' } } }, history: true }
 		},
-		parties: {
-			outputs: { default: {} }
-		},
-		settlements: {
-			outputs: { default: {} }
-		},
-		products: {
-			outputs: { default: {} }
-		},
-		warehouses: {
-			outputs: { default: {} }
-		},
-		stock_snapshots: {
-			outputs: { default: {} }
-		},
-		credit_snapshots: {
-			outputs: { default: {} }
-		},
+		parties: { read: true },
+		settlements: { read: true },
+		products: { read: true },
+		warehouses: { read: true },
+		stock_snapshots: { read: true },
+		credit_snapshots: { read: true },
 		credit_releases: {
-			outputs: { default: { where: own, history: true } },
+			read: { where: own, history: true },
 			update: {
 				fields: ['approval_status', 'route', 'proposed_limit', 'reason'],
 				verdict: function* (changes, ctx) {
@@ -88,40 +69,25 @@ export default policy({
 				}
 			}
 		},
-		commercial_settings: {
-			outputs: { default: {} }
-		},
-		pricing_floors: {
-			outputs: { default: { history: true } }
-		},
-		commission_rules: {
-			outputs: { default: {} }
-		},
+		commercial_settings: { read: true },
+		pricing_floors: { read: { history: true } },
+		commission_rules: { read: true },
 		contacts: {
-			outputs: { default: { history: true } },
+			read: { history: true },
 			create: { fields: ['party', 'name', 'email', 'phone', 'job_title'] },
 			// the Kingdee contact changes in Kingdee; only its sync writes it
 			update: {
 				fields: ['name', 'email', 'phone', 'job_title'],
-				verdict: function* (changes, ctx) {
-					const row = changes.findIndex(({ before }) => before.primary);
-					return row >= 0 ? yield* ctx.refuse('errors.kingdee_contact', { row }) : ctx.allow();
-				}
+				where: LOCAL_CONTACT,
+				refuse: 'errors.kingdee_contact'
 			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const row = changes.findIndex(({ before }) => before.primary);
-					return row >= 0 ? yield* ctx.refuse('errors.kingdee_contact', { row }) : ctx.allow();
-				}
-			}
+			delete: { where: LOCAL_CONTACT, refuse: 'errors.kingdee_contact' }
 		},
 		orders: {
 			// the layers under an own order (its party, lines and documents) are read with it
-			outputs: {
-				default: {
-					where: { direction: { eq: 'sales' }, owner: { eq: { var: 'actor.id' } } },
-					history: true
-				}
+			read: {
+				where: { direction: { eq: 'sales' }, owner: { eq: { var: 'actor.id' } } },
+				history: true
 			},
 			create: {
 				verdict: function* (changes, ctx) {
@@ -170,7 +136,7 @@ export default policy({
 			}
 		},
 		order_lines: {
-			outputs: { default: { where: own, history: true } },
+			read: { where: own, history: true },
 			// a line below its floor, or with none, may need a commercial manager (the floor rule)
 			create: {
 				verdict: function* (changes, ctx) {
@@ -221,69 +187,27 @@ export default policy({
 			}
 		},
 		order_files: {
-			outputs: { default: { where: own, history: true } },
-			create: {
-				verdict: function* (changes, ctx) {
-					return (yield* ordersIn(
-						ctx,
-						changes.map(({ after }) => after.order),
-						ownSales(ctx)
-					))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.sales_scope');
-				}
-			}
+			read: { where: own, history: true },
+			create: { where: own, refuse: 'errors.sales_scope' }
 		},
 		activities: {
-			outputs: { default: { where: own, history: true } },
-			create: {
-				verdict: function* (changes, ctx) {
-					return (yield* ordersIn(
-						ctx,
-						changes.map(({ after }) => after.order),
-						ownSales(ctx)
-					))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.sales_scope');
-				}
-			},
-			update: {
-				verdict: function* (changes, ctx) {
-					return (yield* ordersIn(
-						ctx,
-						changes.map((change) => change.before.order),
-						ownSales(ctx)
-					))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.sales_scope');
-				}
-			}
+			read: { where: own, history: true },
+			create: { where: own, refuse: 'errors.sales_scope' },
+			update: { where: own, refuse: 'errors.sales_scope' }
 		},
-		source_payments: {
-			outputs: { default: { where: own, history: true } }
-		},
-		source_sales_lines: {
-			outputs: { commercial: { where: own, history: true } }
-		},
+		source_payments: { read: { where: own, history: true } },
+		source_sales_lines: { outputs: { commercial: { where: own, history: true } } },
 		user_profiles: {
-			outputs: { default: { where: { user_id: { eq: { var: 'actor.id' } } }, history: true } },
+			read: { where: OWN_PROFILE, history: true },
 			create: {
 				fields: ['user_id', ...ownProfileFields],
-				verdict: function* (changes, ctx) {
-					const away = changes.findIndex(({ after }) => after.user_id !== memberOf(ctx));
-					return away >= 0
-						? yield* ctx.refuse('errors.profile_own_only', { row: away, field: 'user_id' })
-						: ctx.allow();
-				}
+				where: OWN_PROFILE,
+				refuse: 'errors.profile_own_only'
 			},
 			update: {
 				fields: [...ownProfileFields],
-				verdict: function* (changes, ctx) {
-					const away = changes.findIndex(({ before }) => before.user_id !== memberOf(ctx));
-					return away >= 0
-						? yield* ctx.refuse('errors.profile_own_only', { row: away })
-						: ctx.allow();
-				}
+				where: OWN_PROFILE,
+				refuse: 'errors.profile_own_only'
 			}
 		}
 	}

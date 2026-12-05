@@ -12,9 +12,9 @@ export default model('order_files', {
 			max: '20MiB'
 		}
 	},
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: 'all' },
 	create: {
-		fields: ['order', 'title', 'file'],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const { orders } = yield* ctx.query({
 				orders: {

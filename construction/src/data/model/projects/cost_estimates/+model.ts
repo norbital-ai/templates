@@ -1,16 +1,14 @@
 import { model } from '@norbital-ai/fuselage';
 import { recomputeCostEstimateTotals } from '../../../../services/bim/pricing.js';
 
-const editableColumns = [
-	'title',
-	'project_id',
-	'status',
-	'currency',
-	'bim_assets',
-	'contingency_pct',
-	'analyzed_at',
-	'asset_signatures',
-	'notes'
+const DERIVED = [
+	'bim_asset_count',
+	'classified_asset_count',
+	'unmatched_asset_count',
+	'bim_subtotal',
+	'contingency_amount',
+	'total_estimate',
+	'carbon_total'
 ] as const;
 
 export default model('cost_estimates', {
@@ -70,7 +68,7 @@ export default model('cost_estimates', {
 		}
 	},
 	create: {
-		fields: editableColumns.filter((f) => f !== 'status'),
+		fields: { exclude: ['status', ...DERIVED] },
 		transform: function* (changes) {
 			return changes.map(({ set, after }) => {
 				const computed = recomputeCostEstimateTotals({
@@ -92,7 +90,7 @@ export default model('cost_estimates', {
 		}
 	},
 	update: {
-		fields: editableColumns.filter((f) => f !== 'project_id'),
+		fields: { exclude: DERIVED },
 		transform: function* (changes) {
 			return changes.map((c) => {
 				const recompute = c.changed('bim_assets', 'contingency_pct');

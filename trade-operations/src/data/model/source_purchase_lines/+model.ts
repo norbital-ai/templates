@@ -1,31 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const written = [
-	'external_code',
-	'kind',
-	'reference',
-	'business_on',
-	'supplier_code',
-	'supplier_name',
-	'product_code',
-	'product_name',
-	'lot_number',
-	'warehouse_code',
-	'unit',
-	'quantity',
-	'currency',
-	'net_amount',
-	'tax_amount',
-	'order_reference',
-	'upstream',
-	'billed_amount',
-	'open_amount',
-	'due_on',
-	'paid_on',
-	'active',
-	'source',
-	'source_updated_at'
-] as const;
 export default model('source_purchase_lines', {
 	description:
 		'Kingdee purchase receipt and invoice lines, with each invoice’s payable: read-only.',
@@ -60,7 +34,7 @@ export default model('source_purchase_lines', {
 		source_updated_at: { kind: 'instant' },
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } }
 	},
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: 'all' },
 	constraints: {
 		natural_key: { unique: ['source', 'external_code'], import_key: true },
 		receipt_no_payable: {
@@ -90,6 +64,6 @@ export default model('source_purchase_lines', {
 		by_source_product_lot: { on: ['source', 'product_code', 'lot_number'] },
 		by_source_kind_reference: { on: ['source', 'kind', 'reference'] }
 	},
-	create: { fields: written },
-	update: { fields: written }
+	create: { fields: 'all' },
+	update: { fields: 'all' }
 });

@@ -1,17 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = [
-	'employee_code',
-	'full_name',
-	'license_number',
-	'license_class',
-	'license_expiry',
-	'phone',
-	'email',
-	'status',
-	'notes'
-] as const;
-
 export default model('drivers', {
 	description:
 		'Fleet drivers assigned to vehicles and dispatched routes, including license class, expiry, and contact details.',
@@ -43,10 +31,8 @@ export default model('drivers', {
 		by_status: { on: ['status'] },
 		find: { text: ['employee_code', 'full_name', 'license_number', 'phone', 'email'] }
 	},
-	outputs: {
-		default: { fields: 'all' }
-	},
-	create: { fields: [...columns] },
-	update: { fields: [...columns] },
+	outputs: { default: 'all' },
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

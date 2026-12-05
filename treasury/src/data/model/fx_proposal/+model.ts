@@ -54,7 +54,7 @@ export default model('fx_proposal', {
 		}
 	},
 	update: {
-		fields: ['title', 'bank', 'text', 'file', 'read_status', 'read_note'],
+		fields: 'all',
 		effect: function* (changes, ctx) {
 			yield* read(
 				changes

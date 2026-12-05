@@ -30,6 +30,6 @@ export default model('sub_limit', {
 	outputs: {
 		default: { fields: 'all', facility: { fields: ['name'] } }
 	},
-	create: { fields: ['facility', 'name', 'product', 'supplier', 'limit'] },
-	update: { fields: ['facility', 'name', 'product', 'supplier', 'limit'] }
+	create: { fields: 'all' },
+	update: { fields: 'all' }
 });

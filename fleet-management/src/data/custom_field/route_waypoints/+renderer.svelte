@@ -221,7 +221,6 @@
 									value={stop.status}
 									disabled={view.disabled}
 									labelled_by={`${uid}-status-${idx}`}
-									index={idx}
 									label_of={statusLabel}
 									on_change={(status) => updateStopStatus(idx, status)}
 								/>

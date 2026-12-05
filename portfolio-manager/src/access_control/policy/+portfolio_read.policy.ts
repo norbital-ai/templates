@@ -1,8 +1,6 @@
-import { policy, type Actor } from '@norbital-ai/fuselage';
+import { policy } from '@norbital-ai/fuselage';
 
 const SELF = { user: { eq: { var: 'actor.id' } } } as const;
-/** The member writing. */
-const memberOf = (actor: Actor) => (actor.kind === 'member' ? actor.id : null);
 
 /** A viewer: reads the book and the reports, and subscribes or unsubscribes themselves to the daily report. */
 export default policy({
@@ -10,25 +8,13 @@ export default policy({
 		'Read-only access to the holdings and the daily reports, and the viewer’s own subscription to the report.',
 	capabilities: { apps: ['portfolio'] },
 	grants: {
-		holding: { outputs: { default: {} } },
-		report: { outputs: { default: {} } },
+		holding: { read: true },
+		report: { read: true },
 		/** Only their own row: create and delete it for themselves, never for someone else. */
 		report_subscription: {
-			outputs: { default: { where: SELF } },
-			create: {
-				verdict: function* (changes, ctx) {
-					const me = memberOf(ctx.actor);
-					const row = changes.findIndex((c) => me === null || c.after.user !== me);
-					return row < 0 ? ctx.allow() : yield* ctx.refuse('errors.own_subscription', { row });
-				}
-			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const me = memberOf(ctx.actor);
-					const row = changes.findIndex((c) => me === null || c.before.user !== me);
-					return row < 0 ? ctx.allow() : yield* ctx.refuse('errors.own_subscription', { row });
-				}
-			}
+			read: { where: SELF },
+			create: { where: SELF, refuse: 'errors.own_subscription' },
+			delete: { where: SELF, refuse: 'errors.own_subscription' }
 		}
 	}
 });

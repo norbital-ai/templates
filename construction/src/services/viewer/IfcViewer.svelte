@@ -8,7 +8,6 @@
 		create_slider,
 		create_switch,
 		create_toggle_group,
-		register_control,
 		watch
 	} from '@norbital-ai/ui/behaviors';
 	import {
@@ -533,36 +532,6 @@
 		checked: () => interactionLocked,
 		on_change: (n) => (interactionLocked = n)
 	});
-
-	$effect(() =>
-		register_control({
-			id: 'construction:ifc-viewer',
-			kind: 'viewer',
-			label: alt ?? t('component.ifc_model_preview'),
-			state: () => ({
-				selected_express_id: selectedItem?.expressId ?? null,
-				nav_mode: navMode,
-				section_panel_open: activePanel === 'section',
-				visibility_panel_open: activePanel === 'visibility',
-				hidden_categories: visibility.mode === 'hidden' ? visibility.categories : [],
-				hidden_element_count: hiddenIdCount,
-				isolated_express_id: isolatedExpressId,
-				cut_x: cutX,
-				cut_y: cutY,
-				cut_z: cutZ,
-				interaction_locked: interactionLocked
-			}),
-			actions: {
-				reset_view: () => framePreset('iso'),
-				reset_axes: resetAxes,
-				show_all: showAllAssets,
-				clear_selection: clearSelection,
-				toggle_lock: () => {
-					interactionLocked = !interactionLocked;
-				}
-			}
-		})
-	);
 </script>
 
 <svelte:window

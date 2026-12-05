@@ -8,14 +8,14 @@ export default policy({
 	description:
 		'The daily portfolio agent: read the book and the settings, write the research and the report.',
 	grants: {
-		holding: { outputs: { default: {} }, update: {} },
-		report: { outputs: { default: {} }, create: {}, update: {} },
-		portfolio_settings: { outputs: { default: {} } },
+		holding: { read: true, update: {} },
+		report: { read: true, create: {}, update: {} },
+		portfolio_settings: { read: true },
 		/** Every subscriber, notified directly. */
-		report_subscription: { outputs: { default: {} } },
+		report_subscription: { read: true },
 		/** The accounts an envoy is deployed on: the report goes out through them. */
-		sys_integration: { outputs: { default: {} } },
-		sys_envoy: { outputs: { default: {} } },
-		sys_envoy_channel: { outputs: { default: {} } }
+		sys_integration: { read: true },
+		sys_envoy: { read: true },
+		sys_envoy_channel: { read: true }
 	}
 });

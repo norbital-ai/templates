@@ -59,8 +59,7 @@
 			chosenId = match.id;
 			submission = { status: 'idle' };
 		},
-		label: ctx.t('kiosk.search_employee'),
-		control: { id: 'hrms:kiosk-employee', label: ctx.t('kiosk.search_employee') }
+		label: ctx.t('kiosk.search_employee')
 	});
 
 	const employmentsQuery = $derived.by(() =>

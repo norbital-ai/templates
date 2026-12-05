@@ -2,21 +2,6 @@ import type { Instant, StoredRow } from '@norbital-ai/fuselage';
 import { model } from '@norbital-ai/fuselage';
 import { DAYS, normalizeSkill, type Point } from '../../../lib/matching.js';
 
-const columns = [
-	'name',
-	'phone',
-	'email',
-	'user',
-	'skills',
-	'home_location',
-	'work_days',
-	'day_start',
-	'day_end',
-	'status',
-	'inactive_since',
-	'last_location'
-] as const;
-
 /** Stamp `last_location_at` whenever GPS coordinates change, or clear it when cleared. */
 const withLocationStamp = <S extends { readonly last_location?: Point | null }>(
 	set: S,
@@ -66,26 +51,12 @@ export default model('providers', {
 	},
 	indexes: { find: { text: ['name', 'phone', 'email'] } },
 	outputs: {
-		default: { fields: 'all' },
+		default: 'all',
 		customer: { fields: ['name', 'skills'] },
-		provider: {
-			fields: [
-				'user',
-				'name',
-				'phone',
-				'email',
-				'skills',
-				'work_days',
-				'day_start',
-				'day_end',
-				'status',
-				'last_location',
-				'last_location_at'
-			]
-		}
+		provider: { fields: { exclude: ['home_location', 'inactive_since'] } }
 	},
 	create: {
-		fields: columns,
+		fields: { exclude: ['last_location_at'] },
 		transform: function* (changes, ctx) {
 			return changes.map(({ set }) =>
 				withLocationStamp({ ...set, skills: cleanSkills(set.skills) }, null, ctx.now)
@@ -97,7 +68,7 @@ export default model('providers', {
 		}
 	},
 	update: {
-		fields: columns,
+		fields: { exclude: ['last_location_at'] },
 		transform: function* (changes, ctx) {
 			return changes.map(({ before, set }) =>
 				withLocationStamp(

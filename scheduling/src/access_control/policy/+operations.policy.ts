@@ -20,23 +20,23 @@ export default policy({
 		]
 	},
 	grants: {
-		scheduling_settings: { outputs: { default: {} }, create: {}, update: {} },
-		services: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		openings: { outputs: { default: {} } },
-		drive_times: { outputs: { default: {} } },
-		customers: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
+		scheduling_settings: { read: true, create: {}, update: {} },
+		services: { crud: true },
+		openings: { read: true },
+		drive_times: { read: true },
+		customers: { crud: true },
 		providers: {
 			outputs: { default: {}, provider: {} },
 			create: {},
 			update: { moves: 'all' }
 		},
-		provider_time_off: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		booking_requests: { outputs: { default: {} }, update: { moves: 'all' } },
-		bookings: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		booking_providers: { outputs: { default: {} } },
+		provider_time_off: { crud: true },
+		booking_requests: { read: true, update: { moves: 'all' } },
+		bookings: { read: true, create: {}, update: { moves: 'all' } },
+		booking_providers: { read: true },
 		appointments: { outputs: { default: {}, provider: {} }, update: { moves: 'all' } },
-		customer_notices: { outputs: { default: {} }, create: {} },
-		sys_user: { outputs: { default: {} } },
-		sys_integration: { outputs: { default: {} } }
+		customer_notices: { read: true, create: {} },
+		sys_user: { read: true },
+		sys_integration: { read: true }
 	}
 });

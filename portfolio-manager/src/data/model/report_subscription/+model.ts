@@ -13,6 +13,6 @@ export default model('report_subscription', {
 	},
 	constraints: { one_per_user: { unique: ['user'], message: 'errors.already_subscribed' } },
 	outputs: { default: { fields: 'all', user: { fields: ['name'] } } },
-	create: { fields: ['user'] },
+	create: { fields: 'all' },
 	delete: {}
 });

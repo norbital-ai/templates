@@ -1,16 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { normalizeSkill } from '../../../lib/matching.js';
 
-const columns = [
-	'name',
-	'category',
-	'skill',
-	'duration_minutes',
-	'price',
-	'description',
-	'active'
-] as const;
-
 /** Bookable service catalog: runtime skill tag, category, duration, and price. */
 export default model('services', {
 	description: 'A bookable service: category, required skill, duration, and price.',
@@ -28,13 +18,13 @@ export default model('services', {
 	constraints: { name: { unique: ['name'] } },
 	indexes: { find: { text: ['name', 'category', 'skill'] } },
 	outputs: {
-		default: { fields: 'all' },
-		customer: { fields: ['name', 'category', 'duration_minutes', 'price', 'description', 'skill'] },
-		portal: { fields: ['name', 'category', 'duration_minutes', 'price', 'description'] },
+		default: 'all',
+		customer: { fields: { exclude: ['active'] } },
+		portal: { fields: { exclude: ['skill', 'active'] } },
 		provider: { fields: ['name', 'category', 'duration_minutes', 'description'] }
 	},
 	create: {
-		fields: columns,
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const out = [];
 			for (const [row, { set }] of changes.entries()) {
@@ -50,7 +40,7 @@ export default model('services', {
 		}
 	},
 	update: {
-		fields: columns,
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const out = [];
 			for (const [row, { set }] of changes.entries()) {

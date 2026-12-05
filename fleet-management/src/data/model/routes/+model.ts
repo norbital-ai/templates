@@ -11,52 +11,6 @@ import {
 
 const ZERO = BigDecimal.fromBigInt(0n);
 
-const createColumns = [
-	'title',
-	'kind',
-	'vehicle_id',
-	'driver_id',
-	'origin_name',
-	'origin_location',
-	'destination_name',
-	'destination_location',
-	'waypoints',
-	'track',
-	'planned_departure',
-	'planned_arrival',
-	'actual_departure',
-	'start_odometer_km',
-	'end_odometer_km',
-	'idle_minutes',
-	'eta_minutes',
-	'max_speed_recorded_kmh',
-	'cargo_notes'
-] as const;
-
-const updateColumns = [
-	'title',
-	'status',
-	'vehicle_id',
-	'driver_id',
-	'origin_name',
-	'origin_location',
-	'destination_name',
-	'destination_location',
-	'waypoints',
-	'track',
-	'planned_departure',
-	'planned_arrival',
-	'actual_departure',
-	'actual_arrival',
-	'start_odometer_km',
-	'end_odometer_km',
-	'actual_distance_km',
-	'idle_minutes',
-	'eta_minutes',
-	'max_speed_recorded_kmh',
-	'cargo_notes'
-] as const;
-
 /**
  * Dispatched routes and auto-captured unscheduled trips holding compressed GPS tracks,
  * odometer distance deltas, dispatch compliance guardrails, and linked delivery stops.
@@ -183,7 +137,7 @@ export default model('routes', {
 		}
 	},
 	create: {
-		fields: [...createColumns],
+		fields: { exclude: ['status', 'actual_arrival', 'planned_distance_km', 'actual_distance_km'] },
 		transform: function* (changes, ctx) {
 			const vehicleIds = [...new Set(changes.map((c) => c.after.vehicle_id))];
 			const explicitDriverIds = [
@@ -315,7 +269,7 @@ export default model('routes', {
 		}
 	},
 	update: {
-		fields: [...updateColumns],
+		fields: { exclude: ['kind', 'planned_distance_km'] },
 		transform: function* (changes, ctx) {
 			const vehicleIds = [
 				...new Set(changes.flatMap((c) => [c.before.vehicle_id, c.after.vehicle_id]))

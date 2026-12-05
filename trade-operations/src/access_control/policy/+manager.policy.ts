@@ -1,35 +1,23 @@
 import { policy } from '@norbital-ai/fuselage';
-import { draftOrders, lineDeletes, review } from '../../lib/order-review.js';
+import { review } from '../../lib/order-review.js';
+
+const LOCAL_CONTACT = { primary: { eq: false } } as const;
+
 export default policy({
 	description: 'Commercial manager with both sales and purchasing access.',
 	capabilities: { apps: ['operations'] },
 	grants: {
-		sys_integration: {
-			outputs: { default: { where: { integration: { eq: 'kingdee' } } } }
-		},
+		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// order owners, commission salespeople and logistics handlers
-		sys_user: { outputs: { default: {} } },
-		source_lot_costs: {
-			outputs: { default: {} }
-		},
-		source_stock_commitments: {
-			outputs: { default: {} }
-		},
-		source_purchase_lines: {
-			outputs: { default: {} }
-		},
-		document_templates: {
-			outputs: { default: { where: { status: { eq: 'published' } } } }
-		},
-		transactions: {
-			outputs: { default: { history: true } }
-		},
-		commission_statements: {
-			outputs: { default: { history: true } },
-			create: {}
-		},
+		sys_user: { read: true },
+		source_lot_costs: { read: true },
+		source_stock_commitments: { read: true },
+		source_purchase_lines: { read: true },
+		document_templates: { read: { where: { status: { eq: 'published' } } } },
+		transactions: { read: { history: true } },
+		commission_statements: { read: { history: true }, create: {} },
 		parties: {
-			outputs: { default: { history: true } },
+			read: { history: true },
 			// related_party belongs to Finance; managers maintain partner profile locally and propose credit limit adjustments with Finance approval
 			update: {
 				fields: [
@@ -50,23 +38,13 @@ export default policy({
 				}
 			}
 		},
-		settlements: {
-			outputs: { default: {} }
-		},
-		products: {
-			outputs: { default: {} }
-		},
-		warehouses: {
-			outputs: { default: {} }
-		},
-		stock_snapshots: {
-			outputs: { default: {} }
-		},
-		credit_snapshots: {
-			outputs: { default: {} }
-		},
+		settlements: { read: true },
+		products: { read: true },
+		warehouses: { read: true },
+		stock_snapshots: { read: true },
+		credit_snapshots: { read: true },
 		credit_releases: {
-			outputs: { default: { history: true } },
+			read: { history: true },
 			update: {
 				fields: ['approval_status', 'route', 'proposed_limit', 'reason'],
 				verdict: function* (changes, ctx) {
@@ -82,89 +60,45 @@ export default policy({
 				}
 			}
 		},
-		commercial_settings: {
-			outputs: { default: {} }
-		},
-		pricing_floors: {
-			outputs: { default: { history: true } }
-		},
-		commission_rules: {
-			outputs: { default: {} }
-		},
+		commercial_settings: { read: true },
+		pricing_floors: { read: { history: true } },
+		commission_rules: { read: true },
 		orders: {
-			outputs: { default: { history: true } },
+			read: { history: true },
 			create: {},
 			update: { moves: 'all' },
 			delete: {
-				verdict: function* (changes, ctx) {
-					const sealed = draftOrders(changes.map(({ before }) => before));
-					return sealed >= 0
-						? yield* ctx.refuse('errors.order_sealed', { row: sealed })
-						: ctx.allow();
-				}
+				where: { status: { eq: 'draft' }, archived: { eq: false } },
+				refuse: 'errors.order_sealed'
 			}
 		},
 		order_lines: {
-			outputs: { default: { history: true } },
+			read: { history: true },
 			create: {},
 			update: {},
 			delete: {
-				verdict: function* (changes, ctx) {
-					yield* lineDeletes(
-						changes.map(({ before }) => before),
-						ctx
-					);
-					return ctx.allow();
-				}
+				where: { order: { is: { archived: { eq: false } } } },
+				refuse: 'errors.order_archived'
 			}
 		},
-		order_files: {
-			outputs: { default: { history: true } },
-			create: {}
-		},
-		activities: {
-			outputs: { default: { history: true } },
-			create: {},
-			update: {}
-		},
+		order_files: { read: { history: true }, create: {} },
+		activities: { read: { history: true }, create: {}, update: {} },
 		contacts: {
-			outputs: { default: { history: true } },
+			read: { history: true },
 			create: { fields: ['party', 'name', 'email', 'phone', 'job_title'] },
 			// the Kingdee contact changes in Kingdee; only its sync writes it
 			update: {
 				fields: ['name', 'email', 'phone', 'job_title'],
-				verdict: function* (changes, ctx) {
-					const row = changes.findIndex(({ before }) => before.primary);
-					return row >= 0 ? yield* ctx.refuse('errors.kingdee_contact', { row }) : ctx.allow();
-				}
+				where: LOCAL_CONTACT,
+				refuse: 'errors.kingdee_contact'
 			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const row = changes.findIndex(({ before }) => before.primary);
-					return row >= 0 ? yield* ctx.refuse('errors.kingdee_contact', { row }) : ctx.allow();
-				}
-			}
+			delete: { where: LOCAL_CONTACT, refuse: 'errors.kingdee_contact' }
 		},
-		source_payments: {
-			outputs: { default: { history: true } }
-		},
-		source_receivables: {
-			outputs: { default: { history: true } }
-		},
-		source_payables: {
-			outputs: { default: { history: true } }
-		},
-		source_purchase_orders: {
-			outputs: { default: { history: true } }
-		},
-		source_sales_lines: {
-			outputs: { default: { history: true } }
-		},
-		user_profiles: {
-			outputs: { default: { history: true } },
-			create: {},
-			update: {},
-			delete: {}
-		}
+		source_payments: { read: { history: true } },
+		source_receivables: { read: { history: true } },
+		source_payables: { read: { history: true } },
+		source_purchase_orders: { read: { history: true } },
+		source_sales_lines: { read: { history: true } },
+		user_profiles: { crud: true, read: { history: true } }
 	}
 });

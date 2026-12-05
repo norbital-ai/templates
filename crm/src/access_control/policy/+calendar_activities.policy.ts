@@ -4,15 +4,15 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'Registers calendar appointments under their matched clients and jobs.',
 	grants: {
-		companies: { outputs: { default: {} } },
-		sys_user: { outputs: { default: {} } },
+		companies: { read: true },
+		sys_user: { read: true },
 		// a synced meeting names its Google Calendar account (`calendar_account`): the ref must be readable
-		sys_integration: { outputs: { default: {} } },
-		calendar_entries: { outputs: { default: {} } },
+		sys_integration: { read: true },
+		calendar_entries: { read: true },
 		contacts: { outputs: { crm: {} } },
-		projects: { outputs: { default: {} } },
+		projects: { read: true },
 		activities: {
-			outputs: { default: {} },
+			read: true,
 			create: {},
 			update: { moves: { status: ['open->cancelled', 'cancelled->open'] } }
 		}

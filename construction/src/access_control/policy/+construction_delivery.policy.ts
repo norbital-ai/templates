@@ -5,16 +5,16 @@ export default policy({
 	description:
 		'Delivery writes for projects, BIM files, WBS tasks, polymorphic activities, contacts, and WhatsApp/email coordination messages.',
 	grants: {
-		projects: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
+		projects: { read: true, create: {}, update: { moves: 'all' } },
 		cost_estimates: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: ['status'],
 				moves: { status: ['draft->void', 'reviewed->void', 'baselined->void'] }
 			}
 		},
 		project_files: {
-			outputs: { default: {} },
+			read: true,
 			create: {},
 			update: {
 				fields: [
@@ -32,11 +32,11 @@ export default policy({
 				moves: 'all'
 			}
 		},
-		tasks: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		sustainability_logs: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		activities: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		contacts: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		project_messages: { outputs: { default: {} }, create: {}, update: {} }
+		tasks: { read: true, create: {}, update: { moves: 'all' } },
+		sustainability_logs: { crud: true },
+		activities: { crud: true },
+		contacts: { crud: true },
+		project_messages: { read: true, create: {}, update: {} }
 	},
 	capabilities: {
 		automations: ['sync_messages', 'analyze_bim_file'],

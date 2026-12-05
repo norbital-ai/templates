@@ -66,10 +66,26 @@ export function answeringModel(answer: (prompt: string) => Json | null) {
 					prompts.push(prompt);
 					const content = answer(prompt);
 					if (content === null) return Stream.fromEffect(Port.unavailable('ai', 'fake'));
-					const event: AiEvent = {
-						_tag: 'Response',
-						response: { content, tool_calls: [], finish: 'stop', usage: { input: 0, output: 0 } }
-					};
+					const usesSubmit = request.tools?.some((tool) => tool.name === 'submit') ?? false;
+					const event: AiEvent = usesSubmit
+						? {
+								_tag: 'Response',
+								response: {
+									content: '',
+									tool_calls: [{ id: 'submit-1', name: 'submit', input: { value: content } }],
+									finish: 'tool',
+									usage: { input: 0, output: 0 }
+								}
+							}
+						: {
+								_tag: 'Response',
+								response: {
+									content,
+									tool_calls: [],
+									finish: 'stop',
+									usage: { input: 0, output: 0 }
+								}
+							};
 					return Stream.succeed(event);
 				})
 			)

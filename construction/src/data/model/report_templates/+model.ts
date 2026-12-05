@@ -23,20 +23,10 @@ export default model('report_templates', {
 			states: { draft: { to: ['published'] }, published: {} }
 		}
 	},
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: 'all' },
 	indexes: { search: { text: ['title', 'standard_ref'] } },
 	create: {
-		fields: [
-			'kind',
-			'locale',
-			'version',
-			'title',
-			'standard_ref',
-			'body',
-			'print_layout',
-			'letterhead',
-			'company_stamp'
-		],
+		fields: { exclude: ['published_at', 'status'] },
 		filled: { fields: ['version'] },
 		transform: function* (changes, ctx) {
 			if (
@@ -79,15 +69,7 @@ export default model('report_templates', {
 		}
 	},
 	update: {
-		fields: [
-			'title',
-			'standard_ref',
-			'body',
-			'print_layout',
-			'letterhead',
-			'company_stamp',
-			'status'
-		],
+		fields: { exclude: ['kind', 'locale', 'version', 'published_at'] },
 		transform: function* (changes, ctx) {
 			for (const { after } of changes) {
 				if (!validateReportTemplateBody(after.body)) {

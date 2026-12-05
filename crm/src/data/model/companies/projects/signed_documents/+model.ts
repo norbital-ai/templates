@@ -39,7 +39,7 @@ export default model('signed_documents', {
 		}
 	},
 	create: {
-		fields: ['company', 'project', 'signed_on', 'signed_by', 'signed_copy', 'template_version'],
+		fields: { exclude: ['title', 'terms'] },
 		// uploading a signed copy freezes what it was signed on
 		transform: function* (changes, ctx) {
 			const [change, ...rest] = changes;

@@ -61,18 +61,7 @@ export default model('fx_document', {
 		}
 	},
 	update: {
-		fields: [
-			'bank',
-			'deal',
-			'kind',
-			'file',
-			'bank_reference',
-			'trade_date',
-			'signed',
-			'extracted',
-			'read_status',
-			'read_note'
-		],
+		fields: 'all',
 		effect: function* (changes, ctx) {
 			yield* read(
 				changes

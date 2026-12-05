@@ -1,36 +1,5 @@
 import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 
-const FIELDS = [
-	'purchase_order',
-	'po_number',
-	'po_date',
-	'ship_date',
-	'payment_terms',
-	'shipping_terms',
-	'customer_po_number',
-	'requested_by',
-	'buyer',
-	'vendor',
-	'facility_required',
-	'currency',
-	'amount',
-	'latest_shipment_date',
-	'partial_shipment',
-	'transhipment',
-	'shipment_from',
-	'shipment_to',
-	'freight',
-	'lc_expiry_date',
-	'documents_presentation_days',
-	'expected_arrival',
-	'intended_period_of_sales',
-	'projected_sales',
-	'purpose',
-	'product_description',
-	'pay_by_date',
-	'remarks'
-] as const;
-
 /**
  * A financing application and its source-document facts, separate from agreed bank facilities and the current PO.
  * The purchaser starts one by attaching the PO, the supplier's proforma and the customer's PO; each attachment is
@@ -88,14 +57,14 @@ export default model('facility_form', {
 		}
 	},
 	create: {
-		fields: [...FIELDS],
+		fields: { exclude: ['read_note'] },
 		attachments: { fields: ['kind', 'title', 'file'] },
 		transform: function* (changes, ctx) {
 			return { sets: changes.map((c) => c.set), with: yield* askForLc(changes, ctx) };
 		}
 	},
 	update: {
-		fields: [...FIELDS, 'read_note'],
+		fields: 'all',
 		attachments: { fields: ['kind', 'title', 'file'] },
 		transform: function* (changes, ctx) {
 			return { sets: changes.map((c) => c.set), with: yield* askForLc(changes, ctx) };

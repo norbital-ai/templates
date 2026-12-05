@@ -6,20 +6,20 @@ export default policy({
 		'Background automation authority for messaging sync and filing, BIM costing, Autodesk syncs, and claim drafting.',
 	grants: {
 		projects: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: ['bim_summary', 'bim_compliance', 'bim_costing_dirty', 'bim_costing_error']
 			}
 		},
-		contracts: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		commercial_documents: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		adhoc_costs: { outputs: { default: {} } },
-		tasks: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		activities: { outputs: { default: {} }, create: {}, update: {} },
-		project_files: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		cost_estimates: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
+		contracts: { read: true, create: {}, update: { moves: 'all' } },
+		commercial_documents: { read: true, create: {}, update: { moves: 'all' } },
+		adhoc_costs: { read: true },
+		tasks: { read: true, create: {}, update: { moves: 'all' } },
+		activities: { read: true, create: {}, update: {} },
+		project_files: { read: true, create: {}, update: { moves: 'all' } },
+		cost_estimates: { read: true, create: {}, update: { moves: 'all' } },
 		item_matrix: {
-			outputs: { default: {} },
+			read: true,
 			create: {
 				// A System 2 proposal waits for a team holding commercial authority before it prices anything.
 				verdict: function* (_changes, ctx) {
@@ -34,17 +34,17 @@ export default policy({
 				}
 			}
 		},
-		asset_mappings: { outputs: { default: {} }, create: {}, update: {} },
-		bim_settings: { outputs: { default: {} } },
-		sop_rules: { outputs: { default: {} } },
-		report_templates: { outputs: { default: {} } },
-		sustainability_logs: { outputs: { default: {} } },
-		contacts: { outputs: { default: {} } },
-		project_messages: { outputs: { default: {} }, create: {}, update: {} },
-		sys_user: { outputs: { default: {} } },
-		sys_team: { outputs: { default: {} } },
-		sys_conversation: { outputs: { default: {} } },
-		sys_message: { outputs: { default: {} } },
-		sys_integration: { outputs: { default: {} } }
+		asset_mappings: { read: true, create: {}, update: {} },
+		bim_settings: { read: true },
+		sop_rules: { read: true },
+		report_templates: { read: true },
+		sustainability_logs: { read: true },
+		contacts: { read: true },
+		project_messages: { read: true, create: {}, update: {} },
+		sys_user: { read: true },
+		sys_team: { read: true },
+		sys_conversation: { read: true },
+		sys_message: { read: true },
+		sys_integration: { read: true }
 	}
 });

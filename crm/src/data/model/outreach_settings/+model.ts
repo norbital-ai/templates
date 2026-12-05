@@ -1,7 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = ['projects_prompt', 'sender_name', 'apollo_projects_variable'] as const;
-
 /**
  * The workspace's cold-outreach settings, one row edited in Settings (or by Norbius): the prompt `research_lead` proposes
  * each company's potential projects with (`prompt_version` counts its edits, and every proposal records the version that
@@ -23,10 +21,10 @@ export default model('outreach_settings', {
 		apollo_field_id: { kind: 'text', optional: true, hidden: true }
 	},
 	constraints: { one_outreach_settings: { unique: ['scope'] } },
-	outputs: { default: { fields: 'all' } },
-	create: { fields: columns },
+	outputs: { default: 'all' },
+	create: { fields: { exclude: ['scope', 'prompt_version', 'apollo_field_id'] } },
 	update: {
-		fields: [...columns, 'prompt_version', 'apollo_field_id'],
+		fields: { exclude: ['scope'] },
 		// every edit of the prompt is a new version; proposals name the version that made them
 		transform: function* (changes) {
 			return changes.map((change) =>

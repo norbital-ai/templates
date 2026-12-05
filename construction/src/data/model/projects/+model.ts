@@ -1,33 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = [
-	'project_name',
-	'project_number',
-	'project_role',
-	'client_id',
-	'project_manager',
-	'status',
-	'schedule_range',
-	'currency',
-	'autodesk_project_id',
-	'bim_file',
-	'bim_version',
-	'gfa_m2',
-	'building_typology',
-	'green_mark_target',
-	'sustainability_assessor',
-	'bca_project_ref',
-	'submission_gateway',
-	'qualified_person',
-	'bim_manager',
-	'bep_version',
-	'conquas_band_target',
-	'zones',
-	'location',
-	'address',
-	'description'
-] as const;
-
 export default model('projects', {
 	description:
 		"Construction projects run as main contractor or subcontractor, with a single federated BIM IFC model, programme, Autodesk project link and spatial zones. Contract terms live on the project's contracts.",
@@ -228,7 +200,17 @@ export default model('projects', {
 		}
 	},
 	create: {
-		fields: columns.filter((f) => f !== 'status'),
+		fields: {
+			exclude: [
+				'status',
+				'bim_takeoff',
+				'bim_takeoff_views',
+				'bim_summary',
+				'bim_compliance',
+				'bim_costing_dirty',
+				'bim_costing_error'
+			]
+		},
 		transform: function* (changes) {
 			return changes.map(({ set, after }) => {
 				if (after.bim_file == null) return set;
@@ -237,15 +219,7 @@ export default model('projects', {
 		}
 	},
 	update: {
-		fields: [
-			...columns,
-			'bim_takeoff',
-			'bim_takeoff_views',
-			'bim_summary',
-			'bim_compliance',
-			'bim_costing_dirty',
-			'bim_costing_error'
-		],
+		fields: 'all',
 		transform: function* (changes) {
 			return changes.map((c) => {
 				// a takeoff just stored waits for its pricing (`analyze_bim_file` runs on this write)

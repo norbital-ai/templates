@@ -13,6 +13,6 @@ export default model('drive_times', {
 		minutes: { kind: 'int', min: 0 }
 	},
 	constraints: { leg: { unique: ['leg'] } },
-	outputs: { default: { fields: 'all' } },
-	create: { fields: ['leg', 'minutes'] }
+	outputs: { default: 'all' },
+	create: { fields: 'all' }
 });

@@ -1,14 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = [
-	'provider_company',
-	'provider_uen',
-	'provider_address',
-	'provider_signatory_name',
-	'provider_signatory_title',
-	'provider_signature'
-] as const;
-
 /** Workspace agreement settings: the company's legal details and who signs its documents (`provider_*` placeholders). One row. */
 export default model('agreement_settings', {
 	description: 'Your company’s legal details and who signs its documents.',
@@ -30,7 +21,7 @@ export default model('agreement_settings', {
 		}
 	},
 	constraints: { one_agreement_settings: { unique: ['scope'] } },
-	outputs: { default: { fields: 'all' } },
-	create: { fields: columns },
-	update: { fields: columns }
+	outputs: { default: 'all' },
+	create: { fields: { exclude: ['scope'] } },
+	update: { fields: { exclude: ['scope'] } }
 });

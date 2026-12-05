@@ -5,12 +5,12 @@ export default policy({
 		'Read-only visibility across vehicles, routes, deliveries & POD, vehicle logs, fleet alerts, geofences, and drivers.',
 	capabilities: { apps: ['operations'] },
 	grants: {
-		vehicles: { outputs: { default: {} } },
-		routes: { outputs: { default: {} } },
-		deliveries: { outputs: { default: {} } },
-		vehicle_logs: { outputs: { default: {} } },
-		fleet_alerts: { outputs: { default: {} } },
-		geofences: { outputs: { default: {} } },
-		drivers: { outputs: { default: {} } }
+		vehicles: { read: true },
+		routes: { read: true },
+		deliveries: { read: true },
+		vehicle_logs: { read: true },
+		fleet_alerts: { read: true },
+		geofences: { read: true },
+		drivers: { read: true }
 	}
 });

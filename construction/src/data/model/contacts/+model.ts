@@ -2,19 +2,6 @@ import { model } from '@norbital-ai/fuselage';
 import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
 import { requeueMessages } from '../project_messages/intake.js';
 
-const columns = [
-	'full_name',
-	'company_name',
-	'role',
-	'trade_specialty',
-	'phone',
-	'email',
-	'payment_terms_days',
-	'registration_no',
-	'status',
-	'notes'
-] as const;
-
 /**
  * Subcontractors (specialized by trade: roofing, flooring, MnE, structural, etc.), suppliers,
  * main contractors, consultants, and clients. Computed WhatsApp phone & email keys route incoming messages.
@@ -68,15 +55,15 @@ export default model('contacts', {
 		by_trade: { on: ['trade_specialty', 'role'] },
 		find: { text: ['full_name', 'company_name', 'phone', 'email', 'registration_no'] }
 	},
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: 'all' },
 	create: {
-		fields: columns,
+		fields: 'all',
 		effect: function* (_changes, ctx) {
 			yield* requeueMessages({}, ctx);
 		}
 	},
 	update: {
-		fields: columns,
+		fields: 'all',
 		effect: function* (changes, ctx) {
 			if (changes.some((c) => c.changed('phone', 'email'))) {
 				yield* requeueMessages({}, ctx);

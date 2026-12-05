@@ -19,8 +19,8 @@ export default model('products', {
 		by_category: { on: ['category', 'name'] },
 		find: { text: ['name', 'category', 'summary', 'fit_criteria'] }
 	},
-	outputs: { default: { fields: 'all' } },
-	create: { fields: ['name', 'category', 'summary', 'fit_criteria', 'active'] },
-	update: { fields: ['name', 'category', 'summary', 'fit_criteria', 'active'] },
+	outputs: { default: 'all' },
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

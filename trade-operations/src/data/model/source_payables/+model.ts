@@ -15,6 +15,6 @@ export default model('source_payables', {
 	},
 	outputs: { default: { fields: 'all', source: { fields: ['name'] } } },
 	constraints: { one_per_source: { unique: ['source', 'shard'], import_key: true } },
-	create: { fields: ['source', 'shard', 'currency', 'observed_at', 'entries', 'accruals'] },
-	update: { fields: ['source', 'shard', 'currency', 'observed_at', 'entries', 'accruals'] }
+	create: { fields: 'all' },
+	update: { fields: 'all' }
 });

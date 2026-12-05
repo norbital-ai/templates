@@ -23,10 +23,10 @@ export default model('communication_logs', {
 	outputs: {
 		default: { fields: 'all', job_assignment_id: { fields: ['title'] } },
 		/** A contractor's view of their job's messages, without the source provenance. */
-		contractor: { fields: ['job_assignment_id', 'message', 'sent_at', 'sender'] }
+		contractor: { fields: { exclude: ['source_message_id'] } }
 	},
 	create: {
-		fields: ['job_assignment_id', 'message', 'sent_at', 'sender', 'source_message_id'],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
 			for (const [row, message] of rows.entries())

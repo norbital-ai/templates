@@ -2,33 +2,6 @@ import { model } from '@norbital-ai/fuselage';
 import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
 import { validateProjectZones } from '../../../../lib/zones.js';
 
-const columns = [
-	'task_code',
-	'wbs_path',
-	'external_id',
-	'title',
-	'kind',
-	'project_id',
-	'contract_id',
-	'is_milestone',
-	'zone',
-	'trade_specialty',
-	'assignee',
-	'subcontractor_id',
-	'status',
-	'priority',
-	'baseline_range',
-	'schedule_range',
-	'actual_range',
-	'progress_pct',
-	'bim_express_ids',
-	'bim_global_ids',
-	'last_updated_on',
-	'source_message_id',
-	'description',
-	'attachments'
-] as const;
-
 export default model('tasks', {
 	description:
 		"Work packages and milestones of the project's work breakdown structure, synced with Autodesk ACC, Primavera P6 (.xer), MS Project (.xml) and spreadsheets, with baseline vs actual progression. A BIM task builds model elements (4D); an ad hoc task is work the model does not show (scaffolding, cranage, concrete testing, collecting documents). Chronological updates live in polymorphic activities.",
@@ -122,7 +95,7 @@ export default model('tasks', {
 		}
 	},
 	create: {
-		fields: columns.filter((f) => f !== 'status'),
+		fields: { exclude: ['status'] },
 		filled: { fields: ['task_code'] },
 		transform: function* (changes, ctx) {
 			yield* validateProjectZones(changes, ctx);
@@ -171,7 +144,7 @@ export default model('tasks', {
 		}
 	},
 	update: {
-		fields: columns.filter((f) => f !== 'project_id'),
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			yield* validateProjectZones(changes, ctx);
 			const isRemoteSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;

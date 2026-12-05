@@ -100,8 +100,7 @@
 			const match = catalog?.current?.services.rows.find((item) => item.id === next);
 			if (match !== undefined) service = match.id;
 		},
-		orientation: 'both',
-		control: { id: 'portal:service', label: 'Services' }
+		orientation: 'both'
 	});
 	type LocationOverride =
 		{ readonly _tag: 'inherit' } | { readonly _tag: 'set'; readonly value: Point | null };

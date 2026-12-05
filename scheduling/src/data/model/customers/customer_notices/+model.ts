@@ -30,7 +30,7 @@ export default model('customer_notices', {
 	outputs: {
 		default: {
 			fields: 'all',
-			customer: { fields: 'all' },
+			customer: 'all',
 			appointment: {
 				fields: ['number', 'address'],
 				provider: { fields: ['name'] },
@@ -79,18 +79,7 @@ export default model('customer_notices', {
 		}
 	},
 	update: {
-		fields: [
-			'whatsapp',
-			'delivery',
-			'delivery_reason',
-			'sent_at',
-			'delivered_at',
-			'delivery_presumed',
-			'opened_at',
-			'replied_at',
-			'reply_excerpt',
-			'auto_replied_at'
-		],
+		fields: { exclude: ['appointment', 'subject', 'body', 'to_address'] },
 		transform: function* (changes) {
 			return changes.map(({ before, set }) =>
 				set.delivery == null || moves(before.delivery, set.delivery) ? set : {}

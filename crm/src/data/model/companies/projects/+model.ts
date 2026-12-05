@@ -15,28 +15,6 @@ import {
 	SOW_FIELDS
 } from '../../../../lib/extracted.js';
 
-/** Every column is the person's to set; extraction writes the same scope fields as `update_requirements`. */
-const columns = [
-	'name',
-	'capture_rules',
-	'overview',
-	'definitions',
-	'implementation_scope',
-	'data_migration',
-	'milestones',
-	'uat_tests',
-	'fees',
-	'decisions',
-	'manual_fields',
-	'generation_error',
-	'company_id',
-	'lead_contact_id',
-	'signatory',
-	'status',
-	'target_on',
-	'summary'
-] as const;
-
 type Edit = Pick<
 	CreateInput<'projects'> | UpdateInput<'projects'>,
 	| 'overview'
@@ -147,7 +125,7 @@ export default model('projects', {
 	indexes: { find: { text: ['name', 'company_id'] } },
 	outputs: { default: { fields: 'all', company_id: { fields: ['name', 'uen'] } } },
 	create: {
-		fields: columns,
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
 			yield* signersBelong(
@@ -162,7 +140,7 @@ export default model('projects', {
 		}
 	},
 	update: {
-		fields: columns,
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const row = changes.findIndex(
 				({ before, set }) => set.company_id !== undefined && set.company_id !== before.company_id

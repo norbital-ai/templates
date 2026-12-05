@@ -1,33 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const createColumns = [
-	'vehicle_id',
-	'driver_id',
-	'route_id',
-	'delivery_id',
-	'geofence_id',
-	'alert_type',
-	'severity',
-	'recorded_at',
-	'ended_at',
-	'occurrence_count',
-	'location',
-	'measured_speed_kmh',
-	'limit_kmh',
-	'summary',
-	'resolution_notes'
-] as const;
-
-const updateColumns = [
-	'status',
-	'severity',
-	'ended_at',
-	'occurrence_count',
-	'measured_speed_kmh',
-	'summary',
-	'resolution_notes'
-] as const;
-
 /** Deduplicated operational alerts across telemetry, compliance, maintenance, fuel, and POD exceptions. */
 export default model('fleet_alerts', {
 	description:
@@ -133,6 +105,16 @@ export default model('fleet_alerts', {
 			geofence_id: { fields: ['code', 'name'] }
 		}
 	},
-	create: { fields: [...createColumns] },
-	update: { fields: [...updateColumns] }
+	create: { fields: { exclude: ['status', 'resolved_at'] } },
+	update: {
+		fields: [
+			'status',
+			'severity',
+			'ended_at',
+			'occurrence_count',
+			'measured_speed_kmh',
+			'summary',
+			'resolution_notes'
+		]
+	}
 });

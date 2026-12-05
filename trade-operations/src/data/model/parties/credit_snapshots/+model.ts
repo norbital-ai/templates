@@ -45,28 +45,6 @@ export default model('credit_snapshots', {
 		search: { text: ['party', 'external_code'] },
 		by_party: { on: ['party'] }
 	},
-	create: {
-		fields: [
-			'external_code',
-			'currency',
-			'credit_limit',
-			'credit_used',
-			'credit_hold',
-			'as_of',
-			'source',
-			'party'
-		]
-	},
-	update: {
-		fields: [
-			'external_code',
-			'currency',
-			'credit_limit',
-			'credit_used',
-			'credit_hold',
-			'as_of',
-			'source',
-			'party'
-		]
-	}
+	create: { fields: 'all' },
+	update: { fields: 'all' }
 });

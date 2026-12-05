@@ -1,22 +1,6 @@
 import { Effect } from 'effect';
 import { type EffectCtx, type Id, model, type WriteCtx } from '@norbital-ai/fuselage';
 
-/** Every column is the person's to set. */
-const columns = [
-	'full_name',
-	'job_title',
-	'email',
-	'phone',
-	'telegram',
-	'slack',
-	'discord',
-	'company_id',
-	'is_primary',
-	'company_signatory',
-	'seniority',
-	'angle',
-	'notes'
-] as const;
 /** The voice profile is written by the meeting page in the browser, never at creation. */
 const VOICE_FIELDS = [
 	'voice_embedding',
@@ -124,31 +108,12 @@ export default model('contacts', {
 		default: { fields: 'all', company_id: { fields: ['name', 'uen'] } },
 		// the contact without its voice profile, which is biometric and read only under the Sales policy
 		crm: {
-			fields: [
-				'full_name',
-				'job_title',
-				'email',
-				'phone',
-				'telegram',
-				'slack',
-				'discord',
-				'company_id',
-				'is_primary',
-				'company_signatory',
-				'seniority',
-				'angle',
-				'notes',
-				'email_key',
-				'phone_key',
-				'telegram_key',
-				'slack_key',
-				'discord_key'
-			],
+			fields: { exclude: VOICE_FIELDS },
 			company_id: { fields: ['name', 'uen'] }
 		}
 	},
 	create: {
-		fields: columns,
+		fields: { exclude: VOICE_FIELDS },
 		transform: function* (changes, ctx) {
 			yield* oneSignatory(
 				changes.flatMap(({ set }) =>
@@ -165,7 +130,7 @@ export default model('contacts', {
 		}
 	},
 	update: {
-		fields: [...columns, ...VOICE_FIELDS],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			yield* oneSignatory(
 				changes.flatMap(({ after }) =>

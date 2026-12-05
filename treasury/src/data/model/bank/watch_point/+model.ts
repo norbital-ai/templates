@@ -27,6 +27,6 @@ export default model('watch_point', {
 	outputs: {
 		default: { fields: 'all', bank: { fields: ['code'] } }
 	},
-	create: { fields: ['bank', 'facility', 'category', 'text', 'is_active'] },
-	update: { fields: ['bank', 'facility', 'category', 'text', 'is_active'] }
+	create: { fields: 'all' },
+	update: { fields: 'all' }
 });

@@ -23,26 +23,6 @@ const person = {
 	rest: json
 } as const;
 
-/** What the calendar sync writes on an entry: the whole event. */
-const EVENT = [
-	'account',
-	'calendar_id',
-	'external_id',
-	'source_user',
-	'subject',
-	'description',
-	'location',
-	'web_url',
-	'event_status',
-	'start_at',
-	'end_at',
-	'start_on',
-	'end_on',
-	'start_zone',
-	'end_zone',
-	'source_event'
-] as const;
-
 const projectEntries = Effect.fnUntraced(function* (
 	rows: readonly Row<'calendar_entries'>[],
 	ctx: Pick<EffectCtx, 'schedule' | 'now'>
@@ -120,10 +100,10 @@ export default model('calendar_entries', {
 		by_event: { on: ['calendar_id', 'external_id'] },
 		find: { text: ['subject', 'description', 'location'] }
 	},
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: 'all' },
 	// only the calendar sync writes entries; a synced entry registers or updates its CRM activity
 	create: {
-		fields: EVENT,
+		fields: 'all',
 		effect: function* (changes, ctx) {
 			yield* projectEntries(
 				changes.map(({ after }) => after),
@@ -132,7 +112,7 @@ export default model('calendar_entries', {
 		}
 	},
 	update: {
-		fields: EVENT,
+		fields: 'all',
 		effect: function* (changes, ctx) {
 			yield* projectEntries(
 				changes.flatMap((change) =>

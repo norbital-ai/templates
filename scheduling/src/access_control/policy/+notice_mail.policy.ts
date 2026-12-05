@@ -5,7 +5,7 @@ export default policy({
 	description: 'Notice mail sync: record delivery status updates from the mailbox.',
 	grants: {
 		customer_notices: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: [
 					'delivery',

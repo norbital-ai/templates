@@ -49,15 +49,7 @@ export default model('meeting_recordings', {
 		}
 	},
 	create: {
-		fields: [
-			'meeting',
-			'title',
-			'audio',
-			'transcription',
-			'transcription_error',
-			'language',
-			'segments'
-		],
+		fields: 'all',
 		transform: function* (changes) {
 			return changes.map(({ set, after }) => ({
 				...set,
@@ -83,7 +75,7 @@ export default model('meeting_recordings', {
 		}
 	},
 	update: {
-		fields: ['title', 'audio', 'transcription', 'transcription_error', 'language', 'segments'],
+		fields: 'all',
 		transform: function* (changes) {
 			return changes.map(({ before, set }) =>
 				set.audio != null && set.audio.id !== before.audio?.id

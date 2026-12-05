@@ -226,9 +226,9 @@ export default model('appointments', {
 	outputs: {
 		default: {
 			fields: 'all',
-			provider: { fields: 'all' },
-			unavailable_provider: { fields: 'all' },
-			booking: { fields: 'all', customer: { fields: 'all' }, service: { fields: 'all' } },
+			provider: 'all',
+			unavailable_provider: 'all',
+			booking: { fields: 'all', customer: 'all', service: 'all' },
 			proposed_provider: { fields: ['name'] }
 		},
 		customer: {
@@ -307,21 +307,7 @@ export default model('appointments', {
 		}
 	},
 	update: {
-		fields: [
-			'provider',
-			'slot',
-			'status',
-			'shift_check',
-			'shift_asked_at',
-			'eta_minutes',
-			'eta_checked_at',
-			'attention',
-			'proposed_provider',
-			'unavailable_provider',
-			'proposed_slot',
-			'late_cancellation',
-			'completion_notes'
-		],
+		fields: { exclude: ['address', 'location', 'skill', 'started_at', 'completed_at'] },
 		transform: function* (changes, ctx) {
 			yield* verifyAssignments(
 				changes.map(({ set, after }, row) => ({

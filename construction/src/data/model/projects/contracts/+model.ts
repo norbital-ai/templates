@@ -8,34 +8,6 @@ import {
 import { moneyStr, toDecimal } from '../../../../services/commercial/decimal.js';
 import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
 
-const editableColumns = [
-	'title',
-	'project_id',
-	'direction',
-	'contract_type',
-	'trade_specialty',
-	'contact_id',
-	'parent_contract_id',
-	'status',
-	'currency',
-	'tax_rate',
-	'lines',
-	'contract_value',
-	'retention_rate',
-	'retention_cap_rate',
-	'payment_terms_days',
-	'contract_period',
-	'dlp_months',
-	'bond_amount',
-	'insurance_expiry',
-	'schedule_impact_days',
-	'signed_date',
-	'bim_pin',
-	'scope_notes',
-	'attachments',
-	'source_message_id'
-] as const;
-
 export default model('contracts', {
 	description:
 		'Upstream client/main-contractor agreements, downstream trade subcontracts and supply contracts, and variation orders (VOs/EOTs) with priced schedules of values and execution locks. Retention, tax and payment terms are agreed here.',
@@ -153,7 +125,7 @@ export default model('contracts', {
 		}
 	},
 	create: {
-		fields: editableColumns.filter((f) => f !== 'status'),
+		fields: { exclude: ['status'] },
 		transform: function* (changes, ctx) {
 			const codes = [
 				...new Set(
@@ -223,7 +195,7 @@ export default model('contracts', {
 		}
 	},
 	update: {
-		fields: editableColumns.filter((f) => f !== 'project_id'),
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const changedWithLines = changes.filter(
 				(c) => c.changed('lines') && (c.after.lines ?? []).length > 0

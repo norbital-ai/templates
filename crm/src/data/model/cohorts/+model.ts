@@ -39,7 +39,7 @@ export default model('cohorts', {
 	outputs: { default: { fields: 'all', sequence: { fields: ['name', 'steps'] } } },
 	create: { fields: ['name', 'sequence', 'apollo_sequence_id'] },
 	update: {
-		fields: ['name', 'sequence', 'apollo_sequence_id', 'status', 'synced_at'],
+		fields: { exclude: ['launched_at', 'done_at'] },
 		// a finished cohort releases its leads: their memberships stop counting as active
 		transform: function* (changes, ctx) {
 			const done = changes.flatMap((change) =>

@@ -1,15 +1,6 @@
 import { Effect } from 'effect';
 import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 
-const columns = [
-	'about',
-	'title',
-	'description',
-	'occurred_at',
-	'attachments',
-	'source_message_id'
-] as const;
-
 type AboutRef =
 	| { readonly model: 'projects'; readonly id: Id<'projects'> }
 	| { readonly model: 'tasks'; readonly id: Id<'tasks'> }
@@ -119,7 +110,7 @@ export default model('activities', {
 		}
 	},
 	create: {
-		fields: [...columns, 'project_id'],
+		fields: { exclude: ['author'] },
 		transform: function* (changes, ctx) {
 			const author =
 				ctx.actor.kind === 'member'
@@ -143,7 +134,7 @@ export default model('activities', {
 		}
 	},
 	update: {
-		fields: columns.filter((f) => f !== 'source_message_id'),
+		fields: { exclude: ['project_id', 'author', 'source_message_id'] },
 		transform: function* (changes, ctx) {
 			const projectIds = yield* resolveProjectIds(
 				changes.map(({ after }) => after.about),

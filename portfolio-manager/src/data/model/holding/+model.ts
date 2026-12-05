@@ -1,45 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-/** Every field is written: the statement's by people, the calculated ones by the daily agent. */
-const columns = [
-	'instrument',
-	'symbol',
-	'isin',
-	'asset_class',
-	'currency',
-	'quantity',
-	'cost_value',
-	'market_value',
-	'value_base',
-	'unrealised_pl',
-	'accrued_interest',
-	'risk_rating',
-	'price_date',
-	'detail',
-	'documents',
-	'sources',
-	'research_direction',
-	'live_price',
-	'live_value_base',
-	'live_change_pct',
-	'price_updated_at',
-	'volume_ratio',
-	'movement',
-	'change_1w_pct',
-	'change_1m_pct',
-	'change_1y_pct',
-	'trend',
-	'money_flow',
-	'pressure',
-	'rsi',
-	'from_high_pct',
-	'volatility_pct',
-	'pnl_history',
-	'research_summary',
-	'research_at',
-	'insights'
-] as const;
-
 /**
  * One line of the book: a security, a cash balance or a facility. The research on the line lives
  * here too: the direction the agent should follow, and the insights with the references behind them.
@@ -148,8 +108,8 @@ export default model('holding', {
 	indexes: {
 		find: { text: ['instrument', 'symbol', 'detail', 'research_direction', 'research_summary'] }
 	},
-	outputs: { default: { fields: 'all' } },
-	create: { fields: columns },
-	update: { fields: columns },
+	outputs: { default: 'all' },
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

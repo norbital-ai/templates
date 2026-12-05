@@ -1,15 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
 
-const INVOICE_FIELDS = [
-	'invoice_number',
-	'invoice_date',
-	'currency',
-	'amount',
-	'bank_bill_number',
-	'drawdown',
-	'notes'
-] as const;
-
 /**
  * Treasury: sees every facility, line, purchase order and supplier, and is the team that changes them: limits and
  * terms, lines through their lifecycle (allocate, advices, settle, cash or convert), charges, banks, fee rules, watch
@@ -42,53 +32,31 @@ export default policy({
 		]
 	},
 	grants: {
-		bank: { outputs: { default: {} }, create: {}, update: {} },
-		watch_point: { outputs: { default: {} }, create: {}, update: {} },
-		letter_of_offer: { outputs: { default: {} }, create: {}, update: {} },
-		facility: { outputs: { default: {} }, create: {}, update: {} },
-		facility_fee: { outputs: { default: {} } },
-		sub_limit: { outputs: { default: {} }, create: {}, update: {} },
-		business_partner: { outputs: { default: {} }, create: {}, update: {} },
-		supplier_bank: { outputs: { default: {} } },
-		drawdown: { outputs: { default: {} }, create: {}, update: {} },
-		drawdown_charge: { outputs: { default: {} } },
-		bank_document: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		month_end: { outputs: { default: {} }, update: { fields: ['notes'] } },
-		month_end_line: { outputs: { default: {} } },
-		fx_rate: { outputs: { default: {} }, create: {}, update: {} },
-		fx_deal: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		fx_fixing: { outputs: { default: {} } },
-		fx_document: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		fx_proposal: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		purchase_order: {
-			outputs: { default: {} },
-			update: {
-				fields: [
-					'po_number',
-					'po_date',
-					'supplier',
-					'salesperson',
-					'currency',
-					'ship_to_country',
-					'lc_requested',
-					'is_cancelled',
-					'payment_date',
-					'no_financing',
-					'notes'
-				],
-				lines: { fields: ['item', 'quantity', 'amount'] },
-				invoices: {
-					fields: [...INVOICE_FIELDS],
-					lines: { fields: ['po_line', 'quantity', 'amount'] }
-				}
-			}
-		},
-		po_line: { outputs: { default: {} } },
-		invoice: { outputs: { default: {} } },
-		invoice_line: { outputs: { default: {} } },
-		po_document: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		po_financing: { outputs: { default: {} }, create: {}, delete: {} },
-		facility_form: { outputs: { default: {} } },
-		facility_attachment: { outputs: { default: {} } }
+		bank: { read: true, create: {}, update: {} },
+		watch_point: { read: true, create: {}, update: {} },
+		letter_of_offer: { read: true, create: {}, update: {} },
+		facility: { read: true, create: {}, update: {} },
+		facility_fee: { read: true },
+		sub_limit: { read: true, create: {}, update: {} },
+		business_partner: { read: true, create: {}, update: {} },
+		supplier_bank: { read: true },
+		drawdown: { read: true, create: {}, update: {} },
+		drawdown_charge: { read: true },
+		bank_document: { crud: true },
+		month_end: { read: true, update: { fields: ['notes'] } },
+		month_end_line: { read: true },
+		fx_rate: { read: true, create: {}, update: {} },
+		fx_deal: { crud: true },
+		fx_fixing: { read: true },
+		fx_document: { crud: true },
+		fx_proposal: { crud: true },
+		purchase_order: { read: true, update: {} },
+		po_line: { read: true },
+		invoice: { read: true },
+		invoice_line: { read: true },
+		po_document: { crud: true },
+		po_financing: { read: true, create: {}, delete: {} },
+		facility_form: { read: true },
+		facility_attachment: { read: true }
 	}
 });

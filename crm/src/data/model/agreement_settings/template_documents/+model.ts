@@ -28,19 +28,9 @@ export default model('template_documents', {
 	},
 	constraints: { one_version_per_key: { unique: ['key', 'version'] } },
 	indexes: { find: { text: ['title', 'key'] } },
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: 'all' },
 	create: {
-		fields: [
-			'title',
-			'key',
-			'kind',
-			'commitment',
-			'scope',
-			'required',
-			'subject',
-			'body',
-			'drafting_instructions'
-		],
+		fields: { exclude: ['version'] },
 		// each new row is the next version of its key; what it requires must be a placeholder it uses
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);

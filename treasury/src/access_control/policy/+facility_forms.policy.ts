@@ -4,8 +4,8 @@ export default policy({
 	description:
 		'Facility-form reader: fill forms from their attachments and link their purchase orders.',
 	grants: {
-		facility_form: { outputs: { default: {} }, update: {} },
-		facility_attachment: { outputs: { default: {} } },
-		purchase_order: { outputs: { default: {} } }
+		facility_form: { read: true, update: {} },
+		facility_attachment: { read: true },
+		purchase_order: { read: true }
 	}
 });

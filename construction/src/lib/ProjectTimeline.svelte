@@ -11,7 +11,7 @@
 		open_record,
 		virtual_list
 	} from '@norbital-ai/ui';
-	import { create_slider, create_toggle_group, register_control } from '@norbital-ai/ui/behaviors';
+	import { create_slider, create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { Scroll } from '@norbital-ai/ui/layout';
 	import { DateTime, Option } from 'effect';
 	import { toNumber, type DecimalLike } from '../services/commercial/decimal.js';
@@ -492,52 +492,6 @@
 		};
 	});
 
-	$effect(() =>
-		register_control({
-			id: 'construction:programme-timeline',
-			kind: 'slider',
-			label: t('timeline.scrubber_label'),
-			state: () => ({
-				date: currentIso,
-				day: currentDay,
-				total_days: totalDays,
-				active_tasks: snapshot.active,
-				group_mode: groupMode,
-				quick_filter: quickFilter
-			}),
-			actions: {
-				set_date: (iso) => {
-					if (typeof iso !== 'string') return;
-					const parsed = parseIsoDate(iso);
-					if (parsed === null) return;
-					const offset = diffCalendarDays(bounds.startIso, parsed);
-					if (offset === null) return;
-					scrubDay = Math.min(totalDays, Math.max(0, offset));
-				},
-				jump_today: () => {
-					scrubDay = null;
-				},
-				set_group_mode: (mode) => {
-					if (mode === 'wbs' || mode === 'subcontractor' || mode === 'trade' || mode === 'zone') {
-						groupMode = mode;
-						collapsed = {};
-					}
-				},
-				set_quick_filter: (filter) => {
-					if (
-						filter === 'all' ||
-						filter === 'blocked' ||
-						filter === 'behind' ||
-						filter === 'updated' ||
-						filter === 'milestones'
-					) {
-						quickFilter = filter;
-					}
-				}
-			}
-		})
-	);
-
 	const barTone = (status: TimelineTask['status']) =>
 		status === 'done'
 			? 'bg-tone-success-bg border-tone-success-border'
@@ -614,8 +568,7 @@
 				collapsed = {};
 			}
 		},
-		label: t('timeline.group_by'),
-		control: { id: 'construction:timeline-group', label: t('timeline.group_by') }
+		label: t('timeline.group_by')
 	});
 
 	const filterToggle = create_toggle_group({
@@ -636,8 +589,7 @@
 				quickFilter = 'all';
 			}
 		},
-		label: t('timeline.quick_filter'),
-		control: { id: 'construction:timeline-filter', label: t('timeline.quick_filter') }
+		label: t('timeline.quick_filter')
 	});
 </script>
 

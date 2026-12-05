@@ -49,17 +49,7 @@ export default model('booking_requests', {
 		}
 	},
 	create: {
-		fields: [
-			'name',
-			'email',
-			'phone',
-			'address',
-			'service',
-			'start',
-			'repeat',
-			'notes',
-			'availability'
-		],
+		fields: { exclude: ['booking', 'status', 'outcome'] },
 		transform: function* (changes, ctx) {
 			const ids = changes.flatMap(({ after }) =>
 				after.availability == null ? [] : [after.availability]

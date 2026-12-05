@@ -2,21 +2,6 @@ import { model } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { formatTrimmed, moneyStr, toDecimal } from '../../../../services/commercial/decimal.js';
 
-const columns = [
-	'catalog_item_id',
-	'title',
-	'project_id',
-	'status',
-	'currency',
-	'unit',
-	'qty',
-	'unit_rate',
-	'incurred_date',
-	'contact_id',
-	'notes',
-	'attachments'
-] as const;
-
 function computeAmount(
 	qtyLike: string | number | null | undefined,
 	rateLike: string | number | null | undefined
@@ -101,7 +86,7 @@ export default model('adhoc_costs', {
 		}
 	},
 	create: {
-		fields: columns.filter((f) => f !== 'status'),
+		fields: { exclude: ['status', 'amount'] },
 		transform: function* (changes, ctx) {
 			const catalogIds = [...new Set(changes.map(({ after }) => after.catalog_item_id))];
 			const catalogs = (yield* ctx.query({
@@ -140,7 +125,7 @@ export default model('adhoc_costs', {
 		}
 	},
 	update: {
-		fields: columns.filter((f) => f !== 'project_id'),
+		fields: { exclude: ['amount'] },
 		transform: function* (changes, ctx) {
 			const catalogIds = [
 				...new Set(

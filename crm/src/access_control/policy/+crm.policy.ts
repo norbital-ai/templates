@@ -6,7 +6,7 @@ export default policy({
 	grants: {
 		// a lead moves through the pipeline; converting it makes it a client, and only an administrator reopens a lost one
 		companies: {
-			outputs: { default: {} },
+			read: true,
 			create: {},
 			update: {
 				moves: {
@@ -23,17 +23,17 @@ export default policy({
 			}
 		},
 		contacts: { outputs: { default: {}, crm: {} }, create: {}, update: {} },
-		projects: { outputs: { default: {} }, create: {}, update: {} },
+		projects: { read: true, create: {}, update: {} },
 		// a signed copy is uploaded, never edited; only an administrator deletes a mistaken one
-		signed_documents: { outputs: { default: {} }, create: {} },
+		signed_documents: { read: true, create: {} },
 		activities: {
-			outputs: { default: {} },
+			read: true,
 			create: {},
 			// cancelling or reinstating a meeting writes it to its owner's Google Calendar
 			update: { moves: { status: ['open->cancelled', 'cancelled->open'] } }
 		},
 		tasks: {
-			outputs: { default: {} },
+			read: true,
 			create: {},
 			update: {
 				fields: [
@@ -52,39 +52,35 @@ export default policy({
 				moves: { status: ['open->done', 'open->cancelled', 'done->open', 'cancelled->open'] }
 			}
 		},
-		issues: { outputs: { default: {} }, create: {}, update: {} },
-		project_documents: { outputs: { default: {} }, create: {}, update: {} },
-		meeting_recordings: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		meeting_speakers: { outputs: { default: {} }, create: {}, update: {} },
-		notes: { outputs: { default: {} } },
-		template_documents: { outputs: { default: {} }, update: { fields: ['drafting_instructions'] } },
-		agreement_settings: { outputs: { default: {} } },
-		offering_settings: { outputs: { default: {} }, create: {}, update: {} },
-		products: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
+		issues: { read: true, create: {}, update: {} },
+		project_documents: { read: true, create: {}, update: {} },
+		meeting_recordings: { crud: true },
+		meeting_speakers: { read: true, create: {}, update: {} },
+		notes: { read: true },
+		template_documents: { read: true, update: { fields: ['drafting_instructions'] } },
+		agreement_settings: { read: true },
+		offering_settings: { read: true, create: {}, update: {} },
+		products: { crud: true },
 		// cold outreach: the prompt and sender, each company's potential projects, sequences and cohorts; a cohort is
 		// launched by `launch_cohort` and finished by a person, and a person records only a member's booked meeting
 		outreach_settings: {
-			outputs: { default: {} },
+			read: true,
 			create: {},
 			update: { fields: ['projects_prompt', 'sender_name', 'apollo_projects_variable'] }
 		},
-		potential_projects: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		sequences: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
+		potential_projects: { crud: true },
+		sequences: { crud: true },
 		cohorts: {
-			outputs: { default: {} },
-			create: {},
-			update: { moves: { status: ['draft->done', 'launched->done'] } },
-			delete: {}
+			crud: true,
+			update: { moves: { status: ['draft->done', 'launched->done'] } }
 		},
 		cohort_members: {
-			outputs: { default: {} },
-			create: {},
-			update: { fields: ['meeting_booked'] },
-			delete: {}
+			crud: true,
+			update: { fields: ['meeting_booked'] }
 		},
 		// runs holding this policy name members (a follow-up's owner) by the directory
 		sys_user: { outputs: { directory: {} } },
 		// runs holding this policy check that their starter's team holds `sales`
-		sys_team: { outputs: { default: {} } }
+		sys_team: { read: true }
 	}
 });

@@ -1,37 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
 
-const columns = [
-	'code',
-	'name',
-	'category',
-	'discipline',
-	'trade_specialty',
-	'ifc_classes',
-	'match_keywords',
-	'system_services',
-	'min_size_mm',
-	'max_size_mm',
-	'insulated',
-	'topology_mode',
-	'unit',
-	'quantity_basis',
-	'currency',
-	'unit_rate',
-	'waste_factor_pct',
-	'carbon_factor',
-	'carbon_stage',
-	'epd_reference',
-	'recycled_content_pct',
-	'rate_basis',
-	'derived_from',
-	'ratio',
-	'stands_in_for',
-	'validity',
-	'active',
-	'notes'
-] as const;
-
 export default model('item_matrix', {
 	description:
 		'Item Matrix mapping IFC building/MEP asset classifications and non-BIM allowances to exact unit rates, measurement bases, wastage factors, and embodied carbon factors.',
@@ -143,8 +112,8 @@ export default model('item_matrix', {
 		by_category_active: { on: ['category', 'active'] },
 		find: { text: ['code', 'name', 'notes'] }
 	},
-	outputs: { default: { fields: 'all' } },
-	create: { fields: columns },
-	update: { fields: columns },
+	outputs: { default: 'all' },
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

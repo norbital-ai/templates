@@ -9,5 +9,5 @@ export default model('notes', {
 		title: { kind: 'text' },
 		body: { kind: 'text', optional: true }
 	},
-	outputs: { default: { fields: 'all' } }
+	outputs: { default: 'all' }
 });

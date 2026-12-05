@@ -27,11 +27,11 @@ export default model('business_partner', {
 		}
 	},
 	create: {
-		fields: ['name', 'role', 'aliases', 'country', 'payment_terms', 'products', 'notes'],
+		fields: 'all',
 		eligible_banks: { fields: ['bank'] }
 	},
 	update: {
-		fields: ['name', 'role', 'aliases', 'country', 'payment_terms', 'products', 'notes'],
+		fields: 'all',
 		eligible_banks: { fields: ['bank'] }
 	}
 });

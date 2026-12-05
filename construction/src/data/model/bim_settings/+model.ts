@@ -16,29 +16,6 @@ const ServiceAliasesSchema = Schema.Record(Schema.String, Schema.Array(Schema.St
 const isValidMaterialDensities = Schema.is(MaterialDensitiesSchema);
 const isValidServiceAliases = Schema.is(ServiceAliasesSchema);
 
-const columns = [
-	'code',
-	'name',
-	'min_confidence',
-	'duplicate_center_tol_m',
-	'shape_tolerance_pct',
-	'size_band_step_mm',
-	'connection_gap_tol_m',
-	'variance_flag_pct',
-	'auto_reclassify_generic',
-	'auto_split_multi_storey',
-	'auto_deduplicate',
-	'exclude_ifc_classes',
-	'size_bands_mm',
-	'material_densities',
-	'service_aliases',
-	'extra_property_keys',
-	'max_visual_archetypes',
-	'max_proposals',
-	'max_candidates',
-	'notes'
-] as const;
-
 /**
  * Workspace-level BIM takeoff, cleanup, metrology, and classification rules.
  * Eliminates hardcoded tolerances, size bands, material densities, and service aliases so commercial teams can
@@ -124,9 +101,9 @@ export default model('bim_settings', {
 		valid_confidence: { check: { min_confidence: { gte: 0.1, lte: 0.99 } } },
 		valid_variance: { check: { variance_flag_pct: { gte: 1, lte: 100 } } }
 	},
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: 'all' },
 	create: {
-		fields: columns,
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			for (const { after } of changes) {
 				if (
@@ -149,7 +126,7 @@ export default model('bim_settings', {
 		}
 	},
 	update: {
-		fields: columns,
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			for (const { after } of changes) {
 				if (

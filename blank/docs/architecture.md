@@ -1,6 +1,6 @@
 # Blank — Architecture & Inner Mechanisms
 
-Technical architecture reference for `@template/blank` (`norbital-blank`). Although Blank ships with only one read-only starter model (`notes`), zero authored applications, and zero authored automations, it compiles into a complete Norbital Fuselage workspace substrate with full schema history verification, multilingual search indexing, row-level audit trails, approval queues, localization, and Norbius Studio authoring support.
+Technical architecture reference for `@template/blank` (`norbital-blank`). Although Blank ships with only one read-only starter model (`notes`), zero authored applications, and zero authored automations, it compiles into a complete Norbital Fuselage workspace substrate with full schema history verification, multilingual search indexing, row-level audit trails, approval queues, localization, and Norbius Foundry authoring support.
 
 Every file path, table, constraint, SQL function, and trigger in this document is verified directly against `src/`, `seed/`, `migrations/`, `package.json`, and `norbital.template.json`.
 
@@ -40,7 +40,7 @@ Blank cleanly separates **authored source declarations** (`src/`, `seed/`), **co
 |  +------------------------------------------+   +----------------------------------------+ |
 |  | Host Shell UI (Svelte 5 / @norbital/ui)  |   | Fuselage Engine & Guest Boundary           | |
 |  |  - Workspace Home (0 apps -> Norbius CTA)|   |  - Model Engine (notes: read-only)     | |
-|  |  - Norbius Assistant (Cmd+K / Studio)    |<->|  - Policy & Approval Evaluator (0 auth)| |
+|  |  - Norbius Assistant (Cmd+K / Foundry)   |<->|  - Policy & Approval Evaluator (0 auth)| |
 |  |  - Approvals Inbox & Notifications       |   |  - Automation / Sync / Envoy Runners   | |
 |  |  - Global Search & Settings/Integrations |   |    (ready in schema; 0 active decls)   | |
 |  +------------------------------------------+   +--------------------+-------------------+ |
@@ -337,7 +337,7 @@ Blank ships with **0 teams**, **0 policies**, and **0 approval routes**. The dia
 | A. AUTHORITY & APPROVAL RESOLUTION                                                         |
 |                                                                                            |
 |  Caller Identity                                                                           |
-|   +-- Workspace Admin (sys_user.admin=true, kind='staff') -> Shell/Settings/Studio control |
+|   +-- Workspace Admin (sys_user.admin=true, kind='staff') -> Shell/Settings/Foundry control|
 |   +-- Staff / External / Anonymous (sys_user.team)        -> Holds its sys_team's policies |
 |   +-- API Key (sys_api_key.team)                          -> Scoped to assigned team       |
 |   +-- Reserved System Identity (automations)              -> Declared `policies` only      |
@@ -364,7 +364,7 @@ Blank ships with **0 teams**, **0 policies**, and **0 approval routes**. The dia
 +--------------------------------------------------------------------------------------------+
 
 +--------------------------------------------------------------------------------------------+
-| B. NORBIUS WORKSPACE STUDIO AUTHORING LOOP                                                 |
+| B. NORBIUS FOUNDRY AUTHORING LOOP                                                          |
 |                                                                                            |
 |  Workspace Member                  Norbius (src/agent/+agent.md + AGENTS.md)               |
 |  +-----------------------+         +-----------------------------------------------------+ |
@@ -376,7 +376,7 @@ Blank ships with **0 teams**, **0 policies**, and **0 approval routes**. The dia
 |              | Preview & Publish                              v                            |
 |  +-----------+-----------+         +-----------------------------------------------------+ |
 |  | Human reviews draft   |<--------| 3. Validates draft with `fuselage check` & migration    | |
-|  | in Studio preview and |         |    replay before exposing draft for publication     | |
+|  | in Foundry preview &  |         |    replay before exposing draft for publication     | |
 |  | publishes release     |         +-----------------------------------------------------+ |
 |  +-----------------------+                                                                 |
 +--------------------------------------------------------------------------------------------+
@@ -384,12 +384,12 @@ Blank ships with **0 teams**, **0 policies**, and **0 approval routes**. The dia
 
 ### Authority Baseline Matrix (Blank Out of the Box)
 
-| Principal                                          | Workspace Shell & Settings                                               | `notes` Model                                                                       | Custom Apps / Automations                 |
-| -------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ----------------------------------------- |
-| Workspace Admin (`kind = 'staff'`, `admin = true`) | Full member, integration pairing, settings, and Studio draft publication | Read output `default` (`title`, `body`); **no writes** (no write contract declared) | None authored (`0` apps, `0` automations) |
-| Non-Admin Member (`sys_user`)                      | Standard shell access; **People** cannot edit policy definitions         | Governed by authored policies once defined (none yet)                               | None authored                             |
-| External / Anonymous (`kind != 'staff'`)           | Cannot hold `admin = true` (DB constraint `admin_staff`)                 | No access without explicit authored policy                                          | None authored                             |
-| Automation System Identity                         | N/A                                                                      | N/A                                                                                 | `0` automations declared                  |
+| Principal                                          | Workspace Shell & Settings                                                | `notes` Model                                                                       | Custom Apps / Automations                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------- |
+| Workspace Admin (`kind = 'staff'`, `admin = true`) | Full member, integration pairing, settings, and Foundry draft publication | Read output `default` (`title`, `body`); **no writes** (no write contract declared) | None authored (`0` apps, `0` automations) |
+| Non-Admin Member (`sys_user`)                      | Standard shell access; **People** cannot edit policy definitions          | Governed by authored policies once defined (none yet)                               | None authored                             |
+| External / Anonymous (`kind != 'staff'`)           | Cannot hold `admin = true` (DB constraint `admin_staff`)                  | No access without explicit authored policy                                          | None authored                             |
+| Automation System Identity                         | N/A                                                                       | N/A                                                                                 | `0` automations declared                  |
 
 ---
 

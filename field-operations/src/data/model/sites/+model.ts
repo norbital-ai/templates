@@ -1,15 +1,6 @@
 import { model, type Point, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
 import { siteKey } from '../../../lib/site-key.js';
-const columns = [
-	'site_code',
-	'location',
-	'address',
-	'unit_number',
-	'client_name',
-	'house_type',
-	'floor_area_sqm'
-] as const;
 /** Work filed at an address from the site's side: a job created under it, or an existing job moved to it (its id). */
 const jobs = [
 	'external_ref',
@@ -127,21 +118,12 @@ export default model('sites', {
 		},
 		/** A contractor's view of the sites they work at: the place and the dwelling, never its key. */
 		contractor: {
-			fields: [
-				'site_code',
-				'name',
-				'location',
-				'address',
-				'unit_number',
-				'client_name',
-				'house_type',
-				'floor_area_sqm'
-			],
+			fields: { exclude: ['site_key'] },
 			job_assignments: { fields: siteJobs }
 		}
 	},
 	create: {
-		fields: columns,
+		fields: { exclude: ['name', 'site_key'] },
 		job_assignments: { fields: jobs },
 		transform: function* (changes, ctx) {
 			const derived = yield* placed(
@@ -152,7 +134,7 @@ export default model('sites', {
 		}
 	},
 	update: {
-		fields: columns,
+		fields: { exclude: ['name', 'site_key'] },
 		job_assignments: { fields: jobs },
 		transform: function* (changes, ctx) {
 			// from the site's side a job is only filed or moved here; its own update changes it

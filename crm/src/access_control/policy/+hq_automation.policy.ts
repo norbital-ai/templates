@@ -10,41 +10,29 @@ export default policy({
 	description:
 		'Background work: import and research leads, launch and sync outreach cohorts, send documents, remind follow-up owners, file new client conversations, and transcribe meetings.',
 	grants: {
-		companies: { outputs: { default: {} }, create: {}, update: {} },
-		project_documents: { outputs: { default: { history: true } } },
+		companies: { read: true, create: {}, update: {} },
+		project_documents: { read: { history: true } },
 		contacts: { outputs: { crm: {} }, create: {}, update: {} },
-		template_documents: { outputs: { default: {} } },
-		agreement_settings: { outputs: { default: {} } },
-		offering_settings: { outputs: { default: {} } },
-		products: { outputs: { default: {} } },
-		projects: { outputs: { default: {} }, update: {} },
-		tasks: { outputs: { default: {} }, create: {}, update: {} },
-		activities: {
-			outputs: { default: { history: true } },
-			create: {},
-			update: {}
-		},
-		meeting_recordings: {
-			outputs: { default: { history: true } },
-			create: {},
-			update: {}
-		},
+		template_documents: { read: true },
+		agreement_settings: { read: true },
+		offering_settings: { read: true },
+		products: { read: true },
+		projects: { read: true, update: {} },
+		tasks: { read: true, create: {}, update: {} },
+		activities: { read: { history: true }, create: {}, update: {} },
+		meeting_recordings: { read: { history: true }, create: {}, update: {} },
 		// a speaker's contact shows by name: the voice profile stays with the Sales policy
-		meeting_speakers: {
-			outputs: { crm: {} },
-			create: {},
-			delete: {}
-		},
-		sys_user: { outputs: { default: {} } },
-		sys_conversation: { outputs: { default: {} } },
-		sys_message: { outputs: { default: {} } },
-		sys_integration: { outputs: { default: {} } },
+		meeting_speakers: { outputs: { crm: {} }, create: {}, delete: {} },
+		sys_user: { read: true },
+		sys_conversation: { read: true },
+		sys_message: { read: true },
+		sys_integration: { read: true },
 		// cold outreach: proposals from research, a cohort's launch and its Apollo progress
-		outreach_settings: { outputs: { default: {} }, update: {} },
-		potential_projects: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		sequences: { outputs: { default: {} } },
-		cohorts: { outputs: { default: {} }, update: { moves: { status: ['draft->launched'] } } },
-		cohort_members: { outputs: { default: {} }, update: {} }
+		outreach_settings: { read: true, update: {} },
+		potential_projects: { crud: true },
+		sequences: { read: true },
+		cohorts: { read: true, update: { moves: { status: ['draft->launched'] } } },
+		cohort_members: { read: true, update: {} }
 	},
 	capabilities: { tools: ['web_search'] }
 });

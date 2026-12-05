@@ -2,17 +2,6 @@ import { model } from '@norbital-ai/fuselage';
 import { projectCustomerRows } from '../../../../../lib/customer.js';
 import { deriveFrom } from '../../../../../lib/derive.js';
 
-/** Every column is the person's to set. */
-const columns = [
-	'title',
-	'kind',
-	'markdown_body',
-	'attachment',
-	'received_on',
-	'company',
-	'project_id'
-] as const;
-
 /** Files filed against a project: a brief or supporting material. Signed NDAs, MSAs and SOWs are `signed_documents`. */
 export default model('project_documents', {
 	description: 'A brief or supporting file linked to a project.',
@@ -35,7 +24,7 @@ export default model('project_documents', {
 		}
 	},
 	create: {
-		fields: columns,
+		fields: 'all',
 		filled: { fields: ['company'] },
 		transform: function* (changes, ctx) {
 			return yield* projectCustomerRows(changes, ctx);
@@ -49,7 +38,7 @@ export default model('project_documents', {
 		}
 	},
 	update: {
-		fields: columns,
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			return yield* projectCustomerRows(changes, ctx);
 		},

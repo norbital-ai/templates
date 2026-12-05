@@ -48,14 +48,14 @@ export default model('bank', {
 		}
 	},
 	create: {
-		fields: ['code', 'name', 'contacts', 'cut_off_time', 'offered_products'],
+		fields: 'all',
 		watch_points: { fields: ['facility', 'category', 'text', 'is_active'] },
 		letters_of_offer: {
 			fields: ['facility', 'title', 'offer_date', 'next_review_date', 'document', 'notes']
 		}
 	},
 	update: {
-		fields: ['code', 'name', 'contacts', 'cut_off_time', 'offered_products'],
+		fields: 'all',
 		watch_points: { fields: ['facility', 'category', 'text', 'is_active'] },
 		letters_of_offer: {
 			fields: ['facility', 'title', 'offer_date', 'next_review_date', 'document', 'notes']

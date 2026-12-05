@@ -24,7 +24,7 @@ export default policy({
 		'Inspects filed photos awaiting facts, reviews unchecked assignments, appends immutable suspicion evidence, and marks a completed review checked.',
 	grants: {
 		job_assignments: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: ['suspicion_checked_at'],
 				verdict: function* (changes, ctx) {
@@ -40,26 +40,18 @@ export default policy({
 				}
 			}
 		},
-		sites: { outputs: { default: {} } },
+		sites: { read: true },
 		photo_evidence: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				// a photo awaiting inspection, or a hashed one (seeded, bank-loaded) still without a scene
-				verdict: function* (changes, ctx) {
-					const settled = changes.findIndex(
-						({ before }) => before.sha256 !== '' && before.scene_embedding !== null
-					);
-					return settled < 0
-						? ctx.allow()
-						: yield* ctx.refuse('errors.photo_already_inspected', {
-								row: settled
-							});
-				}
+				where: { or: [{ sha256: { eq: '' } }, { scene_embedding: { is_null: true } }] },
+				refuse: 'errors.photo_already_inspected'
 			}
 		},
-		communication_logs: { outputs: { default: { where: UNCHECKED_JOB } } },
+		communication_logs: { read: { where: UNCHECKED_JOB } },
 		suspicious_activity_logs: {
-			outputs: { default: { where: UNCHECKED_JOB } },
+			read: { where: UNCHECKED_JOB },
 			create: {
 				verdict: function* (changes, ctx) {
 					const rows = changes.map(({ set }) => set);
@@ -81,18 +73,10 @@ export default policy({
 			}
 		},
 		suspicion_reviews: {
-			outputs: { default: { where: UNCHECKED_JOB } },
+			read: { where: UNCHECKED_JOB },
 			create: {
-				verdict: function* (changes, ctx) {
-					return (yield* unchecked(
-						ctx,
-						changes.map(({ set }) => set.job_assignment_id)
-					))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.assignment_already_reviewed', {
-								field: 'job_assignment_id'
-							});
-				}
+				where: UNCHECKED_JOB,
+				refuse: 'errors.assignment_already_reviewed'
 			}
 		}
 	}

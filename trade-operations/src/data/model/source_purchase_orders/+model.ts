@@ -16,10 +16,6 @@ export default model('source_purchase_orders', {
 	},
 	outputs: { default: { fields: 'all', source: { fields: ['name'] } } },
 	constraints: { one_per_period: { unique: ['source', 'period'], import_key: true } },
-	create: {
-		fields: ['source', 'period', 'currency', 'observed_at', 'entries', 'expense_notice']
-	},
-	update: {
-		fields: ['source', 'period', 'currency', 'observed_at', 'entries', 'expense_notice']
-	}
+	create: { fields: 'all' },
+	update: { fields: 'all' }
 });

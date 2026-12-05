@@ -10,28 +10,12 @@ import {
 import { toDecimal } from '../../../../services/commercial/decimal.js';
 import { addCalendarDays } from '../../../../lib/dates.js';
 
-const columns = [
-	'project_id',
-	'doc_type',
-	'direction',
-	'status',
-	'external_reference',
-	'contract_id',
-	'contact_id',
-	'parent_document_id',
-	'currency',
-	'tax_rate',
-	'lines',
-	'subtotal',
-	'retention_amount',
-	'certified_amount',
-	'issue_date',
-	'delivery_date',
-	'due_date',
-	'paid_date',
-	'description',
-	'attachments',
-	'source_message_id'
+const DERIVED = [
+	'tax_amount',
+	'total_amount',
+	'net_amount',
+	'match_status',
+	'match_notes'
 ] as const;
 
 export default model('commercial_documents', {
@@ -168,7 +152,7 @@ export default model('commercial_documents', {
 		}
 	},
 	create: {
-		fields: columns.filter((f) => f !== 'status'),
+		fields: { exclude: ['status', ...DERIVED] },
 		transform: function* (changes, ctx) {
 			const projectIds = [...new Set(changes.map(({ after }) => after.project_id))];
 			const contractIds = [
@@ -342,7 +326,7 @@ export default model('commercial_documents', {
 		}
 	},
 	update: {
-		fields: columns.filter((f) => f !== 'project_id'),
+		fields: { exclude: DERIVED },
 		transform: function* (changes, ctx) {
 			const parentIds = [
 				...new Set(

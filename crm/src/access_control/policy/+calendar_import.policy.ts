@@ -4,9 +4,9 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'Files the events read from members’ Google Calendars as calendar entries.',
 	grants: {
-		calendar_entries: { outputs: { default: {} }, create: {}, update: {} },
+		calendar_entries: { read: true, create: {}, update: {} },
 		// an entry names its account and whose calendar it is: whoever writes a link must read it
-		sys_integration: { outputs: { default: {} } },
-		sys_user: { outputs: { default: {} } }
+		sys_integration: { read: true },
+		sys_user: { read: true }
 	}
 });

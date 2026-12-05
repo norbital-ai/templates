@@ -1,21 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-const columns = [
-	'code',
-	'name',
-	'zone_type',
-	'shape',
-	'center',
-	'radius_m',
-	'boundary',
-	'speed_limit_kmh',
-	'max_idle_minutes',
-	'alert_on_enter',
-	'alert_on_exit',
-	'active',
-	'notes'
-] as const;
-
 /** Circle or polygon geographic zones with speed limits, idle limits, and enter/exit alerting. */
 export default model('geofences', {
 	description:
@@ -57,11 +41,9 @@ export default model('geofences', {
 		by_active: { on: ['active', 'zone_type'] },
 		find: { text: ['code', 'name', 'notes'] }
 	},
-	outputs: {
-		default: { fields: 'all' }
-	},
+	outputs: { default: 'all' },
 	create: {
-		fields: [...columns],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			for (const { after } of changes) {
 				if (after.shape === 'polygon' && (after.boundary?.length ?? 0) < 3) {
@@ -72,7 +54,7 @@ export default model('geofences', {
 		}
 	},
 	update: {
-		fields: [...columns],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			for (const { after } of changes) {
 				if (after.shape === 'polygon' && (after.boundary?.length ?? 0) < 3) {

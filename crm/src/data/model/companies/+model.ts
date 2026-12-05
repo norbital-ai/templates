@@ -3,25 +3,15 @@ import type { Actor, CreateInput, StoredTree, UpdateInput } from '@norbital-ai/f
 import { manualFields, markManual, PREFERENCES_FIELD } from '../../../lib/extracted.js';
 import { companyKey, domainOf } from '../../../lib/leads.js';
 
-/** Every column is the person's to set; the profile also `update_requirements`'s; the research is `research_lead`'s. */
-const columns = [
-	'name',
-	'uen',
-	'address',
-	'domain',
-	'website',
-	'stage',
-	'progress',
-	'owner',
-	'source',
-	'follow_up_days',
-	'industry',
-	'description',
-	'preferences',
-	'region',
-	'nda_required',
-	'documents',
-	'notes'
+/** Filled only after creation by `update_requirements` and `research_lead`. */
+const DERIVED_FIELDS = [
+	'manual_fields',
+	'profiled_at',
+	'profile_error',
+	'research',
+	'use_cases',
+	'researched_at',
+	'research_error'
 ] as const;
 
 /** Extraction writes as the system; a person's edit becomes manual and is never regenerated over. */
@@ -142,7 +132,7 @@ export default model('companies', {
 		}
 	},
 	create: {
-		fields: columns,
+		fields: { exclude: DERIVED_FIELDS },
 		contacts: { fields: ['full_name', 'job_title', 'email', 'phone', 'is_primary'] },
 		// a company enters as a lead unless its writer says otherwise
 		filled: { fields: ['stage'] },
@@ -191,16 +181,7 @@ export default model('companies', {
 		}
 	},
 	update: {
-		fields: [
-			...columns,
-			'manual_fields',
-			'profiled_at',
-			'profile_error',
-			'research',
-			'use_cases',
-			'researched_at',
-			'research_error'
-		],
+		fields: 'all',
 		transform: function* (changes, ctx) {
 			const moving = changes.filter((c) => c.changed('stage'));
 			if (moving.length > 0) {

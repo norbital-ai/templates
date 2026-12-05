@@ -674,7 +674,7 @@ Programme tasks nest by breakdown code (`tasks.wbs_path`: `3.1.2` sits under `3.
    - Cycle-safe computeRollup(): rolls up earliest start, latest finish, average child %
    - Virtualized via virtual_list (30px compact single-line rows, threshold: 25, overscan: 12)
    - Single shared month/today/scrubber vertical gridline overlay (O(1) DOM at 1,000+ rows)
-   - Inline 4D date scrubber (create_slider + register_control 'construction:programme-timeline')
+   - Inline 4D date scrubber (create_slider)
      * Marks behind when (plannedPctAt(date) - actualPct) >= 15 & status != 'done'
      * Collects bim_express_ids[] of all tasks active on scrubDate
    - Companion views: Table (page_size 100, Kind column, compact progress cells) &

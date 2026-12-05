@@ -83,7 +83,7 @@ export default model('month_end', {
 		default: { fields: 'all', lines: { fields: [...LINE_FIELDS] } }
 	},
 	create: {
-		fields: ['month', 'is_locked', 'locked_at', 'source', ...FIGURES, 'notes'],
+		fields: 'all',
 		lines: { fields: [...LINE_FIELDS] },
 		transform: function* (changes, ctx) {
 			const closing = isCloser(ctx.actor, 'month_end_lock');
@@ -99,7 +99,7 @@ export default model('month_end', {
 		}
 	},
 	update: {
-		fields: ['is_locked', 'locked_at', ...FIGURES, 'notes'],
+		fields: { exclude: ['month', 'source'] },
 		lines: { fields: [...LINE_FIELDS] },
 		transform: function* (changes, ctx) {
 			const locked = changes.findIndex((c) => c.before.is_locked && c.set.lines !== undefined);

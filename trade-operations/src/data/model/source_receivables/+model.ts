@@ -13,6 +13,6 @@ export default model('source_receivables', {
 	},
 	outputs: { default: { fields: 'all', source: { fields: ['name'] } } },
 	constraints: { one_per_source: { unique: ['source', 'shard'], import_key: true } },
-	create: { fields: ['source', 'shard', 'currency', 'observed_at', 'entries'] },
-	update: { fields: ['source', 'shard', 'currency', 'observed_at', 'entries'] }
+	create: { fields: 'all' },
+	update: { fields: 'all' }
 });

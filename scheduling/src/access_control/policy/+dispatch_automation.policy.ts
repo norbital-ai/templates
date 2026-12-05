@@ -8,24 +8,24 @@ export default policy({
 	description:
 		'Dispatch automations: publish openings, book portal requests, rebalance routes, monitor shifts and ETAs, and deliver notices.',
 	grants: {
-		scheduling_settings: { outputs: { default: {} } },
-		services: { outputs: { default: {} } },
-		openings: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		drive_times: { outputs: { default: {} }, create: {} },
-		providers: { outputs: { default: {} } },
-		provider_time_off: { outputs: { default: {} }, create: {} },
-		customers: { outputs: { default: {} }, create: {} },
-		availability_requests: { outputs: { default: {} }, update: { moves: 'all' } },
+		scheduling_settings: { read: true },
+		services: { read: true },
+		openings: { crud: true },
+		drive_times: { read: true, create: {} },
+		providers: { read: true },
+		provider_time_off: { read: true, create: {} },
+		customers: { read: true, create: {} },
+		availability_requests: { read: true, update: { moves: 'all' } },
 		booking_requests: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: ['status', 'booking', 'outcome'],
 				moves: { status: ['received->booked', 'received->follow_up'] }
 			}
 		},
-		bookings: { outputs: { default: {} }, create: {} },
+		bookings: { read: true, create: {} },
 		appointments: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: [
 					'provider',
@@ -41,10 +41,10 @@ export default policy({
 			}
 		},
 		customer_notices: {
-			outputs: { default: {} },
+			read: true,
 			create: {},
 			update: { fields: ['whatsapp'] }
 		},
-		sys_integration: { outputs: { default: {} } }
+		sys_integration: { read: true }
 	}
 });

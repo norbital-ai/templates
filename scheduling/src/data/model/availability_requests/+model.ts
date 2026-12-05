@@ -31,21 +31,7 @@ export default model('availability_requests', {
 	constraints: { settled: { locked: { status: { in: ['ready', 'failed'] } } } },
 	outputs: {
 		default: { fields: 'all', service: { fields: ['name'] }, provider: { fields: ['name'] } },
-		customer: {
-			fields: [
-				'phone',
-				'address',
-				'service',
-				'preference',
-				'provider',
-				'repeat',
-				'starts',
-				'estimated',
-				'status',
-				'problem',
-				'checked_at'
-			]
-		}
+		customer: { fields: { exclude: ['location'] } }
 	},
 	create: {
 		fields: ['phone', 'address', 'location', 'service', 'preference', 'provider', 'repeat'],

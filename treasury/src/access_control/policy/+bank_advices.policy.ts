@@ -4,13 +4,13 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'Read bank advices and submit financing changes for Treasury approval.',
 	grants: {
-		sys_team: { outputs: { default: {} } },
-		bank: { outputs: { default: {} } },
-		facility: { outputs: { default: {} } },
-		business_partner: { outputs: { default: {} } },
-		drawdown_charge: { outputs: { default: {} } },
+		sys_team: { read: true },
+		bank: { read: true },
+		facility: { read: true },
+		business_partner: { read: true },
+		drawdown_charge: { read: true },
 		drawdown: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				verdict: function* (_changes, ctx) {
 					const { sys_team } = yield* ctx.query({
@@ -23,7 +23,7 @@ export default policy({
 			}
 		},
 		bank_document: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: [
 					'extracted',

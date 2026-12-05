@@ -17,9 +17,9 @@ export default policy({
 		automations: ['facility_form_read', 'facility_form_pack', 'purchase_order_read']
 	},
 	grants: {
-		business_partner: { outputs: { default: {} } },
+		business_partner: { read: true },
 		purchase_order: {
-			outputs: { default: { where: OWN } },
+			read: { where: OWN },
 			create: {},
 			update: {
 				fields: [
@@ -54,12 +54,12 @@ export default policy({
 				}
 			}
 		},
-		po_line: { outputs: { default: { where: OWN_PO } } },
-		invoice: { outputs: { default: { where: OWN_PO } } },
-		invoice_line: { outputs: { default: { where: { invoice: { is: OWN_PO } } } } },
-		po_financing: { outputs: { default: { where: { purchase_order: { is: OWN } } } } },
+		po_line: { read: { where: OWN_PO } },
+		invoice: { read: { where: OWN_PO } },
+		invoice_line: { read: { where: { invoice: { is: OWN_PO } } } },
+		po_financing: { read: { where: { purchase_order: { is: OWN } } } },
 		po_document: {
-			outputs: { default: { where: OWN_PO } },
+			read: { where: OWN_PO },
 			create: {
 				verdict: function* (changes, ctx) {
 					if (ctx.actor.kind !== 'member') return yield* ctx.refuse('errors.po_owner');
@@ -112,18 +112,9 @@ export default policy({
 						: yield* ctx.refuse('errors.po_document_kind', { row: kind });
 				}
 			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const away = changes.findIndex(
-						({ before }) => ctx.actor.kind !== 'member' || before.created_by !== ctx.actor.id
-					);
-					return away < 0
-						? ctx.allow()
-						: yield* ctx.refuse('errors.po_document_owner', { row: away });
-				}
-			}
+			delete: { where: OWN, refuse: 'errors.po_document_owner' }
 		},
-		facility_form: { outputs: { default: {} }, create: {}, update: {} },
-		facility_attachment: { outputs: { default: {} } }
+		facility_form: { read: true, create: {}, update: {} },
+		facility_attachment: { read: true }
 	}
 });

@@ -6,7 +6,7 @@ export default policy({
 		'Commercial writes for contracts/variations, PO/DO/invoices/claims, ad-hoc costs, quantifiable item matrix, and BIM cost estimation.',
 	grants: {
 		projects: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: [
 					'currency',
@@ -25,24 +25,24 @@ export default policy({
 				]
 			}
 		},
-		contracts: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		commercial_documents: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		adhoc_costs: { outputs: { default: {} }, create: {}, update: { moves: 'all' }, delete: {} },
-		cost_estimates: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		item_matrix: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		bim_settings: { outputs: { default: {} }, create: {}, update: {} },
-		sop_rules: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		report_templates: { outputs: { default: {} }, create: {}, update: { moves: 'all' } },
-		sustainability_logs: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		contacts: { outputs: { default: {} }, create: {}, update: {} },
+		contracts: { read: true, create: {}, update: { moves: 'all' } },
+		commercial_documents: { read: true, create: {}, update: { moves: 'all' } },
+		adhoc_costs: { crud: true, update: { moves: 'all' } },
+		cost_estimates: { read: true, create: {}, update: { moves: 'all' } },
+		item_matrix: { crud: true },
+		bim_settings: { read: true, create: {}, update: {} },
+		sop_rules: { crud: true },
+		report_templates: { read: true, create: {}, update: { moves: 'all' } },
+		sustainability_logs: { crud: true },
+		contacts: { read: true, create: {}, update: {} },
 		asset_mappings: {
-			outputs: { default: {} },
+			read: true,
 			update: {
 				fields: ['item_id', 'ifc_class', 'continuity', 'service', 'review_status', 'note']
 			}
 		},
 		// Commercial & QS members log polymorphic activities across projects, tasks, contracts, and business partners.
-		activities: { outputs: { default: {} }, create: {}, update: {} }
+		activities: { read: true, create: {}, update: {} }
 	},
 	capabilities: {
 		automations: ['generate_payment_claim', 'analyze_bim_file']

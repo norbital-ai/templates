@@ -821,15 +821,13 @@
 			if (next === 'scan') toScan();
 			else if (next === 'manual') openTab('manual');
 		},
-		label: ctx.t('kiosk.tools'),
-		control: { id: 'hrms:kiosk-mode', label: ctx.t('kiosk.tools') }
+		label: ctx.t('kiosk.tools')
 	});
 	const voiceSwitch = create_switch({
 		checked: () => voiceEnabled,
 		on_change: (next) => {
 			if (next !== voiceEnabled) toggleVoice();
-		},
-		control: { id: 'hrms:kiosk-voice', label: ctx.t('kiosk.voice_on') }
+		}
 	});
 </script>
 

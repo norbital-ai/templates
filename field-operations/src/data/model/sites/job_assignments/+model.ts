@@ -12,22 +12,6 @@ const membersFor = Effect.fnUntraced(function* (
 	const { sys_user } = yield* db.query({ sys_user: { fields: ['email', 'phone'] } });
 	return sys_user.rows;
 });
-const progress = [
-	'site_id',
-	'title',
-	'nature',
-	'scheduled_for',
-	'description',
-	'assignee_contact',
-	'assignee_user_id',
-	'dispatched_at',
-	'status',
-	'completed_at',
-	'amount_charged',
-	'location',
-	'location_address',
-	'summary'
-] as const;
 /**
  * The work order and its dispatch in one row: pending until completed, dispatched by linking the contractor who holds
  * it. `status` is where the work got to; findings about it live in `suspicious_activity_logs`, so a suspicion never
@@ -101,25 +85,13 @@ export default model('job_assignments', {
 		},
 		/** A contractor's view of the jobs they hold: the work order and its progress, never dispatch provenance. */
 		contractor: {
-			fields: [
-				'site_id',
-				'title',
-				'nature',
-				'scheduled_for',
-				'description',
-				'assignee_user_id',
-				'dispatched_at',
-				'status',
-				'completed_at',
-				'amount_charged',
-				'location',
-				'location_address',
-				'summary'
-			]
+			fields: {
+				exclude: ['assignee_contact', 'external_ref', 'source_message_id', 'suspicion_checked_at']
+			}
 		}
 	},
 	create: {
-		fields: ['external_ref', ...progress, 'source_message_id'],
+		fields: { exclude: ['suspicion_checked_at'] },
 		transform: function* (changes, ctx) {
 			const members = yield* membersFor(
 				ctx,
@@ -141,7 +113,7 @@ export default model('job_assignments', {
 		}
 	},
 	update: {
-		fields: [...progress, 'suspicion_checked_at'],
+		fields: { exclude: ['external_ref', 'source_message_id'] },
 		photo_evidence: { fields: ['photo', 'source'] },
 		communication_logs: { fields: ['message', 'sent_at', 'sender', 'source_message_id'] },
 		transform: function* (changes, ctx) {

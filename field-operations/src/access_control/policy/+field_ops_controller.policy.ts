@@ -34,25 +34,19 @@ export default policy({
 		]
 	},
 	grants: {
-		sites: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
+		sites: { crud: true },
 		job_assignments: {
-			outputs: { default: {} },
-			create: {},
+			crud: true,
 			update: {
 				fields: JOB_FIELDS,
 				photo_evidence: { fields: ['photo', 'source'] },
 				communication_logs: { fields: ['message', 'sent_at', 'sender', 'source_message_id'] }
-			},
-			delete: {}
+			}
 		},
-		suspicious_activity_logs: {
-			outputs: { default: {} },
-			create: {},
-			update: {}
-		},
-		photo_evidence: { outputs: { default: {} }, create: {}, update: {}, delete: {} },
-		communication_logs: { outputs: { default: {} }, create: {} },
-		suspicion_reviews: { outputs: { default: {} }, create: {} },
-		sys_user: { outputs: { default: {} } }
+		suspicious_activity_logs: { read: true, create: {}, update: {} },
+		photo_evidence: { crud: true },
+		communication_logs: { read: true, create: {} },
+		suspicion_reviews: { read: true, create: {} },
+		sys_user: { read: true }
 	}
 });

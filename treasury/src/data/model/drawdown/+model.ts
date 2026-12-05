@@ -1,32 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { PRODUCT_CODES } from '../../../lib/products.js';
 
-const EDITABLE = [
-	'facility',
-	'supplier',
-	'product',
-	'status',
-	'bank_reference',
-	'lc_number',
-	'lc_expiry_date',
-	'bill_number',
-	'terms_days',
-	'currency',
-	'amount',
-	'fx_rate_to_usd',
-	'application_date',
-	'released_date',
-	'start_date',
-	'due_date',
-	'interest_rate_pct',
-	'rate_source',
-	'charge_rate_pct',
-	'day_count_basis',
-	'expected_draw_date',
-	'earliest_invoice_date',
-	'purpose',
-	'notes'
-] as const;
 const CHARGE_FIELDS = [
 	'charge_type',
 	'stage',
@@ -190,18 +164,19 @@ export default model('drawdown', {
 		}
 	},
 	create: {
-		fields: [...EDITABLE, 'converted_from'],
+		fields: {
+			exclude: [
+				'is_archived',
+				'settlement_date',
+				'settled_interest',
+				'settled_by',
+				'discrepancy_note'
+			]
+		},
 		charges: { fields: [...CHARGE_FIELDS] }
 	},
 	update: {
-		fields: [
-			...EDITABLE,
-			'is_archived',
-			'settlement_date',
-			'settled_interest',
-			'settled_by',
-			'discrepancy_note'
-		],
+		fields: { exclude: ['converted_from'] },
 		charges: { fields: [...CHARGE_FIELDS] }
 	}
 });

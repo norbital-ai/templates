@@ -36,17 +36,5 @@ export default model('suspicion_reviews', {
 			evidence_id: { fields: ['source'] }
 		}
 	},
-	create: {
-		fields: [
-			'job_assignment_id',
-			'basis_hash',
-			'basis',
-			'suspicious',
-			'reason',
-			'evidence_id',
-			'model',
-			'reviewed_at',
-			'source_key'
-		]
-	}
+	create: { fields: 'all' }
 });

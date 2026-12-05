@@ -40,6 +40,6 @@ export default model('po_financing', {
 			}
 		}
 	},
-	create: { fields: ['purchase_order', 'drawdown'] },
+	create: { fields: 'all' },
 	delete: {}
 });

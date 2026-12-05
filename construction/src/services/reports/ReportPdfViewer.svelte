@@ -3,7 +3,7 @@
 	import { Button } from '@norbital-ai/ui';
 	import { create_pagination } from '@norbital-ai/ui/behaviors';
 	import { Bound, Center, Cluster, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { getAbortSignal, untrack } from 'svelte';
+	import { getAbortSignal } from 'svelte';
 	import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 	import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -22,8 +22,7 @@
 		total_pages: () => (viewerState.status === 'ready' ? viewerState.pdf.numPages : 1),
 		on_page_change: (next) => {
 			pageNumber = next;
-		},
-		control: { id: 'construction-report-pdf:page', label: untrack(() => title) }
+		}
 	});
 
 	$effect(() => {

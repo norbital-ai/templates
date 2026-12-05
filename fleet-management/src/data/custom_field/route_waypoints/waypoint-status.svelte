@@ -2,7 +2,6 @@
 	import { Button } from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
 	import { Cluster } from '@norbital-ai/ui/layout';
-	import { untrack } from 'svelte';
 
 	const STATUSES = ['pending', 'arrived', 'skipped'] as const;
 	type StopStatus = (typeof STATUSES)[number];
@@ -11,14 +10,12 @@
 		value,
 		disabled = false,
 		labelled_by,
-		index,
 		label_of,
 		on_change
 	}: {
 		value: StopStatus;
 		disabled?: boolean;
 		labelled_by: string;
-		index: number;
 		label_of: (status: StopStatus) => string;
 		on_change: (status: StopStatus) => void;
 	} = $props();
@@ -29,8 +26,7 @@
 		disabled: () => disabled,
 		on_change: (next) => {
 			if (next === 'pending' || next === 'arrived' || next === 'skipped') on_change(next);
-		},
-		control: { id: `route-waypoint-status:${untrack(() => index)}` }
+		}
 	});
 </script>
 

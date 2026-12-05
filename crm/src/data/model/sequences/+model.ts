@@ -12,8 +12,8 @@ export default model('sequences', {
 	icon: 'lucide:list-ordered',
 	record_label: 'record.name',
 	fields: { name: { kind: 'text' }, steps: STEPS_FIELD },
-	outputs: { default: { fields: 'all' } },
-	create: { fields: ['name', 'steps'] },
-	update: { fields: ['name', 'steps'] },
+	outputs: { default: 'all' },
+	create: { fields: 'all' },
+	update: { fields: 'all' },
 	delete: {}
 });

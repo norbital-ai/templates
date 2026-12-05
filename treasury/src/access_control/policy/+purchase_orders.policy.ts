@@ -3,8 +3,8 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'PO reader: fill purchase orders from their PO documents.',
 	grants: {
-		purchase_order: { outputs: { default: {} }, update: {} },
-		po_document: { outputs: { default: {} } },
-		business_partner: { outputs: { default: {} } }
+		purchase_order: { read: true, update: {} },
+		po_document: { read: true },
+		business_partner: { read: true }
 	}
 });

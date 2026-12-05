@@ -183,8 +183,7 @@
 		on_change: (values) => {
 			const next = values[0];
 			if (next === 'drafts' || next === 'approvals' || next === 'kingdee') chosen = next;
-		},
-		control: { id: 'trade-dashboard:view', label: 'Dashboard' }
+		}
 	});
 	const analysis = (tab: 'aging') =>
 		`${ctx.href('operations/analysis', 'reports')}?${new URLSearchParams({ tab, as_of: day.today })}`;
