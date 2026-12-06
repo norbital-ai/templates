@@ -7,9 +7,15 @@ run-name: ${{ inputs.template && format('CI ({0})', inputs.template) || 'CI' }}
 # does not read that build. Nothing reaches a tenant until `env deploy promote --release=<bundle digest>` names it.
 on:
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - '**/docs/**'
   push:
     branches:
       - main
+    paths-ignore:
+      - '**/*.md'
+      - '**/docs/**'
   workflow_dispatch:
     inputs:
       template:
@@ -43,6 +49,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -51,8 +59,8 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-packages-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
-          restore-keys: bun-packages-${{ runner.os }}-
+          key: bun-packages-root-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-packages-root-${{ runner.os }}-
       # bun reads only a project .npmrc, not the one setup-node writes; it holds the registry token for this step
       - name: Install repository tooling
         run: |
@@ -120,6 +128,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -128,8 +138,10 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-packages-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
-          restore-keys: bun-packages-${{ runner.os }}-
+          key: bun-packages-${{ matrix.template }}-${{ runner.os }}-${{ hashFiles(format('{0}/bun.lock', matrix.template)) }}
+          restore-keys: |
+            bun-packages-${{ matrix.template }}-${{ runner.os }}-
+            bun-packages-
       # a template holds no .npmrc (fuselage check refuses one): the token lives only for the install
       - name: Install
         working-directory: ${{ matrix.template }}
@@ -182,6 +194,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -190,8 +204,10 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-packages-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
-          restore-keys: bun-packages-${{ runner.os }}-
+          key: bun-packages-hrms-${{ runner.os }}-${{ hashFiles('hrms/bun.lock') }}
+          restore-keys: |
+            bun-packages-hrms-${{ runner.os }}-
+            bun-packages-
       - name: Install
         working-directory: hrms
         run: |
@@ -213,6 +229,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -221,8 +239,10 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-packages-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
-          restore-keys: bun-packages-${{ runner.os }}-
+          key: bun-packages-hrms-${{ runner.os }}-${{ hashFiles('hrms/bun.lock') }}
+          restore-keys: |
+            bun-packages-hrms-${{ runner.os }}-
+            bun-packages-
       - name: Install
         working-directory: hrms
         run: |

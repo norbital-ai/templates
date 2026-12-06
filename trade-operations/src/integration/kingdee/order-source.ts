@@ -1,7 +1,16 @@
 import { BigDecimal, Duration, Effect, Option, Schema } from 'effect';
-import type { Health, Id, Row, SyncCtx, Json } from '@norbital-ai/fuselage';
+import type {
+	Health,
+	Id,
+	Instant as FuselageInstant,
+	PlainDate as FuselagePlainDate,
+	Row,
+	SyncCtx,
+	Json
+} from '@norbital-ai/fuselage';
 import { FacilityFailure, type ReadFailed } from '@norbital-ai/fuselage/errors';
 import { hash, sha256Hex, numeric } from '../../lib/commercial.js';
+import { fallbackOrderUuid, queryIdForOrderUuid } from './order-identity.js';
 import { sourceOrderUuid } from './submission.js';
 import { requireReadAccount } from './sql.js';
 import { bills, directionsOf, type Bill, type Direction } from './bills.js';
@@ -37,7 +46,11 @@ type SalesLine = {
 	readonly grossAmount: BigDecimal.BigDecimal | null;
 	readonly costAmount?: BigDecimal.BigDecimal | null;
 	readonly localLine: LocalLine;
-	readonly upstream: { readonly fid: string; readonly entryId: string } | null;
+	readonly upstream: {
+		readonly kind?: 'delivery' | 'order';
+		readonly fid: string;
+		readonly entryId: string;
+	} | null;
 };
 type OwnedSales = {
 	readonly direction: Direction;
@@ -51,8 +64,8 @@ type OwnedSales = {
 type SalesDocument = {
 	readonly fid: string;
 	readonly reference: string;
-	readonly issuedOn: string;
-	readonly dueOn: string | null;
+	readonly issuedOn: FuselagePlainDate;
+	readonly dueOn: FuselagePlainDate | null;
 	/** A sales invoice's settlement method (number and name), which dates it due from delivery. */
 	readonly terms: { readonly code: string; readonly name: string | null } | null;
 	readonly currency: string;
@@ -266,7 +279,8 @@ SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
  CONVERT(varchar(100),line.${bill.price.exclusive}) AS unit_price,
  CONVERT(varchar(100),line.${bill.price.inclusive}) AS unit_price_inclusive,
  CONVERT(varchar(100),line.${taxRateColumnOf(bill, poSchema)}) AS tax_rate,CONVERT(varchar(100),line.FAmount) AS net_amount,
- CONVERT(varchar(100),line.${bill.price.tax}) AS tax_amount,CONVERT(varchar(100),line.FAllAmount) AS gross_amount
+ CONVERT(varchar(100),line.${bill.price.tax}) AS tax_amount,CONVERT(varchar(100),line.FAllAmount) AS gross_amount,
+ CONVERT(varchar(10),line.FDate,23) AS delivery_on
 FROM dbo.${bill.order}Entry line LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
 WHERE line.FBrNO=@branch AND line.FInterID IN ${ids}`
 });
@@ -294,10 +308,10 @@ SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
 FROM dbo.${bill.invoice}Entry line LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
 WHERE line.FInterID IN ${ids}`
 });
-const documentIds = (bill: Bill, kind: 'delivery' | 'invoice') => `
+const documentIds = (bill: Bill, kind: 'delivery' | 'invoice', directFromOrder = false) => `
 SELECT DISTINCT line.FInterID AS fid
 FROM dbo.${kind === 'delivery' ? 'ICStockBillEntry' : `${bill.invoice}Entry`} line
-WHERE line.FSourceTranType=${kind === 'delivery' ? bill.type : bill.movement} AND line.FSourceInterId IN ${ids}
+WHERE line.FSourceTranType=${kind === 'delivery' || directFromOrder ? bill.type : bill.movement} AND line.FSourceInterId IN ${ids}
 ${
 	kind === 'delivery'
 		? `UNION
@@ -308,7 +322,11 @@ JOIN dbo.ICStockBillEntry original ON original.FInterID=red.FSourceInterId
 WHERE red.FSourceTranType=${bill.movement} AND original.FSourceTranType=${bill.type} AND original.FSourceInterId IN ${ids}`
 		: ''
 }`;
-const documentHeaderProjection = (bill: Bill, kind: 'delivery' | 'invoice'): NativeProjection => ({
+const documentHeaderProjection = (
+	bill: Bill,
+	kind: 'delivery' | 'invoice',
+	directFromOrder = false
+): NativeProjection => ({
 	sql: `/* kingdee-document-headers */
 SELECT ${padded('candidate.fid')} AS __key,${textId('candidate.fid')} AS fid,
  ${textId('head.FInterID')} AS header_id,head.FBillNo AS reference,
@@ -316,7 +334,7 @@ SELECT ${padded('candidate.fid')} AS __key,${textId('candidate.fid')} AS fid,
  CONVERT(varchar(10),head.FCheckDate,23) AS checked_on,head.FCancellation AS cancelled,head.FROB AS rob
  ${kind === 'invoice' ? `,cur.FNumber AS currency,${bill.dueOn} AS due_on` : ''}
  ${kind === 'invoice' && bill.invoiceTerms ? ',settle.FNumber AS settlement_code,settle.FName AS settlement_name' : ''}
-FROM (${documentIds(bill, kind)}) candidate
+FROM (${documentIds(bill, kind, directFromOrder)}) candidate
  LEFT JOIN dbo.${kind === 'delivery' ? 'ICStockBill' : bill.invoice} head ON head.FInterID=candidate.fid
  ${kind === 'invoice' ? 'LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=head.FCurrencyID' : ''}
  ${kind === 'invoice' && bill.invoiceTerms ? 'LEFT JOIN dbo.t_Settle settle ON settle.FItemID=head.FSettleID' : ''}`
@@ -345,7 +363,7 @@ export const familyProjection = (bill: Bill, poSchema?: PoSchema): NativeProject
 SELECT ${padded('head.FInterID')} AS __key,${familyColumns(bill, poSchema)}
 WHERE head.FBrNo=@branch AND EXISTS (
  SELECT 1 FROM dbo.${bill.order} anchor WHERE anchor.FBrNo=head.FBrNo AND anchor.FBillNo=head.FBillNo
- AND anchor.${corrColumnOf(bill, poSchema)} IN ${ids})`
+ AND (LOWER(CONVERT(varchar(36),anchor.${corrColumnOf(bill, poSchema)})) IN ${ids} OR ${textId('anchor.FInterID')} IN ${ids}))`
 });
 /** One owned order family: its live header, every archived version, and their lines. */
 type SourceFamily = {
@@ -377,10 +395,15 @@ export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 			});
 		anchors.set(uuid, owner.order);
 	}
+	const queryIds = [...anchors.keys()].flatMap((uuid) => {
+		const id = queryIdForOrderUuid(uuid, bill.direction);
+		return id === null ? [] : [id];
+	});
+	if (queryIds.length === 0) return [];
 	const headers = yield* selectByIds(
 		ctx,
 		familyProjection(bill, resolvedPoSchema),
-		[...anchors.keys()],
+		queryIds,
 		ctx.configuration.branchNo
 	);
 	if (headers.length === 0) return [];
@@ -394,7 +417,7 @@ export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 	const verified = yield* selectByIds(
 		ctx,
 		familyProjection(bill, resolvedPoSchema),
-		[...anchors.keys()],
+		queryIds,
 		ctx.configuration.branchNo
 	);
 	const stamp = (header: SqlRow) =>
@@ -422,7 +445,9 @@ export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 		for (const header of headers) {
 			if (text(header, 'branch') !== ctx.configuration.branchNo)
 				invalid('FBrNo', 'Kingdee returned a version from another branch');
-			const owner = anchors.get(text(header, 'uuid').toLowerCase());
+			const rawUuid = nullableText(header, 'uuid')?.toLowerCase() ?? null;
+			const fidUuid = fallbackOrderUuid(bill.direction, exactId(header, 'fid'));
+			const owner = (rawUuid ? anchors.get(rawUuid) : undefined) ?? anchors.get(fidUuid);
 			if (!owner) continue;
 			const reference = text(header, 'reference');
 			const prior = references.get(reference);
@@ -474,12 +499,15 @@ const uniqueEntries = (lines: readonly SqlRow[]) => {
 	return lines;
 };
 /** What Kingdee holds for one owned order: its live header and lines. */
-export const kingdeeOrder = (family: Omit<SourceFamily, 'order'>) => {
+export const kingdeeOrder = (
+	family: Omit<SourceFamily, 'order'>,
+	direction: Direction = 'sales'
+) => {
 	const header = family.live;
 	const fid = exactId(header, 'fid');
 	return {
 		fid,
-		uuid: text(header, 'uuid').toLowerCase(),
+		uuid: nullableText(header, 'uuid')?.toLowerCase() ?? fallbackOrderUuid(direction, fid),
 		reference: family.reference,
 		version: text(header, 'version'),
 		status: sourceStatus(header),
@@ -489,7 +517,7 @@ export const kingdeeOrder = (family: Omit<SourceFamily, 'order'>) => {
 		party: exactId(header, 'party_id'),
 		employee: header['employee_id'] == null ? null : exactId(header, 'employee_id'),
 		payment_terms: text(header, 'settlement'),
-		ordered_on: text(header, 'ordered_on'),
+		ordered_on: PlainDate(text(header, 'ordered_on')),
 		lines: uniqueEntries(family.lines.filter((line) => exactId(line, 'fid') === fid))
 			.map((line) => {
 				const r = columns(line);
@@ -506,7 +534,8 @@ export const kingdeeOrder = (family: Omit<SourceFamily, 'order'>) => {
 					tax_rate: r.decimalText('tax_rate'),
 					net: r.decimalText('net_amount'),
 					tax: r.decimalText('tax_amount'),
-					total: r.decimalText('gross_amount')
+					total: r.decimalText('gross_amount'),
+					delivery_on: sourceDate(line, 'delivery_on')
 				};
 			})
 			.sort((a, b) => Number(a.entry) - Number(b.entry))
@@ -524,7 +553,7 @@ export function pairLines<
 		readonly source_entry_id: string | null;
 		readonly product_code: string;
 	}
->(local: readonly L[], kingdee: readonly KingdeeOrder['lines'][number][]) {
+>(local: readonly L[], kingdee: readonly Pick<KingdeeOrder['lines'][number], 'entry' | 'item'>[]) {
 	const pairs = new Map<string, L>();
 	for (const line of local)
 		if (line.source_entry_id && kingdee.some((entry) => entry.entry === line.source_entry_id))
@@ -615,7 +644,7 @@ const ownedGraphHeaders = Effect.fnUntraced(function* (
 	direction: Direction,
 	instance: Id<'sys_integration'>,
 	ctx: Pick<OrderSourceContext, 'query'>,
-	updatedAfter?: string
+	updatedAfter?: FuselageInstant
 ) {
 	const { orders } = yield* ctx.query({
 		orders: {
@@ -655,7 +684,7 @@ export const readOwnedSales = Effect.fnUntraced(function* (
 		families.flatMap((family): OwnedSales[] => {
 			const order = owned.find((row) => row.order === family.order);
 			if (!order) return [];
-			const source = kingdeeOrder(family);
+			const source = kingdeeOrder(family, bill.direction);
 			const pairs = pairLines(order.lines, source.lines);
 			return [
 				{
@@ -711,11 +740,35 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 			: invoiceLineProjection(bill);
 	const sourceType = kind === 'delivery' ? bill.type : bill.movement;
 	const movement = String(bill.movement);
-	const sources =
+	const headers =
 		kind === 'delivery'
-			? orders.map((order) => order.fid)
-			: deliveries.map((delivery) => delivery.fid);
-	const headers = yield* selectByIds(ctx, documentHeaderProjection(bill, kind), sources);
+			? yield* selectByIds(
+					ctx,
+					documentHeaderProjection(bill, 'delivery'),
+					orders.map((order) => order.fid)
+				)
+			: yield* Effect.gen(function* () {
+					const byDelivery = deliveries.length
+						? yield* selectByIds(
+								ctx,
+								documentHeaderProjection(bill, 'invoice', false),
+								deliveries.map((delivery) => delivery.fid)
+							)
+						: [];
+					const byOrder = orders.length
+						? yield* selectByIds(
+								ctx,
+								documentHeaderProjection(bill, 'invoice', true),
+								orders.map((order) => order.fid)
+							)
+						: [];
+					const merged = new Map<string, SqlRow>();
+					for (const row of [...byDelivery, ...byOrder]) {
+						const key = yield* checked(() => exactId(row, 'fid'));
+						if (!merged.has(key)) merged.set(key, row);
+					}
+					return [...merged.values()];
+				});
 	const pendingIds = yield* checked(() => {
 		if (
 			headers.some(
@@ -788,7 +841,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 				for (const entry of rows) {
 					const sourceType = String(entry['source_type']);
 					const sourceFid = String(entry['source_fid']);
-					if (kind === 'delivery' && sourceType === String(bill.type))
+					if ((kind === 'delivery' || kind === 'invoice') && sourceType === String(bill.type))
 						for (const order of byOrderFid.get(sourceFid) ?? []) affected.add(order.order);
 					if (sourceType === movement) {
 						const parents =
@@ -825,27 +878,30 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 				const allGross: BigDecimal.BigDecimal[] = [];
 				for (const entry of rows) {
 					const lineType = exactId(entry, 'source_type');
+					const sourceFid = exactId(entry, 'source_fid');
+					if (lineType === '0' || sourceFid === '0') {
+						// Unlinked / orphan line on a mixed document: keep the owned order's lines and mark the document split.
+						hasForeign = true;
+						if (kind === 'invoice') allGross.push(signed(columns(entry).decimal('gross_amount')));
+						continue;
+					}
 					const linkedReturn = kind === 'delivery' && red && lineType === movement;
-					if (lineType !== String(sourceType) && !linkedReturn)
+					const directOrderInvoice = kind === 'invoice' && lineType === String(bill.type);
+					if (lineType !== String(sourceType) && !linkedReturn && !directOrderInvoice)
 						return invalid(
 							'FSourceTranType',
 							'Owned document contains a line without verified order lineage'
 						);
-					const sourceFid = exactId(entry, 'source_fid');
-					if (sourceFid === '0')
-						return invalid(
-							'FSourceInterId',
-							'This source document has no unique owned order; retain the existing evidence and reconcile it explicitly'
-						);
 					const sourceEntry = exactId(entry, 'source_entry');
-					const direct = kind === 'delivery' && !linkedReturn;
+					const direct = (kind === 'delivery' && !linkedReturn) || directOrderInvoice;
 					let order: OwnedSales | undefined;
 					let source: SalesLine | undefined;
 					if (direct) {
 						const orderPool = byOrderFid.get(sourceFid);
 						if (!orderPool || orderPool.length === 0) {
-							// Valid Kingdee order line belonging to an external or out-of-batch order on a consolidated delivery.
+							// Valid Kingdee order line belonging to an external or out-of-batch order on a consolidated document.
 							hasForeign = true;
+							if (kind === 'invoice') allGross.push(signed(columns(entry).decimal('gross_amount')));
 							continue;
 						}
 						const itemId = exactId(entry, 'item_id');
@@ -935,12 +991,21 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						itemId: source.itemId,
 						unit: source.unit,
 						quantity: signed(quantity),
-						lotNumber: kind === 'delivery' ? nullableText(entry, 'lot') : source.lotNumber,
+						lotNumber:
+							kind === 'delivery'
+								? nullableText(entry, 'lot')
+								: directOrderInvoice
+									? null
+									: source.lotNumber,
 						netAmount: kind === 'invoice' ? signed(r.decimal('net_amount')) : null,
 						grossAmount,
 						...(costAccount ? { costAmount: costAmount === null ? null : signed(costAmount) } : {}),
 						localLine: source.localLine,
-						upstream: { fid: sourceFid, entryId: sourceEntry }
+						upstream: {
+							kind: direct ? 'order' : 'delivery',
+							fid: sourceFid,
+							entryId: sourceEntry
+						}
 					};
 					const bucket = groups.get(order.order);
 					if (bucket) bucket.lines.push(line);
@@ -1087,7 +1152,12 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 		before !== '';
 	const sides = needsOrders
 		? yield* Effect.forEach(activeDirections, (direction) =>
-				ownedGraphHeaders(direction, instance, ctx, incrementalOnly ? since : undefined).pipe(
+				ownedGraphHeaders(
+					direction,
+					instance,
+					ctx,
+					incrementalOnly ? Instant(since) : undefined
+				).pipe(
 					Effect.map((side) => ({ bill: bills[direction], ...side }))
 				)
 			)
@@ -1240,6 +1310,7 @@ const cursorBase = {
 	token: Schema.String,
 	waiting: Schema.optionalKey(Schema.Array(Schema.String)),
 	drafts: Schema.optionalKey(Schema.Array(Schema.String)),
+	staged: Schema.optionalKey(Schema.Array(Schema.String)),
 	attention: Schema.optionalKey(CursorAttention)
 };
 const Cursor = Schema.Union([
@@ -1294,10 +1365,22 @@ const liveHeaderFilter = (bill: Bill, poSchema?: PoSchema, openOnly = false) => 
 		'head.FBrNo=@branch',
 		within('head.FOperDate'),
 		...(bill.versioned ? ['head.FChangeMark=0'] : []),
-		`head.${corr} IS NOT NULL AND LTRIM(RTRIM(CONVERT(varchar(36),head.${corr})))<>''`,
+		// Native KIS UI-created SOs frequently leave FUUID NULL; allow them through for sales.
+		...(bill.direction === 'sales'
+			? []
+			: [`head.${corr} IS NOT NULL AND LTRIM(RTRIM(CONVERT(varchar(36),head.${corr})))<>''`]),
 		...(openOnly ? ['head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3'] : [])
 	].join(' AND ');
 };
+const missingDraftOrdersArm = `UNION ALL
+SELECT n.value('@d','varchar(20)') AS direction,
+ LEFT(n.value('@d','varchar(20)'),1)+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),n.value('@f','int')),20) AS __key,
+ CONVERT(varchar(30),n.value('@f','int')) AS fid,@branch AS branch,NULL AS uuid,NULL AS reference,NULL AS currency,
+ '000' AS version,1 AS cancelled,0 AS archive,0 AS closed,'0' AS checker,NULL AS checked_on,NULL AS employee_id,
+ NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS rowversion
+FROM @ids.nodes('/ids/r') AS watched(n)
+WHERE (n.value('@d','varchar(20)')='sales' AND NOT EXISTS (SELECT 1 FROM dbo.SEOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int') AND h.FChangeMark=0))
+ OR (n.value('@d','varchar(20)')='purchasing' AND NOT EXISTS (SELECT 1 FROM dbo.POOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int')))`;
 /** The order headers of the branch that moved in the window, each keyed and named by its direction. */
 export const headerWindow = (
 	directions: readonly Direction[],
@@ -1310,13 +1393,13 @@ export const headerWindow = (
 				`SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${familyColumns(bills[direction], poSchema)}
 WHERE ${liveHeaderFilter(bills[direction], poSchema, openOnly)}`
 		)
-		.join('\nUNION ALL\n')} /* kingdee-order-window */`;
-/** Lightweight header window for line syncs: carries only the owned UUID without master joins. */
+		.join('\nUNION ALL\n')}${openOnly ? '' : `\n${missingDraftOrdersArm}`} /* kingdee-order-window */`;
+/** Lightweight header window for line syncs: carries only the owned UUID and FInterID without master joins. */
 export const headerUuidWindow = (directions: readonly Direction[], poSchema?: PoSchema) =>
 	`${directions
 		.map((direction) => {
 			const bill = bills[direction];
-			return `SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,CONVERT(varchar(36),head.${corrColumnOf(bill, poSchema)}) AS uuid,${bill.versioned ? 'head.FChangeMark' : '0'} AS archive
+			return `SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${textId('head.FInterID')} AS fid,CONVERT(varchar(36),head.${corrColumnOf(bill, poSchema)}) AS uuid,${bill.versioned ? 'head.FChangeMark' : '0'} AS archive
 FROM dbo.${bill.order} head
 WHERE ${liveHeaderFilter(bill, poSchema, false)}`;
 		})
@@ -1341,10 +1424,16 @@ ${directions
  JOIN dbo.${invoice}Entry line ON line.FInterID=head.FInterID AND line.FSourceTranType=${movement}
  JOIN dbo.ICStockBillEntry delivery ON delivery.FInterID=line.FSourceInterId
  WHERE delivery.FSourceTranType=${type} AND ${within('head.FOperDate')}
+ UNION SELECT '${direction}',line.FSourceInterId FROM dbo.${invoice} head
+ JOIN dbo.${invoice}Entry line ON line.FInterID=head.FInterID AND line.FSourceTranType=${type}
+ WHERE ${within('head.FOperDate')}
  UNION SELECT '${direction}',delivery.FSourceInterId FROM dbo.t_RP_Contact contact
  JOIN dbo.${invoice}Entry line ON line.FInterID=contact.FInvoiceID AND line.FSourceTranType=${movement}
  JOIN dbo.ICStockBillEntry delivery ON delivery.FInterID=line.FSourceInterId
- WHERE contact.FRP=${settlement.rp} AND contact.FType=${settlement.type} AND delivery.FSourceTranType=${type} AND ${within('contact.FModifyTime')}`;
+ WHERE contact.FRP=${settlement.rp} AND contact.FType=${settlement.type} AND delivery.FSourceTranType=${type} AND ${within('contact.FModifyTime')}
+ UNION SELECT '${direction}',line.FSourceInterId FROM dbo.t_RP_Contact contact
+ JOIN dbo.${invoice}Entry line ON line.FInterID=contact.FInvoiceID AND line.FSourceTranType=${type}
+ WHERE contact.FRP=${settlement.rp} AND contact.FType=${settlement.type} AND ${within('contact.FModifyTime')}`;
 	})
 	.join('\n UNION\n')}
  UNION SELECT n.value('@d','varchar(20)'),n.value('@o','int') FROM @ids.nodes('/ids/r') AS watched(n)
@@ -1391,6 +1480,7 @@ export const orderWindow = Effect.fnUntraced(function* (
 	if (to < from)
 		return yield* invalidCursor('The source rowversion moved behind the saved bookmark');
 	const watchedDrafts = previous?.drafts ?? [];
+	const pendingStaged = previous?.staged ?? [];
 	const ownedAfter = previous?.phase === 'owned_sweep' ? previous.ownedAfter : null;
 	const emptyWindow =
 		!initial &&
@@ -1453,7 +1543,13 @@ export const orderWindow = Effect.fnUntraced(function* (
 		 * cannot have changed their local retry token, so the read answers its cursor and stored health without querying
 		 * the workspace.
 		 */
-		quiet: previous !== null && first && headers.length === 0 && !more && ownedAfter === null,
+		quiet:
+			previous !== null &&
+			first &&
+			headers.length === 0 &&
+			!more &&
+			ownedAfter === null &&
+			pendingStaged.length === 0,
 		/** The waiting orders `token` sends again, and the cursor this page leaves with the orders still waiting. */
 		with: (token: string) => {
 			const retry = first && previous?.token !== token ? kept : [];
@@ -1463,9 +1559,11 @@ export const orderWindow = Effect.fnUntraced(function* (
 					waiting: readonly string[],
 					drafts?: readonly string[],
 					ownedPage?: { readonly after: string; readonly holdToken?: string },
-					attention?: CursorAttention | ((backlog: boolean) => CursorAttention | undefined)
+					attention?: CursorAttention | ((backlog: boolean) => CursorAttention | undefined),
+					staged?: readonly string[]
 				) {
 					const next = [...new Set([...kept.filter((uuid) => !retry.includes(uuid)), ...waiting])];
+					const nextStaged = staged ? [...new Set(staged)].slice(0, WAITING) : [];
 					const backlog = next.length > WAITING;
 					const fresh = typeof attention === 'function' ? attention(backlog) : attention;
 					const resolved =
@@ -1481,6 +1579,7 @@ export const orderWindow = Effect.fnUntraced(function* (
 						source: scope,
 						...(next.length ? { waiting: next.slice(0, WAITING) } : {}),
 						...(drafts?.length ? { drafts: drafts.slice(0, 200) } : {}),
+						...(nextStaged.length ? { staged: nextStaged } : {}),
 						...(resolved ? { attention: resolved } : {}),
 						token: ownedPage?.holdToken ?? token
 					};
@@ -1500,9 +1599,10 @@ export const orderWindow = Effect.fnUntraced(function* (
 						};
 					}
 					const last = headers.at(-1);
+					const continueForStaged = !more && nextStaged.length > 0;
 					return {
 						backlog,
-						more,
+						more: more || continueForStaged,
 						...(health ? { health } : {}),
 						cursor: more
 							? {
@@ -1673,7 +1773,11 @@ export const readTransactions = Effect.fnUntraced(function* (
 		const rule = document.terms ? rules[document.terms.code] : undefined;
 		if (!rule || !document.terms) return document.dueOn;
 		const first = document.lines
-			.flatMap((line) => (line.upstream ? (delivered.get(line.upstream.fid) ?? []) : []))
+			.flatMap((line) =>
+				line.upstream && line.upstream.kind !== 'order'
+					? (delivered.get(line.upstream.fid) ?? [])
+					: []
+			)
 			.sort()[0];
 		return termDueOn(rule, document.terms.name, document.issuedOn, first ?? null);
 	};

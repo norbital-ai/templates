@@ -4,7 +4,7 @@ import { salesDetail, salesReadDuring } from '../src/lib/reports.js';
 import { workspace } from './kit.js';
 import { fixtureId, sameDecimal } from './test-runtime.js';
 import { kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
-import type { SqlRow } from '../src/integration/kingdee/polling.js';
+import { PlainDate, type SqlRow } from '../src/integration/kingdee/polling.js';
 
 const padded = (id: string) => id.padStart(20, '0');
 const instance = fixtureId('sys_integration', 'kingdee');
@@ -185,8 +185,8 @@ it.live(
 			const facts = (yield* as.query({ source_sales_lines: { where: { order: { eq: order } } } }))
 				.source_sales_lines.rows;
 			expect(facts).toHaveLength(4);
-			const october = { from: '2026-10-01', to: '2026-10-31' };
-			const november = { from: '2026-11-01', to: '2026-11-30' };
+			const october = { from: PlainDate('2026-10-01'), to: PlainDate('2026-10-31') };
+			const november = { from: PlainDate('2026-11-01'), to: PlainDate('2026-11-30') };
 			const octoberInvoices = yield* as.query(salesReadDuring({ ...october, basis: 'invoice' }));
 			expect(salesDetail(octoberInvoices, { basis: 'invoice' })).toEqual([]);
 			const delivered = salesDetail(
@@ -330,8 +330,8 @@ it.live('holds a mixed invoice and its prior evidence while an unrelated order a
 			__key: padded('3100102'),
 			detail_id: '3100102',
 			entry_id: '2',
-			source_type: '0',
-			source_fid: '0'
+			source_type: '999',
+			source_fid: '999'
 		});
 		addDelivery(source, '21002', remote);
 		addInvoice(source, '31002', ['21002']);
@@ -578,5 +578,271 @@ it.live(
 			expect(payB).toHaveLength(1);
 			expect(sameDecimal(payA[0]?.amount, '20.00')).toBe(true);
 			expect(sameDecimal(payB[0]?.amount, '30.00')).toBe(true);
+		})
+);
+
+it.live(
+	'ingests owned lines from mixed orphan DO and invoice (FSourceTranType = 0) without raising documentReview',
+	() =>
+		Effect.gen(function* () {
+			const { t, as, order, fid, source } = yield* ownedSale();
+			yield* t.pull('orders');
+
+			// DO 21501: entry 1 belongs to owned SO, entry 2 is an unlinked orphan line (FSourceTranType=0, FSourceInterId=0)
+			addDelivery(source, '21501', fid);
+			(source.tables.ICStockBillEntry ??= []).push({
+				__key: `${padded('21501')}:${padded('2')}`,
+				fid: '21501',
+				entry_id: '2',
+				source_type: '0',
+				source_fid: '0',
+				source_entry: '0',
+				item_id: '301',
+				unit: 'kg',
+				quantity: '3',
+				lot: 'LOT-ORPHAN'
+			});
+
+			// Invoice 31501: entry 1 derives from DO 21501 entry 1 (gross 11.30), entry 2 is an orphan line (gross 11.30)
+			addInvoice(source, '31501', ['21501']);
+			(source.tables.ICSaleEntry ??= []).push({
+				__key: padded('3150102'),
+				fid: '31501',
+				detail_id: '3150102',
+				entry_id: '2',
+				source_type: '0',
+				source_fid: '0',
+				source_entry: '0',
+				item_id: '301',
+				unit: 'kg',
+				quantity: '5',
+				net_amount: '10.00',
+				gross_amount: '11.30'
+			});
+
+			// Settlement of 22.60 across both lines of the 22.60 invoice proportionally attributes 11.30 to the owned order
+			source.tables.t_rp_CheckEntry = [
+				{
+					__key: padded('1'),
+					fid: '31501',
+					detail_id: '1',
+					check_id: '60001',
+					type: '3',
+					source_type: '5',
+					invoice_id: '31501',
+					invoice_entry: '1',
+					receipt_id: '61001',
+					header_id: '60001',
+					header_direction: '1',
+					header_type: '3',
+					contact_id: '62001',
+					settled_on: '2026-10-28',
+					amount: '22.60',
+					contact_direction: '1',
+					contact_type: '3',
+					contact_invoice: '31501',
+					receipt_reference: 'RC-61001',
+					receipt_direction: '1',
+					receipt_currency: 'RMB'
+				},
+				{
+					__key: padded('2'),
+					fid: '31501',
+					detail_id: '2',
+					check_id: '60001',
+					type: '3',
+					source_type: '5',
+					invoice_id: '31501',
+					invoice_entry: '2',
+					receipt_id: '61001',
+					header_id: '60001',
+					header_direction: '1',
+					header_type: '3',
+					contact_id: '62001',
+					settled_on: '2026-10-28',
+					amount: '22.60',
+					contact_direction: '1',
+					contact_type: '3',
+					contact_invoice: '31501',
+					receipt_reference: 'RC-61001',
+					receipt_direction: '1',
+					receipt_currency: 'RMB'
+				}
+			];
+
+			yield* t.pull('transactions');
+			yield* t.pull('source_sales_lines');
+			yield* t.pull('source_payments');
+
+			const health = (yield* as.query({
+				sys_integration: { where: { id: { eq: instance } }, limit: 1 }
+			})).sys_integration.rows[0]?.status;
+			expect(health).not.toMatchObject({ health: { state: 'attention' } });
+
+			const txs = (yield* as.query({ transactions: { where: { order: { eq: order } } } }))
+				.transactions.rows;
+			expect(txs.map((row) => row.reference).sort()).toEqual(['DO-21501', 'INV-31501']);
+			const inv = txs.find((row) => row.kind === 'invoice');
+			expect(sameDecimal(inv?.total ?? null, '11.30')).toBe(true);
+			expect(inv?.items).toHaveLength(1);
+			expect(sameDecimal(inv?.items?.[0]?.quantity ?? null, '5')).toBe(true);
+
+			const facts = (yield* as.query({ source_sales_lines: { where: { order: { eq: order } } } }))
+				.source_sales_lines.rows;
+			expect(facts).toHaveLength(2);
+
+			const payments = (yield* as.query({ source_payments: { where: { order: { eq: order } } } }))
+				.source_payments.rows;
+			expect(payments).toHaveLength(1);
+			expect(sameDecimal(payments[0]?.amount ?? null, '11.30')).toBe(true);
+		})
+);
+
+it.live(
+	'syncs direct SO-to-invoice (ICSaleEntry.FSourceTranType = 81, bypassing DO) into transactions, sales facts and settlements',
+	() =>
+		Effect.gen(function* () {
+			const source = kingdeeFixture();
+			const clock = { at: '2026-10-26T00:00:00.000Z' };
+			const t = yield* workspace({
+				now: '2026-10-26T00:00:00Z',
+				source: (operation) => {
+					if (
+						operation.op === 'call' &&
+						typeof operation.arguments.stmt === 'string' &&
+						operation.arguments.stmt.includes('kingdee-document-headers') &&
+						operation.arguments.stmt.includes('ICSaleEntry') &&
+						operation.arguments.stmt.includes('line.FSourceTranType=81')
+					) {
+						const ids = new Set(
+							[...String(operation.arguments.ids ?? '').matchAll(/<id>(.*?)<\/id>/g)].map(
+								(m) => m[1] ?? ''
+							)
+						);
+						const after = String(operation.arguments.after ?? '');
+						const fids = new Set(
+							(source.tables.ICSaleEntry ?? [])
+								.filter((row) => row.source_type === '81' && ids.has(String(row.source_fid)))
+								.map((row) => String(row.fid))
+						);
+						return Effect.succeed({
+							rows: [...fids]
+								.map((fid) => {
+									const head = (source.tables.ICSale ?? []).find((row) => row.fid === fid);
+									return { ...head, __key: padded(fid), fid, header_id: head?.fid ?? null };
+								})
+								.filter((row) => row.__key > after)
+								.sort((a, b) => a.__key.localeCompare(b.__key))
+						});
+					}
+					return source.request(operation).pipe(
+						Effect.map((answer) => ({
+							rows: answer.rows.map((row) =>
+								'observed_at' in row ? { ...row, observed_at: clock.at } : row
+							)
+						}))
+					);
+				}
+			});
+			const as = yield* t.as(t.admin);
+			const { order, line } = yield* kingdeeSale(t, source);
+			yield* t.deliver();
+			const fid = [...source.submissions.values()].at(-1)?.remote;
+			if (!fid) throw new Error('Expected submitted SO');
+			replaceHeader(source, 'SEOrder', fid, { checker: '701', checked_on: '2026-10-26' });
+			yield* t.pull('orders');
+
+			// Direct invoice 33001 billed straight from SEOrder (FSourceTranType = 81) with zero ICStockBill
+			(source.tables.ICSale ??= []).push({
+				__key: padded('33001'),
+				fid: '33001',
+				reference: 'INV-DIRECT-33001',
+				type: '80',
+				date: '2026-10-27',
+				checked_on: '2026-10-27',
+				cancelled: false,
+				rob: 1,
+				currency: 'CNY',
+				due_on: '2026-11-26'
+			});
+			(source.tables.ICSaleEntry ??= []).push({
+				__key: padded('3300101'),
+				fid: '33001',
+				detail_id: '3300101',
+				entry_id: '1',
+				source_type: '81',
+				source_fid: fid,
+				source_entry: '1',
+				item_id: '301',
+				unit: 'kg',
+				quantity: '10',
+				net_amount: '20.00',
+				gross_amount: '22.60'
+			});
+			source.tables.t_rp_CheckEntry = [
+				{
+					__key: padded('1'),
+					fid: '33001',
+					detail_id: '1',
+					check_id: '70001',
+					type: '3',
+					source_type: '5',
+					invoice_id: '33001',
+					invoice_entry: '1',
+					receipt_id: '71001',
+					header_id: '70001',
+					header_direction: '1',
+					header_type: '3',
+					contact_id: '72001',
+					settled_on: '2026-10-28',
+					amount: '22.60',
+					contact_direction: '1',
+					contact_type: '3',
+					contact_invoice: '33001',
+					receipt_reference: 'RC-71001',
+					receipt_direction: '1',
+					receipt_currency: 'RMB'
+				}
+			];
+
+			yield* t.pull('transactions');
+			yield* t.pull('source_sales_lines');
+			yield* t.pull('source_payments');
+
+			const health = (yield* as.query({
+				sys_integration: { where: { id: { eq: instance } }, limit: 1 }
+			})).sys_integration.rows[0]?.status;
+			expect(health).not.toMatchObject({ health: { state: 'attention' } });
+
+			const txs = (yield* as.query({ transactions: { where: { order: { eq: order } } } }))
+				.transactions.rows;
+			expect(txs).toHaveLength(1);
+			expect(txs[0]).toMatchObject({
+				kind: 'invoice',
+				reference: 'INV-DIRECT-33001',
+				status: 'issued',
+				currency: 'CNY',
+				due_on: '2026-11-26'
+			});
+			expect(sameDecimal(txs[0]?.total ?? null, '22.60')).toBe(true);
+			expect(txs[0]?.items?.[0]).toMatchObject({ order_line_id: line, lot_number: null });
+			expect(sameDecimal(txs[0]?.items?.[0]?.quantity ?? null, '10')).toBe(true);
+
+			const facts = (yield* as.query({ source_sales_lines: { where: { order: { eq: order } } } }))
+				.source_sales_lines.rows;
+			expect(facts).toHaveLength(1);
+			expect(facts[0]).toMatchObject({
+				kind: 'invoice',
+				order_line: line,
+				business_on: '2026-10-27',
+				lot_number: null,
+				booked_cost: null
+			});
+			expect(sameDecimal(facts[0]?.net_amount ?? null, '20.00')).toBe(true);
+
+			const payments = (yield* as.query({ source_payments: { where: { order: { eq: order } } } }))
+				.source_payments.rows;
+			expect(payments).toHaveLength(1);
+			expect(sameDecimal(payments[0]?.amount ?? null, '22.60')).toBe(true);
 		})
 );

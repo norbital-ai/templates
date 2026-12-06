@@ -141,7 +141,7 @@ IF COL_LENGTH('dbo.POOrder','FUUID') IS NOT NULL
 ELSE IF COL_LENGTH('dbo.POOrder','FTplOrderID') IS NOT NULL
  EXEC sys.sp_executesql N'SELECT TOP (1) @r=FExchangeRate FROM dbo.POOrder WHERE FBrNo=@b AND FTplOrderID=@c',N'@b nvarchar(20),@c nvarchar(36),@r decimal(28,10) OUTPUT',@b=@branch,@c=@correlation,@r=@po_rate OUTPUT;\n`;
 	const existingRate = sales
-		? `(SELECT FExchangeRate FROM dbo.${bills[direction].order} WHERE FBrNo=@branch AND FUUID=CAST(@correlation AS uniqueidentifier))`
+		? `(SELECT FExchangeRate FROM dbo.${bills[direction].order} WHERE FBrNo=@branch AND (FUUID=CAST(@correlation AS uniqueidentifier) OR (FUUID IS NULL AND @source_id<>'' AND FInterID=CAST(@source_id AS int))))`
 		: '@po_rate';
 	const poSchema = sales
 		? ''
@@ -274,10 +274,13 @@ const orderSql = (direction: Direction, directApprove = false, po?: PoSqlOptions
 			: Object.keys(itemTypes);
 	const lineCount = `(SELECT COUNT(*) FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @lines)`;
 	const lineDiffers = `EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND ${immutableItems.map((name) => `actual.${q(name)}=expected.${q(name)}`).join(' AND ')}${sales ? ` AND ((expected.FEntrySelfS0172='' AND (actual.FEntrySelfS0172 IS NULL OR CONVERT(nvarchar(100),actual.FEntrySelfS0172) IN ('','0'))) OR (expected.FEntrySelfS0172<>'' AND ${sameText('actual.FEntrySelfS0172', 'expected.FEntrySelfS0172')}))` : ''}))`;
+	const editableHeaderDiffers = `EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND (CONVERT(date,actual.FDate)<>CONVERT(date,expected.FDate) OR actual.${bill.party}<>expected.${bill.party} OR actual.FEmpID<>expected.FEmpID OR actual.FDeptID<>expected.FDeptID OR actual.FSettleID<>expected.FSettleID))`;
+	const corrMatch = `(${corrCol}=${corrExpr} OR (@prev_fid IS NOT NULL AND FInterID=@prev_fid AND (${corrCol} IS NULL OR LTRIM(RTRIM(CONVERT(varchar(36),${corrCol})))='')))`;
 	return `SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
 ${requireWriteAccount}
-DECLARE @payload xml=CONVERT(xml,@document),@remote int,@lock_result int,@created bit=0;
+DECLARE @payload xml=CONVERT(xml,@document),@basis xml=CONVERT(xml,@previous_document),@remote int,@prev_fid int,@lock_result int,@created bit=0;
+SET @prev_fid=NULLIF(@basis.value('(/order/@fid)[1]','int'),0);
 DECLARE @header TABLE (${declaration(headerTypes)});
 DECLARE @lines TABLE (${declaration(itemTypes)});
 INSERT INTO @header SELECT ${xmlValues(headerTypes)} FROM @payload.nodes('/order/header') AS source(item);
@@ -289,6 +292,8 @@ EXEC @lock_result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@L
 IF @lock_result NOT IN (0,1) ${moved}
 IF (SELECT COUNT(*) FROM dbo.${bill.order} WHERE FBrNo=@branch AND ${corrCol}=${corrExpr})>1 ${fail('Ambiguous source correlation')}
 SELECT @remote=FInterID FROM dbo.${bill.order} WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND ${corrCol}=${corrExpr};
+IF @remote IS NULL AND @prev_fid IS NOT NULL
+ SELECT @remote=FInterID FROM dbo.${bill.order} WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@prev_fid AND (${corrCol} IS NULL OR LTRIM(RTRIM(CONVERT(varchar(36),${corrCol})))='');
 IF @remote IS NULL BEGIN
  IF EXISTS(SELECT 1 FROM dbo.${bill.order} actual WITH (UPDLOCK,HOLDLOCK) JOIN @header expected ON actual.FBillNo=expected.FBillNo WHERE actual.FBrNo=@branch) ${fail('Source document number is already in use')}
  IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)${sales && directApprove ? ' OR NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=expected.FCheckerID)' : ''}) ${fail('Source order master data is unavailable')}
@@ -301,17 +306,22 @@ ${sales ? ` IF EXISTS(SELECT 1 FROM @lines expected WHERE expected.FEntrySelfS01
  INSERT INTO dbo.${bill.order}Entry (FInterID,FBrNO,${columns(itemTypes)}) SELECT @remote,@branch,${columns(itemTypes)} FROM @lines;
  SET @created=1;
 END;
-IF (SELECT COUNT(*) FROM dbo.${bill.order} WHERE FBrNo=@branch AND ${corrCol}=${corrExpr})<>1 ${fail('Source correlation was not preserved')}
+IF @remote IS NULL OR NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND ${corrMatch}) ${fail('Source correlation was not preserved')}
+IF @created=0 AND ${editableHeaderDiffers} BEGIN
+ IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0${sales ? ' OR ISNULL(FChangeMark,0)<>0' : ''})) ${fail('Kingdee changes order header only while the order is unaudited and open')}
+ IF EXISTS(SELECT 1 FROM dbo.ICStockBillEntry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) OR EXISTS(SELECT 1 FROM dbo.${bill.invoice}Entry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) ${fail('Kingdee changes order header only while the order has no linked deliveries or invoices')}
+ IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)) ${fail('Source order master data is unavailable')}
+ UPDATE actual SET FDate=expected.FDate,${bill.party}=expected.${bill.party},FEmpID=expected.FEmpID,FDeptID=expected.FDeptID,FSettleID=expected.FSettleID,FSettleDate=expected.FSettleDate FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote;
+END;
 IF ${lineCount} OR ${lineDiffers} BEGIN
  IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0${sales ? ' OR ISNULL(FChangeMark,0)<>0' : ''})) ${fail('Kingdee changes order lines in place only while the order is unaudited and open')}
- DECLARE @basis xml=CONVERT(xml,@previous_document);
  DECLARE @read TABLE (FEntryID int NOT NULL,FItemID int NOT NULL,FQty decimal(28,10) NOT NULL,FAmount decimal(28,10) NOT NULL);
  INSERT INTO @read SELECT item.value('(@FEntryID)[1]','int'),item.value('(@FItemID)[1]','int'),item.value('(@FQty)[1]','decimal(28,10)'),item.value('(@FAmount)[1]','decimal(28,10)') FROM @basis.nodes('/order/items/item') AS source(item);
  IF (SELECT COUNT(*) FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @read) OR EXISTS(SELECT 1 FROM @read expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND actual.FEntryID=expected.FEntryID AND actual.FItemID=expected.FItemID AND actual.FQty=expected.FQty AND actual.FAmount=expected.FAmount)) ${moved}
  DELETE FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote;
  INSERT INTO dbo.${bill.order}Entry (FInterID,FBrNO,${columns(itemTypes)}) SELECT @remote,@branch,${columns(itemTypes)} FROM @lines;
 END;
-IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND actual.${corrCol}=${corrExpr} AND ${immutableHeader
+IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND (actual.${corrCol}=${corrExpr} OR (@prev_fid=@remote AND (actual.${corrCol} IS NULL OR LTRIM(RTRIM(CONVERT(varchar(36),actual.${corrCol})))=''))) AND ${immutableHeader
 		.map((name) => {
 			const same =
 				name === 'FBrNo' || name === 'FBillNo' || name === 'FVersionNo'
@@ -340,9 +350,9 @@ const purchaseOrderTplMinimalSql = orderSql('purchasing', false, {
 	corr: 'FTplOrderID',
 	kis: false
 });
-/** The entries last read, which a line replacement must still find. */
+/** The entries last read, which a line replacement must still find (carries `fid` for NULL-FUUID orders). */
 const lineBasis = (previous: NonNullable<OrderPayload['previous']>) =>
-	`<order><items>${previous.lines.map((line) => `<item FEntryID="${escape(line.entry)}" FItemID="${escape(line.item)}" FQty="${escape(line.quantity)}" FAmount="${escape(line.net)}"/>`).join('')}</items></order>`;
+	`<order fid="${escape(previous.source_id)}"><items>${previous.lines.map((line) => `<item FEntryID="${escape(line.entry)}" FItemID="${escape(line.item)}" FQty="${escape(line.quantity)}" FAmount="${escape(line.net)}"/>`).join('')}</items></order>`;
 
 /** Creates the SO or PO as an unaudited draft, or changes its lines; polling observes source approval. */
 export const submitOrder = Effect.fnUntraced(function* (
@@ -423,7 +433,7 @@ export const submitOrder = Effect.fnUntraced(function* (
 		arguments: {
 			stmt: lookupSql(payload.direction),
 			params:
-				'@items nvarchar(max),@party nvarchar(200),@settlement nvarchar(200),@employee nvarchar(32),@department nvarchar(32),@currency nvarchar(32),@branch nvarchar(20),@correlation nvarchar(36),@write_account nvarchar(73)',
+				'@items nvarchar(max),@party nvarchar(200),@settlement nvarchar(200),@employee nvarchar(32),@department nvarchar(32),@currency nvarchar(32),@branch nvarchar(20),@correlation nvarchar(36),@write_account nvarchar(73),@source_id varchar(32)',
 			items: `<items>${payload.lines.map((line) => `<item id="${escape(line.id)}" item="${escape(line.product_code)}"/>`).join('')}</items>`,
 			party: payload.party_code,
 			settlement: payload.payment_terms,
@@ -432,7 +442,8 @@ export const submitOrder = Effect.fnUntraced(function* (
 			currency: selected.denomination.id,
 			branch: config.branchNo,
 			correlation,
-			write_account: target.account
+			write_account: target.account,
+			source_id: payload.previous?.source_id ?? ''
 		},
 		max_rows: 1000
 	});
@@ -573,7 +584,11 @@ export const submitOrder = Effect.fnUntraced(function* (
 							biller: selected.billerId,
 							change_cause: amendmentCause(
 								payload.reference,
-								yield* sha256Hex(JSON.stringify(payload.lines))
+								yield* sha256Hex(
+									payload.delivery_on
+										? JSON.stringify({ lines: payload.lines, delivery_on: payload.delivery_on })
+										: JSON.stringify(payload.lines)
+								)
 							)
 						}
 					: {})
@@ -584,7 +599,10 @@ export const submitOrder = Effect.fnUntraced(function* (
 		.pipe(
 			Effect.mapError((err) => {
 				if (err._tag !== 'FacilityFailure') return err;
-				if (err.message.includes('unaudited and open'))
+				if (
+					err.message.includes('unaudited and open') ||
+					err.message.includes('linked deliveries or invoices')
+				)
 					return new SourceOrderConflict({ reason: 'locked', message: err.message });
 				if (err.message.includes('differs from the submission'))
 					return new SourceOrderConflict({ reason: 'diverged', message: err.message });
@@ -604,4 +622,162 @@ export const submitOrder = Effect.fnUntraced(function* (
 			reason: 'Source receipt does not match the submission'
 		});
 	return receipt.remote;
+});
+
+export type KingdeeStatusAction = 'approve' | 'void' | 'close';
+
+export const kingdeeOrderStatusSql = (direction: Direction, action: KingdeeStatusAction) => {
+	const bill = bills[direction];
+	const sales = direction === 'sales';
+	const liveGuard = sales ? ' AND ISNULL(FChangeMark,0)=0' : '';
+	const transition =
+		action === 'approve'
+			? `IF NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=CAST(@approver AS int)) ${fail('Kingdee approver user was not found in dbo.t_User')}
+IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (FCancellation<>0 OR FClosed<>0 OR FStatus=3)) ${fail('Cannot approve a void or closed Kingdee order')}
+IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)=0 OR FCheckDate IS NULL OR FCheckDate<CONVERT(datetime,'19010102',112)))
+ UPDATE dbo.${bill.order} SET FStatus=1,FCheckerID=CAST(@approver AS int),FCheckDate=CONVERT(datetime,CONVERT(date,@check_date)) WHERE FBrNo=@branch AND FInterID=@remote;`
+			: action === 'void'
+				? `IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND FCancellation<>0) BEGIN
+ IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FStatus<>0 OR FClosed<>0)) ${fail('Only an unaudited open Kingdee order can be voided')}
+ IF EXISTS(SELECT 1 FROM dbo.ICStockBillEntry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) OR EXISTS(SELECT 1 FROM dbo.${bill.invoice}Entry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) ${fail('Cannot void a Kingdee order with linked deliveries or invoices')}
+ UPDATE dbo.${bill.order} SET FCancellation=1 WHERE FBrNo=@branch AND FInterID=@remote;
+END;`
+				: `IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND FCancellation<>0) ${fail('Cannot close a void Kingdee order')}
+IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (FClosed<>0 OR FStatus=3)) BEGIN
+ IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)=0 OR FCheckDate IS NULL OR FCheckDate<CONVERT(datetime,'19010102',112))) ${fail('Only an audited Kingdee order can be closed')}
+ UPDATE dbo.${bill.order} SET FClosed=1 WHERE FBrNo=@branch AND FInterID=@remote;
+ UPDATE dbo.${bill.order}Entry SET FMrpClosed=1 WHERE FBrNO=@branch AND FInterID=@remote;
+END;`;
+	return `/* kingdee-order-status-${direction}-${action} */
+SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 5000;
+${requireWriteAccount}
+DECLARE @remote int=CAST(@source_id AS int),@lock_result int;
+EXEC @lock_result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
+IF @lock_result NOT IN (0,1) ${fail('Kingdee order is busy; retry the status transition')}
+IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@remote${liveGuard} AND (FUUID=CAST(@correlation AS uniqueidentifier) OR FUUID IS NULL)) ${fail('The Kingdee order is missing or archived')}
+${transition}
+SELECT CONVERT(varchar(32),FInterID) AS fid,FBillNo AS reference,${bill.versioned ? 'FVersionNo' : "'000'"} AS version,
+ FCancellation AS cancelled,CASE WHEN FClosed<>0 OR FStatus=3 THEN 1 ELSE 0 END AS closed,
+ CONVERT(varchar(30),FCheckerID) AS checker,CONVERT(varchar(10),FCheckDate,23) AS checked_on,
+ CONVERT(varchar(100),CAST(FExchangeRate AS decimal(28,10))) AS exchange_rate
+FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote;`;
+};
+
+const StatusResultRow = Schema.Struct({
+	fid: Schema.Union([Schema.String, Schema.Number]),
+	reference: Schema.String,
+	version: Schema.String,
+	cancelled: Schema.Union([Schema.Boolean, Schema.Number, Schema.String]),
+	closed: Schema.Union([Schema.Boolean, Schema.Number, Schema.String]),
+	checker: Schema.NullOr(Schema.Union([Schema.String, Schema.Number])),
+	checked_on: Schema.NullOr(Schema.String),
+	exchange_rate: Schema.Union([Schema.String, Schema.Number])
+});
+
+/** Explicitly approves (audits), voids (soft-cancels), or closes a Kingdee order under verified writeAccount pin. */
+export const transitionKingdeeOrderStatus = Effect.fnUntraced(function* (
+	input: {
+		readonly order_id: string;
+		readonly key: string;
+		readonly direction: Direction;
+		readonly fid: string;
+		readonly action: KingdeeStatusAction;
+		readonly check_date: string;
+		readonly biller_override?: string | null;
+		readonly write_target: { readonly account: string; readonly branch: string };
+	},
+	ctx: DatabaseContext & { readonly configuration: unknown }
+) {
+	const target = kingdeeWriteTarget(ctx.configuration);
+	if (target === null)
+		return yield* new SourceRowInvalid({
+			column: 'writeAccount',
+			reason:
+				'Kingdee is read-only until the destination account and recovery fork are verified for order writes'
+		});
+	if (
+		input.write_target.account !== target.account ||
+		input.write_target.branch !== target.branch
+	)
+		return yield* new SourceRowInvalid({
+			column: 'writeAccount',
+			reason: 'The order was not authorized for the configured Kingdee account and branch'
+		});
+	const rawConfig = yield* decode(
+		Schema.Struct({
+			branchNo: Schema.NonEmptyString.check(Schema.isMaxLength(20)),
+			billerId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+			approverId: Schema.optionalKey(Schema.NullOr(Schema.String))
+		}),
+		ctx.configuration
+	);
+	const fid = yield* Effect.try({
+		try: () => sourceInteger(input.fid, 'FInterID'),
+		catch: failure
+	});
+	const approver =
+		input.action === 'approve'
+			? yield* Effect.try({
+					try: () => {
+						const candidate =
+							rawConfig.approverId?.trim() ||
+							input.biller_override?.trim() ||
+							rawConfig.billerId?.trim() ||
+							'';
+						return sourceInteger(candidate, 'approverId');
+					},
+					catch: failure
+				})
+			: '';
+	const correlation = yield* sourceOrderUuid(input.order_id, input.key);
+	const rows = yield* query(ctx, {
+		op: 'call',
+		procedure: { schema: 'sys', name: 'sp_executesql' },
+		transaction: 'serializable',
+		max_rows: 1,
+		arguments: {
+			stmt: kingdeeOrderStatusSql(input.direction, input.action),
+			params:
+				'@write_account nvarchar(73),@branch nvarchar(20),@source_id varchar(32),@correlation nvarchar(36),@resource nvarchar(255)' +
+				(input.action === 'approve' ? ',@approver varchar(32),@check_date varchar(10)' : ''),
+			write_account: target.account,
+			branch: rawConfig.branchNo,
+			source_id: fid,
+			correlation,
+			resource: `norbital:trade:order:${correlation}`,
+			...(input.action === 'approve'
+				? { approver, check_date: input.check_date.slice(0, 10) }
+				: {})
+		}
+	});
+	const decoded = yield* decode(Schema.Array(StatusResultRow), rows);
+	const row = decoded[0];
+	if (!row)
+		return yield* new SourceRowInvalid({
+			column: '$status',
+			reason: 'Kingdee did not return the updated order status'
+		});
+	const boolFlag = (value: boolean | number | string) =>
+		typeof value === 'boolean' ? value : String(value).trim() !== '0';
+	const cancelled = boolFlag(row.cancelled);
+	const closed = boolFlag(row.closed);
+	const checker = row.checker === null ? '0' : String(row.checker).trim();
+	const checkedOn =
+		row.checked_on && row.checked_on.slice(0, 10) > '1901-01-01'
+			? row.checked_on.slice(0, 10)
+			: null;
+	const status: 'draft' | 'issued' | 'void' = cancelled
+		? 'void'
+		: checker !== '0' && checkedOn !== null
+			? 'issued'
+			: 'draft';
+	return {
+		fid: String(row.fid).trim(),
+		reference: row.reference.trim(),
+		version: row.version.trim(),
+		status,
+		closed,
+		exchange_rate: String(row.exchange_rate).trim()
+	};
 });

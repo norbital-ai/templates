@@ -3,7 +3,7 @@
 	// A tile shows only what the viewer's policies read and opens the table or report it counts; money stays in its own
 	// currency.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal } from 'effect';
+	import { BigDecimal, Effect } from 'effect';
 	import { EmptyState, Show, Table, open_record, singular, type Kind } from '@norbital-ai/ui';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Bound, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
@@ -15,7 +15,8 @@
 		creditTotals,
 		estimateAging,
 		overdueTotals,
-		readAgingAt
+		readAgingAt,
+		reportPages
 	} from '../../../lib/reports.js';
 	import {
 		kingdeeIntegrationRead,
@@ -48,26 +49,49 @@
 
 	const draft = { status: { eq: 'draft' }, archived: { eq: false } } as const;
 	const drafts = $derived(
-		commercial ? ctx.query({ orders: { where: draft, fields: ['number'] } }) : null
+		commercial ? ctx.query({ orders: { where: draft, fields: ['number'], limit: 1 } }) : null
 	);
 	// synced orders Kingdee has yet to audit (or read back), and the latest changes whose sync failed
 	const synced = { status: { eq: 'confirmed' }, archived: { eq: false } } as const;
-	const awaiting = $derived(
+	const awaitingWhere = {
+		...synced,
+		or: [
+			{ kingdee: { is_null: true } },
+			{ kingdee: { contains: { status: 'draft', closed: false } } }
+		]
+	} as const;
+	const awaitingFirst = $derived(
 		orders
 			? ctx.query({
 					orders: {
-						where: {
-							...synced,
-							or: [
-								{ kingdee: { is_null: true } },
-								{ kingdee: { contains: { status: 'draft', closed: false } } }
-							]
-						},
-						fields: ['number']
+						where: awaitingWhere,
+						fields: ['number'],
+						limit: 500
 					}
 				})
 			: null
 	);
+	const awaiting = observe_once(() => {
+		const first = awaitingFirst?.current;
+		if (!first) return null;
+		return reportPages(
+			first.orders,
+			(after) =>
+				Effect.map(
+					ctx.query({
+						orders: { where: awaitingWhere, fields: ['number'], limit: 500, after }
+					}),
+					(page) => page.orders
+				),
+			() =>
+				Effect.map(
+					ctx.query({
+						orders: { where: awaitingWhere, fields: ['number'], limit: 500 }
+					}),
+					(page) => page.orders
+				)
+		);
+	});
 	// ponytail: `$sync` is not filterable, so only the 200 latest-changed synced orders are checked for a failed sync
 	const recent = $derived(
 		orders
@@ -86,8 +110,9 @@
 			row.$sync?.kingdee?.status === 'failed' ? [row.id] : []
 		) ?? []
 	);
+	const failedSet = $derived(new Set(failed));
 	const pending = $derived(
-		awaiting?.current?.orders.rows.flatMap((row) => (failed.includes(row.id) ? [] : [row.id])) ?? []
+		awaiting.current?.flatMap((row) => (failedSet.has(row.id) ? [] : [row.id])) ?? []
 	);
 
 	// the open requests on orders, order lines, credit releases, and credit limit changes the viewer may decide or asked for
@@ -129,44 +154,84 @@
 			: []
 	);
 	const overdue = $derived(aging.current ? overdueTotals(agingSummary(agingRows)) : null);
-	const credit = $derived(ctx.catalog?.credit_snapshots ? ctx.query(creditRead) : null);
-	const creditReleases = $derived(
-		ctx.catalog?.credit_releases
+	const creditFirst = $derived(
+		ctx.catalog?.credit_snapshots
 			? ctx.query({
+					credit_snapshots: { ...creditRead.credit_snapshots, limit: 500 }
+				})
+			: null
+	);
+	const credit = observe_once(() => {
+		const first = creditFirst?.current;
+		if (!first) return null;
+		return reportPages(
+			first.credit_snapshots,
+			(after) =>
+				Effect.map(
+					ctx.query({
+						credit_snapshots: { ...creditRead.credit_snapshots, limit: 500, after }
+					}),
+					(page) => page.credit_snapshots
+				),
+			() =>
+				Effect.map(
+					ctx.query({
+						credit_snapshots: { ...creditRead.credit_snapshots, limit: 500 }
+					}),
+					(page) => page.credit_snapshots
+				)
+		);
+	});
+	const creditReleaseQuery = $derived(
+		ctx.catalog?.credit_releases
+			? ({
 					credit_releases: {
 						...(ctx.catalog.credit_releases.output === 'logistics'
 							? { output: 'logistics' as const }
 							: {}),
-						where: { source_status: { in: ['blocked', 'bypassed'] } },
-						fields: ['source_status'],
+						where: { source_status: { in: ['blocked', 'bypassed'] as const } },
+						fields: ['source_status'] as const,
 						limit: 500
 					}
-				})
+				} as const)
 			: null
 	);
+	const creditReleasesFirst = $derived(creditReleaseQuery ? ctx.query(creditReleaseQuery) : null);
+	const creditReleases = observe_once(() => {
+		const req = creditReleaseQuery;
+		const first = creditReleasesFirst?.current;
+		if (!req || !first) return null;
+		return reportPages(
+			first.credit_releases,
+			(after) =>
+				Effect.map(
+					ctx.query({ credit_releases: { ...req.credit_releases, after } }),
+					(page) => page.credit_releases
+				),
+			() => Effect.map(ctx.query(req), (page) => page.credit_releases)
+		);
+	});
 	const blockedReleases = $derived(
-		creditReleases?.current?.credit_releases.rows.filter((r) => r.source_status === 'blocked')
-			.length ?? 0
+		creditReleases.current?.filter((r) => r.source_status === 'blocked').length ?? 0
 	);
 	const bypassedReleases = $derived(
-		creditReleases?.current?.credit_releases.rows.filter((r) => r.source_status === 'bypassed')
-			.length ?? 0
+		creditReleases.current?.filter((r) => r.source_status === 'bypassed').length ?? 0
 	);
 	const creditExceptionCustomers = $derived(
-		credit?.current && (!ages || aging.current)
-			? creditExceptions(credit.current.credit_snapshots.rows, agingRows, day.today).customers
+		credit.current && (!ages || aging.current)
+			? creditExceptions(credit.current, agingRows, day.today).customers
 			: null
 	);
 	const creditFigures = $derived(
 		creditExceptionCustomers ? creditTotals(creditExceptionCustomers) : null
 	);
 	const creditHeadline = $derived.by(() => {
-		const releaseAlerts = creditReleases?.current ? blockedReleases + bypassedReleases : 0;
+		const releaseAlerts = creditReleases.current ? blockedReleases + bypassedReleases : 0;
 		if (creditExceptionCustomers) {
 			const uniqueCustomers = new Set(creditExceptionCustomers.map((row) => row.party_name)).size;
 			return uniqueCustomers > 0 ? uniqueCustomers : releaseAlerts;
 		}
-		return creditReleases?.current ? releaseAlerts : undefined;
+		return creditReleases.current ? releaseAlerts : undefined;
 	});
 
 	type Opens = 'drafts' | 'approvals' | 'kingdee';
@@ -248,7 +313,11 @@
 			{ctx}
 			of="orders"
 			key={`dashboard_${opened}`}
-			where={opened === 'drafts' ? draft : { id: { in: [...failed, ...pending] } }}
+			where={opened === 'drafts'
+				? draft
+				: failed.length > 0
+					? { or: [awaitingWhere, { id: { in: failed.slice(0, 500) } }] }
+					: awaitingWhere}
 			columns={orderColumns}
 			toolbar={{ title: ctx.t(`dashboard.${opened}`), new: false, delete: false }}
 		/>
@@ -311,8 +380,8 @@
 							selected={opened === 'kingdee'}
 						>
 							{@render count(
-								awaiting?.current && recent?.current ? failed.length + pending.length : undefined,
-								awaiting?.error ?? recent?.error
+								awaiting.current && recent?.current ? failed.length + pending.length : undefined,
+								awaitingFirst?.error ?? awaiting.error ?? recent?.error
 							)}
 							{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
 								<span
@@ -359,7 +428,11 @@
 						>
 							{@render count(
 								creditHeadline,
-								credit?.error ?? creditReleases?.error ?? (ages ? aging.error : null)
+								creditFirst?.error ??
+									credit.error ??
+									creditReleasesFirst?.error ??
+									creditReleases.error ??
+									(ages ? aging.error : null)
 							)}
 							{@render meta([
 								[ctx.t('dashboard.credit_blocked'), blockedReleases],

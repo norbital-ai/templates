@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
-	import { Effect } from 'effect';
-	import { Table, Tabs } from '@norbital-ai/ui';
+	import { Effect, Schema } from 'effect';
+	import { Badge, Table, Tabs, type Row } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import { openCreate } from '../../../lib/ui/create-values.js';
@@ -36,6 +36,11 @@
 			)
 		)
 	);
+	const KingdeeMirror = Schema.Struct({
+		status: Schema.Literals(['draft', 'issued', 'void']),
+		closed: Schema.Boolean
+	});
+	const decodeKingdee = Schema.decodeUnknownOption(KingdeeMirror);
 	let selectedOrder = $state<Id<'orders'> | null>(null);
 	const day = ctx.clock('day');
 	const downloadOrderPdfs = (orderIds: readonly Id<'orders'>[], name: string) =>
@@ -56,6 +61,24 @@
 		);
 </script>
 
+{#snippet kingdeeStatusCell({ row }: { field: string; row: Row })}
+	{@const mirror = decodeKingdee(row['kingdee'])}
+	{#if mirror._tag === 'Some'}
+		{@const so = mirror.value}
+		{@const badge = so.closed
+			? { label: ctx.t('component.kingdee_status_closed'), variant: 'outline' as const }
+			: so.status === 'issued'
+				? { label: ctx.t('component.confirmation_confirmed'), variant: 'success' as const }
+				: so.status === 'void'
+					? { label: ctx.t('component.kingdee_status_void'), variant: 'destructive' as const }
+					: { label: ctx.t('component.contract_pending'), variant: 'warning' as const }}
+		<Badge variant={badge.variant}>{badge.label}</Badge>
+	{:else if row['status'] === 'confirmed'}
+		<Badge variant="warning">{ctx.t('component.contract_pending')}</Badge>
+	{:else}
+		<span class="text-xs text-muted-foreground">—</span>
+	{/if}
+{/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	<Table
 		{ctx}
@@ -67,6 +90,15 @@
 			'title',
 			'party',
 			'status',
+			...(ctx.catalog?.orders?.fields?.kingdee
+				? [
+						{
+							field: 'kingdee' as const,
+							label: ctx.t('models.orders.fields.kingdee'),
+							cell: kingdeeStatusCell
+						}
+					]
+				: []),
 			...(ctx.catalog?.orders?.fields?.total ? (['total'] as const) : []),
 			'owner'
 		]}

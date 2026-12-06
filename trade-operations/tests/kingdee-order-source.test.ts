@@ -466,7 +466,7 @@ test.effect(
 			const poSchema = { corrCol: 'FTplOrderID' as const, hasCess: true };
 			const coldSql = headerWindow(['sales', 'purchasing'], poSchema, true);
 			expect(coldSql).toContain('head.FChangeMark=0');
-			expect(coldSql).toContain(
+			expect(coldSql).not.toContain(
 				"head.FUUID IS NOT NULL AND LTRIM(RTRIM(CONVERT(varchar(36),head.FUUID)))<>''"
 			);
 			expect(coldSql).toContain(

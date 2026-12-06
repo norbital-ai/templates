@@ -1,7 +1,11 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { fixedDecimal } from '../../lib/purchase-listing.js';
-import { kingdeeWriteTarget } from './configuration.js';
+import {
+	kingdeeCreditPolicyOf,
+	kingdeeOrgCreditPolicy,
+	kingdeeWriteTarget
+} from './configuration.js';
 import { sourceInteger } from './order-batch.js';
 import {
 	columns,
@@ -36,6 +40,28 @@ SELECT TOP (1) @currency_id = FCurrencyID FROM dbo.t_Currency WHERE FDeleted=0 A
 IF @currency_id IS NULL SET @currency_id = 1;
 IF NOT EXISTS (SELECT 1 FROM dbo.t_Organization WHERE FItemID=@cust AND FDeleted=0)
  BEGIN RAISERROR('Kingdee customer does not exist or is deleted',16,1); RETURN; END;`;
+
+const syncOrgCreditLimitSql = (guardExpr: string) => `IF @sync_org = '1' AND (${guardExpr})
+ AND COL_LENGTH('dbo.t_Organization','FCreditLimit') IS NOT NULL
+ AND HAS_PERMS_BY_NAME('dbo.t_Organization','OBJECT','UPDATE')=1
+BEGIN
+ DECLARE @final_amt decimal(28,4) = NULL;
+ DECLARE @readAmtSql nvarchar(max);
+ IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
+  SET @readAmtSql = N'SELECT TOP (1) @out = FAmount FROM dbo.ICCreditObject WHERE FCreditClass=0 AND FItemID=@cust';
+ ELSE
+  SET @readAmtSql = N'SELECT TOP (1) @out = FAmount FROM dbo.ICCreditObject WHERE FItemID=@cust';
+ EXEC sys.sp_executesql @readAmtSql, N'@cust int,@out decimal(28,4) OUTPUT', @cust=@cust, @out=@final_amt OUTPUT;
+ IF @final_amt IS NOT NULL
+ BEGIN
+  DECLARE @orgSql nvarchar(max);
+  IF COL_LENGTH('dbo.t_Organization','FIsCreditMgr') IS NOT NULL
+   SET @orgSql = N'UPDATE dbo.t_Organization SET FCreditLimit = CONVERT(varchar(100), @final_amt), FIsCreditMgr = 1 WHERE FItemID = @cust AND FDeleted = 0;';
+  ELSE
+   SET @orgSql = N'UPDATE dbo.t_Organization SET FCreditLimit = CONVERT(varchar(100), @final_amt) WHERE FItemID = @cust AND FDeleted = 0;';
+  EXEC sys.sp_executesql @orgSql, N'@cust int,@final_amt decimal(28,4)', @cust=@cust, @final_amt=@final_amt;
+ END;
+END;`;
 
 const selectCreditObjectSql = `DECLARE @selSql nvarchar(max);
 IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
@@ -87,6 +113,7 @@ ELSE
 EXEC sys.sp_executesql @sql,
  N'@cust int,@currency_id int,@amt decimal(28,4),@days int',
  @cust=@cust,@currency_id=@currency_id,@amt=@amt,@days=@days;
+${syncOrgCreditLimitSql('@amt IS NOT NULL')}
 ${selectCreditObjectSql}; /* kingdee-credit-limit-write */`;
 
 /**
@@ -126,6 +153,7 @@ ELSE
 EXEC sys.sp_executesql @sql,
  N'@cust int,@currency_id int,@target_amt decimal(28,4),@target_days int',
  @cust=@cust,@currency_id=@currency_id,@target_amt=@target_amt,@target_days=@target_days;
+${syncOrgCreditLimitSql('@target_amt IS NOT NULL')}
 ${selectCreditObjectSql}; /* kingdee-temp-credit-bump-apply */`;
 
 /**
@@ -182,6 +210,7 @@ ELSE
 EXEC sys.sp_executesql @sql,
  N'@cust int,@floor_amt decimal(28,4),@bump_amt decimal(28,4),@floor_d int,@bump_d int',
  @cust=@cust,@floor_amt=@floor_amt,@bump_amt=@bump_amt,@floor_d=@floor_d,@bump_d=@bump_d;
+${syncOrgCreditLimitSql('@bump_amt IS NOT NULL')}
 IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WHERE FItemID=@cust)
 BEGIN
  ${selectCreditObjectSql};
@@ -191,7 +220,8 @@ ELSE
 
 const CreditWriteConfig = Schema.Struct({
 	baseCurrency: Schema.String,
-	directWriteCreditLimit: Schema.optionalKey(Schema.NullOr(Schema.Boolean))
+	directWriteCreditLimit: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+	creditPolicy: Schema.optionalKey(Schema.NullOr(Schema.String))
 });
 
 type WriteCreditLimitInput = {
@@ -245,7 +275,10 @@ const resolveCreditWriteAccount = Effect.fnUntraced(function* (
 			'Direct Kingdee credit limit writes require CNY baseCurrency and a verified writeAccount pin.'
 		);
 	}
-	return target.account;
+	return {
+		account: target.account,
+		syncOrg: kingdeeCreditPolicyOf(config.creditPolicy) === kingdeeOrgCreditPolicy ? '1' : '0'
+	};
 });
 
 const decodeCreditDays = (raw: string) =>
@@ -349,8 +382,8 @@ export const applyTempCreditBump = Effect.fnUntraced(function* (
 	input: ApplyTempCreditBumpInput,
 	ctx: DatabaseContext & { readonly configuration: unknown }
 ) {
-	const account = yield* resolveCreditWriteAccount(ctx.configuration, true);
-	if (account === null) return null;
+	const target = yield* resolveCreditWriteAccount(ctx.configuration, true);
+	if (target === null) return null;
 	let amountText = '';
 	if (input.bumpAmount != null) {
 		const bump = yield* parseDecimal(input.bumpAmount, 'bumpAmount');
@@ -373,8 +406,14 @@ export const applyTempCreditBump = Effect.fnUntraced(function* (
 		'temporary credit bump',
 		'SELECT, INSERT, UPDATE',
 		applyTempCreditBumpSql,
-		'@write_account nvarchar(73),@party varchar(20),@amount varchar(40),@credit_days varchar(20)',
-		{ write_account: account, party, amount: amountText, credit_days: daysText }
+		'@write_account nvarchar(73),@party varchar(20),@amount varchar(40),@credit_days varchar(20),@sync_org varchar(1)',
+		{
+			write_account: target.account,
+			party,
+			amount: amountText,
+			credit_days: daysText,
+			sync_org: target.syncOrg
+		}
 	);
 });
 
@@ -383,8 +422,8 @@ export const restoreTempCreditBump = Effect.fnUntraced(function* (
 	input: RestoreTempCreditBumpInput,
 	ctx: DatabaseContext & { readonly configuration: unknown }
 ) {
-	const account = yield* resolveCreditWriteAccount(ctx.configuration, false);
-	if (account === null) return null;
+	const target = yield* resolveCreditWriteAccount(ctx.configuration, false);
+	if (target === null) return null;
 	let floorAmountText = '';
 	let bumpAmountText = '';
 	if (input.bumpAmount != null && input.floorLimit != null) {
@@ -408,14 +447,15 @@ export const restoreTempCreditBump = Effect.fnUntraced(function* (
 		'temporary credit restore',
 		'SELECT, UPDATE',
 		restoreTempCreditBumpSql,
-		'@write_account nvarchar(73),@party varchar(20),@floor_amount varchar(40),@bump_amount varchar(40),@floor_days varchar(20),@bump_days varchar(20)',
+		'@write_account nvarchar(73),@party varchar(20),@floor_amount varchar(40),@bump_amount varchar(40),@floor_days varchar(20),@bump_days varchar(20),@sync_org varchar(1)',
 		{
-			write_account: account,
+			write_account: target.account,
 			party,
 			floor_amount: floorAmountText,
 			bump_amount: bumpAmountText,
 			floor_days: floorDaysText,
-			bump_days: bumpDaysText
+			bump_days: bumpDaysText,
+			sync_org: target.syncOrg
 		}
 	);
 });
@@ -425,8 +465,8 @@ export const writeCustomerCreditLimit = Effect.fnUntraced(function* (
 	input: WriteCreditLimitInput,
 	ctx: DatabaseContext & { readonly configuration: unknown }
 ) {
-	const account = yield* resolveCreditWriteAccount(ctx.configuration, true);
-	if (account === null || (input.limit == null && input.creditDays == null)) return null;
+	const target = yield* resolveCreditWriteAccount(ctx.configuration, true);
+	if (target === null || (input.limit == null && input.creditDays == null)) return null;
 	const party = yield* parsePartyId(input.partyCode);
 	let amountText = '';
 	if (input.limit != null) {
@@ -446,7 +486,13 @@ export const writeCustomerCreditLimit = Effect.fnUntraced(function* (
 		'credit limit write',
 		'SELECT, INSERT, UPDATE',
 		writeCreditLimitSql,
-		'@write_account nvarchar(73),@party varchar(20),@amount varchar(40),@credit_days varchar(20)',
-		{ write_account: account, party, amount: amountText, credit_days: daysText }
+		'@write_account nvarchar(73),@party varchar(20),@amount varchar(40),@credit_days varchar(20),@sync_org varchar(1)',
+		{
+			write_account: target.account,
+			party,
+			amount: amountText,
+			credit_days: daysText,
+			sync_org: target.syncOrg
+		}
 	);
 });

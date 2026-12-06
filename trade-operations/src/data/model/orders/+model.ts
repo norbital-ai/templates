@@ -74,6 +74,7 @@ const logisticsStaff = (
 	id: Id<'sys_user'>
 ) => users.some((u) => u.id === id && u.active && teams.some((team) => team.id === u.team));
 const kingdeeHeader = ['party', 'currency', 'ordered_on', 'owner', 'payment_terms'] as const;
+const unauditedEditableHeader = new Set<string>(['party', 'ordered_on', 'owner', 'payment_terms']);
 // what a line is priced against: a change re-prices a draft's lines (and a synced order's, which Kingdee then takes)
 const pricingBasis = ['party', 'warehouse', 'currency', 'tax_inclusive', 'ordered_on'] as const;
 /** The party and warehouse an order names must be active, match its direction, and share the party's ledger. */
@@ -420,8 +421,14 @@ export default model('orders', {
 		},
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
-			// the Kingdee read writes what the SO holds
-			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
+			// the Kingdee read writes what the SO holds; the guarded status automation mirrors explicit Kingdee status transitions
+			if (
+				ctx.actor.kind === 'system' &&
+				('sync' in ctx.actor.by ||
+					('automation' in ctx.actor.by &&
+						ctx.actor.by.automation === 'kingdee_order_status' &&
+						changes.every(({ set }) => Object.keys(set).every((k) => k === 'kingdee'))))
+			)
 				return changes.map(({ set }) => set);
 			if (
 				changes.some(
@@ -528,14 +535,22 @@ export default model('orders', {
 					transformed.push(input);
 					continue;
 				}
-				// Kingdee keeps a synced order's header; the sync's read brings its changes in
+				// Confirmed unaudited Kingdee orders allow editing party/owner/ordered_on/payment_terms (pushed back to Kingdee);
+				// currency and audited/unlinked/closed/void headers remain Kingdee-owned.
+				const unauditedKingdee = old.kingdee?.status === 'draft' && !old.kingdee.closed;
 				const header = kingdeeHeader.find(
-					(k) => old.status === 'confirmed' && input[k] !== undefined && input[k] !== old[k]
+					(k) =>
+						old.status === 'confirmed' &&
+						input[k] !== undefined &&
+						input[k] !== old[k] &&
+						!(unauditedKingdee && unauditedEditableHeader.has(k))
 				);
 				if (header) return yield* ctx.refuse('errors.kingdee_header', { field: header });
 				const party = parties.rows.find((p) => p.id === after.party);
 				const warehouse = warehouses.rows.find((w) => w.id === after.warehouse);
 				const admitted = yield* admitParty(ctx, party, old.direction, warehouse);
+				if (old.status === 'confirmed' && admitted.source !== old.ledger)
+					return yield* ctx.refuse('errors.ledger_mismatch', { field: 'party' });
 				if (
 					after.buyer_contact &&
 					!contacts.rows.some((c) => c.id === after.buyer_contact && c.party === after.party)
@@ -590,6 +605,7 @@ export default model('orders', {
 					...defaults,
 					...repriced,
 					ledger: admitted.source,
+					...(movedParty ? { party_name: admitted.name } : {}),
 					...(input.print_values ? { print_values: orderedPrintValues(input.print_values) } : {})
 				};
 				if (old.status === 'confirmed' || after.status === 'draft') {

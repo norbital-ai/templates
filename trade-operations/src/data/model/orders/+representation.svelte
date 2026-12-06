@@ -313,6 +313,26 @@
 		Schema.is(Schema.Record(Schema.String, Schema.Json))(value) ? value : {};
 	const kinds = ['domestic', 'foreign'] as const;
 	const draft = $derived(view.mode === 'create' || view.record.status === 'draft');
+	const archived = $derived(view.mode !== 'create' && view.record.archived);
+	const headerEditable = $derived(
+		draft ||
+			(view.mode !== 'create' &&
+				view.record.kingdee?.status === 'draft' &&
+				!view.record.kingdee.closed)
+	);
+	const canManageKingdeeStatus = $derived(
+		Boolean(
+			commercial &&
+				!draft &&
+				!archived &&
+				view.mode !== 'create' &&
+				view.record.kingdee &&
+				ctx.actor?.kind === 'member' &&
+				(ctx.actor.admin ||
+					ctx.policies.includes('manager') ||
+					ctx.policies.includes('finance'))
+		)
+	);
 	// the contract layout the order's print details belong to: its case's current version
 	const layouts = ctx.query({
 		document_templates: {
@@ -457,7 +477,6 @@
 			: null
 	);
 	const partyCreditRows = $derived(partyCreditRead?.current?.credit_snapshots.rows ?? []);
-	const archived = $derived(view.mode !== 'create' && view.record.archived);
 	const save = use_act(ctx);
 	const disabled = $derived(
 		Boolean(
@@ -624,6 +643,10 @@
 				]
 			})
 		);
+	}
+	function runKingdeeStatus(action: 'approve' | 'void' | 'close') {
+		if (!id || view.mode === 'create' || archived) return;
+		save.run(ctx.run('kingdee_order_status', { order: id, action }));
 	}
 </script>
 
@@ -1385,11 +1408,28 @@
 {/snippet}
 {#snippet contractActions()}
 	{#if kingdee}
-		<Tooltip text={kingdee.detail || kingdee.label}>
-			{#snippet trigger({ props })}<Badge {...props} tabindex={0} variant={kingdee.variant}>
-					{kingdee.label}
-				</Badge>{/snippet}
-		</Tooltip>
+		<Inline align="center" gap="xs">
+			{#if canManageKingdeeStatus && view.mode !== 'create' && view.record.kingdee}
+				{@const so = view.record.kingdee}
+				{#if so.status === 'draft' && !so.closed}
+					<Button variant="outline" {disabled} onclick={() => runKingdeeStatus('approve')}>
+						{ctx.t('component.kingdee_approve')}
+					</Button>
+					<Button variant="ghost" {disabled} onclick={() => runKingdeeStatus('void')}>
+						{ctx.t('component.kingdee_void')}
+					</Button>
+				{:else if so.status === 'issued' && !so.closed}
+					<Button variant="outline" {disabled} onclick={() => runKingdeeStatus('close')}>
+						{ctx.t('component.kingdee_close')}
+					</Button>
+				{/if}
+			{/if}
+			<Tooltip text={kingdee.detail || kingdee.label}>
+				{#snippet trigger({ props })}<Badge {...props} tabindex={0} variant={kingdee.variant}>
+						{kingdee.label}
+					</Badge>{/snippet}
+			</Tooltip>
+		</Inline>
 	{/if}
 {/snippet}
 {#snippet orderState()}
@@ -1536,11 +1576,11 @@
 						{#if view.mode === 'create' && (view.values.direction ?? preset.direction) == null}
 							<Field {ctx} name="direction" />
 						{/if}
-						<!-- Kingdee keeps a synced order's header -->
-						<Field {ctx} name="party" readonly={!draft}>
+						<!-- Unaudited Kingdee orders allow editing party/owner; audited ones stay Kingdee-owned -->
+						<Field {ctx} name="party" readonly={!headerEditable}>
 							{#snippet editor(field)}{@render party(form, field)}{/snippet}
 						</Field>
-						<Field {ctx} name="owner" readonly={!draft} />
+						<Field {ctx} name="owner" readonly={!headerEditable} />
 						<Field {ctx} name="notes" wide />
 					</Grid>
 				</Section>
@@ -1554,10 +1594,10 @@
 						<Field {ctx} name="warehouse">
 							{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
 						</Field>
-						<Field {ctx} name="ordered_on" readonly={!draft} />
+						<Field {ctx} name="ordered_on" readonly={!headerEditable} />
 						<Field {ctx} name="currency" readonly={!draft} />
 						<Field {ctx} name="tax_inclusive" />
-						<Field {ctx} name="payment_terms" readonly={!draft} />
+						<Field {ctx} name="payment_terms" readonly={!headerEditable} />
 						<Field {ctx} name="payment_method" />
 						<Field {ctx} name="valid_from">
 							{#snippet editor(field)}{@render validity(form, field)}{/snippet}

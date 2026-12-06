@@ -1,9 +1,11 @@
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
+import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
+import { sourceOrderSql } from '../src/integration/kingdee/submission.js';
 import { bindKingdeeOwner, committed, workspace, PROBE_NET30, PROBE_NET60 } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId, sameDecimal } from './test-runtime.js';
-import type { SqlRow } from '../src/integration/kingdee/polling.js';
+import { PlainDate, type SqlRow } from '../src/integration/kingdee/polling.js';
 
 /** A confirmed sale written to its SO, audited in Kingdee and read back on the order and its lines. */
 const syncedSale = Effect.fnUntraced(function* () {
@@ -801,25 +803,502 @@ it.live('an unaudited SO takes a local line change in place, with no version or 
 	})
 );
 
-it.live('a moved header with no FUUID neither fails the read nor arrives as an order', () =>
-	Effect.gen(function* () {
-		const s = yield* syncedSale();
-		const own = s.fixture.tables.SEOrder?.find((row) => row.fid === s.fid);
-		if (!own) throw new Error('Owned SO required');
-		s.fixture.tables.SEOrder?.push({
-			...own,
-			__key: '77000'.padStart(20, '0'),
-			fid: '77000',
-			uuid: null,
-			reference: 'KIS-NO-UUID'
-		});
-		yield* s.pull;
-		const { orders } = yield* s.as.query({ orders: { where: { title: { eq: 'KIS-NO-UUID' } } } });
-		expect(orders.rows).toHaveLength(0);
-		kingdeeQuantity(s, '12');
-		yield* s.pull;
-		expect(sameDecimal(quantity((yield* s.read()).order_lines.rows), '12')).toBe(true);
-	})
+it.live(
+	'imports a native Kingdee SO with FUUID IS NULL, promotes staged drafts without stalling, and pushes edits back',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const pushedWrites: Array<{ stmt: string; args: Record<string, unknown> }> = [];
+			let windowCalls = 0;
+			const t = yield* workspace({
+				source: (op) => {
+					if (op.op === 'call' && typeof op.arguments.stmt === 'string') {
+						const stmt = op.arguments.stmt;
+						if (stmt.includes('kingdee-order-window')) {
+							windowCalls++;
+							const after = String(op.arguments.after ?? '');
+							const rows = (fixture.tables.SEOrder ?? [])
+								.filter(
+									(row) =>
+										row.branch === op.arguments.branch &&
+										Number(row.archive ?? 0) === 0 &&
+										`s${String(row.__key)}` > after
+								)
+								.map((row) => ({
+									...row,
+									__key: `s${String(row.__key)}`,
+									direction: 'sales',
+									rowversion: '0x0000000000000001'
+								}));
+							// Return the FUUID=NULL row on Poll 1, then go quiet on Poll 2+ to verify no staged-draft stall
+							return Effect.succeed({
+								rows: windowCalls <= 1 ? rows : []
+							});
+						}
+						if (stmt.includes('kingdee-sales-orders')) {
+							const ids = new Set(
+								[...String(op.arguments.ids ?? '').matchAll(/<id>(.*?)<\/id>/g)].map(
+									(m) => m[1] ?? ''
+								)
+							);
+							const after = String(op.arguments.after ?? '');
+							const refs = new Set(
+								(fixture.tables.SEOrder ?? [])
+									.filter(
+										(row) =>
+											(row.uuid != null && ids.has(String(row.uuid).toLowerCase())) ||
+											ids.has(String(row.fid))
+									)
+									.map((row) => String(row.reference))
+							);
+							return Effect.succeed({
+								rows: (fixture.tables.SEOrder ?? []).filter(
+									(row) =>
+										typeof row.__key === 'string' &&
+										row.__key > after &&
+										row.branch === op.arguments.branch &&
+										refs.has(String(row.reference))
+								)
+							});
+						}
+						if (stmt === sourceOrderSql) {
+							pushedWrites.push({ stmt, args: { ...op.arguments } });
+							// Simulate SQL Server matching FUUID IS NULL by @prev_fid and updating entries in place
+							const doc = String(op.arguments.document ?? '');
+							const prev = String(op.arguments.previous_document ?? '');
+							const prevFid = /fid="([^"]+)"/.exec(prev)?.[1];
+							if (prevFid === '77000') {
+								const qty = /FQty="([^"]+)"/.exec(doc)?.[1] ?? '10';
+								fixture.tables.SEOrderEntry = (fixture.tables.SEOrderEntry ?? []).map((row) =>
+									row.fid === '77000' ? { ...row, quantity: `${qty}.0000000000` } : row
+								);
+								return Effect.succeed({
+									rows: [{ remote: '77000', hash: String(op.arguments.fingerprint ?? '') }]
+								});
+							}
+						}
+					}
+					return fixture.request(op);
+				}
+			});
+			const as = yield* t.as(t.admin);
+			yield* as.act({
+				'sys_integration.update': [
+					{
+						target: { id: fixtureId('sys_integration', 'kingdee') },
+						set: { configuration: fixture.configuration() }
+					}
+				]
+			});
+			yield* t.pull('parties');
+			yield* t.pull('products');
+			yield* t.pull('warehouses');
+			yield* t.pull('settlements');
+			const seller = t.member(['sales'], { teams: ['sales'] });
+			yield* bindKingdeeOwner(t, fixtureId('sys_user', seller.id));
+			const fid = '77000';
+			(fixture.tables.SEOrder ??= []).push({
+				__key: fid.padStart(20, '0'),
+				fid,
+				branch: '0',
+				uuid: null,
+				reference: 'KIS-NO-UUID',
+				currency: 'RMB',
+				version: '000',
+				cancelled: false,
+				archive: 0,
+				closed: false,
+				checker: '0',
+				checked_on: null,
+				employee_id: '701',
+				party_id: '101',
+				party_name: 'Kingdee Customer',
+				ordered_on: '2026-10-12',
+				settlement: 'PROBE-NET30',
+				exchange_rate: '1.0000000000'
+			});
+			(fixture.tables.SEOrderEntry ??= []).push({
+				__key: '7700001'.padStart(20, '0'),
+				fid,
+				detail_id: '7700001',
+				entry_id: '1',
+				item_id: '301',
+				unit: 'kg',
+				quantity: '8.0000000000',
+				unit_price: '2.0000000000',
+				unit_price_inclusive: '2.2600000000',
+				tax_rate: '13',
+				net_amount: '16.00',
+				tax_amount: '2.08',
+				gross_amount: '18.08',
+				delivery_on: '2026-10-20'
+			});
+
+			// Poll 1 stages draft and requests follow-up; Poll 2 promotes to confirmed even with quiet window (zero stall!)
+			yield* t.pull('orders');
+			yield* t.pull('orders');
+			yield* t.pull('order_lines');
+
+			const imported = (yield* as.query({
+				orders: { where: { title: { eq: 'KIS-NO-UUID' } } }
+			})).orders.rows;
+			expect(imported).toHaveLength(1);
+			const order = imported[0];
+			if (!order) throw new Error('Expected imported FUUID=NULL order');
+			expect(order).toMatchObject({
+				status: 'confirmed',
+				kingdee: { fid: '77000', reference: 'KIS-NO-UUID', status: 'draft', closed: false }
+			});
+			const lines = (yield* as.query({
+				order_lines: { where: { order: { eq: order.id } } }
+			})).order_lines.rows;
+			expect(lines).toHaveLength(1);
+			expect(sameDecimal(lines[0]?.quantity ?? null, '8')).toBe(true);
+
+			// Push a local quantity edit back to the FUUID=NULL SO cleanly
+			const lineId = lines[0]?.id;
+			if (!lineId) throw new Error('Expected imported order line');
+			yield* setQuantity(t, lineId, '12');
+			yield* t.deliver();
+			expect(pushedWrites).toHaveLength(1);
+			expect(String(pushedWrites[0]?.args.previous_document ?? '')).toContain('fid="77000"');
+			expect(
+				sameDecimal(
+					String(fixture.tables.SEOrderEntry?.find((row) => row.fid === '77000')?.quantity),
+					'12'
+				)
+			).toBe(true);
+		})
+);
+
+it.live(
+	'pushes delivery_on (orders.trade) changes and unaudited header edits to Kingdee while locking currency and audited headers',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const writes: Array<{ kind: 'order' | 'amend'; doc: string }> = [];
+			const t = yield* workspace({
+				source: (op) => {
+					if (op.op === 'call' && typeof op.arguments.stmt === 'string') {
+						if (op.arguments.stmt === sourceOrderSql) {
+							writes.push({ kind: 'order', doc: String(op.arguments.document ?? '') });
+						} else if (op.arguments.stmt === sourceAmendmentSql) {
+							writes.push({ kind: 'amend', doc: String(op.arguments.document ?? '') });
+						}
+					}
+					return fixture.request(op);
+				}
+			});
+			const as = yield* t.as(t.admin);
+			const sale = yield* kingdeeSale(t, fixture);
+			yield* t.deliver();
+			const fid = [...fixture.submissions.values()].at(-1)?.remote;
+			if (!fid) throw new Error('Expected submitted SO');
+			yield* t.pull('orders');
+			yield* t.pull('order_lines');
+			writes.length = 0;
+
+			// 1. Unaudited SO: editing orders.trade.delivery_date pushes updated FDate/FAdviceConsignDate (no longer silent no-op!)
+			committed(
+				'orders',
+				yield* as.act({
+					'orders.update': [
+						{
+							target: yield* t.at('orders', sale.order),
+							set: { trade: { kind: 'domestic', delivery_date: PlainDate('2026-11-20') } }
+						}
+					]
+				})
+			);
+			yield* t.deliver();
+			expect(writes).toHaveLength(1);
+			expect(writes[0]?.kind).toBe('order');
+			expect(writes[0]?.doc).toContain('FDate="2026-11-20T00:00:00"');
+			expect(writes[0]?.doc).toContain('FAdviceConsignDate="2026-11-20T00:00:00"');
+			// Keep fixture delivery_on in sync as real SQL Server does
+			fixture.tables.SEOrderEntry = (fixture.tables.SEOrderEntry ?? []).map((row) =>
+				row.fid === fid ? { ...row, delivery_on: '2026-11-20' } : row
+			);
+
+			// 2. Unaudited SO: editing ordered_on & payment_terms succeeds and pushes header XML to Kingdee
+			writes.length = 0;
+			committed(
+				'orders',
+				yield* as.act({
+					'orders.update': [
+						{
+							target: yield* t.at('orders', sale.order),
+							set: { ordered_on: PlainDate('2026-10-18'), payment_terms: PROBE_NET60 }
+						}
+					]
+				})
+			);
+			yield* t.deliver();
+			expect(writes).toHaveLength(1);
+			expect(writes[0]?.kind).toBe('order');
+			expect(writes[0]?.doc).toContain('FDate="2026-10-18T00:00:00"');
+			expect(writes[0]?.doc).toContain('FSettleDate="2026-12-17T00:00:00"');
+			// Currency remains locked even while unaudited
+			expect(
+				yield* Effect.flip(
+					as.act({
+						'orders.update': [
+							{ target: yield* t.at('orders', sale.order), set: { currency: 'USD' } }
+						]
+					})
+				)
+			).toMatchObject({ _tag: 'ActRefused', key: 'errors.kingdee_header' });
+
+			// 3. Audited SO: header edits are refused, while trade delivery_date pushes via amendment SQL
+			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
+				row.fid === fid
+					? {
+							...row,
+							ordered_on: '2026-10-18',
+							settlement: 'PROBE-NET60',
+							checker: '701',
+							checked_on: '2026-10-19'
+						}
+					: row
+			);
+			yield* t.pull('orders');
+			expect(
+				yield* Effect.flip(
+					as.act({
+						'orders.update': [
+							{ target: yield* t.at('orders', sale.order), set: { ordered_on: PlainDate('2026-10-25') } }
+						]
+					})
+				)
+			).toMatchObject({ _tag: 'ActRefused', key: 'errors.kingdee_header' });
+
+			writes.length = 0;
+			committed(
+				'orders',
+				yield* as.act({
+					'orders.update': [
+						{
+							target: yield* t.at('orders', sale.order),
+							set: { trade: { kind: 'domestic', delivery_date: PlainDate('2026-12-01') } }
+						}
+					]
+				})
+			);
+			yield* t.deliver();
+			expect(writes).toHaveLength(1);
+			expect(writes[0]?.kind).toBe('amend');
+			expect(writes[0]?.doc).toContain('FDate="2026-12-01T00:00:00"');
+		})
+);
+
+it.live(
+	'transitions Kingdee SO status (approve, close, void) via kingdee_order_status with RBAC and mirrors status locally',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const statusCalls: Array<{ action: string; fid: string }> = [];
+			const t = yield* workspace({
+				source: (op) => {
+					if (op.op === 'call' && typeof op.arguments.stmt === 'string') {
+						const match = /kingdee-order-status-sales-(approve|void|close)/.exec(op.arguments.stmt);
+						if (match) {
+							const action = match[1] ?? '';
+							const fid = String(op.arguments.source_id ?? '');
+							statusCalls.push({ action, fid });
+							const existing = fixture.tables.SEOrder?.find((r) => r.fid === fid && !r.archive);
+							if (!existing) {
+								return Effect.succeed({
+									rows: [{ status: 'not_found', detail: 'Order missing' }]
+								});
+							}
+							const updated: SqlRow =
+								action === 'approve'
+									? {
+											...existing,
+											checker: String(op.arguments.approver ?? '701'),
+											checked_on: String(op.arguments.check_date ?? '2026-10-15')
+										}
+									: action === 'void'
+										? { ...existing, cancelled: true }
+										: action === 'close'
+											? { ...existing, closed: true }
+											: existing;
+							fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((r) =>
+								r.fid === fid && !r.archive ? updated : r
+							);
+							return Effect.succeed({
+								rows: [
+									{
+										status: 'ok',
+										detail: '',
+										fid: String(updated.fid),
+										reference: String(updated.reference),
+										version: String(updated.version ?? '000'),
+										cancelled: updated.cancelled ? 1 : 0,
+										closed: updated.closed ? 1 : 0,
+										checker: String(updated.checker ?? '0'),
+										checked_on: updated.checked_on ?? null,
+										exchange_rate: String(updated.exchange_rate ?? '1')
+									}
+								]
+							});
+						}
+					}
+					return fixture.request(op);
+				}
+			});
+			const sales = yield* t.as(t.member(['sales'], { teams: ['sales'] }));
+			const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
+			const finance = yield* t.as(t.member(['finance'], { teams: ['finance'] }));
+			const admin = yield* t.as(t.admin);
+
+			const sale1 = yield* kingdeeSale(t, fixture);
+			yield* t.deliver();
+			const fid1 = [...fixture.submissions.values()].at(-1)?.remote;
+			if (!fid1) throw new Error('Expected first SO');
+			yield* t.pull('orders');
+
+			// Sales policy cannot invoke kingdee_order_status
+			expect(
+				yield* Effect.flip(
+					sales.run('kingdee_order_status', { order: sale1.order, action: 'approve' }, Schema.Unknown)
+				)
+			).toMatchObject({ _tag: 'ActRefused' });
+
+			// Cannot close an unaudited SO
+			expect(
+				yield* Effect.flip(
+					manager.run('kingdee_order_status', { order: sale1.order, action: 'close' }, Schema.Unknown)
+				)
+			).toMatchObject({ _tag: 'ActRefused', key: 'errors.kingdee_status_action_invalid' });
+
+			// Manager approves unaudited SO -> status becomes issued
+			yield* manager.run(
+				'kingdee_order_status',
+				{ order: sale1.order, action: 'approve' },
+				Schema.Unknown
+			);
+			expect(
+				(yield* admin.query({ orders: { where: { id: { eq: sale1.order } }, limit: 1 } })).orders
+					.rows[0]?.kingdee
+			).toMatchObject({ fid: fid1, status: 'issued', closed: false });
+
+			// Finance closes issued SO -> closed becomes true
+			yield* finance.run(
+				'kingdee_order_status',
+				{ order: sale1.order, action: 'close' },
+				Schema.Unknown
+			);
+			expect(
+				(yield* admin.query({ orders: { where: { id: { eq: sale1.order } }, limit: 1 } })).orders
+					.rows[0]?.kingdee
+			).toMatchObject({ fid: fid1, status: 'issued', closed: true });
+
+			// Second unaudited SO voided by manager -> status becomes void
+			const sale2 = yield* kingdeeSale(t, fixture);
+			yield* t.deliver();
+			const fid2 = [...fixture.submissions.values()].at(-1)?.remote;
+			if (!fid2) throw new Error('Expected second SO');
+			yield* t.pull('orders');
+			yield* manager.run(
+				'kingdee_order_status',
+				{ order: sale2.order, action: 'void' },
+				Schema.Unknown
+			);
+			expect(
+				(yield* admin.query({ orders: { where: { id: { eq: sale2.order } }, limit: 1 } })).orders
+					.rows[0]?.kingdee
+			).toMatchObject({ fid: fid2, status: 'void', closed: false });
+			expect(statusCalls).toEqual([
+				{ action: 'approve', fid: fid1 },
+				{ action: 'close', fid: fid1 },
+				{ action: 'void', fid: fid2 }
+			]);
+		})
+);
+
+it.live(
+	'detects hard-deleted unaudited Kingdee SOs and transitions local kingdee status to void',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const t = yield* workspace({
+				source: (op) => {
+					if (
+						op.op === 'call' &&
+						typeof op.arguments.stmt === 'string' &&
+						op.arguments.stmt.includes('kingdee-order-window') &&
+						op.arguments.stmt.includes("n.value('@f','int')")
+					) {
+						return fixture.request(op).pipe(
+							Effect.map((answer) => {
+								const idsXml = String(op.arguments.ids ?? '');
+								const missing: SqlRow[] = [];
+								for (const match of idsXml.matchAll(
+									/<r\s+d="([^"]+)"\s+o="[^"]+"\s+f="([^"]+)"\s*\/>/g
+								)) {
+									const dir = match[1] ?? '';
+									const f = match[2] ?? '';
+									if (
+										dir === 'sales' &&
+										!(fixture.tables.SEOrder ?? []).some(
+											(row) => row.fid === f && Number(row.archive ?? 0) === 0
+										)
+									) {
+										missing.push({
+											direction: 'sales',
+											__key: `s${f.padStart(20, '0')}`,
+											fid: f,
+											branch: op.arguments.branch ?? '0',
+											uuid: null,
+											reference: null,
+											currency: null,
+											version: '000',
+											cancelled: 1,
+											archive: 0,
+											closed: 0,
+											checker: '0',
+											checked_on: null,
+											employee_id: null,
+											party_id: null,
+											party_name: null,
+											ordered_on: null,
+											settlement: null,
+											exchange_rate: null,
+											rowversion: null
+										});
+									}
+								}
+								return { rows: [...answer.rows, ...missing] };
+							})
+						);
+					}
+					return fixture.request(op);
+				}
+			});
+			const as = yield* t.as(t.admin);
+			const sale = yield* kingdeeSale(t, fixture);
+			yield* t.deliver();
+			const fid = [...fixture.submissions.values()].at(-1)?.remote;
+			if (!fid) throw new Error('Expected submitted SO');
+			yield* t.pull('orders');
+			expect(
+				(yield* as.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } })).orders
+					.rows[0]?.kingdee
+			).toMatchObject({ fid, status: 'draft', closed: false });
+
+			// Hard-delete the unaudited SO directly from Kingdee SEOrder
+			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).filter((row) => row.fid !== fid);
+			fixture.tables.SEOrderEntry = (fixture.tables.SEOrderEntry ?? []).filter(
+				(row) => row.fid !== fid
+			);
+
+			yield* t.pull('orders');
+			expect(
+				(yield* as.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } })).orders
+					.rows[0]?.kingdee
+			).toMatchObject({ fid, status: 'void', closed: false });
+		})
 );
 
 it.live(

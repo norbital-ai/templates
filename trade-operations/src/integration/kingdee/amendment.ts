@@ -73,9 +73,9 @@ const amounts = [
 	'FTaxAmt'
 ];
 const targetFields = ['FEntryID', 'FItemID', 'FUnitID', ...amounts];
-const targetMatches = targetFields
-	.map((name) => `actual.${q(name)}=expected.${q(name)}`)
-	.join(' AND ');
+const targetMatches =
+	targetFields.map((name) => `actual.${q(name)}=expected.${q(name)}`).join(' AND ') +
+	' AND CONVERT(date,actual.FDate)=CONVERT(date,expected.FDate) AND CONVERT(date,actual.FAdviceConsignDate)=CONVERT(date,expected.FAdviceConsignDate)';
 const noticeQty = (alias: string) =>
 	`ISNULL((SELECT SUM(n.FQty) FROM dbo.SEOutStockEntry n WHERE n.FSourceTranType=81 AND n.FSourceInterId=${alias}.FInterID AND n.FItemID=${alias}.FItemID),0)`;
 const linked = (alias: string) =>
@@ -104,6 +104,7 @@ export function previousOrderDocument(
 				net: line.net,
 				tax: line.tax,
 				total: line.total,
+				...(line.delivery_on ? { delivery_on: line.delivery_on } : {}),
 				standard_total: new Intl.NumberFormat('en', {
 					useGrouping: false,
 					minimumFractionDigits: digits,
@@ -139,10 +140,10 @@ ${requireWriteAccount}
 DECLARE @payload xml=CONVERT(xml,@document),@prior xml=CONVERT(xml,@previous_document),@remote int=CAST(@source_id AS int),@today datetime=CONVERT(datetime,CONVERT(date,GETDATE())),@archive int,@lock_result int,@actual_version nvarchar(30),@new_version nvarchar(3),@user nvarchar(255),@sql nvarchar(max),@cols nvarchar(max),@values nvarchar(max);
 DECLARE @header TABLE (${declaration(headerTypes)});
 DECLARE @lines TABLE (${declaration(itemTypes)});
-DECLARE @previous TABLE (entry_id int NOT NULL PRIMARY KEY,item_id int NOT NULL,unit_name nvarchar(200) NOT NULL,quantity decimal(28,10) NOT NULL,exclusive decimal(28,10) NOT NULL,inclusive decimal(28,10) NOT NULL,tax_rate decimal(28,10) NOT NULL,net decimal(28,10) NOT NULL,tax decimal(28,10) NOT NULL,total decimal(28,10) NOT NULL,standard_total decimal(28,10) NOT NULL);
+DECLARE @previous TABLE (entry_id int NOT NULL PRIMARY KEY,item_id int NOT NULL,unit_name nvarchar(200) NOT NULL,quantity decimal(28,10) NOT NULL,exclusive decimal(28,10) NOT NULL,inclusive decimal(28,10) NOT NULL,tax_rate decimal(28,10) NOT NULL,net decimal(28,10) NOT NULL,tax decimal(28,10) NOT NULL,total decimal(28,10) NOT NULL,standard_total decimal(28,10) NOT NULL,delivery_on varchar(10) NOT NULL);
 INSERT INTO @header SELECT ${xmlValues(headerTypes)} FROM @payload.nodes('/order/header') AS source(item);
 INSERT INTO @lines SELECT ${xmlValues(itemTypes)} FROM @payload.nodes('/order/items/item') AS source(item);
-INSERT INTO @previous SELECT item.value('(@entry)[1]','int'),item.value('(@item)[1]','int'),item.value('(@unit)[1]','nvarchar(200)'),item.value('(@quantity)[1]','decimal(28,10)'),item.value('(@exclusive)[1]','decimal(28,10)'),item.value('(@inclusive)[1]','decimal(28,10)'),item.value('(@tax_rate)[1]','decimal(28,10)'),item.value('(@net)[1]','decimal(28,10)'),item.value('(@tax)[1]','decimal(28,10)'),item.value('(@total)[1]','decimal(28,10)'),item.value('(@standard_total)[1]','decimal(28,10)') FROM @prior.nodes('/previous/line') AS source(item);
+INSERT INTO @previous SELECT item.value('(@entry)[1]','int'),item.value('(@item)[1]','int'),item.value('(@unit)[1]','nvarchar(200)'),item.value('(@quantity)[1]','decimal(28,10)'),item.value('(@exclusive)[1]','decimal(28,10)'),item.value('(@inclusive)[1]','decimal(28,10)'),item.value('(@tax_rate)[1]','decimal(28,10)'),item.value('(@net)[1]','decimal(28,10)'),item.value('(@tax)[1]','decimal(28,10)'),item.value('(@total)[1]','decimal(28,10)'),item.value('(@standard_total)[1]','decimal(28,10)'),ISNULL(item.value('(@delivery_on)[1]','varchar(10)'),'') FROM @prior.nodes('/previous/line') AS source(item);
 IF (SELECT COUNT(*) FROM @header)<>1 OR (SELECT COUNT(*) FROM @lines) NOT BETWEEN 1 AND 200 OR (SELECT COUNT(*) FROM @previous) NOT BETWEEN 1 AND 200 ${fail('Incomplete source amendment')}
 IF EXISTS(SELECT FEntryID FROM @lines GROUP BY FEntryID HAVING COUNT(*)<>1) ${fail('Duplicate amendment entry identity')}
 DECLARE @cause_capacity int=(SELECT CASE WHEN c.max_length=-1 THEN 4000 WHEN t.name IN ('nvarchar','nchar') THEN c.max_length/2 ELSE c.max_length END FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID('dbo.ICOrderAlter') AND c.name='FChangeCauses');
@@ -152,9 +153,9 @@ IF @source_version NOT LIKE '[0-9][0-9][0-9]' OR @source_version='999' ${fail('S
 SET @new_version=RIGHT('000'+CONVERT(varchar(3),CAST(@source_version AS int)+1),3);
 EXEC @lock_result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
 IF @lock_result NOT IN (0,1) ${moved}
-SELECT @actual_version=FVersionNo FROM dbo.SEOrder WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@remote AND FUUID=CAST(@correlation AS uniqueidentifier);
+SELECT @actual_version=FVersionNo FROM dbo.SEOrder WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@remote AND (FUUID=CAST(@correlation AS uniqueidentifier) OR FUUID IS NULL);
 IF @actual_version IS NULL ${fail('The verified source order identity moved or disappeared')}
-IF (SELECT COUNT(*) FROM dbo.SEOrder WHERE FBrNo=@branch AND FUUID=CAST(@correlation AS uniqueidentifier))<>1 ${fail('Ambiguous source correlation')}
+IF (SELECT COUNT(*) FROM dbo.SEOrder WHERE FBrNo=@branch AND FUUID=CAST(@correlation AS uniqueidentifier))>1 ${fail('Ambiguous source correlation')}
 IF NOT EXISTS(SELECT 1 FROM dbo.SEOrder WHERE FBrNo=@branch AND FInterID=@remote AND CAST(FExchangeRate AS decimal(28,10))=@source_exchange_rate) ${moved}
 IF NOT EXISTS(SELECT 1 FROM dbo.SEOrder actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND ${header
 	.map((name) => {
@@ -176,7 +177,7 @@ IF @actual_version<>@source_version ${moved}
 IF NOT EXISTS(SELECT 1 FROM dbo.SEOrder WHERE FBrNo=@branch AND FInterID=@remote AND FCheckerID>0 AND FCheckDate>=CONVERT(datetime,'19010102',112)) ${fail('The source order is no longer audited')}
 IF EXISTS(SELECT 1 FROM dbo.SEOrder WHERE FBrNo=@branch AND FInterID=@remote AND (FCancellation<>0 OR FChangeMark<>0 OR FClosed<>0 OR FStatus=3)) ${fail('Source order is void, archived or closed')}
 IF (SELECT COUNT(*) FROM dbo.SEOrder actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FBillNo=expected.FBillNo AND actual.FCancellation=0 AND actual.FChangeMark=0)<>1 ${fail('The source document family has an ambiguous live order')}
-IF (SELECT COUNT(*) FROM dbo.SEOrderEntry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @previous) OR EXISTS(SELECT 1 FROM @previous expected WHERE NOT EXISTS(SELECT 1 FROM dbo.SEOrderEntry actual JOIN dbo.t_Item unit ON unit.FItemID=actual.FUnitID AND unit.FItemClassID=7 WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND actual.FEntryID=expected.entry_id AND actual.FItemID=expected.item_id AND ${sameText('unit.FName', 'expected.unit_name')} AND actual.FQty=expected.quantity AND actual.Fauxqty=expected.quantity AND actual.FAuxPrice=expected.exclusive AND actual.FPrice=expected.exclusive AND actual.FAuxTaxPrice=expected.inclusive AND actual.FTaxPrice=expected.inclusive AND actual.FPriceDiscount=expected.inclusive AND actual.FAuxPriceDiscount=expected.inclusive AND actual.FCESS=expected.tax_rate AND actual.FAmount=expected.net AND actual.FTaxAmt=expected.tax AND actual.FAllAmount=expected.total)) ${moved}
+IF (SELECT COUNT(*) FROM dbo.SEOrderEntry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @previous) OR EXISTS(SELECT 1 FROM @previous expected WHERE NOT EXISTS(SELECT 1 FROM dbo.SEOrderEntry actual JOIN dbo.t_Item unit ON unit.FItemID=actual.FUnitID AND unit.FItemClassID=7 WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND actual.FEntryID=expected.entry_id AND actual.FItemID=expected.item_id AND ${sameText('unit.FName', 'expected.unit_name')} AND actual.FQty=expected.quantity AND actual.Fauxqty=expected.quantity AND actual.FAuxPrice=expected.exclusive AND actual.FPrice=expected.exclusive AND actual.FAuxTaxPrice=expected.inclusive AND actual.FTaxPrice=expected.inclusive AND actual.FPriceDiscount=expected.inclusive AND actual.FAuxPriceDiscount=expected.inclusive AND actual.FCESS=expected.tax_rate AND actual.FAmount=expected.net AND actual.FTaxAmt=expected.tax AND actual.FAllAmount=expected.total AND (expected.delivery_on='' OR CONVERT(varchar(10),actual.FDate,23)=expected.delivery_on))) ${moved}
 IF EXISTS(SELECT 1 FROM @lines target JOIN @previous old ON old.entry_id=target.FEntryID WHERE target.FItemID<>old.item_id) ${fail('A changed product requires a new line identity')}
 IF EXISTS(SELECT 1 FROM dbo.SEOrderEntry old JOIN @lines target ON target.FEntryID=old.FEntryID WHERE old.FBrNO=@branch AND old.FInterID=@remote AND old.FUnitID<>target.FUnitID) ${fail('An existing source line cannot change its unit')}
 IF EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.t_Item item JOIN dbo.t_ICItem detail ON detail.FItemID=item.FItemID WHERE item.FItemID=expected.FItemID AND item.FItemClassID=4 AND item.FDetail=1 AND item.FDeleted=0 AND item.FUnUsed=0 AND detail.FDeleted=0 AND detail.FUnitID=expected.FUnitID)) ${fail('Source item or base unit changed')}
@@ -203,10 +204,11 @@ DECLARE @changes TABLE (old_no nvarchar(10) NOT NULL,item_id int NOT NULL,kind n
 INSERT @changes SELECT CONVERT(nvarchar(10),target.FEntryID),target.FItemID,N'修改',N'数量',${plain('old.quantity')},${plain('target.FQty')} FROM @lines target JOIN @previous old ON old.entry_id=target.FEntryID WHERE target.FQty<>old.quantity;
 INSERT @changes SELECT CONVERT(nvarchar(10),target.FEntryID),target.FItemID,N'修改',N'含税单价',${plain('old.inclusive')},${plain('target.FAuxTaxPrice')} FROM @lines target JOIN @previous old ON old.entry_id=target.FEntryID WHERE (@tax_inclusive=1 AND target.FAuxTaxPrice<>old.inclusive) OR (@tax_inclusive=0 AND target.FAuxPrice<>old.exclusive);
 INSERT @changes SELECT CONVERT(nvarchar(10),target.FEntryID),target.FItemID,N'修改',N'税率(%)',CONVERT(nvarchar(100),CAST(old.tax_rate AS decimal(28,2))),CONVERT(nvarchar(100),CAST(target.FCESS AS decimal(28,2))) FROM @lines target JOIN @previous old ON old.entry_id=target.FEntryID WHERE target.FCESS<>old.tax_rate;
+INSERT @changes SELECT CONVERT(nvarchar(10),target.FEntryID),target.FItemID,N'修改',N'交货日期',old.delivery_on,CONVERT(varchar(10),target.FDate,23) FROM @lines target JOIN @previous old ON old.entry_id=target.FEntryID WHERE old.delivery_on<>'' AND CONVERT(varchar(10),target.FDate,23)<>old.delivery_on;
 INSERT @changes SELECT N'99999',target.FItemID,N'新增',N'数量',N'0',${plain('target.FQty')} FROM @lines target WHERE NOT EXISTS(SELECT 1 FROM @previous old WHERE old.entry_id=target.FEntryID);
 INSERT @changes SELECT CONVERT(nvarchar(10),old.entry_id),old.item_id,N'删除',N'数量',${plain('old.quantity')},N'0' FROM @previous old WHERE NOT EXISTS(SELECT 1 FROM @lines target WHERE target.FEntryID=old.entry_id);
 IF NOT EXISTS(SELECT 1 FROM @changes) ${fail('Source financial values differ without a supported commercial change')}
-UPDATE actual SET ${amounts.map((name) => `${q(name)}=target.${q(name)}`).join(',')},FAuxStockAwaitQty=CASE WHEN target.FQty<>actual.FQty THEN target.FQty-ISNULL(actual.FStockQty,0) ELSE actual.FAuxStockAwaitQty END FROM dbo.SEOrderEntry actual JOIN @lines target ON target.FEntryID=actual.FEntryID WHERE actual.FBrNO=@branch AND actual.FInterID=@remote;
+UPDATE actual SET ${amounts.map((name) => `${q(name)}=target.${q(name)}`).join(',')},FDate=target.FDate,FAdviceConsignDate=target.FAdviceConsignDate,FAuxStockAwaitQty=CASE WHEN target.FQty<>actual.FQty THEN target.FQty-ISNULL(actual.FStockQty,0) ELSE actual.FAuxStockAwaitQty END FROM dbo.SEOrderEntry actual JOIN @lines target ON target.FEntryID=actual.FEntryID WHERE actual.FBrNO=@branch AND actual.FInterID=@remote;
 DELETE actual FROM dbo.SEOrderEntry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND NOT EXISTS(SELECT 1 FROM @lines target WHERE target.FEntryID=actual.FEntryID);
 INSERT dbo.SEOrderEntry (FInterID,FBrNO,${added},FMrpAutoClosed,FPlanMode) SELECT @remote,@branch,${added},1,14036 FROM @lines target WHERE NOT EXISTS(SELECT 1 FROM @previous old WHERE old.entry_id=target.FEntryID);
 UPDATE dbo.SEOrder SET FVersionNo=@new_version,FChangeDate=@today,FChangeUser=CAST(@biller AS int) WHERE FBrNo=@branch AND FInterID=@remote AND FVersionNo=@source_version;

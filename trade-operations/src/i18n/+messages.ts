@@ -1104,5 +1104,14 @@ export default messages({
 	'reports.credit.open_invoices': 'Open invoices',
 	'reports.credit.not_due': 'Not due',
 	'reports.aging.related_receivable': 'Related-party receivable',
-	'reports.sales.total_quantity': 'Quantity'
+	'reports.sales.total_quantity': 'Quantity',
+	'component.kingdee_approve': 'Approve in Kingdee',
+	'component.kingdee_void': 'Void in Kingdee',
+	'component.kingdee_close': 'Close in Kingdee',
+	'errors.kingdee_status_order_unlinked':
+		'Order must be linked to Kingdee before changing its Kingdee status.',
+	'errors.kingdee_status_action_invalid':
+		'This Kingdee status action is not allowed in the order’s current Kingdee state.',
+	'errors.kingdee_write_disabled':
+		'Kingdee order writes require an active ledger with a verified writeAccount pin.'
 });

@@ -342,11 +342,11 @@ const kindsOnBasis = {
 	invoice: ['invoice', 'invoice_only'],
 	delivery: ['shipment', 'return']
 } as const satisfies Record<SalesBasis, readonly Row<'source_sales_lines'>['kind'][]>;
-export function salesReadDuring(
+const salesFactsReadDuring = (
 	range: { from: PlainDate | null; to: PlainDate | null; basis: SalesBasis },
 	commercial = false,
-	limit = 10_000
-) {
+	limit = 500
+) => {
 	const where = {
 		active: { eq: true },
 		kind: { in: kindsOnBasis[range.basis] },
@@ -361,7 +361,6 @@ export function salesReadDuring(
 	};
 	const read = commercial ? commercialSalesRead : salesRead;
 	return {
-		...read,
 		source_sales_lines: {
 			...read.source_sales_lines,
 			where,
@@ -369,10 +368,26 @@ export function salesReadDuring(
 			order_by: [{ business_on: 'desc' }, { reference: 'asc' }] as const
 		}
 	};
+};
+const emptyPartyIds: readonly Id<'parties'>[] = [];
+export function salesReadDuring(
+	range: { from: PlainDate | null; to: PlainDate | null; basis: SalesBasis },
+	commercial = false,
+	limit = 10_000
+) {
+	const read = commercial ? commercialSalesRead : salesRead;
+	return {
+		...read,
+		parties:
+			range.basis === 'delivery'
+				? { ...read.parties, where: { id: { in: emptyPartyIds } } }
+				: { ...read.parties, where: { kind: { in: ['customer', 'both'] as const } } },
+		...salesFactsReadDuring(range, commercial, limit)
+	};
 }
 class ReportRowsChanged extends Schema.TaggedError<ReportRowsChanged>()('ReportRowsChanged', {}) {}
 
-export const reportPages = <A extends { readonly id: string }, E>(
+const collectReportPages = <A extends { readonly id: string }, E>(
 	first: Page<A> & { readonly total: number },
 	read: (after: Cursor) => Effect.Effect<Page<A>, E>
 ) =>
@@ -390,8 +405,130 @@ export const reportPages = <A extends { readonly id: string }, E>(
 		)
 	);
 
+export const reportPages = <A extends { readonly id: string }, E>(
+	first: Page<A> & { readonly total: number },
+	read: (after: Cursor) => Effect.Effect<Page<A>, E>,
+	refetchFirst?: () => Effect.Effect<Page<A> & { readonly total: number }, E>
+) =>
+	refetchFirst
+		? collectReportPages(first, read).pipe(
+				Effect.catchTag('ReportRowsChanged', () =>
+					refetchFirst().pipe(Effect.flatMap((fresh) => collectReportPages(fresh, read)))
+				)
+			)
+		: collectReportPages(first, read);
+
+export const readAllPages = <A extends { readonly id: string }, E>(
+	read: (after: Cursor | null) => Effect.Effect<Page<A> & { readonly total: number }, E>
+) =>
+	read(null).pipe(
+		Effect.flatMap((first) =>
+			reportPages(
+				first,
+				(after) => read(after),
+				() => read(null)
+			)
+		)
+	);
+
 export type ReportReader<E> = {
 	query<const R extends ReadRequestBase>(request: ReadRequest<R>): Effect.Effect<ReadAnswer<R>, E>;
+};
+const hydrateSalesLookups = <E>(reader: ReportReader<E>, facts: readonly ReportFact[]) => {
+	const productIds = [
+		...new Set(
+			facts.flatMap((source) => {
+				const line = source.order?.lines.find((row) => row.id === source.order_line);
+				return line ? [line.product] : [];
+			})
+		)
+	];
+	const userIds = [
+		...new Set(facts.flatMap((source) => (source.order ? [source.order.owner] : [])))
+	];
+	const standaloneSources = new Set<Id<'sys_integration'>>();
+	const standaloneCustomerIds = new Set<string>();
+	for (const source of facts) {
+		const dimensions = standalone(source);
+		if (dimensions?.customer_id) {
+			standaloneSources.add(source.source);
+			standaloneCustomerIds.add(dimensions.customer_id);
+		}
+	}
+	const sources = [...standaloneSources];
+	const customerIds = [...standaloneCustomerIds];
+	return Effect.all(
+		{
+			products:
+				productIds.length > 0
+					? Effect.forEach(
+							chunked(productIds, 500),
+							(batch) =>
+								readAllPages((after) =>
+									Effect.map(
+										reader.query({
+											products: {
+												where: { id: { in: batch } },
+												fields: salesRead.products.fields,
+												limit: 500,
+												...(after ? { after } : {})
+											}
+										}),
+										(page) => page.products
+									)
+								),
+							{ concurrency: 4 }
+						).pipe(Effect.map((pages) => pages.flat()))
+					: Effect.succeed([]),
+			parties:
+				customerIds.length > 0 && sources.length > 0
+					? Effect.forEach(
+							chunked(customerIds, 500),
+							(batch) =>
+								readAllPages((after) =>
+									Effect.map(
+										reader.query({
+											parties: {
+												where: {
+													source: { in: sources },
+													external_code: { in: batch }
+												},
+												fields: salesRead.parties.fields,
+												limit: 1000,
+												...(after ? { after } : {})
+											}
+										}),
+										(page) => page.parties
+									)
+								),
+							{ concurrency: 4 }
+						).pipe(Effect.map((pages) => pages.flat()))
+					: Effect.succeed([]),
+			sys_user:
+				userIds.length > 0
+					? Effect.forEach(
+							chunked(userIds, 500),
+							(batch) =>
+								readAllPages((after) =>
+									Effect.map(
+										reader.query({
+											sys_user: {
+												output: 'directory',
+												where: { id: { in: batch } },
+												fields: salesRead.sys_user.fields,
+												limit: 500,
+												...(after ? { after } : {})
+											}
+										}),
+										(page) => page.sys_user
+									)
+								),
+							{ concurrency: 4 }
+						).pipe(Effect.map((pages) => pages.flat()))
+					: Effect.succeed([])
+		},
+		{ concurrency: 3 }
+	);
 };
 type SalesReportRead = ReturnType<typeof salesReadDuring>;
 export const readSalesReport = <E>(
@@ -399,41 +536,36 @@ export const readSalesReport = <E>(
 	request: SalesReportRead,
 	first: ReadAnswer<SalesReportRead>,
 	basis: SalesBasis
-) => {
-	const { products, parties, sys_user, ...facts } = request;
-	return Effect.all(
-		{
-			source_sales_lines: reportPages(first.source_sales_lines, (after) =>
-				Effect.map(
-					reader.query({ ...facts, source_sales_lines: { ...facts.source_sales_lines, after } }),
-					(page) => page.source_sales_lines
-				)
-			),
-			products: reportPages(first.products, (after) =>
-				Effect.map(reader.query({ products: { ...products, after } }), (page) => page.products)
-			),
-			parties: reportPages(first.parties, (after) =>
-				Effect.map(reader.query({ parties: { ...parties, after } }), (page) => page.parties)
-			),
-			sys_user: reportPages(first.sys_user, (after) =>
-				Effect.map(reader.query({ sys_user: { ...sys_user, after } }), (page) => page.sys_user)
+) =>
+	Effect.gen(function* () {
+		const { products: _products, parties: _parties, sys_user: _users, ...facts } = request;
+		const source_sales_lines = yield* reportPages(first.source_sales_lines, (after) =>
+			Effect.map(
+				reader.query({ ...facts, source_sales_lines: { ...facts.source_sales_lines, after } }),
+				(page) => page.source_sales_lines
 			)
-		},
-		{ concurrency: 4 }
-	).pipe(
-		Effect.map((rows) =>
-			salesDetail(
-				{
-					source_sales_lines: { rows: rows.source_sales_lines },
-					products: { ...first.products, rows: rows.products, next: null },
-					parties: { rows: rows.parties },
-					sys_user: { ...first.sys_user, rows: rows.sys_user, next: null }
-				},
-				{ basis }
-			)
-		)
-	);
-};
+		);
+		const needsLookup =
+			first.products.next !== null ||
+			first.parties.next !== null ||
+			first.sys_user.next !== null;
+		const lookups = needsLookup
+			? yield* hydrateSalesLookups(reader, source_sales_lines)
+			: {
+					products: first.products.rows,
+					parties: first.parties.rows,
+					sys_user: first.sys_user.rows
+				};
+		return salesDetail(
+			{
+				source_sales_lines: { rows: source_sales_lines },
+				products: { ...first.products, rows: lookups.products, next: null },
+				parties: { rows: lookups.parties },
+				sys_user: { ...first.sys_user, rows: lookups.sys_user, next: null }
+			},
+			{ basis }
+		);
+	});
 
 const inRange = (on: string, range: SalesRange) =>
 	!(range.from && on < range.from) && !(range.to && on > range.to);
@@ -677,16 +809,111 @@ export function salesCollection<R extends ReturnType<typeof salesDetail>[number]
 		const slash = ref.lastIndexOf('/');
 		return slash >= 0 ? ref.slice(0, slash) : ref;
 	};
-	return rows.map((row) => {
-		const invoices = (row.order ? (byOrder.get(row.order) ?? []) : []).filter((invoice) =>
-			row.kind === 'invoice' || row.kind === 'invoice_only'
-				? invoice.reference === refBase(row.reference)
-				: invoice.items?.some(
-						(item) =>
-							item.order_line_id === row.order_line &&
-							(!row.lot_number || !item.lot_number || item.lot_number === row.lot_number)
-					)
+	type InvoiceRow = CollectionAnswer['transactions']['rows'][number];
+	type InvoicePool = {
+		readonly invoice: InvoiceRow;
+		readonly lot: string | null;
+		readonly issuedOn: PlainDate | null;
+		remaining: BigDecimal.BigDecimal;
+	};
+	// Attribute delivery lines to invoices FIFO by quantity within (order, order_line, sign), preferring exact lot and
+	// on-or-after invoice date so partial deliveries sharing (order_line, lot) never double-count unrelated invoices.
+	const deliveryInvoices = new Map<number, InvoiceRow[]>();
+	const deliveryGroups = new Map<string, { readonly index: number; readonly row: R }[]>();
+	for (let index = 0; index < rows.length; index++) {
+		const row = rows[index];
+		if (!row || !row.order || !row.order_line) continue;
+		if (row.kind === 'invoice' || row.kind === 'invoice_only') continue;
+		const negative =
+			row.kind === 'return' || BigDecimal.isNegative(BigDecimal.fromStringUnsafe(row.quantity));
+		const key = `${row.order}\0${row.order_line}\0${negative ? '-' : '+'}`;
+		const group = deliveryGroups.get(key);
+		if (group) group.push({ index, row });
+		else deliveryGroups.set(key, [{ index, row }]);
+	}
+	for (const entries of deliveryGroups.values()) {
+		const sample = entries[0]?.row;
+		if (!sample?.order || !sample.order_line) continue;
+		const negative =
+			sample.kind === 'return' ||
+			BigDecimal.isNegative(BigDecimal.fromStringUnsafe(sample.quantity));
+		const orderInvoices = (byOrder.get(sample.order) ?? []).toSorted(
+			(a, b) =>
+				(a.issued_on ?? '').localeCompare(b.issued_on ?? '') ||
+				a.reference.localeCompare(b.reference) ||
+				a.id.localeCompare(b.id)
 		);
+		const pools: InvoicePool[] = [];
+		for (const invoice of orderInvoices) {
+			for (const item of invoice.items ?? []) {
+				if (item.order_line_id !== sample.order_line) continue;
+				const qty = BigDecimal.fromStringUnsafe(item.quantity);
+				if (BigDecimal.isZero(qty) || BigDecimal.isNegative(qty) !== negative) continue;
+				pools.push({
+					invoice,
+					lot: item.lot_number ?? null,
+					issuedOn: invoice.issued_on,
+					remaining: BigDecimal.abs(qty)
+				});
+			}
+		}
+		const ordered = entries.toSorted(
+			(a, b) =>
+				a.row.business_on.localeCompare(b.row.business_on) ||
+				a.row.reference.localeCompare(b.row.reference) ||
+				a.row.external_code.localeCompare(b.row.external_code)
+		);
+		const state = ordered.map(({ index, row }) => ({
+			index,
+			row,
+			need: BigDecimal.abs(BigDecimal.fromStringUnsafe(row.quantity)),
+			matched: new Map<string, InvoiceRow>()
+		}));
+		const allocatePass = (exactLot: boolean, onOrAfter: boolean) => {
+			for (const entry of state) {
+				if (!BigDecimal.isPositive(entry.need)) continue;
+				const rowLot = entry.row.lot_number ?? null;
+				for (const pool of pools) {
+					if (!BigDecimal.isPositive(pool.remaining)) continue;
+					if (onOrAfter && pool.issuedOn !== null && pool.issuedOn < entry.row.business_on)
+						continue;
+					if (exactLot) {
+						if (!rowLot || !pool.lot || pool.lot !== rowLot) continue;
+					} else {
+						if (rowLot && pool.lot && pool.lot !== rowLot) continue;
+					}
+					const take = BigDecimal.isLessThan(entry.need, pool.remaining)
+						? entry.need
+						: pool.remaining;
+					entry.need = BigDecimal.subtract(entry.need, take);
+					pool.remaining = BigDecimal.subtract(pool.remaining, take);
+					entry.matched.set(pool.invoice.id, pool.invoice);
+					if (!BigDecimal.isPositive(entry.need)) break;
+				}
+			}
+		};
+		allocatePass(true, true);
+		allocatePass(false, true);
+		allocatePass(true, false);
+		allocatePass(false, false);
+		for (const entry of state) {
+			if (BigDecimal.isZero(BigDecimal.fromStringUnsafe(entry.row.quantity))) {
+				const rowLot = entry.row.lot_number ?? null;
+				for (const pool of pools) {
+					if (!rowLot || !pool.lot || pool.lot === rowLot)
+						entry.matched.set(pool.invoice.id, pool.invoice);
+				}
+			}
+			deliveryInvoices.set(entry.index, [...entry.matched.values()]);
+		}
+	}
+	return rows.map((row, index) => {
+		const invoices =
+			row.kind === 'invoice' || row.kind === 'invoice_only'
+				? (row.order ? (byOrder.get(row.order) ?? []) : []).filter(
+						(invoice) => invoice.reference === refBase(row.reference)
+					)
+				: (deliveryInvoices.get(index) ?? []);
 		const billed = BigDecimal.sumAll(
 			invoices.flatMap((invoice) =>
 				invoice.total ? [BigDecimal.fromStringUnsafe(invoice.total)] : []
@@ -890,7 +1117,7 @@ export function purchaseChain<
 		};
 	});
 }
-function chunked<T>(items: readonly T[], size = 500): T[][] {
+export function chunked<T>(items: readonly T[], size = 500): T[][] {
 	const out: T[][] = [];
 	for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
 	return out;
@@ -910,9 +1137,25 @@ export const readSalesAnalysis = <E>(
 	options: { readonly collection: boolean; readonly purchases: boolean }
 ) =>
 	Effect.gen(function* () {
-		const request = salesReadDuring(range, commercial, 500);
-		const first = yield* reader.query(request);
-		const detail = yield* readSalesReport(reader, request, first, range.basis);
+		const request = salesFactsReadDuring(range, commercial, 500);
+		const facts = yield* readAllPages((after) =>
+			Effect.map(
+				reader.query({
+					source_sales_lines: { ...request.source_sales_lines, ...(after ? { after } : {}) }
+				}),
+				(page) => page.source_sales_lines
+			)
+		);
+		const lookups = yield* hydrateSalesLookups(reader, facts);
+		const detail = salesDetail(
+			{
+				source_sales_lines: { rows: facts },
+				products: { rows: lookups.products, total: lookups.products.length, next: null },
+				parties: { rows: lookups.parties },
+				sys_user: { rows: lookups.sys_user, total: lookups.sys_user.length, next: null }
+			},
+			{ basis: range.basis }
+		);
 		const orders = [...new Set(detail.flatMap((row) => row.order ?? []))];
 		const lots = [...new Set(detail.flatMap((row) => row.lot_number ?? []))];
 		const [collectionPages, purchasePages] = yield* Effect.all(
@@ -920,61 +1163,59 @@ export const readSalesAnalysis = <E>(
 				options.collection && orders.length > 0
 					? Effect.forEach(
 							chunked(orders, 500),
-							(batch) =>
-								Effect.gen(function* () {
-									const req = salesCollectionRead(batch);
-									const page = yield* reader.query({
-										transactions: { ...req.transactions, limit: 1000 },
-										source_payments: { ...req.source_payments, limit: 1000 }
-									});
-									const [transactions, payments] = yield* Effect.all(
-										[
-											reportPages(page.transactions, (after) =>
-												Effect.map(
-													reader.query({
-														transactions: { ...req.transactions, limit: 1000, after }
-													}),
-													(p) => p.transactions
-												)
-											),
-											reportPages(page.source_payments, (after) =>
-												Effect.map(
-													reader.query({
-														source_payments: { ...req.source_payments, limit: 1000, after }
-													}),
-													(p) => p.source_payments
-												)
+							(batch) => {
+								const req = salesCollectionRead(batch);
+								return Effect.all(
+									{
+										transactions: readAllPages((after) =>
+											Effect.map(
+												reader.query({
+													transactions: {
+														...req.transactions,
+														limit: 1000,
+														...(after ? { after } : {})
+													}
+												}),
+												(p) => p.transactions
 											)
-										],
-										{ concurrency: 2 }
-									);
-									return { transactions, payments };
-								}),
+										),
+										payments: readAllPages((after) =>
+											Effect.map(
+												reader.query({
+													source_payments: {
+														...req.source_payments,
+														limit: 1000,
+														...(after ? { after } : {})
+													}
+												}),
+												(p) => p.source_payments
+											)
+										)
+									},
+									{ concurrency: 2 }
+								);
+							},
 							{ concurrency: 4 }
 						)
 					: Effect.succeed([]),
 				options.purchases && lots.length > 0
 					? Effect.forEach(
 							chunked(lots, 500),
-							(batch) =>
-								Effect.gen(function* () {
-									const req = purchaseChainRead(batch);
-									const page = yield* reader.query({
-										source_purchase_lines: { ...req.source_purchase_lines, limit: 1000 }
-									});
-									return yield* reportPages(page.source_purchase_lines, (after) =>
-										Effect.map(
-											reader.query({
-												source_purchase_lines: {
-													...req.source_purchase_lines,
-													limit: 1000,
-													after
-												}
-											}),
-											(p) => p.source_purchase_lines
-										)
-									);
-								}),
+							(batch) => {
+								const req = purchaseChainRead(batch);
+								return readAllPages((after) =>
+									Effect.map(
+										reader.query({
+											source_purchase_lines: {
+												...req.source_purchase_lines,
+												limit: 1000,
+												...(after ? { after } : {})
+											}
+										}),
+										(p) => p.source_purchase_lines
+									)
+								);
+							},
 							{ concurrency: 4 }
 						)
 					: Effect.succeed([])
@@ -1048,19 +1289,18 @@ export const receivablesHeadRead = {
 	source_receivables: { fields: ['source', 'shard', 'observed_at'], source: { fields: ['name'] } }
 } as const;
 export const readReceivablesReport = <E>(reader: ReportReader<E>) =>
-	Effect.gen(function* () {
-		const request = {
-			...receivablesRead,
-			source_receivables: { ...receivablesRead.source_receivables, limit: 8 }
-		};
-		const first = yield* reader.query(request);
-		return yield* reportPages(first.source_receivables, (after) =>
-			Effect.map(
-				reader.query({ ...request, source_receivables: { ...request.source_receivables, after } }),
-				(page) => page.source_receivables
-			)
-		);
-	});
+	readAllPages((after) =>
+		Effect.map(
+			reader.query({
+				source_receivables: {
+					...receivablesRead.source_receivables,
+					limit: 8,
+					...(after ? { after } : {})
+				}
+			}),
+			(page) => page.source_receivables
+		)
+	);
 
 /** Every aging page, read beside the ledgers' receivables `snapshots`, as the aging entries on `cutoff`. */
 export const readAgingReport = <E>(
@@ -2083,19 +2323,18 @@ export const payablesHeadRead = {
 } as const;
 
 export const readPayablesReport = <E>(reader: ReportReader<E>) =>
-	Effect.gen(function* () {
-		const request = {
-			...payablesRead,
-			source_payables: { ...payablesRead.source_payables, limit: 8 }
-		};
-		const first = yield* reader.query(request);
-		return yield* reportPages(first.source_payables, (after) =>
-			Effect.map(
-				reader.query({ ...request, source_payables: { ...request.source_payables, after } }),
-				(page) => page.source_payables
-			)
-		);
-	});
+	readAllPages((after) =>
+		Effect.map(
+			reader.query({
+				source_payables: {
+					...payablesRead.source_payables,
+					limit: 8,
+					...(after ? { after } : {})
+				}
+			}),
+			(page) => page.source_payables
+		)
+	);
 
 /** Roll back AP open-item balances to `as_of` using post-cutoff settlements; reuses `AgingDetail` and AR aging math. */
 export function payablesDetails(
@@ -2401,7 +2640,8 @@ export const purchaseListingPeriodRead = (from: PlainDate | null, to: PlainDate 
 export const localPurchaseOrdersRead = (
 	from: PlainDate | null,
 	to: PlainDate | null,
-	covered: readonly Id<'sys_integration'>[] = []
+	covered: readonly Id<'sys_integration'>[] = [],
+	limit = 500
 ) =>
 	({
 		orders: {
@@ -2442,9 +2682,9 @@ export const localPurchaseOrdersRead = (
 				fields: ['kind', 'reference', 'status', 'issued_on', 'due_on', 'total', 'items']
 			},
 			order_by: [{ ordered_on: 'desc' }, { number: 'asc' }],
-			limit: 10_000
+			limit
 		},
-		products: { fields: ['category', 'spec'], limit: 10_000 }
+		products: { fields: ['category', 'spec'], limit }
 	}) as const;
 
 export type PurchaseListingRow = {
@@ -2499,6 +2739,10 @@ type PurchasePeriodRow = ReadAnswer<
 	ReturnType<typeof purchaseListingPeriodRead>
 >['source_purchase_orders']['rows'][number];
 type LocalPurchaseOrdersAnswer = ReadAnswer<ReturnType<typeof localPurchaseOrdersRead>>;
+type LocalPurchaseOrdersInput = {
+	readonly orders: { readonly rows: LocalPurchaseOrdersAnswer['orders']['rows'] };
+	readonly products: { readonly rows: LocalPurchaseOrdersAnswer['products']['rows'] };
+};
 type LocalPurchasePayment = Pick<
 	Row<'source_payments'>,
 	'order' | 'invoice' | 'amount' | 'settled_on'
@@ -2507,7 +2751,7 @@ type LocalPurchasePayment = Pick<
 /** Map Kingdee period snapshots and local purchasing orders into unified Purchase Listing rows. */
 export function purchaseListingRows(input: {
 	readonly periods: readonly PurchasePeriodRow[];
-	readonly local?: LocalPurchaseOrdersAnswer;
+	readonly local?: LocalPurchaseOrdersInput;
 	readonly payments?: readonly LocalPurchasePayment[];
 	readonly relatedKeys: ReadonlySet<string>;
 	readonly from: PlainDate | null;
@@ -2775,6 +3019,111 @@ export function purchaseListingRows(input: {
 	);
 }
 
+/** Enrich Kingdee-sourced purchase listing rows with matching local `orders.id` via `orders.kingdee` and `transactions` `by_source_reference`. */
+const enrichPurchaseListingOrders = <E>(
+	reader: ReportReader<E>,
+	rows: readonly PurchaseListingRow[],
+	periods: readonly PurchasePeriodRow[]
+): Effect.Effect<PurchaseListingRow[], E | ReportRowsChanged> =>
+	Effect.gen(function* () {
+		const targets = rows.filter((row) => row.order === null);
+		if (targets.length === 0) return [...rows];
+		const orderIdByKey = new Map<string, string>();
+		for (const bucket of periods) {
+			if (!bucket.source) continue;
+			for (const entry of bucket.entries)
+				orderIdByKey.set(`${bucket.source.id}:${entry.order_id}:${entry.entry_id}`, entry.order_id);
+		}
+		const ledgers = [...new Set(targets.map((row) => row.ledger))];
+		let minDate: PlainDate | null = null;
+		let maxDate: PlainDate | null = null;
+		for (const row of targets) {
+			if (!minDate || row.ordered_on < minDate) minDate = row.ordered_on;
+			if (!maxDate || row.ordered_on > maxDate) maxDate = row.ordered_on;
+		}
+		const matchedLocalOrders = yield* readAllPages((after) =>
+			Effect.map(
+				reader.query({
+					orders: {
+						where: {
+							direction: { eq: 'purchasing' as const },
+							status: { eq: 'confirmed' as const },
+							ledger: { in: ledgers },
+							kingdee: { is_null: false },
+							...(minDate && maxDate ? { ordered_on: { gte: minDate, lte: maxDate } } : {})
+						},
+						fields: ['ledger', 'kingdee'],
+						limit: 500,
+						...(after ? { after } : {})
+					}
+				}),
+				(page) => page.orders
+			)
+		);
+		const byFid = new Map<string, Id<'orders'>>();
+		const byRef = new Map<string, Id<'orders'>>();
+		for (const order of matchedLocalOrders) {
+			if (!order.kingdee) continue;
+			if (order.kingdee.fid) byFid.set(`${order.ledger}:${order.kingdee.fid}`, order.id);
+			if (order.kingdee.reference) byRef.set(`${order.ledger}:${order.kingdee.reference}`, order.id);
+		}
+		const invoiceRefs = new Set<string>();
+		const afterDirect = rows.map((row) => {
+			if (row.order !== null) return row;
+			const fid = orderIdByKey.get(row.key);
+			const found =
+				(fid ? byFid.get(`${row.ledger}:${fid}`) : undefined) ??
+				byRef.get(`${row.ledger}:${row.order_number}`);
+			if (found) return { ...row, order: found };
+			if (row.invoice_numbers) {
+				for (const part of row.invoice_numbers.split(',')) {
+					const ref = part.trim();
+					if (ref) invoiceRefs.add(ref);
+				}
+			}
+			return row;
+		});
+		if (invoiceRefs.size === 0) return afterDirect;
+		const txPages = yield* Effect.forEach(
+			chunked([...invoiceRefs], 500),
+			(batch) =>
+				readAllPages((after) =>
+					Effect.map(
+						reader.query({
+							transactions: {
+								where: {
+									source: { in: ledgers },
+									kind: { eq: 'invoice' as const },
+									status: { eq: 'issued' as const },
+									reference: { in: batch }
+								},
+								fields: ['source', 'reference', 'order'],
+								limit: 1000,
+								...(after ? { after } : {})
+							}
+						}),
+						(page) => page.transactions
+					)
+				),
+			{ concurrency: 4 }
+		);
+		const byInvoiceRef = new Map<string, Id<'orders'>>();
+		for (const tx of txPages.flat()) {
+			const key = `${tx.source}:${tx.reference}`;
+			if (!byInvoiceRef.has(key)) byInvoiceRef.set(key, tx.order);
+		}
+		if (byInvoiceRef.size === 0) return afterDirect;
+		return afterDirect.map((row) => {
+			if (row.order !== null || !row.invoice_numbers) return row;
+			for (const part of row.invoice_numbers.split(',')) {
+				const ref = part.trim();
+				const found = ref ? byInvoiceRef.get(`${row.ledger}:${ref}`) : undefined;
+				if (found) return { ...row, order: found };
+			}
+			return row;
+		});
+	});
+
 /** Read Purchase Listing rows for `[from, to]`, combining Kingdee snapshots with uncovered local POs. */
 export const readPurchaseListingAt = <E>(
 	reader: ReportReader<E>,
@@ -2784,22 +3133,40 @@ export const readPurchaseListingAt = <E>(
 	Effect.gen(function* () {
 		const emptyHeads: ReadAnswer<typeof purchaseListingHeadRead>['source_purchase_orders']['rows'] =
 			[];
-		const [heads, partyPage] = yield* Effect.all(
+		const [heads, relatedParties] = yield* Effect.all(
 			[
 				options.sourcePurchaseOrders
-					? reader
-							.query(purchaseListingHeadRead)
-							.pipe(Effect.map((a) => a.source_purchase_orders.rows))
+					? readAllPages((after) =>
+							Effect.map(
+								reader.query({
+									source_purchase_orders: {
+										...purchaseListingHeadRead.source_purchase_orders,
+										limit: 500,
+										...(after ? { after } : {})
+									}
+								}),
+								(page) => page.source_purchase_orders
+							)
+						)
 					: Effect.succeed(emptyHeads),
-				reader.query({
-					parties: { fields: ['source', 'external_code', 'related_party'], limit: 10_000 }
-				})
+				readAllPages((after) =>
+					Effect.map(
+						reader.query({
+							parties: {
+								where: { related_party: { eq: true } },
+								fields: ['source', 'external_code'],
+								limit: 1000,
+								...(after ? { after } : {})
+							}
+						}),
+						(page) => page.parties
+					)
+				)
 			],
 			{ concurrency: 2 }
 		);
 		const relatedKeys = new Set<string>();
-		for (const party of partyPage.parties.rows) {
-			if (!party.related_party) continue;
+		for (const party of relatedParties) {
 			relatedKeys.add(`${party.source}:${party.external_code}`);
 			relatedKeys.add(`${party.source}:${party.id}`);
 		}
@@ -2847,41 +3214,103 @@ export const readPurchaseListingAt = <E>(
 				: []
 		);
 		const emptyPeriods: PurchasePeriodRow[] = [];
-		const [periods, local] = yield* Effect.all(
+		const localOrderReq = localPurchaseOrdersRead(range.from, range.to, covered, 500).orders;
+		const periodReq = purchaseListingPeriodRead(range.from, range.to).source_purchase_orders;
+		const [periods, localOrders] = yield* Effect.all(
 			[
 				heads.length > 0
-					? reader
-							.query(purchaseListingPeriodRead(range.from, range.to))
-							.pipe(Effect.map((a) => a.source_purchase_orders.rows))
+					? readAllPages((after) =>
+							Effect.map(
+								reader.query({
+									source_purchase_orders: {
+										...periodReq,
+										limit: 500,
+										...(after ? { after } : {})
+									}
+								}),
+								(page) => page.source_purchase_orders
+							)
+						)
 					: Effect.succeed(emptyPeriods),
 				options.localOrders
-					? reader.query(localPurchaseOrdersRead(range.from, range.to, covered))
+					? readAllPages((after) =>
+							Effect.map(
+								reader.query({
+									orders: { ...localOrderReq, ...(after ? { after } : {}) }
+								}),
+								(page) => page.orders
+							)
+						)
 					: Effect.succeed(undefined)
 			],
 			{ concurrency: 2 }
 		);
-		const localOrderIds = local?.orders.rows.map((order) => order.id) ?? [];
-		const payments =
-			localOrderIds.length > 0
-				? (yield* reader.query({
-						source_payments: {
-							where: { order: { in: localOrderIds }, active: { eq: true } },
-							fields: ['order', 'invoice', 'amount', 'settled_on'],
-							limit: 10_000
-						}
-					})).source_payments.rows
-				: [];
+		const localOrderIds = localOrders?.map((order) => order.id) ?? [];
+		const localProductIds = localOrders
+			? [...new Set(localOrders.flatMap((order) => order.lines.map((line) => line.product)))]
+			: [];
+		const [localProducts, payments] = yield* Effect.all(
+			[
+				localProductIds.length > 0
+					? Effect.forEach(
+							chunked(localProductIds, 500),
+							(batch) =>
+								readAllPages((after) =>
+									Effect.map(
+										reader.query({
+											products: {
+												where: { id: { in: batch } },
+												fields: ['category', 'spec'] as const,
+												limit: 500,
+												...(after ? { after } : {})
+											}
+										}),
+										(page) => page.products
+									)
+								),
+							{ concurrency: 4 }
+						).pipe(Effect.map((pages) => pages.flat()))
+					: Effect.succeed([]),
+				localOrderIds.length > 0
+					? Effect.forEach(
+							chunked(localOrderIds, 500),
+							(batch) =>
+								readAllPages((after) =>
+									Effect.map(
+										reader.query({
+											source_payments: {
+												where: { order: { in: batch }, active: { eq: true } },
+												fields: ['order', 'invoice', 'amount', 'settled_on'] as const,
+												limit: 1000,
+												...(after ? { after } : {})
+											}
+										}),
+										(page) => page.source_payments
+									)
+								),
+							{ concurrency: 4 }
+						).pipe(Effect.map((pages) => pages.flat()))
+					: Effect.succeed([])
+			],
+			{ concurrency: 2 }
+		);
+		const rawRows = purchaseListingRows({
+			periods,
+			...(localOrders
+				? { local: { orders: { rows: localOrders }, products: { rows: localProducts } } }
+				: {}),
+			payments,
+			relatedKeys,
+			from: range.from,
+			to: range.to
+		});
+		const rows = options.localOrders
+			? yield* enrichPurchaseListingOrders(reader, rawRows, periods)
+			: rawRows;
 		return {
 			heads: [...latestByLedger.values()],
 			notices,
-			rows: purchaseListingRows({
-				periods,
-				...(local ? { local } : {}),
-				payments,
-				relatedKeys,
-				from: range.from,
-				to: range.to
-			})
+			rows
 		};
 	});
 

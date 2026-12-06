@@ -55,6 +55,7 @@ export type OrderPayload = {
 			readonly net: string;
 			readonly tax: string;
 			readonly total: string;
+			readonly delivery_on?: string | null;
 		}[];
 	};
 };
@@ -297,16 +298,22 @@ export function sourceEntryIds(payload: OrderPayload) {
 	});
 }
 /** The installed ledger has no source credit-day column; the explicit term binding supplies this rule. */
-export function settlementDate(orderedOn: string, days: number, fromMonthEnd: boolean): string {
+export function settlementDate(
+	orderedOn: string,
+	days: number,
+	fromMonthEnd: boolean
+): string {
 	PlainDate(orderedOn);
 	if (!Number.isInteger(days) || days < 0 || days > 3660)
 		return invalid('payment_terms', 'Settlement credit days must be an integer between 0 and 3660');
 	const ordered = DateTime.makeUnsafe(orderedOn);
 	// Reference-ledger rule: positive month-end terms use next month-end; the day count is not added.
-	return DateTime.formatIsoDateUtc(
-		fromMonthEnd
-			? DateTime.endOf(DateTime.add(ordered, { months: days === 0 ? 0 : 1 }), 'month')
-			: DateTime.add(ordered, { days })
+	return PlainDate(
+		DateTime.formatIsoDateUtc(
+			fromMonthEnd
+				? DateTime.endOf(DateTime.add(ordered, { months: days === 0 ? 0 : 1 }), 'month')
+				: DateTime.add(ordered, { days })
+		)
 	);
 }
 /**

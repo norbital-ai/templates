@@ -1479,3 +1479,297 @@ it.live(
 			expect(yield* s.syncHealth()).toMatchObject({ state: 'ready' });
 		})
 );
+
+it.live(
+	'applies permanent raises and temporary one-time bumps with auto-restore under kis-org-credit-v1',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const writes: Array<{ kind: string; args: Record<string, unknown> }> = [];
+			const state: {
+				today: string;
+				observed: string;
+				bills: MockBill[];
+				customers: MockCustomer[];
+			} = {
+				today: '2026-10-15',
+				observed: '2026-10-15T04:00:00.000Z',
+				bills: [],
+				customers: [
+					{
+						customer_id: '101',
+						currency: 'CNY',
+						credit_limit: '5000.00',
+						credit_days: 0,
+						invoices_audited: '4800.00',
+						invoices_paid: '0',
+						refunds_unsettled: '0',
+						receipts_unsettled: '0',
+						advances_unsettled: '0',
+						stock_out_audited: '0',
+						stock_out_hooked: '0',
+						invalid_terms: 0,
+						overdue_invoices: []
+					}
+				]
+			};
+			const parseXmlIds = (xml: unknown): string[] =>
+				typeof xml === 'string'
+					? [...xml.matchAll(/<id>([^<]+)<\/id>/g)].map((m) => m[1] ?? '').filter(Boolean)
+					: [];
+
+			const t = yield* workspace({
+				now: state.observed,
+				source: (op) => {
+					if (op.op !== 'call') return fixture.request(op);
+					const stmt = String(op.arguments.stmt);
+					if (stmt.includes('kingdee-credit-limit-write')) {
+						writes.push({ kind: 'permanent', args: { ...op.arguments } });
+						return Effect.succeed({
+							rows: [
+								{
+									status: 'ok',
+									detail: '',
+									customer_id: String(op.arguments.party ?? ''),
+									credit_limit: String(op.arguments.amount || '0'),
+									credit_days: String(op.arguments.credit_days || '0')
+								}
+							]
+						});
+					}
+					if (stmt.includes('kingdee-temp-credit-bump-apply')) {
+						writes.push({ kind: 'temp_apply', args: { ...op.arguments } });
+						const bumpedLimit = String(op.arguments.amount || '0');
+						state.customers = state.customers.map((c) =>
+							c.customer_id === String(op.arguments.party ?? '')
+								? { ...c, credit_limit: bumpedLimit }
+								: c
+						);
+						return Effect.succeed({
+							rows: [
+								{
+									status: 'ok',
+									detail: '',
+									customer_id: String(op.arguments.party ?? ''),
+									credit_limit: bumpedLimit,
+									credit_days: String(op.arguments.credit_days || '0')
+								}
+							]
+						});
+					}
+					if (stmt.includes('kingdee-temp-credit-bump-restore')) {
+						writes.push({ kind: 'temp_restore', args: { ...op.arguments } });
+						const restoredLimit = String(op.arguments.floor_amount || '0');
+						state.customers = state.customers.map((c) =>
+							c.customer_id === String(op.arguments.party ?? '')
+								? { ...c, credit_limit: restoredLimit }
+								: c
+						);
+						return Effect.succeed({
+							rows: [
+								{
+									status: 'ok',
+									detail: '',
+									customer_id: String(op.arguments.party ?? ''),
+									credit_limit: restoredLimit,
+									credit_days: String(op.arguments.floor_days || '0')
+								}
+							]
+						});
+					}
+					if (stmt.includes('kingdee-org-credit-release')) {
+						const watchedIds = new Set(parseXmlIds(op.arguments.ids));
+						const lastFidText = String(op.arguments.last_fid ?? '');
+						const lastFid = lastFidText !== '' ? Number(lastFidText) : null;
+						const limitedIds = new Set(state.customers.map((c) => c.customer_id));
+						const unaudited = state.bills
+							.filter((b) => b.status === 0 && !b.cancelled && limitedIds.has(b.customer_id))
+							.map(({ status: _s, cancelled: _c, ...rest }) => rest);
+						const watched = state.bills.filter((b) => watchedIds.has(b.fid));
+						const recent_audited =
+							lastFid === null
+								? []
+								: state.bills.filter(
+										(b) =>
+											b.status !== 0 &&
+											!b.cancelled &&
+											limitedIds.has(b.customer_id) &&
+											Number(b.fid) > lastFid
+									);
+						const maxDoFid = state.bills
+							.filter((b) => b.status !== 0)
+							.reduce((max, b) => Math.max(max, Number(b.fid)), 0);
+						const entries = JSON.stringify({
+							today: state.today,
+							options: [],
+							fields: [],
+							unaudited,
+							customers: state.customers,
+							watched,
+							recent_audited
+						});
+						const fingerprint = createHash('sha256').update(entries).digest('hex').toUpperCase();
+						const changed = fingerprint !== op.arguments.prior;
+						return Effect.succeed({
+							rows: [
+								{
+									fingerprint,
+									oversized: false,
+									entries: changed ? entries : null,
+									max_do_fid: String(maxDoFid),
+									observed_at: state.observed
+								}
+							]
+						});
+					}
+					return fixture.request(op);
+				}
+			});
+
+			const admin = yield* t.as(t.admin);
+			const manager = t.member(['manager'], { teams: ['commercial_managers'] });
+			const finance = t.member(['finance'], { teams: ['finance'] });
+			const managerAs = yield* t.as(manager);
+			const financeAs = yield* t.as(finance);
+			const instance = fixtureId('sys_integration', 'kingdee');
+			const configuration = {
+				...fixture.configuration(),
+				creditAccount: fixture.configuration().writeAccount,
+				creditPolicy: kingdeeOrgCreditPolicy,
+				directWriteCreditLimit: true
+			};
+			yield* admin.act({
+				'sys_integration.update': [{ target: { id: instance }, set: { configuration } }]
+			});
+			yield* t.pull('parties');
+
+			// Two blocked unaudited DOs: one for one_time bump + auto-restore, one for permanent raise
+			state.bills = [
+				{
+					fid: '82001',
+					status: 0,
+					cancelled: false,
+					bill_no: 'XOUT-ORG-BUMP',
+					bill_on: '2026-10-15',
+					customer_id: '101',
+					oper_date: '0x0000000000000021',
+					lines: [
+						{
+							entry_id: 1,
+							item_id: '301',
+							quantity: '10',
+							amount: '500.00',
+							source_type: null,
+							source_fid: null,
+							settle_name: null
+						}
+					]
+				},
+				{
+					fid: '82002',
+					status: 0,
+					cancelled: false,
+					bill_no: 'XOUT-ORG-PERM',
+					bill_on: '2026-10-15',
+					customer_id: '101',
+					oper_date: '0x0000000000000022',
+					lines: [
+						{
+							entry_id: 1,
+							item_id: '301',
+							quantity: '20',
+							amount: '1000.00',
+							source_type: null,
+							source_fid: null,
+							settle_name: null
+						}
+					]
+				}
+			];
+			yield* t.pull('credit_releases');
+			const read = () =>
+				admin.query({
+					credit_releases: { where: { source: { eq: instance } }, order_by: { bill_number: 'asc' } }
+				});
+			const rows = (yield* read()).credit_releases.rows;
+			const bumpRow = rows.find((r) => r.bill_number === 'XOUT-ORG-BUMP');
+			const permRow = rows.find((r) => r.bill_number === 'XOUT-ORG-PERM');
+			if (!bumpRow || !permRow) throw new Error('Expected both org credit releases');
+
+			// 1. Approve one_time credit pass -> delivers applyTempCreditBump with sync_org='1'
+			const reqBump = held(
+				yield* managerAs.act({
+					'credit_releases.update': [
+						{
+							target: yield* t.at('credit_releases', bumpRow.id),
+							set: { approval_status: 'approved', route: 'one_time', reason: 'One-time pass' }
+						}
+					]
+				})
+			);
+			yield* financeAs.approvals.decide(reqBump, { decision: 'approve' });
+			yield* t.deliver();
+
+			expect(writes.filter((w) => w.kind === 'temp_apply')).toHaveLength(1);
+			expect(writes.find((w) => w.kind === 'temp_apply')?.args).toMatchObject({
+				party: '101',
+				amount: '5300.00',
+				sync_org: '1'
+			});
+			// Next poll observes the bumped 5300.00 limit in Kingdee and stamps temp_bump_status = 'active'
+			state.observed = '2026-10-15T04:02:00.000Z';
+			yield* t.pull('credit_releases');
+			const bumped = (yield* read()).credit_releases.rows.find(
+				(r) => r.bill_number === 'XOUT-ORG-BUMP'
+			);
+			expect(bumped?.temp_bump_status).toBe('active');
+			expect(sameDecimal(bumped?.temp_bump_amount ?? null, '300.00')).toBe(true);
+
+			// Audit XOUT-ORG-BUMP in Kingdee -> next pull automatically restores temp bump with sync_org='1'
+			state.observed = '2026-10-15T04:05:00.000Z';
+			state.customers = [{ ...firstRow(state.customers), stock_out_audited: '500.00' }];
+			state.bills = state.bills.map((b) => (b.fid === '82001' ? { ...b, status: 1 } : b));
+			yield* t.pull('credit_releases');
+
+			expect(writes.filter((w) => w.kind === 'temp_restore')).toHaveLength(1);
+			expect(writes.find((w) => w.kind === 'temp_restore')?.args).toMatchObject({
+				party: '101',
+				floor_amount: '5000.00',
+				bump_amount: '300.00',
+				sync_org: '1'
+			});
+			const restored = (yield* read()).credit_releases.rows.find(
+				(r) => r.bill_number === 'XOUT-ORG-BUMP'
+			);
+			expect(restored).toMatchObject({
+				status: 'released',
+				temp_bump_status: 'restored'
+			});
+
+			// 2. Approve permanent credit raise -> delivers writeCustomerCreditLimit with sync_org='1'
+			const reqPerm = held(
+				yield* managerAs.act({
+					'credit_releases.update': [
+						{
+							target: yield* t.at('credit_releases', permRow.id),
+							set: {
+								approval_status: 'approved',
+								route: 'permanent',
+								proposed_limit: '8000.00',
+								reason: 'Permanent limit raise'
+							}
+						}
+					]
+				})
+			);
+			yield* financeAs.approvals.decide(reqPerm, { decision: 'approve' });
+			yield* t.deliver();
+
+			expect(writes.filter((w) => w.kind === 'permanent')).toHaveLength(1);
+			expect(writes.find((w) => w.kind === 'permanent')?.args).toMatchObject({
+				party: '101',
+				amount: '8000.00',
+				sync_org: '1'
+			});
+		})
+);

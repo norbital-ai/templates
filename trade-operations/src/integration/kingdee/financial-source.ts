@@ -1,6 +1,6 @@
 import { bills, directionsOf, type Bill } from './bills.js';
 import { BigDecimal, Effect, Predicate } from 'effect';
-import type { CurrencyCode, StoredRow, Id, Json } from '@norbital-ai/fuselage';
+import type { CurrencyCode, PlainDate, StoredRow, Id, Json } from '@norbital-ai/fuselage';
 import {
 	erpId,
 	quietOwnedPage,
@@ -56,12 +56,16 @@ type FinancialLine = {
 	readonly grossAmount: BigDecimal.BigDecimal | null;
 	readonly costAmount?: BigDecimal.BigDecimal | null;
 	readonly localLine: { readonly id: string };
-	readonly upstream: { readonly fid: string; readonly entryId: string } | null;
+	readonly upstream: {
+		readonly kind?: 'delivery' | 'order';
+		readonly fid: string;
+		readonly entryId: string;
+	} | null;
 };
 export type FinancialDocument = {
 	readonly fid: string;
 	readonly reference: string;
-	readonly issuedOn: string;
+	readonly issuedOn: PlainDate;
 	readonly currency: string;
 	readonly status: 'issued' | 'void';
 	readonly owner: Owner;
@@ -120,14 +124,17 @@ export function mapSalesFacts(
 		.filter((invoice) => invoice.status === 'issued')
 		.flatMap((invoice) =>
 			invoice.lines.map((line) => {
-				const key = line.upstream ? `${line.upstream.fid}:${line.upstream.entryId}` : '';
-				const source = deliveryLines.get(key);
+				const directFromOrder = line.upstream?.kind === 'order';
+				const key =
+					line.upstream && !directFromOrder ? `${line.upstream.fid}:${line.upstream.entryId}` : '';
+				const source = directFromOrder ? undefined : deliveryLines.get(key);
 				if (
-					!source ||
-					invoice.owner.order !== source.delivery.owner.order ||
-					invoice.currency !== source.delivery.currency ||
-					line.localLine.id !== source.line.localLine.id ||
-					line.unit !== source.line.unit
+					!directFromOrder &&
+					(!source ||
+						invoice.owner.order !== source.delivery.owner.order ||
+						invoice.currency !== source.delivery.currency ||
+						line.localLine.id !== source.line.localLine.id ||
+						line.unit !== source.line.unit)
 				)
 					return invalid('FSourceEntryID', 'Invoice evidence has no matching owned delivery line');
 				const net = line.netAmount;
@@ -140,9 +147,11 @@ export function mapSalesFacts(
 						'FAmount',
 						'Source invoice amounts have an unsupported sign or tax relationship'
 					);
-				const billed = billedByDelivery.get(key) ?? [];
-				billed.push(line);
-				billedByDelivery.set(key, billed);
+				if (source) {
+					const billed = billedByDelivery.get(key) ?? [];
+					billed.push(line);
+					billedByDelivery.set(key, billed);
+				}
 				const tax = net !== null && gross !== null ? BigDecimal.subtract(gross, net) : null;
 				const external = `invoice:${invoice.fid}:${line.detailId}`;
 				const fact: SalesFact & { $id: string } = {
@@ -161,7 +170,7 @@ export function mapSalesFacts(
 						maximumFractionDigits: line.quantity.scale
 					}).format(numeric(BigDecimal.format(line.quantity))),
 					currency: currency(invoice.currency),
-					lot_number: source.line.lotNumber,
+					lot_number: source ? source.line.lotNumber : line.lotNumber,
 					unit_cost: null,
 					booked_cost: null,
 					booked_cost_currency: null,
@@ -184,7 +193,7 @@ export function mapSalesFacts(
 					freight: null,
 					active: true
 				};
-				return { key, fact, deliveryLine: source.line };
+				return { key, fact, deliveryLine: source?.line ?? null };
 			})
 		);
 	const billedQuantities = new Map(
@@ -197,6 +206,7 @@ export function mapSalesFacts(
 		const quantity = billedQuantities.get(key);
 		if (
 			!costCurrency ||
+			deliveryLine === null ||
 			deliveryLine.costAmount == null ||
 			!quantity ||
 			BigDecimal.isZero(deliveryLine.quantity)

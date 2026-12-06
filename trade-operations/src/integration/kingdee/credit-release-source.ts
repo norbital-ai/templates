@@ -828,7 +828,6 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	for (const row of openAndActiveReleases.rows) {
 		if (row.source_status === 'blocked') {
 			const tempBumpEnabled =
-				!isOrgPolicy &&
 				directWriteCreditLimit &&
 				row.approval_status === 'approved' &&
 				row.route === 'one_time' &&
@@ -863,7 +862,6 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 				tempBumpEnabled
 			});
 		} else if (
-			!isOrgPolicy &&
 			directWriteCreditLimit &&
 			row.route === 'one_time' &&
 			row.temp_bump_status === 'active'

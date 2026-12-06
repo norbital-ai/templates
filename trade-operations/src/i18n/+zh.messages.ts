@@ -1090,5 +1090,11 @@ export default messages({
 	'reports.credit.open_invoices': '未结发票',
 	'reports.credit.not_due': '未逾期',
 	'reports.aging.related_receivable': '关联方应收',
-	'reports.sales.total_quantity': '数量'
+	'reports.sales.total_quantity': '数量',
+	'component.kingdee_approve': '在金蝶审核',
+	'component.kingdee_void': '在金蝶作废',
+	'component.kingdee_close': '在金蝶关闭',
+	'errors.kingdee_status_order_unlinked': '订单必须先关联至金蝶，才能变更金蝶状态。',
+	'errors.kingdee_status_action_invalid': '订单当前的金蝶状态不允许执行此操作。',
+	'errors.kingdee_write_disabled': '变更金蝶订单需要已启用且已核验写入账套的连接。'
 });

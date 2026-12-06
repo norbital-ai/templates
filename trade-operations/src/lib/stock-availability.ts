@@ -1,6 +1,7 @@
 import type { ReadAnswer } from '@norbital-ai/fuselage';
-import { BigDecimal, Duration } from 'effect';
+import { BigDecimal, Duration, Effect } from 'effect';
 import { confirmedAt, feeds, type Ledger } from '../integration/kingdee/connection-status.js';
+import { readAllPages, type ReportReader } from './reports.js';
 
 export const stockAvailabilityRead = {
 	commercial_settings: {
@@ -20,7 +21,8 @@ export const stockAvailabilityRead = {
 	},
 	source_stock_commitments: {
 		fields: ['source', 'observed_at', 'entries'],
-		source: { fields: ['name'] }
+		source: { fields: ['name'] },
+		limit: 1000
 	}
 } as const;
 export const logisticsStockAvailabilityRead = {
@@ -31,6 +33,72 @@ export const logisticsStockAvailabilityRead = {
 } as const;
 
 type Answer = ReadAnswer<typeof logisticsStockAvailabilityRead>;
+
+/** Full paginated Stock Availability read across all tables with automatic single retry on concurrent sync updates. */
+export const readStockAvailability = <E>(
+	reader: ReportReader<E>,
+	logistics = false,
+	limit = 500
+): Effect.Effect<Answer, E | Effect.Error<ReturnType<typeof readAllPages>>> => {
+	const base = logistics ? logisticsStockAvailabilityRead : stockAvailabilityRead;
+	return Effect.all(
+		{
+			commercial_settings: Effect.map(
+				reader.query({ commercial_settings: base.commercial_settings }),
+				(page) => page.commercial_settings
+			),
+			products: readAllPages((after) =>
+				Effect.map(
+					reader.query({
+						products: { ...base.products, limit, ...(after ? { after } : {}) }
+					}),
+					(page) => page.products
+				)
+			),
+			warehouses: readAllPages((after) =>
+				Effect.map(
+					reader.query({
+						warehouses: { ...base.warehouses, limit, ...(after ? { after } : {}) }
+					}),
+					(page) => page.warehouses
+				)
+			),
+			stock_snapshots: readAllPages((after) =>
+				Effect.map(
+					reader.query({
+						stock_snapshots: { ...base.stock_snapshots, limit, ...(after ? { after } : {}) }
+					}),
+					(page) => page.stock_snapshots
+				)
+			),
+			source_stock_commitments: readAllPages((after) =>
+				Effect.map(
+					reader.query({
+						source_stock_commitments: {
+							...base.source_stock_commitments,
+							limit,
+							...(after ? { after } : {})
+						}
+					}),
+					(page) => page.source_stock_commitments
+				)
+			)
+		},
+		{ concurrency: 5 }
+	).pipe(
+		Effect.map((all) => ({
+			commercial_settings: all.commercial_settings,
+			products: { rows: all.products, total: all.products.length, next: null },
+			warehouses: { rows: all.warehouses, total: all.warehouses.length, next: null },
+			stock_snapshots: { rows: all.stock_snapshots, total: all.stock_snapshots.length, next: null },
+			source_stock_commitments: {
+				rows: all.source_stock_commitments,
+				total: all.source_stock_commitments.length,
+				next: null
+			}
+		}))
+	);
+};
 type Product = Omit<Answer['products']['rows'][number], 'source'> & { readonly source: string };
 type Lot = Answer['stock_snapshots']['rows'][number];
 type Snapshot = Answer['source_stock_commitments']['rows'][number];
@@ -115,14 +183,13 @@ export function stockAvailability(answer: Answer, now: number) {
 		const source = product.source;
 		const snapshot = snapshots.get(source);
 		const orderTime = snapshot ? confirmed(source, feeds.commitments) : null;
-		const regionKeys = new Set<string | null>([
-			...lots.map((lot) => regionKeyOf(lot.warehouse)),
-			...commitments.map((row) => regionKeyOf(row.warehouse))
-		]);
+		const lotsByRegion = Map.groupBy(lots, (lot) => regionKeyOf(lot.warehouse));
+		const commitmentsByRegion = Map.groupBy(commitments, (row) => regionKeyOf(row.warehouse));
+		const regionKeys = new Set<string | null>([...lotsByRegion.keys(), ...commitmentsByRegion.keys()]);
 		return [...regionKeys].map((regionKey) => {
 			const region = regionLabelOf(regionKey);
-			const here = lots.filter((lot) => regionKeyOf(lot.warehouse) === regionKey);
-			const orders = commitments.filter((row) => regionKeyOf(row.warehouse) === regionKey);
+			const here = lotsByRegion.get(regionKey) ?? [];
+			const orders = commitmentsByRegion.get(regionKey) ?? [];
 			const stockUnits = new Set(
 				here.length
 					? here.map((row) => normalizeUnit(row.unit ?? null))

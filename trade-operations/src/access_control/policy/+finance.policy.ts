@@ -6,7 +6,7 @@ const LOCAL_CONTACT = { primary: { eq: false } } as const;
 
 export default policy({
 	description: 'Finance manages order-scoped billing and payment evidence.',
-	capabilities: { apps: ['operations'] },
+	capabilities: { apps: ['operations'], automations: ['kingdee_order_status'] },
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		source_lot_costs: { read: true },

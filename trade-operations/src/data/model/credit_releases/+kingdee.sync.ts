@@ -1,9 +1,6 @@
 import { BigDecimal } from 'effect';
 import { sync } from '@norbital-ai/fuselage';
-import {
-	kingdeeCreditPolicyOf,
-	kingdeeOrgCreditPolicy
-} from '../../../integration/kingdee/configuration.js';
+import { kingdeeCreditPolicyOf } from '../../../integration/kingdee/configuration.js';
 import {
 	applyTempCreditBump,
 	writeCustomerCreditLimit
@@ -133,7 +130,7 @@ export default sync('credit_releases', 'kingdee', {
 			}
 			if (
 				live.route === 'one_time' &&
-				kingdeeCreditPolicyOf(ctx.configuration.creditPolicy) !== kingdeeOrgCreditPolicy &&
+				kingdeeCreditPolicyOf(ctx.configuration.creditPolicy) !== null &&
 				live.temp_bump_status !== 'restored' &&
 				(live.temp_bump_amount != null || live.temp_bump_days != null)
 			) {

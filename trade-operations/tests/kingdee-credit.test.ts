@@ -454,3 +454,86 @@ it.live(
 			expect(firstRow((yield* read()).credit_snapshots.rows)).toEqual(overdue);
 		})
 );
+
+it.live(
+	'writes permanent credit raises to Kingdee under kis-org-credit-v1 with guarded t_Organization.FCreditLimit sync',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const writes: Array<{ stmt: string; args: Record<string, unknown> }> = [];
+			const t = yield* workspace({
+				now: '2026-11-17T03:00:00.000Z',
+				source: (op) => {
+					if (op.op === 'call' && String(op.arguments.stmt).includes('kingdee-credit-limit-write')) {
+						const stmt = String(op.arguments.stmt);
+						writes.push({ stmt, args: { ...op.arguments } });
+						return Effect.succeed({
+							rows: [
+								{
+									status: 'ok',
+									detail: '',
+									customer_id: String(op.arguments.party ?? ''),
+									credit_limit: String(op.arguments.amount || '0'),
+									credit_days: String(op.arguments.credit_days || '0')
+								}
+							]
+						});
+					}
+					return fixture.request(op);
+				}
+			});
+			const as = yield* t.as(t.admin);
+			const instance = fixtureId('sys_integration', 'kingdee');
+			const configuration = {
+				...fixture.configuration(),
+				creditAccount: fixture.configuration().writeAccount,
+				creditPolicy: kingdeeOrgCreditPolicy,
+				directWriteCreditLimit: true
+			};
+			yield* as.act({
+				'sys_integration.update': [{ target: { id: instance }, set: { configuration } }]
+			});
+			yield* t.pull('parties');
+			const party = firstRow(
+				(yield* as.query({ parties: { where: { external_code: { eq: '101' } } } })).parties.rows
+			);
+			yield* as.act({
+				'parties.update': [
+					{ target: yield* t.at('parties', party.id), set: { credit_limit_target: '250000.00' } }
+				]
+			});
+			yield* t.deliver();
+			expect(writes).toHaveLength(1);
+			expect(writes[0]?.args).toMatchObject({
+				party: '101',
+				amount: '250000.00',
+				sync_org: '1'
+			});
+			expect(writes[0]?.stmt).toContain("COL_LENGTH('dbo.t_Organization','FCreditLimit')");
+			expect(writes[0]?.stmt).toContain(
+				"HAS_PERMS_BY_NAME('dbo.t_Organization','OBJECT','UPDATE')=1"
+			);
+
+			// Under kis-sales-out-v1, sync_org stays '0'
+			yield* as.act({
+				'sys_integration.update': [
+					{
+						target: { id: instance },
+						set: { configuration: { ...configuration, creditPolicy: kingdeeCreditPolicy } }
+					}
+				]
+			});
+			yield* as.act({
+				'parties.update': [
+					{ target: yield* t.at('parties', party.id), set: { credit_limit_target: '300000.00' } }
+				]
+			});
+			yield* t.deliver();
+			expect(writes).toHaveLength(2);
+			expect(writes[1]?.args).toMatchObject({
+				party: '101',
+				amount: '300000.00',
+				sync_org: '0'
+			});
+		})
+);
