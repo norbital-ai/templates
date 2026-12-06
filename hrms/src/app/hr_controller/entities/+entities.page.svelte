@@ -7,7 +7,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';
-	import type { ActInput } from '@norbital-ai/fuselage';
+	import { PlainDate, type ActInput } from '@norbital-ai/fuselage';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table } from '@norbital-ai/ui';
 	import {
@@ -44,10 +44,10 @@
 			});
 		return insert.map((row) => ({
 			entity_id: row.entity_id,
-			date: row.date,
+			date: PlainDate.unsafe(row.date),
 			name: row.name,
 			kind: row.kind,
-			...(row.replaces == null ? {} : { replaces: row.replaces })
+			...(row.replaces == null ? {} : { replaces: PlainDate.unsafe(row.replaces) })
 		}));
 	}
 

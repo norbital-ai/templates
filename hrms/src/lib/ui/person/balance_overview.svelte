@@ -5,15 +5,30 @@
 	 * History. Read-only: HR adjusts a balance from the ledger.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Table, Tabs } from '@norbital-ai/ui';
+	import { Table, Tabs, enum_text } from '@norbital-ai/ui';
+	import { Result } from 'effect';
 	import {
 		accountsOf,
+		eventsOf,
 		leftIn
 	} from '../../../data/model/employee_profile/employee_balance/service/core.js';
-	import { isJsonObject } from '../../foundation.js';
+	import { personOf } from '../../../data/model/employee_profile/employee_balance/service/entry_postings.js';
+	import {
+		withheld,
+		type Withheld
+	} from '../../../data/model/employee_profile/employee_balance/service/service.js';
+	import { employmentOn, startsOf } from '../../../data/model/employee_profile/service/person.js';
+	import { getErrorMessage, isJsonObject, jsonObject, type JsonObject } from '../../foundation.js';
+	import { objectValue } from '../../reads.js';
 	import { pageLaws } from '../law.svelte.js';
+	import type { PersonRead } from './person_read.svelte.js';
 
-	let { ctx, account }: { ctx: PageContext; account: unknown } = $props();
+	let {
+		ctx,
+		account,
+		read,
+		profile
+	}: { ctx: PageContext; account: unknown; read: PersonRead; profile: JsonObject } = $props();
 	const t = ctx.t;
 	const today = String(ctx.clock('day').today);
 
@@ -39,7 +54,14 @@
 			)
 		)
 	]);
-	const laws = pageLaws(ctx, () => scopes);
+	/** The stint that covers today, and the law it answers to. */
+	const stint = $derived(
+		read.stints.find(
+			(row) => row.effective_range.from <= today && (row.effective_range.to ?? today) >= today
+		)
+	);
+	const scope = $derived(read.company(stint?.entity_id)?.settings_code);
+	const laws = pageLaws(ctx, () => [...new Set([...scopes, ...(scope == null ? [] : [scope])])]);
 	// ponytail: every window reads today's law; read the window's own day if a code's description or unit ever changes
 	const known = $derived.by(() => {
 		const about = new Map<string, string>();
@@ -122,6 +144,100 @@
 					other.family.localeCompare(one.family) || one.item.localeCompare(other.item)
 			)
 	);
+	const reasonOf = (why: Withheld): string => {
+		switch (why._tag) {
+			case 'Fact':
+				return why.fact === 'engagement'
+					? t(why.needs === 'FULL_TIME' ? 'balance.why.full_time' : 'balance.why.engagement')
+					: why.fact === 'employer'
+						? t('balance.why.employer')
+						: why.recorded
+							? t('balance.why.for', { value: enum_text(why.needs).toLowerCase() })
+							: t(
+									why.fact === 'gender'
+										? 'balance.why.gender_missing'
+										: 'balance.why.marital_status_missing'
+								);
+			case 'Event': {
+				const kinds = why.kinds
+					.filter((kind) => kind !== 'CHILD_BIRTH')
+					.map((kind) => enum_text(kind))
+					.join(', ');
+				return kinds === ''
+					? t('balance.why.child')
+					: t(
+							why.kinds.includes('CHILD_BIRTH')
+								? 'balance.why.child_or_event'
+								: 'balance.why.event',
+							{ kinds }
+						);
+			}
+			case 'Lapsed':
+				return t('balance.why.lapsed', { date: why.after });
+			case 'Service':
+				return t('balance.why.service', { date: why.from });
+			case 'Adjustment':
+				return t('balance.why.adjustment');
+			case 'Rule':
+				return t('balance.why.rule');
+		}
+	};
+	/** The leave of today's law this person gets nothing from, each with what would change it. */
+	const none = $derived.by(() => {
+		const law = laws.on(scope, today);
+		if (stint === undefined || law === undefined) return [];
+		const parts = {
+			stint: jsonObject(stint),
+			terms: stint.terms.map(jsonObject),
+			parameters: stint.parameters.map(jsonObject),
+			profile,
+			dependants: read.dependants.map(jsonObject)
+		};
+		const contract = employmentOn(parts, today);
+		const starts = startsOf(
+			parts.stint,
+			read.stints.map(jsonObject),
+			new Map(read.companies.map((row) => [row.id, row.settings_code])),
+			profile.cumulative_service === true
+		);
+		const company = read.company(stint.entity_id);
+		const person = personOf(
+			contract,
+			starts,
+			company === undefined ? undefined : jsonObject(company)
+		);
+		const subject = {
+			scope: law.code,
+			started: starts.service_started_on,
+			events: eventsOf(contract)
+		};
+		return law.rows.leave_catalog.flatMap((row) => {
+			const code = String(row.code);
+			const why = Result.try({
+				try: () =>
+					withheld(objectValue(row.lookup), person, subject, today, (day) => {
+						const then = laws.on(scope, day)?.rows.leave_catalog.find((item) => item.code === code);
+						return then === undefined ? undefined : objectValue(then.lookup);
+					}),
+				catch: getErrorMessage
+			});
+			const reason = Result.isFailure(why)
+				? t('balance.why.failed', { message: why.failure })
+				: why.success === undefined
+					? undefined
+					: reasonOf(why.success);
+			return reason === undefined
+				? []
+				: [
+						{
+							id: code,
+							item: code,
+							about: typeof row.description === 'string' ? row.description : '',
+							reason
+						}
+					];
+		});
+	});
 	const number = { kind: 'number' } as const;
 </script>
 
@@ -130,6 +246,10 @@
 		title={row.about === '' ? undefined : row.about}
 	>
 		{row.item}
+	</span>{/snippet}
+
+{#snippet reasonCell({ row }: { row: { reason: string } })}<span class="block whitespace-normal">
+		{row.reason}
 	</span>{/snippet}
 
 {#snippet currentBalances()}
@@ -184,9 +304,23 @@
 	/>
 {/snippet}
 
+{#snippet noneBalances()}
+	<Table
+		{ctx}
+		of={none}
+		key="person-balance-none"
+		toolbar={{ new: false, title: t('balance.none'), description: t('balance.none_help') }}
+		columns={[
+			{ field: 'item', label: t('balance.item'), cell: itemCell },
+			{ field: 'reason', label: t('balance.why'), cell: reasonCell }
+		]}
+	/>
+{/snippet}
+
 <Tabs
 	tabs={[
 		{ name: 'overview', title: t('balance.overview'), body: currentBalances },
+		...(none.length > 0 ? [{ name: 'none', title: t('balance.none'), body: noneBalances }] : []),
 		...(paid.length > 0 ? [{ name: 'paid', title: t('balance.paid'), body: paidBalances }] : []),
 		{ name: 'history', title: t('balance.history'), body: historyBalances }
 	]}

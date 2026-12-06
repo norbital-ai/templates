@@ -3,6 +3,7 @@
 // balance. EMERGENCY_LEAVE is varied to synthetic steps opened by a LONG_ILLNESS fact.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
@@ -139,7 +140,7 @@ describe('pay that steps down, on one row', () => {
 				'contract_terms.create': [
 					{
 						employment_id: idOf('employment', uuid(6)),
-						effective_from: '2026-07-01',
+						effective_from: PlainDate.make('2026-07-01'),
 						job_title: 'Reviewed'
 					}
 				]
@@ -206,7 +207,7 @@ describe('a workplace case', () => {
 						employment_id: idOf('employment', uuid(6)),
 						catalog_code: 'PERSONAL_DATA_BREACH',
 						kind: 'PERSONAL_DATA_BREACH',
-						opened_on: '2026-03-02',
+						opened_on: PlainDate.make('2026-03-02'),
 						inputs: {}
 					}
 				]

@@ -21,8 +21,10 @@ import {
 	upTo
 } from './shared.js';
 
+/** An event that opens a row, and the months its leave must be taken within, where the law sets any. */
+const opening = struct({ use_within_months: optNum });
 const genderElig = struct({ gender: str });
-const excludedTypesElig = struct({ excluded_employment_types: strArr });
+const excludedTypesElig = struct({ engagement: optStr, excluded_employment_types: opt(strArr) });
 const openedGrant = (event: string) =>
 	struct({ grant_days: num, opened_by: struct({ [event]: empty }), window: str });
 const genderOpenedGrant = (event: string) =>
@@ -123,6 +125,7 @@ export const leave_catalog = {
 	ADOPTION_LEAVE: struct({
 		eligibility: genderElig,
 		eligibility_months: num,
+		entitlement: str,
 		grant_days: num,
 		opened_by: struct({ ADOPTION: empty }),
 		window: str
@@ -197,6 +200,7 @@ export const leave_catalog = {
 	CHILD_MARRIAGE_LEAVE: openedGrant('CHILD_MARRIAGE'),
 	CHILD_NURSING_LEAVE: struct({
 		days_one_child: num,
+		days_two_or_more: num,
 		entitlement: str,
 		fiscal_year_start_month: num,
 		school_age_limit_years: num
@@ -221,6 +225,7 @@ export const leave_catalog = {
 	}),
 	FAMILY_CARE_DAYS: struct({
 		days_one_recipient: num,
+		days_two_or_more: num,
 		entitlement: str,
 		fiscal_year_start_month: num,
 		recipient_threshold: num
@@ -312,7 +317,7 @@ export const leave_catalog = {
 			struct({
 				ADDITIONAL_BABY: opt(empty),
 				BIRTH_COMPLICATION: opt(daysOnly),
-				CHILD_BIRTH: empty,
+				CHILD_BIRTH: opening,
 				CONFINEMENT: opt(empty),
 				DIFFICULT_BIRTH: opt(empty),
 				MISCARRIAGE: opt(empty),
@@ -404,7 +409,7 @@ export const leave_catalog = {
 		opened_by: opt(
 			struct({
 				ADOPTION: opt(empty),
-				CHILD_BIRTH: empty,
+				CHILD_BIRTH: opening,
 				MISCARRIAGE: opt(empty),
 				PREGNANCY_TERMINATION: opt(empty)
 			})
@@ -427,11 +432,12 @@ export const leave_catalog = {
 	SHARED_PARENTAL_LEAVE: struct({
 		eligibility_months: num,
 		entitlement: str,
-		grant_days: num,
-		opened_by: struct({ ADOPTION: empty, CHILD_BIRTH: empty }),
+		opened_by: struct({ ADOPTION: empty, CHILD_BIRTH: opening }),
+		pool_weeks: arr(struct({ from: str, weeks: num })),
 		window: str
 	}),
 	SICK_LEAVE: struct({
+		eligibility: opt(struct({ engagement: str })),
 		eligibility_months: optNum,
 		grant_days: optNum,
 		medical_period_max_months: optNum,
@@ -464,6 +470,7 @@ export const leave_catalog = {
 	UNPAID_INFANT_CARE_LEAVE: struct({
 		child_age_limit_years: num,
 		eligibility_months: num,
+		entitlement: str,
 		grant_days: num,
 		window: str
 	}),

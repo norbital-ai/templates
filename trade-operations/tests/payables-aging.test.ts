@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
 import { BigDecimal, Effect, Exit } from 'effect';
 import { earliestPayablesCutoff, safeDueDate } from '../src/lib/payables.js';
@@ -461,13 +462,13 @@ it.live(
 			);
 
 			// Cutoff before earliestPayablesCutoff returns null rows while retaining heads
-			const tooEarly = yield* readPayablesAgingAt(finance, '2024-12-30', true);
+			const tooEarly = yield* readPayablesAgingAt(finance, PlainDate.make('2024-12-30'), true);
 			expect(tooEarly.rows).toBeNull();
 			expect(tooEarly.heads).toHaveLength(1);
 			expect(earliestPayablesCutoff).toBe('2024-12-31');
 
 			// As-at 2025-03-31 rolls back post-cutoff settlement on PINV-10 (60 + 40 = 100)
-			const report = yield* readPayablesAgingAt(finance, '2025-03-31', true);
+			const report = yield* readPayablesAgingAt(finance, PlainDate.make('2025-03-31'), true);
 			if (!report.rows) throw new Error('Expected AP rows on valid cutoff');
 			expect(report.rows.find((r) => r.contact_id === '999')).toBeUndefined();
 			// PINV-11's out-of-range due date (3290-11-13) fell back to invoice date + M30 month-end terms
@@ -555,7 +556,7 @@ it.live(
 			yield* t.pull('source_payables');
 			expect(state.entriesAllCalls).toBe(priorEntriesAll);
 			expect(state.entriesByIdCalls).toBe(1);
-			const updated = yield* readPayablesAgingAt(finance, '2025-03-31', true);
+			const updated = yield* readPayablesAgingAt(finance, PlainDate.make('2025-03-31'), true);
 			expect(updated.rows?.find((r) => r.contact_id === '10')?.balance).toEqual(
 				decimalText('50.00')
 			);
@@ -566,7 +567,7 @@ it.live(
 			state.unclassified = '1';
 			const failed = yield* Effect.exit(t.pull('source_payables'));
 			expect(Exit.isFailure(failed)).toBe(true);
-			const retained = yield* readPayablesAgingAt(finance, '2025-03-31', true);
+			const retained = yield* readPayablesAgingAt(finance, PlainDate.make('2025-03-31'), true);
 			expect(retained.rows?.find((r) => r.contact_id === '10')?.balance).toEqual(
 				decimalText('50.00')
 			);
@@ -611,7 +612,7 @@ it.live(
 				due_on: '2026-09-01'
 			});
 
-			const report = yield* readPayablesAgingAt(finance, '2026-10-10', true);
+			const report = yield* readPayablesAgingAt(finance, PlainDate.make('2026-10-10'), true);
 			expect(report.heads).toEqual([]);
 			expect(report.rows?.find((r) => r.reference === 'CUST-INV-1')).toBeUndefined();
 			expect(report.rows?.find((r) => r.reference === 'SUP-INV-1')).toMatchObject({

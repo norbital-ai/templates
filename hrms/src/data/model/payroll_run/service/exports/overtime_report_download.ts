@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { JsonObject } from '../../../../../lib/contracts.js';
 import { jsonValues, monthEndOf } from '../../../../../lib/foundation.js';
@@ -114,10 +114,12 @@ const loadEntityContext = Effect.fn('payroll.overtimeEntityContext')(function* (
 				entity_id: { fields: ['settings_code'] }
 			}
 		} as const;
+		const minFromDate = PlainDate.unsafe(minFrom);
+		const maxToDate = PlainDate.unsafe(maxTo);
 		const rosterReq = {
 			where: {
 				employment_id: { in: employmentIds },
-				work_date: { gte: minFrom, lte: maxTo }
+				work_date: { gte: minFromDate, lte: maxToDate }
 			},
 			fields: [
 				'id',
@@ -133,7 +135,7 @@ const loadEntityContext = Effect.fn('payroll.overtimeEntityContext')(function* (
 		const leaveReq = {
 			where: {
 				...own,
-				leave_catalog_entry_day: { some: { incurred_on: { gte: minFrom, lte: maxTo } } }
+				leave_catalog_entry_day: { some: { incurred_on: { gte: minFromDate, lte: maxToDate } } }
 			},
 			limit: 10000,
 			leave_catalog_entry_day: {

@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { sameDecimal } from './test-runtime.js';
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
@@ -275,7 +276,7 @@ it.live('imports commission rules and exports the same columns', () =>
 				{
 					code: 'default',
 					currency: 'SGD',
-					effective_on: '2026-10-01',
+					effective_on: PlainDate.make('2026-10-01'),
 					fixed_rate: '0.10',
 					spread_pct: '0',
 					eligibility_expression: 'true',

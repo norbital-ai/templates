@@ -25,6 +25,7 @@
 	import { Columns, Stack, Cluster } from '@norbital-ai/ui/layout';
 	import BalanceAdjustment from '../../../lib/ui/person/balance_adjustment.svelte';
 	import BalanceLedger from '../../../lib/ui/person/balance_ledger.svelte';
+	import { jsonObject } from '../../../lib/foundation.js';
 	import BalanceOverview from '../../../lib/ui/person/balance_overview.svelte';
 	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
 	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';
@@ -200,7 +201,12 @@
 				}}
 				columns={[{ field: 'kind', cell: caseCell }, 'entity_id', 'opened_on', 'closed_on']}
 			/>{/if}{/if}{/snippet}
-{#snippet overviewTab()}{#if held}<BalanceOverview {ctx} account={held.account} />{/if}{/snippet}
+{#snippet overviewTab()}{#if held && record}<BalanceOverview
+			{ctx}
+			account={held.account}
+			{read}
+			profile={jsonObject(record)}
+		/>{/if}{/snippet}
 {#snippet ledgerTab()}{#if held}<BalanceLedger
 			{ctx}
 			balanceId={held.id}

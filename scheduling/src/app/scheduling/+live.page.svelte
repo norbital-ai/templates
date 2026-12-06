@@ -3,7 +3,7 @@
 	import { Alert, EmptyState, Map, Table } from '@norbital-ai/ui';
 	import { AppShell, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
-	import { epochMs, formatInstant } from '../../lib/format.js';
+	import { epochMs, formatInstant, toInstant } from '../../lib/format.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
@@ -19,8 +19,8 @@
 					status: { in: ['scheduled', 'in_progress'] },
 					slot: {
 						overlaps: {
-							start: DateTime.formatIso(DateTime.subtract(now, { hours: 6 })),
-							end: DateTime.formatIso(DateTime.add(now, { hours: 8 }))
+							start: toInstant(DateTime.subtract(now, { hours: 6 })),
+							end: toInstant(DateTime.add(now, { hours: 8 }))
 						}
 					}
 				},
@@ -31,7 +31,7 @@
 			}
 		})
 	);
-	const soon = $derived(DateTime.formatIso(DateTime.add(now, { hours: 4 })));
+	const soon = $derived(toInstant(DateTime.add(now, { hours: 4 })));
 
 	const overlays = $derived.by(() => {
 		const next = new globalThis.Map<

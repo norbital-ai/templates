@@ -2,8 +2,9 @@
 // and a pay day corrected after a paid run moves only the cycles still to come.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { DateTime, Effect } from 'effect';
+import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { amendments, carriedFor, pay, rosteredNeutral as rostered, run } from '../amendment_kit.ts';
 import { EMPLOYMENT, PAY_GROUP, current, storedQuery, uuid, workspace } from '../kit.ts';
@@ -36,7 +37,7 @@ describe('a change of pay group', () => {
 			const { roster_entry } = yield* storedQuery(t, {
 				roster_entry: {
 					where: {
-						work_date: { eq: date },
+						work_date: { eq: PlainDate.unsafe(date) },
 						employment_id: { eq: idOf('employment', EMPLOYMENT) }
 					},
 					limit: 1
@@ -51,14 +52,14 @@ describe('a change of pay group', () => {
 						set: {
 							actual_worked_intervals: [
 								{
-									start: DateTime.formatIso(DateTime.makeUnsafe(`${date}T00:00:00.000Z`)),
-									end: DateTime.formatIso(DateTime.makeUnsafe(`${date}T10:00:00.000Z`))
+									start: Instant.unsafe(`${date}T00:00:00.000Z`),
+									end: Instant.unsafe(`${date}T10:00:00.000Z`)
 								}
 							],
 							planned_overtime_intervals: [
 								{
-									start: DateTime.formatIso(DateTime.makeUnsafe(`${date}T08:00:00.000Z`)),
-									end: DateTime.formatIso(DateTime.makeUnsafe(`${date}T10:00:00.000Z`))
+									start: Instant.unsafe(`${date}T08:00:00.000Z`),
+									end: Instant.unsafe(`${date}T10:00:00.000Z`)
 								}
 							]
 						}

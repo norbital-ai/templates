@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { monthEndOf } from '../../foundation.js';
@@ -78,7 +78,7 @@ export const runRosterImport = (
 										employment_id: {
 											in: scope.employment.rows.map((row) => row.id)
 										},
-										work_date: { gte: day, lte: monthEndOf(month) }
+										work_date: { gte: PlainDate.unsafe(day), lte: monthEndOf(month) }
 									},
 									fields: [
 										'employment_id',

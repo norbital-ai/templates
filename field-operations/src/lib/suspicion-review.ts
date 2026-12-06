@@ -1,12 +1,12 @@
-import type {
-	ActInput,
-	AutomationCtx,
-	FileRef,
-	Id,
-	IndexSearch,
+import {
 	Instant,
-	Point,
-	Row
+	type ActInput,
+	type AutomationCtx,
+	type FileRef,
+	type Id,
+	type IndexSearch,
+	type Point,
+	type Row
 } from '@norbital-ai/fuselage';
 import {
 	assetName,
@@ -1033,7 +1033,7 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 /** The next two-hour slot (00:00, 02:00, … UTC), when a review that did not complete is tried again. */
 export const nextRetrySlot = (now: Instant): Instant => {
 	const hour = DateTime.startOf(DateTime.makeUnsafe(now), 'hour');
-	return DateTime.formatIso(
-		DateTime.add(hour, { hours: 2 - (DateTime.getPartUtc(hour, 'hour') % 2) })
+	return Instant.unsafe(
+		DateTime.formatIso(DateTime.add(hour, { hours: 2 - (DateTime.getPartUtc(hour, 'hour') % 2) }))
 	);
 };

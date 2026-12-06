@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { model } from '@norbital-ai/fuselage';
+import { Instant, model } from '@norbital-ai/fuselage';
 import type { CreateInput, Row, StoredTree, WriteCtx } from '@norbital-ai/fuselage';
 import { customerForProject } from '../../../../../lib/customer.js';
 import { deriveFrom } from '../../../../../lib/derive.js';
@@ -213,7 +213,9 @@ const derived = Effect.fnUntraced(function* (
 				? {
 						occurred_at:
 							input.occurred_at ??
-							(input.happened_on == null ? ctx.now : `${input.happened_on}T00:00:00.000Z`)
+							(input.happened_on == null
+								? ctx.now
+								: Instant.unsafe(`${input.happened_on}T00:00:00.000Z`))
 					}
 				: {})
 		});
@@ -386,11 +388,7 @@ export default model('activities', {
 						(row.classification === 'pending' || row.classification === 'review')
 				)
 			)
-				yield* ctx.schedule(
-					'classify_messages',
-					{},
-					{ at: ctx.now, key: 'crm-message-classification-backlog' }
-				);
+				yield* ctx.schedule('classify_messages', {}, { key: 'crm-message-classification-backlog' });
 		}
 	},
 	update: {

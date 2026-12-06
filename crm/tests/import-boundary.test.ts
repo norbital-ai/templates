@@ -1,5 +1,5 @@
 import { expect, layer } from '@effect/vitest';
-import type { Id } from '@norbital-ai/fuselage';
+import { Instant, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit, JobResult } from '@norbital-ai/fuselage-cli/test';
 import type { DriverOpen } from '@norbital-ai/fuselage/engine';
 import { DateTime, Effect, Schema } from 'effect';
@@ -143,7 +143,7 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 										subject: 'Forged current activity time',
 										source_message: sourceOf(stale).id,
 										source_seq: sourceOf(stale).seq,
-										occurred_at: DateTime.formatIso(DateTime.makeUnsafe(NOW))
+										occurred_at: Instant.make(NOW)
 									}
 								]
 							})
@@ -212,7 +212,7 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 								thread_key: threadOf(freshSource),
 								transport: 'whatsapp',
 								handle: `${CONTEXT_SENDER}@s.whatsapp.net`,
-								occurred_at: DateTime.formatIso(DateTime.makeUnsafe('2026-10-21T01:59:00Z'))
+								occurred_at: Instant.make('2026-10-21T01:59:00Z')
 							}
 						]
 					});
@@ -240,7 +240,7 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 								thread_key: threadOf(freshSource),
 								transport: 'whatsapp',
 								handle: `${CONTEXT_SENDER}@s.whatsapp.net`,
-								occurred_at: DateTime.formatIso(DateTime.makeUnsafe('2026-10-21T01:59:30Z'))
+								occurred_at: Instant.make('2026-10-21T01:59:30Z')
 							}
 						]
 					});

@@ -1,12 +1,31 @@
-/** Which reminder a follow-up is owed today, if any: each step is sent once, in order; and a qualified lead's next one. */
-import type { CreateInput, Id } from '@norbital-ai/fuselage';
+/** Which reminder a follow-up is owed, if any: each step is sent once, in order; and a qualified lead's next one. */
+import {
+	PlainDate,
+	type CreateInput,
+	type Id,
+	type Instant,
+	type Zone
+} from '@norbital-ai/fuselage';
 import { DateTime, Duration } from 'effect';
 
 export type Step = 'before' | 'due' | 'overdue' | 'escalated';
+export type ReminderOffset = '-1d' | '0d' | '1d' | '3d';
 type Reminder = 'none' | Step;
 const ORDER: readonly Reminder[] = ['none', 'before', 'due', 'overdue', 'escalated'];
+const STEP_FOR_OFFSET: Readonly<Record<ReminderOffset, Step>> = {
+	'-1d': 'before',
+	'0d': 'due',
+	'1d': 'overdue',
+	'3d': 'escalated'
+};
 /** Days past due before a follow-up is escalated to whoever raised it. */
 const ESCALATE_AFTER_DAYS = 3;
+
+/** The reminder step for a time-trigger offset, or `null` when that step (or a later one) was already sent. */
+export function reminderStep(offset: ReminderOffset, sent: Reminder): Step | null {
+	const owed = STEP_FOR_OFFSET[offset];
+	return ORDER.indexOf(owed) > ORDER.indexOf(sent) ? owed : null;
+}
 
 /**
  * The step owed on `today` (`YYYY-MM-DD`) for an open follow-up due on `due`, given the last step sent: the day before,
@@ -66,10 +85,10 @@ export function leadFollowUps(
 		readonly owner: Id<'sys_user'> | null;
 		readonly follow_up_days: number;
 	}[],
-	touched: ReadonlyMap<Id<'companies'> | null, string | null>,
+	touched: ReadonlyMap<Id<'companies'> | null, Instant | null>,
 	open: ReadonlySet<Id<'companies'> | null>,
-	today: string,
-	zone: string
+	today: PlainDate,
+	zone: Zone
 ): CreateInput<'tasks'>[] {
 	return leads.flatMap((lead) => {
 		if (open.has(lead.id)) return [];
@@ -77,10 +96,12 @@ export function leadFollowUps(
 		const due =
 			last === null
 				? today
-				: DateTime.formatIsoDate(
-						DateTime.add(DateTime.makeZonedUnsafe(last, { timeZone: zone }), {
-							days: lead.follow_up_days
-						})
+				: PlainDate.unsafe(
+						DateTime.formatIsoDate(
+							DateTime.add(DateTime.makeZonedUnsafe(last, { timeZone: zone }), {
+								days: lead.follow_up_days
+							})
+						)
 					);
 		return [
 			{

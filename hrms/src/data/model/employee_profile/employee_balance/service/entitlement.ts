@@ -1,4 +1,4 @@
-import { BigDecimal, DateTime, Duration } from 'effect';
+import { DateTime, Duration } from 'effect';
 import { evaluate } from '../../../jurisdiction/service/expressions.js';
 import { completedMonths, isJsonObject } from '../../../../../lib/foundation.js';
 import type { JsonObject } from '../../../../../lib/contracts.js';
@@ -29,7 +29,7 @@ const bandsOf = (value: unknown): readonly Band[] =>
 				: []
 		)
 		.toSorted((left, right) => left.service_months - right.service_months);
-const qualifying = ({
+export const qualifying = ({
 	service_months,
 	eligibility_months,
 	qualifying_service_months
@@ -40,6 +40,7 @@ export const fits = (lookup: JsonObject, person: LeavePerson) => {
 		(rule.gender == null || rule.gender === person.gender) &&
 		(rule.marital_status == null || rule.marital_status === person.maritalStatus) &&
 		(rule.engagement !== 'PART_TIME' || person.partTime) &&
+		(rule.engagement !== 'FULL_TIME' || !person.partTime) &&
 		(lookup.state_owned_employer !== true || person.stateOwned === true)
 	);
 };
@@ -68,19 +69,14 @@ const extraDays = (lookup: JsonObject, person: LeavePerson) =>
 				: total,
 		0
 	);
-/** Hours pro rata: a part-timer's share of the full-time figure. */
+/** Leave is taken in half days: what a rule gives is rounded up to one, so no part of it is left untakeable. */
+const halfDays = (days: number) => Math.ceil(Math.round(days * 2e6) / 1e6) / 2;
+/** Hours pro rata: a part-timer's share of the full-time figure, never more than the whole of it. */
 const prorated = (lookup: JsonObject, person: LeavePerson, days: number) => {
 	const hours = Number(person.terms?.normal_hours_per_week ?? 0);
-	return lookup.part_time_pro_rata === true && person.partTime && hours > 0
-		? BigDecimal.toNumberUnsafe(
-				BigDecimal.scale(
-					BigDecimal.round(
-						BigDecimal.fromNumberUnsafe((days * hours) / Number(lookup.full_time_weekly_hours)),
-						{ scale: 2, mode: 'half-ceil' }
-					),
-					2
-				)
-			)
+	const full = Number(lookup.full_time_weekly_hours);
+	return lookup.part_time_pro_rata === true && person.partTime && hours > 0 && hours < full
+		? halfDays((days * hours) / full)
 		: days;
 };
 /** The year someone first qualifies counts only the calendar days left in it, whole days only. */
@@ -116,7 +112,8 @@ export const expressed = (
 		'entitlement',
 		['lookup', 'as_of', 'event', 'work_events', 'subject']
 	);
-	return days === null || days === undefined ? null : Number(days);
+	if (days === null || days === undefined) return null;
+	return lookup.unit === 'HOUR' ? Number(days) : halfDays(Number(days));
 };
 
 /** The row's entitlement for this person on this day. `null`: no figure, so no limit. */

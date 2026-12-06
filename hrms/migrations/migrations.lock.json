@@ -1,12 +1,14 @@
 {
-	"snapshot": "a7785846c6d0ddbc9f8a071e7f30a2edcbfe3f84ee10bc29d9275d33f8269d10",
+	"snapshot": "59e9f7769fada5a8e3d46b6f80f13b70d1718c61594636bd2b2a2910eeafd1f1",
 	"files": {
 		"0001_initial.sql": "9db984762eb6ae82d694a020df263de746686cbb8fc8f72f1f3e9fbd2ef91eef",
-		"0002_schema.sql": "ef52e6bfb0a3b54a1792c01e0f9a2895792974dcb50fba0879a0dae4b4f4cbb2"
+		"0002_schema.sql": "ef52e6bfb0a3b54a1792c01e0f9a2895792974dcb50fba0879a0dae4b4f4cbb2",
+		"0003_schema.sql": "d03bdd2f5929c500db84633524e6299b155cb9aa7b072ce644139936ea10fb3d"
 	},
 	"physical": {
 		"": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
 		"0001_initial.sql": "e4172ab17b9013bcb2a6430b3394732a633ae604fdce8c6d1bd1e340e67c4d98",
-		"0002_schema.sql": "ce5efb15ba59696ea9d39c01ffcd2cf82c91f48f7eee8f959dbfa18a861d133e"
+		"0002_schema.sql": "ce5efb15ba59696ea9d39c01ffcd2cf82c91f48f7eee8f959dbfa18a861d133e",
+		"0003_schema.sql": "32af374501f4e29572f99a6b64ec021f7740504b8cb51b385becf6fd895d02fa"
 	}
 }

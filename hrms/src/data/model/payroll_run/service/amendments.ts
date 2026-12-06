@@ -1,4 +1,4 @@
-import type { CarriedWrites, Id, WriteCtx } from '@norbital-ai/fuselage';
+import { PlainDate, type CarriedWrites, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 import { DateTime, Effect, Predicate } from 'effect';
 import { isJsonObject, Refusal, type JsonObject } from '../../../../lib/foundation.js';
 import { attendanceOf } from './pay_cycle.js';
@@ -270,8 +270,9 @@ export const amendmentsFor = Effect.fn('payroll.amendmentsFor')(function* (
 		touched.flatMap((touch) => (touch.run == null ? [] : [touch.run]))
 	);
 	const unpaid = touched.filter((touch) => touch.unpaid === true && touch.employee !== undefined);
-	const first = since(touched);
-	const last = until(touched);
+	const first = PlainDate.unsafe(since(touched));
+	const lastRaw = until(touched);
+	const last = lastRaw === null ? null : PlainDate.unsafe(lastRaw);
 	const known = yield* queryRows(read, {
 		employment: {
 			where: { id: { in: employments } },
@@ -471,8 +472,9 @@ export const amendmentsOf = Effect.fn('payroll.amendmentsOf')(function* (
 				spans.flatMap((span) => (span.employee === undefined ? [] : [span.employee]))
 			)
 		: null;
-	const first = since(spans);
-	const last = until(spans);
+	const first = PlainDate.unsafe(since(spans));
+	const lastRaw = until(spans);
+	const last = lastRaw === null ? null : PlainDate.unsafe(lastRaw);
 	const known = yield* queryRows(read, {
 		payroll_run: {
 			where: {

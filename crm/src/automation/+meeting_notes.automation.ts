@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/fuselage';
+import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import { cap, PROMPT_MAX, transcriptPrompt } from '../lib/ai.js';
 import { salesStarter } from '../lib/customer.js';
@@ -109,8 +109,10 @@ export default automation({
 				: {
 						'tasks.create': actions.map((x) => ({
 							subject: x.title,
-							due_on: DateTime.formatIsoDate(
-								DateTime.add(DateTime.makeUnsafe(ctx.today), { days: x.due_in_days ?? 7 })
+							due_on: PlainDate.unsafe(
+								DateTime.formatIsoDate(
+									DateTime.add(DateTime.makeUnsafe(ctx.today), { days: x.due_in_days ?? 7 })
+								)
 							),
 							meeting,
 							...(owner === null ? {} : { owner }),

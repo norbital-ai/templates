@@ -1,4 +1,4 @@
-import type { CreateInput, Id } from '@norbital-ai/fuselage';
+import { PlainDate, type CreateInput, type Id } from '@norbital-ai/fuselage';
 import { Ai, Port, type Json } from '@norbital-ai/fuselage/engine';
 import { Unavailable } from '@norbital-ai/fuselage/errors';
 import {
@@ -82,7 +82,7 @@ export const siteWithJob = Effect.fnUntraced(function* (
 				{
 					site_id: site,
 					title: 'Installation — Sample Avenue',
-					scheduled_for: '2026-09-25',
+					scheduled_for: PlainDate.make('2026-09-25'),
 					description: 'Grab bars',
 					...over
 				}

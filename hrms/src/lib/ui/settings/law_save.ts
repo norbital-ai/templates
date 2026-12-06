@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { corrected, opens, type Change, type Depth } from '../../dated.js';
 import { LAW_DEPTH, standing, type Law } from '../../../data/model/jurisdiction/service/law.js';
@@ -74,7 +75,9 @@ export const lawWrites = (
 	return same === undefined
 		? {
 				update: [],
-				create: [{ jurisdiction_code: law.code, effective_from: from, law: patch }]
+				create: [
+					{ jurisdiction_code: law.code, effective_from: PlainDate.unsafe(from), law: patch }
+				]
 			}
 		: {
 				update: [{ target: same, set: { law: merged(changeOf(same).patch, patch, LAW_DEPTH) } }],

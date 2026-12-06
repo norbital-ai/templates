@@ -1,4 +1,4 @@
-import type { Id, Row, ModelName } from '@norbital-ai/fuselage';
+import { PlainDate, type Id, type Row, type ModelName } from '@norbital-ai/fuselage';
 import {
 	type NativeActAnswer,
 	type TestOptions,
@@ -116,7 +116,7 @@ export const draft = Effect.fnUntraced(function* (
 					payment_terms: NET30,
 					...(owner ? { owner } : {}),
 					...(warehouse ? { warehouse } : {}),
-					...(ordered_on ? { ordered_on: ordered_on } : {})
+					...(ordered_on ? { ordered_on: PlainDate.unsafe(ordered_on) } : {})
 				}
 			]
 		})

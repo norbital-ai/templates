@@ -1,6 +1,7 @@
 import { RUN_STINT } from '../../../../lib/run_output.js';
 import {
 	model,
+	PlainDate,
 	type CarriedWrites,
 	type EffectCtx,
 	type Id,
@@ -25,7 +26,6 @@ import {
 	termsChange,
 	type Parts
 } from '../service/person.js';
-import { syncLedgerOn } from '../../jurisdiction/service/configuration.js';
 import {
 	addDays,
 	isJsonObject,
@@ -686,10 +686,6 @@ export const afterDated = Effect.fnUntraced(function* (
 		)
 	];
 	if (employees.length > 0) yield* ctx.schedule('ledger', { employees });
-	yield* syncLedgerOn(
-		ctx,
-		rows.map((row) => String(row.effective_from)).filter((day) => day > today)
-	);
 	yield* tap(
 		ctx,
 		verb,
@@ -720,6 +716,11 @@ export const afterDated = Effect.fnUntraced(function* (
 					];
 		})
 	);
+	// A renewal or conversion to permanent settles any open CONTRACT_RENEWAL obligation for that stint.
+	if (family === 'contract_terms') {
+		const touchedEmployees = [...new Set(got.parts.map(({ stint }) => String(stint.employee_id)))];
+		if (touchedEmployees.length > 0) yield* reconcile(ctx, touchedEmployees);
+	}
 });
 
 /** The earliest day a change to a stint's events is dated. */
@@ -1114,7 +1115,18 @@ export default model('employment', {
 			);
 			const { terms, parameters } = result.moved;
 			return {
-				sets: changes.map(({ set }) => set),
+				sets: changes.map(({ before, after, set }) => {
+					const hadExit = before.effective_range.to != null;
+					const hasExit = after.effective_range.to != null;
+					if (!hadExit || hasExit) return set;
+					// Cancelling the contract end / offboarding clears stale exit fields unless explicitly supplied.
+					return {
+						...('exit_ground' in set ? {} : { exit_ground: null }),
+						...('final_pay_due_on' in set ? {} : { final_pay_due_on: null }),
+						...('reason' in set ? {} : { reason: null }),
+						...set
+					};
+				}),
 				// the rows dated on a first day that moves, in this same write: they are the stint's first rows still
 				with: {
 					...(terms.length === 0
@@ -1123,7 +1135,7 @@ export default model('employment', {
 								contract_terms: {
 									update: terms.map(({ id, revision, from }) => ({
 										target: { id: idOf('contract_terms', id), revision },
-										set: { effective_from: from }
+										set: { effective_from: PlainDate.unsafe(from) }
 									}))
 								}
 							}),
@@ -1133,7 +1145,7 @@ export default model('employment', {
 								statutory_parameters: {
 									update: parameters.map(({ id, revision, from }) => ({
 										target: { id: idOf('statutory_parameters', id), revision },
-										set: { effective_from: from }
+										set: { effective_from: PlainDate.unsafe(from) }
 									}))
 								}
 							})

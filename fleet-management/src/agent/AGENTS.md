@@ -11,7 +11,7 @@
   - `drivers` (profiles, license classes/expiries, live derived safety/efficiency scorecard)
 - **Custom fields**: `route_waypoints`, `geofence_boundary`, `route_track`, `vehicle_log_details`.
 - **Integrations**: `gps_transponder` (Traccar-compatible HTTP polling + HMAC-SHA256 `webhook.handle`), `google_routes` (optional traffic ETA), built-in `whatsapp` & `email` channel connections.
-- **Automations**: `refresh_route_eta` (`mode: 'call'`), `check_fleet_health` (`cron: '0 7 * * *'`, `rest: '24h'`, dynamic heartbeat scheduling), `process_fleet_message` (`on: sys_message`).
+- **Automations**: `refresh_route_eta` (`mode: 'call'`), `check_fleet_health` (multi-field time triggers on `vehicles` & `drivers` plus odometer write trigger), `process_fleet_message` (`on: sys_message`).
 - **Policies**: `fleet_read`, `fleet_operations`, `fleet_configuration`, `fleet_automation`, `fleet_tracking` (public narrow `tracking` output).
 
 ## Gates

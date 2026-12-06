@@ -5,7 +5,7 @@
 	 * works out its window.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { Id, PlainDate } from '@norbital-ai/fuselage';
+	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import {
 		Button,
 		Combobox,
@@ -153,7 +153,7 @@
 				kind={{ kind: 'date' }}
 				value={date}
 				disabled={saving}
-				on_change={(next) => next != null && (date = String(next))}
+				on_change={(next) => next != null && (date = PlainDate.unsafe(String(next)))}
 			/>
 		</label>
 		<label class="grid gap-1" for="balance-adjust-row">

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Row } from '@norbital-ai/fuselage';
+	import { Instant, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
@@ -447,8 +447,8 @@
 			of="routes"
 			mode="create"
 			values={{
-				planned_departure: `${activeDay}T08:00:00.000Z`,
-				planned_arrival: `${activeDay}T09:30:00.000Z`
+				planned_departure: Instant.unsafe(`${activeDay}T08:00:00.000Z`),
+				planned_arrival: Instant.unsafe(`${activeDay}T09:30:00.000Z`)
 			}}
 			on_done={() => (createOpen = false)}
 		/>

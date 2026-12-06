@@ -1,7 +1,7 @@
 import { refusing } from '../payroll_run/service/amendments.js';
 import { model, type CarriedWrites } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { lawWrite, syncLedgerOn } from '../jurisdiction/service/configuration.js';
+import { lawWrite } from '../jurisdiction/service/configuration.js';
 import { isJsonObject } from '../../../lib/foundation.js';
 import { queryRows } from '../../../lib/reads.js';
 import { hostOf, officialSource } from './service/research.js';
@@ -156,10 +156,9 @@ export default model('statutory_finding', {
 					limit: 10000
 				}
 			});
-			yield* syncLedgerOn(
-				ctx,
-				rows.map((row) => row.effective_from)
-			);
+			if (rows.some((row) => row.effective_from <= ctx.today)) {
+				yield* ctx.schedule('ledger', {}, { key: 'ledger' });
+			}
 		}
 	}
 });

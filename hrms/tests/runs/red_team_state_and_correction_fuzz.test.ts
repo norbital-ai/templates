@@ -3,6 +3,7 @@
 // same-period off-cycle/on-cycle ordering, and nested leave-slot date moves.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -54,7 +55,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 							catalog_code: 'BONUS',
 							description: 'Missed March bonus',
 							quantity: '500',
-							incurred_on: '2026-03-10'
+							incurred_on: PlainDate.make('2026-03-10')
 						}
 					]
 				});
@@ -107,7 +108,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 							catalog_code: 'BONUS',
 							description: 'Second March bonus',
 							quantity: '100',
-							incurred_on: '2026-03-12'
+							incurred_on: PlainDate.make('2026-03-12')
 						}
 					]
 				});
@@ -155,7 +156,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 							catalog_code: 'BONUS',
 							description: 'Off-cycle spot bonus',
 							quantity: '1000',
-							incurred_on: '2026-04-10'
+							incurred_on: PlainDate.make('2026-04-10')
 						}
 					]
 				});
@@ -191,7 +192,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 					(yield* Effect.flip(
 						admin.act({
 							'adhoc_catalog_entry.update': [
-								{ target: sealedBonus, set: { incurred_on: '2026-04-12' } }
+								{ target: sealedBonus, set: { incurred_on: PlainDate.make('2026-04-12') } }
 							]
 						})
 					)) !== undefined
@@ -255,7 +256,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 							catalog_code: 'BONUS',
 							description: 'April bonus',
 							quantity: '500',
-							incurred_on: '2026-04-10'
+							incurred_on: PlainDate.make('2026-04-10')
 						}
 					],
 					'leave_catalog_entry.create': [
@@ -313,7 +314,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 							catalog_code: 'BONUS',
 							description: 'May bonus',
 							quantity: '250',
-							incurred_on: '2026-05-10'
+							incurred_on: PlainDate.make('2026-05-10')
 						}
 					]
 				});
@@ -396,13 +397,13 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 					'contract_terms.create': [
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2026-01-01',
-							signed_on: '2026-02-05',
+							effective_from: PlainDate.make('2026-01-01'),
+							signed_on: PlainDate.make('2026-02-05'),
 							rate: { unit: 'MONTHLY', amount: 3600 }
 						},
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2026-02-01',
+							effective_from: PlainDate.make('2026-02-01'),
 							pay_group_id: groupB.id
 						}
 					]
@@ -452,7 +453,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 							catalog_code: 'BONUS',
 							description: 'Spot bonus',
 							quantity: '500',
-							incurred_on: '2026-04-10'
+							incurred_on: PlainDate.make('2026-04-10')
 						}
 					]
 				});
@@ -492,7 +493,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 							catalog_code: 'BONUS',
 							description: 'May bonus for off-cycle',
 							quantity: '300',
-							incurred_on: '2026-05-05'
+							incurred_on: PlainDate.make('2026-05-05')
 						}
 					]
 				});
@@ -575,7 +576,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 										leave_catalog_entry_day: {
 											update: slots.map((slot) => ({
 												target: slot,
-												set: { incurred_on: '2026-05-09' }
+												set: { incurred_on: PlainDate.make('2026-05-09') }
 											}))
 										}
 									}
@@ -594,7 +595,7 @@ describe('red-team correction, sealing, and run-ordering attacks', () => {
 								leave_catalog_entry_day: {
 									update: slots.map((slot) => ({
 										target: slot,
-										set: { incurred_on: '2026-05-06' }
+										set: { incurred_on: PlainDate.make('2026-05-06') }
 									}))
 								}
 							}

@@ -12,7 +12,7 @@
  */
 import type { Id, Instant, PlainDate, PlainTime } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime, Duration } from 'effect';
-import { epochMs } from './format.js';
+import { epochMs, toInstant } from './format.js';
 
 export const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 export const REPEATS = ['once', 'weekly', 'fortnightly', 'monthly'] as const;
@@ -547,7 +547,7 @@ export function occurrences(
 	const first = DateTime.makeZonedUnsafe(start, { timeZone: zone });
 	const n = repeat === 'once' ? 1 : count;
 	return Array.from({ length: n }, (_, i) =>
-		DateTime.formatIso(
+		toInstant(
 			DateTime.makeZonedUnsafe(
 				DateTime.toEpochMillis(
 					DateTime.add(
@@ -563,8 +563,8 @@ export function occurrences(
 
 /** Closed slot of `minutes` starting at `start`. */
 export const slotOf = (start: string, minutes: number): Slot => ({
-	start: DateTime.formatIso(DateTime.makeUnsafe(start)),
-	end: DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(start), { minutes }))
+	start: toInstant(DateTime.makeUnsafe(start)),
+	end: toInstant(DateTime.add(DateTime.makeUnsafe(start), { minutes }))
 });
 
 /**

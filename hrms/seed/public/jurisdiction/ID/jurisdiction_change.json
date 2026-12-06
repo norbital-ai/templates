@@ -2542,7 +2542,20 @@
 					"whole_unit": 1,
 					"missing_tax_id_multiplier": 1.2,
 					"service_months_cap": 12
-				}
+				},
+				"event_kinds": [
+					"BEREAVEMENT",
+					"BEREAVEMENT_HOUSEHOLD",
+					"BIRTH_COMPLICATION",
+					"CHILD_BAPTISM",
+					"CHILD_BIRTH",
+					"CHILD_CIRCUMCISION",
+					"CHILD_MARRIAGE",
+					"LONG_ILLNESS",
+					"MARRIAGE",
+					"MISCARRIAGE",
+					"WORK_ACCIDENT"
+				]
 			},
 			"work_regions": {
 				"Provinsi Aceh/Kabupaten Aceh Barat": "Provinsi Aceh/Kabupaten Aceh Barat",

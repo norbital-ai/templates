@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/fuselage';
+import { model, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import { jsonObject } from '../../../lib/foundation.js';
 import { attendanceOf, cycleOf, cycleStarted, payDateOf } from './service/pay_cycle.js';
@@ -311,7 +311,7 @@ export default model('payroll_run', {
 						pay_group_id: group.id,
 						period: row.period,
 						kind: offCycle ? ('OFF_CYCLE' as const) : ('ON_CYCLE' as const),
-						salary_coverage: { from: cycle.from, to: cycle.to },
+						salary_coverage: { from: PlainDate.unsafe(cycle.from), to: PlainDate.unsafe(cycle.to) },
 						pay_date
 					},
 					code: String(

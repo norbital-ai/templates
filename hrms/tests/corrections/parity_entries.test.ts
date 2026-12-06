@@ -1,6 +1,7 @@
 // Parity tests for leave edits, exit leave settlement, law/loan corrections and multi-record correction mixes.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -111,7 +112,7 @@ const premiumRaised = (t: Kit) =>
 			'jurisdiction_change.create': [
 				{
 					jurisdiction_code: 'MY',
-					effective_from: '2026-01-15',
+					effective_from: PlainDate.make('2026-01-15'),
 					law: { overtime_catalog: { OVERTIME: { lookup: { standard_premium: 2 } } } }
 				}
 			]
@@ -143,7 +144,7 @@ const instalment = (t: Kit, amount: number) =>
 						employment_id: STINT,
 						loan_id: LOAN,
 						amount: String(amount),
-						paid_on: '2026-01-10'
+						paid_on: PlainDate.make('2026-01-10')
 					}
 				]
 			})

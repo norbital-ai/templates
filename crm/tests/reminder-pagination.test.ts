@@ -1,5 +1,6 @@
 import { expect, it } from '@effect/vitest';
 import { Context, Effect, Schema } from 'effect';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import {
 	workspaceServices,
@@ -22,7 +23,7 @@ it.live('reaches owed reminders after a page of already-reminded follow-ups', ()
 			'tasks.create': Array.from({ length: 501 }, (_, i) => ({
 				kind: 'follow_up' as const,
 				subject: `Reminder ${i}`,
-				due_on: '2026-10-02',
+				due_on: PlainDate.make('2026-10-02'),
 				owner: owner.id
 			}))
 		});

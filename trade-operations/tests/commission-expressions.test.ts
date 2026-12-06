@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { decimalText } from './test-runtime.js';
 import { BigDecimal, Effect } from 'effect';
 import { expect, it as test, layer } from '@effect/vitest';
@@ -182,7 +183,7 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 						'commission_rules.create': [
 							{
 								currency: 'SGD',
-								effective_on: '2026-10-10',
+								effective_on: PlainDate.make('2026-10-10'),
 								eligibility_expression: 'true',
 								amount_expression: 'net * decimal("0.05")',
 								parameters: [],

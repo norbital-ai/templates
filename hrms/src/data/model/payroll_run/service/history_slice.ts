@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
 	totalsScope,
@@ -242,13 +243,13 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 	const missingIds = idsOf('employee_profile', missing);
 	const entryScope = entryBuckets.map((bucket) => ({
 		who: idsOf('employee_profile', bucket.people),
-		dated: { gte: bucket.window.from, lte: bucket.window.to },
+		dated: { gte: PlainDate.unsafe(bucket.window.from), lte: PlainDate.unsafe(bucket.window.to) },
 		paidBy: idsOf('payroll_run', bucket.runs)
 	}));
 	const balanceScope = balanceBuckets.map((bucket) => ({
 		who: idsOf('employee_profile', bucket.people),
-		from: bucket.from,
-		since: bucket.since
+		from: PlainDate.unsafe(bucket.from),
+		since: PlainDate.unsafe(bucket.since)
 	}));
 	const data = yield* queryRows(read, {
 		employment: { where: { employee_id: { in: who } }, limit: 10000 },

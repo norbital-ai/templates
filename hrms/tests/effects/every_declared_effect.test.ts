@@ -2,7 +2,7 @@
 // its own expression, and every run effect that raises a task looks for it first. A mechanism check across all packs, not a check of any one law.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { CreateInput } from '@norbital-ai/fuselage';
+import { PlainDate, type CreateInput } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -64,10 +64,10 @@ describe('a person’s employment raises what its effects declare', () => {
 							{
 								employee_id: HIRE,
 								entity_id: ENTITY,
-								effective_range: { from: ON, to: null },
+								effective_range: { from: PlainDate.make(ON), to: null },
 								terms: [
 									{
-										effective_from: ON,
+										effective_from: PlainDate.make(ON),
 										engagement: 'EMPLOYEE',
 										pay_group_id: idOf('pay_group', PAY_GROUP),
 										...agreedTerms(5000)
@@ -75,7 +75,7 @@ describe('a person’s employment raises what its effects declare', () => {
 								],
 								parameters: [
 									{
-										effective_from: ON,
+										effective_from: PlainDate.make(ON),
 										parameters: {
 											residency_status: 'CITIZEN',
 											marital_status: 'SINGLE',
@@ -96,7 +96,7 @@ describe('a person’s employment raises what its effects declare', () => {
 						'contract_terms.create': [
 							{
 								employment_id: EMPLOYMENT,
-								effective_from: '2026-11-01',
+								effective_from: PlainDate.make('2026-11-01'),
 								rate: { amount: 6000, unit: 'MONTHLY' }
 							}
 						]
@@ -110,7 +110,7 @@ describe('a person’s employment raises what its effects declare', () => {
 						'statutory_parameters.create': [
 							{
 								employment_id: EMPLOYMENT,
-								effective_from: '2026-11-01',
+								effective_from: PlainDate.make('2026-11-01'),
 								parameters: { marital_status: 'MARRIED' }
 							}
 						]
@@ -128,7 +128,10 @@ describe('a person’s employment raises what its effects declare', () => {
 							{
 								target: yield* current(t, 'employment', EMPLOYMENT),
 								set: {
-									effective_range: { from: '2025-01-01', to: '2026-11-30' },
+									effective_range: {
+										from: PlainDate.make('2025-01-01'),
+										to: PlainDate.make('2026-11-30')
+									},
 									exit_ground: 'RESIGNATION',
 									reason: 'Resignation'
 								}
@@ -162,7 +165,11 @@ describe('a company raises what its effects declare', () => {
 					'entity_change',
 					admin.act({
 						'entity_change.create': [
-							{ entity_id: ENTITY, effective_from: ON, statutory_parameters: EMPLOYER[code] ?? {} }
+							{
+								entity_id: ENTITY,
+								effective_from: PlainDate.make(ON),
+								statutory_parameters: EMPLOYER[code] ?? {}
+							}
 						]
 					}),
 					failed
@@ -227,7 +234,7 @@ describe('a month’s runs run every effect they declare', () => {
 							catalog_code: String(refund.code),
 							description: 'Sweep',
 							quantity: '100',
-							incurred_on: ON
+							incurred_on: PlainDate.make(ON)
 						}
 					]
 				});

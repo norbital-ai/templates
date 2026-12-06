@@ -47,7 +47,7 @@ The workspace splits work cleanly across three runtime planes:
 +============================================================================================+
 |                       FUSELAGE WORKSPACE RUNTIME (Asia/Singapore, en/zh)                       |
 +============================================================================================+
-|  21 Models + Transforms + Post-Commit Effects  |  21 Automations (3 cron + 18 event/call)  |
+|  21 Models + Transforms + Post-Commit Effects  |  21 Automations (2 cron + 19 trigger/call)|
 |  - Dedupe keys (company_key, domain, uen_key,  |  - Intake: sync_messages (sys_msg create),|
 |    email/phone/telegram/slack/discord keys)    |    classify_messages (*/5 * * * *)        |
 |  - Manual-edit provenance (manual_fields,      |  - Leads:  import_leads (0 7 * * *),      |
@@ -55,7 +55,7 @@ The workspace splits work cleanly across three runtime planes:
 |  - Commitment gate (signed_documents -> client)|  - Scope:  update_requirements            |
 |  - 2 Syncs: calendar_entries (read) +          |  - Audio:  transcribe_meeting,            |
 |    activities (write) <-> google_calendar      |    meeting_notes, save_voice              |
-|  - 1 Seeded team + 6 Policies                  |  - Cadence: remind_follow_ups (0 9 * * *) |
+|  - 1 Seeded team + 6 Policies                  |  - Cadence: remind_follow_ups (time trig) |
 +====================+===========================+=========================+=================+
                      |                           |                         |
                      v                           v                         v
@@ -673,7 +673,7 @@ Unsigned agreements are **never stored as rendered text**. Both the browser prev
     -> monotonic progress update: `step = max`, `replied = OR`, `stopped = bounced|unsubscribed`
 
 
-  DAILY FOLLOW-UP CADENCE & ESCALATION LADDER (`remind_follow_ups`, cron 09:00 Asia/SG)
+  FOLLOW-UP CADENCE & ESCALATION LADDER (`remind_follow_ups`, declarative time triggers)
   ======================================================================================
   Step 1 -- Cadence Planning for `stage == 'qualified'` companies:
     For each qualified lead with NO open `follow_up` task:

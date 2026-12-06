@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { refusing } from '../../payroll_run/service/amendments.js';
-import { lawWrite, syncLedgerOn } from '../service/configuration.js';
+import { lawWrite } from '../service/configuration.js';
 import { jsonObject } from '../../../../lib/foundation.js';
 
 export default model('jurisdiction_change', {
@@ -61,12 +61,6 @@ export default model('jurisdiction_change', {
 					]
 				).pipe(refusing(ctx))
 			};
-		},
-		effect: function* (changes, ctx) {
-			yield* syncLedgerOn(
-				ctx,
-				changes.map(({ after }) => after.effective_from)
-			);
 		}
 	},
 	update: {
@@ -89,10 +83,14 @@ export default model('jurisdiction_change', {
 			};
 		},
 		effect: function* (changes, ctx) {
-			yield* syncLedgerOn(
-				ctx,
-				changes.flatMap(({ before, after }) => [before.effective_from, after.effective_from])
-			);
+			if (
+				changes.some(
+					({ before, after }) =>
+						before.effective_from <= ctx.today || after.effective_from <= ctx.today
+				)
+			) {
+				yield* ctx.schedule('ledger', {}, { key: 'ledger' });
+			}
 		}
 	},
 	delete: {
@@ -107,10 +105,9 @@ export default model('jurisdiction_change', {
 			};
 		},
 		effect: function* (changes, ctx) {
-			yield* syncLedgerOn(
-				ctx,
-				changes.map(({ before }) => before.effective_from)
-			);
+			if (changes.some(({ before }) => before.effective_from <= ctx.today)) {
+				yield* ctx.schedule('ledger', {}, { key: 'ledger' });
+			}
 		}
 	}
 });

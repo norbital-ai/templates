@@ -1,5 +1,5 @@
 import { BigDecimal, DateTime } from 'effect';
-import { model, type StoredRow } from '@norbital-ai/fuselage';
+import { Instant, model } from '@norbital-ai/fuselage';
 import {
 	appendCompressedTrackPoint,
 	computeTrackDistanceKm,
@@ -19,9 +19,6 @@ const DEFAULT_MAX_IDLE_MIN = 20;
 const PARKED_FUEL_DROP_PCT = BigDecimal.fromBigInt(12n);
 const PARKED_MAX_ODO_DELTA_KM = BigDecimal.fromBigInt(2n);
 const UNSCHEDULED_MIN_SPEED_KMH = BigDecimal.fromBigInt(10n);
-
-const hasActiveHeartbeat = (vehicle: Pick<StoredRow<'vehicles'>, 'last_ping_at' | 'status'>) =>
-	vehicle.last_ping_at !== null && (vehicle.status === 'en_route' || vehicle.status === 'idle');
 
 /**
  * Tracked fleet vehicles carrying live GPS telemetry snapshots, active geofence membership,
@@ -128,12 +125,7 @@ export default model('vehicles', {
 		}
 	},
 	create: {
-		fields: 'all',
-		effect: function* (changes, ctx) {
-			if (changes.some(({ after }) => hasActiveHeartbeat(after))) {
-				yield* ctx.schedule('check_fleet_health', {}, { key: 'fleet-health:heartbeat' });
-			}
-		}
+		fields: 'all'
 	},
 	update: {
 		fields: 'all',
@@ -225,10 +217,6 @@ export default model('vehicles', {
 			});
 		},
 		effect: function* (changes, ctx) {
-			if (changes.some((c) => c.changed('last_ping_at', 'status') && hasActiveHeartbeat(c.after))) {
-				yield* ctx.schedule('check_fleet_health', {}, { key: 'fleet-health:heartbeat' });
-			}
-
 			// Process only forward-moving telemetry updates with a location fix.
 			const telemetryChanges = changes.filter((c) => {
 				if (c.after.last_location == null || c.after.last_ping_at == null) return false;
@@ -319,7 +307,7 @@ export default model('vehicles', {
 					readonly track?: readonly {
 						readonly lat: number;
 						readonly lng: number;
-						readonly at: string;
+						readonly at: Instant;
 						readonly speed_kmh: number;
 					}[];
 					readonly start_odometer_km?: string | null;
@@ -340,15 +328,15 @@ export default model('vehicles', {
 				readonly origin_location: { readonly lat: number; readonly lng: number };
 				readonly destination_name: string;
 				readonly destination_location: { readonly lat: number; readonly lng: number };
-				readonly planned_departure: string;
-				readonly planned_arrival: string;
-				readonly actual_departure: string;
+				readonly planned_departure: Instant;
+				readonly planned_arrival: Instant;
+				readonly actual_departure: Instant;
 				readonly start_odometer_km?: string | null;
 				readonly end_odometer_km?: string | null;
 				readonly track: readonly {
 					readonly lat: number;
 					readonly lng: number;
-					readonly at: string;
+					readonly at: Instant;
 					readonly speed_kmh: number;
 				}[];
 				readonly max_speed_recorded_kmh: string;
@@ -361,8 +349,8 @@ export default model('vehicles', {
 				readonly alert_type:
 					'overspeed' | 'geofence_enter' | 'geofence_exit' | 'excessive_idle' | 'fuel_anomaly';
 				readonly severity: 'info' | 'warning' | 'critical';
-				readonly recorded_at: string;
-				readonly ended_at?: string;
+				readonly recorded_at: Instant;
+				readonly ended_at?: Instant;
 				readonly location: { readonly lat: number; readonly lng: number };
 				readonly measured_speed_kmh?: string;
 				readonly limit_kmh?: string;
@@ -375,7 +363,7 @@ export default model('vehicles', {
 				};
 				readonly set: {
 					readonly severity?: 'info' | 'warning' | 'critical';
-					readonly ended_at: string;
+					readonly ended_at: Instant;
 					readonly occurrence_count: number;
 					readonly measured_speed_kmh?: string;
 					readonly summary: string;
@@ -481,7 +469,7 @@ export default model('vehicles', {
 				) {
 					const startDt = parseInstant(c.before.last_ping_at ?? pingAt);
 					const plannedEnd = startDt
-						? DateTime.formatIso(DateTime.add(startDt, { hours: 1 }))
+						? Instant.unsafe(DateTime.formatIso(DateTime.add(startDt, { hours: 1 })))
 						: pingAt;
 					newUnscheduledRoutes.push({
 						title: `Unscheduled Trip — ${veh.registration_no}`,

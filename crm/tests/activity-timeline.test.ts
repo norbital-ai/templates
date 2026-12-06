@@ -10,7 +10,8 @@ import {
 	idOf,
 	ofKind
 } from './workspace.js';
-import { DateTime, Effect, Schema } from 'effect';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
+import { Effect, Schema } from 'effect';
 import { activitySlices } from '../src/lib/activity-timeline.js';
 
 /** The fields a conversation slice reads, decoded from the kit's manifest-typed rows. */
@@ -38,22 +39,37 @@ it.live('keeps the conversation chronological while follow-ups use native task c
 		expect(
 			(yield* admin.act({
 				'activities.create': [
-					{ kind: 'meeting', subject: 'Demo', company, occurred_at: '2026-10-02T10:00:00Z' },
+					{
+						kind: 'meeting',
+						subject: 'Demo',
+						company,
+						occurred_at: Instant.make('2026-10-02T10:00:00Z')
+					},
 					{
 						kind: 'message',
 						subject: 'Email enquiry',
 						company,
-						occurred_at: '2026-10-02T08:00:00Z',
+						occurred_at: Instant.make('2026-10-02T08:00:00Z'),
 						transport: 'email',
 						detail: 'Can we arrange a demo?'
 					},
-					{ kind: 'note', subject: 'Requirements', company, occurred_at: '2026-10-02T09:00:00Z' }
+					{
+						kind: 'note',
+						subject: 'Requirements',
+						company,
+						occurred_at: Instant.make('2026-10-02T09:00:00Z')
+					}
 				]
 			})).kind
 		).toBe('committed');
 		const task = yield* admin.act({
 			'tasks.create': [
-				{ kind: 'follow_up', subject: 'Send proposal', company, due_on: '2026-10-03' }
+				{
+					kind: 'follow_up',
+					subject: 'Send proposal',
+					company,
+					due_on: PlainDate.make('2026-10-03')
+				}
 			]
 		});
 		if (task.kind !== 'committed') throw new Error(JSON.stringify(task));
@@ -98,28 +114,28 @@ it.live(
 				'activities.create': [
 					{
 						subject: 'b',
-						occurred_at: DateTime.formatIso(DateTime.makeUnsafe('2026-10-02T10:10:00Z'))
+						occurred_at: Instant.make('2026-10-02T10:10:00Z')
 					},
 					{
 						subject: 'a',
-						occurred_at: DateTime.formatIso(DateTime.makeUnsafe('2026-10-02T10:00:00Z'))
+						occurred_at: Instant.make('2026-10-02T10:00:00Z')
 					},
 					{
 						subject: 'c',
-						occurred_at: DateTime.formatIso(DateTime.makeUnsafe('2026-10-02T10:20:00Z'))
+						occurred_at: Instant.make('2026-10-02T10:20:00Z')
 					},
 					{
 						subject: 'd',
-						occurred_at: DateTime.formatIso(DateTime.makeUnsafe('2026-10-02T11:00:00Z'))
+						occurred_at: Instant.make('2026-10-02T11:00:00Z')
 					},
 					{
 						subject: 'e',
-						occurred_at: DateTime.formatIso(DateTime.makeUnsafe('2026-10-02T10:15:00Z')),
+						occurred_at: Instant.make('2026-10-02T10:15:00Z'),
 						source_user: recordAt(users, 1).id
 					},
 					{
 						subject: 'f',
-						occurred_at: DateTime.formatIso(DateTime.makeUnsafe('2026-10-02T10:16:00Z')),
+						occurred_at: Instant.make('2026-10-02T10:16:00Z'),
 						project_id: recordOf(projects.records, 'projects', 1).id
 					}
 				].map((row) => ({

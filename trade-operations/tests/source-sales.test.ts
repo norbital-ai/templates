@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { fixtureId, decimalText } from './test-runtime.js';
 import { Schema, Effect, Exit } from 'effect';
 import { businessRows } from './business-source.js';
@@ -120,16 +121,16 @@ it.live(
 					expect(
 						Effect.runPromise(
 							salesDetailOf(seller, {
-								from: '2026-09-30',
-								to: '2026-09-01'
+								from: PlainDate.make('2026-09-30'),
+								to: PlainDate.make('2026-09-01')
 							})
 						)
 					).rejects.toThrow('errors.report_range'),
 				catch: (cause) => new TestIoFailed({ message: String(cause) })
 			});
 			const detail = yield* salesDetailOf(yield* t.as(sales), {
-				from: '2026-09-01',
-				to: '2026-09-30'
+				from: PlainDate.make('2026-09-01'),
+				to: PlainDate.make('2026-09-30')
 			});
 			expect(detail).toHaveLength(2);
 			expect(detail).toEqual(
@@ -167,7 +168,10 @@ it.live(
 			];
 			expect(yield* shown()).toEqual(before);
 			expect(
-				yield* salesDetailOf(yield* t.as(sales), { from: '2026-12-01', to: '2026-12-31' })
+				yield* salesDetailOf(yield* t.as(sales), {
+					from: PlainDate.make('2026-12-01'),
+					to: PlainDate.make('2026-12-31')
+				})
 			).toEqual([]);
 			// a later setting does not rewrite the treatment an order captured
 			committed(
@@ -473,7 +477,11 @@ it.live(
 
 			const deliveryRows = salesDetail(
 				yield* finance.query(
-					salesReadDuring({ from: '2026-09-01', to: '2026-09-30', basis: 'delivery' })
+					salesReadDuring({
+						from: PlainDate.make('2026-09-01'),
+						to: PlainDate.make('2026-09-30'),
+						basis: 'delivery'
+					})
 				),
 				{ basis: 'delivery' }
 			);
@@ -486,7 +494,11 @@ it.live(
 
 			const invoiceRows = salesDetail(
 				yield* finance.query(
-					salesReadDuring({ from: '2026-09-01', to: '2026-09-30', basis: 'invoice' })
+					salesReadDuring({
+						from: PlainDate.make('2026-09-01'),
+						to: PlainDate.make('2026-09-30'),
+						basis: 'invoice'
+					})
 				),
 				{ basis: 'invoice' }
 			);
@@ -553,7 +565,11 @@ it.live(
 			]);
 			const deliveryRows = salesDetail(
 				yield* finance.query(
-					salesReadDuring({ from: '2026-09-01', to: '2026-09-30', basis: 'delivery' })
+					salesReadDuring({
+						from: PlainDate.make('2026-09-01'),
+						to: PlainDate.make('2026-09-30'),
+						basis: 'delivery'
+					})
 				),
 				{ basis: 'delivery' }
 			);
@@ -565,7 +581,11 @@ it.live(
 			});
 			const invRows = salesDetail(
 				yield* finance.query(
-					salesReadDuring({ from: '2026-09-01', to: '2026-09-30', basis: 'invoice' })
+					salesReadDuring({
+						from: PlainDate.make('2026-09-01'),
+						to: PlainDate.make('2026-09-30'),
+						basis: 'invoice'
+					})
 				),
 				{ basis: 'invoice' }
 			);
@@ -591,7 +611,11 @@ it.live(
 			yield* pull(t, [cnFact]);
 			const cnDetail = salesDetail(
 				yield* finance.query(
-					salesReadDuring({ from: '2026-09-01', to: '2026-09-30', basis: 'invoice' })
+					salesReadDuring({
+						from: PlainDate.make('2026-09-01'),
+						to: PlainDate.make('2026-09-30'),
+						basis: 'invoice'
+					})
 				),
 				{ basis: 'invoice' }
 			).filter((r) => r.external_code === 'CN-LINE-1');

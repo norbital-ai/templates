@@ -1,7 +1,7 @@
 <script lang="ts">
 	/** Workplace case files of one legal entity: requests, incidents and changes its version lists. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { Row } from '@norbital-ai/fuselage';
+	import { PlainDate, type Row } from '@norbital-ai/fuselage';
 	import { Table } from '@norbital-ai/ui';
 	import EventPage from '../../../lib/ui/events/event_page.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
@@ -59,9 +59,9 @@
 					catalog_code: row.catalog_code,
 					kind: row.kind,
 					...(row.severity == null ? {} : { severity: row.severity }),
-					opened_on: row.opened_on,
-					...(row.scheduled_on == null ? {} : { scheduled_on: row.scheduled_on }),
-					...(row.closed_on == null ? {} : { closed_on: row.closed_on }),
+					opened_on: PlainDate.unsafe(row.opened_on),
+					...(row.scheduled_on == null ? {} : { scheduled_on: PlainDate.unsafe(row.scheduled_on) }),
+					...(row.closed_on == null ? {} : { closed_on: PlainDate.unsafe(row.closed_on) }),
 					inputs: row.inputs
 				}))
 			};

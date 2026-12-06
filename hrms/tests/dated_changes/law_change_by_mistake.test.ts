@@ -4,6 +4,7 @@
 // expected figure is one the test chose or the system itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
@@ -111,7 +112,7 @@ const keyed = (t: Kit) =>
 	Effect.gen(function* () {
 		yield* (yield* t.as(t.admin)).act({
 			'jurisdiction_change.create': [
-				{ jurisdiction_code: CODE, effective_from: FROM, law: rated(MISTAKEN) }
+				{ jurisdiction_code: CODE, effective_from: PlainDate.make(FROM), law: rated(MISTAKEN) }
 			]
 		});
 		yield* t.run_due();
@@ -126,7 +127,9 @@ const edited = (t: Kit, law: JsonObject) =>
 const moved = (t: Kit, to: string) =>
 	Effect.gen(function* () {
 		yield* (yield* t.as(t.admin)).act({
-			'jurisdiction_change.update': [{ target: yield* filed(t), set: { effective_from: to } }]
+			'jurisdiction_change.update': [
+				{ target: yield* filed(t), set: { effective_from: PlainDate.unsafe(to) } }
+			]
 		});
 		yield* t.run_due();
 	});

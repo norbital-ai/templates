@@ -9,7 +9,7 @@
  *
  * Decimals cross as the platform's decimal strings; dates as ISO `YYYY-MM-DD`.
  */
-import type { MessageKey, ValueOf } from '@norbital-ai/fuselage';
+import { PlainDate, type MessageKey, type ValueOf } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { daysBetween, decimal, text, ZERO } from './calculations.js';
 
@@ -667,7 +667,7 @@ function position(
 
 export type Frequency = 'weekly' | 'fortnightly' | 'monthly' | 'quarterly';
 const at = (date: string) => DateTime.makeUnsafe(`${date}T00:00:00Z`);
-const iso = (d: DateTime.DateTime) => DateTime.formatIsoDateUtc(d);
+const iso = (d: DateTime.DateTime): PlainDate => PlainDate.unsafe(DateTime.formatIsoDateUtc(d));
 /** Dates from `first` (else one step after today) every step, to `last`, else `count` (12 if none), never past 60. */
 export function schedule(
 	frequency: Frequency,
@@ -675,10 +675,10 @@ export function schedule(
 	first: string | null,
 	last: string | null,
 	count: number | null
-) {
+): PlainDate[] {
 	const months = frequency === 'monthly' ? 1 : frequency === 'quarterly' ? 3 : 0;
 	const days = frequency === 'weekly' ? 7 : frequency === 'fortnightly' ? 14 : 0;
-	const step = (from: string, n: number) =>
+	const step = (from: string, n: number): PlainDate =>
 		iso(
 			months > 0
 				? DateTime.add(at(from), { months: months * n })
@@ -686,7 +686,7 @@ export function schedule(
 		);
 	const start = first ?? step(today, 1);
 	const limit = last === null ? Math.min(count ?? 12, 60) : 60;
-	const out: string[] = [];
+	const out: PlainDate[] = [];
 	for (let n = 0; out.length < limit; n++) {
 		const d = step(start, n);
 		if (last !== null && d > last) break;
@@ -712,8 +712,8 @@ function seeded(seed: string) {
 	};
 }
 /** Weekdays after `today` up to and including `last`. */
-export function businessDays(today: string, last: string) {
-	const out: string[] = [];
+export function businessDays(today: string, last: string): PlainDate[] {
+	const out: PlainDate[] = [];
 	for (
 		let d = DateTime.add(at(today), { days: 1 });
 		iso(d) <= last;

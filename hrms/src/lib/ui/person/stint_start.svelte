@@ -5,7 +5,7 @@
 	 * on the terms carried over. A transfer's loans move with the person under the same law, and are settled or opened
 	 * again under another, in the same write. A write whose outcome is unknown goes again as it was, under its key.
 	 */
-	import type { Id, PlainDate } from '@norbital-ai/fuselage';
+	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -63,8 +63,10 @@
 	);
 	/** The months a transfer can start: this one, if no run has taken it, and the year ahead. */
 	const months = Array.from({ length: 13 }, (_, index) => {
-		const first = DateTime.formatIsoDateUtc(
-			DateTime.add(DateTime.startOf(DateTime.makeUnsafe(today), 'month'), { months: index })
+		const first = PlainDate.unsafe(
+			DateTime.formatIsoDateUtc(
+				DateTime.add(DateTime.startOf(DateTime.makeUnsafe(today), 'month'), { months: index })
+			)
 		);
 		return { value: first, label: first.slice(0, 7) };
 	});
@@ -91,7 +93,9 @@
 	const lastDay = $derived(
 		from === null || firstDay === null
 			? null
-			: DateTime.formatIsoDateUtc(DateTime.subtract(DateTime.makeUnsafe(firstDay), { days: 1 }))
+			: PlainDate.unsafe(
+					DateTime.formatIsoDateUtc(DateTime.subtract(DateTime.makeUnsafe(firstDay), { days: 1 }))
+				)
 	);
 	/** The new stint's law: its company's jurisdiction as it stands on the day it starts. */
 	const law = $derived(
@@ -287,7 +291,7 @@
 					options={months}
 					value={firstDay}
 					disabled={locked}
-					on_change={(next) => (firstDay = next)}
+					on_change={(next) => (firstDay = next == null ? null : PlainDate.unsafe(next))}
 				/>
 				{#if !valid && lastDay !== null && lastDay < from.effective_range.from}
 					<p class="text-xs text-destructive">{t('contract.last_day_invalid')}</p>
@@ -316,7 +320,7 @@
 					kind={{ kind: 'date' }}
 					value={firstDay}
 					disabled={locked}
-					on_change={(next) => (firstDay = next == null ? null : String(next))}
+					on_change={(next) => (firstDay = next == null ? null : PlainDate.unsafe(String(next)))}
 				/>
 			</Stack>
 			<Stack gap="xs">
@@ -328,7 +332,8 @@
 					kind={{ kind: 'date', optional: true }}
 					value={serviceStart}
 					disabled={locked}
-					on_change={(next) => (serviceStart = next == null ? null : String(next))}
+					on_change={(next) =>
+						(serviceStart = next == null ? null : PlainDate.unsafe(String(next)))}
 				/>
 			</Stack>
 		{/if}

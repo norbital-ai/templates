@@ -1,4 +1,4 @@
-import { id_of } from '@norbital-ai/fuselage';
+import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { Schema } from 'effect';
 import { attention } from '../src/lib/attention.js';
 import { describe, expect, it } from '@effect/vitest';
@@ -653,8 +653,8 @@ it('combines overlapping attention conditions into one record', () => {
 						fx_rate_to_usd: '1',
 						interest_rate_pct: null,
 						day_count_basis: 'actual_360',
-						start_date: '2026-02-01',
-						due_date: '2026-03-09',
+						start_date: PlainDate.make('2026-02-01'),
+						due_date: PlainDate.make('2026-03-09'),
 						application_date: null,
 						settlement_date: null,
 						facility: null,
@@ -662,7 +662,7 @@ it('combines overlapping attention conditions into one record', () => {
 						discrepancy_note: null,
 						expected_draw_date: null,
 						earliest_invoice_date: null,
-						lc_expiry_date: '2026-03-11'
+						lc_expiry_date: PlainDate.make('2026-03-11')
 					}
 				],
 				next: null,

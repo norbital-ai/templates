@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { sameDecimal } from './test-runtime.js';
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
@@ -100,7 +101,7 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 					product: PRODUCT,
 					group_code: 'WEST',
 					currency: 'SGD',
-					effective_on: '2026-11-01',
+					effective_on: PlainDate.make('2026-11-01'),
 					unit: product.unit,
 					floor_price: '15',
 					tax_inclusive: false,

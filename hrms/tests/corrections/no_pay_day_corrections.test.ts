@@ -3,6 +3,7 @@
 // only the fixture: every expected amount is what the run itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -68,7 +69,7 @@ describe('a no-pay day corrected', () => {
 									target: held,
 									set: {
 										leave_catalog_entry_day: {
-											create: [{ incurred_on: '2026-06-11', part: 'AM' }]
+											create: [{ incurred_on: PlainDate.make('2026-06-11'), part: 'AM' }]
 										}
 									}
 								}

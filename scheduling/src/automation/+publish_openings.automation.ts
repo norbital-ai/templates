@@ -1,12 +1,13 @@
 import { DateTime, Effect } from 'effect';
 import {
 	automation,
+	Instant,
 	type ActInput,
 	type AutomationCtx,
 	type CreateInput
 } from '@norbital-ai/fuselage';
 import { loadPool, settingsOf, targetOf } from '../lib/dispatch.js';
-import { epochMs } from '../lib/format.js';
+import { addDays, epochMs } from '../lib/format.js';
 import { normalizeSkill, openSlots } from '../lib/matching.js';
 
 const nextRefresh = (
@@ -26,7 +27,7 @@ const nextRefresh = (
 	return ctx.schedule(
 		'publish_openings',
 		{},
-		{ at: DateTime.formatIso(DateTime.makeUnsafe(at)), key: 'publish_openings:deadline' }
+		{ at: Instant.fromEpochMillis(at), key: 'publish_openings:deadline' }
 	);
 };
 
@@ -38,6 +39,41 @@ const nextRefresh = (
 export default automation({
 	description:
 		'Publishes available start times for every active service across the configured booking horizon for the public portal.',
+	on: [
+		{
+			model: 'scheduling_settings',
+			verbs: ['create', 'update'],
+			changed: ['slot_interval_minutes', 'buffer_minutes', 'booking_horizon_days']
+		},
+		{
+			model: 'services',
+			changed: ['active', 'skill', 'duration_minutes']
+		},
+		{
+			model: 'providers',
+			verbs: ['create', 'update'],
+			changed: ['status', 'skills', 'work_days', 'day_start', 'day_end']
+		},
+		{
+			model: 'provider_time_off',
+			changed: ['period']
+		},
+		{
+			model: 'bookings',
+			verbs: ['create']
+		},
+		{
+			model: 'appointments',
+			verbs: ['create'],
+			where: { provider: { is_null: false } }
+		},
+		{
+			model: 'appointments',
+			verbs: ['update'],
+			changed: ['provider', 'slot', 'status', 'proposed_provider', 'proposed_slot', 'attention']
+		}
+	],
+	batch: '0s',
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
@@ -88,8 +124,7 @@ export default automation({
 		}
 
 		const { booking_horizon_days } = yield* settingsOf(ctx);
-		const day = (i: number) =>
-			DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(ctx.today), { days: i }));
+		const day = (i: number) => addDays(ctx.today, i);
 		const days = Array.from({ length: booking_horizon_days }, (_, i) => day(i));
 		const [{ services, openings: stored }, pool] = yield* Effect.all(
 			[

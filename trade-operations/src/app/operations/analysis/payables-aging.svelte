@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Payables aging: what is owed to each supplier on the cutoff, how long past due, unmatched payments,
 	// related vs third-party split, and GL 2202.03 accrued-not-invoiced balance noted beside the report.
+	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import {
@@ -33,7 +34,7 @@
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, as_of }: { ctx: PageContext; as_of: string } = $props();
+	let { ctx, as_of }: { ctx: PageContext; as_of: PlainDate } = $props();
 	const day = ctx.clock('day');
 	const future = $derived(as_of > day.today);
 	let view = $state<'suppliers' | 'entries'>('suppliers');
@@ -69,7 +70,7 @@
 		});
 	const isPositiveValue = (value: string) =>
 		BigDecimal.isPositive(BigDecimal.fromStringUnsafe(value));
-	const overdueDays = (due: string | null) => daysOverdue(due, as_of) || null;
+	const overdueDays = (due: PlainDate | null) => daysOverdue(due, as_of) || null;
 	const openBalance = (entry: NonNullable<typeof entries>[number]): string =>
 		'estimated_balance' in entry && typeof entry.estimated_balance === 'string'
 			? entry.estimated_balance

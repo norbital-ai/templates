@@ -4,6 +4,7 @@
 // the run itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -171,7 +172,7 @@ describe('a no-pay day', () => {
 						'contract_terms.create': [
 							{
 								employment_id: EMPLOYMENT,
-								effective_from: '2026-07-01',
+								effective_from: PlainDate.make('2026-07-01'),
 								rate: { amount: SALARY + 480, unit: 'MONTHLY' }
 							}
 						]

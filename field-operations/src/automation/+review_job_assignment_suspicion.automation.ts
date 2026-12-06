@@ -28,7 +28,8 @@ export default automation({
 			assignment_count: { kind: 'int' },
 			inference_count: { kind: 'int' },
 			failure_count: { kind: 'int' },
-			counts: { kind: 'record', of: { kind: 'int' } }
+			counts: { kind: 'record', of: { kind: 'int' } },
+			failures: { kind: 'text', many: true, optional: true }
 		}
 	},
 	policies: ['suspicion_review_automation'],
@@ -40,19 +41,25 @@ export default automation({
 		yield* ctx.progress({ ratio: 0.03, text: 'Placing photos without a scene' });
 		const scenes = yield* backfillScenes(ctx);
 		// A checked stamp must not hide a later scene match when these photos are retried.
+		// Staged timers commit atomically on success, so return the failures cleanly to keep the scheduled retry.
 		if (scenes.failures.length > 0) {
 			yield* ctx.schedule(
 				'review_job_assignment_suspicion',
 				{},
 				{ at: nextRetrySlot(ctx.now), key: 'suspicion_retry' }
 			);
-			const { ReviewIncomplete } = yield* Effect.promise(
-				() => import('../lib/suspicion-review-failures.js')
-			);
-			const first = scenes.failures[0];
-			return yield* new ReviewIncomplete({
-				message: `Suspicion review did not complete: ${scenes.failures.length} scene embeddings failed; first failure ${first?.photo_id}: ${first?.reason}`
-			});
+			return {
+				assignment_count: 0,
+				inference_count: 0,
+				failure_count: scenes.failures.length,
+				counts: {
+					checked: 0,
+					inspected_photos: inspection.inspected,
+					inspection_failed: inspection.failures.length,
+					scene_embeddings: scenes.filled
+				},
+				failures: scenes.failures.map((f) => `${f.photo_id}: ${f.reason}`)
+			};
 		}
 		yield* ctx.progress({ ratio: 0.05, text: 'Loading unchecked assignments' });
 		const only = input.assignment_id != null ? [input.assignment_id] : (input.ids ?? undefined);
@@ -116,19 +123,12 @@ export default automation({
 				{},
 				{ at: nextRetrySlot(ctx.now), key: 'suspicion_retry' }
 			);
-		if (failures.length > 0) {
-			const { ReviewIncomplete } = yield* Effect.promise(
-				() => import('../lib/suspicion-review-failures.js')
-			);
-			return yield* new ReviewIncomplete({
-				message: `Suspicion review did not complete: ${failures.length} of ${assignments.length} assignments failed; first failure ${failures[0]}`
-			});
-		}
 		return {
 			assignment_count: assignments.length,
 			inference_count: inferences,
-			failure_count: 0,
-			counts
+			failure_count: failures.length,
+			counts,
+			...(failures.length > 0 ? { failures } : {})
 		};
 	}
 });

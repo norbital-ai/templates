@@ -1,4 +1,4 @@
-import { automation, type Id } from '@norbital-ai/fuselage';
+import { automation, Instant, type Id } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import {
@@ -10,7 +10,7 @@ import {
 	whatsapp,
 	whatsappAccount
 } from '../lib/dispatch.js';
-import { epochMs, formatInstant } from '../lib/format.js';
+import { epochMs, formatInstant, toInstant, toPlainDate } from '../lib/format.js';
 import type { Slot } from '../lib/matching.js';
 
 /**
@@ -20,7 +20,26 @@ import type { Slot } from '../lib/matching.js';
 export default automation({
 	description:
 		'Prompts providers to confirm their day ahead of their first appointment and prepares replacement recommendations if they decline or do not respond.',
-	on: [{ model: 'appointments', verbs: ['create'] }],
+	on: [
+		{
+			model: 'scheduling_settings',
+			verbs: ['create', 'update'],
+			changed: ['shift_check_lead_minutes', 'shift_reply_minutes']
+		},
+		{
+			model: 'appointments',
+			verbs: ['create', 'update'],
+			changed: ['provider', 'slot', 'status'],
+			where: { status: { eq: 'scheduled' }, provider: { is_null: false } }
+		},
+		{
+			model: 'appointments',
+			verbs: ['update'],
+			where: { shift_check: { eq: 'declined' } },
+			enters: true
+		}
+	],
+	batch: '0s',
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
@@ -38,7 +57,7 @@ export default automation({
 					slot: {
 						starts_within: {
 							start: ctx.now,
-							end: DateTime.formatIso(DateTime.makeUnsafe(nowMs + lead + 1))
+							end: Instant.fromEpochMillis(nowMs + lead + 1)
 						}
 					}
 				},
@@ -106,9 +125,7 @@ export default automation({
 					provider: { is_null: false },
 					shift_check: { eq: 'asked' },
 					shift_asked_at: {
-						lte: DateTime.formatIso(
-							DateTime.subtract(now, { minutes: settings.shift_reply_minutes })
-						)
+						lte: toInstant(DateTime.subtract(now, { minutes: settings.shift_reply_minutes }))
 					}
 				},
 				fields: ['provider', 'slot'],
@@ -139,7 +156,7 @@ export default automation({
 			}
 		const dayEntries = [...days.values()].map((d) => ({
 			...d,
-			date: DateTime.formatIsoDate(DateTime.makeZonedUnsafe(d.day.start, { timeZone: ctx.tz }))
+			date: toPlainDate(DateTime.makeZonedUnsafe(d.day.start, { timeZone: ctx.tz }))
 		}));
 		const [firstDay] = dayEntries;
 		if (firstDay !== undefined) {
@@ -252,9 +269,10 @@ export default automation({
 				'shift_watch',
 				{},
 				{
-					// The durable queue coalesces distant wakes into five-minute buckets.
-					at: DateTime.formatIso(DateTime.makeUnsafe(Math.max(next, nowMs + 5 * 60_000))),
-					key: 'shift-watch-deadline'
+					// Coalesce distant wakes into five-minute buckets.
+					at: Instant.fromEpochMillis(Math.max(next, nowMs + 5 * 60_000)),
+					key: 'shift-watch-deadline',
+					grain: '5min'
 				}
 			);
 	}

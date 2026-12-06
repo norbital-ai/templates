@@ -12,12 +12,12 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { DateTime, Duration } from 'effect';
-	import type { Id, Instant, PlainDate } from '@norbital-ai/fuselage';
+	import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import Countdown from './Countdown.svelte';
 	import SlotPicker from './SlotPicker.svelte';
-	import { epochMs } from './format.js';
+	import { addDays, epochMs } from './format.js';
 	import {
 		closedSlot,
 		openSlots,
@@ -83,8 +83,7 @@
 		readonly unavailable_provider: Id<'providers'> | null;
 	};
 
-	const dayOf = (base: PlainDate, i: number): PlainDate =>
-		DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(base), { days: i }));
+	const dayOf = (base: PlainDate, i: number): PlainDate => addDays(base, i);
 
 	function rebookingWindow(base: PlainDate, count: number, tz: string) {
 		const midnight = (i: number) =>
@@ -167,8 +166,8 @@
 		| { readonly mode: 'current' }
 		| {
 				readonly mode: 'other_time';
-				readonly fromOverride: string | null;
-				readonly picked: string | null;
+				readonly fromOverride: PlainDate | null;
+				readonly picked: Instant | null;
 		  };
 
 	let timing = $state<RecoveryTiming>({ mode: 'current' });
@@ -302,7 +301,11 @@
 						id={`${uid}-from`}
 						value={from}
 						on_change={(d: string | null) => {
-							timing = { mode: 'other_time', fromOverride: d, picked: null };
+							timing = {
+								mode: 'other_time',
+								fromOverride: d === null ? null : (PlainDate.parse(d) ?? null),
+								picked: null
+							};
 							chosen = null;
 						}}
 					/>
@@ -325,7 +328,11 @@
 							locale={ctx.locale}
 							{zone}
 							onPick={(s) => {
-								if (timing.mode === 'other_time') timing = { ...timing, picked: s };
+								if (timing.mode === 'other_time')
+									timing = {
+										...timing,
+										picked: s === null ? null : (Instant.parse(s) ?? null)
+									};
 								chosen = null;
 							}}
 							{t}

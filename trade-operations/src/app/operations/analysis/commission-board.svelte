@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Commission: what each salesperson earns for the month from fully settled sales invoices, line by line, what is
 	// still pending and why, and whether the month's statement is approved.
+	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Effect } from 'effect';
 	import {
@@ -25,7 +26,7 @@
 	import { displayUnit } from '../../../lib/unit-display.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, period: month }: { ctx: PageContext; period: string } = $props();
+	let { ctx, period: month }: { ctx: PageContext; period: PlainDate } = $props();
 	const day = ctx.clock('day');
 	const period = $derived(monthOf(month));
 	const request = $derived(

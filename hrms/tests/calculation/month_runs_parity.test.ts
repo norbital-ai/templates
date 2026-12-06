@@ -3,6 +3,7 @@
 // never merges with the first. Malaysia's law pack is only the fixture: every expectation compares runs with runs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -62,7 +63,7 @@ const bonus = (t: Kit, amount: number, on: string) =>
 					catalog_code: 'BONUS',
 					description: 'Bonus',
 					quantity: String(amount),
-					incurred_on: on
+					incurred_on: PlainDate.unsafe(on)
 				}
 			]
 		})

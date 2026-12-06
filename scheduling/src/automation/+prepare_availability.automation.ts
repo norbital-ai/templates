@@ -1,5 +1,6 @@
 import { DateTime, Effect } from 'effect';
 import { automation, type ActInput } from '@norbital-ai/fuselage';
+import { addDays } from '../lib/format.js';
 import { learnLegs, loadPool, settingsOf, targetOf } from '../lib/dispatch.js';
 import {
 	availableSlots,
@@ -67,8 +68,7 @@ export default automation({
 							.search(r.address)
 							.pipe(Effect.catch((failure) => Effect.logWarning(failure).pipe(Effect.as([]))));
 			const location = savedLocation ?? hits[0]?.point ?? null;
-			const day = (i: number) =>
-				DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(ctx.today), { days: i }));
+			const day = (i: number) => addDays(ctx.today, i);
 			const days = Array.from({ length: booking_horizon_days }, (_, i) => day(i));
 			const from = DateTime.formatIso(
 				DateTime.makeZonedUnsafe(day(0), { timeZone: ctx.tz, adjustForTimeZone: true })

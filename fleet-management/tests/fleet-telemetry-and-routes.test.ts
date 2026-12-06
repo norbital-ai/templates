@@ -1,6 +1,7 @@
 import { Effect, Option, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { JobResult, type TestOptions } from '@norbital-ai/fuselage-cli/test';
 import {
 	appendCompressedTrackPoint,
@@ -82,21 +83,21 @@ it('computes geometry, polygon geofences, compressed tracks, Traccar normalizati
 	const t1 = appendCompressedTrackPoint([], {
 		lat: 1.3206,
 		lng: 103.6368,
-		at: '2026-06-15T08:00:00.000Z',
+		at: Instant.make('2026-06-15T08:00:00.000Z'),
 		speed_kmh: 40
 	});
 	const t2 = appendCompressedTrackPoint(t1, {
 		lat: 1.32065,
 		lng: 103.63685,
-		at: '2026-06-15T08:00:30.000Z',
+		at: Instant.make('2026-06-15T08:00:30.000Z'),
 		speed_kmh: 42
 	});
 	expect(t2).toHaveLength(1); // sub-80m jitter filtered
 	const simplified = simplifyTrack(
 		[
-			{ lat: 1.3, lng: 103.7, at: '2026-06-15T08:00:00.000Z', speed_kmh: 50 },
-			{ lat: 1.3, lng: 103.75, at: '2026-06-15T08:05:00.000Z', speed_kmh: 50 },
-			{ lat: 1.3, lng: 103.8, at: '2026-06-15T08:10:00.000Z', speed_kmh: 50 }
+			{ lat: 1.3, lng: 103.7, at: Instant.make('2026-06-15T08:00:00.000Z'), speed_kmh: 50 },
+			{ lat: 1.3, lng: 103.75, at: Instant.make('2026-06-15T08:05:00.000Z'), speed_kmh: 50 },
+			{ lat: 1.3, lng: 103.8, at: Instant.make('2026-06-15T08:10:00.000Z'), speed_kmh: 50 }
 		],
 		35
 	);
@@ -133,7 +134,7 @@ it('computes geometry, polygon geofences, compressed tracks, Traccar normalizati
 			},
 			device: { uniqueId: 'SYN-TRACCAR-01' }
 		},
-		'2026-06-15T08:00:00.000Z'
+		Instant.make('2026-06-15T08:00:00.000Z')
 	);
 	expect(traccarFixes).toHaveLength(1);
 	expect(traccarFixes[0]).toMatchObject({
@@ -221,7 +222,7 @@ it.effect(
 						employee_code: 'SYN-DRV-01',
 						full_name: 'Jordan Tan',
 						license_class: 'class_4',
-						license_expiry: '2028-01-01',
+						license_expiry: PlainDate.make('2028-01-01'),
 						phone: '+65 8000 1001'
 					}
 				],
@@ -288,8 +289,8 @@ it.effect(
 								status: 'pending'
 							}
 						],
-						planned_departure: '2026-06-15T08:50:00.000Z',
-						planned_arrival: '2026-06-15T09:30:00.000Z'
+						planned_departure: Instant.make('2026-06-15T08:50:00.000Z'),
+						planned_arrival: Instant.make('2026-06-15T09:30:00.000Z')
 					}
 				]
 			});
@@ -317,7 +318,7 @@ it.effect(
 					{
 						target: vehRef,
 						set: {
-							last_ping_at: '2026-06-15T08:55:00.000Z',
+							last_ping_at: Instant.make('2026-06-15T08:55:00.000Z'),
 							last_location: { lat: 1.32, lng: 103.7 },
 							current_speed_kmh: '58.0',
 							heading_deg: '95.0',
@@ -338,7 +339,7 @@ it.effect(
 					{
 						target: vehRef,
 						set: {
-							last_ping_at: '2026-06-15T08:59:00.000Z',
+							last_ping_at: Instant.make('2026-06-15T08:59:00.000Z'),
 							last_location: { lat: 1.3002, lng: 103.8001 },
 							current_speed_kmh: '35.3',
 							heading_deg: null,
@@ -359,7 +360,7 @@ it.effect(
 					{
 						target: vehRef,
 						set: {
-							last_ping_at: '2026-06-15T09:00:00.000Z',
+							last_ping_at: Instant.make('2026-06-15T09:00:00.000Z'),
 							last_location: { lat: 1.32, lng: 103.85 },
 							current_speed_kmh: '75.0',
 							ignition_on: true,
@@ -378,7 +379,7 @@ it.effect(
 					{
 						target: vehRef,
 						set: {
-							last_ping_at: '2026-06-15T08:50:00.000Z',
+							last_ping_at: Instant.make('2026-06-15T08:50:00.000Z'),
 							last_location: { lat: 1.3001, lng: 103.8001 },
 							current_speed_kmh: '18.0',
 							ignition_on: true
@@ -398,7 +399,7 @@ it.effect(
 					{
 						target: vehRef,
 						set: {
-							last_ping_at: '2026-06-15T09:05:00.000Z',
+							last_ping_at: Instant.make('2026-06-15T09:05:00.000Z'),
 							last_location: { lat: 1.3, lng: 103.8 },
 							current_speed_kmh: '0.0',
 							ignition_on: true,
@@ -417,7 +418,7 @@ it.effect(
 					{
 						target: vehRef,
 						set: {
-							last_ping_at: '2026-06-15T09:20:00.000Z',
+							last_ping_at: Instant.make('2026-06-15T09:20:00.000Z'),
 							last_location: { lat: 1.3, lng: 103.8 },
 							current_speed_kmh: '0.0',
 							ignition_on: true,
@@ -547,21 +548,21 @@ it.effect(
 						employee_code: 'DRV-OK',
 						full_name: 'Valid Crane Driver',
 						license_class: 'crane',
-						license_expiry: '2028-01-01',
+						license_expiry: PlainDate.make('2028-01-01'),
 						status: 'active'
 					},
 					{
 						employee_code: 'DRV-LOW',
 						full_name: 'Class 3 Only Driver',
 						license_class: 'class_3',
-						license_expiry: '2028-01-01',
+						license_expiry: PlainDate.make('2028-01-01'),
 						status: 'active'
 					},
 					{
 						employee_code: 'DRV-EXP',
 						full_name: 'Expired License Driver',
 						license_class: 'crane',
-						license_expiry: '2026-01-01',
+						license_expiry: PlainDate.make('2026-01-01'),
 						status: 'active'
 					}
 				],
@@ -572,9 +573,9 @@ it.effect(
 						vehicle_type: 'crane_truck',
 						transponder_id: 'XP-C1',
 						required_license_class: 'crane',
-						insurance_expiry: '2027-01-01',
-						road_tax_expiry: '2027-01-01',
-						inspection_expiry: '2027-01-01',
+						insurance_expiry: PlainDate.make('2027-01-01'),
+						road_tax_expiry: PlainDate.make('2027-01-01'),
+						inspection_expiry: PlainDate.make('2027-01-01'),
 						odometer_km: '5000.0'
 					},
 					{
@@ -591,7 +592,7 @@ it.effect(
 						vehicle_type: 'van',
 						transponder_id: 'XP-E1',
 						required_license_class: 'class_3',
-						insurance_expiry: '2026-05-01'
+						insurance_expiry: PlainDate.make('2026-05-01')
 					}
 				]
 			});
@@ -614,8 +615,8 @@ it.effect(
 						origin_location: { lat: 1.32, lng: 103.64 },
 						destination_name: 'Site',
 						destination_location: { lat: 1.28, lng: 103.86 },
-						planned_departure: '2026-06-15T09:00:00.000Z',
-						planned_arrival: '2026-06-15T10:00:00.000Z'
+						planned_departure: Instant.make('2026-06-15T09:00:00.000Z'),
+						planned_arrival: Instant.make('2026-06-15T10:00:00.000Z')
 					},
 					{
 						title: 'Maint Vehicle Dispatch',
@@ -625,8 +626,8 @@ it.effect(
 						origin_location: { lat: 1.32, lng: 103.64 },
 						destination_name: 'Site',
 						destination_location: { lat: 1.28, lng: 103.86 },
-						planned_departure: '2026-06-15T09:00:00.000Z',
-						planned_arrival: '2026-06-15T10:00:00.000Z'
+						planned_departure: Instant.make('2026-06-15T09:00:00.000Z'),
+						planned_arrival: Instant.make('2026-06-15T10:00:00.000Z')
 					},
 					{
 						title: 'Expired Ins Dispatch',
@@ -636,8 +637,8 @@ it.effect(
 						origin_location: { lat: 1.32, lng: 103.64 },
 						destination_name: 'Site',
 						destination_location: { lat: 1.28, lng: 103.86 },
-						planned_departure: '2026-06-15T09:00:00.000Z',
-						planned_arrival: '2026-06-15T10:00:00.000Z'
+						planned_departure: Instant.make('2026-06-15T09:00:00.000Z'),
+						planned_arrival: Instant.make('2026-06-15T10:00:00.000Z')
 					}
 				]
 			});
@@ -745,8 +746,8 @@ it.effect(
 						origin_location: { lat: 1.32, lng: 103.64 },
 						destination_name: 'Marina South',
 						destination_location: { lat: 1.2756, lng: 103.8618 },
-						planned_departure: '2026-06-15T08:00:00.000Z',
-						planned_arrival: '2026-06-15T10:00:00.000Z'
+						planned_departure: Instant.make('2026-06-15T08:00:00.000Z'),
+						planned_arrival: Instant.make('2026-06-15T10:00:00.000Z')
 					}
 				]
 			});
@@ -933,7 +934,7 @@ it.effect(
 						employee_code: 'SYN-D10',
 						full_name: 'Priya Menon',
 						license_class: 'class_4',
-						license_expiry: '2026-06-25' // within 30d -> compliance_expiry alert
+						license_expiry: PlainDate.make('2026-06-25') // within 30d -> compliance_expiry alert
 					}
 				],
 				'vehicles.create': [
@@ -946,7 +947,7 @@ it.effect(
 						odometer_km: '20000.0',
 						service_interval_km: 15000,
 						next_service_km: '20300.0', // within 500km -> maintenance_due alert
-						insurance_expiry: '2026-06-20' // within 30d -> compliance_expiry alert
+						insurance_expiry: PlainDate.make('2026-06-20') // within 30d -> compliance_expiry alert
 					}
 				]
 			});
@@ -967,8 +968,8 @@ it.effect(
 						origin_location: { lat: 1.32, lng: 103.65 },
 						destination_name: 'East Hub',
 						destination_location: { lat: 1.37, lng: 103.99 },
-						planned_departure: '2026-06-15T08:00:00.000Z',
-						planned_arrival: '2026-06-15T09:30:00.000Z'
+						planned_departure: Instant.make('2026-06-15T08:00:00.000Z'),
+						planned_arrival: Instant.make('2026-06-15T09:30:00.000Z')
 					}
 				]
 			});
@@ -982,7 +983,7 @@ it.effect(
 						{
 							kind: 'fuel',
 							vehicle_id: vehA.id,
-							occurred_at: '2026-06-14T10:00:00.000Z',
+							occurred_at: Instant.make('2026-06-14T10:00:00.000Z'),
 							summary: 'Mismatched details',
 							details: { kind: 'inspection', inspection_result: 'pass' }
 						}
@@ -997,7 +998,7 @@ it.effect(
 					{
 						kind: 'fuel',
 						vehicle_id: vehA.id,
-						occurred_at: '2026-06-14T10:00:00.000Z',
+						occurred_at: Instant.make('2026-06-14T10:00:00.000Z'),
 						odometer_km: '20000.0',
 						summary: 'Baseline fill',
 						cost: '150.00',
@@ -1012,7 +1013,7 @@ it.effect(
 					{
 						kind: 'fuel',
 						vehicle_id: vehA.id,
-						occurred_at: '2026-06-15T08:30:00.000Z',
+						occurred_at: Instant.make('2026-06-15T08:30:00.000Z'),
 						odometer_km: '20600.0',
 						summary: 'Suspicious overfill',
 						cost: '280.00',
@@ -1022,7 +1023,7 @@ it.effect(
 					{
 						kind: 'incident',
 						vehicle_id: vehA.id,
-						occurred_at: '2026-06-15T08:45:00.000Z',
+						occurred_at: Instant.make('2026-06-15T08:45:00.000Z'),
 						summary: 'Traffic camera summons',
 						cost: '150.00',
 						details: { kind: 'incident', incident_type: 'traffic_summons', reference_no: 'TP-9001' }
@@ -1039,7 +1040,7 @@ it.effect(
 						kind: 'inspection',
 						vehicle_id: vehA.id,
 						driver_id: drvId,
-						occurred_at: '2026-06-15T08:50:00.000Z',
+						occurred_at: Instant.make('2026-06-15T08:50:00.000Z'),
 						summary: 'Brake air leak',
 						details: {
 							kind: 'inspection',
@@ -1069,7 +1070,7 @@ it.effect(
 					{
 						kind: 'maintenance',
 						vehicle_id: vehA.id,
-						occurred_at: '2026-06-15T08:55:00.000Z',
+						occurred_at: Instant.make('2026-06-15T08:55:00.000Z'),
 						odometer_km: '20600.0',
 						summary: 'Replace brake air line + 15k service',
 						cost: '620.00',
@@ -1296,5 +1297,380 @@ it.effect(
 				'fleet_alerts'
 			);
 			expect(complianceAlerts.length).toBeGreaterThanOrEqual(2);
+		}).pipe(Effect.scoped)
+);
+
+it.effect(
+	'coalesces active vehicle last_ping_at triggers on 5min grain and holds zero timers for parked vehicles and inactive drivers',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* acquireWorkspace({
+				root,
+				now: '2026-06-15T09:00:00.000Z'
+			});
+			const configAdmin = yield* t.as(
+				t.member(['fleet_read', 'fleet_operations', 'fleet_configuration'])
+			);
+
+			// Parked / stopped vehicles and inactive drivers arm zero timers
+			const quietSetup = yield* configAdmin.act({
+				'drivers.create': [
+					{
+						employee_code: 'DRV-INACT',
+						full_name: 'Inactive Driver',
+						license_class: 'class_4',
+						license_expiry: PlainDate.make('2026-08-01'),
+						status: 'inactive'
+					}
+				],
+				'vehicles.create': [
+					{
+						registration_no: 'PARKED-1',
+						vehicle_name: 'Parked Van',
+						transponder_id: 'XP-PARKED-1',
+						status: 'available',
+						last_ping_at: Instant.make('2026-06-15T08:50:00.000Z')
+					},
+					{
+						registration_no: 'STOPPED-1',
+						vehicle_name: 'Stopped Lorry',
+						transponder_id: 'XP-STOPPED-1',
+						status: 'stopped',
+						last_ping_at: Instant.make('2026-06-15T08:50:00.000Z')
+					}
+				]
+			});
+			if (quietSetup.kind !== 'committed') throw new Error('Quiet setup failed');
+			expect(yield* t.quiet('check_fleet_health')).toBe(true);
+
+			// Two active vehicles pinging at 09:01 and 09:03 both coalesce to 09:35 (30min + ceil 5min grain)
+			const activeSetup = yield* configAdmin.act({
+				'vehicles.create': [
+					{
+						registration_no: 'LIVE-1',
+						vehicle_name: 'Active Lorry 1',
+						transponder_id: 'XP-LIVE-1',
+						status: 'en_route',
+						current_speed_kmh: '55.0',
+						last_ping_at: Instant.make('2026-06-15T09:01:00.000Z')
+					},
+					{
+						registration_no: 'LIVE-2',
+						vehicle_name: 'Active Lorry 2',
+						transponder_id: 'XP-LIVE-2',
+						status: 'idle',
+						current_speed_kmh: '0.0',
+						last_ping_at: Instant.make('2026-06-15T09:03:00.000Z')
+					},
+					{
+						registration_no: 'LIVE-3',
+						vehicle_name: 'Soon Parked Lorry',
+						transponder_id: 'XP-LIVE-3',
+						status: 'en_route',
+						current_speed_kmh: '40.0',
+						last_ping_at: Instant.make('2026-06-15T09:02:00.000Z')
+					}
+				]
+			});
+			if (activeSetup.kind !== 'committed') throw new Error('Active setup failed');
+			const v1 = recordOf(activeSetup.records, 'vehicles', 0);
+			const v2 = recordOf(activeSetup.records, 'vehicles', 1);
+			const v3 = recordOf(activeSetup.records, 'vehicles', 2);
+			expect(yield* t.quiet('check_fleet_health')).toBe(false);
+
+			// Parking v3 disarms its timer immediately
+			const parkV3 = yield* configAdmin.act({
+				'vehicles.update': [{ target: v3, set: { status: 'stopped', current_speed_kmh: '0.0' } }]
+			});
+			if (parkV3.kind !== 'committed') throw new Error('Park v3 failed');
+
+			// 09:34:59Z is before the 5min grain bucket (09:35:00Z): nothing fires yet
+			t.clock.set('2026-06-15T09:34:59.000Z');
+			const beforeBucket = yield* t.run_due();
+			expect(beforeBucket.failed).toHaveLength(0);
+			const alertsBefore = rowsOf(
+				yield* configAdmin.query({
+					fleet_alerts: { where: { alert_type: { eq: 'offline' } }, fields: ['vehicle_id'] }
+				}),
+				'fleet_alerts'
+			);
+			expect(alertsBefore).toHaveLength(0);
+
+			// 09:35:00Z: single coalesced run marks both v1 and v2 offline
+			t.clock.set('2026-06-15T09:35:00.000Z');
+			const atBucket = yield* t.run_due();
+			expect(atBucket.failed).toHaveLength(0);
+
+			const timeRuns = yield* t.db.rows(Schema.Struct({ id: Schema.String }), {
+				text: "SELECT id FROM sys_run WHERE automation = 'check_fleet_health' AND cause = 'time'",
+				params: []
+			});
+			expect(timeRuns).toHaveLength(1);
+
+			const after = yield* configAdmin.query({
+				vehicles: {
+					where: { id: { in: [v1.id, v2.id, v3.id] } },
+					fields: ['registration_no', 'status', 'current_speed_kmh']
+				},
+				fleet_alerts: {
+					where: { alert_type: { eq: 'offline' } },
+					fields: ['vehicle_id', 'severity', 'summary']
+				}
+			});
+			const byReg = new Map(
+				rowsOf(after, 'vehicles').map((r) => [String(r['registration_no']), r])
+			);
+			expect(byReg.get('LIVE-1')?.['status']).toBe('offline');
+			expect(byReg.get('LIVE-1')?.['current_speed_kmh']).toBe('0.0');
+			expect(byReg.get('LIVE-2')?.['status']).toBe('offline');
+			expect(byReg.get('LIVE-3')?.['status']).toBe('stopped');
+
+			const offlineAlerts = rowsOf(after, 'fleet_alerts');
+			expect(offlineAlerts).toHaveLength(2);
+			expect(offlineAlerts.map((a) => a['vehicle_id']).sort()).toEqual([v1.id, v2.id].sort());
+
+			// Zero timers remain after active vehicles went offline
+			expect(yield* t.quiet('check_fleet_health')).toBe(true);
+		}).pipe(Effect.scoped)
+);
+
+it.effect(
+	'fires each vehicle and driver health time trigger at its exact Asia/Singapore 07:00 schedule and checks odometer service on odometer_km writes',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* acquireWorkspace({
+				root,
+				now: '2026-06-01T00:00:00.000Z'
+			});
+			const configAdmin = yield* t.as(
+				t.member(['fleet_read', 'fleet_operations', 'fleet_configuration'])
+			);
+
+			const setup = yield* configAdmin.act({
+				'drivers.create': [
+					{
+						employee_code: 'DRV-TIME-1',
+						full_name: 'Mei Ling Tan',
+						license_class: 'class_4',
+						license_expiry: PlainDate.make('2026-07-30'),
+						status: 'active'
+					}
+				],
+				'vehicles.create': [
+					{
+						registration_no: 'SVC-DATE-1',
+						vehicle_name: 'Service Date Van',
+						transponder_id: 'XP-SVC-1',
+						next_service_date: PlainDate.make('2026-07-01')
+					},
+					{
+						registration_no: 'INS-EXP-1',
+						vehicle_name: 'Insurance Van',
+						transponder_id: 'XP-INS-1',
+						insurance_expiry: PlainDate.make('2026-07-20')
+					},
+					{
+						registration_no: 'TAX-EXP-1',
+						vehicle_name: 'Road Tax Van',
+						transponder_id: 'XP-TAX-1',
+						road_tax_expiry: PlainDate.make('2026-07-25')
+					},
+					{
+						registration_no: 'INSP-EXP-1',
+						vehicle_name: 'Inspection Van',
+						transponder_id: 'XP-INSP-1',
+						inspection_expiry: PlainDate.make('2026-07-28')
+					},
+					{
+						registration_no: 'ODO-SVC-1',
+						vehicle_name: 'Odometer Lorry',
+						transponder_id: 'XP-ODO-1',
+						odometer_km: '10000.0',
+						next_service_km: '15000.0'
+					}
+				]
+			});
+			if (setup.kind !== 'committed') throw new Error('Schedule setup failed');
+			const drvId = recordOf(setup.records, 'drivers').id;
+			const vSvc = recordOf(setup.records, 'vehicles', 0);
+			const vIns = recordOf(setup.records, 'vehicles', 1);
+			const vTax = recordOf(setup.records, 'vehicles', 2);
+			const vInsp = recordOf(setup.records, 'vehicles', 3);
+			let vOdo = recordOf(setup.records, 'vehicles', 4);
+
+			const initialDue = yield* t.run_due();
+			expect(initialDue.failed).toHaveLength(0);
+			expect(
+				rowsOf(
+					yield* configAdmin.query({ fleet_alerts: { fields: ['alert_type'] } }),
+					'fleet_alerts'
+				)
+			).toHaveLength(0);
+
+			// 1. Odometer write trigger: non-odometer update does not alert; advancing within 500km does
+			const noteEdit = yield* configAdmin.act({
+				'vehicles.update': [{ target: vOdo, set: { notes: 'Checked tyres' } }]
+			});
+			if (noteEdit.kind !== 'committed') throw new Error('Note edit failed');
+			vOdo = recordOf(noteEdit.records, 'vehicles');
+			yield* t.run_due();
+			expect(
+				rowsOf(
+					yield* configAdmin.query({
+						fleet_alerts: { where: { vehicle_id: { eq: vOdo.id } }, fields: ['alert_type'] }
+					}),
+					'fleet_alerts'
+				)
+			).toHaveLength(0);
+
+			const odoAdvance = yield* configAdmin.act({
+				'vehicles.update': [{ target: vOdo, set: { odometer_km: '14600.0' } }]
+			});
+			if (odoAdvance.kind !== 'committed') throw new Error('Odometer update failed');
+			const odoDue = yield* t.run_due();
+			expect(odoDue.failed).toHaveLength(0);
+			const odoAlerts = rowsOf(
+				yield* configAdmin.query({
+					fleet_alerts: {
+						where: { vehicle_id: { eq: vOdo.id }, alert_type: { eq: 'maintenance_due' } },
+						fields: ['severity', 'summary']
+					}
+				}),
+				'fleet_alerts'
+			);
+			expect(odoAlerts).toHaveLength(1);
+			expect(odoAlerts[0]?.['severity']).toBe('warning');
+			expect(String(odoAlerts[0]?.['summary'])).toContain('14600.0/15000.0 km');
+
+			// 2. next_service_date (-14d at 07:00 Asia/Singapore = 2026-06-16T23:00:00.000Z)
+			t.clock.set('2026-06-16T22:59:00.000Z');
+			yield* t.run_due();
+			expect(
+				rowsOf(
+					yield* configAdmin.query({
+						fleet_alerts: { where: { vehicle_id: { eq: vSvc.id } }, fields: ['alert_type'] }
+					}),
+					'fleet_alerts'
+				)
+			).toHaveLength(0);
+
+			t.clock.set('2026-06-16T23:00:00.000Z');
+			yield* t.run_due();
+			const svcAlerts = rowsOf(
+				yield* configAdmin.query({
+					fleet_alerts: {
+						where: { vehicle_id: { eq: vSvc.id }, alert_type: { eq: 'maintenance_due' } },
+						fields: ['severity', 'summary']
+					}
+				}),
+				'fleet_alerts'
+			);
+			expect(svcAlerts).toHaveLength(1);
+			expect(svcAlerts[0]?.['severity']).toBe('warning');
+			expect(String(svcAlerts[0]?.['summary'])).toContain('service date 2026-07-01');
+
+			// 3. insurance_expiry (-30d at 07:00 SGT = 2026-06-19T23:00:00.000Z)
+			t.clock.set('2026-06-19T23:00:00.000Z');
+			yield* t.run_due();
+			const insWarn = rowsOf(
+				yield* configAdmin.query({
+					fleet_alerts: {
+						where: { vehicle_id: { eq: vIns.id }, alert_type: { eq: 'compliance_expiry' } },
+						fields: ['revision', 'severity', 'summary']
+					}
+				}),
+				'fleet_alerts'
+			);
+			expect(insWarn).toHaveLength(1);
+			expect(insWarn[0]?.['severity']).toBe('warning');
+			expect(String(insWarn[0]?.['summary'])).toContain('Insurance due 2026-07-20');
+
+			// Resolve the 30-day warning without renewing so the +1d expired rung raises critical
+			const insWarnRow = insWarn[0];
+			if (!insWarnRow) throw new Error('Expected insurance warning alert');
+			const insAlertRef = recordOf(
+				[
+					{
+						model: 'fleet_alerts',
+						id: String(insWarnRow['id']),
+						revision: Number(insWarnRow['revision'])
+					}
+				],
+				'fleet_alerts'
+			);
+			const resolveIns = yield* configAdmin.act({
+				'fleet_alerts.update': [{ target: insAlertRef, set: { status: 'resolved' } }]
+			});
+			if (resolveIns.kind !== 'committed') throw new Error('Resolve insurance alert failed');
+
+			// 4. road_tax_expiry (-30d at 07:00 SGT = 2026-06-24T23:00:00.000Z)
+			t.clock.set('2026-06-24T23:00:00.000Z');
+			yield* t.run_due();
+			const taxAlerts = rowsOf(
+				yield* configAdmin.query({
+					fleet_alerts: {
+						where: { vehicle_id: { eq: vTax.id }, alert_type: { eq: 'compliance_expiry' } },
+						fields: ['severity', 'summary']
+					}
+				}),
+				'fleet_alerts'
+			);
+			expect(taxAlerts).toHaveLength(1);
+			expect(taxAlerts[0]?.['severity']).toBe('warning');
+			expect(String(taxAlerts[0]?.['summary'])).toContain('Road tax due 2026-07-25');
+
+			// 5. inspection_expiry (-30d at 07:00 SGT = 2026-06-27T23:00:00.000Z)
+			t.clock.set('2026-06-27T23:00:00.000Z');
+			yield* t.run_due();
+			const inspAlerts = rowsOf(
+				yield* configAdmin.query({
+					fleet_alerts: {
+						where: { vehicle_id: { eq: vInsp.id }, alert_type: { eq: 'compliance_expiry' } },
+						fields: ['severity', 'summary']
+					}
+				}),
+				'fleet_alerts'
+			);
+			expect(inspAlerts).toHaveLength(1);
+			expect(inspAlerts[0]?.['severity']).toBe('warning');
+			expect(String(inspAlerts[0]?.['summary'])).toContain('Inspection due 2026-07-28');
+
+			// 6. drivers.license_expiry (-30d at 07:00 SGT = 2026-06-29T23:00:00.000Z)
+			t.clock.set('2026-06-29T23:00:00.000Z');
+			yield* t.run_due();
+			const drvAlerts = rowsOf(
+				yield* configAdmin.query({
+					fleet_alerts: {
+						where: { driver_id: { eq: drvId }, alert_type: { eq: 'compliance_expiry' } },
+						fields: ['severity', 'summary']
+					}
+				}),
+				'fleet_alerts'
+			);
+			expect(drvAlerts).toHaveLength(1);
+			expect(drvAlerts[0]?.['severity']).toBe('warning');
+			expect(String(drvAlerts[0]?.['summary'])).toContain('license expiring 2026-07-30');
+
+			// 7. insurance_expiry +1d expired rung (07:00 SGT on 2026-07-21 = 2026-07-20T23:00:00.000Z)
+			t.clock.set('2026-07-20T23:00:00.000Z');
+			const expiredDue = yield* t.run_due();
+			expect(expiredDue.failed).toHaveLength(0);
+			const insCritical = rowsOf(
+				yield* configAdmin.query({
+					fleet_alerts: {
+						where: {
+							vehicle_id: { eq: vIns.id },
+							driver_id: { is_null: true },
+							alert_type: { eq: 'compliance_expiry' },
+							status: { eq: 'open' }
+						},
+						fields: ['severity', 'summary']
+					}
+				}),
+				'fleet_alerts'
+			);
+			expect(insCritical).toHaveLength(1);
+			expect(insCritical[0]?.['severity']).toBe('critical');
+			expect(String(insCritical[0]?.['summary'])).toContain('Insurance expired 2026-07-20');
 		}).pipe(Effect.scoped)
 );

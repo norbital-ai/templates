@@ -5,6 +5,7 @@
 // tamper attempts against a clean-slate oracle + H1–H9 integrity oracle.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -44,7 +45,8 @@ const withCutoff = (base: Seed, pay_cutoff_day: number): Seed => ({
 });
 
 const weekend = (date: string) => [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
-const at = (date: string, clock: string) => new Date(`${date}T${clock}:00+08:00`).toISOString();
+const at = (date: string, clock: string) =>
+	Instant.unsafe(new Date(`${date}T${clock}:00+08:00`).toISOString());
 const shiftSpan = (date: string) => [{ start: at(date, '08:00'), end: at(date, '16:00') }];
 
 const mulberry32 = (seed: number) => {
@@ -78,7 +80,7 @@ describe('R7 & R8 edge-case regressions', () => {
 							catalog_code: 'BONUS',
 							description: 'Future-dated off-cycle bonus',
 							quantity: '400',
-							incurred_on: '2026-05-05'
+							incurred_on: PlainDate.make('2026-05-05')
 						}
 					]
 				});
@@ -133,7 +135,7 @@ describe('R7 & R8 edge-case regressions', () => {
 							catalog_code: 'BONUS',
 							description: 'Missed March bonus',
 							quantity: '200',
-							incurred_on: '2026-03-10'
+							incurred_on: PlainDate.make('2026-03-10')
 						}
 					]
 				});
@@ -184,13 +186,13 @@ describe('R7 & R8 edge-case regressions', () => {
 					'contract_terms.create': [
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2026-12-01',
-							signed_on: '2027-01-10',
+							effective_from: PlainDate.make('2026-12-01'),
+							signed_on: PlainDate.make('2027-01-10'),
 							rate: { unit: 'MONTHLY', amount: 3600 }
 						},
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2027-01-01',
+							effective_from: PlainDate.make('2027-01-01'),
 							rate: { unit: 'MONTHLY', amount: 3600 }
 						}
 					]
@@ -297,9 +299,9 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 					const makeRoster = (from: string, to: string, absentSet: ReadonlySet<string>) => {
 						const out: {
 							employment_id: ReturnType<typeof idOf<'employment'>>;
-							work_date: string;
+							work_date: PlainDate;
 							shift_definition_id: ReturnType<typeof idOf<'shift_definition'>>;
-							actual_worked_intervals: { start: string; end: string }[];
+							actual_worked_intervals: { start: Instant; end: Instant }[];
 						}[] = [];
 						for (
 							let cur = new Date(`${from}T00:00:00Z`);
@@ -310,7 +312,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 							const wknd = weekend(iso);
 							out.push({
 								employment_id: EMPLOYMENT,
-								work_date: iso,
+								work_date: PlainDate.unsafe(iso),
 								shift_definition_id: idOf('shift_definition', wknd ? REST : WORK),
 								actual_worked_intervals: wknd || absentSet.has(iso) ? [] : shiftSpan(iso)
 							});
@@ -333,7 +335,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 									employment_id: EMPLOYMENT,
 									catalog_code: 'MEDICAL_CLAIM',
 									quantity: '50',
-									incurred_on: '2026-02-10'
+									incurred_on: PlainDate.make('2026-02-10')
 								}
 							]
 						});
@@ -382,7 +384,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 									catalog_code: 'BONUS',
 									description: 'Late March bonus',
 									quantity: String(finalBonusAmt),
-									incurred_on: '2026-03-10'
+									incurred_on: PlainDate.make('2026-03-10')
 								}
 							]
 						});
@@ -464,7 +466,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 									catalog_code: 'BONUS',
 									description: 'Second March bonus',
 									quantity: String(extraMarBonus),
-									incurred_on: '2026-03-11'
+									incurred_on: PlainDate.make('2026-03-11')
 								}
 							]
 						});
@@ -476,7 +478,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 										leave_catalog_entry_day: {
 											update: leaveSlots.map((slot) => ({
 												target: slot,
-												set: { incurred_on: finalNplDate }
+												set: { incurred_on: PlainDate.unsafe(finalNplDate) }
 											}))
 										}
 									}
@@ -491,8 +493,8 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 							'contract_terms.create': [
 								{
 									employment_id: EMPLOYMENT,
-									effective_from: '2026-03-01',
-									signed_on: '2026-04-01',
+									effective_from: PlainDate.make('2026-03-01'),
+									signed_on: PlainDate.make('2026-04-01'),
 									rate: { unit: 'MONTHLY', amount: raiseAmt }
 								}
 							],
@@ -537,7 +539,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 									employment_id: EMPLOYMENT,
 									catalog_code: 'MEDICAL_CLAIM',
 									quantity: String(finalClaimAmt),
-									incurred_on: '2026-02-10'
+									incurred_on: PlainDate.make('2026-02-10')
 								}
 							]
 						});
@@ -555,7 +557,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 									catalog_code: 'BONUS',
 									description: 'Late March bonus',
 									quantity: String(finalBonusAmt),
-									incurred_on: '2026-03-10'
+									incurred_on: PlainDate.make('2026-03-10')
 								},
 								{
 									entity_id: ENTITY,
@@ -563,7 +565,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 									catalog_code: 'BONUS',
 									description: 'Second March bonus',
 									quantity: String(extraMarBonus),
-									incurred_on: '2026-03-11'
+									incurred_on: PlainDate.make('2026-03-11')
 								}
 							]
 						});
@@ -589,8 +591,8 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 							'contract_terms.create': [
 								{
 									employment_id: EMPLOYMENT,
-									effective_from: '2026-03-01',
-									signed_on: '2026-04-01',
+									effective_from: PlainDate.make('2026-03-01'),
+									signed_on: PlainDate.make('2026-04-01'),
 									rate: { unit: 'MONTHLY', amount: raiseAmt }
 								}
 							]

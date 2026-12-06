@@ -686,7 +686,8 @@
 					"night_from": "22:00",
 					"night_to": "06:00",
 					"rest_day_multiple": 2
-				}
+				},
+				"event_kinds": ["BEREAVEMENT", "CHILD_MARRIAGE", "MARRIAGE"]
 			},
 			"work_regions": {
 				"I": "I",

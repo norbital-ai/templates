@@ -7,6 +7,7 @@
 //  - Seeded PRNG stateful conservation fuzzer across random dated pass mutations -> exact 0.00 drift vs fresh oracle.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
@@ -257,7 +258,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 					'statutory_parameters.create': [
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2026-08-01',
+							effective_from: PlainDate.make('2026-08-01'),
 							parameters: { work_authorisation_category: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT' }
 						}
 					]
@@ -337,7 +338,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 											'statutory_parameters.create': [
 												{
 													employment_id: EMPLOYMENT,
-													effective_from: targetDate,
+													effective_from: PlainDate.unsafe(targetDate),
 													parameters: {
 														work_authorisation_category: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT'
 													}
@@ -380,7 +381,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 											'statutory_parameters.create': [
 												{
 													employment_id: EMPLOYMENT,
-													effective_from: targetDate,
+													effective_from: PlainDate.unsafe(targetDate),
 													clears: ['work_authorisation_category']
 												}
 											]
@@ -422,7 +423,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 											'statutory_parameters.create': [
 												{
 													employment_id: EMPLOYMENT,
-													effective_from: targetDate,
+													effective_from: PlainDate.unsafe(targetDate),
 													parameters: { work_authorisation_expires_on: expiry }
 												}
 											]

@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { createHash } from 'node:crypto';
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
@@ -972,7 +973,7 @@ it('evaluateSalesLineFloor classifies met/below/missing and tolerates partial nu
 			product: prod1,
 			currency: 'CNY' as const,
 			group_code: 'EAST',
-			effective_on: '2026-10-01',
+			effective_on: PlainDate.make('2026-10-01'),
 			unit: 'kg',
 			floor_net: '10.00'
 		}
@@ -981,7 +982,7 @@ it('evaluateSalesLineFloor classifies met/below/missing and tolerates partial nu
 		order: {
 			direction: 'sales' as const,
 			currency: 'CNY',
-			ordered_on: '2026-10-15',
+			ordered_on: PlainDate.make('2026-10-15'),
 			tax_inclusive: false
 		},
 		groupCode: 'EAST',

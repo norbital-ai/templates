@@ -1,5 +1,11 @@
 import { DateTime, Duration, Effect, Result, Schema } from 'effect';
-import { automation, type AutomationCtx, type FileRef, type Id } from '@norbital-ai/fuselage';
+import {
+	automation,
+	Instant,
+	type AutomationCtx,
+	type FileRef,
+	type Id
+} from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
 import { addressee, documentValues, latestByKey, render, valuesRead } from '../lib/documents.js';
 import { mergeGenerated, PROFILE_ANSWER } from '../lib/extracted.js';
@@ -671,10 +677,12 @@ const processCompany = Effect.fnUntraced(function* (
 			]
 		});
 		if (attempt < ATTEMPTS) {
-			const at = DateTime.formatIso(
-				DateTime.addDuration(
-					DateTime.makeUnsafe(ctx.now),
-					Duration.times(BACKOFF, 2 ** (attempt - 1))
+			const at = Instant.unsafe(
+				DateTime.formatIso(
+					DateTime.addDuration(
+						DateTime.makeUnsafe(ctx.now),
+						Duration.times(BACKOFF, 2 ** (attempt - 1))
+					)
 				)
 			);
 			yield* ctx.schedule(
@@ -760,7 +768,7 @@ export default automation({
 					yield* ctx.schedule(
 						'research_lead',
 						{ company: row.id },
-						{ at: ctx.now, key: `hq:research:${row.id}` }
+						{ key: `hq:research:${row.id}` }
 					);
 				}
 				return acc + rows.length;

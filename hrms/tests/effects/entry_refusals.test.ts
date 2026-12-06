@@ -2,6 +2,7 @@
 // entry without a day, or one whose only day is deleted.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
@@ -33,7 +34,7 @@ const file = (t: Kit, inputs: JsonObject) =>
 						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						kind: CASE,
-						opened_on: '2026-06-10',
+						opened_on: PlainDate.make('2026-06-10'),
 						inputs
 					}
 				]

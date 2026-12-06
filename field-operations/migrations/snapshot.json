@@ -2204,9 +2204,9 @@
 					"values": [
 						"cron",
 						"effect",
-						"event",
+						"write",
+						"time",
 						"schedule",
-						"wake",
 						"start",
 						"retry",
 						"handoff",
@@ -2272,7 +2272,6 @@
 					"values": [
 						"queued",
 						"running",
-						"waiting",
 						"succeeded",
 						"failed",
 						"stopped",
@@ -2280,10 +2279,6 @@
 					]
 				},
 				"trigger": {
-					"kind": "json",
-					"optional": true
-				},
-				"wait": {
 					"kind": "json",
 					"optional": true
 				}
@@ -2296,16 +2291,6 @@
 					"where": {
 						"state": {
 							"eq": "queued"
-						}
-					}
-				},
-				{
-					"on": [
-						"due_at"
-					],
-					"where": {
-						"state": {
-							"eq": "waiting"
 						}
 					}
 				},
@@ -2686,6 +2671,11 @@
 					"to": "sys_team"
 				},
 				"telegram": {
+					"kind": "text",
+					"optional": true
+				},
+				"time_zone": {
+					"format": "zone",
 					"kind": "text",
 					"optional": true
 				}

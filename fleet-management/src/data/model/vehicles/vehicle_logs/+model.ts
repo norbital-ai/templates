@@ -1,5 +1,5 @@
 import { BigDecimal, DateTime } from 'effect';
-import { model } from '@norbital-ai/fuselage';
+import { model, type Instant, type PlainDate } from '@norbital-ai/fuselage';
 import { formatBigDecimal, haversineMeters, parseInstant, toDecimal } from '../../../../lib/geo.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
@@ -254,7 +254,7 @@ export default model('vehicle_logs', {
 						readonly status?: 'available' | 'maintenance';
 						readonly odometer_km?: string;
 						readonly next_service_km?: string | null;
-						readonly next_service_date?: string | null;
+						readonly next_service_date?: PlainDate | null;
 					};
 				}
 			>();
@@ -263,7 +263,7 @@ export default model('vehicle_logs', {
 				readonly driver_id?: (typeof changes)[number]['after']['driver_id'];
 				readonly alert_type: 'safety_defect' | 'fuel_anomaly';
 				readonly severity: 'warning' | 'critical';
-				readonly recorded_at: string;
+				readonly recorded_at: Instant;
 				readonly location?: { readonly lat: number; readonly lng: number } | null;
 				readonly summary: string;
 			}> = [];
@@ -276,7 +276,7 @@ export default model('vehicle_logs', {
 					status?: 'available' | 'maintenance';
 					odometer_km?: string;
 					next_service_km?: string | null;
-					next_service_date?: string | null;
+					next_service_date?: PlainDate | null;
 				} = {};
 
 				if (after.odometer_km != null) {
@@ -442,7 +442,7 @@ export default model('vehicle_logs', {
 					readonly set: {
 						readonly status?: 'available' | 'maintenance';
 						readonly next_service_km?: string | null;
-						readonly next_service_date?: string | null;
+						readonly next_service_date?: PlainDate | null;
 					};
 				}
 			>();
@@ -451,7 +451,7 @@ export default model('vehicle_logs', {
 				readonly driver_id?: (typeof changes)[number]['after']['driver_id'];
 				readonly alert_type: 'safety_defect';
 				readonly severity: 'critical';
-				readonly recorded_at: string;
+				readonly recorded_at: Instant;
 				readonly summary: string;
 			}> = [];
 

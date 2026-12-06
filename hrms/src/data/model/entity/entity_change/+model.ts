@@ -3,7 +3,6 @@ import { DateTime, Effect } from 'effect';
 import { amendmentsOf, refusing } from '../../payroll_run/service/amendments.js';
 import { COMPANY_DEPTH, COMPANY_FIELDS, companyChange, employerOn } from '../service/company.js';
 import { reachOf } from '../../../../lib/dated.js';
-import { syncLedgerOn } from '../../jurisdiction/service/configuration.js';
 import { jsonObject, stableJson, type JsonObject } from '../../../../lib/foundation.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 import { tap, validateRegistered } from '../../jurisdiction/service/registrations.js';
@@ -162,10 +161,9 @@ const afterWrite = Effect.fnUntraced(function* (
 			};
 		})
 	);
-	yield* syncLedgerOn(
-		ctx,
-		rows.map((row) => String(row.effective_from))
-	);
+	if (verb !== 'create' && rows.some((row) => String(row.effective_from) <= ctx.today)) {
+		yield* ctx.schedule('ledger', {}, { key: 'ledger' });
+	}
 });
 
 export default model('entity_change', {

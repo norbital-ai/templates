@@ -4,7 +4,7 @@
 	 * statutory parameters its law declares), shown as in force on a day and edited in place. Saving writes what
 	 * differs from that day: on the change already dated that day, else on a new one. One Save for the view.
 	 */
-	import type { Id } from '@norbital-ai/fuselage';
+	import { Instant, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Clock, DateTime, Effect } from 'effect';
 	import {
@@ -58,7 +58,7 @@
 				!(yield* confirm_action(PAID_QUESTION))
 			)
 				return;
-			const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+			const at = Instant.fromEpochMillis(yield* Clock.currentTimeMillis);
 			return yield* ctx.act({
 				'holiday.update': drafts.map((row) => ({
 					target: { id: row.id, revision: row.revision },

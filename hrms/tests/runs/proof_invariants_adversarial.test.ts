@@ -7,6 +7,7 @@
 // - Symmetric employer below_zero clamping & refund
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import {
@@ -102,7 +103,7 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 							catalog_code: 'BONUS',
 							description: 'Emp1 off-cycle bonus',
 							quantity: '300',
-							incurred_on: '2026-03-20'
+							incurred_on: PlainDate.make('2026-03-20')
 						},
 						{
 							entity_id: ENTITY,
@@ -110,7 +111,7 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 							catalog_code: 'BONUS',
 							description: 'Emp2 off-cycle bonus',
 							quantity: '400',
-							incurred_on: '2026-03-20'
+							incurred_on: PlainDate.make('2026-03-20')
 						}
 					]
 				});
@@ -250,7 +251,7 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 							catalog_code: 'BONUS',
 							description: 'Unpaid March off-cycle bonus',
 							quantity: '500',
-							incurred_on: '2026-03-25'
+							incurred_on: PlainDate.make('2026-03-25')
 						}
 					]
 				});
@@ -299,7 +300,7 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 							catalog_code: 'BONUS',
 							description: 'Late March adjustment',
 							quantity: '150',
-							incurred_on: '2026-03-10'
+							incurred_on: PlainDate.make('2026-03-10')
 						}
 					]
 				});
@@ -381,7 +382,7 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 							catalog_code: 'BONUS',
 							description: 'Overpaid bonus',
 							quantity: '4000',
-							incurred_on: '2026-02-15'
+							incurred_on: PlainDate.make('2026-02-15')
 						}
 					]
 				});
@@ -411,7 +412,10 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 				const whileUnpaid = yield* refusal(
 					admin.act({
 						'obligation.update': [
-							{ target: recoveryTask, set: { state: 'FULFILLED', fulfilled_on: '2026-03-28' } }
+							{
+								target: recoveryTask,
+								set: { state: 'FULFILLED', fulfilled_on: PlainDate.make('2026-03-28') }
+							}
 						]
 					})
 				);
@@ -429,7 +433,10 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 				const missingOrigin = yield* refusal(
 					admin.act({
 						'obligation.update': [
-							{ target: recoveryTask, set: { state: 'FULFILLED', fulfilled_on: '2026-03-28' } }
+							{
+								target: recoveryTask,
+								set: { state: 'FULFILLED', fulfilled_on: PlainDate.make('2026-03-28') }
+							}
 						]
 					})
 				);
@@ -480,7 +487,10 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 				const whileAprilDraft = yield* refusal(
 					admin.act({
 						'obligation.update': [
-							{ target: freshTask, set: { state: 'FULFILLED', fulfilled_on: '2026-04-28' } }
+							{
+								target: freshTask,
+								set: { state: 'FULFILLED', fulfilled_on: PlainDate.make('2026-04-28') }
+							}
 						]
 					})
 				);
@@ -500,7 +510,10 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 				const afterCarry = yield* refusal(
 					admin.act({
 						'obligation.update': [
-							{ target: freshTask, set: { state: 'FULFILLED', fulfilled_on: '2026-04-29' } }
+							{
+								target: freshTask,
+								set: { state: 'FULFILLED', fulfilled_on: PlainDate.make('2026-04-29') }
+							}
 						]
 					})
 				);
@@ -531,7 +544,7 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 							catalog_code: 'BONUS',
 							description: 'Overpaid bonus',
 							quantity: '4500',
-							incurred_on: '2026-02-15'
+							incurred_on: PlainDate.make('2026-02-15')
 						}
 					]
 				});
@@ -714,7 +727,7 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 							catalog_code: 'BONUS',
 							description: 'Emp1 off-cycle',
 							quantity: '200',
-							incurred_on: '2026-03-20'
+							incurred_on: PlainDate.make('2026-03-20')
 						},
 						{
 							entity_id: ENTITY,
@@ -722,7 +735,7 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 							catalog_code: 'BONUS',
 							description: 'Emp2 off-cycle',
 							quantity: '300',
-							incurred_on: '2026-03-20'
+							incurred_on: PlainDate.make('2026-03-20')
 						}
 					]
 				});

@@ -41,10 +41,10 @@ const oneSignatory = Effect.fnUntraced(function* (
 		return yield* ctx.refuse('errors.signatory_taken', { field: 'company_signatory' });
 });
 
-const replayMessages = (ctx: Pick<EffectCtx, 'schedule' | 'now'>) =>
-	ctx.schedule('replay_message_routes', {}, { at: ctx.now, key: 'crm-routing-history-all-all' });
-const replayCalendar = (ctx: Pick<EffectCtx, 'schedule' | 'now'>) =>
-	ctx.schedule('replay_calendar_activities', {}, { at: ctx.now, key: 'hq:replay-calendar' });
+const replayMessages = (ctx: Pick<EffectCtx, 'schedule'>) =>
+	ctx.schedule('replay_message_routes', {}, { key: 'crm-routing-history-all-all' });
+const replayCalendar = (ctx: Pick<EffectCtx, 'schedule'>) =>
+	ctx.schedule('replay_calendar_activities', {}, { key: 'hq:replay-calendar' });
 
 /**
  * A PIC (person in charge) at a company: a lead's or a client's. `email_key`, `phone_key`, `telegram_key`, `slack_key`

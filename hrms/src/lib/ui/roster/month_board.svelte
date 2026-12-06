@@ -3,7 +3,7 @@
 	roster entry, or creates one for that roster and date.
 -->
 <script lang="ts">
-	import type { Id } from '@norbital-ai/fuselage';
+	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		cn,
@@ -93,6 +93,8 @@
 	let creating = $state<{ employmentId: Id<'employment'>; date: string } | null>(null);
 
 	const companyId = $derived(company.id);
+	const fromDate = $derived(PlainDate.unsafe(from));
+	const toDate = $derived(PlainDate.unsafe(to));
 	const dates = $derived(datesBetween(from, to));
 	const remPx = $derived(
 		typeof document !== 'undefined'
@@ -131,7 +133,7 @@
 			roster_entry: {
 				where: {
 					employment_id: { is: { entity_id: { eq: companyId } } },
-					work_date: { gte: from, lte: to }
+					work_date: { gte: fromDate, lte: toDate }
 				},
 				fields: [...ROSTER_FIELDS],
 				limit: 10000
@@ -141,7 +143,7 @@
 					entity_id: { eq: companyId },
 					published_at: { is_null: false },
 					employee_id: { is_null: true },
-					date: { gte: from, lte: to }
+					date: { gte: fromDate, lte: toDate }
 				},
 				fields: ['date', 'name'],
 				limit: 10000
@@ -149,12 +151,12 @@
 			leave_catalog_entry: {
 				where: {
 					entity_id: { eq: companyId },
-					leave_catalog_entry_day: { some: { incurred_on: { gte: from, lte: to } } }
+					leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
 				},
 				fields: ['employment_id', 'catalog_code'],
 				limit: 10000,
 				leave_catalog_entry_day: {
-					where: { incurred_on: { gte: from, lte: to } },
+					where: { incurred_on: { gte: fromDate, lte: toDate } },
 					fields: ['incurred_on', 'part'],
 					limit: 10000
 				}
@@ -167,8 +169,8 @@
 		const firstNext = monthData.current?.roster_entry.next;
 		if (firstNext == null) return null;
 		const scopeCompany = companyId;
-		const scopeFrom = from;
-		const scopeTo = to;
+		const scopeFrom = fromDate;
+		const scopeTo = toDate;
 		const readRosterPage = (after: typeof firstNext) =>
 			ctx.query({
 				roster_entry: {
@@ -722,7 +724,7 @@
 			mode="create"
 			values={{
 				employment_id: creating.employmentId,
-				work_date: creating.date
+				work_date: PlainDate.unsafe(creating.date)
 			}}
 			on_done={() => (creating = null)}
 		/>

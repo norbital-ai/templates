@@ -2,6 +2,7 @@ import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { JobResult, runAutomation, type TestOptions } from '@norbital-ai/fuselage-cli/test';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import type { Ai } from '@norbital-ai/fuselage/engine';
 import {
 	buildBimCostEstimateFromExtracted,
@@ -897,7 +898,12 @@ it.effect(
 				'tasks.update': [
 					{
 						target: { id: accTaskId, revision: accTaskRev },
-						set: { baseline_range: { from: '2026-06-18', to: '2026-07-08' } }
+						set: {
+							baseline_range: {
+								from: PlainDate.make('2026-06-18'),
+								to: PlainDate.make('2026-07-08')
+							}
+						}
 					}
 				]
 			});
@@ -1040,10 +1046,10 @@ it.effect(
 						direction: 'inbound',
 						subject: 'STP-001 RFI follow-up',
 						detail: 'Confirming L01-MAIN cable tray clearance.',
-						occurred_at: '2026-06-15T06:00:00.000Z',
+						occurred_at: Instant.make('2026-06-15T06:00:00.000Z'),
 						classification: 'ignored',
 						classified_by: 'hard_filter',
-						classified_at: t.clock.now(),
+						classified_at: Instant.unsafe(t.clock.now()),
 						extraction_status: 'none'
 					},
 					{
@@ -1051,10 +1057,10 @@ it.effect(
 						direction: 'inbound',
 						subject: 'STP-001 Manual archive',
 						detail: 'Manually dismissed notice.',
-						occurred_at: '2026-06-15T06:01:00.000Z',
+						occurred_at: Instant.make('2026-06-15T06:01:00.000Z'),
 						classification: 'ignored',
 						classified_by: 'manual',
-						classified_at: t.clock.now(),
+						classified_at: Instant.unsafe(t.clock.now()),
 						extraction_status: 'none'
 					}
 				]

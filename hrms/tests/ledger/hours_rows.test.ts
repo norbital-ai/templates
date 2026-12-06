@@ -4,6 +4,7 @@
 // that row.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { isJsonObject } from '../../src/lib/foundation.ts';
@@ -100,7 +101,7 @@ const adjust = (t: Kit, unit: 'DAY' | 'HOUR', amount: number) =>
 						measure: 'entitled',
 						amount: String(amount),
 						unit,
-						effective_on: '2026-07-01',
+						effective_on: PlainDate.make('2026-07-01'),
 						note: 'overtime of 30 June taken as time off'
 					}
 				]
@@ -136,7 +137,10 @@ describe('overtime taken as time off', () => {
 			const t = yield* TestWorkspace;
 			yield* run(t, '2026-06');
 			// 2 hours owed, a half day is 4
-			assert.match(String(yield* Effect.flip(halfDay(t))), /insufficient balance/);
+			assert.match(
+				String(yield* Effect.flip(halfDay(t))),
+				/the leave year of \S+ holds 2 by that day, and 4 are asked of it\./
+			);
 			assert.match(String(yield* Effect.flip(adjust(t, 'DAY', 0.5))), /hours where the row/);
 			assert.equal((yield* adjust(t, 'HOUR', 2)).kind, 'committed');
 			assert.equal(yield* owed(t, 'entitled'), 4);

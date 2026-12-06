@@ -190,7 +190,11 @@ export const eventsOf = (contract: JsonObject): readonly Event[] => {
 			)
 		).values()
 	];
-	return [...statutory, ...births];
+	// a birth the stint records itself (it may open leave before the day) is the same birth as the child's
+	const recorded = new Set(
+		statutory.flatMap((event) => (event.kind === 'CHILD_BIRTH' ? [event.on] : []))
+	);
+	return [...statutory, ...births.filter((birth) => !recorded.has(birth.on))];
 };
 export const openedBy = (lookup: JsonObject) => record(lookup.opened_by);
 /**
@@ -206,14 +210,29 @@ export const unlimited = (lookup: JsonObject) =>
 	!Object.values(openedBy(lookup)).some((event) => isJsonObject(event) && Number(event.days) > 0);
 /** The day an event's window opens, and its key: a later contract change can move `on` under it. */
 export const opensOn = (event: Event) => event.opened_on ?? event.on;
-/** The event a day counts under for a row it opens: the latest that has started and not ended. */
+/** A day no leave runs out on: an event whose row gives it no months to be taken within. */
+export const NEVER = '9999-12-31';
+/**
+ * The last day leave an event opens may be taken: the day before the months its row gives it are up
+ * (`opened_by.<KIND>.use_within_months`, counted from the event's own day); `NEVER` where the row gives none.
+ */
+export const useBy = (lookup: JsonObject, event: Event): string => {
+	const months = Number(record(openedBy(lookup)[event.kind]).use_within_months ?? 0);
+	return months > 0
+		? DateTime.formatIsoDate(
+				DateTime.subtract(DateTime.add(DateTime.makeUnsafe(event.on), { months }), { days: 1 })
+			)
+		: NEVER;
+};
+/** The event a day counts under for a row it opens: the latest that has started and not ended or run out. */
 export const eventOn = (lookup: JsonObject, events: readonly Event[], day: string) =>
 	events
 		.filter(
 			(event) =>
 				Object.hasOwn(openedBy(lookup), event.kind) &&
 				opensOn(event) <= day &&
-				(event.ended_on === undefined || day <= event.ended_on)
+				(event.ended_on === undefined || day <= event.ended_on) &&
+				day <= useBy(lookup, event)
 		)
 		.toSorted((left, right) => opensOn(left).localeCompare(opensOn(right)))
 		.at(-1);
@@ -335,33 +354,6 @@ export const latestWindow = (
 		.toSorted((left, right) => left.slice(-10).localeCompare(right.slice(-10)))
 		.at(-1);
 	return newest === undefined ? undefined : { period: newest, left: leftIn(periods[newest]) };
-};
-
-/** The next day a person's window turns over, if it ever does. */
-export const nextWindow = (window: Window, on: string, started: string): string | undefined => {
-	const from = windowStart(window, on, started);
-	switch (window.kind) {
-		case 'YEAR':
-			return DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(from), { months: 12 }));
-		case 'MONTH':
-			return DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(from), { months: 1 }));
-		case 'SERVICE_YEAR':
-			return on <
-				DateTime.formatIsoDate(
-					DateTime.add(DateTime.makeUnsafe(started), { months: window.offset_months })
-				)
-				? DateTime.formatIsoDate(
-						DateTime.add(DateTime.makeUnsafe(started), { months: window.offset_months })
-					)
-				: DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(from), { months: 12 }));
-		case 'BLOCK':
-			return DateTime.formatIsoDate(
-				DateTime.add(DateTime.makeUnsafe(from), { months: window.months })
-			);
-		case 'LIFETIME':
-		case 'EVENT':
-			return undefined;
-	}
 };
 
 const MONTHS_HELD = 12;

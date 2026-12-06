@@ -3,7 +3,7 @@
 	 * Terminate: a stint's last day and its exit answers, with what final pay recovers of the person's loans, in one
 	 * write.
 	 */
-	import type { PlainDate } from '@norbital-ai/fuselage';
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Editor, Label, notify_outcome, Sheet, toast, type Kind } from '@norbital-ai/ui';
 	import { run } from '@norbital-ai/ui/effect';
@@ -46,12 +46,12 @@
 	] as const;
 	const EXIT_GROUND: Kind = { kind: 'enum', values: [...EXIT_GROUNDS], optional: true };
 
-	let lastDay = $state<PlainDate | null>(today);
-	let finalPayDueOn = $state<PlainDate | null>(null);
+	let lastDay = $state<PlainDate | null>(stint.effective_range.to ?? today);
+	let finalPayDueOn = $state<PlainDate | null>(stint.final_pay_due_on ?? null);
 	let exitGround = $state<(typeof EXIT_GROUNDS)[number] | null>(stint.exit_ground ?? null);
 	let encashLeave = $state(stint.encash_leave !== false);
 	let expectedPayEdit = $state<number | null>(null);
-	let note = $state('');
+	let note = $state(stint.reason ?? '');
 	type SubmitState =
 		{ readonly _tag: 'idle'; readonly failure: string | null } | { readonly _tag: 'saving' };
 	let submit = $state<SubmitState>({ _tag: 'idle', failure: null });
@@ -215,7 +215,7 @@
 				kind={{ kind: 'date' }}
 				value={lastDay}
 				disabled={saving}
-				on_change={(next) => (lastDay = next == null ? null : String(next))}
+				on_change={(next) => (lastDay = next == null ? null : PlainDate.unsafe(String(next)))}
 			/>
 			{#if lastDayInvalid}
 				<p class="text-xs text-destructive">{t('contract.last_day_invalid')}</p>
@@ -301,7 +301,7 @@
 				kind={{ kind: 'date' }}
 				value={finalPayDueOn}
 				disabled={saving}
-				on_change={(next) => (finalPayDueOn = next == null ? null : String(next))}
+				on_change={(next) => (finalPayDueOn = next == null ? null : PlainDate.unsafe(String(next)))}
 			/>
 		</Stack>
 		<Stack gap="xs">

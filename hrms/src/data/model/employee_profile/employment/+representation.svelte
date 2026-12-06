@@ -8,6 +8,7 @@
 	import {
 		Editor,
 		Field,
+		FieldControl,
 		Form,
 		RecordShell,
 		Show,
@@ -73,11 +74,25 @@
 		<Form {ctx} of="employment" mode="create" values={view.mode === 'create' ? view.values : {}} />
 	{:else}
 		<Form {ctx} of="employment" mode="update" id={record.id} {record} {confirm}>
-			{#snippet children()}<Stack gap="md">
+			{#snippet children(form)}
+				{@const range = form.get('effective_range') ?? record.effective_range}
+				{@const firstDay = dayOf(range, 'from')}
+				{@const hasLastDay = dayOf(range, 'to') !== null}
+				<Stack gap="md">
 					{#each ['employee_id', 'entity_id', 'employee_number'] as name (name)}<Field
 							{ctx}
 							{name}
 						/>{/each}
+					<FieldControl id="employment-first-day" label={t('person.first_day')} readonly>
+						<Show
+							{ctx}
+							readonly
+							id="employment-first-day"
+							name="first_day"
+							kind={{ kind: 'date' }}
+							value={firstDay}
+						/>
+					</FieldControl>
 					<Field
 						{ctx}
 						name="effective_range"
@@ -85,11 +100,16 @@
 						editor={lastDay}
 						view={lastDayShown}
 					/>
-					{#each ['service_started_on', 'exit_ground', 'encash_leave', 'final_pay_due_on', 'reason', 'events'] as name (name)}<Field
-							{ctx}
-							{name}
-						/>{/each}
-				</Stack>{/snippet}
+					<Field {ctx} name="service_started_on" />
+					{#if hasLastDay}
+						{#each ['exit_ground', 'encash_leave', 'final_pay_due_on', 'reason'] as name (name)}<Field
+								{ctx}
+								{name}
+							/>{/each}
+					{/if}
+					<Field {ctx} name="events" />
+				</Stack>
+			{/snippet}
 		</Form>
 	{/if}
 </RecordShell>

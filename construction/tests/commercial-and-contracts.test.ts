@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
@@ -629,7 +630,7 @@ it.effect(
 						currency: 'SGD',
 						tax_rate: '9.00',
 						subtotal: '50000.00',
-						delivery_date: '2026-06-14'
+						delivery_date: PlainDate.make('2026-06-14')
 					},
 					{
 						project_id: projectId,
@@ -672,7 +673,7 @@ it.effect(
 						contact_id: contactId,
 						currency: 'SGD',
 						subtotal: '1000.00',
-						issue_date: '2026-06-01'
+						issue_date: PlainDate.make('2026-06-01')
 					}
 				]
 			});

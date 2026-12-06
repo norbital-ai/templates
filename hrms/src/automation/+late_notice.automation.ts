@@ -1,4 +1,4 @@
-import { automation, type Notice } from '@norbital-ai/fuselage';
+import { automation, Instant, PlainDate, type Notice } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import { LATE_NOTICE_POLICIES } from '../data/model/entity/service/company.js';
 import { expectedShiftSpans, scheduled } from '../data/model/roster_entry/service/attendance.js';
@@ -27,7 +27,7 @@ const localToday = (nowMs: number, zone: string): string =>
  *    shifts, leave and holidays into one evaluation. Any unclocked shift for today (in the company's timezone, excluding
  *    leave and published holidays) already at/past `shiftStart + late_notice_minutes` sends a reminder to the employee
  *    and flags `late_notice_policies` once. The earliest future deadline across upcoming unclocked shifts is armed
- *    atomically via `ctx.wake(nextAt)` — or cleared via `ctx.wake(null)` when none remain so the tenant sleeps idle.
+ *    atomically via `ctx.schedule('late_notice', {}, { at, key: 'next' })` — or cleared via `ctx.unschedule` when none remain so the tenant sleeps idle.
  */
 export default automation({
 	description:
@@ -75,7 +75,7 @@ export default automation({
 				company.late_notice_policies.some(notifiable)
 		);
 		if (enabledEntities.length === 0) {
-			yield* ctx.wake(null);
+			yield* ctx.unschedule('late_notice', 'next');
 			return;
 		}
 
@@ -91,12 +91,14 @@ export default automation({
 		// 2. Collect today-window unclocked rosters (yesterday..tomorrow covers every timezone)
 		//    and, on roster_entry write events, the written rows for immediate late clock-in checks.
 		const isRosterEvent =
-			trigger.kind === 'system' && trigger.cause === 'event' && trigger.model === 'roster_entry';
+			trigger.kind === 'system' && trigger.cause === 'write' && trigger.model === 'roster_entry';
 
+		const yesterdayDate = PlainDate.unsafe(yesterday);
+		const tomorrowDate = PlainDate.unsafe(tomorrow);
 		const windowGot = yield* queryRows(ctx.query, {
 			roster_entry: {
 				where: {
-					work_date: { gte: yesterday, lte: tomorrow },
+					work_date: { gte: yesterdayDate, lte: tomorrowDate },
 					shift_definition_id: { is_null: false },
 					employment_id: { is: { entity_id: { in: enabledEntityIds } } }
 				},
@@ -118,7 +120,7 @@ export default automation({
 				(batch) =>
 					queryRows(ctx.query, {
 						roster_entry: {
-							where: { id: { in: batch }, work_date: { gte: yesterday } },
+							where: { id: { in: batch }, work_date: { gte: yesterdayDate } },
 							fields: ['id', 'work_date', 'actual_worked_intervals'],
 							limit: 1000,
 							shift_definition_id: { fields: ['variant'] },
@@ -170,7 +172,9 @@ export default automation({
 				'employee_profile',
 				withShift.map((row) => stintOf(row).employee_id)
 			);
-			const workDates = [...new Set(withShift.map((row) => valueText(row, 'work_date')))];
+			const workDates = [...new Set(withShift.map((row) => valueText(row, 'work_date')))].map((d) =>
+				PlainDate.unsafe(d)
+			);
 
 			const got = yield* queryRows(ctx.query, {
 				employee_profile: {
@@ -348,7 +352,7 @@ export default automation({
 				const { roster_entry: nextDay } = yield* ctx.query({
 					roster_entry: {
 						where: {
-							work_date: { gt: tomorrow },
+							work_date: { gt: tomorrowDate },
 							shift_definition_id: { in: workShiftIds },
 							actual_worked_intervals: { is_null: true },
 							employment_id: { is: { entity_id: { in: enabledEntityIds } } }
@@ -358,8 +362,8 @@ export default automation({
 						limit: 1
 					}
 				});
-				const nextDate = nextDay.rows[0]?.work_date ?? '';
-				if (nextDate !== '') {
+				const nextDate = nextDay.rows[0]?.work_date;
+				if (nextDate !== undefined) {
 					const { roster_entry: futureRows } = yield* queryRows(ctx.query, {
 						roster_entry: {
 							where: {
@@ -395,8 +399,17 @@ export default automation({
 		}
 
 		if (notices.length > 0) yield* ctx.notify(notices);
-		yield* ctx.wake(
-			nextWakeMs === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(nextWakeMs))
-		);
+		if (nextWakeMs === undefined) {
+			yield* ctx.unschedule('late_notice', 'next');
+		} else {
+			yield* ctx.schedule(
+				'late_notice',
+				{},
+				{
+					at: Instant.fromEpochMillis(nextWakeMs),
+					key: 'next'
+				}
+			);
+		}
 	}
 });

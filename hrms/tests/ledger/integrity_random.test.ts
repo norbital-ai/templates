@@ -10,6 +10,7 @@
 // those acts do not exist to try. Replay one sequence with HR_SEED=<n>, soak with HR_STEPS=<n>.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
@@ -129,7 +130,9 @@ const terms = (
 		yield* note(w, `terms ${from} ${JSON.stringify(set)} by ${name}`);
 		yield* held === undefined
 			? by.act({
-					'contract_terms.create': [{ employment_id: EMPLOYMENT, effective_from: from, ...set }]
+					'contract_terms.create': [
+						{ employment_id: EMPLOYMENT, effective_from: PlainDate.unsafe(from), ...set }
+					]
 				})
 			: by.act({ 'contract_terms.update': [{ target: held, set }] });
 	});
@@ -147,7 +150,7 @@ const parameters = (w: World) =>
 		yield* held === undefined
 			? by.act({
 					'statutory_parameters.create': [
-						{ employment_id: EMPLOYMENT, effective_from: from, ...set }
+						{ employment_id: EMPLOYMENT, effective_from: PlainDate.unsafe(from), ...set }
 					]
 				})
 			: by.act({ 'statutory_parameters.update': [{ target: held, set }] });
@@ -191,7 +194,7 @@ const entryOf = (w: World, quantity: number) => ({
 	entity_id: ENTITY,
 	employment_id: EMPLOYMENT,
 	quantity: String(quantity),
-	incurred_on: day(w)
+	incurred_on: PlainDate.unsafe(day(w))
 });
 const amount = (w: World) => pick(w, [10, 50, 200, 600, 1500]) ?? 10;
 const manual = (w: World, sign: 1 | -1) =>
@@ -208,7 +211,7 @@ const manual = (w: World, sign: 1 | -1) =>
 					measure: 'entitled',
 					amount: String(days),
 					unit: 'DAY',
-					effective_on: today(w),
+					effective_on: PlainDate.unsafe(today(w)),
 					note: 'keyed by hand'
 				}
 			]
@@ -225,8 +228,8 @@ const exit = (w: World, to: string | null) =>
 					target: yield* current(w.t, 'employment', EMPLOYMENT),
 					set: {
 						effective_range: {
-							from: '2025-01-01',
-							to: to === null ? null : to
+							from: PlainDate.make('2025-01-01'),
+							to: to === null ? null : PlainDate.unsafe(to)
 						},
 						reason: to === null ? 'Termination withdrawn' : 'Resignation'
 					}
@@ -505,7 +508,7 @@ const ACTIONS: readonly ((w: World) => Effect.Effect<void, unknown>)[] = [
 				'entity_change.create': [
 					{
 						entity_id: ENTITY,
-						effective_from: from,
+						effective_from: PlainDate.unsafe(from),
 						pay_methods: { overtime_hour_basis: 'CONTRACT_WEEKLY' }
 					}
 				]
@@ -526,7 +529,7 @@ const ACTIONS: readonly ((w: World) => Effect.Effect<void, unknown>)[] = [
 				'jurisdiction_change.create': [
 					{
 						jurisdiction_code: 'MY',
-						effective_from: from,
+						effective_from: PlainDate.unsafe(from),
 						law: { claim_catalog: { MEDICAL_CLAIM: { lookup: { annual_limit: limit } } } }
 					}
 				]
@@ -556,7 +559,7 @@ const ACTIONS: readonly ((w: World) => Effect.Effect<void, unknown>)[] = [
 						source: 'payroll_run:forged',
 						amount: '3',
 						unit: 'DAY',
-						effective_on: today(w),
+						effective_on: PlainDate.unsafe(today(w)),
 						note: 'forged'
 					}
 				]

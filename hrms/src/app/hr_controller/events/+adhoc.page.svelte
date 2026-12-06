@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 	import { Table } from '@norbital-ai/ui';
@@ -38,7 +39,7 @@
 					employment_id: row.employment_id,
 					catalog_code: row.catalog_code,
 					quantity: numberOf(row.quantity) ?? 0,
-					incurred_on: row.incurred_on,
+					incurred_on: PlainDate.unsafe(row.incurred_on),
 					description: row.description
 				}))
 			});
@@ -51,7 +52,7 @@
 					description: row.description ?? '',
 					quantity: plain(row.quantity),
 					unit: 'MONEY' as const,
-					incurred_on: row.incurred_on
+					incurred_on: PlainDate.unsafe(row.incurred_on)
 				}))
 			};
 		}

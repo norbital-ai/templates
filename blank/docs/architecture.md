@@ -97,7 +97,7 @@ templates/blank/
     +-- src/access_control/
     |   +-- policy/+<name>.policy.ts      Read outputs, row filters, write fields, approvals
     +-- src/automation/
-    |   +-- +<name>.automation.ts         System-identity jobs (cron, event, schedule, call)
+    |   +-- +<name>.automation.ts         System-identity jobs (cron, write, time, schedule, call)
     +-- src/integration/<name>/
         +-- +integration.ts (+svelte)     Custom connector contract & optional settings UI
 ```

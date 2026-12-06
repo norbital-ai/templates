@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Combobox,
@@ -25,29 +26,33 @@
 	});
 	// the page scope each report reads: sales/purchase periods, AR/AP aging cutoffs (last month-end), commission month
 	const day = ctx.clock('day');
-	const currentMonth = day.today.slice(0, 7) + '-01';
-	const lastMonthEnd = DateTime.formatIsoDateUtc(
-		DateTime.subtract(DateTime.makeUnsafe(currentMonth), { days: 1 })
+	const parseOptDate = (value: string | null): PlainDate | null =>
+		value ? (PlainDate.parse(value) ?? null) : null;
+	const currentMonth = PlainDate.unsafe(day.today.slice(0, 7) + '-01');
+	const lastMonthEnd = PlainDate.unsafe(
+		DateTime.formatIsoDateUtc(DateTime.subtract(DateTime.makeUnsafe(currentMonth), { days: 1 }))
 	);
 	// a link may open one report (`?tab=`) and the aging on its own cutoff (`?as_of=`)
 	const linked =
 		typeof location === 'undefined' ? new URLSearchParams() : new URL(location.href).searchParams;
 	let salesBasis = $state<SalesBasis>('invoice');
-	let salesFrom = $state<string | null>(currentMonth);
-	let salesTo = $state<string | null>(currentMonth);
-	let purchaseFrom = $state<string | null>(currentMonth);
-	let purchaseTo = $state<string | null>(currentMonth);
-	let as_of = $state<string | null>(linked.get('as_of') ?? lastMonthEnd);
-	let payablesAsOf = $state<string | null>(linked.get('as_of') ?? lastMonthEnd);
-	let commissionMonth = $state<string | null>(currentMonth);
+	let salesFrom = $state<PlainDate | null>(currentMonth);
+	let salesTo = $state<PlainDate | null>(currentMonth);
+	let purchaseFrom = $state<PlainDate | null>(currentMonth);
+	let purchaseTo = $state<PlainDate | null>(currentMonth);
+	let as_of = $state<PlainDate | null>(parseOptDate(linked.get('as_of')) ?? lastMonthEnd);
+	let payablesAsOf = $state<PlainDate | null>(parseOptDate(linked.get('as_of')) ?? lastMonthEnd);
+	let commissionMonth = $state<PlainDate | null>(currentMonth);
 	const invalidSalesRange = $derived(Boolean(salesFrom && salesTo && salesFrom > salesTo));
 	const invalidPurchaseRange = $derived(
 		Boolean(purchaseFrom && purchaseTo && purchaseFrom > purchaseTo)
 	);
-	const monthEndOf = (month: string | null) =>
+	const monthEndOf = (month: PlainDate | null): PlainDate | null =>
 		month
-			? DateTime.formatIsoDateUtc(
-					DateTime.endOf(DateTime.makeUnsafe(`${month.slice(0, 7)}-01`), 'month')
+			? PlainDate.unsafe(
+					DateTime.formatIsoDateUtc(
+						DateTime.endOf(DateTime.makeUnsafe(`${month.slice(0, 7)}-01`), 'month')
+					)
 				)
 			: null;
 	const salesThrough = $derived(monthEndOf(salesTo));
@@ -133,8 +138,8 @@
 						value={{ from: salesFrom, to: salesTo }}
 						on_change={(range) => {
 							const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
-							salesFrom = bounds.from;
-							salesTo = bounds.to;
+							salesFrom = parseOptDate(bounds.from);
+							salesTo = parseOptDate(bounds.to);
 						}}
 					/>
 				</InputGroup>
@@ -148,8 +153,8 @@
 						value={{ from: purchaseFrom, to: purchaseTo }}
 						on_change={(range) => {
 							const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
-							purchaseFrom = bounds.from;
-							purchaseTo = bounds.to;
+							purchaseFrom = parseOptDate(bounds.from);
+							purchaseTo = parseOptDate(bounds.to);
 						}}
 					/>
 				</InputGroup>
@@ -159,7 +164,7 @@
 						{ctx}
 						id="ar-aging-date"
 						value={as_of}
-						on_change={(value: string | null) => (as_of = value)}
+						on_change={(value: string | null) => (as_of = parseOptDate(value))}
 					/>
 				</InputGroup>
 			{:else if tab === 'payables'}
@@ -168,7 +173,7 @@
 						{ctx}
 						id="ap-aging-date"
 						value={payablesAsOf}
-						on_change={(value: string | null) => (payablesAsOf = value)}
+						on_change={(value: string | null) => (payablesAsOf = parseOptDate(value))}
 					/>
 				</InputGroup>
 			{:else if tab === 'commission'}
@@ -180,7 +185,7 @@
 						precision="month"
 						value={commissionMonth}
 						on_change={(value: string | null) =>
-							(commissionMonth = value ? value.slice(0, 7) + '-01' : null)}
+							(commissionMonth = value ? parseOptDate(value.slice(0, 7) + '-01') : null)}
 					/>
 				</InputGroup>
 			{/if}

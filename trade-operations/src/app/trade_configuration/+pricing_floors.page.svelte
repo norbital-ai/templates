@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
-	import type { CurrencyCode } from '@norbital-ai/fuselage';
+	import { PlainDate, type CurrencyCode } from '@norbital-ai/fuselage';
 	import { BigDecimal, DateTime, Effect } from 'effect';
 	import { fork } from '@norbital-ai/ui/effect';
 	import {
@@ -140,14 +140,14 @@
 	let fileInput = $state<HTMLInputElement | null>(null);
 	const keyOf = (row: PriceRow, day: string) => `${row.key}|${day}`;
 	const rowByKey = $derived(new Map(rows.map((row) => [row.key, row])));
-	function parseCellId(id: string): { readonly row: PriceRow; readonly day: string } | null {
+	function parseCellId(id: string): { readonly row: PriceRow; readonly day: PlainDate } | null {
 		const sep = id.lastIndexOf('|');
 		if (sep < 0) return null;
 		const row = rowByKey.get(id.slice(0, sep));
-		const day = id.slice(sep + 1);
-		return row !== undefined ? { row, day } : null;
+		const day = PlainDate.parse(id.slice(sep + 1));
+		return row !== undefined && day !== undefined ? { row, day } : null;
 	}
-	function commitPrice(row: PriceRow, day: string, raw: string) {
+	function commitPrice(row: PriceRow, day: PlainDate, raw: string) {
 		const value = raw.trim();
 		if (value === '') return;
 		if (group === null || currency === null) return;
@@ -232,7 +232,7 @@
 		openCreate('pricing_floors', {
 			...(group === null ? {} : { group_code: group }),
 			...(currency === null ? {} : { currency }),
-			effective_on: `${month}-01`
+			effective_on: PlainDate.unsafe(`${month}-01`)
 		});
 	}
 	const downloadMatrix = (): Effect.Effect<void, Error> =>

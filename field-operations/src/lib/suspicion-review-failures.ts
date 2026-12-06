@@ -8,11 +8,6 @@ export class AwaitingInspection extends Schema.TaggedError<AwaitingInspection>()
 	readonly message = `Photo evidence ${this.photoId} has not been inspected yet.`;
 }
 
-/** A run that left assignments unreviewed fails, naming the first, once their retry is scheduled. */
-export class ReviewIncomplete extends Schema.TaggedError<ReviewIncomplete>()('ReviewIncomplete', {
-	message: Schema.String
-}) {}
-
 export class ReviewPersistenceFailed extends Schema.TaggedError<ReviewPersistenceFailed>()(
 	'ReviewPersistenceFailed',
 	{ message: Schema.String }

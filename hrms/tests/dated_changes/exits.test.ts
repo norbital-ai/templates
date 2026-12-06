@@ -3,6 +3,7 @@
 // fixture's law pack holds and its encashable annual-leave row prove the mechanism, not the seeded law.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
@@ -38,7 +39,10 @@ const ending = (t: Kit, to: string) =>
 	stintOf(t).pipe(
 		Effect.map((target) => ({
 			target,
-			set: { effective_range: { from: '2025-01-01', to }, reason: 'Resignation' }
+			set: {
+				effective_range: { from: PlainDate.make('2025-01-01'), to: PlainDate.unsafe(to) },
+				reason: 'Resignation'
+			}
 		}))
 	);
 /** End the first stint on `to`, with a reason. */
@@ -48,18 +52,21 @@ const next = (from: string) => ({
 	employee_id: PROFILE,
 	entity_id: ENTITY,
 	employee_number: 'W1',
-	effective_range: { from, to: null },
+	effective_range: { from: PlainDate.unsafe(from), to: null },
 	reason: 'Rehired',
 	terms: [
 		{
-			effective_from: from,
+			effective_from: PlainDate.unsafe(from),
 			engagement: 'EMPLOYEE' as const,
 			pay_group_id: idOf('pay_group', PAY_GROUP),
 			...agreed
 		}
 	],
 	parameters: [
-		{ effective_from: from, parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' } }
+		{
+			effective_from: PlainDate.unsafe(from),
+			parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
+		}
 	]
 });
 /** The tasks the first stint's exit raised (`…:<stint>:exit:<last day>`), and any cash-out entry keyed for it. */
@@ -211,7 +218,7 @@ describe('what an exit duty reads of the person', () => {
 			const t = yield* TestWorkspace;
 			yield* (yield* t.as(t.admin)).act({
 				'statutory_parameters.create': [
-					{ employment_id: STINT, effective_from: '2026-06-01', parameters: ANSWER }
+					{ employment_id: STINT, effective_from: PlainDate.make('2026-06-01'), parameters: ANSWER }
 				]
 			});
 			// two saves, each with its own effects: both raise the hire duties, so they run one after the other

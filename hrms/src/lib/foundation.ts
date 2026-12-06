@@ -1,4 +1,5 @@
 import { BigDecimal, Data, DateTime, Duration, Schema } from 'effect';
+import { PlainDate } from '@norbital-ai/fuselage';
 export type Json = Schema.Json;
 export type JsonObject = { readonly [key: string]: Json };
 export type DynObject = Record<string, unknown>;
@@ -169,12 +170,12 @@ export const isoDateMillis = (value: string): number | undefined => {
 	return ms;
 };
 export const isIsoDate = (value: string): boolean => isoDateMillis(value) !== undefined;
-export const monthEndOf = (ym: string): string => {
+export const monthEndOf = (ym: string): PlainDate => {
 	const last = daysInCalendarMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)));
-	return `${ym}-${String(last).padStart(2, '0')}`;
+	return PlainDate.unsafe(`${ym}-${String(last).padStart(2, '0')}`);
 };
-export const addDays = (day: string, days: number): string =>
-	DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days }));
+export const addDays = (day: string, days: number): PlainDate =>
+	PlainDate.unsafe(DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days })));
 export const completedMonths = (from: string, to: string): number => {
 	const fromY = Number(from.slice(0, 4));
 	const fromM = Number(from.slice(5, 7));

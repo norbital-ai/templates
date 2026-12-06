@@ -571,7 +571,7 @@ export function estimateCharges(
 
 // ── month-end ─────────────────────────────────────────────────────────────────────────────────
 
-export type MonthEndLine<Line extends string = string> = {
+export type MonthEndLine<Line extends string = string, DateT extends string = string> = {
 	readonly drawdown: Line;
 	readonly bank_code: string;
 	readonly product: Product;
@@ -583,8 +583,8 @@ export type MonthEndLine<Line extends string = string> = {
 	readonly amount_usd: string;
 	readonly interest_rate_pct: string | null;
 	readonly day_count_basis: DayBasis;
-	readonly start_date: string | null;
-	readonly due_date: string | null;
+	readonly start_date: DateT | null;
+	readonly due_date: DateT | null;
 	readonly tenor_days: number | null;
 	readonly accrued_days: number | null;
 	readonly accrued_interest: string | null;
@@ -607,7 +607,10 @@ export function monthEndReport<
 >(month: string, lines: readonly L[], facilities: readonly FacilityRow[], rates: readonly FxRow[]) {
 	const end = monthEnd(month);
 	const banks = new Map(facilities.map((f) => [f.id, f.bank?.code ?? '—']));
-	const rows: MonthEndLine<L['id']>[] = lines
+	const rows: MonthEndLine<
+		L['id'],
+		NonNullable<L['start_date'] | L['application_date'] | L['due_date']>
+	>[] = lines
 		.filter((l) => {
 			const start = l.start_date ?? l.application_date;
 			if (!['applied', 'active', 'settled'].includes(l.status) || start === null || start > end)
@@ -1072,7 +1075,7 @@ export function chargesSummary(
 }
 
 /** The same exported columns for live lines and frozen month-end rows. */
-export function monthEndExportRow(l: {
+export function monthEndExportRow<DateT extends string = string>(l: {
 	readonly bank_code: string;
 	readonly product: string | null;
 	readonly reference: string | null;
@@ -1083,8 +1086,8 @@ export function monthEndExportRow(l: {
 	readonly amount_usd: string | null;
 	readonly interest_rate_pct: string | null;
 	readonly day_count_basis: string;
-	readonly start_date: string | null;
-	readonly due_date: string | null;
+	readonly start_date: DateT | null;
+	readonly due_date: DateT | null;
 	readonly tenor_days: number | null;
 	readonly accrued_days: number | null;
 	readonly accrued_interest: string | null;

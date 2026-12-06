@@ -17,7 +17,7 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { AppShell, Cluster, Cover, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { addMonths, monthEnd } from '../../lib/calculations.js';
+	import { addMonths, monthEnd, monthStart } from '../../lib/calculations.js';
 	import type { Product } from '../../lib/products.js';
 	import { FACILITY_FIELDS, MONTH_END_LINE_FIELDS, monthEndFrom } from '../../lib/treasury.js';
 	let { ctx }: { ctx: PageContext } = $props();
@@ -26,7 +26,7 @@
 	const act = use_act(ctx);
 	let picked = $state<string | null>(null);
 	// last month by default: the one to close
-	const month = $derived(`${picked ?? addMonths(day.today, -1).slice(0, 7)}-01`);
+	const month = $derived(monthStart(picked ?? addMonths(day.today, -1)));
 	const stored = $derived(
 		ctx.query({
 			month_end: {

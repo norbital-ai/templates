@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Purchase listing: one row per purchase order line in the period, read left to right as the order,
 	// receipts, purchase invoices, customs/import VAT and supplier payments progressed.
+	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import {
@@ -25,7 +26,8 @@
 	import { purchaseListingTotals, readPurchaseListingAt } from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, from, to }: { ctx: PageContext; from: string | null; to: string | null } = $props();
+	let { ctx, from, to }: { ctx: PageContext; from: PlainDate | null; to: PlainDate | null } =
+		$props();
 	const day = ctx.clock('day');
 	let relation = $state<'all' | 'related' | 'third'>('all');
 	const listing = observe_once(() =>

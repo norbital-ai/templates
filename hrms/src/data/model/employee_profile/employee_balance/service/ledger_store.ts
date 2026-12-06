@@ -1,5 +1,11 @@
 import { Effect, Schema } from 'effect';
-import { id_of, type CarriedWrites, type EffectCtx, type Id } from '@norbital-ai/fuselage';
+import {
+	id_of,
+	PlainDate,
+	type CarriedWrites,
+	type EffectCtx,
+	type Id
+} from '@norbital-ai/fuselage';
 import { Refusal, isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
 import { idOf, idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
 import {
@@ -217,7 +223,7 @@ const ledgerRow = (balance: Id<'employee_balance'>, row: PersistedMovement): Led
 	measure: row.measure,
 	amount: FORMAT_AMOUNT.format(`${row.amount}` as const),
 	...(row.unit === undefined ? {} : { unit: row.unit }),
-	effective_on: row.effective_on,
+	effective_on: PlainDate.unsafe(row.effective_on),
 	source: row.source
 });
 

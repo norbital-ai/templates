@@ -19,7 +19,7 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
-	import type { Id } from '@norbital-ai/fuselage';
+	import { Instant, type Id } from '@norbital-ai/fuselage';
 	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		AppShell,
@@ -306,12 +306,12 @@
 		if (wizard._tag !== 'time') return;
 		const phone = me?.phone;
 		const selectedService = service;
-		const selectedStart = wizard.start;
+		const selectedStart = wizard.start === null ? undefined : Instant.parse(wizard.start);
 		const selectedAvailability = wizard.availability;
 		if (
 			phone == null ||
 			selectedService === null ||
-			selectedStart === null ||
+			selectedStart === undefined ||
 			quoted?.status !== 'ready'
 		)
 			return;

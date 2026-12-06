@@ -1,7 +1,7 @@
 /** The data rules the apps rely on, through the real write pipeline. */
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
-import type { ModelName } from '@norbital-ai/fuselage';
+import { PlainDate, type ModelName } from '@norbital-ai/fuselage';
 import type { Kit, NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
 import { workspace, wireAct, recordOf, nativeId, previewAs, pageOf } from './workspace.js';
 const committedId = <const C extends ModelName>(o: NativeActAnswer, model: C) => {
@@ -108,7 +108,7 @@ it.live('a follow-up files itself under its contact’s company', () =>
 					{
 						kind: 'follow_up',
 						subject: 'Send the revised quote',
-						due_on: '2026-10-09',
+						due_on: PlainDate.make('2026-10-09'),
 						contact_id: contact
 					}
 				]

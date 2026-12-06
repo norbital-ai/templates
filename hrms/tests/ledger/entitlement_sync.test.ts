@@ -1,6 +1,7 @@
 // The service reaches everyone: on a schedule, by hand, and from the events that change what someone is owed.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import {
@@ -18,6 +19,7 @@ import {
 	ledgerRows as allLedgerRows,
 	measureOf,
 	pack,
+	recordEvents,
 	syncAll as compute,
 	uuid,
 	wholeDays,
@@ -302,7 +304,7 @@ describe('the events that call it', () => {
 					{
 						name: 'New',
 						email: 'new@example.test',
-						date_of_birth: '1990-01-01',
+						date_of_birth: PlainDate.make('1990-01-01'),
 						gender: 'MALE',
 						bank: {
 							bank_name: 'Bank',
@@ -324,12 +326,12 @@ describe('the events that call it', () => {
 						employee_id: person.id,
 						entity_id: ENTITY,
 						employee_number: 'W2',
-						service_started_on: '2026-11-02',
-						effective_range: { from: '2026-11-02', to: null },
+						service_started_on: PlainDate.make('2026-11-02'),
+						effective_range: { from: PlainDate.make('2026-11-02'), to: null },
 						reason: 'Joined',
 						terms: [
 							{
-								effective_from: '2026-11-02',
+								effective_from: PlainDate.make('2026-11-02'),
 								engagement: 'EMPLOYEE',
 								pay_group_id: idOf('pay_group', PAY_GROUP),
 								...agreedTerms(3120, 'MANUAL_LABOUR')
@@ -337,7 +339,7 @@ describe('the events that call it', () => {
 						],
 						parameters: [
 							{
-								effective_from: '2026-11-02',
+								effective_from: PlainDate.make('2026-11-02'),
 								parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
 							}
 						]
@@ -350,30 +352,95 @@ describe('the events that call it', () => {
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 	});
 
-	it.live('a paid run picks up a band reached since', () => {
-		const seed = seedOf('2024-10-15');
-		// 23 completed months on 1 October, 24 once the run for October is paid: the fixture row's next band
-		const before = band('MEDICAL_LEAVE', 23);
-		const after = band('MEDICAL_LEAVE', 24);
-		assert.notEqual(before, after);
-		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const admin = yield* t.as(t.admin);
-			t.clock.set('2026-10-01T02:00:00.000Z');
-			yield* compute(t);
-			assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), before);
-			t.clock.set(NOW);
-			yield* admin.act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-10', kind: 'ON_CYCLE' }]
-			});
-			yield* t.run_due();
-			const run = (yield* storedQuery(t, { payroll_run: { limit: 1 } })).payroll_run.rows[0];
-			assert.ok(run !== undefined);
-			yield* admin.act({ 'payroll_run.update': [{ target: run, set: { state: 'PAID' } }] });
-			yield* t.run_due();
-			assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), after);
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-10-01T02:00:00.000Z' })));
-	});
+	it.live(
+		'the day a band is reached the sync wakes itself and picks it up: nobody writes anything',
+		() => {
+			const seed = seedOf('2024-10-15');
+			// 23 completed months on 14 October, 24 on the 15th: the fixture row's next band
+			const before = band('MEDICAL_LEAVE', 23);
+			const after = band('MEDICAL_LEAVE', 24);
+			assert.notEqual(before, after);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* compute(t);
+				assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), before);
+				t.clock.set('2026-10-15T02:00:00.000Z');
+				yield* t.run_due();
+				assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), after);
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-10-14T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'a row whose own rule turns on a day no one could list wakes the sync on that day',
+		() => {
+			const base = seedOf('2023-01-01');
+			const seed = {
+				...base,
+				...lawWith(base, {
+					leave_catalog: {
+						HOSPITALIZATION_LEAVE: {
+							lookup: {
+								...lookupOf('HOSPITALIZATION_LEAVE'),
+								entitlement: "return ctx.as_of >= '2026-11-19' ? 5 : 3;"
+							}
+						}
+					}
+				})
+			};
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* compute(t);
+				assert.equal(yield* entitled(t, 'HOSPITALIZATION_LEAVE'), 3);
+				// the day before, nothing is due
+				t.clock.set('2026-11-18T02:00:00.000Z');
+				yield* t.run_due();
+				assert.equal(yield* entitled(t, 'HOSPITALIZATION_LEAVE'), 3);
+				t.clock.set('2026-11-19T02:00:00.000Z');
+				yield* t.run_due();
+				assert.equal(yield* entitled(t, 'HOSPITALIZATION_LEAVE'), 5);
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}
+	);
+
+	it.live(
+		'a row that cannot be worked out for a person raises a task, and every other row still syncs',
+		() => {
+			const base = seedOf('2023-01-01');
+			const seed = {
+				...base,
+				...lawWith(base, {
+					leave_catalog: {
+						HOSPITALIZATION_LEAVE: {
+							lookup: {
+								...lookupOf('HOSPITALIZATION_LEAVE'),
+								entitlement: 'return ctx.lookup.no_such_key;'
+							}
+						}
+					}
+				})
+			};
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* compute(t);
+				assert.equal(yield* entitled(t, 'HOSPITALIZATION_LEAVE'), 0);
+				assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), band('MEDICAL_LEAVE', SERVED));
+				const tasks = (yield* storedQuery(t, {
+					obligation: { limit: 100 }
+				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('entitlement-failure:'));
+				assert.equal(tasks.length, 1);
+				assert.match(String(tasks[0]?.title), /HOSPITALIZATION_LEAVE/);
+				// the next pass raises it no second time
+				yield* compute(t);
+				assert.equal(
+					(yield* storedQuery(t, { obligation: { limit: 100 } })).obligation.rows.filter((row) =>
+						row.occurrence_key.startsWith('entitlement-failure:')
+					).length,
+					1
+				);
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}
+	);
 
 	it.live('1 January opens a new key, and the old window stays', () => {
 		// the one 1 January inside the law the template holds is 2026's
@@ -462,7 +529,7 @@ describe('posting', () => {
 										measure: 'used',
 										amount: '1',
 										unit: 'DAY',
-										effective_on: '2026-11-03',
+										effective_on: PlainDate.make('2026-11-03'),
 										source: 'by hand'
 									}
 								]
@@ -473,6 +540,148 @@ describe('posting', () => {
 				);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
+});
+
+describe('leave asked ahead', () => {
+	it.live(
+		'of a leave year not opened yet is judged by what that year’s rule gives: as many days as it will open with are taken, and one more is refused',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* compute(t);
+				// the weekdays of January 2027, the first month of this person's next service year
+				const weekdays = Array.from(
+					{ length: 26 },
+					(_, n) => `2027-01-${String(n + 4).padStart(2, '0')}`
+				).filter((day) => ![0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay()));
+				let taken = 0;
+				let refusal = '';
+				for (const day of weekdays) {
+					const answer = yield* Effect.exit(take(t, 'ANNUAL_LEAVE', day));
+					if (answer._tag === 'Failure') {
+						refusal = String(answer.cause);
+						break;
+					}
+					taken++;
+				}
+				assert.ok(taken > 0);
+				assert.match(
+					refusal,
+					/ANNUAL_LEAVE: the leave year of 2027-01-\d\d holds \d+ by that day, and \d+ are asked of it\. Days carried into it can be booked once it opens\./
+				);
+				// the year opens with exactly what could be asked of it, so nothing is below zero
+				t.clock.set('2027-01-02T02:00:00.000Z');
+				yield* t.run_due();
+				const opened = (yield* accountsIn(t)).leave?.['ANNUAL_LEAVE']?.['MY.S.2027-01-01'];
+				assert.equal(opened?.['entitled'], taken);
+				assert.equal(opened?.['used'], taken);
+			}).pipe(Effect.provide(workspace({ seed: seedOf('2023-01-01'), now: NOW })))
+	);
+	it.live(
+		'a day before the service a row asks for gives nothing to take, and a day after it does',
+		() => {
+			const base = seedOf('2026-10-01');
+			const seed = {
+				...base,
+				...lawWith(base, {
+					leave_catalog: {
+						HOSPITALIZATION_LEAVE: {
+							// a flat figure after three months' service, whatever the row's own rule says
+							lookup: {
+								entitlement: null,
+								service_bands: null,
+								grant_days: 60,
+								eligibility_months: 3
+							}
+						}
+					}
+				})
+			};
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* compute(t);
+				assert.equal(yield* entitled(t, 'HOSPITALIZATION_LEAVE'), 0);
+				assert.match(
+					String(yield* Effect.flip(take(t, 'HOSPITALIZATION_LEAVE', '2026-12-15'))),
+					/HOSPITALIZATION_LEAVE: the leave year of 2026-12-15 holds 0 by that day/
+				);
+				yield* take(t, 'HOSPITALIZATION_LEAVE', '2027-01-04');
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}
+	);
+	describe('in a year already open, a first year earned by the month', () => {
+		const base = seedOf('2026-09-01');
+		const seed = {
+			...base,
+			...lawWith(base, {
+				leave_catalog: {
+					ANNUAL_LEAVE: {
+						lookup: {
+							...lookupOf('ANNUAL_LEAVE'),
+							entitlement: null,
+							part_time_service_bands: null,
+							window: 'SERVICE_YEAR',
+							service_bands: [{ service_months: 12, days: 12 }],
+							proration: 'COMPLETED_MONTHS',
+							first_year_days: 12
+						}
+					}
+				}
+			})
+		};
+		/** Weekdays of May 2027, booked one at a time until one is refused: the days taken and the refusal. */
+		const bookMay = (t: Kit) =>
+			Effect.gen(function* () {
+				const weekdays = Array.from(
+					{ length: 31 },
+					(_, n) => `2027-05-${String(n + 1).padStart(2, '0')}`
+				).filter((day) => ![0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay()));
+				const taken: string[] = [];
+				for (const day of weekdays) {
+					const answer = yield* Effect.exit(take(t, 'ANNUAL_LEAVE', day));
+					if (answer._tag === 'Failure') return { taken, refusal: String(answer.cause) };
+					taken.push(day);
+				}
+				return { taken, refusal: '' };
+			});
+		it.live(
+			'a day ahead is judged by what the year holds by that day: more than today’s figure is taken, and one more is refused',
+			() =>
+				Effect.gen(function* () {
+					const t = yield* TestWorkspace;
+					yield* compute(t);
+					const today = yield* entitled(t, 'ANNUAL_LEAVE');
+					const { taken, refusal } = yield* bookMay(t);
+					const [, on, holds, asked] =
+						/ANNUAL_LEAVE: the leave year of (\S+) holds (\d+) by that day, and (\d+) are asked of it\.\)/.exec(
+							refusal
+						) ?? [];
+					assert.ok(on !== undefined, refusal);
+					assert.equal(Number(holds), taken.length);
+					assert.equal(Number(asked), taken.length + 1);
+					assert.ok(taken.length > today, `${taken.length} days taken, ${today} held today`);
+					// the last day booked comes: the year holds every day taken of it, and no more is taken than it holds
+					const last = taken.at(-1);
+					assert.ok(last !== undefined);
+					t.clock.set(`${last}T02:00:00.000Z`);
+					yield* t.run_due();
+					assert.equal(yield* entitled(t, 'ANNUAL_LEAVE'), taken.length);
+				}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+		);
+		it.live('an earlier day is refused where it would leave a day booked later short', () =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* compute(t);
+				const { taken } = yield* bookMay(t);
+				assert.ok(taken.length > 0);
+				// January holds days of its own, but every day of May is spoken for
+				assert.match(
+					String(yield* Effect.flip(take(t, 'ANNUAL_LEAVE', '2027-01-05'))),
+					/ANNUAL_LEAVE: the leave year of 2027-05-\d\d holds \d+ by that day/
+				);
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+		);
+	});
 });
 
 describe('the person’s dependants', () => {
@@ -497,6 +706,43 @@ describe('the person’s dependants', () => {
 			assert.equal(yield* entitled(t, 'PATERNITY_LEAVE'), grant);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-11-20T02:00:00.000Z' })));
 	});
+	it.live('a date of birth after today is refused: a child not yet born has an expected date', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			const [person] = (yield* storedQuery(t, { employee_profile: { limit: 1 } })).employee_profile
+				.rows;
+			assert.ok(person !== undefined);
+			const born = (born_on: string) =>
+				admin.act({
+					'dependant.create': [
+						{ employee_id: person.id, relation: 'CHILD', born_on: PlainDate.unsafe(born_on) }
+					]
+				});
+			const refused = yield* Effect.flip(born('2026-12-25'));
+			assert.equal(refused._tag, 'ActRefused');
+			yield* born('2026-11-20');
+		}).pipe(Effect.provide(workspace({ seed: family([]), now: '2026-11-20T02:00:00.000Z' })))
+	);
+	it.live(
+		'an event of a kind the law does not name raises a task: it would open nothing in silence',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* recordEvents(t, [
+					{ kind: 'Child birth', on: '2026-07-15' },
+					{ kind: 'CHILD_BIRTH', on: '2026-08-15' }
+				]);
+				yield* t.run_due();
+				const tasks = (yield* storedQuery(t, {
+					obligation: { limit: 100 }
+				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('event-kind:'));
+				assert.deepEqual(
+					tasks.map((row) => row.occurrence_key.split(':').slice(2).join(':')),
+					['Child birth:2026-07-15']
+				);
+			}).pipe(Effect.provide(workspace({ seed: family([]), now: '2026-11-20T02:00:00.000Z' })))
+	);
 	it.live(
 		'a row’s entitlement expression reads what each child carries, and an entry is held to it',
 		() => {

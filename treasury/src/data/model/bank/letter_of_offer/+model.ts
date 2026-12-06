@@ -1,4 +1,4 @@
-import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
+import { model, type Id, type PlainDate, type WriteCtx } from '@norbital-ai/fuselage';
 /**
  * A bank's letter of offer for a facility: the dates that matter and the PDF itself. Its next review date becomes its
  * facility's review date, which the review alert follows.
@@ -49,12 +49,12 @@ function* reviewDates(
 	changes: readonly {
 		readonly after: {
 			readonly facility?: Id<'facility'> | null;
-			readonly next_review_date?: string | null;
+			readonly next_review_date?: PlainDate | null;
 		};
 	}[],
 	ctx: WriteCtx<'letter_of_offer'>
 ) {
-	const next = new Map<Id<'facility'>, string>();
+	const next = new Map<Id<'facility'>, PlainDate>();
 	for (const { after } of changes)
 		if (after.facility != null && after.next_review_date != null)
 			next.set(after.facility, after.next_review_date);

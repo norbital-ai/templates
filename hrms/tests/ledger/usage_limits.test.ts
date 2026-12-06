@@ -2,6 +2,7 @@
 // nothing a run waits on can hold it forever.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import {
@@ -56,7 +57,7 @@ const entry = (quantity: number) => ({
 	employment_id: EMPLOYMENT,
 	catalog_code: 'MEDICAL_CLAIM',
 	quantity: String(quantity),
-	incurred_on: '2026-11-03'
+	incurred_on: PlainDate.make('2026-11-03')
 });
 const claim = (t: Kit, ...amounts: readonly number[]) =>
 	t
@@ -133,8 +134,16 @@ describe('a claim on a limited row', () => {
 				const caller = yield* t.as(t.admin);
 				yield* caller.act({
 					'claim_catalog_entry.create': [
-						{ ...entry(400), catalog_code: 'MEDICAL_CLAIM_DIRECT', incurred_on: '2026-11-02' },
-						{ ...entry(250), catalog_code: 'MEDICAL_CLAIM', incurred_on: '2026-11-03' }
+						{
+							...entry(400),
+							catalog_code: 'MEDICAL_CLAIM_DIRECT',
+							incurred_on: PlainDate.make('2026-11-02')
+						},
+						{
+							...entry(250),
+							catalog_code: 'MEDICAL_CLAIM',
+							incurred_on: PlainDate.make('2026-11-03')
+						}
 					]
 				});
 				yield* t.run_due();
@@ -350,7 +359,7 @@ describe('what cannot be done to the ledger, an admin included', () => {
 									measure: 'entitled',
 									amount: '999',
 									unit: 'DAY',
-									effective_on: '2026-11-03',
+									effective_on: PlainDate.make('2026-11-03'),
 									source: 'by hand'
 								}
 							]

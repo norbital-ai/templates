@@ -3,6 +3,7 @@
 // `payroll_run.create`; the law pack is only the fixture, and a figure is the fixture's own input or another run's output.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -256,7 +257,7 @@ describe('what a run takes', () => {
 							employment_id: idOf('employment', uuid(6)),
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: '45',
-							incurred_on: '2026-01-20'
+							incurred_on: PlainDate.make('2026-01-20')
 						}
 					]
 				});
@@ -291,7 +292,7 @@ describe('what a run takes', () => {
 						catalog_code: 'BONUS',
 						description: 'Performance bonus',
 						quantity: '1000',
-						incurred_on: '2026-02-20'
+						incurred_on: PlainDate.make('2026-02-20')
 					}
 				]
 			});
@@ -349,7 +350,7 @@ describe('what a run takes', () => {
 							employment_id: idOf('employment', uuid(6)),
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: '45',
-							incurred_on: '2026-02-12'
+							incurred_on: PlainDate.make('2026-02-12')
 						}
 					]
 				});

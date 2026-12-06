@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import { automation } from '@norbital-ai/fuselage';
+import { automation, Instant } from '@norbital-ai/fuselage';
 import { googleMinutes, routesAccount, settingsOf, targetOf } from '../lib/dispatch.js';
 import { epochMs } from '../lib/format.js';
 import { driveMinutes } from '../lib/matching.js';
@@ -79,7 +79,7 @@ export default automation({
 			yield* ctx.schedule(
 				'eta_check',
 				{ appointment },
-				{ at: DateTime.formatIso(DateTime.makeUnsafe(expires)), key: `eta-expiry-${appointment}` }
+				{ at: Instant.fromEpochMillis(expires), key: `eta-expiry-${appointment}` }
 			);
 		if (!written || !late) return;
 		yield* ctx.notify({

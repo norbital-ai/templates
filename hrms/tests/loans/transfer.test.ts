@@ -5,7 +5,7 @@
 // move across jurisdictions; no amount of a real law is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
@@ -157,7 +157,7 @@ const planned = (
 		return transferActs(
 			held,
 			yield* stintOf(t),
-			{ lastDay: LAST, reason: 'Transfer' },
+			{ lastDay: PlainDate.make(LAST), reason: 'Transfer' },
 			next(SISTER, options.group ?? SISTER_GROUP),
 			{
 				entityId: SISTER,

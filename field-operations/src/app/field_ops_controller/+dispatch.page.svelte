@@ -1,8 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Schema } from 'effect';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { input_schema, type ListRow } from '@norbital-ai/fuselage';
+	import { PlainDate, type ListRow } from '@norbital-ai/fuselage';
 	import { AppShell, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
 	import { Board, Button, TimeInput, EmptyState, Form, Map, Sheet } from '@norbital-ai/ui';
 	import Icon from '@iconify/svelte';
@@ -13,7 +12,7 @@
 	/** The day is in the URL, so opening a record (which re-renders the page) keeps it. */
 	let day = $state<string>(new URL(location.href).searchParams.get('day') ?? clock.today);
 	/** The day as a date; an unreadable one reads as today. */
-	const date = $derived(Schema.is(input_schema({ kind: 'date' }))(day) ? day : clock.today);
+	const date = $derived(PlainDate.parse(day) ?? clock.today);
 	watch(
 		() => day,
 		() => {

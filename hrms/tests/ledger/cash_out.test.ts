@@ -4,7 +4,7 @@
 // flat 100 a day, so no law's rate is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
@@ -83,7 +83,7 @@ const grant = (t: Kit, days: number, on = '2026-08-03') =>
 						measure: 'entitled',
 						amount: String(days),
 						unit: 'DAY',
-						effective_on: on,
+						effective_on: PlainDate.unsafe(on),
 						note: 'worked the holiday'
 					}
 				]

@@ -3,6 +3,7 @@
 // the round trips each of its invocations makes to the host and the guest CPU all of them use.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import {
@@ -184,7 +185,7 @@ describe('eighty people on the Malaysian law', () => {
 									employment_id: ONE,
 									catalog_code: 'MEDICAL_CLAIM',
 									quantity: '120',
-									incurred_on: '2026-03-11'
+									incurred_on: PlainDate.make('2026-03-11')
 								}
 							]
 						});
@@ -202,7 +203,7 @@ describe('eighty people on the Malaysian law', () => {
 									catalog_code: 'INCENTIVE_OT',
 									description: 'INCENTIVE_OT',
 									quantity: '50',
-									incurred_on: '2026-03-12'
+									incurred_on: PlainDate.make('2026-03-12')
 								}
 							]
 						});
@@ -227,8 +228,8 @@ describe('eighty people on the Malaysian law', () => {
 									set: {
 										actual_worked_intervals: [
 											{
-												start: DateTime.formatIso(DateTime.makeUnsafe('2026-03-13T00:00:00.000Z')),
-												end: DateTime.formatIso(DateTime.makeUnsafe('2026-03-13T09:00:00.000Z'))
+												start: Instant.make('2026-03-13T00:00:00.000Z'),
+												end: Instant.make('2026-03-13T09:00:00.000Z')
 											}
 										]
 									}
@@ -263,11 +264,11 @@ describe('eighty people on the Malaysian law', () => {
 							'holiday.create': [
 								{
 									entity_id: ENTITY,
-									date: '2026-02-18',
+									date: PlainDate.make('2026-02-18'),
 									name: 'Declared late',
 									kind: 'PUBLIC_HOLIDAY',
 									given_to: 'EVERYONE',
-									published_at: DateTime.formatIso(DateTime.makeUnsafe('2026-04-01T02:00:00.000Z'))
+									published_at: Instant.make('2026-04-01T02:00:00.000Z')
 								}
 							]
 						});

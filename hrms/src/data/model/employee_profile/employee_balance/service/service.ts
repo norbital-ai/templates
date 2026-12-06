@@ -17,9 +17,11 @@ export {
 	entitlementPlans,
 	leaveWanted,
 	payslipWanted,
+	withheld,
 	type Carried,
 	type ClosingRule,
-	type Subject
+	type Subject,
+	type Withheld
 } from './posting_plans.js';
 export {
 	entriesUndone,

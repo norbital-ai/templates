@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import type { Instant } from '@norbital-ai/fuselage';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Duration, Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -197,8 +197,8 @@ const rosterOn = (t: Kit, date: string) =>
 	);
 const clockIn = (date: string, [from, to]: Span) => [
 	{
-		start: DateTime.formatIso(DateTime.makeUnsafe(at(date, from))),
-		end: DateTime.formatIso(DateTime.makeUnsafe(at(date, to)))
+		start: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(at(date, from)))),
+		end: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(at(date, to))))
 	}
 ];
 const runsHeld = (t: Kit) =>
@@ -573,7 +573,7 @@ describe('a late clock-in', () => {
 	);
 
 	it.live(
-		'arms an exact reactive ctx.wake deadline at shiftStart + late_notice_minutes without polling and clears to idle',
+		'arms an exact reactive ctx.schedule deadline at shiftStart + late_notice_minutes without polling and clears to idle',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -602,8 +602,8 @@ describe('a late clock-in', () => {
 
 				const armed = yield* queued();
 				assert.equal(armed.length, 1);
-				assert.equal(armed[0]?.cause, 'wake');
-				assert.equal(armed[0]?.key, 'fuselage.wake:late_notice');
+				assert.equal(armed[0]?.cause, 'schedule');
+				assert.equal(armed[0]?.key, 'next');
 				assert.equal(Date.parse(armed[0]?.due_at ?? ''), Date.parse(at(DAY, '08:10')));
 
 				// 08:09:59 local: 1 second before deadline -> zero notices
@@ -669,7 +669,7 @@ describe('one roster day a person', () => {
 							'roster_entry.create': [
 								{
 									employment_id: EMPLOYMENT,
-									work_date: DAY,
+									work_date: PlainDate.make(DAY),
 									shift_definition_id: idOf('shift_definition', WORK)
 								}
 							]
@@ -702,7 +702,7 @@ describe('a kiosk punch', () => {
 					'roster_entry.create': [
 						{
 							employment_id: EMPLOYMENT,
-							work_date: DAY,
+							work_date: PlainDate.make(DAY),
 							actual_worked_intervals: [...intervals]
 						}
 					]
@@ -734,7 +734,9 @@ describe('a kiosk punch', () => {
 			Effect.gen(function* () {
 				const absent = yield* paid(seed);
 				const t = yield* TestWorkspace;
-				yield* punch(t, [{ start: DateTime.formatIso(DateTime.makeUnsafe(at(DAY, '08:00'))) }]);
+				yield* punch(t, [
+					{ start: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(at(DAY, '08:00')))) }
+				]);
 				yield* run(t, '2026-02');
 				assert.deepEqual(yield* slipOf(t), absent);
 				// the run took the open punch with the day: it is closed only by taking the unpaid run back
@@ -790,8 +792,8 @@ describe('a work event', () => {
 						{
 							entity_id: ENTITY,
 							catalog_code: code,
-							from,
-							to,
+							from: PlainDate.unsafe(from),
+							to: PlainDate.unsafe(to),
 							...(employment === undefined ? {} : { employment_id: idOf('employment', employment) })
 						}
 					]
@@ -965,9 +967,10 @@ describe('a holiday and the days around it', () => {
 		() => {
 			const holiday = {
 				...published,
+				published_at: Instant.make('2025-12-01T00:00:00.000Z'),
 				kind: 'PUBLIC_HOLIDAY' as const,
 				given_to: 'EVERYONE' as const,
-				date: HOLIDAY,
+				date: PlainDate.make(HOLIDAY),
 				name: 'Public'
 			};
 			const seed: Seed = { ...contract(5, []), holiday: [{ ...holiday, id: uuid(20) }] };

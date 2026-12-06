@@ -4,7 +4,7 @@
 // the fixture: every expected figure is one the test keyed or the system itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
@@ -135,13 +135,20 @@ const raise = (t: Kit, from: string, amount: number, employment: Id<'employment'
 	Effect.gen(function* () {
 		yield* (yield* t.as(t.admin)).act({
 			'contract_terms.create': [
-				{ employment_id: employment, effective_from: from, rate: { unit: 'MONTHLY', amount } }
+				{
+					employment_id: employment,
+					effective_from: PlainDate.unsafe(from),
+					rate: { unit: 'MONTHLY', amount }
+				}
 			]
 		});
 		yield* t.run_due();
 		const { contract_terms } = yield* storedQuery(t, {
 			contract_terms: {
-				where: { employment_id: { eq: employment }, effective_from: { eq: from } },
+				where: {
+					employment_id: { eq: employment },
+					effective_from: { eq: PlainDate.unsafe(from) }
+				},
 				limit: 1
 			}
 		});
@@ -215,7 +222,7 @@ const adhoc = (
 							catalog_code: code,
 							description: code,
 							quantity: String(quantity),
-							incurred_on: on
+							incurred_on: PlainDate.unsafe(on)
 						}
 					]
 				})
@@ -244,7 +251,7 @@ const claim = (t: Kit, quantity: number, on: string) =>
 							employment_id: FIRST,
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: String(quantity),
-							incurred_on: on
+							incurred_on: PlainDate.unsafe(on)
 						}
 					]
 				})
@@ -313,8 +320,11 @@ describe('a stint ended by mistake', () => {
 							{
 								target: first,
 								set: {
-									effective_range: { from: first.effective_range.from, to: LAST },
-									final_pay_due_on: '2026-09-22',
+									effective_range: {
+										from: first.effective_range.from,
+										to: PlainDate.make(LAST)
+									},
+									final_pay_due_on: PlainDate.make('2026-09-22'),
 									reason: 'Resignation'
 								}
 							}
@@ -356,7 +366,7 @@ describe('a stint ended by mistake', () => {
 									employee_id: idOf('employee_profile', PERSON),
 									employment_id: FIRST,
 									title: 'Recover 500 from W1',
-									due_on: '2026-10-01',
+									due_on: PlainDate.make('2026-10-01'),
 									occurrence_key: `LOAN_RECOVERY:${FIRST}:exit:${LAST}`
 								}
 							]
@@ -591,7 +601,10 @@ describe('a raise keyed wrongly', () => {
 		Effect.gen(function* () {
 			yield* (yield* t.as(t.admin)).act({
 				'contract_terms.update': [
-					{ target: yield* current(t, 'contract_terms', row), set: { effective_from: to } }
+					{
+						target: yield* current(t, 'contract_terms', row),
+						set: { effective_from: PlainDate.unsafe(to) }
+					}
 				]
 			});
 			yield* t.run_due();
@@ -777,7 +790,11 @@ describe('a dependant keyed wrongly', () => {
 		Effect.gen(function* () {
 			yield* (yield* t.as(t.admin)).act({
 				'dependant.create': [
-					{ employee_id: idOf('employee_profile', PERSON), relation: 'CHILD', born_on: born }
+					{
+						employee_id: idOf('employee_profile', PERSON),
+						relation: 'CHILD',
+						born_on: PlainDate.unsafe(born)
+					}
 				]
 			});
 			yield* t.run_due();
@@ -997,7 +1014,7 @@ describe('an entry keyed wrongly', () => {
 								measure: 'entitled',
 								amount: String(days),
 								unit: 'DAY',
-								effective_on: '2026-11-02',
+								effective_on: PlainDate.make('2026-11-02'),
 								note
 							}
 						]

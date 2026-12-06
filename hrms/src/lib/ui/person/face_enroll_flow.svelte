@@ -2,7 +2,7 @@
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { Clock, DateTime, Duration, Effect, Schedule, Schema } from 'effect';
 	import type Human from '@vladmandic/human';
-	import type { ActInput, Id } from '@norbital-ai/fuselage';
+	import { Instant, type ActInput, type Id } from '@norbital-ai/fuselage';
 	import { file_ref } from '@norbital-ai/fuselage/page';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Checkbox, DescriptionHint, Button, Icon, Spinner } from '@norbital-ai/ui';
@@ -348,7 +348,7 @@
 				return yield* Effect.fail(enrollmentFailed(ctx.t('face.upload_unavailable')));
 			const file = yield* canvasToFile(photo.canvas);
 			const facePhoto = yield* upload(file, 'employee_profile.face_photo');
-			const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+			const now = Instant.fromEpochMillis(yield* Clock.currentTimeMillis);
 			const payload: ActInput<'employee_profile.update'> = [
 				{
 					target,

@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { fixtureId } from './test-runtime.js';
 import {
@@ -21,11 +22,11 @@ test('overdue receivables and credit exceptions total per currency, never across
 		party_name: 'Customer A',
 		reference: 'INV',
 		currency: 'CNY',
-		issued_on: '2026-09-01',
-		due_on: '2026-10-01',
+		issued_on: PlainDate.make('2026-09-01'),
+		due_on: PlainDate.make('2026-10-01'),
 		settlement: null,
 		delivered_on: null,
-		as_of: '2026-11-20',
+		as_of: PlainDate.make('2026-11-20'),
 		bucket: '31_60',
 		balance: '10',
 		unapplied: '0',
@@ -38,7 +39,12 @@ test('overdue receivables and credit exceptions total per currency, never across
 			agingSummary([
 				entry({}),
 				entry({ bucket: 'over_90', balance: '5' }),
-				entry({ party: 'b', bucket: 'not_due', due_on: '2026-12-01', balance: '7' }),
+				entry({
+					party: 'b',
+					bucket: 'not_due',
+					due_on: PlainDate.make('2026-12-01'),
+					balance: '7'
+				}),
 				entry({ party: 'c', currency: 'USD', bucket: '1_30', balance: '3' })
 			])
 		)

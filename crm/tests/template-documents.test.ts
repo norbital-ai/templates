@@ -16,6 +16,7 @@ import {
 	pageOf,
 	targetOf
 } from './workspace.js';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import type { Kit } from '@norbital-ai/fuselage-cli/test';
 
@@ -62,7 +63,7 @@ it.live(
 					{
 						template_version: template,
 						company,
-						signed_on: '2026-09-28',
+						signed_on: PlainDate.make('2026-09-28'),
 						signed_copy: yield* signedCopy(t)
 					}
 				]

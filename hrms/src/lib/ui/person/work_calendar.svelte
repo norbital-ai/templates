@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Row } from '@norbital-ai/fuselage';
+	import { PlainDate, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		DescriptionHint,
@@ -36,9 +36,13 @@
 		DateTime.startOf(DateTime.makeZonedUnsafe(at, { timeZone: DateTime.zoneMakeLocal() }), 'month')
 	);
 	const monthEnd = $derived(DateTime.formatIsoDate(DateTime.endOf(monthStart, 'month')));
-	const from = $derived(DateTime.formatIsoDate(DateTime.subtract(monthStart, { days: 7 })));
+	const from = $derived(
+		PlainDate.unsafe(DateTime.formatIsoDate(DateTime.subtract(monthStart, { days: 7 })))
+	);
 	const to = $derived(
-		DateTime.formatIsoDate(DateTime.add(DateTime.endOf(monthStart, 'month'), { days: 7 }))
+		PlainDate.unsafe(
+			DateTime.formatIsoDate(DateTime.add(DateTime.endOf(monthStart, 'month'), { days: 7 }))
+		)
 	);
 	const stints = $derived(
 		ctx.query({

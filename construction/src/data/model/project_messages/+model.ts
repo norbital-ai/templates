@@ -205,7 +205,7 @@ export default model('project_messages', {
 		effect: function* (changes, ctx) {
 			const pending = changes.flatMap(({ after }) => (needsFiling(after) ? [after.id] : []));
 			if (pending.length > 0) {
-				yield* ctx.schedule('file_project_messages', { ids: pending }, { at: ctx.now });
+				yield* ctx.schedule('file_project_messages', { ids: pending });
 			}
 		}
 	},
@@ -229,7 +229,7 @@ export default model('project_messages', {
 					: []
 			);
 			if (pending.length > 0) {
-				yield* ctx.schedule('file_project_messages', { ids: pending }, { at: ctx.now });
+				yield* ctx.schedule('file_project_messages', { ids: pending });
 			}
 		}
 	}

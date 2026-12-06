@@ -2,7 +2,7 @@
 // capture of the stints it paid. Malaysia's public law is only the fixture; nothing here reads an amount.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { cycleOf, payDateOf } from '../../src/data/model/payroll_run/service/pay_cycle.ts';
@@ -120,7 +120,7 @@ const moveTo = (t: Kit, from: string, group: Id<'pay_group'> | null) =>
 				'contract_terms.create': [
 					{
 						employment_id: FIRST,
-						effective_from: from,
+						effective_from: PlainDate.unsafe(from),
 						...(group === null ? { clears: ['pay_group_id'] } : { pay_group_id: group })
 					}
 				]
@@ -129,9 +129,9 @@ const moveTo = (t: Kit, from: string, group: Id<'pay_group'> | null) =>
 	);
 /** The terms rows dated a day. */
 const termsFrom = (t: Kit, from: string) =>
-	storedQuery(t, { contract_terms: { where: { effective_from: { eq: from } }, limit: 10 } }).pipe(
-		Effect.map(({ contract_terms }) => contract_terms.rows)
-	);
+	storedQuery(t, {
+		contract_terms: { where: { effective_from: { eq: PlainDate.unsafe(from) } }, limit: 10 }
+	}).pipe(Effect.map(({ contract_terms }) => contract_terms.rows));
 /** A stint given its last day. */
 const end = (t: Kit, stint: Id<'employment'>, to: string) => endStint(t, to, undefined, stint);
 
@@ -471,7 +471,7 @@ describe('an off-cycle run and the pay groups', () => {
 							catalog_code: 'BONUS',
 							description: 'Bonus',
 							quantity: '500',
-							incurred_on: '2026-02-10'
+							incurred_on: PlainDate.make('2026-02-10')
 						}
 					]
 				});

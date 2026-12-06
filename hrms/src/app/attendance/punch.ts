@@ -1,4 +1,4 @@
-import type { Id, Row } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { Clock, DateTime, Effect, Schema } from 'effect';
 /** Typed failure when a punch cannot run because employer or jurisdiction configuration is missing. */
@@ -87,8 +87,10 @@ export const punchWork = Effect.fnUntraced(function* (
 		return yield* Effect.fail(
 			new PunchUnavailable({ message: 'Attendance requires the jurisdiction time zone.' })
 		);
-	const day = DateTime.formatIsoDate(
-		DateTime.makeZonedUnsafe(capturedAt, { timeZone: company.time_zone ?? law.timezone })
+	const day = PlainDate.unsafe(
+		DateTime.formatIsoDate(
+			DateTime.makeZonedUnsafe(capturedAt, { timeZone: company.time_zone ?? law.timezone })
+		)
 	);
 	const { roster_entry } = yield* ctx.query({
 		roster_entry: {
@@ -113,7 +115,7 @@ export const punchWork = Effect.fnUntraced(function* (
 				retryAfterMs: PUNCH_COOLDOWN_MS - elapsed
 			} satisfies PunchResult;
 	}
-	const time = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
+	const time = Instant.fromEpochMillis(nowMs);
 	if (row == null) {
 		const created = yield* ctx.act({
 			'roster_entry.create': [

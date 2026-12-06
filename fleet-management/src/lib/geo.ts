@@ -1,5 +1,5 @@
 import { BigDecimal, DateTime, Option, Schema } from 'effect';
-import type { PlainTime } from '@norbital-ai/fuselage';
+import { Instant, type PlainTime } from '@norbital-ai/fuselage';
 import * as Predicate from 'effect/Predicate';
 import { isArray } from 'effect/Array';
 
@@ -28,7 +28,7 @@ type RouteWaypoint = {
 type TrackPoint = {
 	readonly lat: number;
 	readonly lng: number;
-	readonly at: string;
+	readonly at: Instant;
 	readonly speed_kmh: number;
 };
 
@@ -45,7 +45,7 @@ type GeofenceShapeInput =
 
 export type NormalizedFix = {
 	readonly transponder_id: string;
-	readonly recorded_at: string;
+	readonly recorded_at: Instant;
 	readonly location: GeoPoint;
 	readonly speed_kmh: string;
 	readonly heading_deg: string | null;
@@ -401,7 +401,7 @@ const readBool = (obj: Readonly<Record<string, unknown>>, ...keys: string[]): bo
  */
 export function normalizeTransponderPayload(
 	payload: unknown,
-	fallbackInstant: string
+	fallbackInstant: Instant
 ): readonly NormalizedFix[] {
 	const rawList: unknown[] = (() => {
 		if (isArray(payload)) return payload;
@@ -428,7 +428,9 @@ export function normalizeTransponderPayload(
 	})();
 
 	const fallbackDt = parseInstant(fallbackInstant);
-	const safeFallback = fallbackDt ? DateTime.formatIso(fallbackDt) : fallbackInstant;
+	const safeFallback = fallbackDt
+		? Instant.unsafe(DateTime.formatIso(fallbackDt))
+		: fallbackInstant;
 
 	const out: NormalizedFix[] = [];
 	for (const item of rawList) {
@@ -467,7 +469,8 @@ export function normalizeTransponderPayload(
 		);
 		const parsedTs = rawTs !== null ? parseInstant(rawTs) : null;
 		if (rawTs !== null && parsedTs === null) continue;
-		const recordedAt = parsedTs !== null ? DateTime.formatIso(parsedTs) : safeFallback;
+		const recordedAt =
+			parsedTs !== null ? Instant.unsafe(DateTime.formatIso(parsedTs)) : safeFallback;
 
 		// Traccar native format uses `fixTime` / `protocol` and sends speed in knots.
 		const isTraccarFormat =

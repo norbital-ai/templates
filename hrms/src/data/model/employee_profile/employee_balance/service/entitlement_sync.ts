@@ -1,7 +1,9 @@
-import { DateTime, Effect } from 'effect';
+import { DateTime, Effect, Result } from 'effect';
 import { new_id, type EffectCtx, type Id } from '@norbital-ai/fuselage';
 import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import {
+	addDays,
+	getErrorMessage,
 	isJsonObject,
 	jsonObject,
 	type Json,
@@ -9,7 +11,17 @@ import {
 	type Refusal
 } from '../../../../../lib/foundation.js';
 import { idOf, idsOf, objectValue, queryRows } from '../../../../../lib/reads.js';
-import { accountsOf, apply, eventsOf, expired, nextWindow, unlimited, windowOf } from './core.js';
+import {
+	NEVER,
+	accountsOf,
+	apply,
+	eventsOf,
+	expired,
+	openedBy,
+	useBy,
+	windowOf,
+	windowStart
+} from './core.js';
 import { employerOn } from '../../../entity/service/company.js';
 import { employmentOn, startsOf } from '../../service/person.js';
 import { lawsWith, type Law } from '../../../jurisdiction/service/law.js';
@@ -25,6 +37,7 @@ import {
 	type Ctx,
 	type Plan
 } from './ledger_store.js';
+import { entitlementOf, type LeaveRow } from './entitlement.js';
 import { entitlementPlans } from './posting_plans.js';
 import { personOf } from './entry_postings.js';
 
@@ -47,14 +60,22 @@ interface CompanyCache {
 	readonly changes: Map<string, readonly JsonObject[]>;
 	readonly workEvents: Map<string, readonly JsonObject[]>;
 	readonly loaded: Set<string>;
+	/** The next day each jurisdiction's law changes, if it does inside the horizon. */
+	readonly lawTurns: Map<string, string | undefined>;
 }
 /** People synced in one pass of reads and one settle. */
 const SYNC_BATCH = 200;
+/** How far ahead a sync asks for the day its answer would next differ: every yearly window turns inside it. */
+const HORIZON_DAYS = 367;
+const rangeFrom = (stint: JsonObject) =>
+	isJsonObject(stint.effective_range) ? String(stint.effective_range.from) : '';
 
 /**
  * Sync: entitlements on a day, from the rows in force and the facts of each person's employment that day. For the
  * people named, or for everyone with a stint (one read); either way in batches, each a read keyed by its people, one
  * of their companies and the settle's one. A company's law and events are read once and kept for its next batches.
+ * A row that cannot be worked out for a person raises a task naming both, and stops nobody else's. It answers with
+ * `boundary`, the first day on which anyone's answer would differ: the day to sync next.
  */
 export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 	ctx: Ctx,
@@ -73,15 +94,15 @@ export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 		entities: new Map(),
 		changes: new Map(),
 		workEvents: new Map(),
-		loaded: new Set()
+		loaded: new Set(),
+		lawTurns: new Map()
 	};
 	let people = 0;
 	let boundary: string | undefined;
 	for (let at = 0; at < everyone.length; at += SYNC_BATCH) {
-		const done = yield* syncPeople(ctx, everyone.slice(at, at + SYNC_BATCH), companies);
+		const done = yield* syncPeople(ctx, everyone.slice(at, at + SYNC_BATCH), companies, boundary);
 		people += done.people;
-		if (done.boundary !== undefined && (boundary === undefined || done.boundary < boundary))
-			boundary = done.boundary;
+		boundary = done.boundary;
 	}
 	return { people, boundary };
 });
@@ -89,7 +110,9 @@ export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 const syncPeople = Effect.fnUntraced(function* (
 	ctx: Ctx,
 	employees: readonly Id<'employee_profile'>[],
-	companies: CompanyCache
+	companies: CompanyCache,
+	/** The earliest day an earlier batch found its answer would differ: nothing later is looked for. */
+	before: string | undefined
 ) {
 	const day = ctx.today;
 	// their stints, balances and the rows HR keyed by hand
@@ -182,15 +205,40 @@ const syncPeople = Effect.fnUntraced(function* (
 		[...companies.entities].map(([id, row]) => [id, String(row.settings_code)])
 	);
 	const lawIn = (entity: unknown, on: string) => laws(lineage.get(String(entity)), on);
-	const entitled = (account: string, rows: readonly JsonObject[]) =>
-		rows.map((row) => ({ account, code: String(row.code), lookup: objectValue(row.lookup) }));
-	const rowsOf = (law: Law | undefined) =>
-		law === undefined
-			? []
-			: [
-					...entitled('leave', law.rows.leave_catalog),
-					...entitled('claim', law.rows.claim_catalog)
-				];
+	// the next day a company's law changes: its rows are one object between two changes, so the day is halved to
+	const lawTurn = (entity: unknown): readonly string[] => {
+		const code = lineage.get(String(entity));
+		if (code === undefined) return [];
+		if (!companies.lawTurns.has(code)) {
+			const held = laws(code, day)?.rows.leave_catalog;
+			const same = (ahead: number) => laws(code, addDays(day, ahead))?.rows.leave_catalog === held;
+			let [low, high] = [1, HORIZON_DAYS];
+			while (low < high) {
+				const mid = Math.floor((low + high) / 2);
+				if (same(mid)) low = mid + 1;
+				else high = mid;
+			}
+			companies.lawTurns.set(code, same(low) ? undefined : addDays(day, low));
+		}
+		const found = companies.lawTurns.get(code);
+		return found === undefined ? [] : [found];
+	};
+	// a law's rows are the same between two of its changes: read once, whatever days ask
+	const decoded = new WeakMap<object, readonly (LeaveRow & { readonly account: string })[]>();
+	const rowsOf = (law: Law | undefined) => {
+		if (law === undefined) return [];
+		const held = decoded.get(law.rows.leave_catalog);
+		if (held !== undefined) return held;
+		const rows = (['leave', 'claim'] as const).flatMap((account) =>
+			law.rows[`${account}_catalog`].map((row) => ({
+				account,
+				code: String(row.code),
+				lookup: objectValue(row.lookup)
+			}))
+		);
+		decoded.set(law.rows.leave_catalog, rows);
+		return rows;
+	};
 	// a stint no terms row has reached yet (a hire still being written) owes nothing
 	const { parts: stints } = stintsOf(read);
 	const agreed = Map.groupBy(
@@ -213,54 +261,183 @@ const syncPeople = Effect.fnUntraced(function* (
 			: employerOn(company, companies.changes.get(entityKey) ?? [], on);
 	};
 	const plans: Plan[] = [];
-	let boundary: string | undefined;
+	const failed: {
+		entity_id: Id<'entity'>;
+		employee_id: Id<'employee_profile'>;
+		employment_id: Id<'employment'>;
+		title: string;
+		occurrence_key: string;
+	}[] = [];
+	let boundary = before;
 	for (const balance of read.employee_balance ?? []) {
 		const own = agreed.get(String(balance.employee_id)) ?? [];
-		const now = own.find((parts) => covers(parts.stint.effective_range, day));
-		if (now === undefined) continue;
-		// the stint covering today, as it stands today
-		const contract = employmentOn(now, day);
-		const law = lawIn(contract.entity_id, day);
-		if (law === undefined) continue;
-		const rows = rowsOf(law);
-		const starts = startsOf(
-			now.stint,
-			chains.get(String(balance.employee_id)) ?? [],
-			lineage,
-			now.profile.cumulative_service === true
-		);
-		const subject = {
-			scope: law.code,
-			started: starts.service_started_on,
-			events: eventsOf(contract)
+		const accounts = accountsOf(balance.account);
+		const chain = chains.get(String(balance.employee_id)) ?? [];
+		/**
+		 * What the sync says of this person on a day: the stint covering it as it stands then, under the law of that day,
+		 * and each row's plans, or why a row cannot be worked out. `undefined` on a day no stint of theirs covers.
+		 */
+		const answerOn = (on: string) => {
+			const now = own.find((parts) => covers(parts.stint.effective_range, on));
+			if (now === undefined) return undefined;
+			const contract = employmentOn(now, on);
+			const law = lawIn(contract.entity_id, on);
+			if (law === undefined) return undefined;
+			const starts = startsOf(now.stint, chain, lineage, now.profile.cumulative_service === true);
+			const subject = {
+				scope: law.code,
+				started: starts.service_started_on,
+				events: eventsOf(contract)
+			};
+			const personOn = (held: JsonObject, at: string) =>
+				personOf(held, starts, employerAt(held.entity_id, at), eventsFor(held));
+			const person = personOn(contract, on);
+			return {
+				contract,
+				law,
+				person,
+				started: subject.started,
+				events: subject.events,
+				// row by row: one that cannot be worked out stops no other row
+				rows: rowsOf(law).map((row) => ({
+					code: row.code,
+					planned: Result.try({
+						try: () =>
+							entitlementPlans(
+								[row],
+								person,
+								subject,
+								String(balance.id),
+								accounts,
+								on,
+								// a window that closed settles under the law of its last day and the stint covering it, as it stood then
+								({ code }, at) => {
+									const then = own.find((parts) => covers(parts.stint.effective_range, at));
+									const held = then === undefined ? contract : employmentOn(then, at);
+									const found = rowsOf(lawIn(held.entity_id, at)).find(
+										(item) => item.code === code
+									);
+									return found === undefined
+										? undefined
+										: { lookup: found.lookup, person: personOn(held, at) };
+								},
+								manual.get(String(balance.id)),
+								// an event's days stand under this stint's law as it stood on the event's date
+								(code, at) =>
+									rowsOf(lawIn(contract.entity_id, at)).find(
+										(item) => item.account === 'leave' && item.code === code
+									)?.lookup
+							),
+						catch: getErrorMessage
+					})
+				}))
+			};
 		};
-		const personOn = (held: JsonObject, on: string) =>
-			personOf(held, starts, employerAt(held.entity_id, on), eventsFor(held));
-		plans.push(
-			...entitlementPlans(
-				rows,
-				personOn(contract, day),
-				subject,
-				String(balance.id),
-				accountsOf(balance.account),
-				day,
-				// a window that closed settles under the law of its last day and the stint covering it, as it stood then
-				({ code }, on) => {
-					const then = own.find((parts) => covers(parts.stint.effective_range, on));
-					const held = then === undefined ? contract : employmentOn(then, on);
-					const row = rowsOf(lawIn(held.entity_id, on)).find((item) => item.code === code);
-					return row === undefined ? undefined : { lookup: row.lookup, person: personOn(held, on) };
-				},
-				manual.get(String(balance.id))
-			)
+		const today = answerOn(day);
+		if (today !== undefined) {
+			const task = {
+				entity_id: idOf('entity', today.contract.entity_id),
+				employee_id: idOf('employee_profile', balance.employee_id),
+				employment_id: idOf('employment', today.contract.id)
+			};
+			// an event of a kind the law does not name opens nothing, and nothing else would say so
+			const named = objectValue(today.law.settings.lookup ?? {}).event_kinds;
+			for (const event of Array.isArray(named) ? today.events : [])
+				if (Array.isArray(named) && !named.includes(event.kind))
+					failed.push({
+						...task,
+						title: `Event "${event.kind}" of ${event.on} is not one this law names, so it opens no leave. Choose the event again on the contract.`,
+						occurrence_key: `event-kind:${String(today.contract.id)}:${event.kind}:${event.on}`
+					});
+			for (const { code, planned } of today.rows)
+				if (Result.isSuccess(planned)) plans.push(...planned.success);
+				else
+					failed.push({
+						...task,
+						title: `Leave entitlement not worked out: ${code}. ${planned.failure}`,
+						// raised once a month while it stands
+						occurrence_key: `entitlement-failure:${String(today.contract.id)}:${code}:${day.slice(0, 7)}`
+					});
+		}
+		// The next day to sync is the first on which this answer would differ. A day the person's facts, their company or
+		// the law changes is known and taken as it is. Between two of those only the day itself moves a figure (a month of
+		// service, a child's age, a window turning): no rule lists such days, so each is asked in turn, and none is
+		// guessed. Only days before the earliest found so far are asked.
+		const covering = own.find((parts) => covers(parts.stint.effective_range, day));
+		const turn = [
+			...own.map((parts) => rangeFrom(parts.stint)),
+			...(covering === undefined
+				? []
+				: [
+						...[...covering.terms, ...covering.parameters].map((row) => String(row.effective_from)),
+						...(companies.changes.get(String(covering.stint.entity_id)) ?? []).map((row) =>
+							String(row.effective_from)
+						),
+						...lawTurn(covering.stint.entity_id)
+					]),
+			// the day after an event's leave runs out, what is left of it lapses
+			...(today === undefined
+				? []
+				: rowsOf(today.law).flatMap(({ lookup }) =>
+						today.events.flatMap((event) => {
+							const last = useBy(lookup, event);
+							return Object.hasOwn(openedBy(lookup), event.kind) && last !== NEVER
+								? [addDays(last, 1)]
+								: [];
+						})
+					))
+		]
+			.filter((on) => on > day)
+			.toSorted()[0];
+		// nothing of a stint is synced after its last day
+		const left = isJsonObject(covering?.stint.effective_range)
+			? covering.stint.effective_range.to
+			: null;
+		const last = [
+			boundary,
+			turn,
+			addDays(day, HORIZON_DAYS),
+			...(typeof left === 'string' ? [addDays(left, 1)] : [])
+		]
+			.flatMap((on) => (on === undefined ? [] : [on]))
+			.toSorted()[0];
+		if (turn !== undefined && turn === last) boundary = turn;
+		if (today === undefined || last === undefined) continue;
+		const windowed = rowsOf(today.law).flatMap(({ account, lookup }) =>
+			Object.keys(openedBy(lookup)).length > 0
+				? []
+				: [{ account, lookup, window: windowOf(lookup) }]
 		);
-		for (const row of rows) {
-			if (row.account !== 'leave' || unlimited(row.lookup)) continue;
-			const next = nextWindow(windowOf(row.lookup), day, subject.started);
-			if (next !== undefined && (boundary === undefined || next < boundary)) boundary = next;
+		/** What moves with the day alone: each row's window, and the figure its rule gives in it. */
+		const figuresOn = (on: string) =>
+			windowed
+				.map(({ account, lookup, window }) => {
+					const figure =
+						account === 'leave'
+							? Result.try({
+									try: () => entitlementOf(lookup, today.person, on),
+									catch: getErrorMessage
+								})
+							: undefined;
+					return `${windowStart(window, on, today.started)}=${
+						figure === undefined
+							? ''
+							: Result.isSuccess(figure)
+								? String(figure.success)
+								: figure.failure
+					}`;
+				})
+				.join(';');
+		const now = figuresOn(day);
+		for (let on = addDays(day, 1); on < last; on = addDays(on, 1)) {
+			if (figuresOn(on) === now) continue;
+			boundary = on;
+			break;
 		}
 	}
 	yield* settle(ctx, plans);
+	if (failed.length > 0)
+		yield* ctx.act({ 'obligation.import': { rows: failed, on_conflict: 'keep' } });
 	return { people: (read.employee_balance ?? []).length, boundary };
 });
 

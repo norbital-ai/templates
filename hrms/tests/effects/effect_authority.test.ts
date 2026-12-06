@@ -4,6 +4,7 @@
 // varied where a mechanism needs a shape it does not seed: a notice on a leave entry, a registration keyed by the person.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
@@ -193,7 +194,11 @@ describe("the law's effects on an employment", () => {
 			Effect.andThen((admin) =>
 				admin.act({
 					'contract_terms.create': [
-						{ employment_id: EMPLOYMENT, effective_from: from, rate: { amount, unit: 'MONTHLY' } }
+						{
+							employment_id: EMPLOYMENT,
+							effective_from: PlainDate.unsafe(from),
+							rate: { amount, unit: 'MONTHLY' }
+						}
 					]
 				})
 			)

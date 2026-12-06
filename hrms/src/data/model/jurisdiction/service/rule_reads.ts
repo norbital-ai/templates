@@ -1,5 +1,5 @@
 import { DateTime, Effect, Option, Schema } from 'effect';
-import { id_of, type Id, type Row } from '@norbital-ai/fuselage';
+import { id_of, PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
 import { isJsonObject, Refusal, type Json, type JsonObject } from '../../../../lib/foundation.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 
@@ -164,10 +164,8 @@ const matches = (row: JsonObject, where: JsonObject): boolean =>
 	});
 
 /** An ISO date the database takes as one. */
-const isDay = (value: Json): value is string =>
-	typeof value === 'string' &&
-	/^\d{4}-\d{2}-\d{2}$/.test(value) &&
-	Option.exists(DateTime.make(value), (day) => DateTime.formatIsoDateUtc(day) === value);
+const isDay = (value: Json): value is PlainDate =>
+	typeof value === 'string' && PlainDate.parse(value) !== undefined;
 const isText = (value: Json): value is string => typeof value === 'string';
 const isRunId = Schema.is(id_of('payroll_run'));
 const isRun = (value: Json): value is Id<'payroll_run'> =>
@@ -230,7 +228,11 @@ const named = <V extends Json>(
  * to, through the latest upper one, and `is_null` where they all agree. Each read's rows lie inside, so the answer
  * holds them all and `matches` still picks each one's own.
  */
-const range = (needs: readonly Need[], field: string, is: (value: Json) => value is string) => {
+const range = <V extends string>(
+	needs: readonly Need[],
+	field: string,
+	is: (value: Json) => value is V
+) => {
 	const tests = testsOf(needs, field, is);
 	if (tests === undefined) return [];
 	const low = named(tests, ['gte', 'gt', 'eq'], is).toSorted()[0];

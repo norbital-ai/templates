@@ -3,7 +3,7 @@
  * recurring booking atomicity, portal intake, and RBAC isolation tests through the real Fuselage engine.
  */
 import { expect, layer } from '@effect/vitest';
-import type { ActInput, Id } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type ActInput, type Id } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, runAutomation, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { fixtureId, present } from './test-runtime.js';
@@ -19,7 +19,7 @@ const CHECKED = fixtureId('appointments', '019b76dc-0f60-7000-a62e-d53c2544c573'
 const DRIVEN = fixtureId('appointments', '019b76dc-1348-7000-8bfd-cd9a22600c91');
 /** Ready availability quote for Wednesday 10:00 UTC. */
 const QUOTE = fixtureId('availability_requests', '019b76dc-0790-7000-a470-307912f48d15');
-const WEDNESDAY_10 = '2026-09-30T10:00:00.000Z';
+const WEDNESDAY_10 = Instant.make('2026-09-30T10:00:00.000Z');
 const phone = '+15550100101';
 const phoneTwo = '+15550100102';
 const address = '100 Market Street, Suite 101';
@@ -248,8 +248,8 @@ layer(
 									appointments: [
 										{
 											slot: {
-												start: '2026-10-01T10:00:00.000Z',
-												end: '2026-10-01T13:00:00.000Z'
+												start: Instant.make('2026-10-01T10:00:00.000Z'),
+												end: Instant.make('2026-10-01T13:00:00.000Z')
 											},
 											address,
 											location: { lat: 40.7128, lng: -74.006 },
@@ -270,7 +270,7 @@ layer(
 						'provider_time_off.create': [
 							{
 								provider: ALPHA,
-								period: { from: '2026-10-08', to: '2026-10-08' },
+								period: { from: PlainDate.make('2026-10-08'), to: PlainDate.make('2026-10-08') },
 								reason: 'leave'
 							}
 						]
@@ -292,7 +292,7 @@ layer(
 							service: SERVICE,
 							preference: 'preferred',
 							providers: [ALPHA],
-							start: '2026-10-01T10:00:00.000Z',
+							start: Instant.make('2026-10-01T10:00:00.000Z'),
 							repeat: 'weekly',
 							appointments: 2
 						},
@@ -311,7 +311,7 @@ layer(
 							customer: CUSTOMER,
 							service: SERVICE,
 							preference: 'any',
-							start: '2026-10-01T10:00:00.000Z',
+							start: Instant.make('2026-10-01T10:00:00.000Z'),
 							repeat: 'weekly',
 							appointments: 2
 						},
@@ -353,7 +353,7 @@ layer(
 					t,
 					ops.run(
 						'appointments_rebook',
-						{ targets: [CHECKED], start: '2026-10-02T10:00:00.000Z' },
+						{ targets: [CHECKED], start: Instant.make('2026-10-02T10:00:00.000Z') },
 						JobResult
 					)
 				);
@@ -376,7 +376,11 @@ layer(
 					t,
 					ops.run(
 						'appointments_rebook',
-						{ targets: [CHECKED], start: '2026-10-02T10:00:00.000Z', provider: CHARLIE },
+						{
+							targets: [CHECKED],
+							start: Instant.make('2026-10-02T10:00:00.000Z'),
+							provider: CHARLIE
+						},
 						JobResult
 					)
 				);
@@ -437,8 +441,8 @@ layer(
 							appointments: [
 								{
 									slot: {
-										start: '2026-10-03T08:00:00.000Z',
-										end: '2026-10-03T10:00:00.000Z'
+										start: Instant.make('2026-10-03T08:00:00.000Z'),
+										end: Instant.make('2026-10-03T10:00:00.000Z')
 									},
 									address,
 									location: spotA,
@@ -458,8 +462,8 @@ layer(
 							appointments: [
 								{
 									slot: {
-										start: '2026-10-03T10:30:00.000Z',
-										end: '2026-10-03T12:30:00.000Z'
+										start: Instant.make('2026-10-03T10:30:00.000Z'),
+										end: Instant.make('2026-10-03T12:30:00.000Z')
 									},
 									address: '200 Harbor Road, Unit 202',
 									location: spotB,
@@ -646,10 +650,12 @@ layer(
 				expect(firstReq.booking_requests.rows).toMatchObject([{ status: 'booked' }]);
 
 				// Now mark both providers off on 2026-10-05 and submit a request against liveQuote -> falls back to follow_up
-				const targetStart = present(
-					liveQuote.starts.find((s) => s.startsWith('2026-10-05')) ?? liveQuote.starts.at(-1)
+				const targetStart = Instant.unsafe(
+					present(
+						liveQuote.starts.find((s) => s.startsWith('2026-10-05')) ?? liveQuote.starts.at(-1)
+					)
 				);
-				const targetDay = targetStart.slice(0, 10);
+				const targetDay = PlainDate.unsafe(targetStart.slice(0, 10));
 				committed(
 					yield* ops.act({
 						'provider_time_off.create': [
@@ -737,8 +743,8 @@ layer(
 							appointments: [
 								{
 									slot: {
-										start: '2026-09-29T14:00:00.000Z',
-										end: '2026-09-29T15:30:00.000Z'
+										start: Instant.make('2026-09-29T14:00:00.000Z'),
+										end: Instant.make('2026-09-29T15:30:00.000Z')
 									},
 									address,
 									location: { lat: 40.7128, lng: -74.006 },
@@ -770,7 +776,11 @@ layer(
 				expect(
 					(yield* runAutomation(
 						t,
-						ops.run('providers_deactivate', { targets: [ALPHA], last_day: '2026-09-29' }, JobResult)
+						ops.run(
+							'providers_deactivate',
+							{ targets: [ALPHA], last_day: PlainDate.make('2026-09-29') },
+							JobResult
+						)
 					)).state
 				).toBe('succeeded');
 				const alphaRow = yield* Schema.decodeUnknownEffect(
@@ -791,7 +801,11 @@ layer(
 				});
 				const secondDeactivate = yield* runAutomation(
 					t,
-					ops.run('providers_deactivate', { targets: [ALPHA], last_day: '2026-09-29' }, JobResult)
+					ops.run(
+						'providers_deactivate',
+						{ targets: [ALPHA], last_day: PlainDate.make('2026-09-29') },
+						JobResult
+					)
 				);
 				expect(secondDeactivate.state).toBe('failed');
 				expect(secondDeactivate.error?.message).toBe('Fixture Provider Alpha is already inactive.');
@@ -851,7 +865,10 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 						repeat: 'once',
 						appointments: [
 							{
-								slot: { start: '2026-09-30T11:00:00.000Z', end: '2026-09-30T12:00:00.000Z' },
+								slot: {
+									start: Instant.make('2026-09-30T11:00:00.000Z'),
+									end: Instant.make('2026-09-30T12:00:00.000Z')
+								},
 								address,
 								skill: 'hvac_service',
 								provider: ALPHA

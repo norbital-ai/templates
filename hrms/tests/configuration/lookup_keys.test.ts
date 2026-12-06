@@ -27,6 +27,24 @@ const keysOf = (lookup: unknown): readonly string[] =>
 		])
 		.filter((key) => /^[a-z][a-z0-9_]*$/.test(key));
 
+describe('the events a law names', () => {
+	it('hold every kind its leave rows open on: one left out could not be chosen on a contract', () => {
+		const unnamed = SEEDED.flatMap(({ code, standing }) =>
+			standing.flatMap((law) => {
+				const named = isObject(law.settings.lookup) ? law.settings.lookup.event_kinds : undefined;
+				return law.rows.leave_catalog.flatMap((row) =>
+					Object.keys(
+						isObject(row.lookup) && isObject(row.lookup.opened_by) ? row.lookup.opened_by : {}
+					)
+						.filter((kind) => !(Array.isArray(named) && named.includes(kind)))
+						.map((kind) => `${code} ${String(row.code)}: ${kind}`)
+				);
+			})
+		);
+		assert.deepEqual([...new Set(unnamed)], []);
+	});
+});
+
 describe('catalog lookups', () => {
 	it('declare nothing new that nothing reads', () => {
 		const code = sources('src')

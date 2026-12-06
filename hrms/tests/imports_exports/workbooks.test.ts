@@ -1,5 +1,6 @@
 // The workbooks HR fills in: the roster's plan and work entries, each entry family's sheet and the holiday sheets, read
 // into their models' rows or refused whole, naming the row and the reason.
+import { Instant } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -79,8 +80,8 @@ const rosterKnown = (entries: RosterKnown['entries'] = []): RosterKnown => ({
 });
 
 const span = (start: string, end: string) => ({
-	start: DateTime.formatIso(DateTime.makeUnsafe(start)),
-	end: DateTime.formatIso(DateTime.makeUnsafe(end))
+	start: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(start))),
+	end: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(end)))
 });
 
 const stored = (

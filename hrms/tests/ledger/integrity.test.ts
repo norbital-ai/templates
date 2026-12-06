@@ -4,6 +4,7 @@
 // The product runs no such check: its writes keep these by design. A manual deduction stops at what is left, and the database refuses a ledger row that names no source.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Cause, Effect, Exit } from 'effect';
 import { verify } from '../integrity_oracle.ts';
@@ -61,7 +62,7 @@ const entry = (quantity: number, on: string) => ({
 	entity_id: ENTITY,
 	employment_id: EMPLOYMENT,
 	quantity: String(quantity),
-	incurred_on: on
+	incurred_on: PlainDate.unsafe(on)
 });
 /** A manual adjustment as the profile sends it: signed days. */
 const adjust = (t: Kit, code: string, days: number, on: string) =>
@@ -77,7 +78,7 @@ const adjust = (t: Kit, code: string, days: number, on: string) =>
 						measure: 'entitled',
 						amount: String(Math.abs(days)),
 						unit: 'DAY',
-						effective_on: on,
+						effective_on: PlainDate.unsafe(on),
 						note: 'keyed by hand'
 					}
 				]

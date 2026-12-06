@@ -116,11 +116,7 @@ export default automation({
 			);
 		}
 		for (const meeting of notedMeetings) {
-			yield* ctx.schedule(
-				'meeting_notes',
-				{ meeting },
-				{ at: ctx.now, key: `meeting-notes:${meeting}` }
-			);
+			yield* ctx.schedule('meeting_notes', { meeting }, { key: `meeting-notes:${meeting}` });
 		}
 	}
 });

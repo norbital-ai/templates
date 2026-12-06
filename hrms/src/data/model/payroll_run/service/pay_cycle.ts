@@ -1,5 +1,5 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
-import type { PlainDate } from '@norbital-ai/fuselage';
 import { type JsonObject } from '../../../../lib/foundation.js';
 
 export interface PayWindow {
@@ -71,7 +71,7 @@ export const payDateOf = (schedule: JsonObject, key: string): PlainDate => {
 	const step = schedule.business_day === 'PREVIOUS' ? -1 : schedule.business_day === 'NEXT' ? 1 : 0;
 	while (step !== 0 && off.includes(DateTime.getPartUtc(DateTime.makeUnsafe(date), 'weekDay')))
 		date = DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(date), { days: step }));
-	return date;
+	return PlainDate.unsafe(date);
 };
 
 /**

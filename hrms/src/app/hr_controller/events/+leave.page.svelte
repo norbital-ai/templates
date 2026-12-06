@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 	import { Table, Sheet } from '@norbital-ai/ui';
@@ -46,7 +47,7 @@
 					employment_id: row.employment_id,
 					catalog_code: row.catalog_code,
 					leave_catalog_entry_day: row.days.map((day) => ({
-						incurred_on: day.date,
+						incurred_on: PlainDate.unsafe(day.date),
 						part: day.part
 					}))
 				}))

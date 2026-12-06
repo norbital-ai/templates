@@ -1,6 +1,7 @@
 // Parity tests for agreed allowances, contract week changes, balance totals and arbitrary sequences of terms edits.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -133,7 +134,9 @@ const weekAgreed =
 	(t: Kit) =>
 		wrote(t, (hr) =>
 			hr.act({
-				'contract_terms.create': [{ employment_id: STINT, effective_from: '2026-01-01', ...week }]
+				'contract_terms.create': [
+					{ employment_id: STINT, effective_from: PlainDate.make('2026-01-01'), ...week }
+				]
 			})
 		);
 /** The company pays overtime on its own hour, which divides the year's wage by the contract's weekly hours. */
@@ -239,7 +242,7 @@ const changed = (t: Kit, change: Change) =>
 	Effect.gen(function* () {
 		if (change.kind === 'add') return yield* raisedFrom(t, change.on, change.amount);
 		const { contract_terms } = yield* storedQuery(t, {
-			contract_terms: { where: { effective_from: { eq: change.on } }, limit: 1 }
+			contract_terms: { where: { effective_from: { eq: PlainDate.unsafe(change.on) } }, limit: 1 }
 		});
 		const [target] = contract_terms.rows;
 		assert.ok(target !== undefined, `No terms row on ${change.on}`);
@@ -252,7 +255,7 @@ const changed = (t: Kit, change: Change) =>
 						target,
 						set:
 							change.kind === 'move'
-								? { effective_from: change.to }
+								? { effective_from: PlainDate.unsafe(change.to) }
 								: { rate: { amount: change.amount, unit: 'MONTHLY' } }
 					}
 				]

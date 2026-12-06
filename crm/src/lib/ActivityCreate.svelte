@@ -6,7 +6,7 @@
 	 *    and multi-file audio upload for recordings (creating `meeting_recordings` child entities).
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { id_of, type Id } from '@norbital-ai/fuselage';
+	import { id_of, Instant, type Id } from '@norbital-ai/fuselage';
 	import type { FormProps, InsertOf } from '@norbital-ai/ui';
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { Duration, Effect, Option, Schema, Scope } from 'effect';
@@ -338,9 +338,9 @@
 				fork(
 					Effect.gen(function* () {
 						const at =
-							typeof formValues['occurred_at'] === 'string' && formValues['occurred_at'] !== ''
-								? formValues['occurred_at']
-								: recordedDraft.startedAt;
+							(typeof formValues['occurred_at'] === 'string' && formValues['occurred_at'] !== ''
+								? Instant.parse(formValues['occurred_at'])
+								: undefined) ?? Instant.unsafe(recordedDraft.startedAt);
 						const subject =
 							typeof formValues['subject'] === 'string' && formValues['subject'].trim() !== ''
 								? formValues['subject'].trim()

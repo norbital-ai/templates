@@ -1,5 +1,5 @@
 import { DateTime, Effect, Schema } from 'effect';
-import type { AutomationCtx, Id, LayerWhere } from '@norbital-ai/fuselage';
+import { Instant, type AutomationCtx, type Id, type LayerWhere } from '@norbital-ai/fuselage';
 import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 
 /** The stored `sys_integration.import_start`, decoded at this boundary: the host-side protocol entry is not guest code. */
@@ -47,9 +47,15 @@ export const messageImportWhere = Effect.fnUntraced(function* (
 		clauses.push({
 			integration: { eq: account.id },
 			...(start?.kind === 'native'
-				? { created_at: { gte: DateTime.formatIso(DateTime.makeUnsafe(start.selectedAt)) } }
+				? {
+						created_at: {
+							gte: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(start.selectedAt)))
+						}
+					}
 				: start?.kind === 'since'
-					? { source_at: { gte: DateTime.formatIso(DateTime.makeUnsafe(start.at)) } }
+					? {
+							source_at: { gte: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(start.at))) }
+						}
 					: {})
 		});
 	}

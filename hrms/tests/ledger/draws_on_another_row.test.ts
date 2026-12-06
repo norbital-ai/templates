@@ -112,7 +112,10 @@ describe('a row that draws on another', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const refused = yield* Effect.flip(take(t, DRAWS, '2026-10-05', 4));
-			assert.match(String(refused), /ANNUAL_LEAVE: insufficient balance/);
+			assert.match(
+				String(refused),
+				/ANNUAL_LEAVE: the leave year of \S+ holds 3 by that day, and 4 are asked of it\./
+			);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

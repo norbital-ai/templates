@@ -3,6 +3,7 @@
 // event carries its own date and goes straight onto the stint, dated when it happened.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { companyOn } from '../../src/data/model/entity/service/company.ts';
@@ -63,7 +64,11 @@ const raise = (t: Kit, from = '2026-02-01') =>
 	Effect.flatMap(hr(t), (caller) =>
 		caller.act({
 			'contract_terms.create': [
-				{ employment_id: STINT, effective_from: from, rate: { amount: RAISED, unit: 'MONTHLY' } }
+				{
+					employment_id: STINT,
+					effective_from: PlainDate.unsafe(from),
+					rate: { amount: RAISED, unit: 'MONTHLY' }
+				}
 			]
 		})
 	);
@@ -135,7 +140,9 @@ describe('a terms row dated ahead of its day', () => {
 			const filed = (yield* rows(t)).at(-1);
 			assert.ok(filed !== undefined);
 			yield* (yield* hr(t)).act({
-				'contract_terms.update': [{ target: filed, set: { effective_from: '2026-03-01' } }]
+				'contract_terms.update': [
+					{ target: filed, set: { effective_from: PlainDate.make('2026-03-01') } }
+				]
 			});
 			yield* reach(t, '2026-02-01T01:00:00.000Z');
 			assert.equal((yield* rows(t)).length, 2);
@@ -162,7 +169,11 @@ describe('a terms row dated ahead of its day', () => {
 			const agreed = yield* refusal(
 				caller.act({
 					'contract_terms.create': [
-						{ employment_id: STINT, effective_from: '2026-02-01', clears: ['marital_status'] }
+						{
+							employment_id: STINT,
+							effective_from: PlainDate.make('2026-02-01'),
+							clears: ['marital_status']
+						}
 					]
 				})
 			);
@@ -184,7 +195,7 @@ describe('a person on a day', () => {
 					'contract_terms.create': [
 						{
 							employment_id: STINT,
-							effective_from: '2026-03-01',
+							effective_from: PlainDate.make('2026-03-01'),
 							job_title: 'Lead',
 							clears: ['department']
 						}
@@ -194,7 +205,7 @@ describe('a person on a day', () => {
 					'contract_terms.create': [
 						{
 							employment_id: STINT,
-							effective_from: '2026-02-01',
+							effective_from: PlainDate.make('2026-02-01'),
 							job_title: 'Clerk',
 							department: 'Stores'
 						}
@@ -204,7 +215,7 @@ describe('a person on a day', () => {
 					'statutory_parameters.create': [
 						{
 							employment_id: STINT,
-							effective_from: '2026-03-01',
+							effective_from: PlainDate.make('2026-03-01'),
 							parameters: { nationality: 'MY' },
 							clears: ['passport_number']
 						}
@@ -214,7 +225,7 @@ describe('a person on a day', () => {
 					'statutory_parameters.create': [
 						{
 							employment_id: STINT,
-							effective_from: '2026-02-01',
+							effective_from: PlainDate.make('2026-02-01'),
 							parameters: { passport_number: 'A1' }
 						}
 					]
@@ -324,7 +335,11 @@ describe('a company change dated ahead of its day', () => {
 			const t = yield* TestWorkspace;
 			yield* (yield* t.as(t.member(['hr_controller']))).act({
 				'entity_change.create': [
-					{ entity_id: ENTITY, effective_from: '2026-02-01', final_pay_loan_floor_percent: 25 }
+					{
+						entity_id: ENTITY,
+						effective_from: PlainDate.make('2026-02-01'),
+						final_pay_loan_floor_percent: 25
+					}
 				]
 			});
 			yield* t.run_due();

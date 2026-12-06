@@ -789,7 +789,8 @@
 					"second_band_days": 15,
 					"third_band_days": 20,
 					"year_days": 365
-				}
+				},
+				"event_kinds": ["CHILD_BIRTH", "CHILD_BIRTH_NO_ALLOWANCE", "CHILD_DEATH"]
 			},
 			"work_regions": {
 				"JOHOR": "JOHOR",

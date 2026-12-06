@@ -7,6 +7,7 @@
 //    backfill, delete/rerun idempotence, and guaranteed newcomer back-pay once prior month is PAID).
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
@@ -308,13 +309,43 @@ describe('SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect & statutory param
 					Effect.provide(workspace({ seed: sgPreAprClamped, now: '2026-03-10T02:00:00.000Z' }))
 				);
 				assert.equal(clampedEntitled, 30);
+
+				// the pool is the child's, not the day's: a birth before 1 Apr 2026 keeps 6 weeks after it (3w * 5d),
+				// and one before the parent's 3 months of service opens nothing
+				const entitledOn = (born_on: string) =>
+					Effect.gen(function* () {
+						const t = yield* TestWorkspace;
+						yield* syncAll(t);
+						const bal = (yield* storedQuery(t, { employee_balance: { limit: 1 } })).employee_balance
+							.rows[0];
+						const opened = objectValue(objectValue(bal?.account).leave).SHARED_PARENTAL_LEAVE;
+						return opened === undefined
+							? 0
+							: Number(objectValue(Object.values(objectValue(opened))[0]).entitled);
+					}).pipe(
+						Effect.provide(
+							workspace({
+								seed: pack(
+									'SG',
+									'Asia/Singapore',
+									packTerms(4000, 'EMPLOYEE'),
+									{ family: [{ relation: 'CHILD', born_on }] },
+									[],
+									[]
+								),
+								now: '2026-04-10T02:00:00.000Z'
+							})
+						)
+					);
+				assert.equal(yield* entitledOn('2026-02-01'), 15);
+				assert.equal(yield* entitledOn('2025-02-01'), 0);
 			})
 	);
 });
 
 describe('contract_renewal automation for fixed-term and contractor stints', () => {
 	const base = pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000, 'MANUAL_LABOUR'), {}, [], []);
-	const contractorSeed = {
+	const contractorSeed: Seed = {
 		...base,
 		contract_terms: (base.contract_terms ?? []).map((row) => ({
 			...row,
@@ -361,6 +392,188 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 			);
 			assert.equal(tasks.length, 0);
 		}).pipe(Effect.provide(workspace({ seed: contractorSeed, now: '2026-03-01T02:00:00.000Z' })))
+	);
+
+	it.live(
+		'raises nothing when the stint already has a recorded exit date (effective_range.to)',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* admin.run('contract_renewal', {}, JobResult);
+				yield* t.run_due();
+				const tasks = (yield* storedQuery(t, { obligation: { limit: 50 } })).obligation.rows.filter(
+					(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
+				);
+				assert.equal(tasks.length, 0);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: {
+							...contractorSeed,
+							employment: (contractorSeed.employment ?? []).map((row) => ({
+								...row,
+								effective_range: { from: '2025-07-01', to: '2026-06-15' },
+								exit_ground: 'END_OF_CONTRACT',
+								reason: 'Expiry of term contracts'
+							}))
+						},
+						now: '2026-05-01T02:00:00.000Z'
+					})
+				)
+			)
+	);
+
+	it.live(
+		'raises nothing when a later contract_terms row already renews or converts to permanent',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* admin.run('contract_renewal', {}, JobResult);
+				yield* t.run_due();
+				const tasks = (yield* storedQuery(t, { obligation: { limit: 50 } })).obligation.rows.filter(
+					(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
+				);
+				assert.equal(tasks.length, 0);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: {
+							...contractorSeed,
+							contract_terms: [
+								...(contractorSeed.contract_terms ?? []).map((row) => ({
+									...row,
+									signed_contract_period: { from: '2025-07-01', to: '2026-06-30' }
+								})),
+								{
+									id: uuid(714),
+									employment_id: contractorSeed.employment?.[0]?.id ?? EMPLOYMENT,
+									effective_from: '2026-07-01',
+									signed_contract_period: { from: '2026-07-01', to: '2027-06-30' }
+								}
+							]
+						},
+						now: '2026-05-15T02:00:00.000Z'
+					})
+				)
+			)
+	);
+
+	it.live(
+		'ending a contract waives its open CONTRACT_RENEWAL task; cancelling the exit clears stale exit fields and reopens it',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* admin.run('contract_renewal', {}, JobResult);
+				yield* t.run_due();
+				const opened = (yield* storedQuery(t, {
+					obligation: { limit: 50 }
+				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
+				assert.equal(opened.length, 1);
+				assert.equal(opened[0]?.state, 'OPEN');
+
+				const stint = must(
+					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+					'stint'
+				);
+				yield* admin.act({
+					'employment.update': [
+						{
+							target: { id: stint.id, revision: stint.revision },
+							set: {
+								effective_range: {
+									from: stint.effective_range.from,
+									to: PlainDate.make('2026-06-15')
+								},
+								exit_ground: 'END_OF_CONTRACT',
+								reason: 'Expiry of term contracts'
+							}
+						}
+					]
+				});
+				yield* t.run_due();
+				const afterEnd = (yield* storedQuery(t, {
+					obligation: { limit: 50 }
+				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
+				assert.equal(afterEnd[0]?.state, 'WAIVED');
+
+				const endedStint = must(
+					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+					'endedStint'
+				);
+				yield* admin.act({
+					'employment.update': [
+						{
+							target: { id: endedStint.id, revision: endedStint.revision },
+							set: {
+								effective_range: { from: endedStint.effective_range.from, to: null }
+							}
+						}
+					]
+				});
+				yield* t.run_due();
+				const reopenedStint = must(
+					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+					'reopenedStint'
+				);
+				assert.equal(reopenedStint.exit_ground ?? null, null);
+				assert.equal(reopenedStint.reason ?? null, null);
+				const afterCancel = (yield* storedQuery(t, {
+					obligation: { limit: 50 }
+				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
+				assert.equal(afterCancel[0]?.state, 'OPEN');
+			}).pipe(Effect.provide(workspace({ seed: contractorSeed, now: '2026-05-01T02:00:00.000Z' })))
+	);
+
+	it.live('renewing a contract in contract_terms waives its open CONTRACT_RENEWAL task', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			yield* admin.run('contract_renewal', {}, JobResult);
+			yield* t.run_due();
+			const opened = (yield* storedQuery(t, { obligation: { limit: 50 } })).obligation.rows.filter(
+				(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
+			);
+			assert.equal(opened.length, 1);
+			assert.equal(opened[0]?.state, 'OPEN');
+
+			const stint = must(
+				(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+				'stint'
+			);
+			yield* admin.act({
+				'contract_terms.create': [
+					{
+						employment_id: stint.id,
+						effective_from: PlainDate.make('2026-07-01'),
+						signed_contract_period: {
+							from: PlainDate.make('2026-07-01'),
+							to: PlainDate.make('2027-06-30')
+						}
+					}
+				]
+			});
+			yield* t.run_due();
+			const afterRenew = (yield* storedQuery(t, {
+				obligation: { limit: 50 }
+			})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
+			assert.equal(afterRenew[0]?.state, 'WAIVED');
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: {
+						...contractorSeed,
+						contract_terms: (contractorSeed.contract_terms ?? []).map((row) => ({
+							...row,
+							signed_contract_period: { from: '2025-07-01', to: '2026-06-30' }
+						}))
+					},
+					now: '2026-05-15T02:00:00.000Z'
+				})
+			)
+		)
 	);
 });
 

@@ -3,6 +3,7 @@
 // test says why not.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { viewOf } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
@@ -35,7 +36,7 @@ const enter = (t: Kit, code: string, quantity: number, on: string) =>
 					catalog_code: code,
 					description: code,
 					quantity: String(quantity),
-					incurred_on: on
+					incurred_on: PlainDate.unsafe(on)
 				}
 			]
 		})

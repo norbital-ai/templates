@@ -1,6 +1,7 @@
 import { DateTime, Duration, Effect } from 'effect';
 import {
 	automation,
+	Instant,
 	type AutomationCtx,
 	type FileRef,
 	type Id,
@@ -228,10 +229,12 @@ const loadContext = Effect.fnUntraced(function* (
 						source_key: item.source_key == null ? { is_null: true } : { eq: item.source_key },
 						source_user: item.source_user == null ? { is_null: true } : { eq: item.source_user },
 						occurred_at: {
-							gte: DateTime.formatIso(
-								DateTime.subtractDuration(
-									DateTime.makeUnsafe(item.occurred_at),
-									ROUTING_LIMITS.contextWindow
+							gte: Instant.unsafe(
+								DateTime.formatIso(
+									DateTime.subtractDuration(
+										DateTime.makeUnsafe(item.occurred_at),
+										ROUTING_LIMITS.contextWindow
+									)
 								)
 							),
 							lte: item.occurred_at
@@ -545,8 +548,10 @@ export default automation({
 			classification: { in: ['pending', 'review'] },
 			or: [{ source_message: { is_null: true } }, { source_message: { is: source } }]
 		} as const;
-		const cutoff = DateTime.formatIso(
-			DateTime.subtractDuration(DateTime.makeUnsafe(ctx.now), ROUTING_LIMITS.retryAfter)
+		const cutoff = Instant.unsafe(
+			DateTime.formatIso(
+				DateTime.subtractDuration(DateTime.makeUnsafe(ctx.now), ROUTING_LIMITS.retryAfter)
+			)
 		);
 		const where = {
 			...eligible,
@@ -554,11 +559,7 @@ export default automation({
 		} as const;
 		const continueRouting = Effect.fnUntraced(function* (more: boolean) {
 			if (more) {
-				yield* ctx.schedule(
-					'classify_messages',
-					{},
-					{ at: ctx.now, key: 'crm-message-classification-backlog' }
-				);
+				yield* ctx.schedule('classify_messages', {}, { key: 'crm-message-classification-backlog' });
 				return;
 			}
 			// Keep the earliest outstanding deadline when another batch arrives before it.
@@ -575,8 +576,10 @@ export default automation({
 					'classify_messages',
 					{},
 					{
-						at: DateTime.formatIso(
-							DateTime.addDuration(DateTime.makeUnsafe(next), ROUTING_LIMITS.retryAfter)
+						at: Instant.unsafe(
+							DateTime.formatIso(
+								DateTime.addDuration(DateTime.makeUnsafe(next), ROUTING_LIMITS.retryAfter)
+							)
 						),
 						key: 'crm-message-classification-retry'
 					}
@@ -669,7 +672,7 @@ export default automation({
 						thread: item.thread_key,
 						...(item.source_user == null ? {} : { owner: item.source_user })
 					},
-					{ at: ctx.now, key: `crm-group-history-${item.thread_key}` }
+					{ key: `crm-group-history-${item.thread_key}` }
 				);
 			}
 			// 30-message raw conversation window (including previously ignored messages as contextOnly, respecting import_start)

@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import { sync } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, sync } from '@norbital-ai/fuselage';
 import { GoogleEvent } from '../../../lib/calendar.js';
 
 // the provider's event as `source_event` holds it: what HQ reads typed, every other field kept
@@ -67,10 +67,10 @@ export default sync('calendar_entries', 'google_calendar', {
 						location: event.location,
 						web_url: event.url,
 						event_status: event.status,
-						start_at: 'at' in event.start ? event.start.at : null,
-						end_at: 'at' in event.end ? event.end.at : null,
-						start_on: 'date' in event.start ? event.start.date : null,
-						end_on: 'date' in event.end ? event.end.date : null,
+						start_at: 'at' in event.start ? Instant.unsafe(event.start.at) : null,
+						end_at: 'at' in event.end ? Instant.unsafe(event.end.at) : null,
+						start_on: 'date' in event.start ? PlainDate.unsafe(event.start.date) : null,
+						end_on: 'date' in event.end ? PlainDate.unsafe(event.end.date) : null,
 						start_zone: 'at' in event.start ? event.start.zone : null,
 						end_zone: 'at' in event.end ? event.end.zone : null,
 						source_event

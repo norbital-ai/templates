@@ -6,6 +6,7 @@
 // - Strict write verdicts block mutations on unassigned entities and block self-assignment escalation
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -256,7 +257,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 						'contract_terms.create': [
 							{
 								employment_id: EMP_B,
-								effective_from: '2026-04-01',
+								effective_from: PlainDate.make('2026-04-01'),
 								rate: { amount: 12000, unit: 'MONTHLY' }
 							}
 						]
@@ -314,7 +315,15 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				assert.ok(stintA !== undefined);
 				yield* hrManager.act({
 					'employment.update': [
-						{ target: stintA, set: { effective_range: { from: '2025-12-01', to: '2026-03-31' } } }
+						{
+							target: stintA,
+							set: {
+								effective_range: {
+									from: PlainDate.make('2025-12-01'),
+									to: PlainDate.make('2026-03-31')
+								}
+							}
+						}
 					],
 					'employment.create': [
 						{
@@ -322,13 +331,13 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 							employee_id: PERSON_A,
 							entity_id: ENTITY_B,
 							employee_number: 'ENTB-0002',
-							effective_range: { from: '2026-04-01', to: null }
+							effective_range: { from: PlainDate.make('2026-04-01'), to: null }
 						}
 					],
 					'contract_terms.create': [
 						{
 							employment_id: EMP_A_TRANSFER_TO_B,
-							effective_from: '2026-04-01',
+							effective_from: PlainDate.make('2026-04-01'),
 							pay_group_id: PAY_GROUP_B,
 							engagement: 'EMPLOYEE',
 							rate: { amount: 11000, unit: 'MONTHLY' },
@@ -490,7 +499,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 						'contract_terms.create': [
 							{
 								employment_id: EXEC_EMP,
-								effective_from: '2026-04-01',
+								effective_from: PlainDate.make('2026-04-01'),
 								rate: { amount: 1, unit: 'MONTHLY' }
 							}
 						]
@@ -676,7 +685,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 							employment_id: EMP_A,
 							catalog_code: 'bonus',
 							quantity: '1000',
-							incurred_on: '2026-11-15',
+							incurred_on: PlainDate.make('2026-11-15'),
 							description: 'Statutory AW bonus'
 						}
 					]

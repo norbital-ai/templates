@@ -481,7 +481,7 @@
 				...(record.due_date === null ? {} : { date: record.due_date }),
 				settlement: {
 					how: 'convert',
-					due_date: '',
+					due_date: record.due_date ?? day.today,
 					...(converts === undefined ? {} : { new_product: converts })
 				}
 			}}

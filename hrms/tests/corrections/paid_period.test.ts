@@ -3,8 +3,9 @@
 // fixture, and a figure is compared with a history in which the record was never wrong.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
-import { DateTime, Effect } from 'effect';
+import { Effect } from 'effect';
 import {
 	EMPLOYMENT,
 	amendments,
@@ -61,14 +62,14 @@ describe('a paid period corrected at its source', () => {
 							set: {
 								actual_worked_intervals: [
 									{
-										start: DateTime.formatIso(DateTime.makeUnsafe(`${OVERTIME_DAY}T00:00:00.000Z`)),
-										end: DateTime.formatIso(DateTime.makeUnsafe(`${OVERTIME_DAY}T10:00:00.000Z`))
+										start: Instant.unsafe(`${OVERTIME_DAY}T00:00:00.000Z`),
+										end: Instant.unsafe(`${OVERTIME_DAY}T10:00:00.000Z`)
 									}
 								],
 								planned_overtime_intervals: [
 									{
-										start: DateTime.formatIso(DateTime.makeUnsafe(`${OVERTIME_DAY}T08:00:00.000Z`)),
-										end: DateTime.formatIso(DateTime.makeUnsafe(`${OVERTIME_DAY}T10:00:00.000Z`))
+										start: Instant.unsafe(`${OVERTIME_DAY}T08:00:00.000Z`),
+										end: Instant.unsafe(`${OVERTIME_DAY}T10:00:00.000Z`)
 									}
 								]
 							}
@@ -193,7 +194,7 @@ describe('a paid period corrected at its source', () => {
 				yield* pay(t, '2026-02');
 				yield* (yield* t.as(t.admin)).act({
 					'claim_catalog_entry.update': [
-						{ target: yield* claimAt(t, made), set: { incurred_on: '2026-03-05' } }
+						{ target: yield* claimAt(t, made), set: { incurred_on: PlainDate.make('2026-03-05') } }
 					]
 				});
 				yield* t.run_due();
@@ -287,7 +288,7 @@ describe('a paid period corrected at its source', () => {
 							description: 'Paid by mistake',
 							quantity: '4000',
 							unit: 'MONEY',
-							incurred_on: '2026-02-20'
+							incurred_on: PlainDate.make('2026-02-20')
 						}
 					]
 				});
@@ -353,7 +354,7 @@ describe('a paid period corrected at its source', () => {
 							description: 'Notice not served',
 							quantity: '5000',
 							unit: 'MONEY',
-							incurred_on: '2026-03-20'
+							incurred_on: PlainDate.make('2026-03-20')
 						}
 					]
 				});

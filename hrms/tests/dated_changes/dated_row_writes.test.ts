@@ -6,7 +6,7 @@
 // produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
@@ -160,12 +160,14 @@ const hire = (
 					employee_id: PROFILE,
 					entity_id: entity,
 					employee_number: 'W1',
-					effective_range: { from, to: null },
-					...(set.service === undefined ? {} : { service_started_on: set.service }),
+					effective_range: { from: PlainDate.unsafe(from), to: null },
+					...(set.service === undefined
+						? {}
+						: { service_started_on: PlainDate.unsafe(set.service) }),
 					reason: 'A new stint',
 					terms: [
 						{
-							effective_from: from,
+							effective_from: PlainDate.unsafe(from),
 							engagement: 'EMPLOYEE',
 							pay_group_id: entity === OTHER ? OTHER_GROUP : idOf('pay_group', PAY_GROUP),
 							...(set.agreed ?? AGREED)
@@ -173,7 +175,7 @@ const hire = (
 					],
 					parameters: [
 						{
-							effective_from: from,
+							effective_from: PlainDate.unsafe(from),
 							parameters: {
 								residency_status: 'CITIZEN',
 								marital_status: 'SINGLE',
@@ -196,7 +198,7 @@ const end = (t: Kit, held: Stint, to: string) =>
 					{
 						target: held,
 						set: {
-							effective_range: { from: held.effective_range.from, to },
+							effective_range: { from: held.effective_range.from, to: PlainDate.unsafe(to) },
 							reason: 'Replaced'
 						}
 					}
@@ -218,7 +220,9 @@ const dated = (t: Kit, from: string, change: Change) =>
 	t.as(t.admin).pipe(
 		Effect.flatMap((caller) =>
 			caller.act({
-				'contract_terms.create': [{ employment_id: FIRST, effective_from: from, ...change }]
+				'contract_terms.create': [
+					{ employment_id: FIRST, effective_from: PlainDate.unsafe(from), ...change }
+				]
 			})
 		)
 	);
@@ -279,7 +283,7 @@ describe('the stints of one person', () => {
 					'employment.update': [
 						{
 							target: yield* current(t, 'employment', FIRST),
-							set: { effective_range: { from: '2026-02-10', to: null } }
+							set: { effective_range: { from: PlainDate.make('2026-02-10'), to: null } }
 						}
 					]
 				})
@@ -289,7 +293,7 @@ describe('the stints of one person', () => {
 				'employment.update': [
 					{
 						target: yield* current(t, 'employment', FIRST),
-						set: { effective_range: { from: '2025-02-10', to: null } }
+						set: { effective_range: { from: PlainDate.make('2025-02-10'), to: null } }
 					}
 				]
 			});
@@ -324,7 +328,7 @@ describe('a dated row is checked when it is written', () => {
 						'statutory_parameters.create': [
 							{
 								employment_id: FIRST,
-								effective_from: '2026-02-16',
+								effective_from: PlainDate.make('2026-02-16'),
 								parameters: { marital_status: 'MARRIED' }
 							}
 						]
@@ -347,7 +351,11 @@ describe('a dated row is checked when it is written', () => {
 			const cleared = yield* refusal(
 				(yield* t.as(t.admin)).act({
 					'contract_terms.create': [
-						{ employment_id: FIRST, effective_from: '2026-04-01', clears: ['engagement'] }
+						{
+							employment_id: FIRST,
+							effective_from: PlainDate.make('2026-04-01'),
+							clears: ['engagement']
+						}
 					]
 				})
 			);
@@ -504,7 +512,9 @@ describe('a raise dated ahead and a run asked for too early', () => {
 			const filed = (yield* termsRows(t)).find((row) => row.id !== FIRST_TERMS);
 			assert.ok(filed !== undefined);
 			yield* (yield* t.as(t.admin)).act({
-				'contract_terms.update': [{ target: filed, set: { effective_from: '2026-03-01' } }]
+				'contract_terms.update': [
+					{ target: filed, set: { effective_from: PlainDate.make('2026-03-01') } }
+				]
 			});
 			yield* reach(t, '2026-02-01T01:00:00.000Z');
 			yield* run(t, '2026-02');

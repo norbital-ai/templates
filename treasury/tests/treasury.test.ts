@@ -1,5 +1,5 @@
 import { Effect, Exit, Schema } from 'effect';
-import { id_of } from '@norbital-ai/fuselage';
+import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
 /**
@@ -56,8 +56,8 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 								status: 'active',
 								bank_reference: 'IF-0001',
 								amount: '250000.00',
-								start_date: '2026-11-01',
-								due_date: '2026-12-01',
+								start_date: PlainDate.make('2026-11-01'),
+								due_date: PlainDate.make('2026-12-01'),
 								interest_rate_pct: '5.25',
 								rate_source: 'manual',
 								charges: [{ charge_type: 'commission', amount: '125.00' }]
@@ -88,7 +88,7 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 							},
 							set: {
 								status: 'settled',
-								settlement_date: '2026-11-15',
+								settlement_date: PlainDate.make('2026-11-15'),
 								settled_by: 'repaid'
 							}
 						}
@@ -144,7 +144,7 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 					'purchase_order.create': [
 						{
 							po_number: 'PO-2002',
-							po_date: '2026-11-02',
+							po_date: PlainDate.make('2026-11-02'),
 							supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplierRow.id),
 							lc_requested: true,
 							lines: [
@@ -172,7 +172,7 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 					'purchase_order.create': [
 						{
 							po_number: 'SCOPE-001',
-							po_date: '2026-11-01',
+							po_date: PlainDate.make('2026-11-01'),
 							supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplier.id),
 							lines: [{ item: 'Private item', quantity: '1', amount: '100' }]
 						}
@@ -298,7 +298,11 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 							yield* Effect.exit(
 								caller.act({
 									'month_end.create': [
-										{ month: '2026-10-01', is_locked: true, bank_borrowings: '1250000' }
+										{
+											month: PlainDate.make('2026-10-01'),
+											is_locked: true,
+											bank_borrowings: '1250000'
+										}
 									]
 								})
 							)

@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { importedOrderKey } from '../src/integration/kingdee/order-identity.js';
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
@@ -238,7 +239,7 @@ it.live('an imported Kingdee SO keeps the commission rule in force on its order 
 				'commission_rules.create': [
 					{
 						currency: 'CNY',
-						effective_on: '2026-01-01',
+						effective_on: PlainDate.make('2026-01-01'),
 						basis_unit: 't',
 						fixed_rate: '10',
 						spread_pct: '20'

@@ -44,13 +44,16 @@ it.live('a failed batched facts read writes no review or finding and schedules r
 				"SELECT cause, state FROM sys_run WHERE automation = 'job_assignments.effect.create'"
 			)
 		).toEqual([{ cause: 'effect', state: 'succeeded' }]);
-		const failed = yield* rows(
+		const completed = yield* rows(
 			t,
-			"SELECT state, error::text AS error FROM sys_run WHERE automation = 'review_job_assignment_suspicion' AND cause = 'schedule' AND state = 'failed'"
+			"SELECT state, output::text AS output FROM sys_run WHERE automation = 'review_job_assignment_suspicion' AND cause = 'schedule' AND state = 'succeeded'"
 		);
-		expect(failed).toEqual([
-			{ state: 'failed', error: expect.stringContaining('Fixture batched facts read failure') }
+		expect(completed).toEqual([
+			{
+				state: 'succeeded',
+				output: expect.stringContaining('Fixture batched facts read failure')
+			}
 		]);
-		expect(present(failed[0]).error).not.toContain('unawaited');
+		expect(present(completed[0]).output).not.toContain('unawaited');
 	})
 );

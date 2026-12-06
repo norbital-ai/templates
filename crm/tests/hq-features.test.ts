@@ -1,5 +1,6 @@
 import { expect, it } from '@effect/vitest';
 import { Effect, Layer, Schema } from 'effect';
+import { Instant } from '@norbital-ai/fuselage';
 import { Convert, Port } from '@norbital-ai/fuselage/engine';
 import { JobResult } from '@norbital-ai/fuselage-cli/test';
 import { linkCitations, parseResearch, parseUseCase } from '../src/lib/research.js';
@@ -94,7 +95,7 @@ it.live(
 					{
 						kind: 'meeting',
 						subject: 'Multi-part call',
-						occurred_at: '2026-10-01T02:00:00Z'
+						occurred_at: Instant.make('2026-10-01T02:00:00Z')
 					}
 				]
 			});
@@ -285,7 +286,7 @@ it.live(
 				'companies.update': [
 					{
 						target: already,
-						set: { research: 'Existing', researched_at: '2026-09-01T00:00:00Z' }
+						set: { research: 'Existing', researched_at: Instant.make('2026-09-01T00:00:00Z') }
 					},
 					{
 						target: unresearched,

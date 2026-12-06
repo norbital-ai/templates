@@ -83,7 +83,7 @@ Supported workflow: **record/upload → separate speakers → assign PIC → rec
    - Open **CRM → Leads & clients → Cohorts**, create a cohort bound to a sequence, and add leads (each contact and company may belong to at most one active cohort at a time; marking a cohort **Done** releases its leads).
    - Click **Launch** (`launch_cohort`, requires explicit confirmation) to push sequence steps to Apollo, sync the `potential_projects` custom field on each contact, and enroll members from the configured Apollo mailbox (`email_account_id`, requiring an Apollo master API key).
    - Click **Sync from Apollo** (`sync_cohort`, requires confirmation) to pull furthest email step reached, replies, bounces, and unsubscribes.
-5. **Cadence reminders (`remind_follow_ups`):** Runs daily at 09:00 (`Asia/Singapore`), generating follow-ups for `qualified` leads on their `follow_up_days` cadence and notifying owners in-app and via paired workspace channels (day before, due day, overdue, and 3-day escalation copying whoever created the task).
+5. **Cadence reminders (`remind_follow_ups`):** Fires via declarative time triggers on `tasks.due_on` (`-1d`, `0d`, `1d`, `3d` at 09:00 in each owner's `time_zone`) and write triggers on `activities` and `companies`, generating follow-ups for `qualified` leads on their `follow_up_days` cadence and notifying owners in-app and via paired workspace channels (day before, due day, overdue, and 3-day escalation copying whoever created the task).
 
 ## Document Templates and Signing
 

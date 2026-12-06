@@ -1,4 +1,4 @@
-import type { ActInput } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type ActInput } from '@norbital-ai/fuselage';
 import { present } from './test-runtime.js';
 import { Schema, Effect } from 'effect';
 /**
@@ -45,7 +45,7 @@ it.live(
 						{
 							site_id: mine.site,
 							title: 'Someone else’s work',
-							scheduled_for: '2026-09-25',
+							scheduled_for: PlainDate.make('2026-09-25'),
 							description: 'Not theirs'
 						}
 					]
@@ -118,7 +118,7 @@ it.live('the review stamps an unchecked job once, and fills a photo’s facts on
 		const stamp = Effect.fnUntraced(function* () {
 			const at = yield* target(t, 'job_assignments', job);
 			const acts: ActInput<'job_assignments.update'> = [
-				{ target: at, set: { suspicion_checked_at: '2026-09-25T10:00:00.000Z' } }
+				{ target: at, set: { suspicion_checked_at: Instant.make('2026-09-25T10:00:00.000Z') } }
 			];
 			return yield* review.act({ 'job_assignments.update': acts });
 		});

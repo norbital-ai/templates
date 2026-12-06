@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
@@ -93,7 +94,7 @@
 	const timeZone = $derived(
 		stint?.entity_id?.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 	);
-	const validDate = $derived(workDate !== null && isIsoDate(workDate) ? workDate : null);
+	const validDate = $derived(workDate !== null ? (PlainDate.parse(workDate) ?? null) : null);
 
 	const contextQuery = $derived(
 		entityId === null || validDate === null || employmentId === null

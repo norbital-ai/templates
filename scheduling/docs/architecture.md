@@ -255,8 +255,8 @@ provider reassignments.
                          | (reply window elapsed)       | (decline_shift /
                          v                              |  report_unavailable)
                     no_response                         v
-                         |                          declined --(effect schedules
-                         +-------------> shift_watch <---------- shift_watch immediately)
+                         |                          declined --(write trigger `enters`
+                         +-------------> shift_watch <---------- queues shift_watch)
 
     appointments.attention (enum):
       none | unassigned | eta_risk | provider_inactive | awaiting_approval
@@ -343,13 +343,11 @@ row batch writes validate against each other atomically inside the same transact
                                     |
                                     v (post-commit)
               +--------------------------------------------+
-              |  appointments.create / update .effect      |
-              |  - alertProviders() -> in-app + WhatsApp   |
-              |  - provider/slot/status changed:           |
-              |      schedule('publish_openings')          |
-              |      schedule('check_drives')              |
-              |  - shift_check newly set to 'declined':    |
-              |      schedule('shift_watch')               |
+              |  post-commit effects & write triggers      |
+              |  - appointments .effect: alertProviders()  |
+              |  - declarative `on` triggers (`batch: 0s`):|
+              |      publish_openings, check_drives,       |
+              |      eta_watch, shift_watch                |
               +--------------------------------------------+
 ```
 
@@ -591,7 +589,7 @@ deactivation).
        |         -> ownAppointments(ctx.trigger) -> sameDay() -> shift_check = 'declined'
        |       * appointments_report_unavailable (policy: operations)
        |         -> sameDay() -> shift_check = 'declined'
-       |       (Any transition to 'declined' triggers appointments.update.effect -> shift_watch)
+       |       (Any transition to 'declined' matches shift_watch's `enters` write trigger)
        |
        +---> PHASE C: HANDLE SILENT TIMEOUTS & DECLINES
                Query 1 (lapsed=true):  shift_check='asked' AND

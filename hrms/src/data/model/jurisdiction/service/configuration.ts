@@ -1,5 +1,5 @@
-import type { CarriedWrites, EffectCtx } from '@norbital-ai/fuselage';
-import { DateTime, Effect, Schema } from 'effect';
+import { PlainDate, type CarriedWrites } from '@norbital-ai/fuselage';
+import { Effect, Schema } from 'effect';
 import { amendmentsOf } from '../../payroll_run/service/amendments.js';
 import { reachOf, type Change } from '../../../../lib/dated.js';
 import {
@@ -280,8 +280,9 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 			// one entry of each family, dated on or after the day its code went; a family that lost none asks for none
 			const of = (family: (typeof ENTRY_FAMILIES)[number]) => ({
 				codes: [...(lost.get(family)?.codes ?? [])],
-				since: lost.get(family)?.from ?? '9999-12-31'
+				since: PlainDate.unsafe(lost.get(family)?.from ?? '9999-12-31')
 			});
+			const FAR_FUTURE = PlainDate.make('9999-12-31');
 			const [leave, claim, adhoc, loan, cases, events] = ENTRY_FAMILIES.map(of);
 			const ids = idsOf('entity', entities);
 			const named = yield* queryRows(read, {
@@ -289,7 +290,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 					where: {
 						entity_id: { in: ids },
 						catalog_code: { in: leave?.codes ?? [] },
-						leave_catalog_entry_day: { some: { incurred_on: { gte: leave?.since ?? '' } } }
+						leave_catalog_entry_day: { some: { incurred_on: { gte: leave?.since ?? FAR_FUTURE } } }
 					},
 					fields: ['catalog_code'],
 					limit: 1
@@ -298,7 +299,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 					where: {
 						entity_id: { in: ids },
 						catalog_code: { in: claim?.codes ?? [] },
-						incurred_on: { gte: claim?.since ?? '' }
+						incurred_on: { gte: claim?.since ?? FAR_FUTURE }
 					},
 					fields: ['catalog_code'],
 					limit: 1
@@ -307,7 +308,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 					where: {
 						entity_id: { in: ids },
 						catalog_code: { in: adhoc?.codes ?? [] },
-						incurred_on: { gte: adhoc?.since ?? '' }
+						incurred_on: { gte: adhoc?.since ?? FAR_FUTURE }
 					},
 					fields: ['catalog_code'],
 					limit: 1
@@ -316,7 +317,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 					where: {
 						entity_id: { in: ids },
 						catalog_code: { in: loan?.codes ?? [] },
-						repayment_period: { overlaps: { from: loan?.since ?? '', to: null } }
+						repayment_period: { overlaps: { from: loan?.since ?? FAR_FUTURE, to: null } }
 					},
 					fields: ['catalog_code'],
 					limit: 1
@@ -325,7 +326,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 					where: {
 						entity_id: { in: ids },
 						catalog_code: { in: cases?.codes ?? [] },
-						opened_on: { gte: cases?.since ?? '' }
+						opened_on: { gte: cases?.since ?? FAR_FUTURE }
 					},
 					fields: ['catalog_code'],
 					limit: 1
@@ -334,7 +335,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 					where: {
 						entity_id: { in: ids },
 						catalog_code: { in: events?.codes ?? [] },
-						or: [{ to: { gte: events?.since ?? '' } }, { to: { is_null: true } }]
+						or: [{ to: { gte: events?.since ?? FAR_FUTURE } }, { to: { is_null: true } }]
 					},
 					fields: ['catalog_code'],
 					limit: 1
@@ -366,20 +367,4 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	}
 	const writes: CarriedWrites = carried.length === 0 ? {} : { pay_amendment: { create: carried } };
 	return writes;
-});
-
-/** An entitlement may have changed: the ledger syncs now for a change in force today, else on the change's day. */
-export const syncLedgerOn = Effect.fnUntraced(function* (ctx: EffectCtx, days: readonly string[]) {
-	const today = ctx.today;
-	for (const day of new Set(days.map((day) => (day > today ? day : today))))
-		yield* ctx.schedule(
-			'ledger',
-			{},
-			day > today
-				? {
-						at: DateTime.formatIso(DateTime.makeUnsafe(`${day}T00:00:00Z`)),
-						key: `ledger:${day}`
-					}
-				: { key: 'ledger' }
-		);
 });

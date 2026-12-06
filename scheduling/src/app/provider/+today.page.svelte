@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { Id } from '@norbital-ai/fuselage';
+	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import {
 		Alert,
 		Badge,
@@ -26,7 +26,7 @@
 		Surface
 	} from '@norbital-ai/ui/layout';
 	import { DateTime, Duration } from 'effect';
-	import { epochMs, formatInstant } from '../../lib/format.js';
+	import { epochMs, formatInstant, toInstant } from '../../lib/format.js';
 	import { driveMinutes, type Point } from '../../lib/matching.js';
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
@@ -56,13 +56,13 @@
 	const statusWord = (value: 'in_progress' | 'completed') =>
 		ctx.t(`models.appointments.fields.status.${value}`);
 
-	let dayOverride = $state<string | null>(null);
+	let dayOverride = $state<PlainDate | null>(null);
 	const selectedDay = $derived(dayOverride ?? today);
 	const span = $derived({
-		start: DateTime.formatIso(
+		start: toInstant(
 			DateTime.makeZonedUnsafe(selectedDay, { timeZone: zone, adjustForTimeZone: true })
 		),
-		end: DateTime.formatIso(
+		end: toInstant(
 			DateTime.add(
 				DateTime.makeZonedUnsafe(selectedDay, { timeZone: zone, adjustForTimeZone: true }),
 				{ days: 1 }
@@ -377,7 +377,8 @@
 			{ctx}
 			id={`${uid}-date`}
 			value={selectedDay}
-			on_change={(day: string | null) => (dayOverride = day)}
+			on_change={(day: string | null) =>
+				(dayOverride = day === null ? null : (PlainDate.parse(day) ?? null))}
 		/>
 	{/snippet}
 

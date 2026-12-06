@@ -1,5 +1,5 @@
 import { DateTime, Duration, Effect, Result } from 'effect';
-import { automation, type FileRef, type Id } from '@norbital-ai/fuselage';
+import { automation, Instant, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
 import { mergeGenerated, PLAN_ANSWER, SCOPE_ANSWER } from '../lib/extracted.js';
 
@@ -31,10 +31,12 @@ export default automation({
 		const attempt = input.attempt ?? 1;
 		const retryAt = () =>
 			attempt < ATTEMPTS
-				? DateTime.formatIso(
-						DateTime.addDuration(
-							DateTime.makeUnsafe(ctx.now),
-							Duration.times(BACKOFF, 2 ** (attempt - 1))
+				? Instant.unsafe(
+						DateTime.formatIso(
+							DateTime.addDuration(
+								DateTime.makeUnsafe(ctx.now),
+								Duration.times(BACKOFF, 2 ** (attempt - 1))
+							)
 						)
 					)
 				: null;

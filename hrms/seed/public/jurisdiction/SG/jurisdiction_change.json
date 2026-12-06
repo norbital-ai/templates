@@ -2577,7 +2577,8 @@
 					"annual_ceiling": 102000,
 					"local_residencies": ["CITIZEN", "PERMANENT_RESIDENT"],
 					"max_months": 12
-				}
+				},
+				"event_kinds": ["ADOPTION", "CHILD_BIRTH", "WORK_ACCIDENT"]
 			},
 			"work_regions": {},
 			"allowance_catalog": {
@@ -7683,6 +7684,9 @@
 						"eligibility_months": 3,
 						"carry": {
 							"windows": 1
+						},
+						"eligibility": {
+							"engagement": "FULL_TIME"
 						}
 					},
 					"subtotal": "ADDITIONAL_WAGES",
@@ -7748,7 +7752,10 @@
 								"days": 14
 							}
 						],
-						"eligibility_months": 3
+						"eligibility_months": 3,
+						"eligibility": {
+							"engagement": "FULL_TIME"
+						}
 					},
 					"eligibility": "// Employment Act 1968 s.89(1)(a),(2): eligibility gate.\nreturn (\n\tget(ctx.subject.employment, 'engagement', 'EMPLOYEE') !== 'PART_TIME' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
 					"references": [
@@ -7790,7 +7797,10 @@
 								"days": 60
 							}
 						],
-						"eligibility_months": 3
+						"eligibility_months": 3,
+						"eligibility": {
+							"engagement": "FULL_TIME"
+						}
 					},
 					"eligibility": "// Employment Act 1968 s.89(1)(b),(2): eligibility gate.\nreturn (\n\tget(ctx.subject.employment, 'engagement', 'EMPLOYEE') !== 'PART_TIME' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
 					"references": [
@@ -7819,9 +7829,12 @@
 							"gender": "FEMALE"
 						},
 						"opened_by": {
-							"CHILD_BIRTH": {}
+							"CHILD_BIRTH": {
+								"use_within_months": 12
+							}
 						},
-						"eligibility_months": 3
+						"eligibility_months": 3,
+						"entitlement": "// Child Development Co-Savings Act 2001 s.9: 16 weeks for a mother with at least 3 months' continuous service right before the birth, counted in her working days.\nconst employment = ctx.subject.employment;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, String(get(ctx, 'event.on', ctx.as_of))) < ctx.lookup.eligibility_months) return 0;\nreturn (ctx.lookup.grant_days / 7) * get(employment, 'terms.normal_days_per_week', 5);"
 					},
 					"eligibility": "// Child Development Co-Savings Act 2001 s.9: eligibility gate.\nreturn (\n\tget(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
 					"references": [
@@ -7838,9 +7851,16 @@
 							"url": "https://www.profamilyleave.msf.gov.sg/schemes/maternity-leave",
 							"quote": "16 weeks (112 days) of Government-Paid Maternity Leave, after 3 months of service",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "MSF ProFamily Leave — Maternity leave",
+							"locator": "When to take the leave",
+							"url": "https://www.profamilyleave.msf.gov.sg/schemes/maternity-leave",
+							"quote": "to be taken within 12 months from the child's date of birth",
+							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Maternity leave at full pay: 16 weeks (112 days) per birth, after 3 months’ service (CDCSA s.9); granted for every birth because the child’s citizenship is not recorded."
+					"description": "Maternity leave at full pay: 16 weeks per birth for a mother with 3 months’ service right before it, counted in her working days (16 × days a week), taken within 12 months of the birth (CDCSA s.9); granted for every birth because the child’s citizenship is not recorded."
 				},
 				"PATERNITY_LEAVE": {
 					"lookup": {
@@ -7850,10 +7870,13 @@
 							"gender": "MALE"
 						},
 						"opened_by": {
-							"CHILD_BIRTH": {},
+							"CHILD_BIRTH": {
+								"use_within_months": 12
+							},
 							"ADOPTION": {}
 						},
-						"eligibility_months": 3
+						"eligibility_months": 3,
+						"entitlement": "// Child Development Co-Savings Act 2001 ss.12H–12J: 4 weeks for a father with at least 3 months' continuous service right before the birth or the formal intent to adopt; 4 weeks × working days a week, capped at 6 a week.\nconst employment = ctx.subject.employment;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, String(get(ctx, 'event.on', ctx.as_of))) < ctx.lookup.eligibility_months) return 0;\nreturn (ctx.lookup.grant_days / 7) * Math.min(6, get(employment, 'terms.normal_days_per_week', 5));"
 					},
 					"eligibility": "// Child Development Co-Savings Act 2001 ss.12H–12J: eligibility gate.\nreturn (\n\tget(ctx.subject.employment, 'payroll.gender', null) === 'MALE' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
 					"references": [
@@ -7870,9 +7893,23 @@
 							"url": "https://www.profamilyleave.msf.gov.sg/schemes/paternity-leave",
 							"quote": "Eligible natural and adoptive fathers of citizen children get 4 weeks (28 days) GPPL after 3 continuous months of service.",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "MOM — Paternity leave",
+							"locator": "Flexible leave calculation",
+							"url": "https://www.mom.gov.sg/employment-practices/leave/paternity-leave",
+							"quote": "4 weeks X the number of working days in the week. Capped at 6 working days per week.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "MSF ProFamily Leave — Paternity leave",
+							"locator": "When to take the leave",
+							"url": "https://www.profamilyleave.msf.gov.sg/schemes/paternity-leave",
+							"quote": "within 12 months from the child's date of birth to the day before the child turns 1 year old",
+							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Paternity leave at full pay: 4 weeks (28 days) per birth or adoption, after 3 months’ service (CDCSA ss.12H–12J)."
+					"description": "Paternity leave at full pay: 4 weeks per birth or adoption for a father with 3 months’ service right before it, counted in his working days (4 × days a week, at most 6 a week), taken within 12 months of the birth (CDCSA ss.12H–12J)."
 				},
 				"CHILDCARE_LEAVE": {
 					"lookup": {
@@ -7925,7 +7962,8 @@
 						"window": "CALENDAR_YEAR",
 						"grant_days": 12,
 						"eligibility_months": 3,
-						"child_age_limit_years": 2
+						"child_age_limit_years": 2,
+						"entitlement": "// Child Development Co-Savings Act 2001 s.12D: 12 days a year for a parent of a child under 2, from 3 months' service.\nconst employment = ctx.subject.employment;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, ctx.as_of) < ctx.lookup.eligibility_months) return 0;\nconst yearStart = String(ctx.as_of).slice(0, 4) + '-01-01';\nconst young = get(employment, 'family', []).some((member) => member.relation === 'CHILD' && get(member, 'born_on', null) != null && member.born_on <= ctx.as_of && (member.born_on > yearStart ? 0 : age_on(member.born_on, yearStart)) < ctx.lookup.child_age_limit_years);\nreturn young ? ctx.lookup.grant_days : 0;"
 					},
 					"subtotal": "NET",
 					"references": [
@@ -7958,7 +7996,8 @@
 						"opened_by": {
 							"ADOPTION": {}
 						},
-						"eligibility_months": 3
+						"eligibility_months": 3,
+						"entitlement": "// Child Development Co-Savings Act 2001 s.12AA: 12 weeks for an adoptive mother with at least 3 months' continuous service right before the formal intent to adopt, counted in her working days.\nconst employment = ctx.subject.employment;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, String(get(ctx, 'event.on', ctx.as_of))) < ctx.lookup.eligibility_months) return 0;\nreturn (ctx.lookup.grant_days / 7) * get(employment, 'terms.normal_days_per_week', 5);"
 					},
 					"eligibility": "// Child Development Co-Savings Act 2001 s.12AA: eligibility gate.\nreturn (\n\tget(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
 					"references": [
@@ -7977,18 +8016,29 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Adoption leave at full pay: 12 weeks (84 days) for an adoptive mother, after 3 months’ service (CDCSA s.12AA)."
+					"description": "Adoption leave at full pay: 12 weeks for an adoptive mother with 3 months’ service right before the formal intent to adopt, counted in her working days (12 × days a week) (CDCSA s.12AA)."
 				},
 				"SHARED_PARENTAL_LEAVE": {
 					"lookup": {
 						"window": "EVENT",
-						"grant_days": 42,
 						"opened_by": {
-							"CHILD_BIRTH": {},
+							"CHILD_BIRTH": {
+								"use_within_months": 12
+							},
 							"ADOPTION": {}
 						},
 						"eligibility_months": 3,
-						"entitlement": "// CDCSA 2001 ss.12DA-12DD & 2nd Sch.: 6 weeks (<2026-04-01) or 10 weeks (>=2026-04-01) shared pool;\n// defaults to 50/50 split unless shared_parental_leave_weeks is declared in SG statutory parameters;\n// converted to working days using the employee's normal_days_per_week (full-time and part-time alike).\nconst birth = String(get(ctx, 'event.on', ctx.as_of));\nconst poolWeeks = birth >= '2026-04-01' ? 10 : Math.round(Number(get(ctx.lookup, 'grant_days', 42)) / 7);\nconst declared = get(ctx.subject.employment, 'statutory_parameters.shared_parental_leave_weeks', null);\nconst weeks = declared != null ? Math.min(poolWeeks, Math.max(0, Number(declared))) : poolWeeks / 2;\nconst daysPerWeek = Number(get(ctx.subject.employment, 'terms.normal_days_per_week', 5));\nreturn weeks * daysPerWeek;"
+						"entitlement": "// CDCSA 2001 ss.12DA–12DD: a pool of weeks both parents share, set by the child's date of birth or estimated delivery date, whichever is later, or the formal intent to adopt; none for a child dated before the scheme began.\n// Each parent takes half the pool, or the weeks recorded under Statutory parameters → Shared parental leave (weeks); at least 3 months' continuous service right before the birth or the intent to adopt; counted in working days.\nconst employment = ctx.subject.employment;\nconst on = String(get(ctx, 'event.on', ctx.as_of));\nconst child = get(employment, 'family', []).find((member) => member.relation === 'CHILD' && get(member, 'born_on', null) === on);\nconst expected = get(child, 'expected_on', null);\nconst dated = expected != null && expected > on ? expected : on;\nconst steps = ctx.lookup.pool_weeks.filter((step) => step.from <= dated);\nif (steps.length === 0) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', on));\nif (calendar_completed_months(start, on) < ctx.lookup.eligibility_months) return 0;\nconst pool = steps[steps.length - 1].weeks;\nconst declared = get(employment, 'statutory_parameters.shared_parental_leave_weeks', null);\nconst weeks = declared == null ? pool / 2 : Math.min(pool, Math.max(0, declared));\nreturn weeks * get(employment, 'terms.normal_days_per_week', 5);",
+						"pool_weeks": [
+							{
+								"from": "2025-04-01",
+								"weeks": 6
+							},
+							{
+								"from": "2026-04-01",
+								"weeks": 10
+							}
+						]
 					},
 					"eligibility": "// CDCSA 2001 ss.12DA-12DD: full-time and part-time parents with >=3 continuous months' service.\nreturn calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >= ctx.lookup.eligibility_months;",
 					"references": [
@@ -8012,9 +8062,37 @@
 							"url": "https://www.msf.gov.sg/",
 							"quote": "MSF administers the Child Development Co-Savings Act parental and childcare leave enhancements.",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "MOM — Shared parental leave",
+							"locator": "Eligibility",
+							"url": "https://www.mom.gov.sg/employment-practices/leave/shared-parental-leave",
+							"quote": "you have served your employer for a continuous period of at least 3 months before the birth of your child",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Child Development Co-Savings Act 2001 ss.12DA–12DD & 2nd Sch",
+							"locator": "ss.12DA–12DD; 2nd Sch.",
+							"url": "https://www.msf.gov.sg",
+							"quote": "Shared Parental Leave rises from 6 weeks (42 days) to 10 weeks (70 days) for citizen children born or adopted (FIA) on or after 1 April 2026.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "MSF ProFamily Leave — Shared Parental Leave (10 weeks)",
+							"locator": "From 1 Apr 2026",
+							"url": "https://www.profamilyleave.msf.gov.sg/schemes/shared-parental-leave",
+							"quote": "Parents of citizen children born on or after 1 April 2026 are entitled to 10 weeks (70 days) of Government-Paid Shared Parental Leave.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "MSF ProFamily Leave — Shared parental leave",
+							"locator": "When to take the leave",
+							"url": "https://www.profamilyleave.msf.gov.sg/schemes/shared-parental-leave",
+							"quote": "within 12 months from the child's date of birth to the day before the child turns 1 year old",
+							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Shared parental leave at full pay per birth or adoption: 6 weeks before 1 April 2026 and 10 weeks from 1 April 2026, converted to working days by the employee's normal working days per week (default 50/50 split; configure under Statutory parameters → Shared parental leave (weeks)) (CDCSA ss.12DA–12DD)."
+					"description": "Shared parental leave at full pay per birth or adoption: a pool of weeks both parents share, 6 weeks for a child born, due or adopted from 1 April 2025 and 10 weeks from 1 April 2026; each parent takes half unless their share is recorded under Statutory parameters → Shared parental leave (weeks); for a parent with 3 months’ service right before the birth, counted in working days (weeks × days a week), taken within 12 months of the birth (CDCSA ss.12DA–12DD)."
 				},
 				"NS_LEAVE": {
 					"lookup": {},
@@ -8114,7 +8192,7 @@
 						"part_time_pro_rata": true,
 						"full_time_weekly_hours": 44,
 						"full_time_days_per_week": 5.5,
-						"entitlement": "// Employment (Part-Time Employees) Regulations reg.7(1): the similar full-time annual leave under EA s.88A in proportion to the part-timer's weekly hours; reg.2(2) deems that employee to work 8 hours a day and 44 hours a week.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst weekly = Number(get(terms, 'normal_hours_per_week', 0));\nconst stated = Number(get(terms, 'normal_hours_per_day', 0));\nconst daysPerWeek = Number(get(terms, 'normal_days_per_week', 0));\nconst day = stated > 0 ? stated : daysPerWeek > 0 ? weekly / daysPerWeek : 0;\nif (!(weekly > 0) || !(day > 0)) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(start, ctx.as_of);\nif (months < ctx.lookup.eligibility_months) return 0;\nconst bands = ctx.lookup.service_bands;\nconst firstBand = bands[0];\nconst at = bands.filter((band) => band.service_months <= months);\nlet full = 0;\nif (months < firstBand.service_months) full = (ctx.lookup.first_year_days * calendar_completed_months(start, add_days(ctx.as_of, 1))) / firstBand.service_months;\nelse if (at.length > 0) full = at[at.length - 1].days;\nif (!(full > 0)) return 0;\n// reg.2(2): the similar full-time employee's own hours; 8 a day and 44 a week only where there is none\nconst facts = get(employment, 'statutory_parameters', {});\nconst fullWeek = Number(get(facts, 'comparable_full_time_hours_per_week', ctx.lookup.full_time_weekly_hours));\nconst fullDay = Number(\n\tget(facts, 'comparable_full_time_hours_per_day', ctx.lookup.full_time_weekly_hours / ctx.lookup.full_time_days_per_week)\n);\nreturn Math.ceil(full * (weekly / fullWeek) * (fullDay / day) * 2) / 2;\n"
+						"entitlement": "// Employment (Part-Time Employees) Regulations reg.7(1): the similar full-time annual leave under EA s.88A in proportion to the part-timer's weekly hours; reg.2(2) deems that employee to work 8 hours a day and 44 hours a week.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst weekly = Number(get(terms, 'normal_hours_per_week', 0));\nconst stated = Number(get(terms, 'normal_hours_per_day', 0));\nconst daysPerWeek = Number(get(terms, 'normal_days_per_week', 0));\nconst day = stated > 0 ? stated : daysPerWeek > 0 ? weekly / daysPerWeek : 0;\nif (!(weekly > 0) || !(day > 0)) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(start, ctx.as_of);\nif (months < ctx.lookup.eligibility_months) return 0;\nconst bands = ctx.lookup.service_bands;\nconst firstBand = bands[0];\nconst at = bands.filter((band) => band.service_months <= months);\nlet full = 0;\nif (months < firstBand.service_months) full = (ctx.lookup.first_year_days * calendar_completed_months(start, add_days(ctx.as_of, 1))) / firstBand.service_months;\nelse if (at.length > 0) full = at[at.length - 1].days;\nif (!(full > 0)) return 0;\n// reg.2(2): the similar full-time employee's own hours; 8 a day and 44 a week only where there is none\nconst facts = get(employment, 'statutory_parameters', {});\nconst fullWeek = Number(get(facts, 'comparable_full_time_hours_per_week', ctx.lookup.full_time_weekly_hours));\nconst fullDay = Number(\n\tget(facts, 'comparable_full_time_hours_per_day', ctx.lookup.full_time_weekly_hours / ctx.lookup.full_time_days_per_week)\n);\nreturn Math.ceil(full * Math.min(1, weekly / fullWeek) * (fullDay / day) * 2) / 2;\n"
 					},
 					"subtotal": "ADDITIONAL_WAGES",
 					"eligibility": "// Employment (Part-Time Employees) Regulations reg.7(1) reg.7(1), reg.2(2): eligibility gate.\nreturn (\n\tget(ctx.subject.employment, 'engagement', 'EMPLOYEE') === 'PART_TIME' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
@@ -8165,7 +8243,7 @@
 						"part_time_pro_rata": true,
 						"full_time_weekly_hours": 44,
 						"full_time_days_per_week": 5.5,
-						"entitlement": "// Employment (Part-Time Employees) Regulations reg.8(1): the similar full-time sick leave under EA s.89(1)(a),(2) in proportion to the part-timer's weekly hours; reg.2(2) deems that employee to work 8 hours a day and 44 hours a week.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst weekly = Number(get(terms, 'normal_hours_per_week', 0));\nconst stated = Number(get(terms, 'normal_hours_per_day', 0));\nconst daysPerWeek = Number(get(terms, 'normal_days_per_week', 0));\nconst day = stated > 0 ? stated : daysPerWeek > 0 ? weekly / daysPerWeek : 0;\nif (!(weekly > 0) || !(day > 0)) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(start, ctx.as_of);\nif (months < ctx.lookup.eligibility_months) return 0;\nconst at = ctx.lookup.service_bands.filter((band) => band.service_months <= months);\nif (at.length === 0) return 0;\nconst full = at[at.length - 1].days;\n// reg.2(2): the similar full-time employee's own hours; 8 a day and 44 a week only where there is none\nconst facts = get(employment, 'statutory_parameters', {});\nconst fullWeek = Number(get(facts, 'comparable_full_time_hours_per_week', ctx.lookup.full_time_weekly_hours));\nconst fullDay = Number(\n\tget(facts, 'comparable_full_time_hours_per_day', ctx.lookup.full_time_weekly_hours / ctx.lookup.full_time_days_per_week)\n);\nreturn Math.ceil(full * (weekly / fullWeek) * (fullDay / day) * 2) / 2;\n"
+						"entitlement": "// Employment (Part-Time Employees) Regulations reg.8(1): the similar full-time sick leave under EA s.89(1)(a),(2) in proportion to the part-timer's weekly hours; reg.2(2) deems that employee to work 8 hours a day and 44 hours a week.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst weekly = Number(get(terms, 'normal_hours_per_week', 0));\nconst stated = Number(get(terms, 'normal_hours_per_day', 0));\nconst daysPerWeek = Number(get(terms, 'normal_days_per_week', 0));\nconst day = stated > 0 ? stated : daysPerWeek > 0 ? weekly / daysPerWeek : 0;\nif (!(weekly > 0) || !(day > 0)) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(start, ctx.as_of);\nif (months < ctx.lookup.eligibility_months) return 0;\nconst at = ctx.lookup.service_bands.filter((band) => band.service_months <= months);\nif (at.length === 0) return 0;\nconst full = at[at.length - 1].days;\n// reg.2(2): the similar full-time employee's own hours; 8 a day and 44 a week only where there is none\nconst facts = get(employment, 'statutory_parameters', {});\nconst fullWeek = Number(get(facts, 'comparable_full_time_hours_per_week', ctx.lookup.full_time_weekly_hours));\nconst fullDay = Number(\n\tget(facts, 'comparable_full_time_hours_per_day', ctx.lookup.full_time_weekly_hours / ctx.lookup.full_time_days_per_week)\n);\nreturn Math.ceil(full * Math.min(1, weekly / fullWeek) * (fullDay / day) * 2) / 2;\n"
 					},
 					"eligibility": "// Employment (Part-Time Employees) Regulations reg.8(1): eligibility gate.\nreturn (\n\tget(ctx.subject.employment, 'engagement', 'EMPLOYEE') === 'PART_TIME' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
 					"references": [
@@ -8214,7 +8292,7 @@
 						"part_time_pro_rata": true,
 						"full_time_weekly_hours": 44,
 						"full_time_days_per_week": 5.5,
-						"entitlement": "// Employment (Part-Time Employees) Regulations reg.8(1): the similar full-time hospitalisation leave under EA s.89(1)(b),(2) in proportion to the part-timer's weekly hours; reg.2(2) deems that employee to work 8 hours a day and 44 hours a week.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst weekly = Number(get(terms, 'normal_hours_per_week', 0));\nconst stated = Number(get(terms, 'normal_hours_per_day', 0));\nconst daysPerWeek = Number(get(terms, 'normal_days_per_week', 0));\nconst day = stated > 0 ? stated : daysPerWeek > 0 ? weekly / daysPerWeek : 0;\nif (!(weekly > 0) || !(day > 0)) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(start, ctx.as_of);\nif (months < ctx.lookup.eligibility_months) return 0;\nconst at = ctx.lookup.service_bands.filter((band) => band.service_months <= months);\nif (at.length === 0) return 0;\nconst full = at[at.length - 1].days;\n// reg.2(2): the similar full-time employee's own hours; 8 a day and 44 a week only where there is none\nconst facts = get(employment, 'statutory_parameters', {});\nconst fullWeek = Number(get(facts, 'comparable_full_time_hours_per_week', ctx.lookup.full_time_weekly_hours));\nconst fullDay = Number(\n\tget(facts, 'comparable_full_time_hours_per_day', ctx.lookup.full_time_weekly_hours / ctx.lookup.full_time_days_per_week)\n);\nreturn Math.ceil(full * (weekly / fullWeek) * (fullDay / day) * 2) / 2;\n"
+						"entitlement": "// Employment (Part-Time Employees) Regulations reg.8(1): the similar full-time hospitalisation leave under EA s.89(1)(b),(2) in proportion to the part-timer's weekly hours; reg.2(2) deems that employee to work 8 hours a day and 44 hours a week.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst weekly = Number(get(terms, 'normal_hours_per_week', 0));\nconst stated = Number(get(terms, 'normal_hours_per_day', 0));\nconst daysPerWeek = Number(get(terms, 'normal_days_per_week', 0));\nconst day = stated > 0 ? stated : daysPerWeek > 0 ? weekly / daysPerWeek : 0;\nif (!(weekly > 0) || !(day > 0)) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(start, ctx.as_of);\nif (months < ctx.lookup.eligibility_months) return 0;\nconst at = ctx.lookup.service_bands.filter((band) => band.service_months <= months);\nif (at.length === 0) return 0;\nconst full = at[at.length - 1].days;\n// reg.2(2): the similar full-time employee's own hours; 8 a day and 44 a week only where there is none\nconst facts = get(employment, 'statutory_parameters', {});\nconst fullWeek = Number(get(facts, 'comparable_full_time_hours_per_week', ctx.lookup.full_time_weekly_hours));\nconst fullDay = Number(\n\tget(facts, 'comparable_full_time_hours_per_day', ctx.lookup.full_time_weekly_hours / ctx.lookup.full_time_days_per_week)\n);\nreturn Math.ceil(full * Math.min(1, weekly / fullWeek) * (fullDay / day) * 2) / 2;\n"
 					},
 					"eligibility": "// Employment (Part-Time Employees) Regulations reg.8(1): eligibility gate.\nreturn (\n\tget(ctx.subject.employment, 'engagement', 'EMPLOYEE') === 'PART_TIME' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
 					"references": [
@@ -8484,36 +8562,6 @@
 						}
 					],
 					"description": "Central Provident Fund contribution for citizens and permanent residents, by age band and years of permanent residence: on ordinary wages up to $8,000 a month and on additional wages up to the yearly ceiling (CPF Act 1953 s.7 and First Schedule)."
-				}
-			}
-		}
-	},
-	{
-		"id": "019d4500-0000-7000-8000-534753504c31",
-		"jurisdiction_code": "SG",
-		"effective_from": "2026-04-01",
-		"law": {
-			"leave_catalog": {
-				"SHARED_PARENTAL_LEAVE": {
-					"lookup": {
-						"grant_days": 70
-					},
-					"references": [
-						{
-							"title": "Child Development Co-Savings Act 2001 ss.12DA–12DD & 2nd Sch",
-							"locator": "ss.12DA–12DD; 2nd Sch.",
-							"url": "https://www.msf.gov.sg",
-							"quote": "Shared Parental Leave rises from 6 weeks (42 days) to 10 weeks (70 days) for citizen children born or adopted (FIA) on or after 1 April 2026.",
-							"effective_from": "2026-04-01"
-						},
-						{
-							"title": "MSF ProFamily Leave — Shared Parental Leave (10 weeks)",
-							"locator": "From 1 Apr 2026",
-							"url": "https://www.profamilyleave.msf.gov.sg/schemes/shared-parental-leave",
-							"quote": "Parents of citizen children born on or after 1 April 2026 are entitled to 10 weeks (70 days) of Government-Paid Shared Parental Leave.",
-							"effective_from": "2026-04-01"
-						}
-					]
 				}
 			}
 		}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 	import { Table } from '@norbital-ai/ui';
@@ -59,7 +60,10 @@
 					employment_id: row.employment_id,
 					catalog_code: row.catalog_code,
 					quantity: plain(row.quantity),
-					repayment_period: { from: row.repayment_from, to: row.repayment_to }
+					repayment_period: {
+						from: PlainDate.unsafe(row.repayment_from),
+						to: row.repayment_to == null ? null : PlainDate.unsafe(row.repayment_to)
+					}
 				}))
 			};
 		}
@@ -91,7 +95,7 @@
 					employment_id: row.employment_id,
 					loan_id: row.loan_id,
 					amount: plain(row.amount),
-					paid_on: row.paid_on
+					paid_on: PlainDate.unsafe(row.paid_on)
 				}))
 			};
 		}

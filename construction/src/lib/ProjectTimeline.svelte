@@ -1,6 +1,6 @@
 <!-- @component High-density virtualized 4D construction programme timeline built for hundreds of subcontractors and daily updates, with work breakdown/Subcontractor/Trade/Zone grouping, quick filters, and inline 4D date scrubber. -->
 <script lang="ts">
-	import type { Row } from '@norbital-ai/fuselage';
+	import type { PlainDate, Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -266,7 +266,11 @@
 
 			const rollupCache = new Map<
 				string,
-				{ readonly from: string | null; readonly to: string | null; readonly progress: number }
+				{
+					readonly from: PlainDate | null;
+					readonly to: PlainDate | null;
+					readonly progress: number;
+				}
 			>();
 			function computeRollup(task: TimelineTask, visiting: Set<string>) {
 				const cached = rollupCache.get(task.id);

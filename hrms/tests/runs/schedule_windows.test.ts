@@ -3,6 +3,7 @@
 // person's payslip. The schedule is the pay group's; the law pack is only the fixture.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Duration, Effect, Schema } from 'effect';
 import {
@@ -174,7 +175,7 @@ describe('a leaver', () => {
 									catalog_code: 'BONUS',
 									description: 'Last half',
 									quantity: '1000',
-									incurred_on: '2026-02-11'
+									incurred_on: PlainDate.make('2026-02-11')
 								}
 							]
 						})
@@ -383,7 +384,7 @@ describe('attendance a run has priced', () => {
 					'roster_entry.create': [
 						{
 							employment_id: STINT,
-							work_date: date,
+							work_date: PlainDate.unsafe(date),
 							shift_definition_id: idOf('shift_definition', WORK)
 						}
 					]
@@ -432,7 +433,7 @@ describe('attendance a run has priced', () => {
 									employment_id: STINT,
 									loan_id: idOf('loan_catalog_entry', LOAN),
 									amount: '100',
-									paid_on: date
+									paid_on: PlainDate.unsafe(date)
 								}
 							]
 						})
@@ -488,7 +489,7 @@ describe('a claim entered after its run', () => {
 									employment_id: STINT,
 									catalog_code: 'MEDICAL_CLAIM',
 									quantity: '500',
-									incurred_on: '2026-01-10'
+									incurred_on: PlainDate.make('2026-01-10')
 								}
 							]
 						})
@@ -619,7 +620,7 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 					'roster_entry.create': [
 						{
 							employment_id: STINT,
-							work_date: '2025-12-26',
+							work_date: PlainDate.make('2025-12-26'),
 							shift_definition_id: idOf('shift_definition', WORK)
 						}
 					]
@@ -636,7 +637,7 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 							employment_id: STINT,
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: '100',
-							incurred_on: '2025-12-22'
+							incurred_on: PlainDate.make('2025-12-22')
 						}
 					]
 				});
@@ -654,7 +655,7 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 							employment_id: STINT,
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: '150',
-							incurred_on: '2025-12-25'
+							incurred_on: PlainDate.make('2025-12-25')
 						}
 					]
 				});
@@ -714,7 +715,10 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 				assert.ok(stint !== undefined);
 				yield* admin.act({
 					'employment.update': [
-						{ target: stint, set: { effective_range: { from: '2025-12-01', to: null } } }
+						{
+							target: stint,
+							set: { effective_range: { from: PlainDate.make('2025-12-01'), to: null } }
+						}
 					]
 				});
 				yield* t.run_due();

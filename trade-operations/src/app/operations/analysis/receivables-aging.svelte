@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Receivables aging: what each customer owes on the cutoff, how long past due, and what credit offsets it.
+	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import {
@@ -31,7 +32,7 @@
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, as_of }: { ctx: PageContext; as_of: string } = $props();
+	let { ctx, as_of }: { ctx: PageContext; as_of: PlainDate } = $props();
 	const day = ctx.clock('day');
 	const future = $derived(as_of > day.today);
 	let view = $state<'customers' | 'entries'>('customers');
@@ -64,7 +65,7 @@
 			const value = amount(row);
 			return value !== null && !BigDecimal.isZero(BigDecimal.fromStringUnsafe(value));
 		});
-	const overdueDays = (due: string | null) => daysOverdue(due, as_of) || null;
+	const overdueDays = (due: PlainDate | null) => daysOverdue(due, as_of) || null;
 	const openBalance = (entry: NonNullable<typeof entries>[number]): string =>
 		'estimated_balance' in entry && typeof entry.estimated_balance === 'string'
 			? entry.estimated_balance

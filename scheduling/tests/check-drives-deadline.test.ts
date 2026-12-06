@@ -1,9 +1,10 @@
 import { expect, layer } from '@effect/vitest';
+import { Instant } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect, Schema } from 'effect';
 import { fixtureId } from './test-runtime.js';
 
-const start = '2026-10-20T10:00:00.000Z';
+const start = Instant.make('2026-10-20T10:00:00.000Z');
 const deadline = '2026-10-06T10:05:00.000Z';
 
 // Begin after the fixture appointments have ended so they cannot set an earlier route deadline.
@@ -25,7 +26,7 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-30T08:00:00
 						repeat: 'once',
 						appointments: [
 							{
-								slot: { start, end: '2026-10-20T11:00:00.000Z' },
+								slot: { start, end: Instant.make('2026-10-20T11:00:00.000Z') },
 								address,
 								skill: 'hvac_service',
 								provider: fixtureId('providers', '019b76dc-1f00-7000-a3bb-dd6cc8f5ac58'),

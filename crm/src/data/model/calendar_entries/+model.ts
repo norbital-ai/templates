@@ -25,14 +25,10 @@ const person = {
 
 const projectEntries = Effect.fnUntraced(function* (
 	rows: readonly Row<'calendar_entries'>[],
-	ctx: Pick<EffectCtx, 'schedule' | 'now'>
+	ctx: Pick<EffectCtx, 'schedule'>
 ) {
 	if (rows.length > 0)
-		yield* ctx.schedule(
-			'sync_calendar_activities',
-			{ ids: rows.map((row) => row.id) },
-			{ at: ctx.now }
-		);
+		yield* ctx.schedule('sync_calendar_activities', { ids: rows.map((row) => row.id) });
 });
 
 /** Every source event is retained, including unmatched events and cancellations. End dates are exclusive. */

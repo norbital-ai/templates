@@ -4,7 +4,7 @@ export const earliestPayablesCutoff = '2024-12-31';
  * Hand-keyed KIS due dates outside 1900–2999 (e.g. a 3290 typo on a payment plan) read as none so
  * the report falls back to settlement-term rules instead of refusing the entire snapshot.
  */
-export const safeDueDate = (value: string | null): string | null =>
+export const safeDueDate = <T extends string>(value: T | null): T | null =>
 	value === null || value < '1900-01-01' || value > '2999-12-31' ? null : value;
 
 export const payableEntries = {

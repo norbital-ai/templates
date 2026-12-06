@@ -2,8 +2,9 @@
 // that waits for approval. Each goes through the models' own acts.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { DateTime, Effect } from 'effect';
+import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { amendments, carriedFor, dropped, pay, rostered, run } from '../amendment_kit.ts';
 import {
@@ -54,11 +55,11 @@ const twoCompanies = (months: readonly string[]): Seed => {
 };
 const holiday = (entity: string, date: string) => ({
 	entity_id: idOf('entity', entity),
-	date,
+	date: PlainDate.unsafe(date),
 	name: `Declared ${date}`,
 	kind: 'PUBLIC_HOLIDAY' as const,
 	given_to: 'EVERYONE' as const,
-	published_at: DateTime.formatIso(DateTime.makeUnsafe('2026-03-19T00:00:00.000Z'))
+	published_at: Instant.make('2026-03-19T00:00:00.000Z')
 });
 /** The open amendment rows as `person period`. */
 const opened = (t: Kit) =>
@@ -69,7 +70,7 @@ const overtimeKeyed = (t: Kit, date: string) =>
 	Effect.gen(function* () {
 		const { roster_entry } = yield* storedQuery(t, {
 			roster_entry: {
-				where: { work_date: { eq: date }, employment_id: { eq: FIRST } },
+				where: { work_date: { eq: PlainDate.unsafe(date) }, employment_id: { eq: FIRST } },
 				limit: 1
 			}
 		});
@@ -84,14 +85,14 @@ const overtimeKeyed = (t: Kit, date: string) =>
 							set: {
 								actual_worked_intervals: [
 									{
-										start: DateTime.formatIso(DateTime.makeUnsafe(`${date}T00:00:00.000Z`)),
-										end: DateTime.formatIso(DateTime.makeUnsafe(`${date}T10:00:00.000Z`))
+										start: Instant.unsafe(`${date}T00:00:00.000Z`),
+										end: Instant.unsafe(`${date}T10:00:00.000Z`)
 									}
 								],
 								planned_overtime_intervals: [
 									{
-										start: DateTime.formatIso(DateTime.makeUnsafe(`${date}T08:00:00.000Z`)),
-										end: DateTime.formatIso(DateTime.makeUnsafe(`${date}T10:00:00.000Z`))
+										start: Instant.unsafe(`${date}T08:00:00.000Z`),
+										end: Instant.unsafe(`${date}T10:00:00.000Z`)
 									}
 								]
 							}
@@ -114,11 +115,11 @@ describe('what the company corrects', () => {
 						'holiday.create': [
 							{
 								entity_id: ENTITY,
-								date: DAY,
+								date: PlainDate.make(DAY),
 								name: 'Declared late',
 								kind: 'PUBLIC_HOLIDAY',
 								given_to: 'EVERYONE',
-								published_at: DateTime.formatIso(DateTime.makeUnsafe('2026-03-19T00:00:00.000Z'))
+								published_at: Instant.make('2026-03-19T00:00:00.000Z')
 							}
 						]
 					})
@@ -173,7 +174,7 @@ describe('what the company corrects', () => {
 				'holiday.create': [
 					{
 						entity_id: ENTITY,
-						date: DAY,
+						date: PlainDate.make(DAY),
 						name: 'Drafted',
 						kind: 'PUBLIC_HOLIDAY',
 						given_to: 'EVERYONE'
@@ -192,7 +193,7 @@ describe('what the company corrects', () => {
 					{
 						target: draft,
 						set: {
-							published_at: DateTime.formatIso(DateTime.makeUnsafe('2026-03-19T00:00:00.000Z'))
+							published_at: Instant.make('2026-03-19T00:00:00.000Z')
 						}
 					}
 				]
@@ -247,8 +248,13 @@ describe('what the company corrects', () => {
 			const event = { entity_id: ENTITY, catalog_code: 'EMPLOYER_SHUTDOWN' };
 			yield* (yield* t.as(t.admin)).act({
 				'work_event.create': [
-					{ ...event, from: DAY, to: DAY },
-					{ ...event, from: '2026-01-13', to: '2026-01-13', employment_id: FIRST }
+					{ ...event, from: PlainDate.make(DAY), to: PlainDate.make(DAY) },
+					{
+						...event,
+						from: PlainDate.make('2026-01-13'),
+						to: PlainDate.make('2026-01-13'),
+						employment_id: FIRST
+					}
 				]
 			});
 			yield* t.run_due();
@@ -376,7 +382,7 @@ describe('a change that waits for approval', () => {
 								employment_id: FIRST,
 								catalog_code: 'MEDICAL_CLAIM',
 								quantity: String(quantity),
-								incurred_on: DAY
+								incurred_on: PlainDate.make(DAY)
 							}
 						]
 					})

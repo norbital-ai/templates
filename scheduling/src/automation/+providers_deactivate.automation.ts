@@ -1,7 +1,7 @@
 import { automation, type ActInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { loadPool, targetOf } from '../lib/dispatch.js';
-import { epochMs, formatInstant } from '../lib/format.js';
+import { epochMs, formatInstant, toInstant } from '../lib/format.js';
 import { closedSlot, proposal, type Pool } from '../lib/matching.js';
 
 export default automation({
@@ -25,7 +25,7 @@ export default automation({
 					values: { name: provider.name }
 				});
 		}
-		const after = DateTime.formatIso(
+		const after = toInstant(
 			DateTime.add(
 				DateTime.makeZonedUnsafe(last_day, { timeZone: ctx.tz, adjustForTimeZone: true }),
 				{ days: 1 }

@@ -5,6 +5,7 @@
 // deleted) amends that month, and the back pay and its contributions follow.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
@@ -68,15 +69,15 @@ const raised = (t: Kit, amount: number, signed: string, from = '2026-02-01') =>
 			'contract_terms.create': [
 				{
 					employment_id: STINT,
-					effective_from: from,
-					signed_on: signed,
+					effective_from: PlainDate.unsafe(from),
+					signed_on: PlainDate.unsafe(signed),
 					rate: { amount, unit: 'MONTHLY' }
 				}
 			]
 		});
 		yield* t.run_due();
 		const { contract_terms } = yield* storedQuery(t, {
-			contract_terms: { where: { effective_from: { eq: from } }, limit: 1 }
+			contract_terms: { where: { effective_from: { eq: PlainDate.unsafe(from) } }, limit: 1 }
 		});
 		const [made] = contract_terms.rows;
 		assert.ok(made !== undefined);
@@ -183,7 +184,7 @@ describe('a raise from a month already paid', () => {
 					'contract_terms.update': [
 						{
 							target: yield* current(t, 'contract_terms', raise),
-							set: { effective_from: '2026-03-01' }
+							set: { effective_from: PlainDate.make('2026-03-01') }
 						}
 					]
 				});
@@ -294,7 +295,7 @@ describe('a raise from a month already paid', () => {
 									employment_id: STINT,
 									catalog_code: CLAIM,
 									quantity: '40',
-									incurred_on: '2026-02-12'
+									incurred_on: PlainDate.make('2026-02-12')
 								}
 							]
 						})
@@ -377,7 +378,7 @@ describe('a raise from a month already paid', () => {
 					'employment.update': [
 						{
 							target: yield* current(t, 'employment', STINT),
-							set: { effective_range: { from: '2026-02-01', to: null } }
+							set: { effective_range: { from: PlainDate.make('2026-02-01'), to: null } }
 						}
 					]
 				});
@@ -413,11 +414,11 @@ describe('a raise from a month already paid', () => {
 							employee_id: stint.employee_id,
 							entity_id: stint.entity_id,
 							employee_number: stint.employee_number,
-							effective_range: { from: '2026-03-01', to: null },
+							effective_range: { from: PlainDate.make('2026-03-01'), to: null },
 							reason: 'Rehired the next day',
 							terms: [
 								{
-									effective_from: '2026-03-01',
+									effective_from: PlainDate.make('2026-03-01'),
 									engagement: 'EMPLOYEE',
 									pay_group_id: idOf('pay_group', PAY_GROUP),
 									...agreedTerms(7500)
@@ -425,7 +426,7 @@ describe('a raise from a month already paid', () => {
 							],
 							parameters: [
 								{
-									effective_from: '2026-03-01',
+									effective_from: PlainDate.make('2026-03-01'),
 									parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
 								}
 							]
@@ -722,7 +723,7 @@ describe('a raise from a month already paid', () => {
 							employment_id: STINT,
 							catalog_code: 'BONUS',
 							description: 'September bonus',
-							incurred_on: '2026-09-15',
+							incurred_on: PlainDate.make('2026-09-15'),
 							quantity: '1000',
 							unit: 'MONEY'
 						}

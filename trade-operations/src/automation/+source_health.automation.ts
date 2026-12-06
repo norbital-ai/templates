@@ -30,7 +30,7 @@ export default automation({
 	on: [{ model: 'sys_integration', verbs: ['update'] }],
 	policies: ['source_health'],
 	run: function* (_input, ctx) {
-		if (ctx.trigger.kind !== 'system' || ctx.trigger.cause !== 'event') return;
+		if (ctx.trigger.kind !== 'system' || ctx.trigger.cause !== 'write') return;
 		const { sys_integration, sys_user } = yield* ctx.query({
 			sys_integration: {
 				where: { id: { in: [...ctx.trigger.records] }, integration: { eq: 'kingdee' } },

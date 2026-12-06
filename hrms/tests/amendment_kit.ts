@@ -1,9 +1,9 @@
 // What the tests of paid periods corrected at their source share: making and paying a run, reading a payslip and what
 // it carries for an earlier period, and the open amendment rows.
 import assert from 'node:assert/strict';
-import type { Id } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 import type { Kit } from '@norbital-ai/fuselage-cli/test';
-import { DateTime, Effect, Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../src/lib/reads.ts';
 import { ENTITY, WORK, accountsIn, current, pack, packTerms, storedQuery, uuid } from './kit.ts';
@@ -252,7 +252,7 @@ export const rosteredNeutral = (months: readonly string[], overtime?: string, ra
 export const overtimeKeyed = (t: Kit, date: string) =>
 	Effect.gen(function* () {
 		const { roster_entry } = yield* storedQuery(t, {
-			roster_entry: { where: { work_date: { eq: date } }, limit: 1 }
+			roster_entry: { where: { work_date: { eq: PlainDate.unsafe(date) } }, limit: 1 }
 		});
 		const [day] = roster_entry.rows;
 		assert.ok(day !== undefined);
@@ -263,14 +263,14 @@ export const overtimeKeyed = (t: Kit, date: string) =>
 					set: {
 						actual_worked_intervals: [
 							{
-								start: DateTime.formatIso(DateTime.makeUnsafe(`${date}T00:00:00.000Z`)),
-								end: DateTime.formatIso(DateTime.makeUnsafe(`${date}T10:00:00.000Z`))
+								start: Instant.unsafe(`${date}T00:00:00.000Z`),
+								end: Instant.unsafe(`${date}T10:00:00.000Z`)
 							}
 						],
 						planned_overtime_intervals: [
 							{
-								start: DateTime.formatIso(DateTime.makeUnsafe(`${date}T08:00:00.000Z`)),
-								end: DateTime.formatIso(DateTime.makeUnsafe(`${date}T10:00:00.000Z`))
+								start: Instant.unsafe(`${date}T08:00:00.000Z`),
+								end: Instant.unsafe(`${date}T10:00:00.000Z`)
 							}
 						]
 					}
@@ -288,13 +288,13 @@ export const claimed = (t: Kit, quantity: number, on: string) =>
 					employment_id: EMPLOYMENT,
 					catalog_code: 'MEDICAL_CLAIM',
 					quantity: String(quantity),
-					incurred_on: on
+					incurred_on: PlainDate.unsafe(on)
 				}
 			]
 		});
 		yield* t.run_due();
 		const { claim_catalog_entry } = yield* storedQuery(t, {
-			claim_catalog_entry: { where: { incurred_on: { eq: on } }, limit: 10 }
+			claim_catalog_entry: { where: { incurred_on: { eq: PlainDate.unsafe(on) } }, limit: 10 }
 		});
 		const [made] = claim_catalog_entry.rows;
 		assert.ok(made !== undefined);
@@ -316,7 +316,7 @@ export const raisedFrom = (t: Kit, from: string, amount: number) =>
 			'contract_terms.create': [
 				{
 					employment_id: EMPLOYMENT,
-					effective_from: from,
+					effective_from: PlainDate.unsafe(from),
 					rate: { amount, unit: 'MONTHLY' }
 				}
 			]

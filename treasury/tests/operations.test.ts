@@ -1,5 +1,5 @@
 import { Effect, Exit, Schema } from 'effect';
-import { id_of } from '@norbital-ai/fuselage';
+import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { ActRefused } from '@norbital-ai/fuselage/errors';
 import { JobResult, TestWorkspace, expect, it, type Kit } from '@norbital-ai/fuselage-cli/test';
 
@@ -87,7 +87,11 @@ it.layer(
 					created(
 						(yield* finance.act({
 							'drawdown.create': [
-								{ status: 'earmarked', amount: '100000.00', expected_draw_date: '2026-03-12' }
+								{
+									status: 'earmarked',
+									amount: '100000.00',
+									expected_draw_date: PlainDate.make('2026-03-12')
+								}
 							]
 						})).records
 					)
@@ -107,8 +111,8 @@ it.layer(
 						{
 							line: [earmark],
 							bank_reference: 'A-IF-0001',
-							start_date: '2026-03-12',
-							due_date: '2026-03-13',
+							start_date: PlainDate.make('2026-03-12'),
+							due_date: PlainDate.make('2026-03-13'),
 							charges: [{ charge_type: 'commission', amount: '125.00' }]
 						},
 						JobResult
@@ -128,7 +132,7 @@ it.layer(
 						'drawdown_settle',
 						{
 							line: [earmark],
-							settlement_date: '2026-03-13',
+							settlement_date: PlainDate.make('2026-03-13'),
 							principal: '100000.00',
 							interest: '14.50'
 						},
@@ -166,9 +170,9 @@ it.layer(
 			const supplier = created(
 				(yield* treasury.act({ 'business_partner.create': [{ name: 'Supplier Pay' }] })).records
 			);
-			const order = (payment_date: string) => ({
+			const order = (payment_date: PlainDate) => ({
 				po_number: `PO-PAY-${payment_date}`,
-				po_date: '2026-11-16',
+				po_date: PlainDate.make('2026-11-16'),
 				supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplier),
 				payment_date,
 				lines: [{ item: 'Grade A natural', quantity: '1000.000', amount: '1500.00' }]
@@ -176,11 +180,17 @@ it.layer(
 			// Wednesday 25 Nov 2026 is no payment day; Tuesday 24 Nov (urgent) is
 			expect(
 				Exit.isFailure(
-					yield* Effect.exit(purchasing.act({ 'purchase_order.create': [order('2026-11-25')] }))
+					yield* Effect.exit(
+						purchasing.act({ 'purchase_order.create': [order(PlainDate.make('2026-11-25'))] })
+					)
 				)
 			).toBe(true);
 			const po = Schema.decodeUnknownSync(id_of('purchase_order'))(
-				created((yield* purchasing.act({ 'purchase_order.create': [order('2026-11-24')] })).records)
+				created(
+					(yield* purchasing.act({
+						'purchase_order.create': [order(PlainDate.make('2026-11-24'))]
+					})).records
+				)
 			);
 			const earmark = () => finished(t, finance.run('drawdown_earmark_po', { po }, JobResult));
 			yield* earmark();
@@ -221,7 +231,7 @@ it.layer(
 						'purchase_order.create': [
 							{
 								po_number: 'PO-1',
-								po_date: '2026-03-01',
+								po_date: PlainDate.make('2026-03-01'),
 								supplier,
 								lc_requested: true,
 								lines: [{ item: 'Grade A', quantity: '1000', amount: '50000' }]
@@ -240,7 +250,7 @@ it.layer(
 								bank_reference: 'LC-9',
 								amount: '50000.00',
 								supplier,
-								due_date: '2026-03-20'
+								due_date: PlainDate.make('2026-03-20')
 							}
 						]
 					})).records
@@ -264,12 +274,12 @@ it.layer(
 					'drawdown_close_bill',
 					{
 						bill: [lc],
-						date: '2026-03-20',
+						date: PlainDate.make('2026-03-20'),
 						settlement: {
 							how: 'convert',
 							new_product: 'if',
 							new_reference: 'IF-77',
-							due_date: '2026-07-18',
+							due_date: PlainDate.make('2026-07-18'),
 							interest_rate_pct: '5.5'
 						}
 					},
@@ -298,7 +308,12 @@ it.layer(
 			const treasury = yield* t.as(t.member(['treasury']));
 			const saved = (yield* admin.act({
 				'month_end.create': [
-					{ month: '2026-01-01', source: 'excel', is_locked: true, bank_borrowings: '100' }
+					{
+						month: PlainDate.make('2026-01-01'),
+						source: 'excel',
+						is_locked: true,
+						bank_borrowings: '100'
+					}
 				]
 			})).records[0];
 			if (saved === undefined) throw new Error('Expected historical report.');
@@ -323,7 +338,10 @@ it.layer(
 			expect(
 				Exit.isFailure(
 					yield* Effect.exit(
-						finished(t, treasury.run('month_end_lock', { month: '2026-01-01' }, JobResult))
+						finished(
+							t,
+							treasury.run('month_end_lock', { month: PlainDate.make('2026-01-01') }, JobResult)
+						)
 					)
 				)
 			).toBe(true);
@@ -365,12 +383,15 @@ it.layer(
 						amount: '360000.00',
 						interest_rate_pct: '10',
 						rate_source: 'manual',
-						start_date: '2026-02-01',
-						due_date: '2026-04-02'
+						start_date: PlainDate.make('2026-02-01'),
+						due_date: PlainDate.make('2026-04-02')
 					}
 				]
 			});
-			yield* finished(t, treasury.run('month_end_lock', { month: '2026-02-01' }, JobResult));
+			yield* finished(
+				t,
+				treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+			);
 			const read = yield* treasury.query({
 				month_end: {
 					where: { month: { eq: '2026-02-01' } },
@@ -436,7 +457,7 @@ it.layer(
 				const started = yield* treasury.sync_control('month_end_line', 'sheet', {
 					mode: 'export',
 					to: 'csv',
-					context: { month: '2026-02-01' }
+					context: { month: PlainDate.make('2026-02-01') }
 				});
 				if (started.kind !== 'committed') throw new Error('Expected the CSV export.');
 				yield* t.run_due();
@@ -480,7 +501,10 @@ it.layer(
 				accrued_interest_usd: '5600',
 				total_payable: '732000'
 			});
-			yield* finished(t, treasury.run('month_end_lock', { month: '2026-02-01' }, JobResult));
+			yield* finished(
+				t,
+				treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+			);
 			expect(yield* exported()).toEqual(liveCsv);
 		})
 	);
@@ -507,7 +531,9 @@ it.live(
 			})).records[0];
 			if (facility === undefined) throw new Error('Expected facility.');
 			const rate = (yield* treasury.act({
-				'fx_rate.create': [{ currency: 'EUR', rate_date: '2026-02-28', usd_per_unit: '0.5' }]
+				'fx_rate.create': [
+					{ currency: 'EUR', rate_date: PlainDate.make('2026-02-28'), usd_per_unit: '0.5' }
+				]
 			})).records[0];
 			if (rate === undefined) throw new Error('Expected FX rate.');
 			const source = (yield* treasury.act({
@@ -518,8 +544,8 @@ it.live(
 						currency: 'EUR',
 						amount: '360000',
 						fx_rate_to_usd: '0.5',
-						start_date: '2026-02-01',
-						due_date: '2026-04-02',
+						start_date: PlainDate.make('2026-02-01'),
+						due_date: PlainDate.make('2026-04-02'),
 						interest_rate_pct: '10',
 						rate_source: 'manual',
 						charges: [{ charge_type: 'cable', stage: 'drawdown', amount: '20' }]
@@ -534,7 +560,7 @@ it.live(
 						admin.act({
 							'month_end.create': [
 								{
-									month: '2026-02-15',
+									month: PlainDate.make('2026-02-15'),
 									is_locked: true,
 									credit_line: '1',
 									bank_borrowings: '1',
@@ -545,7 +571,10 @@ it.live(
 					)
 				)
 			).toBe(true);
-			yield* finished(t, treasury.run('month_end_lock', { month: '2026-02-01' }, JobResult));
+			yield* finished(
+				t,
+				treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+			);
 			const snapshot = () =>
 				treasury.query({
 					month_end: {
@@ -664,7 +693,10 @@ it.live(
 				)
 			).toBe(true);
 
-			yield* finished(t, treasury.run('month_end_lock', { month: '2026-02-01' }, JobResult));
+			yield* finished(
+				t,
+				treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+			);
 			expect(yield* snapshot()).toMatchObject({
 				month_end: {
 					rows: [
@@ -711,8 +743,8 @@ it.live('closing reads all source pages and replaces all previous snapshot pages
 			'drawdown.create': Array.from({ length: 501 }, () => ({
 				facility: Schema.decodeUnknownSync(id_of('facility'))(facility.id),
 				amount: '1',
-				start_date: '2026-02-01',
-				due_date: '2026-04-02'
+				start_date: PlainDate.make('2026-02-01'),
+				due_date: PlainDate.make('2026-04-02')
 			}))
 		});
 		const report = () =>
@@ -720,7 +752,10 @@ it.live('closing reads all source pages and replaces all previous snapshot pages
 				month_end: { fields: ['revision', 'bank_borrowings'] },
 				month_end_line: { aggregate: { count: true } }
 			});
-		yield* finished(t, treasury.run('month_end_lock', { month: '2026-02-01' }, JobResult));
+		yield* finished(
+			t,
+			treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+		);
 		const frozen = yield* report();
 		expect(frozen).toMatchObject({
 			month_end: { rows: [{ bank_borrowings: '501' }] },
@@ -731,7 +766,10 @@ it.live('closing reads all source pages and replaces all previous snapshot pages
 		)(frozen).month_end.rows[0];
 		if (target === undefined) throw new Error('Expected closed month.');
 		yield* finished(t, treasury.run('month_end_unlock', { report: [target.id] }, JobResult));
-		yield* finished(t, treasury.run('month_end_lock', { month: '2026-02-01' }, JobResult));
+		yield* finished(
+			t,
+			treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+		);
 		expect(yield* report()).toMatchObject({
 			month_end: { rows: [{ bank_borrowings: '501' }] },
 			month_end_line: { count: 501 }

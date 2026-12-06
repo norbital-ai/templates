@@ -1,4 +1,4 @@
-import { automation, type Id } from '@norbital-ai/fuselage';
+import { automation, Instant, type Id } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import {
@@ -10,7 +10,7 @@ import {
 	reassign,
 	settingsOf
 } from '../lib/dispatch.js';
-import { epochMs } from '../lib/format.js';
+import { epochMs, toInstant } from '../lib/format.js';
 import {
 	cellOf,
 	driveMinutes,
@@ -32,11 +32,58 @@ const MAX_CALLS = 25;
 export default automation({
 	description:
 		'Caches Google Routes drive times for upcoming routes, reassigns unreachable appointments, and rebalances movable appointments.',
-	on: [{ model: 'sys_integration', verbs: ['create', 'update'] }],
+	on: [
+		{
+			model: 'sys_integration',
+			verbs: ['create', 'update']
+		},
+		{
+			model: 'scheduling_settings',
+			verbs: ['create', 'update'],
+			changed: ['buffer_minutes', 'booking_horizon_days', 'free_change_hours']
+		},
+		{
+			model: 'providers',
+			verbs: ['create', 'update'],
+			changed: ['status', 'skills', 'work_days', 'day_start', 'day_end', 'home_location']
+		},
+		{
+			model: 'provider_time_off',
+			changed: ['period']
+		},
+		{
+			model: 'bookings',
+			verbs: ['create']
+		},
+		{
+			model: 'appointments',
+			verbs: ['create'],
+			where: { provider: { is_null: false } }
+		},
+		{
+			model: 'appointments',
+			verbs: ['update'],
+			changed: [
+				'provider',
+				'slot',
+				'status',
+				'proposed_provider',
+				'proposed_slot',
+				'attention',
+				'shift_check'
+			]
+		}
+	],
+	batch: '0s',
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
-		if (ctx.trigger.kind === 'system' && ctx.trigger.cause === 'event') {
+		if (
+			ctx.trigger.kind === 'system' &&
+			ctx.trigger.cause === 'write' &&
+			ctx.trigger.model === 'sys_integration' &&
+			ctx.trigger.overflow !== true
+		) {
 			const { rows } = (yield* ctx.query({
 				sys_integration: {
 					where: {
@@ -54,7 +101,7 @@ export default automation({
 		const now = DateTime.makeUnsafe(ctx.now);
 		const { booking_horizon_days, buffer_minutes } = yield* settingsOf(ctx);
 		const horizon = DateTime.add(now, { days: booking_horizon_days });
-		const until = DateTime.formatIso(horizon);
+		const until = toInstant(horizon);
 		const pool = yield* loadPool(ctx, ctx.now, until);
 		const homes = new Map(pool.providers.map((p) => [p.id, p.home_location]));
 		const days = routes(
@@ -187,8 +234,9 @@ export default automation({
 				{},
 				{
 					// Keep recurring self-continuations outside the run queue's depth-limited window.
-					at: DateTime.formatIso(DateTime.makeUnsafe(Math.max(next, continuation))),
-					key: 'check_drives:deadline'
+					at: Instant.fromEpochMillis(Math.max(next, continuation)),
+					key: 'check_drives:deadline',
+					grain: '5min'
 				}
 			);
 	}

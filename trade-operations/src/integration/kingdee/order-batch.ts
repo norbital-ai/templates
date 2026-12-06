@@ -1,3 +1,4 @@
+import type { PlainDate as FuselagePlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { price, numeric } from '../../lib/commercial.js';
 import { currency, PlainDate, SourceRowInvalid } from './polling.js';
@@ -298,7 +299,11 @@ export function sourceEntryIds(payload: OrderPayload) {
 	});
 }
 /** The installed ledger has no source credit-day column; the explicit term binding supplies this rule. */
-export function settlementDate(orderedOn: string, days: number, fromMonthEnd: boolean): string {
+export function settlementDate(
+	orderedOn: string,
+	days: number,
+	fromMonthEnd: boolean
+): FuselagePlainDate {
 	PlainDate(orderedOn);
 	if (!Number.isInteger(days) || days < 0 || days > 3660)
 		return invalid('payment_terms', 'Settlement credit days must be an integer between 0 and 3660');
@@ -322,7 +327,7 @@ export function termDueOn(
 	name: string | null,
 	invoicedOn: string,
 	deliveredOn: string | null
-): string {
+): FuselagePlainDate {
 	const basis =
 		deliveredOn === null || name?.includes('票到')
 			? name?.includes('货到') && deliveredOn !== null && deliveredOn > invoicedOn

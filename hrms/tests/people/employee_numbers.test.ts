@@ -2,7 +2,7 @@
 // profile: people hired at the same moment never share one, and a rehire keeps theirs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -32,11 +32,11 @@ const PEOPLE = Array.from({ length: 6 }, (_, index) => idOf('employee_profile', 
 const hire = (person: Id<'employee_profile'>, from: string, to: string | null = null) => ({
 	employee_id: person,
 	entity_id: ENTITY,
-	effective_range: { from, to },
+	effective_range: { from: PlainDate.unsafe(from), to: to === null ? null : PlainDate.unsafe(to) },
 	reason: 'A new stint',
 	terms: [
 		{
-			effective_from: from,
+			effective_from: PlainDate.unsafe(from),
 			engagement: 'EMPLOYEE' as const,
 			pay_group_id: idOf('pay_group', PAY_GROUP),
 			...AGREED
@@ -44,7 +44,7 @@ const hire = (person: Id<'employee_profile'>, from: string, to: string | null = 
 	],
 	parameters: [
 		{
-			effective_from: from,
+			effective_from: PlainDate.unsafe(from),
 			parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
 		}
 	]

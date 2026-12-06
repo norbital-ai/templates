@@ -10,7 +10,7 @@ import {
 	type InstanceId,
 	type Where
 } from '@norbital-ai/fuselage';
-import { epochMs, formatInstant } from './format.js';
+import { epochMs, formatInstant, toInstant, toPlainDate } from './format.js';
 import {
 	closedSlot,
 	DEFAULTS,
@@ -69,8 +69,8 @@ export const settingsOf = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 
 export function dayOf(instant: string, zone: string): Slot {
 	const day = DateTime.startOf(DateTime.makeZonedUnsafe(instant, { timeZone: zone }), 'day');
 	return {
-		start: DateTime.formatIso(day),
-		end: DateTime.formatIso(DateTime.add(day, { days: 1 }))
+		start: toInstant(day),
+		end: toInstant(DateTime.add(day, { days: 1 }))
 	};
 }
 
@@ -87,10 +87,10 @@ function windowOf(from: string, to: string, zone: string) {
 		{ days: 8 }
 	);
 	return {
-		start: DateTime.formatIso(first),
-		end: DateTime.formatIso(last),
-		firstDay: DateTime.formatIsoDate(first),
-		lastDay: DateTime.formatIsoDate(last)
+		start: toInstant(first),
+		end: toInstant(last),
+		firstDay: toPlainDate(first),
+		lastDay: toPlainDate(last)
 	};
 }
 
@@ -493,10 +493,8 @@ export const recommend = Effect.fnUntraced(function* (
 export const optimise = Effect.fnUntraced(function* (ctx: Writes, loaded?: Pool) {
 	const { free_change_hours, booking_horizon_days } = yield* settingsOf(ctx);
 	const fromInstant = DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours });
-	const from = DateTime.formatIso(fromInstant);
-	const to = DateTime.formatIso(
-		DateTime.add(DateTime.makeUnsafe(ctx.now), { days: booking_horizon_days })
-	);
+	const from = toInstant(fromInstant);
+	const to = toInstant(DateTime.add(DateTime.makeUnsafe(ctx.now), { days: booking_horizon_days }));
 	const { rows } = (yield* ctx.query({
 		appointments: {
 			where: {

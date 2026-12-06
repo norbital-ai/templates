@@ -2968,7 +2968,15 @@
 					"salary_credit_step": 500,
 					"extended_coverage_age_years": 65,
 					"domestic_threshold": 5000
-				}
+				},
+				"event_kinds": [
+					"BIRTH_EXTENSION",
+					"CHILD_BIRTH",
+					"GYNECOLOGICAL_SURGERY",
+					"MATERNITY_ALLOCATION",
+					"PREGNANCY_TERMINATION",
+					"VAWC"
+				]
 			},
 			"work_regions": {
 				"BARMM-CITY-AGRI-RETAIL": "BARMM-CITY-AGRI-RETAIL",

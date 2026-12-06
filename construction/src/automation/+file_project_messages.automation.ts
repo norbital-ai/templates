@@ -13,7 +13,7 @@ export default automation({
 	run: function* (input, ctx) {
 		if (
 			ctx.trigger?.kind === 'system' &&
-			ctx.trigger.cause === 'event' &&
+			ctx.trigger.cause === 'write' &&
 			ctx.trigger.model === 'sys_integration' &&
 			ctx.trigger.records.length > 0
 		) {

@@ -16,7 +16,7 @@ export default automation({
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
 		const trigger = ctx.trigger;
-		if (trigger.kind !== 'system' || trigger.cause !== 'event' || trigger.records.length === 0)
+		if (trigger.kind !== 'system' || trigger.cause !== 'write' || trigger.records.length === 0)
 			return undefined;
 
 		const { sys_user: written } = yield* ctx.query({

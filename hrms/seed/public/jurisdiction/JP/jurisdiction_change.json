@@ -1062,7 +1062,8 @@
 					"extended_annual_service_deduction": 700000,
 					"taxable_share": 0.5,
 					"days_two_or_more": 10
-				}
+				},
+				"event_kinds": ["ATTENDANCE_BELOW_RATIO", "EXPECTED_BIRTH", "EXPECTED_MULTIPLE_BIRTH"]
 			},
 			"work_regions": {
 				"HOKKAIDO": "HOKKAIDO",
@@ -12470,8 +12471,9 @@
 					"lookup": {
 						"days_one_child": 5,
 						"school_age_limit_years": 9,
-						"entitlement": "// 育児・介護休業法 art.16の2(1): days a business year by the children in third year of elementary school or below; 学校教育法 art.17(1): that is a child not yet the limiting age on the 1 April the school year opens.\nconst month = Number(ctx.as_of.substring(5, 7));\nconst opens = add_months(month_start(ctx.as_of), -((month + 12 - ctx.lookup.fiscal_year_start_month) % 12));\nconst children = get(ctx.subject.employment, 'events', []).filter((event) => event.kind === 'CHILD_BIRTH' && event.on <= ctx.as_of && get(event, 'ended_on', ctx.as_of) >= ctx.as_of && age_on(event.on, opens) < ctx.lookup.school_age_limit_years);\nreturn children.length === 0 ? 0 : children.length === 1 ? ctx.lookup.days_one_child : ctx.lookup.days_two_or_more;",
-						"fiscal_year_start_month": 4
+						"entitlement": "// 育児・介護休業法 art.16の2(1): days a business year by the children in third year of elementary school or below; 学校教育法 art.17(1): that is a child not yet the limiting age on the 1 April the school year opens.\nconst month = Number(ctx.as_of.substring(5, 7));\nconst opens = add_months(month_start(ctx.as_of), -((month + 12 - ctx.lookup.fiscal_year_start_month) % 12));\nconst children = get(ctx.subject.employment, 'family', []).filter((member) => member.relation === 'CHILD' && get(member, 'born_on', null) != null && member.born_on <= ctx.as_of && age_on(member.born_on, opens) < ctx.lookup.school_age_limit_years);\nreturn children.length === 0 ? 0 : children.length === 1 ? ctx.lookup.days_one_child : ctx.lookup.days_two_or_more;",
+						"fiscal_year_start_month": 4,
+						"days_two_or_more": 10
 					},
 					"references": [
 						{
@@ -12491,7 +12493,8 @@
 						"days_one_recipient": 5,
 						"recipient_threshold": 2,
 						"entitlement": "// 育児・介護休業法 art.16の5(1): days a business year by the family members in need of care the worker looks after.\nconst recipients = Number(get(ctx.subject.employment, 'statutory_parameters.family_care_recipients', 0));\nreturn recipients === 0 ? 0 : recipients >= ctx.lookup.recipient_threshold ? ctx.lookup.days_two_or_more : ctx.lookup.days_one_recipient;",
-						"fiscal_year_start_month": 4
+						"fiscal_year_start_month": 4,
+						"days_two_or_more": 10
 					},
 					"references": [
 						{

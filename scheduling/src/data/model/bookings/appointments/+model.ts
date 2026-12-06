@@ -1,7 +1,7 @@
 import { DateTime, Effect } from 'effect';
 import { model, type Id, type Instant, type WriteCtx } from '@norbital-ai/fuselage';
 import { alertProviders } from '../../../../lib/dispatch.js';
-import { epochMs } from '../../../../lib/format.js';
+import { epochMs, toInstant } from '../../../../lib/format.js';
 import {
 	closedSlot,
 	DEFAULTS,
@@ -48,12 +48,8 @@ const verifyAssignments = Effect.fnUntraced(function* (
 	if (touched.length === 0) return;
 	const ids = [...new Set(touched)];
 	const starts = rows.map((r) => epochMs(r.slot.start));
-	const from = DateTime.formatIso(
-		DateTime.subtract(DateTime.makeUnsafe(Math.min(...starts)), { days: 2 })
-	);
-	const to = DateTime.formatIso(
-		DateTime.add(DateTime.makeUnsafe(Math.max(...starts)), { days: 2 })
-	);
+	const from = toInstant(DateTime.subtract(DateTime.makeUnsafe(Math.min(...starts)), { days: 2 }));
+	const to = toInstant(DateTime.add(DateTime.makeUnsafe(Math.max(...starts)), { days: 2 }));
 	const {
 		scheduling_settings,
 		providers,
@@ -300,10 +296,6 @@ export default model('appointments', {
 				changes.flatMap(({ after }) => (after.provider === null ? [] : [after.id])),
 				ctx
 			);
-			if (changes.some(({ after }) => after.provider !== null)) {
-				yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
-				yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
-			}
 		}
 	},
 	update: {
@@ -341,26 +333,6 @@ export default model('appointments', {
 				),
 				ctx
 			);
-			const timing = changes.some((c) => c.changed('provider', 'slot', 'status'));
-			const reservation = changes.some(
-				(c) =>
-					c.changed('proposed_provider', 'proposed_slot') ||
-					(c.before.attention === 'awaiting_approval') !==
-						(c.after.attention === 'awaiting_approval')
-			);
-			if (timing || reservation)
-				yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
-			if (timing || reservation || changes.some((c) => c.changed('shift_check', 'attention')))
-				yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
-			if (timing) yield* ctx.schedule('eta_watch', {}, { key: 'eta_watch' });
-			if (
-				timing ||
-				changes.some(
-					({ before, after }) =>
-						before.shift_check !== after.shift_check && after.shift_check === 'declined'
-				)
-			)
-				yield* ctx.schedule('shift_watch', {}, { key: 'shift_watch' });
 		}
 	}
 });

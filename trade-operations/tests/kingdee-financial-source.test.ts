@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { bills } from '../src/integration/kingdee/bills.js';
 import { expect, it as test } from '@effect/vitest';
 import { BigDecimal, Effect } from 'effect';
@@ -30,7 +31,7 @@ const line = (set: Partial<Line> = {}): Line => ({
 const document = (set: Partial<FinancialDocument> = {}): FinancialDocument => ({
 	fid: '10',
 	reference: 'XOUT10',
-	issuedOn: '2026-10-25',
+	issuedOn: PlainDate.make('2026-10-25'),
 	currency: 'CNY',
 	status: 'issued',
 	owner,
@@ -41,7 +42,7 @@ const invoice = (deliveryId = '10', set: Partial<FinancialDocument> = {}) =>
 	document({
 		fid: '20',
 		reference: 'INV20',
-		issuedOn: '2026-11-02',
+		issuedOn: PlainDate.make('2026-11-02'),
 		lines: [
 			line({
 				upstream: { fid: deliveryId, entryId: '1' },
@@ -208,7 +209,7 @@ test('a linked red invoice reverses quantity and money without inventing a retur
 	const red = document({
 		fid: '21',
 		reference: 'INVR21',
-		issuedOn: '2026-11-03',
+		issuedOn: PlainDate.make('2026-11-03'),
 		lines: [
 			line({
 				upstream: { fid: '10', entryId: '1' },

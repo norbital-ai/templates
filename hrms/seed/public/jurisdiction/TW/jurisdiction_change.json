@@ -2165,7 +2165,8 @@
 					"old_system_cutoff": "2005-07-01",
 					"standard_daily_hours": 8,
 					"retirement_half_taxable_ceiling_per_service_year": 398000
-				}
+				},
+				"event_kinds": ["CHILD_BIRTH", "MARRIAGE", "PREGNANCY"]
 			},
 			"allowance_catalog": {
 				"FULL_ATTENDANCE_BONUS": {

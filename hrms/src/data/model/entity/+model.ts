@@ -30,7 +30,7 @@ export default model('entity', {
 		settings_code: { kind: 'text' },
 		representative_name: { kind: 'text', optional: true },
 		registered_address: { kind: 'text', optional: true },
-		time_zone: { kind: 'text', optional: true },
+		time_zone: { kind: 'text', format: 'zone', optional: true },
 		/** A clock-in this many minutes after a rostered shift's start notifies `late_notice_policies`; empty sends none. */
 		late_notice_minutes: { kind: 'int', min: 1, optional: true },
 		late_notice_policies: {

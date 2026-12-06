@@ -4,6 +4,7 @@
 // - post-cutoff NPL + ABS + MC + retroactive exits + `RECOVERY_CARRIED` net-zero floor + draft delete/re-runs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -35,7 +36,8 @@ const must = <T>(value: T | undefined, label = 'value'): T => {
 };
 const weekend = (date: string) => [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 const weekdays = (month: string) => dates(month).filter((d) => !weekend(d));
-const at = (date: string, clock: string) => new Date(`${date}T${clock}:00+08:00`).toISOString();
+const at = (date: string, clock: string) =>
+	Instant.unsafe(new Date(`${date}T${clock}:00+08:00`).toISOString());
 const shiftSpan = (date: string) => [{ start: at(date, '08:00'), end: at(date, '16:00') }];
 
 const withCutoff = (base: Seed, pay_cutoff_day: number): Seed => ({
@@ -58,9 +60,9 @@ const createRosterWindow = (
 	const absSet = new Set(absentDates);
 	const rows: {
 		employment_id: ReturnType<typeof idOf<'employment'>>;
-		work_date: string;
+		work_date: PlainDate;
 		shift_definition_id: ReturnType<typeof idOf<'shift_definition'>>;
-		actual_worked_intervals: { start: string; end: string }[];
+		actual_worked_intervals: { start: Instant; end: Instant }[];
 	}[] = [];
 	for (
 		let d = new Date(`${from}T00:00:00Z`);
@@ -71,7 +73,7 @@ const createRosterWindow = (
 		const isWknd = weekend(date);
 		rows.push({
 			employment_id: EMPLOYMENT,
-			work_date: date,
+			work_date: PlainDate.unsafe(date),
 			shift_definition_id: idOf('shift_definition', isWknd ? REST : WORK),
 			actual_worked_intervals: isWknd || absSet.has(date) ? [] : shiftSpan(date)
 		});
@@ -142,8 +144,8 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 					'contract_terms.create': [
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2026-03-01',
-							signed_on: '2026-05-01',
+							effective_from: PlainDate.make('2026-03-01'),
+							signed_on: PlainDate.make('2026-05-01'),
 							rate: { unit: 'MONTHLY', amount: 3600 }
 						}
 					]
@@ -223,7 +225,7 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 							catalog_code: 'BONUS',
 							description: 'Overpaid bonus',
 							quantity: '5000',
-							incurred_on: '2026-04-10'
+							incurred_on: PlainDate.make('2026-04-10')
 						}
 					]
 				});
@@ -300,8 +302,11 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 						{
 							target: stint,
 							set: {
-								effective_range: { from: '2025-01-01', to: '2026-04-15' },
-								final_pay_due_on: '2026-04-15',
+								effective_range: {
+									from: PlainDate.make('2025-01-01'),
+									to: PlainDate.make('2026-04-15')
+								},
+								final_pay_due_on: PlainDate.make('2026-04-15'),
 								exit_ground: 'RESIGNATION',
 								encash_leave: false,
 								reason: 'Resigned mid-month'

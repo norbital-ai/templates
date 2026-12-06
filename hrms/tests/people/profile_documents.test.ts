@@ -3,6 +3,7 @@
 // to read, so a write that names one is refused before any policy check runs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -64,7 +65,7 @@ describe("a profile's documents", () => {
 							email: 'worker.updated@example.test',
 							phone: '+60123456789',
 							address: '123 Jalan Ampang, Kuala Lumpur',
-							date_of_birth: '1991-04-15',
+							date_of_birth: PlainDate.make('1991-04-15'),
 							identity_number: '910415-14-5678',
 							gender: 'MALE',
 							birth_city: 'Kuala Lumpur',
@@ -288,7 +289,7 @@ describe('a person asking for leave', () => {
 					...mine,
 					catalog_code: 'MEDICAL_CLAIM',
 					quantity: '80',
-					incurred_on: '2026-11-03'
+					incurred_on: PlainDate.make('2026-11-03')
 				};
 				const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
 				const other = yield* t.as(t.member(['employee'], { id: uuid(50) }));

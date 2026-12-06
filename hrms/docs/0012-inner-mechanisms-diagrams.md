@@ -70,11 +70,11 @@ The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **8 auto
 +----------------------------------------------+   +-------------------------------------------+
 |         8 BACKGROUND AUTOMATIONS             |   |          BANK PAYMENT FILE SYNCS          |
 +----------------------------------------------+   +-------------------------------------------+
-| 1. ledger              (cron Jan 1 + wake)   |   | +metro_bank.sync.ts -> Metrobank (.txt)   |
+| 1. ledger              (timers + schedule)     |   | +metro_bank.sync.ts -> Metrobank (.txt)   |
 | 2. registered_effects  (leave/claim/profile) |   | +ocbc_fast.sync.ts  -> OCBC FAST (.txt)   |
-| 3. late_notice         (batch + ctx.wake)    |   +-------------------------------------------+
-| 4. annual_particulars  (cron Jan 1 + HR)     |
-| 5. contract_renewal    (daily 09:00 + HR)    |   +-------------------------------------------+
+| 3. late_notice         (batch + schedule)      |   +-------------------------------------------+
+| 4. annual_particulars  (entity-zone Jan 1)     |
+| 5. contract_renewal    (-60d 09:00 timers)     |   +-------------------------------------------+
 | 6. statutory_research  (Sat 03:00 UTC + HR)  |   |   EXTERNAL SOURCES (Research Policy Only) |
 | 7. statutory_filing    (serialized max: 1)   |   |   web_search + browser on official HTTPS  |
 | 8. invitation_profile  (sys_user writes)     |   |   gov/tax/social-security authorities     |
@@ -586,8 +586,8 @@ Paid payslips are immutable forever. Every correction happens in place on the so
   [1] RECORD / PAYSLIP POSTING        [2] ENTITLEMENT SYNC          [3] MANUAL ADJUSTMENT
       (atomic `on_approved`)             (`ledger` automation)         (HR Controller UI)
       * leave_catalog_entry              * Cron: 0 0 1 1 * (Jan 1)     * ledger_entry.create
-        -> leave/<code>/<P>/used         * Scheduled on window turn      with account=leave
-        (0.5 DAY or dayHours/2 HOUR)       (`ledger:<boundary>`)         (entitled, 0.5 DAY
+        -> leave/<code>/<P>/used         * Wakes on the first day an     with account=leave
+        (0.5 DAY or dayHours/2 HOUR)       answer would differ           (entitled, 0.5 DAY
       * claim_catalog_entry              * Triggered by stint/terms/     or HOUR) or claim
         -> claim/<code>/<P>/used           params/dependant/profile/     (limit, MONEY)
         (capped at claimLeft)              work_event/law/entity_chg/  * Period & source
@@ -630,7 +630,7 @@ Paid payslips are immutable forever. Every correction happens in place on the so
 
 - When a new window opens (`!opened(current)`) and the prior window `last` was opened, sync settles `last` **once** under the law and employment terms in force on `last`'s closing day (`closing` rule), then computes carry-over into the new window (`carriedOf`: `per_months` carries full remainder; `carry.statutory_grant_carries` carries statutory grant in full plus company excess capped by `annual_leave_carry_limit_days`; standard `carry` caps at `min(left, granted, max_days, contract_cap)`).
 - Backdated leave/manual/run postings into a window starting `>= 1 year` ago trigger `syncLate` / `syncLatePosted` to re-run `ledger` for that person so carry-over stays accurate.
-- Whole-workspace `ledger` runs call `retire()`: removes month keys older than 12+1 months and `Y`/`S` keys older than `YEARS_HELD = 3` years from `employee_balance` via dated balancing ledger entries (preserving `E`, `L`, `B` windows and keeping every `ledger_entry` forever), then schedules the next `ledger:<boundary>` wakeup at the earliest upcoming window boundary across all employees.
+- Whole-workspace `ledger` runs call `retire()`: removes month keys older than 12+1 months and `Y`/`S` keys older than `YEARS_HELD = 3` years from `employee_balance` via dated balancing ledger entries (preserving `E`, `L`, `B` windows and keeping every `ledger_entry` forever), then arms one keyed `ctx.schedule` (or `ctx.unschedule` when idle) at the first day any person's answer would differ (a window turning, a band or qualifying month reached, a row's own rule, a known dated change, an event's leave lapsing), found by asking each day ahead up to 367 days. How and when each figure is worked out: [0014](0014-leave-entitlements.md).
 - If `ledger` exhausts 8 retries (or hits a non-retryable refusal), `raiseFailure` opens an `obligation` (`ledger-failure:<today>:entitlement sync`) so failures never go silent.
 
 ---
@@ -740,14 +740,14 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   * Closed intervals only  -> `roster_entry.update` appends `{ start: now, end: null }` ('in')
   * Speaks bilingual audio clip (`assets/kiosk-voice/{en,zh}/{checked_in,checked_out,...}.mp3`)
           |
-          v  (batched triggers: roster_entry/entity/shift/leave/holiday + exact ctx.wake)
+          v  (batched triggers: roster_entry/entity/shift/leave/holiday + keyed schedule)
   [late_notice Automation]
   * Late clock-in (`work_date >= yesterday`): if `firstClockIn - shiftStart >= late_notice_minutes`
     -> notifies `entity.late_notice_policies` once per day (`once: late:<roster_entry_id>`)
   * Missing attendance (zero polling): for unclocked today work shifts (excluding leave/holidays),
     at/after `shiftStart + late_notice_minutes` reminds employee (`once: late-reminder:<id>`) and
     flags `late_notice_policies` (`once: late-absent:<id>`); arms earliest future unclocked shift
-    deadline via `ctx.wake(nextAt)` (or `ctx.wake(null)` when idle)
+    deadline via `ctx.schedule` (or `ctx.unschedule` when idle)
 
   Face Enrolment (`face_enroll_flow.svelte`):
   5 guided poses (straight, left, right, up, down) -> `meanEmbedding()` (L2-normalized 1024d)

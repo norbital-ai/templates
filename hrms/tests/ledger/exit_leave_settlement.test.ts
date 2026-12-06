@@ -5,6 +5,7 @@
 // the fixture; the figures are the pack's own.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -65,8 +66,8 @@ const ended = (
 									? {}
 									: {
 											effective_range: {
-												from: '2025-01-01',
-												to: to === null ? null : to
+												from: PlainDate.make('2025-01-01'),
+												to: to === null ? null : PlainDate.unsafe(to)
 											},
 											reason: to === null ? 'Termination withdrawn' : 'Resignation'
 										}),
@@ -168,7 +169,7 @@ describe('the leave an exit settles', () => {
 							measure: 'entitled',
 							amount: String((yield* left(t)) + 1),
 							unit: 'DAY',
-							effective_on: '2026-10-02',
+							effective_on: PlainDate.make('2026-10-02'),
 							note: 'earned to the last day'
 						}
 					]
@@ -307,12 +308,12 @@ describe('the leave an exit settles', () => {
 								employee_id: stint.employee_id,
 								entity_id: stint.entity_id,
 								employee_number: stint.employee_number,
-								service_started_on: '2025-01-01',
-								effective_range: { from: '2026-11-01', to: null },
+								service_started_on: PlainDate.make('2025-01-01'),
+								effective_range: { from: PlainDate.make('2026-11-01'), to: null },
 								reason: 'Rehired the next day',
 								terms: [
 									{
-										effective_from: '2026-11-01',
+										effective_from: PlainDate.make('2026-11-01'),
 										engagement: 'EMPLOYEE',
 										pay_group_id: idOf('pay_group', PAY_GROUP),
 										...agreedTerms(3120, 'MANUAL_LABOUR')
@@ -320,7 +321,7 @@ describe('the leave an exit settles', () => {
 								],
 								parameters: [
 									{
-										effective_from: '2026-11-01',
+										effective_from: PlainDate.make('2026-11-01'),
 										parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
 									}
 								]

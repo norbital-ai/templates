@@ -168,8 +168,7 @@ export default model('projects', {
 			const ids = changes.flatMap((change) =>
 				change.changed('capture_rules') ? [change.after.id] : []
 			);
-			if (ids.length > 0)
-				yield* ctx.schedule('refresh_job_capture_rules', { ids }, { at: ctx.now });
+			if (ids.length > 0) yield* ctx.schedule('refresh_job_capture_rules', { ids });
 		}
 	}
 });

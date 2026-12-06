@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
@@ -171,7 +172,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 								product: PRODUCT,
 								currency: 'CNY',
 								group_code: 'WEST',
-								effective_on: '2026-10-01',
+								effective_on: PlainDate.make('2026-10-01'),
 								unit: '吨',
 								floor_price: '22000',
 								tax_inclusive: false
@@ -234,7 +235,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 								product: PRODUCT,
 								currency: 'EUR',
 								group_code: 'WEST',
-								effective_on: '2026-10-01',
+								effective_on: PlainDate.make('2026-10-01'),
 								unit: 'box',
 								floor_price: '100',
 								tax_inclusive: false

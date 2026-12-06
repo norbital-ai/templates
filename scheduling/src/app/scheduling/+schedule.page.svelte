@@ -4,7 +4,7 @@
 	import { Alert, Badge, Board, Label, StateBadge, Table, Tabs, TimeInput } from '@norbital-ai/ui';
 	import { AppShell, Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
-	import { formatInstant } from '../../lib/format.js';
+	import { formatInstant, toInstant } from '../../lib/format.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const uid = $props.id();
@@ -26,10 +26,8 @@
 	const day = $derived(dayOverride ?? clock.today);
 
 	const span = $derived({
-		start: DateTime.formatIso(
-			DateTime.makeZonedUnsafe(day, { timeZone: zone, adjustForTimeZone: true })
-		),
-		end: DateTime.formatIso(
+		start: toInstant(DateTime.makeZonedUnsafe(day, { timeZone: zone, adjustForTimeZone: true })),
+		end: toInstant(
 			DateTime.add(DateTime.makeZonedUnsafe(day, { timeZone: zone, adjustForTimeZone: true }), {
 				days: 1
 			})

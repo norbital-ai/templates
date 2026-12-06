@@ -55,7 +55,7 @@ export default automation({
 		const ids: readonly Id<'projects'>[] =
 			asked !== null
 				? [asked]
-				: ctx.trigger.kind === 'system' && ctx.trigger.cause === 'event'
+				: ctx.trigger.kind === 'system' && ctx.trigger.cause === 'write'
 					? ctx.trigger.records
 					: [];
 		if (ids.length === 0) return { priced: [] };

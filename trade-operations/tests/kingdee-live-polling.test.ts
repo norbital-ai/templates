@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, it } from '@effect/vitest';
@@ -376,7 +377,7 @@ it.effect.skipIf(!password)(
 							party: firstRow(masters.parties.rows).id,
 							warehouse,
 							currency: 'CNY',
-							ordered_on: '2026-11-07',
+							ordered_on: PlainDate.make('2026-11-07'),
 							payment_terms: NET30
 						}
 					]
@@ -671,7 +672,7 @@ it.effect.skipIf(!password)(
 							direction: 'sales',
 							party: firstRow(masters.parties.rows).id,
 							currency: 'CNY',
-							ordered_on: '2026-10-26',
+							ordered_on: PlainDate.make('2026-10-26'),
 							payment_terms: NET30
 						}
 					]
@@ -928,8 +929,8 @@ it.effect.skipIf(!password)(
 				const rows = salesDetail(
 					yield* finance.query(
 						salesReadDuring({
-							from: `2026-${month}-01`,
-							to: `2026-${month}-30`,
+							from: PlainDate.unsafe(`2026-${month}-01`),
+							to: PlainDate.unsafe(`2026-${month}-30`),
 							basis
 						})
 					),
@@ -943,8 +944,8 @@ it.effect.skipIf(!password)(
 				const otherMonth = month === '10' ? '11' : '10';
 				const absent = yield* finance.query(
 					salesReadDuring({
-						from: `2026-${otherMonth}-01`,
-						to: `2026-${otherMonth}-30`,
+						from: PlainDate.unsafe(`2026-${otherMonth}-01`),
+						to: PlainDate.unsafe(`2026-${otherMonth}-30`),
 						basis
 					})
 				);
@@ -954,7 +955,7 @@ it.effect.skipIf(!password)(
 				['2026-11-03', '9.04'],
 				['2026-11-04', '6.04']
 			] as const) {
-				const cutoff = date;
+				const cutoff = PlainDate.make(date);
 				const aging = arAging(yield* finance.query(agingRead(cutoff)), cutoff);
 				expect(aging).toHaveLength(1);
 				expect(aging[0]).toMatchObject({
@@ -1014,7 +1015,7 @@ it.effect.skipIf(!password)(
 					)
 				).toBe(true);
 			}
-			const creditDay = '2026-11-05';
+			const creditDay = PlainDate.make('2026-11-05');
 			const credit = arAging(yield* finance.query(agingRead(creditDay)), creditDay).find(
 				(row) => row.reference === 'CREDIT-PROBE'
 			);
@@ -1092,8 +1093,8 @@ it.effect.skipIf(!password)(
 				['11', '01', 'RED-INDEPENDENT/1', '-30']
 			] as const) {
 				const span = {
-					from: `2026-${month}-01`,
-					to: `2026-${month}-${month === '10' ? '31' : '30'}`
+					from: PlainDate.unsafe(`2026-${month}-01`),
+					to: PlainDate.unsafe(`2026-${month}-${month === '10' ? '31' : '30'}`)
 				};
 				const query = salesReadDuring({ ...span, basis: 'invoice' });
 				const answer = yield* finance.query(query);
@@ -1203,7 +1204,7 @@ it.effect.skipIf(!password)(
 			expect(
 				Exit.isFailure(sellerSnapshot) || sellerSnapshot.value.source_receivables.rows.length === 0
 			).toBe(true);
-			const opening = '2024-12-31';
+			const opening = PlainDate.make('2024-12-31');
 			const openingRows = agingDetails(
 				yield* finance.query(agingRead(opening)),
 				opening,
@@ -1216,7 +1217,7 @@ it.effect.skipIf(!password)(
 				['2026-11-04', '86.04', '20', '0', '66.04'],
 				['2026-11-06', '86.04', '20', '5', '61.04']
 			] as const) {
-				const cutoff = date;
+				const cutoff = PlainDate.make(date);
 				const answer = yield* finance.query(agingRead(cutoff));
 				const details = agingDetails(answer, cutoff, snapshots);
 				expect(details.filter((row) => row.reference === 'INV-PROBE')).toHaveLength(1);
@@ -1568,7 +1569,7 @@ it.effect.skipIf(!password)(
 							direction: 'purchasing',
 							party: firstRow(masters.parties.rows).id,
 							currency: 'CNY',
-							ordered_on: '2026-10-26',
+							ordered_on: PlainDate.make('2026-10-26'),
 							payment_terms: NET30
 						}
 					]

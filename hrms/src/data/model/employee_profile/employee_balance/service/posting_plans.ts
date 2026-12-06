@@ -12,6 +12,8 @@ import {
 	windowOf,
 	windowOn,
 	windowStart,
+	unlimited,
+	useBy,
 	type Accounts,
 	type Event,
 	type Measure,
@@ -23,6 +25,7 @@ import {
 	entitlementOf,
 	expressed,
 	fits,
+	qualifying,
 	type LeavePerson,
 	type LeaveRow
 } from './entitlement.js';
@@ -225,20 +228,108 @@ export const payslipWanted = (
 	];
 };
 
-/** What a person's facts open of a row: each event's period and the days it gives. */
-export const grantsOf = (lookup: JsonObject, subject: Subject, person: LeavePerson) => {
-	const grants = new Map<PeriodKey, { from: string; days: number }>();
+/** A leave row's lookup as its law stood on a day; `undefined` where that law held no such row. */
+type RuleOn = (code: string, day: string) => JsonObject | undefined;
+
+/**
+ * What a person's facts open of a row: each event's period and the days it gives, under the row as its law stood on the
+ * event's date (`then`), so a later change of law leaves an earlier event as it was. An event older than the row, or
+ * than its place among the events that open the row, reads the row as it stands. `until` is the last day the days may
+ * be taken (`useBy`).
+ */
+export const grantsOf = (
+	lookup: JsonObject,
+	subject: Subject,
+	person: LeavePerson,
+	then: (day: string) => JsonObject | undefined = () => lookup
+) => {
+	const grants = new Map<PeriodKey, { from: string; days: number; until: string }>();
 	for (const event of subject.events) {
 		if (!Object.hasOwn(openedBy(lookup), event.kind)) continue;
+		const held = then(event.on);
+		const rule = held !== undefined && Object.hasOwn(openedBy(held), event.kind) ? held : lookup;
 		const days =
-			typeof lookup.entitlement === 'string'
-				? (expressed(lookup, person, event.on, event) ?? 0)
-				: Number(objectValue(openedBy(lookup)[event.kind]).days ?? lookup.grant_days ?? 0);
+			typeof rule.entitlement === 'string'
+				? (expressed(rule, person, event.on, event) ?? 0)
+				: Number(objectValue(openedBy(rule)[event.kind]).days ?? rule.grant_days ?? 0);
 		const from = opensOn(event);
 		const period = periodKey(subject.scope, { kind: 'EVENT', on: from }, from, subject.started);
-		grants.set(period, { from, days: (grants.get(period)?.days ?? 0) + days });
+		const before = grants.get(period);
+		const until = useBy(rule, event);
+		grants.set(period, {
+			from,
+			days: (before?.days ?? 0) + days,
+			// events sharing a period run out together, on the last of their days
+			until: before === undefined || before.until < until ? until : before.until
+		});
 	}
 	return grants;
+};
+/**
+ * Why a leave row gives a person nothing on a day, by what HR would record to change it: a fact of the person the row
+ * asks for, an event that opens it, the service it waits for, HR's own adjustment, or its own rule. `undefined` where
+ * it gives something or has no limit.
+ */
+export type Withheld =
+	| {
+			readonly _tag: 'Fact';
+			readonly fact: 'gender' | 'marital_status' | 'engagement' | 'employer';
+			readonly needs: string;
+			readonly recorded: boolean;
+	  }
+	| { readonly _tag: 'Event'; readonly kinds: readonly string[] }
+	| { readonly _tag: 'Lapsed'; readonly after: string }
+	| { readonly _tag: 'Service'; readonly from: string }
+	| { readonly _tag: 'Adjustment' }
+	| { readonly _tag: 'Rule' };
+export const withheld = (
+	lookup: JsonObject,
+	person: LeavePerson,
+	subject: Subject,
+	on: string,
+	then?: (day: string) => JsonObject | undefined
+): Withheld | undefined => {
+	if (unlimited(lookup)) return undefined;
+	const asks = objectValue(lookup.eligibility ?? {});
+	if (asks.gender != null && asks.gender !== person.gender)
+		return {
+			_tag: 'Fact',
+			fact: 'gender',
+			needs: String(asks.gender),
+			recorded: person.gender !== null
+		};
+	if (asks.marital_status != null && asks.marital_status !== person.maritalStatus)
+		return {
+			_tag: 'Fact',
+			fact: 'marital_status',
+			needs: String(asks.marital_status),
+			recorded: person.maritalStatus !== null
+		};
+	if (!fits(lookup, person))
+		return asks.engagement === 'PART_TIME' || asks.engagement === 'FULL_TIME'
+			? { _tag: 'Fact', fact: 'engagement', needs: asks.engagement, recorded: true }
+			: { _tag: 'Fact', fact: 'employer', needs: 'STATE_OWNED', recorded: true };
+	const kinds = Object.keys(openedBy(lookup));
+	if (kinds.length > 0) {
+		const grants = [...grantsOf(lookup, subject, person, then).values()];
+		if (grants.length === 0) return { _tag: 'Event', kinds };
+		const given = grants.filter((grant) => grant.days > 0);
+		if (given.some((grant) => on <= grant.until)) return undefined;
+		const last = given
+			.map((grant) => grant.until)
+			.toSorted()
+			.at(-1);
+		return last === undefined ? { _tag: 'Rule' } : { _tag: 'Lapsed', after: last };
+	}
+	const days = entitlementOf(lookup, person, on);
+	if (days === null || days > 0) return undefined;
+	// a row that grants nothing of itself holds only what HR adds by hand
+	if (lookup.grant_days === 0 && typeof lookup.entitlement !== 'string')
+		return { _tag: 'Adjustment' };
+	const from = DateTime.formatIsoDate(
+		DateTime.add(DateTime.makeUnsafe(person.started), { months: qualifying(lookup) })
+	);
+	return from > on ? { _tag: 'Service', from } : { _tag: 'Rule' };
 };
 /** A window sync has opened: it posted what the window grants or carries, beside HR's manual days in it. */
 const opened = (measures: Readonly<Record<string, number>> | undefined, manualDays: number) =>
@@ -260,7 +351,8 @@ export type ClosingRule = (
 /**
  * One person's entitlements on a day, as plans: new law, a new fact and a new window all come to the same call. A window
  * that closed settles once more as the next opens, under `closing`: by default the rows and person given. `manual` is
- * what HR's manual adjustments hold (`manualOf`): no plan posts or undoes them, and the carry counts them.
+ * what HR's manual adjustments hold (`manualOf`): no plan posts or undoes them, and the carry counts them. `ruleOn` gives
+ * a row as its law stood on an event's date: by default the row given.
  */
 export const entitlementPlans = (
 	rows: readonly (LeaveRow & { readonly account: string })[],
@@ -270,7 +362,8 @@ export const entitlementPlans = (
 	accounts: Accounts,
 	on: string,
 	closing: ClosingRule = ({ lookup }) => ({ lookup, person }),
-	manual: Accounts = {}
+	manual: Accounts = {},
+	ruleOn: RuleOn = () => undefined
 ): readonly Plan[] =>
 	rows.flatMap(({ account, code, lookup }) => {
 		const plan = (period: PeriodKey, measures: Readonly<Record<string, number>>, from: string) => ({
@@ -290,13 +383,23 @@ export const entitlementPlans = (
 		});
 		if (Object.keys(openedBy(lookup)).length > 0) {
 			if (!fits(lookup, person)) return [];
-			const grants = grantsOf(lookup, subject, person);
+			const grants = grantsOf(lookup, subject, person, (day) => ruleOn(code, day));
 			// a fact no longer held: its period should stand at nothing
 			const dropped = eventPeriods(accounts[account]?.[code], subject.scope).filter(
 				(period) => !grants.has(period)
 			);
 			return [
-				...[...grants].map(([period, { from, days }]) => plan(period, { entitled: days }, from)),
+				...[...grants].map(([period, { from, days, until }]) =>
+					plan(
+						period,
+						// past its last day, what was not taken lapses: the period holds what was taken, and no more
+						{
+							entitled:
+								on > until ? Math.min(days, accounts[account]?.[code]?.[period]?.used ?? 0) : days
+						},
+						from
+					)
+				),
 				...dropped.map((period) => plan(period, {}, on))
 			];
 		}

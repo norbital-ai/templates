@@ -11,6 +11,7 @@ import {
 } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect, Predicate, Schema } from 'effect';
 import {
+	PlainDate,
 	input_schema,
 	type Id,
 	type Kind,
@@ -558,7 +559,10 @@ export const endStint = (t: Kit, to: string | null, reason?: string, id?: Id<'em
 				{
 					target: held,
 					set: {
-						effective_range: { from: held.effective_range.from, to },
+						effective_range: {
+							from: held.effective_range.from,
+							to: to === null ? null : PlainDate.unsafe(to)
+						},
 						...(reason === undefined ? {} : { reason })
 					}
 				}
@@ -576,7 +580,7 @@ export const leaveCreate = <
 	return {
 		...rest,
 		leave_catalog_entry_day: days.map((day) => ({
-			incurred_on: String(day.date),
+			incurred_on: PlainDate.unsafe(day.date),
 			part: day.part
 		}))
 	};
@@ -665,9 +669,13 @@ export const recordEvents = (t: Kit, events: readonly JsonObject[], by = t.admin
 						events: events.map((event) => ({
 							...event,
 							kind: String(event.kind ?? ''),
-							on: String(event.on ?? ''),
-							...(event.opened_on == null ? {} : { opened_on: String(event.opened_on) }),
-							...(event.ended_on == null ? {} : { ended_on: String(event.ended_on) })
+							on: PlainDate.unsafe(String(event.on ?? '')),
+							...(event.opened_on == null
+								? {}
+								: { opened_on: PlainDate.unsafe(String(event.opened_on)) }),
+							...(event.ended_on == null
+								? {}
+								: { ended_on: PlainDate.unsafe(String(event.ended_on)) })
 						}))
 					}
 				}

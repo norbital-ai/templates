@@ -201,6 +201,7 @@ export function transferActs(
 				target: { id: from.id, revision: from.revision },
 				set: {
 					effective_range: { from: from.effective_range.from, to: end.lastDay },
+					exit_ground: null,
 					reason: end.reason
 				}
 			}

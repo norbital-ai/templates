@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import {
 	Refusal,
@@ -89,6 +90,11 @@ export type Known = {
 	readonly captures: ReadonlyMap<string, readonly JsonObject[]>;
 	/** What plans the people's days, read for leave alone: holidays, pay groups, shifts, patterns and roster rows. */
 	readonly plan: Readonly<Record<string, readonly JsonObject[]>>;
+	/** The companies of a leave batch with their dated changes: the employer a leave row's rule reads on a day. */
+	readonly companies: ReadonlyMap<
+		string,
+		{ readonly entity: JsonObject; readonly changes: readonly JsonObject[] }
+	>;
 };
 export const known = Effect.fn('ledger.known')(function* (
 	read: Reader,
@@ -130,7 +136,12 @@ export const known = Effect.fn('ledger.known')(function* (
 	);
 	const sources = [...entries, ...open].map((row) => `${model}:${String(row.id)}`);
 	// the people's leave on the batch's days, from its first to its last: what a half-day may collide with
-	const sameDays = { incurred_on: { gte: first ?? '1970-01-01', lte: last ?? '1970-01-01' } };
+	const sameDays = {
+		incurred_on: {
+			gte: PlainDate.unsafe(first ?? '1970-01-01'),
+			lte: PlainDate.unsafe(last ?? '1970-01-01')
+		}
+	};
 	const codes = stints.flatMap((row) =>
 		isJsonObject(row.entity_id) ? [row.entity_id.settings_code] : []
 	);
@@ -192,8 +203,8 @@ export const known = Effect.fn('ledger.known')(function* (
 				where: {
 					employment_id: { is: { employee_id: { in: planned ? people : [] } } },
 					work_date: {
-						gte: month(first ?? '1970-01-01', -1),
-						lte: month(last ?? '1970-01-01', 1)
+						gte: PlainDate.unsafe(month(first ?? '1970-01-01', -1)),
+						lte: PlainDate.unsafe(month(last ?? '1970-01-01', 1))
 					}
 				},
 				fields: ['employment_id', 'work_date', 'shift_definition_id'],
@@ -218,7 +229,10 @@ export const known = Effect.fn('ledger.known')(function* (
 				where: { entity_id: { in: companies } },
 				fields: ['variant'],
 				limit: 1000
-			}
+			},
+			// the employer a leave row's rule reads, for a leave year judged by its rule
+			entity: { where: { id: { in: companies } }, fields: ['id', 'settings_code'], limit: 50 },
+			entity_change: { where: { entity_id: { in: companies } }, limit: 10000 }
 		})
 	);
 	// the stored leave a check judges against: the open entries and those on the batch's days, each once
@@ -239,7 +253,14 @@ export const knownOf = (
 	laws: Known['laws']
 ): Known => {
 	const { parts, lineage, cumulative } = stintsOf(found);
+	const changes = Map.groupBy(found.entity_change ?? [], (row) => String(row.entity_id));
 	return {
+		companies: new Map(
+			(found.entity ?? []).map((entity) => [
+				String(entity.id),
+				{ entity, changes: changes.get(String(entity.id)) ?? [] }
+			])
+		),
 		parts: new Map(parts.map((held) => [String(held.stint.id), held])),
 		lineage,
 		cumulative,

@@ -2,6 +2,7 @@
 // while it waits, each decision moves it once, a rejection restores what stood, and every refusal leaves a way forward.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -73,7 +74,7 @@ const claimOf = (quantity: number) => ({
 	employment_id: STINT,
 	catalog_code: 'MEDICAL_CLAIM',
 	quantity: String(quantity),
-	incurred_on: DAY
+	incurred_on: PlainDate.make(DAY)
 });
 const claim = (by: Caller, quantity: number) =>
 	by.act({ 'claim_catalog_entry.create': [claimOf(quantity)] }).pipe(
@@ -482,7 +483,7 @@ describe('a request and the balance', () => {
 							measure: 'entitled',
 							amount: '1',
 							unit: 'DAY',
-							effective_on: '2026-02-02',
+							effective_on: PlainDate.make('2026-02-02'),
 							note: 'worked the holiday'
 						}
 					]
@@ -712,7 +713,7 @@ describe('payroll payment approval and employee isolation', () => {
 									catalog_code: 'BONUS',
 									description: 'Bonus',
 									quantity: '100',
-									incurred_on: '2026-02-15'
+									incurred_on: PlainDate.make('2026-02-15')
 								}
 							]
 						})

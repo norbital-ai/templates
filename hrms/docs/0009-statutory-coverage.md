@@ -2,7 +2,7 @@
 
 What law the public seed carries for each of its nine jurisdictions: the changes of law, the contributions and taxes, the leave types, the overtime rules, the other catalogue rows, and the rules and tasks the law registers. How these rows are used is in [the architecture](0001-hrms-calculation-architecture.md) and [the mechanisms, run through](0008-mechanisms-walkthrough.md).
 
-The tables were read from the 72 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
+The tables were read from the 71 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
 
 ## China (CN)
 
@@ -548,10 +548,9 @@ Roster warnings (`ROSTER_WARNINGS`): daily hours 12; consecutive days 6; weekly 
 
 ### Changes of law
 
-The whole law from 2025-12-01, then 9 later changes. Rows whose values differ from the law before each:
+The whole law from 2025-12-01, then 8 later changes. Rows whose values differ from the law before each:
 
 - From 2026-01-01: statutory `CPF`; shared `lookup`.
-- From 2026-04-01: leave `SHARED_PARENTAL_LEAVE`.
 - From 2026-07-01: effects `LQS_WAGE_FLOOR`; shared `lookup`; employee statutory parameters.
 - From 2026-09-01: shared `lookup`.
 - From 2027-01-01: effects `EP_SPASS_QUALIFYING_SALARY`; shared `lookup`.
@@ -582,26 +581,26 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 
 ### Leave
 
-| Code                                | Entitlement                                                                 | A day taken                  | Value changed |
-| ----------------------------------- | --------------------------------------------------------------------------- | ---------------------------- | ------------- |
-| `ADOPTION_LEAVE`                    | 84 days; opened by `ADOPTION`; per event                                    | full pay                     | —             |
-| `ANNUAL_LEAVE`                      | 8–14 days by length of service; service year                                | full pay, cashable           | —             |
-| `ANNUAL_LEAVE_PART_TIME`            | 8–14 days by length of service; own statutory test; service year            | full pay, cashable           | —             |
-| `CHILDCARE_LEAVE`                   | 2–6 days by length of service; own statutory test; calendar year            | full pay                     | —             |
-| `COMPASSIONATE_LEAVE`               | no limit                                                                    | full pay                     | —             |
-| `HOSPITALIZATION_LEAVE`             | 15–60 days by length of service; calendar year                              | full pay                     | —             |
-| `HOSPITALIZATION_LEAVE_PART_TIME`   | 15–60 days by length of service; own statutory test; calendar year          | full pay                     | —             |
-| `MATERNITY_LEAVE`                   | 112 days; opened by `CHILD_BIRTH`; per event                                | full pay                     | —             |
-| `NPL`                               | no limit                                                                    | paid share 0                 | —             |
-| `NS_LEAVE`                          | no limit                                                                    | paid share 0                 | —             |
-| `PATERNITY_LEAVE`                   | 28 days; opened by `ADOPTION`, `CHILD_BIRTH`; per event                     | full pay                     | —             |
-| `PUBLIC_HOLIDAY_IN_LIEU`            | 0 days                                                                      | full pay                     | —             |
-| `SHARED_PARENTAL_LEAVE`             | 70 days; own statutory test; opened by `ADOPTION`, `CHILD_BIRTH`; per event | full pay                     | 2026-04-01    |
-| `SICK_LEAVE`                        | 5–14 days by length of service; calendar year                               | full pay                     | —             |
-| `SICK_LEAVE_PART_TIME`              | 5–14 days by length of service; own statutory test; calendar year           | full pay                     | —             |
-| `UNPAID_INFANT_CARE_LEAVE`          | 12 days; calendar year                                                      | paid share 0                 | —             |
-| `WORK_INJURY_HOSPITALISATION_LEAVE` | opened by `WORK_ACCIDENT`                                                   | paid share by the row’s rule | —             |
-| `WORK_INJURY_MEDICAL_LEAVE`         | opened by `WORK_ACCIDENT`                                                   | paid share by the row’s rule | —             |
+| Code                                | Entitlement                                                                                                                               | A day taken                  | Value changed |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------- |
+| `ADOPTION_LEAVE`                    | 12 weeks in working days; own statutory test; opened by `ADOPTION`; per event                                                             | full pay                     | —             |
+| `ANNUAL_LEAVE`                      | 8–14 days by length of service; service year                                                                                              | full pay, cashable           | —             |
+| `ANNUAL_LEAVE_PART_TIME`            | 8–14 days by length of service; own statutory test; service year                                                                          | full pay, cashable           | —             |
+| `CHILDCARE_LEAVE`                   | 2–6 days by length of service; own statutory test; calendar year                                                                          | full pay                     | —             |
+| `COMPASSIONATE_LEAVE`               | no limit                                                                                                                                  | full pay                     | —             |
+| `HOSPITALIZATION_LEAVE`             | 15–60 days by length of service; calendar year                                                                                            | full pay                     | —             |
+| `HOSPITALIZATION_LEAVE_PART_TIME`   | 15–60 days by length of service; own statutory test; calendar year                                                                        | full pay                     | —             |
+| `MATERNITY_LEAVE`                   | 16 weeks in working days; own statutory test; opened by `CHILD_BIRTH`; per event; a birth's within 12 months                              | full pay                     | —             |
+| `NPL`                               | no limit                                                                                                                                  | paid share 0                 | —             |
+| `NS_LEAVE`                          | no limit                                                                                                                                  | paid share 0                 | —             |
+| `PATERNITY_LEAVE`                   | 4 weeks in working days; own statutory test; opened by `ADOPTION`, `CHILD_BIRTH`; per event; a birth's within 12 months                   | full pay                     | —             |
+| `PUBLIC_HOLIDAY_IN_LIEU`            | 0 days                                                                                                                                    | full pay                     | —             |
+| `SHARED_PARENTAL_LEAVE`             | half a 6- or 10-week pool in working days; own statutory test; opened by `ADOPTION`, `CHILD_BIRTH`; per event; a birth's within 12 months | full pay                     | —             |
+| `SICK_LEAVE`                        | 5–14 days by length of service; calendar year                                                                                             | full pay                     | —             |
+| `SICK_LEAVE_PART_TIME`              | 5–14 days by length of service; own statutory test; calendar year                                                                         | full pay                     | —             |
+| `UNPAID_INFANT_CARE_LEAVE`          | 12 days; own statutory test; calendar year                                                                                                | paid share 0                 | —             |
+| `WORK_INJURY_HOSPITALISATION_LEAVE` | opened by `WORK_ACCIDENT`                                                                                                                 | paid share by the row’s rule | —             |
+| `WORK_INJURY_MEDICAL_LEAVE`         | opened by `WORK_ACCIDENT`                                                                                                                 | paid share by the row’s rule | —             |
 
 ### Overtime, rest-day and holiday work
 

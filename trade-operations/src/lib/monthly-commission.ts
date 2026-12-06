@@ -13,7 +13,7 @@ import {
 	type CommissionFloorBook,
 	type ReportOrder
 } from './reports.js';
-import { type Id, type PlainDate, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
+import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { hash, unitRatio } from './commercial.js';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 type MonthlyOrder = ReportOrder;
@@ -42,8 +42,10 @@ const refBase = (ref: string) => {
 };
 
 const monthBounds = (period: PlainDate) => {
-	const start = `${period.slice(0, 7)}-01`;
-	const end = DateTime.formatIsoDateUtc(DateTime.endOf(DateTime.makeUnsafe(start), 'month'));
+	const start = PlainDate.unsafe(period.slice(0, 7) + '-01');
+	const end = PlainDate.unsafe(
+		DateTime.formatIsoDateUtc(DateTime.endOf(DateTime.makeUnsafe(start), 'month'))
+	);
 	return { start, end };
 };
 
@@ -652,4 +654,4 @@ export const completeCommissionBoard = <E>(
 		Effect.map((rows) => rows.map(({ snapshot, ...row }) => row))
 	);
 /** The first day of `on`'s month: the period a board and a statement name. */
-export const monthOf = (on: string): PlainDate => `${on.slice(0, 7)}-01`;
+export const monthOf = (on: string): PlainDate => PlainDate.unsafe(on.slice(0, 7) + '-01');

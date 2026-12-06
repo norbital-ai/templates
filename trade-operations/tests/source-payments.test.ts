@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { decimalText } from './test-runtime.js';
 import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
@@ -22,7 +23,7 @@ it.live(
 			const refund = yield* sourcePayment(t, parent, invoice.id, '-2');
 			const deposit = yield* sourcePayment(t, parent, null, '3');
 			const aging = () =>
-				agingOf(as, { as_of: '2026-10-10' }).pipe(
+				agingOf(as, { as_of: PlainDate.make('2026-10-10') }).pipe(
 					Effect.map((rows) => rows.filter((row) => row.invoice === invoice.id))
 				);
 			expect(yield* aging()).toMatchObject([{ balance: decimalText('13.80') }]);

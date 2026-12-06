@@ -3,6 +3,7 @@ import { personalAccount } from './personal-fixture.js';
 import { expect, it, layer } from '@effect/vitest';
 import { member, recordAt, recordOf, sharedWorkspace, pageOf } from './workspace.js';
 import { DateTime, Effect } from 'effect';
+import { Instant } from '@norbital-ai/fuselage';
 import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { scriptedDecision } from './model.js';
 import { sentMailHandle } from '../src/lib/conversations.js';
@@ -41,7 +42,7 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 							subject: 'Previously synced',
 							handle: 'unknown',
 							detail: 'Earlier completed intake.',
-							occurred_at: DateTime.formatIso(DateTime.makeUnsafe(t.clock.now()))
+							occurred_at: Instant.unsafe(t.clock.now())
 						}
 					]
 				});
@@ -99,7 +100,7 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 						subject: 'Quote',
 						handle: 'unknown',
 						detail: 'Quote please.',
-						occurred_at: '2026-10-01T18:00:00Z'
+						occurred_at: Instant.make('2026-10-01T18:00:00Z')
 					}
 				]
 			});

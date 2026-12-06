@@ -34,9 +34,6 @@ export default model('services', {
 				out.push({ ...set, skill });
 			}
 			return out;
-		},
-		effect: function* (_, ctx) {
-			yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
 		}
 	},
 	update: {
@@ -54,15 +51,7 @@ export default model('services', {
 				out.push({ ...set, skill });
 			}
 			return out;
-		},
-		effect: function* (changes, ctx) {
-			if (changes.some((c) => c.changed('active', 'skill', 'duration_minutes')))
-				yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
 		}
 	},
-	delete: {
-		effect: function* (_, ctx) {
-			yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
-		}
-	}
+	delete: {}
 });

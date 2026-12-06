@@ -16,11 +16,9 @@ export default automation({
 			},
 			function* (rows) {
 				if (rows.length > 0)
-					yield* ctx.schedule(
-						'sync_calendar_activities',
-						{ ids: rows.map((entry) => entry.id) },
-						{ at: ctx.now }
-					);
+					yield* ctx.schedule('sync_calendar_activities', {
+						ids: rows.map((entry) => entry.id)
+					});
 			}
 		);
 	}

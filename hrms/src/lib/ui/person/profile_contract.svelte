@@ -6,7 +6,7 @@
 	 * last day. What begins a stint (a hire, a rehire, a transfer) and what ends one start here. The one Save stores the
 	 * terms and the stint's answers together.
 	 */
-	import type { Id, PlainDate } from '@norbital-ai/fuselage';
+	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -32,6 +32,7 @@
 	import type { PersonRead, StintRow } from './person_read.svelte.js';
 	import { saved } from './save.js';
 	import StintEnd from './stint_end.svelte';
+	import StintEventsEditor from './stint_events_editor.svelte';
 	import StintStart from './stint_start.svelte';
 
 	let {
@@ -190,7 +191,16 @@
 			{...name === 'employee_number' ? {} : { help: t(HELP[name]) }}
 			readonly={viewing}
 		>
-			{#if viewing}
+			{#if name === 'events'}
+				<StintEventsEditor
+					{ctx}
+					{id}
+					value={answer(stint, name)}
+					disabled={viewing}
+					law={family.lawOn(stint, '')}
+					on_change={(next) => put(stint, name, next)}
+				/>
+			{:else if viewing}
 				<Show {ctx} readonly {id} {name} {kind} value={answer(stint, name)} />
 			{:else}
 				<Editor
@@ -207,7 +217,7 @@
 {/snippet}
 
 {#snippet stintActions(stint: StintRow)}
-	{#if stint.effective_range.to == null}
+	{#if open(stint)}
 		<Button variant="outline" onclick={() => (starting = { from: stint })}>
 			{t('contract.transfer')}
 		</Button>
@@ -288,6 +298,10 @@
 		family.reset();
 		answers = {};
 	}}
+	on_reset={() => {
+		family.reset();
+		answers = {};
+	}}
 >
 	{#snippet children()}
 		<Stack gap="md">
@@ -341,7 +355,10 @@
 					disabled={active._tag === 'saving'}
 					on_change={(next) => {
 						if (moveState?._tag === 'editing')
-							moveState = { ...moveState, firstDay: next == null ? null : String(next) };
+							moveState = {
+								...moveState,
+								firstDay: next == null ? null : PlainDate.unsafe(String(next))
+							};
 					}}
 				/>
 			</Stack>

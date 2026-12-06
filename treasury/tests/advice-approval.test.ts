@@ -1,5 +1,5 @@
 import { Effect, Exit, Layer, Schema } from 'effect';
-import { id_of } from '@norbital-ai/fuselage';
+import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { Convert } from '@norbital-ai/fuselage/engine';
 import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
@@ -8,7 +8,7 @@ const extracted = (reference: string) => ({
 	currency: 'USD' as const,
 	principal: '100000',
 	interest_amount: '430.56',
-	due_date: '2026-02-01',
+	due_date: PlainDate.make('2026-02-01'),
 	uncertain: []
 });
 const Approval = Schema.optionalKey(
@@ -82,8 +82,8 @@ it.layer(
 						{
 							bank_reference: 'SYNTHETIC-001',
 							amount: '100000',
-							start_date: '2026-01-01',
-							due_date: '2026-02-01',
+							start_date: PlainDate.make('2026-01-01'),
+							due_date: PlainDate.make('2026-02-01'),
 							interest_rate_pct: '5',
 							rate_source: 'manual'
 						}

@@ -5,6 +5,7 @@
 // or the test's own salary and dates.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -39,7 +40,7 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 							description: 'Directed instalment',
 							quantity: String(INSTALMENT),
 							unit: 'MONEY',
-							incurred_on: '2026-02-01'
+							incurred_on: PlainDate.make('2026-02-01')
 						}
 					]
 				})

@@ -203,7 +203,7 @@ export default messages({
 	'models.pay_group.label': 'Pay groups',
 	'models.pay_group.singular': 'Pay group',
 	'contract.transfer': 'Transfer',
-	'contract.terminate': 'Terminate',
+	'contract.terminate': 'End contract / Offboard',
 	'contract.change_help':
 		'Choose the month it applies from, the company and the terms there. This employment ends the day before, and the next starts on those terms.',
 	'contract.target_entity': 'Target entity',
@@ -668,6 +668,25 @@ export default messages({
 	'balance.overview': 'Balance overview',
 	'balance.overview_help':
 		'What is left today: each leave and claim row in the window in force. Hover an item for its rule.',
+	'balance.none': 'Nothing owed',
+	'balance.none_help':
+		'Leave of the law in force that gives this person nothing today, and what would change it. Hover an item for its rule.',
+	'balance.why': 'Why',
+	'balance.why.gender_missing': 'Gender is not recorded on the profile',
+	'balance.why.marital_status_missing': 'Marital status is not recorded under Statutory parameters',
+	'balance.why.for': 'For {value} employees only',
+	'balance.why.engagement': 'For part-time employees only',
+	'balance.why.full_time': 'For full-time employees only',
+	'balance.why.adjustment': 'Holds only what an adjustment on the Ledger tab adds',
+	'balance.why.employer': 'For state-owned employers only',
+	'balance.why.child': 'Opens when a child with a date of birth is recorded under Family',
+	'balance.why.event': 'Opens when one of these events is recorded on the contract: {kinds}',
+	'balance.why.child_or_event':
+		'Opens when a child with a date of birth is recorded under Family, or one of these events on the contract: {kinds}',
+	'balance.why.lapsed': 'Lapsed: it had to be taken by {date}',
+	'balance.why.service': 'From {date}, when the service it asks for is reached',
+	'balance.why.rule': 'Its rule gives this person nothing today',
+	'balance.why.failed': 'Could not be worked out: {message}',
 	'balance.history': 'Earlier windows',
 	'balance.unit': 'Unit',
 	'balance.unit.DAY': 'days',
@@ -918,6 +937,8 @@ export default messages({
 	'errors.contract_terms_work_region': "Choose one of the jurisdiction's declared work regions.",
 	'errors.employment_change_date':
 		'A change to terms or statutory parameters is dated the first of a month, or the stint’s first day, and lies inside the stint. A stint’s first terms start on its first day: move them with it.',
+	'errors.dependant_born_ahead':
+		'A date of birth is not after today. For a child not yet born, give the expected date.',
 	'errors.employment_service_after_start':
 		'Service begins on or before the stint starts; it never starts after the stint that records it.',
 	'errors.employee_own_profile_documents': 'Update particulars and documents on your own profile.',
@@ -943,7 +964,9 @@ export default messages({
 	'models.entity_change.fields.pay_methods.health_billing.ARREARS': 'In arrears',
 	'models.entity_change.fields.pay_methods.benefit_exclusion.POOLED': 'Pooled',
 	'models.entity_change.fields.pay_methods.benefit_exclusion.EXCESS_TAXED': 'Excess taxed',
-	'models.employment.fields.events.opened_on': 'Opened on',
+	'models.employment.fields.events.kind': 'Event',
+	'models.employment.fields.events.on': 'On',
+	'models.employment.fields.events.opened_on': 'Leave from',
 	'models.employment.fields.events.ended_on': 'Ended on',
 	'models.employment.fields.events.allocated_days': 'Allocated days',
 	'models.law.fields.direction.ADD': 'Adds',
@@ -1112,6 +1135,8 @@ export default messages({
 	'component.sealed': 'Sealed',
 	'component.open': 'Open',
 	'component.add_allowance': 'Add allowance',
+	'component.add_event': 'Add event',
+	'component.remove_event': 'Remove event',
 	'component.select_leave_type': 'Select leave type',
 	'component.leave_type': 'Leave type',
 	'component.half_day_hint':

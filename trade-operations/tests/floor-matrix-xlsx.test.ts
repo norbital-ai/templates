@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
 import {
@@ -215,7 +216,7 @@ it.live(
 						product: PRODUCT,
 						group_code: 'WEST',
 						currency: 'CNY',
-						effective_on: '2026-10-01',
+						effective_on: PlainDate.make('2026-10-01'),
 						unit: '吨',
 						floor_price: '21000',
 						tax_inclusive: true,
@@ -323,7 +324,7 @@ it.live(
 							product: PRODUCT,
 							group_code: 'WEST',
 							currency: 'CNY',
-							effective_on: '2026-10-02',
+							effective_on: PlainDate.make('2026-10-02'),
 							unit: '吨',
 							floor_price: '21800',
 							tax_inclusive: true,

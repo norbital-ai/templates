@@ -282,6 +282,9 @@ The ledger and the exit routine:
 
 - `tests/ledger/integrity.test.ts`: a workspace worked through its real acts has no finding; each invariant, broken on purpose, yields exactly its finding; the oracle raises each finding once.
 - `tests/ledger/integrity_random.test.ts`: seeded random sequences of real acts, with the acts that try to break the ledger. `HR_SEED` replays one sequence and `HR_STEPS` lengthens it.
+- `tests/ledger/entitlement_fuzz.test.ts`: seeded random facts for one person under every seeded law, through the pure path the sync takes: every leave row answers, with a figure that can be taken; a repeat moves nothing; the open window holds what its rule says; an event's days do not move with the sync day. `HR_SEED` replays, `HR_PEOPLE` soaks.
+- `tests/ledger/entitlement_every_day_newcomer.test.ts`, `tests/ledger/entitlement_every_day_long_server.test.ts` (`every_day_kit.ts`): one person under a law, 400 days one by one through the real sync, with facts HR records along the way. Each day, and after each fact, a sync started by hand must write nothing: the balance already held it. `HR_LAWS=all` walks all nine laws, `HR_DAYS` soaks.
+- `tests/ledger/day_start.test.ts`: the instant a day begins in every time zone the platform knows, checked against the platform's own calendar.
 - `tests/corrections/mistakes.test.ts`, `tests/ledger/cash_out.test.ts`, `tests/dated_changes/dated_row_writes.test.ts`, `tests/dated_changes/dated_row_under_a_run.test.ts`, `tests/dated_changes/changes_dated_ahead.test.ts`, `tests/dated_changes/exits.test.ts`, `tests/dated_changes/company_change_in_force.test.ts`, `tests/dated_changes/law_change_writes.test.ts`, `tests/dated_changes/law_change_by_mistake.test.ts`, `tests/loans/loan_lifecycle.test.ts`, `tests/runs/approvals.test.ts`, `tests/ledger/usage_limits.test.ts`: each act and its way back.
 
 ## 15. States with no automatic way back

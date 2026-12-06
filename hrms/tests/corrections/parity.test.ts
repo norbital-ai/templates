@@ -4,8 +4,9 @@
 // changes nothing. The Malaysian pack is only the fixture; every figure compared is one the system produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import type { Kit } from '@norbital-ai/fuselage-cli/test';
-import { DateTime, Effect } from 'effect';
+import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { rostered, rosteredNeutral } from '../amendment_kit.ts';
 import {
@@ -118,7 +119,7 @@ describe('a fact of the person corrected after its month was paid', () => {
 							{
 								employee_id: idOf('employee_profile', uuid(4)),
 								relation: 'CHILD',
-								born_on: '2026-01-10'
+								born_on: PlainDate.make('2026-01-10')
 							}
 						]
 					});
@@ -138,7 +139,7 @@ const declaredFrom = (on: string) => (t: Kit) =>
 			'statutory_parameters.create': [
 				{
 					employment_id: STINT,
-					effective_from: on,
+					effective_from: PlainDate.unsafe(on),
 					parameters: reliefs({ children_under_18_or_studying: 2 })
 				}
 			]
@@ -148,12 +149,14 @@ const declaredFrom = (on: string) => (t: Kit) =>
 const parametersMoved = (from: string, to: string) => (t: Kit) =>
 	Effect.gen(function* () {
 		const { statutory_parameters } = yield* storedQuery(t, {
-			statutory_parameters: { where: { effective_from: { eq: from } }, limit: 1 }
+			statutory_parameters: { where: { effective_from: { eq: PlainDate.unsafe(from) } }, limit: 1 }
 		});
 		const [target] = statutory_parameters.rows;
 		assert.ok(target !== undefined, `No parameters row on ${from}`);
 		yield* wrote(t, (hr) =>
-			hr.act({ 'statutory_parameters.update': [{ target, set: { effective_from: to } }] })
+			hr.act({
+				'statutory_parameters.update': [{ target, set: { effective_from: PlainDate.unsafe(to) } }]
+			})
 		);
 	});
 /** A mother: a birth opens her maternity leave from its date. */
@@ -205,7 +208,7 @@ const clocked = (): Seed => {
 const punched = (date: string) => (t: Kit) =>
 	Effect.gen(function* () {
 		const { roster_entry } = yield* storedQuery(t, {
-			roster_entry: { where: { work_date: { eq: date } }, limit: 1 }
+			roster_entry: { where: { work_date: { eq: PlainDate.unsafe(date) } }, limit: 1 }
 		});
 		const [day] = roster_entry.rows;
 		assert.ok(day !== undefined);
@@ -216,8 +219,8 @@ const punched = (date: string) => (t: Kit) =>
 					set: {
 						actual_worked_intervals: [
 							{
-								start: DateTime.formatIso(DateTime.makeUnsafe(`${date}T00:00:00.000Z`)),
-								end: DateTime.formatIso(DateTime.makeUnsafe(`${date}T08:00:00.000Z`))
+								start: Instant.unsafe(`${date}T00:00:00.000Z`),
+								end: Instant.unsafe(`${date}T08:00:00.000Z`)
 							}
 						]
 					}

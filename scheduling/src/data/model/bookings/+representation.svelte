@@ -21,11 +21,12 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { attach } from '@norbital-ai/ui/effect';
-	import type { Id, Instant, PlainDate } from '@norbital-ai/fuselage';
+	import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 	import { Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { DateTime, Effect, Stream } from 'effect';
 	import { getContext, untrack } from 'svelte';
 	import SlotPicker from '../../../lib/SlotPicker.svelte';
+	import { addDays } from '../../../lib/format.js';
 	import {
 		availableSlots,
 		BOOKING_AHEAD,
@@ -85,8 +86,7 @@
 		| { readonly key: 'errors.provider_unavailable' }
 		| { readonly key: 'errors.provider_lacks_skill'; readonly values: { readonly name: string } };
 
-	const dayOf = (base: PlainDate, i: number): PlainDate =>
-		DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(base), { days: i }));
+	const dayOf = (base: PlainDate, i: number): PlainDate => addDays(base, i);
 
 	function bookingWindow(
 		input: {
@@ -166,9 +166,9 @@
 		untrack(() => (view.mode === 'create' ? (view.values.service ?? null) : null))
 	);
 	let preference = $state<ProviderPreference>({ mode: 'any' });
-	let fromOverride = $state<string | null>(null);
+	let fromOverride = $state<PlainDate | null>(null);
 	const from = $derived(fromOverride ?? dayClock.today);
-	let start = $state<string | null>(null);
+	let start = $state<Instant | null>(null);
 	let repeat = $state<(typeof REPEATS)[number]>('once');
 	let started = $state<string | null>(null);
 	let runError = $state<string | null>(null);
@@ -488,7 +488,8 @@
 							id={`${uid}-date`}
 							value={from}
 							on_change={(next: string | null) => {
-								fromOverride = next ?? dayClock.today;
+								fromOverride =
+									next === null ? dayClock.today : (PlainDate.parse(next) ?? dayClock.today);
 								start = null;
 							}}
 						/>
@@ -508,7 +509,7 @@
 						value={start}
 						locale={ctx.locale}
 						{zone}
-						onPick={(s) => (start = s)}
+						onPick={(s) => (start = s === null ? null : (Instant.parse(s) ?? null))}
 						{t}
 					/>
 				{:else if shown}

@@ -1,6 +1,7 @@
 // Parity tests for every other record a payroll run reads (claims, ad hoc, leave kind, roster, holidays, company hour,
 // join date and date of birth).
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import type { Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -50,7 +51,7 @@ const holidayMoved = (t: Kit) =>
 	Effect.gen(function* () {
 		const target = yield* current(t, 'holiday', HOLIDAY);
 		yield* wrote(t, (hr) =>
-			hr.act({ 'holiday.update': [{ target, set: { date: '2026-01-18' } }] })
+			hr.act({ 'holiday.update': [{ target, set: { date: PlainDate.make('2026-01-18') } }] })
 		);
 	});
 const joinedLater = (t: Kit) =>
@@ -59,7 +60,10 @@ const joinedLater = (t: Kit) =>
 		yield* wrote(t, (hr) =>
 			hr.act({
 				'employment.update': [
-					{ target: held, set: { effective_range: { from: '2026-01-12', to: null } } }
+					{
+						target: held,
+						set: { effective_range: { from: PlainDate.make('2026-01-12'), to: null } }
+					}
 				]
 			})
 		);

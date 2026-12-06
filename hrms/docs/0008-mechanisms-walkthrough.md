@@ -244,7 +244,7 @@ Each person has one balance. What a person or HR reads:
 | Left                     | `entitled + carried + limit − used`, worked out, never stored          |
 | Pay and statutory totals | Payslips                                                               |
 
-An employee reads their own balance and ledger in self-service; HR reads them on the employee profile, where it adds manual adjustments. How the ledger is keyed and written is in [the architecture](0001-hrms-calculation-architecture.md#6-ledger-and-balance).
+An employee reads their own balance and ledger in self-service; HR reads them on the employee profile, where it adds manual adjustments. How the ledger is keyed and written is in [the architecture](0001-hrms-calculation-architecture.md#6-ledger-and-balance). How each figure is worked out and when, and how a leave request is checked against it, is in [leave entitlements](0014-leave-entitlements.md).
 
 When the law changes an entitlement, the balance moves by the difference. If the law raises the example's 14 days to 18, the sync posts `entitled +4`. Days already taken stay taken.
 
@@ -252,12 +252,13 @@ When the law changes an entitlement, the balance moves by the difference. If the
 
 Nothing is closed and nothing is typed.
 
-| When                                                                         | The system writes                                                                                                                                                     |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The employee's service year turns (16 June next year)                        | The closing window settles once, under the law and the terms of its last day. A new window opens with a new key: `entitled 14`, and `carried` by the row's carry rule |
-| A calendar-year row turns on 1 January                                       | The same, for everyone on that row                                                                                                                                    |
-| The first pay date of a new tax year                                         | The run reads an empty year: pay and statutory totals start again                                                                                                     |
-| A month total passes a year old; a year or service window passes three years | It leaves the balance through a dated ledger row. The ledger keeps every row                                                                                          |
+| When                                                                                                       | The system writes                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The employee's service year turns (16 June next year)                                                      | The closing window settles once, under the law and the terms of its last day. A new window opens with a new key: `entitled 14`, and `carried` by the row's carry rule |
+| A calendar-year row turns on 1 January                                                                     | The same, for everyone on that row                                                                                                                                    |
+| A day comes on which a figure moves: a band or a qualifying month reached, a child's age, a row's own rule | The sync woke itself for that day when it last ran. It posts only what differs; days taken stay taken                                                                 |
+| The first pay date of a new tax year                                                                       | The run reads an empty year: pay and statutory totals start again                                                                                                     |
+| A month total passes a year old; a year or service window passes three years                               | It leaves the balance through a dated ledger row. The ledger keeps every row                                                                                          |
 
 In the example, with 5 of 14 days left at the turn and a carry of one window, the new window shows `entitled 14, carried 5`. Without a carry rule the 5 days lapse.
 

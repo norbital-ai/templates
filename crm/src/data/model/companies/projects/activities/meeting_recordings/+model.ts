@@ -70,8 +70,7 @@ export default model('meeting_recordings', {
 			const ids = changes.flatMap(({ after }) =>
 				after.transcription === 'pending' ? [after.id] : []
 			);
-			if (ids.length > 0)
-				yield* ctx.schedule('transcribe_meeting', { recording_ids: ids }, { at: ctx.now });
+			if (ids.length > 0) yield* ctx.schedule('transcribe_meeting', { recording_ids: ids });
 		}
 	},
 	update: {
@@ -96,7 +95,7 @@ export default model('meeting_recordings', {
 					: []
 			);
 			if (pendingIds.length > 0)
-				yield* ctx.schedule('transcribe_meeting', { recording_ids: pendingIds }, { at: ctx.now });
+				yield* ctx.schedule('transcribe_meeting', { recording_ids: pendingIds });
 
 			const transcriptMeetings = [
 				...new Set(

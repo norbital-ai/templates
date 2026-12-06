@@ -3,7 +3,7 @@
 // of the law in force; no rate or amount of that law is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import {
@@ -84,7 +84,7 @@ const repay = (t: Kit, amount: number, date: string) =>
 					employment_id: EMPLOYMENT,
 					loan_id: LOAN,
 					amount: String(amount),
-					paid_on: date
+					paid_on: PlainDate.unsafe(date)
 				}
 			]
 		})
@@ -121,8 +121,11 @@ describe('a loan and its schedule', () => {
 				employment_id: EMPLOYMENT,
 				catalog_code: FESTIVE,
 				quantity: '1000',
-				repayment_period: { from: TERMS.from, to: TERMS.to },
-				repayments
+				repayment_period: {
+					from: PlainDate.unsafe(TERMS.from),
+					to: PlainDate.unsafe(TERMS.to)
+				},
+				repayments: repayments.map((row) => ({ ...row, paid_on: PlainDate.unsafe(row.paid_on) }))
 			}
 		]
 	});
@@ -312,7 +315,7 @@ describe('a loan repayment', () => {
 						Effect.flatMap(t.as(t.admin), (caller) =>
 							caller.act({
 								'loan_catalog_entry_repayment.update': [
-									{ target: open, set: { paid_on: '2026-08-10' } }
+									{ target: open, set: { paid_on: PlainDate.make('2026-08-10') } }
 								]
 							})
 						)
@@ -438,7 +441,7 @@ describe('a leaver’s loan', () => {
 		employee_id: idOf('employee_profile', uuid(4)),
 		employment_id: EMPLOYMENT,
 		title: `Recover ${plan.remaining} from W1`,
-		due_on: '2026-10-01',
+		due_on: PlainDate.make('2026-10-01'),
 		occurrence_key: `LOAN_RECOVERY:${EMPLOYMENT}:exit:${LAST}`
 	});
 	const tasks = (t: Kit) =>
@@ -493,7 +496,7 @@ describe('a leaver’s loan', () => {
 						employment_id: EMPLOYMENT,
 						loan_id: LOAN,
 						amount: String(plan.proposed),
-						paid_on: LAST,
+						paid_on: PlainDate.make(LAST),
 						payment_reference: `${FINAL_SETTLEMENT} (partial)`
 					}
 				]
@@ -503,7 +506,10 @@ describe('a leaver’s loan', () => {
 					{
 						target: yield* current(t, 'loan_catalog_entry', LOAN),
 						set: {
-							repayment_period: { from: '2026-10-01', to: '2026-11-30' }
+							repayment_period: {
+								from: PlainDate.make('2026-10-01'),
+								to: PlainDate.make('2026-11-30')
+							}
 						}
 					}
 				]
@@ -632,7 +638,10 @@ describe('a loan row with an eligibility rule', () => {
 						employment_id: EMPLOYMENT,
 						catalog_code: FESTIVE,
 						quantity: '1000',
-						repayment_period: { from: '2026-09-01', to }
+						repayment_period: {
+							from: PlainDate.make('2026-09-01'),
+							to: PlainDate.unsafe(to)
+						}
 					}
 				]
 			})
@@ -667,8 +676,8 @@ describe('a loan row with an eligibility rule', () => {
 										target: yield* current(t, 'loan_catalog_entry', LOAN),
 										set: {
 											repayment_period: {
-												from: '2026-08-01',
-												to: '2027-01-31'
+												from: PlainDate.make('2026-08-01'),
+												to: PlainDate.make('2027-01-31')
 											}
 										}
 									}
@@ -696,7 +705,7 @@ describe('a repayment and its loan', () => {
 							employment_id: EMPLOYMENT,
 							loan_id: LOAN,
 							amount: '100',
-							paid_on: '2026-08-31'
+							paid_on: PlainDate.make('2026-08-31')
 						}
 					]
 				})

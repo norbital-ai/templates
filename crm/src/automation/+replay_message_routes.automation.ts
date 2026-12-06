@@ -24,7 +24,7 @@ export default automation({
 		const snapshot = started_at ?? ctx.now;
 		if (
 			ctx.trigger?.kind === 'system' &&
-			ctx.trigger.cause === 'event' &&
+			ctx.trigger.cause === 'write' &&
 			ctx.trigger.model === 'sys_integration' &&
 			ctx.trigger.records.length > 0
 		) {
@@ -112,7 +112,7 @@ export default automation({
 					after_seq: last,
 					started_at: snapshot
 				},
-				{ at: ctx.now, key: `crm-routing-history-${owner ?? 'all'}-${thread ?? 'all'}-${last}` }
+				{ key: `crm-routing-history-${owner ?? 'all'}-${thread ?? 'all'}-${last}` }
 			);
 	}
 });

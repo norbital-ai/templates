@@ -1,5 +1,5 @@
 import { Effect, Option, Schema } from 'effect';
-import { automation, type Id } from '@norbital-ai/fuselage';
+import { automation, PlainDate, type Id } from '@norbital-ai/fuselage';
 import { siteKey } from '../lib/site-key.js';
 import {
 	decodeWorkOrders,
@@ -124,7 +124,7 @@ export default automation({
 			return {
 				title: row.title?.trim() ?? '',
 				nature: (row.nature?.trim() ?? '') || null,
-				scheduled_for: row.scheduled_for,
+				scheduled_for: PlainDate.unsafe(row.scheduled_for),
 				description: row.description?.trim() ?? '',
 				...(contact === '' ? {} : { assignee_contact: contact }),
 				...((row.external_ref?.trim() ?? '') === ''

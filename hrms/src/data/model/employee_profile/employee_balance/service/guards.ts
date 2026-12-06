@@ -1,5 +1,10 @@
-import { BigDecimal, Effect } from 'effect';
-import { Refusal, isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
+import { Effect, Result } from 'effect';
+import {
+	Refusal,
+	getErrorMessage,
+	isJsonObject,
+	type JsonObject
+} from '../../../../../lib/foundation.js';
 import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
 import { accountsOf, eventsOf, leftIn, openedBy, unlimited, type Wanted } from './core.js';
 import { employerOn } from '../../../entity/service/company.js';
@@ -16,6 +21,7 @@ import {
 	uniqueIds,
 	type Plan
 } from './ledger_store.js';
+import { entitlementOf } from './entitlement.js';
 import { eventPeriods, grantsOf } from './posting_plans.js';
 import { entryPlans, known, lawOf, personOf, rowOfCatalog, type Known } from './entry_postings.js';
 
@@ -45,8 +51,8 @@ export const leaveTaken = (known: Known, replaced: readonly JsonObject[] = []) =
 };
 /**
  * Why a leave entry may not commit, if it may not: a half-day other leave covers, or a window it draws on without the
- * days. The balance does not show an entry held for approval, so a held one counts here. The form asks it as the write
- * does.
+ * days. The balance does not show an entry held for approval, so a held one counts here. A day ahead is judged by what
+ * its leave year holds by that day. The form asks it as the write does.
  */
 export const leaveShort = (
 	known: Known,
@@ -89,40 +95,125 @@ export const leaveShort = (
 		[...known.balance.values()].map((row) => [String(row.id), accountsOf(row.account)])
 	);
 	const drawn = new Map<string, { row: Wanted; amount: number }>();
+	/** The batch's first day in each window: no day before it changes. */
+	const first = new Map<string, string>();
+	/**
+	 * Each window's half-days by date: the batch's own, those waiting for approval, less those it replaces, and the
+	 * posted days dated after today.
+	 */
+	const dated = new Map<string, { readonly on: string; readonly amount: number }[]>();
 	for (const plan of plans)
 		for (const row of plan.wanted) {
 			if (limited.get(row.code) !== true) continue;
 			const key = [plan.balance_id, row.code, row.period].join('/');
 			drawn.set(key, { row, amount: (drawn.get(key)?.amount ?? 0) + row.amount });
+			dated.set(key, [...(dated.get(key) ?? []), { on: row.effective_on, amount: row.amount }]);
+			if (row.effective_on < (first.get(key) ?? '9999-12-31')) first.set(key, row.effective_on);
 		}
 	const adjust = (others: readonly Plan[], sign: 1 | -1) => {
 		for (const plan of others)
 			for (const row of plan.wanted) {
 				const key = [plan.balance_id, row.code, row.period].join('/');
 				const held = drawn.get(key);
-				if (held !== undefined)
-					drawn.set(key, { ...held, amount: held.amount + sign * row.amount });
+				if (held === undefined) continue;
+				drawn.set(key, { ...held, amount: held.amount + sign * row.amount });
+				dated.get(key)?.push({ on: row.effective_on, amount: sign * row.amount });
 			}
 	};
 	adjust(entryPlans(known, 'leave', LEAVE, waiting), 1);
 	adjust(entryPlans(known, 'leave', LEAVE, undone), -1);
+	/** Posted days dated after today, by window: taken out of the window's `used` and counted on their own dates. */
+	const later = new Map<string, number>();
+	for (const plan of entryPlans(
+		known,
+		'leave',
+		LEAVE,
+		open.filter((row) => posted.has(sourceOf(row)))
+	))
+		for (const row of plan.wanted) {
+			const key = [plan.balance_id, row.code, row.period].join('/');
+			if (!drawn.has(key) || row.effective_on <= today) continue;
+			later.set(key, (later.get(key) ?? 0) + row.amount);
+			dated.get(key)?.push({ on: row.effective_on, amount: row.amount });
+		}
+	/** What a leave row's rule gives the person of a balance on a day, from what the batch read; `undefined` where no row of that day's law has the code. */
+	const ruleOn = (balance: string, code: string, on: string) =>
+		Result.try({
+			try: () => {
+				const own = [...known.parts.values()].find(
+					(held) => String(known.balance.get(String(held.stint.employee_id))?.id) === balance
+				);
+				const from = entries.find(
+					(entry) =>
+						known.parts.get(String(entry.employment_id))?.stint.employee_id ===
+						own?.stint.employee_id
+				);
+				const stint = known.parts.get(String(from?.employment_id)) ?? own;
+				const found =
+					stint === undefined
+						? undefined
+						: known
+								.laws(known.lineage.get(String(stint.stint.entity_id)), on)
+								?.rows.leave_catalog.find((item) => item.code === code);
+				if (stint === undefined || found === undefined) return undefined;
+				const company = known.companies.get(String(stint.stint.entity_id));
+				return entitlementOf(
+					rowOfCatalog(found).lookup,
+					personOf(
+						employmentOn(stint, on),
+						startsOf(
+							stint.stint,
+							[...known.parts.values()].map((held) => held.stint),
+							known.lineage,
+							known.cumulative.has(String(stint.stint.employee_id))
+						),
+						company === undefined ? undefined : employerOn(company.entity, company.changes, on)
+					),
+					on
+				);
+			},
+			catch: getErrorMessage
+		});
 	for (const [key, { row, amount }] of drawn) {
 		if (amount <= 0) continue;
 		const balance = key.slice(0, key.indexOf('/'));
 		const measures = accounts.get(balance)?.[row.account]?.[row.code]?.[row.period];
-		// a window no sync has opened yet has nothing to refuse against
-		const unopened = opened.has(row.code) && !row.period.includes('.E.');
-		if (measures === undefined && row.effective_on > today && !unopened) continue;
-		const remaining = leftIn(measures);
-		if (
-			BigDecimal.isNegative(
-				BigDecimal.scale(
-					BigDecimal.round(BigDecimal.fromNumberUnsafe(remaining - amount), { scale: 8 }),
-					8
-				)
-			)
-		)
-			return `${row.code}: insufficient balance.`;
+		// leave a fact opens holds what its event gave; outside every event's days there is none
+		if (opened.has(row.code)) {
+			if (!row.period.includes('.E.') && measures === undefined)
+				return `${row.code}: no recorded event covers ${row.effective_on}. This leave is taken from its event's day until the last day it may be used.`;
+			if (leftIn(measures) - amount < -1e-8) return `${row.code}: insufficient balance.`;
+			continue;
+		}
+		// Every other day is judged by what its leave year holds by that day, less what is taken of the year by then.
+		// Today and before, the year holds what it holds now. A day ahead adds what the rule gives by then over what the
+		// sync posted for today: nothing in a year it has not opened, whose carry is known only once it opens. A day
+		// already booked later in the year is judged again, so an earlier one cannot leave it short.
+		const start = row.period.slice(-10);
+		const now = (measures?.entitled ?? 0) + (measures?.carried ?? 0) + (measures?.limit ?? 0);
+		const posting =
+			start <= today && (measures?.entitled !== undefined || measures?.carried !== undefined)
+				? ruleOn(balance, row.code, today)
+				: Result.succeed(0);
+		const days = (dated.get(key) ?? []).toSorted((one, other) => one.on.localeCompare(other.on));
+		let asked = (measures?.used ?? 0) - (later.get(key) ?? 0);
+		for (const [index, day] of days.entries()) {
+			asked += day.amount;
+			if (days[index + 1]?.on === day.on || day.on < (first.get(key) ?? '')) continue;
+			if (day.on <= today) {
+				if (asked - now > 1e-8) return `${row.code}: insufficient balance.`;
+				continue;
+			}
+			const due = ruleOn(balance, row.code, day.on);
+			if (Result.isFailure(due))
+				return `${row.code}: its rule could not be worked out for ${day.on}. ${due.failure}`;
+			if (Result.isFailure(posting))
+				return `${row.code}: its rule could not be worked out for ${today}. ${posting.failure}`;
+			if (due.success == null) continue;
+			const holds = now + due.success - (posting.success ?? 0);
+			if (asked - holds > 1e-8)
+				return `${row.code}: the leave year of ${day.on} holds ${holds} by that day, and ${asked} are asked of it.${start > today ? ' Days carried into it can be booked once it opens.' : ''}`;
+		}
 	}
 	return undefined;
 };
@@ -257,7 +348,12 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 		const added = manual.get(String(own?.id))?.leave ?? {};
 		for (const row of law.rows.leave_catalog) {
 			const { code, lookup } = rowOfCatalog(row);
-			const grants = grantsOf(lookup, subject, personOf(employment, starts, employer));
+			const grants = grantsOf(lookup, subject, personOf(employment, starts, employer), (day) => {
+				const then = lawIn(lineage.get(String(employment.entity_id)), day)?.rows.leave_catalog.find(
+					(item) => item.code === code
+				);
+				return then === undefined ? undefined : rowOfCatalog(then).lookup;
+			});
 			for (const period of eventPeriods(leave[code], subject.scope)) {
 				const used = leave[code]?.[period]?.used ?? 0;
 				const grant = grants.get(period);

@@ -11,7 +11,7 @@ import { DateTime, Effect, Layer, Schema } from 'effect';
 import { Convert, Port } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
 import { TestWorkspace, type Kit, JobResult } from '@norbital-ai/fuselage-cli/test';
-import type { Id } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 /**
  * A meeting's recording is transcribed by the host's ingest (Norbital Convert; a fake here), each separated voice becomes a speaker to
  * name, and the notes turn action items into follow-ups. A failed transcription retries when set back to pending.
@@ -28,7 +28,9 @@ const meeting = Effect.fnUntraced(function* (t: Kit) {
 	});
 	if (upload.kind !== 'committed') throw new Error(JSON.stringify(upload));
 	const created = yield* admin.act({
-		'activities.create': [{ kind: 'meeting', subject: 'Kickoff', happened_on: '2026-10-01' }]
+		'activities.create': [
+			{ kind: 'meeting', subject: 'Kickoff', happened_on: PlainDate.make('2026-10-01') }
+		]
 	});
 	if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 	const id = recordOf(created.records, 'activities', 0).id;
@@ -155,7 +157,7 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 								set: {
 									voice_embedding: voice,
 									voice_samples: 1,
-									voice_consent_at: DateTime.formatIso(DateTime.makeUnsafe('2026-10-01T02:00:00Z'))
+									voice_consent_at: Instant.make('2026-10-01T02:00:00Z')
 								}
 							}
 						]
@@ -172,9 +174,7 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 									set: {
 										name: 'Aaron Lim',
 										contact,
-										voice_enrolled_at: DateTime.formatIso(
-											DateTime.makeUnsafe('2026-10-01T02:00:00Z')
-										)
+										voice_enrolled_at: Instant.make('2026-10-01T02:00:00Z')
 									}
 								}
 							]

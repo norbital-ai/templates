@@ -53,11 +53,7 @@ export default model('bookings', {
 	create: {
 		fields: { exclude: ['status'] },
 		preferred_providers: { fields: ['provider', 'rank'] },
-		appointments: { fields: ['slot', 'address', 'location', 'skill', 'provider', 'attention'] },
-		effect: function* (_, ctx) {
-			yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
-			yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
-		}
+		appointments: { fields: ['slot', 'address', 'location', 'skill', 'provider', 'attention'] }
 	},
 	update: {
 		fields: ['notes', 'status'],

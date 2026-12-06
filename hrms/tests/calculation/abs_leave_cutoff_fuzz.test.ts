@@ -3,6 +3,7 @@
 // cross-cutoff salary raises on ABS, and office-worker single-day roster ABS under mid-month cutoffs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -37,7 +38,8 @@ const weekend = (date: string) => [0, 6].includes(new Date(`${date}T00:00:00Z`).
 const weekdays = (month: string, exclude: readonly string[] = []) =>
 	dates(month).filter((date) => !weekend(date) && !exclude.includes(date));
 
-const at = (date: string, clock: string) => new Date(`${date}T${clock}:00+08:00`).toISOString();
+const at = (date: string, clock: string) =>
+	Instant.unsafe(new Date(`${date}T${clock}:00+08:00`).toISOString());
 const shiftSpan = (date: string) => [{ start: at(date, '08:00'), end: at(date, '16:00') }];
 
 const withCutoff = (base: Seed, pay_cutoff_day: number): Seed => ({
@@ -55,9 +57,9 @@ const seedRosterWindow = (from: string, to: string, absentDates: readonly string
 	const absSet = new Set(absentDates);
 	const out: {
 		employment_id: ReturnType<typeof idOf<'employment'>>;
-		work_date: string;
+		work_date: PlainDate;
 		shift_definition_id: ReturnType<typeof idOf<'shift_definition'>>;
-		actual_worked_intervals: { start: string; end: string }[];
+		actual_worked_intervals: { start: Instant; end: Instant }[];
 	}[] = [];
 	const start = new Date(`${from}T00:00:00Z`);
 	const end = new Date(`${to}T00:00:00Z`);
@@ -66,7 +68,7 @@ const seedRosterWindow = (from: string, to: string, absentDates: readonly string
 		const isWknd = weekend(date);
 		out.push({
 			employment_id: EMPLOYMENT,
-			work_date: date,
+			work_date: PlainDate.unsafe(date),
 			shift_definition_id: idOf('shift_definition', isWknd ? REST : WORK),
 			actual_worked_intervals: isWknd || absSet.has(date) ? [] : shiftSpan(date)
 		});
@@ -93,7 +95,7 @@ const setRosterClock = (t: Kit, workDate: string, clocked: boolean) =>
 	Effect.gen(function* () {
 		const found = yield* storedQuery(t, {
 			roster_entry: {
-				where: { employment_id: { eq: EMPLOYMENT }, work_date: { eq: workDate } },
+				where: { employment_id: { eq: EMPLOYMENT }, work_date: { eq: PlainDate.unsafe(workDate) } },
 				fields: ['id', 'revision']
 			}
 		});
@@ -200,8 +202,8 @@ describe('ABS, pre-approved MC, and post-cutoff attendance/leave corrections', (
 					'contract_terms.create': [
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2026-05-01',
-							signed_on: '2026-05-01',
+							effective_from: PlainDate.make('2026-05-01'),
+							signed_on: PlainDate.make('2026-05-01'),
 							rate: { unit: 'MONTHLY', amount: 3000 }
 						}
 					]
@@ -477,7 +479,7 @@ describe('ABS, pre-approved MC, and post-cutoff attendance/leave corrections', (
 					'roster_entry.create': [
 						{
 							employment_id: EMPLOYMENT,
-							work_date: '2026-04-15',
+							work_date: PlainDate.make('2026-04-15'),
 							shift_definition_id: idOf('shift_definition', WORK),
 							actual_worked_intervals: []
 						}
@@ -642,7 +644,10 @@ describe('ABS, pre-approved MC, and post-cutoff attendance/leave corrections', (
 							if (changedDays.length > 0) {
 								const rosters = (yield* storedQuery(t, {
 									roster_entry: {
-										where: { employment_id: { eq: EMPLOYMENT }, work_date: { in: changedDays } },
+										where: {
+											employment_id: { eq: EMPLOYMENT },
+											work_date: { in: changedDays.map(PlainDate.unsafe) }
+										},
 										fields: ['id', 'revision', 'work_date'],
 										limit: 100
 									}

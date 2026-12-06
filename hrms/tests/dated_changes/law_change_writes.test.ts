@@ -5,6 +5,7 @@
 // Synthetic: the fixture's own law is only what the patches are written against; no figure of that law is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { lawOn } from '../../src/data/model/jurisdiction/service/law.ts';
@@ -54,7 +55,9 @@ const changeOn = (t: Kit, on: string) =>
 const create = (t: Kit, on: string, law: JsonObject) =>
 	Effect.flatMap(t.as(t.admin), (admin) =>
 		admin.act({
-			'jurisdiction_change.create': [{ jurisdiction_code: CODE, effective_from: on, law }]
+			'jurisdiction_change.create': [
+				{ jurisdiction_code: CODE, effective_from: PlainDate.unsafe(on), law }
+			]
 		})
 	);
 const update = (
@@ -64,7 +67,19 @@ const update = (
 ) =>
 	Effect.all([t.as(t.admin), changeOn(t, on)]).pipe(
 		Effect.flatMap(([admin, target]) =>
-			admin.act({ 'jurisdiction_change.update': [{ target, set }] })
+			admin.act({
+				'jurisdiction_change.update': [
+					{
+						target,
+						set: {
+							...(set.law === undefined ? {} : { law: set.law }),
+							...(set.effective_from === undefined
+								? {}
+								: { effective_from: PlainDate.unsafe(set.effective_from) })
+						}
+					}
+				]
+			})
 		)
 	);
 const remove = (t: Kit, on: string) =>

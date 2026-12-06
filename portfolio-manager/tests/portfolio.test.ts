@@ -1,6 +1,6 @@
 import { Effect, Layer, Predicate, Schema } from 'effect';
 import { JobResult, TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
-import { id_of } from '@norbital-ai/fuselage';
+import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { Render, WebRead, type Provider } from '@norbital-ai/fuselage/engine';
 import { ActRefused } from '@norbital-ai/fuselage/errors';
 
@@ -147,7 +147,7 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 			expect(loan).toMatchObject({ _tag: 'ActRefused', key: 'errors.loan_is_owed' });
 
 			const report = {
-				for_date: '2026-11-01',
+				for_date: PlainDate.make('2026-11-01'),
 				base_currency: 'USD',
 				headline: 'Draft',
 				summary: 'Draft',

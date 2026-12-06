@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest';
-import { input_schema, type PlainTime } from '@norbital-ai/fuselage';
+import { input_schema, PlainDate, type PlainTime } from '@norbital-ai/fuselage';
 import { DateTime, Schema } from 'effect';
 import { createHash } from 'node:crypto';
 import { formatInstant } from '../src/lib/format.js';
@@ -282,7 +282,7 @@ describe('efficiency and scheduling', () => {
 		const [thirtyMin] = openSlots(
 			p,
 			{ ...need, minutes: 60 },
-			['2026-09-28'],
+			[PlainDate.make('2026-09-28')],
 			pool({ busy: [held], slotIntervalMinutes: 30 }),
 			ZONE,
 			'2026-09-27T08:00:00.000Z'
@@ -297,7 +297,7 @@ describe('efficiency and scheduling', () => {
 		const [fifteenMin] = openSlots(
 			p,
 			{ ...need, minutes: 60 },
-			['2026-09-28'],
+			[PlainDate.make('2026-09-28')],
 			pool({ slotIntervalMinutes: 15 }),
 			ZONE,
 			'2026-09-27T08:00:00.000Z'
@@ -342,16 +342,30 @@ describe('booking heuristics and local search', () => {
 		const args = { ...need, minutes: 180 };
 		expect(
 			present(
-				availableSlots(args, ['2026-09-28'], scoped, ZONE, '2026-09-25T08:00:00Z', 'once', 2, [
-					pid('a')
-				])[0]
+				availableSlots(
+					args,
+					[PlainDate.make('2026-09-28')],
+					scoped,
+					ZONE,
+					'2026-09-25T08:00:00Z',
+					'once',
+					2,
+					[pid('a')]
+				)[0]
 			).starts
 		).toContain(MONDAY.start);
 		expect(
 			present(
-				availableSlots(args, ['2026-09-28'], scoped, ZONE, '2026-09-25T08:00:00Z', 'weekly', 2, [
-					pid('a')
-				])[0]
+				availableSlots(
+					args,
+					[PlainDate.make('2026-09-28')],
+					scoped,
+					ZONE,
+					'2026-09-25T08:00:00Z',
+					'weekly',
+					2,
+					[pid('a')]
+				)[0]
 			).starts
 		).toEqual([]);
 		expect(
@@ -433,7 +447,7 @@ describe('booking heuristics and local search', () => {
 			openSlots(
 				provider('a'),
 				{ skill: 'hvac_service', location: MID, minutes: 60 },
-				['2026-09-28'],
+				[PlainDate.make('2026-09-28')],
 				pool({ providers: [provider('a')], busy: [at9, at2], drive }),
 				ZONE,
 				'2026-09-27T08:00:00.000Z'

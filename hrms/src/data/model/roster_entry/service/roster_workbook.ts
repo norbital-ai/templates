@@ -5,7 +5,7 @@
  * stay as they are. Times are read in the entity's zone.
  */
 import { DateTime, Option } from 'effect';
-import type { Id, Instant, PlainDate } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 import {
 	type Cell,
 	cellDay,
@@ -272,7 +272,7 @@ const clockAt = (
 			problems.push({ issue: `${column} cannot be read in ${zone}`, where });
 			return null;
 		}
-		return { instant, explicitDate: false, time };
+		return { instant: Instant.unsafe(instant), explicitDate: false, time };
 	}
 	const text = cellText(value);
 	const timeOnly = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
@@ -296,7 +296,7 @@ const clockAt = (
 			problems.push({ issue: `${column} is not a clock time`, where: `${where}: "${text}"` });
 			return null;
 		}
-		return { instant, explicitDate: false, time };
+		return { instant: Instant.unsafe(instant), explicitDate: false, time };
 	}
 	// an instant with its offset, or a wall time `YYYY-MM-DD HH:MM[:SS]` read in the zone
 	const wall = /^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(text);
@@ -321,7 +321,7 @@ const clockAt = (
 		return null;
 	}
 	return {
-		instant,
+		instant: Instant.unsafe(instant),
 		explicitDate: /^\d{4}-\d{2}-\d{2}/.test(text),
 		time: text.slice(11, 16)
 	};
@@ -372,7 +372,7 @@ const intervalOf = (
 			problems.push({ issue: `${capital(endName)} is not after ${startName}`, where });
 			return undefined;
 		}
-		return [{ start: start.instant, end: next }];
+		return [{ start: start.instant, end: Instant.unsafe(next) }];
 	}
 	return [{ start: start.instant, end: end.instant }];
 };
@@ -579,7 +579,7 @@ export function planRosterUpload(grids: WorkbookSheetGrids, known: RosterKnown):
 	const rows: RosterImportRow[] = [];
 	const overwritten: string[] = [];
 	for (const { employment_id, number, day, entry, set } of days.values()) {
-		rows.push({ employment_id, work_date: day, ...set });
+		rows.push({ employment_id, work_date: PlainDate.unsafe(day), ...set });
 		if (entry === undefined) continue;
 		const replaced =
 			(set.shift_definition_id !== undefined && entry.shift_definition_id != null) ||

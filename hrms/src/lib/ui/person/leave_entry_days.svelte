@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { Id } from '@norbital-ai/fuselage';
+	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import { DateTime, Effect } from 'effect';
 	import { onDestroy } from 'svelte';
 	import { Button, Combobox, confirm_action, Field, Picker, use_form } from '@norbital-ai/ui';
@@ -342,7 +342,10 @@
 				where: { entity_id: { eq: entityId } },
 				fields: ['variant'],
 				limit: 10000
-			}
+			},
+			// the employer a leave row's rule reads, for a leave year judged by its rule
+			entity: { where: { id: { eq: entityId } }, fields: ['id', 'settings_code'], limit: 1 },
+			entity_change: { where: { entity_id: { eq: entityId } }, limit: 10000 }
 		})
 	);
 	// the person's roster a month either side of the one shown, as the server reads it
@@ -354,9 +357,11 @@
 						where: {
 							employment_id: { eq: chosen },
 							work_date: {
-								gte: DateTime.formatIsoDateUtc(DateTime.add(at, { months: -1 })),
-								lte: DateTime.formatIsoDateUtc(
-									DateTime.add(DateTime.endOf(at, 'month'), { months: 1 })
+								gte: PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.add(at, { months: -1 }))),
+								lte: PlainDate.unsafe(
+									DateTime.formatIsoDateUtc(
+										DateTime.add(DateTime.endOf(at, 'month'), { months: 1 })
+									)
 								)
 							}
 						},
@@ -404,7 +409,9 @@
 				pay_group: rows(holidays.current.pay_group.rows),
 				shift_pattern: rows(holidays.current.shift_pattern.rows),
 				shift_definition: rows(holidays.current.shift_definition.rows),
-				roster_entry: rows(rostered?.current?.roster_entry.rows ?? [])
+				roster_entry: rows(rostered?.current?.roster_entry.rows ?? []),
+				entity: rows(holidays.current.entity.rows),
+				entity_change: rows(holidays.current.entity_change.rows)
 			},
 			rows(found.leave_catalog_entry.rows),
 			found.leave_catalog_entry.rows.flatMap((row) => rows(row.leave_catalog_entry_day ?? [])),
@@ -535,7 +542,7 @@
 					where={{
 						entity_id: { eq: entityId },
 						// who is employed, and who left since the start of last year: older leavers are not offered
-						effective_range: { overlaps: { from: recent, to: null } }
+						effective_range: { overlaps: { from: PlainDate.unsafe(recent), to: null } }
 					}}
 					value={chosen}
 					disabled={fixedEmployment || !editable}

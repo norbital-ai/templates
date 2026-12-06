@@ -1,5 +1,5 @@
 import { Effect, Exit, Schema } from 'effect';
-import { id_of } from '@norbital-ai/fuselage';
+import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { invoiceFindings } from '../src/lib/purchasing.js';
 import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
@@ -43,7 +43,7 @@ it.layer(
 				'purchase_order.create': [
 					{
 						po_number: 'DERIVED-1',
-						po_date: '2026-03-01',
+						po_date: PlainDate.make('2026-03-01'),
 						supplier: partnerId,
 						lines: [{ item: 'Material', quantity: '10', amount: '50' }]
 					}
@@ -118,7 +118,11 @@ it.layer(
 				for (const [index, amount] of ['140', '100'].entries()) {
 					const po = (yield* admin.act({
 						'purchase_order.create': [
-							{ po_number: `INVOICE-SHARED-${index}`, po_date: '2026-03-01', supplier }
+							{
+								po_number: `INVOICE-SHARED-${index}`,
+								po_date: PlainDate.make('2026-03-01'),
+								supplier
+							}
 						]
 					})).records[0];
 					if (po === undefined) throw new Error('Expected PO.');
@@ -134,7 +138,7 @@ it.layer(
 										create: [
 											{
 												invoice_number: `SHARED-${index}`,
-												invoice_date: '2026-03-02',
+												invoice_date: PlainDate.make('2026-03-02'),
 												amount,
 												drawdown
 											}

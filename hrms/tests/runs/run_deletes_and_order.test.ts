@@ -1,7 +1,7 @@
 // What a run may and may not do to the runs around it: every case goes through `payroll_run` and reads what it left.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { isJsonObject } from '../../src/lib/foundation.ts';
@@ -130,7 +130,7 @@ const bonusOffCycle = (t: Kit, period: string) =>
 					catalog_code: 'BONUS',
 					description: 'Off-cycle bonus',
 					quantity: '200',
-					incurred_on: `${period}-15`
+					incurred_on: PlainDate.unsafe(`${period}-15`)
 				}
 			]
 		});
@@ -235,7 +235,7 @@ describe('deleting a run', () => {
 								catalog_code: 'BONUS',
 								description: 'Bonus',
 								quantity: '500',
-								incurred_on: incurred
+								incurred_on: PlainDate.unsafe(incurred)
 							}
 						]
 					})
@@ -354,7 +354,7 @@ describe('a run posts in its own write', () => {
 						entity_id: ENTITY,
 						period: '2026-01',
 						kind: 'ON_CYCLE',
-						pay_date: '2026-01-02'
+						pay_date: PlainDate.make('2026-01-02')
 					}
 				]
 			});
@@ -428,7 +428,7 @@ describe('what an off-cycle run may name', () => {
 		catalog_code: code,
 		description: code,
 		quantity: String(quantity),
-		incurred_on: '2026-02-10'
+		incurred_on: PlainDate.make('2026-02-10')
 	});
 	/** An off-cycle run paying these entries, each named at the revision it was read. */
 	const offCycleOf = (

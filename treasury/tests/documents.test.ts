@@ -1,5 +1,5 @@
 import { Effect, Layer, Schema } from 'effect';
-import { id_of } from '@norbital-ai/fuselage';
+import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { Convert } from '@norbital-ai/fuselage/engine';
 import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
@@ -165,7 +165,7 @@ it.layer(
 					'purchase_order.create': [
 						{
 							po_number: 'PO-SYN-001',
-							po_date: '2026-11-01',
+							po_date: PlainDate.make('2026-11-01'),
 							supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplier.id),
 							lines: [{ item: 'Synthetic item', quantity: '10', amount: '1200' }]
 						}
@@ -190,7 +190,7 @@ it.layer(
 							currency: 'EUR',
 							facility_required: 'tt',
 							payment_terms: 'Manually agreed terms',
-							pay_by_date: '2026-12-01',
+							pay_by_date: PlainDate.make('2026-12-01'),
 							attachments
 						}
 					]
@@ -224,7 +224,7 @@ it.layer(
 								currency: 'EUR',
 								facility_required: 'tt',
 								payment_terms: 'Manually agreed terms',
-								pay_by_date: '2026-12-01',
+								pay_by_date: PlainDate.make('2026-12-01'),
 								vendor: 'Synthetic Supplier',
 								remarks: '30% deposit, balance against documents',
 								customer_po_number: 'BUYER-123',

@@ -1,5 +1,5 @@
-import { DateTime, Effect } from 'effect';
-import { automation } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import { automation, Instant } from '@norbital-ai/fuselage';
 import { settingsOf } from '../lib/dispatch.js';
 import { epochMs } from '../lib/format.js';
 
@@ -10,29 +10,48 @@ export default automation({
 	description:
 		'Checks live GPS ETA as appointments enter the configured lead window or provider locations change.',
 	on: [
-		{ model: 'appointments', verbs: ['create'] },
-		{ model: 'providers', verbs: ['update'] }
+		{
+			model: 'scheduling_settings',
+			verbs: ['create', 'update'],
+			changed: ['eta_limit_minutes', 'eta_check_lead_minutes']
+		},
+		{
+			model: 'appointments',
+			verbs: ['create', 'update'],
+			changed: ['provider', 'slot', 'status'],
+			where: { status: { eq: 'scheduled' }, provider: { is_null: false } }
+		},
+		{
+			model: 'providers',
+			verbs: ['update'],
+			changed: ['last_location', 'last_location_at']
+		}
 	],
+	batch: '0s',
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
 		const now = epochMs(ctx.now);
 		const settings = yield* settingsOf(ctx);
 		const lead = settings.eta_check_lead_minutes * 60_000;
-		const event =
-			ctx.trigger.kind === 'system' && ctx.trigger.cause === 'event' ? ctx.trigger : null;
-		const locationChange = event?.model === 'providers';
+		const write =
+			ctx.trigger.kind === 'system' &&
+			ctx.trigger.cause === 'write' &&
+			ctx.trigger.overflow !== true
+				? ctx.trigger
+				: null;
+		const locationChange = write?.model === 'providers';
 		yield* ctx.query(
 			{
 				appointments: {
 					where: {
 						status: { eq: 'scheduled' },
-						provider: event?.model === 'providers' ? { in: event.records } : { is_null: false },
-						...(event?.model === 'appointments' ? { id: { in: event.records } } : {}),
+						provider: write?.model === 'providers' ? { in: write.records } : { is_null: false },
+						...(write?.model === 'appointments' ? { id: { in: write.records } } : {}),
 						slot: {
 							starts_within: {
 								start: ctx.now,
-								end: locationChange ? DateTime.formatIso(DateTime.makeUnsafe(now + lead + 1)) : null
+								end: locationChange ? Instant.fromEpochMillis(now + lead + 1) : null
 							}
 						}
 					},
@@ -53,9 +72,7 @@ export default automation({
 							'eta_check',
 							{ appointment: a.id },
 							{
-								at: DateTime.formatIso(
-									DateTime.makeUnsafe(Math.max(now, epochMs(a.slot.start) - lead))
-								),
+								at: Instant.fromEpochMillis(Math.max(now, epochMs(a.slot.start) - lead)),
 								key: `eta-${a.id}`
 							}
 						),

@@ -5,7 +5,7 @@ import { Context, Effect, Layer, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import type { Json } from '@norbital-ai/fuselage/engine';
-import type { Id } from '@norbital-ai/fuselage';
+import { Instant, type Id } from '@norbital-ai/fuselage';
 import { eventIdOf } from '../src/lib/calendar.js';
 import { member, recordOf, required, pageOf, targetOf, nativeId } from './workspace.js';
 
@@ -171,8 +171,8 @@ it.live(
 					{
 						kind: 'meeting',
 						subject: 'Kick-off',
-						scheduled_start_at: '2026-10-15T01:00:00.000Z',
-						scheduled_end_at: '2026-10-15T02:00:00.000Z',
+						scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
+						scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z'),
 						location: 'Studio',
 						attendees: ['client@example.test']
 					}

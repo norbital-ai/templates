@@ -1,6 +1,5 @@
 import { jsonObject } from '../../../../lib/foundation.js';
 import { tap, validateRegistered } from '../../jurisdiction/service/registrations.js';
-import { syncLedgerOn } from '../../jurisdiction/service/configuration.js';
 import {
 	amendmentsFor,
 	amendmentsIn,
@@ -101,11 +100,6 @@ export default model('work_event', {
 				'work_event',
 				changes.map(({ after }) => ({ after }))
 			);
-			// an entitlement rule may read the event
-			yield* syncLedgerOn(
-				ctx,
-				changes.map(({ after }) => after.from)
-			);
 		}
 	},
 	update: {
@@ -130,10 +124,11 @@ export default model('work_event', {
 		},
 		effect: function* (changes, ctx) {
 			yield* tap(ctx, 'update', 'work_event', changes);
-			yield* syncLedgerOn(
-				ctx,
-				changes.flatMap(({ before, after }) => [before.from, after.from])
-			);
+			if (
+				changes.some(({ before, after }) => before.from <= ctx.today || after.from <= ctx.today)
+			) {
+				yield* ctx.schedule('ledger', {}, { key: 'ledger' });
+			}
 		}
 	},
 	delete: {
@@ -152,10 +147,9 @@ export default model('work_event', {
 				'work_event',
 				changes.map(({ before }) => ({ before }))
 			);
-			yield* syncLedgerOn(
-				ctx,
-				changes.map(({ before }) => before.from)
-			);
+			if (changes.some(({ before }) => before.from <= ctx.today)) {
+				yield* ctx.schedule('ledger', {}, { key: 'ledger' });
+			}
 		}
 	}
 });

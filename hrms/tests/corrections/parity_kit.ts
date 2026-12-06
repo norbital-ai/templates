@@ -1,9 +1,9 @@
 // Shared parity test harness: workspace A pays January wrong, corrects at the source and runs February; workspace B
 // keys the right record before January and pays the same months. What A paid in all and its leave ledger must equal B's.
 import assert from 'node:assert/strict';
-import type { Id } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { DateTime, Effect } from 'effect';
+import { Effect } from 'effect';
 import { verify } from '../integrity_oracle.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import {
@@ -218,7 +218,10 @@ export const lengthened = (t: Kit, entry: Id<'leave_catalog_entry'>, dates: read
 					target: yield* current(t, 'leave_catalog_entry', entry),
 					set: {
 						leave_catalog_entry_day: {
-							create: wholeDays(...dates).map((day) => ({ incurred_on: day.date, part: day.part }))
+							create: wholeDays(...dates).map((day) => ({
+								incurred_on: PlainDate.unsafe(day.date),
+								part: day.part
+							}))
 						}
 					}
 				}
@@ -246,7 +249,7 @@ export const claimed = (t: Kit, quantity: number) =>
 						employment_id: STINT,
 						catalog_code: 'MEDICAL_CLAIM',
 						quantity: String(quantity),
-						incurred_on: DAY
+						incurred_on: PlainDate.make(DAY)
 					}
 				]
 			})
@@ -269,7 +272,7 @@ export const awarded = (t: Kit, code: string, quantity: number) =>
 						catalog_code: code,
 						description: code,
 						quantity: String(quantity),
-						incurred_on: DAY
+						incurred_on: PlainDate.make(DAY)
 					}
 				]
 			})
@@ -286,11 +289,11 @@ export const holidayDeclared = (t: Kit) =>
 			'holiday.create': [
 				{
 					entity_id: ENTITY,
-					date: DAY,
+					date: PlainDate.make(DAY),
 					name: 'Declared late',
 					kind: 'PUBLIC_HOLIDAY',
 					given_to: 'EVERYONE',
-					published_at: DateTime.formatIso(DateTime.makeUnsafe('2025-12-01T00:00:00.000Z'))
+					published_at: Instant.make('2025-12-01T00:00:00.000Z')
 				}
 			]
 		})
@@ -299,7 +302,7 @@ export const holidayDeclared = (t: Kit) =>
 export const rosterDayGone = (t: Kit, on: string = DAY) =>
 	Effect.gen(function* () {
 		const [day] = (yield* storedQuery(t, {
-			roster_entry: { where: { work_date: { eq: on } }, limit: 1 }
+			roster_entry: { where: { work_date: { eq: PlainDate.unsafe(on) } }, limit: 1 }
 		})).roster_entry.rows;
 		assert.ok(day !== undefined);
 		yield* wrote(t, (hr) => hr.act({ 'roster_entry.delete': [{ target: day }] }));
@@ -311,7 +314,7 @@ export const contractHour = (t: Kit) =>
 			'entity_change.create': [
 				{
 					entity_id: ENTITY,
-					effective_from: '2026-01-01',
+					effective_from: PlainDate.make('2026-01-01'),
 					pay_methods: { overtime_hour_basis: 'CONTRACT_WEEKLY' }
 				}
 			]
@@ -322,6 +325,10 @@ export const bornEarlier = (t: Kit) =>
 	Effect.gen(function* () {
 		const target = yield* current(t, 'employee_profile', PERSON);
 		yield* wrote(t, (hr) =>
-			hr.act({ 'employee_profile.update': [{ target, set: { date_of_birth: '1960-01-01' } }] })
+			hr.act({
+				'employee_profile.update': [
+					{ target, set: { date_of_birth: PlainDate.make('1960-01-01') } }
+				]
+			})
 		);
 	});

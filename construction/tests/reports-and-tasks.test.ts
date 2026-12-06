@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +31,7 @@ it('validates report template bodies, computes site sustainability KPIs, and esc
 	const site = summarizeSiteSustainability([
 		{
 			id: fixtureId('sustainability_logs', '019f0100-0001-7000-8000-000000000101'),
-			reporting_period: { from: '2026-05-01', to: '2026-05-31' },
+			reporting_period: { from: PlainDate.make('2026-05-01'), to: PlainDate.make('2026-05-31') },
 			electricity_kwh: '10000.00',
 			diesel_litres: '1000.00',
 			transport_tco2e: '3.500',
@@ -174,7 +175,10 @@ it.effect(
 					'sustainability_logs.create': [
 						{
 							project_id: project.id,
-							reporting_period: { from: '2026-05-01', to: '2026-05-31' },
+							reporting_period: {
+								from: PlainDate.make('2026-05-01'),
+								to: PlainDate.make('2026-05-31')
+							},
 							electricity_kwh: '-10.00'
 						}
 					]
@@ -187,7 +191,10 @@ it.effect(
 					'sustainability_logs.create': [
 						{
 							project_id: project.id,
-							reporting_period: { from: '2026-05-01', to: '2026-05-31' },
+							reporting_period: {
+								from: PlainDate.make('2026-05-01'),
+								to: PlainDate.make('2026-05-31')
+							},
 							electricity_kwh: '100.00'
 						}
 					]
@@ -199,7 +206,10 @@ it.effect(
 				'sustainability_logs.create': [
 					{
 						project_id: project.id,
-						reporting_period: { from: '2026-05-01', to: '2026-05-31' },
+						reporting_period: {
+							from: PlainDate.make('2026-05-01'),
+							to: PlainDate.make('2026-05-31')
+						},
 						electricity_kwh: '20000.00',
 						diesel_litres: '1500.00',
 						transport_tco2e: '4.500',

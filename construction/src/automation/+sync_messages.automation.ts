@@ -266,7 +266,6 @@ export default automation({
 		yield* ctx.progress({ text: `${messages.length} WhatsApp/email messages synced` });
 		if (messages.length === batch || oldest.rows.length === OLDEST_PAGE) {
 			yield* ctx.schedule('sync_messages', input, {
-				at: ctx.now,
 				key: 'construction-sync-backlog'
 			});
 		}

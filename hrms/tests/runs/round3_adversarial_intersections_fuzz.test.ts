@@ -9,6 +9,7 @@
 // R17: Same-month ON_CYCLE + standalone OFF_CYCLE + subsequent ON_CYCLE amendment conserves monthly statutory caps & rate tiers (SG CPF OW ceiling & MY EPF 13%->12% tier)
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { isJsonObject } from '../../src/lib/foundation.ts';
@@ -78,14 +79,14 @@ const createLoanWithInstalments = (
 			catalog_code: 'LOAN_RECOVERY_AIR_TICKET',
 			quantity: String(instalments.reduce((s, r) => s + Number(r.amount), 0)),
 			repayment_period: {
-				from: instalments[0]?.paid_on ?? '2026-03-01',
-				to: instalments.at(-1)?.paid_on ?? '2026-05-31'
+				from: PlainDate.unsafe(instalments[0]?.paid_on ?? '2026-03-01'),
+				to: PlainDate.unsafe(instalments.at(-1)?.paid_on ?? '2026-05-31')
 			},
 			repayments: instalments.map((item) => ({
 				entity_id: ENTITY,
 				employment_id: EMPLOYMENT,
 				amount: item.amount,
-				paid_on: item.paid_on
+				paid_on: PlainDate.unsafe(item.paid_on)
 			}))
 		}
 	]
@@ -110,7 +111,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								catalog_code: 'BONUS',
 								description: 'Ping-pong bonus',
 								quantity: '500',
-								incurred_on: '2026-03-10'
+								incurred_on: PlainDate.make('2026-03-10')
 							}
 						]
 					});
@@ -125,7 +126,9 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 						'bonus in Apr'
 					);
 					yield* admin.act({
-						'adhoc_catalog_entry.update': [{ target: bonus, set: { incurred_on: '2026-04-10' } }]
+						'adhoc_catalog_entry.update': [
+							{ target: bonus, set: { incurred_on: PlainDate.make('2026-04-10') } }
+						]
 					});
 					yield* t.run_due();
 					yield* payOnCycle(t, '2026-04');
@@ -138,7 +141,9 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 						'bonus in May'
 					);
 					yield* admin.act({
-						'adhoc_catalog_entry.update': [{ target: bonus, set: { incurred_on: '2026-03-10' } }]
+						'adhoc_catalog_entry.update': [
+							{ target: bonus, set: { incurred_on: PlainDate.make('2026-03-10') } }
+						]
 					});
 					yield* t.run_due();
 					yield* payOnCycle(t, '2026-05');
@@ -175,7 +180,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								catalog_code: 'BONUS',
 								description: 'Ping-pong bonus',
 								quantity: '800',
-								incurred_on: '2026-03-10'
+								incurred_on: PlainDate.make('2026-03-10')
 							}
 						]
 					});
@@ -346,7 +351,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 									leave_catalog_entry_day: {
 										update: slots.map((slot) => ({
 											target: slot,
-											set: { incurred_on: '2026-04-10' }
+											set: { incurred_on: PlainDate.make('2026-04-10') }
 										}))
 									}
 								}
@@ -397,7 +402,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 									leave_catalog_entry_day: {
 										update: slots.map((slot) => ({
 											target: slot,
-											set: { incurred_on: '2026-04-10' }
+											set: { incurred_on: PlainDate.make('2026-04-10') }
 										}))
 									}
 								}
@@ -448,7 +453,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								employment_id: EMPLOYMENT,
 								catalog_code: 'MEDICAL_CLAIM',
 								quantity: '120',
-								incurred_on: '2026-05-10'
+								incurred_on: PlainDate.make('2026-05-10')
 							}
 						]
 					});
@@ -462,7 +467,9 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 						'claimRow'
 					);
 					const claimReq = yield* me.act({
-						'claim_catalog_entry.update': [{ target: claimRow, set: { incurred_on: '2026-06-10' } }]
+						'claim_catalog_entry.update': [
+							{ target: claimRow, set: { incurred_on: PlainDate.make('2026-06-10') } }
+						]
 					});
 					assert.equal(claimReq.kind, 'pending_approval');
 					yield* lead.approvals.decide(claimReq.request_id, { decision: 'approve' });
@@ -513,7 +520,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								catalog_code: 'BONUS',
 								description: 'Mar bonus',
 								quantity: '200',
-								incurred_on: '2026-03-10'
+								incurred_on: PlainDate.make('2026-03-10')
 							}
 						]
 					});
@@ -545,7 +552,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 									catalog_code: 'BONUS',
 									description: 'Far future bonus',
 									quantity: '100',
-									incurred_on: '2026-07-10'
+									incurred_on: PlainDate.make('2026-07-10')
 								}
 							]
 						})
@@ -565,7 +572,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 									employment_id: EMPLOYMENT,
 									catalog_code: 'MEDICAL_CLAIM',
 									quantity: '50',
-									incurred_on: '2026-07-10'
+									incurred_on: PlainDate.make('2026-07-10')
 								}
 							]
 						})
@@ -582,7 +589,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 							'roster_entry.create': [
 								{
 									employment_id: EMPLOYMENT,
-									work_date: '2026-07-10',
+									work_date: PlainDate.make('2026-07-10'),
 									actual_worked_intervals: []
 								}
 							]
@@ -601,9 +608,9 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								{
 									entity_id: ENTITY,
 									name: 'Late Special Holiday',
-									date: '2026-07-10',
+									date: PlainDate.make('2026-07-10'),
 									kind: 'PUBLIC_HOLIDAY',
-									published_at: '2026-03-20T02:00:00.000Z'
+									published_at: Instant.make('2026-03-20T02:00:00.000Z')
 								}
 							]
 						})
@@ -635,7 +642,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 							catalog_code: 'BONUS',
 							description: 'March late bonus',
 							quantity: '250',
-							incurred_on: '2026-03-15'
+							incurred_on: PlainDate.make('2026-03-15')
 						}
 					]
 				});
@@ -701,7 +708,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 							catalog_code: 'BONUS',
 							description: 'March bonus A',
 							quantity: '400',
-							incurred_on: '2026-03-10'
+							incurred_on: PlainDate.make('2026-03-10')
 						},
 						{
 							entity_id: ENTITY,
@@ -709,7 +716,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 							catalog_code: 'BONUS',
 							description: 'March bonus B',
 							quantity: '600',
-							incurred_on: '2026-03-12'
+							incurred_on: PlainDate.make('2026-03-12')
 						}
 					]
 				});
@@ -818,7 +825,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 							catalog_code: 'BONUS',
 							description: 'March bonus C',
 							quantity: '150',
-							incurred_on: '2026-03-14'
+							incurred_on: PlainDate.make('2026-03-14')
 						}
 					]
 				});
@@ -898,7 +905,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								catalog_code: 'COMMISSION',
 								description: 'March sales commission',
 								quantity: '3000',
-								incurred_on: '2026-03-25'
+								incurred_on: PlainDate.make('2026-03-25')
 							}
 						]
 					});
@@ -937,8 +944,8 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 						'contract_terms.create': [
 							{
 								employment_id: EMPLOYMENT,
-								effective_from: '2026-03-01',
-								signed_on: '2026-03-01',
+								effective_from: PlainDate.make('2026-03-01'),
+								signed_on: PlainDate.make('2026-03-01'),
 								rate: { amount: 7000, unit: 'MONTHLY' }
 							}
 						]
@@ -964,8 +971,8 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 						'contract_terms.create': [
 							{
 								employment_id: EMPLOYMENT,
-								effective_from: '2026-03-01',
-								signed_on: '2026-03-01',
+								effective_from: PlainDate.make('2026-03-01'),
+								signed_on: PlainDate.make('2026-03-01'),
 								rate: { amount: 7000, unit: 'MONTHLY' }
 							}
 						]
@@ -978,7 +985,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								catalog_code: 'COMMISSION',
 								description: 'March sales commission',
 								quantity: '3000',
-								incurred_on: '2026-03-10'
+								incurred_on: PlainDate.make('2026-03-10')
 							}
 						]
 					});
@@ -1039,7 +1046,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								catalog_code: 'BONUS',
 								description: 'March standalone bonus',
 								quantity: '4000',
-								incurred_on: '2026-03-25'
+								incurred_on: PlainDate.make('2026-03-25')
 							}
 						]
 					});
@@ -1077,8 +1084,8 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 						'contract_terms.create': [
 							{
 								employment_id: EMPLOYMENT,
-								effective_from: '2026-03-01',
-								signed_on: '2026-03-01',
+								effective_from: PlainDate.make('2026-03-01'),
+								signed_on: PlainDate.make('2026-03-01'),
 								rate: { amount: 4000, unit: 'MONTHLY' }
 							}
 						]
@@ -1096,7 +1103,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								catalog_code: 'BONUS',
 								description: 'March late bonus',
 								quantity: '500',
-								incurred_on: '2026-03-10'
+								incurred_on: PlainDate.make('2026-03-10')
 							}
 						]
 					});
@@ -1120,8 +1127,8 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 						'contract_terms.create': [
 							{
 								employment_id: EMPLOYMENT,
-								effective_from: '2026-03-01',
-								signed_on: '2026-03-01',
+								effective_from: PlainDate.make('2026-03-01'),
+								signed_on: PlainDate.make('2026-03-01'),
 								rate: { amount: 4000, unit: 'MONTHLY' }
 							}
 						]
@@ -1134,7 +1141,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								catalog_code: 'BONUS',
 								description: 'March standalone bonus',
 								quantity: '4000',
-								incurred_on: '2026-03-10'
+								incurred_on: PlainDate.make('2026-03-10')
 							},
 							{
 								entity_id: ENTITY,
@@ -1142,7 +1149,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 								catalog_code: 'BONUS',
 								description: 'March late bonus',
 								quantity: '500',
-								incurred_on: '2026-03-12'
+								incurred_on: PlainDate.make('2026-03-12')
 							}
 						]
 					});

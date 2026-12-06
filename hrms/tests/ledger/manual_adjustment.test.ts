@@ -3,6 +3,7 @@
 // the closing settlement keeps it and carry counts it. Only the HR controller writes one, and only of that shape.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { leftIn } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
@@ -50,7 +51,7 @@ const adjust = (
 						measure: 'entitled',
 						amount: String(Math.abs(days)),
 						unit: 'DAY',
-						effective_on: on,
+						effective_on: PlainDate.unsafe(on),
 						note
 					}
 				]
@@ -236,7 +237,7 @@ describe('a manual balance adjustment', () => {
 						measure: 'limit',
 						amount: '150.5',
 						unit: 'MONEY',
-						effective_on: '2026-11-02',
+						effective_on: PlainDate.make('2026-11-02'),
 						note: 'approved top-up'
 					}
 				]
@@ -280,7 +281,7 @@ describe('a manual balance adjustment', () => {
 									measure: 'entitled',
 									amount: '1',
 									unit: 'DAY',
-									effective_on: '2026-11-02',
+									effective_on: PlainDate.make('2026-11-02'),
 									note: 'typed',
 									...set
 								}

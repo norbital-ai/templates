@@ -294,13 +294,9 @@ export default automation({
 				}
 			}
 		}
-		yield* ctx.schedule(
-			'classify_messages',
-			{},
-			{ at: ctx.now, key: 'crm-message-classification-backlog' }
-		);
+		yield* ctx.schedule('classify_messages', {}, { key: 'crm-message-classification-backlog' });
 		yield* ctx.progress({ text: `${messages.length} personal account items synced` });
 		if (messages.length === batch || oldest.rows.length === OLDEST_PAGE)
-			yield* ctx.schedule('sync_messages', input, { at: ctx.now, key: 'crm-message-sync-backlog' });
+			yield* ctx.schedule('sync_messages', input, { key: 'crm-message-sync-backlog' });
 	}
 });

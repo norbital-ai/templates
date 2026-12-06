@@ -24,34 +24,6 @@ export default model('scheduling_settings', {
 		}
 	},
 	outputs: { default: 'all' },
-	create: {
-		fields: { exclude: ['name'] },
-		effect: function* (_, ctx) {
-			yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
-			yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
-			yield* ctx.schedule('eta_watch', {}, { key: 'eta_watch' });
-			yield* ctx.schedule('shift_watch', {}, { key: 'shift_watch' });
-		}
-	},
-	update: {
-		fields: { exclude: ['name'] },
-		effect: function* (changes, ctx) {
-			if (
-				changes.some((c) =>
-					c.changed('slot_interval_minutes', 'buffer_minutes', 'booking_horizon_days')
-				)
-			)
-				yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
-			if (
-				changes.some((c) =>
-					c.changed('buffer_minutes', 'booking_horizon_days', 'free_change_hours')
-				)
-			)
-				yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
-			if (changes.some((c) => c.changed('eta_limit_minutes', 'eta_check_lead_minutes')))
-				yield* ctx.schedule('eta_watch', {}, { key: 'eta_watch' });
-			if (changes.some((c) => c.changed('shift_check_lead_minutes', 'shift_reply_minutes')))
-				yield* ctx.schedule('shift_watch', {}, { key: 'shift_watch' });
-		}
-	}
+	create: { fields: { exclude: ['name'] } },
+	update: { fields: { exclude: ['name'] } }
 });

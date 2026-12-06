@@ -176,7 +176,7 @@ export default model('companies', {
 					yield* ctx.schedule(
 						'research_lead',
 						{ company: after.id },
-						{ at: ctx.now, key: `hq:research:${after.id}` }
+						{ key: `hq:research:${after.id}` }
 					);
 		}
 	},
@@ -219,7 +219,7 @@ export default model('companies', {
 					yield* ctx.schedule(
 						'research_lead',
 						{ company: after.id },
-						{ at: ctx.now, key: `hq:research:${after.id}` }
+						{ key: `hq:research:${after.id}` }
 					);
 			}
 		}

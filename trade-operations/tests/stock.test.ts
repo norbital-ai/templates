@@ -1,3 +1,4 @@
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, it as test, layer } from '@effect/vitest';
 
@@ -83,7 +84,7 @@ test('FIFO lot cost converts kg stock and receipt lots into tonne requests', () 
 		{
 			id: fixtureId('source_lot_costs', '019b76dc-0000-7000-8000-000000000001'),
 			currency: 'CNY',
-			observed_at: '2026-11-22T08:00:00Z',
+			observed_at: Instant.make('2026-11-22T08:00:00Z'),
 			entries: [
 				{
 					product_code: '4912',
@@ -91,7 +92,7 @@ test('FIFO lot cost converts kg stock and receipt lots into tonne requests', () 
 					unit: 'KG',
 					received_qty: '5000',
 					unit_cost: '12.5',
-					received_on: '2026-11-01'
+					received_on: PlainDate.make('2026-11-01')
 				}
 			]
 		},
@@ -295,7 +296,7 @@ layer(shared(), { excludeTestServices: true })('quotation FIFO mixed-unit queue'
 				const purchase: Parameters<typeof quotationFifoCosts>[1] = {
 					id: fixtureId('source_lot_costs', 'lc-1'),
 					currency: 'SGD',
-					observed_at: '2026-11-22T08:00:00Z',
+					observed_at: Instant.make('2026-11-22T08:00:00Z'),
 					entries: [
 						{
 							product_code: 'RESIN-A',
@@ -303,7 +304,7 @@ layer(shared(), { excludeTestServices: true })('quotation FIFO mixed-unit queue'
 							unit: 'kg',
 							received_qty: '1000',
 							unit_cost: '10',
-							received_on: '2026-10-01'
+							received_on: PlainDate.make('2026-10-01')
 						},
 						{
 							product_code: 'RESIN-A',
@@ -311,7 +312,7 @@ layer(shared(), { excludeTestServices: true })('quotation FIFO mixed-unit queue'
 							unit: 'kg',
 							received_qty: '2000',
 							unit_cost: '20',
-							received_on: '2026-11-01'
+							received_on: PlainDate.make('2026-11-01')
 						}
 					]
 				};

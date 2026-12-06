@@ -10,6 +10,8 @@ import {
 import type { FacilityFailure, ReadFailed, Unavailable } from '@norbital-ai/fuselage/errors';
 import { sha256Hex, type DigestUnavailable } from '../../lib/commercial.js';
 import {
+	Instant as FuselageInstant,
+	PlainDate as FuselagePlainDate,
 	input_schema,
 	type CurrencyCode,
 	type Health,
@@ -68,19 +70,19 @@ export function currency(code: string): CurrencyCode {
 const isCurrency = (code: string): code is CurrencyCode =>
 	/^[A-Z]{3}$/.test(code) && Intl.supportedValuesOf('currency').includes(code);
 /** A calendar day `YYYY-MM-DD`; anything else throws. */
-export function PlainDate(text: string): string {
+export function PlainDate(text: string): FuselagePlainDate {
 	if (
 		!/^\d{4}-\d{2}-\d{2}$/.test(text) ||
 		DateTime.formatIsoDateUtc(DateTime.makeUnsafe(text)) !== text
 	)
 		throw new RangeError(`'${text}' is not a calendar date (YYYY-MM-DD)`);
-	return text;
+	return FuselagePlainDate.unsafe(text);
 }
 /** An ISO instant with `Z` or an offset, as canonical UTC `…Z`; anything else throws. */
-export function Instant(text: string): string {
+export function Instant(text: string): FuselageInstant {
 	if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/i.test(text))
 		throw new RangeError(`'${text}' is not an ISO instant with a zone`);
-	return new Date(text).toISOString();
+	return FuselageInstant.unsafe(new Date(text).toISOString());
 }
 export class SourceRowInvalid extends Schema.TaggedError<SourceRowInvalid>()('SourceRowInvalid', {
 	column: Schema.String,

@@ -1,6 +1,7 @@
 // Every pack: each effect a pack declares on a catalogue entry fires without failing its own expression.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { ENTITY, lawAt, leaveCreate, storedQuery, workspace } from '../kit.ts';
@@ -26,7 +27,7 @@ describe('an entry raises what its effects declare', () => {
 									entity_id: ENTITY,
 									employment_id: EMPLOYMENT,
 									kind: String(row.code),
-									opened_on: ON,
+									opened_on: PlainDate.make(ON),
 									inputs: {}
 								}
 							]
@@ -64,7 +65,7 @@ describe('an entry raises what its effects declare', () => {
 									catalog_code: String(row.code),
 									description: 'Sweep',
 									quantity: '100',
-									incurred_on: ON
+									incurred_on: PlainDate.make(ON)
 								}
 							]
 						}),

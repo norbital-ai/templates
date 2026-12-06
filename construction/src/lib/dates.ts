@@ -1,11 +1,12 @@
 import { DateTime, Duration, Option } from 'effect';
+import { PlainDate } from '@norbital-ai/fuselage';
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SCHEDULE_DATE_RE =
 	/^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /** Validates a strict Gregorian YYYY-MM-DD calendar date (rejecting impossible dates or trailing text). */
-export function parseIsoDate(raw: string | null | undefined): string | null {
+export function parseIsoDate(raw: string | null | undefined): PlainDate | null {
 	if (!raw) return null;
 	const match = raw.trim().match(ISO_DATE_RE);
 	if (!match) return null;
@@ -17,11 +18,11 @@ export function parseIsoDate(raw: string | null | undefined): string | null {
 	if (Option.isNone(dt)) return null;
 	const parts = DateTime.toPartsUtc(dt.value);
 	if (parts.year !== year || parts.month !== month || parts.day !== day) return null;
-	return `${match[1]}-${match[2]}-${match[3]}`;
+	return PlainDate.unsafe(`${match[1]}-${match[2]}-${match[3]}`);
 }
 
 /** Validates a strict schedule export date or timestamp (Primavera P6 `.xer` / MS Project `.xml`) into YYYY-MM-DD. */
-export function parseScheduleDate(raw: string | null | undefined): string | null {
+export function parseScheduleDate(raw: string | null | undefined): PlainDate | null {
 	if (!raw) return null;
 	const match = raw.trim().match(SCHEDULE_DATE_RE);
 	if (!match) return null;
@@ -29,7 +30,7 @@ export function parseScheduleDate(raw: string | null | undefined): string | null
 }
 
 /** Adds signed calendar days to a YYYY-MM-DD string using Effect DateTime; returns `null` on invalid input. */
-export function addCalendarDays(isoDate: string, days: number): string | null {
+export function addCalendarDays(isoDate: string, days: number): PlainDate | null {
 	if (!Number.isFinite(days)) return null;
 	const valid = parseIsoDate(isoDate);
 	if (!valid) return null;
@@ -45,7 +46,7 @@ export function addCalendarDays(isoDate: string, days: number): string | null {
 		days >= 0
 			? DateTime.addDuration(base.value, Duration.days(days))
 			: DateTime.subtractDuration(base.value, Duration.days(-days));
-	return DateTime.formatIsoDateUtc(shifted);
+	return PlainDate.unsafe(DateTime.formatIsoDateUtc(shifted));
 }
 
 /** Whole calendar days between two YYYY-MM-DD dates (`b - a`), or `null` if either date is invalid. */
@@ -65,10 +66,10 @@ export function diffCalendarDays(a: string, b: string): number | null {
 }
 
 /** Converts an ISO instant to its YYYY-MM-DD calendar date in the given IANA workspace timezone; returns `fallback` on invalid instant or timezone. */
-export function instantToLocalDate(instant: string, tz: string, fallback: string): string {
+export function instantToLocalDate(instant: string, tz: string, fallback: PlainDate): PlainDate {
 	const dt = DateTime.make(instant);
 	if (Option.isNone(dt)) return fallback;
 	const zone = DateTime.zoneMakeNamed(tz);
 	if (Option.isNone(zone)) return fallback;
-	return DateTime.formatIsoDate(DateTime.setZone(dt.value, zone.value));
+	return PlainDate.unsafe(DateTime.formatIsoDate(DateTime.setZone(dt.value, zone.value)));
 }

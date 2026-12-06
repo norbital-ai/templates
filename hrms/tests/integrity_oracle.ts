@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import type { Json, JsonObject } from '../src/lib/foundation.ts';
 import { queryRows, type Reader } from '../src/lib/reads.ts';
@@ -214,8 +215,10 @@ export const verify = Effect.fn('integrity.verify')(function* (read: Reader, tod
 							{ state: { eq: 'UNPAID' } },
 							{
 								pay_date: {
-									gte: DateTime.formatIsoDate(
-										DateTime.add(DateTime.makeUnsafe(today), { months: -WATCHED_MONTHS })
+									gte: PlainDate.unsafe(
+										DateTime.formatIsoDate(
+											DateTime.add(DateTime.makeUnsafe(today), { months: -WATCHED_MONTHS })
+										)
 									)
 								}
 							}

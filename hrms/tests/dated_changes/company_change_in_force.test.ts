@@ -4,6 +4,7 @@
 // company value that varies by date; the run is on the MY pack, and every expected figure is one the system produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import { employerOn } from '../../src/data/model/entity/service/company.ts';
@@ -187,7 +188,9 @@ const edited = (t: Kit) =>
 const moved = (t: Kit, to: string) =>
 	Effect.gen(function* () {
 		yield* (yield* t.as(t.admin)).act({
-			'entity_change.update': [{ target: yield* filed(t), set: { effective_from: to } }]
+			'entity_change.update': [
+				{ target: yield* filed(t), set: { effective_from: PlainDate.unsafe(to) } }
+			]
 		});
 		yield* t.run_due();
 	});

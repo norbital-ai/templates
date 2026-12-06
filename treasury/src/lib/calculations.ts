@@ -8,6 +8,7 @@
  *
  * Decimals cross as the platform's decimal strings; dates as ISO `YYYY-MM-DD`.
  */
+import { PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime, Duration, Option } from 'effect';
 
 export type Rounding = 'nearest_cent' | 'down_to_cent';
@@ -38,14 +39,14 @@ const at = (date: string) => DateTime.makeUnsafe(`${date}T00:00:00Z`);
 /** Whole days from `from` to `to` (negative when `to` is earlier). */
 export const daysBetween = (from: string, to: string) =>
 	Math.round(Duration.toDays(DateTime.distance(at(from), at(to))));
-export const addDays = (date: string, days: number) =>
-	DateTime.formatIsoDateUtc(DateTime.add(at(date), { days }));
+export const addDays = (date: string, days: number): PlainDate =>
+	PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.add(at(date), { days })));
 /** The last day of the month `date` falls in. */
-export const monthEnd = (date: string) =>
-	DateTime.formatIsoDateUtc(DateTime.endOf(at(date), 'month'));
-export const monthStart = (date: string) => `${date.slice(0, 7)}-01`;
-export const addMonths = (date: string, months: number) =>
-	DateTime.formatIsoDateUtc(DateTime.add(at(monthStart(date)), { months }));
+export const monthEnd = (date: string): PlainDate =>
+	PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.endOf(at(date), 'month')));
+export const monthStart = (date: string): PlainDate => PlainDate.unsafe(`${date.slice(0, 7)}-01`);
+export const addMonths = (date: string, months: number): PlainDate =>
+	PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.add(at(monthStart(date)), { months })));
 
 export const tenorDays = (start: string | null, due: string | null) =>
 	start === null || due === null ? null : daysBetween(start, due);

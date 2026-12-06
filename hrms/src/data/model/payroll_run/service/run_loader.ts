@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import type { JsonObject } from '../../../../lib/contracts.js';
 import type { PayWindow } from './pay_cycle.js';
@@ -152,18 +153,22 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 	const closes = [attendance.to, String(coverage.to)].sort().at(-1) ?? attendance.to;
 	const own = { entity_id: { eq: company } };
 	// to the salary period's end: a leaver's last run pays what falls after its attendance, up to their last day
-	const window = { gte: attendance.from, lte: closes };
+	const window = { gte: PlainDate.unsafe(attendance.from), lte: PlainDate.unsafe(closes) };
 	const leaveFrom =
 		pays === undefined && deferredSince !== undefined && deferredSince < attendance.from
 			? deferredSince
 			: attendance.from;
-	const leaveWindow = { gte: leaveFrom, lte: closes };
+	const leaveWindow = { gte: PlainDate.unsafe(leaveFrom), lte: PlainDate.unsafe(closes) };
 	const unsealed = { payroll_run_id: { is_null: true } };
 	// An on-cycle run takes what is due; an off-cycle run takes the entries HR named (`pays`). One filter says both: the
 	// named ids, or the unpaid rows up to a day, and whichever does not apply matches nothing.
 	const named = [...(pays ?? [])];
-	const dueTo = pays === undefined ? closes : '0001-01-01';
-	const dueFrom = pays === undefined ? attendance.from : '9999-12-31';
+	const dueTo = PlainDate.unsafe(pays === undefined ? closes : '0001-01-01');
+	const dueFrom = PlainDate.unsafe(pays === undefined ? attendance.from : '9999-12-31');
+	const closesDate = PlainDate.unsafe(closes);
+	const opensDate = PlainDate.unsafe(opens);
+	const leaveFromDate = PlainDate.unsafe(leaveFrom);
+	const attendanceFromDate = PlainDate.unsafe(attendance.from);
 	// a claim or adhoc entry no run has paid is due whatever its date: one entered for a period that paid the person
 	// nothing. One dated in a period they were paid for is that period's own, worked out again (`leftOut`)
 	const unpaid = <C extends 'claim_catalog_entry' | 'adhoc_catalog_entry'>(model: C) => ({
@@ -175,7 +180,7 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 		...own,
 		or: [
 			{ id: { in: idsOf('loan_catalog_entry_repayment', named) } },
-			{ ...unsealed, paid_on: { gte: dueFrom, lte: closes } }
+			{ ...unsealed, paid_on: { gte: dueFrom, lte: closesDate } }
 		]
 	};
 	// a cash-out with a slot not yet paid, whatever its date
@@ -192,7 +197,7 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 	const stint = {
 		...paid,
 		or: [
-			{ effective_range: { overlaps: { from: opens, to: closes } } },
+			{ effective_range: { overlaps: { from: opensDate, to: closesDate } } },
 			{ claim_catalog_entry: { some: unpaid('claim_catalog_entry') } },
 			{ adhoc_catalog_entry: { some: unpaid('adhoc_catalog_entry') } },
 			// a leave entry keeps the stint it was raised on; its open slots still belong to this run
@@ -281,7 +286,10 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 							? [
 									{
 										leave_catalog_entry_day: {
-											some: { ...unsealed, incurred_on: { gte: leaveFrom, lt: attendance.from } }
+											some: {
+												...unsealed,
+												incurred_on: { gte: leaveFromDate, lt: attendanceFromDate }
+											}
 										}
 									}
 								]

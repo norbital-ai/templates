@@ -43,8 +43,11 @@ The owner's design. Every agent reads it first and wires around it. Only the own
 - Leave never prices a day off in money. The run factors the salary's unpaid part `(1 − paid_share)` by the jurisdiction's divisor and rest-day rules. Company leave policy goes on the row's `paid_share` or `payout`.
 - The no-pay row is `NPL` in every jurisdiction. `paid_share` 0 declares it.
 - `PUBLIC_HOLIDAY_IN_LIEU` is its own leave row: 0 by default, a yearly grant only if its rule says so, plus HR's manual adjustments. A public holiday on a rest day is a calendar row that `replaces` it, given only to those off on the replaced date. It is never a leave entry.
+- Leave a dated fact opens (a birth, a marriage) follows the law on the fact's date: a later change of law leaves an earlier event as it was (owner, 2026-12-06).
+- Where the law gives such leave a time to be taken in, its row says so (`opened_by.<KIND>.use_within_months`, from the fact's own day). A later day is refused, and the day after the last what was not taken lapses: the period then holds what was taken and no more (owner, 2026-12-06).
 - A leave entry shows its slots: employment, catalogue item and every `leave_catalog_entry_day` slot with its sealed state. A slot a run paid is changed or removed on the entry itself; the write leaves its amendment row.
 - A leave seal is the slot's `payroll_run_id`; a loan seal is the repayment's. The entry keeps its run roll-up only for attachment and filtering.
+- A leave day is judged by what its leave year holds by that day, less what is taken of the year by then. A day ahead holds what the year holds now plus what its rule gives by that day over what it gives today; a year not opened yet holds its rule's figure alone, and days carried into it can be booked once it opens. A day booked later in the year is judged again, so an earlier day cannot leave it short (owner, 2026-12-06).
 - A leave day may be dated in a paid period, no-pay leave included. It is that period's: the next run works the period out again and carries the difference.
 
 ### Work events
@@ -446,20 +449,7 @@ Each source says what it should have posted, and the service writes only the dif
 
 ### Entitlement sync
 
-The `ledger` automation works out what each person is owed for each leave or claim row and posts the difference from what was applied. Days already taken stay taken.
-
-| When                                                                                   | Who is synced |
-| -------------------------------------------------------------------------------------- | ------------- |
-| A stint or a dependant is written; a terms or parameters row in force today is written | That person   |
-| A terms or parameters row dated ahead reaches its day                                  | Everyone      |
-| A profile changes how service counts, or its date of birth or gender is corrected      | That person   |
-| A leave posting or manual row is dated in a window that has closed                     | That person   |
-| A work event is written, or its day comes                                              | Everyone      |
-| A change of law is written, or its day comes; a finding is confirmed or rejected       | Everyone      |
-| A company change is written, or its day comes                                          | Everyone      |
-| A run is marked paid                                                                   | Everyone      |
-| The next day anyone's window turns                                                     | Everyone      |
-| 1 January                                                                              | Everyone      |
+The `ledger` automation works out what each person is owed for each leave or claim row and posts the difference from what it posted before. Days already taken stay taken:
 
 ```text
 EVENT                         APPLIED   DIFF   TAKEN   LEFT
@@ -469,38 +459,7 @@ The law raises it to 18          18      +4      3      15
 The law lowers it to 16          16      −2      3      13
 ```
 
-A new window starts the balance again, because a new window is a new key:
-
-| Rule on the row                      | Next window                                                       |
-| ------------------------------------ | ----------------------------------------------------------------- |
-| No `carry`                           | The new entitlement; unused days lapse                            |
-| `carry: { windows: 1 }`              | New + the smaller of what was left and what was granted           |
-| `carry: { windows: 1, max_days: n }` | As above, the carried part at most n                              |
-| `carry.statutory_grant_carries`      | Statutory days carry in full; company days above them up to a cap |
-| `per_months`                         | What was left + new; nothing lapses                               |
-
-The window that closed settles first, once, under the law and the terms of its last day. The agreed `annual_leave_carry_limit_days` caps what it carries.
-
-The row's `lookup` holds the rule:
-
-| Key                                             | Effect                                                               |
-| ----------------------------------------------- | -------------------------------------------------------------------- |
-| `grant_days`, `service_bands`                   | The figure: flat, or by completed months of service                  |
-| `window`, `rolling_months`, `per_months`        | Which window it counts in                                            |
-| `eligibility`                                   | Gender, marital status or part-time only                             |
-| `proration: COMPLETED_MONTHS`                   | Before the first band, a share of the first year by completed months |
-| `part_time_pro_rata`, `part_time_service_bands` | A part-timer's share, or their own bands                             |
-| `extra_days`                                    | Days a class of work or a fact of the person adds                    |
-| `opened_by`                                     | The dated facts that open the row, each as its own event window      |
-| `entitlement`                                   | The row's own statutory test, as an expression                       |
-| `accounts`                                      | The entry draws on another row's account instead of its own          |
-| `pay_steps`                                     | The share each month of an event loses, read by `paid_share`         |
-
-### Dated facts open leave
-
-A birth, a marriage, a bereavement or a long illness is a fact about a person. A child is a `dependant`, dated by its birth or expected date. Anything else is an item in the stint's `events` (`kind`, `on`, optional `opened_on` and `ended_on`). Writing either triggers sync, and each leave row whose `opened_by` names the kind opens for that event, in its own period. Days left from one birth do not stack onto the next. Two children born on one day are one birth.
-
-A fact keeps its real date: a child registered late opens its leave on the birth date.
+What starts it, how it wakes itself on the day a figure moves, each rule key, carry, leave a dated fact opens, and how a leave request is checked: [leave entitlements](0014-leave-entitlements.md).
 
 ### Old periods
 
@@ -523,15 +482,16 @@ A leave or claim entry's effects run in the `registered_effects` automation, und
 
 All run as the system identity under their declared policy. Each is safe to run again.
 
-| Automation                  | Started by                                                                                                                                                               | What it is for                                                                                                                                                                                                                        |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ledger`                    | A write to a stint, its dated rows, a dependant, a profile, a work event, a law or a company change; a run marked paid; each window boundary (`ctx.wake`); 1 January; HR | Syncs entitlements, one run at a time. A whole-workspace pass also retires old periods and arms the next boundary via `ctx.wake` (clearing to idle when none remain).                                                                 |
-| `registered_effects`        | A leave or claim entry written or posted; a new profile                                                                                                                  | Applies the law's effects for records whose writer cannot read the law                                                                                                                                                                |
-| `late_notice`               | Batched writes (`batch: '0s'`) to `roster_entry`, `entity`, `shift_definition`, `leave_catalog_entry`, `holiday`; exact reactive deadline (`ctx.wake`)                   | Zero-polling attendance alerts: notifies `late_notice_policies` once on late clock-in, reminds employees and flags `late_notice_policies` at exact `shiftStart + late_notice_minutes` when unclocked today (excluding leave/holidays) |
-| `annual_particulars_notice` | Every 1 January at 00:00 UTC (`cron: '0 0 1 1 *'`); HR                                                                                                                   | Reminds active employees with linked accounts once per calendar year to review and update their personal particulars and documents in self-service                                                                                    |
-| `statutory_research`        | Every Saturday at 03:00 UTC; HR                                                                                                                                          | One agent per family (settings, each catalogue, registered rules and effects) of each jurisdiction in use, all at once up to 16 runs; one agent per family a finding touches drafts its dated changes. Agents write nothing           |
-| `statutory_filing`          | A research agent's answer                                                                                                                                                | Files findings, sources and drafted changes, one answer at a time. A change is not in force until a person confirms its finding                                                                                                       |
-| `invitation_profile`        | `sys_user` create/update writes                                                                                                                                          | Creates one employee profile per accepted staff invitation and links it to the user                                                                                                                                                   |
+| Automation                  | Started by                                                                                                                                                                                                       | What it is for                                                                                                                                                                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ledger`                    | A write to a stint, its dated rows, a dependant, a profile, a work event, a law or a company change; a run marked paid; declarative time triggers on dated rows + keyed `ctx.schedule` look-ahead; 1 January; HR | Syncs entitlements, one run at a time. A whole-workspace pass also retires old periods and arms keyed `ctx.schedule` (or `ctx.unschedule` when idle) at the first day any person's answer would differ within a year.                 |
+| `registered_effects`        | A leave or claim entry written or posted; a new profile                                                                                                                                                          | Applies the law's effects for records whose writer cannot read the law                                                                                                                                                                |
+| `late_notice`               | Batched writes (`batch: '0s'`) to `roster_entry`, `entity`, `shift_definition`, `leave_catalog_entry`, `holiday`; keyed `ctx.schedule` / `ctx.unschedule` deadline                                               | Zero-polling attendance alerts: notifies `late_notice_policies` once on late clock-in, reminds employees and flags `late_notice_policies` at exact `shiftStart + late_notice_minutes` when unclocked today (excluding leave/holidays) |
+| `annual_particulars_notice` | Every 1 January at 00:00 in each entity's `time_zone` (`zone: { model: 'entity', field: 'time_zone' }`); HR                                                                                                      | Reminds active employees with linked accounts once per calendar year to review and update their personal particulars and documents in self-service                                                                                    |
+| `contract_renewal`          | Declarative time triggers on `employment.effective_range.to` and `contract_terms.signed_contract_period.to` (`-60d`, `09:00`, company zone); HR                                                                  | Raises renewal tasks 60 days before a fixed-term employment or signed contract period ends                                                                                                                                            |
+| `statutory_research`        | Every Saturday at 03:00 UTC; HR                                                                                                                                                                                  | One agent per family (settings, each catalogue, registered rules and effects) of each jurisdiction in use, all at once up to 16 runs; one agent per family a finding touches drafts its dated changes. Agents write nothing           |
+| `statutory_filing`          | A research agent's answer                                                                                                                                                                                        | Files findings, sources and drafted changes, one answer at a time. A change is not in force until a person confirms its finding                                                                                                       |
+| `invitation_profile`        | `sys_user` create/update writes                                                                                                                                                                                  | Creates one employee profile per accepted staff invitation and links it to the user                                                                                                                                                   |
 
 `ledger`, `registered_effects`, `late_notice` and `annual_particulars_notice` hold `payroll_execution`. `statutory_research` and `statutory_filing` hold `configuration_execution`. `invitation_profile` holds its own policy. A sync or follow-up that fails for good raises a task.
 

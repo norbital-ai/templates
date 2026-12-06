@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Duration, Effect } from 'effect';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 import { startOf } from '../../jurisdiction/service/registrations.js';
@@ -264,7 +265,7 @@ export const rosterFindings = Effect.fn('payroll.rosterFindings')(function* (
 		roster_entry: {
 			where: {
 				employment_id: { in: employments },
-				work_date: { gte: from, lte: last }
+				work_date: { gte: PlainDate.unsafe(from), lte: PlainDate.unsafe(last) }
 			},
 			...stored
 		},
@@ -319,7 +320,7 @@ export const rosterFindings = Effect.fn('payroll.rosterFindings')(function* (
 					roster_entry: {
 						where: {
 							employment_id: { in: idsOf('employment', capsOf.keys()) },
-							work_date: { gte: first, lt: from }
+							work_date: { gte: PlainDate.unsafe(first), lt: PlainDate.unsafe(from) }
 						},
 						...stored
 					}

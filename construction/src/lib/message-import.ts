@@ -1,5 +1,5 @@
 import { DateTime, Effect, Option, Schema } from 'effect';
-import type { AutomationCtx, Id, LayerWhere } from '@norbital-ai/fuselage';
+import { Instant, type AutomationCtx, type Id, type LayerWhere } from '@norbital-ai/fuselage';
 import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 
 class InvalidMessageInstant extends Schema.TaggedError<InvalidMessageInstant>()(
@@ -65,9 +65,17 @@ export const messageImportWhere = Effect.fnUntraced(function* (
 		clauses.push({
 			integration: { eq: account.id },
 			...(start?.kind === 'native'
-				? { created_at: { gte: DateTime.formatIso(yield* parseInstant(start.selectedAt)) } }
+				? {
+						created_at: {
+							gte: Instant.unsafe(DateTime.formatIso(yield* parseInstant(start.selectedAt)))
+						}
+					}
 				: start?.kind === 'since'
-					? { source_at: { gte: DateTime.formatIso(yield* parseInstant(start.at)) } }
+					? {
+							source_at: {
+								gte: Instant.unsafe(DateTime.formatIso(yield* parseInstant(start.at)))
+							}
+						}
 					: {})
 		});
 	}

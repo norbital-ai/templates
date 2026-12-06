@@ -5,6 +5,7 @@ import { describe, it } from 'vitest';
 import {
 	apply,
 	diff,
+	eventsOf,
 	leftOn,
 	type Accounts,
 	unlimited,
@@ -19,6 +20,7 @@ import {
 import {
 	entitlementPlans,
 	leaveWanted,
+	withheld,
 	type ClosingRule,
 	type Plan
 } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
@@ -467,6 +469,61 @@ describe('an event row', () => {
 		assert.deepEqual(moved(hard), [['BIRTH', 'ADD', 'entitled', 90]]);
 		assert.equal(hard.accounts.leave?.['BIRTH']?.['MY.E.2026-03-02']?.['entitled'], 180);
 	});
+	it('a fact’s days follow the row as its law stood on the fact’s date, or as it stands where the row is newer', () => {
+		const raised = { ...row.lookup, grant_days: 5 };
+		const plans = entitlementPlans(
+			[{ code: row.code, lookup: raised, account: 'leave' }],
+			PERSON,
+			subjectOf(PERSON, [{ kind: 'BEREAVEMENT', on: '2025-11-03' }, ...both]),
+			'balance',
+			{},
+			'2026-10-01',
+			undefined,
+			{},
+			// the law held no such row before 2026, the row as first written until June, the raised one since
+			(_code, day) => (day < '2026-01-01' ? undefined : day < '2026-06-01' ? row.lookup : raised)
+		);
+		assert.deepEqual(
+			plans.map((plan) => [plan.wanted[0]?.period, plan.wanted[0]?.amount]),
+			[
+				['MY.E.2025-11-03', 5],
+				['MY.E.2026-02-10', 3],
+				['MY.E.2026-09-07', 5]
+			]
+		);
+	});
+	it('where its row gives months to take it in, what is left lapses the day after the last, and no later day is its', () => {
+		const parental = {
+			code: 'PARENTAL',
+			lookup: { grant_days: 20, opened_by: { CHILD_BIRTH: { use_within_months: 12 } } }
+		};
+		const born = [{ kind: 'CHILD_BIRTH', on: '2026-03-02' }];
+		const taken = take(
+			sync([parental], PERSON, EMPTY, '2026-03-03', born),
+			parental,
+			PERSON,
+			5,
+			'2026-04-01',
+			born
+		);
+		// the last day is still its own
+		const last = sync([parental], PERSON, taken, '2027-03-01', born);
+		assert.deepEqual(last.moves, []);
+		assert.equal(left(last, parental, PERSON, '2027-03-01', born), 15);
+		const lapsed = sync([parental], PERSON, last, '2027-03-02', born);
+		assert.deepEqual(moved(lapsed), [['PARENTAL', 'DEDUCT', 'entitled', 15]]);
+		assert.deepEqual(lapsed.accounts.leave?.['PARENTAL']?.['MY.E.2026-03-02'], {
+			entitled: 5,
+			used: 5
+		});
+		assert.deepEqual(sync([parental], PERSON, lapsed, '2027-06-01', born).moves, []);
+		// a day past the last is no day of the birth's window
+		assert.equal(left(lapsed, parental, PERSON, '2027-03-02', born), 0);
+		assert.deepEqual(withheld(parental.lookup, PERSON, subjectOf(PERSON, born), '2027-03-02'), {
+			_tag: 'Lapsed',
+			after: '2027-03-01'
+		});
+	});
 	it('a fact that grants nothing opens nothing', () => {
 		const sick = {
 			code: 'SICK',
@@ -476,6 +533,83 @@ describe('an event row', () => {
 			sync([sick], PERSON, EMPTY, '2026-03-01', [{ kind: 'LONG_ILLNESS', on: '2026-02-02' }])
 				.accounts,
 			{}
+		);
+	});
+});
+
+describe('why a row gives nothing', () => {
+	const on = '2026-06-01';
+	const why = (lookup: LeaveRow['lookup'], person: LeavePerson, events: readonly Event[] = []) =>
+		withheld(lookup, person, subjectOf(person, events), on);
+	const born = { grant_days: 10, opened_by: { CHILD_BIRTH: {}, ADOPTION: {} } };
+	it('names the fact of the person the row asks for, and whether it is recorded at all', () => {
+		const mothers = { ...born, eligibility: { gender: 'FEMALE' } };
+		assert.deepEqual(why(mothers, PERSON), {
+			_tag: 'Fact',
+			fact: 'gender',
+			needs: 'FEMALE',
+			recorded: true
+		});
+		assert.deepEqual(why(mothers, { ...PERSON, gender: null }), {
+			_tag: 'Fact',
+			fact: 'gender',
+			needs: 'FEMALE',
+			recorded: false
+		});
+		assert.deepEqual(why({ grant_days: 3, eligibility: { engagement: 'PART_TIME' } }, PERSON), {
+			_tag: 'Fact',
+			fact: 'engagement',
+			needs: 'PART_TIME',
+			recorded: true
+		});
+	});
+	it('a row for full-timers gives a part-timer nothing, and says who it is for', () => {
+		const full = { grant_days: 14, eligibility: { engagement: 'FULL_TIME' } };
+		assert.equal(why(full, PERSON), undefined);
+		assert.deepEqual(why(full, { ...PERSON, partTime: true }), {
+			_tag: 'Fact',
+			fact: 'engagement',
+			needs: 'FULL_TIME',
+			recorded: true
+		});
+		assert.equal(entitlementOf(full, { ...PERSON, partTime: true }, on), 0);
+	});
+	it('a row that grants nothing of itself holds only what HR adds', () => {
+		assert.deepEqual(why({ grant_days: 0, window: 'LIFETIME' }, PERSON), { _tag: 'Adjustment' });
+	});
+	it('names the events that open it until one is recorded', () => {
+		assert.deepEqual(why(born, PERSON), { _tag: 'Event', kinds: ['CHILD_BIRTH', 'ADOPTION'] });
+		assert.equal(why(born, PERSON, [{ kind: 'ADOPTION', on: '2026-03-01' }]), undefined);
+	});
+	it('names the day the service it asks for is reached, and after that its own rule', () => {
+		const waits = { grant_days: 5, service_months: 3 };
+		assert.deepEqual(why(waits, { ...PERSON, started: '2026-05-10' }), {
+			_tag: 'Service',
+			from: '2026-08-10'
+		});
+		assert.equal(why(waits, PERSON), undefined);
+		assert.deepEqual(why({ window: 'CALENDAR_YEAR', entitlement: 'return 0;' }, PERSON), {
+			_tag: 'Rule'
+		});
+	});
+	it('says nothing of a row that gives something, or has no limit', () => {
+		assert.equal(why(MEDICAL.lookup, PERSON), undefined);
+		assert.equal(why(NO_FIGURE.lookup, PERSON), undefined);
+	});
+});
+
+describe('a birth', () => {
+	it('recorded on the stint and as a child of the same day is one birth', () => {
+		const child = { relation: 'CHILD', born_on: '2026-03-02' };
+		assert.deepEqual(
+			eventsOf({
+				events: [{ kind: 'CHILD_BIRTH', on: '2026-03-02', opened_on: '2026-02-20' }],
+				family: [child, { relation: 'CHILD', born_on: '2024-01-05' }]
+			}),
+			[
+				{ kind: 'CHILD_BIRTH', on: '2026-03-02', opened_on: '2026-02-20' },
+				{ kind: 'CHILD_BIRTH', on: '2024-01-05' }
+			]
 		);
 	});
 });

@@ -1,5 +1,5 @@
 import { BigDecimal } from 'effect';
-import { sync } from '@norbital-ai/fuselage';
+import { sync, type Instant } from '@norbital-ai/fuselage';
 import { formatDecimal, toDecimal } from '../../../lib/geo.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
@@ -39,7 +39,7 @@ export default sync('vehicles', 'gps_csv', {
 
 		type ValidEntry = {
 			readonly vehicle: (typeof vehicles.rows)[number];
-			readonly recorded_at: string;
+			readonly recorded_at: Instant;
 			readonly lat: number;
 			readonly lng: number;
 			readonly speed_kmh: string;

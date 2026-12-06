@@ -2,6 +2,7 @@
 // a contract schedules may not run longer than that contract's ordinary day. The figures are synthetic.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -162,7 +163,7 @@ describe('a roster day', () => {
 			const refused = yield* refusal(
 				admin.act({
 					'roster_entry.create': [
-						{ employment_id: idOf('employment', uuid(6)), work_date: '1990-01-01' }
+						{ employment_id: idOf('employment', uuid(6)), work_date: PlainDate.make('1990-01-01') }
 					]
 				})
 			);

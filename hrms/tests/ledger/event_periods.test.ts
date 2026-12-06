@@ -30,6 +30,7 @@ import {
 const NOW = '2026-11-20T02:00:00.000Z';
 const EMPLOYMENT = idOf('employment', uuid(6));
 const GRANT = 60;
+const RAISED = 90;
 const COMPLICATION = 30;
 const CONFINEMENT = 5;
 const MARRIAGE = 3;
@@ -39,7 +40,7 @@ const VARIED: Readonly<Record<string, JsonObject>> = {
 		window: 'EVENT',
 		grant_days: GRANT,
 		opened_by: {
-			CHILD_BIRTH: {},
+			CHILD_BIRTH: { use_within_months: 12 },
 			BIRTH_COMPLICATION: { days: COMPLICATION },
 			CONFINEMENT: { days: CONFINEMENT }
 		}
@@ -154,6 +155,56 @@ describe('a birth on the stint', () => {
 			});
 		}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
 	);
+	it.live(
+		'its days follow the law on its date: a later change of law leaves an earlier birth as it was',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* record(t, BIRTH, { kind: 'CHILD_BIRTH', on: '2026-08-10' });
+				assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {
+					'MY.E.2026-03-02': { entitled: GRANT },
+					'MY.E.2026-08-10': { entitled: RAISED }
+				});
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: {
+							...WOMAN,
+							jurisdiction_change: [
+								...(WOMAN.jurisdiction_change ?? []),
+								{
+									id: uuid(900),
+									jurisdiction_code: 'MY',
+									effective_from: '2026-06-01',
+									law: { leave_catalog: { MATERNITY_LEAVE: { lookup: { grant_days: RAISED } } } }
+								}
+							]
+						},
+						now: NOW
+					})
+				)
+			)
+	);
+	it.live(
+		'its leave is taken within the months its row gives: the sync wakes the day after and what is left lapses',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* record(t, BIRTH);
+				yield* take(t, 'MATERNITY_LEAVE', ['2026-03-03', '2026-03-04']);
+				yield* t.run_due();
+				// 2 March 2027 is past the twelve months: no day of the birth's window
+				assert.match(
+					String(yield* Effect.flip(take(t, 'MATERNITY_LEAVE', ['2027-03-02']))),
+					/no recorded event covers 2027-03-02/
+				);
+				t.clock.set('2027-03-02T02:00:00.000Z');
+				yield* t.run_due();
+				assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {
+					'MY.E.2026-03-02': { entitled: 2, used: 2 }
+				});
+			}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
+	);
 	it.live('leave before the date: a change on the stint moves it, and the window stays', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -186,7 +237,7 @@ describe('a birth on the stint', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const refused = yield* Effect.flip(take(t, 'MATERNITY_LEAVE', ['2027-02-01']));
-			assert.match(String(refused), /insufficient balance/);
+			assert.match(String(refused), /no recorded event covers 2027-02-01/);
 		}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
 	);
 	it.live('taken off the stint, sync takes back what it gave, once', () =>
@@ -259,7 +310,7 @@ describe('two facts on one row', () => {
 			});
 			assert.match(
 				String(yield* Effect.flip(take(t, 'MATERNITY_LEAVE', ['2026-05-20', '2026-05-21'], stint))),
-				/MATERNITY_LEAVE: insufficient balance/
+				/MATERNITY_LEAVE: no recorded event covers 2026-05-21/
 			);
 		}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
 	);

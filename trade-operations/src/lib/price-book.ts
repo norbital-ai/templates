@@ -1,4 +1,4 @@
-import type { CurrencyCode, Id, ReadAnswer } from '@norbital-ai/fuselage';
+import { PlainDate, type CurrencyCode, type Id, type ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { unitRatio } from './commercial.js';
 import { floorDefaultUnit } from './unit-display.js';
@@ -10,8 +10,11 @@ export const priceBookCatalogRead = {
 	warehouses: { fields: ['name', 'group_code', 'group_name', 'active'] }
 } as const;
 
-const nextMonthOf = (month: string) =>
-	DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(`${month}-01`), { months: 1 }));
+const monthStartOf = (month: string): PlainDate => PlainDate.unsafe(`${month}-01`);
+const nextMonthOf = (month: string): PlainDate =>
+	PlainDate.unsafe(
+		DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(`${month}-01`), { months: 1 }))
+	);
 
 /** One month's dated book in one currency, and each product it prices once (not once per price). */
 export const priceBookRead = (group: string, currency: CurrencyCode, month: string) => {
@@ -19,7 +22,7 @@ export const priceBookRead = (group: string, currency: CurrencyCode, month: stri
 		group_code: { eq: group },
 		currency: { eq: currency },
 		effective_on: {
-			gte: `${month}-01`,
+			gte: monthStartOf(month),
 			lt: nextMonthOf(month)
 		}
 	};
@@ -52,7 +55,7 @@ export const priceBookExportMonthRead = (currency: CurrencyCode, month: string) 
 		pricing_floors: {
 			where: {
 				currency: { eq: currency },
-				effective_on: { gte: `${month}-01`, lt: nextMonthOf(month) }
+				effective_on: { gte: monthStartOf(month), lt: nextMonthOf(month) }
 			},
 			fields: ['product', 'group_code', 'effective_on', 'floor_price', 'updated_at'],
 			order_by: { effective_on: 'asc' },
@@ -71,7 +74,7 @@ export const priceBookExportPriorRead = (currency: CurrencyCode, month: string) 
 		pricing_floors: {
 			where: {
 				currency: { eq: currency },
-				effective_on: { lt: `${month}-01` }
+				effective_on: { lt: monthStartOf(month) }
 			},
 			fields: ['product', 'group_code', 'effective_on', 'floor_price', 'updated_at'],
 			order_by: { effective_on: 'desc' },
@@ -219,11 +222,11 @@ export function priceBookRows(answer: Answer, month: string): readonly PriceRow[
 }
 
 /** The day keys of one `YYYY-MM` month, in order. */
-export function monthDays(month: string): readonly string[] {
+export function monthDays(month: string): readonly PlainDate[] {
 	const first = DateTime.makeUnsafe(`${month}-01`);
 	return Array.from(
 		{ length: DateTime.getPart(DateTime.endOf(first, 'month'), 'day') },
-		(_, days) => DateTime.formatIsoDateUtc(DateTime.add(first, { days }))
+		(_, days) => PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.add(first, { days })))
 	);
 }
 
@@ -364,7 +367,7 @@ type FloorMatrixImportRow = {
 	readonly product: Id<'products'>;
 	readonly group_code: string;
 	readonly currency: CurrencyCode;
-	readonly effective_on: string;
+	readonly effective_on: PlainDate;
 	readonly unit: string;
 	readonly floor_price: string;
 	readonly tax_inclusive: boolean;
@@ -554,7 +557,7 @@ export function planFloorMatrixImport(input: {
 				product: product.id,
 				group_code: groupCode,
 				currency: input.currency,
-				effective_on: cell.date,
+				effective_on: PlainDate.unsafe(cell.date),
 				unit: current.unit,
 				floor_price: cell.price,
 				tax_inclusive: current.tax_inclusive,
@@ -575,7 +578,7 @@ export function planFloorMatrixImport(input: {
 			product: product.id,
 			group_code: groupCode,
 			currency: input.currency,
-			effective_on: cell.date,
+			effective_on: PlainDate.unsafe(cell.date),
 			unit,
 			floor_price: cell.price,
 			tax_inclusive,

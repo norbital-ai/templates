@@ -1,8 +1,11 @@
 import type { EffectCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { isExit } from './person.js';
+import { isExit, termsChange } from './person.js';
+import { inForce } from '../../../../lib/dated.js';
 import {
+	addDays,
 	getErrorMessage,
+	isJsonObject,
 	Refusal,
 	type Json,
 	type JsonObject
@@ -15,12 +18,15 @@ import { idsOf, objectValue, queryRows } from '../../../../lib/reads.js';
 
 /**
  * What an exit leaves besides pay. The last payslip settles the leave itself (`run_calculation.ts`), so nothing is
- * raised for it. This routine keeps the rest in step with the person's stints: the tasks an exit raised, and a loan's
- * final settlement.
+ * raised for it. This routine keeps the rest in step with the person's stints: the tasks an exit raised, contract
+ * renewal tasks once an exit or renewal is recorded, and a loan's final settlement.
  */
 const EXIT = 'exit:';
+const RENEWAL = 'CONTRACT_RENEWAL:';
 /** A task an exit raised: a law's duty or the loan task (`…:<stint>:exit:<last day>` or `exit:<stint>:…:<last day>`). */
 export const isExitDuty = (key: string) => key.includes(':exit:') || key.startsWith(EXIT);
+/** A renewal review task raised by `contract_renewal` (`CONTRACT_RENEWAL:<stint>:<endDate>`). */
+export const isContractRenewal = (key: string) => key.startsWith(RENEWAL);
 
 const CHAIN = ['id', 'employee_id', 'effective_range', 'entity_id'] as const;
 
@@ -142,21 +148,68 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 	// The tasks: what this routine waived, it reopens when the fact stands again.
 	const CANCELLED = 'The exit was cancelled.';
 	const MOVED = 'The exit date moved; this task answered the earlier date.';
-	const moves = (found.obligation ?? []).flatMap((task): JsonObject[] => {
+	const CONTRACT_ENDED = 'The contract end / offboarding has been recorded.';
+	const CONTRACT_RENEWED = 'The contract was renewed or converted to open-ended.';
+	const tasks = found.obligation ?? [];
+	const hasRenewals = tasks.some((task) => isContractRenewal(task.occurrence_key));
+	const termsByStint = hasRenewals
+		? Map.groupBy(
+				(yield* queryRows(ctx.query, {
+					contract_terms: {
+						where: mine,
+						fields: ['id', 'employment_id', 'effective_from', 'signed_contract_period', 'clears'],
+						limit: 10000
+					}
+				})).contract_terms ?? [],
+				(row) => String(row.employment_id)
+			)
+		: new Map<string, readonly JsonObject[]>();
+	const stintById = new Map(stints.map((row) => [String(row.id), row]));
+	const moves = tasks.flatMap((task): JsonObject[] => {
 		const key = task.occurrence_key;
-		if (!isExitDuty(key)) return [];
-		const to = exits.get(String(task.employment_id));
-		const due = to !== undefined && key.endsWith(`:${to}`);
 		const target = { id: task.id, revision: task.revision };
-		if (task.state === 'OPEN' && !due)
-			return [
-				{
-					target,
-					set: { state: 'WAIVED', waiver_reason: to === undefined ? CANCELLED : MOVED }
-				}
-			];
-		if (task.state === 'WAIVED' && due && [CANCELLED, MOVED].includes(String(task.waiver_reason)))
-			return [{ target, set: { state: 'OPEN', waiver_reason: null } }];
+		if (isExitDuty(key)) {
+			const to = exits.get(String(task.employment_id));
+			const due = to !== undefined && key.endsWith(`:${to}`);
+			if (task.state === 'OPEN' && !due)
+				return [
+					{
+						target,
+						set: { state: 'WAIVED', waiver_reason: to === undefined ? CANCELLED : MOVED }
+					}
+				];
+			if (task.state === 'WAIVED' && due && [CANCELLED, MOVED].includes(String(task.waiver_reason)))
+				return [{ target, set: { state: 'OPEN', waiver_reason: null } }];
+			return [];
+		}
+		if (isContractRenewal(key)) {
+			const parts = key.split(':');
+			const stintId = parts[1] ?? String(task.employment_id ?? '');
+			const endDate = parts[2] ?? '';
+			const stint = stintById.get(stintId);
+			const stintEnd = stint === undefined ? null : (objectValue(stint.effective_range).to ?? null);
+			let reason: string | null = null;
+			if (stint === undefined || stintEnd !== null) {
+				reason = CONTRACT_ENDED;
+			} else if (endDate !== '') {
+				const changes = (termsByStint.get(stintId) ?? []).map(termsChange);
+				const nextFolded = inForce(changes, addDays(endDate, 1), 1).state;
+				const nextPeriod = isJsonObject(nextFolded.signed_contract_period)
+					? nextFolded.signed_contract_period
+					: null;
+				const nextEnd = typeof nextPeriod?.to === 'string' ? nextPeriod.to : null;
+				if (nextEnd === null || nextEnd > endDate) reason = CONTRACT_RENEWED;
+			}
+			const due = reason === null;
+			if (task.state === 'OPEN' && !due)
+				return [{ target, set: { state: 'WAIVED', waiver_reason: reason } }];
+			if (
+				task.state === 'WAIVED' &&
+				due &&
+				[CONTRACT_ENDED, CONTRACT_RENEWED].includes(String(task.waiver_reason))
+			)
+				return [{ target, set: { state: 'OPEN', waiver_reason: null } }];
+		}
 		return [];
 	});
 

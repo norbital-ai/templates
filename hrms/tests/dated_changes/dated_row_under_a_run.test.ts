@@ -3,6 +3,7 @@
 // the periods before it alone.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -37,7 +38,11 @@ const raise = (t: Kit) =>
 	Effect.flatMap(hr(t), (caller) =>
 		caller.act({
 			'contract_terms.create': [
-				{ employment_id: EMPLOYMENT, effective_from: DAY, rate: { amount: 3000, unit: 'MONTHLY' } }
+				{
+					employment_id: EMPLOYMENT,
+					effective_from: PlainDate.make(DAY),
+					rate: { amount: 3000, unit: 'MONTHLY' }
+				}
 			]
 		})
 	);
@@ -108,7 +113,11 @@ describe('a terms row dated in a month a run covers', () => {
 			const caller = yield* hr(t);
 			yield* caller.act({
 				'contract_terms.create': [
-					{ employment_id: EMPLOYMENT, effective_from: DAY, job_title: 'Supervisor' }
+					{
+						employment_id: EMPLOYMENT,
+						effective_from: PlainDate.make(DAY),
+						job_title: 'Supervisor'
+					}
 				]
 			});
 			// corrected on the stint's first row, it was always so: every paid month is under it
@@ -147,7 +156,7 @@ describe('a statutory parameter changed from a date', () => {
 					'statutory_parameters.create': [
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: DAY,
+							effective_from: PlainDate.make(DAY),
 							parameters: { marital_status: 'MARRIED' }
 						}
 					]

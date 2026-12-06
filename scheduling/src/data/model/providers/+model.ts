@@ -61,10 +61,6 @@ export default model('providers', {
 			return changes.map(({ set }) =>
 				withLocationStamp({ ...set, skills: cleanSkills(set.skills) }, null, ctx.now)
 			);
-		},
-		effect: function* (_, ctx) {
-			yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
-			yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
 		}
 	},
 	update: {
@@ -77,14 +73,6 @@ export default model('providers', {
 					ctx.now
 				)
 			);
-		},
-		effect: function* (changes, ctx) {
-			const availability = changes.some((c) =>
-				c.changed('status', 'skills', 'work_days', 'day_start', 'day_end')
-			);
-			if (availability) yield* ctx.schedule('publish_openings', {}, { key: 'publish_openings' });
-			if (availability || changes.some((c) => c.changed('home_location')))
-				yield* ctx.schedule('check_drives', {}, { key: 'check_drives' });
 		}
 	}
 });

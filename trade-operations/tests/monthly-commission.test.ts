@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { decimalText, fixtureId, firstRow } from './test-runtime.js';
 import { Effect, Result } from 'effect';
 import { expect, it } from '@effect/vitest';
@@ -18,7 +19,7 @@ it('invoiceSettlementDate triggers only on full settlement and handles partials,
 		id: fixtureId('source_payments', id),
 		invoice: inv.id,
 		amount,
-		settled_on,
+		settled_on: PlainDate.unsafe(settled_on),
 		active
 	});
 	// unpaid or partial -> null
@@ -64,7 +65,7 @@ it('invoiceSettlementDate triggers only on full settlement and handles partials,
 				id: fixtureId('source_payments', 'r1'),
 				invoice: credit.id,
 				amount: '-200.00',
-				settled_on: '2026-12-08',
+				settled_on: PlainDate.make('2026-12-08'),
 				active: true
 			}
 		])
@@ -139,7 +140,7 @@ it.live(
 			});
 			expect(yield* boardOf(f, { period: '2026-10-01' })).toEqual([]);
 
-			const period = '2026-11-01';
+			const period = PlainDate.make('2026-11-01');
 			const board = () => boardOf(f, { period: '2026-11-15' });
 			const current = firstRow(yield* board());
 			const paged = boardRead(period, false, undefined, 1);
@@ -224,7 +225,7 @@ it.live(
 							product: PRODUCT,
 							currency: 'SGD',
 							group_code: 'WEST',
-							effective_on: '2026-10-05',
+							effective_on: PlainDate.make('2026-10-05'),
 							unit: 'kg',
 							floor_price: '1.5',
 							tax_inclusive: false

@@ -6,6 +6,7 @@
 // and seeded PRNG stateful conservation fuzzing.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -80,7 +81,7 @@ const fileAdhoc = (t: Kit, code: string, incurred_on: string, quantity: number) 
 						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: code,
-						incurred_on,
+						incurred_on: PlainDate.unsafe(incurred_on),
 						quantity: String(quantity),
 						description: 'Test adhoc'
 					}
@@ -321,8 +322,8 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 							set: {
 								leave_catalog_entry_day: {
 									create: [
-										{ incurred_on: '2026-04-27', part: 'AM' },
-										{ incurred_on: '2026-04-27', part: 'PM' }
+										{ incurred_on: PlainDate.make('2026-04-27'), part: 'AM' },
+										{ incurred_on: PlainDate.make('2026-04-27'), part: 'PM' }
 									]
 								}
 							}
@@ -566,8 +567,8 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 					'contract_terms.create': [
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2026-04-01',
-							signed_on: '2026-05-10',
+							effective_from: PlainDate.make('2026-04-01'),
+							signed_on: PlainDate.make('2026-05-10'),
 							pay_group_id: group.id,
 							rate: { unit: 'MONTHLY', amount: 4500 }
 						}
@@ -631,7 +632,10 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 						{
 							target: emp,
 							set: {
-								effective_range: { from: '2025-01-01', to: '2026-04-25' },
+								effective_range: {
+									from: PlainDate.make('2025-01-01'),
+									to: PlainDate.make('2026-04-25')
+								},
 								exit_ground: 'RESIGNATION'
 							}
 						}
@@ -698,7 +702,9 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 						{
 							target: entry1,
 							set: {
-								leave_catalog_entry_day: { create: [{ incurred_on: '2026-04-24', part: 'PM' }] }
+								leave_catalog_entry_day: {
+									create: [{ incurred_on: PlainDate.make('2026-04-24'), part: 'PM' }]
+								}
 							}
 						}
 					]
@@ -1165,8 +1171,8 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 					'contract_terms.create': [
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2026-04-01',
-							signed_on: '2026-07-10',
+							effective_from: PlainDate.make('2026-04-01'),
+							signed_on: PlainDate.make('2026-07-10'),
 							pay_group_id: group.id,
 							rate: { unit: 'MONTHLY', amount: 3600 }
 						}
@@ -1208,8 +1214,8 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 					'contract_terms.create': [
 						{
 							employment_id: EMPLOYMENT,
-							effective_from: '2026-04-01',
-							signed_on: '2026-06-10',
+							effective_from: PlainDate.make('2026-04-01'),
+							signed_on: PlainDate.make('2026-06-10'),
 							pay_group_id: group.id,
 							rate: { unit: 'MONTHLY', amount: 3600 }
 						}
@@ -1354,12 +1360,12 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 								leave_catalog_entry_day: {
 									delete: delSlots,
 									create: [
-										{ incurred_on: '2026-05-21', part: 'AM' },
-										{ incurred_on: '2026-05-21', part: 'PM' },
-										{ incurred_on: '2026-05-22', part: 'AM' },
-										{ incurred_on: '2026-05-22', part: 'PM' },
-										{ incurred_on: '2026-05-25', part: 'AM' },
-										{ incurred_on: '2026-05-25', part: 'PM' }
+										{ incurred_on: PlainDate.make('2026-05-21'), part: 'AM' },
+										{ incurred_on: PlainDate.make('2026-05-21'), part: 'PM' },
+										{ incurred_on: PlainDate.make('2026-05-22'), part: 'AM' },
+										{ incurred_on: PlainDate.make('2026-05-22'), part: 'PM' },
+										{ incurred_on: PlainDate.make('2026-05-25'), part: 'AM' },
+										{ incurred_on: PlainDate.make('2026-05-25'), part: 'PM' }
 									]
 								}
 							}

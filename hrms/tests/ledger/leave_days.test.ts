@@ -173,7 +173,10 @@ describe('a leave entry written to the server', () => {
 				);
 				for (const [days, said] of [
 					[wholeDays(MONDAY), /^Leave already covers 2026-07-20\.$/],
-					[wholeDays(...weekdays.slice(0, 40)), /^ANNUAL_LEAVE: insufficient balance\.$/]
+					[
+						wholeDays(...weekdays.slice(0, 40)),
+						/^ANNUAL_LEAVE: the leave year of \d{4}-\d{2}-\d{2} holds 8 by that day, and 9 are asked of it\.$/
+					]
 				] as const) {
 					const entry = {
 						entity_id: ENTITY,

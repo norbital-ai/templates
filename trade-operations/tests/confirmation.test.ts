@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, it as test } from '@effect/vitest';
 import { workspace as acquireWorkspace, fixtureId, sameDecimal } from './test-runtime.js';
@@ -364,7 +365,7 @@ test.live('a document prints the buyer contact, payment terms and shipment windo
 						trade: {
 							kind: 'foreign',
 							shipping_terms: 'fob',
-							shipment: { from: '2026-10-10', to: '2026-10-25' }
+							shipment: { from: PlainDate.make('2026-10-10'), to: PlainDate.make('2026-10-25') }
 						}
 					}
 				}
@@ -386,7 +387,7 @@ test.live('a domestic delivery date prints and foreign fields cannot be stored o
 		const { as, order } = yield* draftWithLine(t);
 		const trade = {
 			kind: 'domestic',
-			delivery_date: '2026-11-09',
+			delivery_date: PlainDate.make('2026-11-09'),
 			delivery_place: 'Gate 2'
 		} as const;
 		yield* as.act({ 'orders.update': [{ target: yield* t.at('orders', order), set: { trade } }] });

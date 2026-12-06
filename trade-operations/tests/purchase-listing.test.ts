@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
 import { BigDecimal, Effect, Exit } from 'effect';
 import {
@@ -468,7 +469,7 @@ it.live(
 
 			const report = yield* readPurchaseListingAt(
 				finance,
-				{ from: '2025-01-01', to: '2025-12-31' },
+				{ from: PlainDate.make('2025-01-01'), to: PlainDate.make('2025-12-31') },
 				{ sourcePurchaseOrders: true, localOrders: true }
 			);
 			expect(report.rows).toHaveLength(2);
@@ -540,7 +541,7 @@ it.live(
 			yield* t.pull('source_purchase_orders');
 			const afterCancel = yield* readPurchaseListingAt(
 				finance,
-				{ from: '2025-01-01', to: '2025-12-31' },
+				{ from: PlainDate.make('2025-01-01'), to: PlainDate.make('2025-12-31') },
 				{ sourcePurchaseOrders: true, localOrders: true }
 			);
 			expect(afterCancel.rows.map((r) => r.order_number)).toEqual(['PO-FEB-1']);
@@ -592,7 +593,7 @@ it.live(
 
 			const report = yield* readPurchaseListingAt(
 				finance,
-				{ from: '2026-09-01', to: '2026-09-30' },
+				{ from: PlainDate.make('2026-09-01'), to: PlainDate.make('2026-09-30') },
 				{ sourcePurchaseOrders: true, localOrders: true }
 			);
 			expect(report.rows).toHaveLength(1);
@@ -823,7 +824,7 @@ it.live(
 
 			const report = yield* readPurchaseListingAt(
 				finance,
-				{ from: '2025-01-01', to: '2025-12-31' },
+				{ from: PlainDate.make('2025-01-01'), to: PlainDate.make('2025-12-31') },
 				{ sourcePurchaseOrders: true, localOrders: false }
 			);
 			expect(report.rows).toHaveLength(2);

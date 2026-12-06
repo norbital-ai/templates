@@ -3,6 +3,7 @@
 // someone no on-cycle run pays any more is paid by an off-cycle run that carries their periods alone.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -364,7 +365,7 @@ describe('someone no on-cycle run pays any more', () => {
 							description: 'Paid by mistake',
 							quantity: '400',
 							unit: 'MONEY',
-							incurred_on: '2026-02-20'
+							incurred_on: PlainDate.make('2026-02-20')
 						}
 					]
 				});
@@ -405,7 +406,7 @@ describe('someone no on-cycle run pays any more', () => {
 						description: 'Paid by mistake',
 						quantity: '4000',
 						unit: 'MONEY',
-						incurred_on: '2026-02-20'
+						incurred_on: PlainDate.make('2026-02-20')
 					}
 				]
 			});
@@ -441,7 +442,10 @@ describe('someone no on-cycle run pays any more', () => {
 			assert.ok(tasks[0] !== undefined);
 			yield* (yield* t.as(t.admin)).act({
 				'obligation.update': [
-					{ target: tasks[0], set: { state: 'FULFILLED', fulfilled_on: '2026-03-28' } }
+					{
+						target: tasks[0],
+						set: { state: 'FULFILLED', fulfilled_on: PlainDate.make('2026-03-28') }
+					}
 				]
 			});
 			yield* endStint(t, null, 'Termination withdrawn');

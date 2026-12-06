@@ -1763,7 +1763,30 @@
 							"supp_min": null
 						}
 					]
-				}
+				},
+				"event_kinds": [
+					"ABORTION_13W_PLUS",
+					"ABORTION_UNDER_13W",
+					"ADDITIONAL_BABY",
+					"BEREAVEMENT",
+					"CHILD_BIRTH",
+					"CONFINEMENT",
+					"DIFFICULT_BIRTH",
+					"ILLNESS",
+					"IMPLANT_INSERTION",
+					"IMPLANT_REMOVAL",
+					"IUD_INSERTION",
+					"IUD_REMOVAL",
+					"MARRIAGE",
+					"MISCARRIAGE",
+					"PARENT_HOSPITALISATION",
+					"PREGNANCY",
+					"TUBAL_LIGATION",
+					"TUBAL_RECANALIZATION",
+					"VASECTOMY",
+					"VAS_RECANALIZATION",
+					"WORK_INJURY"
+				]
 			},
 			"work_regions": {
 				"SH": "SH",

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Sales analysis: every sold line in the period, read left to right as the goods and the money moved — its lot,
 	// its order, the delivery or invoice it is, how it was billed and collected, and the margin it left.
+	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import {
@@ -27,7 +28,8 @@
 		basis,
 		from,
 		to
-	}: { ctx: PageContext; basis: SalesBasis; from: string | null; to: string | null } = $props();
+	}: { ctx: PageContext; basis: SalesBasis; from: PlainDate | null; to: PlainDate | null } =
+		$props();
 	const day = ctx.clock('day');
 	const commercial = $derived(ctx.catalog?.source_sales_lines?.output === 'commercial');
 	const purchased = $derived(Boolean(ctx.catalog?.source_purchase_lines));
