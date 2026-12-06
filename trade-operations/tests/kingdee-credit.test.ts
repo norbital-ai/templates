@@ -464,7 +464,10 @@ it.live(
 			const t = yield* workspace({
 				now: '2026-11-17T03:00:00.000Z',
 				source: (op) => {
-					if (op.op === 'call' && String(op.arguments.stmt).includes('kingdee-credit-limit-write')) {
+					if (
+						op.op === 'call' &&
+						String(op.arguments.stmt).includes('kingdee-credit-limit-write')
+					) {
 						const stmt = String(op.arguments.stmt);
 						writes.push({ stmt, args: { ...op.arguments } });
 						return Effect.succeed({

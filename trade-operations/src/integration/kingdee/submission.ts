@@ -696,10 +696,7 @@ export const transitionKingdeeOrderStatus = Effect.fnUntraced(function* (
 			reason:
 				'Kingdee is read-only until the destination account and recovery fork are verified for order writes'
 		});
-	if (
-		input.write_target.account !== target.account ||
-		input.write_target.branch !== target.branch
-	)
+	if (input.write_target.account !== target.account || input.write_target.branch !== target.branch)
 		return yield* new SourceRowInvalid({
 			column: 'writeAccount',
 			reason: 'The order was not authorized for the configured Kingdee account and branch'
@@ -746,9 +743,7 @@ export const transitionKingdeeOrderStatus = Effect.fnUntraced(function* (
 			source_id: fid,
 			correlation,
 			resource: `norbital:trade:order:${correlation}`,
-			...(input.action === 'approve'
-				? { approver, check_date: input.check_date.slice(0, 10) }
-				: {})
+			...(input.action === 'approve' ? { approver, check_date: input.check_date.slice(0, 10) } : {})
 		}
 	});
 	const decoded = yield* decode(Schema.Array(StatusResultRow), rows);

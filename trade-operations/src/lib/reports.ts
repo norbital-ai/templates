@@ -546,9 +546,7 @@ export const readSalesReport = <E>(
 			)
 		);
 		const needsLookup =
-			first.products.next !== null ||
-			first.parties.next !== null ||
-			first.sys_user.next !== null;
+			first.products.next !== null || first.parties.next !== null || first.sys_user.next !== null;
 		const lookups = needsLookup
 			? yield* hydrateSalesLookups(reader, source_sales_lines)
 			: {
@@ -3065,7 +3063,8 @@ const enrichPurchaseListingOrders = <E>(
 		for (const order of matchedLocalOrders) {
 			if (!order.kingdee) continue;
 			if (order.kingdee.fid) byFid.set(`${order.ledger}:${order.kingdee.fid}`, order.id);
-			if (order.kingdee.reference) byRef.set(`${order.ledger}:${order.kingdee.reference}`, order.id);
+			if (order.kingdee.reference)
+				byRef.set(`${order.ledger}:${order.kingdee.reference}`, order.id);
 		}
 		const invoiceRefs = new Set<string>();
 		const afterDirect = rows.map((row) => {

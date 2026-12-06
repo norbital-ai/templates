@@ -298,11 +298,7 @@ export function sourceEntryIds(payload: OrderPayload) {
 	});
 }
 /** The installed ledger has no source credit-day column; the explicit term binding supplies this rule. */
-export function settlementDate(
-	orderedOn: string,
-	days: number,
-	fromMonthEnd: boolean
-): string {
+export function settlementDate(orderedOn: string, days: number, fromMonthEnd: boolean): string {
 	PlainDate(orderedOn);
 	if (!Number.isInteger(days) || days < 0 || days > 3660)
 		return invalid('payment_terms', 'Settlement credit days must be an integer between 0 and 3660');

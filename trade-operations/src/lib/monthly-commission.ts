@@ -403,8 +403,7 @@ export const readCommissionBoard = <E>(
 							}),
 							(page) => page.sys_user
 						),
-					() =>
-						Effect.map(reader.query({ sys_user: request.sys_user }), (page) => page.sys_user)
+					() => Effect.map(reader.query({ sys_user: request.sys_user }), (page) => page.sys_user)
 				),
 				floors: reportPages(
 					first.pricing_floors,
@@ -431,10 +430,7 @@ export const readCommissionBoard = <E>(
 							(page) => page.warehouses
 						),
 					() =>
-						Effect.map(
-							reader.query({ warehouses: request.warehouses }),
-							(page) => page.warehouses
-						)
+						Effect.map(reader.query({ warehouses: request.warehouses }), (page) => page.warehouses)
 				)
 			},
 			{ concurrency: 4 }

@@ -185,7 +185,10 @@ export function stockAvailability(answer: Answer, now: number) {
 		const orderTime = snapshot ? confirmed(source, feeds.commitments) : null;
 		const lotsByRegion = Map.groupBy(lots, (lot) => regionKeyOf(lot.warehouse));
 		const commitmentsByRegion = Map.groupBy(commitments, (row) => regionKeyOf(row.warehouse));
-		const regionKeys = new Set<string | null>([...lotsByRegion.keys(), ...commitmentsByRegion.keys()]);
+		const regionKeys = new Set<string | null>([
+			...lotsByRegion.keys(),
+			...commitmentsByRegion.keys()
+		]);
 		return [...regionKeys].map((regionKey) => {
 			const region = regionLabelOf(regionKey);
 			const here = lotsByRegion.get(regionKey) ?? [];

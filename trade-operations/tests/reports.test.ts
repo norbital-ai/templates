@@ -47,7 +47,7 @@ test.live(
 			const invoice = yield* sourceTransaction(t, { order, line }, parent);
 			yield* sourcePayment(t, parent, invoice.id, '5');
 			yield* sourcePayment(t, parent, null, '3');
-			const cutoff = ('2026-10-10');
+			const cutoff = '2026-10-10';
 			const paged = agingRead(cutoff, [], 1);
 			const first = yield* as.query(paged);
 			expect(first.source_payments.next).not.toBeNull();
@@ -56,7 +56,7 @@ test.live(
 				agingDetails(full, cutoff)
 			);
 
-			expect(yield* agingOf(as, { as_of: ('2026-10-10') })).toMatchObject([
+			expect(yield* agingOf(as, { as_of: '2026-10-10' })).toMatchObject([
 				{ balance: decimalText('16.80'), bucket: '61_90', overpaid: decimalText('0') }
 			]);
 			yield* sourcePayment(t, parent, invoice.id, '20');
@@ -66,14 +66,14 @@ test.live(
 					'orders.update': [{ target: yield* t.at('orders', order), set: { archived: true } }]
 				})
 			);
-			expect(yield* agingOf(as, { as_of: ('2026-10-10') })).toMatchObject([
+			expect(yield* agingOf(as, { as_of: '2026-10-10' })).toMatchObject([
 				{ balance: decimalText('0'), overpaid: decimalText('3.20') }
 			]);
 		})
 );
 
 test('the account estimate uses oldest due date and native contact ties without changing signed account balances', () => {
-	const day = ('2026-11-06');
+	const day = '2026-11-06';
 	const main = fixtureId('sys_integration', 'kingdee');
 	const other = fixtureId('sys_integration', 'kingdee-other');
 	const row = (contact_id: string | null, fields: Partial<AgingOpenItem> = {}): AgingOpenItem => ({
@@ -88,8 +88,8 @@ test('the account estimate uses oldest due date and native contact ties without 
 		party_name: 'Customer',
 		reference: contact_id ?? 'Order invoice',
 		currency: 'CNY',
-		issued_on: ('2026-10-01'),
-		due_on: ('2026-11-01'),
+		issued_on: '2026-10-01',
+		due_on: '2026-11-01',
 		settlement: null,
 		delivered_on: null,
 		as_of: day,
@@ -111,7 +111,7 @@ test('the account estimate uses oldest due date and native contact ties without 
 		party_name: 'Customer',
 		reference: id,
 		currency: 'CNY',
-		settled_on: ('2026-10-01'),
+		settled_on: '2026-10-01',
 		as_of: day,
 		bucket: 'unapplied',
 		balance: '0',
@@ -197,11 +197,9 @@ test.live('customer aging preserves cutoff, due boundaries and settlement scope'
 		const own = yield* draft(t);
 		yield* confirm(t, own.order);
 		const parent = yield* sourceOrder(t, own.order);
-		const cutoff = ('2026-10-10');
+		const cutoff = '2026-10-10';
 		const addDays = (date: string, days: number) =>
-			(
-				DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(date), { days }))
-			);
+			DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(date), { days }));
 		const invoice = yield* sourceTransaction(t, own, parent, 'invoice', '4', {
 			reference: 'INV-100',
 			total: '100',
@@ -308,7 +306,7 @@ test.live(
 				}
 			]);
 			const as = yield* t.as(t.admin);
-			const on = ('2026-10-10');
+			const on = '2026-10-10';
 			const { customers, invoices } = creditExceptions(
 				(yield* as.query(creditRead)).credit_snapshots.rows,
 				agingDetails(yield* as.query(agingRead(on)), on),
@@ -345,11 +343,11 @@ test.effect(
 				party_name: 'Paid via Unapplied',
 				reference: 'INV-OLD',
 				currency: 'CNY',
-				issued_on: ('2026-08-01'),
-				due_on: ('2026-09-01'),
+				issued_on: '2026-08-01',
+				due_on: '2026-09-01',
 				settlement: null,
 				delivered_on: null,
-				as_of: ('2026-10-10'),
+				as_of: '2026-10-10',
 				bucket: '31_60',
 				balance: '100.00',
 				unapplied: '0',
@@ -369,8 +367,8 @@ test.effect(
 					party_name: 'Paid via Unapplied',
 					reference: 'RCPT-1',
 					currency: 'CNY',
-					settled_on: ('2026-09-15'),
-					as_of: ('2026-10-10'),
+					settled_on: '2026-09-15',
+					as_of: '2026-10-10',
 					bucket: 'unapplied',
 					balance: '0',
 					unapplied: '100.00',
@@ -379,7 +377,7 @@ test.effect(
 				}
 			];
 			const estimated = estimateAging(raw);
-			const cleared = creditExceptions([], estimated, ('2026-10-10'));
+			const cleared = creditExceptions([], estimated, '2026-10-10');
 			expect(cleared.customers).toEqual([]);
 			expect(cleared.invoices).toEqual([]);
 
@@ -390,12 +388,12 @@ test.effect(
 				[
 					{
 						...openRow,
-						due_on: ('2026-10-25'),
+						due_on: '2026-10-25',
 						bucket: 'not_due',
 						balance: '250.00'
 					}
 				],
-				('2026-10-10'),
+				'2026-10-10',
 				new Set([`${ledger}:101`])
 			);
 			expect(currentOnly.customers).toMatchObject([
@@ -433,7 +431,7 @@ test.effect(
 					owner: fixtureId('sys_user', 'seller-1'),
 					warehouse: null,
 					currency: 'CNY',
-					ordered_on: ('2026-10-01'),
+					ordered_on: '2026-10-01',
 					freight_treatment: 'include',
 					commission: {
 						rule_id: fixtureId('commission_rules', 'rule-1'),
@@ -473,7 +471,7 @@ test.effect(
 						currency: 'CNY',
 						net_amount: '2000',
 						active: true,
-						business_on: ('2026-10-05')
+						business_on: '2026-10-05'
 					}
 				]
 			);
@@ -540,7 +538,7 @@ test.live(
 
 			const sales = yield* readSalesAnalysis(
 				as,
-				{ from: ('2026-10-01'), to: ('2026-10-31'), basis: 'invoice' },
+				{ from: '2026-10-01', to: '2026-10-31', basis: 'invoice' },
 				true,
 				{ collection: true, purchases: true }
 			);
@@ -582,7 +580,7 @@ test.live(
 					]
 				}
 			]);
-			const ar = yield* readAgingAt(as, ('2026-11-30'), true, {
+			const ar = yield* readAgingAt(as, '2026-11-30', true, {
 				transactions: true,
 				integrations: true
 			});
@@ -668,7 +666,7 @@ test.live(
 					]
 				}
 			]);
-			const ap = yield* readPayablesAgingAt(as, ('2026-11-30'), true, {
+			const ap = yield* readPayablesAgingAt(as, '2026-11-30', true, {
 				transactions: true,
 				integrations: true,
 				purchases: true
@@ -875,7 +873,7 @@ test.effect(
 				invoices,
 				payments,
 				{ floors: [], warehouses: [] },
-				('2026-11-01')
+				'2026-11-01'
 			);
 			const elapsedMs = performance.now() - started;
 
@@ -897,7 +895,9 @@ test.effect(
 test('salesCollection attributes partial deliveries sharing (order_line_id, lot_number) FIFO without double-counting or cross-sign collision', () => {
 	type SalesRow = ReturnType<typeof salesDetail>[number];
 	const source = Schema.decodeUnknownSync(
-		Schema.declare<SalesRow['source']>((input): input is SalesRow['source'] => typeof input === 'string')
+		Schema.declare<SalesRow['source']>(
+			(input): input is SalesRow['source'] => typeof input === 'string'
+		)
 	)('kingdee');
 	const orderId = fixtureId('orders', 'ord-partial');
 	const lineId = fixtureId('order_lines', 'line-partial');
@@ -1034,7 +1034,9 @@ test('salesCollection attributes partial deliveries sharing (order_line_id, lot_
 		transactions: { rows: [inv1, inv2, cn1], total: 3, next: null },
 		source_payments: { rows: [pay1], total: 1, next: null }
 	});
-	expect(allInvoiced.map((r) => [r.reference, r.invoice_numbers, r.collection, r.collected_on])).toEqual([
+	expect(
+		allInvoiced.map((r) => [r.reference, r.invoice_numbers, r.collection, r.collected_on])
+	).toEqual([
 		['RET-1/1', 'CN-1', 'unpaid', null],
 		['DO-2/1', 'INV-2', 'unpaid', null],
 		['DO-1/1', 'INV-1', 'paid', '2026-10-06']
@@ -1198,7 +1200,9 @@ test.live(
 			expect(salesRows.some((r) => r.reference === 'DO-SCOPED-1')).toBe(true);
 			expect(salesSpy.calls.some((req) => 'parties' in req)).toBe(false);
 			const productQuery = salesSpy.calls.find((req) => 'products' in req);
-			expect(productQuery).toMatchObject({ products: { where: { id: { in: expect.any(Array) } } } });
+			expect(productQuery).toMatchObject({
+				products: { where: { id: { in: expect.any(Array) } } }
+			});
 			const userQuery = salesSpy.calls.find((req) => 'sys_user' in req);
 			expect(userQuery).toMatchObject({ sys_user: { where: { id: { in: expect.any(Array) } } } });
 
@@ -1262,19 +1266,19 @@ test.live(
 			expect(stockAnswer.warehouses.next).toBeNull();
 			expect(stockAnswer.stock_snapshots.next).toBeNull();
 			expect(stockAnswer.source_stock_commitments.next).toBeNull();
-			expect(Array.isArray(stockAvailability(stockAnswer, Date.parse('2026-10-20T00:00:00Z')))).toBe(
-				true
-			);
+			expect(
+				Array.isArray(stockAvailability(stockAnswer, Date.parse('2026-10-20T00:00:00Z')))
+			).toBe(true);
 
 			// 4) Commission Board scopes reads by settled_on when multi-page pagination triggers.
 			const commSpy = spy(finance);
-			const commReq = boardRead(('2026-10-01'), false, undefined, 1);
+			const commReq = boardRead('2026-10-01', false, undefined, 1);
 			const commFirst = yield* commSpy.reader.query(commReq);
 			const commBoard = yield* completeCommissionBoard(
 				commSpy.reader,
 				commReq,
 				commFirst,
-				('2026-10-01')
+				'2026-10-01'
 			);
 			expect(Array.isArray(commBoard)).toBe(true);
 		})

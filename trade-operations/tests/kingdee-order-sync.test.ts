@@ -1066,7 +1066,10 @@ it.live(
 				yield* Effect.flip(
 					as.act({
 						'orders.update': [
-							{ target: yield* t.at('orders', sale.order), set: { ordered_on: PlainDate('2026-10-25') } }
+							{
+								target: yield* t.at('orders', sale.order),
+								set: { ordered_on: PlainDate('2026-10-25') }
+							}
 						]
 					})
 				)
@@ -1161,14 +1164,22 @@ it.live(
 			// Sales policy cannot invoke kingdee_order_status
 			expect(
 				yield* Effect.flip(
-					sales.run('kingdee_order_status', { order: sale1.order, action: 'approve' }, Schema.Unknown)
+					sales.run(
+						'kingdee_order_status',
+						{ order: sale1.order, action: 'approve' },
+						Schema.Unknown
+					)
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 
 			// Cannot close an unaudited SO
 			expect(
 				yield* Effect.flip(
-					manager.run('kingdee_order_status', { order: sale1.order, action: 'close' }, Schema.Unknown)
+					manager.run(
+						'kingdee_order_status',
+						{ order: sale1.order, action: 'close' },
+						Schema.Unknown
+					)
 				)
 			).toMatchObject({ _tag: 'ActRefused', key: 'errors.kingdee_status_action_invalid' });
 

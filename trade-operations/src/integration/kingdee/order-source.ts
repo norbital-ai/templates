@@ -1157,9 +1157,7 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 					instance,
 					ctx,
 					incrementalOnly ? Instant(since) : undefined
-				).pipe(
-					Effect.map((side) => ({ bill: bills[direction], ...side }))
-				)
+				).pipe(Effect.map((side) => ({ bill: bills[direction], ...side })))
 			)
 		: [];
 	const anchors = sides.flatMap((side) => side.anchors);
@@ -1393,7 +1391,9 @@ export const headerWindow = (
 				`SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${familyColumns(bills[direction], poSchema)}
 WHERE ${liveHeaderFilter(bills[direction], poSchema, openOnly)}`
 		)
-		.join('\nUNION ALL\n')}${openOnly ? '' : `\n${missingDraftOrdersArm}`} /* kingdee-order-window */`;
+		.join(
+			'\nUNION ALL\n'
+		)}${openOnly ? '' : `\n${missingDraftOrdersArm}`} /* kingdee-order-window */`;
 /** Lightweight header window for line syncs: carries only the owned UUID and FInterID without master joins. */
 export const headerUuidWindow = (directions: readonly Direction[], poSchema?: PoSchema) =>
 	`${directions

@@ -323,14 +323,12 @@
 	const canManageKingdeeStatus = $derived(
 		Boolean(
 			commercial &&
-				!draft &&
-				!archived &&
-				view.mode !== 'create' &&
-				view.record.kingdee &&
-				ctx.actor?.kind === 'member' &&
-				(ctx.actor.admin ||
-					ctx.policies.includes('manager') ||
-					ctx.policies.includes('finance'))
+			!draft &&
+			!archived &&
+			view.mode !== 'create' &&
+			view.record.kingdee &&
+			ctx.actor?.kind === 'member' &&
+			(ctx.actor.admin || ctx.policies.includes('manager') || ctx.policies.includes('finance'))
 		)
 	);
 	// the contract layout the order's print details belong to: its case's current version
