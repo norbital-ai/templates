@@ -221,7 +221,8 @@
 				readonly seconds: number;
 				readonly draft: PersistedRecording | null;
 		  }
-		| { readonly kind: 'uploading'; readonly priorDraft: PersistedRecording | null };
+		| { readonly kind: 'uploading'; readonly priorDraft: PersistedRecording | null }
+		| { readonly kind: 'discarding' };
 
 	type CaptureSession = {
 		discarded: boolean;
@@ -240,7 +241,11 @@
 	let activeOperation: Promise<PersistedRecording | null> | null = null;
 	let owner = $state.raw<Scope.Scope | undefined>(undefined);
 	const storageKey = $derived(record === null ? null : `activity:${record.id}`);
-	const isBusy = $derived(captureState.kind === 'starting' || captureState.kind === 'uploading');
+	const isBusy = $derived(
+		captureState.kind === 'starting' ||
+			captureState.kind === 'uploading' ||
+			captureState.kind === 'discarding'
+	);
 
 	const draftLoader = async_action((key: string) =>
 		Effect.promise(() => loadRecordingDraft(key)).pipe(
@@ -526,21 +531,30 @@
 	}
 
 	async function discard_(): Promise<void> {
+		if (captureState.kind === 'discarding' || captureState.kind === 'uploading') return;
 		const key = storageKey;
 		if (activeSession !== null) activeSession.discarded = true;
 		const pendingOperation = activeOperation;
-		if (
-			(captureState.kind === 'recording' || captureState.kind === 'paused') &&
-			captureState.recorder.state !== 'inactive'
-		) {
-			captureState.recorder.stop();
-		}
+		const activeRecorder =
+			captureState.kind === 'recording' || captureState.kind === 'paused'
+				? captureState.recorder
+				: null;
+		captureState = { kind: 'discarding' };
 		activeParts = [];
-		captureState = { kind: 'idle' };
-		if (pendingOperation !== null) await pendingOperation;
-		if (key !== null) {
-			const res = await enqueueStorage(() => clearRecordingDraft(key));
-			if (!res.ok && res.kind === 'failed') problem = res.message;
+		try {
+			if (activeRecorder !== null && activeRecorder.state !== 'inactive') {
+				activeRecorder.stop();
+			}
+			if (pendingOperation !== null) await pendingOperation;
+			if (key !== null) {
+				const res = await enqueueStorage(() => clearRecordingDraft(key));
+				if (!res.ok && res.kind === 'failed') problem = res.message;
+			}
+		} finally {
+			captureState = { kind: 'idle' };
+			if (storageKey !== key && storageKey !== null) {
+				draftLoader.run(storageKey);
+			}
 		}
 	}
 
@@ -644,7 +658,7 @@
 				})
 			);
 			if (outcome.kind === 'committed') {
-				const cleared = await clearRecordingDraft(key);
+				const cleared = await enqueueStorage(() => clearRecordingDraft(key));
 				if (!cleared.ok && cleared.kind === 'failed') problem = cleared.message;
 				activeParts = [];
 				captureState = { kind: 'idle' };

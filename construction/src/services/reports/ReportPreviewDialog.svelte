@@ -111,7 +111,11 @@
 		const waitingForTemplates = templatesQuery.loading;
 		void publishedId;
 		void publishedRevision;
-		if (waitingForTemplates) return Effect.void;
+		if (waitingForTemplates) {
+			return Effect.sync(() => {
+				preview = { status: 'loading' };
+			});
+		}
 		return Effect.gen(function* () {
 			preview = { status: 'loading' };
 			const answer = yield* ctx.query(projectReportRead(activeProjectId));

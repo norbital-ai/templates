@@ -77,7 +77,8 @@
 				readonly seconds: number;
 				readonly draft: PersistedRecording | null;
 		  }
-		| { readonly kind: 'saving'; readonly draft: PersistedRecording | null };
+		| { readonly kind: 'saving'; readonly draft: PersistedRecording | null }
+		| { readonly kind: 'discarding' };
 
 	type CaptureSession = {
 		discarded: boolean;
@@ -106,7 +107,11 @@
 					? captureState.draft
 					: null
 	);
-	const isBusy = $derived(captureState.kind === 'starting' || captureState.kind === 'saving');
+	const isBusy = $derived(
+		captureState.kind === 'starting' ||
+			captureState.kind === 'saving' ||
+			captureState.kind === 'discarding'
+	);
 	const isCapturing = $derived(captureState.kind === 'recording' || captureState.kind === 'paused');
 
 	const draftLoader = async_action((key: string) =>
@@ -311,20 +316,29 @@
 	}
 
 	async function discardCapture() {
+		if (captureState.kind === 'discarding' || captureState.kind === 'saving') return;
 		const key = storageKey;
 		if (activeSession !== null) activeSession.discarded = true;
 		const pendingOperation = activeOperation;
-		if (
-			(captureState.kind === 'recording' || captureState.kind === 'paused') &&
-			captureState.recorder.state !== 'inactive'
-		) {
-			captureState.recorder.stop();
-		}
+		const activeRecorder =
+			captureState.kind === 'recording' || captureState.kind === 'paused'
+				? captureState.recorder
+				: null;
+		captureState = { kind: 'discarding' };
 		activeParts = [];
-		captureState = { kind: 'idle' };
-		if (pendingOperation !== null) await pendingOperation;
-		const res = await enqueueStorage(() => clearRecordingDraft(key));
-		if (!res.ok && res.kind === 'failed') problem = res.message;
+		try {
+			if (activeRecorder !== null && activeRecorder.state !== 'inactive') {
+				activeRecorder.stop();
+			}
+			if (pendingOperation !== null) await pendingOperation;
+			const res = await enqueueStorage(() => clearRecordingDraft(key));
+			if (!res.ok && res.kind === 'failed') problem = res.message;
+		} finally {
+			captureState = { kind: 'idle' };
+			if (storageKey !== key) {
+				draftLoader.run(storageKey);
+			}
+		}
 	}
 
 	async function uploadRecordingsForActivity(
@@ -348,6 +362,7 @@
 	}
 
 	async function saveRecordedDraft(formValues: Record<string, unknown>) {
+		const key = storageKey;
 		if (
 			owner === undefined ||
 			(captureState.kind !== 'draft' &&
@@ -380,7 +395,7 @@
 				draft ??
 				(activeParts.length > 0
 					? {
-							key: storageKey,
+							key,
 							startedAt: startedAtIso || new Date().toISOString(),
 							elapsedSeconds,
 							mimeType: activeMime || 'audio/webm',
@@ -458,7 +473,7 @@
 				result.recordings !== null &&
 				result.recordings.kind === 'committed'
 			) {
-				const cleared = await clearRecordingDraft(storageKey);
+				const cleared = await enqueueStorage(() => clearRecordingDraft(key));
 				if (!cleared.ok && cleared.kind === 'failed') problem = cleared.message;
 				activeParts = [];
 				queuedFiles = [];
