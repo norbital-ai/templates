@@ -1741,7 +1741,7 @@
 			},
 			"registered_effect": {
 				"EPF_MONTHLY_CONTRIBUTION": {
-					"description": "Raises the monthly EPF remittance task after a payroll run, due fifteen days after the salary period.",
+					"description": "Upload Form A and pay employee and employer EPF contributions via KWSP i-Akaun (Employer) by the 15th of the following month.",
 					"name": "EPF_MONTHLY_CONTRIBUTION",
 					"lookup": {
 						"offset_days": 15
@@ -1777,7 +1777,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1788,15 +1788,26 @@
 								}
 							},
 							"limit": 10
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"EPF\",\"EPF_PR\",\"EPF_NON_CITIZEN\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Employees Provident Fund Act 1991 (Act 452) ss.43, 45, 47, 49: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:EPF_MONTHLY_CONTRIBUTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Remit EPF contributions',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
+					"effects": "// Employees Provident Fund Act 1991 (Act 452) ss.43, 45, 47, 49: obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"EPF\",\"EPF_PR\",\"EPF_NON_CITIZEN\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst r = ctx.entry;\nconst key = 'MY:EPF_MONTHLY_CONTRIBUTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (r.salary_coverage.to.slice(0, 7)) + ': Submit and pay EPF contributions' + ' (RM ' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via KWSP i-Akaun',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"SOCSO_EIS_MONTHLY_CONTRIBUTION": {
-					"description": "Raises the monthly SOCSO and EIS remittance task after a payroll run, due fifteen days after the salary period.",
+					"description": "Submit the monthly contribution schedule and pay SOCSO and EIS contributions via the PERKESO ASSIST portal by the 15th of the following month.",
 					"name": "SOCSO_EIS_MONTHLY_CONTRIBUTION",
 					"lookup": {
 						"offset_days": 15
@@ -1818,7 +1829,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1829,15 +1840,26 @@
 								}
 							},
 							"limit": 10
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SOCSO\",\"EIS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Employees’ Social Security Act 1969 (Act 4) ss.6, 14A (AGC updated ss.6, 14A (AGC updated text as at 1 October 2024, latest amendment Act A1724): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:SOCSO_EIS_MONTHLY_CONTRIBUTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Remit SOCSO and EIS contributions',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
+					"effects": "// Employees’ Social Security Act 1969 (Act 4) ss.6, 14A (AGC updated ss.6, 14A (AGC updated text as at 1 October 2024, latest amendment Act A1724): obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SOCSO\",\"EIS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst r = ctx.entry;\nconst key = 'MY:SOCSO_EIS_MONTHLY_CONTRIBUTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (r.salary_coverage.to.slice(0, 7)) + ': Submit and pay SOCSO & EIS' + ' (RM ' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via PERKESO ASSIST',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"HRD_LEVY_MONTHLY": {
-					"description": "Raises the monthly HRD levy remittance task after a payroll run, due fifteen days after the salary period.",
+					"description": "Declare monthly wages and pay the HRD Corp levy via the e-TRiS portal by the 15th of the following month.",
 					"name": "HRD_LEVY_MONTHLY",
 					"lookup": {
 						"offset_days": 15
@@ -1859,7 +1881,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1870,15 +1892,26 @@
 								}
 							},
 							"limit": 10
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HRDF\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Pembangunan Sumber Manusia Berhad Act 2001 ss.13(1), 14: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:HRD_LEVY_MONTHLY:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Remit the HRD levy',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
+					"effects": "// Pembangunan Sumber Manusia Berhad Act 2001 ss.13(1), 14: obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HRDF\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst r = ctx.entry;\nconst key = 'MY:HRD_LEVY_MONTHLY:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (r.salary_coverage.to.slice(0, 7)) + ': Pay HRD Corp levy' + ' (RM ' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via e-TRiS',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"PCB_REMITTANCE": {
-					"description": "Raises the monthly PCB withholding remittance task after a payroll run, due fifteen days after the salary period.",
+					"description": "Upload CP39 and remit monthly PCB/MTD income tax deductions via LHDN e-PCB Plus / MyTax by the 15th of the following month.",
 					"name": "PCB_REMITTANCE",
 					"lookup": {
 						"offset_days": 15
@@ -1907,7 +1940,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1918,49 +1951,26 @@
 								}
 							},
 							"limit": 10
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Income Tax (Deduction from Remuneration) Rules 1994 r.10: remit PCB by 15th of month following pay_date.\nconst r = ctx.entry;\nconst key = 'MY:PCB_REMITTANCE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Remit PCB withholding',\n\tdue_on: add_days(month_end(get(r, 'pay_date', r.salary_coverage.to)), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
-				},
-				"WAGE_PAYMENT_DEADLINE": {
-					"description": "Raises a task to pay wages by the statutory deadline, seven days after the salary period.",
-					"name": "WAGE_PAYMENT_DEADLINE",
-					"lookup": {
-						"offset_days": 7
-					},
-					"references": [
-						{
-							"title": "Employment Act 1955 (Act 265)",
-							"locator": "ss.18(1), 19(1)-(3)",
-							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Raises a task to pay wages by the statutory deadline, seven days after the salary period.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
+						},
+						"payslip": {
 							"where": {
-								"occurrence_key": {
+								"payroll_run_id": {
 									"eq": {
-										"var": "'MY:WAGE_PAYMENT_DEADLINE:' + ctx.entry.id"
+										"var": "ctx.entry.id"
 									}
 								}
 							},
-							"limit": 10
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PCB\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Employment Act 1955 (Act 265) ss.18(1), 19(1)-(3): Raises a task to pay wages by the statutory deadline, seven days after the salary period.\nconst r = ctx.entry;\nconst key = 'MY:WAGE_PAYMENT_DEADLINE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Pay wages by the statutory deadline',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
+					"effects": "// Income Tax (Deduction from Remuneration) Rules 1994 r.10: remit PCB by 15th of month following pay_date.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PCB\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst r = ctx.entry;\nconst key = 'MY:PCB_REMITTANCE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (r.salary_coverage.to.slice(0, 7)) + ': Submit and pay PCB withholding tax' + ' (RM ' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via LHDN e-PCB / MyTax',\n\tdue_on: add_days(month_end(get(r, 'pay_date', r.salary_coverage.to)), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"EA_FORM": {
-					"description": "Raises the annual Form EA task from the January payroll run, due by the end of the following month.",
+					"description": "Prepare and deliver Statement of Remuneration (Form EA / Borang EA) for the prior tax year to every employee by the last day of February.",
 					"name": "EA_FORM",
 					"references": [
 						{
@@ -1979,7 +1989,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1992,13 +2002,13 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Income Tax Act 1967 (Act 53) s.83(1A): trigger condition.\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '01';",
+					"condition": "// Income Tax Act 1967 (Act 53) s.83(1A): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '01';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1967 (Act 53) s.83(1A): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:EA_FORM:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Issue Form EA',\n\tdue_on: month_end(add_months(r.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];"
+					"effects": "// Income Tax Act 1967 (Act 53) s.83(1A): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:EA_FORM:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (String(Number(r.salary_coverage.from.slice(0, 4)) - 1)) + ': Issue annual Form EA statements to all employees',\n\tdue_on: month_end(add_months(r.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];"
 				},
 				"FORM_E_CP8D": {
-					"description": "Raises the annual Form E and CP8D filing task from the January payroll run, due two months after the year ends.",
+					"description": "Submit the employer annual tax return (Form E) together with employee remuneration list (CP8D) via LHDN e-Filing / MyTax by 31 March.",
 					"name": "FORM_E_CP8D",
 					"lookup": {
 						"offset_months": 2
@@ -2020,7 +2030,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2033,13 +2043,13 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Income Tax Act 1967 (Act 53) s.83(1): trigger condition.\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '01';",
+					"condition": "// Income Tax Act 1967 (Act 53) s.83(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '01';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1967 (Act 53) s.83(1): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:FORM_E_CP8D:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'File Form E and CP8D',\n\tdue_on: month_end(add_months(r.salary_coverage.from, ctx.lookup.offset_months)),\n\toccurrence_key: key\n}];"
+					"effects": "// Income Tax Act 1967 (Act 53) s.83(1): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:FORM_E_CP8D:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (String(Number(r.salary_coverage.from.slice(0, 4)) - 1)) + ': File annual Form E and CP8D with LHDN via MyTax',\n\tdue_on: month_end(add_months(r.salary_coverage.from, ctx.lookup.offset_months)),\n\toccurrence_key: key\n}];"
 				},
 				"PUBLIC_HOLIDAY_NOTICE": {
-					"description": "Raises a task in December to publish the next year's public holidays.",
+					"description": "Select and display the company’s annual paid public holiday schedule (at least 11 gazetted holidays including the 5 mandatory days) before the new year begins.",
 					"name": "PUBLIC_HOLIDAY_NOTICE",
 					"references": [
 						{
@@ -2051,7 +2061,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2064,13 +2074,13 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Employment Act 1955 s.60D(1A): Raises a task in December to publish the next year's public holidays.\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '12';",
+					"condition": "// Employment Act 1955 s.60D(1A): Raises a task in December to publish the next year's public holidays.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Employment Act 1955 s.60D(1A): Raises a task in December to publish the next year's public holidays.\nconst r = ctx.entry;\nconst key = 'MY:PUBLIC_HOLIDAY_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Publish next year\\'s public holidays',\n\tdue_on: r.salary_coverage.to,\n\toccurrence_key: key\n}];"
+					"effects": "// Employment Act 1955 s.60D(1A): Raises a task in December to publish the next year's public holidays.\nconst r = ctx.entry;\nconst key = 'MY:PUBLIC_HOLIDAY_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (String(Number(r.salary_coverage.from.slice(0, 4)) + 1)) + ': Publish list of paid public holidays for next year',\n\tdue_on: r.salary_coverage.to,\n\toccurrence_key: key\n}];"
 				},
 				"TERMS_PARTICULARS_ISSUE": {
-					"description": "Raises a task to issue written particulars when an employment is recorded.",
+					"description": "Issue written particulars when an employment is recorded.",
 					"name": "TERMS_PARTICULARS_ISSUE",
 					"references": [
 						{
@@ -2097,10 +2107,10 @@
 					},
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Employment Regulations 1957 [P.U.(A) 333/1983] reg. 8(1)-(2) with reg. 8(1)-(2) with reg: Raises a task to issue written particulars when an employment is recorded.\nconst r = ctx.entry;\nconst key = 'MY:TERMS_PARTICULARS_ISSUE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Issue written particulars of employment',\n\tdue_on: r.effective_range.from,\n\toccurrence_key: key\n}];"
+					"effects": "// Employment Regulations 1957 [P.U.(A) 333/1983] reg. 8(1)-(2) with reg. 8(1)-(2) with reg: Raises a task to issue written particulars when an employment is recorded.\nconst r = ctx.entry;\nconst key = 'MY:TERMS_PARTICULARS_ISSUE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Issue written particulars of employment contract to new employee',\n\tdue_on: r.effective_range.from,\n\toccurrence_key: key\n}];"
 				},
 				"EPF_EMPLOYEE_REGISTRATION": {
-					"description": "Raises a task to register an employee with EPF by the middle of the following month.",
+					"description": "Register an employee with EPF by the middle of the following month.",
 					"name": "EPF_EMPLOYEE_REGISTRATION",
 					"lookup": {
 						"offset_days": 15
@@ -2147,7 +2157,7 @@
 					"effects": "// Employees Provident Fund Act 1991 (Act 452) s.43: Raises a task to register an employee with EPF by the middle of the following month.\nconst r = ctx.entry;\nconst key = 'MY:EPF_EMPLOYEE_REGISTRATION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Register the employee with EPF',\n\tdue_on: add_days(month_end(r.effective_range.from), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"SOCSO_EIS_EMPLOYEE_REGISTRATION": {
-					"description": "Raises a task to register an employee with SOCSO and EIS within thirty days of the contract start.",
+					"description": "Register an employee with SOCSO and EIS within thirty days of the contract start.",
 					"name": "SOCSO_EIS_EMPLOYEE_REGISTRATION",
 					"lookup": {
 						"offset_days": 30
@@ -2187,7 +2197,7 @@
 					"effects": "// Employment Insurance System Act 2017 (Act 800) s.16(1)(b) and First Schedule: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:SOCSO_EIS_EMPLOYEE_REGISTRATION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Register the employee with SOCSO and EIS',\n\tdue_on: add_days(r.effective_range.from, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"CP22_NEW_EMPLOYEE": {
-					"description": "Raises a task to notify LHDN of a new employee (CP22) within thirty days of the contract start.",
+					"description": "Notify LHDN of a new employee (CP22) within thirty days of the contract start.",
 					"name": "CP22_NEW_EMPLOYEE",
 					"lookup": {
 						"offset_days": 30
@@ -2227,7 +2237,7 @@
 					"effects": "// Income Tax Act 1967 (Act 53) s.83(2): Raises a task to notify LHDN of a new employee (CP22) within thirty days of the contract start.\nconst r = ctx.entry;\nconst key = 'MY:CP22_NEW_EMPLOYEE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Notify LHDN of a new employee (CP22)',\n\tdue_on: add_days(r.effective_range.from, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"FOREIGN_EMPLOYEE_PARTICULARS": {
-					"description": "Raises a task to report a foreign employee's particulars within fourteen days of the contract start.",
+					"description": "Report a foreign employee's particulars within fourteen days of the contract start.",
 					"name": "FOREIGN_EMPLOYEE_PARTICULARS",
 					"lookup": {
 						"offset_days": 14
@@ -2261,7 +2271,7 @@
 					"effects": "// Employment Act 1955 (Act 265) ss.60K(1)-(3), 60O: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:FOREIGN_EMPLOYEE_PARTICULARS:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Report foreign employee particulars',\n\tdue_on: add_days(r.effective_range.from, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"CP22A_CESSATION_AND_WITHHOLDING": {
-					"description": "Raises a task to notify LHDN of a cessation and withholding (CP22A) thirty days before an employment ends.",
+					"description": "Notify LHDN of a cessation and withholding (CP22A) thirty days before an employment ends.",
 					"name": "CP22A_CESSATION_AND_WITHHOLDING",
 					"lookup": {
 						"advance_notice_days": 30
@@ -2302,7 +2312,7 @@
 					"effects": "// Income Tax Act 1967 (Act 53) s.83(3), (5): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:CP22A_CESSATION_AND_WITHHOLDING:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Notify LHDN of a cessation and withholding (CP22A)',\n\tdue_on: add_days(get(r, 'effective_range.to', r.effective_range.from), -ctx.lookup.advance_notice_days),\n\toccurrence_key: key\n}];"
 				},
 				"CP21_LEAVING_MALAYSIA": {
-					"description": "Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.",
+					"description": "Complete and document: CP21 notice thirty days before an employee's recorded departure from Malaysia.",
 					"name": "CP21_LEAVING_MALAYSIA",
 					"lookup": {
 						"advance_notice_days": 30
@@ -2343,7 +2353,7 @@
 					"effects": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nconst key = 'MY:CP21_LEAVING_MALAYSIA:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify LHDN before an employee leaves Malaysia (CP21)',\n\tdue_on: add_days(get(r, 'scheduled_on', r.opened_on), -ctx.lookup.advance_notice_days),\n\toccurrence_key: key\n}];"
 				},
 				"TERMINATION_BENEFITS_FINAL_WAGES": {
-					"description": "Raises a task to pay final wages on termination by the contract's final-pay date or three days after the exit.",
+					"description": "Pay final wages on termination by the contract's final-pay date or three days after the exit.",
 					"name": "TERMINATION_BENEFITS_FINAL_WAGES",
 					"lookup": {
 						"offset_days": 0,
@@ -2378,7 +2388,7 @@
 					"effects": "// EA 1955 ss.20, 21(1)-(2): final wages due on last day (offset 0); 3 days only if employee terminates without notice.\nconst r = ctx.entry;\nconst key = 'MY:TERMINATION_BENEFITS_FINAL_WAGES:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nconst ground = get(r, 'exit_ground', get(r, 'statutory_parameters.exit_ground', ''));\nconst days = ground === 'RESIGNATION_WITHOUT_NOTICE' ? ctx.lookup.employee_no_notice_days : ctx.lookup.offset_days;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Pay final wages on termination',\n\tdue_on: get(r, 'final_pay_due_on', add_days(get(r, 'effective_range.to', r.effective_range.from), days)),\n\toccurrence_key: key\n}];"
 				},
 				"TERMINATION_BENEFIT_PAYMENT": {
-					"description": "Raises a task to pay statutory termination benefits for an employment that ended after at least twelve months' service.",
+					"description": "Pay statutory termination benefits for an employment that ended after at least twelve months' service.",
 					"name": "TERMINATION_BENEFIT_PAYMENT",
 					"lookup": {
 						"offset_days": 7,
@@ -2431,7 +2441,7 @@
 					"effects": "// Employment (Termination and Lay-Off Benefits) Regulations 1980 regs s. 3-6, 11, 12: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:TERMINATION_BENEFIT_PAYMENT:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Pay statutory termination benefits',\n\tdue_on: add_days(get(r, 'effective_range.to', r.effective_range.from), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"FOREIGN_EMPLOYEE_TERMINATION_NOTICE": {
-					"description": "Raises a task to notify the authorities within thirty days of a foreign employee's termination.",
+					"description": "Notify the authorities within thirty days of a foreign employee's termination.",
 					"name": "FOREIGN_EMPLOYEE_TERMINATION_NOTICE",
 					"lookup": {
 						"offset_days": 30,
@@ -2466,7 +2476,7 @@
 					"effects": "// EA 1955 s.60KA(1)-(2): notify DG within 30 days of employer termination/expiry, or within 14 days of employee resignation/absconding.\nconst r = ctx.entry;\nconst key = 'MY:FOREIGN_EMPLOYEE_TERMINATION_NOTICE:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nconst ground = get(r, 'exit_ground', get(r, 'statutory_parameters.exit_ground', ''));\nconst days = ['RESIGNATION', 'RESIGNATION_WITHOUT_NOTICE', 'ABSCONDING'].includes(ground) ? ctx.lookup.resignation_offset_days : ctx.lookup.offset_days;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: \"Notify the authorities of a foreign employee's termination\",\n\tdue_on: add_days(get(r, 'effective_range.to', r.effective_range.from), days),\n\toccurrence_key: key\n}];"
 				},
 				"RETRENCHMENT_NOTIFICATION": {
-					"description": "Raises the Form PK retrenchment notification and the s.60N foreign-first check for a redundancy exercise, keyed by entity and exit date.",
+					"description": "Complete and document: Form PK retrenchment notification and the s.60N foreign-first check for a redundancy exercise, keyed by entity and exit date.",
 					"name": "RETRENCHMENT_NOTIFICATION",
 					"lookup": {
 						"advance_notice_days": 30
@@ -2514,7 +2524,7 @@
 					"effects": "// Employment Act 1955 (Act 265) s.63; Employment (Retrenchment) s.63; Form PK Parts I-IV, at least thirty days before the action: obligation/deadline emission.\nconst r = ctx.entry;\nconst action = get(r, 'effective_range.to', r.effective_range.from);\nconst due = add_days(action, -ctx.lookup.advance_notice_days);\nconst held = get(ctx, 'reads.obligation', []);\nconst pkKey = 'MY:RETRENCHMENT_NOTIFICATION:' + r.entity_id + ':' + action;\nconst foreignKey = 'MY:RETRENCHMENT_FOREIGN_FIRST:' + r.entity_id + ':' + action;\nconst pk = held.some((o) => o.occurrence_key === pkKey)\n\t? []\n\t: [{\n\t\tentity_id: r.entity_id,\n\t\ttitle: 'Notify the Labour Department of retrenchment (Form PK) effective ' + action,\n\t\tdue_on: due,\n\t\toccurrence_key: pkKey\n\t}];\nconst foreign = held.some((o) => o.occurrence_key === foreignKey)\n\t? []\n\t: [{\n\t\tentity_id: r.entity_id,\n\t\ttitle: 'Confirm all foreign employees in a similar capacity were terminated before local employees (EA s.60N; s.60O excludes permanent residents)',\n\t\tdue_on: due,\n\t\toccurrence_key: foreignKey\n\t}];\nreturn pk.concat(foreign);"
 				},
 				"FOREIGN_WORKER_LEVY": {
-					"description": "Raises a task to pay the foreign worker levy when a foreign employee's contract starts.",
+					"description": "Pay the foreign worker levy when a foreign employee's contract starts.",
 					"name": "FOREIGN_WORKER_LEVY",
 					"references": [
 						{
@@ -2545,7 +2555,7 @@
 					"effects": "// Immigration Department of Malaysia, Foreign Worker service page s.24 (lawful deductions): Raises a task to pay the foreign worker levy when a foreign employee's contract starts.\nconst r = ctx.entry;\nconst key = 'MY:FOREIGN_WORKER_LEVY:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Pay the foreign worker levy',\n\tdue_on: r.effective_range.from,\n\toccurrence_key: key\n}];"
 				},
 				"EPF_EMPLOYER_REGISTRATION": {
-					"description": "Raises a task to confirm the employer's EPF registration on the company's change.",
+					"description": "Confirm the employer's EPF registration on the company's change.",
 					"name": "EPF_EMPLOYER_REGISTRATION",
 					"lookup": {},
 					"references": [
@@ -2584,7 +2594,7 @@
 					"effects": "// EPF Act 1991 s.41(1): register with EPF Board within 7 days from start of first liable contribution month.\nconst r = ctx.entry;\nconst key = 'MY:EPF_EMPLOYER_REGISTRATION:' + r.entity_id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: \"Confirm the employer's EPF registration\",\n\tdue_on: add_days(month_start(get(r, 'effective_from', get(r, 'effective_range.from', ''))), 6),\n\toccurrence_key: key\n}];"
 				},
 				"HRD_EMPLOYER_REGISTRATION": {
-					"description": "Raises a task to register an employer that has declared HRD liability but is not registered, due thirty days after the liability date.",
+					"description": "Register an employer that has declared HRD liability but is not registered, due thirty days after the liability date.",
 					"name": "HRD_EMPLOYER_REGISTRATION",
 					"lookup": {
 						"offset_days": 30
@@ -2631,70 +2641,8 @@
 					"target_action": "create",
 					"effects": "// Pembangunan Sumber Manusia Berhad Act 2001 ss.13–14 and First Schedule: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:HRD_EMPLOYER_REGISTRATION:' + r.entity_id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Register the employer with HRD Corp',\n\tdue_on: add_days(get(r.statutory_parameters, 'hrd_registration_liability_on', r.effective_range.from), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
-				"REST_DAY_ROSTER": {
-					"description": "Raises a task to publish the rest-day roster for each payroll run.",
-					"name": "REST_DAY_ROSTER",
-					"references": [
-						{
-							"title": "Employment Act 1955",
-							"locator": "s.59(2)–(3)",
-							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Raises a task to publish the rest-day roster for each payroll run.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'MY:REST_DAY_ROSTER:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 10
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Employment Act 1955 s.59(2)–(3): Raises a task to publish the rest-day roster for each payroll run.\nconst r = ctx.entry;\nconst key = 'MY:REST_DAY_ROSTER:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Publish the rest-day roster',\n\tdue_on: r.salary_coverage.to,\n\toccurrence_key: key\n}];"
-				},
-				"OVERTIME_REST_HOLIDAY_WAGES_DEADLINE": {
-					"description": "Raises a task to pay overtime and rest-day wages by the end of the following month.",
-					"name": "OVERTIME_REST_HOLIDAY_WAGES_DEADLINE",
-					"references": [
-						{
-							"title": "Employment Act 1955",
-							"locator": "s.19(2)",
-							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Raises a task to pay overtime and rest-day wages by the end of the following month.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'MY:OVERTIME_REST_HOLIDAY_WAGES_DEADLINE:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 10
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Employment Act 1955 s.19(2): Raises a task to pay overtime and rest-day wages by the end of the following month.\nconst r = ctx.entry;\nconst key = 'MY:OVERTIME_REST_HOLIDAY_WAGES_DEADLINE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Pay overtime and rest-day wages',\n\tdue_on: month_end(add_months(r.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];"
-				},
 				"SOCSO_ACCIDENT_REPORT": {
-					"description": "Raises a task to report a workplace accident to SOCSO within two days of the employer receiving notice.",
+					"description": "Report a workplace accident to SOCSO within two days of the employer receiving notice.",
 					"name": "SOCSO_ACCIDENT_REPORT",
 					"lookup": {
 						"offset_days": 2
@@ -2735,7 +2683,7 @@
 					"effects": "// Employees' Social Security Act 1969 (Act 4); Employees' Social ss.24, 25, 94(e), 94A(3); regs.68, 71: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:SOCSO_ACCIDENT_REPORT:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Report a workplace accident to SOCSO',\n\tdue_on: add_days(r.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"SOCSO_EIS_EMPLOYER_REGISTRATION": {
-					"description": "Raises a task to confirm the employer's SOCSO and EIS registration on the company's change.",
+					"description": "Confirm the employer's SOCSO and EIS registration on the company's change.",
 					"name": "SOCSO_EIS_EMPLOYER_REGISTRATION",
 					"lookup": {},
 					"references": [
@@ -2781,7 +2729,7 @@
 					"effects": "// Employees' Social Security Act 1969 (Act 4) s.4; Employees' Social registration within thirty days of the Act becoming applicable to the industry: Raises a task to confirm the employer's SOCSO and EIS registration on the company's change.\nconst r = ctx.entry;\nconst key = 'MY:SOCSO_EIS_EMPLOYER_REGISTRATION:' + r.entity_id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: \"Confirm the employer's SOCSO and EIS registration\",\n\toccurrence_key: key\n}];"
 				},
 				"PERKESO_CESSATION_NOTICE": {
-					"description": "Raises a task to notify PERKESO within thirty days of the employer's recorded cessation.",
+					"description": "Notify PERKESO within thirty days of the employer's recorded cessation.",
 					"name": "PERKESO_CESSATION_NOTICE",
 					"lookup": {
 						"offset_days": 30
@@ -2815,7 +2763,7 @@
 					"effects": "// PERKESO, Social Security Protection leaflet (2020): Raises a task to notify PERKESO within thirty days of the employer's recorded cessation.\nconst r = ctx.entry;\nconst key = 'MY:PERKESO_CESSATION_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify PERKESO of a cessation',\n\tdue_on: add_days(get(r.statutory_parameters, 'ceased_on', r.effective_range.from), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"EPF_CESSATION_NOTICE": {
-					"description": "Raises a task to notify EPF within thirty days of the employer's recorded cessation.",
+					"description": "Notify EPF within thirty days of the employer's recorded cessation.",
 					"name": "EPF_CESSATION_NOTICE",
 					"lookup": {
 						"offset_days": 30
@@ -2856,7 +2804,7 @@
 					"effects": "// Employees Provident Fund Act 1991 (Act 452) s.41(3): Raises a task to notify EPF within thirty days of the employer's recorded cessation.\nconst r = ctx.entry;\nconst key = 'MY:EPF_CESSATION_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify EPF of a cessation',\n\tdue_on: add_days(get(r.statutory_parameters, 'ceased_on', r.effective_range.from), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"HRD_CESSATION_NOTICE": {
-					"description": "Raises a task to notify HRD Corp within thirty days of the employer's recorded cessation.",
+					"description": "Notify HRD Corp within thirty days of the employer's recorded cessation.",
 					"name": "HRD_CESSATION_NOTICE",
 					"lookup": {
 						"offset_days": 30
@@ -2890,7 +2838,7 @@
 					"effects": "// Pembangunan Sumber Manusia Berhad Act 2001 and its Registration of: Raises a task to notify HRD Corp within thirty days of the employer's recorded cessation.\nconst r = ctx.entry;\nconst key = 'MY:HRD_CESSATION_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify HRD Corp of a cessation',\n\tdue_on: add_days(get(r.statutory_parameters, 'ceased_on', r.effective_range.from), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"MATERNITY_PROTECTION_REVIEW": {
-					"description": "Raises a review of maternity protection when the employment of a pregnant employee ends.",
+					"description": "Review maternity protection when the employment of a pregnant employee ends.",
 					"name": "MATERNITY_PROTECTION_REVIEW",
 					"references": [
 						{
@@ -2921,7 +2869,7 @@
 					"effects": "// EA ss.41A and 42: Raises a review of maternity protection when the employment of a pregnant employee ends.\nconst r = ctx.entry;\nconst key = 'MY:MATERNITY_PROTECTION_REVIEW:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Review maternity protection on an exit',\n\tdue_on: get(r, 'effective_range.to', r.effective_range.from),\n\toccurrence_key: key\n}];"
 				},
 				"RETIREMENT_AGE_REVIEW": {
-					"description": "Raises a review when an employment ends on retirement before the employee reaches sixty.",
+					"description": "Complete and document: review when an employment ends on retirement before the employee reaches sixty.",
 					"name": "RETIREMENT_AGE_REVIEW",
 					"lookup": {
 						"retirement_age": 60
@@ -2955,7 +2903,7 @@
 					"effects": "// Minimum Retirement Age Act 2012 (Act 753) ss.4-6 minimum retirement age sixty; optional retirement under the contract; a: Raises a review when an employment ends on retirement before the employee reaches sixty.\nconst r = ctx.entry;\nconst key = 'MY:RETIREMENT_AGE_REVIEW:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Review retirement age on an exit',\n\tdue_on: get(r, 'effective_range.to', r.effective_range.from),\n\toccurrence_key: key\n}];"
 				},
 				"FLEXIBLE_WORKING_REPLY": {
-					"description": "Raises a task to give a written decision on a flexible working request within sixty days.",
+					"description": "Give a written decision on a flexible working request within sixty days.",
 					"name": "FLEXIBLE_WORKING_REPLY",
 					"lookup": {
 						"offset_days": 60
@@ -2989,7 +2937,7 @@
 					"effects": "// Employment Act 1955 s.60Q: Raises a task to give a written decision on a flexible working request within sixty days.\nconst r = ctx.entry;\nconst key = 'MY:FLEXIBLE_WORKING_REPLY:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Reply to a flexible working request',\n\tdue_on: add_days(r.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"SEXUAL_HARASSMENT_NOTICE": {
-					"description": "Raises a task to publish the sexual harassment notice on the company's change.",
+					"description": "Publish the sexual harassment notice on the company's change.",
 					"name": "SEXUAL_HARASSMENT_NOTICE",
 					"references": [
 						{
@@ -3019,111 +2967,8 @@
 					"target_action": "create",
 					"effects": "// EA s.81H: Raises a task to publish the sexual harassment notice on the company's change.\nconst r = ctx.entry;\nconst key = 'MY:SEXUAL_HARASSMENT_NOTICE:' + r.entity_id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Publish the sexual harassment notice',\n\tdue_on: r.effective_range.from,\n\toccurrence_key: key\n}];"
 				},
-				"EMPLOYEE_REGISTER": {
-					"description": "Raises a task to update the employee register for each payroll run.",
-					"name": "EMPLOYEE_REGISTER",
-					"references": [
-						{
-							"title": "EA",
-							"locator": "s.61(1)–(2)",
-							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Raises a task to update the employee register for each payroll run.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "Employment Regulations 1957",
-							"locator": "Statutory provision",
-							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Raises a task to update the employee register for each payroll run.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'MY:EMPLOYEE_REGISTER:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 10
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// EA s.61(1)–(2): Raises a task to update the employee register for each payroll run.\nconst r = ctx.entry;\nconst key = 'MY:EMPLOYEE_REGISTER:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Update the employee register',\n\tdue_on: r.salary_coverage.to,\n\toccurrence_key: key\n}];"
-				},
-				"PAYSLIP_ISSUE": {
-					"description": "Raises a task to issue payslips within seven days after the salary period.",
-					"name": "PAYSLIP_ISSUE",
-					"lookup": {
-						"offset_days": 7
-					},
-					"references": [
-						{
-							"title": "Employment Regulations 1957 (statement of wages); EPF Act 1991 s.42(1)",
-							"locator": "s.42(1)",
-							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "EPF Act 1991 s.42(1).",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'MY:PAYSLIP_ISSUE:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 10
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Employment Regulations 1957 (statement of wages); EPF Act 1991 s.42(1): Raises a task to issue payslips within seven days after the salary period.\nconst r = ctx.entry;\nconst key = 'MY:PAYSLIP_ISSUE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Issue payslips',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
-				},
-				"TAX_RECORDS_RETENTION": {
-					"description": "Raises an annual task to retain tax records for the January payroll run.",
-					"name": "TAX_RECORDS_RETENTION",
-					"references": [
-						{
-							"title": "Income Tax Act 1967",
-							"locator": "s.82",
-							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3345910_BI/Act%2053%20(Online%202026).pdf",
-							"quote": "Raises an annual task to retain tax records for the January payroll run.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'MY:TAX_RECORDS_RETENTION:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 10
-						}
-					},
-					"condition": "// Income Tax Act 1967 s.82: Raises an annual task to retain tax records for the January payroll run.\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '01';",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Income Tax Act 1967 s.82: Raises an annual task to retain tax records for the January payroll run.\nconst r = ctx.entry;\nconst key = 'MY:TAX_RECORDS_RETENTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Retain tax records',\n\tdue_on: month_end(r.salary_coverage.from),\n\toccurrence_key: key\n}];"
-				},
 				"WORKERS_ACCOMMODATION_CERTIFICATE": {
-					"description": "Raises a task to obtain a workers' accommodation certificate when an employment provides employer housing.",
+					"description": "Obtain a workers' accommodation certificate when an employment provides employer housing.",
 					"name": "WORKERS_ACCOMMODATION_CERTIFICATE",
 					"references": [
 						{
@@ -3154,7 +2999,7 @@
 					"effects": "// Workers' Minimum Standards of Housing, Accommodations and Amenities s.24D and its regulations: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:WORKERS_ACCOMMODATION_CERTIFICATE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Obtain a workers\\' accommodation certificate',\n\tdue_on: r.effective_range.from,\n\toccurrence_key: key\n}];"
 				},
 				"WORK_PASS_RENEWAL": {
-					"description": "Raises a work-pass renewal task ninety days before a foreign employee's recorded pass expiry.",
+					"description": "Complete and document: work-pass renewal task ninety days before a foreign employee's recorded pass expiry.",
 					"name": "WORK_PASS_RENEWAL",
 					"lookup": {
 						"advance_notice_days": 90
@@ -3188,7 +3033,7 @@
 					"effects": "// Immigration Department of Malaysia, Foreign Worker service page: Raises a work-pass renewal task ninety days before a foreign employee's recorded pass expiry.\nconst r = ctx.entry;\nconst expires = get(r, 'terms.work_authorisation_expires_on', '');\nconst key = 'MY:WORK_PASS_RENEWAL:' + r.id + ':' + expires;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Start work pass renewal (pass expires ' + expires + ')',\n\tdue_on: add_days(expires, -ctx.lookup.advance_notice_days),\n\toccurrence_key: key\n}];"
 				},
 				"PERSONAL_DATA_DISPOSAL": {
-					"description": "Raises a task to dispose of an ex-employee's personal data seven years after the exit year ends.",
+					"description": "Dispose of an ex-employee's personal data seven years after the exit year ends.",
 					"name": "PERSONAL_DATA_DISPOSAL",
 					"lookup": {
 						"annual_due": "-12-31",
@@ -3230,7 +3075,7 @@
 					"effects": "// Personal Data Protection Act 2010 s.10(1)–(2): Raises a task to dispose of an ex-employee's personal data seven years after the exit year ends.\nconst r = ctx.entry;\nconst key = 'MY:PERSONAL_DATA_DISPOSAL:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Dispose of personal data',\n\tdue_on: add_years(get(r, 'effective_range.to', r.effective_range.from).substring(0, 4) + ctx.lookup.annual_due, ctx.lookup.retention_years),\n\toccurrence_key: key\n}];"
 				},
 				"CP58_AGENT_STATEMENT": {
-					"description": "Raises an annual CP58 statement task for a payee engagement, due the following 31 March.",
+					"description": "Complete and document: annual CP58 statement for a payee engagement, due the following 31 March.",
 					"name": "CP58_AGENT_STATEMENT",
 					"lookup": {
 						"annual_due": "-03-31"
@@ -3264,7 +3109,7 @@
 					"effects": "// Income Tax Act 1967 s.83A(1)–(4): Raises an annual CP58 statement task for a payee engagement, due the following 31 March.\nconst r = ctx.entry;\nconst key = 'MY:CP58_AGENT_STATEMENT:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Issue a CP58 statement to an agent',\n\tdue_on: add_years(r.effective_range.from.substring(0, 4) + ctx.lookup.annual_due, 1),\n\toccurrence_key: key\n}];"
 				},
 				"PDPA_PRIVACY_NOTICE": {
-					"description": "Raises a task to give the PDPA privacy notice when an employment is recorded.",
+					"description": "Give the PDPA privacy notice when an employment is recorded.",
 					"name": "PDPA s.7 privacy notice",
 					"references": [
 						{
@@ -3294,7 +3139,7 @@
 					"effects": "// Personal Data Protection Act 2010 (Act 709) s.7(1)–(3) .pdf, reprint: Raises a task to give the PDPA privacy notice when an employment is recorded.\nconst r = ctx.entry;\nconst key = 'MY:PDPA_PRIVACY_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Give the PDPA privacy notice',\n\tdue_on: r.effective_range.from,\n\toccurrence_key: key\n}];"
 				},
 				"PDPA_DPO_APPOINTMENT": {
-					"description": "Raises a task to appoint and register a data protection officer when the company's parameters require one.",
+					"description": "Appoint and register a data protection officer when the company's parameters require one.",
 					"name": "Appoint and register a data protection officer",
 					"lookup": {
 						"offset_days": 21
@@ -3335,7 +3180,7 @@
 					"effects": "// Personal Data Protection (Amendment) Act 2024 (Act A1727) Act 709 ss.12A–12B: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:PDPA_DPO_APPOINTMENT:' + r.entity_id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Appoint and register a data protection officer',\n\tdue_on: add_days(r.effective_range.from, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"PDPA_BREACH_COMMISSIONER_NOTICE": {
-					"description": "Raises a task to notify the Commissioner of a personal data breach within three days.",
+					"description": "Notify the Commissioner of a personal data breach within three days.",
 					"name": "Notify the Commissioner of a personal data breach",
 					"lookup": {
 						"offset_days": 3
@@ -3376,7 +3221,7 @@
 					"effects": "// Personal Data Protection (Amendment) Act 2024 (Act A1727) Act 709 ss.12A–12B: Raises a task to notify the Commissioner of a personal data breach within three days.\nconst r = ctx.entry;\nconst key = 'MY:PDPA_BREACH_COMMISSIONER_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify the Commissioner of a personal data breach',\n\tdue_on: add_days(r.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"PDPA_BREACH_DATA_SUBJECT_NOTICE": {
-					"description": "Raises a task to notify affected employees of a significant personal data breach within seven days of notifying the Commissioner.",
+					"description": "Notify affected employees of a significant personal data breach within seven days of notifying the Commissioner.",
 					"name": "Notify affected employees of a personal data breach",
 					"lookup": {
 						"offset_days": 7
@@ -3451,7 +3296,7 @@
 					"effects": "// Employment Act 1955 ss.81A, 81B(1)–(3), 81F(a)–(b) .pdf): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:SEXUAL_HARASSMENT_INQUIRY:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Inquire into a sexual harassment complaint',\n\tdue_on: add_days(r.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"SEXUAL_HARASSMENT_DG_INQUIRY_REPORT": {
-					"description": "Raises a task to report an inquiry the Director General directed within thirty days.",
+					"description": "Report an inquiry the Director General directed within thirty days.",
 					"name": "Inquire when directed by the Director General and report",
 					"lookup": {
 						"offset_days": 30
@@ -3485,7 +3330,7 @@
 					"effects": "// Employment Act 1955 ss.81B(4)–(5), 81D(1)–(2), 81F(c)–(d) .pdf): Raises a task to report an inquiry the Director General directed within thirty days.\nconst r = ctx.entry;\nconst key = 'MY:SEXUAL_HARASSMENT_DG_INQUIRY_REPORT:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Report a Director General-directed inquiry',\n\tdue_on: add_days(get(r.inputs, 'dg_directed_on', r.opened_on), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"SEXUAL_HARASSMENT_FINDING_ACTION": {
-					"description": "Raises a task to act on a proven sexual harassment finding by the case's scheduled date.",
+					"description": "Act on a proven sexual harassment finding by the case's scheduled date.",
 					"name": "Act on a proven sexual harassment finding",
 					"references": [
 						{
@@ -3516,7 +3361,7 @@
 					"effects": "// Employment Act 1955 s.81C(a)–(b) .pdf): Raises a task to act on a proven sexual harassment finding by the case's scheduled date.\nconst r = ctx.entry;\nconst key = 'MY:SEXUAL_HARASSMENT_FINDING_ACTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Act on a proven sexual harassment finding',\n\tdue_on: get(r, 'scheduled_on', r.opened_on),\n\toccurrence_key: key\n}];"
 				},
 				"FOREIGN_DOMESTIC_EMPLOYMENT_NOTICE": {
-					"description": "Raises a task to inform the Director General of a foreign domestic employee within thirty days of the contract start.",
+					"description": "Inform the Director General of a foreign domestic employee within thirty days of the contract start.",
 					"name": "Inform the Director General of a foreign domestic employee",
 					"lookup": {
 						"offset_days": 30
@@ -3550,7 +3395,7 @@
 					"effects": "// Employment Act 1955 s.57A(1)–(2) .pdf): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:FOREIGN_DOMESTIC_EMPLOYMENT_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Notify the Director General of a foreign domestic employee',\n\tdue_on: add_days(r.effective_range.from, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"FOREIGN_DOMESTIC_TERMINATION_NOTICE": {
-					"description": "Raises a task to inform the Director General within thirty days of a foreign domestic employee's termination.",
+					"description": "Inform the Director General within thirty days of a foreign domestic employee's termination.",
 					"name": "Inform the Director General of a foreign domestic employee's termination",
 					"lookup": {
 						"offset_days": 30
@@ -3584,7 +3429,7 @@
 					"effects": "// Employment Act 1955 s.57B(1)–(3) .pdf): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:FOREIGN_DOMESTIC_TERMINATION_NOTICE:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Notify the Director General of a domestic employee\\'s termination',\n\tdue_on: add_days(get(r, 'effective_range.to', r.effective_range.from), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"CP58_AGENT_STATEMENT_ON_EXIT": {
-					"description": "Raises a CP58 statement task for an agent whose engagement ended, due the following 31 March.",
+					"description": "Complete and document: CP58 statement for an agent whose engagement ended, due the following 31 March.",
 					"name": "CP58 statement for an agent whose engagement ended",
 					"lookup": {
 						"annual_due": "-03-31"
@@ -3618,7 +3463,7 @@
 					"effects": "// Income Tax Act 1967 s.83A(1)–(4) .pdf): Raises a CP58 statement task for an agent whose engagement ended, due the following 31 March.\nconst r = ctx.entry;\nconst key = 'MY:CP58_AGENT_STATEMENT_ON_EXIT:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Issue a CP58 statement on an agent\\'s exit',\n\tdue_on: add_years(get(r, 'effective_range.to', r.effective_range.from).substring(0, 4) + ctx.lookup.annual_due, 1),\n\toccurrence_key: key\n}];"
 				},
 				"FOREIGN_WORKER_MEDICAL_EXAMINATION": {
-					"description": "Raises a FOMEMA medical examination task for a new foreign worker within thirty days of the contract start.",
+					"description": "Complete and document: FOMEMA medical examination for a new foreign worker within thirty days of the contract start.",
 					"name": "FOMEMA medical examination of a new foreign worker",
 					"lookup": {
 						"offset_days": 30
@@ -3652,7 +3497,7 @@
 					"effects": "// Immigration Department of Malaysia, Foreign Worker service page (): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:FOREIGN_WORKER_MEDICAL_EXAMINATION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Send a new foreign worker for a FOMEMA examination',\n\tdue_on: add_days(r.effective_range.from, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"EMPLOYEE_DEATH_NOTICE": {
-					"description": "Raise the LHDN notification task within 30 days of being informed of an employee's death (ITA 1967 s.83(3)).",
+					"description": "Complete and document: LHDN notification within 30 days of being informed of an employee's death (ITA 1967 s.83(3)).",
 					"name": "Notify LHDN of employee death (CP22A)",
 					"lookup": {
 						"offset_days": 30
@@ -3691,7 +3536,7 @@
 					"effects": "// ITA 1967 s.83(3): notify LHDN within 30 days after employer is informed of the death.\nconst r = ctx.entry;\nreturn [{\n\tentity_id: r.entity_id,\n\temployment_id: r.employment_id,\n\ttitle: 'Notify LHDN of employee death (s.83(3))',\n\tdue_on: add_days(get(r, 'opened_on', ''), ctx.lookup.offset_days),\n\toccurrence_key: 'MY:EMPLOYEE_DEATH_NOTICE:' + r.id\n}];"
 				},
 				"FOREIGN_EMPLOYEE_PRIOR_APPROVAL": {
-					"description": "Raise the prior Director General approval verification task before employing a foreign employee (EA 1955 s.60K(1)).",
+					"description": "Complete and document: prior Director General approval verification before employing a foreign employee (EA 1955 s.60K(1)).",
 					"name": "Verify prior DG approval for foreign employee (s.60K(1))",
 					"lookup": {},
 					"references": [
@@ -3735,7 +3580,7 @@
 					"effects": "// EA 1955 s.60K(1): prior DG approval must be held on or before employment start.\nconst r = ctx.entry;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Confirm prior DG approval for foreign employee (EA s.60K(1))',\n\tdue_on: get(r, 'effective_range.from', ''),\n\toccurrence_key: 'MY:FOREIGN_EMPLOYEE_PRIOR_APPROVAL:' + r.id\n}];"
 				},
 				"DEDUCTION_CEILING": {
-					"description": "Raise the task when monthly wage deductions exceed the 50% statutory cap (EA 1955 s.24(8)).",
+					"description": "Review and resolve when monthly wage deductions exceed the 50% statutory cap (EA 1955 s.24(8)).",
 					"name": "Wage deductions over 50% cap (EA s.24(8))",
 					"lookup": {
 						"share": 0.5,
@@ -5540,8 +5385,8 @@
 		"law": {
 			"registered_effect": {
 				"SOCSO_EIS_MONTHLY_CONTRIBUTION": {
-					"effects": "// Act A1788 & P.U.(B) 196/2026 15th of following month: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:SOCSO_EIS_MONTHLY_CONTRIBUTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Remit SOCSO, EIS and SKBBK contributions',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];",
-					"description": "Raises the monthly SOCSO, EIS and SKBBK remittance task after a payroll run, due fifteen days after the salary period.",
+					"effects": "// Act A1788 & P.U.(B) 196/2026 15th of following month: obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SOCSO\",\"EIS\",\"SKBBK\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst r = ctx.entry;\nconst key = 'MY:SOCSO_EIS_MONTHLY_CONTRIBUTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (r.salary_coverage.to.slice(0, 7)) + ': Submit and pay SOCSO, EIS & SKBBK' + ' (RM ' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via PERKESO ASSIST',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];",
+					"description": "Submit the monthly contribution schedule and pay SOCSO, EIS, and SKBBK contributions via the PERKESO ASSIST portal by the 15th of the following month.",
 					"references": [
 						{
 							"title": "Act A1788 & P.U.(B) 196/2026 — Monthly SOCSO/EIS/SKBBK remittance",
@@ -5550,7 +5395,8 @@
 							"quote": "Employers remit monthly SOCSO, EIS, and SKBBK contributions to PERKESO by the 15th of the following month.",
 							"effective_from": "2026-06-01"
 						}
-					]
+					],
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SOCSO\",\"EIS\",\"SKBBK\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;"
 				}
 			},
 			"lookup": {

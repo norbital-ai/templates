@@ -246,21 +246,25 @@ describe('SG self-help groups, subtotals and catalogues', () => {
 		);
 	});
 
-	it('gates FOREIGN_WORKER_LEVY on WORK_PERMIT/S_PASS and SHG_DEDUCTION_REMITTANCE on non-zero SHG deductions', () => {
+	it('gates FOREIGN_WORKER_LEVY on WORK_PERMIT/S_PASS and combines CPF/SDL/SHG in CPF_MONTHLY_SUBMISSION_AND_PAYMENT on PAID runs', () => {
 		const fwl = sgLaw.rows.registered_effect.find((e) => e.code === 'FOREIGN_WORKER_LEVY');
-		const shg = sgLaw.rows.registered_effect.find((e) => e.code === 'SHG_DEDUCTION_REMITTANCE');
-		if (!fwl || !shg) throw new Error('expected FOREIGN_WORKER_LEVY and SHG_DEDUCTION_REMITTANCE');
+		const cpf = sgLaw.rows.registered_effect.find(
+			(e) => e.code === 'CPF_MONTHLY_SUBMISSION_AND_PAYMENT'
+		);
+		if (!fwl || !cpf)
+			throw new Error('expected FOREIGN_WORKER_LEVY and CPF_MONTHLY_SUBMISSION_AND_PAYMENT');
 		const baseRun = {
 			id: 'run-1',
 			entity_id: 'ent-1',
+			state: 'PAID',
 			salary_coverage: { from: '2026-06-01', to: '2026-06-30' }
 		};
-		const evalFwl = (pass: string | null) =>
+		const evalFwl = (pass: string | null, state = 'PAID') =>
 			evaluate(
 				String(fwl.condition),
 				'CALCULATION',
 				{
-					entry: baseRun,
+					entry: { ...baseRun, state },
 					reads: {
 						obligation: [],
 						employment: [
@@ -277,30 +281,37 @@ describe('SG self-help groups, subtotals and catalogues', () => {
 				},
 				'FOREIGN_WORKER_LEVY.condition'
 			);
+		assert.equal(evalFwl('S_PASS', 'UNPAID'), false, 'unpaid draft must not trigger FWL');
 		assert.equal(evalFwl(null), false, 'blank pass must not trigger FWL');
 		assert.equal(evalFwl('EMPLOYMENT_PASS'), false, 'EP must not trigger FWL');
 		assert.equal(evalFwl('S_PASS'), true, 'S Pass triggers FWL');
 		assert.equal(evalFwl('WORK_PERMIT'), true, 'Work Permit triggers FWL');
 
-		const evalShg = (statutory: readonly { code: string; employee: number }[]) =>
+		const evalCpf = (
+			statutory: readonly { code: string; employee?: number; employer?: number }[],
+			state = 'PAID'
+		) =>
 			evaluate(
-				String(shg.condition),
+				String(cpf.condition),
 				'CALCULATION',
 				{
-					entry: baseRun,
+					entry: { ...baseRun, state },
+					lookup: cpf.lookup,
 					reads: { obligation: [], payslip: [{ breakdown: { statutory } }] }
 				},
-				'SHG_DEDUCTION_REMITTANCE.condition'
+				'CPF_MONTHLY_SUBMISSION_AND_PAYMENT.condition'
 			);
-		assert.equal(evalShg([{ code: 'CPF', employee: 1000 }]), false, 'zero SHG skips obligation');
-		assert.equal(evalShg([{ code: 'CDAC', employee: 3 }]), true, 'non-zero CDAC raises obligation');
+		assert.equal(evalCpf([{ code: 'CDAC', employee: 3 }], 'UNPAID'), false, 'unpaid draft skips');
+		assert.equal(evalCpf([]), false, 'zero CPF/SDL/SHG skips obligation');
+		assert.equal(evalCpf([{ code: 'CDAC', employee: 3 }]), true, 'non-zero CDAC raises obligation');
 		const raised = evaluate(
-			String(shg.effects),
+			String(cpf.effects),
 			'CALCULATION',
 			{
 				entry: baseRun,
-				lookup: shg.lookup,
+				lookup: cpf.lookup,
 				reads: {
+					obligation: [],
 					holiday: [],
 					payslip: [
 						{ breakdown: { statutory: [{ code: 'CDAC', employee: 1.5 }] } },
@@ -315,11 +326,11 @@ describe('SG self-help groups, subtotals and catalogues', () => {
 					]
 				}
 			},
-			'SHG_DEDUCTION_REMITTANCE.effects'
+			'CPF_MONTHLY_SUBMISSION_AND_PAYMENT.effects'
 		);
 		assert.ok(Array.isArray(raised));
 		const first: unknown = raised[0];
 		assert.ok(typeof first === 'object' && first !== null && 'title' in first);
-		assert.equal(first.title, 'Self-help group fund remittance: $30.00');
+		assert.equal(first.title, '2026-06: Submit and pay SHG $30.00 via CPF EZPay');
 	});
 });

@@ -31,9 +31,15 @@ const seedOf = (engagement: string) => ({
 const remittances = (engagement: string) =>
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
-		yield* (yield* t.as(t.admin)).act({
+		const admin = yield* t.as(t.admin);
+		yield* admin.act({
 			'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11', kind: 'ON_CYCLE' }]
 		});
+		const created = yield* t.run_due();
+		assert.deepEqual(created.failed, []);
+		const runRow = (yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0];
+		assert.ok(runRow !== undefined);
+		yield* admin.act({ 'payroll_run.update': [{ target: runRow, set: { state: 'PAID' } }] });
 		const due = yield* t.run_due();
 		assert.deepEqual(due.failed, []);
 		const { obligation } = yield* storedQuery(t, { obligation: { limit: 1000 } });

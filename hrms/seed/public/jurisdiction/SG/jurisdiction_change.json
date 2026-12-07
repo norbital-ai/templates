@@ -3206,11 +3206,14 @@
 			},
 			"registered_effect": {
 				"CPF_MONTHLY_SUBMISSION_AND_PAYMENT": {
-					"description": "Raise the CPF monthly submission and payment task, due on the 14th of the following month.",
-					"name": "CPF monthly submission and payment",
+					"description": "Submit the monthly CPF return and pay CPF contributions, Skills Development Levy (SDL), and self-help group (CDAC, ECF, MBMF, SINDA) deductions together via CPF EZPay by the 14th of the following month (or the next working day if it falls on a weekend or public holiday). Upload the CPF EZPay payment confirmation as evidence.",
+					"name": "Monthly CPF, SDL & SHG submission (CPF EZPay)",
 					"lookup": {
-						"title": "CPF monthly submission and payment",
-						"offset_days": 14
+						"title": "Submit and pay CPF, SDL & SHG via CPF EZPay",
+						"offset_days": 14,
+						"sdl_rate": 0.0025,
+						"sdl_minimum": 2,
+						"sdl_maximum": 11.25
 					},
 					"references": [
 						{
@@ -3226,10 +3229,31 @@
 							"url": "https://www.cpf.gov.sg/service/article/when-is-the-due-date-for-cpf-contributions",
 							"quote": "CPF Regulations 1987 regs.2(1), 3 ; CPF Board, When is the due date for CPF contributions and How does CPF Board calculate interest on late payment .",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Skills Development Levy Act 1979",
+							"locator": "Statutory provision",
+							"url": "https://www.cpf.gov.sg/employer/employer-obligations/skills-development-levy",
+							"quote": "collected on behalf of SWDA; late payment penalty 10% a year.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "CPF Board, Skills Development Levy",
+							"locator": "Statutory provision",
+							"url": "https://www.cpf.gov.sg/employer/employer-obligations/skills-development-levy",
+							"quote": "compute the levy per employee, sum the employer month and round the levy down to whole dollars. The remittance is that employer-month total, verified 2026-10-31.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "CPF Board, Contributions to self-help groups. The engine prices the deduction and reads the recorded instruction",
+							"locator": "Statutory provision",
+							"url": "https://www.cpf.gov.sg/employer/employer-obligations/contributions-to-self-help-groups",
+							"quote": "obtaining the instruction and remitting are outside it.",
+							"effective_from": "2025-12-01"
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3261,156 +3285,29 @@
 									}
 								}
 							}
-						}
-					},
-					"condition": "// Central Provident Fund Act 1953 ss.7, 9: Raise the CPF monthly submission and payment task, due on the 14th of the following month.\nconst run = ctx.entry;\nif (run == null) return false;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Central Provident Fund Act 1953 ss.7, 9: Raise the CPF monthly submission and payment task, due on the 14th of the following month.\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id\n}];"
-				},
-				"SDL_REMITTANCE": {
-					"description": "Raise the Skills Development Levy remittance task with the employer-month total.",
-					"name": "Skills Development Levy remittance",
-					"lookup": {
-						"title": "Skills Development Levy remittance",
-						"offset_days": 14,
-						"sdl_rate": 0.0025,
-						"sdl_minimum": 2,
-						"sdl_maximum": 11.25
-					},
-					"references": [
-						{
-							"title": "Skills Development Levy Act 1979",
-							"locator": "Statutory provision",
-							"url": "https://www.cpf.gov.sg/employer/employer-obligations/skills-development-levy",
-							"quote": "collected on behalf of SWDA; late payment penalty 10% a year.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "CPF Board, Skills Development Levy",
-							"locator": "Statutory provision",
-							"url": "https://www.cpf.gov.sg/employer/employer-obligations/skills-development-levy",
-							"quote": "compute the levy per employee, sum the employer month and round the levy down to whole dollars. The remittance is that employer-month total, verified 2026-10-31.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"employee_id": {
-									"is_null": true
-								},
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"occurrence_key": {
-									"eq": {
-										"var": "'SG:SDL_REMITTANCE:' + ctx.entry.id"
-									}
-								}
-							}
-						},
-						"holiday": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"date": {
-									"gte": {
-										"var": "month_end(ctx.entry.salary_coverage.to)"
-									}
-								}
-							}
 						},
 						"payslip": {
 							"where": {
 								"payroll_run_id": {
-									"eq": "ctx.entry.id"
+									"eq": {
+										"var": "ctx.entry.id"
+									}
 								}
 							},
-							"fields": ["breakdown"]
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "// Skills Development Levy Act 1979: Raise the Skills Development Levy remittance task with the employer-month total.\nconst run = ctx.entry;\nif (run == null) return false;\nconst key = 'SG:SDL_REMITTANCE:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Central Provident Fund Act 1953 ss.7, 9; Skills Development Levy Act 1979; CPF Board SHG collection.\nconst run = ctx.entry;\nif (run == null || run.state !== 'PAID') return false;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return false;\nconst slips = get(ctx, 'reads.payslip', []);\nconst cpf = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => s.code === 'CPF')\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nconst sdlRaw = sum(\n\tslips.flatMap((slip) => {\n\t\tconst sdl = get(slip, 'breakdown.statutory', []).find((s) => s.code === 'SDL');\n\t\tif (sdl == null) return [];\n\t\tif (sdl.employer != null) return [Number(sdl.employer)];\n\t\tconst wage = get(slip, 'breakdown.checkpoints', []).find((row) => row.code === 'ADDITIONAL_WAGES');\n\t\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n\t})\n);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'SINDA'];\nconst shg = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn cpf > 0 || round(sdlRaw, 1, 'DOWN') > 0 || shg > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// SDL Act 1979 & CPF Board: sum payslip SDL.employer deltas across the run, then round total down to whole dollars; due 14th next month.\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nconst levies = get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tconst sdl = get(slip, 'breakdown.statutory', []).find((scheme) => scheme.code === 'SDL');\n\tif (sdl == null) return [];\n\tif (sdl.employer != null) return [Number(sdl.employer)];\n\tconst wage = get(slip, 'breakdown.checkpoints', []).find((row) => row.code === 'ADDITIONAL_WAGES');\n\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n});\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title + ': $' + round(sum(levies), 1, 'DOWN').toFixed(0),\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:SDL_REMITTANCE:' + run.id\n}];"
-				},
-				"SHG_DEDUCTION_REMITTANCE": {
-					"description": "Raise the self-help group fund remittance task for the month.",
-					"name": "Self-help group fund remittance",
-					"lookup": {
-						"title": "Self-help group fund remittance",
-						"offset_days": 14
-					},
-					"references": [
-						{
-							"title": "CPF Board, Contributions to self-help groups. The engine prices the deduction and reads the recorded instruction",
-							"locator": "Statutory provision",
-							"url": "https://www.cpf.gov.sg/employer/employer-obligations/contributions-to-self-help-groups",
-							"quote": "obtaining the instruction and remitting are outside it.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"employee_id": {
-									"is_null": true
-								},
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"occurrence_key": {
-									"eq": {
-										"var": "'SG:SHG_DEDUCTION_REMITTANCE:' + ctx.entry.id"
-									}
-								}
-							}
-						},
-						"holiday": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"date": {
-									"gte": {
-										"var": "month_end(ctx.entry.salary_coverage.to)"
-									}
-								}
-							}
-						},
-						"payslip": {
-							"where": {
-								"payroll_run_id": {
-									"eq": "ctx.entry.id"
-								}
-							},
-							"fields": ["breakdown"]
-						}
-					},
-					"condition": "// CPF Board, Contributions to self-help groups. The engine prices the: Raise the self-help group fund remittance task for the month.\nconst run = ctx.entry;\nif (run == null) return false;\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'SINDA'];\nconst hasShg = get(ctx, 'reads.payslip', []).some((slip) =>\n\tget(slip, 'breakdown.statutory', []).some((s) => shgCodes.includes(s.code) && Number(get(s, 'employee', 0)) > 0)\n);\nif (!hasShg) return false;\nconst key = 'SG:SHG_DEDUCTION_REMITTANCE:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// CPF Board, Contributions to self-help groups. The engine prices the: Raise the self-help group fund remittance task for the month.\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'SINDA'];\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title + ': $' + round(total, 0.01, 'HALF_UP').toFixed(2),\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:SHG_DEDUCTION_REMITTANCE:' + run.id\n}];"
+					"effects": "// Central Provident Fund Act 1953 ss.7, 9; SDL Act 1979 (employer-month SDL floored to whole dollars); CPF Board SHG collection; due 14th next month.\nconst run = ctx.entry;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return [];\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nconst slips = get(ctx, 'reads.payslip', []);\nconst cpf = round(\n\tsum(\n\t\tslips.flatMap((slip) =>\n\t\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t\t.filter((s) => s.code === 'CPF')\n\t\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t\t)\n\t),\n\t0.01,\n\t'HALF_UP'\n);\nconst sdl = round(\n\tsum(\n\t\tslips.flatMap((slip) => {\n\t\t\tconst row = get(slip, 'breakdown.statutory', []).find((s) => s.code === 'SDL');\n\t\t\tif (row == null) return [];\n\t\t\tif (row.employer != null) return [Number(row.employer)];\n\t\t\tconst wage = get(slip, 'breakdown.checkpoints', []).find((c) => c.code === 'ADDITIONAL_WAGES');\n\t\t\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n\t\t})\n\t),\n\t1,\n\t'DOWN'\n);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'SINDA'];\nconst shg = round(\n\tsum(\n\t\tslips.flatMap((slip) =>\n\t\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t\t)\n\t),\n\t0.01,\n\t'HALF_UP'\n);\nconst parts = [\n\t...(cpf > 0 ? ['CPF $' + cpf.toFixed(2)] : []),\n\t...(sdl > 0 ? ['SDL $' + sdl.toFixed(0)] : []),\n\t...(shg > 0 ? ['SHG $' + shg.toFixed(2)] : [])\n];\nif (parts.length === 0) return [];\nconst period = run.salary_coverage.to.slice(0, 7);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: period + ': Submit and pay ' + parts.join(', ') + ' via CPF EZPay',\n\tdue_on: dueOn,\n\toccurrence_key: key\n}];"
 				},
 				"NR_DIRECTOR_WITHHOLDING": {
-					"description": "Raise the IR37 withholding task on non-resident director fees.",
+					"description": "File Form IR37 and pay the withheld tax on non-resident director fees to IRAS via myTax Portal by the 15th of the second month after the payment date.",
 					"name": "Withholding tax on non-resident director fees (IR37)",
 					"lookup": {
-						"title": "Withholding tax on non-resident director fees (IR37)",
+						"title": "File IR37 and pay non-resident director withholding tax to IRAS",
 						"offset_days": 15,
 						"month_offset": 1,
 						"scheme": "WHT_NR_DIRECTOR"
@@ -3425,7 +3322,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3453,16 +3350,16 @@
 							"fields": ["breakdown"]
 						}
 					},
-					"condition": "// Income Tax Act 1947 s.45; IRAS, Tax obligations for non-resident: Raise the IR37 withholding task on non-resident director fees.\nconst run = ctx.entry;\nif (run == null) return false;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nif (!(withheld > 0)) return false;\nconst key = 'SG:NR_DIRECTOR_WITHHOLDING:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Income Tax Act 1947 s.45; IRAS, Tax obligations for non-resident: Raise the IR37 withholding task on non-resident director fees.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nif (!(withheld > 0)) return false;\nconst key = 'SG:NR_DIRECTOR_WITHHOLDING:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1947 s.45; IRAS, Tax obligations for non-resident: Raise the IR37 withholding task on non-resident director fees.\nconst run = ctx.entry;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title + ': $' + withheld.toFixed(2),\n\tdue_on: add_days(month_end(add_months(get(run, 'pay_date', null) ?? run.salary_coverage.to, ctx.lookup.month_offset)), ctx.lookup.offset_days),\n\toccurrence_key: 'SG:NR_DIRECTOR_WITHHOLDING:' + run.id\n}];"
+					"effects": "// Income Tax Act 1947 s.45; IRAS, Tax obligations for non-resident: Raise the IR37 withholding task on non-resident director fees.\nconst run = ctx.entry;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 7) + ': ' + ctx.lookup.title + ' ($' + withheld.toFixed(2) + ')',\n\tdue_on: add_days(month_end(add_months(get(run, 'pay_date', null) ?? run.salary_coverage.to, ctx.lookup.month_offset)), ctx.lookup.offset_days),\n\toccurrence_key: 'SG:NR_DIRECTOR_WITHHOLDING:' + run.id\n}];"
 				},
 				"NR_ENTERTAINER_WITHHOLDING": {
-					"description": "Raise the S45 withholding task on non-resident public entertainer income.",
+					"description": "File the s.45 withholding tax return and pay the withheld tax on non-resident public entertainer income to IRAS via myTax Portal by the 15th of the second month after payment.",
 					"name": "Withholding tax on non-resident public entertainers (S45)",
 					"lookup": {
-						"title": "Withholding tax on non-resident public entertainers (S45)",
+						"title": "File S45 and pay non-resident entertainer withholding tax to IRAS",
 						"offset_days": 15,
 						"month_offset": 1,
 						"scheme": "WHT_NR_ENTERTAINER"
@@ -3477,7 +3374,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3505,16 +3402,16 @@
 							"fields": ["breakdown"]
 						}
 					},
-					"condition": "// Income Tax Act 1947 s.45; IRAS: Raise the S45 withholding task on non-resident public entertainer income.\nconst run = ctx.entry;\nif (run == null) return false;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nif (!(withheld > 0)) return false;\nconst key = 'SG:NR_ENTERTAINER_WITHHOLDING:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Income Tax Act 1947 s.45; IRAS: Raise the S45 withholding task on non-resident public entertainer income.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nif (!(withheld > 0)) return false;\nconst key = 'SG:NR_ENTERTAINER_WITHHOLDING:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1947 s.45; IRAS: Raise the S45 withholding task on non-resident public entertainer income.\nconst run = ctx.entry;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title + ': $' + withheld.toFixed(2),\n\tdue_on: add_days(month_end(add_months(get(run, 'pay_date', null) ?? run.salary_coverage.to, ctx.lookup.month_offset)), ctx.lookup.offset_days),\n\toccurrence_key: 'SG:NR_ENTERTAINER_WITHHOLDING:' + run.id\n}];"
+					"effects": "// Income Tax Act 1947 s.45; IRAS: Raise the S45 withholding task on non-resident public entertainer income.\nconst run = ctx.entry;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 7) + ': ' + ctx.lookup.title + ' ($' + withheld.toFixed(2) + ')',\n\tdue_on: add_days(month_end(add_months(get(run, 'pay_date', null) ?? run.salary_coverage.to, ctx.lookup.month_offset)), ctx.lookup.offset_days),\n\toccurrence_key: 'SG:NR_ENTERTAINER_WITHHOLDING:' + run.id\n}];"
 				},
 				"FOREIGN_WORKER_LEVY": {
-					"description": "Raise the foreign worker levy payment task when a Work Permit or S Pass holder is on the run.",
+					"description": "Verify the monthly Foreign Worker Levy bill on MOM WP Online and ensure GIRO payment clears by the 17th of the following month (or next working day).",
 					"name": "Foreign worker levy payment",
 					"lookup": {
-						"title": "Foreign worker levy payment",
+						"title": "Pay monthly Foreign Worker Levy via MOM GIRO / WP Online",
 						"offset_days": 17
 					},
 					"references": [
@@ -3534,7 +3431,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3577,163 +3474,16 @@
 							}
 						}
 					},
-					"condition": "// Employment of Foreign Manpower Act 1990; MOM Paying FWL 17th of next month: Raise the foreign worker levy payment task when a Work Permit or S Pass holder is on the run.\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\tif (['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''))) return false;\n\treturn ['WORK_PERMIT', 'S_PASS'].includes(get(contract, 'terms.work_authorisation_category', ''));\n});\nif (active.length === 0) return false;\nconst key = 'SG:FOREIGN_WORKER_LEVY:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Employment of Foreign Manpower Act 1990; MOM Paying FWL 17th of next month: Raise the foreign worker levy payment task when a Work Permit or S Pass holder is on the run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\tif (['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''))) return false;\n\treturn ['WORK_PERMIT', 'S_PASS'].includes(get(contract, 'terms.work_authorisation_category', ''));\n});\nif (active.length === 0) return false;\nconst key = 'SG:FOREIGN_WORKER_LEVY:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// EFMA 1990 & MOM Paying the levy: due on the 17th of the following month (next working day if non-working).\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:FOREIGN_WORKER_LEVY:' + run.id\n}];"
-				},
-				"SALARY_PAYMENT_DEADLINE": {
-					"description": "Raise the salary payment deadline task seven days after the covered period.",
-					"name": "Salary payment",
-					"lookup": {
-						"title": "Salary payment",
-						"offset_days": 7
-					},
-					"references": [
-						{
-							"title": "Employment Act 1968 s.21(1)",
-							"locator": "s.21(1)",
-							"url": "https://www.mom.gov.sg",
-							"quote": "Salary (other than overtime) must be paid within 7 days after the end of each salary period.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "MOM — Paying salary",
-							"locator": "7-day deadline",
-							"url": "https://www.mom.gov.sg/employment-practices/salary/paying-salary",
-							"quote": "Employers must pay salary at least once a month and within 7 days after the end of the salary period.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"employee_id": {
-									"is_null": true
-								},
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"occurrence_key": {
-									"eq": {
-										"var": "'SG:SALARY_PAYMENT_DEADLINE:' + ctx.entry.id"
-									}
-								}
-							}
-						}
-					},
-					"condition": "// Employment Act 1968 s.21(1): Raise the salary payment deadline task seven days after the covered period.\nconst run = ctx.entry;\nif (run == null) return false;\nconst key = 'SG:SALARY_PAYMENT_DEADLINE:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Employment Act 1968 s.21(1): Raise the salary payment deadline task seven days after the covered period.\nconst run = ctx.entry;\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(run.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:SALARY_PAYMENT_DEADLINE:' + run.id\n}];"
-				},
-				"OVERTIME_PAYMENT_DEADLINE": {
-					"description": "Raise the overtime payment deadline task fourteen days after the covered period.",
-					"name": "Overtime payment",
-					"lookup": {
-						"title": "Overtime payment",
-						"offset_days": 14
-					},
-					"references": [
-						{
-							"title": "Employment Act 1968",
-							"locator": "s.21(2)",
-							"url": "https://www.mom.gov.sg",
-							"quote": "Raise the overtime payment deadline task fourteen days after the covered period.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"employee_id": {
-									"is_null": true
-								},
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"occurrence_key": {
-									"eq": {
-										"var": "'SG:OVERTIME_PAYMENT_DEADLINE:' + ctx.entry.id"
-									}
-								}
-							}
-						}
-					},
-					"condition": "// Employment Act 1968 s.21(2): Raise the overtime payment deadline task fourteen days after the covered period.\nconst run = ctx.entry;\nif (run == null) return false;\nconst key = 'SG:OVERTIME_PAYMENT_DEADLINE:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Employment Act 1968 s.21(2): Raise the overtime payment deadline task fourteen days after the covered period.\nconst run = ctx.entry;\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(run.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:OVERTIME_PAYMENT_DEADLINE:' + run.id\n}];"
-				},
-				"ITEMISED_PAYSLIP": {
-					"description": "Raise an itemised payslip task for a paid run.",
-					"name": "Itemised payslips",
-					"lookup": {
-						"title": "Itemised payslips",
-						"working_days": 3
-					},
-					"references": [
-						{
-							"title": "Employment Act 1968 s.96 ; MOM, Itemised pay slips . The engine produces the payslip content; issuing it is outside it",
-							"locator": "s.96",
-							"url": "https://www.mom.gov.sg",
-							"quote": "MOM, Itemised pay slips . The engine produces the payslip content; issuing it is outside it.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "Employment Act 1968 s.96 ; MOM, Itemised pay slips . The engine produces the payslip content; issuing it is outside it",
-							"locator": "s.96",
-							"url": "https://www.mom.gov.sg/employment-practices/salary/itemised-payslips",
-							"quote": "MOM, Itemised pay slips . The engine produces the payslip content; issuing it is outside it.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'SG:ITEMISED_PAYSLIP:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						},
-						"holiday": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"date": {
-									"gt": {
-										"var": "get(ctx.entry, 'pay_date', null) ?? ctx.entry.salary_coverage.to"
-									}
-								}
-							}
-						}
-					},
-					"condition": "// Employment Act 1968 s.96 ; MOM, Itemised pay slips . The engine: Raise an itemised payslip task for a paid run.\nreturn ctx.entry.state === 'PAID';",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Employment Act 1968 s.96 ; MOM, Itemised pay slips . The engine: Raise one itemised payslip task for a paid run.\nconst key = 'SG:ITEMISED_PAYSLIP:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return [];\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst paidOn = get(ctx.entry, 'pay_date', null) ?? ctx.entry.salary_coverage.to;\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_working_days(paidOn, ctx.lookup.working_days, holidays, [0, 6]),\n\toccurrence_key: key\n}];"
+					"effects": "// EFMA 1990 & MOM Paying the levy: due on the 17th of the following month (next working day if non-working).\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 7) + ': ' + ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:FOREIGN_WORKER_LEVY:' + run.id\n}];"
 				},
 				"ANNUAL_EMPLOYMENT_INCOME_RETURN": {
-					"description": "Raise the IR8A/AIS annual return task for the December run.",
+					"description": "Submit employee annual income records via IRAS Auto-Inclusion Scheme (AIS) — or issue Form IR8A / Appendix 8A/8B to employees if not on AIS — by 1 March of the following year.",
 					"name": "Form IR8A / AIS annual return",
 					"lookup": {
-						"title": "Form IR8A / AIS annual return",
+						"title": "Submit annual employment income return (AIS / Form IR8A) to IRAS",
 						"offset_months": 2
 					},
 					"references": [
@@ -3753,7 +3503,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3773,16 +3523,16 @@
 							}
 						}
 					},
-					"condition": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nconst run = ctx.entry;\nif (run == null || run.salary_coverage.to.slice(5, 7) !== '12') return false;\nconst key = 'SG:ANNUAL_EMPLOYMENT_INCOME_RETURN:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4);\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null || run.salary_coverage.to.slice(5, 7) !== '12') return false;\nconst key = 'SG:ANNUAL_EMPLOYMENT_INCOME_RETURN:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4);\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nconst run = ctx.entry;\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(add_days(run.salary_coverage.to, 1), ctx.lookup.offset_months),\n\toccurrence_key: 'SG:ANNUAL_EMPLOYMENT_INCOME_RETURN:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4)\n}];"
+					"effects": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nconst run = ctx.entry;\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 4) + ': ' + ctx.lookup.title,\n\tdue_on: add_months(add_days(run.salary_coverage.to, 1), ctx.lookup.offset_months),\n\toccurrence_key: 'SG:ANNUAL_EMPLOYMENT_INCOME_RETURN:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4)\n}];"
 				},
 				"KEY_EMPLOYMENT_TERMS": {
-					"description": "Raise the key employment terms task within 14 days of an employment's start.",
+					"description": "Issue written Key Employment Terms (soft or hard copy) covering job title, duties, working hours, salary, leave, and notice period within 14 days of the employment start date.",
 					"name": "Key employment terms",
 					"lookup": {
-						"title": "Key employment terms",
+						"title": "Issue written Key Employment Terms (KETs) to employee",
 						"due_days": 14
 					},
 					"references": [
@@ -3821,10 +3571,10 @@
 					"effects": "// Employment Act 1968 s.95A(2): Raise the key employment terms task within 14 days of an employment's start.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.effective_range.from, ctx.lookup.due_days),\n\toccurrence_key: 'SG:KEY_EMPLOYMENT_TERMS:' + row.id\n}];"
 				},
 				"WORK_PASS_IN_FORCE": {
-					"description": "Raise the work pass task before a foreign employee starts.",
+					"description": "Confirm the foreign employee holds a valid MOM work pass (EP, S Pass, Work Permit, or LOC) before they commence work, and record the pass details on their employment.",
 					"name": "Work pass before the start",
 					"lookup": {
-						"title": "Work pass before the start"
+						"title": "Verify valid MOM work pass is issued before employee starts work"
 					},
 					"references": [
 						{
@@ -3869,10 +3619,10 @@
 					"effects": "// Employment of Foreign Manpower Act 1990 s.5(1): Raise the work pass task before a foreign employee starts.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:WORK_PASS_IN_FORCE:' + row.id\n}];"
 				},
 				"WORK_INJURY_COMPENSATION_INSURANCE": {
-					"description": "Raise the work injury compensation insurance task for a covered employee.",
+					"description": "Ensure the employee is covered under a valid Work Injury Compensation Act (WICA) insurance policy (mandatory for manual workers and non-manual employees earning up to $2,600/month).",
 					"name": "Work injury compensation insurance",
 					"lookup": {
-						"title": "Work injury compensation insurance",
+						"title": "Arrange Work Injury Compensation (WICA) insurance cover",
 						"salary_ceiling": 2600
 					},
 					"references": [
@@ -3911,10 +3661,10 @@
 					"effects": "// Work Injury Compensation Act 2019; MOM, Work injury compensation: Raise the work injury compensation insurance task for a covered employee.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:WORK_INJURY_COMPENSATION_INSURANCE:' + row.id\n}];"
 				},
 				"PDPA_CONSENT_PURPOSE_NOTIFICATION": {
-					"description": "Raise the PDPA purpose notification task when an employment is recorded.",
+					"description": "Inform the new employee of the purposes for collecting, using, and disclosing their personal data under the PDPA and keep acknowledgement on file.",
 					"name": "PDPA purpose notification",
 					"lookup": {
-						"title": "PDPA purpose notification"
+						"title": "Provide PDPA data-collection purpose notice and obtain consent"
 					},
 					"references": [
 						{
@@ -3959,10 +3709,10 @@
 					"effects": "// Personal Data Protection Act 2012 ss.13 (consent required), 14, 15 Second Schedules (without consent), 18 (limitation of purpose), 20 including s: Raise the PDPA purpose notification task when an employment is recorded.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:PDPA_CONSENT_PURPOSE_NOTIFICATION:' + row.id\n}];"
 				},
 				"FINAL_SALARY_PAYMENT": {
-					"description": "Raise the final salary payment task on exit, with the notice or dismissal deadline.",
+					"description": "Run and pay the final payroll by the last day of employment (or within 3 working days for dismissal without notice / employee resignation without notice).",
 					"name": "Final salary payment",
 					"lookup": {
-						"title": "Final salary payment",
+						"title": "Pay final salary on exit by statutory deadline",
 						"working_days": 3
 					},
 					"references": [
@@ -4022,10 +3772,10 @@
 					"effects": "// Employment Act 1968 ss.21–24; MOM Paying salary ss.21(3), 22, 23, 24: Raise the final salary payment task on exit, with the notice or dismissal deadline.\nconst row = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst impossible = get(row, 'statutory_parameters.final_pay_not_possible', false) === true;\nconst dueOn = get(row, 'final_pay_due_on', null) ?? (impossible\n\t? add_working_days(row.effective_range.to, ctx.lookup.working_days, holidays, [0, 6])\n\t: row.effective_range.to);\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:FINAL_SALARY_PAYMENT:' + row.id + ':exit:' + row.effective_range.to\n}];"
 				},
 				"TAX_CLEARANCE_AND_WITHHOLDING": {
-					"description": "Raise the IR21 tax clearance task a month before a foreign employee's exit.",
+					"description": "File Form IR21 via IRAS myTax Portal at least 1 month before the foreign employee leaves employment or Singapore, and withhold all monies due until IRAS issues the clearance directive.",
 					"name": "IR21 tax clearance",
 					"lookup": {
-						"title": "IR21 tax clearance",
+						"title": "File Form IR21 tax clearance with IRAS for departing foreign employee",
 						"advance_months": 1
 					},
 					"references": [
@@ -4071,10 +3821,10 @@
 					"effects": "// Income Tax Act 1947 s.68(5)–(7) ; Employment Act 1968 s.24 ; IRAS: Raise the IR21 tax clearance task a month before a foreign employee's exit.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(row.effective_range.to, -ctx.lookup.advance_months),\n\toccurrence_key: 'SG:TAX_CLEARANCE_AND_WITHHOLDING:' + row.id + ':exit:' + row.effective_range.to\n}];"
 				},
 				"WORK_PASS_CANCELLATION": {
-					"description": "Raise the work pass cancellation task within a week of a foreign employee's exit.",
+					"description": "Cancel the foreign employee’s work pass on MOM EP Online / WP Online within 1 week of the last day of employment and settle repatriation/levy obligations.",
 					"name": "Work pass cancellation",
 					"lookup": {
-						"title": "Work pass cancellation",
+						"title": "Cancel departing foreign employee's work pass on MOM portal",
 						"due_days": 7
 					},
 					"references": [
@@ -4113,10 +3863,10 @@
 					"effects": "// Employment of Foreign Manpower Act 1990 and the Employment of: Raise the work pass cancellation task within a week of a foreign employee's exit.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.effective_range.to, ctx.lookup.due_days),\n\toccurrence_key: 'SG:WORK_PASS_CANCELLATION:' + row.id + ':exit:' + row.effective_range.to\n}];"
 				},
 				"RETRENCHMENT_NOTIFICATION": {
-					"description": "Raise the mandatory retrenchment notification task within five working days.",
+					"description": "Submit the Mandatory Retrenchment Notification on MOM’s portal within 5 working days after notifying the affected employee(s) (applies to employers with at least 10 employees).",
 					"name": "Mandatory retrenchment notification",
 					"lookup": {
-						"title": "Mandatory retrenchment notification",
+						"title": "Submit Mandatory Retrenchment Notification to MOM",
 						"employee_count_threshold": 10,
 						"working_days": 5
 					},
@@ -4186,10 +3936,10 @@
 					"effects": "// Employment Act 1968 s.45 and s.96A: Raise the mandatory retrenchment notification task within five working days.\nconst row = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_working_days(row.opened_on, ctx.lookup.working_days, holidays, [0, 6]),\n\toccurrence_key: 'SG:RETRENCHMENT_NOTIFICATION:' + row.id\n}];"
 				},
 				"GOVERNMENT_PAID_LEAVE_CLAIM": {
-					"description": "Raise the government-paid leave reimbursement claim for maternity, paternity, adoption or shared parental leave.",
+					"description": "Submit the employer reimbursement claim for maternity, paternity, adoption, or shared parental leave on the MSF Government-Paid Leave (GPL) Portal within 3 months of the last leave day.",
 					"name": "Government-paid leave reimbursement claim",
 					"lookup": {
-						"title": "Government-paid leave reimbursement claim",
+						"title": "Claim government-paid leave reimbursement on MSF GPL Portal",
 						"catalog_codes": [
 							"MATERNITY_LEAVE",
 							"PATERNITY_LEAVE",
@@ -4245,10 +3995,10 @@
 					"effects": "// Child Development Co-Savings Act 2001: obligation/deadline emission.\nconst row = ctx.entry;\nconst last = ctx.reads.leave_catalog_entry_day.map((slot) => slot.incurred_on).toSorted().at(-1);\nreturn [{\n\tentity_id: row.entity_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(last, ctx.lookup.offset_months),\n\toccurrence_key: 'SG:GOVERNMENT_PAID_LEAVE_CLAIM:' + row.id\n}];"
 				},
 				"SHARED_PARENTAL_LEAVE_EXHAUSTED": {
-					"description": "Raise the MSF ProFamily filing obligation when an employee's Shared Parental Leave balance reaches 0.",
+					"description": "The employee has used their full Shared Parental Leave entitlement. Submit the reimbursement claim on the MSF Government-Paid Leave (GPL) Portal within 3 months.",
 					"name": "Shared Parental Leave exhausted filing",
 					"lookup": {
-						"title": "Shared Parental Leave exhausted — submit MSF ProFamily filing",
+						"title": "Submit Shared Parental Leave reimbursement claim on MSF GPL Portal",
 						"offset_months": 3
 					},
 					"references": [
@@ -4303,10 +4053,10 @@
 					"effects": "// CDCSA 2001 ss.12DA-12DD: emit one MSF filing obligation per exhausted Shared Parental Leave event window.\nconst row = ctx.entry;\nconst bal = get(ctx, 'reads.employee_balance', [])[0];\nconst windows = get(bal, 'account.leave.SHARED_PARENTAL_LEAVE', {});\nconst existing = get(ctx, 'reads.obligation', []).map((t) => t.occurrence_key);\nconst last = ctx.reads.leave_catalog_entry_day.map((slot) => slot.incurred_on).toSorted().at(-1);\nreturn Object.entries(windows)\n\t.filter(([win, measures]) => {\n\t\tconst entitled = Number(get(measures, 'entitled', 0));\n\t\tconst carried = Number(get(measures, 'carried', 0));\n\t\tconst used = Number(get(measures, 'used', 0));\n\t\tconst key = 'SG:SHARED_PARENTAL_LEAVE_EXHAUSTED:' + row.employment_id + ':' + win;\n\t\treturn entitled > 0 && entitled + carried - used <= 0 && !existing.includes(key);\n\t})\n\t.map(([win]) => ({\n\t\tentity_id: row.entity_id,\n\t\temployee_id: ctx.subject.employee.id,\n\t\temployment_id: row.employment_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_months(last, ctx.lookup.offset_months),\n\t\toccurrence_key: 'SG:SHARED_PARENTAL_LEAVE_EXHAUSTED:' + row.employment_id + ':' + win\n\t}));"
 				},
 				"CHILDCARE_LEAVE_CLAIM": {
-					"description": "Raise the childcare and extended childcare leave claim at the year end.",
+					"description": "Submit reimbursement claims for eligible government-paid childcare and extended childcare leave taken during the year on the MSF Government-Paid Leave (GPL) Portal within 3 months of the last leave day.",
 					"name": "Childcare and extended childcare leave claim",
 					"lookup": {
-						"title": "Childcare and extended childcare leave claim",
+						"title": "Claim government-paid childcare / extended childcare leave via MSF GPL Portal",
 						"offset_months": 3
 					},
 					"references": [
@@ -4319,7 +4069,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -4339,16 +4089,16 @@
 							}
 						}
 					},
-					"condition": "// Child Development Co-Savings Act 2001 s.12B; MSF ProFamily Leave: Raise the childcare and extended childcare leave claim at the year end.\nconst run = ctx.entry;\nif (run == null || run.salary_coverage.to.slice(5, 7) !== '12') return false;\nconst key = 'SG:CHILDCARE_LEAVE_CLAIM:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4);\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Child Development Co-Savings Act 2001 s.12B; MSF ProFamily Leave: Raise the childcare and extended childcare leave claim at the year end.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null || run.salary_coverage.to.slice(5, 7) !== '12') return false;\nconst key = 'SG:CHILDCARE_LEAVE_CLAIM:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4);\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Child Development Co-Savings Act 2001 s.12B; MSF ProFamily Leave: Raise the childcare and extended childcare leave claim at the year end.\nconst run = ctx.entry;\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(run.salary_coverage.to, ctx.lookup.offset_months),\n\toccurrence_key: 'SG:CHILDCARE_LEAVE_CLAIM:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4)\n}];"
+					"effects": "// Child Development Co-Savings Act 2001 s.12B; MSF ProFamily Leave: Raise the childcare and extended childcare leave claim at the year end.\nconst run = ctx.entry;\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 4) + ': ' + ctx.lookup.title,\n\tdue_on: add_months(run.salary_coverage.to, ctx.lookup.offset_months),\n\toccurrence_key: 'SG:CHILDCARE_LEAVE_CLAIM:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4)\n}];"
 				},
 				"WORK_ACCIDENT_REPORT": {
-					"description": "Raise the MOM work accident report task for work-injury leave.",
+					"description": "Submit the workplace accident report on MOM iReport within 10 days of the accident (or within 24 hours for fatal accidents) and notify your WICA insurer.",
 					"name": "Work accident report to MOM",
 					"lookup": {
-						"title": "Work accident report to MOM",
+						"title": "Report work accident to MOM via iReport",
 						"catalog_codes": ["WORK_INJURY_MEDICAL_LEAVE", "WORK_INJURY_HOSPITALISATION_LEAVE"],
 						"offset_days": 10
 					},
@@ -4399,10 +4149,10 @@
 					"effects": "// Workplace Safety and Health (Incident Reporting) Regulations and: Raise the MOM work accident report task for work-injury leave.\nconst row = ctx.entry;\nconst opening = ctx.reads.leave_catalog_entry_day.map((slot) => slot.incurred_on).toSorted().at(0);\nreturn [{\n\tentity_id: row.entity_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(opening, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:WORK_ACCIDENT_REPORT:' + row.id\n}];"
 				},
 				"CPF_SUBMISSION_NUMBER": {
-					"description": "Raise the CPF submission number task when a CPF-liable run has no CPF registration.",
+					"description": "Register for a CPF Submission Number (CSN) on cpf.gov.sg before the first monthly CPF deadline, then record it under Company → Statutory parameters → Registrations (scheme code CPF).",
 					"name": "CPF Submission Number registration",
 					"lookup": {
-						"title": "CPF Submission Number registration",
+						"title": "Apply for CPF Submission Number (CSN) and record it under Company → Statutory parameters",
 						"offset_days": 14
 					},
 					"references": [
@@ -4415,7 +4165,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -4458,16 +4208,16 @@
 							}
 						}
 					},
-					"condition": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no CPF registration.\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).some((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\treturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''));\n});\nif (!active) return false;\nconst registered = get(ctx.subject.employer, 'statutory_parameters.registrations', []).some((registration) => registration.scheme_code === 'CPF');\nif (registered) return false;\nconst key = 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no CPF registration.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).some((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\treturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''));\n});\nif (!active) return false;\nconst registered = get(ctx.subject.employer, 'statutory_parameters.registrations', []).some((registration) => registration.scheme_code === 'CPF');\nif (registered) return false;\nconst key = 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no CPF registration.\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id\n}];"
 				},
 				"REEMPLOYMENT_OFFER": {
-					"description": "Raise the re-employment offer task six months before retirement age.",
+					"description": "Discuss and issue a written re-employment offer (or Employment Assistance Payment if unable to re-employ) at least 3 months (recommended 6 months) before the employee reaches statutory retirement age.",
 					"name": "Re-employment offer",
 					"lookup": {
-						"title": "Re-employment offer",
+						"title": "Offer re-employment (or EAP) at least 3–6 months before retirement age",
 						"effective_date": "1963-07-01",
 						"revised_age": 64,
 						"prior_age": 63,
@@ -4524,10 +4274,10 @@
 					"effects": "// Retirement and Re-employment Act s.7A: checked at every run, so the offer is raised from the run on or after the notice date.\nconst contract = ctx.subject.employment;\nconst day = String(first(ctx.reads.payroll_run).pay_date);\nconst born = contract.payroll.date_of_birth;\nconst years = born >= ctx.lookup.effective_date ? ctx.lookup.revised_age : ctx.lookup.prior_age;\nconst retirement = add_years(born, years);\nif (day < add_months(retirement, -ctx.lookup.advance_months) || day > retirement) return [];\nconst key = 'SG:REEMPLOYMENT_OFFER:' + contract.id + ':' + retirement;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: contract.entity_id,\n\temployee_id: contract.employee_id,\n\temployment_id: contract.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(retirement, -ctx.lookup.offer_months),\n\toccurrence_key: key\n}];"
 				},
 				"IR21_LEAVING_SINGAPORE": {
-					"description": "Raise the IR21 task for an overseas posting or a departure of more than three months.",
+					"description": "File Form IR21 via IRAS myTax Portal at least 1 month before a foreign employee is posted overseas or leaves Singapore for more than 3 months, and withhold monies due pending clearance.",
 					"name": "IR21 for an overseas posting or departure over 3 months",
 					"lookup": {
-						"title": "IR21 for an overseas posting or departure over 3 months",
+						"title": "File Form IR21 with IRAS before overseas posting or >3-month departure",
 						"advance_months": 1
 					},
 					"references": [
@@ -4577,10 +4327,10 @@
 					"effects": "// Income Tax Act 1947 s.68(5); IRAS, Tax clearance for employees: Raise the IR21 task for an overseas posting or a departure of more than three months.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(row.scheduled_on, -ctx.lookup.advance_months),\n\toccurrence_key: 'SG:IR21_LEAVING_SINGAPORE:' + row.id\n}];"
 				},
 				"WORK_PASS_MEDICAL_INSURANCE": {
-					"description": "Raise the medical insurance task for a Work Permit or S Pass holder.",
+					"description": "Maintain medical insurance with at least $60,000 annual inpatient and day-surgery coverage for every Work Permit and S Pass holder before work starts.",
 					"name": "Medical insurance for a Work Permit or S Pass holder",
 					"lookup": {
-						"title": "Medical insurance for a Work Permit or S Pass holder"
+						"title": "Purchase mandatory medical insurance for Work Permit / S Pass holder"
 					},
 					"references": [
 						{
@@ -4618,10 +4368,10 @@
 					"effects": "// Employment of Foreign Manpower (Work Passes) Regulations 2012 Fourth Schedule: Raise the medical insurance task for a Work Permit or S Pass holder.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:WORK_PASS_MEDICAL_INSURANCE:' + row.id\n}];"
 				},
 				"WORK_PERMIT_SECURITY_BOND": {
-					"description": "Raise the security bond task for a non-Malaysian Work Permit holder.",
+					"description": "Purchase and submit the $5,000 MOM security bond (banker’s or insurer’s guarantee) before the non-Malaysian Work Permit holder arrives in Singapore.",
 					"name": "Security bond for a non-Malaysian Work Permit holder",
 					"lookup": {
-						"title": "Security bond for a non-Malaysian Work Permit holder"
+						"title": "Post $5,000 security bond for non-Malaysian Work Permit holder"
 					},
 					"references": [
 						{
@@ -4659,10 +4409,10 @@
 					"effects": "// Employment of Foreign Manpower (Work Passes) Regulations 2012 Fourth Schedule: Raise the security bond task for a non-Malaysian Work Permit holder.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:WORK_PERMIT_SECURITY_BOND:' + row.id\n}];"
 				},
 				"YOUNG_PERSON_NOTIFICATION": {
-					"description": "Raise the MOM notification and medical fitness task for a young person aged 15 to under 16 employed in an industrial undertaking.",
+					"description": "Notify MOM within 30 days of employing a young person (aged 15 to under 16) in an industrial undertaking and keep a registered doctor’s certificate of medical fitness on file.",
 					"name": "Notify MOM of a child or young person in an industrial undertaking",
 					"lookup": {
-						"title": "Notify MOM of a child or young person in an industrial undertaking",
+						"title": "Notify MOM and obtain medical fitness certificate for young worker (15–16)",
 						"min_age": 15,
 						"max_age": 16,
 						"due_days": 30
@@ -4717,10 +4467,10 @@
 					"effects": "// Employment Act 1968 Part 8 ss.67A–75: obligation/deadline emission.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.effective_range.from, ctx.lookup.due_days),\n\toccurrence_key: 'SG:YOUNG_PERSON_NOTIFICATION:' + row.id\n}];"
 				},
 				"MISCONDUCT_DUE_INQUIRY": {
-					"description": "Raise the due inquiry task when a contract ends for misconduct.",
+					"description": "Hold a formal due inquiry giving the employee the opportunity to present their case before dismissing for misconduct, and retain written inquiry minutes as evidence.",
 					"name": "Due inquiry before a misconduct dismissal",
 					"lookup": {
-						"title": "Due inquiry before a misconduct dismissal"
+						"title": "Conduct and document due inquiry before misconduct dismissal"
 					},
 					"references": [
 						{
@@ -4758,10 +4508,10 @@
 					"effects": "// Employment Act 1968 s.14(1)–(2) (AGC) s.14(1)–(2) (AGC, read 2026-10-07): Raise the due inquiry task when a contract ends for misconduct.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.to,\n\toccurrence_key: 'SG:MISCONDUCT_DUE_INQUIRY:' + row.id + ':exit:' + row.effective_range.to\n}];"
 				},
 				"PDPA_DATA_PROTECTION_OFFICER": {
-					"description": "Raise the data protection officer designation task when the company's parameters record none.",
+					"description": "Designate at least one Data Protection Officer (DPO), make their business contact information publicly available (and register via ACRA BizFile+), then record the DPO under Company → Statutory parameters.",
 					"name": "Designate a data protection officer",
 					"lookup": {
-						"title": "Designate a data protection officer"
+						"title": "Appoint Data Protection Officer (DPO), publish contact info, and record on company"
 					},
 					"references": [
 						{
@@ -4806,10 +4556,10 @@
 					"effects": "// Personal Data Protection Act 2012 s.11(3)–(5): Raise the data protection officer designation task when the company's parameters record none.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:PDPA_DATA_PROTECTION_OFFICER:' + row.entity_id\n}];"
 				},
 				"CPF_CONDITIONAL_WAGE_REFUND": {
-					"description": "Raise the CPF refund task when conditional wages are repaid.",
+					"description": "Submit a CPF refund application via CPF Board within 1 year of the employee repaying conditional wages (such as a sign-on bonus clawback).",
 					"name": "CPF refund on repaid conditional wages",
 					"lookup": {
-						"title": "CPF refund on repaid conditional wages",
+						"title": "Apply to CPF Board for refund of CPF paid on repaid conditional wages",
 						"catalog_code": "PRIOR_WAGE_CASH_REPAYMENT",
 						"years": 1
 					},
@@ -4849,10 +4599,10 @@
 					"effects": "// CPF Act 1953; CPF Board, Applying for refund of CPF contributions: Raise the CPF refund task when conditional wages are repaid.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_years(row.incurred_on, ctx.lookup.years),\n\toccurrence_key: 'SG:CPF_CONDITIONAL_WAGE_REFUND:' + row.id\n}];"
 				},
 				"FLEXIBLE_WORK_REQUEST_DECISION": {
-					"description": "Raise the written decision task for a formal flexible work arrangement request.",
+					"description": "Review the formal Flexible Work Arrangement request under the Tripartite Guidelines and deliver a written decision (approval or business-ground refusal) within 2 months.",
 					"name": "Written decision on a formal FWA request",
 					"lookup": {
-						"title": "Written decision on a formal FWA request",
+						"title": "Issue written decision on formal Flexible Work Arrangement (FWA) request",
 						"offset_months": 2
 					},
 					"references": [
@@ -4891,10 +4641,10 @@
 					"effects": "// Tripartite Guidelines on Flexible Work Arrangement Requests: Raise the written decision task for a formal flexible work arrangement request.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(row.opened_on, ctx.lookup.offset_months),\n\toccurrence_key: 'SG:FLEXIBLE_WORK_REQUEST_DECISION:' + row.id\n}];"
 				},
 				"PDPA_ACCESS_CORRECTION_REPLY": {
-					"description": "Raise the reply task for a personal data access or correction request.",
+					"description": "Respond to the personal data access or correction request within 30 days (or notify the employee in writing within 30 days if more time is needed).",
 					"name": "Reply to a personal data access or correction request",
 					"lookup": {
-						"title": "Reply to a personal data access or correction request",
+						"title": "Respond to employee's PDPA data access or correction request",
 						"kinds": ["PERSONAL_DATA_ACCESS_REQUEST", "PERSONAL_DATA_CORRECTION_REQUEST"],
 						"offset_days": 30
 					},
@@ -4934,10 +4684,10 @@
 					"effects": "// Personal Data Protection Act 2012 ss.21–22 (,pr22-); Personal Data: Raise the reply task for a personal data access or correction request.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:PDPA_ACCESS_CORRECTION_REPLY:' + row.id\n}];"
 				},
 				"PDPA_BREACH_ASSESSMENT": {
-					"description": "Raise the assessment task for a data breach.",
+					"description": "Investigate the data breach expeditiously (generally within 30 calendar days) to determine whether it causes significant harm or is of significant scale under the PDPA.",
 					"name": "Assess whether a data breach is notifiable",
 					"lookup": {
-						"title": "Assess whether a data breach is notifiable",
+						"title": "Assess whether the personal data breach is notifiable to PDPC",
 						"offset_days": 30
 					},
 					"references": [
@@ -4983,10 +4733,10 @@
 					"effects": "// Personal Data Protection Act 2012 ss.26B–26C: Raise the assessment task for a data breach.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:PDPA_BREACH_ASSESSMENT:' + row.id\n}];"
 				},
 				"PDPA_BREACH_NOTIFICATION": {
-					"description": "Raise the PDPC notification task within three days of a breach being assessed as notifiable.",
+					"description": "Submit the data breach notification to PDPC within 3 calendar days of determining it is notifiable, and notify affected individuals as soon as practicable.",
 					"name": "Notify the PDPC of a notifiable data breach",
 					"lookup": {
-						"title": "Notify the PDPC of a notifiable data breach",
+						"title": "Notify PDPC (and affected individuals) of notifiable data breach",
 						"offset_days": 3
 					},
 					"references": [
@@ -5025,10 +4775,10 @@
 					"effects": "// Personal Data Protection Act 2012 s.26D(1)–(2): Raise the PDPC notification task within three days of a breach being assessed as notifiable.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.inputs.notifiable_assessed_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:PDPA_BREACH_NOTIFICATION:' + row.id + ':' + row.inputs.notifiable_assessed_on\n}];"
 				},
 				"PDPA_RETENTION_DISPOSAL": {
-					"description": "Raise the disposal task six years after the exit year.",
+					"description": "Once the 6-year statutory tax and employment record retention period expires, permanently delete or anonymise the former employee’s personal data unless a legal hold applies.",
 					"name": "Dispose of a former employee’s personal data after retention",
 					"lookup": {
-						"title": "Dispose of a former employee’s personal data after retention",
+						"title": "Delete or anonymise former employee's personal data after 6-year retention",
 						"retention_years": 6
 					},
 					"references": [
@@ -5067,10 +4817,10 @@
 					"effects": "// Personal Data Protection Act 2012 s.25 ; Income Tax Act 1947: Raise the disposal task six years after the exit year.\nconst row = ctx.entry;\nconst year = Number(row.effective_range.to.slice(0, 4)) + ctx.lookup.retention_years;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: String(year) + '-12-31',\n\toccurrence_key: 'SG:PDPA_RETENTION_DISPOSAL:' + row.id + ':exit:' + row.effective_range.to\n}];"
 				},
 				"NS_MAKE_UP_PAY_CLAIM": {
-					"description": "Raise the NS make-up pay claim review for NS leave.",
+					"description": "Submit the employer make-up pay reimbursement claim for Operationally Ready National Service (ORNS) training via the NS Portal.",
 					"name": "NS make-up pay claim review",
 					"lookup": {
-						"title": "NS make-up pay claim review",
+						"title": "Submit NS make-up pay claim on NS Portal (MINDEF / MHA)",
 						"offset_months": 3
 					},
 					"references": [
@@ -5120,10 +4870,10 @@
 					"effects": "// Enlistment Act 1970; OneNS, Employer > NSmen Payment: Raise the NS make-up pay claim review for NS leave.\nconst row = ctx.entry;\nconst opening = ctx.reads.leave_catalog_entry_day.map((slot) => slot.incurred_on).toSorted().at(0);\nreturn [{\n\tentity_id: row.entity_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(opening, ctx.lookup.offset_months),\n\toccurrence_key: 'SG:NS_MAKE_UP_PAY_CLAIM:' + row.id\n}];"
 				},
 				"WORK_INCIDENT_CASE_REPORT": {
-					"description": "Raise the MOM work incident report task for a light-duty, fatal, dangerous or public-workplace case.",
+					"description": "File the workplace accident, light-duty, or dangerous occurrence report on MOM iReport within the statutory timeframe (10 days for injury/light duty; 24 hours for fatal/dangerous).",
 					"name": "Report a work incident to MOM",
 					"lookup": {
-						"title": "Report a work incident to MOM",
+						"title": "Submit work incident report to MOM via iReport",
 						"kinds": [
 							"WORK_ACCIDENT_LIGHT_DUTY",
 							"WORK_ACCIDENT_FATAL",
@@ -5168,10 +4918,10 @@
 					"effects": "// Ministry of Manpower, Work-related accidents: obligation/deadline emission.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:WORK_INCIDENT_CASE_REPORT:' + row.id\n}];"
 				},
 				"WORK_INCIDENT_NOTIFICATION": {
-					"description": "Raise the immediate Commissioner notification task for a fatal or dangerous incident.",
+					"description": "Immediately notify MOM (via OSH hotline and iReport) of a workplace fatality or dangerous occurrence, and preserve the incident scene.",
 					"name": "Notify the Commissioner of a workplace incident",
 					"lookup": {
-						"title": "Notify the Commissioner of a workplace incident",
+						"title": "Notify MOM Commissioner immediately of fatal or dangerous workplace incident",
 						"kinds": [
 							"WORK_ACCIDENT_FATAL",
 							"DANGEROUS_OCCURRENCE",
@@ -5215,10 +4965,10 @@
 					"effects": "// Ministry of Manpower, Work-related accidents: Raise the immediate Commissioner notification task for a fatal or dangerous incident.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.opened_on,\n\toccurrence_key: 'SG:WORK_INCIDENT_NOTIFICATION:' + row.id\n}];"
 				},
 				"SUBSEQUENT_WORK_DEATH_NOTIFICATION": {
-					"description": "Raise the immediate notification task for a later death from work injury or disease.",
+					"description": "Immediately notify MOM via iReport if an employee subsequently dies from a previously reported work-related injury or occupational disease.",
 					"name": "Immediately notify a subsequent death from work injury or disease",
 					"lookup": {
-						"title": "Immediately notify a subsequent death from work injury or disease"
+						"title": "Notify MOM immediately of subsequent death from work injury or disease"
 					},
 					"references": [
 						{
@@ -5256,10 +5006,10 @@
 					"effects": "// Ministry of Manpower, Work-related accidents: Raise the immediate notification task for a later death from work injury or disease.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.opened_on,\n\toccurrence_key: 'SG:SUBSEQUENT_WORK_DEATH_NOTIFICATION:' + row.id\n}];"
 				},
 				"OCCUPATIONAL_DISEASE_REPORT": {
-					"description": "Raise the MOM occupational disease report task.",
+					"description": "Submit an occupational disease report on MOM iReport within 10 days of receiving written diagnosis from a medical practitioner.",
 					"name": "Report an employee occupational disease diagnosis",
 					"lookup": {
-						"title": "Report an employee occupational disease diagnosis",
+						"title": "Report occupational disease diagnosis to MOM via iReport",
 						"offset_days": 10
 					},
 					"references": [
@@ -5298,10 +5048,10 @@
 					"effects": "// Ministry of Manpower, Work-related accidents: Raise the MOM occupational disease report task.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:OCCUPATIONAL_DISEASE_REPORT:' + row.id\n}];"
 				},
 				"IR21_FINAL_PAY_HOLD": {
-					"description": "Raise the hold on a foreign employee's final pay until IRAS clears the IR21.",
+					"description": "Do not disburse the departing foreign employee’s withheld final pay until IRAS issues the IR21 Clearance Directive (or 30 days after filing IR21, whichever is earlier).",
 					"name": "IR21 clearance before final pay",
 					"lookup": {
-						"title": "Hold final pay until IRAS clears the IR21"
+						"title": "Hold final pay until IRAS issues IR21 tax clearance"
 					},
 					"references": [
 						{
@@ -5332,10 +5082,10 @@
 					"effects": "// IRAS Tax Clearance for Employees: Raise the hold on a foreign employee's final pay until IRAS clears the IR21.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:IR21_FINAL_PAY_HOLD:' + row.id\n}];"
 				},
 				"DEDUCTION_LIMIT": {
-					"description": "Raise the over-limit task when deductions outside the statutory exclusions exceed half the salary.",
+					"description": "Verify that non-exempt deductions do not breach the Employment Act s.32 50% cap (only absence, accommodation/amenities, and loan instalments may exceed 50% where permitted). Adjust entries and re-run if needed.",
 					"name": "Salary deductions over the limit",
 					"lookup": {
-						"title": "Deductions over 50% of the salary",
+						"title": "Review total payroll deductions exceeding 50% of monthly salary",
 						"share": 0.5,
 						"excluded_codes": [
 							"SALARY_ADVANCE",
@@ -5376,10 +5126,10 @@
 					"effects": "// Employment Act 1968 s.32(1) s.32(1) Employment Act 1968 s: obligation/deadline emission.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:DEDUCTION_LIMIT:' + row.id\n}];"
 				},
 				"OVERTIME_MONTHLY_LIMIT": {
-					"description": "Raise the task when actual overtime exceeds 72 hours in the month.",
+					"description": "Actual overtime exceeded the Employment Act s.38(5) 72-hour monthly cap. Confirm an active MOM overtime exemption covers this role or reduce rostered overtime.",
 					"name": "Overtime over the monthly limit",
 					"lookup": {
-						"title": "Overtime over 72 hours in the month",
+						"title": "Review overtime exceeding 72 hours in the month (apply for MOM exemption if required)",
 						"monthly_hours": 72,
 						"statutory_work_categories": [
 							"NON_MANUAL",
@@ -5430,10 +5180,10 @@
 					"effects": "// Employment Act 1968 s.38(5) s.38(5) Employment Act 1968 s: Raise the task when actual overtime exceeds 72 hours in the month.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:OVERTIME_MONTHLY_LIMIT:' + row.id\n}];"
 				},
 				"DAMAGE_DEDUCTION_LIMIT": {
-					"description": "Raise the task when damage recovery exceeds a quarter of the salary.",
+					"description": "Deductions for damage or loss of goods/money are capped at 25% of one month’s salary under Employment Act s.28(2) and require employee explanation. Adjust the ad hoc entry.",
 					"name": "Damage recovery over the limit",
 					"lookup": {
-						"title": "Damage recovery over 25% of the salary",
+						"title": "Review damage-recovery deduction exceeding 25% of monthly salary",
 						"code": "DAMAGE_RECOVERY",
 						"gross_multiplier": 0.25
 					},
@@ -5466,10 +5216,10 @@
 					"effects": "// Employment Act 1968 s.29(1) s.29(1) Employment Act 1968 s: Raise the task when damage recovery exceeds a quarter of the salary.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:DAMAGE_DEDUCTION_LIMIT:' + row.id\n}];"
 				},
 				"ACCOMMODATION_DEDUCTION_LIMIT": {
-					"description": "Raise the task when accommodation or amenities recovery exceeds a quarter of the salary.",
+					"description": "Deductions for employer-provided accommodation, amenities, or services are capped at 25% of one month’s salary under Employment Act s.29. Adjust the entry.",
 					"name": "Accommodation recovery over the limit",
 					"lookup": {
-						"title": "Accommodation or amenities recovery over 25% of the salary",
+						"title": "Review accommodation/amenities deduction exceeding 25% of monthly salary",
 						"codes": ["ACCOMMODATION_RECOVERY", "AMENITIES_RECOVERY"],
 						"gross_multiplier": 0.25
 					},
@@ -5502,10 +5252,10 @@
 					"effects": "// Employment Act 1968 s.30(2) s.30(2) Employment Act 1968 s: Raise the task when accommodation or amenities recovery exceeds a quarter of the salary.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:ACCOMMODATION_DEDUCTION_LIMIT:' + row.id\n}];"
 				},
 				"INSTALMENT_LIMIT": {
-					"description": "Raise the task when an advance instalment exceeds a quarter of the salary.",
+					"description": "Repayment instalments for salary advances or loans are capped at 25% of one month’s salary under Employment Act s.30. Reschedule the loan repayment.",
 					"name": "Advance instalment over the limit",
 					"lookup": {
-						"title": "An advance instalment over 25% of the salary",
+						"title": "Review advance/loan instalment exceeding 25% of monthly salary",
 						"share": 0.25,
 						"instalment_codes": ["SALARY_ADVANCE", "FESTIVE_ADVANCE", "TRAVEL_ADVANCE"]
 					},
@@ -5538,10 +5288,10 @@
 					"effects": "// Employment Act 1968 s.31(3)–(5); MOM Salary deductions: Raise the task when an advance instalment exceeds a quarter of the salary.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:INSTALMENT_LIMIT:' + row.id\n}];"
 				},
 				"MOM_DECLARED_SALARY": {
-					"description": "Raise the task when fixed monthly pay is below the salary declared to MOM.",
+					"description": "Fixed monthly salary on this payslip is lower than the salary declared on the employee’s MOM work pass application. Update pay or notify MOM before reducing a work pass holder’s salary.",
 					"name": "Pay under the salary declared to MOM",
 					"lookup": {
-						"title": "Pay under the salary declared to MOM"
+						"title": "Review fixed monthly pay below the salary declared to MOM"
 					},
 					"references": [
 						{
@@ -5572,10 +5322,10 @@
 					"effects": "// EFMA 1990; MOM Declared fixed monthly salary: Raise the task when fixed monthly pay is below the salary declared to MOM.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:MOM_DECLARED_SALARY:' + row.id\n}];"
 				},
 				"PWM_WAGE_FLOOR": {
-					"description": "Raise the task when pay is below the Progressive Wage floor for the employee's role.",
+					"description": "Employee’s gross monthly wage is below the statutory Progressive Wage Model floor for their sector and job role. Adjust contract terms to meet the PWM floor.",
 					"name": "Pay under the Progressive Wage floor",
 					"lookup": {
-						"title": "Pay under the Progressive Wage floor",
+						"title": "Review pay below Progressive Wage Model (PWM) floor",
 						"local_residencies": ["CITIZEN", "PERMANENT_RESIDENT"],
 						"full_time_weekly_hours": 44,
 						"full_time_minimum_hours": 35
@@ -5672,10 +5422,10 @@
 					"effects": "// MOM, Factsheet on lower-wage workers (3 March 2026) para.8 para.8(a): Raise the task when pay is below the Progressive Wage floor for the employee's role.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PWM_WAGE_FLOOR:' + row.id\n}];"
 				},
 				"DAILY_HOURS_LIMIT": {
-					"description": "Raise the task when a roster day records more than 12 hours worked.",
+					"description": "A rostered workday exceeded the Employment Act s.38(8) 12-hour daily limit (including overtime). Confirm whether an emergency exception or MOM exemption applies.",
 					"name": "Work over the daily limit",
 					"lookup": {
-						"title": "Over 12 hours worked in a day",
+						"title": "Review roster exceeding 12 working hours in a day",
 						"statutory_work_categories": [
 							"NON_MANUAL",
 							"MANUAL_LABOUR",
@@ -5725,10 +5475,10 @@
 					"effects": "// Employment Act 1968 s.38(8) s.38(8) Employment Act 1968 s: Raise the task when a roster day records more than 12 hours worked.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:DAILY_HOURS_LIMIT:' + row.id\n}];"
 				},
 				"WEEKLY_REST_DAY": {
-					"description": "Raise the task when seven or more days are worked in a row.",
+					"description": "The employee worked 7 or more consecutive days without a rest day under Employment Act s.36. Ensure a rest day is granted and paid at statutory rest-day rates.",
 					"name": "No rest day in a week",
 					"lookup": {
-						"title": "Seven or more days worked in a row",
+						"title": "Review roster with 7 or more consecutive days worked without a rest day",
 						"consecutive_days": 7,
 						"statutory_work_categories": [
 							"NON_MANUAL",
@@ -5779,10 +5529,10 @@
 					"effects": "// Employment Act 1968 s.36(1) (AGC) s.36(1) (AGC, read 2026-10-07) Employment Act 1968 s: Raise the task when seven or more days are worked in a row.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:WEEKLY_REST_DAY:' + row.id\n}];"
 				},
 				"IR21_ADDITIONAL_PAYMENT_HOLD": {
-					"description": "Raise the hold on a payment after IR21 clearance until IRAS clears the additional payment.",
+					"description": "File an additional/amended Form IR21 with IRAS for this post-clearance payment and withhold disbursement until IRAS clears it.",
 					"name": "Payment after IR21 clearance",
 					"lookup": {
-						"title": "Hold this payment until IRAS clears it"
+						"title": "Hold post-clearance payment until IRAS clears the additional IR21"
 					},
 					"references": [
 						{
@@ -5813,10 +5563,10 @@
 					"effects": "// Income Tax Act 1947 s.68(7); IRAS Tax clearance: Raise the hold on a payment after IR21 clearance until IRAS clears the additional payment.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:IR21_ADDITIONAL_PAYMENT_HOLD:' + row.id\n}];"
 				},
 				"PWM_BONUS": {
-					"description": "Raise the task when the year's PWM bonus is below the sector minimum.",
+					"description": "Annual Progressive Wage Model bonus paid to this employee is below the mandatory sector minimum (e.g. cleaning sector PWM bonus). Pay any shortfall.",
 					"name": "PWM bonus under the minimum",
 					"lookup": {
-						"title": "PWM bonus under the minimum for the year",
+						"title": "Review annual PWM bonus below the sector minimum",
 						"sectors": {
 							"CLEANING": {
 								"weeks": 2
@@ -5913,10 +5663,10 @@
 					"effects": "// Environmental Public Health Act 1987 s.80H(2) s.80H(2); para 1.5: Raise the task when the year's PWM bonus is below the sector minimum.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PWM_BONUS:' + row.id\n}];"
 				},
 				"REST_DAY_NORMAL_HOURS_MISSING": {
-					"description": "Raise the task when rest-day pay is due but the contract states no normal daily hours.",
+					"description": "Rest-day work was recorded, but the employee’s contract terms have no normal daily hours. Fill in normal daily hours on the contract terms so rest-day pay calculates accurately.",
 					"name": "Rest-day pay without normal hours",
 					"lookup": {
-						"title": "Rest-day pay needs the normal daily hours"
+						"title": "Record normal daily hours on contract terms to price rest-day pay"
 					},
 					"references": [
 						{
@@ -5947,10 +5697,10 @@
 					"effects": "// Employment Act 1968 s.37(2)–(3) s.37(2)–(3) Employment Act 1968 s: Raise the task when rest-day pay is due but the contract states no normal daily hours.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:REST_DAY_NORMAL_HOURS_MISSING:' + row.id\n}];"
 				},
 				"PART_TIME_HOLIDAY_HOURS_MISSING": {
-					"description": "Raise the task when part-time holiday work is paid without the contract's weekly hours.",
+					"description": "Part-time public holiday work was recorded without normal weekly hours on the contract. Update contract terms with normal weekly hours.",
 					"name": "Part-time holiday work without weekly hours",
 					"lookup": {
-						"title": "Part-time holiday work needs the weekly hours"
+						"title": "Record normal weekly hours on contract terms to price part-time holiday pay"
 					},
 					"references": [
 						{
@@ -5981,10 +5731,10 @@
 					"effects": "// Employment (Part-Time Employees) Regulations: Raise the task when part-time holiday work is paid without the contract's weekly hours.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PART_TIME_HOLIDAY_HOURS_MISSING:' + row.id\n}];"
 				},
 				"DAILY_RATE_WORKING_WEEK_MISSING": {
-					"description": "Raise the task when a daily-rate line needs the contract's normal days per week.",
+					"description": "A daily-rate calculation needs normal working days per week on the employee’s contract terms. Update the contract terms.",
 					"name": "Daily rate without a working week",
 					"lookup": {
-						"title": "A daily rate needs the working week",
+						"title": "Record normal days per week on contract terms to price daily-rate pay",
 						"codes": ["REST_DAY_WORK", "HOLIDAY_WORK", "ANNUAL_LEAVE", "SALARY_IN_LIEU_OF_NOTICE"]
 					},
 					"references": [
@@ -6016,10 +5766,10 @@
 					"effects": "// Employment Act 1968 s.2(1); MOM Incomplete month salary s.2(1) daily rate: Raise the task when a daily-rate line needs the contract's normal days per week.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:DAILY_RATE_WORKING_WEEK_MISSING:' + row.id\n}];"
 				},
 				"PART_TIME_LEAVE_INPUTS_REQUIRED": {
-					"description": "Raise the task when part-time leave is paid without the contract or comparable full-time hours.",
+					"description": "Part-time leave proration requires both the employee’s normal weekly hours and comparable full-time weekly hours. Update the contract terms.",
 					"name": "Part-time leave without contract hours",
 					"lookup": {
-						"title": "Part-time leave needs the contract hours"
+						"title": "Record part-time and comparable full-time weekly hours on contract terms"
 					},
 					"references": [
 						{
@@ -6061,10 +5811,10 @@
 					"effects": "// Employment (Part-Time Employees) Regulations regs.2, 7–8 regs.2(2), 7–8: Raise the task when part-time leave is paid without the contract or comparable full-time hours.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PART_TIME_LEAVE_INPUTS_REQUIRED:' + row.id\n}];"
 				},
 				"PART_TIME_ONGOING_ENCASHMENT_LIMIT": {
-					"description": "Raise the task when annual leave is encashed during part-time service.",
+					"description": "Verify part-time annual leave encashment complies with Employment (Part-Time Employees) Regulations reg.7(2) and employee agreement.",
 					"name": "Part-time annual leave cashed out in service",
 					"lookup": {
-						"title": "Part-time annual leave cashed out in service"
+						"title": "Review part-time annual leave encashment during active service"
 					},
 					"references": [
 						{
@@ -6109,10 +5859,10 @@
 					"effects": "// Employment (Part-Time Employees) Regulations reg.7(2): Raise the task when annual leave is encashed during part-time service.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PART_TIME_ONGOING_ENCASHMENT_LIMIT:' + row.id\n}];"
 				},
 				"WICA_AME_EVIDENCE_REQUIRED": {
-					"description": "Raise the task when work-injury leave is paid without its evidence.",
+					"description": "Upload the medical certificate and Average Monthly Earnings (AME) supporting documents to the work-injury leave entry for WICA compliance.",
 					"name": "Work-injury leave without evidence",
 					"lookup": {
-						"title": "Work-injury leave needs its evidence"
+						"title": "Attach medical / AME evidence for work-injury leave"
 					},
 					"references": [
 						{
@@ -6157,10 +5907,10 @@
 					"effects": "// Work Injury Compensation Act 2019 s.14 & First Schedule s.14; First Sch.: Raise the task when work-injury leave is paid without its evidence.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:WICA_AME_EVIDENCE_REQUIRED:' + row.id\n}];"
 				},
 				"IR21_DEPARTURE_PAY_HOLD": {
-					"description": "Raise the hold on pay that the departure clearance does not cover.",
+					"description": "Withhold monies due to the departing foreign employee that are not covered by an existing IR21 clearance until IRAS issues clearance.",
 					"name": "Departure clearance does not cover this pay",
 					"lookup": {
-						"title": "Hold pay until IRAS clears the departure"
+						"title": "Hold pay for departing foreign employee until IRAS clears IR21"
 					},
 					"references": [
 						{
@@ -6191,10 +5941,10 @@
 					"effects": "// Income Tax Act 1947 s.68(7); IRAS Tax clearance: Raise the hold on pay that the departure clearance does not cover.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:IR21_DEPARTURE_PAY_HOLD:' + row.id\n}];"
 				},
 				"UNPAID_QUALIFYING_SERVICE_REVIEW": {
-					"description": "Raise the review task when unpaid service is excluded from annual leave.",
+					"description": "Confirm the excluded unpaid-leave period under Employment Act s.88A(4) and adjust annual leave entitlement manually if company policy credits it.",
 					"name": "Unpaid service excluded from annual leave",
 					"lookup": {
-						"title": "Review the unpaid service excluded from annual leave"
+						"title": "Review unpaid service period excluded from annual leave entitlement"
 					},
 					"references": [
 						{
@@ -6225,10 +5975,10 @@
 					"effects": "// EA88A(4): Raise the review task when unpaid service is excluded from annual leave.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:UNPAID_QUALIFYING_SERVICE_REVIEW:' + row.employment_id\n}];"
 				},
 				"MIXED_LEAVE_YEAR_REVIEW": {
-					"description": "Raise the review task for a leave year spanning full-time and part-time service.",
+					"description": "The employee switched between full-time and part-time within the leave year. Review prorated annual leave entitlement against MOM guidance.",
 					"name": "Mixed full-time and part-time leave year",
 					"lookup": {
-						"title": "Review the mixed full-time and part-time leave year"
+						"title": "Review annual leave entitlement for mixed full-time / part-time leave year"
 					},
 					"references": [
 						{
@@ -6259,10 +6009,10 @@
 					"effects": "// MOM official FAQ: Raise the review task for a leave year spanning full-time and part-time service.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:MIXED_LEAVE_YEAR_REVIEW:' + row.employment_id\n}];"
 				},
 				"PART_TIME_INCOMPLETE_MONTH_REVIEW": {
-					"description": "Raise the review task for a part-time salary covering part of a month.",
+					"description": "Verify the incomplete-month salary calculation for this part-time employee against Employment Act s.20A.",
 					"name": "Part-time salary for an incomplete month",
 					"lookup": {
-						"title": "Review the part-time salary for this incomplete month"
+						"title": "Review prorated part-time salary for incomplete month"
 					},
 					"references": [
 						{
@@ -6293,10 +6043,10 @@
 					"effects": "// Employment Act 1968 s.20A; MOM Incomplete month salary: Raise the review task for a part-time salary covering part of a month.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PART_TIME_INCOMPLETE_MONTH_REVIEW:' + row.id\n}];"
 				},
 				"PART_TIME_HOURLY_ALLOWANCE_REVIEW": {
-					"description": "Raise the review task when annual leave is paid as hourly wages.",
+					"description": "Confirm the part-time employee’s contract explicitly provides for annual leave encashment via hourly allowance under the Part-Time Employees Regulations.",
 					"name": "Annual leave paid in hourly wages",
 					"lookup": {
-						"title": "Review the annual leave paid in hourly wages",
+						"title": "Review annual leave paid via hourly allowance",
 						"codes": ["PT_ANNUAL_HOURLY_OW", "PT_ANNUAL_HOURLY_AW"],
 						"days_threshold": 5,
 						"hours_threshold": 30,
@@ -6331,10 +6081,10 @@
 					"effects": "// Employment (Part-Time Employees) Regulations regs.6–7: Raise the review task when annual leave is paid as hourly wages.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PART_TIME_HOURLY_ALLOWANCE_REVIEW:' + row.employment_id\n}];"
 				},
 				"LQS_WAGE_FLOOR": {
-					"description": "Raise the task when a local employee's pay is below the Local Qualifying Salary.",
+					"description": "Because the company employs foreign work pass holders, local employees must be paid at least the Local Qualifying Salary (LQS) floor to count toward foreign worker quota. Review and adjust pay.",
 					"name": "Pay under the Local Qualifying Salary",
 					"lookup": {
-						"title": "Pay under the Local Qualifying Salary",
+						"title": "Review local employee pay below MOM Local Qualifying Salary (LQS) floor",
 						"monthly_floor": 1600,
 						"hourly_floor": 10.5,
 						"weeks_per_year": 52,
@@ -6391,10 +6141,10 @@
 					"effects": "const run = ctx.entry;\nconst from = run.salary_coverage.from;\nconst to = run.salary_coverage.to;\nconst contracts = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.effective_range.from > to) return false;\n\tconst end = get(contract, 'effective_range.to', null);\n\treturn end == null || end >= from;\n});\n// MOM: the LQS binds firms that hold work passes\nconst holdsPasses = contracts.some((contract) =>\n\tctx.lookup.work_pass_categories.includes(get(contract, 'terms.work_authorisation_category', ''))\n);\nif (!holdsPasses) return [];\nreturn get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tif (contract == null) return [];\n\tconst terms = get(contract, 'terms', {});\n\tif (!ctx.lookup.local_residencies.includes(get(terms, 'residency_status', ''))) return [];\n\tif (get(contract, 'statutory_parameters.pwm_role', '') !== '') return [];\n\t// a month worked in part is no test of a monthly figure\n\tif (contract.effective_range.from > from) return [];\n\tconst end = get(contract, 'effective_range.to', null);\n\tif (end != null && end < to) return [];\n\tconst overtime = sum(\n\t\tget(slip, 'breakdown.lines', []).filter((line) => line.source === 'overtime_catalog').map((line) => line.amount)\n\t);\n\tconst wage = Number(slip.ordinary_wages) - overtime;\n\tconst hours = Number(get(terms, 'normal_hours_per_week', ctx.lookup.full_time_weekly_hours));\n\t// MOM: under 35 hours a week the LQS is hourly, on gross pay over the month's hours\n\tconst floor =\n\t\thours < ctx.lookup.full_time_minimum_hours\n\t\t\t? (ctx.lookup.hourly_floor * hours * ctx.lookup.weeks_per_year) / 12\n\t\t\t: ctx.lookup.monthly_floor;\n\tif (wage >= floor) return [];\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: to,\n\t\toccurrence_key: 'SG:LQS_WAGE_FLOOR:' + run.id + ':' + slip.employment_id\n\t}];\n});"
 				},
 				"CPF_AW_YEAR_END_RECALCULATION": {
-					"description": "Raise the task to settle CPF on additional wages at the year end or on exit.",
+					"description": "At year-end or employee exit, reconcile actual Ordinary Wages capped monthly against the $102,000 annual CPF wage ceiling. Pay any CPF shortfall on Additional Wages via CPF EZPay or apply for a refund of any excess.",
 					"name": "Additional Wage ceiling recalculation",
 					"lookup": {
-						"title": "Re-calculate CPF on Additional Wages: pay any shortfall, apply for a refund of any excess",
+						"title": "Recalculate CPF on Additional Wages — pay shortfall or claim excess via CPF EZPay",
 						"offset_days": 14
 					},
 					"references": [
@@ -6461,13 +6211,13 @@
 					"condition": "// CPF Board, Examples for computation of Additional Wage ceiling, Step 2: Raise the task to settle CPF on additional wages at the year end or on exit.\nreturn ctx.entry.state === 'PAID' && get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// CPF Act First Sch. & CPF Board Step 2: settle AW ceiling per employer at Dec or exit by summing each month's capped OW.\nconst run = ctx.entry;\nconst to = run.salary_coverage.to;\nconst yr = to.slice(0, 4);\nconst month = Number(to.slice(5, 7));\nconst contracts = get(ctx, 'reads.employment', []);\nconst balances = get(ctx, 'reads.employee_balance', []);\nconst scope = 'SG.' + run.entity_id;\nreturn get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tif (!get(slip, 'breakdown.statutory', []).some((scheme) => scheme.code === 'CPF')) return [];\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tif (month !== 12 && (leaving === '' || leaving > month_end(to))) return [];\n\tconst account = get(balances.find((row) => row.employee_id === slip.employee_id), 'account', {});\n\tconst yearly = (code) => {\n\t\tconst periods = get(account, 'pay.' + code, {});\n\t\tconst kEmp = scope + '.Y.' + yr + '-01-01';\n\t\tconst kJur = 'SG.Y.' + yr + '-01-01';\n\t\tconst k = Object.hasOwn(periods, kEmp) ? kEmp : kJur;\n\t\treturn Object.hasOwn(periods, k) ? Number(periods[k].total) : 0;\n\t};\n\tconst ordinary = yearly('ORDINARY_WAGES');\n\tconst additional = yearly('ADDITIONAL_WAGES') - ordinary;\n\tif (additional <= ctx.lookup.annual_ceiling - 12 * ctx.lookup.ordinary_ceiling) return [];\n\tconst owPeriods = get(account, 'pay.ORDINARY_WAGES', {});\n\tconst mPrefix = scope + '.M.' + yr + '-';\n\tconst mPrefixLegacy = 'SG.M.' + yr + '-';\n\tconst mKeys = Object.keys(owPeriods).filter((k) => k.startsWith(mPrefix) || k.startsWith(mPrefixLegacy));\n\tconst started = String(get(contract, 'effective_range.from', ''));\n\tconst opening = started.slice(0, 4) === yr ? Number(started.slice(5, 7)) : 1;\n\tconst months = month - opening + 1;\n\tconst cappedOw = mKeys.length > 0\n\t\t? mKeys.reduce((acc, k) => acc + Math.min(Number(get(owPeriods[k], 'total', 0)), ctx.lookup.ordinary_ceiling), 0)\n\t\t: Math.min(ordinary, ctx.lookup.ordinary_ceiling * months);\n\tif (month === 12 && ordinary === Number(slip.ordinary_wages) * months) return [];\n\tconst ceiling = Math.max(0, ctx.lookup.annual_ceiling - cappedOw);\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: ctx.lookup.title + ': ceiling $' + ceiling.toFixed(2) + ', AW paid $' + additional.toFixed(2),\n\t\tdue_on: add_days(month_end(to), ctx.lookup.offset_days),\n\t\toccurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id + ':' + slip.employment_id\n\t}];\n});"
+					"effects": "// CPF Act First Sch. & CPF Board Step 2: settle AW ceiling per employer at Dec or exit by summing each month's capped OW.\nconst run = ctx.entry;\nconst to = run.salary_coverage.to;\nconst yr = to.slice(0, 4);\nconst month = Number(to.slice(5, 7));\nconst contracts = get(ctx, 'reads.employment', []);\nconst balances = get(ctx, 'reads.employee_balance', []);\nconst scope = 'SG.' + run.entity_id;\nreturn get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tif (!get(slip, 'breakdown.statutory', []).some((scheme) => scheme.code === 'CPF')) return [];\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tif (month !== 12 && (leaving === '' || leaving > month_end(to))) return [];\n\tconst account = get(balances.find((row) => row.employee_id === slip.employee_id), 'account', {});\n\tconst yearly = (code) => {\n\t\tconst periods = get(account, 'pay.' + code, {});\n\t\tconst kEmp = scope + '.Y.' + yr + '-01-01';\n\t\tconst kJur = 'SG.Y.' + yr + '-01-01';\n\t\tconst k = Object.hasOwn(periods, kEmp) ? kEmp : kJur;\n\t\treturn Object.hasOwn(periods, k) ? Number(periods[k].total) : 0;\n\t};\n\tconst ordinary = yearly('ORDINARY_WAGES');\n\tconst additional = yearly('ADDITIONAL_WAGES') - ordinary;\n\tif (additional <= ctx.lookup.annual_ceiling - 12 * ctx.lookup.ordinary_ceiling) return [];\n\tconst owPeriods = get(account, 'pay.ORDINARY_WAGES', {});\n\tconst mPrefix = scope + '.M.' + yr + '-';\n\tconst mPrefixLegacy = 'SG.M.' + yr + '-';\n\tconst mKeys = Object.keys(owPeriods).filter((k) => k.startsWith(mPrefix) || k.startsWith(mPrefixLegacy));\n\tconst started = String(get(contract, 'effective_range.from', ''));\n\tconst opening = started.slice(0, 4) === yr ? Number(started.slice(5, 7)) : 1;\n\tconst months = month - opening + 1;\n\tconst cappedOw = mKeys.length > 0\n\t\t? mKeys.reduce((acc, k) => acc + Math.min(Number(get(owPeriods[k], 'total', 0)), ctx.lookup.ordinary_ceiling), 0)\n\t\t: Math.min(ordinary, ctx.lookup.ordinary_ceiling * months);\n\tif (month === 12 && ordinary === Number(slip.ordinary_wages) * months) return [];\n\tconst ceiling = Math.max(0, ctx.lookup.annual_ceiling - cappedOw);\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: yr + ': ' + ctx.lookup.title + ' (ceiling $' + ceiling.toFixed(2) + ', AW paid $' + additional.toFixed(2) + ')',\n\t\tdue_on: add_days(month_end(to), ctx.lookup.offset_days),\n\t\toccurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id + ':' + slip.employment_id\n\t}];\n});"
 				},
 				"EP_SPASS_QUALIFYING_SALARY": {
-					"description": "Raise the task when an Employment Pass or S Pass holder's fixed monthly salary falls below MOM's statutory qualifying floor.",
+					"description": "The employee’s fixed monthly salary is below MOM’s age-scaled qualifying salary floor for their pass type and sector. Adjust salary or check pass renewal eligibility.",
 					"name": "EP / S Pass salary below MOM qualifying floor",
 					"lookup": {
-						"title": "EP / S Pass salary below MOM qualifying floor",
+						"title": "Review EP / S Pass salary below MOM qualifying salary floor",
 						"ep_general_min": 5600,
 						"ep_general_max": 10700,
 						"ep_fs_min": 6200,

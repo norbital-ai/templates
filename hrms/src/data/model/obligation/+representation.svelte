@@ -1,16 +1,25 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Button,
+		Editor,
 		Field,
 		Form,
 		Picker,
 		RecordShell,
+		Section,
+		open_record,
 		use_record_controller,
 		type FieldEditor,
+		type Kind,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Grid } from '@norbital-ai/ui/layout';
+	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { lawsOf } from '../jurisdiction/service/law.js';
+	import { jsonObject } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
+	import { lawChain } from '../../../lib/ui/settings/law_save.js';
+
 	let { view, ctx }: { view: RecordView<'obligation'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const controller = use_record_controller();
@@ -25,6 +34,81 @@
 		const raw = liveForm?.get('entity_id');
 		return typeof raw === 'string' ? raw : fixedEntity;
 	});
+
+	const clock = ctx.clock('day');
+	const entityRead = $derived(
+		record === null
+			? null
+			: ctx.query({
+					entity: { where: { id: { eq: record.entity_id } }, fields: ['settings_code'], limit: 1 }
+				})
+	);
+	const employeeRead = $derived(
+		record === null || record.employee_id === null
+			? null
+			: ctx.query({
+					employee_profile: {
+						where: { id: { eq: record.employee_id } },
+						fields: ['name'],
+						limit: 1
+					}
+				})
+	);
+	const employeeName = $derived(employeeRead?.current?.employee_profile.rows[0]?.name ?? null);
+	const jurisdictionCode = $derived(entityRead?.current?.entity.rows[0]?.settings_code ?? null);
+	const lawHead = $derived(
+		jurisdictionCode === null
+			? null
+			: ctx.query({
+					jurisdiction: { where: { code: { eq: jurisdictionCode } }, limit: 1 }
+				})
+	);
+	const lawRead = $derived(jurisdictionCode === null ? null : lawChain(ctx, jurisdictionCode));
+	const law = $derived.by(() => {
+		const head = lawHead?.current?.jurisdiction.rows[0];
+		const chain = lawRead?.current?.jurisdiction_change.rows;
+		if (head === undefined || chain === undefined) return undefined;
+		const day = record?.due_on ?? clock.today;
+		return lawsOf({ jurisdiction: [jsonObject(head)], jurisdiction_change: chain.map(jsonObject) })(
+			head.code,
+			day
+		);
+	});
+	const matchedEffect = $derived.by(() => {
+		if (record === null || law === undefined) return null;
+		const parts = new Set(record.occurrence_key.split(':'));
+		if (parts.has('WORK_AUTHORISATION_RETURN')) {
+			parts.add('WORK_PERMIT_RETURN');
+			parts.add('WORK_AUTHORISATION_INVALIDATION_RETURN_393');
+		}
+		return (
+			law.rows.registered_effect.find(
+				(row) => typeof row.code === 'string' && parts.has(row.code)
+			) ?? null
+		);
+	});
+	const guidance = $derived.by(() => {
+		if (record === null) return null;
+		const effectDesc = matchedEffect?.description;
+		if (typeof effectDesc === 'string' && effectDesc.trim() !== '') return effectDesc.trim();
+		const key = record.occurrence_key;
+		if (key.startsWith('CONTRACT_RENEWAL:')) return ctx.t('obligation.guidance.contract_renewal');
+		if (key.startsWith('LOAN_RECOVERY:')) return ctx.t('obligation.guidance.loan_recovery');
+		if (key.startsWith('recovery:')) return ctx.t('obligation.guidance.recovery');
+		if (
+			key.startsWith('entitlement-failure:') ||
+			key.startsWith('event-kind:') ||
+			key.startsWith('ledger-failure:')
+		)
+			return ctx.t('obligation.guidance.sync_failure');
+		return null;
+	});
+	const references = $derived(
+		Array.isArray(matchedEffect?.references) && matchedEffect.references.length > 0
+			? matchedEffect.references
+			: null
+	);
+	const REFERENCES_KIND: Kind = { kind: 'custom', of: 'references' };
 </script>
 
 {#snippet employeeEditor(field: FieldEditor)}
@@ -61,30 +145,77 @@
 	mode={view.mode}
 	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
 >
-	<Form
-		{ctx}
-		of="obligation"
-		mode={view.mode === 'create' ? 'create' : 'update'}
-		size="content"
-		{...record === null
-			? { values: view.mode === 'create' ? view.values : {} }
-			: { id: record.id, record }}
-	>
-		{#snippet children()}
-			<Grid minimum="card">
-				{#if record === null}
-					{#if fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
-					<Field {ctx} name="employee_id" editor={employeeEditor} />
-					<Field {ctx} name="employment_id" editor={employmentEditor} />
-					<Field {ctx} name="title" />
-					<Field {ctx} name="due_on" />
-				{:else}
-					{#each ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'] as name (name)}<Field
-							{ctx}
-							{name}
-						/>{/each}
-				{/if}
-			</Grid>
-		{/snippet}
-	</Form>
+	<Stack gap="md">
+		{#if record !== null && (employeeName !== null || guidance !== null || references !== null)}
+			<Section
+				name="obligation_guidance"
+				first
+				title={ctx.t('obligation.what_to_do')}
+				icon="lucide:info"
+			>
+				<Stack gap="sm">
+					{#if record.employee_id !== null && employeeName !== null}
+						<Cluster gap="xs" align="center">
+							<span class="text-xs font-medium text-muted-foreground">
+								{ctx.t('obligation.employee')}
+							</span>
+							<Button
+								variant="link"
+								onclick={() => {
+									if (record.employee_id !== null)
+										open_record('employee_profile', record.employee_id);
+								}}
+							>
+								{employeeName}
+							</Button>
+						</Cluster>
+					{/if}
+					{#if guidance !== null}
+						<p class="text-sm leading-relaxed text-foreground">{guidance}</p>
+					{/if}
+					{#if references !== null}
+						<Stack gap="xs">
+							<span class="text-xs font-medium text-muted-foreground">
+								{ctx.t('obligation.legal_basis')}
+							</span>
+							<Editor
+								{ctx}
+								name="references"
+								kind={REFERENCES_KIND}
+								value={references}
+								on_change={() => {}}
+								readonly
+							/>
+						</Stack>
+					{/if}
+				</Stack>
+			</Section>
+		{/if}
+		<Form
+			{ctx}
+			of="obligation"
+			mode={view.mode === 'create' ? 'create' : 'update'}
+			size="content"
+			{...record === null
+				? { values: view.mode === 'create' ? view.values : {} }
+				: { id: record.id, record }}
+		>
+			{#snippet children()}
+				<Grid minimum="card">
+					{#if record === null}
+						{#if fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
+						<Field {ctx} name="employee_id" editor={employeeEditor} />
+						<Field {ctx} name="employment_id" editor={employmentEditor} />
+						<Field {ctx} name="title" />
+						<Field {ctx} name="due_on" />
+					{:else}
+						{#each ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'] as name (name)}<Field
+								{ctx}
+								{name}
+							/>{/each}
+					{/if}
+				</Grid>
+			{/snippet}
+		</Form>
+	</Stack>
 </RecordShell>

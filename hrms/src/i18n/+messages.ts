@@ -1143,5 +1143,16 @@ export default messages({
 		'Tap a half-day to select or deselect it. Filled buttons are selected; dimmed days are unavailable.',
 	'component.days_left': '{count} d left',
 	'component.catalog': 'Catalog',
-	'component.employment': 'Employment'
+	'component.employment': 'Employment',
+	'obligation.what_to_do': 'What to do',
+	'obligation.legal_basis': 'Legal basis',
+	'obligation.employee': 'Employee',
+	'obligation.guidance.contract_renewal':
+		'Review the fixed-term contract before it expires. Add a new contract terms row to renew or convert to permanent, or record the employee’s exit date on their employment.',
+	'obligation.guidance.loan_recovery':
+		'The employee’s final payroll could not recover the remaining loan balance in full. Arrange repayment outside payroll, attach proof of settlement, and mark this task Completed.',
+	'obligation.guidance.recovery':
+		'An earlier-period payroll correction left an amount owed after the employee’s final payslip ended at zero. Recover the balance outside payroll (for example by demand letter), attach proof, and mark this task Completed so no future run attempts recovery again.',
+	'obligation.guidance.sync_failure':
+		'An entitlement or ledger rule could not evaluate for this record. Check the employee’s contract terms, statutory parameters, or the law rule under Settings, then save again to re-sync.'
 });

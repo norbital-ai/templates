@@ -4672,7 +4672,7 @@
 			},
 			"registered_effect": {
 				"BPJS_KETENAGAKERJAAN_REMITTANCE": {
-					"description": "Raises the monthly BPJS Ketenagakerjaan remittance task when a payslip owes JHT, JKK, JKM or JP.",
+					"description": "Submit the monthly wage report and pay BPJS Ketenagakerjaan contributions (JHT, JP, JKK, JKM) via SIPP by the 15th of the following month.",
 					"name": "BPJS Ketenagakerjaan contributions (JHT, JKK, JKM, JP)",
 					"lookup": {
 						"scheme_codes": ["JHT", "JP", "JKK", "JKM"],
@@ -4688,7 +4688,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -4731,16 +4731,17 @@
 									}
 								}
 							},
+							"fields": ["breakdown"],
 							"limit": 10000
 						}
 					},
-					"condition": "// PP 44/2015 arts.21–22(1) ; PP 45/2015 arts.30–31 ; PP 46/2015 (JHT: Raises the monthly BPJS Ketenagakerjaan remittance task when a payslip owes JHT, JKK, JKM or JP.\nconst codes = ctx.lookup.scheme_codes;\nconst owed = (row) => codes.includes(row.code) && (row.employee > 0 || row.employer > 0);\nreturn ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some(owed));",
+					"condition": "// PP 44/2015 arts.21–22(1) ; PP 45/2015 arts.30–31 ; PP 46/2015 (JHT: Raises the monthly BPJS Ketenagakerjaan remittance task when a payslip owes JHT, JKK, JKM or JP.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"JHT\",\"JP\",\"JKK\",\"JKM\",\"JKP\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst codes = ctx.lookup.scheme_codes;\nconst owed = (row) => codes.includes(row.code) && (row.employee > 0 || row.employer > 0);\nreturn ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some(owed));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 44/2015 arts.21–22(1) ; PP 45/2015 arts.30–31 ; PP 46/2015 (JHT: Raises the monthly BPJS Ketenagakerjaan remittance task when a payslip owes JHT, JKK, JKM or JP.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_REMITTANCE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'BPJS Ketenagakerjaan contributions (JHT, JKK, JKM, JP)',\n  due_on: add_working_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days - 1), 1, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// PP 44/2015 arts.21–22(1) ; PP 45/2015 arts.30–31 ; PP 46/2015 (JHT: Raises the monthly BPJS Ketenagakerjaan remittance task when a payslip owes JHT, JKK, JKM or JP.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"JHT\",\"JP\",\"JKK\",\"JKM\",\"JKP\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_REMITTANCE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay BPJS Ketenagakerjaan (JHT, JP, JKK, JKM)' + ' (Rp ' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' via SIPP',\n  due_on: add_working_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days - 1), 1, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"BPJS_KESEHATAN_REMITTANCE": {
-					"description": "Raises the monthly BPJS Kesehatan remittance task when a payslip owes a health contribution.",
+					"description": "Verify the monthly eDabu billing and pay BPJS Kesehatan health contributions by the 10th of the following month.",
 					"name": "BPJS Kesehatan contribution",
 					"lookup": {
 						"scheme_codes": ["KESEHATAN"],
@@ -4756,7 +4757,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -4799,16 +4800,17 @@
 									}
 								}
 							},
+							"fields": ["breakdown"],
 							"limit": 10000
 						}
 					},
-					"condition": "// Perpres 82/2018 art.39(1),(4) (Perpres 59/2024) art.39(1), (4): Raises the monthly BPJS Kesehatan remittance task when a payslip owes a health contribution.\nconst codes = ctx.lookup.scheme_codes;\nconst owed = (row) => codes.includes(row.code) && (row.employee > 0 || row.employer > 0);\nreturn ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some(owed));",
+					"condition": "// Perpres 82/2018 art.39(1),(4) (Perpres 59/2024) art.39(1), (4): Raises the monthly BPJS Kesehatan remittance task when a payslip owes a health contribution.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"KESEHATAN\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst codes = ctx.lookup.scheme_codes;\nconst owed = (row) => codes.includes(row.code) && (row.employee > 0 || row.employer > 0);\nreturn ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some(owed));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Perpres 82/2018 art.39(1),(4) (Perpres 59/2024) art.39(1), (4): Raises the monthly BPJS Kesehatan remittance task when a payslip owes a health contribution.\nconst key = occurrence_key(['ID', 'BPJS_KESEHATAN_REMITTANCE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'BPJS Kesehatan contribution',\n  due_on: add_working_days(add_days(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_days - 1), 1, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// Perpres 82/2018 art.39(1),(4) (Perpres 59/2024) art.39(1), (4): Raises the monthly BPJS Kesehatan remittance task when a payslip owes a health contribution.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"KESEHATAN\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = occurrence_key(['ID', 'BPJS_KESEHATAN_REMITTANCE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay BPJS Kesehatan contributions' + ' (Rp ' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' via eDabu',\n  due_on: add_working_days(add_days(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_days - 1), 1, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"PPH21_PAYMENT": {
-					"description": "Raises the monthly PPh 21/26 deposit task when a payslip withholds income tax.",
+					"description": "Create the billing code and deposit withheld PPh 21/26 income tax via DJP Coretax by the 15th of the following month.",
 					"name": "PPh 21/26 deposit",
 					"lookup": {
 						"scheme_codes": [
@@ -4831,7 +4833,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -4874,16 +4876,17 @@
 									}
 								}
 							},
+							"fields": ["breakdown"],
 							"limit": 10000
 						}
 					},
-					"condition": "// PMK 81/2024 art.94(2): Raises the monthly PPh 21/26 deposit task when a payslip withholds income tax.\nconst codes = ctx.lookup.scheme_codes;\nconst owed = (row) => codes.includes(row.code) && (row.employee > 0 || row.employer > 0);\nreturn ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some(owed));",
+					"condition": "// PMK 81/2024 art.94(2): Raises the monthly PPh 21/26 deposit task when a payslip withholds income tax.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PPH21\",\"PPH21_FINAL_SEVERANCE\",\"PPH21_FINAL_PENSION\",\"PPH21_BUKAN_PEGAWAI\",\"PPH26\",\"PPH21_BENEFIT_NONFINAL\",\"PPH21_EMPLOYER_BORNE\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst codes = ctx.lookup.scheme_codes;\nconst owed = (row) => codes.includes(row.code) && (row.employee > 0 || row.employer > 0);\nreturn ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some(owed));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PMK 81/2024 art.94(2): Raises the monthly PPh 21/26 deposit task when a payslip withholds income tax.\nconst key = occurrence_key(['ID', 'PPH21_PAYMENT', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'PPh 21/26 deposit',\n  due_on: add_working_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days - 1), 1, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// PMK 81/2024 art.94(2): Raises the monthly PPh 21/26 deposit task when a payslip withholds income tax.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PPH21\",\"PPH21_FINAL_SEVERANCE\",\"PPH21_FINAL_PENSION\",\"PPH21_BUKAN_PEGAWAI\",\"PPH26\",\"PPH21_BENEFIT_NONFINAL\",\"PPH21_EMPLOYER_BORNE\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = occurrence_key(['ID', 'PPH21_PAYMENT', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Deposit PPh 21/26 income tax withheld' + ' (Rp ' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' via DJP Coretax',\n  due_on: add_working_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days - 1), 1, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"DKPTKA_PAYMENT": {
-					"description": "Raises the DKPTKA compensation-fund payment task when a foreign worker's payslip carries it.",
+					"description": "Pay the monthly DKPTKA foreign-worker utilisation compensation fund to the Ministry of Manpower billing account.",
 					"name": "DKPTKA foreign-worker compensation fund",
 					"lookup": {
 						"scheme_codes": ["DKPTKA"]
@@ -4898,7 +4901,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -4926,16 +4929,17 @@
 									}
 								}
 							},
+							"fields": ["breakdown"],
 							"limit": 10000
 						}
 					},
-					"condition": "// PP 34/2021 arts.1 angka 7, 23, 25: Raises the DKPTKA compensation-fund payment task when a foreign worker's payslip carries it.\nconst codes = ctx.lookup.scheme_codes;\nconst owed = (row) => codes.includes(row.code) && (row.employee > 0 || row.employer > 0);\nreturn ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some(owed));",
+					"condition": "// PP 34/2021 arts.1 angka 7, 23, 25: Raises the DKPTKA compensation-fund payment task when a foreign worker's payslip carries it.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"DKPTKA\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst codes = ctx.lookup.scheme_codes;\nconst owed = (row) => codes.includes(row.code) && (row.employee > 0 || row.employer > 0);\nreturn ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some(owed));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 34/2021 arts.1 angka 7, 23, 25: Raises the DKPTKA compensation-fund payment task when a foreign worker's payslip carries it.\nconst key = occurrence_key(['ID', 'DKPTKA_PAYMENT', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'DKPTKA foreign-worker compensation fund',\n  due_on: ctx.entry.salary_coverage.from,\n  occurrence_key: key,\n}];"
+					"effects": "// PP 34/2021 arts.1 angka 7, 23, 25: Raises the DKPTKA compensation-fund payment task when a foreign worker's payslip carries it.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"DKPTKA\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = occurrence_key(['ID', 'DKPTKA_PAYMENT', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay DKPTKA foreign-worker compensation fund' + ' (Rp ' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')',\n  due_on: ctx.entry.salary_coverage.from,\n  occurrence_key: key,\n}];"
 				},
 				"PPH21_SPT_MASA": {
-					"description": "Raises the monthly PPh 21/26 return task for every payroll run.",
+					"description": "Submit the monthly SPT Masa PPh 21/26 tax return (including nil returns) via DJP Coretax by the 20th of the following month.",
 					"name": "SPT Masa PPh 21/26",
 					"lookup": {
 						"date_offset_days": 20
@@ -4964,7 +4968,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5000,13 +5004,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU KUP art.3(3)(a) and art.7(1): Raises the monthly PPh 21/26 return task for every payroll run.\nconst key = occurrence_key(['ID', 'PPH21_SPT_MASA', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'SPT Masa PPh 21/26',\n  due_on: add_working_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days - 1), 1, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// UU KUP art.3(3)(a) and art.7(1): Raises the monthly PPh 21/26 return task for every payroll run.\nconst key = occurrence_key(['ID', 'PPH21_SPT_MASA', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': File monthly SPT Masa PPh 21/26 return via DJP Coretax',\n  due_on: add_working_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days - 1), 1, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"PPH21_BPA1_YEAR_END": {
-					"description": "Raises the annual BPA1 batch reminder for the December tax year; leavers have their own exit task.",
+					"description": "Generate and deliver annual Bukti Potong 1721-A1 (BPA1) tax certificates to all active employees by 31 January of the following year.",
 					"name": "BPA1 batch for the tax year (leavers have their own exit task)",
 					"lookup": {},
 					"references": [
@@ -5026,7 +5030,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5047,13 +5051,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// PER-11/PJ/2025 art.7(2): trigger condition.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nreturn month.endsWith('-12');",
+					"condition": "// PER-11/PJ/2025 art.7(2): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nreturn month.endsWith('-12');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PER-11/PJ/2025 art.7(2): obligation/deadline emission.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'PPH21_BPA1_YEAR_END', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'BPA1 batch for the tax year (leavers have their own exit task)',\n  due_on: month_end(add_months(month + '-01', 1)),\n  occurrence_key: key,\n}];"
+					"effects": "// PER-11/PJ/2025 art.7(2): obligation/deadline emission.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'PPH21_BPA1_YEAR_END', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 4)) + ': Issue annual Bukti Potong 1721-A1 (BPA1) certificates to active employees',\n  due_on: month_end(add_months(month + '-01', 1)),\n  occurrence_key: key,\n}];"
 				},
 				"PTKP_STATUS_ANNUAL": {
-					"description": "Raises the January task to confirm each employee's PTKP status for the new tax year.",
+					"description": "Review and update every employee’s marital and dependant PTKP status effective 1 January for the new tax year.",
 					"name": "PTKP status as at 1 January",
 					"lookup": {},
 					"references": [
@@ -5073,7 +5077,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5094,13 +5098,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// PMK 168/2023 art.9: Raises the January task to confirm each employee's PTKP status for the new tax year.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nreturn month.endsWith('-01');",
+					"condition": "// PMK 168/2023 art.9: Raises the January task to confirm each employee's PTKP status for the new tax year.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nreturn month.endsWith('-01');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PMK 168/2023 art.9: Raises the January task to confirm each employee's PTKP status for the new tax year.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'PTKP_STATUS_ANNUAL', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'PTKP status as at 1 January',\n  due_on: year + '-01-01',\n  occurrence_key: key,\n}];"
+					"effects": "// PMK 168/2023 art.9: Raises the January task to confirm each employee's PTKP status for the new tax year.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'PTKP_STATUS_ANNUAL', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 4)) + ': Confirm each employee’s PTKP tax status as at 1 January',\n  due_on: year + '-01-01',\n  occurrence_key: key,\n}];"
 				},
 				"MINIMUM_WAGE_COMPLIANCE": {
-					"description": "Raises the January task to review the new provincial and city minimum wages against payroll.",
+					"description": "Check all employee salaries against the updated provincial (UMP) and city/regency (UMK) minimum wages taking effect on 1 January.",
 					"name": "New provincial and city minimum wages in force",
 					"lookup": {},
 					"references": [
@@ -5113,7 +5117,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5134,45 +5138,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// PP 36/2021 arts.23(3), 25 as amended by PP 51/2023 and PP 49/2025: Raises the January task to review the new provincial and city minimum wages against payroll.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nreturn month.endsWith('-01');",
+					"condition": "// PP 36/2021 arts.23(3), 25 as amended by PP 51/2023 and PP 49/2025: Raises the January task to review the new provincial and city minimum wages against payroll.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nreturn month.endsWith('-01');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 36/2021 arts.23(3), 25 as amended by PP 51/2023 and PP 49/2025: Raises the January task to review the new provincial and city minimum wages against payroll.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'MINIMUM_WAGE_COMPLIANCE', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'New provincial and city minimum wages in force',\n  due_on: year + '-01-01',\n  occurrence_key: key,\n}];"
-				},
-				"PAYSLIP_ISSUE": {
-					"description": "Raises one wage-slip task for the run when it is paid.",
-					"name": "Wage slip",
-					"lookup": {},
-					"references": [
-						{
-							"title": "PP 36/2021",
-							"locator": "art.53(2)",
-							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP362021.pdf",
-							"quote": "Raises a wage-slip task for each payslip when the run is paid.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "occurrence_key(['ID', 'PAYSLIP_ISSUE', ctx.entry.entity_id, ctx.entry.id])"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "// PP 36/2021 art.53(2): Raises one wage-slip task for the run when it is paid.\nreturn ctx.entry.state === 'PAID';",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// PP 36/2021 art.53(2): Raises one wage-slip task for the run when it is paid.\nconst key = occurrence_key(['ID', 'PAYSLIP_ISSUE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Wage slip',\n  due_on: ctx.entry.pay_date,\n  occurrence_key: key,\n}];"
+					"effects": "// PP 36/2021 arts.23(3), 25 as amended by PP 51/2023 and PP 49/2025: Raises the January task to review the new provincial and city minimum wages against payroll.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'MINIMUM_WAGE_COMPLIANCE', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 4)) + ': Review payroll against new provincial/city minimum wages (UMP/UMK)',\n  due_on: year + '-01-01',\n  occurrence_key: key,\n}];"
 				},
 				"BPJS_KETENAGAKERJAAN_REGISTRATION": {
-					"description": "Raises the 30-day BPJS Ketenagakerjaan registration task for a new worker, except a short-stay foreign worker.",
+					"description": "Complete and document: 30-day BPJS Ketenagakerjaan registration for a new worker, except a short-stay foreign worker.",
 					"name": "BPJS Ketenagakerjaan registration of a new worker",
 					"lookup": {
 						"date_offset_days": 30
@@ -5225,10 +5197,10 @@
 					"condition": "// PP 45/2015 art.4(1)–(2): trigger condition.\nif (ctx.entry.engagement === 'PAYEE') return false;\nconst planned = get(ctx.entry, 'statutory_parameters.indonesia_work_months_planned', null);\nreturn planned == null || planned >= ctx.lookup.foreign_employee_minimum_months;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 45/2015 art.4(1)–(2): obligation/deadline emission.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_REGISTRATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'BPJS Ketenagakerjaan registration of a new worker',\n  due_on: add_days(ctx.entry.effective_range.from, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
+					"effects": "// PP 45/2015 art.4(1)–(2): obligation/deadline emission.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_REGISTRATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Register new employee with BPJS Ketenagakerjaan (within 30 days)',\n  due_on: add_days(ctx.entry.effective_range.from, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
 				},
 				"BPJS_KESEHATAN_REGISTRATION": {
-					"description": "Raises the BPJS Kesehatan registration task for a new worker, except a short-stay foreign worker.",
+					"description": "Complete and document: BPJS Kesehatan registration for a new worker, except a short-stay foreign worker.",
 					"name": "BPJS Kesehatan registration of a new worker",
 					"lookup": {},
 					"references": [
@@ -5265,10 +5237,10 @@
 					"condition": "// Perpres 82/2018 arts.13–14, 17 as amended: trigger condition.\nif (ctx.entry.engagement === 'PAYEE') return false;\nconst planned = get(ctx.entry, 'statutory_parameters.indonesia_work_months_planned', null);\nreturn planned == null || planned >= ctx.lookup.foreign_employee_minimum_months;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Perpres 82/2018 arts.13–14, 17 as amended: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'BPJS_KESEHATAN_REGISTRATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'BPJS Kesehatan registration of a new worker',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
+					"effects": "// Perpres 82/2018 arts.13–14, 17 as amended: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'BPJS_KESEHATAN_REGISTRATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Register new employee with BPJS Kesehatan',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
 				},
 				"PTKP_STATUS_AT_HIRE": {
-					"description": "Raises the task to record a new employee's PTKP status and tax identity.",
+					"description": "Record a new employee's PTKP status and tax identity.",
 					"name": "PTKP status and tax identity of a new employee",
 					"lookup": {},
 					"references": [
@@ -5312,10 +5284,10 @@
 					"condition": "// PMK 168/2023 art.9: Raises the task to record a new employee's PTKP status and tax identity.\nif (ctx.entry.engagement === 'PAYEE') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PMK 168/2023 art.9: Raises the task to record a new employee's PTKP status and tax identity.\nconst key = occurrence_key(['ID', 'PTKP_STATUS_AT_HIRE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'PTKP status and tax identity of a new employee',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
+					"effects": "// PMK 168/2023 art.9: Raises the task to record a new employee's PTKP status and tax identity.\nconst key = occurrence_key(['ID', 'PTKP_STATUS_AT_HIRE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Collect and record PTKP marital/dependant status and NPWP/NIK',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
 				},
 				"PKWT_REGISTRATION": {
-					"description": "Raises the task to register a fixed-term contract with the ministry within the working-day deadline.",
+					"description": "Register a fixed-term contract with the ministry within the working-day deadline.",
 					"name": "PKWT registration with the ministry",
 					"lookup": {
 						"working_day_offset": 3
@@ -5369,10 +5341,10 @@
 					"condition": "// PP 35/2021 art.14: trigger condition.\nif (ctx.entry.engagement === 'PAYEE') return false;\nreturn ctx.entry.signed_contract_period != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 35/2021 art.14: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'PKWT_REGISTRATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'PKWT registration with the ministry',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// PP 35/2021 art.14: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'PKWT_REGISTRATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Register fixed-term contract (PKWT) with Ministry of Manpower',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"FOREIGN_WORKER_RPTKA_DKPTKA": {
-					"description": "Raises the RPTKA approval and DKPTKA payment task for a foreign worker who is not exempt.",
+					"description": "Complete and document: RPTKA approval and DKPTKA payment for a foreign worker who is not exempt.",
 					"name": "RPTKA approval and DKPTKA payment for a foreign worker",
 					"lookup": {},
 					"references": [
@@ -5409,10 +5381,10 @@
 					"condition": "// PP 34/2021 & UU 27/2026 arts.62, 70: applies to non-Indonesian nationals unless exempt.\nconst nat = get(ctx.entry, 'payroll.nationality', 'ID');\nconst foreign = (nat !== '' && nat !== 'ID') || get(ctx.entry, 'terms.residency_status', 'CITIZEN') !== 'CITIZEN';\nif (!foreign) return false;\nreturn get(ctx.entry, 'statutory_parameters.dkptka_exempt', false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 34/2021 arts.1 angka 7, 23: Raises the RPTKA approval and DKPTKA payment task for a foreign worker who is not exempt.\nconst key = occurrence_key(['ID', 'FOREIGN_WORKER_RPTKA_DKPTKA', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'RPTKA approval and DKPTKA payment for a foreign worker',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
+					"effects": "// PP 34/2021 arts.1 angka 7, 23: Raises the RPTKA approval and DKPTKA payment task for a foreign worker who is not exempt.\nconst key = occurrence_key(['ID', 'FOREIGN_WORKER_RPTKA_DKPTKA', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Obtain RPTKA approval and pay DKPTKA fund for foreign worker',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
 				},
 				"PPH21_BPA1_EXIT": {
-					"description": "Raises the leaver's BPA1 task for the month after the employment ends.",
+					"description": "Complete and document: leaver's BPA1 for the month after the employment ends.",
 					"name": "Bukti potong 1721-A1 (BPA1) for a leaver",
 					"lookup": {},
 					"references": [
@@ -5456,10 +5428,10 @@
 					"condition": "// PER-11/PJ/2025 art.7(2): Raises the leaver's BPA1 task for the month after the employment ends.\nif (ctx.after == null) return false;\nif (ctx.entry.engagement === 'PAYEE') return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nif (get(exit, 'termination_cause', null) == null) return false;\nreturn ctx.entry.effective_range.to != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PER-11/PJ/2025 art.7(2): Raises the leaver's BPA1 task for the month after the employment ends.\nconst key = 'PPH21_BPA1_EXIT:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Bukti potong 1721-A1 (BPA1) for a leaver',\n  due_on: month_end(add_months(ctx.entry.effective_range.to, 1)),\n  occurrence_key: key,\n}];"
+					"effects": "// PER-11/PJ/2025 art.7(2): Raises the leaver's BPA1 task for the month after the employment ends.\nconst key = 'PPH21_BPA1_EXIT:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Issue Bukti Potong 1721-A1 (BPA1) withholding certificate to departing employee',\n  due_on: month_end(add_months(ctx.entry.effective_range.to, 1)),\n  occurrence_key: key,\n}];"
 				},
 				"JKP_PHK_NOTIFICATION": {
-					"description": "Raises the JKP termination notice for a covered termination, excluding causes and workers outside JKP.",
+					"description": "Complete and document: JKP termination notice for a covered termination, excluding causes and workers outside JKP.",
 					"name": "Termination notice to BPJS Ketenagakerjaan (JKP)",
 					"lookup": {
 						"employee_age_years_threshold": 54,
@@ -5521,10 +5493,10 @@
 					"condition": "if (ctx.after == null) return false;\nif (ctx.entry.engagement === 'PAYEE') return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nconst birth = get(ctx.entry, 'payroll.date_of_birth', null);\nconst cause = get(exit, 'termination_cause', null);\nif (cause == null) return false;\nif (ctx.entry.effective_range.to == null) return false;\n// PP 37/2021 art.4: JKP covers Indonesian citizens (WNI) only.\nconst nat = get(ctx.entry, 'payroll.nationality', 'ID');\nif ((nat !== '' && nat !== 'ID') || get(ctx.entry, 'terms.residency_status', 'CITIZEN') !== 'CITIZEN') return false;\nif (['VOLUNTARY_RESIGNATION', 'RETIREMENT', 'DEATH', 'LONG_ILLNESS_OR_WORK_ACCIDENT_DISABILITY'].includes(cause)) return false;\nif (birth == null || birth === '') return true;\nreturn age_on(birth, ctx.entry.effective_range.from) < ctx.lookup.employee_age_years_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Permenaker 2/2025 art.9: obligation/deadline emission.\nconst key = 'JKP_PHK_NOTIFICATION:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Termination notice to BPJS Ketenagakerjaan (JKP)',\n  due_on: add_working_days(ctx.entry.effective_range.to, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// Permenaker 2/2025 art.9: obligation/deadline emission.\nconst key = 'JKP_PHK_NOTIFICATION:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Submit JKP termination notice to BPJS Ketenagakerjaan',\n  due_on: add_working_days(ctx.entry.effective_range.to, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"TERMINATION_REPORT": {
-					"description": "Raises the employment-termination report unless the worker resigned or died.",
+					"description": "Complete and document: employment-termination report unless the worker resigned or died.",
 					"name": "Report of a termination of employment",
 					"lookup": {},
 					"references": [
@@ -5561,10 +5533,10 @@
 					"condition": "// PP 35/2021 art.38: Raises the employment-termination report unless the worker resigned or died.\nif (ctx.after == null) return false;\nif (ctx.entry.engagement === 'PAYEE') return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nconst cause = get(exit, 'termination_cause', null);\nif (cause == null) return false;\nif (ctx.entry.effective_range.to == null) return false;\nreturn !['VOLUNTARY_RESIGNATION', 'DEATH'].includes(cause);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 35/2021 art.38: Raises the employment-termination report unless the worker resigned or died.\nconst key = 'TERMINATION_REPORT:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Report of a termination of employment',\n  due_on: ctx.entry.effective_range.to,\n  occurrence_key: key,\n}];"
+					"effects": "// PP 35/2021 art.38: Raises the employment-termination report unless the worker resigned or died.\nconst key = 'TERMINATION_REPORT:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Report employment termination (PHK) to local manpower office',\n  due_on: ctx.entry.effective_range.to,\n  occurrence_key: key,\n}];"
 				},
 				"WLKP_ESTABLISHMENT_REPORT": {
-					"description": "Raises the first compulsory employment report (WLKP) within 30 days of the company's change.",
+					"description": "Complete and document: first compulsory employment report (WLKP) within 30 days of the company's change.",
 					"name": "Compulsory employment report (WLKP) on establishment",
 					"lookup": {
 						"date_offset_days": 30
@@ -5610,10 +5582,10 @@
 					"condition": "return true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU 7/1981 art.6(1): Raises the first compulsory employment report (WLKP) within 30 days of the company's change.\nconst key = occurrence_key(['ID', 'WLKP_ESTABLISHMENT_REPORT', ctx.entry.entity_id, 'ESTABLISHMENT', ctx.entry.effective_range.from]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Compulsory employment report (WLKP) on establishment',\n  due_on: add_days(ctx.entry.effective_range.from, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
+					"effects": "// UU 7/1981 art.6(1): Raises the first compulsory employment report (WLKP) within 30 days of the company's change.\nconst key = occurrence_key(['ID', 'WLKP_ESTABLISHMENT_REPORT', ctx.entry.entity_id, 'ESTABLISHMENT', ctx.entry.effective_range.from]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Submit initial Compulsory Employment Report (WLKP) via Ministry portal',\n  due_on: add_days(ctx.entry.effective_range.from, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
 				},
 				"WLKP_ANNUAL_REPORT": {
-					"description": "Raises the annual WLKP task on the anniversary month of the first report.",
+					"description": "Submit the annual Wajib Lapor Ketenagakerjaan di Perusahaan (WLKP) workforce report via the Ministry of Manpower portal.",
 					"name": "Annual compulsory employment report (WLKP)",
 					"lookup": {},
 					"references": [
@@ -5626,7 +5598,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5653,13 +5625,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// UU 7/1981 art.7(1) and Penjelasan Pasal 7; Permenaker 18/2017 as amended by Permenaker: Raises the annual WLKP task on the anniversary month of the first report.\nconst coverage = ctx.entry.salary_coverage;\nconst profile = ctx.subject.employer;\nconst declared = get(profile, 'statutory_parameters.wlkp_first_reported_on', null);\nconst changes = ctx.reads.entity_change.toSorted((a, b) => (a.effective_from < b.effective_from ? -1 : 1));\nconst fulfilled = changes\n  .map((v) => occurrence_key(['ID', 'WLKP_ESTABLISHMENT_REPORT', ctx.entry.entity_id, 'ESTABLISHMENT', v.effective_from]))\n  .flatMap((key) => ctx.reads.obligation.filter((o) => o.occurrence_key === key && o.state === 'FULFILLED' && o.fulfilled_on != null))\n  .map((o) => String(o.fulfilled_on))\n  .toSorted();\nconst reported = declared == null || declared === '' ? first(fulfilled) : String(declared);\nif (reported == null) return false;\nconst reportedMonth = Number(reported.slice(5, 7));\nconst reportedYear = Number(reported.slice(0, 4));\nconst year = Number(coverage.from.slice(0, 4));\nconst month = Number(coverage.from.slice(5, 7));\nconst dueYear = month >= reportedMonth ? year : year - 1;\nif (dueYear <= reportedYear) return false;\nconst key = occurrence_key(['ID', 'WLKP_ANNUAL_REPORT', ctx.entry.entity_id, dueYear]);\nreturn !ctx.reads.obligation.some((o) => o.occurrence_key === key);",
+					"condition": "// UU 7/1981 art.7(1) and Penjelasan Pasal 7; Permenaker 18/2017 as amended by Permenaker: Raises the annual WLKP task on the anniversary month of the first report.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst coverage = ctx.entry.salary_coverage;\nconst profile = ctx.subject.employer;\nconst declared = get(profile, 'statutory_parameters.wlkp_first_reported_on', null);\nconst changes = ctx.reads.entity_change.toSorted((a, b) => (a.effective_from < b.effective_from ? -1 : 1));\nconst fulfilled = changes\n  .map((v) => occurrence_key(['ID', 'WLKP_ESTABLISHMENT_REPORT', ctx.entry.entity_id, 'ESTABLISHMENT', v.effective_from]))\n  .flatMap((key) => ctx.reads.obligation.filter((o) => o.occurrence_key === key && o.state === 'FULFILLED' && o.fulfilled_on != null))\n  .map((o) => String(o.fulfilled_on))\n  .toSorted();\nconst reported = declared == null || declared === '' ? first(fulfilled) : String(declared);\nif (reported == null) return false;\nconst reportedMonth = Number(reported.slice(5, 7));\nconst reportedYear = Number(reported.slice(0, 4));\nconst year = Number(coverage.from.slice(0, 4));\nconst month = Number(coverage.from.slice(5, 7));\nconst dueYear = month >= reportedMonth ? year : year - 1;\nif (dueYear <= reportedYear) return false;\nconst key = occurrence_key(['ID', 'WLKP_ANNUAL_REPORT', ctx.entry.entity_id, dueYear]);\nreturn !ctx.reads.obligation.some((o) => o.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU 7/1981 art.7(1) and Penjelasan Pasal 7; Permenaker 18/2017 as amended by Permenaker: Raises the annual WLKP task on the anniversary month of the first report.\nconst coverage = ctx.entry.salary_coverage;\nconst profile = ctx.subject.employer;\nconst declared = get(profile, 'statutory_parameters.wlkp_first_reported_on', null);\nconst changes = ctx.reads.entity_change.toSorted((a, b) => (a.effective_from < b.effective_from ? -1 : 1));\nconst fulfilled = changes\n  .map((v) => occurrence_key(['ID', 'WLKP_ESTABLISHMENT_REPORT', ctx.entry.entity_id, 'ESTABLISHMENT', v.effective_from]))\n  .flatMap((key) => ctx.reads.obligation.filter((o) => o.occurrence_key === key && o.state === 'FULFILLED' && o.fulfilled_on != null))\n  .map((o) => String(o.fulfilled_on))\n  .toSorted();\nconst reported = declared == null || declared === '' ? first(fulfilled) : String(declared);\nif (reported == null) return [];\nconst reportedMonth = Number(reported.slice(5, 7));\nconst reportedYear = Number(reported.slice(0, 4));\nconst year = Number(coverage.from.slice(0, 4));\nconst month = Number(coverage.from.slice(5, 7));\nconst dueYear = month >= reportedMonth ? year : year - 1;\nif (dueYear <= reportedYear) return [];\nconst key = occurrence_key(['ID', 'WLKP_ANNUAL_REPORT', ctx.entry.entity_id, dueYear]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Annual compulsory employment report (WLKP)',\n  due_on: month_end(dueYear + '-' + String(reportedMonth).padStart(2, '0') + '-01'),\n  occurrence_key: key,\n}];"
+					"effects": "// UU 7/1981 art.7(1) and Penjelasan Pasal 7; Permenaker 18/2017 as amended by Permenaker: Raises the annual WLKP task on the anniversary month of the first report.\nconst coverage = ctx.entry.salary_coverage;\nconst profile = ctx.subject.employer;\nconst declared = get(profile, 'statutory_parameters.wlkp_first_reported_on', null);\nconst changes = ctx.reads.entity_change.toSorted((a, b) => (a.effective_from < b.effective_from ? -1 : 1));\nconst fulfilled = changes\n  .map((v) => occurrence_key(['ID', 'WLKP_ESTABLISHMENT_REPORT', ctx.entry.entity_id, 'ESTABLISHMENT', v.effective_from]))\n  .flatMap((key) => ctx.reads.obligation.filter((o) => o.occurrence_key === key && o.state === 'FULFILLED' && o.fulfilled_on != null))\n  .map((o) => String(o.fulfilled_on))\n  .toSorted();\nconst reported = declared == null || declared === '' ? first(fulfilled) : String(declared);\nif (reported == null) return [];\nconst reportedMonth = Number(reported.slice(5, 7));\nconst reportedYear = Number(reported.slice(0, 4));\nconst year = Number(coverage.from.slice(0, 4));\nconst month = Number(coverage.from.slice(5, 7));\nconst dueYear = month >= reportedMonth ? year : year - 1;\nif (dueYear <= reportedYear) return [];\nconst key = occurrence_key(['ID', 'WLKP_ANNUAL_REPORT', ctx.entry.entity_id, dueYear]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 4)) + ': File annual Compulsory Employment Report (WLKP) via Ministry portal',\n  due_on: month_end(dueYear + '-' + String(reportedMonth).padStart(2, '0') + '-01'),\n  occurrence_key: key,\n}];"
 				},
 				"WORK_ACCIDENT_REPORT": {
-					"description": "Raises the stage-I work-accident report to BPJS Ketenagakerjaan within 2 × 24 hours of the first recorded accident day.",
+					"description": "Complete and document: stage-I work-accident report to BPJS Ketenagakerjaan within 2 × 24 hours of the first recorded accident day.",
 					"name": "Work accident report to BPJS Ketenagakerjaan (stage I)",
 					"lookup": {
 						"date_offset_days": 2
@@ -5716,10 +5688,10 @@
 					"condition": "// PP 44/2015 art.43: trigger condition.\nreturn ctx.entry.catalog_code === 'WORK_ACCIDENT_LEAVE';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 44/2015 art.43: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'WORK_ACCIDENT_REPORT', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nconst days = ctx.reads.leave_catalog_entry_day.map((slot) => String(slot.incurred_on)).toSorted();\nif (days.length === 0) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employment_id: ctx.entry.employment_id,\n  title: 'Work accident report to BPJS Ketenagakerjaan (stage I)',\n  due_on: add_days(days[0] ?? null, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
+					"effects": "// PP 44/2015 art.43: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'WORK_ACCIDENT_REPORT', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nconst days = ctx.reads.leave_catalog_entry_day.map((slot) => String(slot.incurred_on)).toSorted();\nif (days.length === 0) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employment_id: ctx.entry.employment_id,\n  title: 'Submit Stage-I work accident report to BPJS Ketenagakerjaan (within 2×24h)',\n  due_on: add_days(days[0] ?? null, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
 				},
 				"COMPANY_REGULATION_RENEWAL": {
-					"description": "Raises the company-regulation renewal task when the ratified rules expire while at least 10 workers are employed.",
+					"description": "Draft and submit the renewal of ratified Company Regulations (Peraturan Perusahaan) to the local Manpower Office before expiry (required for employers with ≥10 workers).",
 					"name": "Renewal of the company regulations (Peraturan Perusahaan)",
 					"lookup": {
 						"employee_count_threshold": 10
@@ -5741,7 +5713,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5772,13 +5744,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU 13/2003 arts.108(1), 111(3): obligation/deadline emission.\nconst profile = ctx.subject.employer;\nconst validUntil = get(profile, 'statutory_parameters.company_regulation_valid_until', null);\nconst onPayroll = (c) => {\n  if (get(c, 'engagement', null) === 'PAYEE') return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nif (validUntil == null) return [];\nif (validUntil < ctx.entry.salary_coverage.from) return [];\nif (validUntil > ctx.entry.salary_coverage.to) return [];\nif (headcount < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'COMPANY_REGULATION_RENEWAL', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Renewal of the company regulations (Peraturan Perusahaan)',\n  due_on: validUntil,\n  occurrence_key: key,\n}];"
+					"effects": "// UU 13/2003 arts.108(1), 111(3): obligation/deadline emission.\nconst profile = ctx.subject.employer;\nconst validUntil = get(profile, 'statutory_parameters.company_regulation_valid_until', null);\nconst onPayroll = (c) => {\n  if (get(c, 'engagement', null) === 'PAYEE') return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nif (validUntil == null) return [];\nif (validUntil < ctx.entry.salary_coverage.from) return [];\nif (validUntil > ctx.entry.salary_coverage.to) return [];\nif (headcount < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'COMPANY_REGULATION_RENEWAL', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Renew Company Regulations (Peraturan Perusahaan) with Manpower Office',\n  due_on: validUntil,\n  occurrence_key: key,\n}];"
 				},
 				"THR_PAYMENT": {
-					"description": "Raises the THR payment task seven days before a religious holiday when the holiday falls in or just after the pay window.",
+					"description": "Calculate and pay Tunjangan Hari Raya (THR) in full to eligible employees at least 7 days before their religious holiday.",
 					"name": "THR before the religious holiday",
 					"lookup": {
 						"advance_notice_days": 7,
@@ -5814,7 +5786,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5850,13 +5822,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Permenaker 6/2016 arts.1(2), 2, 5(1), 5(4), 10: obligation/deadline emission.\nconst notice = ctx.lookup.advance_notice_days;\nconst beforeHoliday = (h) => {\n  if (!(h.date >= ctx.entry.salary_coverage.from)) return false;\n  if (!(h.date <= add_months(ctx.entry.salary_coverage.to, ctx.lookup.date_offset_months))) return false;\n  if (!ctx.lookup.holiday_names.some((n) => h.name.includes(n))) return false;\n  if (!(add_days(h.date, -notice) >= ctx.entry.salary_coverage.from)) return false;\n  return add_days(h.date, -notice) <= ctx.entry.salary_coverage.to;\n};\nconst matched = ctx.reads.holiday.filter(beforeHoliday);\nif (matched.length === 0) return [];\nconst key = occurrence_key(['ID', 'THR_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'THR before the religious holiday',\n  due_on: add_days(first(matched).date, -notice),\n  occurrence_key: key,\n}];"
+					"effects": "// Permenaker 6/2016 arts.1(2), 2, 5(1), 5(4), 10: obligation/deadline emission.\nconst notice = ctx.lookup.advance_notice_days;\nconst beforeHoliday = (h) => {\n  if (!(h.date >= ctx.entry.salary_coverage.from)) return false;\n  if (!(h.date <= add_months(ctx.entry.salary_coverage.to, ctx.lookup.date_offset_months))) return false;\n  if (!ctx.lookup.holiday_names.some((n) => h.name.includes(n))) return false;\n  if (!(add_days(h.date, -notice) >= ctx.entry.salary_coverage.from)) return false;\n  return add_days(h.date, -notice) <= ctx.entry.salary_coverage.to;\n};\nconst matched = ctx.reads.holiday.filter(beforeHoliday);\nif (matched.length === 0) return [];\nconst key = occurrence_key(['ID', 'THR_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay religious holiday allowance (THR) at least 7 days before holiday',\n  due_on: add_days(first(matched).date, -notice),\n  occurrence_key: key,\n}];"
 				},
 				"PPH21_BUKTI_POTONG": {
-					"description": "Raises the monthly task to issue PPh 21/26 withholding slips for the run.",
+					"description": "Generate and deliver monthly PPh 21/26 withholding slips (Bukti Potong) to employees via DJP Coretax.",
 					"name": "Monthly PPh 21/26 withholding slips",
 					"lookup": {},
 					"references": [
@@ -5883,7 +5855,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5904,13 +5876,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PMK 168/2023 art.20(1)(b) & PER-11/PJ/2025: monthly BPMP due by end of the month following the tax period.\nconst key = occurrence_key(['ID', 'PPH21_BUKTI_POTONG', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Monthly PPh 21/26 withholding slips',\n\tdue_on: month_end(add_months(month_start(ctx.entry.salary_coverage.from), 1)),\n\toccurrence_key: key,\n}];"
+					"effects": "// PMK 168/2023 art.20(1)(b) & PER-11/PJ/2025: monthly BPMP due by end of the month following the tax period.\nconst key = occurrence_key(['ID', 'PPH21_BUKTI_POTONG', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Issue monthly PPh 21/26 withholding slips (Bukti Potong) via Coretax',\n\tdue_on: month_end(add_months(month_start(ctx.entry.salary_coverage.from), 1)),\n\toccurrence_key: key,\n}];"
 				},
 				"LATE_THR_FINE": {
-					"description": "Raises the 5% THR fine task when a THR entry is dated after the seven-day deadline.",
+					"description": "Complete and document: 5% THR fine when a THR entry is dated after the seven-day deadline.",
 					"name": "Late THR: 5% fine",
 					"lookup": {
 						"advance_notice_days": 7,
@@ -5987,10 +5959,10 @@
 					"condition": "// Permenaker 6/2016 arts.5(4), 10(1): THR is due H-7 before the religious holiday; paying H-6..H-1 or after holiday triggers 5% fine.\nif (!['THR', 'THR_HOLIDAY'].includes(ctx.entry.catalog_code)) return false;\nconst matchHoliday = (h) => {\n\tif (!(h.date >= add_days(ctx.entry.incurred_on, -60) && h.date <= add_days(ctx.entry.incurred_on, 60))) return false;\n\treturn ctx.lookup.holiday_names.some((n) => h.name.includes(n));\n};\nconst near = ctx.reads.holiday.filter(matchHoliday).toSorted((a, b) =>\n\tMath.abs(calendar_distance_days(a.date, ctx.entry.incurred_on)) - Math.abs(calendar_distance_days(b.date, ctx.entry.incurred_on))\n)[0];\nreturn near != null && ctx.entry.incurred_on > add_days(near.date, -ctx.lookup.advance_notice_days);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 36/2021 art.62: Raises the 5% THR fine task when a THR entry is dated after the seven-day deadline.\nconst key = occurrence_key(['ID', 'LATE_THR_FINE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employment_id: ctx.entry.employment_id,\n  title: 'Late THR: 5% fine',\n  due_on: ctx.entry.incurred_on,\n  occurrence_key: key,\n}];"
+					"effects": "// PP 36/2021 art.62: Raises the 5% THR fine task when a THR entry is dated after the seven-day deadline.\nconst key = occurrence_key(['ID', 'LATE_THR_FINE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employment_id: ctx.entry.employment_id,\n  title: 'Pay 5% late-payment fine on overdue THR religious holiday allowance',\n  due_on: ctx.entry.incurred_on,\n  occurrence_key: key,\n}];"
 				},
 				"PKWT_TERM_END_COMPENSATION": {
-					"description": "Raises the task to pay fixed-term compensation when the fixed term and the employment both end.",
+					"description": "Pay fixed-term compensation when the fixed term and the employment both end.",
 					"name": "PKWT period ended: pay its compensation",
 					"lookup": {},
 					"references": [
@@ -6027,10 +5999,10 @@
 					"condition": "// PP 35/2021 arts.15(2), 15(4), 16: Raises the task to pay fixed-term compensation when the fixed term and the employment both end.\nif (ctx.entry.engagement === 'PAYEE') return false;\nif (ctx.entry.signed_contract_period == null) return false;\nif (ctx.entry.signed_contract_period.to == null) return false;\nreturn ctx.entry.effective_range.to != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 35/2021 arts.15(2), 15(4), 16: Raises the task to pay fixed-term compensation when the fixed term and the employment both end.\nconst key = occurrence_key(['ID', 'PKWT_TERM_END_COMPENSATION', ctx.entry.entity_id, ctx.entry.id, ctx.entry.effective_range.to]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'PKWT period ended: pay its compensation',\n  due_on: ctx.entry.effective_range.to,\n  occurrence_key: key,\n}];"
+					"effects": "// PP 35/2021 arts.15(2), 15(4), 16: Raises the task to pay fixed-term compensation when the fixed term and the employment both end.\nconst key = occurrence_key(['ID', 'PKWT_TERM_END_COMPENSATION', ctx.entry.entity_id, ctx.entry.id, ctx.entry.effective_range.to]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Pay statutory PKWT end-of-term compensation',\n  due_on: ctx.entry.effective_range.to,\n  occurrence_key: key,\n}];"
 				},
 				"FOREIGN_WORKER_COMPANION_TRAINING": {
-					"description": "Raises the companion, training and Indonesian-language task for a foreign worker who is not exempt.",
+					"description": "Complete and document: companion, training and Indonesian-language for a foreign worker who is not exempt.",
 					"name": "Foreign worker: companion, training and Indonesian language",
 					"lookup": {},
 					"references": [
@@ -6074,10 +6046,10 @@
 					"condition": "// PP 34/2021 & UU 27/2026 arts.62, 70: applies to non-Indonesian nationals unless exempt.\nconst nat = get(ctx.entry, 'payroll.nationality', 'ID');\nconst foreign = (nat !== '' && nat !== 'ID') || get(ctx.entry, 'terms.residency_status', 'CITIZEN') !== 'CITIZEN';\nif (!foreign) return false;\nreturn get(ctx.entry, 'statutory_parameters.dkptka_exempt', false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 34/2021 art.7(1)–(3): obligation/deadline emission.\nconst key = occurrence_key(['ID', 'FOREIGN_WORKER_COMPANION_TRAINING', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Foreign worker: companion, training and Indonesian language',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
+					"effects": "// PP 34/2021 art.7(1)–(3): obligation/deadline emission.\nconst key = occurrence_key(['ID', 'FOREIGN_WORKER_COMPANION_TRAINING', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Appoint Indonesian companion worker and arrange training/language programme',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
 				},
 				"DISABILITY_QUOTA_REVIEW": {
-					"description": "Raises an internal January review of the 1% disability employment quota when the entity has at least the seeded 100 workers; the 100-worker threshold is an internal convention, not statutory text.",
+					"description": "Review workforce headcount against the statutory 1% private-sector disability employment quota under UU 8/2016.",
 					"name": "Disability employment quota review (internal)",
 					"lookup": {
 						"employee_count_threshold": 100
@@ -6092,7 +6064,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -6123,13 +6095,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// UU 8/2016 art.53(2): trigger condition.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nif (!month.endsWith('-01')) return false;\nconst onPayroll = (c) => {\n  if (get(c, 'engagement', null) === 'PAYEE') return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nreturn headcount >= ctx.lookup.employee_count_threshold;",
+					"condition": "// UU 8/2016 art.53(2): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nif (!month.endsWith('-01')) return false;\nconst onPayroll = (c) => {\n  if (get(c, 'engagement', null) === 'PAYEE') return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nreturn headcount >= ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU 8/2016 art.53(2): obligation/deadline emission.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'DISABILITY_QUOTA_REVIEW', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Disability employment quota review (internal)',\n  due_on: month_end(year + '-01-01'),\n  occurrence_key: key,\n}];"
+					"effects": "// UU 8/2016 art.53(2): obligation/deadline emission.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'DISABILITY_QUOTA_REVIEW', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 4)) + ': Review 1% disability employment quota compliance',\n  due_on: month_end(year + '-01-01'),\n  occurrence_key: key,\n}];"
 				},
 				"LKS_BIPARTIT_FORMATION": {
-					"description": "Raises the task to form a bipartite cooperation body when the entity has at least 50 workers and no formation date.",
+					"description": "Form a Bipartite Cooperation Body (LKS Bipartit) with employee representatives and register it with the local Manpower Office.",
 					"name": "Bipartite cooperation body (LKS Bipartit)",
 					"lookup": {
 						"employee_count_threshold": 50
@@ -6144,7 +6116,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -6175,13 +6147,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU 13/2003 art.106(1): obligation/deadline emission.\nif (get(ctx.subject.employer, 'statutory_parameters.lks_bipartit_formed_on', null) != null) return [];\nconst onPayroll = (c) => {\n  if (get(c, 'engagement', null) === 'PAYEE') return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nif (headcount < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'LKS_BIPARTIT_FORMATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Bipartite cooperation body (LKS Bipartit)',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
+					"effects": "// UU 13/2003 art.106(1): obligation/deadline emission.\nif (get(ctx.subject.employer, 'statutory_parameters.lks_bipartit_formed_on', null) != null) return [];\nconst onPayroll = (c) => {\n  if (get(c, 'engagement', null) === 'PAYEE') return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nif (headcount < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'LKS_BIPARTIT_FORMATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Bipartite Cooperation Body (LKS Bipartit) and register with Manpower Office',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
 				},
 				"K3_SMK3_P2K3": {
-					"description": "Raises a one-time task to establish SMK3 and form P2K3 when the entity reaches 100 workers or declares high hazard.",
+					"description": "Establish the mandatory Occupational Safety & Health Committee (Komite K3) and implement SMK3 if employing ≥100 workers or in high-hazard operations.",
 					"name": "SMK3 and P2K3 (one-time, threshold met)",
 					"lookup": {
 						"employee_count_threshold": 100
@@ -6210,7 +6182,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -6241,13 +6213,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU 1/1970 art.10: obligation/deadline emission.\nconst profile = ctx.subject.employer;\nconst onPayroll = (c) => {\n  if (get(c, 'engagement', null) === 'PAYEE') return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nconst highHazard = get(profile, 'statutory_parameters.k3_high_hazard', false) === true;\nif (headcount < ctx.lookup.employee_count_threshold && !highHazard) return [];\nconst key = occurrence_key(['ID', 'K3_SMK3_P2K3', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'SMK3 and P2K3 (one-time, threshold met)',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
+					"effects": "// UU 1/1970 art.10: obligation/deadline emission.\nconst profile = ctx.subject.employer;\nconst onPayroll = (c) => {\n  if (get(c, 'engagement', null) === 'PAYEE') return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nconst highHazard = get(profile, 'statutory_parameters.k3_high_hazard', false) === true;\nif (headcount < ctx.lookup.employee_count_threshold && !highHazard) return [];\nconst key = occurrence_key(['ID', 'K3_SMK3_P2K3', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Occupational Safety Committee (Komite K3 / SMK3)',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
 				},
 				"WORKER_HEALTH_EXAMINATION": {
-					"description": "Raises an internal January reminder to run the annual health examination programme for workers; the statutory duty is per worker, not an entity filing.",
+					"description": "Schedule annual periodic occupational health examinations for all employees and report results to the labour office.",
 					"name": "Annual worker health examination programme",
 					"lookup": {},
 					"references": [
@@ -6260,7 +6232,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -6281,13 +6253,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text s.2, 3(2): trigger condition.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nreturn month.endsWith('-01');",
+					"condition": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text s.2, 3(2): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nreturn month.endsWith('-01');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text s.2, 3(2): obligation/deadline emission.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'WORKER_HEALTH_EXAMINATION', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Annual worker health examination programme',\n  due_on: month_end(year + '-01-01'),\n  occurrence_key: key,\n}];"
+					"effects": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text s.2, 3(2): obligation/deadline emission.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'WORKER_HEALTH_EXAMINATION', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 4)) + ': Arrange annual periodic worker health examination programme',\n  due_on: month_end(year + '-01-01'),\n  occurrence_key: key,\n}];"
 				},
 				"WAGE_STRUCTURE_SCALE": {
-					"description": "Raises a one-time task to put a wage structure and scale in place and apply it to the entity's workers.",
+					"description": "Create a documented Wage Structure and Scale (Struktur dan Skala Upah) and communicate each worker’s wage band to them.",
 					"name": "Wage structure and scale (one-time)",
 					"lookup": {},
 					"references": [
@@ -6300,7 +6272,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -6321,13 +6293,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 36/2021 arts.20–22: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'WAGE_STRUCTURE_SCALE', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Wage structure and scale (one-time)',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
+					"effects": "// PP 36/2021 arts.20–22: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'WAGE_STRUCTURE_SCALE', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish and apply formal Wage Structure and Scale (Struktur dan Skala Upah)',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
 				},
 				"WAGE_SCALE_NOTICE_AT_HIRE": {
-					"description": "Raises the task to notify a new worker of the wage scale for their job group.",
+					"description": "Notify a new worker of the wage scale for their job group.",
 					"name": "Notify a new worker of their wage scale",
 					"lookup": {},
 					"references": [
@@ -6367,7 +6339,7 @@
 					"effects": "// PP 36/2021 art.21(2)–(3): Raises the task to notify a new worker of the wage scale for their job group.\nconst key = occurrence_key(['ID', 'WAGE_SCALE_NOTICE_AT_HIRE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Notify a new worker of their wage scale',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
 				},
 				"BPJS_KETENAGAKERJAAN_WAGE_CHANGE": {
-					"description": "Raises the BPJS Ketenagakerjaan wage-change report when the monthly rate changes.",
+					"description": "Complete and document: BPJS Ketenagakerjaan wage-change report when the monthly rate changes.",
 					"name": "BPJS Ketenagakerjaan wage-change report",
 					"lookup": {
 						"working_day_offset": 7
@@ -6421,10 +6393,10 @@
 					"condition": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan wage-change report when the monthly rate changes.\nif (ctx.entry.engagement === 'PAYEE') return false;\nconst planned = get(ctx.entry, 'statutory_parameters.indonesia_work_months_planned', null);\nif (planned != null && planned < ctx.lookup.foreign_employee_minimum_months) return false;\nconst previous = ctx.before;\nif (previous == null) return false;\nconst before = get(previous, 'terms.rate.amount', null);\nif (before == null) return false;\nconst after = get(ctx.entry, 'terms.rate.amount', null);\nif (after == null) return false;\nreturn before !== after;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan wage-change report when the monthly rate changes.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_WAGE_CHANGE', ctx.entry.entity_id, ctx.entry.employee_id, ctx.entry.effective_range.from, get(ctx.entry, 'terms.rate.amount', null)]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'BPJS_KETENAGAKERJAAN_WAGE_CHANGE',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan wage-change report when the monthly rate changes.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_WAGE_CHANGE', ctx.entry.entity_id, ctx.entry.employee_id, ctx.entry.effective_range.from, get(ctx.entry, 'terms.rate.amount', null)]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Report employee wage change to BPJS Ketenagakerjaan',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"BPJS_KETENAGAKERJAAN_EXIT_REPORT": {
-					"description": "Raises the BPJS Ketenagakerjaan exit report when a covered worker leaves.",
+					"description": "Complete and document: BPJS Ketenagakerjaan exit report when a covered worker leaves.",
 					"name": "BPJS Ketenagakerjaan exit report",
 					"lookup": {
 						"working_day_offset": 7
@@ -6478,10 +6450,10 @@
 					"condition": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan exit report when a covered worker leaves.\nif (ctx.after == null) return false;\nif (ctx.entry.engagement === 'PAYEE') return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nif (get(exit, 'termination_cause', null) == null) return false;\nif (ctx.entry.effective_range.to == null) return false;\nconst planned = get(exit, 'indonesia_work_months_planned', null);\nreturn planned == null || planned >= ctx.lookup.foreign_employee_minimum_months;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan exit report when a covered worker leaves.\nconst key = 'BPJS_KETENAGAKERJAAN_EXIT_REPORT:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'BPJS_KETENAGAKERJAAN_EXIT_REPORT',\n  due_on: add_working_days(ctx.entry.effective_range.to, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan exit report when a covered worker leaves.\nconst key = 'BPJS_KETENAGAKERJAAN_EXIT_REPORT:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Report employee exit to BPJS Ketenagakerjaan',\n  due_on: add_working_days(ctx.entry.effective_range.to, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"BPJS_KETENAGAKERJAAN_ENTITY_CHANGE": {
-					"description": "Raises the BPJS Ketenagakerjaan entity-change report when the employer's name or registered address changes.",
+					"description": "Complete and document: BPJS Ketenagakerjaan entity-change report when the employer's name or registered address changes.",
 					"name": "BPJS Ketenagakerjaan entity-change report",
 					"lookup": {
 						"working_day_offset": 7
@@ -6535,10 +6507,10 @@
 					"condition": "// PP 44/2015 art.9(3): trigger condition.\nif (ctx.before == null) return false;\nreturn ctx.before.name !== ctx.entry.name ||\n  get(ctx.before, 'registered_address', null) !== get(ctx.entry, 'registered_address', null);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 44/2015 art.9(3): obligation/deadline emission.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_ENTITY_CHANGE', ctx.entry.id, ctx.entry.name, get(ctx.entry, 'registered_address', null)]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.id,\n  title: 'BPJS_KETENAGAKERJAAN_ENTITY_CHANGE',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// PP 44/2015 art.9(3): obligation/deadline emission.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_ENTITY_CHANGE', ctx.entry.id, ctx.entry.name, get(ctx.entry, 'registered_address', null)]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.id,\n  title: 'Report company name or address change to BPJS Ketenagakerjaan',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"PDP_BREACH_NOTICE": {
-					"description": "Raises the personal-data breach notification task when a breach case is opened.",
+					"description": "Complete and document: personal-data breach notification when a breach case is opened.",
 					"name": "Personal-data breach notification",
 					"lookup": {
 						"date_offset_days": 3
@@ -6577,10 +6549,10 @@
 					"condition": "// UU 27/2022 (Pelindungan Data Pribadi) art.46(1)–(2): Raises the personal-data breach notification task when a breach case is opened.\nreturn ctx.entry.kind === 'PERSONAL_DATA_BREACH';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU 27/2022 (Pelindungan Data Pribadi) art.46(1)–(2): Raises the personal-data breach notification task when a breach case is opened.\nconst key = occurrence_key(['ID', 'PDP_BREACH_NOTICE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'PDP_BREACH_NOTICE',\n  due_on: add_days(ctx.entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
+					"effects": "// UU 27/2022 (Pelindungan Data Pribadi) art.46(1)–(2): Raises the personal-data breach notification task when a breach case is opened.\nconst key = occurrence_key(['ID', 'PDP_BREACH_NOTICE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Notify PDP authority and affected employees of personal data breach (within 3×24h)',\n  due_on: add_days(ctx.entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
 				},
 				"PDP_SUBJECT_REQUEST": {
-					"description": "Raises the task to answer a personal-data access, correction, consent-withdrawal or restriction request.",
+					"description": "Answer a personal-data access, correction, consent-withdrawal or restriction request.",
 					"name": "Personal-data subject request",
 					"lookup": {
 						"date_offset_days": 3
@@ -6619,10 +6591,10 @@
 					"condition": "// UU 27/2022 arts.30(1)–(2), 32(2), 40(2), 41(1): trigger condition.\nreturn [\n  'PERSONAL_DATA_ACCESS_REQUEST',\n  'PERSONAL_DATA_CORRECTION_REQUEST',\n  'PERSONAL_DATA_CONSENT_WITHDRAWAL',\n  'PERSONAL_DATA_RESTRICTION_REQUEST',\n].includes(ctx.entry.kind);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU 27/2022 arts.30(1)–(2), 32(2), 40(2), 41(1): obligation/deadline emission.\nconst key = occurrence_key(['ID', 'PDP_SUBJECT_REQUEST', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'PDP_SUBJECT_REQUEST',\n  due_on: add_days(ctx.entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
+					"effects": "// UU 27/2022 arts.30(1)–(2), 32(2), 40(2), 41(1): obligation/deadline emission.\nconst key = occurrence_key(['ID', 'PDP_SUBJECT_REQUEST', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Respond to employee PDP data access, correction, or withdrawal request',\n  due_on: add_days(ctx.entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
 				},
 				"BPJS_KETENAGAKERJAAN_FAMILY_DATA_CHANGE": {
-					"description": "Raises the BPJS Ketenagakerjaan family-data change when marital status or dependants change.",
+					"description": "Complete and document: BPJS Ketenagakerjaan family-data change when marital status or dependants change.",
 					"name": "BPJS Ketenagakerjaan family-data change",
 					"lookup": {
 						"working_day_offset": 7
@@ -6676,10 +6648,10 @@
 					"condition": "// PP 44/2015 art.9(1)–(2): Raises the BPJS Ketenagakerjaan family-data change when marital status or dependants change.\nif (ctx.entry.engagement === 'PAYEE') return false;\nconst planned = get(ctx.entry, 'statutory_parameters.indonesia_work_months_planned', null);\nif (planned != null && planned < ctx.lookup.foreign_employee_minimum_months) return false;\nconst previous = ctx.before;\nif (previous == null) return false;\nconst beforeMarital = get(previous, 'payroll.marital_status', null);\nconst afterMarital = get(ctx.entry, 'payroll.marital_status', null);\nconst beforeDependents = get(previous, 'family', []).length;\nconst afterDependents = get(ctx.entry, 'family', []).length;\nreturn beforeMarital !== afterMarital || beforeDependents !== afterDependents;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 44/2015 art.9(1)–(2): Raises the BPJS Ketenagakerjaan family-data change when marital status or dependants change.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_FAMILY_DATA_CHANGE', ctx.entry.entity_id, ctx.entry.employee_id, ctx.entry.effective_range.from, get(ctx.entry, 'payroll.marital_status', null), get(ctx.entry, 'family', []).length]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'BPJS_KETENAGAKERJAAN_FAMILY_DATA_CHANGE',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
+					"effects": "// PP 44/2015 art.9(1)–(2): Raises the BPJS Ketenagakerjaan family-data change when marital status or dependants change.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_FAMILY_DATA_CHANGE', ctx.entry.entity_id, ctx.entry.employee_id, ctx.entry.effective_range.from, get(ctx.entry, 'payroll.marital_status', null), get(ctx.entry, 'family', []).length]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Report employee marital or dependant change to BPJS Ketenagakerjaan',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
 				},
 				"PERSONAL_DATA_DISPOSAL": {
-					"description": "Raises the task to dispose of a leaver's personal data after the ten-year retention period.",
+					"description": "Dispose of a leaver's personal data after the ten-year retention period.",
 					"name": "Dispose of personal data after retention",
 					"lookup": {
 						"annual_due_month_day": "-12-31",
@@ -6726,10 +6698,10 @@
 					"condition": "// UU 27/2022 arts.42(1)(a), 44(1)(a), 45: Raises the task to dispose of a leaver's personal data after the ten-year retention period.\nif (ctx.after == null) return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nif (get(exit, 'termination_cause', null) == null) return false;\nreturn ctx.entry.effective_range.to != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// UU 27/2022 arts.42(1)(a), 44(1)(a), 45: Raises the task to dispose of a leaver's personal data after the ten-year retention period.\nconst key = 'PERSONAL_DATA_DISPOSAL:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'PERSONAL_DATA_DISPOSAL',\n  due_on: add_years(ctx.entry.effective_range.to.substring(0, 4) + ctx.lookup.annual_due_month_day, ctx.lookup.retention_years),\n  occurrence_key: key,\n}];"
+					"effects": "// UU 27/2022 arts.42(1)(a), 44(1)(a), 45: Raises the task to dispose of a leaver's personal data after the ten-year retention period.\nconst key = 'PERSONAL_DATA_DISPOSAL:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Delete or anonymise former employee personal data after 10-year retention',\n  due_on: add_years(ctx.entry.effective_range.to.substring(0, 4) + ctx.lookup.annual_due_month_day, ctx.lookup.retention_years),\n  occurrence_key: key,\n}];"
 				},
 				"PRE_EMPLOYMENT_HEALTH_EXAMINATION": {
-					"description": "Raises the pre-employment health examination task when no accepted examination is recorded within the previous three months.",
+					"description": "Complete and document: pre-employment health examination when no accepted examination is recorded within the previous three months.",
 					"name": "Pre-employment health examination",
 					"lookup": {
 						"advance_notice_months": 3
@@ -6768,10 +6740,10 @@
 					"condition": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text: trigger condition.\nif (ctx.entry.engagement === 'PAYEE') return false;\nconst exam = get(ctx.entry, 'statutory_parameters.pre_employment_exam_on', null);\nconst accepted = get(ctx.entry, 'statutory_parameters.pre_employment_exam_accepted', null);\nif (exam == null || exam === '' || accepted !== true) return true;\nconst from = ctx.entry.effective_range.from;\nreturn !(exam >= add_months(from, -ctx.lookup.advance_notice_months) && exam <= from);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'PRE_EMPLOYMENT_HEALTH_EXAMINATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'PRE_EMPLOYMENT_HEALTH_EXAMINATION',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
+					"effects": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text: obligation/deadline emission.\nconst key = occurrence_key(['ID', 'PRE_EMPLOYMENT_HEALTH_EXAMINATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Arrange pre-employment health examination for new worker',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
 				},
 				"WORKER_HEALTH_EXAMINATION_REPORT": {
-					"description": "Raises the task to report a completed worker health examination to the labour office.",
+					"description": "Report a completed worker health examination to the labour office.",
 					"name": "Worker health examination report",
 					"lookup": {
 						"date_offset_months": 2
@@ -6810,10 +6782,10 @@
 					"condition": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text: Raises the task to report a completed worker health examination to the labour office.\nreturn ctx.entry.kind === 'WORKER_HEALTH_EXAMINATION_COMPLETED';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text: Raises the task to report a completed worker health examination to the labour office.\nconst key = occurrence_key(['ID', 'WORKER_HEALTH_EXAMINATION_REPORT', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'WORKER_HEALTH_EXAMINATION_REPORT',\n  due_on: add_months(ctx.entry.opened_on, ctx.lookup.date_offset_months),\n  occurrence_key: key,\n}];"
+					"effects": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text: Raises the task to report a completed worker health examination to the labour office.\nconst key = occurrence_key(['ID', 'WORKER_HEALTH_EXAMINATION_REPORT', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Submit completed worker health examination report to labour office',\n  due_on: add_months(ctx.entry.opened_on, ctx.lookup.date_offset_months),\n  occurrence_key: key,\n}];"
 				},
 				"LATE_WAGE_FINE": {
-					"description": "Raises the fine task when a run is marked paid on or after the fourth day from its pay date.",
+					"description": "Complete and document: fine when a run is marked paid on or after the fourth day from its pay date.",
 					"name": "Late wage: fine owed to the worker",
 					"lookup": {
 						"date_offset_days": 3
@@ -6858,10 +6830,10 @@
 					"condition": "// PP 36/2021 art.61: the fine runs once wages are paid from the fourth day after the run's pay date.\nif (ctx.entry.state !== 'PAID') return false;\nreturn String(ctx.entry.updated_at).slice(0, 10) >= add_days(ctx.entry.pay_date, ctx.lookup.date_offset_days);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 36/2021 arts.55(1), 61(1)–(2): Raises the fine task when a run is marked paid on or after the fourth day from its pay date.\nreturn ctx.reads.payslip.flatMap((slip) => {\n  const key = occurrence_key(['ID', 'LATE_WAGE_FINE', slip.entity_id, slip.id]);\n  if (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\n  return [{\n    entity_id: slip.entity_id,\n    employee_id: slip.employee_id,\n    employment_id: slip.employment_id,\n    title: 'Late wage: fine owed to the worker',\n    due_on: ctx.entry.pay_date,\n    occurrence_key: key,\n  }];\n});"
+					"effects": "// PP 36/2021 arts.55(1), 61(1)–(2): Raises the fine task when a run is marked paid on or after the fourth day from its pay date.\nreturn ctx.reads.payslip.flatMap((slip) => {\n  const key = occurrence_key(['ID', 'LATE_WAGE_FINE', slip.entity_id, slip.id]);\n  if (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\n  return [{\n    entity_id: slip.entity_id,\n    employee_id: slip.employee_id,\n    employment_id: slip.employment_id,\n    title: 'Calculate and pay statutory late-wage fine to employee',\n    due_on: ctx.entry.pay_date,\n    occurrence_key: key,\n  }];\n});"
 				},
 				"LONG_ILLNESS_REMINDER": {
-					"description": "Raises a reminder to open a long-illness case when 30 sick days fall within 45 days and no case is open.",
+					"description": "Open a long-illness case when 30 sick days fall within 45 days and no case is open.",
 					"name": "Remind HR to open a long illness case",
 					"lookup": {
 						"leave_code": "MEDICAL_LEAVE",
@@ -6935,7 +6907,7 @@
 					"condition": "// PP 36/2021 art.41(1): trigger condition.\nreturn ctx.entry.catalog_code === ctx.lookup.leave_code;"
 				},
 				"PHK_ADVANCE_WRITTEN_NOTICE": {
-					"description": "Raises the 14-working-day advance written PHK notice task (7 working days during probation) under PP 35/2021 art.37(3)–(4).",
+					"description": "Complete and document: 14-working-day advance written PHK notice task (7 working days during probation) under PP 35/2021 art.37(3)–(4).",
 					"name": "Advance written termination notice (14 working days)",
 					"lookup": {
 						"working_days": 14,
@@ -6970,7 +6942,7 @@
 					"effects": "// PP 35/2021 art.37(3): issue written PHK notice at least 14 working days prior to exit (7 working days during probation).\nconst r = ctx.entry;\nconst prob = get(r, 'terms.probation_period', null);\nconst inProbation = prob != null && get(prob, 'from', '') <= r.effective_range.to && r.effective_range.to <= get(prob, 'to', '');\nconst days = inProbation ? ctx.lookup.probation_working_days : ctx.lookup.working_days;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Issue written PHK notice (' + days + ' working days prior; PP 35/2021 art.37)',\n\tdue_on: add_days(r.effective_range.to, -Math.ceil(days * 7 / 5)),\n\toccurrence_key: 'ID:PHK_ADVANCE_WRITTEN_NOTICE:' + r.id + ':exit:' + r.effective_range.to,\n}];"
 				},
 				"BPJS_KESEHATAN_POST_PHK_COVERAGE": {
-					"description": "Raises the task to submit PHK proof to BPJS Kesehatan so terminated workers retain 6 months of free JKN coverage (Perpres 59/2024 art.27).",
+					"description": "Submit PHK proof to BPJS Kesehatan so terminated workers retain 6 months of free JKN coverage (Perpres 59/2024 art.27).",
 					"name": "BPJS Kesehatan 6-month post-PHK coverage filing",
 					"lookup": {
 						"offset_days": 14
@@ -17910,11 +17882,11 @@
 			},
 			"registered_effect": {
 				"LKS_BIPARTIT_FORMATION": {
-					"description": "Raises the task to form a bipartite cooperation body (LKS Bipartit) when a non-micro/small entity has at least 10 workers (UU 27/2026 art.171).",
+					"description": "Form a Bipartite Cooperation Body (LKS Bipartit) with employee representatives and register it with the local Manpower Office.",
 					"lookup": {
 						"employee_count_threshold": 10
 					},
-					"effects": "// UU 27/2026 art.171(1)-(2): non-micro/small enterprises with >=10 workers must form LKS Bipartit.\nif (get(ctx.subject.employer, 'statutory_parameters.lks_bipartit_formed_on', null) != null) return [];\nif (get(ctx.subject.employer, 'statutory_parameters.enterprise_size_class', '') === 'MICRO_OR_SMALL') return [];\nconst onPayroll = (c) => {\n\tif (get(c, 'engagement', null) === 'PAYEE') return false;\n\tif (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n\treturn c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nif (ctx.reads.employment.filter(onPayroll).length < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'LKS_BIPARTIT_FORMATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Form bipartite cooperation body (LKS Bipartit, >=10 workers)',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key,\n}];",
+					"effects": "// UU 27/2026 art.171(1)-(2): non-micro/small enterprises with >=10 workers must form LKS Bipartit.\nif (get(ctx.subject.employer, 'statutory_parameters.lks_bipartit_formed_on', null) != null) return [];\nif (get(ctx.subject.employer, 'statutory_parameters.enterprise_size_class', '') === 'MICRO_OR_SMALL') return [];\nconst onPayroll = (c) => {\n\tif (get(c, 'engagement', null) === 'PAYEE') return false;\n\tif (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n\treturn c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nif (ctx.reads.employment.filter(onPayroll).length < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'LKS_BIPARTIT_FORMATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Bipartite Cooperation Body (LKS Bipartit) and register with Manpower Office',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key,\n}];",
 					"references": [
 						{
 							"title": "UU 27/2026 Pelindungan Ketenagakerjaan art.171(1)–(2)",
@@ -17927,11 +17899,11 @@
 				},
 				"K3_SMK3_P2K3": {
 					"name": "Komite K3 and SMK3 establishment",
-					"description": "Raises a one-time task to form Komite K3 (mandatory for every employer) and establish SMK3 (>=100 workers or high hazard) under UU 27/2026 arts.130–131.",
+					"description": "Establish the mandatory Occupational Safety & Health Committee (Komite K3) and implement SMK3 if employing ≥100 workers or in high-hazard operations.",
 					"lookup": {
 						"employee_count_threshold": 100
 					},
-					"effects": "// UU 27/2026 arts.130(3), 131(1), 307: every employer forms Komite K3; SMK3 mandatory for >=100 workers or high hazard.\nconst key = occurrence_key(['ID', 'K3_SMK3_P2K3', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Establish Komite K3 (and SMK3 if >=100 workers or high hazard)',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key,\n}];",
+					"effects": "// UU 27/2026 arts.130(3), 131(1), 307: every employer forms Komite K3; SMK3 mandatory for >=100 workers or high hazard.\nconst key = occurrence_key(['ID', 'K3_SMK3_P2K3', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Occupational Safety Committee (Komite K3 / SMK3)',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key,\n}];",
 					"references": [
 						{
 							"title": "UU 27/2026 arts.130(3), 131(1), 307 — Komite K3 & SMK3",

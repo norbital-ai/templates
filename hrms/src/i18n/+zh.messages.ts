@@ -1303,5 +1303,16 @@ export default messages({
 	'models.work_event.fields.to': '结束',
 	'models.work_event.fields.location': '地点',
 	'models.work_event.fields.description': '说明',
-	'models.work_event.fields.evidence_file': '凭证文件'
+	'models.work_event.fields.evidence_file': '凭证文件',
+	'obligation.what_to_do': '操作指引',
+	'obligation.legal_basis': '法律依据',
+	'obligation.employee': '员工',
+	'obligation.guidance.contract_renewal':
+		'请在固定期限合同到期前复核：新增一条合同条款记录以续签或转为无固定期限，或在雇佣记录中填写离职日期。',
+	'obligation.guidance.loan_recovery':
+		'该员工的末期薪资未能足额扣回剩余借款。请在线下安排追回、上传结清凭证，并将本任务标记为已完成。',
+	'obligation.guidance.recovery':
+		'前期薪资更正导致该已离职员工仍有应退余额（末期工资条净发已为零）。请在线下追回（如发出催款函）、上传凭证，并将本任务标记为已完成，以免后续批次重复追回。',
+	'obligation.guidance.sync_failure':
+		'系统在同步该记录的假期额度或台账规则时失败。请检查员工合同条款、法定参数或“设置”中的法规规则，更正后重新保存以触发同步。'
 });

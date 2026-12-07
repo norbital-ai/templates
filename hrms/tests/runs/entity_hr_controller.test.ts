@@ -708,12 +708,30 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				assert.equal(Number(slip.net_pay), 7697);
 				// Employer cost = ER CPF S$1,530.00 + SDL max S$11.25 = S$1,541.25
 				assert.equal(Number(slip.employer_cost), 1541.25);
-				// Company-level SDL_REMITTANCE obligation floors S$11.25 -> $11 exact per CPF Board statute
-				const sdlTask = (yield* storedQuery(t, {
+				// Monthly CPF/SDL/SHG submission raises only once the run is marked PAID
+				const beforePaid = (yield* storedQuery(t, {
 					obligation: { limit: 20 }
-				})).obligation.rows.find((row) => row.occurrence_key.startsWith('SG:SDL_REMITTANCE:'));
-				assert.ok(sdlTask !== undefined);
-				assert.equal(sdlTask.title, 'Skills Development Levy remittance: $11');
+				})).obligation.rows.find((row) =>
+					row.occurrence_key.startsWith('SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:')
+				);
+				assert.equal(beforePaid, undefined);
+				const runRow = (yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0];
+				assert.ok(runRow !== undefined);
+				yield* admin.act({
+					'payroll_run.update': [{ target: runRow, set: { state: 'PAID' } }]
+				});
+				yield* t.run_due();
+				// Combined CPF EZPay obligation includes CPF ($1,800+$1,530), floored SDL ($11.25 -> $11 exact per CPF Board statute), and SHG ($3.00)
+				const cpfTask = (yield* storedQuery(t, {
+					obligation: { limit: 20 }
+				})).obligation.rows.find((row) =>
+					row.occurrence_key.startsWith('SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:')
+				);
+				assert.ok(cpfTask !== undefined);
+				assert.equal(
+					cpfTask.title,
+					'2026-11: Submit and pay CPF $3330.00, SDL $11, SHG $3.00 via CPF EZPay'
+				);
 			}).pipe(
 				Effect.provide(
 					workspace({

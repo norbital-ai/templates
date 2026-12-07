@@ -1561,9 +1561,9 @@
 			"registered_effect": {
 				"SI_HI_UI_MONTHLY_REMITTANCE": {
 					"name": "Remit the employee and employer SI, HI and UI shares",
-					"description": "Raises the monthly task to remit the employee and employer SI, HI and UI shares.",
+					"description": "Remit employee and employer Social Insurance (SI), Health Insurance (HI), and Unemployment Insurance (UI) contributions to Vietnam Social Security (VSS) by the statutory deadline.",
 					"lookup": {
-						"title": "Remit the SI, HI and UI shares for the contribution month"
+						"title": "Pay compulsory SI, HI & UI contributions to VSS"
 					},
 					"references": [
 						{
@@ -1582,7 +1582,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1593,18 +1593,29 @@
 								}
 							},
 							"limit": 1
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SI\",\"HI\",\"UI\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law 41/2024/QH15 arts.13(4), 34(4)(a), 40(1): Raises the monthly task to remit the employee and employer SI, HI and UI shares.\nconst key = 'SI_HI_UI_MONTHLY_REMITTANCE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law 41/2024/QH15 arts.13(4), 34(4)(a), 40(1): Raises the monthly task to remit the employee and employer SI, HI and UI shares.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SI\",\"HI\",\"UI\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = 'SI_HI_UI_MONTHLY_REMITTANCE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay compulsory SI, HI & UI contributions' + ' (₫' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to VSS',\n\t\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"PIT_WITHHOLDING_DECLARATION": {
 					"name": "Declare and pay the withheld salary PIT",
-					"description": "Raises the task to declare and pay the salary PIT withheld for the filing period.",
+					"description": "Submit the monthly or quarterly PIT withholding return (Form 05/KK-TNCN) and pay withheld personal income tax via the eTax portal.",
 					"lookup": {
-						"title": "Declare and pay the withheld salary PIT",
+						"title": "File PIT withholding return and pay tax to tax authority",
 						"quarter_months": 3,
 						"day_of_month": 20
 					},
@@ -1618,7 +1629,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1632,18 +1643,29 @@
 								}
 							},
 							"limit": 1000
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PIT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Tax Admin Law 38/2019 art.44: monthly 20th of next month or quarterly last day of month after quarter\nconst profile = ctx.subject.employer;\nconst quarterly = get(profile, 'statutory_parameters.pit_quarterly_filer', false) === true;\nconst from = ctx.entry.salary_coverage.from;\nconst q = Math.floor((Number(from.substring(5, 7)) - 1) / 3) + 1;\nconst key = quarterly ? 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.entity_id + ':' + from.substring(0, 4) + '-Q' + q : 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: quarterly\n\t\t? month_end(add_months(month_start(from), ctx.lookup.quarter_months - ((Number(from.substring(5, 7)) - 1) % 3)))\n\t\t: add_days(month_end(from), ctx.lookup.day_of_month),\n\toccurrence_key: key\n}];"
+					"effects": "// Tax Admin Law 38/2019 art.44: monthly 20th of next month or quarterly last day of month after quarter\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PIT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst profile = ctx.subject.employer;\nconst quarterly = get(profile, 'statutory_parameters.pit_quarterly_filer', false) === true;\nconst from = ctx.entry.salary_coverage.from;\nconst q = Math.floor((Number(from.substring(5, 7)) - 1) / 3) + 1;\nconst key = quarterly ? 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.entity_id + ':' + from.substring(0, 4) + '-Q' + q : 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (quarterly ? (from.substring(0, 4) + '-Q' + q) : from.substring(0, 7)) + ': File PIT withholding return and pay tax' + ' (₫' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to tax authority',\n\tdue_on: quarterly\n\t\t? month_end(add_months(month_start(from), ctx.lookup.quarter_months - ((Number(from.substring(5, 7)) - 1) % 3)))\n\t\t: add_days(month_end(from), ctx.lookup.day_of_month),\n\toccurrence_key: key\n}];"
 				},
 				"UNION_FEE_REMITTANCE": {
 					"name": "Pay the trade union fee",
-					"description": "Raises the task to pay the 2% trade-union fee.",
+					"description": "Remit the 2% employer trade union fee alongside compulsory social insurance (or quarterly if eligible).",
 					"lookup": {
-						"title": "Pay the trade union fee"
+						"title": "Pay 2% employer trade union fee"
 					},
 					"references": [
 						{
@@ -1662,7 +1684,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1673,18 +1695,29 @@
 								}
 							},
 							"limit": 1
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"UNION_FEE\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law on Trade Unions 50/2024/QH15 art.29(1)(b), (2): Raises the task to pay the 2% trade-union fee.\nconst key = 'UNION_FEE_REMITTANCE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law on Trade Unions 50/2024/QH15 art.29(1)(b), (2): Raises the task to pay the 2% trade-union fee.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"UNION_FEE\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = 'UNION_FEE_REMITTANCE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay 2% employer trade union fee' + ' (₫' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')',\n\t\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"UNION_DUES_TRANSFER": {
 					"name": "Transfer the deducted union dues",
-					"description": "Raises the task to transfer the union dues deducted from members.",
+					"description": "Transfer the 1% employee union dues deducted from union members’ salaries to the grassroots trade union account.",
 					"lookup": {
-						"title": "Transfer the deducted union dues to the grassroots union"
+						"title": "Transfer deducted union dues to grassroots union"
 					},
 					"references": [
 						{
@@ -1703,7 +1736,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1714,16 +1747,27 @@
 								}
 							},
 							"limit": 1
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"UNION_DUES\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law on Trade Unions 50/2024/QH15 art.29(1)(a): Raises the task to transfer the union dues deducted from members.\nconst key = 'UNION_DUES_TRANSFER:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.pay_date,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law on Trade Unions 50/2024/QH15 art.29(1)(a): Raises the task to transfer the union dues deducted from members.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"UNION_DUES\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = 'UNION_DUES_TRANSFER:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Transfer deducted union dues' + ' (₫' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to grassroots union',\n\t\tdue_on: ctx.entry.pay_date,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"SI_HI_UI_REGISTRATION": {
 					"name": "Register the employee for SI, HI and UI",
-					"description": "Raises the task to register a new employee for compulsory SI, HI and UI.",
+					"description": "Register a new employee for compulsory SI, HI and UI.",
 					"lookup": {
 						"title": "Register the employee for compulsory SI, HI and UI",
 						"day_offset": 30
@@ -1764,9 +1808,9 @@
 				},
 				"SI_HI_UI_CHANGE_DECLARATION": {
 					"name": "Declare changes to the SI, HI and UI registration",
-					"description": "Raises the task to declare changes to an employee's SI, HI and UI registration.",
+					"description": "Submit Form D02-LT via the e-BHXH portal if any employees joined, left, changed salary, or took unpaid/maternity/sick leave ≥14 working days this month.",
 					"lookup": {
-						"title": "Declare the changes to the SI, HI and UI registration"
+						"title": "Declare employee SI, HI & UI registration changes (Form D02-LT) to VSS"
 					},
 					"references": [
 						{
@@ -1778,7 +1822,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1791,14 +1835,14 @@
 							"limit": 1
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law 41/2024/QH15 arts.29(1), 33(5), 34(3): Raises the task to declare changes to an employee's SI, HI and UI registration.\nconst key = 'SI_HI_UI_CHANGE_DECLARATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law 41/2024/QH15 arts.29(1), 33(5), 34(3): Raises the task to declare changes to an employee's SI, HI and UI registration.\nconst key = 'SI_HI_UI_CHANGE_DECLARATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Declare employee SI, HI & UI registration changes (Form D02-LT) to VSS',\n\t\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"SI_BENEFIT_CLAIMS": {
 					"name": "Submit the SI benefit claim",
-					"description": "Raises the task to submit an SI benefit claim for a qualifying leave entry.",
+					"description": "Submit an SI benefit claim for a qualifying leave entry.",
 					"lookup": {
 						"title": "Submit the SI benefit claim within seven working days of complete-file receipt",
 						"working_days": 7,
@@ -1863,9 +1907,9 @@
 				},
 				"INSURANCE_EQUIVALENT_PAYMENT": {
 					"name": "Pay the insurance-equivalent amount",
-					"description": "Raises the task to pay the insurance-equivalent amount with the wage.",
+					"description": "Confirm that employees exempt from compulsory SI/HI/UI (e.g. pensioners or probation/short-term workers where applicable) received the statutory insurance-equivalent amount with their wages.",
 					"lookup": {
-						"title": "Pay the insurance-equivalent amount with the wage"
+						"title": "Verify insurance-equivalent allowance paid to SI-exempt employees"
 					},
 					"references": [
 						{
@@ -1877,7 +1921,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -1890,14 +1934,14 @@
 							"limit": 1
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labour Code 2019 art.168(3): Raises the task to pay the insurance-equivalent amount with the wage.\nconst key = 'INSURANCE_EQUIVALENT_PAYMENT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.pay_date,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Labour Code 2019 art.168(3): Raises the task to pay the insurance-equivalent amount with the wage.\nconst key = 'INSURANCE_EQUIVALENT_PAYMENT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Verify insurance-equivalent allowance paid to SI-exempt employees',\n\t\tdue_on: ctx.entry.pay_date,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"LABOUR_CONTRACT": {
 					"name": "Conclude the written labour contract",
-					"description": "Raises the task to conclude the written labour contract before work starts.",
+					"description": "Conclude the written labour contract before work starts.",
 					"lookup": {
 						"title": "Conclude the written labour contract before work starts"
 					},
@@ -1928,51 +1972,11 @@
 					"target_action": "create",
 					"effects": "// Labour Code 2019 arts.13(2), 14(1), 21(1): Raises the task to conclude the written labour contract before work starts.\nconst key = 'LABOUR_CONTRACT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.effective_range.from,\n\t\toccurrence_key: key\n\t}\n];"
 				},
-				"LABOUR_MANAGEMENT_BOOK": {
-					"name": "Keep the labour management book",
-					"description": "Raises the task to enter a new employee in the labour management book.",
-					"lookup": {
-						"title": "Enter the employee in the labour management book"
-					},
-					"references": [
-						{
-							"title": "Labour Code 2019",
-							"locator": "art.12(1)",
-							"url": "https://vanban.chinhphu.vn",
-							"quote": "Raises the task to enter a new employee in the labour management book.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "Decree 145/2020/NĐ-CP",
-							"locator": "art.3",
-							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/12/145.signed.pdf",
-							"quote": "Raises the task to enter a new employee in the labour management book.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "employment",
-					"events": ["create", "update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'LABOUR_MANAGEMENT_BOOK:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Labour Code 2019 art.12(1): Raises the task to enter a new employee in the labour management book.\nconst key = 'LABOUR_MANAGEMENT_BOOK:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.effective_range.from,\n\t\toccurrence_key: key\n\t}\n];"
-				},
 				"LABOUR_USE_REPORT": {
 					"name": "Report the use of labour",
-					"description": "Raises the half-yearly task to report the use of labour to the provincial authority.",
+					"description": "Submit the 6-month Labour Use Report (Form 01/PLI) to the provincial Department of Labour, Invalids and Social Affairs (or via National Public Service Portal) by 5 June / 5 December.",
 					"lookup": {
-						"title": "Report the use of labour to the provincial labour authority",
+						"title": "Submit half-yearly Labour Use Report to provincial DOLISA",
 						"day_offset": 4
 					},
 					"references": [
@@ -1992,7 +1996,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2005,16 +2009,16 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Labour Code 2019 art.12(2): Raises the half-yearly task to report the use of labour to the provincial authority.\nreturn ctx.entry.period.substring(5, 7) === '05' || ctx.entry.period.substring(5, 7) === '11';",
+					"condition": "// Labour Code 2019 art.12(2): Raises the half-yearly task to report the use of labour to the provincial authority.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '05' || ctx.entry.period.substring(5, 7) === '11';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labour Code 2019 art.12(2): Raises the half-yearly task to report the use of labour to the provincial authority.\nconst key = 'LABOUR_USE_REPORT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_days(ctx.entry.salary_coverage.to, ctx.lookup.day_offset),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Labour Code 2019 art.12(2): Raises the half-yearly task to report the use of labour to the provincial authority.\nconst key = 'LABOUR_USE_REPORT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Submit half-yearly Labour Use Report to provincial DOLISA',\n\t\tdue_on: add_days(ctx.entry.salary_coverage.to, ctx.lookup.day_offset),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"INTERNAL_LABOUR_RULES": {
 					"name": "Issue and register the internal labour rules",
-					"description": "Raises the annual task to issue and register the internal labour rules.",
+					"description": "Ensure written Internal Labour Rules are adopted, consulted with employee representatives, and registered with DOLISA (mandatory for employers with ≥10 employees).",
 					"lookup": {
-						"title": "Issue and register the internal labour rules"
+						"title": "Review and register Internal Labour Rules (≥10 employees)"
 					},
 					"references": [
 						{
@@ -2026,7 +2030,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2039,16 +2043,16 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Labour Code 2019 arts.118, 119(1)–(2): Raises the annual task to issue and register the internal labour rules.\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Labour Code 2019 arts.118, 119(1)–(2): Raises the annual task to issue and register the internal labour rules.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labour Code 2019 arts.118, 119(1)–(2): Raises the annual task to issue and register the internal labour rules.\nconst key = 'INTERNAL_LABOUR_RULES:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Labour Code 2019 arts.118, 119(1)–(2): Raises the annual task to issue and register the internal labour rules.\nconst key = 'INTERNAL_LABOUR_RULES:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Review and register Internal Labour Rules (≥10 employees)',\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"WAGE_SCALE_AND_NORMS": {
 					"name": "Build and publish the wage scale and labour norms",
-					"description": "Raises the annual task to build, consult on and publish the wage scale and labour norms.",
+					"description": "Maintain, consult on, and publish the company’s Wage Scale, Wage Table, and Labour Norms in the workplace.",
 					"lookup": {
-						"title": "Build, consult on and publish the wage scale and labour norms"
+						"title": "Review and publish Wage Scale and Labour Norms"
 					},
 					"references": [
 						{
@@ -2060,7 +2064,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2073,234 +2077,16 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Labour Code 2019 art.93: Raises the annual task to build, consult on and publish the wage scale and labour norms.\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Labour Code 2019 art.93: Raises the annual task to build, consult on and publish the wage scale and labour norms.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labour Code 2019 art.93: Raises the annual task to build, consult on and publish the wage scale and labour norms.\nconst key = 'WAGE_SCALE_AND_NORMS:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
-				},
-				"MINIMUM_WAGE": {
-					"name": "Pay at least the regional minimum wage",
-					"description": "Raises the task to confirm that the wage agreement and payment meet the regional minimum wage.",
-					"lookup": {
-						"title": "Confirm the wage agreement and payment meet the regional minimum wage"
-					},
-					"references": [
-						{
-							"title": "Labour Code 2019",
-							"locator": "art.91",
-							"url": "https://vanban.chinhphu.vn",
-							"quote": "Raises the task to confirm that the wage agreement and payment meet the regional minimum wage.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "Decree 74/2024/NĐ-CP (Region I–IV 4,960,000 / 4,410,000 / 3,860,000 / 3,450,000 a month",
-							"locator": "Statutory provision",
-							"url": "https://vanban.chinhphu.vn/?pageid=27160&docid=210536",
-							"quote": "23,800 / 21,200 / 18,600 / 16,600 an hour)",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'MINIMUM_WAGE:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Labour Code 2019 art.91: Raises the task to confirm that the wage agreement and payment meet the regional minimum wage.\nconst key = 'MINIMUM_WAGE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
-				},
-				"WAGE_PAYMENT_TIMING": {
-					"name": "Pay wages in full and on time",
-					"description": "Raises the task to pay wages in full on the agreed periodic date.",
-					"lookup": {
-						"title": "Pay the wages in full on the agreed periodic date"
-					},
-					"references": [
-						{
-							"title": "Labour Code 2019",
-							"locator": "arts.94(1), 97",
-							"url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
-							"quote": "Raises the task to pay wages in full on the agreed periodic date.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'WAGE_PAYMENT_TIMING:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Labour Code 2019 arts.94(1), 97: Raises the task to pay wages in full on the agreed periodic date.\nconst key = 'WAGE_PAYMENT_TIMING:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.pay_date,\n\t\toccurrence_key: key\n\t}\n];"
-				},
-				"WAGE_STATEMENT": {
-					"name": "Give each employee a wage statement",
-					"description": "Raises the task to give each employee a wage statement at payment.",
-					"lookup": {
-						"title": "Give each employee a wage statement at the payment"
-					},
-					"references": [
-						{
-							"title": "Labour Code 2019",
-							"locator": "art.95(3)",
-							"url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
-							"quote": "Raises the task to give each employee a wage statement at payment.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'WAGE_STATEMENT:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Labour Code 2019 art.95(3): Raises the task to give each employee a wage statement at payment.\nconst key = 'WAGE_STATEMENT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.pay_date,\n\t\toccurrence_key: key\n\t}\n];"
-				},
-				"WAGE_DEDUCTION_LIMIT": {
-					"name": "Keep wage deductions within the statutory limit",
-					"description": "Raises the task to keep a damage-compensation deduction within 30% of the paid wage.",
-					"lookup": {
-						"title": "Keep the damage-compensation deduction within 30% of the paid wage"
-					},
-					"references": [
-						{
-							"title": "Labour Code 2019",
-							"locator": "arts.102, 129",
-							"url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
-							"quote": "Raises the task to keep a damage-compensation deduction within 30% of the paid wage.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'WAGE_DEDUCTION_LIMIT:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Labour Code 2019 arts.102, 129: Raises the task to keep a damage-compensation deduction within 30% of the paid wage.\nconst key = 'WAGE_DEDUCTION_LIMIT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.pay_date,\n\t\toccurrence_key: key\n\t}\n];"
-				},
-				"OVERTIME_CONSENT_AND_LIMITS": {
-					"name": "Keep overtime consented and within its limits",
-					"description": "Raises the task to keep overtime consented and within its daily, monthly and yearly limits.",
-					"lookup": {
-						"title": "Keep overtime consented and within its daily, monthly and yearly limits"
-					},
-					"references": [
-						{
-							"title": "Labour Code 2019",
-							"locator": "art.107(2)–(4)",
-							"url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
-							"quote": "Raises the task to keep overtime consented and within its daily, monthly and yearly limits.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "Decree 145/2020/NĐ-CP",
-							"locator": "arts.59–62",
-							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/12/145.signed.pdf",
-							"quote": "Raises the task to keep overtime consented and within its daily, monthly and yearly limits.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'OVERTIME_CONSENT_AND_LIMITS:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Labour Code 2019 art.107(2)–(4): Raises the task to keep overtime consented and within its daily, monthly and yearly limits.\nconst key = 'OVERTIME_CONSENT_AND_LIMITS:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
-				},
-				"NIGHT_OVERTIME_STATEMENT": {
-					"name": "Keep the night and overtime statement",
-					"description": "Raises the task to keep the night and overtime hours and pay with the payroll records.",
-					"lookup": {
-						"title": "Keep the night and overtime hours and their pay with the payroll records"
-					},
-					"references": [
-						{
-							"title": "Circular 111/2013/TT-BTC art.3(1)(i)",
-							"locator": "Statutory provision",
-							"url": "https://vanban.chinhphu.vn",
-							"quote": "the income payer keeps a statement (bảng kê) of night and overtime hours and the pay for them",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'NIGHT_OVERTIME_STATEMENT:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Circular 111/2013/TT-BTC art.3(1)(i): Raises the task to keep the night and overtime hours and pay with the payroll records.\nconst key = 'NIGHT_OVERTIME_STATEMENT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Labour Code 2019 art.93: Raises the annual task to build, consult on and publish the wage scale and labour norms.\nconst key = 'WAGE_SCALE_AND_NORMS:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Review and publish Wage Scale and Labour Norms',\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"ANNUAL_LEAVE_SCHEDULE": {
 					"name": "Set and notify the annual leave schedule",
-					"description": "Raises the annual task to set and notify the annual leave schedule.",
+					"description": "Consult employees and publish the company’s annual leave schedule for the year.",
 					"lookup": {
-						"title": "Set and notify the annual leave schedule"
+						"title": "Set and notify annual leave schedule for the year"
 					},
 					"references": [
 						{
@@ -2319,7 +2105,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2332,16 +2118,16 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Labour Code 2019 art.113(3)–(4): Raises the annual task to set and notify the annual leave schedule.\nreturn ctx.entry.period.substring(5, 7) === '01';",
+					"condition": "// Labour Code 2019 art.113(3)–(4): Raises the annual task to set and notify the annual leave schedule.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '01';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labour Code 2019 art.113(3)–(4): Raises the annual task to set and notify the annual leave schedule.\nconst key = 'ANNUAL_LEAVE_SCHEDULE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Labour Code 2019 art.113(3)–(4): Raises the annual task to set and notify the annual leave schedule.\nconst key = 'ANNUAL_LEAVE_SCHEDULE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Set and notify annual leave schedule for the year',\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"WORKPLACE_DIALOGUE": {
 					"name": "Hold workplace dialogue",
-					"description": "Raises the annual task to hold workplace dialogue.",
+					"description": "Organise the annual Workplace Dialogue with employee representatives and retain signed dialogue minutes.",
 					"lookup": {
-						"title": "Hold the yearly workplace dialogue"
+						"title": "Hold mandatory annual Workplace Dialogue"
 					},
 					"references": [
 						{
@@ -2353,7 +2139,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2366,14 +2152,14 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Labour Code 2019 art.63(2): Raises the annual task to hold workplace dialogue.\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Labour Code 2019 art.63(2): Raises the annual task to hold workplace dialogue.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labour Code 2019 art.63(2): Raises the annual task to hold workplace dialogue.\nconst key = 'WORKPLACE_DIALOGUE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Labour Code 2019 art.63(2): Raises the annual task to hold workplace dialogue.\nconst key = 'WORKPLACE_DIALOGUE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Hold mandatory annual Workplace Dialogue',\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"TERMINATION_NOTICE": {
 					"name": "Give notice of the contract end",
-					"description": "Raises the task to give written notice of the contract end within the statutory period.",
+					"description": "Give written notice of the contract end within the statutory period.",
 					"lookup": {
 						"title": "Give written notice of the end of the labour contract",
 						"indefinite_days": 45,
@@ -2434,7 +2220,7 @@
 				},
 				"RESTRUCTURING_LABOUR_PLAN": {
 					"name": "Confirm the labour-use plan for this departure",
-					"description": "Raises the task to confirm whether a departure needs a labour-use plan.",
+					"description": "Confirm whether a departure needs a labour-use plan.",
 					"lookup": {
 						"title": "Confirm whether this departure needs a labour-use plan",
 						"day_offset": 30
@@ -2469,7 +2255,7 @@
 				},
 				"FINAL_SETTLEMENT": {
 					"name": "Settle the final amounts due",
-					"description": "Raises the task to settle final wages, untaken leave and allowances within the statutory deadline.",
+					"description": "Settle final wages, untaken leave and allowances within the statutory deadline.",
 					"lookup": {
 						"title": "Settle the final wages, untaken leave and allowances",
 						"working_days": 14,
@@ -2526,7 +2312,7 @@
 				},
 				"SI_CONFIRMATION_ON_TERMINATION": {
 					"name": "Confirm the SI periods and return the SI book",
-					"description": "Raises the task to confirm the SI and UI periods and return the SI book on termination.",
+					"description": "Confirm the SI and UI periods and return the SI book on termination.",
 					"lookup": {
 						"title": "Confirm the SI and UI periods and return the SI book",
 						"working_days": 14,
@@ -2583,7 +2369,7 @@
 				},
 				"PIT_TAX_REGISTRATION": {
 					"name": "Register the employee's tax code",
-					"description": "Raises the task to register an employee's tax code with the tax authority.",
+					"description": "Register an employee's tax code with the tax authority.",
 					"lookup": {
 						"title": "Register the employee's tax code",
 						"day_offset": 10
@@ -2631,9 +2417,9 @@
 				},
 				"PIT_SHORT_CONTRACT_COMMITMENT": {
 					"name": "Keep the short-contract PIT commitment form",
-					"description": "Raises the task to keep the 08/CK-TNCN commitment that suspends 10% withholding.",
+					"description": "Verify signed Form 08/CK-TNCN tax commitment letters are on file for any non-contract / short-term workers exempt from 10% flat PIT withholding.",
 					"lookup": {
-						"title": "Keep the 08/CK-TNCN commitment that suspends the 10% withholding"
+						"title": "Collect Form 08/CK-TNCN commitments for short-contract 10% PIT exemptions"
 					},
 					"references": [
 						{
@@ -2645,7 +2431,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2658,16 +2444,16 @@
 							"limit": 1
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Circular 111/2013/TT-BTC art.25(1)(i): Raises the task to keep the 08/CK-TNCN commitment that suspends 10% withholding.\nconst key = 'PIT_SHORT_CONTRACT_COMMITMENT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.pay_date,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Circular 111/2013/TT-BTC art.25(1)(i): Raises the task to keep the 08/CK-TNCN commitment that suspends 10% withholding.\nconst key = 'PIT_SHORT_CONTRACT_COMMITMENT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Collect Form 08/CK-TNCN commitments for short-contract 10% PIT exemptions',\n\t\tdue_on: ctx.entry.pay_date,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"PIT_ANNUAL_FINALISATION": {
 					"name": "File the annual PIT finalisation",
-					"description": "Raises the annual task to file the PIT finalisation with its schedules.",
+					"description": "Submit the annual employer PIT finalisation dossier (Form 05/QTT-TNCN and appendices) via eTax by the last day of the 3rd month after the calendar year.",
 					"lookup": {
-						"title": "File the annual PIT finalisation with its schedules",
+						"title": "File annual PIT finalisation return (Form 05/QTT-TNCN) and schedules",
 						"month_offset": 3
 					},
 					"references": [
@@ -2680,7 +2466,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2693,14 +2479,14 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Law 38/2019/QH14 art.44(2)(a): Raises the annual task to file the PIT finalisation with its schedules.\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Law 38/2019/QH14 art.44(2)(a): Raises the annual task to file the PIT finalisation with its schedules.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law 38/2019/QH14 art.44(2)(a): Raises the annual task to file the PIT finalisation with its schedules.\nconst key = 'PIT_ANNUAL_FINALISATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.month_offset)),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law 38/2019/QH14 art.44(2)(a): Raises the annual task to file the PIT finalisation with its schedules.\nconst key = 'PIT_ANNUAL_FINALISATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(Number(ctx.entry.salary_coverage.from.slice(0, 4)) - 1)) + ': File annual PIT finalisation return (Form 05/QTT-TNCN) and schedules',\n\t\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.month_offset)),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"PIT_WITHHOLDING_CERTIFICATE": {
 					"name": "Issue the PIT withholding certificate",
-					"description": "Raises the task to issue the PIT withholding certificate for tax withheld.",
+					"description": "Issue the PIT withholding certificate for tax withheld.",
 					"lookup": {
 						"title": "Issue the PIT withholding certificate for the tax withheld"
 					},
@@ -2734,7 +2520,7 @@
 				},
 				"FOREIGN_WORK_PERMIT": {
 					"name": "Obtain the work authorisation before work starts",
-					"description": "Raises the task to obtain the work authorisation before a foreign employee starts work.",
+					"description": "Obtain the work authorisation before a foreign employee starts work.",
 					"lookup": {
 						"title": "Obtain the work authorisation before the foreign employee starts work"
 					},
@@ -2775,7 +2561,7 @@
 				},
 				"WORK_PERMIT_EXTENSION": {
 					"name": "Apply to extend the work authorisation",
-					"description": "Raises the task to apply to extend a work authorisation before it expires under Decree 219/2025.",
+					"description": "Apply to extend a work authorisation before it expires under Decree 219/2025.",
 					"lookup": {
 						"title": "Apply to extend the work authorisation",
 						"commencement": "2026-12-05",
@@ -2824,7 +2610,7 @@
 				},
 				"WORK_PERMIT_RETURN": {
 					"name": "Return the work authorisation on termination",
-					"description": "Raises the task to return a work authorisation with its invalidation report on termination.",
+					"description": "Return a work authorisation with its invalidation report on termination.",
 					"lookup": {
 						"title": "Return the work permit within 15 days of termination (Decree 219/2025)",
 						"calendar_days": 15
@@ -2887,9 +2673,9 @@
 				},
 				"OCCUPATIONAL_HEALTH_CHECK": {
 					"name": "Arrange the periodic health checks",
-					"description": "Raises the annual or six-monthly task to arrange occupational health checks.",
+					"description": "Organise annual health check-ups (or every 6 months for hazardous/heavy roles and young/disabled/elderly workers).",
 					"lookup": {
-						"title": "Arrange the periodic occupational health checks"
+						"title": "Arrange periodic occupational health checks for employees"
 					},
 					"references": [
 						{
@@ -2901,7 +2687,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2914,16 +2700,16 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Law on Occupational Safety and Hygiene 84/2015/QH13 art.21(1): Raises the annual or six-monthly task to arrange occupational health checks.\nconst profile = ctx.subject.employer;\nif (ctx.entry.period.substring(5, 7) === '12') return true;\nif (get(profile, 'statutory_parameters.six_monthly_health_checks', false) !== true) return false;\nreturn ctx.entry.period.substring(5, 7) === '06';",
+					"condition": "// Law on Occupational Safety and Hygiene 84/2015/QH13 art.21(1): Raises the annual or six-monthly task to arrange occupational health checks.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst profile = ctx.subject.employer;\nif (ctx.entry.period.substring(5, 7) === '12') return true;\nif (get(profile, 'statutory_parameters.six_monthly_health_checks', false) !== true) return false;\nreturn ctx.entry.period.substring(5, 7) === '06';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law on Occupational Safety and Hygiene 84/2015/QH13 art.21(1): Raises the annual or six-monthly task to arrange occupational health checks.\nconst key = 'OCCUPATIONAL_HEALTH_CHECK:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law on Occupational Safety and Hygiene 84/2015/QH13 art.21(1): Raises the annual or six-monthly task to arrange occupational health checks.\nconst key = 'OCCUPATIONAL_HEALTH_CHECK:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Arrange periodic occupational health checks for employees',\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"OCCUPATIONAL_ACCIDENT_REPORT": {
 					"name": "Report occupational accidents",
-					"description": "Raises the half-yearly task to report occupational accidents.",
+					"description": "Submit the 6-month Occupational Accident Report to the provincial labour authority by 5 July (H1) and 10 January (full year).",
 					"lookup": {
-						"title": "Report occupational accidents for the half-year",
+						"title": "Submit half-yearly Occupational Accident Report to DOLISA",
 						"june_day_offset": 4,
 						"december_day_offset": 9
 					},
@@ -2944,7 +2730,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2957,16 +2743,16 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Law on Occupational Safety and Hygiene 84/2015/QH13 art.36: Raises the half-yearly task to report occupational accidents.\nreturn ctx.entry.period.substring(5, 7) === '06' || ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Law on Occupational Safety and Hygiene 84/2015/QH13 art.36: Raises the half-yearly task to report occupational accidents.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '06' || ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law on Occupational Safety and Hygiene 84/2015/QH13 art.36: Raises the half-yearly task to report occupational accidents.\nconst key = 'OCCUPATIONAL_ACCIDENT_REPORT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.period.substring(5, 7) === '06'\n\t\t\t? add_days(ctx.entry.salary_coverage.to, ctx.lookup.june_day_offset)\n\t\t\t: add_days(ctx.entry.salary_coverage.to, ctx.lookup.december_day_offset),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law on Occupational Safety and Hygiene 84/2015/QH13 art.36: Raises the half-yearly task to report occupational accidents.\nconst key = 'OCCUPATIONAL_ACCIDENT_REPORT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Submit half-yearly Occupational Accident Report to DOLISA',\n\t\tdue_on: ctx.entry.period.substring(5, 7) === '06'\n\t\t\t? add_days(ctx.entry.salary_coverage.to, ctx.lookup.june_day_offset)\n\t\t\t: add_days(ctx.entry.salary_coverage.to, ctx.lookup.december_day_offset),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"OSH_ANNUAL_REPORT": {
 					"name": "Report the occupational safety and hygiene work",
-					"description": "Raises the annual task to report the occupational safety and hygiene work.",
+					"description": "Submit the annual Occupational Safety and Hygiene report to the provincial labour authority by 10 January of the following year.",
 					"lookup": {
-						"title": "Report the annual occupational safety and hygiene work",
+						"title": "Submit annual Occupational Safety and Hygiene (OSH) report to DOLISA",
 						"day_offset": 9
 					},
 					"references": [
@@ -2979,7 +2765,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2992,49 +2778,14 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Circular 07/2016/TT-BLĐTBXH art.10(1)–(2) (Công báo 797+798 of 8: Raises the annual task to report the occupational safety and hygiene work.\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Circular 07/2016/TT-BLĐTBXH art.10(1)–(2) (Công báo 797+798 of 8: Raises the annual task to report the occupational safety and hygiene work.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Circular 07/2016/TT-BLĐTBXH art.10(1)–(2) (Công báo 797+798 of 8: Raises the annual task to report the occupational safety and hygiene work.\nconst key = 'OSH_ANNUAL_REPORT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_days(ctx.entry.salary_coverage.to, ctx.lookup.day_offset),\n\t\toccurrence_key: key\n\t}\n];"
-				},
-				"RECORD_RETENTION": {
-					"name": "Retain the payroll records",
-					"description": "Raises the annual task to archive payroll records for their retention period.",
-					"lookup": {
-						"title": "Archive the payroll records for their retention period",
-						"retention_months": 12
-					},
-					"references": [
-						{
-							"title": "Accounting Law 88/2015/QH13 art.41(3),(5)(a)-(b)",
-							"locator": "s.12(1)-(2), 13(1), 15(1)",
-							"url": "https://moj.gov.vn",
-							"quote": "Decree 174/2016/NĐ-CP arts.12(1)-(2), 13(1), 15(1); Decree 13/2023/NĐ-CP on personal data protection",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'RECORD_RETENTION:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "// Accounting Law 88/2015/QH13 art.41(3),(5)(a)-(b) s.12(1)-(2), 13(1), 15(1): Raises the annual task to archive payroll records for their retention period.\nreturn ctx.entry.period.substring(5, 7) === '12';",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// Accounting Law 88/2015/QH13 art.41(3),(5)(a)-(b) s.12(1)-(2), 13(1), 15(1): Raises the annual task to archive payroll records for their retention period.\nconst key = 'RECORD_RETENTION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_months(ctx.entry.salary_coverage.to, ctx.lookup.retention_months),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Circular 07/2016/TT-BLĐTBXH art.10(1)–(2) (Công báo 797+798 of 8: Raises the annual task to report the occupational safety and hygiene work.\nconst key = 'OSH_ANNUAL_REPORT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(Number(ctx.entry.salary_coverage.from.slice(0, 4)) - 1)) + ': Submit annual Occupational Safety and Hygiene (OSH) report to DOLISA',\n\t\tdue_on: add_days(ctx.entry.salary_coverage.to, ctx.lookup.day_offset),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"DPD_CONSENT_AND_NOTICE": {
 					"name": "Obtain consent and give the processing notice",
-					"description": "Raises the task to obtain personal-data consent and give the processing notice under Decree 13/2023.",
+					"description": "Obtain personal-data consent and give the processing notice under Decree 13/2023.",
 					"lookup": {
 						"title": "Obtain the data-processing consent and give the processing notice"
 					},
@@ -3067,7 +2818,7 @@
 				},
 				"DPD_DELETION_ON_REQUEST": {
 					"name": "Delete the personal data on a valid request",
-					"description": "Raises the task to delete or anonymise personal data on request under Decree 13/2023.",
+					"description": "Delete or anonymise personal data on request under Decree 13/2023.",
 					"lookup": {
 						"title": "Delete the employee personal data unless a law requires keeping it"
 					},
@@ -3101,7 +2852,7 @@
 				},
 				"DPD_IMPACT_ASSESSMENT": {
 					"name": "File the processing impact assessment",
-					"description": "Raises the task to review personal-data processing impact dossiers under Decree 13/2023.",
+					"description": "Review personal-data processing impact dossiers under Decree 13/2023.",
 					"lookup": {
 						"title": "Prepare and file the personal data processing impact assessment",
 						"day_offset": 60
@@ -3135,7 +2886,7 @@
 				},
 				"DPD_BREACH_NOTIFICATION": {
 					"name": "Notify the personal data breach",
-					"description": "Raises the task to notify a personal-data breach under Decree 13/2023.",
+					"description": "Notify a personal-data breach under Decree 13/2023.",
 					"lookup": {
 						"title": "Notify the personal data breach to the authority",
 						"day_offset": 3
@@ -3170,7 +2921,7 @@
 				},
 				"DPD_SENSITIVE_DATA_PERSONNEL": {
 					"name": "Designate the data protection personnel",
-					"description": "Raises the task to designate personnel for sensitive personal-data processing under Decree 13/2023.",
+					"description": "Designate personnel for sensitive personal-data processing under Decree 13/2023.",
 					"lookup": {
 						"title": "Designate the personnel responsible for sensitive personal data"
 					},
@@ -3184,7 +2935,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3197,14 +2948,14 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Decree 13/2023/NĐ-CP arts.28, 43(2): trigger condition.\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Decree 13/2023/NĐ-CP arts.28, 43(2): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Decree 13/2023/NĐ-CP arts.28, 43(2): obligation/deadline emission.\nconst key = 'DPD_SENSITIVE_DATA_PERSONNEL:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"LABOUR_USE_DECLARATION": {
 					"name": "Declare the start of operations",
-					"description": "Raises the task to declare the use of labour within 30 days of starting operations.",
+					"description": "Declare the use of labour within 30 days of starting operations.",
 					"lookup": {
 						"title": "Declare the use of labour within 30 days of starting operations",
 						"day_offset": 30
@@ -3239,7 +2990,7 @@
 				},
 				"FOREIGN_EXIT_PIT_FINALISATION": {
 					"name": "Finalise PIT before the foreign employee leaves",
-					"description": "Raises the task to finalise PIT before a foreign employee leaves Vietnam.",
+					"description": "Finalise PIT before a foreign employee leaves Vietnam.",
 					"lookup": {
 						"title": "Finalise PIT before the foreign employee leaves Vietnam"
 					},
@@ -3273,7 +3024,7 @@
 				},
 				"OSH_INDUCTION_TRAINING": {
 					"name": "Train the new worker in occupational safety",
-					"description": "Raises the task to train a new worker in occupational safety and hygiene before work.",
+					"description": "Train a new worker in occupational safety and hygiene before work.",
 					"lookup": {
 						"title": "Train the new worker in occupational safety and hygiene before the work"
 					},
@@ -3306,7 +3057,7 @@
 				},
 				"SI_BENEFIT_FILE_RECEIPT_REVIEW": {
 					"name": "Obtain the SI benefit file and record its receipt",
-					"description": "Raises the task to obtain the SI benefit file and record its complete-file receipt date.",
+					"description": "Obtain the SI benefit file and record its complete-file receipt date.",
 					"lookup": {
 						"title": "Obtain the SI benefit file and record the complete-file receipt date",
 						"benefit_catalogs": [
@@ -3361,7 +3112,7 @@
 				},
 				"FOREIGN_WORKER_NEW_DECREE_REVIEW": {
 					"name": "Record the work authorisation route",
-					"description": "Raises the onboarding task to record the actual work-authorisation route.",
+					"description": "Complete and document: onboarding task to record the actual work-authorisation route.",
 					"lookup": {
 						"title": "Record the actual work authorisation route",
 						"commencement": "2026-12-05"
@@ -3396,7 +3147,7 @@
 				},
 				"FOREIGN_WORKER_NEW_DECREE_TRANSITION": {
 					"name": "Establish the transitional treatment at 5 December 2026",
-					"description": "Raises the task to establish the work-authorisation transition at 5 December 2026.",
+					"description": "Establish the work-authorisation transition at 5 December 2026.",
 					"lookup": {
 						"title": "Establish the work-authorisation transition for this employee",
 						"commencement": "2026-12-05"
@@ -3443,7 +3194,7 @@
 				},
 				"WORK_PERMIT_TRANSITION_REVIEW": {
 					"name": "Review the transitional work-authorisation deadline",
-					"description": "Raises the task to review the transitional work-authorisation deadline before 5 December 2026.",
+					"description": "Review the transitional work-authorisation deadline before 5 December 2026.",
 					"lookup": {
 						"title": "Review the transitional work-authorisation deadline",
 						"commencement": "2026-12-05",
@@ -3491,7 +3242,7 @@
 				},
 				"WORK_PERMIT_RETURN_TRANSITION_REVIEW": {
 					"name": "Review the transitional return deadline",
-					"description": "Raises the task to establish the transitional return deadline for a work authorisation.",
+					"description": "Establish the transitional return deadline for a work authorisation.",
 					"lookup": {
 						"title": "Establish the transitional return deadline for the work authorisation",
 						"commencement": "2026-12-05"
@@ -5381,7 +5132,7 @@
 			"registered_effect": {
 				"PERSONAL_DATA_DISPOSAL": {
 					"name": "Dispose of the former employee data",
-					"description": "Raises the task to dispose of a former employee's personal data when retention ends.",
+					"description": "Dispose of a former employee's personal data when retention ends.",
 					"lookup": {
 						"title": "Dispose of the former employee data when retention ends",
 						"year_end": "-12-31",
@@ -5424,9 +5175,9 @@
 				},
 				"PDPL_IMPACT_ASSESSMENT": {
 					"name": "Review the processing impact dossiers",
-					"description": "Raises the half-yearly task to review the processing and cross-border impact dossiers.",
+					"description": "Review and update the Personal Data Processing Impact Assessment (DPIA) and Cross-Border Transfer Impact Assessment (TIA) dossiers and notify the authority of any changes.",
 					"lookup": {
-						"title": "Review the processing and cross-border impact dossiers"
+						"title": "Review PDPL processing and cross-border transfer impact dossiers"
 					},
 					"references": [
 						{
@@ -5445,7 +5196,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5458,10 +5209,10 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Law on Personal Data Protection 91/2025/QH15 arts.20, 21, 22, 38(2)–(3), 39(2): Raises the half-yearly task to review the processing and cross-border impact dossiers.\nif (get(ctx.subject.employer, 'statutory_parameters.pdpl_exempt', false) === true) return false;\nreturn ctx.entry.period.substring(5, 7) === '06' || ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Law on Personal Data Protection 91/2025/QH15 arts.20, 21, 22, 38(2)–(3), 39(2): Raises the half-yearly task to review the processing and cross-border impact dossiers.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx.subject.employer, 'statutory_parameters.pdpl_exempt', false) === true) return false;\nreturn ctx.entry.period.substring(5, 7) === '06' || ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law on Personal Data Protection 91/2025/QH15 arts.20, 21, 22, 38(2)–(3), 39(2): Raises the half-yearly task to review the processing and cross-border impact dossiers.\nconst key = 'PDPL_IMPACT_ASSESSMENT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law on Personal Data Protection 91/2025/QH15 arts.20, 21, 22, 38(2)–(3), 39(2): Raises the half-yearly task to review the processing and cross-border impact dossiers.\nconst key = 'PDPL_IMPACT_ASSESSMENT:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Review PDPL processing and cross-border transfer impact dossiers',\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"PIT_SHORT_CONTRACT_COMMITMENT": {
 					"references": [
@@ -5474,22 +5225,11 @@
 						}
 					]
 				},
-				"NIGHT_OVERTIME_STATEMENT": {
-					"references": [
-						{
-							"title": "Decree 253/2026/NĐ-CP art.26(1) paragraph 2, applied to resident salary income from tax year 2026 by art.69(1)(a)",
-							"locator": "Statutory provision",
-							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/253m-ndcp.signed.pdf",
-							"quote": "Decree 253/2026/NĐ-CP art.26(1) paragraph 2, applied to resident salary income from tax year 2026 by art.69(1)(a)",
-							"effective_from": "2026-01-01"
-						}
-					]
-				},
 				"DPD_BREACH_NOTIFICATION": null,
 				"DPD_SENSITIVE_DATA_PERSONNEL": null,
 				"PDPL_INITIAL_IMPACT_FILING": {
 					"name": "File the initial processing impact assessment",
-					"description": "Raises the task to file the initial processing impact assessment.",
+					"description": "File the initial processing impact assessment.",
 					"lookup": {
 						"title": "File the initial processing impact assessment",
 						"day_offset": 60
@@ -5542,7 +5282,7 @@
 				},
 				"PDPL_CONSENT": {
 					"name": "Obtain consent and give the processing notice",
-					"description": "Raises the task to obtain personal-data consent and give the processing notice under the 2025 Personal Data Protection Law.",
+					"description": "Obtain personal-data consent and give the processing notice under the 2025 Personal Data Protection Law.",
 					"lookup": {
 						"title": "Obtain the personal-data consent and give the processing notice"
 					},
@@ -5584,7 +5324,7 @@
 				"DPD_DELETION_ON_REQUEST": null,
 				"PDPL_BREACH_NOTIFICATION": {
 					"name": "Notify the personal data breach",
-					"description": "Raises the task to notify a personal-data breach to the authority.",
+					"description": "Notify a personal-data breach to the authority.",
 					"lookup": {
 						"title": "Notify the personal data breach to the authority",
 						"day_offset": 3
@@ -5626,9 +5366,9 @@
 				},
 				"PDPL_DATA_PROTECTION_PERSONNEL": {
 					"name": "Designate the data protection personnel",
-					"description": "Raises the annual task to designate the personnel responsible for personal-data protection.",
+					"description": "Ensure qualified Personal Data Protection personnel or an external DPO service is designated as required under Vietnam’s 2025 Personal Data Protection Law.",
 					"lookup": {
-						"title": "Designate the personnel responsible for personal data protection"
+						"title": "Designate Personal Data Protection Officer / department under PDPL"
 					},
 					"references": [
 						{
@@ -5640,7 +5380,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5653,14 +5393,14 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Law on Personal Data Protection 91/2025/QH15 arts.33(2), 38(2)–(3): Raises the annual task to designate the personnel responsible for personal-data protection.\nconst profile = ctx.subject.employer;\nreturn !(get(profile, 'statutory_parameters.pdpl_exempt', false) === true) && ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Law on Personal Data Protection 91/2025/QH15 arts.33(2), 38(2)–(3): Raises the annual task to designate the personnel responsible for personal-data protection.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst profile = ctx.subject.employer;\nreturn !(get(profile, 'statutory_parameters.pdpl_exempt', false) === true) && ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law on Personal Data Protection 91/2025/QH15 arts.33(2), 38(2)–(3): Raises the annual task to designate the personnel responsible for personal-data protection.\nconst key = 'PDPL_DATA_PROTECTION_PERSONNEL:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law on Personal Data Protection 91/2025/QH15 arts.33(2), 38(2)–(3): Raises the annual task to designate the personnel responsible for personal-data protection.\nconst key = 'PDPL_DATA_PROTECTION_PERSONNEL:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Designate Personal Data Protection Officer / department under PDPL',\n\t\tdue_on: ctx.entry.salary_coverage.to,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"PDPL_RECRUITMENT_AND_EMPLOYMENT": {
 					"name": "Delete the employee data at the end of the employment",
-					"description": "Raises the task to delete an employee's personal data when the employment ends, unless retention is required.",
+					"description": "Delete an employee's personal data when the employment ends, unless retention is required.",
 					"lookup": {
 						"title": "Delete the employee personal data unless law or agreement requires keeping it"
 					},
@@ -5694,7 +5434,7 @@
 				},
 				"PDPL_PROCESSING_START_REVIEW": {
 					"name": "Record the actual start of personal-data processing",
-					"description": "Raises the task to record the actual first date of personal-data processing.",
+					"description": "Record the actual first date of personal-data processing.",
 					"lookup": {
 						"title": "Record the actual first personal-data processing date on the employer"
 					},
@@ -5740,49 +5480,6 @@
 							"locator": "s.13(1), 28(1)",
 							"url": "https://xaydungchinhsach.chinhphu.vn/toan-van-luat-so-41-2024-qh15-bao-hiem-xa-hoi-119240723163650489.htm",
 							"quote": "UI registration is made together with the compulsory SI registration",
-							"effective_from": "2026-01-01"
-						}
-					]
-				},
-				"RECORD_RETENTION": {
-					"references": [
-						{
-							"title": "Accounting Law 88/2015/QH13",
-							"locator": "art.41(3),(5)(a)-(b)",
-							"url": "https://vanban.chinhphu.vn",
-							"quote": "Accounting Law 88/2015/QH13",
-							"effective_from": "2026-01-01"
-						},
-						{
-							"title": "Decree 174/2016/NĐ-CP",
-							"locator": "arts.12(1)-(2), 13(1), 15(1)",
-							"url": "https://vanban.chinhphu.vn",
-							"quote": "Decree 174/2016/NĐ-CP",
-							"effective_from": "2026-01-01"
-						},
-						{
-							"title": "Law on Personal Data Protection 91/2025/QH15, in force 1 January 2026",
-							"locator": "Statutory provision",
-							"url": "https://vanban.chinhphu.vn",
-							"quote": "Law on Personal Data Protection 91/2025/QH15, in force 1 January 2026",
-							"effective_from": "2026-01-01"
-						}
-					]
-				},
-				"MINIMUM_WAGE": {
-					"references": [
-						{
-							"title": "Labour Code 2019",
-							"locator": "art.91",
-							"url": "https://vanban.chinhphu.vn",
-							"quote": "Labour Code 2019",
-							"effective_from": "2026-01-01"
-						},
-						{
-							"title": "Decree 293/2025/NĐ-CP from 1 January 2026 (5,310,000 / 4,730,000 / 4,140,000 / 3,700,000 a month",
-							"locator": "Statutory provision",
-							"url": "https://xaydungchinhsach.chinhphu.vn/nghi-dinh-so-293-2025-nd-cp-quy-dinh-muc-luong-toi-thieu-doi-voi-nguoi-lao-dong-lam-viec-theo-hop-dong-lao-dong-119251110172808433.htm",
-							"quote": "25,500 / 22,700 / 20,000 / 17,800 an hour)",
 							"effective_from": "2026-01-01"
 						}
 					]
@@ -6129,7 +5826,7 @@
 					"lookup": {
 						"day_of_month": null
 					},
-					"effects": "// Resolution 66.16/2026/NQ-CP: quarterly PIT withholding declaration deduplicated per quarter\nconst from = ctx.entry.salary_coverage.from;\nconst q = Math.floor((Number(from.substring(5, 7)) - 1) / 3) + 1;\nconst key = 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.entity_id + ':' + from.substring(0, 4) + '-Q' + q;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(add_months(month_start(from), ctx.lookup.quarter_months - ((Number(from.substring(5, 7)) - 1) % 3))),\n\toccurrence_key: key\n}];",
+					"effects": "// Resolution 66.16/2026/NQ-CP: quarterly PIT withholding declaration deduplicated per quarter\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PIT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst from = ctx.entry.salary_coverage.from;\nconst q = Math.floor((Number(from.substring(5, 7)) - 1) / 3) + 1;\nconst key = 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.entity_id + ':' + from.substring(0, 4) + '-Q' + q;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (from.substring(0, 4) + '-Q' + q) + ': File PIT withholding return and pay tax' + ' (₫' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to tax authority',\n\tdue_on: month_end(add_months(month_start(from), ctx.lookup.quarter_months - ((Number(from.substring(5, 7)) - 1) % 3))),\n\toccurrence_key: key\n}];",
 					"references": [
 						{
 							"title": "Resolution 66.16/2026/NQ-CP of 7 April 2026, section D, Appendix I.9 (in force 15 April 2026)",
@@ -6152,6 +5849,17 @@
 								}
 							},
 							"limit": 1000
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					}
 				}
@@ -6165,11 +5873,11 @@
 		"law": {
 			"registered_effect": {
 				"UNION_FEE_REMITTANCE": {
-					"condition": "// Law on Trade Unions 50/2024/QH15 art.29(1)(b), (2): trigger condition.\nconst profile = ctx.subject.employer;\nreturn !(get(profile, 'statutory_parameters.union_fee_suspended', false) === true);",
+					"condition": "// Law on Trade Unions 50/2024/QH15 art.29(1)(b), (2): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"UNION_FEE\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst profile = ctx.subject.employer;\nreturn !(get(profile, 'statutory_parameters.union_fee_suspended', false) === true);",
 					"lookup": {
 						"quarter_months": 3
 					},
-					"effects": "// Law 50/2024 art.29; Decree 105/2026: monthly or quarterly union fee remittance deduplicated per quarter\nconst profile = ctx.subject.employer;\nconst quarterly = get(profile, 'statutory_parameters.union_fee_quarterly', false) === true;\nconst from = ctx.entry.salary_coverage.from;\nconst q = Math.floor((Number(from.substring(5, 7)) - 1) / 3) + 1;\nconst key = quarterly ? 'UNION_FEE_REMITTANCE:' + ctx.entry.entity_id + ':' + from.substring(0, 4) + '-Q' + q : 'UNION_FEE_REMITTANCE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: quarterly\n\t\t? month_end(add_months(month_start(from), ctx.lookup.quarter_months - ((Number(from.substring(5, 7)) - 1) % 3)))\n\t\t: month_end(add_months(from, 1)),\n\toccurrence_key: key\n}];",
+					"effects": "// Law 50/2024 art.29; Decree 105/2026: monthly or quarterly union fee remittance deduplicated per quarter\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"UNION_FEE\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst profile = ctx.subject.employer;\nconst quarterly = get(profile, 'statutory_parameters.union_fee_quarterly', false) === true;\nconst from = ctx.entry.salary_coverage.from;\nconst q = Math.floor((Number(from.substring(5, 7)) - 1) / 3) + 1;\nconst key = quarterly ? 'UNION_FEE_REMITTANCE:' + ctx.entry.entity_id + ':' + from.substring(0, 4) + '-Q' + q : 'UNION_FEE_REMITTANCE:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (quarterly ? (from.substring(0, 4) + '-Q' + q) : from.substring(0, 7)) + ': Pay 2% employer trade union fee' + ' (₫' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')',\n\tdue_on: quarterly\n\t\t? month_end(add_months(month_start(from), ctx.lookup.quarter_months - ((Number(from.substring(5, 7)) - 1) % 3)))\n\t\t: month_end(add_months(from, 1)),\n\toccurrence_key: key\n}];",
 					"references": [
 						{
 							"title": "Law on Trade Unions 50/2024/QH15",
@@ -6199,6 +5907,17 @@
 								}
 							},
 							"limit": 1000
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					}
 				}
@@ -6362,9 +6081,9 @@
 				},
 				"DEPENDANT_TAX_REGISTRATION": {
 					"name": "Register the declared dependants for PIT",
-					"description": "Raises the annual task to register the dependants declared for the family deduction.",
+					"description": "Submit Form 07/DK-NPT-TNCN dependant registrations and supporting documents to the tax authority before the annual finalisation deadline.",
 					"lookup": {
-						"title": "Register the dependants declared for the family deduction"
+						"title": "Register employee tax dependants for PIT family deductions"
 					},
 					"references": [
 						{
@@ -6376,7 +6095,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -6389,10 +6108,10 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Decree 252/2026/NĐ-CP art.6(3)(đ) (in force 1 July 2026): Raises the annual task to register the dependants declared for the family deduction.\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Decree 252/2026/NĐ-CP art.6(3)(đ) (in force 1 July 2026): Raises the annual task to register the dependants declared for the family deduction.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Decree 252/2026/NĐ-CP art.6(3)(đ) (in force 1 July 2026): Raises the annual task to register the dependants declared for the family deduction.\nconst key = 'DEPENDANT_TAX_REGISTRATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Decree 252/2026/NĐ-CP art.6(3)(đ) (in force 1 July 2026): Raises the annual task to register the dependants declared for the family deduction.\nconst key = 'DEPENDANT_TAX_REGISTRATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Register employee tax dependants for PIT family deductions',\n\t\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"FOREIGN_EXIT_PIT_FINALISATION": {
 					"references": [
@@ -7139,7 +6858,7 @@
 			"registered_effect": {
 				"WORK_AUTHORISATION_APPLICATION_393": {
 					"name": "Submit the initial work authorisation application",
-					"description": "Raises the task to submit an initial work-authorisation application before work starts under Decree 393/2026.",
+					"description": "Submit an initial work-authorisation application before work starts under Decree 393/2026.",
 					"lookup": {
 						"title": "Submit the work authorisation application",
 						"commencement": "2026-12-05",
@@ -7184,7 +6903,7 @@
 				},
 				"WORK_AUTHORISATION_EXEMPT_NOTICE_393": {
 					"name": "Notify the exemption route before work starts",
-					"description": "Raises the task to notify the competent authority of exempt work under Decree 393/2026.",
+					"description": "Notify the competent authority of exempt work under Decree 393/2026.",
 					"lookup": {
 						"title": "Notify the competent authority of the exempt work",
 						"commencement": "2026-12-05",
@@ -7229,7 +6948,7 @@
 				},
 				"WORK_AUTHORISATION_EXTENSION_393": {
 					"name": "Submit the work authorisation extension application",
-					"description": "Raises the task to submit a work-authorisation extension application in the 90-day window.",
+					"description": "Submit a work-authorisation extension application in the 90-day window.",
 					"lookup": {
 						"title": "Submit the work authorisation extension application",
 						"commencement": "2026-12-05",
@@ -7289,7 +7008,7 @@
 				},
 				"WORK_AUTHORISATION_FRESH_ISSUE_393": {
 					"name": "Submit the fresh work authorisation application",
-					"description": "Raises the task to submit a fresh work-authorisation application in the 60-day window.",
+					"description": "Submit a fresh work-authorisation application in the 60-day window.",
 					"lookup": {
 						"title": "Submit the fresh work authorisation application",
 						"commencement": "2026-12-05",
@@ -7349,7 +7068,7 @@
 				},
 				"WORK_AUTHORISATION_LOCATION_NOTICE_393": {
 					"name": "Notify the change of work location",
-					"description": "Raises the task to notify both authorities of a changed work location.",
+					"description": "Notify both authorities of a changed work location.",
 					"lookup": {
 						"title": "Notify both authorities of the new work location",
 						"commencement": "2026-12-05",
@@ -7394,7 +7113,7 @@
 				},
 				"WORK_AUTHORISATION_INVALIDATION_RETURN_393": {
 					"name": "Return the invalidated work authorisation",
-					"description": "Raises the task to return an invalidated work authorisation with its report within 10 working days.",
+					"description": "Return an invalidated work authorisation with its report within 10 working days.",
 					"lookup": {
 						"title": "Return the work authorisation with its invalidation report",
 						"commencement": "2026-12-05",
@@ -7444,7 +7163,7 @@
 				},
 				"FOREIGN_WORKER_REPORT_393": {
 					"name": "Report the foreign-worker use",
-					"description": "Raises the half-yearly task to report the foreign-worker use to the provincial labour authority.",
+					"description": "Report the foreign-worker use to the provincial labour authority.",
 					"lookup": {
 						"title": "Report the foreign-worker use to the provincial labour authority",
 						"commencement": "2026-12-05",
@@ -7514,7 +7233,7 @@
 				},
 				"WORK_AUTHORISATION_EXPIRY_INPUTS_393": {
 					"name": "Record the work authorisation route and extension count",
-					"description": "Raises the task to record the work-authorisation route and the number of extensions used.",
+					"description": "Record the work-authorisation route and the number of extensions used.",
 					"lookup": {
 						"title": "Record the extension count used",
 						"commencement": "2026-12-05",
@@ -7562,7 +7281,7 @@
 				},
 				"WORK_PERMIT_RETURN": {
 					"name": "Return the work authorisation on termination",
-					"description": "Raises the task to return a work authorisation with its invalidation report on termination.",
+					"description": "Return a work authorisation with its invalidation report on termination.",
 					"lookup": {
 						"title": "Return the work authorisation with its invalidation report",
 						"commencement": "2026-12-05",
@@ -7632,26 +7351,7 @@
 		"jurisdiction_code": "VN",
 		"effective_from": "2027-01-01",
 		"law": {
-			"registered_effect": {
-				"MINIMUM_WAGE": {
-					"references": [
-						{
-							"title": "Labour Code 2019",
-							"locator": "art.91",
-							"url": "https://vanban.chinhphu.vn",
-							"quote": "Labour Code 2019",
-							"effective_from": "2027-01-01"
-						},
-						{
-							"title": "Decree 399/2026/NĐ-CP from 1 January 2027 (5,700,000 / 5,080,000 / 4,450,000 / 4,040,000 a month",
-							"locator": "art.3(1)",
-							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/11/399_2026_nd-cp_02112026_6-signed.signed.pdf",
-							"quote": "27,400 / 24,400 / 21,400 / 19,400 an hour)",
-							"effective_from": "2027-01-01"
-						}
-					]
-				}
-			},
+			"registered_effect": {},
 			"registered_rule": {
 				"MINIMUM_WAGE_FLOOR": {
 					"lookup": {

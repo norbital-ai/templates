@@ -3943,7 +3943,7 @@
 			},
 			"registered_effect": {
 				"raise-exit-pay": {
-					"description": "Raises the separation or retirement pay task when an employment ends.",
+					"description": "Complete and document: separation or retirement pay when an employment ends.",
 					"name": "Raise Exit Pay",
 					"lookup": {},
 					"references": [
@@ -3973,10 +3973,10 @@
 					"condition": "// Labor Code arts.297-302; DOLE Labor Advisory 06-20: Raises the separation or retirement pay task when an employment ends.\nif (ctx.after == null) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labor Code arts.297-302; DOLE Labor Advisory 06-20: Raises the separation or retirement pay task when an employment ends.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Raise Exit Pay\",\n\t\tdue_on: get(ctx.entry, 'final_pay_due_on', null) ?? ctx.entry.effective_range.to,\n\t\toccurrence_key: \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
+					"effects": "// Labor Code arts.297-302; DOLE Labor Advisory 06-20: Raises the separation or retirement pay task when an employment ends.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Calculate and pay statutory separation or retirement pay on exit',\n\t\tdue_on: get(ctx.entry, 'final_pay_due_on', null) ?? ctx.entry.effective_range.to,\n\t\toccurrence_key: \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"SSS_EMPLOYEE_REPORT": {
-					"description": "Raises the SSS R-1A new-employee report within thirty days of hiring.",
+					"description": "Complete and document: SSS R-1A new-employee report within thirty days of hiring.",
 					"name": "Report the new employee to SSS (R-1A)",
 					"lookup": {
 						"due_days": 30
@@ -4018,7 +4018,7 @@
 					"effects": "// RA 11199 s.24(a): Raises the SSS R-1A new-employee report within thirty days of hiring.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"SSS_EMPLOYEE_REPORT:\" + ctx.entry.employee_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Report the new employee to SSS (R-1A)\",\n\t\tdue_on: add_days(get(ctx.entry, 'effective_range.from', null), ctx.lookup.due_days),\n\t\toccurrence_key: \"SSS_EMPLOYEE_REPORT:\" + ctx.entry.employee_id\n\t}\n];"
 				},
 				"PHILHEALTH_EMPLOYEE_REPORT": {
-					"description": "Raises the PhilHealth ER2 new-employee report within thirty days of assumption of duty.",
+					"description": "Complete and document: PhilHealth ER2 new-employee report within thirty days of assumption of duty.",
 					"name": "Report the new employee to PhilHealth (ER2)",
 					"lookup": {
 						"due_days": 30
@@ -4053,7 +4053,7 @@
 					"effects": "// PhilHealth, Reporting Your Employees; RA 11223 s.10: Raises the PhilHealth ER2 new-employee report within thirty days of assumption of duty.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"PHILHEALTH_EMPLOYEE_REPORT:\" + ctx.entry.employee_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Report the new employee to PhilHealth (ER2)\",\n\t\tdue_on: add_days(get(ctx.entry, 'effective_range.from', null), ctx.lookup.due_days),\n\t\toccurrence_key: \"PHILHEALTH_EMPLOYEE_REPORT:\" + ctx.entry.employee_id\n\t}\n];"
 				},
 				"HDMF_EMPLOYEE_REGISTRATION": {
-					"description": "Raises the Pag-IBIG new-employee registration within thirty days of hiring.",
+					"description": "Complete and document: Pag-IBIG new-employee registration within thirty days of hiring.",
 					"name": "Register the new employee with Pag-IBIG",
 					"lookup": {
 						"due_days": 30
@@ -4088,7 +4088,7 @@
 					"effects": "// RA 9679 s.6; HDMF Circular 275 §C.2 as amended by HDMF Circular 365: Raises the Pag-IBIG new-employee registration within thirty days of hiring.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"HDMF_EMPLOYEE_REGISTRATION:\" + ctx.entry.employee_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Register the new employee with Pag-IBIG\",\n\t\tdue_on: add_days(get(ctx.entry, 'effective_range.from', null), ctx.lookup.due_days),\n\t\toccurrence_key: \"HDMF_EMPLOYEE_REGISTRATION:\" + ctx.entry.employee_id\n\t}\n];"
 				},
 				"BIR_EMPLOYEE_TIN_REGISTRATION": {
-					"description": "Raises the BIR Form 1902 first-time employee registration within ten days of hiring.",
+					"description": "Complete and document: BIR Form 1902 first-time employee registration within ten days of hiring.",
 					"name": "Register a first-time employee with the BIR (Form 1902)",
 					"lookup": {
 						"due_days": 10
@@ -4123,7 +4123,7 @@
 					"effects": "// RR 2-98 s.2.82 as amended by RR 11-2018 s.11: Raises the BIR Form 1902 first-time employee registration within ten days of hiring.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"BIR_EMPLOYEE_TIN_REGISTRATION:\" + ctx.entry.employee_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Register a first-time employee with the BIR (Form 1902)\",\n\t\tdue_on: add_days(get(ctx.entry, 'effective_range.from', null), ctx.lookup.due_days),\n\t\toccurrence_key: \"BIR_EMPLOYEE_TIN_REGISTRATION:\" + ctx.entry.employee_id\n\t}\n];"
 				},
 				"FINAL_PAY_RELEASE": {
-					"description": "Raises the final-pay release task within thirty days of separation.",
+					"description": "Complete and document: final-pay release within thirty days of separation.",
 					"name": "Final pay",
 					"lookup": {
 						"final_pay_maximum_days": 30
@@ -4155,10 +4155,10 @@
 					"condition": "// DOLE LA06-20 PartII: Raises the final-pay release task within thirty days of separation.\nif (ctx.after == null) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// DOLE LA06-20 PartII: Raises the final-pay release task within thirty days of separation.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Final pay\",\n\t\tdue_on: get(ctx.entry, 'final_pay_due_on', null) ?? add_days(ctx.entry.effective_range.to, ctx.lookup.final_pay_maximum_days),\n\t\toccurrence_key: \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
+					"effects": "// DOLE LA06-20 PartII: Raises the final-pay release task within thirty days of separation.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Release final pay within 30 days of separation (DOLE Labor Advisory 06-20)',\n\t\tdue_on: get(ctx.entry, 'final_pay_due_on', null) ?? add_days(ctx.entry.effective_range.to, ctx.lookup.final_pay_maximum_days),\n\t\toccurrence_key: \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"HDMF_SEPARATION_REPORT": {
-					"description": "Raises the Pag-IBIG separation report within thirty days of the last day.",
+					"description": "Complete and document: Pag-IBIG separation report within thirty days of the last day.",
 					"name": "Report the separation to Pag-IBIG",
 					"lookup": {
 						"due_days": 30
@@ -4193,7 +4193,7 @@
 					"effects": "// HDMF Circular 275 §E.5–E.7: Raises the Pag-IBIG separation report within thirty days of the last day.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"HDMF_SEPARATION_REPORT:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Report the separation to Pag-IBIG\",\n\t\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.due_days),\n\t\toccurrence_key: \"HDMF_SEPARATION_REPORT:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"ALIEN_EMPLOYMENT_PERMIT": {
-					"description": "Raises the Alien Employment Permit task before a non-resident foreign national starts work.",
+					"description": "Complete and document: Alien Employment Permit before a non-resident foreign national starts work.",
 					"name": "Alien Employment Permit before a foreign national starts work",
 					"lookup": {},
 					"references": [
@@ -4223,10 +4223,10 @@
 					"condition": "// Labor Code art.40 Rule I s: Raises the Alien Employment Permit task before a non-resident foreign national starts work.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"ALIEN_EMPLOYMENT_PERMIT:\" + ctx.entry.id)) return false;\nif (get(ctx.entry, 'terms.residency_status', null) === null) return false;\nreturn !['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(ctx.entry, 'terms.residency_status', ''));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labor Code art.40 Rule I s: Raises the Alien Employment Permit task before a non-resident foreign national starts work.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"ALIEN_EMPLOYMENT_PERMIT:\" + ctx.entry.id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Alien Employment Permit before a foreign national starts work\",\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"ALIEN_EMPLOYMENT_PERMIT:\" + ctx.entry.id\n\t}\n];"
+					"effects": "// Labor Code art.40 Rule I s: Raises the Alien Employment Permit task before a non-resident foreign national starts work.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"ALIEN_EMPLOYMENT_PERMIT:\" + ctx.entry.id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Obtain DOLE Alien Employment Permit (AEP) before foreign national starts work',\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"ALIEN_EMPLOYMENT_PERMIT:\" + ctx.entry.id\n\t}\n];"
 				},
 				"AUTHORISED_CAUSE_TERMINATION_NOTICE": {
-					"description": "Raises the thirty-day written notice to the employee and DOLE for an authorised-cause termination.",
+					"description": "Complete and document: thirty-day written notice to the employee and DOLE for an authorised-cause termination.",
 					"name": "Written notice of an authorised-cause termination to the employee and DOLE",
 					"lookup": {
 						"notice_months": 1
@@ -4258,10 +4258,10 @@
 					"condition": "// Labor Code arts.298–299: trigger condition.\nif (ctx.after == null) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"AUTHORISED_CAUSE_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return false;\nreturn get(ctx.entry, 'statutory_parameters.termination_cause', null) !== null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labor Code arts.298–299: obligation/deadline emission.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"AUTHORISED_CAUSE_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Written notice of an authorised-cause termination to the employee and DOLE\",\n\t\tdue_on: add_months(ctx.entry.effective_range.to, -ctx.lookup.notice_months),\n\t\toccurrence_key: \"AUTHORISED_CAUSE_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
+					"effects": "// Labor Code arts.298–299: obligation/deadline emission.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"AUTHORISED_CAUSE_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Serve 30-day written notice of authorised-cause termination to employee and DOLE',\n\t\tdue_on: add_months(ctx.entry.effective_range.to, -ctx.lookup.notice_months),\n\t\toccurrence_key: \"AUTHORISED_CAUSE_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"PHILHEALTH_SEPARATION_REPORT": {
-					"description": "Raises the PhilHealth RF-1 separation report within thirty days of separation.",
+					"description": "Complete and document: PhilHealth RF-1 separation report within thirty days of separation.",
 					"name": "Report the separated employee to PhilHealth (RF-1)",
 					"lookup": {
 						"due_days": 30
@@ -4296,7 +4296,7 @@
 					"effects": "// Report separated employees in RF-1 within thirty days of separation: Raises the PhilHealth RF-1 separation report within thirty days of separation.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"PHILHEALTH_SEPARATION_REPORT:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Report the separated employee to PhilHealth (RF-1)\",\n\t\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.due_days),\n\t\toccurrence_key: \"PHILHEALTH_SEPARATION_REPORT:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"KASAMBAHAY_CONTRACT_AND_REGISTRY": {
-					"description": "Raises the kasambahay written contract and barangay registration task on the first day of service.",
+					"description": "Complete and document: kasambahay written contract and barangay registration on the first day of service.",
 					"name": "Kasambahay written contract and barangay registration",
 					"lookup": {},
 					"references": [
@@ -4326,10 +4326,10 @@
 					"condition": "// RA 10361 ss.11 and 17: trigger condition.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"KASAMBAHAY_CONTRACT_AND_REGISTRY:\" + ctx.entry.id)) return false;\nreturn get(ctx.entry, 'terms.statutory_work_category', null) === 'DOMESTIC';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// RA 10361 ss.11 and 17: obligation/deadline emission.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"KASAMBAHAY_CONTRACT_AND_REGISTRY:\" + ctx.entry.id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Kasambahay written contract and barangay registration\",\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"KASAMBAHAY_CONTRACT_AND_REGISTRY:\" + ctx.entry.id\n\t}\n];"
+					"effects": "// RA 10361 ss.11 and 17: obligation/deadline emission.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"KASAMBAHAY_CONTRACT_AND_REGISTRY:\" + ctx.entry.id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Execute written Kasambahay contract and register with Barangay',\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"KASAMBAHAY_CONTRACT_AND_REGISTRY:\" + ctx.entry.id\n\t}\n];"
 				},
 				"PROBATIONARY_STANDARDS": {
-					"description": "Raises the task to give a probationary employee the regularisation standards when probation starts.",
+					"description": "Give a probationary employee the regularisation standards when probation starts.",
 					"name": "Make the regularisation standards known to a probationary employee",
 					"lookup": {},
 					"references": [
@@ -4362,7 +4362,7 @@
 					"effects": "// Omnibus Rules Implementing the Labor Code Book VI Rule I ss.5(c) ss.5(c), 6(a), (d): obligation/deadline emission.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"PROBATIONARY_STANDARDS:\" + ctx.entry.id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Make the regularisation standards known to a probationary employee\",\n\t\tdue_on: get(ctx.entry, 'terms.probation_period.from', null),\n\t\toccurrence_key: \"PROBATIONARY_STANDARDS:\" + ctx.entry.id\n\t}\n];"
 				},
 				"COMPULSORY_RETIREMENT_AGE": {
-					"description": "Raises the compulsory retirement task on the employee's sixty-fifth birthday, or sixtieth for a mine worker.",
+					"description": "Complete and document: compulsory retirement on the employee's sixty-fifth birthday, or sixtieth for a mine worker.",
 					"name": "Compulsory retirement at sixty-five",
 					"lookup": {
 						"retirement_age": 65,
@@ -4398,7 +4398,7 @@
 					"effects": "// Labor Code art.302 (RA 7641); DOLE Handbook on Workers’ Statutory: obligation/deadline emission.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"COMPULSORY_RETIREMENT_AGE:\" + ctx.entry.employee_id)) return [];\nconst mine = get(ctx.entry, 'statutory_parameters.mine_worker', null) !== null;\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: mine ? \"Compulsory retirement of a mine worker at sixty\" : \"Compulsory retirement at sixty-five\",\n\t\tdue_on: add_years(get(ctx.entry, 'payroll.date_of_birth', null), mine ? ctx.lookup.mine_worker_retirement_age : ctx.lookup.retirement_age),\n\t\toccurrence_key: \"COMPULSORY_RETIREMENT_AGE:\" + ctx.entry.employee_id\n\t}\n];"
 				},
 				"KASAMBAHAY_TERMINATION_NOTICE": {
-					"description": "Raises the five-day notice task before a kasambahay's employment ends.",
+					"description": "Complete and document: five-day notice before a kasambahay's employment ends.",
 					"name": "Five days’ notice to end a kasambahay’s employment",
 					"lookup": {
 						"advance_notice_days": 5
@@ -4430,10 +4430,10 @@
 					"condition": "// RA 10361 s.32: Raises the five-day notice task before a kasambahay's employment ends.\nif (ctx.after == null) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"KASAMBAHAY_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return false;\nreturn get(ctx.entry, 'terms.statutory_work_category', null) === 'DOMESTIC';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// RA 10361 s.32: Raises the five-day notice task before a kasambahay's employment ends.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"KASAMBAHAY_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Five days’ notice to end a kasambahay’s employment\",\n\t\tdue_on: add_days(ctx.entry.effective_range.to, -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: \"KASAMBAHAY_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
+					"effects": "// RA 10361 s.32: Raises the five-day notice task before a kasambahay's employment ends.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"KASAMBAHAY_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Serve 5-day advance written notice to end Kasambahay employment',\n\t\tdue_on: add_days(ctx.entry.effective_range.to, -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: \"KASAMBAHAY_TERMINATION_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"PROBATION_ENDS": {
-					"description": "Raises the task to regularise or end a probationary employment when probation ends.",
+					"description": "Regularise or end a probationary employment when probation ends.",
 					"name": "Probation ends: regularise or end the employment",
 					"lookup": {},
 					"references": [
@@ -4466,7 +4466,7 @@
 					"effects": "// Omnibus Rules Implementing the Labor Code Book VI Rule I s.6(a) s.6(a), (d): Raises the task to regularise or end a probationary employment when probation ends.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"PROBATION_ENDS:\" + ctx.entry.id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Probation ends: regularise or end the employment\",\n\t\tdue_on: get(ctx.entry, 'terms.probation_period.to', null),\n\t\toccurrence_key: \"PROBATION_ENDS:\" + ctx.entry.id\n\t}\n];"
 				},
 				"JUST_CAUSE_TWIN_NOTICE": {
-					"description": "Raises the first written notice (notice to explain) five days before a just-cause dismissal takes effect.",
+					"description": "Complete and document: first written notice (notice to explain) five days before a just-cause dismissal takes effect.",
 					"name": "Twin-notice due process for a just-cause dismissal",
 					"lookup": {
 						"advance_notice_days": 5
@@ -4498,10 +4498,10 @@
 					"condition": "// Labor Code art.292(b) s.5: trigger condition.\nif (ctx.after == null) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"JUST_CAUSE_TWIN_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return false;\nreturn get(ctx.entry, 'statutory_parameters.just_cause_dismissal', false) === true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labor Code art.292(b) s.5: obligation/deadline emission.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"JUST_CAUSE_TWIN_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Twin-notice due process for a just-cause dismissal\",\n\t\tdue_on: add_days(ctx.entry.effective_range.to, -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: \"JUST_CAUSE_TWIN_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
+					"effects": "// Labor Code art.292(b) s.5: obligation/deadline emission.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"JUST_CAUSE_TWIN_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Serve twin-notice due process (Notice to Explain + Notice of Decision) for just-cause dismissal',\n\t\tdue_on: add_days(ctx.entry.effective_range.to, -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: \"JUST_CAUSE_TWIN_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"CAREGIVER_CONTRACT": {
-					"description": "Raises the caregiver written-contract task on the first day of service.",
+					"description": "Complete and document: caregiver written-contract on the first day of service.",
 					"name": "Caregiver’s written employment contract",
 					"lookup": {},
 					"references": [
@@ -4531,10 +4531,10 @@
 					"condition": "// RA 11965 s.5: Raises the caregiver written-contract task on the first day of service.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"CAREGIVER_CONTRACT:\" + ctx.entry.id)) return false;\nreturn get(ctx.entry, 'terms.statutory_work_category', null) === 'CAREGIVER';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// RA 11965 s.5: Raises the caregiver written-contract task on the first day of service.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"CAREGIVER_CONTRACT:\" + ctx.entry.id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Caregiver\\u2019s written employment contract\",\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"CAREGIVER_CONTRACT:\" + ctx.entry.id\n\t}\n];"
+					"effects": "// RA 11965 s.5: Raises the caregiver written-contract task on the first day of service.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"CAREGIVER_CONTRACT:\" + ctx.entry.id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Execute written caregiver employment contract before work starts',\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"CAREGIVER_CONTRACT:\" + ctx.entry.id\n\t}\n];"
 				},
 				"PERSONAL_DATA_DISPOSAL": {
-					"description": "Raises the task to dispose of a former employee's personal data six years after the exit year.",
+					"description": "Dispose of a former employee's personal data six years after the exit year.",
 					"name": "Dispose of a former employee’s personal data after retention",
 					"lookup": {
 						"retention_years": 6
@@ -4569,7 +4569,7 @@
 					"effects": "// NIRC s.235 as amended by RA 11976 (Ease of Paying Taxes Act) s.33 (: Raises the task to dispose of a former employee's personal data six years after the exit year.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"PERSONAL_DATA_DISPOSAL:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: \"Dispose of a former employee’s data after retention\",\n\t\tdue_on: String(Number(ctx.entry.effective_range.to.substring(0, 4)) + ctx.lookup.retention_years) + '-12-31',\n\t\toccurrence_key: \"PERSONAL_DATA_DISPOSAL:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"HDMF_EMPLOYER_REGISTRATION": {
-					"description": "Raises the Pag-IBIG employer registration task within thirty days of starting operations.",
+					"description": "Complete and document: Pag-IBIG employer registration within thirty days of starting operations.",
 					"name": "Register the employer with the Pag-IBIG Fund",
 					"lookup": {
 						"due_days": 30
@@ -4604,7 +4604,7 @@
 					"effects": "// HDMF Circular 275 §C.4: Raises the Pag-IBIG employer registration task within thirty days of starting operations.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"HDMF_EMPLOYER_REGISTRATION:\" + ctx.entry.entity_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Register the employer with the Pag-IBIG Fund\",\n\t\tdue_on: add_days(get(ctx.entry, 'effective_range.from', null), ctx.lookup.due_days),\n\t\toccurrence_key: \"HDMF_EMPLOYER_REGISTRATION:\" + ctx.entry.entity_id\n\t}\n];"
 				},
 				"BIR_WITHHOLDING_AGENT_REGISTRATION": {
-					"description": "Raises the BIR withholding-agent registration task on the entity's start date.",
+					"description": "Complete and document: BIR withholding-agent registration on the entity's start date.",
 					"name": "Register with the BIR as a withholding agent",
 					"lookup": {},
 					"references": [
@@ -4637,7 +4637,7 @@
 					"effects": "// NIRC s.236(A) as amended by RA 11976 (EOPT; annual registration fee: Raises the BIR withholding-agent registration task on the entity's start date.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"BIR_WITHHOLDING_AGENT_REGISTRATION:\" + ctx.entry.entity_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Register with the BIR as a withholding agent\",\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"BIR_WITHHOLDING_AGENT_REGISTRATION:\" + ctx.entry.entity_id\n\t}\n];"
 				},
 				"SSS_EMPLOYER_REGISTRATION": {
-					"description": "Raises the SSS employer registration task on the entity's start date.",
+					"description": "Complete and document: SSS employer registration on the entity's start date.",
 					"name": "Register the employer with SSS (R-1)",
 					"lookup": {},
 					"references": [
@@ -4677,7 +4677,7 @@
 					"effects": "// RA 11199 s.24(a): Raises the SSS employer registration task on the entity's start date.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"SSS_EMPLOYER_REGISTRATION:\" + ctx.entry.entity_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Register the employer with SSS (R-1)\",\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"SSS_EMPLOYER_REGISTRATION:\" + ctx.entry.entity_id\n\t}\n];"
 				},
 				"PHILHEALTH_EMPLOYER_REGISTRATION": {
-					"description": "Raises the PhilHealth employer registration task on the entity's start date.",
+					"description": "Complete and document: PhilHealth employer registration on the entity's start date.",
 					"name": "Register the employer with PhilHealth (ER1)",
 					"lookup": {},
 					"references": [
@@ -4710,7 +4710,7 @@
 					"effects": "// RA 11223 s.10 (employed members’ premiums are the employer’s to: Raises the PhilHealth employer registration task on the entity's start date.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"PHILHEALTH_EMPLOYER_REGISTRATION:\" + ctx.entry.entity_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Register the employer with PhilHealth (ER1)\",\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"PHILHEALTH_EMPLOYER_REGISTRATION:\" + ctx.entry.entity_id\n\t}\n];"
 				},
 				"DOLE_ESTABLISHMENT_REGISTRATION": {
-					"description": "Raises the DOLE establishment registration task thirty days before operations start.",
+					"description": "Complete and document: DOLE establishment registration thirty days before operations start.",
 					"name": "Register the establishment with the DOLE regional office (Rule 1020)",
 					"lookup": {
 						"days_before_operations": 30
@@ -4745,7 +4745,7 @@
 					"effects": "// DOLE-CAR registration of establishments under OSH Rule1020: Raises the DOLE establishment registration task thirty days before operations start.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"DOLE_ESTABLISHMENT_REGISTRATION:\" + ctx.entry.entity_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Register the establishment with the DOLE regional office (Rule 1020)\",\n\t\tdue_on: add_days(get(ctx.entry, 'effective_range.from', null), -ctx.lookup.days_before_operations),\n\t\toccurrence_key: \"DOLE_ESTABLISHMENT_REGISTRATION:\" + ctx.entry.entity_id\n\t}\n];"
 				},
 				"DPO_DESIGNATION": {
-					"description": "Raises the Data Protection Officer designation task on the entity's start date.",
+					"description": "Complete and document: Data Protection Officer designation on the entity's start date.",
 					"name": "Designate the Data Protection Officer",
 					"lookup": {},
 					"references": [
@@ -4778,7 +4778,7 @@
 					"effects": "// RA 10173 (Data Privacy Act) s.21(b) (; privacy.gov.ph answers 403) s.21(b) (, read 2026-10-07: Raises the Data Protection Officer designation task on the entity's start date.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"DPO_DESIGNATION:\" + ctx.entry.entity_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Designate the Data Protection Officer\",\n\t\tdue_on: get(ctx.entry, 'effective_range.from', null),\n\t\toccurrence_key: \"DPO_DESIGNATION:\" + ctx.entry.entity_id\n\t}\n];"
 				},
 				"NPC_REGISTRATION": {
-					"description": "Raises the NPC registration task within twenty days when the entity's processing meets a mandatory registration route.",
+					"description": "Complete and document: NPC registration within twenty days when the entity's processing meets a mandatory registration route.",
 					"name": "Register the data processing systems and DPO with the NPC",
 					"lookup": {
 						"due_days": 20,
@@ -4825,7 +4825,7 @@
 					"effects": "// NPC Circular2022-04 ss.5,5(A),7: obligation/deadline emission.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"NPC_REGISTRATION:\" + ctx.entry.entity_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Register the data processing systems and DPO with the NPC\",\n\t\tdue_on: add_days(get(ctx.entry, 'effective_range.from', null), ctx.lookup.due_days),\n\t\toccurrence_key: \"NPC_REGISTRATION:\" + ctx.entry.entity_id\n\t}\n];"
 				},
 				"NPC_REGISTRATION_RENEWAL": {
-					"description": "Raises the yearly NPC registration renewal task thirty days before the certificate expires.",
+					"description": "Complete and document: yearly NPC registration renewal thirty days before the certificate expires.",
 					"name": "Renew the NPC registration (yearly)",
 					"lookup": {
 						"advance_notice_days": 30
@@ -4860,7 +4860,7 @@
 					"effects": "// NPC Circular2022-04 s.18: Raises the yearly NPC registration renewal task thirty days before the certificate expires.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Renew the NPC registration (yearly)\",\n\t\tdue_on: add_days(add_years(get(ctx.entry, 'statutory_parameters.npc_registered_on', null), 1), -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: \"NPC_REGISTRATION_RENEWAL:\" + ctx.entry.entity_id + \":\" + String(Number(String(get(ctx.entry, 'statutory_parameters.npc_registered_on', '')).slice(0, 4)) + 1)\n\t}\n];"
 				},
 				"CERTIFICATE_OF_EMPLOYMENT": {
-					"description": "Raises the certificate-of-employment task within three days of an open request.",
+					"description": "Complete and document: certificate-of-employment within three days of an open request.",
 					"name": "Certificate of employment",
 					"lookup": {
 						"due_days": 3
@@ -4899,10 +4899,10 @@
 					"condition": "// DOLE LA06-20: Raises the certificate-of-employment task within three days of an open request.\nreturn ctx.entry.kind === 'EMPLOYMENT_CERTIFICATE_REQUEST' &&\n\tget(ctx.entry, 'closed_on', null) === null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// DOLE LA06-20: Raises the certificate-of-employment task within three days of an open request.\nconst key = \"CERTIFICATE_OF_EMPLOYMENT:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Certificate of employment\",\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// DOLE LA06-20: Raises the certificate-of-employment task within three days of an open request.\nconst key = \"CERTIFICATE_OF_EMPLOYMENT:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: 'Issue Certificate of Employment within 3 days of employee request',\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"BIR_2316_LEAVER_CERTIFICATE": {
-					"description": "Raises the BIR Form 2316 delivery task on a leaver's scheduled final compensation payment date.",
+					"description": "Complete and document: BIR Form 2316 delivery on a leaver's scheduled final compensation payment date.",
 					"name": "BIR Form 2316 to a leaver",
 					"lookup": {},
 					"references": [
@@ -4932,10 +4932,10 @@
 					"condition": "// RR11-2018 s.2.83.1: Raises the BIR Form 2316 delivery task on a leaver's scheduled final compensation payment date.\nreturn ctx.entry.kind === 'FINAL_COMPENSATION_PAYMENT' &&\n\tget(ctx.entry, 'scheduled_on', null) !== null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// RR11-2018 s.2.83.1: Raises the BIR Form 2316 delivery task on a leaver's scheduled final compensation payment date.\nconst key = \"BIR_2316_LEAVER_CERTIFICATE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"BIR Form 2316 to a leaver\",\n\t\tdue_on: ctx.entry.scheduled_on,\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// RR11-2018 s.2.83.1: Raises the BIR Form 2316 delivery task on a leaver's scheduled final compensation payment date.\nconst key = \"BIR_2316_LEAVER_CERTIFICATE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: 'Issue BIR Form 2316 tax certificate to departing employee with final pay',\n\t\tdue_on: ctx.entry.scheduled_on,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"DOLE_WORK_ACCIDENT_REPORT": {
-					"description": "Raises the monthly WAIR task to DOLE on or before the 30th day of the month (DOLE DO 252-25, replacing DO 198-18; mandatory even with zero incidents).",
+					"description": "File the monthly Employer’s Work Accident/Illness Report (WAIR) via the DOLE Establishment Report System on or before the 30th day of the month (mandatory under DO 252-25 even with zero incidents).",
 					"name": "Employer’s Work Accident/Illness Report (WAIR) to the DOLE regional office",
 					"lookup": {
 						"due_days": 30
@@ -4950,7 +4950,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -4964,13 +4964,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// DOLE DO 252-25 (Revised IRR of RA 11058, eff. 16 May 2025): monthly WAIR mandatory even with zero incidents.\nif (ctx.entry.kind !== 'ON_CYCLE') return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// DOLE DO 252-25 (Revised IRR of RA 11058, eff. 16 May 2025): monthly WAIR mandatory even with zero incidents.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (ctx.entry.kind !== 'ON_CYCLE') return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// DOLE DO 252-25: submit monthly WAIR to DOLE on or before the 30th of the following month (Feb last day if shorter).\nconst to = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst nextStart = add_months(month_start(to), 1);\nconst nextEnd = month_end(nextStart);\nconst cand = add_days(nextStart, ctx.lookup.due_days - 1);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: \"Employer's Work Accident/Illness Report (WAIR) to DOLE (DO 252-25, incl. zero-incident)\",\n\tdue_on: cand > nextEnd ? nextEnd : cand,\n\toccurrence_key: 'DOLE_WORK_ACCIDENT_REPORT:' + ctx.entry.entity_id + ':' + to.slice(0, 7)\n}];"
+					"effects": "// DOLE DO 252-25: submit monthly WAIR to DOLE on or before the 30th of the following month (Feb last day if shorter).\nconst to = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst nextStart = add_months(month_start(to), 1);\nconst nextEnd = month_end(nextStart);\nconst cand = add_days(nextStart, ctx.lookup.due_days - 1);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Submit monthly Work Accident/Illness Report (WAIR) to DOLE (incl. zero-incident)',\n\tdue_on: cand > nextEnd ? nextEnd : cand,\n\toccurrence_key: 'DOLE_WORK_ACCIDENT_REPORT:' + ctx.entry.entity_id + ':' + to.slice(0, 7)\n}];"
 				},
 				"DOLE_SERIOUS_ACCIDENT_NOTICE": {
-					"description": "Raises the 24-hour DOLE notice task for a death or permanent total disability.",
+					"description": "Complete and document: 24-hour DOLE notice for a death or permanent total disability.",
 					"name": "Notify the DOLE regional office of a death or permanent total disability within 24 hours",
 					"lookup": {
 						"due_days": 1
@@ -5005,7 +5005,7 @@
 					"effects": "// OSH Standards Rule 1053.01(2) (): Raises the 24-hour DOLE notice task for a death or permanent total disability.\nconst key = \"DOLE_SERIOUS_ACCIDENT_NOTICE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Notify the DOLE regional office of a death or permanent total disability within 24 hours\",\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"DOLE_DANGEROUS_OCCURRENCE_REPORT": {
-					"description": "Raises the dangerous-occurrence report task on the occurrence date.",
+					"description": "Complete and document: dangerous-occurrence report on the occurrence date.",
 					"name": "Report a dangerous occurrence to the DOLE regional office",
 					"lookup": {},
 					"references": [
@@ -5038,7 +5038,7 @@
 					"effects": "// OSH Standards Rule 1053.02 (): Raises the dangerous-occurrence report task on the occurrence date.\nconst key = \"DOLE_DANGEROUS_OCCURRENCE_REPORT:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Report a dangerous occurrence to the DOLE regional office\",\n\t\tdue_on: ctx.entry.opened_on,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"DOLE_FLEXIBLE_WORK_ARRANGEMENT_NOTICE": {
-					"description": "Raises the DOLE notice task one day before a flexible work arrangement takes effect.",
+					"description": "Complete and document: DOLE notice one day before a flexible work arrangement takes effect.",
 					"name": "Notify the DOLE regional office before a flexible work arrangement starts",
 					"lookup": {
 						"advance_notice_days": 1
@@ -5073,7 +5073,7 @@
 					"effects": "// DOLE Department Advisory 02-09 Part V () Part V (, read 2026-10-07): Raises the DOLE notice task one day before a flexible work arrangement takes effect.\nconst key = \"DOLE_FLEXIBLE_WORK_ARRANGEMENT_NOTICE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Notify the DOLE regional office before a flexible work arrangement starts\",\n\t\tdue_on: add_days(ctx.entry.opened_on, -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"DOLE_TELECOMMUTING_NOTICE": {
-					"description": "Raises the DOLE telecommuting notice task on the programme's scheduled start.",
+					"description": "Complete and document: DOLE telecommuting notice on the programme's scheduled start.",
 					"name": "Notify the DOLE of a telecommuting program through the Establishment Report System",
 					"lookup": {},
 					"references": [
@@ -5106,7 +5106,7 @@
 					"effects": "// DO 237-22 (Revised IRR of RA 11165) s.10 (; supersedes DO 202-19) s.10 (, read 2026-10-07: Raises the DOLE telecommuting notice task on the programme's scheduled start.\nconst key = \"DOLE_TELECOMMUTING_NOTICE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Notify the DOLE of a telecommuting program through the Establishment Report System\",\n\t\tdue_on: ctx.entry.opened_on,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"DOLE_SUSPENSION_EXTENSION_REPORT": {
-					"description": "Raises the DOLE suspension-extension report task ten days before it takes effect.",
+					"description": "Complete and document: DOLE suspension-extension report ten days before it takes effect.",
 					"name": "Report the extension of a suspension of employment to the DOLE ten days before",
 					"lookup": {
 						"advance_notice_days": 10
@@ -5141,7 +5141,7 @@
 					"effects": "// Omnibus Rules Book VI Rule I s.12 as amended by DO 215-20 () s.12 as amended by DO 215-20 (, read 2026-10-07): Raises the DOLE suspension-extension report task ten days before it takes effect.\nconst key = \"DOLE_SUSPENSION_EXTENSION_REPORT:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Report the extension of a suspension of employment to the DOLE ten days before\",\n\t\tdue_on: add_days(ctx.entry.opened_on, -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"SOLO_PARENT_FLEXIBLE_SCHEDULE": {
-					"description": "Raises the solo-parent flexible-schedule task on the schedule's scheduled start.",
+					"description": "Complete and document: solo-parent flexible-schedule on the schedule's scheduled start.",
 					"name": "Provide the solo parent’s flexible work schedule",
 					"lookup": {},
 					"references": [
@@ -5174,7 +5174,7 @@
 					"effects": "// RA 8972 s.6 () s.6 (, read 2026-10-07): Raises the solo-parent flexible-schedule task on the schedule's scheduled start.\nconst key = \"SOLO_PARENT_FLEXIBLE_SCHEDULE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Provide the solo parent\\u2019s flexible work schedule\",\n\t\tdue_on: ctx.entry.opened_on,\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"NPC_BREACH_NOTIFICATION": {
-					"description": "Raises the 72-hour NPC and data-subject breach notification task from the date of knowledge.",
+					"description": "Complete and document: 72-hour NPC and data-subject breach notification task from the date of knowledge.",
 					"name": "Notify the NPC and the data subjects of a personal data breach within 72 hours",
 					"lookup": {
 						"due_days": 3
@@ -5209,7 +5209,7 @@
 					"effects": "// NPC Circular 16-03 () s.11 (when notification is required), s.17(A): Raises the 72-hour NPC and data-subject breach notification task from the date of knowledge.\nconst key = \"NPC_BREACH_NOTIFICATION:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Notify the NPC and the data subjects of a personal data breach within 72 hours\",\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"NPC_BREACH_FULL_REPORT": {
-					"description": "Raises the full NPC breach report task, due eight days from the date the breach became known: five days after the 72-hour notification.",
+					"description": "Complete and document: full NPC breach report, due eight days from the date the breach became known: five days after the 72-hour notification.",
 					"name": "Submit the full personal data breach report to the NPC",
 					"lookup": {
 						"due_days": 8
@@ -5244,7 +5244,7 @@
 					"effects": "// NPC Circular 16-03 () s.17(C): obligation/deadline emission.\nconst key = \"NPC_BREACH_FULL_REPORT:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Submit the full personal data breach report to the NPC\",\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"SSS_CONTRIBUTION_REMITTANCE": {
-					"description": "Raises the monthly SSS contribution remittance task by the last day of the following month.",
+					"description": "Generate the Payment Reference Number (PRN) on My.SSS Employer Portal and remit employee and employer SSS, MPF, and EC contributions by the last day of the following month.",
 					"name": "SSS contributions (SS, MPF, EC) for the month",
 					"lookup": {},
 					"references": [
@@ -5264,7 +5264,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5289,13 +5289,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// SSS Circular 2019-012 as published on on or before the last day of s.22(a): Raises the monthly SSS contribution remittance task by the last day of the following month.\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"SSS_CONTRIBUTION_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nconst has = (code) => slips.some((s) => (get(s, 'breakdown.statutory', []) ?? []).some((row) => row.code === code));\nreturn has('SSS') || has('SSS_MPF') || has('SSS_EC');",
+					"condition": "// SSS Circular 2019-012 as published on on or before the last day of s.22(a): Raises the monthly SSS contribution remittance task by the last day of the following month.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SSS\",\"SSS_MPF\",\"SSS_EC\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"SSS_CONTRIBUTION_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nconst has = (code) => slips.some((s) => (get(s, 'breakdown.statutory', []) ?? []).some((row) => row.code === code));\nreturn has('SSS') || has('SSS_MPF') || has('SSS_EC');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// SSS Circular 2019-012 as published on on or before the last day of s.22(a): Raises the monthly SSS contribution remittance task by the last day of the following month.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"SSS contributions (SS, MPF, EC) for the month\",\n\t\tdue_on: month_end(add_months(get(ctx.entry, 'salary_coverage.to', null), 1)),\n\t\toccurrence_key: \"SSS_CONTRIBUTION_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
+					"effects": "// SSS Circular 2019-012 as published on on or before the last day of s.22(a): Raises the monthly SSS contribution remittance task by the last day of the following month.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SSS\",\"SSS_MPF\",\"SSS_EC\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Generate PRN and pay SSS (SS, MPF, EC)' + ' (₱' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via My.SSS',\n\t\tdue_on: month_end(add_months(get(ctx.entry, 'salary_coverage.to', null), 1)),\n\t\toccurrence_key: \"SSS_CONTRIBUTION_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
 				},
 				"PHILHEALTH_PREMIUM_REMITTANCE": {
-					"description": "Raises the monthly PhilHealth premium remittance task by the fifteenth of the following month.",
+					"description": "Generate the Statement of Premium Account (SPA) on PhilHealth EPRS and remit employee and employer premiums by the 15th of the following month.",
 					"name": "PhilHealth premium for the month",
 					"lookup": {
 						"due_days": 15
@@ -5310,7 +5310,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5335,13 +5335,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// PhilHealth Circular 0001 s.2014: Raises the monthly PhilHealth premium remittance task by the fifteenth of the following month.\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"PHILHEALTH_PREMIUM_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nconst has = (code) => slips.some((s) => (get(s, 'breakdown.statutory', []) ?? []).some((row) => row.code === code));\nreturn has('PHIC');",
+					"condition": "// PhilHealth Circular 0001 s.2014: Raises the monthly PhilHealth premium remittance task by the fifteenth of the following month.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PHIC\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"PHILHEALTH_PREMIUM_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nconst has = (code) => slips.some((s) => (get(s, 'breakdown.statutory', []) ?? []).some((row) => row.code === code));\nreturn has('PHIC');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PhilHealth Circular 0001 s.2014: Raises the monthly PhilHealth premium remittance task by the fifteenth of the following month.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"PhilHealth premium for the month\",\n\t\tdue_on: add_days(month_end(get(ctx.entry, 'salary_coverage.to', null)), ctx.lookup.due_days),\n\t\toccurrence_key: \"PHILHEALTH_PREMIUM_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
+					"effects": "// PhilHealth Circular 0001 s.2014: Raises the monthly PhilHealth premium remittance task by the fifteenth of the following month.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PHIC\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Generate SPA and pay PhilHealth premiums' + ' (₱' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via EPRS',\n\t\tdue_on: add_days(month_end(get(ctx.entry, 'salary_coverage.to', null)), ctx.lookup.due_days),\n\t\toccurrence_key: \"PHILHEALTH_PREMIUM_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
 				},
 				"HDMF_CONTRIBUTION_REMITTANCE": {
-					"description": "Raises the monthly Pag-IBIG contribution remittance task by the fourteenth of the following month.",
+					"description": "Upload the Monthly Collection List and remit employee and employer Pag-IBIG savings via Virtual Pag-IBIG for Employers by the 14th of the following month.",
 					"name": "Pag-IBIG contributions for the month",
 					"lookup": {
 						"due_days": 14
@@ -5356,7 +5356,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5381,13 +5381,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// HDMF Circular 275 §E.2, §E.4 (RA 9679 s.7): trigger condition.\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"HDMF_CONTRIBUTION_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nconst has = (code) => slips.some((s) => (get(s, 'breakdown.statutory', []) ?? []).some((row) => row.code === code));\nreturn has('HDMF');",
+					"condition": "// HDMF Circular 275 §E.2, §E.4 (RA 9679 s.7): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HDMF\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"HDMF_CONTRIBUTION_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nconst has = (code) => slips.some((s) => (get(s, 'breakdown.statutory', []) ?? []).some((row) => row.code === code));\nreturn has('HDMF');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// HDMF Circular 275 §E.2, §E.4 (RA 9679 s.7): obligation/deadline emission.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Pag-IBIG contributions for the month\",\n\t\tdue_on: add_days(month_end(get(ctx.entry, 'salary_coverage.to', null)), ctx.lookup.due_days),\n\t\toccurrence_key: \"HDMF_CONTRIBUTION_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
+					"effects": "// HDMF Circular 275 §E.2, §E.4 (RA 9679 s.7): obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HDMF\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Remit Pag-IBIG (HDMF) contributions' + ' (₱' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via Virtual Pag-IBIG',\n\t\tdue_on: add_days(month_end(get(ctx.entry, 'salary_coverage.to', null)), ctx.lookup.due_days),\n\t\toccurrence_key: \"HDMF_CONTRIBUTION_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
 				},
 				"BIR_1601C_MONTHLY_REMITTANCE": {
-					"description": "Raises the monthly BIR Form 1601-C task by the tenth of the following month, or the fifteenth for December.",
+					"description": "File BIR Form 1601-C via eFPS / eBIRForms and remit monthly compensation withholding tax by the 10th of the following month (15th for December).",
 					"name": "BIR Form 1601-C and the compensation tax withheld",
 					"lookup": {
 						"due_days": 10,
@@ -5403,7 +5403,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5415,15 +5415,26 @@
 							},
 							"fields": ["id"],
 							"limit": 1
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "// NIRC s.58(A), s.81; RR 2-98 s.2.58 as amended; BIR Form 1601-C: trigger condition.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn true;",
+					"condition": "// NIRC s.58(A), s.81; RR 2-98 s.2.58 as amended; BIR Form 1601-C: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// NIRC s.58(A), s.81; RR 2-98 s.2.58 as amended; BIR Form 1601-C: obligation/deadline emission.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"BIR Form 1601-C and the compensation tax withheld\",\n\t\tdue_on: add_days(month_end(get(ctx.entry, 'salary_coverage.to', null)), String(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12' ? ctx.lookup.december_due_days : ctx.lookup.due_days),\n\t\toccurrence_key: \"BIR_1601C_MONTHLY_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
+					"effects": "// NIRC s.58(A), s.81; RR 2-98 s.2.58 as amended; BIR Form 1601-C: obligation/deadline emission.\nconst _wtaxTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"WTAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7) + ': File BIR Form 1601-C and pay withholding tax (₱' + round(_wtaxTotal, 0.01, 'HALF_UP').toFixed(2) + ')',\n\t\tdue_on: add_days(month_end(get(ctx.entry, 'salary_coverage.to', null)), String(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12' ? ctx.lookup.december_due_days : ctx.lookup.due_days),\n\t\toccurrence_key: \"BIR_1601C_MONTHLY_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
 				},
 				"BIR_1603Q_FRINGE_BENEFITS": {
-					"description": "Raises the quarterly BIR Form 1603Q fringe-benefit tax task by the last day of the month after the quarter.",
+					"description": "File quarterly BIR Form 1603Q and remit fringe benefit tax by the last day of the month following the close of the quarter.",
 					"name": "BIR Form 1603Q and the fringe benefit tax",
 					"lookup": {},
 					"references": [
@@ -5436,7 +5447,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5461,13 +5472,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// RR 11-2018 s.2.58(A)(2)(b) as amended: trigger condition.\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"BIR_1603Q_FRINGE_BENEFITS:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4) + \"-Q\" + Math.ceil(Number(String(get(ctx.entry, 'salary_coverage.to', '')).slice(5, 7)) / 3))) return false;\nreturn slips.some((s) => (get(s, 'breakdown.statutory', []) ?? []).some((row) => row.code === 'FBT' && (Number(row.employee) > 0 || Number(row.employer) > 0)));",
+					"condition": "// RR 11-2018 s.2.58(A)(2)(b) as amended: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"FBT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"BIR_1603Q_FRINGE_BENEFITS:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4) + \"-Q\" + Math.ceil(Number(String(get(ctx.entry, 'salary_coverage.to', '')).slice(5, 7)) / 3))) return false;\nreturn slips.some((s) => (get(s, 'breakdown.statutory', []) ?? []).some((row) => row.code === 'FBT' && (Number(row.employee) > 0 || Number(row.employer) > 0)));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// RR 11-2018 s.2.58(A)(2)(b): BIR 1603Q due on last day of the month following close of the quarter (Apr 30, Jul 31, Oct 31, Jan 31).\nconst to = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst yr = to.slice(0, 4);\nconst q = Math.ceil(Number(to.slice(5, 7)) / 3);\nconst qEnd = yr + '-' + String(q * 3).padStart(2, '0') + '-01';\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'BIR Form 1603Q and the fringe benefit tax',\n\tdue_on: month_end(add_months(qEnd, 1)),\n\toccurrence_key: 'BIR_1603Q_FRINGE_BENEFITS:' + ctx.entry.entity_id + ':' + yr + '-Q' + q\n}];"
+					"effects": "// RR 11-2018 s.2.58(A)(2)(b): BIR 1603Q due on last day of the month following close of the quarter (Apr 30, Jul 31, Oct 31, Jan 31).\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"FBT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst to = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst yr = to.slice(0, 4);\nconst q = Math.ceil(Number(to.slice(5, 7)) / 3);\nconst qEnd = yr + '-' + String(q * 3).padStart(2, '0') + '-01';\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (yr + '-Q' + q) + ': File BIR Form 1603Q and pay fringe benefit tax' + ' (₱' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')',\n\tdue_on: month_end(add_months(qEnd, 1)),\n\toccurrence_key: 'BIR_1603Q_FRINGE_BENEFITS:' + ctx.entry.entity_id + ':' + yr + '-Q' + q\n}];"
 				},
 				"SSS_LOAN_REMITTANCE": {
-					"description": "Raises the monthly SSS loan amortisation remittance task with the contributions.",
+					"description": "Generate the loan PRN on My.SSS and remit employee SSS salary/calamity loan deductions by the end of the following month.",
 					"name": "Remit the SSS loan amortisations deducted",
 					"lookup": {},
 					"references": [
@@ -5480,7 +5491,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5505,13 +5516,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// RA 11199 s.22(a) and s.28(h): Raises the monthly SSS loan amortisation remittance task with the contributions.\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"SSS_LOAN_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nconst loan = slips.some((s) => (get(s, 'breakdown.lines', []) ?? []).some((line) => line.source === 'loan_catalog_entry_repayment' && line.direction === 'DEDUCT' && Number(line.amount) > 0 && String(line.code).startsWith('LOAN_RECOVERY_SSS')));\nreturn loan;",
+					"condition": "// RA 11199 s.22(a) and s.28(h): Raises the monthly SSS loan amortisation remittance task with the contributions.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"SSS_LOAN_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nconst loan = slips.some((s) => (get(s, 'breakdown.lines', []) ?? []).some((line) => line.source === 'loan_catalog_entry_repayment' && line.direction === 'DEDUCT' && Number(line.amount) > 0 && String(line.code).startsWith('LOAN_RECOVERY_SSS')));\nreturn loan;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// RA 11199 s.22(a) and s.28(h): Raises the monthly SSS loan amortisation remittance task with the contributions.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Remit the SSS loan amortisations deducted\",\n\t\tdue_on: month_end(add_months(get(ctx.entry, 'salary_coverage.to', null), 1)),\n\t\toccurrence_key: \"SSS_LOAN_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
+					"effects": "// RA 11199 s.22(a) and s.28(h): Raises the monthly SSS loan amortisation remittance task with the contributions.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Remit deducted SSS loan amortisations via My.SSS',\n\t\tdue_on: month_end(add_months(get(ctx.entry, 'salary_coverage.to', null), 1)),\n\t\toccurrence_key: \"SSS_LOAN_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
 				},
 				"PAGIBIG_LOAN_REMITTANCE": {
-					"description": "Raises the monthly Pag-IBIG loan amortisation remittance task by the fourteenth of the following month.",
+					"description": "Remit employee Pag-IBIG short-term/housing loan amortisations and MP2/voluntary savings via Virtual Pag-IBIG by the 14th of the following month.",
 					"name": "Remit the Pag-IBIG loan amortisations and voluntary savings deducted",
 					"lookup": {
 						"due_days": 14
@@ -5526,7 +5537,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5551,13 +5562,13 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// HDMF Circular 275 §E.4 (RA 9679 s.7): remit Pag-IBIG loan amortisations and voluntary/MP2 savings deducted.\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === 'PAGIBIG_LOAN_REMITTANCE:' + ctx.entry.entity_id + ':' + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nreturn slips.some((s) => (get(s, 'breakdown.lines', []) ?? []).some((line) =>\n\tline.direction === 'DEDUCT' && Number(line.amount) > 0 &&\n\t((line.source === 'loan_catalog_entry_repayment' && String(line.code).startsWith('LOAN_RECOVERY_PAGIBIG')) || ['HDMF_MP2', 'HDMF_VOLUNTARY'].includes(line.code))\n));",
+					"condition": "// HDMF Circular 275 §E.4 (RA 9679 s.7): remit Pag-IBIG loan amortisations and voluntary/MP2 savings deducted.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst slips = get(ctx, 'reads.payslip', []);\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === 'PAGIBIG_LOAN_REMITTANCE:' + ctx.entry.entity_id + ':' + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7))) return false;\nreturn slips.some((s) => (get(s, 'breakdown.lines', []) ?? []).some((line) =>\n\tline.direction === 'DEDUCT' && Number(line.amount) > 0 &&\n\t((line.source === 'loan_catalog_entry_repayment' && String(line.code).startsWith('LOAN_RECOVERY_PAGIBIG')) || ['HDMF_MP2', 'HDMF_VOLUNTARY'].includes(line.code))\n));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// HDMF Circular 275 §E.4 (RA 9679 s.7): obligation/deadline emission.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Remit the Pag-IBIG loan amortisations and voluntary savings deducted\",\n\t\tdue_on: add_days(month_end(get(ctx.entry, 'salary_coverage.to', null)), ctx.lookup.due_days),\n\t\toccurrence_key: \"PAGIBIG_LOAN_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
+					"effects": "// HDMF Circular 275 §E.4 (RA 9679 s.7): obligation/deadline emission.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Remit deducted Pag-IBIG loan amortisations & voluntary savings',\n\t\tdue_on: add_days(month_end(get(ctx.entry, 'salary_coverage.to', null)), ctx.lookup.due_days),\n\t\toccurrence_key: \"PAGIBIG_LOAN_REMITTANCE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 7)\n\t}\n];"
 				},
 				"BIR_YEAR_END_ADJUSTMENT": {
-					"description": "Raises the annual year-end adjustment and over-withholding refund task by 25 January.",
+					"description": "Complete annual compensation withholding tax annualisation and refund any over-withheld tax to employees by 25 January.",
 					"name": "Year-end annualisation and refund of over-withholding",
 					"lookup": {},
 					"references": [
@@ -5570,7 +5581,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5584,13 +5595,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// RR 2-98 s.2.79(B)(5)(b) as amended by RR 11-2018: Raises the annual year-end adjustment and over-withholding refund task by 25 January.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
+					"condition": "// RR 2-98 s.2.79(B)(5)(b) as amended by RR 11-2018: Raises the annual year-end adjustment and over-withholding refund task by 25 January.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// RR 2-98 s.2.79(B)(5)(b) as amended by RR 11-2018: Raises the annual year-end adjustment and over-withholding refund task by 25 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Year-end annualisation and refund of over-withholding\",\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-01-25',\n\t\toccurrence_key: \"BIR_YEAR_END_ADJUSTMENT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
+					"effects": "// RR 2-98 s.2.79(B)(5)(b) as amended by RR 11-2018: Raises the annual year-end adjustment and over-withholding refund task by 25 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)) + ': Complete BIR year-end tax annualisation and refund over-withholding',\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-01-25',\n\t\toccurrence_key: \"BIR_YEAR_END_ADJUSTMENT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
 				},
 				"BIR_1604C_ANNUAL_ALPHALIST": {
-					"description": "Raises the annual BIR Form 1604-C and alphalist task by 31 January.",
+					"description": "Submit BIR Form 1604-C and the validated Alphalist of Employees via eBIRForms/eFPS and eSubmission by 31 January.",
 					"name": "BIR Form 1604-C with the alphalist of employees",
 					"lookup": {},
 					"references": [
@@ -5603,7 +5614,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5617,13 +5628,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// BIR Form 1604-C guidelines; RR 2-98 s.2.79(B)(5)(b) as amended by RR: Raises the annual BIR Form 1604-C and alphalist task by 31 January.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
+					"condition": "// BIR Form 1604-C guidelines; RR 2-98 s.2.79(B)(5)(b) as amended by RR: Raises the annual BIR Form 1604-C and alphalist task by 31 January.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// BIR Form 1604-C guidelines; RR 2-98 s.2.79(B)(5)(b) as amended by RR: Raises the annual BIR Form 1604-C and alphalist task by 31 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"BIR Form 1604-C with the alphalist of employees\",\n\t\tdue_on: month_end(add_months(get(ctx.entry, 'salary_coverage.to', null), 1)),\n\t\toccurrence_key: \"BIR_1604C_ANNUAL_ALPHALIST:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
+					"effects": "// BIR Form 1604-C guidelines; RR 2-98 s.2.79(B)(5)(b) as amended by RR: Raises the annual BIR Form 1604-C and alphalist task by 31 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)) + ': File BIR Form 1604-C with Annual Alphalist of Employees',\n\t\tdue_on: month_end(add_months(get(ctx.entry, 'salary_coverage.to', null), 1)),\n\t\toccurrence_key: \"BIR_1604C_ANNUAL_ALPHALIST:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
 				},
 				"BIR_2316_CERTIFICATE": {
-					"description": "Raises the annual BIR Form 2316 task for employees by 31 January.",
+					"description": "Prepare, sign, and issue BIR Form 2316 (Certificate of Compensation Payment / Tax Withheld) to every employee by 31 January.",
 					"name": "BIR Form 2316 to every employee for the year",
 					"lookup": {},
 					"references": [
@@ -5636,7 +5647,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5650,13 +5661,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12: Raises the annual BIR Form 2316 task for employees by 31 January.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
+					"condition": "// RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12: Raises the annual BIR Form 2316 task for employees by 31 January.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12: Raises the annual BIR Form 2316 task for employees by 31 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"BIR Form 2316 to every employee for the year\",\n\t\tdue_on: month_end(add_months(get(ctx.entry, 'salary_coverage.to', null), 1)),\n\t\toccurrence_key: \"BIR_2316_CERTIFICATE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
+					"effects": "// RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12: Raises the annual BIR Form 2316 task for employees by 31 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)) + ': Issue signed BIR Form 2316 certificates to all employees',\n\t\tdue_on: month_end(add_months(get(ctx.entry, 'salary_coverage.to', null), 1)),\n\t\toccurrence_key: \"BIR_2316_CERTIFICATE:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
 				},
 				"BIR_2316_SUBSTITUTED_FILING_LIST": {
-					"description": "Raises the annual duplicate 2316 and substituted-filing list task by 28 February.",
+					"description": "Submit signed duplicate copies of BIR Form 2316 and the Certified List of Employees Qualified for Substituted Filing to the BIR RDO by 28 February.",
 					"name": "Duplicate 2316s with the certified list for substituted filing",
 					"lookup": {},
 					"references": [
@@ -5669,7 +5680,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5683,13 +5694,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12: Raises the annual duplicate 2316 and substituted-filing list task by 28 February.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
+					"condition": "// RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12: Raises the annual duplicate 2316 and substituted-filing list task by 28 February.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12: Raises the annual duplicate 2316 and substituted-filing list task by 28 February.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Duplicate 2316s with the certified list for substituted filing\",\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-02-28',\n\t\toccurrence_key: \"BIR_2316_SUBSTITUTED_FILING_LIST:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
+					"effects": "// RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12: Raises the annual duplicate 2316 and substituted-filing list task by 28 February.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)) + ': Submit duplicate BIR Form 2316s and certified substituted-filing list to BIR',\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-02-28',\n\t\toccurrence_key: \"BIR_2316_SUBSTITUTED_FILING_LIST:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
 				},
 				"THIRTEENTH_MONTH_PAYMENT": {
-					"description": "Raises the 13th-month pay task by 24 December of the covered year.",
+					"description": "Run and disburse statutory 13th-month pay (at least 1/12 of annual basic salary earned) to all rank-and-file employees on or before 24 December.",
 					"name": "13th-month pay for the year",
 					"lookup": {},
 					"references": [
@@ -5702,7 +5713,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5716,13 +5727,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// PD 851 and its Revised Guidelines; DOLE Handbook on Workers’ s.25: Raises the 13th-month pay task by 24 December of the covered year.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
+					"condition": "// PD 851 and its Revised Guidelines; DOLE Handbook on Workers’ s.25: Raises the 13th-month pay task by 24 December of the covered year.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PD 851 and its Revised Guidelines; DOLE Handbook on Workers’ s.25: Raises the 13th-month pay task by 24 December of the covered year.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"13th-month pay for the year\",\n\t\tdue_on: String(get(ctx.entry, 'salary_coverage.to', '')).substring(0, 4) + '-12-24',\n\t\toccurrence_key: \"THIRTEENTH_MONTH_PAYMENT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
+					"effects": "// PD 851 and its Revised Guidelines; DOLE Handbook on Workers’ s.25: Raises the 13th-month pay task by 24 December of the covered year.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)) + ': Pay mandatory 13th-month pay (due by 24 December)',\n\t\tdue_on: String(get(ctx.entry, 'salary_coverage.to', '')).substring(0, 4) + '-12-24',\n\t\toccurrence_key: \"THIRTEENTH_MONTH_PAYMENT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
 				},
 				"THIRTEENTH_MONTH_DOLE_REPORT": {
-					"description": "Raises the 13th-month compliance report task to DOLE by 15 January.",
+					"description": "Submit the 13th-Month Pay Compliance Report through the DOLE Establishment Report System on or before 15 January.",
 					"name": "13th-month compliance report to DOLE",
 					"lookup": {},
 					"references": [
@@ -5735,7 +5746,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5749,13 +5760,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// DOLE Labor Advisory No. 21-2026; DOLE Handbook 2024 ch.13 §L LA 21-2026; due 15 Jan: Raises the 13th-month compliance report task to DOLE by 15 January.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
+					"condition": "// DOLE Labor Advisory No. 21-2026; DOLE Handbook 2024 ch.13 §L LA 21-2026; due 15 Jan: Raises the 13th-month compliance report task to DOLE by 15 January.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// DOLE Labor Advisory No. 21-2026; DOLE Handbook 2024 ch.13 §L LA 21-2026; due 15 Jan: Raises the 13th-month compliance report task to DOLE by 15 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"13th-month compliance report to DOLE\",\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-01-15',\n\t\toccurrence_key: \"THIRTEENTH_MONTH_DOLE_REPORT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
+					"effects": "// DOLE Labor Advisory No. 21-2026; DOLE Handbook 2024 ch.13 §L LA 21-2026; due 15 Jan: Raises the 13th-month compliance report task to DOLE by 15 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)) + ': File 13th-month pay compliance report with DOLE',\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-01-15',\n\t\toccurrence_key: \"THIRTEENTH_MONTH_DOLE_REPORT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
 				},
 				"ANNUAL_ESTABLISHMENT_REPORT_ON_WAGES": {
-					"description": "Raises the annual establishment report on wages task by 31 August.",
+					"description": "Submit the Annual Establishment Report on Wages to the National Wages and Productivity Commission (NWPC) by 31 August.",
 					"name": "Annual Establishment Report on Wages (NWPC)",
 					"lookup": {},
 					"references": [
@@ -5768,7 +5779,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5782,13 +5793,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Labor Code art.124 as amended by RA 6727, as the NWPC FAQs state it: Raises the annual establishment report on wages task by 31 August.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
+					"condition": "// Labor Code art.124 as amended by RA 6727, as the NWPC FAQs state it: Raises the annual establishment report on wages task by 31 August.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labor Code art.124 as amended by RA 6727, as the NWPC FAQs state it: Raises the annual establishment report on wages task by 31 August.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Annual Establishment Report on Wages (NWPC)\",\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-08-31',\n\t\toccurrence_key: \"ANNUAL_ESTABLISHMENT_REPORT_ON_WAGES:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
+					"effects": "// Labor Code art.124 as amended by RA 6727, as the NWPC FAQs state it: Raises the annual establishment report on wages task by 31 August.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)) + ': File Annual Establishment Report on Wages (NWPC)',\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-08-31',\n\t\toccurrence_key: \"ANNUAL_ESTABLISHMENT_REPORT_ON_WAGES:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
 				},
 				"DOLE_ANNUAL_EXPOSURE_DATA_REPORT": {
-					"description": "Raises the annual work accident and illness exposure data report task by 30 January.",
+					"description": "Submit the Annual Exposure Data Report (AEDR) via the DOLE Establishment Report System on or before 30 January.",
 					"name": "Annual Work Accident/Illness Exposure Data Report (AEDR)",
 					"lookup": {},
 					"references": [
@@ -5801,7 +5812,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5815,13 +5826,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// OSH Standards Rule 1054(2) () Rule 1054(2) (, read 2026-10-07): Raises the annual work accident and illness exposure data report task by 30 January.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
+					"condition": "// OSH Standards Rule 1054(2) () Rule 1054(2) (, read 2026-10-07): Raises the annual work accident and illness exposure data report task by 30 January.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// OSH Standards Rule 1054(2) () Rule 1054(2) (, read 2026-10-07): Raises the annual work accident and illness exposure data report task by 30 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Annual Work Accident/Illness Exposure Data Report (AEDR)\",\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-01-30',\n\t\toccurrence_key: \"DOLE_ANNUAL_EXPOSURE_DATA_REPORT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
+					"effects": "// OSH Standards Rule 1054(2) () Rule 1054(2) (, read 2026-10-07): Raises the annual work accident and illness exposure data report task by 30 January.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)) + ': File Annual Work Accident/Illness Exposure Data Report (AEDR) with DOLE',\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-01-30',\n\t\toccurrence_key: \"DOLE_ANNUAL_EXPOSURE_DATA_REPORT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
 				},
 				"DOLE_ANNUAL_MEDICAL_REPORT": {
-					"description": "Raises the annual medical report task by 31 March.",
+					"description": "Submit the Annual Medical Report (AMR) via the DOLE Establishment Report System on or before 31 March.",
 					"name": "Annual Medical Report (AMR) to the DOLE regional office",
 					"lookup": {},
 					"references": [
@@ -5834,7 +5845,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -5848,13 +5859,13 @@
 							"limit": 1
 						}
 					},
-					"condition": "// DOLE Department Order No. 252-25 (Revised IRR of RA 11058) Annual Medical Report (by 31 Mar): Raises the annual medical report task by 31 March.\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
+					"condition": "// DOLE Department Order No. 252-25 (Revised IRR of RA 11058) Annual Medical Report (by 31 Mar): Raises the annual medical report task by 31 March.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx, \"reads.obligation\", []).length > 0) return false;\nreturn ctx.entry.kind === 'ON_CYCLE' &&\n\tString(get(ctx.entry, 'salary_coverage.to', '')).substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// DOLE Department Order No. 252-25 (Revised IRR of RA 11058) Annual Medical Report (by 31 Mar): Raises the annual medical report task by 31 March.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Annual Medical Report (AMR) to the DOLE regional office\",\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-03-31',\n\t\toccurrence_key: \"DOLE_ANNUAL_MEDICAL_REPORT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
+					"effects": "// DOLE Department Order No. 252-25 (Revised IRR of RA 11058) Annual Medical Report (by 31 Mar): Raises the annual medical report task by 31 March.\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)) + ': File Annual Medical Report (AMR) with DOLE regional office',\n\t\tdue_on: String(Number(get(ctx.entry, 'salary_coverage.to', '').substring(0, 4)) + 1) + '-03-31',\n\t\toccurrence_key: \"DOLE_ANNUAL_MEDICAL_REPORT:\" + ctx.entry.entity_id + \":\" + String(get(ctx.entry, 'salary_coverage.to', '')).slice(0, 4)\n\t}\n];"
 				},
 				"THIRTEENTH_MONTH_FLOOR": {
-					"description": "Raises a task for each employee whose 13th-month pay and bonuses of the year come to less than one twelfth of the basic pay the year's payslips paid, when the year's last on-cycle run or the run holding the employee's last day is paid. Managerial employees and workers paid by the task are left out.",
+					"description": "Complete compliance action for each employee whose 13th-month pay and bonuses of the year come to less than one twelfth of the basic pay the year's payslips paid, when the year's last on-cycle run or the run holding the employee's last day is paid. Managerial employees and workers paid by the task are left out.",
 					"name": "13th-month pay below one twelfth of basic salary",
 					"lookup": {
 						"title": "13th-month pay below one twelfth of the basic salary earned in the year",

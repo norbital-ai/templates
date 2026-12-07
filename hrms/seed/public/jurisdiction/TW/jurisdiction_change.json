@@ -2750,7 +2750,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2761,13 +2761,24 @@
 								}
 							},
 							"limit": 1
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"LI\",\"EI\",\"OCC_INJURY\",\"WAGE_ARREARS_FUND\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工保險條例 §16(1)(1): obligation/deadline emission.\nconst key = 'INSURANCE_PREMIUM_REMITTANCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Labour, employment and occupational accident insurance premiums and the wage arrears levy',\n\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];",
-					"description": "Remits the month’s labour, employment and occupational-accident insurance premiums and the wage-arrears levy by the end of the following month."
+					"effects": "// 勞工保險條例 §16(1)(1): obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"LI\",\"EI\",\"OCC_INJURY\",\"WAGE_ARREARS_FUND\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = 'INSURANCE_PREMIUM_REMITTANCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay Labour, Employment & Occupational Accident Insurance + Wage Arrears Levy' + ' (NT$' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to BLI',\n\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];",
+					"description": "Pay the monthly BLI bill for Labour Insurance, Employment Insurance, Occupational Accident Insurance, and Wage Arrears Fund by the end of the following month."
 				},
 				"NHI_PREMIUM_REMITTANCE": {
 					"name": "NHI premiums",
@@ -2781,7 +2792,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2792,13 +2803,24 @@
 								}
 							},
 							"limit": 1
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"NHI\",\"NHI_PART_TIME\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 全民健康保險法 §30(1): Remits the month’s NHI premiums by the end of the following month.\nconst key = 'NHI_PREMIUM_REMITTANCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'NHI premiums',\n\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];",
-					"description": "Remits the month’s NHI premiums by the end of the following month."
+					"effects": "// 全民健康保險法 §30(1): Remits the month’s NHI premiums by the end of the following month.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"NHI\",\"NHI_PART_TIME\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = 'NHI_PREMIUM_REMITTANCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay monthly National Health Insurance (NHI) premiums' + ' (NT$' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to NHIA',\n\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];",
+					"description": "Pay the monthly NHI premium bill to the National Health Insurance Administration by the end of the following month."
 				},
 				"NHI_SUPPLEMENTARY_PREMIUM_WITHHOLDING": {
 					"name": "NHI supplementary premium remittance",
@@ -2812,7 +2834,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2823,13 +2845,24 @@
 								}
 							},
 							"limit": 1
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"NHI_SUPPLEMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 全民健康保險法 §31, §34: Remits the NHI supplementary premium withheld from bonuses by the end of the following month.\nconst key = 'NHI_SUPPLEMENTARY_PREMIUM_WITHHOLDING:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'NHI supplementary premium remittance',\n\tdue_on: month_end(add_months(ctx.entry.pay_date, 1)),\n\toccurrence_key: key\n}];",
-					"description": "Remits the NHI supplementary premium withheld from bonuses by the end of the following month."
+					"effects": "// 全民健康保險法 §31, §34: Remits the NHI supplementary premium withheld from bonuses by the end of the following month.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"NHI_SUPPLEMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = 'NHI_SUPPLEMENTARY_PREMIUM_WITHHOLDING:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Remit NHI supplementary premiums withheld from bonuses' + ' (NT$' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to NHIA',\n\tdue_on: month_end(add_months(ctx.entry.pay_date, 1)),\n\toccurrence_key: key\n}];",
+					"description": "Generate the payment slip and remit 2.11% NHI supplementary premiums withheld from bonuses/high-pay items to NHIA by the end of the following month."
 				},
 				"LABOUR_PENSION_REMITTANCE": {
 					"name": "Labour pension contributions",
@@ -2853,7 +2886,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2864,13 +2897,24 @@
 								}
 							},
 							"limit": 1
+						},
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"LABOR_PENSION\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工退休金條例 §19(1): Remits the month’s labour pension contributions within two months.\nconst key = 'LABOUR_PENSION_REMITTANCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Labour pension contributions',\n\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.months)),\n\toccurrence_key: key\n}];",
-					"description": "Remits the month’s labour pension contributions within two months."
+					"effects": "// 勞工退休金條例 §19(1): Remits the month’s labour pension contributions within two months.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"LABOR_PENSION\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst key = 'LABOUR_PENSION_REMITTANCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay monthly Labour Pension contributions' + ' (NT$' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to BLI',\n\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.months)),\n\toccurrence_key: key\n}];",
+					"description": "Pay the monthly BLI bill for employer (6%) and voluntary employee Labour Pension contributions within 2 months."
 				},
 				"WITHHOLDING_TAX_REMITTANCE": {
 					"name": "Withholding tax remittance",
@@ -2888,7 +2932,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2908,14 +2952,15 @@
 									}
 								}
 							},
-							"fields": ["breakdown"]
+							"fields": ["breakdown"],
+							"limit": 10000
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"INCOME_TAX\",\"INCOME_TAX_NON_RESIDENT\",\"INCOME_TAX_BONUS\",\"SEVERANCE_TAX\",\"SEVERANCE_TAX_NON_RESIDENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 所得稅法 §92(1): obligation/deadline emission.\nconst nonresident = ctx.reads.payslip.some((slip) =>\n\tget(slip, 'breakdown.statutory', []).some(\n\t\t(row) => ['INCOME_TAX_NON_RESIDENT', 'SEVERANCE_TAX_NON_RESIDENT'].includes(row.code) && row.employee > 0\n\t)\n);\nconst due = nonresident\n\t? add_days(ctx.entry.pay_date, ctx.lookup.nonresident_days)\n\t: add_days(month_end(ctx.entry.pay_date), ctx.lookup.resident_days);\nconst key = 'WITHHOLDING_TAX_REMITTANCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Withholding tax remittance',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
-					"description": "Remits salary withholding tax by the tenth day after the month for residents, or within ten days of payment for non-residents."
+					"effects": "// 所得稅法 §92(1): obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"INCOME_TAX\",\"INCOME_TAX_NON_RESIDENT\",\"INCOME_TAX_BONUS\",\"SEVERANCE_TAX\",\"SEVERANCE_TAX_NON_RESIDENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst nonresident = ctx.reads.payslip.some((slip) =>\n\tget(slip, 'breakdown.statutory', []).some(\n\t\t(row) => ['INCOME_TAX_NON_RESIDENT', 'SEVERANCE_TAX_NON_RESIDENT'].includes(row.code) && row.employee > 0\n\t)\n);\nconst due = nonresident\n\t? add_days(ctx.entry.pay_date, ctx.lookup.nonresident_days)\n\t: add_days(month_end(ctx.entry.pay_date), ctx.lookup.resident_days);\nconst key = 'WITHHOLDING_TAX_REMITTANCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay salary withholding income tax' + ' (NT$' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to National Taxation Bureau',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
+					"description": "Pay withheld salary income tax to the National Taxation Bureau by the 10th of the following month for residents, or within 10 days of payment for non-residents."
 				},
 				"NHI_EMPLOYER_SUPPLEMENTARY_PREMIUM": {
 					"name": "NHI employer supplementary premium (§34)",
@@ -2936,7 +2981,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -2971,49 +3016,11 @@
 							"fields": ["payroll_run_id", "breakdown"]
 						}
 					},
-					"condition": "return true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 全民健康保險法 §34; NHIA: (單位薪資總額 − 受僱者投保金額總額) × 2.11%, netted across the unit for the payment month. A second run in the month owes only the step it adds.\nconst key = 'NHI_EMPLOYER_SUPPLEMENTARY_PREMIUM:' + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nconst income = (slip) => {\n\tconst at = (code) => get(get(slip, 'breakdown.checkpoints', []).find((row) => row.code === code), 'value', 0);\n\t// 健保法施行細則 §55: Format 50 salary total excludes tax-exempt voluntary labor pension (<=6%).\n\tconst lpEe = Number(get(get(slip, 'breakdown.statutory', []).find((s) => s.code === 'LABOR_PENSION'), 'employee', 0));\n\treturn Math.max(0, at('SALARY_INCOME') + at('ADDITIONAL_WAGES') - at('ORDINARY_WAGES') - lpEe);\n};\nconst total = sum(ctx.reads.payslip.map(income));\nconst own = sum(ctx.reads.payslip.filter((slip) => slip.payroll_run_id === ctx.entry.id).map(income));\nconst month = ctx.entry.pay_date.substring(0, 7);\nconst insured = get(ctx.subject.employer, 'statutory_parameters.nhi_month_insured_totals.' + month + '.amount', null);\nconst task = (title) => [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: title,\n\tdue_on: month_end(add_months(ctx.entry.pay_date, 1)),\n\toccurrence_key: key\n}];\nif (insured == null) return task('NHI employer supplementary premium (§34): record the reviewed insured total for ' + month);\nconst premium = (paid) => round(Math.max(0, paid - insured) * ctx.lookup.nhi_supplement_rate, 1, 'HALF_UP');\nconst amount = premium(total) - premium(total - own);\nif (!(amount > 0)) return [];\nreturn task('NHI employer supplementary premium (§34): NT$' + amount.toFixed(0));",
-					"description": "Raises the employer §34 NHI supplementary premium on salary above the unit’s insured total, netted across the payment month."
-				},
-				"WAGE_PAYMENT_AND_PAYSLIP": {
-					"name": "Wage payment and itemised statement",
-					"references": [
-						{
-							"title": "勞動基準法",
-							"locator": "§22, §23(1)",
-							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030001&flno=23",
-							"quote": "Pays wages by the end of the salary period and gives each worker an itemised payslip.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "施行細則",
-							"locator": "§14-1",
-							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030002&flno=14-1",
-							"quote": "Pays wages by the end of the salary period and gives each worker an itemised payslip.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'WAGE_PAYMENT_AND_PAYSLIP:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// 勞動基準法 §22, §23(1): Pays wages by the end of the salary period and gives each worker an itemised payslip.\nconst key = 'WAGE_PAYMENT_AND_PAYSLIP:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Wage payment and itemised statement',\n\tdue_on: ctx.entry.salary_coverage.to,\n\toccurrence_key: key\n}];",
-					"description": "Pays wages by the end of the salary period and gives each worker an itemised payslip."
+					"effects": "// 全民健康保險法 §34; NHIA: (單位薪資總額 − 受僱者投保金額總額) × 2.11%, netted across the unit for the payment month. A second run in the month owes only the step it adds.\nconst key = 'NHI_EMPLOYER_SUPPLEMENTARY_PREMIUM:' + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nconst income = (slip) => {\n\tconst at = (code) => get(get(slip, 'breakdown.checkpoints', []).find((row) => row.code === code), 'value', 0);\n\t// 健保法施行細則 §55: Format 50 salary total excludes tax-exempt voluntary labor pension (<=6%).\n\tconst lpEe = Number(get(get(slip, 'breakdown.statutory', []).find((s) => s.code === 'LABOR_PENSION'), 'employee', 0));\n\treturn Math.max(0, at('SALARY_INCOME') + at('ADDITIONAL_WAGES') - at('ORDINARY_WAGES') - lpEe);\n};\nconst total = sum(ctx.reads.payslip.map(income));\nconst own = sum(ctx.reads.payslip.filter((slip) => slip.payroll_run_id === ctx.entry.id).map(income));\nconst month = ctx.entry.pay_date.substring(0, 7);\nconst insured = get(ctx.subject.employer, 'statutory_parameters.nhi_month_insured_totals.' + month + '.amount', null);\nconst task = (title) => [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: title,\n\tdue_on: month_end(add_months(ctx.entry.pay_date, 1)),\n\toccurrence_key: key\n}];\nif (insured == null) return task(month + ': Record unit insured salary total to calculate employer §34 NHI supplementary premium');\nconst premium = (paid) => round(Math.max(0, paid - insured) * ctx.lookup.nhi_supplement_rate, 1, 'HALF_UP');\nconst amount = premium(total) - premium(total - own);\nif (!(amount > 0)) return [];\nreturn task(month + ': Pay employer §34 NHI supplementary premium (NT$' + amount.toFixed(0) + ') to NHIA');",
+					"description": "Calculate and pay the employer §34 NHI supplementary premium (2.11% on monthly salary above the unit’s insured salary total) to NHIA by the end of the following month. Record the unit’s monthly insured total under Company → Statutory parameters first if prompted."
 				},
 				"ANNUAL_WITHHOLDING_STATEMENTS": {
 					"name": "Annual withholding statements (扣繳憑單) filing",
@@ -3027,7 +3034,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3040,11 +3047,11 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 所得稅法 §92(1): Files the annual withholding statements for the preceding tax year by the end of January.\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '01';",
+					"condition": "// 所得稅法 §92(1): Files the annual withholding statements for the preceding tax year by the end of January.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '01';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 所得稅法 §92(1): Files the annual withholding statements for the preceding tax year by the end of January.\nconst key = 'ANNUAL_WITHHOLDING_STATEMENTS:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Annual withholding statements (扣繳憑單) filing',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
-					"description": "Files the annual withholding statements for the preceding tax year by the end of January."
+					"effects": "// 所得稅法 §92(1): Files the annual withholding statements for the preceding tax year by the end of January.\nconst key = 'ANNUAL_WITHHOLDING_STATEMENTS:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (String(Number(ctx.entry.salary_coverage.from.slice(0, 4)) - 1)) + ': File annual withholding tax statements (扣繳憑單) with Taxation Bureau',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
+					"description": "File annual salary withholding tax statements (扣繳暨免扣繳憑單) for the prior tax year by 31 January."
 				},
 				"WITHHOLDING_CERTIFICATE_ISSUE": {
 					"name": "Withholding certificates issued to employees",
@@ -3061,7 +3068,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3074,11 +3081,11 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 所得稅法 §92(1): Issues each worker the annual withholding certificate within ten days of the January filing.\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '01';",
+					"condition": "// 所得稅法 §92(1): Issues each worker the annual withholding certificate within ten days of the January filing.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '01';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 所得稅法 §92(1): Issues each worker the annual withholding certificate within ten days of the January filing.\nconst key = 'WITHHOLDING_CERTIFICATE_ISSUE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Withholding certificates issued to employees',\n\tdue_on: add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.days),\n\toccurrence_key: key\n}];",
-					"description": "Issues each worker the annual withholding certificate within ten days of the January filing."
+					"effects": "// 所得稅法 §92(1): Issues each worker the annual withholding certificate within ten days of the January filing.\nconst key = 'WITHHOLDING_CERTIFICATE_ISSUE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (String(Number(ctx.entry.salary_coverage.from.slice(0, 4)) - 1)) + ': Issue annual withholding tax certificates (扣繳憑單) to employees',\n\tdue_on: add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"description": "Deliver annual withholding tax certificates to employees (or upon request where paperless applies) by 10 February."
 				},
 				"NHI_SUPPLEMENTARY_PREMIUM_STATEMENT": {
 					"name": "NHI supplementary premium deduction details (扣費明細)",
@@ -3092,7 +3099,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3105,11 +3112,11 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 全民健康保險法 §31(1): Files the annual NHI supplementary-premium deduction statement in January.\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '01';",
+					"condition": "// 全民健康保險法 §31(1): Files the annual NHI supplementary-premium deduction statement in January.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '01';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 全民健康保險法 §31(1): Files the annual NHI supplementary-premium deduction statement in January.\nconst key = 'NHI_SUPPLEMENTARY_PREMIUM_STATEMENT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'NHI supplementary premium deduction details (扣費明細)',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
-					"description": "Files the annual NHI supplementary-premium deduction statement in January."
+					"effects": "// 全民健康保險法 §31(1): Files the annual NHI supplementary-premium deduction statement in January.\nconst key = 'NHI_SUPPLEMENTARY_PREMIUM_STATEMENT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (String(Number(ctx.entry.salary_coverage.from.slice(0, 4)) - 1)) + ': File annual NHI supplementary premium deduction statement (扣費明細)',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
+					"description": "Submit the annual NHI supplementary premium deduction details (扣費明細) to NHIA by 31 January."
 				},
 				"INSURED_SALARY_ADJUSTMENT_FEBRUARY_JULY": {
 					"name": "Insured salary adjustments for February to July",
@@ -3123,7 +3130,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3136,11 +3143,11 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 勞工保險條例 §14(2): Adjusts insured salaries for February to July in August.\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '08';",
+					"condition": "// 勞工保險條例 §14(2): Adjusts insured salaries for February to July in August.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '08';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工保險條例 §14(2): Adjusts insured salaries for February to July in August.\nconst key = 'INSURED_SALARY_ADJUSTMENT_FEBRUARY_JULY:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Insured salary adjustments for February to July',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
-					"description": "Adjusts insured salaries for February to July in August."
+					"effects": "// 勞工保險條例 §14(2): Adjusts insured salaries for February to July in August.\nconst key = 'INSURED_SALARY_ADJUSTMENT_FEBRUARY_JULY:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Report BLI/NHI insured salary adjustments for Feb–Jul average wages',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
+					"description": "Review average monthly wages from February to July and report any insured salary bracket adjustments to BLI and NHIA by the end of August."
 				},
 				"INSURED_SALARY_ADJUSTMENT_AUGUST_JANUARY": {
 					"name": "Insured salary adjustments for August to January",
@@ -3154,7 +3161,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3167,11 +3174,11 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 勞工保險條例 §14(2): Adjusts insured salaries for August to January in February.\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '02';",
+					"condition": "// 勞工保險條例 §14(2): Adjusts insured salaries for August to January in February.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '02';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工保險條例 §14(2): Adjusts insured salaries for August to January in February.\nconst key = 'INSURED_SALARY_ADJUSTMENT_AUGUST_JANUARY:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Insured salary adjustments for August to January',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
-					"description": "Adjusts insured salaries for August to January in February."
+					"effects": "// 勞工保險條例 §14(2): Adjusts insured salaries for August to January in February.\nconst key = 'INSURED_SALARY_ADJUSTMENT_AUGUST_JANUARY:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Report BLI/NHI insured salary adjustments for Aug–Jan average wages',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
+					"description": "Review average monthly wages from August to January and report any insured salary bracket adjustments to BLI and NHIA by the end of February."
 				},
 				"LABOUR_MANAGEMENT_CONFERENCE": {
 					"name": "Labour-management conference",
@@ -3185,7 +3192,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3198,11 +3205,11 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 勞動基準法 §83 ; 勞資會議實施辦法 §18: Holds a labour-management conference at least once every three months.\nreturn ['03', '06', '09', '12'].includes(ctx.entry.salary_coverage.from.substring(5, 7));",
+					"condition": "// 勞動基準法 §83 ; 勞資會議實施辦法 §18: Holds a labour-management conference at least once every three months.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ['03', '06', '09', '12'].includes(ctx.entry.salary_coverage.from.substring(5, 7));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §83 ; 勞資會議實施辦法 §18: Holds a labour-management conference at least once every three months.\nconst key = 'LABOUR_MANAGEMENT_CONFERENCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Labour-management conference',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
-					"description": "Holds a labour-management conference at least once every three months."
+					"effects": "// 勞動基準法 §83 ; 勞資會議實施辦法 §18: Holds a labour-management conference at least once every three months.\nconst key = 'LABOUR_MANAGEMENT_CONFERENCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4) + '-Q' + Math.ceil(Number(ctx.entry.salary_coverage.from.slice(5, 7)) / 3)) + ': Hold quarterly Labour-Management Conference and keep minutes',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
+					"description": "Convene the mandatory quarterly Labour-Management Conference (勞資會議) and retain signed minutes on file."
 				},
 				"OLD_SYSTEM_PENSION_RESERVE_ESTIMATE": {
 					"name": "Year-end estimate of the LSA pension reserve",
@@ -3216,7 +3223,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3229,11 +3236,11 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 勞動基準法 §56(2): Estimates the year-end LSA pension reserve from the December payroll.\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '12';",
+					"condition": "// 勞動基準法 §56(2): Estimates the year-end LSA pension reserve from the December payroll.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §56(2): Estimates the year-end LSA pension reserve from the December payroll.\nconst key = 'OLD_SYSTEM_PENSION_RESERVE_ESTIMATE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Year-end estimate of the LSA pension reserve',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
-					"description": "Estimates the year-end LSA pension reserve from the December payroll."
+					"effects": "// 勞動基準法 §56(2): Estimates the year-end LSA pension reserve from the December payroll.\nconst key = 'OLD_SYSTEM_PENSION_RESERVE_ESTIMATE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4)) + ': Estimate year-end old-system LSA pension reserve balance',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
+					"description": "Calculate the required year-end balance for old-system LSA pension reserve accounts for employees eligible to retire in the coming year."
 				},
 				"OLD_SYSTEM_PENSION_RESERVE_SHORTFALL": {
 					"name": "LSA pension reserve shortfall top-up",
@@ -3247,7 +3254,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3260,11 +3267,11 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 勞動基準法 §56(2): Tops up the LSA pension reserve by the end of March where the year-end estimate fell short.\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '03';",
+					"condition": "// 勞動基準法 §56(2): Tops up the LSA pension reserve by the end of March where the year-end estimate fell short.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '03';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §56(2): Tops up the LSA pension reserve by the end of March where the year-end estimate fell short.\nconst key = 'OLD_SYSTEM_PENSION_RESERVE_SHORTFALL:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'LSA pension reserve shortfall top-up',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
-					"description": "Tops up the LSA pension reserve by the end of March where the year-end estimate fell short."
+					"effects": "// 勞動基準法 §56(2): Tops up the LSA pension reserve by the end of March where the year-end estimate fell short.\nconst key = 'OLD_SYSTEM_PENSION_RESERVE_SHORTFALL:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (String(Number(ctx.entry.salary_coverage.from.slice(0, 4)) - 1)) + ': Top up old-system LSA pension reserve shortfall (by 31 March)',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
+					"description": "Deposit any shortfall identified in the year-end old-system LSA pension reserve estimate into the Bank of Taiwan trust account by 31 March."
 				},
 				"LABOUR_EMPLOYMENT_INSURANCE_ENROLMENT": {
 					"name": "Labour and employment insurance enrolment",
@@ -3293,7 +3300,7 @@
 					},
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工保險條例 §11: Enrols an employment in labour insurance and employment insurance from its start date.\nconst key = 'LABOUR_EMPLOYMENT_INSURANCE_ENROLMENT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Labour and employment insurance enrolment',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞工保險條例 §11: Enrols an employment in labour insurance and employment insurance from its start date.\nconst key = 'LABOUR_EMPLOYMENT_INSURANCE_ENROLMENT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Enrol new employee in Labour & Employment Insurance with BLI on start date',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
 					"description": "Enrols an employment in labour insurance and employment insurance from its start date."
 				},
 				"OCCUPATIONAL_ACCIDENT_INSURANCE_ENROLMENT": {
@@ -3323,7 +3330,7 @@
 					},
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工職業災害保險及保護法 §12(1): Enrols an employment in occupational-accident insurance from its start date.\nconst key = 'OCCUPATIONAL_ACCIDENT_INSURANCE_ENROLMENT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Occupational accident insurance enrolment',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞工職業災害保險及保護法 §12(1): Enrols an employment in occupational-accident insurance from its start date.\nconst key = 'OCCUPATIONAL_ACCIDENT_INSURANCE_ENROLMENT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Enrol new employee in Occupational Accident Insurance with BLI on start date',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
 					"description": "Enrols an employment in occupational-accident insurance from its start date."
 				},
 				"NHI_ENROLMENT": {
@@ -3356,7 +3363,7 @@
 					},
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 全民健康保險法 §15(7): Enrols an employment in NHI within three days.\nconst key = 'NHI_ENROLMENT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'NHI enrolment',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 全民健康保險法 §15(7): Enrols an employment in NHI within three days.\nconst key = 'NHI_ENROLMENT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Enrol new employee in National Health Insurance (NHI) within 3 days of start',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Enrols an employment in NHI within three days."
 				},
 				"LABOUR_PENSION_REGISTRATION": {
@@ -3389,7 +3396,7 @@
 					},
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工退休金條例 §18: Registers an employment for the labour pension within seven days.\nconst key = 'LABOUR_PENSION_REGISTRATION:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Labour pension registration',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 勞工退休金條例 §18: Registers an employment for the labour pension within seven days.\nconst key = 'LABOUR_PENSION_REGISTRATION:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Register new employee for Labour Pension contributions with BLI within 7 days',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Registers an employment for the labour pension within seven days."
 				},
 				"EMPLOYMENT_CONTRACT_TERMS": {
@@ -3419,7 +3426,7 @@
 					},
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法施行細則 §7: Issues the written employment terms required for an employment.\nconst key = 'EMPLOYMENT_CONTRACT_TERMS:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Employment contract terms',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法施行細則 §7: Issues the written employment terms required for an employment.\nconst key = 'EMPLOYMENT_CONTRACT_TERMS:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Provide written employment contract terms to employee',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
 					"description": "Issues the written employment terms required for an employment."
 				},
 				"LABOUR_EMPLOYMENT_INSURANCE_WITHDRAWAL": {
@@ -3450,7 +3457,7 @@
 					"condition": "// 勞工保險條例 §11: Reports the labour and employment insurance withdrawal on the exit date.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工保險條例 §11: Reports the labour and employment insurance withdrawal on the exit date.\nconst key = 'exit:' + ctx.entry.id + ':LABOUR_EMPLOYMENT_INSURANCE_WITHDRAWAL:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Labour and employment insurance withdrawal',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞工保險條例 §11: Reports the labour and employment insurance withdrawal on the exit date.\nconst key = 'exit:' + ctx.entry.id + ':LABOUR_EMPLOYMENT_INSURANCE_WITHDRAWAL:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'File Labour & Employment Insurance withdrawal with BLI on exit date',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
 					"description": "Reports the labour and employment insurance withdrawal on the exit date."
 				},
 				"OCCUPATIONAL_ACCIDENT_INSURANCE_WITHDRAWAL": {
@@ -3481,7 +3488,7 @@
 					"condition": "// 勞工職業災害保險及保護法 §12(1): Reports the occupational-accident insurance withdrawal on the exit date.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工職業災害保險及保護法 §12(1): Reports the occupational-accident insurance withdrawal on the exit date.\nconst key = 'exit:' + ctx.entry.id + ':OCCUPATIONAL_ACCIDENT_INSURANCE_WITHDRAWAL:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Occupational accident insurance withdrawal',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞工職業災害保險及保護法 §12(1): Reports the occupational-accident insurance withdrawal on the exit date.\nconst key = 'exit:' + ctx.entry.id + ':OCCUPATIONAL_ACCIDENT_INSURANCE_WITHDRAWAL:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'File Occupational Accident Insurance withdrawal with BLI on exit date',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
 					"description": "Reports the occupational-accident insurance withdrawal on the exit date."
 				},
 				"NHI_WITHDRAWAL": {
@@ -3515,7 +3522,7 @@
 					"condition": "// 全民健康保險法 §15(7): Reports the NHI withdrawal within three days of exit.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 全民健康保險法 §15(7): Reports the NHI withdrawal within three days of exit.\nconst key = 'exit:' + ctx.entry.id + ':NHI_WITHDRAWAL:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'NHI withdrawal',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 全民健康保險法 §15(7): Reports the NHI withdrawal within three days of exit.\nconst key = 'exit:' + ctx.entry.id + ':NHI_WITHDRAWAL:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'File National Health Insurance (NHI) withdrawal within 3 days of exit',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Reports the NHI withdrawal within three days of exit."
 				},
 				"LABOUR_PENSION_DEREGISTRATION": {
@@ -3549,7 +3556,7 @@
 					"condition": "// 勞工退休金條例 §18 ; 行政程序法 §48(2) A deadline on a Saturday, Sunday or: Stops the labour pension contribution within seven days of exit.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工退休金條例 §18 ; 行政程序法 §48(2) A deadline on a Saturday, Sunday or: Stops the labour pension contribution within seven days of exit.\nconst key = 'exit:' + ctx.entry.id + ':LABOUR_PENSION_DEREGISTRATION:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Labour pension stop notice',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 勞工退休金條例 §18 ; 行政程序法 §48(2) A deadline on a Saturday, Sunday or: Stops the labour pension contribution within seven days of exit.\nconst key = 'exit:' + ctx.entry.id + ':LABOUR_PENSION_DEREGISTRATION:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'File Labour Pension stop notice with BLI within 7 days of exit',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Stops the labour pension contribution within seven days of exit."
 				},
 				"FINAL_WAGE_SETTLEMENT": {
@@ -3580,7 +3587,7 @@
 					"condition": "// 勞動基準法施行細則 §9: Pays the final wages by the agreed final-pay date or the statutory deadline.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法施行細則 §9: Pays the final wages by the agreed final-pay date or the statutory deadline.\nconst key = 'exit:' + ctx.entry.id + ':FINAL_WAGE_SETTLEMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Final wage settlement',\n\tdue_on: get(ctx.entry, 'final_pay_due_on', null) != null ? ctx.entry.final_pay_due_on : ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法施行細則 §9: Pays the final wages by the agreed final-pay date or the statutory deadline.\nconst key = 'exit:' + ctx.entry.id + ':FINAL_WAGE_SETTLEMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Pay final wages on termination by agreed or statutory deadline',\n\tdue_on: get(ctx.entry, 'final_pay_due_on', null) != null ? ctx.entry.final_pay_due_on : ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
 					"description": "Pays the final wages by the agreed final-pay date or the statutory deadline."
 				},
 				"UNUSED_ANNUAL_LEAVE_SETTLEMENT": {
@@ -3618,7 +3625,7 @@
 					"condition": "// 勞動基準法 §38(4)–(5): Pays unused annual leave on termination.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §38(4)–(5): Pays unused annual leave on termination.\nconst key = 'exit:' + ctx.entry.id + ':UNUSED_ANNUAL_LEAVE_SETTLEMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Unused annual leave pay on termination',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法 §38(4)–(5): Pays unused annual leave on termination.\nconst key = 'exit:' + ctx.entry.id + ':UNUSED_ANNUAL_LEAVE_SETTLEMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Pay out unused annual leave balance on termination',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
 					"description": "Pays unused annual leave on termination."
 				},
 				"OVERTIME_COMP_TIME_SETTLEMENT": {
@@ -3649,7 +3656,7 @@
 					"condition": "// 勞動基準法 §32-1(2) ; 施行細則 §22-2(2): Pays untaken compensatory time on termination.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §32-1(2) ; 施行細則 §22-2(2): Pays untaken compensatory time on termination.\nconst key = 'exit:' + ctx.entry.id + ':OVERTIME_COMP_TIME_SETTLEMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Untaken compensatory time paid on termination',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法 §32-1(2) ; 施行細則 §22-2(2): Pays untaken compensatory time on termination.\nconst key = 'exit:' + ctx.entry.id + ':OVERTIME_COMP_TIME_SETTLEMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Pay out untaken overtime compensatory time on termination',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
 					"description": "Pays untaken compensatory time on termination."
 				},
 				"SEVERANCE_PAYMENT": {
@@ -3684,7 +3691,7 @@
 					"condition": "// 勞工退休金條例 §12(2): Pays statutory severance within thirty days of an exit on a §11, §13-proviso, §14 or §20 ground.\nif (ctx.after == null) return false;\nreturn ctx.lookup.severance_grounds.includes(get(ctx.entry.statutory_parameters, 'lsa_termination_ground', 'OTHER'));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工退休金條例 §12(2): Pays statutory severance within thirty days of an exit on a §11, §13-proviso, §14 or §20 ground.\nconst key = 'exit:' + ctx.entry.id + ':SEVERANCE_PAYMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Severance payment',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 勞工退休金條例 §12(2): Pays statutory severance within thirty days of an exit on a §11, §13-proviso, §14 or §20 ground.\nconst key = 'exit:' + ctx.entry.id + ':SEVERANCE_PAYMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Pay statutory severance within 30 days of termination',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Pays statutory severance within thirty days of an exit on a §11, §13-proviso, §14 or §20 ground."
 				},
 				"RETIREMENT_PAYMENT": {
@@ -3730,7 +3737,7 @@
 					"condition": "// 勞基法 §53–55: an exit that owes no severance, by a worker with service on the Act who meets a retirement ground, is a retirement to settle.\n// 勞基法 §57: service with the same employer counts, every stint of it.\nif (ctx.after == null) return false;\nconst to = ctx.entry.effective_range.to;\nconst extension = get(ctx.entry, 'statutory_parameters', {});\nconst facts = extension;\nif (ctx.lookup.severance_grounds.includes(get(extension, 'lsa_termination_ground', 'OTHER'))) return false;\nconst start = get(first(ctx.reads.employment), 'service_started_on', ctx.entry.effective_range.from);\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst foreign = get(ctx.entry, 'terms.residency_status', 'CITIZEN') === 'FOREIGNER' && !spouse && !professional;\nconst lsa = get(facts, 'statutory.LABOR_PENSION.pension_system', 'NEW') === 'LSA';\nconst recorded = Number(get(extension, 'old_system_service_months', 0));\nconst on_the_act = lsa || foreign || recorded > 0 || start < ctx.lookup.old_system_cutoff;\nif (!on_the_act) return false;\nif (get(extension, 'retirement_disability', false) === true) return true;\nconst born = get(ctx.entry, 'payroll.date_of_birth', null);\nif (born == null) return false;\nconst age = age_on(born, to);\nconst months = calendar_completed_months(start, add_days(to, 1));\nreturn ctx.lookup.retirement_eligibility.some((band) => {\n\tif (!(months >= band.months)) return false;\n\treturn band.age == null || age >= band.age;\n});",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §55(3): Pays LSA retirement pay within thirty days of a §53–§55 retirement.\nconst key = 'exit:' + ctx.entry.id + ':RETIREMENT_PAYMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'LSA retirement payment',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法 §55(3): Pays LSA retirement pay within thirty days of a §53–§55 retirement.\nconst key = 'exit:' + ctx.entry.id + ':RETIREMENT_PAYMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Pay LSA statutory retirement benefit within 30 days of retirement',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Pays LSA retirement pay within thirty days of a §53–§55 retirement."
 				},
 				"LAYOFF_REPORT": {
@@ -3765,7 +3772,7 @@
 					"condition": "// 就業服務法 §33(1): Reports a §11, §13-proviso or §20 layoff to the local authority ten days before the exit.\nif (ctx.after == null) return false;\nreturn ctx.lookup.notice_grounds.includes(get(ctx.entry.statutory_parameters, 'lsa_termination_ground', 'OTHER'));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 就業服務法 §33(1): Reports a §11, §13-proviso or §20 layoff to the local authority ten days before the exit.\nconst key = 'exit:' + ctx.entry.id + ':LAYOFF_REPORT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Layoff report to the authority',\n\tdue_on: add_days(ctx.entry.effective_range.to, -ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 就業服務法 §33(1): Reports a §11, §13-proviso or §20 layoff to the local authority ten days before the exit.\nconst key = 'exit:' + ctx.entry.id + ':LAYOFF_REPORT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'File layoff report with local labour authority at least 10 days before exit',\n\tdue_on: add_days(ctx.entry.effective_range.to, -ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Reports a §11, §13-proviso or §20 layoff to the local authority ten days before the exit."
 				},
 				"TERMINATION_NOTICE": {
@@ -3806,7 +3813,7 @@
 					"condition": "// 勞動基準法 §16(1), (3): Gives the statutory notice or pay in lieu for a §11, §13-proviso or §20 termination.\nif (ctx.after == null) return false;\nreturn ctx.lookup.notice_grounds.includes(get(ctx.entry.statutory_parameters, 'lsa_termination_ground', 'OTHER'));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §16(1), (3): Gives the statutory notice or pay in lieu for a §11, §13-proviso or §20 termination.\nconst key = 'exit:' + ctx.entry.id + ':TERMINATION_NOTICE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Termination notice or pay in lieu',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法 §16(1), (3): Gives the statutory notice or pay in lieu for a §11, §13-proviso or §20 termination.\nconst key = 'exit:' + ctx.entry.id + ':TERMINATION_NOTICE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Give statutory termination notice or pay in lieu of notice',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
 					"description": "Gives the statutory notice or pay in lieu for a §11, §13-proviso or §20 termination."
 				},
 				"EMPLOYMENT_STABILISATION_FEE": {
@@ -3838,7 +3845,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -3851,11 +3858,11 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 就業服務法 §55(1), (5) ; 雇主聘僱外國人許可及管理辦法 §71; WDA 雇主繳納就業安定費注意事項: Pays the quarterly employment-stabilisation fee where the entity is a payer.\nif (get(ctx.subject.employer, 'statutory_parameters.employment_stabilisation_fee_payer', false) !== true) return false;\nreturn ['02', '05', '08', '11'].includes(ctx.entry.salary_coverage.from.substring(5, 7));",
+					"condition": "// 就業服務法 §55(1), (5) ; 雇主聘僱外國人許可及管理辦法 §71; WDA 雇主繳納就業安定費注意事項: Pays the quarterly employment-stabilisation fee where the entity is a payer.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (get(ctx.subject.employer, 'statutory_parameters.employment_stabilisation_fee_payer', false) !== true) return false;\nreturn ['02', '05', '08', '11'].includes(ctx.entry.salary_coverage.from.substring(5, 7));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 就業服務法 §55(1), (5) ; 雇主聘僱外國人許可及管理辦法 §71; WDA 雇主繳納就業安定費注意事項: Pays the quarterly employment-stabilisation fee where the entity is a payer.\nconst key = 'EMPLOYMENT_STABILISATION_FEE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Employment stabilisation fee (就業安定費)',\n\tdue_on: add_days(ctx.entry.salary_coverage.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
-					"description": "Pays the quarterly employment-stabilisation fee where the entity is a payer."
+					"effects": "// 就業服務法 §55(1), (5) ; 雇主聘僱外國人許可及管理辦法 §71; WDA 雇主繳納就業安定費注意事項: Pays the quarterly employment-stabilisation fee where the entity is a payer.\nconst key = 'EMPLOYMENT_STABILISATION_FEE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.from.slice(0, 4) + '-Q' + Math.ceil(Number(ctx.entry.salary_coverage.from.slice(5, 7)) / 3)) + ': Pay quarterly Employment Stabilisation Fee (就業安定費)',\n\tdue_on: add_days(ctx.entry.salary_coverage.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"description": "Pay the quarterly Employment Stabilisation Fee bill for foreign workers to the Workforce Development Agency."
 				},
 				"WORK_RULES_FILING": {
 					"name": "Work rules filed on reaching thirty workers",
@@ -3899,7 +3906,7 @@
 					"condition": "// 勞動基準法 §70 ; 施行細則 §37: Files work rules within thirty days once the entity reaches thirty workers.\nif (get(ctx.subject.employer, 'statutory_parameters.work_rules_approval_reference', '') !== '') return false;\nconst on = ctx.entry.effective_range.from;\nconst staff = ctx.reads.employment\n  .filter((row) => {\n    const to = get(row, 'effective_range.to', null);\n    return to == null || to >= on;\n  })\n  .map((row) => row.employee_id)\n  .filter((id, index, all) => all.indexOf(id) === index).length;\nreturn staff >= ctx.lookup.workers;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §70 ; 施行細則 §37: Files work rules within thirty days once the entity reaches thirty workers.\nconst key = 'WORK_RULES_FILING:' + ctx.entry.entity_id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Work rules filed on reaching thirty workers',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法 §70 ; 施行細則 §37: Files work rules within thirty days once the entity reaches thirty workers.\nconst key = 'WORK_RULES_FILING:' + ctx.entry.entity_id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Adopt and file Work Rules with local labour authority within 30 days (30+ workers)',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Files work rules within thirty days once the entity reaches thirty workers."
 				},
 				"OCCUPATIONAL_FATALITY_REPORT": {
@@ -3930,7 +3937,7 @@
 					"condition": "// 職業安全衛生法 §37(2)(1): Reports an occupational fatality within eight hours.\nif (ctx.after == null) return false;\nreturn get(ctx.entry.statutory_parameters, 'occupational_death', false) === true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 職業安全衛生法 §37(2)(1): Reports an occupational fatality within eight hours.\nconst key = 'exit:' + ctx.entry.id + ':OCCUPATIONAL_FATALITY_REPORT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Occupational fatality reported within eight hours',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 職業安全衛生法 §37(2)(1): Reports an occupational fatality within eight hours.\nconst key = 'exit:' + ctx.entry.id + ':OCCUPATIONAL_FATALITY_REPORT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Report occupational fatality to labour inspection office within 8 hours',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
 					"description": "Reports an occupational fatality within eight hours."
 				},
 				"SERVICE_CERTIFICATE": {
@@ -3961,7 +3968,7 @@
 					"condition": "// 勞動基準法 §19: Issues a certificate of service on exit.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §19: Issues a certificate of service on exit.\nconst key = 'exit:' + ctx.entry.id + ':SERVICE_CERTIFICATE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Certificate of service',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法 §19: Issues a certificate of service on exit.\nconst key = 'exit:' + ctx.entry.id + ':SERVICE_CERTIFICATE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Issue Certificate of Service to departing employee',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
 					"description": "Issues a certificate of service on exit."
 				},
 				"INVOLUNTARY_SEPARATION_CERTIFICATE": {
@@ -3995,7 +4002,7 @@
 					"condition": "// 就業保險法 §11(3), §25(3); 就業服務法施行細則: Issues the involuntary-separation certificate on a severance-ground exit.\nif (ctx.after == null) return false;\nreturn ctx.lookup.severance_grounds.includes(get(ctx.entry.statutory_parameters, 'lsa_termination_ground', 'OTHER'));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 就業保險法 §11(3), §25(3); 就業服務法施行細則: Issues the involuntary-separation certificate on a severance-ground exit.\nconst key = 'exit:' + ctx.entry.id + ':INVOLUNTARY_SEPARATION_CERTIFICATE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Involuntary separation certificate',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 就業保險法 §11(3), §25(3); 就業服務法施行細則: Issues the involuntary-separation certificate on a severance-ground exit.\nconst key = 'exit:' + ctx.entry.id + ':INVOLUNTARY_SEPARATION_CERTIFICATE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Issue Involuntary Separation Certificate for unemployment benefit claim',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
 					"description": "Issues the involuntary-separation certificate on a severance-ground exit."
 				},
 				"PARENTAL_LEAVE_INSURANCE_CONTINUATION": {
@@ -4044,7 +4051,7 @@
 					"condition": "// 性別平等工作法 §16(2) ; BLI 育嬰留職停薪繼續加保 (繼續加保效力自留職停薪之起始當日起算). No later: Keeps insurance and pension cover during parental leave and notifies the continuation.\nreturn ctx.entry.catalog_code === 'PARENTAL_LEAVE';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 性別平等工作法 §16(2) ; BLI 育嬰留職停薪繼續加保 (繼續加保效力自留職停薪之起始當日起算). No later: Keeps insurance and pension cover during parental leave and notifies the continuation.\nconst key = 'PARENTAL_LEAVE_INSURANCE_CONTINUATION:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nconst days = ctx.reads.leave_catalog_entry_day.map((slot) => String(slot.incurred_on)).toSorted();\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: 'Insurance continuation on parental leave',\n\tdue_on: days[0] ?? null,\n\toccurrence_key: key\n}];",
+					"effects": "// 性別平等工作法 §16(2) ; BLI 育嬰留職停薪繼續加保 (繼續加保效力自留職停薪之起始當日起算). No later: Keeps insurance and pension cover during parental leave and notifies the continuation.\nconst key = 'PARENTAL_LEAVE_INSURANCE_CONTINUATION:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nconst days = ctx.reads.leave_catalog_entry_day.map((slot) => String(slot.incurred_on)).toSorted();\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: 'Notify BLI/NHIA of insurance & pension continuation during parental leave',\n\tdue_on: days[0] ?? null,\n\toccurrence_key: key\n}];",
 					"description": "Keeps insurance and pension cover during parental leave and notifies the continuation."
 				},
 				"FOREIGN_WORKER_SEPARATION_NOTICE": {
@@ -4078,7 +4085,7 @@
 					"condition": "// 就業服務法 §56(1): Notifies the authorities of a foreign worker separation within three days.\nif (ctx.after == null) return false;\nreturn get(ctx.entry, 'terms.residency_status', 'CITIZEN') === 'FOREIGNER';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 就業服務法 §56(1): Notifies the authorities of a foreign worker separation within three days.\nconst key = 'exit:' + ctx.entry.id + ':FOREIGN_WORKER_SEPARATION_NOTICE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Foreign worker separation notified within three days',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 就業服務法 §56(1): Notifies the authorities of a foreign worker separation within three days.\nconst key = 'exit:' + ctx.entry.id + ':FOREIGN_WORKER_SEPARATION_NOTICE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Notify Ministry of Labor of foreign worker separation within 3 days',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Notifies the authorities of a foreign worker separation within three days."
 				},
 				"FOREIGN_WORKER_ABSENCE_NOTICE": {
@@ -4112,39 +4119,8 @@
 					"condition": "// 就業服務法 §56(1): the case catalog code decides the obligation.\nreturn ctx.entry.catalog_code === 'FOREIGN_WORKER_ABSENCE';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 就業服務法 §56(1). A deadline on a Saturday, Sunday or published holiday: obligation/deadline emission.\nconst key = 'FOREIGN_WORKER_ABSENCE_NOTICE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Foreign worker absent three days notified',\n\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 就業服務法 §56(1). A deadline on a Saturday, Sunday or published holiday: obligation/deadline emission.\nconst key = 'FOREIGN_WORKER_ABSENCE_NOTICE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Notify authorities within 3 days of foreign worker absent without contact for 3 days',\n\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Notifies the authorities within three days when a foreign worker is absent without contact for three days."
-				},
-				"PENSION_CONTRIBUTION_NOTICE": {
-					"name": "Monthly written notice of the pension contribution",
-					"references": [
-						{
-							"title": "勞工退休金條例 §21(1): 雇主提繳之金額，應每月以書面通知勞工. The Act sets no day; the record raises it with the run, due with the wage",
-							"locator": "§21(1)",
-							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030020&flno=21",
-							"quote": "雇主提繳之金額，應每月以書面通知勞工. The Act sets no day; the record raises it with the run, due with the wage.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'PENSION_CONTRIBUTION_NOTICE:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// 勞工退休金條例 §21(1): Gives the worker the monthly written notice of the pension contribution.\nconst key = 'PENSION_CONTRIBUTION_NOTICE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Monthly written notice of the pension contribution',\n\tdue_on: ctx.entry.salary_coverage.to,\n\toccurrence_key: key\n}];",
-					"description": "Gives the worker the monthly written notice of the pension contribution."
 				},
 				"DISABLED_EMPLOYMENT_QUOTA_LEVY": {
 					"name": "Disabled-employment quota shortfall levy",
@@ -4163,7 +4139,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -4186,113 +4162,11 @@
 							"fields": ["employee_id", "effective_range"]
 						}
 					},
-					"condition": "// 身心障礙者權益保障法 §38(2), §43(2); 施行細則 §16(1): trigger condition.\nconst on = ctx.entry.salary_coverage.to;\nconst staff = ctx.reads.employment\n  .filter((row) => {\n    const to = get(row, 'effective_range.to', null);\n    return to == null || to >= on;\n  })\n  .map((row) => row.employee_id)\n  .filter((id, index, all) => all.indexOf(id) === index).length;\nif (staff < ctx.lookup.workers) return false;\nconst counted = Number(get(ctx.subject.employer, 'statutory_parameters.disabled_employees_counted', 0));\nreturn counted < Math.max(1, Math.floor(staff * ctx.lookup.quota_rate));",
+					"condition": "// 身心障礙者權益保障法 §38(2), §43(2); 施行細則 §16(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst on = ctx.entry.salary_coverage.to;\nconst staff = ctx.reads.employment\n  .filter((row) => {\n    const to = get(row, 'effective_range.to', null);\n    return to == null || to >= on;\n  })\n  .map((row) => row.employee_id)\n  .filter((id, index, all) => all.indexOf(id) === index).length;\nif (staff < ctx.lookup.workers) return false;\nconst counted = Number(get(ctx.subject.employer, 'statutory_parameters.disabled_employees_counted', 0));\nreturn counted < Math.max(1, Math.floor(staff * ctx.lookup.quota_rate));",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 身心障礙者權益保障法 §38(2), §43(2); 施行細則 §16(1): obligation/deadline emission.\nconst key = 'DISABLED_EMPLOYMENT_QUOTA_LEVY:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Disabled-employment quota shortfall levy',\n\tdue_on: add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.days),\n\toccurrence_key: key\n}];",
-					"description": "Raises the disabled-employment quota shortfall levy where the entity has 67 or more workers and misses the 1% quota."
-				},
-				"WAGE_ROSTER_RETENTION": {
-					"name": "Wage roster kept five years",
-					"lookup": {
-						"years": 5
-					},
-					"references": [
-						{
-							"title": "勞動基準法 §23(2): 雇主應置備勞工工資清冊…保存五年; §38(5)",
-							"locator": "§23(2)",
-							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030001&flno=23",
-							"quote": "雇主應置備勞工工資清冊…保存五年; §38(5).",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'WAGE_ROSTER_RETENTION:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// 勞動基準法 §23(2): Keeps the wage roster for five years.\nconst key = 'WAGE_ROSTER_RETENTION:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Wage roster kept five years',\n\tdue_on: add_years(ctx.entry.salary_coverage.to, ctx.lookup.years),\n\toccurrence_key: key\n}];",
-					"description": "Keeps the wage roster for five years."
-				},
-				"ATTENDANCE_RECORDS_RETENTION": {
-					"name": "Attendance records kept five years",
-					"lookup": {
-						"years": 5
-					},
-					"references": [
-						{
-							"title": "勞動基準法 §30(5)–(6): 雇主應置備勞工出勤紀錄，並保存五年…逐日記載勞工出勤情形至分鐘為止",
-							"locator": "§30(5)–(6)",
-							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030001&flno=30",
-							"quote": "雇主應置備勞工出勤紀錄，並保存五年…逐日記載勞工出勤情形至分鐘為止.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payroll_run",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'ATTENDANCE_RECORDS_RETENTION:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "return true;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// 勞動基準法 §30(5)–(6): Keeps attendance records for five years.\nconst key = 'ATTENDANCE_RECORDS_RETENTION:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Attendance records kept five years',\n\tdue_on: add_years(ctx.entry.salary_coverage.to, ctx.lookup.years),\n\toccurrence_key: key\n}];",
-					"description": "Keeps attendance records for five years."
-				},
-				"INSURANCE_PENSION_RECORDS_RETENTION": {
-					"name": "Insurance and pension registers kept five years after leaving",
-					"lookup": {
-						"years": 5
-					},
-					"references": [
-						{
-							"title": "勞工保險條例 §10(3)–(4) ; 勞工退休金條例 §21(2)–(3): 保存至勞工離職之日起五年止",
-							"locator": "§10(3)–(4)",
-							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030020",
-							"quote": "保存至勞工離職之日起五年止 .",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "employment",
-					"events": ["exit"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'exit:' + ctx.entry.id + ':INSURANCE_PENSION_RECORDS_RETENTION:' + ctx.entry.effective_range.to"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "// 勞工保險條例 §10(3)–(4) ; 勞工退休金條例 §21(2)–(3): Keeps insurance and pension registers for five years after the worker leaves.\nreturn ctx.after != null;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// 勞工保險條例 §10(3)–(4) ; 勞工退休金條例 §21(2)–(3): Keeps insurance and pension registers for five years after the worker leaves.\nconst key = 'exit:' + ctx.entry.id + ':INSURANCE_PENSION_RECORDS_RETENTION:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Insurance and pension registers kept five years after leaving',\n\tdue_on: add_years(ctx.entry.effective_range.to, ctx.lookup.years),\n\toccurrence_key: key\n}];",
-					"description": "Keeps insurance and pension registers for five years after the worker leaves."
+					"effects": "// 身心障礙者權益保障法 §38(2), §43(2); 施行細則 §16(1): obligation/deadline emission.\nconst key = 'DISABLED_EMPLOYMENT_QUOTA_LEVY:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay disabled-employment quota shortfall levy (≥67 workers)',\n\tdue_on: add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"description": "Pay the monthly statutory shortfall levy for any unfilled positions under the 1% disabled-employment quota (applies to private employers with ≥67 workers)."
 				},
 				"MASS_LAYOFF_PLAN": {
 					"name": "Mass layoff plan notified sixty days before",
@@ -4351,7 +4225,7 @@
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 大量解僱勞工保護法 §2 , §4: Raises the mass-layoff plan when layoffs in sixty days cross the §2 thresholds.\nconst exit = ctx.entry.effective_range.to;\nconst notice = add_days(exit, -ctx.lookup.advance_notice_days);\nconst windowFrom = add_days(exit, -ctx.lookup.window_days);\nconst employments = ['EMPLOYEE', 'PART_TIME', 'INTERN', 'APPRENTICE'];\nconst counted = ctx.reads.employment.filter((row) => {\n\tif (!employments.includes(row.engagement)) return false;\n\tif (get(row, 'statutory_parameters.fixed_term_category', null) == null) return true;\n\treturn !(get(row, 'statutory_parameters.migrant_worker', false) === true || get(row, 'statutory_parameters.foreign_professional', false) === true);\n});\nconst leaverAt = (row) => {\n\tif (!ctx.lookup.grounds.includes(get(row, 'statutory_parameters.lsa_termination_ground', 'OTHER'))) return false;\n\tconst to = row.effective_range.to;\n\treturn to != null && to >= windowFrom && to <= exit;\n};\nconst activeAt = (row) =>\n\trow.effective_range.from <= exit && (row.effective_range.to == null || row.effective_range.to >= exit);\nconst rollingOf = (count) =>\n\tcount < ctx.lookup.small_site_upper ? ctx.lookup.small_site_count\n\t: count < ctx.lookup.medium_site_upper ? Math.floor(count / ctx.lookup.medium_site_divisor)\n\t: count < ctx.lookup.large_site_upper ? Math.floor(count / ctx.lookup.large_site_divisor)\n\t: Math.floor(count / ctx.lookup.largest_site_divisor);\nconst dailyOf = (count) =>\n\tcount < ctx.lookup.medium_site_upper ? ctx.lookup.medium_site_daily\n\t: count < ctx.lookup.large_site_upper ? ctx.lookup.large_site_daily\n\t: ctx.lookup.largest_site_daily;\nconst bySite = group_by(counted, 'terms.worksite');\nconst raised = (ctx.reads.obligation ?? []).map((task) => String(task.occurrence_key));\nreturn Object.entries(bySite).flatMap(([site, list]) => {\n\tif (site === '') return [];\n\tconst staff = list.filter(activeAt);\n\tconst leavers = list.filter(leaverAt);\n\tconst count = staff.length;\n\tconst day = leavers.filter((row) => row.effective_range.to === exit).length;\n\tif (!(leavers.length > rollingOf(count) || (count >= ctx.lookup.small_site_upper && day > dailyOf(count)))) return [];\n\tconst key = 'MASS_LAYOFF_PLAN:' + ctx.entry.entity_id + ':' + site + ':' + notice;\n\treturn raised.includes(key) ? [] : [{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Mass layoff plan for ' + site + ' notified sixty days before',\n\t\tdue_on: notice,\n\t\toccurrence_key: key\n\t}];\n});",
-					"description": "Raises the mass-layoff plan when layoffs in sixty days cross the §2 thresholds."
+					"description": "Complete and document: mass-layoff plan when layoffs in sixty days cross the §2 thresholds."
 				},
 				"EMERGENCY_OVERTIME_NOTICE": {
 					"name": "Emergency overtime notified within 24 hours",
@@ -4381,7 +4255,7 @@
 					"condition": "// 勞動基準法 §32(4): the case catalog code decides the obligation.\nreturn ctx.entry.catalog_code === 'EMERGENCY_OVERTIME';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法 §32(4): Notifies the union or local authority of emergency overtime within twenty-four hours.\nconst key = 'EMERGENCY_OVERTIME_NOTICE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Emergency overtime notified within 24 hours',\n\tdue_on: add_days(ctx.entry.opened_on, 1),\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法 §32(4): Notifies the union or local authority of emergency overtime within twenty-four hours.\nconst key = 'EMERGENCY_OVERTIME_NOTICE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Notify union or local labour authority of emergency overtime within 24 hours',\n\tdue_on: add_days(ctx.entry.opened_on, 1),\n\toccurrence_key: key\n}];",
 					"lookup": {},
 					"description": "Notifies the union or local authority of emergency overtime within twenty-four hours."
 				},
@@ -4416,7 +4290,7 @@
 					"condition": "// 職業安全衛生法 §37(2): report a fatal, hospitalising or three-or-more-injured accident within eight hours.\nif (ctx.entry.catalog_code !== 'OCCUPATIONAL_ACCIDENT') return false;\nif (Number(get(ctx.entry, 'inputs.deaths', 0)) >= 1) return true;\nif (Number(get(ctx.entry, 'inputs.hospitalised', 0)) >= 1) return true;\nreturn Number(get(ctx.entry, 'inputs.injured', 0)) >= ctx.lookup.injured_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 職業安全衛生法 §37(2)–(4): obligation/deadline emission.\nconst key = 'WORK_ACCIDENT_REPORT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Work accident reported within eight hours',\n\tdue_on: ctx.entry.opened_on,\n\toccurrence_key: key\n}];",
+					"effects": "// 職業安全衛生法 §37(2)–(4): obligation/deadline emission.\nconst key = 'WORK_ACCIDENT_REPORT:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Report major workplace accident to labour inspection office within 8 hours',\n\tdue_on: ctx.entry.opened_on,\n\toccurrence_key: key\n}];",
 					"description": "Reports an occupational accident causing death, hospital treatment or three or more injured workers within eight hours."
 				},
 				"WORK_ACCIDENT_REPORT_UPDATED": {
@@ -4454,7 +4328,7 @@
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 職業安全衛生法 §37(2): obligation/deadline emission.\nconst branch = (inputs, name) => {\n\tif (name === 'deaths') return Number(get(inputs, 'deaths', 0)) >= 1;\n\tif (name === 'hospitalised') return Number(get(inputs, 'hospitalised', 0)) >= 1;\n\treturn Number(get(inputs, 'injured', 0)) >= ctx.lookup.injured_threshold;\n};\nconst before = get(ctx.before, 'inputs', {});\nconst after = get(ctx.entry, 'inputs', {});\nconst prefix = 'WORK_ACCIDENT_REPORT_UPDATED:' + ctx.entry.id + ':';\nconst raised = (ctx.reads.obligation ?? [])\n\t.filter((task) => String(task.occurrence_key).startsWith(prefix))\n\t.map((task) => String(task.occurrence_key));\nconst labels = { deaths: 'death', hospitalised: 'hospitalisation', injured: 'three or more injured' };\nreturn ['deaths', 'hospitalised', 'injured']\n\t.filter((name) => !branch(before, name) && branch(after, name))\n\t.filter((name) => !raised.includes(prefix + name))\n\t.map((name) => ({\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: 'Work accident reported within eight hours: first ' + labels[name],\n\t\tdue_on: name === 'deaths'\n\t\t\t? String(get(ctx.entry, 'inputs.death_on', ctx.entry.opened_on) || ctx.entry.opened_on)\n\t\t\t: ctx.entry.opened_on,\n\t\toccurrence_key: prefix + name\n\t}));",
-					"description": "Raises a supplemental eight-hour report only when an update adds a first death, first hospitalisation or first crossing to three or more injured."
+					"description": "Complete and document: supplemental eight-hour report only when an update adds a first death, first hospitalisation or first crossing to three or more injured."
 				},
 				"INSURANCE_PREMIUM_LATE_SURCHARGE": {
 					"name": "Pay the labour insurance late surcharge",
@@ -4502,7 +4376,7 @@
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 勞工保險條例 §17(1): obligation/deadline emission.\nconst key = 'INSURANCE_PREMIUM_LATE_SURCHARGE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: 'Pay the labour insurance late surcharge',\n\tdue_on: ctx.entry.fulfilled_on,\n\toccurrence_key: key\n}];",
-					"description": "Raises the labour-insurance late-payment surcharge when the premium is paid after the grace period."
+					"description": "Complete and document: labour-insurance late-payment surcharge when the premium is paid after the grace period."
 				},
 				"NHI_LATE_SURCHARGE": {
 					"name": "Pay the NHI late surcharge",
@@ -4536,7 +4410,7 @@
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 全民健康保險法 §35(1): Raises the NHI late-payment surcharge when a premium is paid after the grace period.\nconst key = 'NHI_LATE_SURCHARGE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: 'Pay the NHI late surcharge',\n\tdue_on: ctx.entry.fulfilled_on,\n\toccurrence_key: key\n}];",
-					"description": "Raises the NHI late-payment surcharge when a premium is paid after the grace period."
+					"description": "Complete and document: NHI late-payment surcharge when a premium is paid after the grace period."
 				},
 				"LABOUR_PENSION_LATE_SURCHARGE": {
 					"name": "Pay the labour pension late surcharge",
@@ -4570,7 +4444,7 @@
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 勞工退休金條例 §53(1): obligation/deadline emission.\nconst key = 'LABOUR_PENSION_LATE_SURCHARGE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: 'Pay the labour pension late surcharge',\n\tdue_on: ctx.entry.fulfilled_on,\n\toccurrence_key: key\n}];",
-					"description": "Raises the labour-pension late-payment surcharge when the contribution is paid after the grace period."
+					"description": "Complete and document: labour-pension late-payment surcharge when the contribution is paid after the grace period."
 				},
 				"WITHHOLDING_TAX_LATE_SURCHARGE": {
 					"name": "Pay the withholding tax late surcharge",
@@ -4611,7 +4485,7 @@
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得稅法 §114(3): Raises the withholding-tax late-payment surcharge when the tax is paid after the grace period.\nconst key = 'WITHHOLDING_TAX_LATE_SURCHARGE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: 'Pay the withholding tax late surcharge',\n\tdue_on: ctx.entry.fulfilled_on,\n\toccurrence_key: key\n}];",
-					"description": "Raises the withholding-tax late-payment surcharge when the tax is paid after the grace period."
+					"description": "Complete and document: withholding-tax late-payment surcharge when the tax is paid after the grace period."
 				},
 				"PERSONAL_DATA_DISPOSAL": {
 					"name": "Personal data deleted after the retention",
@@ -4651,7 +4525,7 @@
 					"condition": "// 個人資料保護法 §11(3): Deletes personal data after the six-year retention.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 個人資料保護法 §11(3): Deletes personal data after the six-year retention.\nconst key = 'exit:' + ctx.entry.id + ':PERSONAL_DATA_DISPOSAL:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Personal data deleted after the retention',\n\tdue_on: String(Number(ctx.entry.effective_range.to.substring(0, 4)) + ctx.lookup.years) + '-05-15',\n\toccurrence_key: key\n}];",
+					"effects": "// 個人資料保護法 §11(3): Deletes personal data after the six-year retention.\nconst key = 'exit:' + ctx.entry.id + ':PERSONAL_DATA_DISPOSAL:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Delete or anonymise former employee personal data after 6-year retention',\n\tdue_on: String(Number(ctx.entry.effective_range.to.substring(0, 4)) + ctx.lookup.years) + '-05-15',\n\toccurrence_key: key\n}];",
 					"description": "Deletes personal data after the six-year retention."
 				},
 				"REDUCED_HOURS_NOTICE": {
@@ -4717,7 +4591,7 @@
 					"condition": "// 勞工保險條例施行細則 §17: Reports a change of the labour-insurance unit’s name or registered address within thirty days.\nif (ctx.before == null) return false;\nif (get(ctx.before, 'name', null) !== get(ctx.entry, 'name', null)) return true;\nif (get(ctx.before, 'representative_name', null) !== get(ctx.entry, 'representative_name', null)) return true;\nreturn get(ctx.before, 'registered_address', null) !== get(ctx.entry, 'registered_address', null);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞工保險條例施行細則 §17: Reports a change of the labour-insurance unit’s name or registered address within thirty days.\nconst key = 'LI_UNIT_CHANGE:' + ctx.entry.id + ':' + [ctx.entry.name, ctx.entry.representative_name, ctx.entry.registered_address].join('|');\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.id,\n\ttitle: 'Labour insurance unit change reported',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 勞工保險條例施行細則 §17: Reports a change of the labour-insurance unit’s name or registered address within thirty days.\nconst key = 'LI_UNIT_CHANGE:' + ctx.entry.id + ':' + [ctx.entry.name, ctx.entry.representative_name, ctx.entry.registered_address].join('|');\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.id,\n\ttitle: 'Report company name/address change to BLI (Labour Insurance) within 30 days',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Reports a change of the labour-insurance unit’s name or registered address within thirty days."
 				},
 				"NHI_UNIT_CHANGE": {
@@ -4751,7 +4625,7 @@
 					"condition": "// 全民健康保險法施行細則 §42: Reports a change of the NHI unit’s name or registered address within fifteen days.\nif (ctx.before == null) return false;\nif (get(ctx.before, 'name', null) !== get(ctx.entry, 'name', null)) return true;\nif (get(ctx.before, 'representative_name', null) !== get(ctx.entry, 'representative_name', null)) return true;\nreturn get(ctx.before, 'registered_address', null) !== get(ctx.entry, 'registered_address', null);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 全民健康保險法施行細則 §42: Reports a change of the NHI unit’s name or registered address within fifteen days.\nconst key = 'NHI_UNIT_CHANGE:' + ctx.entry.id + ':' + [ctx.entry.name, ctx.entry.representative_name, ctx.entry.registered_address].join('|');\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.id,\n\ttitle: 'NHI unit change reported',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 全民健康保險法施行細則 §42: Reports a change of the NHI unit’s name or registered address within fifteen days.\nconst key = 'NHI_UNIT_CHANGE:' + ctx.entry.id + ':' + [ctx.entry.name, ctx.entry.representative_name, ctx.entry.registered_address].join('|');\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.id,\n\ttitle: 'Report company name/address change to NHIA (Health Insurance) within 15 days',\n\tdue_on: add_days(ctx.entry.effective_range.from, ctx.lookup.days),\n\toccurrence_key: key\n}];",
 					"description": "Reports a change of the NHI unit’s name or registered address within fifteen days."
 				},
 				"SEXUAL_HARASSMENT_COMPLAINT_CHANNEL": {
@@ -4792,7 +4666,7 @@
 					"condition": "// 性別平等工作法 §13(1)(1): Posts a sexual-harassment complaint channel where the entity has ten to twenty-nine workers.\nif (get(ctx.subject.employer, 'statutory_parameters.sexual_harassment_complaint_channel', false) === true) return false;\nconst on = ctx.entry.effective_range.from;\nconst staff = ctx.reads.employment\n  .filter((row) => {\n    const to = get(row, 'effective_range.to', null);\n    return to == null || to >= on;\n  })\n  .map((row) => row.employee_id)\n  .filter((id, index, all) => all.indexOf(id) === index).length;\nreturn staff >= ctx.lookup.workers && staff < ctx.lookup.workers_below;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 性別平等工作法 §13(1)(1): Posts a sexual-harassment complaint channel where the entity has ten to twenty-nine workers.\nconst key = 'SEXUAL_HARASSMENT_COMPLAINT_CHANNEL:' + ctx.entry.entity_id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Sexual-harassment complaint channel posted',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
+					"effects": "// 性別平等工作法 §13(1)(1): Posts a sexual-harassment complaint channel where the entity has ten to twenty-nine workers.\nconst key = 'SEXUAL_HARASSMENT_COMPLAINT_CHANNEL:' + ctx.entry.entity_id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Establish and post sexual-harassment complaint channel (10–29 workers)',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
 					"lookup": {
 						"workers": 10,
 						"workers_below": 30
@@ -4837,7 +4711,7 @@
 					"condition": "// 性別平等工作法 §13(1)(2): trigger condition.\nif (get(ctx.subject.employer, 'statutory_parameters.sexual_harassment_prevention_rules', false) === true) return false;\nconst on = ctx.entry.effective_range.from;\nconst staff = ctx.reads.employment\n  .filter((row) => {\n    const to = get(row, 'effective_range.to', null);\n    return to == null || to >= on;\n  })\n  .map((row) => row.employee_id)\n  .filter((id, index, all) => all.indexOf(id) === index).length;\nreturn staff >= ctx.lookup.workers;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 性別平等工作法 §13(1)(2): obligation/deadline emission.\nconst key = 'SEXUAL_HARASSMENT_PREVENTION_RULES:' + ctx.entry.entity_id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Sexual-harassment prevention, complaint and discipline rules published',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
+					"effects": "// 性別平等工作法 §13(1)(2): obligation/deadline emission.\nconst key = 'SEXUAL_HARASSMENT_PREVENTION_RULES:' + ctx.entry.entity_id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Adopt and publish sexual-harassment prevention and discipline rules (30+ workers)',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
 					"lookup": {
 						"workers": 30
 					},
@@ -4870,12 +4744,12 @@
 					},
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 個人資料保護法 §8(1)–(2): Gives the worker the personal-data collection notice when the employment is recorded.\nconst key = 'PERSONAL_DATA_COLLECTION_NOTICE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Personal-data collection notice given',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
+					"effects": "// 個人資料保護法 §8(1)–(2): Gives the worker the personal-data collection notice when the employment is recorded.\nconst key = 'PERSONAL_DATA_COLLECTION_NOTICE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Provide personal-data collection notice (PDPA art.8) to new employee',\n\tdue_on: ctx.entry.effective_range.from,\n\toccurrence_key: key\n}];",
 					"description": "Gives the worker the personal-data collection notice when the employment is recorded."
 				},
 				"MASS_LAYOFF_PLAN_ENTITY": {
 					"name": "Mass layoff plan for the entity-wide threshold",
-					"description": "Raises the mass-layoff plan when an entity’s §11/§20 layoffs in sixty days reach the entity-wide thresholds (200 in the window, or 100 in a day) (大量解僱勞工保護法 §2).",
+					"description": "Complete and document: mass-layoff plan when an entity’s §11/§20 layoffs in sixty days reach the entity-wide thresholds (200 in the window, or 100 in a day) (大量解僱勞工保護法 §2).",
 					"lookup": {
 						"grounds": ["ARTICLE_11", "ARTICLE_20"],
 						"window_days": 59,
@@ -6444,7 +6318,7 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -6457,7 +6331,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 外國專業人才延攬及僱用法 §24(1), (6): the six-month election runs out on 2026-06-30, once.\nreturn ctx.entry.salary_coverage.from.substring(0, 7) === '2026-06';",
+					"condition": "// 外國專業人才延攬及僱用法 §24(1), (6): the six-month election runs out on 2026-06-30, once.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(0, 7) === '2026-06';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 外國專業人才延攬及僱用法 §§24-25 (eff. 2026-01-01): 6-month election runs Jan-Jun 2026; BLI filing due 2026-07-15.\nconst key = 'FOREIGN_PROFESSIONAL_PENSION_AND_EMPLOYMENT_INSURANCE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Foreign professional pension election and BLI registration (due 2026-07-15)',\n\tdue_on: '2026-07-15',\n\toccurrence_key: key\n}];",
