@@ -201,7 +201,7 @@
 				: { id: record.id, record }}
 		>
 			{#snippet children()}
-				<Grid minimum="card">
+				<Grid minimum="compact">
 					{#if record === null}
 						{#if fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
 						<Field {ctx} name="employee_id" editor={employeeEditor} />

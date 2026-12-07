@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Purchase listing: one row per purchase order line in the period, read left to right as the order,
 	// receipts, purchase invoices, customs/import VAT and supplier payments progressed.
+	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
@@ -16,6 +17,7 @@
 		format,
 		label,
 		open_record,
+		sum_money,
 		type Col,
 		type Kind,
 		type ShowProps
@@ -26,8 +28,17 @@
 	import { purchaseListingTotals, readPurchaseListingAt } from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, from, to }: { ctx: PageContext; from: PlainDate | null; to: PlainDate | null } =
-		$props();
+	let {
+		ctx,
+		from,
+		to,
+		trailing
+	}: {
+		ctx: PageContext;
+		from: PlainDate | null;
+		to: PlainDate | null;
+		trailing?: Snippet;
+	} = $props();
 	const day = ctx.clock('day');
 	let relation = $state<'all' | 'related' | 'third'>('all');
 	const listing = observe_once(() =>
@@ -131,6 +142,7 @@
 
 <Stack size="fill" min_height="18rem" gap="sm">
 	{#if listing.error}
+		{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
 		<EmptyState tone="danger" title={ctx.t('reports.purchases.incomplete')} />
 	{:else if rows}
 		{#each totals as total (total.currency)}
@@ -264,6 +276,28 @@
 			of={rows}
 			key="purchase_listing"
 			{columns}
+			selection_matrix_aggregation={{
+				amount: sum_money(ctx.t('reports.purchases.amount')),
+				amount_base: sum_money(ctx.t('reports.purchases.amount_base'), {
+					currency_field: 'base_currency'
+				}),
+				invoice_amount: sum_money(ctx.t('reports.purchases.invoice_amount'), {
+					currency_field: 'base_currency'
+				}),
+				duty: sum_money(ctx.t('reports.purchases.duty'), { currency_field: 'base_currency' }),
+				vat_amount: sum_money(ctx.t('reports.purchases.vat_amount'), {
+					currency_field: 'base_currency'
+				}),
+				net_amount: sum_money(ctx.t('reports.purchases.net_amount'), {
+					currency_field: 'base_currency'
+				}),
+				paid_amount: sum_money(ctx.t('reports.purchases.paid_amount'), {
+					currency_field: 'base_currency'
+				}),
+				unpaid_amount: sum_money(ctx.t('reports.purchases.unpaid_amount'), {
+					currency_field: 'base_currency'
+				})
+			}}
 			on_open={(row) => {
 				if (row.order) open_record('orders', row.order);
 			}}
@@ -272,6 +306,7 @@
 				description: about,
 				new: false,
 				controls,
+				...(trailing ? { trailing } : {}),
 				actions:
 					rows.length > 0
 						? [

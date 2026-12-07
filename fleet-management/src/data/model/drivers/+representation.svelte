@@ -43,7 +43,7 @@
 
 <RecordForm {ctx} {view} subtitle={['license_class', 'status']}>
 	<Section icon="lucide:user-round" first name="driver" title={t('section.driver_profile')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Field {ctx} name="employee_code" />
 			<Field {ctx} name="full_name" />
 			<Field {ctx} name="status" />

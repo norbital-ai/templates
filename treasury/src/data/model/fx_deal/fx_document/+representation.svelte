@@ -8,6 +8,8 @@
 		Alert,
 		Button,
 		Form,
+		Image,
+		PdfPreview,
 		RecordShell,
 		Spinner,
 		use_act,
@@ -86,12 +88,23 @@
 					switch_labels={[t('app.advices.original'), t('fx.reading')]}
 				>
 					{#snippet start()}
-						{@const pdf = ctx.ui.kinds.file_url?.(shown.record.file)}
-						{#if pdf !== undefined}<iframe
-								src={`${pdf}#view=FitH`}
+						{#if shown.record.file.mime.startsWith('image/')}
+							<Scroll name={t('app.advices.original')} size="fill">
+								<Image
+									src={ctx.file_url(shown.record.file)}
+									alt={shown.record.file.name}
+									class="w-full rounded-md border border-border bg-card"
+									image_class="h-auto w-full object-contain"
+								/>
+							</Scroll>
+						{:else}
+							<PdfPreview
+								url={ctx.file_url(shown.record.file)}
 								title={t('app.advices.original')}
-								class="h-full min-h-80 w-full border-0 bg-background"
-							></iframe>{/if}
+								filename={shown.record.file.name}
+								height="100%"
+							/>
+						{/if}
 					{/snippet}
 					{#snippet end()}
 						<Scroll name={t('fx.reading')} size="fill">

@@ -19,7 +19,7 @@
 
 <RecordForm {ctx} {view} subtitle={['zone_type', 'shape', 'active']}>
 	<Section icon="lucide:radar" first name="geofence" title={t('section.geofence_zone')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Field {ctx} name="code" />
 			<Field {ctx} name="name" />
 			<Field {ctx} name="zone_type" />

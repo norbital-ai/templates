@@ -136,7 +136,7 @@
 			{@const inputsVal = form.get('inputs')}
 			{@const hasInputs = isJsonObject(inputsVal) && Object.keys(inputsVal).length > 0}
 			<Stack gap="md">
-				<Grid minimum="card">
+				<Grid minimum="compact">
 					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
 					<CatalogField {ctx} of="workplace_case_catalog" dated="opened_on" />
 					<ScopedEmploymentField {ctx} entityId={fixedEntity} disabled={fixedEmployment !== null} />

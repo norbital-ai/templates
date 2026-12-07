@@ -5,9 +5,9 @@
 		Button,
 		ChildGrid,
 		Combobox,
+		FieldControl,
 		Form,
 		Icon,
-		Label,
 		Picker,
 		RecordShell,
 		RunStatus,
@@ -26,7 +26,6 @@
 	import { DateTime, Effect, Stream } from 'effect';
 	import { getContext, untrack } from 'svelte';
 	import SlotPicker from '../../../lib/SlotPicker.svelte';
-	import { addDays } from '../../../lib/format.js';
 	import {
 		availableSlots,
 		BOOKING_AHEAD,
@@ -86,7 +85,7 @@
 		| { readonly key: 'errors.provider_unavailable' }
 		| { readonly key: 'errors.provider_lacks_skill'; readonly values: { readonly name: string } };
 
-	const dayOf = (base: PlainDate, i: number): PlainDate => addDays(base, i);
+	const dayOf = (base: PlainDate, i: number): PlainDate => PlainDate.addDays(base, i);
 
 	function bookingWindow(
 		input: {
@@ -336,10 +335,9 @@
 				name="where"
 				title={t('app.schedule.step_where')}
 			>
-				<Grid minimum="card">
+				<Grid minimum="compact">
 					{#if view.values.customer == null}
-						<Stack gap="xs">
-							<Label for={`${uid}-customer`}>{t('component.customer')}</Label>
+						<FieldControl id={`${uid}-customer`} label={t('component.customer')}>
 							<Picker
 								{ctx}
 								id={`${uid}-customer`}
@@ -350,10 +348,9 @@
 									start = null;
 								}}
 							/>
-						</Stack>
+						</FieldControl>
 					{/if}
-					<Stack gap="xs">
-						<Label for={`${uid}-service`}>{t('component.service')}</Label>
+					<FieldControl id={`${uid}-service`} label={t('component.service')}>
 						<Picker
 							{ctx}
 							id={`${uid}-service`}
@@ -365,7 +362,7 @@
 								start = null;
 							}}
 						/>
-					</Stack>
+					</FieldControl>
 				</Grid>
 			</Section>
 
@@ -375,9 +372,8 @@
 				name="options"
 				title={t('app.booking.options')}
 			>
-				<Grid minimum="card" gap="md">
-					<Stack gap="sm">
-						<Label for={`${uid}-preference`}>{t('app.schedule.step_preference')}</Label>
+				<Grid minimum="compact" gap="md">
+					<FieldControl id={`${uid}-preference`} label={t('app.schedule.step_preference')}>
 						<Combobox
 							id={`${uid}-preference`}
 							value={preference.mode}
@@ -397,9 +393,8 @@
 								}
 							}}
 						/>
-					</Stack>
-					<Stack gap="sm">
-						<Label for={`${uid}-repeat`}>{t('app.schedule.step_repeat')}</Label>
+					</FieldControl>
+					<FieldControl id={`${uid}-repeat`} label={t('app.schedule.step_repeat')}>
 						<Combobox
 							id={`${uid}-repeat`}
 							value={repeat}
@@ -414,7 +409,7 @@
 								}
 							}}
 						/>
-					</Stack>
+					</FieldControl>
 				</Grid>
 			</Section>
 
@@ -448,8 +443,7 @@
 							{/each}
 						</Cluster>
 						{#if preferredProviders.length < 5}
-							<Stack gap="xs">
-								<Label for={`${uid}-add-provider`}>{t('app.booking.add_provider')}</Label>
+							<FieldControl id={`${uid}-add-provider`} label={t('app.booking.add_provider')}>
 								{#key preferredProviders.length}
 									<Picker
 										{ctx}
@@ -468,7 +462,7 @@
 										}}
 									/>
 								{/key}
-							</Stack>
+							</FieldControl>
 						{/if}
 					</Stack>
 				</Section>
@@ -480,9 +474,8 @@
 				name="schedule"
 				title={t('app.booking.available_start')}
 			>
-				<Grid minimum="card">
-					<Stack gap="sm">
-						<Label for={`${uid}-date`}>{t('app.booking.dates_from')}</Label>
+				<Grid minimum="compact">
+					<FieldControl id={`${uid}-date`} label={t('app.booking.dates_from')}>
 						<TimeInput
 							{ctx}
 							id={`${uid}-date`}
@@ -493,7 +486,7 @@
 								start = null;
 							}}
 						/>
-					</Stack>
+					</FieldControl>
 				</Grid>
 				{#if chosen?.error || pool.error || refusedMessage}
 					<Alert.Root variant="destructive">

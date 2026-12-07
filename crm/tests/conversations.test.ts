@@ -13,9 +13,9 @@ import {
 	connectedAccount
 } from './workspace.js';
 import { Effect } from 'effect';
-import type { Id } from '@norbital-ai/fuselage';
+import { handle_key, type Id } from '@norbital-ai/fuselage';
 import { personalAccount } from './personal-fixture.js';
-import { handleKey, matchContact } from '../src/lib/conversations.js';
+import { matchContact } from '../src/lib/conversations.js';
 describe('matching a handle', () => {
 	it.each([
 		['Avery <AVERY@Example.test>', 'avery@example.test'],
@@ -31,7 +31,7 @@ describe('matching a handle', () => {
 		['slack:U012AB', 'slack:u012ab'],
 		['discord:@81234501', 'discord:81234501'],
 		['not a handle', null]
-	])('%s → %s', (handle, key) => expect(handleKey(handle)).toBe(key));
+	])('%s → %s', (handle, key) => expect(handle_key(handle)).toBe(key));
 	it('matches exactly one contact, never a shared number', () => {
 		const a = {
 			id: 'a',

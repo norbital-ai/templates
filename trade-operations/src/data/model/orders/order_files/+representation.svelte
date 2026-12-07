@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		create_values,
 		Field,
 		open_record,
 		RecordForm,
@@ -9,10 +10,9 @@
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { createValues } from '../../../../lib/ui/create-values.js';
 	let { view, ctx }: { view: RecordView<'order_files'>; ctx: PageContext } = $props();
-	// a new file is opened from its order (`openCreate`)
-	const preset = createValues<'order_files'>();
+	// a new file is opened from its order (`open_record`)
+	const preset = create_values<InsertOf<'order_files'>>();
 	const values: Partial<InsertOf<'order_files'>> = $derived(
 		view.mode === 'create' ? { ...preset, ...view.values } : {}
 	);

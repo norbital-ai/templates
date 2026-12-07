@@ -9,13 +9,13 @@
 		CustomView,
 		InputGroup,
 		notify_outcome,
+		open_record,
 		TableSkeleton,
 		TimeInput,
 		use_act
 	} from '@norbital-ai/ui';
 	import { create_inline_edit } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Cluster, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { openCreate } from '../../lib/ui/create-values.js';
 	import {
 		buildFloorMatrixXlsx,
 		FloorMatrixError,
@@ -229,10 +229,12 @@
 		}
 	});
 	function create() {
-		openCreate('pricing_floors', {
-			...(group === null ? {} : { group_code: group }),
-			...(currency === null ? {} : { currency }),
-			effective_on: PlainDate.unsafe(`${month}-01`)
+		open_record('pricing_floors', 'new', {
+			values: {
+				...(group === null ? {} : { group_code: group }),
+				...(currency === null ? {} : { currency }),
+				effective_on: PlainDate.unsafe(`${month}-01`)
+			}
 		});
 	}
 	const downloadMatrix = (): Effect.Effect<void, Error> =>

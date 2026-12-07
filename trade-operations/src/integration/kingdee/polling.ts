@@ -8,11 +8,11 @@ import {
 	Schema
 } from 'effect';
 import type { FacilityFailure, ReadFailed, Unavailable } from '@norbital-ai/fuselage/errors';
-import { sha256Hex, type DigestUnavailable } from '../../lib/commercial.js';
 import {
 	Instant as FuselageInstant,
 	PlainDate as FuselagePlainDate,
 	input_schema,
+	sha256_hex,
 	type CurrencyCode,
 	type Health,
 	type Id,
@@ -283,7 +283,7 @@ export const sourceState = Effect.fnUntraced(function* (
 		return yield* new SourceUnavailable({ reason: 'The SQL Server clock is unavailable' });
 	return {
 		account: `${current.database_guid}/${current.recovery_fork_guid}`.toLowerCase(),
-		source: yield* sha256Hex(
+		source: sha256_hex(
 			JSON.stringify([current.database_guid, current.recovery_fork_guid, metadata, projection])
 		),
 		maximum: current.maximum.toLowerCase(),
@@ -350,7 +350,6 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 	| SourceRowInvalid
 	| SourceUnavailable
 	| CheckpointInvalid
-	| DigestUnavailable
 > {
 	const prior =
 		cursor === null

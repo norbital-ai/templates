@@ -21,7 +21,7 @@
 
 {#snippet routeSections()}
 	<Section icon="lucide:route" first name="dispatch" title={t('section.route_dispatch')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Field {ctx} name="title" />
 			<Field {ctx} name="kind" />
 			{#if !hideVehicle}
@@ -42,7 +42,7 @@
 		</Grid>
 	</Section>
 	<Section icon="lucide:map-pin" name="locations" title={t('section.route_locations')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Field {ctx} name="origin_name" />
 			<Field {ctx} name="destination_name" />
 			<Column span="all"><Field {ctx} name="origin_location" /></Column>
@@ -51,7 +51,7 @@
 		</Grid>
 	</Section>
 	<Section icon="lucide:gauge" name="metrics" title={t('section.route_metrics')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			{#if record !== null}
 				<Field {ctx} name="planned_distance_km" readonly />
 				<Field {ctx} name="actual_distance_km" />

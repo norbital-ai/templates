@@ -1,5 +1,5 @@
-import { BigDecimal, Effect } from 'effect';
-import { sha256Hex } from './commercial.js';
+import { BigDecimal } from 'effect';
+import { PlainDate, sha256_hex } from '@norbital-ai/fuselage';
 import { fixedDecimal } from './purchase-listing.js';
 
 export type CreditFormulaKey =
@@ -130,18 +130,6 @@ export type CreditBlockVerdict =
 			readonly oldest_overdue_bill: string | null;
 	  };
 
-function isoDayNumber(date: string): number {
-	const year = Number(date.slice(0, 4));
-	const month = Number(date.slice(5, 7));
-	const day = Number(date.slice(8, 10));
-	const ms = Date.UTC(year, month - 1, day);
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(ms))
-		throw new Error(`Invalid ISO date: ${date}`);
-	if (new Date(ms).toISOString().slice(0, 10) !== date)
-		throw new Error(`Invalid calendar date: ${date}`);
-	return ms / 86_400_000;
-}
-
 /** Would KIS block this 销售出库 at 审核? Exactly at limit (`used == limit`) or due boundary (`days == 0`) passes. */
 export function evaluateCreditBlock(input: {
 	readonly controlRange: number;
@@ -164,9 +152,9 @@ export function evaluateCreditBlock(input: {
 	let overdue_days: number | null = null;
 	let oldest_overdue_bill: string | null = null;
 	if (termControl) {
-		const todayNo = isoDayNumber(input.today);
+		const today = PlainDate.unsafe(input.today);
 		for (const inv of input.overdueInvoices) {
-			const days = todayNo - isoDayNumber(inv.basis_date) - input.creditDays;
+			const days = PlainDate.diffDays(today, PlainDate.unsafe(inv.basis_date)) - input.creditDays;
 			if (days <= 0) continue;
 			if (
 				overdue_days === null ||
@@ -204,7 +192,7 @@ export const creditReleaseContentHash = (total: string, lines: readonly CreditBi
 			const y = JSON.stringify(b);
 			return x < y ? -1 : x > y ? 1 : 0;
 		});
-	return sha256Hex(
+	return sha256_hex(
 		JSON.stringify({ total: fixedDecimal(BigDecimal.fromStringUnsafe(total), 2), lines: tuples })
 	);
 };
@@ -583,8 +571,8 @@ export function reconcileCreditRelease<O = string, D = string>(
 export const sumLineAmounts = (lines: readonly CreditBillLine[]): string =>
 	fixedDecimal(BigDecimal.sumAll(lines.map((line) => BigDecimal.fromStringUnsafe(line.amount))), 2);
 
-export const hashBillLines = Effect.fnUntraced(function* (lines: readonly CreditBillLine[]) {
+export const hashBillLines = (lines: readonly CreditBillLine[]) => {
 	const total = sumLineAmounts(lines);
-	const contentHash = yield* creditReleaseContentHash(total, lines);
+	const contentHash = creditReleaseContentHash(total, lines);
 	return { total, contentHash };
-});
+};

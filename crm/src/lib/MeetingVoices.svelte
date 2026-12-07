@@ -130,7 +130,7 @@
 			Effect.scoped(
 				Effect.gen(function* () {
 					const [session, decoded] = yield* Effect.all(
-						[loadVoiceModel(), decodeRecording(ctx.file_url(audio))],
+						[loadVoiceModel(), ctx.file_bytes(audio).pipe(Effect.flatMap(decodeRecording))],
 						{ concurrency: 2 }
 					);
 					const embedded = yield* embedSpeakers(session, decoded, segs);

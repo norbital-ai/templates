@@ -6,14 +6,14 @@
 		Badge,
 		Button,
 		Field,
+		FieldControl,
 		Form,
 		Icon,
 		Input,
-		Label,
 		Picker,
 		RecordShell,
 		Section,
-		TimeInput,
+		TimeRangeInput,
 		use_record_controller,
 		type FieldEditor,
 		type FieldView,
@@ -335,35 +335,24 @@
 		{:else}
 			{#each items as item, index (index)}
 				<Surface tone="subtle" padding="sm" radius="control">
-					<div class="grid gap-3 sm:grid-cols-[1fr_1fr_7rem_auto] sm:items-end">
-						<Stack gap="xs">
-							<Label for={`${field.id}-${index}-start`}>{ctx.t('roster.interval_start')}</Label>
-							<TimeInput
+					<div class="grid gap-3 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
+						<FieldControl id={`${field.id}-${index}-range`} label={ctx.t('roster.interval_range')}>
+							<TimeRangeInput
 								{ctx}
 								of="instant"
 								precision="minute"
-								id={`${field.id}-${index}-start`}
-								value={item.start}
+								id={`${field.id}-${index}-range`}
+								value={{ start: item.start, end: item.end }}
 								disabled={field.disabled}
-								on_change={(start: string | null) =>
-									commit(items.map((row, i) => (i === index ? { ...row, start } : row)))}
+								on_change={(next) => {
+									const start =
+										isJsonObject(next) && typeof next.start === 'string' ? next.start : null;
+									const end = isJsonObject(next) && typeof next.end === 'string' ? next.end : null;
+									commit(items.map((row, i) => (i === index ? { ...row, start, end } : row)));
+								}}
 							/>
-						</Stack>
-						<Stack gap="xs">
-							<Label for={`${field.id}-${index}-end`}>{ctx.t('roster.interval_end')}</Label>
-							<TimeInput
-								{ctx}
-								of="instant"
-								precision="minute"
-								id={`${field.id}-${index}-end`}
-								value={item.end}
-								disabled={field.disabled}
-								on_change={(end: string | null) =>
-									commit(items.map((row, i) => (i === index ? { ...row, end } : row)))}
-							/>
-						</Stack>
-						<Stack gap="xs">
-							<Label for={`${field.id}-${index}-break`}>{ctx.t('roster.interval_break')}</Label>
+						</FieldControl>
+						<FieldControl id={`${field.id}-${index}-break`} label={ctx.t('roster.interval_break')}>
 							<Input
 								id={`${field.id}-${index}-break`}
 								type="number"
@@ -387,7 +376,7 @@
 									);
 								}}
 							/>
-						</Stack>
+						</FieldControl>
 						<Button
 							size="icon"
 							variant="outline"
@@ -498,7 +487,7 @@
 					</Surface>
 				{/if}
 
-				<Grid minimum="card">
+				<Grid minimum="compact">
 					<Field {ctx} name="employment_id" disabled={lockedEmployment} />
 					<Field {ctx} name="work_date" disabled={lockedDate} />
 					<Field {ctx} name="shift_definition_id" editor={shiftEditor} />

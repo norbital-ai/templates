@@ -528,6 +528,71 @@ describe('statutory research', () => {
 			)
 	);
 
+	it.live(
+		'passes scheduled future-dated law patches scoped to each family into discovery and drafting prompts',
+		() =>
+			scenario(
+				[
+					...round(
+						found(
+							finding({
+								instrument: 'CPF Board 2027',
+								title: 'Check 2027 CPF',
+								families: ['jurisdiction'],
+								source_urls: ['https://www.cpf.gov.sg/rates']
+							})
+						)
+					),
+					answer({ changes: [] })
+				],
+				(t) =>
+					Effect.gen(function* () {
+						yield* research(t, { code: 'SG' });
+						const requests = (t.fakes.ai?.requests ?? []).map((request) => JSON.stringify(request));
+						const jurisdictionPrompt = requests.find((asked) =>
+							asked.includes('# SG/jurisdiction:')
+						);
+						assert.ok(jurisdictionPrompt !== undefined);
+						assert.ok(
+							jurisdictionPrompt.includes('Scheduled changes already filed for jurisdiction'),
+							'discovery prompt includes scheduled section'
+						);
+						assert.ok(
+							jurisdictionPrompt.includes('0.355') && jurisdictionPrompt.includes('0.26'),
+							'discovery prompt includes 2027-01-01 cpf_rates values'
+						);
+						const contribPrompt = requests.find((asked) =>
+							asked.includes('# SG/statutory_contribution_catalog:')
+						);
+						assert.ok(contribPrompt !== undefined);
+						assert.ok(
+							contribPrompt.includes(
+								'Scheduled changes already filed for statutory_contribution_catalog'
+							)
+						);
+						assert.ok(
+							contribPrompt.includes('senior workers from 1 January 2027') &&
+								contribPrompt.includes('35.5 (16.5 employer, 19 employee)'),
+							'catalogue discovery prompt includes its 2027-01-01 patch'
+						);
+						assert.ok(
+							!contribPrompt.includes('SECURITY_OUTSOURCED_SUPERVISOR'),
+							'catalogue prompt stays scoped to its family'
+						);
+						const draftPrompt = requests.find((asked) =>
+							asked.includes('# SG · jurisdiction: Check 2027 CPF')
+						);
+						assert.ok(draftPrompt !== undefined);
+						assert.ok(
+							draftPrompt.includes('Scheduled changes already filed for jurisdiction') &&
+								draftPrompt.includes('0.355'),
+							'drafting prompt includes scheduled future patches'
+						);
+					}),
+				'SG'
+			)
+	);
+
 	it('recognises official statutory hosts across all 9 jurisdictions and rejects archives/unofficial hosts', () => {
 		for (const url of [
 			'https://www.hasil.gov.my',

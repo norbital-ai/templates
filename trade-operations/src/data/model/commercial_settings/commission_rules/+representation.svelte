@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
-	import { Columns, Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Stack } from '@norbital-ai/ui/layout';
 
 	let {
 		view,
@@ -14,14 +14,14 @@
 
 <RecordForm {ctx} {view} subtitle={['basis_unit']}>
 	<Section first name="rule">
-		<Columns count={2} gap="md">
+		<Grid minimum="compact" gap="md">
 			<Field {ctx} name="currency" />
 			<Field {ctx} name="effective_on" />
 			<Field {ctx} name="basis_unit" />
 			<Field {ctx} name="fixed_rate" />
 			<Field {ctx} name="spread_pct" />
 			<Field {ctx} name="active" />
-		</Columns>
+		</Grid>
 	</Section>
 	<Section
 		name="formula"

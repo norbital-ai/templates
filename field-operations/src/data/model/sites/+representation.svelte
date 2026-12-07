@@ -117,7 +117,7 @@
 {#if record == null}
 	<RecordShell {ctx} of="sites" mode="create" values={view.mode === 'create' ? view.values : {}}>
 		<Form {ctx} of="sites" mode="create" values={view.mode === 'create' ? view.values : {}}>
-			<Grid minimum="card">
+			<Grid minimum="compact">
 				<Field {ctx} name="location" address="address" />
 				<Field {ctx} name="unit_number" />
 				<Field {ctx} name="site_code" />
@@ -139,7 +139,7 @@
 		]}
 	>
 		<Form {ctx} of="sites" mode="update" id={record.id} {record}>
-			<Grid minimum="card">
+			<Grid minimum="compact">
 				<Field {ctx} name="location" address="address" />
 				<Field {ctx} name="unit_number" />
 				<Field {ctx} name="site_code" />

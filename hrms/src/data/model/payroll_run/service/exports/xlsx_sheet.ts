@@ -1,3 +1,4 @@
+import { download_blob } from '@norbital-ai/ui';
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
 import { DateTime, Effect } from 'effect';
 
@@ -81,13 +82,10 @@ export const styleDetailSheet = (
 
 export const downloadWorkbook = async (workbook: XlsxWorkbook, filename: string): Promise<void> => {
 	const bytes = await workbook.xlsx.writeBuffer();
-	const url = URL.createObjectURL(
-		new Blob([new Uint8Array(bytes)], {
-			type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-		})
-	);
-	Object.assign(document.createElement('a'), { href: url, download: filename }).click();
-	URL.revokeObjectURL(url);
+	download_blob(new Uint8Array(bytes), {
+		name: filename,
+		mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+	});
 };
 
 /** Drains every cursor page of one query result into a single array. */

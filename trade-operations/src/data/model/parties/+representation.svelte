@@ -17,7 +17,6 @@
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
-	import { openCreate } from '../../../lib/ui/create-values.js';
 	let {
 		view,
 		ctx
@@ -110,7 +109,9 @@
 			columns={['name', 'email', 'phone', 'job_title', 'primary']}
 			order_by={[{ primary: 'desc' }, { name: 'asc' }]}
 			toolbar={{
-				new: ctx.catalog?.contacts?.create ? () => openCreate('contacts', { party: id }) : false
+				new: ctx.catalog?.contacts?.create
+					? () => open_record('contacts', 'new', { values: { party: id } })
+					: false
 			}}
 		/>{/if}{/snippet}
 {#snippet orders()}{#if id}<Table

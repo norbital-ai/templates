@@ -4,7 +4,6 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'Read bank advices and submit financing changes for Treasury approval.',
 	grants: {
-		sys_team: { read: true },
 		bank: { read: true },
 		facility: { read: true },
 		business_partner: { read: true },
@@ -13,12 +12,15 @@ export default policy({
 			read: true,
 			update: {
 				verdict: function* (_changes, ctx) {
-					const { sys_team } = yield* ctx.query({
-						sys_team: { where: { policies: { has: 'treasury' } }, fields: ['id'] }
+					return ctx.approve({
+						steps: [
+							{
+								name: 'Treasury review',
+								policy: 'treasury',
+								no_approver: 'errors.no_treasury_team'
+							}
+						]
 					});
-					const [first, ...rest] = sys_team.rows.map((team) => team.id);
-					if (!first) return yield* ctx.refuse('errors.no_treasury_team');
-					return ctx.approve({ steps: [{ name: 'Treasury review', teams: [first, ...rest] }] });
 				}
 			}
 		},

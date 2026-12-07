@@ -316,7 +316,7 @@ const monthlyCommission = Effect.fnUntraced(function* (
 				},
 				{ concurrency: 'unbounded' }
 			).pipe(
-				Effect.flatMap((orders) => {
+				Effect.map((orders) => {
 					const snapshot = orders.map((row) => row.summary);
 					const lines = orders.flatMap((row) => row.lines);
 					const unresolved_lines = snapshot.reduce((n, row) => n + row.unresolved_lines, 0);
@@ -331,38 +331,35 @@ const monthlyCommission = Effect.fnUntraced(function* (
 								),
 								digits
 							);
-					return hash({
+					const calculation_hash = hash({
 						owner: group.owner,
 						period,
 						currency: group.currency,
 						snapshot
-					}).pipe(
-						Effect.map((calculation_hash) => {
-							const latest = latestByKey.get(`${group.owner}:${group.currency}`);
-							return {
-								owner: group.owner,
-								owner_name: usersById.get(group.owner) ?? '—',
-								period,
-								currency: group.currency,
-								order_count: new Set(snapshot.map((row) => row.order)).size,
-								amount,
-								calculation_hash,
-								snapshot,
-								lines,
-								unresolved_lines,
-								latest_amount: latest?.amount ?? null,
-								latest_statement: latest?.id ?? null,
-								latest_number: latest?.number ?? null,
-								state: unresolved_lines
-									? ('unresolved' as const)
-									: !latest
-										? ('unacknowledged' as const)
-										: latest.calculation_hash === calculation_hash
-											? ('current' as const)
-											: ('changed' as const)
-							};
-						})
-					);
+					});
+					const latest = latestByKey.get(`${group.owner}:${group.currency}`);
+					return {
+						owner: group.owner,
+						owner_name: usersById.get(group.owner) ?? '—',
+						period,
+						currency: group.currency,
+						order_count: new Set(snapshot.map((row) => row.order)).size,
+						amount,
+						calculation_hash,
+						snapshot,
+						lines,
+						unresolved_lines,
+						latest_amount: latest?.amount ?? null,
+						latest_statement: latest?.id ?? null,
+						latest_number: latest?.number ?? null,
+						state: unresolved_lines
+							? ('unresolved' as const)
+							: !latest
+								? ('unacknowledged' as const)
+								: latest.calculation_hash === calculation_hash
+									? ('current' as const)
+									: ('changed' as const)
+					};
 				})
 			),
 		{ concurrency: 'unbounded' }

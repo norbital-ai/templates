@@ -523,6 +523,7 @@ const MAX_SEMANTIC_ARCHETYPES = 60;
 const MAX_SEMANTIC_SCREENSHOTS = 24;
 
 type SemanticLintInfer<F> = (request: {
+	readonly mode: 'multi';
 	readonly model: 'fast';
 	readonly label: string;
 	readonly system: string;
@@ -680,6 +681,7 @@ export function evaluateSemanticComplianceRules<F = FileRef>(input: {
 
 		const answer = yield* input
 			.infer({
+				mode: 'multi',
 				model: 'fast',
 				label: 'BIM · semantic SOP lint',
 				system:

@@ -6,11 +6,14 @@
 	 * freezes the values it was signed on. The latest signed copy shows
 	 * above the preview, with the terms it was signed on one click away.
 	 */
+	import { Effect } from 'effect';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id } from '@norbital-ai/fuselage';
-	import { run as settle } from '@norbital-ai/ui/effect';
+	import { create_disclosure } from '@norbital-ai/ui/behaviors';
+	import { async_action } from '@norbital-ai/ui/effect';
 	import {
 		Button,
+		download_blob,
 		EmptyState,
 		RecordShell,
 		RunStatus,
@@ -77,7 +80,7 @@
 				}
 	);
 	let viewing = $state<'current' | 'signed'>('current');
-	let uploading = $state(false);
+	const uploadSheet = create_disclosure();
 	const shown = $derived(viewing === 'signed' && frozen ? frozen.body : current?.body);
 	const signature = $derived(
 		viewing === 'signed'
@@ -93,29 +96,35 @@
 
 	let run = $state<string | null>(null);
 	const act = use_act(ctx);
-	let problem = $state<string | null>(null);
+	const downloadAction = async_action(
+		({
+			body,
+			sig,
+			title
+		}: {
+			readonly body: string;
+			readonly sig: typeof signature;
+			readonly title: string;
+		}) =>
+			Effect.gen(function* () {
+				const image = sig
+					? {
+							mime: sig.mime,
+							bytes: yield* ctx
+								.file_bytes(sig)
+								.pipe(Effect.mapError(() => t('documents.signature_unavailable')))
+						}
+					: undefined;
+				const bytes = yield* ctx
+					.preview_pdf({ markdown: documentForPdf(body, image) })
+					.pipe(Effect.mapError((error) => error.message));
+				download_blob(bytes, { name: `${title || 'document'}.pdf`, mime: 'application/pdf' });
+			})
+	);
 	/** The shown text as a PDF, rendered for this viewer and saved by the browser; nothing is stored. */
-	async function download() {
+	function download() {
 		if (shown === undefined) return;
-		problem = null;
-		const bytes = await (async () => {
-			let image;
-			if (signature) {
-				const response = await fetch(ctx.file_url(signature));
-				if (!response.ok) throw new Error(t('documents.signature_unavailable'));
-				image = { mime: signature.mime, bytes: new Uint8Array(await response.arrayBuffer()) };
-			}
-			return settle(ctx.preview_pdf({ markdown: documentForPdf(shown, image) }));
-		})().catch((error: unknown) => {
-			problem = error instanceof Error ? error.message : String(error);
-			return null;
-		});
-		if (bytes === null) return;
-		const link = document.createElement('a');
-		link.href = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/pdf' }));
-		link.download = `${name || 'document'}.pdf`;
-		link.click();
-		URL.revokeObjectURL(link.href);
+		downloadAction.run({ body: shown, sig: signature, title: name });
 	}
 	/** Renders the document to PDF on the host and mails it to its signer; the sender gets the PDF too. */
 	const send = () => {
@@ -153,19 +162,25 @@
 				<Button disabled={!sendable} onclick={send}>
 					{t('documents.send', { name: current?.contact?.full_name ?? '' })}
 				</Button>
-				<Button variant="outline" disabled={shown === undefined} onclick={download}>
+				<Button
+					variant="outline"
+					disabled={shown === undefined || downloadAction.phase.status === 'running'}
+					onclick={download}
+				>
 					{t('documents.download')}
 				</Button>
 				<Button
 					variant="outline"
 					disabled={current?.template === undefined}
-					onclick={() => (uploading = true)}
+					onclick={() => uploadSheet.show()}
 				>
 					{t('documents.upload')}
 				</Button>
 				{#if run}<RunStatus {ctx} automation="send_message" {run} />{/if}
 			</Cluster>
-			{#if problem}<p role="alert" class="text-sm text-destructive">{problem}</p>{/if}
+			{#if downloadAction.phase.status === 'failed'}
+				<p role="alert" class="text-sm text-destructive">{downloadAction.phase.error}</p>
+			{/if}
 			{#if current && current.missing.length > 0}
 				<p role="status" class="text-sm">
 					{t('documents.missing', { names: current.missing.join(', ') })}
@@ -218,13 +233,11 @@
 </Scroll>
 
 <Sheet
-	open={uploading}
-	on_open_change={(open) => {
-		if (!open) uploading = false;
-	}}
+	open={uploadSheet.open}
+	on_open_change={uploadSheet.set_open}
 	title={t('documents.upload_title', { name })}
 >
-	{#if uploading && current?.template}
+	{#if uploadSheet.open && current?.template}
 		<RecordShell
 			{ctx}
 			of="signed_documents"
@@ -237,7 +250,7 @@
 			}}
 			fields={['signed_copy', 'signed_on', 'signed_by']}
 			on_done={(outcome) => {
-				if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') uploading = false;
+				if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') uploadSheet.hide();
 			}}
 		/>
 	{/if}

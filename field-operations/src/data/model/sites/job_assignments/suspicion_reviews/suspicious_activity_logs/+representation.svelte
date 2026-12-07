@@ -10,12 +10,12 @@
 		Field,
 		Form,
 		format,
+		Icon,
 		RecordShell,
 		Section,
 		Sheet
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import Icon from '@iconify/svelte';
 	import EvidenceBasis from '../../../../../../lib/evidence-basis.svelte';
 	let {
 		ctx,
@@ -39,7 +39,7 @@
 	<RecordShell {ctx} of="suspicious_activity_logs" mode="create">
 		<Form {ctx} of="suspicious_activity_logs" mode="create">
 			{#snippet children()}
-				<Grid minimum="card">
+				<Grid minimum="compact">
 					<Field {ctx} name="job_assignment_id" label={t('component.job_assignment')} />
 					<Field {ctx} name="reason" label={t('component.suspicion_judgement')} />
 				</Grid>
@@ -57,7 +57,7 @@
 		<Stack gap="md">
 			<p class="text-label">
 				<Icon
-					icon={open ? 'lucide:shield-alert' : 'lucide:shield-check'}
+					name={open ? 'lucide:shield-alert' : 'lucide:shield-check'}
 					class={open ? 'inline size-4 text-warning' : 'inline size-4'}
 				/>
 				{open ? t('component.suspicion_open') : t('component.suspicion_resolved')}

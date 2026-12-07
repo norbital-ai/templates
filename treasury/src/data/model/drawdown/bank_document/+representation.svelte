@@ -9,6 +9,7 @@
 		Button,
 		Form,
 		Icon,
+		PdfPreview,
 		RecordShell,
 		RunsFor,
 		Spinner,
@@ -160,12 +161,12 @@
 					switch_labels={[t('app.advices.original'), t('app.advices.figures')]}
 				>
 					{#snippet start()}
-						{@const pdf = ctx.ui.kinds.file_url?.(shown.record.file)}
-						{#if pdf !== undefined}<iframe
-								src={`${pdf}#view=FitH`}
-								title={t('app.advices.original')}
-								class="h-full min-h-80 w-full border-0 bg-background"
-							/>{/if}
+						<PdfPreview
+							url={ctx.file_url(shown.record.file)}
+							title={t('app.advices.original')}
+							filename={shown.record.file.name}
+							height="100%"
+						/>
 					{/snippet}
 					{#snippet end()}
 						<Scroll name={t('app.advices.figures')} size="fill">

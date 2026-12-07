@@ -58,7 +58,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 - Settlement methods and each party's primary contact are Kingdee's (`settlements`, `contacts` `kingdee` syncs); members add other contacts, manage partner profile metadata (`tax_id`, `bank_name`, `bank_account`, `profile_notes`), and maintain their own `user_profiles` Kingdee IDs.
 - Source confirmations, transactions (`draft` unaudited DOs + `issued`/`void`, with deterministic `credit_check`), payments, receivables/payables snapshots, stock facts and `credit_releases.source_status` are read-only to members (written only by sync).
 - There is one delivery/invoice ledger and one payment ledger; do not create a parallel one.
-- Money is a value and a currency together; never add or convert across currencies.
+- Money is a value and a currency together; never add or convert across currencies. Table matrix aggregations stay explicit via `selection_matrix_aggregation` using `@norbital-ai/ui` (`sum_money`, `sum_quantity_by_unit`) so currencies, units, prices, rates, and percentages are never summed implicitly.
 
 ## Read next
 

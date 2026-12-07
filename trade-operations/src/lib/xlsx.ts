@@ -1,4 +1,5 @@
 import { BigDecimal, Option } from 'effect';
+import { download_blob } from '@norbital-ai/ui';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 
 type XlsxNumericFormat =
@@ -290,16 +291,10 @@ export function reportColumnsToXlsx(columns: readonly (string | ReportColumn)[])
 	return mapped;
 }
 export function downloadWorkbook(filename: string, bytes: Uint8Array<ArrayBuffer>) {
-	const url = URL.createObjectURL(
-		new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-	);
-	const link = document.createElement('a');
-	link.href = url;
-	link.download = filename;
-	document.body.appendChild(link);
-	link.click();
-	link.remove();
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
+	download_blob(bytes, {
+		name: filename,
+		mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+	});
 }
 /** Downloads `rows` under `columns` as `<name>-<day>.xlsx`. */
 export function downloadXlsx(

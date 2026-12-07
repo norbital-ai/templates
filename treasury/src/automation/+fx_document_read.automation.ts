@@ -50,6 +50,7 @@ export default automation({
 			const parsed = yield* Effect.gen(function* () {
 				const source = yield* documentSource(doc.file, 'fx_document_read', ctx);
 				return yield* ctx.ai.sys_2.infer({
+					mode: 'multi',
 					label: 'fx document',
 					system: SYSTEM,
 					prompt: `Read this document. Set bank_code to the issuing bank's code from this list, or leave it empty:\n${banks}\nIts parsed text follows; use the attached page images for scanned text.\n\n${source.text}`,

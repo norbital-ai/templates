@@ -63,7 +63,7 @@
 	>
 		{#snippet children()}
 			<Stack gap="md">
-				<Grid minimum="card">
+				<Grid minimum="compact">
 					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
 					<CatalogField {ctx} of="work_event_catalog" dated="from" />
 					<Field

@@ -1,5 +1,6 @@
 import { BigDecimal, Effect, Result } from 'effect';
 import {
+	handle_key,
 	new_id,
 	type ActInput,
 	type AutomationCtx,
@@ -15,7 +16,6 @@ import { formatTrimmed, moneyStr, toDecimal } from '../../../services/commercial
 import {
 	conversationId,
 	groupParticipantHandles,
-	handleKey,
 	matchContact
 } from '../../../lib/conversations.js';
 import { readClassifier } from '../../../lib/classifier.js';
@@ -312,7 +312,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 		...new Set(
 			items.flatMap((item) =>
 				[item.handle ?? '', ...(participantHandles.get(item.id) ?? [])].flatMap((h) => {
-					const k = handleKey(h);
+					const k = handle_key(h);
 					return k == null ? [] : [k];
 				})
 			)
@@ -724,6 +724,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 		});
 		const inferred = yield* ctx.ai.sys_2
 			.infer({
+				mode: 'multi',
 				system: SYSTEM_PROMPT,
 				prompt: `Analyse this WhatsApp/email construction message and extract structured task progression updates, site issues/defects/RFIs, draft variation orders, or PO/DO/Invoice/Progress Claim documents.\n\n${cap(material, PROMPT_MAX)}`,
 				files: allFiles.filter((f) => READABLE.test(f.mime)),

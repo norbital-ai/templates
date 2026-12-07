@@ -310,6 +310,7 @@ export default automation({
 
 			const inferred = yield* ctx.ai.sys_2
 				.infer({
+					mode: 'multi',
 					system: SYSTEM_PROMPT,
 					prompt,
 					files: attachments.filter((f) => READABLE_MIME.test(f.mime)),

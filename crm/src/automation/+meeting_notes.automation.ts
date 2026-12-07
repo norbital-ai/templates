@@ -58,6 +58,7 @@ export default automation({
 		if (combinedTranscript.trim() === '') return yield* ctx.refuse('errors.meeting_no_transcript');
 
 		const notes = yield* ctx.ai.sys_2.infer({
+			mode: 'single',
 			system:
 				'You take minutes for the team from a meeting transcript. Report only what was said. Never invent owners, dates or commitments.',
 			prompt: `Meeting "${row.subject}" on ${row.occurred_at}. From the transcript below write: a short summary (Markdown, a few bullets), the decisions made, and the action items (each a short imperative title, the person named as responsible if one was, and in how many days it is due if a deadline was said).\n\n${combinedTranscript}`,

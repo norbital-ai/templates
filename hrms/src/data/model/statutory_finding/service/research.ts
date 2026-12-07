@@ -8,14 +8,15 @@ export const SETTINGS_FAMILY = 'jurisdiction';
 /** A change's `field_path` when it adds or removes a whole catalogue row. */
 export const WHOLE_ROW = '$row';
 /** The blocks of a law that are not rows: a change with no `row_code` starts its path at one of them. */
-const BLOCKS = [
+export const SETTINGS_BLOCKS = [
 	'conversions',
 	'ledger',
 	'lookup',
 	'work_regions',
 	'employee_statutory_parameters',
 	'entity_statutory_parameters'
-];
+] as const;
+const BLOCKS: readonly string[] = SETTINGS_BLOCKS;
 /** A change never moves a row's code or its place in the chain. */
 const PROTECTED = new Set(['code', 'previous']);
 const UNSAFE = new Set(['__proto__', 'prototype', 'constructor']);

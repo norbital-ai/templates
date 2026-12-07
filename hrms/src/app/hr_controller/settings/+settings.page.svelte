@@ -134,7 +134,7 @@
 					icon="lucide:calendar-days"
 					title={ctx.t('settings_form.calendar')}
 				>
-					<Grid minimum="card">
+					<Grid minimum="compact">
 						{#each CALENDAR as name (name)}<Field {ctx} {name} />{/each}
 					</Grid>
 				</Section>

@@ -481,5 +481,6 @@ export default messages({
 	'errors.provider.day': '{name} 在该星期不上班。',
 	'errors.provider.hours': '该时段超出 {name} 的工作时间。',
 	'errors.provider.time_off': '{name} 当天正在休假。',
-	'errors.provider.booked': '计入路程与周转缓冲后，{name} 在该时段与已有预约冲突。'
+	'errors.provider.booked': '计入路程与周转缓冲后，{name} 在该时段与已有预约冲突。',
+	'errors.no_whatsapp_account': '未连接有效的企业 WhatsApp 账号。'
 });

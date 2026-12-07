@@ -4,7 +4,6 @@
 	import { Alert, Badge, Spinner, Table, open_record } from '@norbital-ai/ui';
 	import { AppShell, Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { newestReportTemplateFirst } from '../../services/reports/report-document.js';
-	import { openCreate } from '../../services/ui/create-values.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
@@ -47,19 +46,21 @@
 	type Case = (typeof cases)[number];
 
 	const revise = (kind: Kind, locale: Locale, from: Template | undefined) =>
-		openCreate('report_templates', {
-			kind,
-			locale,
-			...(from
-				? {
-						title: from.title,
-						...(from.standard_ref ? { standard_ref: from.standard_ref } : {}),
-						body: from.body,
-						...(from.print_layout ? { print_layout: from.print_layout } : {}),
-						...(from.letterhead ? { letterhead: from.letterhead } : {}),
-						...(from.company_stamp ? { company_stamp: from.company_stamp } : {})
-					}
-				: {})
+		open_record('report_templates', 'new', {
+			values: {
+				kind,
+				locale,
+				...(from
+					? {
+							title: from.title,
+							...(from.standard_ref ? { standard_ref: from.standard_ref } : {}),
+							body: from.body,
+							...(from.print_layout ? { print_layout: from.print_layout } : {}),
+							...(from.letterhead ? { letterhead: from.letterhead } : {}),
+							...(from.company_stamp ? { company_stamp: from.company_stamp } : {})
+						}
+					: {})
+			}
 		});
 </script>
 

@@ -13,6 +13,7 @@
 		Tabs,
 		label,
 		open_record,
+		sum_money,
 		type Col,
 		type Kind
 	} from '@norbital-ai/ui';
@@ -222,6 +223,12 @@
 		of={list}
 		key="credit_report"
 		{columns}
+		selection_matrix_aggregation={{
+			owed: sum_money(ctx.t('reports.credit.owed')),
+			not_due: sum_money(ctx.t('reports.credit.not_due')),
+			overdue: sum_money(ctx.t('reports.credit.overdue')),
+			over_limit: sum_money(ctx.t('reports.credit.over_limit'))
+		}}
 		on_open={(row) => {
 			creditView = {
 				tab: 'invoices',
@@ -282,6 +289,9 @@
 		of={invoices}
 		key="credit_open_invoices"
 		{columns}
+		selection_matrix_aggregation={{
+			balance: sum_money(ctx.t('reports.aging.balance'))
+		}}
 		on_open={(row) => {
 			if (row.invoice) open_record('transactions', row.invoice);
 			else if (row.order) open_record('orders', row.order);

@@ -2,6 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Combobox,
+		create_values,
 		Field,
 		open_record,
 		RecordForm,
@@ -13,7 +14,6 @@
 		use_enum_text
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
-	import { createValues } from '../../../../lib/ui/create-values.js';
 	let {
 		view,
 		ctx
@@ -23,8 +23,8 @@
 	} = $props();
 	const words = use_enum_text(() => ctx);
 	const published = $derived(view.mode !== 'create' && view.record.status === 'published');
-	// a revision opened from the documents page (`openCreate`) carries what orders print now: fixed, not asked
-	const preset = createValues<'document_templates'>();
+	// a revision opened from the documents page (`open_record`) carries what orders print now: fixed, not asked
+	const preset = create_values<InsertOf<'document_templates'>>();
 	const values: Partial<InsertOf<'document_templates'>> = $derived(
 		view.mode === 'create' ? { ...preset, ...view.values } : {}
 	);

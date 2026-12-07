@@ -1,6 +1,5 @@
-import { BigDecimal, Effect, Option, Schema } from 'effect';
-import * as Hex from 'effect/encoding/Hex';
-import type { Row } from '@norbital-ai/fuselage';
+import { BigDecimal, Option, Schema } from 'effect';
+import { sha256_hex, type Row } from '@norbital-ai/fuselage';
 
 /** Decimal text as the numeric literal `Intl.NumberFormat` formats at full precision; anything else throws. */
 export const numeric = Schema.decodeUnknownSync(Schema.TemplateLiteral([Schema.Number]));
@@ -76,18 +75,7 @@ function canonical(value: unknown): string {
 	});
 	return JSON.stringify(value, [...keys].sort());
 }
-export class DigestUnavailable extends Schema.TaggedError<DigestUnavailable>()(
-	'DigestUnavailable',
-	{
-		message: Schema.String
-	}
-) {}
-export const sha256Hex = (text: string) =>
-	Effect.tryPromise({
-		try: () => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)),
-		catch: (cause) => new DigestUnavailable({ message: String(cause) })
-	}).pipe(Effect.map((bytes) => Hex.encode(new Uint8Array(bytes))));
-export const hash = (value: unknown) => sha256Hex(canonical(value));
+export const hash = (value: unknown): string => sha256_hex(canonical(value));
 type Header = Pick<
 	Row<'orders'>,
 	| 'id'

@@ -1,13 +1,7 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
-import { automation, new_id, type Where } from '@norbital-ai/fuselage';
-import {
-	conversationId,
-	filesOf,
-	jsonField,
-	sentMailHandle,
-	voiceNote
-} from '../lib/conversations.js';
+import { automation, files_of, new_id, type Where } from '@norbital-ai/fuselage';
+import { conversationId, jsonField, sentMailHandle, voiceNote } from '../lib/conversations.js';
 import {
 	messageImportWhere,
 	newestOf,
@@ -39,7 +33,9 @@ export default automation({
 				fields: ['integration', 'import_start', 'classifier']
 			}
 		})).sys_integration;
-		const owned = connections.rows.filter((r) => readClassifier(r.classifier).enabled);
+		const owned = yield* Effect.filter(connections.rows, (r) =>
+			readClassifier(r.classifier).pipe(Effect.map((cfg) => cfg.enabled))
+		);
 		if (owned.length === 0) return;
 		const transportOf = new Map(owned.map((r) => [r.id, r.integration]));
 		const boundary = {
@@ -216,7 +212,7 @@ export default automation({
 				: [];
 			const note = (m.text ?? '') === '' ? voiceNote(own) : null;
 			// images and documents the message carried, read with its text when its job's scope is extracted
-			const attachments = filesOf(own).filter((file) => file.id !== note?.id);
+			const attachments = files_of(own).filter((file) => file.id !== note?.id);
 			const id = new_id('activities');
 			if (note !== null) voiceNotes.push({ id, note });
 			creates.push({

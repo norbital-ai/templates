@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -24,7 +25,8 @@
 		from: Schema.NullOr(Schema.String),
 		to: Schema.NullOr(Schema.String)
 	});
-	// the page scope each report reads: sales/purchase periods, AR/AP aging cutoffs (last month-end), commission month
+	// Per-tab scope controls (sales/purchase calendar-month ranges, sales date basis, AR/AP aging cutoffs, commission
+	// month), rendered inline at the RHS of each tab's table header via `toolbar.trailing`.
 	const day = ctx.clock('day');
 	const parseOptDate = (value: string | null): PlainDate | null =>
 		value ? (PlainDate.parse(value) ?? null) : null;
@@ -93,18 +95,128 @@
 	);
 </script>
 
+{#snippet salesControls()}
+	<Cluster gap="sm" align="center">
+		<InputGroup label={ctx.t('reports.sales.date_basis')} for="sales-date-basis">
+			<Combobox
+				id="sales-date-basis"
+				value={salesBasis}
+				options={[
+					{ value: 'invoice', label: ctx.t('reports.sales.date_invoice') },
+					{ value: 'delivery', label: ctx.t('reports.sales.date_delivery') }
+				]}
+				on_change={(value) => {
+					if (value !== null) salesBasis = value;
+				}}
+			/>
+		</InputGroup>
+		<InputGroup label={ctx.t('reports.period')} for="sales-range">
+			<TimeRangeInput
+				{ctx}
+				id="sales-range"
+				of="date"
+				precision="month"
+				value={{ from: salesFrom, to: salesTo }}
+				on_change={(range) => {
+					const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
+					salesFrom = parseOptDate(bounds.from);
+					salesTo = parseOptDate(bounds.to);
+				}}
+			/>
+		</InputGroup>
+	</Cluster>
+{/snippet}
+{#snippet purchaseControls()}
+	<InputGroup label={ctx.t('reports.period')} for="purchase-range">
+		<TimeRangeInput
+			{ctx}
+			id="purchase-range"
+			of="date"
+			precision="month"
+			value={{ from: purchaseFrom, to: purchaseTo }}
+			on_change={(range) => {
+				const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
+				purchaseFrom = parseOptDate(bounds.from);
+				purchaseTo = parseOptDate(bounds.to);
+			}}
+		/>
+	</InputGroup>
+{/snippet}
+{#snippet agingControls()}
+	<InputGroup label={ctx.t('component.aging_as_of')} for="ar-aging-date">
+		<TimeInput
+			{ctx}
+			id="ar-aging-date"
+			value={as_of}
+			on_change={(value: string | null) => (as_of = parseOptDate(value))}
+		/>
+	</InputGroup>
+{/snippet}
+{#snippet payablesControls()}
+	<InputGroup label={ctx.t('component.aging_as_of')} for="ap-aging-date">
+		<TimeInput
+			{ctx}
+			id="ap-aging-date"
+			value={payablesAsOf}
+			on_change={(value: string | null) => (payablesAsOf = parseOptDate(value))}
+		/>
+	</InputGroup>
+{/snippet}
+{#snippet commissionControls()}
+	<InputGroup label={ctx.t('component.price_book_month')} for="commission-month">
+		<TimeInput
+			{ctx}
+			id="commission-month"
+			of="date"
+			precision="month"
+			value={commissionMonth}
+			on_change={(value: string | null) =>
+				(commissionMonth = value ? parseOptDate(value.slice(0, 7) + '-01') : null)}
+		/>
+	</InputGroup>
+{/snippet}
+{#snippet invalidRange(trailing: Snippet)}
+	<Stack size="fill" gap="sm">
+		<div class="flex justify-end">{@render trailing()}</div>
+		<EmptyState tone="danger" title={ctx.t('errors.report_range')} />
+	</Stack>
+{/snippet}
+
 {#snippet sales()}
-	{#if invalidSalesRange}<EmptyState tone="danger" title={ctx.t('errors.report_range')} />
-	{:else}<SalesAnalysis {ctx} basis={salesBasis} from={salesFrom} to={salesThrough} />{/if}
+	{#if invalidSalesRange}{@render invalidRange(salesControls)}
+	{:else}<SalesAnalysis
+			{ctx}
+			basis={salesBasis}
+			from={salesFrom}
+			to={salesThrough}
+			trailing={salesControls}
+		/>{/if}
 {/snippet}
 {#snippet purchases()}
-	{#if invalidPurchaseRange}<EmptyState tone="danger" title={ctx.t('errors.report_range')} />
-	{:else}<PurchaseListing {ctx} from={purchaseFrom} to={purchaseThrough} />{/if}
+	{#if invalidPurchaseRange}{@render invalidRange(purchaseControls)}
+	{:else}<PurchaseListing
+			{ctx}
+			from={purchaseFrom}
+			to={purchaseThrough}
+			trailing={purchaseControls}
+		/>{/if}
 {/snippet}
-{#snippet aging()}<ReceivablesAging {ctx} as_of={as_of ?? day.today} />{/snippet}
-{#snippet payables()}<PayablesAging {ctx} as_of={payablesAsOf ?? day.today} />{/snippet}
+{#snippet aging()}<ReceivablesAging
+		{ctx}
+		as_of={as_of ?? day.today}
+		trailing={agingControls}
+	/>{/snippet}
+{#snippet payables()}<PayablesAging
+		{ctx}
+		as_of={payablesAsOf ?? day.today}
+		trailing={payablesControls}
+	/>{/snippet}
 {#snippet credit()}<CreditReport {ctx} />{/snippet}
-{#snippet commission()}<CommissionBoard {ctx} period={commissionMonth ?? currentMonth} />{/snippet}
+{#snippet commission()}<CommissionBoard
+		{ctx}
+		period={commissionMonth ?? currentMonth}
+		trailing={commissionControls}
+	/>{/snippet}
 
 <AppShell
 	description={ctx.t('app.analysis.description')}
@@ -113,83 +225,7 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<Cluster gap="sm" align="center">
-			<KingdeeStatusBadge {ctx} />
-			{#if tab === 'sales'}
-				<InputGroup label={ctx.t('reports.sales.date_basis')} for="sales-date-basis">
-					<Combobox
-						id="sales-date-basis"
-						value={salesBasis}
-						options={[
-							{ value: 'invoice', label: ctx.t('reports.sales.date_invoice') },
-							{ value: 'delivery', label: ctx.t('reports.sales.date_delivery') }
-						]}
-						on_change={(value) => {
-							if (value !== null) salesBasis = value;
-						}}
-					/>
-				</InputGroup>
-				<InputGroup label={ctx.t('reports.period')} for="sales-range">
-					<TimeRangeInput
-						{ctx}
-						id="sales-range"
-						of="date"
-						precision="month"
-						value={{ from: salesFrom, to: salesTo }}
-						on_change={(range) => {
-							const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
-							salesFrom = parseOptDate(bounds.from);
-							salesTo = parseOptDate(bounds.to);
-						}}
-					/>
-				</InputGroup>
-			{:else if tab === 'purchases'}
-				<InputGroup label={ctx.t('reports.period')} for="purchase-range">
-					<TimeRangeInput
-						{ctx}
-						id="purchase-range"
-						of="date"
-						precision="month"
-						value={{ from: purchaseFrom, to: purchaseTo }}
-						on_change={(range) => {
-							const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
-							purchaseFrom = parseOptDate(bounds.from);
-							purchaseTo = parseOptDate(bounds.to);
-						}}
-					/>
-				</InputGroup>
-			{:else if tab === 'aging'}
-				<InputGroup label={ctx.t('component.aging_as_of')} for="ar-aging-date">
-					<TimeInput
-						{ctx}
-						id="ar-aging-date"
-						value={as_of}
-						on_change={(value: string | null) => (as_of = parseOptDate(value))}
-					/>
-				</InputGroup>
-			{:else if tab === 'payables'}
-				<InputGroup label={ctx.t('component.aging_as_of')} for="ap-aging-date">
-					<TimeInput
-						{ctx}
-						id="ap-aging-date"
-						value={payablesAsOf}
-						on_change={(value: string | null) => (payablesAsOf = parseOptDate(value))}
-					/>
-				</InputGroup>
-			{:else if tab === 'commission'}
-				<InputGroup label={ctx.t('component.price_book_month')} for="commission-month">
-					<TimeInput
-						{ctx}
-						id="commission-month"
-						of="date"
-						precision="month"
-						value={commissionMonth}
-						on_change={(value: string | null) =>
-							(commissionMonth = value ? parseOptDate(value.slice(0, 7) + '-01') : null)}
-					/>
-				</InputGroup>
-			{/if}
-		</Cluster>
+		<KingdeeStatusBadge {ctx} />
 	{/snippet}
 	{#if tab !== null}<Stack size="fill" gap="sm">
 			<Tabs

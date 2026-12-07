@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Commission: what each salesperson earns for the month from fully settled sales invoices, line by line, what is
 	// still pending and why, and whether the month's statement is approved.
+	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Effect } from 'effect';
@@ -16,17 +17,22 @@
 		Tabs,
 		label,
 		open_record,
+		sum_money,
 		type Col,
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Bound } from '@norbital-ai/ui/layout';
+	import { Bound, Stack } from '@norbital-ai/ui/layout';
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { boardRead, completeCommissionBoard, monthOf } from '../../../lib/monthly-commission.js';
 	import { displayUnit } from '../../../lib/unit-display.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, period: month }: { ctx: PageContext; period: PlainDate } = $props();
+	let {
+		ctx,
+		period: month,
+		trailing
+	}: { ctx: PageContext; period: PlainDate; trailing?: Snippet } = $props();
 	const day = ctx.clock('day');
 	const period = $derived(monthOf(month));
 	const request = $derived(
@@ -134,6 +140,9 @@
 		of={people}
 		key="monthly_commission"
 		columns={peopleColumns}
+		selection_matrix_aggregation={{
+			amount: sum_money(label(ctx, 'orders', 'amount'))
+		}}
 		on_open={(row) => {
 			if (row.latest_statement) open_record('commission_statements', row.latest_statement);
 		}}
@@ -142,6 +151,7 @@
 			title: ctx.t('component.commission'),
 			description: false,
 			new: false,
+			...(trailing ? { trailing } : {}),
 			actions:
 				people.length > 0
 					? [
@@ -190,11 +200,15 @@
 		of={lines}
 		key="commission_lines"
 		columns={lineColumns}
+		selection_matrix_aggregation={{
+			amount: sum_money(label(ctx, 'orders', 'amount'))
+		}}
 		on_open={(row) => open_record('orders', row.order)}
 		toolbar={{
 			title: ctx.t('component.commission'),
 			description: false,
 			new: false,
+			...(trailing ? { trailing } : {}),
 			actions:
 				lines.length > 0
 					? [
@@ -212,10 +226,11 @@
 {/snippet}
 
 <Bound size="fill" min_height="18rem">
-	{#if failed !== null || first.error}<EmptyState
-			tone="danger"
-			title={failed ?? first.error?.message ?? ''}
-		/>
+	{#if failed !== null || first.error}
+		<Stack size="fill" gap="sm">
+			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
+			<EmptyState tone="danger" title={failed ?? first.error?.message ?? ''} />
+		</Stack>
 	{:else if !board}
 		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
 	{:else}

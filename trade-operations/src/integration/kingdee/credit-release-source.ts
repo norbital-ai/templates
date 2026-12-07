@@ -1434,7 +1434,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			if (cancelled && !relEntry) {
 				observation = { kind: 'gone' };
 			} else {
-				const { total, contentHash } = yield* hashBillLines(
+				const { total, contentHash } = hashBillLines(
 					bill.lines.map((line) => ({
 						item_id: line.item_id,
 						quantity: line.quantity,

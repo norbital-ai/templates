@@ -35,12 +35,14 @@
 		Timeline,
 		enum_text,
 		label,
+		create_values,
 		open_record,
 		use_record_controller,
 		use_act,
 		type Col,
 		type FieldEditor,
 		type FormState,
+		type InsertOf,
 		type RecordView,
 		type Row,
 		type TimelineEntry
@@ -54,7 +56,6 @@
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
 	import { contractKind, currentTemplate, documentLocale } from '../../../lib/order-document.js';
-	import { createValues, openCreate } from '../../../lib/ui/create-values.js';
 	import {
 		displayUnit,
 		isKgUnit,
@@ -307,7 +308,7 @@
 			interaction: { kind: 'pick', onpick: () => open_record('activities', row.id) }
 		}))
 	);
-	const preset = createValues<'orders'>();
+	const preset = create_values<InsertOf<'orders'>>();
 	let choice = $state<OrderTrade['kind'] | null>(null);
 	const tradeValue = (value: Value) =>
 		Schema.is(Schema.Record(Schema.String, Schema.Json))(value) ? value : {};
@@ -1370,7 +1371,7 @@
 			toolbar={{
 				new:
 					ctx.catalog?.order_files?.create && !draft && !archived
-						? () => openCreate('order_files', { order: id })
+						? () => open_record('order_files', 'new', { values: { order: id } })
 						: false
 			}}
 		/>{/if}{/snippet}
@@ -1379,7 +1380,10 @@
 			<Stack gap="md">
 				{#if ctx.catalog?.activities?.create && !archived}
 					<Inline align="center" justify="end">
-						<Button variant="outline" onclick={() => openCreate('activities', { order: id })}>
+						<Button
+							variant="outline"
+							onclick={() => open_record('activities', 'new', { values: { order: id } })}
+						>
 							{ctx.t('component.new_activity')}
 						</Button>
 					</Inline>
@@ -1570,7 +1574,7 @@
 				<Section first name="order">
 					<Grid gap="md" tracks={FIELD_TRACKS}>
 						<Field {ctx} name="title" />
-						<!-- the page a new order is opened from fixes its direction (`openCreate`) -->
+						<!-- the page a new order is opened from fixes its direction (`open_record`) -->
 						{#if view.mode === 'create' && (view.values.direction ?? preset.direction) == null}
 							<Field {ctx} name="direction" />
 						{/if}

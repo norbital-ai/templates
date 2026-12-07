@@ -337,6 +337,7 @@ const processCompany = Effect.fnUntraced(function* (
 							.filter(Boolean)
 							.join('\n\n');
 						return yield* ctx.ai.sys_2.infer({
+							mode: 'multi',
 							system: [
 								RULES,
 								INCENTIVES,
@@ -435,6 +436,7 @@ const processCompany = Effect.fnUntraced(function* (
 							: answer === null
 								? yield* ctx.ai.sys_2
 										.infer({
+											mode: 'single',
 											system: [
 												RULES,
 												'Each item is one short sentence naming a concrete engagement, product fit or initiative for this company based on the configured offering and products. Do not repeat a kept item.'
@@ -650,6 +652,7 @@ const processCompany = Effect.fnUntraced(function* (
 	);
 	const profileAnswer = yield* ctx.ai.sys_2
 		.infer({
+			mode: 'multi',
 			system: `You keep the company’s profile of a customer from its activities: messages, emails, call and meeting transcripts, notes and uploaded documents. ${PROFILE_RULES}`,
 			prompt: `From this evidence extract the customer's business nature or industry (a few words), a short description of what it does (one or two sentences), and its preferences, one item per topic: communication channel, working hours or timezone, document or format preferences, decision makers, constraints, and any other preference the evidence states.\n\n${material}`,
 			files: allFiles,

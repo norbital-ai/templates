@@ -356,7 +356,7 @@ export default model('activities', {
 			// an owner shows by name, as every member reads the directory
 			owner: { fields: ['name'] },
 			source_message: {
-				fields: ['conversation', 'integration', 'source_at', 'sent_at', 'deleted_at']
+				fields: ['conversation', 'integration', 'source_at', 'sent_at', 'created_at', 'deleted_at']
 			},
 			speakers: {
 				fields: ['label', 'name', 'contact', 'voice_enrolled_at', 'recording'],

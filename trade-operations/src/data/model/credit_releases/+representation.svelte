@@ -4,9 +4,9 @@
 		Button,
 		Combobox,
 		Field,
+		FieldControl,
 		Form,
 		Input,
-		Label,
 		RecordShell,
 		Section,
 		Textarea,
@@ -148,10 +148,10 @@
 							</p>
 						{/if}
 						<Grid gap="md" minimum="compact">
-							<Stack gap="xs">
-								<Label for="credit-release-route">
-									{ctx.t('models.credit_releases.fields.route')}
-								</Label>
+							<FieldControl
+								id="credit-release-route"
+								label={ctx.t('models.credit_releases.fields.route')}
+							>
 								<Combobox
 									id="credit-release-route"
 									value={route}
@@ -169,26 +169,27 @@
 										if (value === 'one_time' || value === 'permanent') route = value;
 									}}
 								/>
-							</Stack>
+							</FieldControl>
 							{#if route === 'permanent'}
-								<Stack gap="xs">
-									<Label for="credit-release-proposed-limit">
-										{ctx.t('models.credit_releases.fields.proposed_limit')}
-									</Label>
+								<FieldControl
+									id="credit-release-proposed-limit"
+									label={ctx.t('models.credit_releases.fields.proposed_limit')}
+								>
 									<Input
 										id="credit-release-proposed-limit"
 										inputmode="decimal"
 										bind:value={proposedLimit}
 									/>
-								</Stack>
+								</FieldControl>
 							{/if}
 						</Grid>
-						<Stack gap="xs">
-							<Label for="credit-release-reason">
-								{ctx.t('models.credit_releases.fields.reason')}
-							</Label>
+						<FieldControl
+							id="credit-release-reason"
+							label={ctx.t('models.credit_releases.fields.reason')}
+							wide
+						>
 							<Textarea id="credit-release-reason" bind:value={reason} />
-						</Stack>
+						</FieldControl>
 						<Inline>
 							<Button disabled={save.pending} onclick={submitRelease}>
 								{save.pending

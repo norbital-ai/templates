@@ -198,7 +198,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	);
 	// what a waiting order waits on: an employee binding, or a party or settlement method arriving
 	const { retry, close } = window.with(
-		yield* hash([
+		hash([
 			user_profiles.rows
 				.map((p): readonly [string, string] => [p.user_id, p.kingdee_employee_id ?? ''])
 				.sort(([a], [b]) => a.localeCompare(b)),
@@ -479,7 +479,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 							order.source_order_key
 						),
 						source_order_key: order.source_order_key,
-						$version: yield* hash([voided, order.owner]),
+						$version: hash([voided, order.owner]),
 						kingdee: voided
 					});
 				}
@@ -519,7 +519,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				$id: binding(direction, ctx.configuration.branchNo, source.fid, order.source_order_key),
 				source_order_key: order.source_order_key,
 				// the employee binding is ours: one added later still moves the order
-				$version: yield* hash([yield* headerVersion(source), person ?? null]),
+				$version: hash([headerVersion(source), person ?? null]),
 				...(party ? { party: party.id, party_name: party.name } : {}),
 				...(person && person !== order.owner ? { owner: person } : {}),
 				...header(source, terms)
@@ -575,7 +575,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		rows.push({
 			$id: binding(direction, ctx.configuration.branchNo, source.fid, key),
 			source_order_key: key,
-			$version: yield* hash([yield* headerVersion(source), person, staged.has(uuid)]),
+			$version: hash([headerVersion(source), person, staged.has(uuid)]),
 			title: source.reference,
 			direction,
 			party: party.id,
@@ -813,8 +813,8 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 					// an unchanged entry has the version the id map holds: a refused line needs another to be written
 					$version:
 						line && refused.includes(line)
-							? yield* hash({ ...entry, refused: line.revision })
-							: yield* lineVersion(entry),
+							? hash({ ...entry, refused: line.revision })
+							: lineVersion(entry),
 					order: order.id,
 					line_key: line?.line_key ?? `kingdee:${entry.entry}`,
 					product: productId,

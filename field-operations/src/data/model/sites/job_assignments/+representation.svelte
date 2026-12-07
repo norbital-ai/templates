@@ -4,10 +4,17 @@
 	 * conversation, and for a controller its review evidence and findings. Creating one can first add the site by its address.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { type RecordView, Button, Field, Form, RecordShell, Section } from '@norbital-ai/ui';
+	import {
+		type RecordView,
+		Button,
+		Field,
+		Form,
+		Icon,
+		RecordShell,
+		Section
+	} from '@norbital-ai/ui';
 	import { create_disclosure } from '@norbital-ai/ui/behaviors';
 	import { Column, Grid, Stack } from '@norbital-ai/ui/layout';
-	import Icon from '@iconify/svelte';
 	import Conversation from '../../../../lib/conversation.svelte';
 	import SuspicionPanel from '../../../../lib/suspicion-panel.svelte';
 	import PhotoDialog from '../../../../lib/photo-dialog.svelte';
@@ -55,7 +62,7 @@
 	<Stack gap="md">
 		<div>
 			<Button variant="outline" {...siteDisclosure.trigger_attrs()}>
-				<Icon icon="lucide:map-pin-plus" class="size-4" />{t('component.new_site_by_address')}
+				<Icon name="lucide:map-pin-plus" class="size-4" />{t('component.new_site_by_address')}
 			</Button>
 		</div>
 		{#if addingSite}
@@ -68,7 +75,7 @@
 					on_outcome={(o) => o.kind === 'committed' && (addingSite = false)}
 				>
 					{#snippet children()}
-						<Grid minimum="card">
+						<Grid minimum="compact">
 							<Field {ctx} name="location" address="address" />
 							<Field {ctx} name="unit_number" />
 						</Grid>
@@ -91,7 +98,7 @@
 			>
 				{#snippet children()}
 					<Section icon="lucide:briefcase" first name="job" title={t('section.job')}>
-						<Grid minimum="card">
+						<Grid minimum="compact">
 							{#if view.mode !== 'create' || view.values.site_id == null}
 								<Field {ctx} name="site_id" label={t('component.site')} />
 							{/if}
@@ -129,7 +136,7 @@
 		<Form {ctx} of="job_assignments" mode="update" id={record.id} {record}>
 			{#snippet children()}
 				<Section icon="lucide:briefcase" first name="job" title={t('component.job_scope')}>
-					<Grid minimum="card">
+					<Grid minimum="compact">
 						<Field {ctx} name="site_id" label={t('component.site')} />
 						<Field {ctx} name="title" label={t('component.job_title')} />
 						<Field {ctx} name="nature" label={t('component.job_nature')} />
@@ -140,7 +147,7 @@
 					</Grid>
 				</Section>
 				<Section icon="lucide:trending-up" name="progress" title={t('section.progress')}>
-					<Grid minimum="card">
+					<Grid minimum="compact">
 						<Field {ctx} name="status" />
 						<Field {ctx} name="assignee_contact" label={t('component.contractor_contact')} />
 						<Field {ctx} name="assignee_user_id" label={t('component.contractor')} />
@@ -149,7 +156,7 @@
 					</Grid>
 				</Section>
 				<Section icon="lucide:circle-check" name="completion" title={t('section.completion')}>
-					<Grid minimum="card">
+					<Grid minimum="compact">
 						<Field {ctx} name="amount_charged" label={t('component.value_charged')} />
 						<Column span="all">
 							<Field {ctx} name="summary" label={t('component.completion_summary')} />

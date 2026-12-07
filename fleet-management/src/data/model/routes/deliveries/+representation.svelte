@@ -6,6 +6,7 @@
 		Alert,
 		Badge,
 		Button,
+		download_blob,
 		Field,
 		Icon,
 		RecordForm,
@@ -71,15 +72,10 @@
 			ctx.preview_pdf({ html }, { page: 'A4' }).pipe(
 				Effect.tap((bytes) =>
 					Effect.sync(() => {
-						const url = URL.createObjectURL(
-							new Blob([new Uint8Array(bytes)], { type: 'application/pdf' })
-						);
-						const link = Object.assign(document.createElement('a'), {
-							href: url,
-							download: `${target.delivery_number}-POD.pdf`
+						download_blob(bytes, {
+							name: `${target.delivery_number}-POD.pdf`,
+							mime: 'application/pdf'
 						});
-						link.click();
-						URL.revokeObjectURL(url);
 						printState = { status: 'idle' };
 					})
 				),
@@ -103,7 +99,7 @@
 
 <RecordForm {ctx} {view} subtitle={['consignee_name', 'status', 'pod_verification_status']}>
 	<Section icon="lucide:package" first name="stop" title={t('section.delivery_stop')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			{#if !hideRoute}
 				<Field {ctx} name="route_id" />
 			{/if}
@@ -156,7 +152,7 @@
 				</Alert.Root>
 			{/if}
 		{/if}
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Field {ctx} name="recipient_name" />
 			<Field {ctx} name="pod_signed" />
 			<Field {ctx} name="pod_captured_at" />

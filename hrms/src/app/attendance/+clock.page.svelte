@@ -9,10 +9,9 @@
 	 * (`roster_entry`); the manual tab keys a punch by name. The engine, anti-spoof, voice and silhouette are
 	 * this page's own modules.
 	 */
-	import Icon from '@iconify/svelte';
 	import type Human from '@vladmandic/human';
 	import type { Id } from '@norbital-ai/fuselage';
-	import { DescriptionHint, Button, Picker, Spinner } from '@norbital-ai/ui';
+	import { DescriptionHint, Button, Icon, Picker, Spinner } from '@norbital-ai/ui';
 	import {
 		Bound,
 		Center,
@@ -876,7 +875,7 @@
 					variant={tab === 'scan' ? 'secondary' : 'ghost'}
 					aria-label={ctx.t('kiosk.clock')}
 				>
-					<Icon icon="lucide:scan-face" class="size-4" />
+					<Icon name="lucide:scan-face" class="size-4" />
 					<span class="hidden md:inline">{ctx.t('kiosk.clock')}</span>
 				</Button>
 				<Button
@@ -885,7 +884,7 @@
 					variant={tab === 'manual' ? 'secondary' : 'ghost'}
 					aria-label={ctx.t('kiosk.manual_entry')}
 				>
-					<Icon icon="lucide:keyboard" class="size-4" />
+					<Icon name="lucide:keyboard" class="size-4" />
 					<span class="hidden md:inline">{ctx.t('kiosk.manual_entry')}</span>
 				</Button>
 			</Inline>
@@ -895,7 +894,7 @@
 				size="icon"
 				aria-label={voiceEnabled ? ctx.t('kiosk.voice_off') : ctx.t('kiosk.voice_on')}
 			>
-				<Icon icon={voiceEnabled ? 'lucide:volume-2' : 'lucide:volume-x'} class="size-4" />
+				<Icon name={voiceEnabled ? 'lucide:volume-2' : 'lucide:volume-x'} class="size-4" />
 			</Button>
 		</Inline>
 	</Cluster>
@@ -911,7 +910,7 @@
 		<Center measure="full" layout="inline" gap="sm" class="max-w-5xl">
 			<Frame ratio="square" class="size-9 rounded-full bg-current/10">
 				<Icon
-					icon={status.icon}
+					name={status.icon}
 					class="size-5 {status.icon === 'lucide:loader-circle' ? 'animate-spin' : ''}"
 				/>
 			</Frame>
@@ -950,7 +949,7 @@
 				{:else if tab === 'scan' && phase._tag === 'error'}
 					<Stack align="center" justify="center" size="fill" gap="md" class="px-6 text-center">
 						<Frame ratio="square" class="size-14 rounded-full bg-destructive/10 text-destructive">
-							<Icon icon="lucide:camera-off" class="size-7" />
+							<Icon name="lucide:camera-off" class="size-7" />
 						</Frame>
 						<Stack gap="xs" align="center">
 							<h1 class="text-heading">{ctx.t('kiosk.camera_unavailable')}</h1>
@@ -959,7 +958,7 @@
 							</p>
 						</Stack>
 						<Button onclick={() => void boot()}>
-							<Icon icon="lucide:refresh-cw" class="size-4" />
+							<Icon name="lucide:refresh-cw" class="size-4" />
 							{ctx.t('kiosk.retry')}
 						</Button>
 					</Stack>
@@ -1109,7 +1108,7 @@
 												class="size-12 rounded-full bg-primary text-primary-foreground"
 											>
 												<Icon
-													icon={phase._tag === 'done' ? 'lucide:check' : 'lucide:user-round'}
+													name={phase._tag === 'done' ? 'lucide:check' : 'lucide:user-round'}
 													class="size-6"
 												/>
 											</Frame>
@@ -1131,7 +1130,7 @@
 										<Inline align="start" gap="md">
 											<Frame ratio="square" class="size-12 rounded-full bg-warning/15">
 												<Icon
-													icon="lucide:user-round-question"
+													name="lucide:user-round-question"
 													class="size-6 text-warning-foreground"
 												/>
 											</Frame>
@@ -1145,7 +1144,7 @@
 									{:else if phase._tag === 'rejected' && notice !== null}
 										<Inline align="start" gap="md">
 											<Frame ratio="square" class="size-12 rounded-full bg-destructive/10">
-												<Icon icon={notice.icon} class="size-6 text-destructive" />
+												<Icon name={notice.icon} class="size-6 text-destructive" />
 											</Frame>
 											<div>
 												<p class="text-base font-medium">{notice.title}</p>
@@ -1155,7 +1154,7 @@
 									{:else if phase._tag === 'unavailable'}
 										<Inline align="start" gap="md">
 											<Frame ratio="square" class="size-12 rounded-full bg-destructive/10">
-												<Icon icon="lucide:cpu" class="size-6 text-destructive" />
+												<Icon name="lucide:cpu" class="size-6 text-destructive" />
 											</Frame>
 											<Stack gap="md" align="start">
 												<Stack gap="xs">
@@ -1167,7 +1166,7 @@
 													</p>
 												</Stack>
 												<Button variant="secondary" onclick={() => openTab('manual')}>
-													<Icon icon="lucide:keyboard" class="size-4" />
+													<Icon name="lucide:keyboard" class="size-4" />
 													{ctx.t('kiosk.manual_entry')}
 												</Button>
 											</Stack>
@@ -1175,7 +1174,7 @@
 									{:else}
 										<Inline align="start" gap="md">
 											<Frame ratio="square" class="size-12 rounded-full bg-muted">
-												<Icon icon="lucide:user-round" class="size-6 text-muted-foreground" />
+												<Icon name="lucide:user-round" class="size-6 text-muted-foreground" />
 											</Frame>
 											<div>
 												<p class="text-base font-medium">

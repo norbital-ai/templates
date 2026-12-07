@@ -491,7 +491,7 @@ Before `review_job_assignment_suspicion` evaluates any assignment, it calls `bac
                                                 v
     +---------------------------------------------------------------------------------------+
     | D. CANONICAL BASIS & PARALLEL MULTIMODAL INFERENCE (model: 'default')                 |
-    |    basis = reviewBasis(facts); basisHash = sha256Text(JSON.stringify(basis))          |
+    |    basis = reviewBasis(facts); basisHash = sha256_hex(JSON.stringify(basis))          |
     |    attachedPairs = pairs where own in representatives & candidate.bytes <= 1 MiB      |
     |                                                                                       |
     |    Effect.all (concurrency: unbounded, mode: result):                                 |

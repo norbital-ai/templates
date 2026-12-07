@@ -1042,9 +1042,6 @@ export default messages({
 	'reports.update_template': '更新模板',
 	'reports.export_pdf': '导出 PDF',
 	'reports.preparing_pdf': '正在生成 A4 PDF 预览…',
-	'reports.pdf_preview_failed': '当前浏览器无法渲染该 PDF 预览。',
-	'reports.pdf_previous': '上一页',
-	'reports.pdf_next': '下一页',
 	'reports.unavailable': '暂时无法生成该 PDF 报告。',
 	'reports.template_body_help': '正文需包含必填报告占位符，可选用以下变量：',
 	'reports.print_layout_help':

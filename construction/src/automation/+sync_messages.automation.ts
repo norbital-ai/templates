@@ -1,13 +1,7 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
-import { automation, type Id, type Where } from '@norbital-ai/fuselage';
-import {
-	conversationId,
-	filesOf,
-	jsonField,
-	sentMailHandle,
-	voiceNote
-} from '../lib/conversations.js';
+import { automation, files_of, type Id, type Where } from '@norbital-ai/fuselage';
+import { conversationId, jsonField, sentMailHandle, voiceNote } from '../lib/conversations.js';
 import {
 	messageImportWhere,
 	newestOf,
@@ -224,7 +218,7 @@ export default automation({
 				? inputs.filter((file) => jsonField(file, 'message') === m.id)
 				: [];
 			const note = (m.text ?? '') === '' ? voiceNote(own) : null;
-			const attachments = filesOf(own).filter((file) => file.id !== note?.id);
+			const attachments = files_of(own).filter((file) => file.id !== note?.id);
 			const handle =
 				transport === 'email' && direction === 'outbound'
 					? (sentMailHandle(m.email) ?? '')

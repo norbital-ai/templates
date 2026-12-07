@@ -1,5 +1,4 @@
-import { model } from '@norbital-ai/fuselage';
-import * as Effect from 'effect/Effect';
+import { model, sha256_hex } from '@norbital-ai/fuselage';
 import { SUSPICION_BASIS } from '../../../../../../lib/basis.js';
 /**
  * A suspicion judgement against one assignment. It is created open, by the review automation or an authorised person,
@@ -72,7 +71,6 @@ export default model('suspicious_activity_logs', {
 					p.job_assignment_id == null ? undefined : String(p.job_assignment_id)
 				])
 			);
-			const { sha256Text } = yield* Effect.promise(() => import('../../../../../../lib/sha256.js'));
 			const out: (typeof rows)[number][] = [];
 			for (const [row, input] of rows.entries()) {
 				const reason = input.reason;
@@ -101,7 +99,7 @@ export default model('suspicious_activity_logs', {
 					reason,
 					evidence_id: input.evidence_id ?? null
 				};
-				const digest = yield* sha256Text(JSON.stringify(basis));
+				const digest = sha256_hex(JSON.stringify(basis));
 				out.push({ ...input, origin, basis, source_key: `${origin}:${job}:${digest}` });
 			}
 			return out;

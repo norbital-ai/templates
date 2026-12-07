@@ -23,13 +23,14 @@ export default policy({
 			create: {
 				// A System 2 proposal waits for a team holding commercial authority before it prices anything.
 				verdict: function* (_changes, ctx) {
-					const { sys_team } = yield* ctx.query({
-						sys_team: { where: { policies: { has: 'construction_commercial' } }, fields: ['id'] }
-					});
-					const [first, ...rest] = sys_team.rows.map((team) => team.id);
-					if (!first) return yield* ctx.refuse('errors.no_matrix_reviewer');
 					return ctx.approve({
-						steps: [{ name: 'Item Matrix proposal review', teams: [first, ...rest] }]
+						steps: [
+							{
+								name: 'Item Matrix proposal review',
+								policy: 'construction_commercial',
+								no_approver: 'errors.no_matrix_reviewer'
+							}
+						]
 					});
 				}
 			}
@@ -42,7 +43,6 @@ export default policy({
 		contacts: { read: true },
 		project_messages: { read: true, create: {}, update: {} },
 		sys_user: { read: true },
-		sys_team: { read: true },
 		sys_conversation: { read: true },
 		sys_message: { read: true },
 		sys_integration: { read: true }

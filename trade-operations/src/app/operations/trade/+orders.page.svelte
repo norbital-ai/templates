@@ -2,10 +2,17 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Effect, Schema } from 'effect';
-	import { Badge, Table, Tabs, type Row } from '@norbital-ai/ui';
+	import {
+		Badge,
+		download_blob,
+		open_record,
+		sum_money,
+		Table,
+		Tabs,
+		type Row
+	} from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
-	import { openCreate } from '../../../lib/ui/create-values.js';
 	import { zip } from '../../../lib/xlsx.js';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import OrderDocumentDialog from '../../../data/model/orders/order-document-dialog.svelte';
@@ -18,7 +25,7 @@
 			ctx.policies.includes('manager') ||
 			ctx.policies.includes(direction === 'sales' ? 'sales' : 'procurement'));
 	function newOrder(direction: 'sales' | 'purchasing') {
-		openCreate('orders', { direction });
+		open_record('orders', 'new', { values: { direction } });
 	}
 	const purchaseOnly = $derived(
 		Boolean(
@@ -46,37 +53,34 @@
 	const downloadOrderPdfs = (orderIds: readonly Id<'orders'>[], name: string) =>
 		Effect.forEach(orderIds, (order) => orderPdf(ctx, order, true)).pipe(
 			Effect.map((files) => {
-				const url = URL.createObjectURL(
-					new Blob(
-						[zip(files.map(({ document, bytes }) => ({ name: document.filename, bytes })))],
-						{
-							type: 'application/zip'
-						}
-					)
+				download_blob(
+					zip(files.map(({ document, bytes }) => ({ name: document.filename, bytes }))),
+					{ name, mime: 'application/zip' }
 				);
-				const link = Object.assign(document.createElement('a'), { href: url, download: name });
-				link.click();
-				URL.revokeObjectURL(url);
 			})
 		);
 </script>
 
-{#snippet kingdeeStatusCell({ row }: { field: string; row: Row })}
-	{@const mirror = decodeKingdee(row['kingdee'])}
-	{#if mirror._tag === 'Some'}
-		{@const so = mirror.value}
-		{@const badge = so.closed
-			? { label: ctx.t('component.kingdee_status_closed'), variant: 'outline' as const }
-			: so.status === 'issued'
-				? { label: ctx.t('component.confirmation_confirmed'), variant: 'success' as const }
-				: so.status === 'void'
-					? { label: ctx.t('component.kingdee_status_void'), variant: 'destructive' as const }
-					: { label: ctx.t('component.contract_pending'), variant: 'warning' as const }}
-		<Badge variant={badge.variant}>{badge.label}</Badge>
-	{:else if row['status'] === 'confirmed'}
-		<Badge variant="warning">{ctx.t('component.contract_pending')}</Badge>
+{#snippet orderStatusCell({ row }: { field: string; row: Row })}
+	{#if row['status'] === 'draft'}
+		<Badge variant="outline">{ctx.t('models.orders.fields.status.draft')}</Badge>
 	{:else}
-		<span class="text-xs text-muted-foreground">—</span>
+		{@const mirror = decodeKingdee(row['kingdee'])}
+		{#if mirror._tag === 'Some'}
+			{@const so = mirror.value}
+			{@const badge = so.closed
+				? { label: ctx.t('component.kingdee_status_closed'), variant: 'outline' as const }
+				: so.status === 'issued'
+					? { label: ctx.t('component.confirmation_confirmed'), variant: 'success' as const }
+					: so.status === 'void'
+						? { label: ctx.t('component.kingdee_status_void'), variant: 'destructive' as const }
+						: { label: ctx.t('component.contract_pending'), variant: 'warning' as const }}
+			<Badge variant={badge.variant}>{badge.label}</Badge>
+		{:else if ctx.catalog?.orders?.fields?.kingdee}
+			<Badge variant="warning">{ctx.t('component.contract_pending')}</Badge>
+		{:else}
+			<Badge variant="success">{ctx.t('models.orders.fields.status.confirmed')}</Badge>
+		{/if}
 	{/if}
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
@@ -89,19 +93,19 @@
 			'number',
 			'title',
 			'party',
-			'status',
-			...(ctx.catalog?.orders?.fields?.kingdee
-				? [
-						{
-							field: 'kingdee' as const,
-							label: ctx.t('models.orders.fields.kingdee'),
-							cell: kingdeeStatusCell
-						}
-					]
-				: []),
+			{
+				field: 'status',
+				label: ctx.t('component.order_status'),
+				cell: orderStatusCell
+			},
 			...(ctx.catalog?.orders?.fields?.total ? (['total'] as const) : []),
 			'owner'
 		]}
+		selection_matrix_aggregation={{
+			...(ctx.catalog?.orders?.fields?.total
+				? { total: sum_money(ctx.t('models.orders.fields.total')) }
+				: {})
+		}}
 		toolbar={{
 			title: ctx.t(
 				direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'

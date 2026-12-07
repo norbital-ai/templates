@@ -14,7 +14,7 @@
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { dealView, odds, pairHistory, play, type FxDealRow } from '../../../lib/fx.js';
 	let { view, ctx }: { view: RecordView<'fx_proposal'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -227,7 +227,7 @@
 		{#if !compare}
 			<Button variant="outline" onclick={() => (compare = true)}>{t('fx.compare')}</Button>
 		{:else}
-			<div class="overflow-x-auto">
+			<Scroll axis="x" name="fx-proposal-comparison">
 				<table class="w-full text-sm">
 					<thead>
 						<tr>
@@ -248,7 +248,7 @@
 						{/each}
 					</tbody>
 				</table>
-			</div>
+			</Scroll>
 		{/if}
 	</Stack>
 {/snippet}

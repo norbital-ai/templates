@@ -356,6 +356,7 @@ export default automation({
 					? null
 					: yield* ctx.ai.sys_2
 							.infer({
+								mode: 'single',
 								label: name,
 								system: `You write one short section on one holding for the owner of the book.\n${WRITING}`,
 								prompt: [
@@ -586,6 +587,7 @@ export default automation({
 		];
 		const viewResult = yield* ctx.ai.sys_2
 			.infer({
+				mode: 'single',
 				label: 'lead',
 				system: `You write the lead and the market paragraph of a daily portfolio report for the owner of the book.\n${WRITING}`,
 				prompt: [

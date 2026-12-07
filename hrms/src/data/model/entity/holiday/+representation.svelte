@@ -61,7 +61,7 @@
 		confirm={paid.confirm(() => false, ['date'], 'entity_id')}
 	>
 		{#snippet children()}
-			<Grid minimum="card">
+			<Grid minimum="compact">
 				{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
 				{#each ['date', 'name', 'kind', 'replaces', 'given_to'] as name (name)}<Field
 						{ctx}

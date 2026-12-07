@@ -1,68 +1,30 @@
-import { DateTime, Effect, Schema } from 'effect';
-import { Instant, type AutomationCtx, type Id, type LayerWhere } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import {
+	message_import_allows,
+	message_import_where,
+	type LayerWhere,
+	type MessageImportAccount,
+	type MessageImportCtx,
+	type MessageImportSource
+} from '@norbital-ai/fuselage';
 import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 
-/** The stored `sys_integration.import_start`, decoded at this boundary: the host-side protocol entry is not guest code. */
-/** An instant stated with its zone (`Z` or an offset): an unzoned one's moment depends on whoever reads it. */
-const Zoned = Schema.String.check(Schema.isPattern(/(?:Z|[+-]\d{2}:?\d{2})$/i));
-const ImportStart = Schema.Union([
-	Schema.Struct({ kind: Schema.Literal('all') }),
-	Schema.Struct({ kind: Schema.Literal('since'), at: Zoned }),
-	Schema.Struct({ kind: Schema.Literal('native'), selectedAt: Zoned })
-]);
+const IMPORT_OPTIONS = { refuse_key: 'errors.invalid_import_start' } as const;
 
-const messageImportStart = (value: unknown, ctx: Pick<AutomationCtx, 'refuse'>) =>
-	Schema.decodeUnknownEffect(Schema.NullOr(ImportStart))(value ?? null).pipe(
-		Effect.catch(() => ctx.refuse('errors.invalid_import_start'))
-	);
-
-type ImportAccount = {
-	id: Id<'sys_integration'>;
-	import_start: unknown;
-};
-export const messageImportAllows = Effect.fnUntraced(function* (
-	account: ImportAccount,
-	source: { source_at: string | null; created_at: string },
-	ctx: Pick<AutomationCtx, 'refuse'>
-) {
-	const start = yield* messageImportStart(account.import_start, ctx);
-	if (start?.kind === 'native')
-		return Date.parse(source.created_at) >= Date.parse(start.selectedAt);
-	if (start?.kind !== 'since') return true;
-	const at = source.source_at;
-	return at != null && Date.parse(at) >= Date.parse(start.at);
-});
+export const messageImportAllows = (
+	account: MessageImportAccount,
+	source: MessageImportSource,
+	ctx: MessageImportCtx
+) => message_import_allows(account, source, ctx, IMPORT_OPTIONS);
 
 /** Native values stay provider-owned; only raw messages admitted after that selection can enter CRM. */
 /** The import boundary over a message, as an activity's `source_message` layer reads it (and so any `sys_message` read). */
 export type MessageImportWhere = LayerWhere<'activities', 'activities.source_message'>;
 
-export const messageImportWhere = Effect.fnUntraced(function* (
-	accounts: readonly ImportAccount[],
-	ctx: Pick<AutomationCtx, 'refuse'>
-) {
-	const clauses: MessageImportWhere[] = [];
-	for (const account of accounts) {
-		const start = yield* messageImportStart(account.import_start, ctx);
-		clauses.push({
-			integration: { eq: account.id },
-			...(start?.kind === 'native'
-				? {
-						created_at: {
-							gte: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(start.selectedAt)))
-						}
-					}
-				: start?.kind === 'since'
-					? {
-							source_at: { gte: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(start.at))) }
-						}
-					: {})
-		});
-	}
-	return clauses.length === 0
-		? ({ integration: { in: [] } } satisfies MessageImportWhere)
-		: ({ or: clauses } satisfies MessageImportWhere);
-});
+export const messageImportWhere = (
+	accounts: readonly MessageImportAccount[],
+	ctx: MessageImportCtx
+) => message_import_where(accounts, ctx, IMPORT_OPTIONS);
 
 /**
  * A per-message write that lost a race is skipped, never the whole run: a concurrent write moved its rows (conflict),

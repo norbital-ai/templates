@@ -6,6 +6,7 @@
 		Button,
 		Checkbox,
 		Field,
+		FieldControl,
 		type FieldEditor,
 		Icon,
 		Input,
@@ -185,9 +186,8 @@
 	{:else if activeKind === 'inspection'}
 		{@const d =
 			decoded.status === 'ok' && decoded.value.kind === 'inspection' ? decoded.value : null}
-		<Grid minimum="card" gap="sm">
-			<Stack gap="xs">
-				<Label>{t('log_details.inspection_result')}</Label>
+		<Grid minimum="compact" gap="sm">
+			<FieldControl id={`${uid}-result`} label={t('log_details.inspection_result')}>
 				<Inline gap="xs">
 					{#each ['pass', 'minor_defect', 'critical_defect'] as const as res (res)}
 						<Button
@@ -202,7 +202,7 @@
 						</Button>
 					{/each}
 				</Inline>
-			</Stack>
+			</FieldControl>
 			<Inline gap="md" align="center">
 				<Inline gap="xs" align="center">
 					<Checkbox
@@ -246,8 +246,7 @@
 				</Inline>
 			</Inline>
 			<Column span="all">
-				<Stack gap="xs">
-					<Label for={`${uid}-defect`}>{t('log_details.defect_notes')}</Label>
+				<FieldControl id={`${uid}-defect`} label={t('log_details.defect_notes')}>
 					<Input
 						id={`${uid}-defect`}
 						value={d?.defect_notes ?? ''}
@@ -258,16 +257,15 @@
 								defect_notes: e.currentTarget.value
 							})}
 					/>
-				</Stack>
+				</FieldControl>
 			</Column>
 		</Grid>
 	{:else if activeKind === 'maintenance'}
 		{@const d =
 			decoded.status === 'ok' && decoded.value.kind === 'maintenance' ? decoded.value : null}
-		<Grid minimum="card" gap="sm">
+		<Grid minimum="compact" gap="sm">
 			<Column span="all">
-				<Stack gap="xs">
-					<Label>{t('log_details.service_type_label')}</Label>
+				<FieldControl id={`${uid}-service-type`} label={t('log_details.service_type_label')}>
 					<Inline gap="xs">
 						{#each ['preventive', 'corrective', 'tyre', 'body', 'statutory_inspection'] as const as st (st)}
 							<Button
@@ -290,10 +288,9 @@
 							</Button>
 						{/each}
 					</Inline>
-				</Stack>
+				</FieldControl>
 			</Column>
-			<Stack gap="xs">
-				<Label for={`${uid}-vendor`}>{t('log_details.vendor_name')}</Label>
+			<FieldControl id={`${uid}-vendor`} label={t('log_details.vendor_name')}>
 				<Input
 					id={`${uid}-vendor`}
 					value={d?.vendor_name ?? ''}
@@ -304,9 +301,8 @@
 							vendor_name: e.currentTarget.value
 						})}
 				/>
-			</Stack>
-			<Stack gap="xs">
-				<Label for={`${uid}-inv`}>{t('log_details.invoice_ref')}</Label>
+			</FieldControl>
+			<FieldControl id={`${uid}-inv`} label={t('log_details.invoice_ref')}>
 				<Input
 					id={`${uid}-inv`}
 					value={d?.invoice_ref ?? ''}
@@ -317,9 +313,8 @@
 							invoice_ref: e.currentTarget.value
 						})}
 				/>
-			</Stack>
-			<Stack gap="xs">
-				<Label for={`${uid}-nextkm`}>{t('log_details.next_service_km')}</Label>
+			</FieldControl>
+			<FieldControl id={`${uid}-nextkm`} label={t('log_details.next_service_km')}>
 				<Input
 					id={`${uid}-nextkm`}
 					type="number"
@@ -333,13 +328,12 @@
 						}
 					}}
 				/>
-			</Stack>
+			</FieldControl>
 		</Grid>
 	{:else if activeKind === 'fuel'}
 		{@const d = decoded.status === 'ok' && decoded.value.kind === 'fuel' ? decoded.value : null}
-		<Grid minimum="card" gap="sm">
-			<Stack gap="xs">
-				<Label for={`${uid}-liters`}>{t('log_details.fuel_liters')}</Label>
+		<Grid minimum="compact" gap="sm">
+			<FieldControl id={`${uid}-liters`} label={t('log_details.fuel_liters')}>
 				<Input
 					id={`${uid}-liters`}
 					type="number"
@@ -354,9 +348,8 @@
 						}
 					}}
 				/>
-			</Stack>
-			<Stack gap="xs">
-				<Label for={`${uid}-station`}>{t('log_details.station_name')}</Label>
+			</FieldControl>
+			<FieldControl id={`${uid}-station`} label={t('log_details.station_name')}>
 				<Input
 					id={`${uid}-station`}
 					value={d?.station_name ?? ''}
@@ -367,9 +360,8 @@
 							station_name: e.currentTarget.value
 						})}
 				/>
-			</Stack>
-			<Stack gap="xs">
-				<Label for={`${uid}-toll`}>{t('log_details.toll_ref')}</Label>
+			</FieldControl>
+			<FieldControl id={`${uid}-toll`} label={t('log_details.toll_ref')}>
 				<Input
 					id={`${uid}-toll`}
 					value={d?.toll_ref ?? ''}
@@ -377,14 +369,13 @@
 					oninput={(e) =>
 						writeDetails(field, { ...(d ?? { kind: 'fuel' }), toll_ref: e.currentTarget.value })}
 				/>
-			</Stack>
+			</FieldControl>
 		</Grid>
 	{:else}
 		{@const d = decoded.status === 'ok' && decoded.value.kind === 'incident' ? decoded.value : null}
-		<Grid minimum="card" gap="sm">
+		<Grid minimum="compact" gap="sm">
 			<Column span="all">
-				<Stack gap="xs">
-					<Label>{t('log_details.incident_type_label')}</Label>
+				<FieldControl id={`${uid}-incident-type`} label={t('log_details.incident_type_label')}>
 					<Inline gap="xs">
 						{#each ['traffic_summons', 'accident', 'breakdown', 'cargo_damage'] as const as it (it)}
 							<Button
@@ -405,10 +396,9 @@
 							</Button>
 						{/each}
 					</Inline>
-				</Stack>
+				</FieldControl>
 			</Column>
-			<Stack gap="xs">
-				<Label for={`${uid}-ref`}>{t('log_details.reference_no')}</Label>
+			<FieldControl id={`${uid}-ref`} label={t('log_details.reference_no')}>
 				<Input
 					id={`${uid}-ref`}
 					value={d?.reference_no ?? ''}
@@ -419,9 +409,8 @@
 							reference_no: e.currentTarget.value
 						})}
 				/>
-			</Stack>
-			<Stack gap="xs">
-				<Label for={`${uid}-auth`}>{t('log_details.authority_or_insurer')}</Label>
+			</FieldControl>
+			<FieldControl id={`${uid}-auth`} label={t('log_details.authority_or_insurer')}>
 				<Input
 					id={`${uid}-auth`}
 					value={d?.authority_or_insurer ?? ''}
@@ -432,9 +421,8 @@
 							authority_or_insurer: e.currentTarget.value
 						})}
 				/>
-			</Stack>
-			<Stack gap="xs">
-				<Label for={`${uid}-demerit`}>{t('log_details.demerit_points')}</Label>
+			</FieldControl>
+			<FieldControl id={`${uid}-demerit`} label={t('log_details.demerit_points')}>
 				<Input
 					id={`${uid}-demerit`}
 					type="number"
@@ -451,14 +439,14 @@
 						}
 					}}
 				/>
-			</Stack>
+			</FieldControl>
 		</Grid>
 	{/if}
 {/snippet}
 
 <RecordForm {ctx} {view} subtitle={['kind', 'vehicle_id', 'status']}>
 	<Section icon="lucide:clipboard-list" first name="log_core" title={t('section.vehicle_log_core')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Column span="all">
 				<Field {ctx} name="kind" editor={kindSwitcher} />
 			</Column>
@@ -482,7 +470,7 @@
 		name="log_details"
 		title={t('section.vehicle_log_details')}
 	>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Column span="all">
 				<Field {ctx} name="details" editor={detailsEditor} />
 			</Column>

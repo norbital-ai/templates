@@ -25,7 +25,7 @@
 		type FieldEditor,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Cluster, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { COMPANY_FIELDS } from './service/company.js';
 	import { factWrites, factsOf, type Fact } from '../../../lib/dated_facts.js';
 	import { jsonObject, type Json } from '../../../lib/foundation.js';
@@ -237,14 +237,17 @@
 						<span class="text-meta">{t('entity.confidential_locked_hint')}</span>
 					</Cluster>
 				{/if}
-				{#each ['code', 'name', 'settings_code', 'representative_name', 'registered_address', 'time_zone', 'bank', 'late_notice_minutes', 'late_notice_policies'] as name (name)}<Field
-						{ctx}
-						{name}
-						{...choices[name] === undefined ? {} : { editor: choice }}
-					/>{/each}
-				{#if canManageAccess}
-					<Field {ctx} name="confidential" />
-				{/if}
+				<Grid minimum="compact">
+					{#each ['code', 'name', 'settings_code', 'representative_name', 'registered_address', 'time_zone', 'late_notice_minutes', 'late_notice_policies'] as name (name)}<Field
+							{ctx}
+							{name}
+							{...choices[name] === undefined ? {} : { editor: choice }}
+						/>{/each}
+					{#if canManageAccess}
+						<Field {ctx} name="confidential" />
+					{/if}
+					<Field {ctx} name="bank" />
+				</Grid>
 				{#if record && !isConfidential}
 					<Section
 						name="entity_hr_controllers"

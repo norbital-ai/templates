@@ -64,7 +64,7 @@
 
 {#snippet vehicleSections()}
 	<Section icon="lucide:truck" first name="identity" title={t('section.vehicle_identity')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Field {ctx} name="registration_no" />
 			<Field {ctx} name="vehicle_name" />
 			<Field {ctx} name="vehicle_type" />
@@ -77,7 +77,7 @@
 		</Grid>
 	</Section>
 	<Section icon="lucide:shield-check" name="compliance" title={t('section.vehicle_compliance')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Field {ctx} name="insurance_expiry" />
 			<Field {ctx} name="road_tax_expiry" />
 			<Field {ctx} name="inspection_expiry" />
@@ -87,7 +87,7 @@
 		</Grid>
 	</Section>
 	<Section icon="lucide:gauge" name="telemetry_snapshot" title={t('section.live_telemetry')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			<Field {ctx} name="current_speed_kmh" />
 			{#if record !== null}
 				<Field {ctx} name="is_overspeed" readonly />

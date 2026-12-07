@@ -5,6 +5,7 @@
 	import { run } from '@norbital-ai/ui/effect';
 	import { PrintValues } from '../../../../lib/print-details.js';
 	import {
+		create_values,
 		Field,
 		Icon,
 		format,
@@ -22,7 +23,6 @@
 	import PrintDetails from '../../../../lib/ui/print-details.svelte';
 	import UnitPriceInput from '../../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../../lib/ui/unit-quantity-input.svelte';
-	import { createValues } from '../../../../lib/ui/create-values.js';
 	import { contractKind, currentTemplate, documentLocale } from '../../../../lib/order-document.js';
 	import {
 		evaluateSalesLineFloor,
@@ -38,8 +38,8 @@
 		view: RecordView<'order_lines'>;
 		ctx: PageContext;
 	} = $props();
-	// a new line is opened from its order (`openCreate`)
-	const preset = createValues<'order_lines'>();
+	// a new line is opened from its order (`open_record`)
+	const preset = create_values<InsertOf<'order_lines'>>();
 	const parent = $derived(
 		view.mode !== 'create' ? view.record.order : (view.values.order ?? preset.order)
 	);

@@ -69,6 +69,7 @@ export default automation({
 				if (!known || (FILLS.includes(kind) && !readings.some((r) => r.kind === kind))) {
 					const source = yield* documentSource(attachment.file, 'facility_form_read', ctx);
 					const read = yield* ctx.ai.sys_2.infer({
+						mode: 'multi',
 						label: `facility form · ${attachment.kind}`,
 						system:
 							'Read only this document. Copy what is printed; never guess or return bank account numbers.',

@@ -51,7 +51,7 @@
 							name="booking"
 							title={t('app.configuration.section_booking')}
 						>
-							<Grid minimum="card">
+							<Grid minimum="compact">
 								<Field
 									{ctx}
 									name="slot_interval_minutes"
@@ -84,7 +84,7 @@
 							name="eta"
 							title={t('app.configuration.section_eta')}
 						>
-							<Grid minimum="card">
+							<Grid minimum="compact">
 								<Field
 									{ctx}
 									name="eta_limit_minutes"
@@ -105,7 +105,7 @@
 							name="shift"
 							title={t('app.configuration.section_shift')}
 						>
-							<Grid minimum="card">
+							<Grid minimum="compact">
 								<Field
 									{ctx}
 									name="shift_check_lead_minutes"

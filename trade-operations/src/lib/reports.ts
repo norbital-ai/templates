@@ -245,45 +245,46 @@ function commissionLines(
 		};
 	});
 }
-export const commissionCalculation = Effect.fnUntraced(function* (
+export const commissionCalculation = (
 	order: ReportOrder,
 	actual?: readonly CommissionFact[],
 	book?: CommissionFloorBook
-) {
-	const lines = commissionLines(order, actual, book);
-	const unresolved_lines = lines.filter((line) => line.amount === null).length;
-	const amount = unresolved_lines
-		? null
-		: BigDecimal.scale(
-				BigDecimal.round(
-					BigDecimal.sumAll(lines.flatMap((line) => (line.amount === null ? [] : [line.amount]))),
-					{ scale: currencyDigits(order.currency) }
-				),
-				currencyDigits(order.currency)
-			);
-	const snapshot = {
-		eligible: order.status === 'confirmed',
-		lines: lines.map((line) => ({
-			order_line: line.order_line,
-			product: line.product,
-			quantity: line.quantity,
-			basis_unit: line.basis_unit,
-			spread: line.spread && formatExact(line.spread, 8),
-			amount: line.amount && formatExact(line.amount),
-			reason: line.reason
-		}))
-	};
-	return {
-		calculation_hash: yield* hash({
-			snapshot,
-			rule: order.commission,
-			...(actual ? { actual } : {})
-		}),
-		amount,
-		unresolved_lines,
-		snapshot
-	};
-});
+) =>
+	Effect.sync(() => {
+		const lines = commissionLines(order, actual, book);
+		const unresolved_lines = lines.filter((line) => line.amount === null).length;
+		const amount = unresolved_lines
+			? null
+			: BigDecimal.scale(
+					BigDecimal.round(
+						BigDecimal.sumAll(lines.flatMap((line) => (line.amount === null ? [] : [line.amount]))),
+						{ scale: currencyDigits(order.currency) }
+					),
+					currencyDigits(order.currency)
+				);
+		const snapshot = {
+			eligible: order.status === 'confirmed',
+			lines: lines.map((line) => ({
+				order_line: line.order_line,
+				product: line.product,
+				quantity: line.quantity,
+				basis_unit: line.basis_unit,
+				spread: line.spread && formatExact(line.spread, 8),
+				amount: line.amount && formatExact(line.amount),
+				reason: line.reason
+			}))
+		};
+		return {
+			calculation_hash: hash({
+				snapshot,
+				rule: order.commission,
+				...(actual ? { actual } : {})
+			}),
+			amount,
+			unresolved_lines,
+			snapshot
+		};
+	});
 /**
  * The sales read: active source sales lines, each with its confirmed sales order (party name and lines), product and
  * salesperson names.

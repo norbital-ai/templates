@@ -17,6 +17,7 @@
 		Badge,
 		Button,
 		Combobox,
+		download_blob,
 		EmptyState,
 		enum_text,
 		Icon,
@@ -34,7 +35,8 @@
 		type ComboboxOption,
 		type InsertOf
 	} from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
+	import { watch } from '@norbital-ai/ui/behaviors';
+	import { async_action, fork } from '@norbital-ai/ui/effect';
 	import {
 		Bound,
 		Center,
@@ -68,7 +70,7 @@
 		type MatrixItem,
 		type SopRule
 	} from '../../../services/bim/schema.js';
-	import { downloadTextFile, safeFilename } from '../../../services/ui/download.js';
+	import { safeFilename } from '../../../services/ui/download.js';
 	import { storeProjectTakeoff, takeoffProgressText } from '../../../services/viewer/takeoff.js';
 	import {
 		fetchEffect,
@@ -135,12 +137,6 @@
 				readonly target: ReclassifyTarget | null;
 				readonly draft: NewItemDraft;
 		  };
-
-	type TakeoffLoadState =
-		| { readonly status: 'idle' }
-		| { readonly status: 'loading'; readonly takeoffId: string }
-		| { readonly status: 'ready'; readonly takeoffId: string; readonly model: ExtractedBimModel }
-		| { readonly status: 'error'; readonly takeoffId: string; readonly message: string };
 
 	type PipelineState =
 		| { readonly status: 'idle'; readonly notice?: string }
@@ -346,72 +342,70 @@
 	});
 
 	// Load full ExtractedBimModel JSON once when `record.bim_takeoff` is present
-	let takeoffLoad = $state.raw<TakeoffLoadState>({ status: 'idle' });
-	const extractedModel = $derived(takeoffLoad.status === 'ready' ? takeoffLoad.model : null);
-	const takeoffError = $derived(takeoffLoad.status === 'error' ? takeoffLoad.message : null);
+	type TakeoffRef = NonNullable<Row<'projects'>['bim_takeoff']>;
 
-	function loadTakeoff(takeoffRef: NonNullable<Row<'projects'>['bim_takeoff']>) {
-		const takeoffId = takeoffRef.id;
-		takeoffLoad = { status: 'loading', takeoffId };
-		const url = ctx.file_url(takeoffRef);
-		fork(
-			fetchEffect(url, 'fetch-bim-takeoff').pipe(
-				Effect.flatMap((res) =>
-					res.ok
-						? Effect.tryPromise({
-								try: () => res.text(),
-								catch: (cause) => new Error(String(cause))
-							})
-						: Effect.fail(new Error(`Failed to fetch BIM takeoff (HTTP ${res.status}).`))
-				),
-				Effect.flatMap(decodeTakeoff),
-				Effect.match({
-					onFailure: (err) => {
-						const message = 'message' in err ? err.message : String(err);
-						if (takeoffLoad.status === 'loading' && takeoffLoad.takeoffId === takeoffId) {
-							takeoffLoad = { status: 'error', takeoffId, message };
-						}
-						toast.error(message);
-					},
-					onSuccess: (model) => {
-						if (takeoffLoad.status === 'loading' && takeoffLoad.takeoffId === takeoffId) {
-							takeoffLoad = { status: 'ready', takeoffId, model };
-						}
-					}
-				})
-			)
-		);
+	const takeoffLoader = async_action((takeoffRef: TakeoffRef) =>
+		fetchEffect(ctx.file_url(takeoffRef), 'fetch-bim-takeoff').pipe(
+			Effect.flatMap((res) =>
+				res.ok
+					? Effect.tryPromise({
+							try: () => res.text(),
+							catch: (cause) => new Error(String(cause))
+						})
+					: Effect.fail(new Error(`Failed to fetch BIM takeoff (HTTP ${res.status}).`))
+			),
+			Effect.flatMap(decodeTakeoff),
+			Effect.mapError((err) => ('message' in err ? err.message : String(err))),
+			Effect.tapError((message) => Effect.sync(() => toast.error(message)))
+		)
+	);
+	const extractedModel = $derived(
+		takeoffLoader.phase.status === 'succeeded' ? takeoffLoader.phase.value : null
+	);
+	const takeoffError = $derived(
+		takeoffLoader.phase.status === 'failed' ? takeoffLoader.phase.error : null
+	);
+
+	function loadTakeoff(takeoffRef: TakeoffRef) {
+		takeoffLoader.run(takeoffRef);
 	}
 
-	$effect(() => {
-		const takeoffRef = record.bim_takeoff;
-		if (!takeoffRef) {
-			takeoffLoad = { status: 'idle' };
-			return;
+	watch(
+		() => record.bim_takeoff?.id ?? null,
+		(takeoffId) => {
+			if (takeoffId === null) {
+				takeoffLoader.cancel();
+				return;
+			}
+			const takeoffRef = record.bim_takeoff;
+			if (!takeoffRef) {
+				takeoffLoader.cancel();
+				return;
+			}
+			loadTakeoff(takeoffRef);
+			return () => takeoffLoader.cancel();
 		}
-		if (takeoffLoad.status !== 'idle' && takeoffLoad.takeoffId === takeoffRef.id) return;
-		loadTakeoff(takeoffRef);
-	});
+	);
 
 	// ── State ──
 	let activeLens = $state<WorkbenchLens>('classify');
 	let classifyFilter = $state<'all' | 'unmatched' | 'proposals'>('all');
 	let focusedRowKey = $state<string | null>(null);
 	let pipeline = $state<PipelineState>({ status: 'idle' });
-	let cleaningIfc = $state(false);
+	type BimBusy = 'idle' | 'cleaning_ifc' | 'binding_task' | 'reclassifying' | 'unlocking_estimate';
+	let bimBusy = $state<BimBusy>('idle');
 	let bimUploadInput = $state<HTMLInputElement | null>(null);
-	let taskBindingBusy = $state(false);
-	let reclassifying = $state(false);
-	let unlockingEstimate = $state(false);
 
 	// Clear active run baseline once server finishes updating `bim_summary.analyzed_at` or fails.
-	$effect(() => {
-		if (pipeline.status !== 'running') return;
-		const currentAnalyzedAt = record.bim_summary?.analyzed_at ?? null;
-		if (currentAnalyzedAt !== pipeline.baselineAt || record.bim_costing_error != null) {
-			pipeline = { status: 'idle' };
+	watch(
+		() =>
+			pipeline.status === 'running' &&
+			((record.bim_summary?.analyzed_at ?? null) !== pipeline.baselineAt ||
+				record.bim_costing_error != null),
+		(finished) => {
+			if (finished) pipeline = { status: 'idle' };
 		}
-	});
+	);
 
 	// New Item Matrix item sheet state (shared by 3D tap card and Classify lens)
 	let addItemSheet = $state<AddItemSheetState>({ status: 'closed' });
@@ -499,42 +493,73 @@
 		draftVersion += 1;
 	}
 
-	$effect(() => {
-		if (!singleEstimate || !figuresDirty || costingLocked || figuresSaver.pending) return;
-		const version = draftVersion;
-		if (version === savedVersion) return;
-		const snapId = singleEstimate.id;
-		const snapRevision = singleEstimate.revision;
-		const snapLines = [...liveLines];
-		const snapContingency = liveContingency;
-		const timer = setTimeout(() => {
-			if (costingLocked || figuresSaver.pending) return;
-			savedVersion = version;
-			figuresSaver.run(
-				ctx
-					.act({
-						'cost_estimates.update': [
-							{
-								target: { id: snapId, revision: snapRevision },
-								set: { bim_assets: snapLines, contingency_pct: snapContingency }
-							}
-						]
+	const debouncedSave = async_action(
+		(payload: {
+			readonly version: number;
+			readonly id: Id<'cost_estimates'>;
+			readonly revision: number;
+			readonly lines: readonly BimTakeoffLine[];
+			readonly contingency: string;
+		}) =>
+			Effect.sleep('450 millis').pipe(
+				Effect.andThen(
+					Effect.sync(() => {
+						if (costingLocked || figuresSaver.pending) return;
+						savedVersion = payload.version;
+						figuresSaver.run(
+							ctx
+								.act({
+									'cost_estimates.update': [
+										{
+											target: { id: payload.id, revision: payload.revision },
+											set: {
+												bim_assets: [...payload.lines],
+												contingency_pct: payload.contingency
+											}
+										}
+									]
+								})
+								.pipe(
+									Effect.tap(() =>
+										Effect.sync(() => {
+											if (draftVersion === payload.version) {
+												editedLines = null;
+												editedContingency = null;
+												editedEstimateId = null;
+											}
+										})
+									)
+								)
+						);
 					})
-					.pipe(
-						Effect.tap(() =>
-							Effect.sync(() => {
-								if (draftVersion === version) {
-									editedLines = null;
-									editedContingency = null;
-									editedEstimateId = null;
-								}
-							})
-						)
-					)
-			);
-		}, 450);
-		return () => clearTimeout(timer);
-	});
+				)
+			)
+	);
+
+	watch(
+		() =>
+			singleEstimate &&
+			figuresDirty &&
+			!costingLocked &&
+			!figuresSaver.pending &&
+			draftVersion !== savedVersion
+				? {
+						version: draftVersion,
+						id: singleEstimate.id,
+						revision: singleEstimate.revision,
+						lines: [...liveLines],
+						contingency: liveContingency
+					}
+				: null,
+		(payload) => {
+			if (payload === null) {
+				debouncedSave.cancel();
+				return;
+			}
+			debouncedSave.run(payload);
+			return () => debouncedSave.cancel();
+		}
+	);
 
 	// ── Tasks & 3D highlights ──
 	const rawBimTasks = $derived(bimTasksQuery.current?.tasks.rows ?? []);
@@ -664,7 +689,7 @@
 
 	function toggleElementOnFocusedTask(element: IFCSelectedElement) {
 		const task = focusedTask;
-		if (!task || !canEditTask || taskBindingBusy) return;
+		if (!task || !canEditTask || bimBusy !== 'idle') return;
 		const prevIds = [...(task.bim_express_ids ?? [])];
 		const prevGids = [...(task.bim_global_ids ?? [])];
 		const hasId = prevIds.includes(element.expressId);
@@ -680,7 +705,7 @@
 			: gid
 				? [...new Set([...prevGids, gid])].sort()
 				: prevGids;
-		taskBindingBusy = true;
+		bimBusy = 'binding_task';
 		fork(
 			ctx
 				.act({
@@ -697,11 +722,11 @@
 				.pipe(
 					Effect.match({
 						onFailure: (err) => {
-							taskBindingBusy = false;
+							bimBusy = 'idle';
 							toast.error('message' in err ? err.message : String(err));
 						},
 						onSuccess: () => {
-							taskBindingBusy = false;
+							bimBusy = 'idle';
 							onFocusChange({
 								kind: 'task',
 								task: task.id,
@@ -727,8 +752,8 @@
 	}
 
 	function unlockBaselinedEstimate() {
-		if (!singleEstimate || !canEditCosting || unlockingEstimate || !costingLocked) return;
-		unlockingEstimate = true;
+		if (!singleEstimate || !canEditCosting || bimBusy !== 'idle' || !costingLocked) return;
+		bimBusy = 'unlocking_estimate';
 		fork(
 			ctx
 				.act({
@@ -742,11 +767,11 @@
 				.pipe(
 					Effect.match({
 						onFailure: (err) => {
-							unlockingEstimate = false;
+							bimBusy = 'idle';
 							toast.error('message' in err ? err.message : String(err));
 						},
 						onSuccess: () => {
-							unlockingEstimate = false;
+							bimBusy = 'idle';
 						}
 					})
 				)
@@ -801,7 +826,7 @@
 		readonly continuity?: ContinuityMode;
 		readonly extraMatrixItem?: MatrixItem;
 	}) {
-		if (reclassifying) return;
+		if (bimBusy !== 'idle') return;
 		const { target } = input;
 		const nextRow = input.nextItemId ? (matrixById.get(input.nextItemId) ?? null) : null;
 		const nextItem: MatrixItem | null =
@@ -863,7 +888,7 @@
 			return;
 		}
 
-		reclassifying = true;
+		bimBusy = 'reclassifying';
 		fork(
 			ctx
 				.act({
@@ -873,11 +898,11 @@
 				.pipe(
 					Effect.match({
 						onFailure: (err) => {
-							reclassifying = false;
+							bimBusy = 'idle';
 							toast.error('message' in err ? err.message : String(err));
 						},
 						onSuccess: (res) => {
-							reclassifying = false;
+							bimBusy = 'idle';
 							editedLines = null;
 							editedEstimateId = null;
 							if (res.kind !== 'committed') return notify_outcome(ctx, res);
@@ -1162,8 +1187,8 @@
 	}
 
 	function downloadCleanIfc() {
-		if (!projectBimFile || !extractedModel || cleaningIfc) return;
-		cleaningIfc = true;
+		if (!projectBimFile || !extractedModel || bimBusy !== 'idle') return;
+		bimBusy = 'cleaning_ifc';
 		const overrides = new Map<string, BimAssetOverride>(
 			mappings.map((m) => [
 				m.signature,
@@ -1191,21 +1216,20 @@
 				),
 				Effect.match({
 					onFailure: (err) => {
-						cleaningIfc = false;
+						bimBusy = 'idle';
 						toast.error(err.message);
 					},
 					onSuccess: (rawIfc) => {
-						cleaningIfc = false;
+						bimBusy = 'idle';
 						const cleaned = cleanAndOrganizeIfcStep(rawIfc, snapExtracted, overrides);
 						if (!cleaned.ok) {
 							toast.error(cleaned.error);
 							return;
 						}
-						downloadTextFile(
-							cleaned.ifcText,
-							`${safeFilename(record.project_name, 'model')}_CLEAN.ifc`,
-							'application/x-step;charset=utf-8'
-						);
+						download_blob(cleaned.ifcText, {
+							name: `${safeFilename(record.project_name, 'model')}_CLEAN.ifc`,
+							mime: 'application/x-step;charset=utf-8'
+						});
 						toast.success(t('bim_bench.clean_ifc_downloaded'));
 					}
 				})
@@ -1283,7 +1307,7 @@
 					<Button
 						variant={isBound ? 'outline' : 'secondary'}
 						class="h-6 px-2 text-micro"
-						disabled={taskBindingBusy}
+						disabled={bimBusy !== 'idle'}
 						onclick={() => toggleElementOnFocusedTask(element)}
 					>
 						<Icon name={isBound ? 'lucide:minus' : 'lucide:plus'} class="size-3" />
@@ -1375,7 +1399,7 @@
 						<Button
 							variant="outline"
 							class="h-6 px-2 text-micro"
-							disabled={unlockingEstimate}
+							disabled={bimBusy !== 'idle'}
 							onclick={unlockBaselinedEstimate}
 						>
 							{t('bim_bench.unlock_estimate')}
@@ -1392,7 +1416,7 @@
 						active: { eq: true }
 					}}
 					value={currentItemId}
-					disabled={reclassifying}
+					disabled={bimBusy !== 'idle'}
 					on_change={(nextId) => {
 						if (nextId === currentItemId) return;
 						applyManualReclassification({
@@ -1498,7 +1522,7 @@
 			canRerun={canRunAnalyze}
 			locked={costingLocked}
 			busy={isRunning}
-			{cleaningIfc}
+			cleaningIfc={bimBusy === 'cleaning_ifc'}
 			onHighlight={highlightIn3d}
 			onReclassify={({ target, nextItemId, ifcClass, service, continuity }) =>
 				applyManualReclassification({

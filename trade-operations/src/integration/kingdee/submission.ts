@@ -1,7 +1,8 @@
 import { importedOrderIdentity } from './order-identity.js';
 import { BigDecimal, Effect, Schema } from 'effect';
+import { sha256_hex } from '@norbital-ai/fuselage';
 import { type DatabaseContext, query, SourceRowInvalid, SourceUnavailable } from './polling.js';
-import { sha256Hex, numeric } from '../../lib/commercial.js';
+import { numeric } from '../../lib/commercial.js';
 import {
 	batchTypes,
 	kisPurchaseBatchTypes,
@@ -123,11 +124,10 @@ export const testDirectApproveOrder = Effect.fnUntraced(function* (
 export const sourceOrderUuid = (orderId: string, key: string) => {
 	const imported = importedOrderIdentity(key);
 	if (imported?.uuid) return Effect.succeed(imported.uuid);
-	return sha256Hex(JSON.stringify(['norbital-kingdee-order-v1', orderId, key])).pipe(
-		Effect.map((digest) => {
-			const hex = `${digest.slice(0, 12)}8${digest.slice(13, 16)}${((Number.parseInt(digest[16] ?? '0', 16) & 3) | 8).toString(16)}${digest.slice(17, 32)}`;
-			return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-		})
+	const digest = sha256_hex(JSON.stringify(['norbital-kingdee-order-v1', orderId, key]));
+	const hex = `${digest.slice(0, 12)}8${digest.slice(13, 16)}${((Number.parseInt(digest[16] ?? '0', 16) & 3) | 8).toString(16)}${digest.slice(17, 32)}`;
+	return Effect.succeed(
+		`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 	);
 };
 
@@ -539,7 +539,7 @@ export const submitOrder = Effect.fnUntraced(function* (
 			column: 'lines',
 			reason: 'The previous source contract exceeds its payload bound'
 		});
-	const fingerprint = yield* sha256Hex(
+	const fingerprint = sha256_hex(
 		payload.previous
 			? amendmentFingerprint(payload, batch)
 			: JSON.stringify({ order: payload.order_id, header: batch.header, items: batch.items })
@@ -584,7 +584,7 @@ export const submitOrder = Effect.fnUntraced(function* (
 							biller: selected.billerId,
 							change_cause: amendmentCause(
 								payload.reference,
-								yield* sha256Hex(
+								sha256_hex(
 									payload.delivery_on
 										? JSON.stringify({ lines: payload.lines, delivery_on: payload.delivery_on })
 										: JSON.stringify(payload.lines)

@@ -28,14 +28,14 @@ at the read mirrors and the two-way order sync (SO and PO).
 
 ## 2. Application surfaces
 
-| App                    | Page(s)                        | Owns                                                                                                                                                                                     |
-| ---------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operations → Dashboard | Dashboard                      | What needs attention: drafts to sync, order approvals, Kingdee sync failures and pending audits, overdue receivables and credit exceptions; each figure opens its table or report        |
-| Operations → Orders    | Sales orders; Purchase orders  | Draft, sync to Kingdee, change, approve exceptions, print, archive and read one agreement                                                                                                |
-| Operations → Partners  | Partners; Credit release       | Parties, contacts, credit evidence, orders, agreement fulfilment, and dual-approved credit releases for blocked deliveries                                                               |
-| Operations → Warehouse | Products; Stock; Warehouses    | Product master, lots with their sellable quantities, warehouse regions                                                                                                                   |
-| Operations → Analysis  | Reports                        | Sales chain and margin, purchase listing, AR and AP aging, commission board and statements                                                                                               |
-| Trade configuration    | Documents, Pricing, Commission | Each document case's layout per language; single unnested monthly price book board with floor rule and SalesBridge `.xlsx` matrix import/export; code-first CEL commission rules catalog |
+| App                    | Page(s)                        | Owns                                                                                                                                                                                                                                        |
+| ---------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operations → Dashboard | Dashboard                      | What needs attention: drafts to sync, order approvals, Kingdee sync failures and pending audits, overdue receivables and blocked/bypassed credit releases; non-scrolling overview with internally scrolling drill-down table                |
+| Operations → Orders    | Sales orders; Purchase orders  | Draft, sync to Kingdee, unified local + Kingdee status column, change, approve exceptions, print, archive and read one agreement                                                                                                            |
+| Operations → Partners  | Partners; Credit release       | Parties, contacts, credit evidence, orders, agreement fulfilment, and dual-approved credit releases for blocked deliveries                                                                                                                  |
+| Operations → Warehouse | Products; Stock; Warehouses    | Product master, lots with their sellable quantities, warehouse regions                                                                                                                                                                      |
+| Operations → Analysis  | Reports                        | Sales analysis, purchase listing, AR and AP aging, credit report, and commission board — each tab places its period/date controls inline in its table header RHS (`toolbar.trailing`) with explicit currency-/unit-safe matrix aggregations |
+| Trade configuration    | Documents, Pricing, Commission | Each document case's layout per language; single unnested monthly price book board with floor rule and SalesBridge `.xlsx` matrix import/export; code-first CEL commission rules catalog                                                    |
 
 The navigation is one shell; apps are capability-scoped. `operations` is the commercial application family;
 `trade_configuration` is separate and grants no commercial records.
@@ -49,10 +49,11 @@ creation (`sales` or `purchasing`). `order_lines` are owned contract lines.
 
 The order and its lines hold the terms: header terms on `orders`, contract SKU, quantity, price, tax and floor
 on `order_lines`. There are no contract versions; native record history is the
-audit trail of every change. Linking to Kingdee (`status: confirmed`, displayed as **Linked**) stamps the commission rule in force on the
+audit trail of every change. Linking to Kingdee (`status: confirmed`) stamps the commission rule in force on the
 signing date (`ordered_on` → `commission`), the freight treatment (`freight_treatment`) and, for an order written to Kingdee, the
-account set and branch (`write_target`); the order also keeps the SO or PO as last read (`kingdee`). A stamp is a
-record of the basis, not a lock.
+account set and branch (`write_target`); the order also keeps the SO or PO as last read (`kingdee`). The Orders list merges
+`status` and `kingdee` into one unified **Status** column (`Draft`, `Pending Kingdee audit`, `Linked`, `Closed`, `Void`) while
+the underlying fields remain distinct on the model. A stamp is a record of the basis, not a lock.
 
 A synced order is the shadow of its Kingdee SO or PO (a PO once the ledger's purchase documents are verified).
 The `orders` and `order_lines` `kingdee` syncs keep the two equal: syncing creates it, every later saved line change

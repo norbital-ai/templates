@@ -7,8 +7,8 @@
 	import {
 		Editor,
 		Field,
+		FieldControl,
 		Form,
-		Label,
 		RecordShell,
 		type FieldEditor,
 		type Fields,
@@ -16,7 +16,7 @@
 		type Kind,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { jsonObject } from '../../../../lib/foundation.js';
 	import { scheduleSummary } from '../../../../lib/ui/payroll/schedule_summary.js';
 
@@ -50,9 +50,8 @@
 	{@const arms = armsOf(field.kind)}
 	{@const held = jsonObject(field.value ?? {})}
 	{@const arm = arms[String(held.frequency)]}
-	<Stack gap="md">
-		<Stack gap="xs">
-			<Label for={field.id}>{ctx.t('models.pay_group.fields.payment_schedule.frequency')}</Label>
+	<Grid minimum="compact">
+		<FieldControl id={field.id} label={ctx.t('models.pay_group.fields.payment_schedule.frequency')}>
 			<Editor
 				{ctx}
 				id={field.id}
@@ -68,14 +67,14 @@
 						frequency: next
 					})}
 			/>
-		</Stack>
+		</FieldControl>
 		{#each FIELDS as name (name)}
 			{@const kind = arm?.[name]}
 			{#if kind !== undefined}
-				<Stack gap="xs">
-					<Label for="{field.id}-{name}">
-						{ctx.t(`models.pay_group.fields.payment_schedule.${name}`)}
-					</Label>
+				<FieldControl
+					id="{field.id}-{name}"
+					label={ctx.t(`models.pay_group.fields.payment_schedule.${name}`)}
+				>
 					<Editor
 						{ctx}
 						id="{field.id}-{name}"
@@ -85,10 +84,10 @@
 						disabled={field.disabled}
 						on_change={(next) => field.on_change({ ...held, [name]: next })}
 					/>
-				</Stack>
+				</FieldControl>
 			{/if}
 		{/each}
-	</Stack>
+	</Grid>
 {/snippet}
 
 {#snippet summary(field: FieldView)}{scheduleSummary(ctx, field.value)}{/snippet}
@@ -109,8 +108,10 @@
 	>
 		{#snippet children()}
 			<Stack gap="md">
-				{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
-				<Field {ctx} name="name" />
+				<Grid minimum="compact">
+					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
+					<Field {ctx} name="name" />
+				</Grid>
 				<Field {ctx} name="payment_schedule" editor={schedule} view={summary} />
 			</Stack>
 		{/snippet}

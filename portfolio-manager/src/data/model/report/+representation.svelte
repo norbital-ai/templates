@@ -209,7 +209,7 @@
 			{#each report.positions ?? [] as item (item.instrument)}
 				{#if item.analysis && item.call && item.headline}
 					<section class="flex flex-col gap-1">
-						<p class="text-muted-foreground text-xs uppercase">
+						<p class="text-overline">
 							{item.symbol ?? item.instrument} · {item.call}
 						</p>
 						<h2 class="text-heading">{item.headline}</h2>

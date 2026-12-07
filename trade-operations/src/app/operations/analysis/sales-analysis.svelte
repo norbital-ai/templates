@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Sales analysis: every sold line in the period, read left to right as the goods and the money moved — its lot,
 	// its order, the delivery or invoice it is, how it was billed and collected, and the margin it left.
+	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
@@ -13,6 +14,8 @@
 		TableSkeleton,
 		label,
 		open_record,
+		sum_money,
+		sum_quantity_by_unit,
 		type Col,
 		type Kind,
 		type ShowProps
@@ -27,9 +30,15 @@
 		ctx,
 		basis,
 		from,
-		to
-	}: { ctx: PageContext; basis: SalesBasis; from: PlainDate | null; to: PlainDate | null } =
-		$props();
+		to,
+		trailing
+	}: {
+		ctx: PageContext;
+		basis: SalesBasis;
+		from: PlainDate | null;
+		to: PlainDate | null;
+		trailing?: Snippet;
+	} = $props();
 	const day = ctx.clock('day');
 	const commercial = $derived(ctx.catalog?.source_sales_lines?.output === 'commercial');
 	const purchased = $derived(Boolean(ctx.catalog?.source_purchase_lines));
@@ -143,6 +152,7 @@
 
 <Stack size="fill" min_height="18rem" gap="sm">
 	{#if analysis.error}
+		{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
 		<EmptyState tone="danger" title={ctx.t('reports.sales.incomplete')} />
 	{:else if rows}
 		{#each totals as total (total.currency)}
@@ -298,6 +308,18 @@
 			of={rows}
 			key="sales_analysis"
 			{columns}
+			selection_matrix_aggregation={{
+				quantity: sum_quantity_by_unit(label(ctx, 'orders', 'quantity')),
+				net: sum_money(ctx.t('reports.sales.net')),
+				tax: sum_money(ctx.t('reports.sales.tax')),
+				freight: sum_money(ctx.t('reports.sales.freight')),
+				...(hasCost
+					? {
+							cost: sum_money(ctx.t('reports.sales.cost'), { currency_field: 'cost_currency' }),
+							margin: sum_money(ctx.t('reports.sales.margin'), { currency_field: 'cost_currency' })
+						}
+					: {})
+			}}
 			on_open={(row) => {
 				if (row.order) open_record('orders', row.order);
 			}}
@@ -305,6 +327,7 @@
 				title: ctx.t('component.sales_analysis'),
 				description: ctx.t('component.unpriced_margin'),
 				new: false,
+				...(trailing ? { trailing } : {}),
 				actions:
 					rows.length > 0
 						? [

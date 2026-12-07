@@ -6,7 +6,17 @@
 	 */
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Button, EmptyState, Icon, Input, Show, Table, TabStrip } from '@norbital-ai/ui';
+	import {
+		Badge,
+		Button,
+		download_blob,
+		EmptyState,
+		Icon,
+		Input,
+		Show,
+		Table,
+		TabStrip
+	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
 	import { buildTenderBoqCsv } from '../../../services/bim/organizer.js';
@@ -20,7 +30,7 @@
 		toDecimal,
 		ZERO
 	} from '../../../services/commercial/decimal.js';
-	import { downloadTextFile, safeFilename } from '../../../services/ui/download.js';
+	import { safeFilename } from '../../../services/ui/download.js';
 
 	let {
 		ctx,
@@ -176,11 +186,10 @@
 			contingencyAmount,
 			totalEstimate
 		});
-		downloadTextFile(
-			csv,
-			`${safeFilename(projectName, 'project')}_BOQ.csv`,
-			'text/csv;charset=utf-8'
-		);
+		download_blob(csv, {
+			name: `${safeFilename(projectName, 'project')}_BOQ.csv`,
+			mime: 'text/csv;charset=utf-8'
+		});
 	}
 
 	const inlineInputClass =

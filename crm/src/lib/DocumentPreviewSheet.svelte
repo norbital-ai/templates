@@ -4,12 +4,16 @@
 	 * immediately shows the formatted A4 preview (`DocumentPaper`) and renders the PDF preview when requested,
 	 * with Send, Download PDF, Upload signed copy, and View signed copy controls.
 	 */
+	import { Effect } from 'effect';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id } from '@norbital-ai/fuselage';
-	import { run as settle } from '@norbital-ai/ui/effect';
+	import { create_disclosure, watch } from '@norbital-ai/ui/behaviors';
+	import { async_action } from '@norbital-ai/ui/effect';
 	import {
 		Button,
+		download_blob,
 		EmptyState,
+		PdfPreview,
 		RecordShell,
 		RunStatus,
 		Sheet,
@@ -76,23 +80,10 @@
 					key: termsKey(signed.template_version.id, signed.terms)
 				}
 	);
-	type PreviewState =
-		| { readonly status: 'paper' }
-		| { readonly status: 'loading_pdf' }
-		| { readonly status: 'pdf'; readonly url: string }
-		| { readonly status: 'error'; readonly message: string };
-
 	let viewing = $state<'current' | 'signed'>('current');
-	let uploading = $state(false);
+	const uploadSheet = create_disclosure();
 	let run = $state<string | null>(null);
 	const act = use_act(ctx);
-	let previewState = $state<PreviewState>({ status: 'paper' });
-	const pdfBusy = $derived(previewState.status === 'loading_pdf');
-
-	function transitionPreview(next: PreviewState): void {
-		if (previewState.status === 'pdf') URL.revokeObjectURL(previewState.url);
-		previewState = next;
-	}
 
 	const shown = $derived(viewing === 'signed' && frozen ? frozen.body : current?.body);
 	const signature = $derived(
@@ -107,49 +98,61 @@
 		current?.template !== undefined && current.missing.length === 0 && !!current.contact?.email
 	);
 
-	async function buildPdfBytes(): Promise<Uint8Array | null> {
-		if (shown === undefined) return null;
-		transitionPreview({ status: 'loading_pdf' });
-		try {
-			let image: { mime: string; bytes: Uint8Array } | undefined;
-			if (signature) {
-				const response = await fetch(ctx.file_url(signature));
-				if (!response.ok) throw new Error(t('documents.signature_unavailable'));
-				image = { mime: signature.mime, bytes: new Uint8Array(await response.arrayBuffer()) };
-			}
-			return await settle(ctx.preview_pdf({ markdown: documentForPdf(shown, image) }));
-		} catch (error) {
-			transitionPreview({
-				status: 'error',
-				message: error instanceof Error ? error.message : String(error)
+	const pdfAction = async_action(
+		({
+			mode,
+			body,
+			sig,
+			title
+		}: {
+			readonly mode: 'preview' | 'download';
+			readonly body: string;
+			readonly sig: typeof signature;
+			readonly title: string;
+		}) =>
+			Effect.gen(function* () {
+				const image = sig
+					? {
+							mime: sig.mime,
+							bytes: yield* ctx
+								.file_bytes(sig)
+								.pipe(Effect.mapError(() => t('documents.signature_unavailable')))
+						}
+					: undefined;
+				const bytes = yield* ctx
+					.preview_pdf({ markdown: documentForPdf(body, image) })
+					.pipe(Effect.mapError((error) => error.message));
+				if (mode === 'download') {
+					download_blob(bytes, { name: `${title || 'document'}.pdf`, mime: 'application/pdf' });
+					return { kind: 'downloaded' as const };
+				}
+				return { kind: 'preview' as const, bytes };
+			})
+	);
+
+	const pdfBusy = $derived(pdfAction.phase.status === 'running');
+	const pdfBytes = $derived(
+		pdfAction.phase.status === 'succeeded' && pdfAction.phase.value.kind === 'preview'
+			? pdfAction.phase.value.bytes
+			: null
+	);
+	const pdfError = $derived(pdfAction.phase.status === 'failed' ? pdfAction.phase.error : null);
+
+	function renderPdfPreview() {
+		if (shown === undefined) return;
+		pdfAction.run({ mode: 'preview', body: shown, sig: signature, title: name });
+	}
+
+	function download() {
+		if (pdfBytes !== null) {
+			download_blob(pdfBytes, {
+				name: `${name || 'document'}.pdf`,
+				mime: 'application/pdf'
 			});
-			return null;
-		}
-	}
-
-	async function renderPdfPreview() {
-		const bytes = await buildPdfBytes();
-		if (bytes === null) return;
-		const url = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/pdf' }));
-		transitionPreview({ status: 'pdf', url });
-	}
-
-	async function download() {
-		if (previewState.status === 'pdf') {
-			const link = document.createElement('a');
-			link.href = previewState.url;
-			link.download = `${name || 'document'}.pdf`;
-			link.click();
 			return;
 		}
-		const bytes = await buildPdfBytes();
-		if (bytes === null) return;
-		const link = document.createElement('a');
-		link.href = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/pdf' }));
-		link.download = `${name || 'document'}.pdf`;
-		link.click();
-		URL.revokeObjectURL(link.href);
-		transitionPreview({ status: 'paper' });
+		if (shown === undefined) return;
+		pdfAction.run({ mode: 'download', body: shown, sig: signature, title: name });
 	}
 
 	const send = () => {
@@ -164,26 +167,11 @@
 		act.run(handle);
 	};
 
-	$effect(() => {
-		void company;
-		void templateKey;
-		void project;
-		if (!open) {
-			viewing = 'current';
-			uploading = false;
-			run = null;
-			transitionPreview({ status: 'paper' });
-			return;
-		}
+	watch([() => open, () => company, () => templateKey, () => project], ([isOpen]) => {
 		viewing = 'current';
 		run = null;
-		transitionPreview({ status: 'paper' });
-		return () => {
-			if (previewState.status === 'pdf') {
-				URL.revokeObjectURL(previewState.url);
-				previewState = { status: 'paper' };
-			}
-		};
+		pdfAction.reset();
+		if (!isOpen) uploadSheet.hide();
 	});
 </script>
 
@@ -200,26 +188,23 @@
 				<Button
 					variant="outline"
 					disabled={shown === undefined || pdfBusy}
-					onclick={() =>
-						void (previewState.status === 'pdf'
-							? transitionPreview({ status: 'paper' })
-							: renderPdfPreview())}
+					onclick={() => (pdfBytes !== null ? pdfAction.reset() : renderPdfPreview())}
 				>
 					{#if pdfBusy}<Spinner class="mr-1.5 size-3.5" />{/if}
-					{previewState.status === 'pdf' ? t('documents.view_wysiwyg') : t('documents.render_pdf')}
+					{pdfBytes !== null ? t('documents.view_wysiwyg') : t('documents.render_pdf')}
 				</Button>
 				<Button
 					variant="outline"
 					disabled={current?.template === undefined}
-					onclick={() => (uploading = true)}
+					onclick={() => uploadSheet.show()}
 				>
 					{t('documents.upload')}
 				</Button>
 				{#if run}<RunStatus {ctx} automation="send_message" {run} />{/if}
 			</Cluster>
 
-			{#if previewState.status === 'error'}<p role="alert" class="text-sm text-destructive">
-					{previewState.message}
+			{#if pdfError !== null}<p role="alert" class="text-sm text-destructive">
+					{pdfError}
 				</p>{/if}
 			{#if current && current.missing.length > 0}
 				<p role="status" class="text-sm">
@@ -251,7 +236,7 @@
 							variant="ghost"
 							onclick={() => {
 								viewing = viewing === 'signed' ? 'current' : 'signed';
-								transitionPreview({ status: 'paper' });
+								pdfAction.reset();
 							}}
 						>
 							{t(viewing === 'signed' ? 'documents.view_current' : 'documents.view_terms')}
@@ -265,12 +250,13 @@
 				<p role="alert" class="text-sm text-destructive">{t('documents.preview_failed')}</p>
 			{:else if shown === undefined}
 				<EmptyState variant="inset" title={t('documents.preview_loading')} />
-			{:else if previewState.status === 'pdf'}
-				<iframe
-					src={previewState.url}
+			{:else if pdfBytes !== null}
+				<PdfPreview
+					bytes={pdfBytes}
 					title={name || 'PDF preview'}
-					class="h-[72vh] w-full rounded-lg border bg-white"
-				></iframe>
+					filename={`${name || 'document'}.pdf`}
+					height="72vh"
+				/>
 			{:else}
 				<DocumentPaper
 					body={shown}
@@ -284,13 +270,11 @@
 </Sheet>
 
 <Sheet
-	open={uploading}
-	on_open_change={(next) => {
-		if (!next) uploading = false;
-	}}
+	open={uploadSheet.open}
+	on_open_change={uploadSheet.set_open}
 	title={t('documents.upload_title', { name })}
 >
-	{#if uploading && current?.template}
+	{#if uploadSheet.open && current?.template}
 		<RecordShell
 			{ctx}
 			of="signed_documents"
@@ -303,7 +287,7 @@
 			}}
 			fields={['signed_copy', 'signed_on', 'signed_by']}
 			on_done={(outcome) => {
-				if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') uploading = false;
+				if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') uploadSheet.hide();
 			}}
 		/>
 	{/if}

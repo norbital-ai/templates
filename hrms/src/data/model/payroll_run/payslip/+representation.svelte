@@ -319,7 +319,7 @@
 {/snippet}
 
 {#snippet heading(title: string)}
-	<h3 class="border-b pb-1.5 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+	<h3 class="border-b pb-1.5 text-overline">
 		{title}
 	</h3>
 {/snippet}
@@ -338,7 +338,7 @@
 				<Inline justify="between" align="center" gap="md" class="text-xs text-muted-foreground">
 					<span>{contextLine}</span>
 					{#if currency !== undefined}
-						<span class="shrink-0 font-medium tracking-wider uppercase">{currency}</span>
+						<span class="shrink-0 text-overline">{currency}</span>
 					{/if}
 				</Inline>
 			{/if}

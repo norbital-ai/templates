@@ -3,7 +3,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { fork } from '@norbital-ai/ui/effect';
+	import { async_action, fork } from '@norbital-ai/ui/effect';
 	import type { Cursor, Id } from '@norbital-ai/fuselage';
 	import { Duration } from 'effect';
 	import {
@@ -25,6 +25,7 @@
 	import {
 		clearRecordingDraft,
 		loadRecordingDraft,
+		recordingDraftKey,
 		type PersistedRecording
 	} from './recording-store.js';
 
@@ -52,7 +53,7 @@
 	);
 	const context = $derived({ company, project, contact, where: scope });
 	const storageKey = $derived(
-		project ? `project:${project}` : contact ? `contact:${contact}` : `company:${company ?? 'all'}`
+		recordingDraftKey({ company, project_id: project, contact_id: contact })
 	);
 	const t = ctx.t;
 	/** `ctx.t` as the catalog lookup `enum_text` reads an activity kind's words through. */
@@ -190,25 +191,38 @@
 			olderState = { kind: 'idle' };
 		}
 	);
-	$effect(() => {
-		if (!allowNew) {
-			pendingDraft = null;
-			draftError = null;
-			return;
-		}
-		const key = storageKey;
-		if (createSheet === null) {
-			void loadRecordingDraft(key).then((res) => {
-				if (storageKey !== key) return;
-				if (!res.ok) {
-					if (res.kind === 'failed') draftError = res.message;
-					return;
-				}
+	const draftLoader = async_action((key: string) =>
+		Effect.promise(() => loadRecordingDraft(key)).pipe(
+			Effect.tap((res) =>
+				Effect.sync(() => {
+					if (storageKey !== key) return;
+					if (!res.ok) {
+						if (res.kind === 'failed') draftError = res.message;
+						return;
+					}
+					draftError = null;
+					pendingDraft = res.value;
+				})
+			)
+		)
+	);
+	watch(
+		() => ({ allowNew, key: storageKey, sheetOpen: createSheet !== null }),
+		({ allowNew: enabled, key, sheetOpen }) => {
+			if (!enabled) {
+				draftLoader.cancel();
+				pendingDraft = null;
 				draftError = null;
-				pendingDraft = res.value;
-			});
+				return;
+			}
+			if (sheetOpen) {
+				draftLoader.cancel();
+				return;
+			}
+			draftLoader.run(key);
+			return () => draftLoader.cancel();
 		}
-	});
+	);
 	const more = () => {
 		if (next == null || loadingOlder) return;
 		const owner = context;

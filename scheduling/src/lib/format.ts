@@ -13,10 +13,6 @@ export const toInstant = (value: DateTime.DateTime): Instant =>
 export const toPlainDate = (value: DateTime.Zoned): PlainDate =>
 	PlainDate.unsafe(DateTime.formatIsoDate(value));
 
-/** Shift a branded `PlainDate` by `days` calendar days. */
-export const addDays = (day: PlainDate, days: number): PlainDate =>
-	PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(day), { days })));
-
 /** Format an ISO instant in a named IANA timezone using Effect `DateTime` epoch millis (no JS `Date`). */
 export const formatInstant = (
 	value: string,

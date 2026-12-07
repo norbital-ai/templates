@@ -357,15 +357,15 @@ it.effect(
 				oldest_overdue_bill: 'INV-1'
 			});
 			// Content hash is line-order independent and changes when quantity/amount changes
-			const h1 = yield* creditReleaseContentHash('100.00', [
+			const h1 = creditReleaseContentHash('100.00', [
 				{ item_id: '301', quantity: '10.000', amount: '60.00' },
 				{ item_id: '302', quantity: '5', amount: '40' }
 			]);
-			const h2 = yield* creditReleaseContentHash('100', [
+			const h2 = creditReleaseContentHash('100', [
 				{ item_id: '302', quantity: '5.0', amount: '40.00' },
 				{ item_id: '301', quantity: '10', amount: '60' }
 			]);
-			const h3 = yield* creditReleaseContentHash('100.00', [
+			const h3 = creditReleaseContentHash('100.00', [
 				{ item_id: '301', quantity: '9', amount: '60.00' },
 				{ item_id: '302', quantity: '5', amount: '40' }
 			]);

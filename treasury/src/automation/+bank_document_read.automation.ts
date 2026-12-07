@@ -73,6 +73,7 @@ export default automation({
 			const parsed = yield* Effect.gen(function* () {
 				const source = yield* documentSource(doc.file, 'bank_document_read', ctx);
 				return yield* ctx.ai.sys_2.infer({
+					mode: 'multi',
 					label: 'advice',
 					system:
 						'You read bank drawdown and settlement advices. Classify doc_type as drawdown_advice, settlement_advice or other from the document, never guess. Copy figures exactly as printed; never calculate. bill_number is the customer-side reference the bank quotes back (printed as Your ref, Old bill ref or Invoice no.). Leave a field empty rather than guess, and list every field you are unsure of in `uncertain`. Never return account numbers. Charges are in USD; leave a charge out when its USD amount is not printed.',

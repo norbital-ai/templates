@@ -49,7 +49,7 @@
 
 <RecordForm {ctx} {view} subtitle={['alert_type', 'severity', 'status']}>
 	<Section icon="lucide:siren" first name="alert" title={t('section.alert_details')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			{#if !hideVehicle}
 				<Field {ctx} name="vehicle_id" />
 			{/if}
@@ -74,7 +74,7 @@
 		</Grid>
 	</Section>
 	<Section icon="lucide:check-circle-2" name="resolution" title={t('section.alert_resolution')}>
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			{#if record?.resolved_at != null}
 				<Field {ctx} name="resolved_at" readonly />
 			{/if}

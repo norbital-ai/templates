@@ -36,7 +36,7 @@
 
 {#snippet fields(catalog: 'adhoc_catalog' | 'claim_catalog')}
 	<Stack gap="md">
-		<Grid minimum="card">
+		<Grid minimum="compact">
 			{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
 			{#if record === null}<ScopedEmploymentField
 					{ctx}

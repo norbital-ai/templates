@@ -1,15 +1,16 @@
 import { BigDecimal, Duration, Effect, Option, Schema } from 'effect';
-import type {
-	Health,
-	Id,
-	Instant as FuselageInstant,
-	PlainDate as FuselagePlainDate,
-	Row,
-	SyncCtx,
-	Json
+import {
+	sha256_hex,
+	type Health,
+	type Id,
+	type Instant as FuselageInstant,
+	type PlainDate as FuselagePlainDate,
+	type Row,
+	type SyncCtx,
+	type Json
 } from '@norbital-ai/fuselage';
 import { FacilityFailure, type ReadFailed } from '@norbital-ai/fuselage/errors';
-import { hash, sha256Hex, numeric } from '../../lib/commercial.js';
+import { hash, numeric } from '../../lib/commercial.js';
 import { fallbackOrderUuid, queryIdForOrderUuid } from './order-identity.js';
 import { sourceOrderUuid } from './submission.js';
 import { requireReadAccount } from './sql.js';
@@ -1470,7 +1471,7 @@ export const orderWindow = Effect.fnUntraced(function* (
 			poSchema
 		};
 	});
-	const scope = `${yield* sha256Hex(JSON.stringify({ database: observed.database, fork: observed.fork }))}:${yield* sha256Hex(ctx.configuration.branchNo)}`;
+	const scope = `${sha256_hex(JSON.stringify({ database: observed.database, fork: observed.fork }))}:${sha256_hex(ctx.configuration.branchNo)}`;
 	const previous = yield* verifyOwnedCursor(cursor, scope);
 	const open = previous && previous.phase !== 'finished' ? previous : null;
 	const from = previous?.bookmark ?? '0x0000000000000000';
@@ -1680,16 +1681,12 @@ export const readTransactions = Effect.fnUntraced(function* (
 						aggregate: { count: true, max: ['updated_at'] }
 					}
 				});
-				return yield* hash([
+				return hash([
 					credit_snapshots.count ?? 0,
 					credit_snapshots.max?.updated_at ?? null,
 					credit_releases.count ?? 0,
 					credit_releases.max?.updated_at ?? null
-				]).pipe(
-					Effect.mapError(
-						(cause) => new SourceRowInvalid({ column: '$credit', reason: cause.message })
-					)
-				);
+				]);
 			})
 		: Effect.succeed('');
 	const graph = yield* readOrderGraph(

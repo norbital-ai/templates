@@ -24,6 +24,19 @@ export type DraftStoreResult<T = void> =
 	| { readonly ok: true; readonly value: T }
 	| { readonly ok: false; readonly kind: 'unavailable' | 'failed'; readonly message: string };
 
+/** Canonical IndexedDB draft key shared by activity creation forms and activity timelines. */
+export function recordingDraftKey(scope: {
+	readonly company?: string | null | undefined;
+	readonly project_id?: string | null | undefined;
+	readonly contact_id?: string | null | undefined;
+}): string {
+	return scope.project_id
+		? `create:project:${scope.project_id}`
+		: scope.contact_id
+			? `create:contact:${scope.contact_id}`
+			: `create:company:${scope.company ?? 'global'}`;
+}
+
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
 

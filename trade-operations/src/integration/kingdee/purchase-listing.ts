@@ -1,7 +1,12 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { InstanceId, Json, Row, SyncCtx } from '@norbital-ai/fuselage';
+import {
+	sha256_hex,
+	type InstanceId,
+	type Json,
+	type Row,
+	type SyncCtx
+} from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { sha256Hex } from '../../lib/commercial.js';
 import { safeDueDate } from '../../lib/payables.js';
 import {
 	currencyDigits,
@@ -646,7 +651,7 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 	const denomination = yield* checked(() => currency(ctx.configuration.baseCurrency));
 	const digits = currencyDigits(denomination);
 	const rules = yield* kingdeeSettlementRules(ctx.configuration);
-	const scope = yield* sha256Hex(JSON.stringify([account, denomination, rules]));
+	const scope = sha256_hex(JSON.stringify([account, denomination, rules]));
 	const before = yield* sourceCheckpoint(ctx, account);
 	// When nothing changed in Kingdee or local settlement rules, wake neither the read joins nor the tenant DB.
 	if (prior !== null && prior.scope === scope && prior.checkpoint === before.digest)
@@ -782,7 +787,7 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 			? dirtyPeriods.filter((p) => byPeriod.has(p))
 			: [...byPeriod.keys()].sort();
 	const latestPeriod = dirtyPeriods !== null ? latestPeriodHint : (periods.at(-1) ?? null);
-	const noticeDigest = yield* sha256Hex(JSON.stringify([latestPeriod, notice]));
+	const noticeDigest = sha256_hex(JSON.stringify([latestPeriod, notice]));
 	const nextDigests: Record<string, string> =
 		dirtyPeriods !== null && prior
 			? Object.fromEntries(
@@ -806,7 +811,7 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 				'POOrderEntry',
 				`Purchase listing period ${period} exceeds its atomic publish bound`
 			);
-		const digest = yield* sha256Hex(payload);
+		const digest = sha256_hex(payload);
 		nextDigests[period] = digest;
 		const isLatest = period === latestPeriod;
 		const noticeChanged =

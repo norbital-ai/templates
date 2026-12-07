@@ -243,11 +243,12 @@ export const loadVoiceModel = Effect.fnUntraced(function* () {
 });
 
 /** The recording as 16 kHz mono; the decoder resamples to the context's rate. */
-export const decodeRecording = (url: string) =>
+export const decodeRecording = (bytes: Uint8Array) =>
 	Effect.tryPromise({
-		try: async (signal) => {
-			const bytes = await (await fetch(url, { signal })).arrayBuffer();
-			const audio = await new OfflineAudioContext(1, 1, VOICE_RATE).decodeAudioData(bytes);
+		try: async () => {
+			const audio = await new OfflineAudioContext(1, 1, VOICE_RATE).decodeAudioData(
+				new Uint8Array(bytes).buffer
+			);
 			return mono(
 				Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c))
 			);

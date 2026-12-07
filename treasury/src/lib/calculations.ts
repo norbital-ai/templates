@@ -9,7 +9,7 @@
  * Decimals cross as the platform's decimal strings; dates as ISO `YYYY-MM-DD`.
  */
 import { PlainDate } from '@norbital-ai/fuselage';
-import { BigDecimal, DateTime, Duration, Option } from 'effect';
+import { BigDecimal, DateTime, Option } from 'effect';
 
 export type Rounding = 'nearest_cent' | 'down_to_cent';
 export type DayBasis = 'actual_360' | 'actual_365';
@@ -38,9 +38,9 @@ export const money = (value: BigDecimal.BigDecimal, rounding: Rounding = 'neares
 const at = (date: string) => DateTime.makeUnsafe(`${date}T00:00:00Z`);
 /** Whole days from `from` to `to` (negative when `to` is earlier). */
 export const daysBetween = (from: string, to: string) =>
-	Math.round(Duration.toDays(DateTime.distance(at(from), at(to))));
+	PlainDate.diffDays(PlainDate.unsafe(to), PlainDate.unsafe(from));
 export const addDays = (date: string, days: number): PlainDate =>
-	PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.add(at(date), { days })));
+	PlainDate.addDays(PlainDate.unsafe(date), days);
 /** The last day of the month `date` falls in. */
 export const monthEnd = (date: string): PlainDate =>
 	PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.endOf(at(date), 'month')));

@@ -1,18 +1,23 @@
 <script lang="ts">
-	// What needs the viewer now: drafts to sync, approvals, Kingdee follow-up, overdue receivables and credit exceptions.
+	// What needs the viewer now: drafts to sync, approvals, Kingdee follow-up, overdue receivables and credit releases.
 	// A tile shows only what the viewer's policies read and opens the table or report it counts; money stays in its own
-	// currency.
+	// currency. The outer page stays fixed while only the active drill-down table scrolls internally.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal, Effect } from 'effect';
-	import { EmptyState, Show, Table, open_record, singular, type Kind } from '@norbital-ai/ui';
+	import { Effect } from 'effect';
+	import {
+		EmptyState,
+		Show,
+		Table,
+		open_record,
+		singular,
+		sum_money,
+		type Kind
+	} from '@norbital-ai/ui';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
-	import { AppShell, Bound, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import {
 		agingSummary,
-		creditExceptions,
-		creditRead,
-		creditTotals,
 		estimateAging,
 		overdueTotals,
 		readAgingAt,
@@ -44,7 +49,7 @@
 		approvals: Boolean(orders || ctx.catalog?.credit_releases || ctx.catalog?.parties),
 		kingdee: Boolean(orders),
 		overdue: ages,
-		credit: Boolean(ctx.catalog?.credit_snapshots || ctx.catalog?.credit_releases)
+		credit: Boolean(ctx.catalog?.credit_releases)
 	});
 
 	const draft = { status: { eq: 'draft' }, archived: { eq: false } } as const;
@@ -154,34 +159,6 @@
 			: []
 	);
 	const overdue = $derived(aging.current ? overdueTotals(agingSummary(agingRows)) : null);
-	const creditFirst = $derived(
-		ctx.catalog?.credit_snapshots
-			? ctx.query({
-					credit_snapshots: { ...creditRead.credit_snapshots, limit: 500 }
-				})
-			: null
-	);
-	const credit = observe_once(() => {
-		const first = creditFirst?.current;
-		if (!first) return null;
-		return reportPages(
-			first.credit_snapshots,
-			(after) =>
-				Effect.map(
-					ctx.query({
-						credit_snapshots: { ...creditRead.credit_snapshots, limit: 500, after }
-					}),
-					(page) => page.credit_snapshots
-				),
-			() =>
-				Effect.map(
-					ctx.query({
-						credit_snapshots: { ...creditRead.credit_snapshots, limit: 500 }
-					}),
-					(page) => page.credit_snapshots
-				)
-		);
-	});
 	const creditReleaseQuery = $derived(
 		ctx.catalog?.credit_releases
 			? ({
@@ -217,22 +194,9 @@
 	const bypassedReleases = $derived(
 		creditReleases.current?.filter((r) => r.source_status === 'bypassed').length ?? 0
 	);
-	const creditExceptionCustomers = $derived(
-		credit.current && (!ages || aging.current)
-			? creditExceptions(credit.current, agingRows, day.today).customers
-			: null
+	const creditHeadline = $derived(
+		creditReleases.current ? blockedReleases + bypassedReleases : undefined
 	);
-	const creditFigures = $derived(
-		creditExceptionCustomers ? creditTotals(creditExceptionCustomers) : null
-	);
-	const creditHeadline = $derived.by(() => {
-		const releaseAlerts = creditReleases.current ? blockedReleases + bypassedReleases : 0;
-		if (creditExceptionCustomers) {
-			const uniqueCustomers = new Set(creditExceptionCustomers.map((row) => row.party_name)).size;
-			return uniqueCustomers > 0 ? uniqueCustomers : releaseAlerts;
-		}
-		return creditReleases.current ? releaseAlerts : undefined;
-	});
 
 	type Opens = 'drafts' | 'approvals' | 'kingdee';
 	let chosen = $state<Opens | null>(null);
@@ -319,6 +283,9 @@
 					? { or: [awaitingWhere, { id: { in: failed.slice(0, 500) } }] }
 					: awaitingWhere}
 			columns={orderColumns}
+			selection_matrix_aggregation={{
+				...(orders?.fields?.total ? { total: sum_money(ctx.t('models.orders.fields.total')) } : {})
+			}}
 			toolbar={{ title: ctx.t(`dashboard.${opened}`), new: false, delete: false }}
 		/>
 	{/if}
@@ -328,130 +295,114 @@
 	description={ctx.t('app.dashboard.description')}
 	icon="lucide:layout-dashboard"
 	title={ctx.t('component.dashboard')}
-	variant="full"
+	variant="page"
 >
 	{#snippet actions()}
 		<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
 	{/snippet}
-	<Scroll name="dashboard" size="fill" inset>
-		{#if !Object.values(shown).some(Boolean)}<EmptyState title={ctx.t('dashboard.access')} />
-		{:else}
-			<Stack gap="md">
-				<Grid minimum="compact" gap="sm" onkeydown={viewToggle.root_attrs().onkeydown}>
-					{#if shown.drafts}
-						<Tile
-							{...viewToggle.item_attrs('drafts')}
-							{@attach viewToggle.item('drafts')}
-							title={ctx.t('dashboard.drafts')}
-							icon="lucide:file-pen"
-							selected={opened === 'drafts'}
-						>
-							{@render count(drafts?.current?.orders.total, drafts?.error)}
-							<span class="text-meta">{ctx.t('dashboard.drafts_hint')}</span>
-						</Tile>
-					{/if}
-					{#if shown.approvals}
-						<Tile
-							{...viewToggle.item_attrs('approvals')}
-							{@attach viewToggle.item('approvals')}
-							title={ctx.t('dashboard.approvals')}
-							icon="lucide:stamp"
-							selected={opened === 'approvals'}
-						>
-							{@render count(approvals?.length, requests.error)}
-							{@render meta([
-								[
-									ctx.t('dashboard.approvals_decide'),
-									approvals?.filter((row) => !row.mine).length ?? 0
-								],
-								[
-									ctx.t('dashboard.approvals_mine'),
-									approvals?.filter((row) => row.mine).length ?? 0
-								]
-							])}
-						</Tile>
-					{/if}
-					{#if shown.kingdee}
-						<Tile
-							{...viewToggle.item_attrs('kingdee')}
-							{@attach viewToggle.item('kingdee')}
-							title={ctx.t('dashboard.kingdee')}
-							icon="lucide:refresh-cw"
-							selected={opened === 'kingdee'}
-						>
-							{@render count(
-								awaiting.current && recent?.current ? failed.length + pending.length : undefined,
-								awaitingFirst?.error ?? awaiting.error ?? recent?.error
-							)}
-							{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
-								<span
-									class={kingdeeSummary.state === 'connection_error'
-										? 'text-meta text-destructive'
-										: 'text-meta'}
-								>
-									{ctx.t(
-										kingdeeSummary.state === 'not_configured'
-											? 'dashboard.kingdee_not_configured'
-											: kingdeeSummary.state === 'off'
-												? 'component.kingdee_off'
-												: 'component.kingdee_connection_error'
-									)}
-								</span>
-							{/if}
-							{@render meta([
-								[ctx.t('dashboard.kingdee_failed'), failed.length],
-								[ctx.t('component.contract_pending'), pending.length]
-							])}
-						</Tile>
-					{/if}
-					{#if shown.overdue}
-						<Tile
-							title={ctx.t('dashboard.overdue')}
-							icon="lucide:clock-alert"
-							href={analysis('aging')}
-						>
-							{@render money(
-								overdue?.map((row) => ({
-									currency: row.currency,
-									amount: row.overdue,
-									note: ctx.t('dashboard.customers_count', { count: row.customers })
-								})) ?? null,
-								aging.error
-							)}
-						</Tile>
-					{/if}
-					{#if shown.credit}
-						<Tile
-							title={ctx.t('component.credit_exceptions')}
-							icon="lucide:shield-alert"
-							href={ctx.href('operations/partners', 'credit')}
-						>
-							{@render count(
-								creditHeadline,
-								creditFirst?.error ??
-									credit.error ??
-									creditReleasesFirst?.error ??
-									creditReleases.error ??
-									(ages ? aging.error : null)
-							)}
-							{@render meta([
-								[ctx.t('dashboard.credit_blocked'), blockedReleases],
-								[ctx.t('dashboard.credit_bypassed'), bypassedReleases]
-							])}
-							{#each creditFigures ?? [] as row (row.currency)}
-								{@const over = row.figures.find((figure) => figure.field === 'over_limit')?.value}
-								{#if over && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(over))}
-									<span class="text-meta">
-										{ctx.t('reports.credit.over_limit')}
-										<Show {ctx} kind={moneyKind} value={over} {row} />
-									</span>
-								{/if}
-							{/each}
-						</Tile>
-					{/if}
-				</Grid>
-				{#if opened}<Bound size="viewport">{@render table()}</Bound>{/if}
-			</Stack>
-		{/if}
-	</Scroll>
+	{#if !Object.values(shown).some(Boolean)}<EmptyState title={ctx.t('dashboard.access')} />
+	{:else}
+		<Stack size="fill" gap="md">
+			<Grid
+				minimum="compact"
+				gap="sm"
+				class="flex-none"
+				onkeydown={viewToggle.root_attrs().onkeydown}
+			>
+				{#if shown.drafts}
+					<Tile
+						{...viewToggle.item_attrs('drafts')}
+						{@attach viewToggle.item('drafts')}
+						title={ctx.t('dashboard.drafts')}
+						icon="lucide:file-pen"
+						selected={opened === 'drafts'}
+					>
+						{@render count(drafts?.current?.orders.total, drafts?.error)}
+						<span class="text-meta">{ctx.t('dashboard.drafts_hint')}</span>
+					</Tile>
+				{/if}
+				{#if shown.approvals}
+					<Tile
+						{...viewToggle.item_attrs('approvals')}
+						{@attach viewToggle.item('approvals')}
+						title={ctx.t('dashboard.approvals')}
+						icon="lucide:stamp"
+						selected={opened === 'approvals'}
+					>
+						{@render count(approvals?.length, requests.error)}
+						{@render meta([
+							[
+								ctx.t('dashboard.approvals_decide'),
+								approvals?.filter((row) => !row.mine).length ?? 0
+							],
+							[ctx.t('dashboard.approvals_mine'), approvals?.filter((row) => row.mine).length ?? 0]
+						])}
+					</Tile>
+				{/if}
+				{#if shown.kingdee}
+					<Tile
+						{...viewToggle.item_attrs('kingdee')}
+						{@attach viewToggle.item('kingdee')}
+						title={ctx.t('dashboard.kingdee')}
+						icon="lucide:refresh-cw"
+						selected={opened === 'kingdee'}
+					>
+						{@render count(
+							awaiting.current && recent?.current ? failed.length + pending.length : undefined,
+							awaitingFirst?.error ?? awaiting.error ?? recent?.error
+						)}
+						{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
+							<span
+								class={kingdeeSummary.state === 'connection_error'
+									? 'text-meta text-destructive'
+									: 'text-meta'}
+							>
+								{ctx.t(
+									kingdeeSummary.state === 'not_configured'
+										? 'dashboard.kingdee_not_configured'
+										: kingdeeSummary.state === 'off'
+											? 'component.kingdee_off'
+											: 'component.kingdee_connection_error'
+								)}
+							</span>
+						{/if}
+						{@render meta([
+							[ctx.t('dashboard.kingdee_failed'), failed.length],
+							[ctx.t('component.contract_pending'), pending.length]
+						])}
+					</Tile>
+				{/if}
+				{#if shown.overdue}
+					<Tile
+						title={ctx.t('dashboard.overdue')}
+						icon="lucide:clock-alert"
+						href={analysis('aging')}
+					>
+						{@render money(
+							overdue?.map((row) => ({
+								currency: row.currency,
+								amount: row.overdue,
+								note: ctx.t('dashboard.customers_count', { count: row.customers })
+							})) ?? null,
+							aging.error
+						)}
+					</Tile>
+				{/if}
+				{#if shown.credit}
+					<Tile
+						title={ctx.t('component.credit_exceptions')}
+						icon="lucide:shield-alert"
+						href={ctx.href('operations/partners', 'credit')}
+					>
+						{@render count(creditHeadline, creditReleasesFirst?.error ?? creditReleases.error)}
+						{@render meta([
+							[ctx.t('dashboard.credit_blocked'), blockedReleases],
+							[ctx.t('dashboard.credit_bypassed'), bypassedReleases]
+						])}
+					</Tile>
+				{/if}
+			</Grid>
+			{#if opened}<Bound size="fill" min_height="12rem">{@render table()}</Bound>{/if}
+		</Stack>
+	{/if}
 </AppShell>

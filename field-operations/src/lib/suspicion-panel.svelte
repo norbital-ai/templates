@@ -6,9 +6,8 @@
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
-	import { EmptyState, enum_text, Form, format, Image } from '@norbital-ai/ui';
+	import { EmptyState, enum_text, Form, format, Icon, Image } from '@norbital-ai/ui';
 	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import Icon from '@iconify/svelte';
 	import { reviewCandidatesFrom } from './suspicion-evidence.js';
 	import { isMessageKey } from './format.js';
 	let {
@@ -169,7 +168,7 @@
 										image_class="size-full object-cover"
 									/>
 								</button>
-								<Icon icon="lucide:arrow-left-right" class="size-3.5 text-muted-foreground" />
+								<Icon name="lucide:arrow-left-right" class="size-3.5 text-muted-foreground" />
 								<button type="button" onclick={() => on_open(view(pair.other.photo))}>
 									<Image
 										src={ctx.file_url(pair.other.photo, { preview: 1024 })}
@@ -206,7 +205,7 @@
 					>
 						<p class="text-tiny font-medium">
 							<Icon
-								icon={log.resolved_at == null ? 'lucide:shield-alert' : 'lucide:shield-check'}
+								name={log.resolved_at == null ? 'lucide:shield-alert' : 'lucide:shield-check'}
 								class="inline size-4"
 							/>
 							{log.resolved_at == null

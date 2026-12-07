@@ -2,7 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id } from '@norbital-ai/fuselage';
 	import { Field, Form, Picker, RecordShell, Sheet, type FieldEditor } from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import CatalogueEditor from './catalogue_editor.svelte';
 	let {
 		ctx,
@@ -36,25 +36,27 @@
 			submit={ctx.t('leave.submit')}
 		>
 			{#snippet children()}<Stack gap="md">
-					{#if fixedEmployment === null}<Field {ctx} name="employment_id">
-							{#snippet editor(field)}
-								<Picker
-									{ctx}
-									of="employment"
-									id={field.id}
-									where={{ entity_id: { eq: companyId } }}
-									value={chosen}
-									disabled={field.disabled}
-									on_change={(value) => {
-										chosen = value;
-										field.on_change(value);
-									}}
-								/>
-							{/snippet}
-						</Field>{/if}
-					<Field {ctx} name="catalog_code" editor={catalog} />
-					<Field {ctx} name="incurred_on" />
-					<Field {ctx} name="quantity" />
+					<Grid minimum="compact">
+						{#if fixedEmployment === null}<Field {ctx} name="employment_id">
+								{#snippet editor(field)}
+									<Picker
+										{ctx}
+										of="employment"
+										id={field.id}
+										where={{ entity_id: { eq: companyId } }}
+										value={chosen}
+										disabled={field.disabled}
+										on_change={(value) => {
+											chosen = value;
+											field.on_change(value);
+										}}
+									/>
+								{/snippet}
+							</Field>{/if}
+						<Field {ctx} name="catalog_code" editor={catalog} />
+						<Field {ctx} name="incurred_on" />
+						<Field {ctx} name="quantity" />
+					</Grid>
 					<Field {ctx} name="evidence_file" />
 				</Stack>{/snippet}
 		</Form>

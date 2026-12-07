@@ -1,7 +1,13 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { InstanceId, SyncCtx, Json, Row } from '@norbital-ai/fuselage';
+import {
+	PlainDate as FuselagePlainDate,
+	sha256_hex,
+	type InstanceId,
+	type SyncCtx,
+	type Json,
+	type Row
+} from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { sha256Hex } from '../../lib/commercial.js';
 import { safeDueDate } from '../../lib/payables.js';
 import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';
 import {
@@ -206,8 +212,9 @@ const AccrualsRaw = Schema.Array(
 );
 const plainDecimal = (value: string) =>
 	BigDecimal.format(BigDecimal.normalize(BigDecimal.fromStringUnsafe(value)));
+const EPOCH_2000 = FuselagePlainDate.make('2000-01-01');
 const epochDays = (date: string | null | undefined) =>
-	date ? (Date.parse(`${date}T00:00:00Z`) - Date.parse('2000-01-01T00:00:00Z')) / 86_400_000 : 0;
+	date ? FuselagePlainDate.diffDays(FuselagePlainDate.unsafe(date), EPOCH_2000) : 0;
 
 type Entry = Row<'source_payables'>['entries'][number];
 type Accrual = NonNullable<Row<'source_payables'>['accruals']>[number];
@@ -457,7 +464,7 @@ export const readPayables = Effect.fnUntraced(function* (
 	const ids = exclusionsXml(excludedContacts);
 	const denomination = yield* checked(() => currency(ctx.configuration.baseCurrency));
 	const rules = yield* kingdeeSettlementRules(ctx.configuration);
-	const scope = yield* sha256Hex(JSON.stringify([account, denomination, excludedContacts, rules]));
+	const scope = sha256_hex(JSON.stringify([account, denomination, excludedContacts, rules]));
 	const before = yield* sourceCheckpoint(ctx, account, ids, denomination);
 	if (before.unclassified !== '0' || before.undated !== '0')
 		return yield* invalid(

@@ -169,7 +169,6 @@ Teams are `sys_team` rows an administrator edits; the base seed pack starts thes
   - [`dispatch.ts`](../src/lib/dispatch.ts) — `memberByContact` (email & SG phone matching), `senderName` (JID/member display resolution)
   - [`site-key.ts`](../src/lib/site-key.ts) — `siteKey` address/postal/unit normalization
   - [`photo-integrity.ts`](../src/lib/photo-integrity.ts) — `imageFlags` (including Haversine `> 500 m` check), `hexToBinaryEmbedding`, `VISUAL_DUPLICATE_MAX_L2` (`sqrt(31)`), `photoSourceKey`, `uninspectedPhotoFacts`
-  - [`sha256.ts`](../src/lib/sha256.ts) — `sha256Text` via WebCrypto
   - [`suspicion-review.ts`](../src/lib/suspicion-review.ts) — `inspectPendingPhotos`, `backfillScenes`, `uncheckedAssignments`, `reviewAssignment`, `nextRetrySlot`, and deterministic `judge()`
   - [`suspicion-review-text.ts`](../src/lib/suspicion-review-text.ts) — `clipText`, `assetName`, character limits (`600` / `256`)
   - [`suspicion-review-failures.ts`](../src/lib/suspicion-review-failures.ts) — `AwaitingInspection`, `ReviewIncomplete`, `ReviewPersistenceFailed`, `ReviewDecisionInvalid`

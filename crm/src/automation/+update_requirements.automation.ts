@@ -219,12 +219,14 @@ export default automation({
 		const system = `You extract the variable sections of the scope of work, and the decisions taken, from job evidence: messages with their attached images and documents, emails, voice notes, call and meeting transcripts, notes and uploaded documents. ${RULES}`;
 		const answers = yield* Effect.all([
 			ctx.ai.sys_2.infer({
+				mode: 'multi',
 				system,
 				prompt: `From this evidence extract: the project overview (one paragraph of what will be built, then "The system will:" and short bullets each starting with a bold phrase); definitions of the terms the scope uses (always include UAT: "User Acceptance Testing: the Client’s verification that the system meets the agreed requirements." and MSA: "Master Services Agreement governing the relationship between the parties."); the implementation scope, one item per required feature with its included services and its dependencies and limitations; and any historical data to migrate (data, included services, format).\n\n${cap(material, PROMPT_MAX)}`,
 				files: evidence.files,
 				output: SCOPE_ANSWER
 			}),
 			ctx.ai.sys_2.infer({
+				mode: 'multi',
 				system,
 				prompt: `From this evidence extract: the timeline of milestones (timeline as stated, such as "Weeks 0–4", a due date only when the evidence gives one, the milestone and its client review); the user acceptance test cases (ref such as FT-01 for functional, ST- security, PT- performance, IT- integration; name; objective; expected result with the thresholds the evidence states); the fees the evidence quotes (item, what it includes, fee as quoted); and the decisions the customer and team took (the decision, and the date it was taken when the evidence gives one).\n\n${cap(material, PROMPT_MAX)}`,
 				files: evidence.files,

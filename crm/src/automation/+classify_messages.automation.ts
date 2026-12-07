@@ -1,6 +1,7 @@
 import { DateTime, Duration, Effect } from 'effect';
 import {
 	automation,
+	handle_key,
 	Instant,
 	type AutomationCtx,
 	type FileRef,
@@ -15,12 +16,7 @@ import {
 	skipRacedWrite,
 	type MessageImportWhere
 } from '../lib/message-import.js';
-import {
-	handleKey,
-	matchContact,
-	groupParticipantHandles,
-	conversationId
-} from '../lib/conversations.js';
+import { matchContact, groupParticipantHandles, conversationId } from '../lib/conversations.js';
 
 const ROUTING_LIMITS = {
 	messages: 50,
@@ -155,7 +151,7 @@ const loadContext = Effect.fnUntraced(function* (
 		...new Set(
 			items.flatMap((item) =>
 				[item.handle ?? '', ...(participantHandles.get(item.id) ?? [])].flatMap((handle) => {
-					const key = handleKey(handle);
+					const key = handle_key(handle);
 					return key == null ? [] : [key];
 				})
 			)
@@ -472,7 +468,9 @@ export default automation({
 			sys_integration: { fields: ['import_start', 'classifier'] }
 		})).sys_integration;
 		const classifiers = new Map<string, ClassifierConfig>(
-			accounts.rows.map((row) => [row.id, readClassifier(row.classifier)])
+			yield* Effect.forEach(accounts.rows, (row) =>
+				readClassifier(row.classifier).pipe(Effect.map((cfg) => [row.id, cfg] as const))
+			)
 		);
 		const source = yield* messageImportWhere(accounts.rows, ctx);
 		// captured before the import start moved past them: excluded, never left awaiting classification;

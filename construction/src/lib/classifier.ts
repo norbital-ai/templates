@@ -1,18 +1,13 @@
-import { Effect, Option, Schema } from 'effect';
+import { Effect, Option } from 'effect';
+import { parse_classifier, type ClassifierConfig } from '@norbital-ai/fuselage';
 
-const ClassifierConfigSchema = Schema.Struct({
-	enabled: Schema.Boolean,
-	guidance: Schema.optionalKey(Schema.String)
-});
-
-export type ClassifierConfig = typeof ClassifierConfigSchema.Type;
+export type { ClassifierConfig };
 
 export const readClassifier = Effect.fnUntraced(function* (
 	value: unknown
 ): Effect.fn.Return<ClassifierConfig> {
-	if (value == null) return { enabled: true };
-	const decoded = Schema.decodeUnknownOption(ClassifierConfigSchema)(value);
-	if (Option.isSome(decoded)) return decoded.value;
+	const parsed = parse_classifier(value);
+	if (Option.isSome(parsed)) return parsed.value ?? { enabled: true };
 	yield* Effect.logWarning(
 		'Invalid sys_integration.classifier payload; defaulting to { enabled: true }',
 		{ value }

@@ -222,7 +222,7 @@
 		>
 			{#snippet children()}
 				<Section icon="lucide:briefcase" first name="job" title={t('models.projects.singular')}>
-					<Grid minimum="card">
+					<Grid minimum="compact">
 						{#each jobFields as name (name)}<Field {ctx} {name} />{/each}
 					</Grid>
 				</Section>

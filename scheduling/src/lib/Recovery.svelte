@@ -17,7 +17,7 @@
 	import { Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import Countdown from './Countdown.svelte';
 	import SlotPicker from './SlotPicker.svelte';
-	import { addDays, epochMs } from './format.js';
+	import { epochMs } from './format.js';
 	import {
 		closedSlot,
 		openSlots,
@@ -83,7 +83,7 @@
 		readonly unavailable_provider: Id<'providers'> | null;
 	};
 
-	const dayOf = (base: PlainDate, i: number): PlainDate => addDays(base, i);
+	const dayOf = (base: PlainDate, i: number): PlainDate => PlainDate.addDays(base, i);
 
 	function rebookingWindow(base: PlainDate, count: number, tz: string) {
 		const midnight = (i: number) =>

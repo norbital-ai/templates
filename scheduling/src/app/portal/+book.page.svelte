@@ -5,6 +5,7 @@
 		Badge,
 		Button,
 		Combobox,
+		download_blob,
 		EmptyState,
 		format,
 		Icon,
@@ -258,11 +259,7 @@
 			'END:VEVENT',
 			'END:VCALENDAR'
 		].join('\r\n');
-		const a = document.createElement('a');
-		a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
-		a.download = `${reference}.ics`;
-		a.click();
-		URL.revokeObjectURL(a.href);
+		download_blob(ics, { name: `${reference}.ics`, mime: 'text/calendar' });
 	}
 
 	const ready = $derived(

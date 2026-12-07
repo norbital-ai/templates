@@ -2,12 +2,13 @@ import { DateTime, Effect } from 'effect';
 import {
 	automation,
 	Instant,
+	PlainDate,
 	type ActInput,
 	type AutomationCtx,
 	type CreateInput
 } from '@norbital-ai/fuselage';
 import { loadPool, settingsOf, targetOf } from '../lib/dispatch.js';
-import { addDays, epochMs } from '../lib/format.js';
+import { epochMs } from '../lib/format.js';
 import { normalizeSkill, openSlots } from '../lib/matching.js';
 
 const nextRefresh = (
@@ -85,7 +86,9 @@ export default automation({
 		if (
 			ctx.trigger.kind === 'system' &&
 			ctx.trigger.cause === 'schedule' &&
-			ctx.trigger.by?.automation === 'publish_openings'
+			ctx.trigger.by !== undefined &&
+			'automation' in ctx.trigger.by &&
+			ctx.trigger.by.automation === 'publish_openings'
 		) {
 			const { openings } = yield* ctx.query({
 				openings: {
@@ -124,7 +127,7 @@ export default automation({
 		}
 
 		const { booking_horizon_days } = yield* settingsOf(ctx);
-		const day = (i: number) => addDays(ctx.today, i);
+		const day = (i: number) => PlainDate.addDays(ctx.today, i);
 		const days = Array.from({ length: booking_horizon_days }, (_, i) => day(i));
 		const [{ services, openings: stored }, pool] = yield* Effect.all(
 			[

@@ -328,7 +328,7 @@
 											<span class="font-mono text-xs text-muted-foreground">
 												{route.route_number}
 											</span>
-											<span class="text-label font-medium">{route.title}</span>
+											<span class="text-label">{route.title}</span>
 										</Cluster>
 										<Cluster align="center" gap="xs">
 											{#if route.eta_minutes != null && (route.status === 'dispatched' || route.status === 'en_route')}

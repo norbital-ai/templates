@@ -1,10 +1,9 @@
 <script lang="ts">
-	/** The generated record view; a new one opened from its party (`openCreate`) starts with that party. */
-	import { RecordShell, type RecordView } from '@norbital-ai/ui';
-	import { createValues } from '../../../../lib/ui/create-values.js';
+	/** The generated record view; a new one opened from its party (`open_record`) starts with that party. */
+	import { create_values, RecordShell, type InsertOf, type RecordView } from '@norbital-ai/ui';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { view, ctx }: { view: RecordView<'contacts'>; ctx: PageContext } = $props();
-	const preset = createValues<'contacts'>();
+	const preset = create_values<InsertOf<'contacts'>>();
 </script>
 
 <RecordShell

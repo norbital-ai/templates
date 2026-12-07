@@ -57,12 +57,6 @@ type DriverComplianceRow = {
 	readonly license_expiry: PlainDate | null;
 };
 
-function addDays(day: PlainDate, days: number): PlainDate {
-	return PlainDate.unsafe(
-		DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(`${day}T00:00:00Z`), { days }))
-	);
-}
-
 const evaluateHeartbeats = Effect.fnUntraced(function* (
 	vehicles: readonly HeartbeatVehicle[],
 	openOffline: ReadonlySet<Id<'vehicles'>>,
@@ -285,8 +279,8 @@ export default automation({
 	concurrency: { max: 1 },
 	run: function* (_input, ctx) {
 		const nowDt = DateTime.makeUnsafe(ctx.now);
-		const expiryHorizon = addDays(ctx.today, EXPIRY_LEAD_DAYS);
-		const serviceHorizon = addDays(ctx.today, SERVICE_LEAD_DAYS);
+		const expiryHorizon = PlainDate.addDays(ctx.today, EXPIRY_LEAD_DAYS);
+		const serviceHorizon = PlainDate.addDays(ctx.today, SERVICE_LEAD_DAYS);
 
 		let checkedVehicles = 0;
 		let vehicleUpdates: VehicleOfflineUpdate[] = [];

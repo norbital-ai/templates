@@ -1,5 +1,6 @@
 import {
 	Instant,
+	sha256_hex,
 	type ActInput,
 	type AutomationCtx,
 	type FileRef,
@@ -898,8 +899,7 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 		candidates.flatMap((c) => c.matched_photo_ids)
 	);
 	const basis = reviewBasis(facts);
-	const { sha256Text } = yield* Effect.promise(() => import('./sha256.js'));
-	const basisHash = yield* sha256Text(JSON.stringify(basis));
+	const basisHash = sha256_hex(JSON.stringify(basis));
 	const attachedPairs = pairsOf(facts, representatives).filter((pair) => pair.attached);
 	const prepare = (photos: readonly FileRef[]) =>
 		Effect.forEach(photos, (photo) => visible(ctx, photo).pipe(Effect.uninterruptible), {
@@ -911,6 +911,7 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 	}: (typeof attachedPairs)[number]) {
 		const files = yield* prepare([own.photo, candidate.photo]);
 		return yield* ctx.ai.sys_2.infer({
+			mode: 'single',
 			model: SUSPICION_REVIEW_MODEL,
 			prompt: PAIR_PROMPT,
 			files,
@@ -922,6 +923,7 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 	const [decision, ...pairTurns] = yield* Effect.all(
 		[
 			ctx.ai.sys_2.infer({
+				mode: 'single',
 				model: SUSPICION_REVIEW_MODEL,
 				prompt: suspicionPrompt(facts, representatives),
 				files,

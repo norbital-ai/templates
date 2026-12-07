@@ -189,7 +189,7 @@ export default model('project_messages', {
 			project_id: { fields: ['project_name', 'project_number'] },
 			contact_id: { fields: ['full_name', 'company_name', 'role', 'trade_specialty'] },
 			source_message: {
-				fields: ['conversation', 'integration', 'source_at', 'sent_at', 'deleted_at']
+				fields: ['conversation', 'integration', 'source_at', 'sent_at', 'created_at', 'deleted_at']
 			}
 		}
 	},

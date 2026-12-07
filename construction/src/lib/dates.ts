@@ -1,4 +1,4 @@
-import { DateTime, Duration, Option } from 'effect';
+import { DateTime, Option, Result } from 'effect';
 import { PlainDate } from '@norbital-ai/fuselage';
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -29,24 +29,12 @@ export function parseScheduleDate(raw: string | null | undefined): PlainDate | n
 	return parseIsoDate(`${match[1]}-${match[2]}-${match[3]}`);
 }
 
-/** Adds signed calendar days to a YYYY-MM-DD string using Effect DateTime; returns `null` on invalid input. */
+/** Adds signed calendar days to a YYYY-MM-DD string using `PlainDate.addDays`; returns `null` on invalid input. */
 export function addCalendarDays(isoDate: string, days: number): PlainDate | null {
-	if (!Number.isFinite(days)) return null;
+	if (!Number.isInteger(days)) return null;
 	const valid = parseIsoDate(isoDate);
 	if (!valid) return null;
-	const match = valid.match(ISO_DATE_RE);
-	if (!match) return null;
-	const base = DateTime.make({
-		year: Number(match[1]),
-		month: Number(match[2]),
-		day: Number(match[3])
-	});
-	if (Option.isNone(base)) return null;
-	const shifted =
-		days >= 0
-			? DateTime.addDuration(base.value, Duration.days(days))
-			: DateTime.subtractDuration(base.value, Duration.days(-days));
-	return PlainDate.unsafe(DateTime.formatIsoDateUtc(shifted));
+	return Result.getOrNull(Result.try(() => PlainDate.addDays(valid, days)));
 }
 
 /** Whole calendar days between two YYYY-MM-DD dates (`b - a`), or `null` if either date is invalid. */
@@ -54,15 +42,7 @@ export function diffCalendarDays(a: string, b: string): number | null {
 	const va = parseIsoDate(a);
 	const vb = parseIsoDate(b);
 	if (!va || !vb) return null;
-	const ma = va.match(ISO_DATE_RE);
-	const mb = vb.match(ISO_DATE_RE);
-	if (!ma || !mb) return null;
-	const da = DateTime.make({ year: Number(ma[1]), month: Number(ma[2]), day: Number(ma[3]) });
-	const db = DateTime.make({ year: Number(mb[1]), month: Number(mb[2]), day: Number(mb[3]) });
-	if (Option.isNone(da) || Option.isNone(db)) return null;
-	return Math.round(
-		(DateTime.toEpochMillis(db.value) - DateTime.toEpochMillis(da.value)) / 86_400_000
-	);
+	return PlainDate.diffDays(vb, va);
 }
 
 /** Converts an ISO instant to its YYYY-MM-DD calendar date in the given IANA workspace timezone; returns `fallback` on invalid instant or timezone. */

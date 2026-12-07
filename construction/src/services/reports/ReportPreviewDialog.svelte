@@ -2,13 +2,19 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { attach } from '@norbital-ai/ui/effect';
-	import { Badge, Button, Checkbox, Dialog, Icon, Label, open_record } from '@norbital-ai/ui';
+	import {
+		Badge,
+		Button,
+		Checkbox,
+		Dialog,
+		Icon,
+		Label,
+		open_record,
+		PdfPreview
+	} from '@norbital-ai/ui';
 	import { Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
-	import { FetchHttpClient, HttpClient, HttpClientResponse } from 'effect/http';
 	import SegmentedToggle from '../ui/SegmentedToggle.svelte';
-	import { openCreate } from '../ui/create-values.js';
-	import ReportPdfViewer from './ReportPdfViewer.svelte';
 	import {
 		buildProjectReport,
 		newestReportTemplateFirst,
@@ -39,7 +45,7 @@
 	type PreviewFile = {
 		readonly title: string;
 		readonly version: string;
-		readonly url: string;
+		readonly bytes: Uint8Array;
 		readonly name: string;
 	};
 	type PreviewState =
@@ -76,58 +82,60 @@
 			return;
 		}
 		const from = slot.published;
-		openCreate('report_templates', {
-			kind,
-			locale,
-			...(from
-				? {
-						title: from.title,
-						...(from.standard_ref ? { standard_ref: from.standard_ref } : {}),
-						body: from.body,
-						...(from.print_layout ? { print_layout: from.print_layout } : {}),
-						...(from.letterhead ? { letterhead: from.letterhead } : {}),
-						...(from.company_stamp ? { company_stamp: from.company_stamp } : {})
-					}
-				: {})
+		open_record('report_templates', 'new', {
+			values: {
+				kind,
+				locale,
+				...(from
+					? {
+							title: from.title,
+							...(from.standard_ref ? { standard_ref: from.standard_ref } : {}),
+							body: from.body,
+							...(from.print_layout ? { print_layout: from.print_layout } : {}),
+							...(from.letterhead ? { letterhead: from.letterhead } : {}),
+							...(from.company_stamp ? { company_stamp: from.company_stamp } : {})
+						}
+					: {})
+			}
 		});
 	}
 
 	const loadPdf = attach(() => {
+		const activeProjectId = projectId;
+		const activeKind = kind;
+		const activeToday = today;
 		const activeLocale = locale;
 		const stamp = includeStamp;
-		const templateRevision = slot.published?.revision ?? 0;
-		void templateRevision;
+		const publishedId = slot.published?.id;
+		const publishedRevision = slot.published?.revision;
+		const waitingForTemplates = templatesQuery.loading;
+		void publishedId;
+		void publishedRevision;
+		if (waitingForTemplates) return Effect.void;
 		return Effect.gen(function* () {
 			preview = { status: 'loading' };
-			const answer = yield* ctx.query(projectReportRead(projectId));
-			const document = yield* buildProjectReport(answer, kind, activeLocale, today);
+			const answer = yield* ctx.query(projectReportRead(activeProjectId));
+			const document = yield* buildProjectReport(answer, activeKind, activeLocale, activeToday);
 			const source = yield* reportConvertSource(document, stamp, (asset) =>
-				HttpClient.get(ctx.file_url(asset)).pipe(
-					Effect.flatMap(HttpClientResponse.filterStatusOk),
-					Effect.flatMap((response) => response.arrayBuffer),
-					Effect.map((bytes) => new Uint8Array(bytes)),
-					Effect.mapError(
-						() => new ReportUnavailable({ message: 'errors.report_layout_unavailable' })
-					),
-					Effect.provide(FetchHttpClient.layer)
-				)
+				ctx
+					.file_bytes(asset)
+					.pipe(
+						Effect.mapError(
+							() => new ReportUnavailable({ message: 'errors.report_layout_unavailable' })
+						)
+					)
 			);
 			const bytes = new Uint8Array(yield* ctx.preview_pdf(source, { page: 'A4' }));
 			stampAvailable = document.stamp != null;
-			const url = yield* Effect.acquireRelease(
-				Effect.sync(() => URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))),
-				(u) => Effect.sync(() => URL.revokeObjectURL(u))
-			);
 			preview = {
 				status: 'ready',
 				file: {
 					title: document.title,
 					version: document.template_version,
-					url,
+					bytes,
 					name: document.filename
 				}
 			};
-			yield* Effect.never;
 		}).pipe(
 			Effect.catch((cause) =>
 				Effect.gen(function* () {
@@ -192,24 +200,21 @@
 							</Inline>
 						{/if}
 					</Cluster>
-					<Cluster align="center" gap="xs">
-						{#if canManageTemplates}
-							<Button variant="outline" onclick={handleEditTemplate}>
-								<Icon name="lucide:file-pen-line" class="size-3.5" />
-								{slot.draft ? t('reports.open_draft_template') : t('reports.update_template')}
-							</Button>
-						{/if}
-						{#if preview.status === 'ready'}
-							<Button variant="brand" href={preview.file.url} download={preview.file.name}>
-								<Icon name="lucide:download" class="size-3.5" />
-								{t('reports.export_pdf')}
-							</Button>
-						{/if}
-					</Cluster>
+					{#if canManageTemplates}
+						<Button variant="outline" onclick={handleEditTemplate}>
+							<Icon name="lucide:file-pen-line" class="size-3.5" />
+							{slot.draft ? t('reports.open_draft_template') : t('reports.update_template')}
+						</Button>
+					{/if}
 				</Cluster>
 
 				{#if preview.status === 'ready'}
-					<ReportPdfViewer {ctx} url={preview.file.url} title={preview.file.title} />
+					<PdfPreview
+						bytes={preview.file.bytes}
+						title={preview.file.title}
+						filename={preview.file.name}
+						height="70vh"
+					/>
 				{:else if preview.status === 'error'}
 					<p role="alert" class="text-sm text-destructive">{preview.message}</p>
 				{:else}

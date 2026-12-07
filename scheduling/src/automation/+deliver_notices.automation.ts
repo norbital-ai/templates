@@ -23,7 +23,7 @@ export default automation({
 			rows.flatMap(({ customer, ...n }) => (customer === null ? [] : [{ ...n, customer }])),
 			(n) =>
 				account === null
-					? Effect.fail(new Error('no WhatsApp account'))
+					? ctx.refuse('errors.no_whatsapp_account')
 					: ctx.send(account, {
 							to: whatsapp(n.customer.phone),
 							text: `${n.subject}\n\n${n.body}`,

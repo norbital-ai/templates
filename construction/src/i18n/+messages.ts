@@ -915,9 +915,6 @@ export default messages({
 	'reports.update_template': 'Update template',
 	'reports.export_pdf': 'Export PDF',
 	'reports.preparing_pdf': 'Generating A4 PDF preview…',
-	'reports.pdf_preview_failed': 'Unable to render the PDF preview in this browser.',
-	'reports.pdf_previous': 'Previous',
-	'reports.pdf_next': 'Next',
 	'reports.unavailable': 'Unable to prepare this PDF report right now.',
 	'reports.template_body_help': 'Include the required report placeholder and optional variables:',
 	'reports.print_layout_help':

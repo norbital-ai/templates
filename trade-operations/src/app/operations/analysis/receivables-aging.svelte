@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Receivables aging: what each customer owes on the cutoff, how long past due, and what credit offsets it.
+	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
@@ -16,6 +17,7 @@
 		format,
 		label,
 		open_record,
+		sum_money,
 		type Col,
 		type Kind,
 		type ShowProps
@@ -32,7 +34,8 @@
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, as_of }: { ctx: PageContext; as_of: PlainDate } = $props();
+	let { ctx, as_of, trailing }: { ctx: PageContext; as_of: PlainDate; trailing?: Snippet } =
+		$props();
 	const day = ctx.clock('day');
 	const future = $derived(as_of > day.today);
 	let view = $state<'customers' | 'entries'>('customers');
@@ -307,6 +310,16 @@
 		of={shownCustomers}
 		key="ar_customers"
 		{columns}
+		selection_matrix_aggregation={{
+			owed: sum_money(ctx.t('reports.aging.owed')),
+			in_credit: sum_money(ctx.t('reports.aging.in_credit')),
+			estimated_balance: sum_money(ctx.t('reports.aging.estimated_balance')),
+			not_due: sum_money(ctx.t('reports.aging.not_due')),
+			'1_30': sum_money(ctx.t('reports.aging.1_30')),
+			'31_60': sum_money(ctx.t('reports.aging.31_60')),
+			'61_90': sum_money(ctx.t('reports.aging.61_90')),
+			over_90: sum_money(ctx.t('reports.aging.over_90'))
+		}}
 		on_open={(row) => {
 			customer = {
 				key: row.group,
@@ -321,6 +334,7 @@
 			description: about,
 			new: false,
 			controls,
+			...(trailing ? { trailing } : {}),
 			actions:
 				shownCustomers.length > 0
 					? [
@@ -367,6 +381,14 @@
 		of={entryRows}
 		key="ar_aging"
 		{columns}
+		selection_matrix_aggregation={{
+			balance: sum_money(ctx.t('reports.aging.balance')),
+			estimated_applied: sum_money(ctx.t('reports.aging.estimated_applied')),
+			estimated_balance: sum_money(ctx.t('reports.aging.estimated_balance')),
+			unapplied: sum_money(ctx.t('reports.aging.unapplied')),
+			credit: sum_money(ctx.t('reports.aging.credit')),
+			overpaid: sum_money(ctx.t('reports.aging.overpaid'))
+		}}
 		on_open={(row) => {
 			if (row.invoice) open_record('transactions', row.invoice);
 			else if (row.order) open_record('orders', row.order);
@@ -376,6 +398,7 @@
 			description: about,
 			new: false,
 			controls,
+			...(trailing ? { trailing } : {}),
 			actions:
 				entryRows.length > 0
 					? [
@@ -393,12 +416,21 @@
 {/snippet}
 
 <Cover size="fill" min_height="18rem" gap="sm" {...totals.length > 0 ? { top: summary } : {}}>
-	{#if future}<EmptyState tone="danger" title={ctx.t('errors.report_future')} />
-	{:else if aging.error}<EmptyState tone="danger" title={ctx.t('reports.aging.incomplete')} />
-	{:else if aging.current && aging.current.rows === null}<EmptyState
-			tone="danger"
-			title={ctx.t('reports.aging.early_cutoff')}
-		/>
+	{#if future}
+		<Stack size="fill" gap="sm">
+			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
+			<EmptyState tone="danger" title={ctx.t('errors.report_future')} />
+		</Stack>
+	{:else if aging.error}
+		<Stack size="fill" gap="sm">
+			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
+			<EmptyState tone="danger" title={ctx.t('reports.aging.incomplete')} />
+		</Stack>
+	{:else if aging.current && aging.current.rows === null}
+		<Stack size="fill" gap="sm">
+			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
+			<EmptyState tone="danger" title={ctx.t('reports.aging.early_cutoff')} />
+		</Stack>
 	{:else if !entries}
 		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
 	{:else}

@@ -10,7 +10,7 @@
 		format,
 		open_record
 	} from '@norbital-ai/ui';
-	import { Inline } from '@norbital-ai/ui/layout';
+	import { Grid, Inline } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { TimelineItem } from './activity-timeline.js';
 	let { ctx, messages }: { ctx: PageContext; messages: readonly TimelineItem[] } = $props();
@@ -94,50 +94,52 @@
 										: reassignment.chosenCompany}
 								{@const narrowed =
 									company === null ? {} : { where: { company_id: { eq: company } } }}
-								<Field {ctx} name="company">
-									{#snippet editor(field)}
-										<Picker
-											{ctx}
-											of="companies"
-											id={field.id}
-											value={company}
-											on_change={(next) => {
-												reassignment = { messageId: message.id, chosenCompany: next };
-												field.on_change(next);
-												// the job and contact belong to the customer: a new customer clears them
-												form.set('project', null);
-												form.set('contact', null);
-											}}
-											disabled={field.disabled}
-										/>
-									{/snippet}
-								</Field>
-								<Field {ctx} name="project">
-									{#snippet editor(field)}
-										<Picker
-											{ctx}
-											of="projects"
-											id={field.id}
-											value={typeof field.value === 'string' ? field.value : null}
-											on_change={field.on_change}
-											{...narrowed}
-											disabled={field.disabled || company === null}
-										/>
-									{/snippet}
-								</Field>
-								<Field {ctx} name="contact">
-									{#snippet editor(field)}
-										<Picker
-											{ctx}
-											of="contacts"
-											id={field.id}
-											value={typeof field.value === 'string' ? field.value : null}
-											on_change={field.on_change}
-											{...narrowed}
-											disabled={field.disabled || company === null}
-										/>
-									{/snippet}
-								</Field>
+								<Grid minimum="compact">
+									<Field {ctx} name="company">
+										{#snippet editor(field)}
+											<Picker
+												{ctx}
+												of="companies"
+												id={field.id}
+												value={company}
+												on_change={(next) => {
+													reassignment = { messageId: message.id, chosenCompany: next };
+													field.on_change(next);
+													// the job and contact belong to the customer: a new customer clears them
+													form.set('project', null);
+													form.set('contact', null);
+												}}
+												disabled={field.disabled}
+											/>
+										{/snippet}
+									</Field>
+									<Field {ctx} name="project">
+										{#snippet editor(field)}
+											<Picker
+												{ctx}
+												of="projects"
+												id={field.id}
+												value={typeof field.value === 'string' ? field.value : null}
+												on_change={field.on_change}
+												{...narrowed}
+												disabled={field.disabled || company === null}
+											/>
+										{/snippet}
+									</Field>
+									<Field {ctx} name="contact">
+										{#snippet editor(field)}
+											<Picker
+												{ctx}
+												of="contacts"
+												id={field.id}
+												value={typeof field.value === 'string' ? field.value : null}
+												on_change={field.on_change}
+												{...narrowed}
+												disabled={field.disabled || company === null}
+											/>
+										{/snippet}
+									</Field>
+								</Grid>
 							{/snippet}
 						</Form>
 					</Sheet>

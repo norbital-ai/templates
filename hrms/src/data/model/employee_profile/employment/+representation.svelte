@@ -18,7 +18,7 @@
 		type FormProps,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { PAID_QUESTION, paidPeriods } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 
 	let { view, ctx }: { view: RecordView<'employment'>; ctx: PageContext } = $props();
@@ -79,34 +79,36 @@
 				{@const firstDay = dayOf(range, 'from')}
 				{@const hasLastDay = dayOf(range, 'to') !== null}
 				<Stack gap="md">
-					{#each ['employee_id', 'entity_id', 'employee_number'] as name (name)}<Field
-							{ctx}
-							{name}
-						/>{/each}
-					<FieldControl id="employment-first-day" label={t('person.first_day')} readonly>
-						<Show
-							{ctx}
-							readonly
-							id="employment-first-day"
-							name="first_day"
-							kind={{ kind: 'date' }}
-							value={firstDay}
-						/>
-					</FieldControl>
-					<Field
-						{ctx}
-						name="effective_range"
-						label={t('contract.last_working_day')}
-						editor={lastDay}
-						view={lastDayShown}
-					/>
-					<Field {ctx} name="service_started_on" />
-					{#if hasLastDay}
-						{#each ['exit_ground', 'encash_leave', 'final_pay_due_on', 'reason'] as name (name)}<Field
+					<Grid minimum="compact">
+						{#each ['employee_id', 'entity_id', 'employee_number'] as name (name)}<Field
 								{ctx}
 								{name}
 							/>{/each}
-					{/if}
+						<FieldControl id="employment-first-day" label={t('person.first_day')} readonly>
+							<Show
+								{ctx}
+								readonly
+								id="employment-first-day"
+								name="first_day"
+								kind={{ kind: 'date' }}
+								value={firstDay}
+							/>
+						</FieldControl>
+						<Field
+							{ctx}
+							name="effective_range"
+							label={t('contract.last_working_day')}
+							editor={lastDay}
+							view={lastDayShown}
+						/>
+						<Field {ctx} name="service_started_on" />
+						{#if hasLastDay}
+							{#each ['exit_ground', 'encash_leave', 'final_pay_due_on', 'reason'] as name (name)}<Field
+									{ctx}
+									{name}
+								/>{/each}
+						{/if}
+					</Grid>
 					<Field {ctx} name="events" />
 				</Stack>
 			{/snippet}

@@ -5,7 +5,7 @@
 </script>
 
 {#if sealed}<span
-		class="inline-flex items-center rounded-full border border-tone-success-border bg-tone-success-bg px-2 py-0.5 text-micro font-medium uppercase tracking-wide text-tone-success-text"
+		class="inline-flex items-center rounded-full border border-tone-success-border bg-tone-success-bg px-2 py-0.5 text-overline text-tone-success-text"
 	>
 		{t('component.sealed')}
 	</span>{:else}<span class="text-xs text-muted-foreground">{t('component.open')}</span>{/if}

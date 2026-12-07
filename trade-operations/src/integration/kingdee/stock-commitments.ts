@@ -1,6 +1,6 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { InstanceId, SyncCtx, Json } from '@norbital-ai/fuselage';
-import { sha256Hex, numeric } from '../../lib/commercial.js';
+import { sha256_hex, type InstanceId, type SyncCtx, type Json } from '@norbital-ai/fuselage';
+import { numeric } from '../../lib/commercial.js';
 import { kingdeeStockAvailabilityAccount } from './configuration.js';
 import { checked } from './order-source.js';
 import { SourceRowInvalid, SourceUnavailable, type DatabaseContext } from './polling.js';
@@ -118,7 +118,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 					: { warehouse: order.warehouse, orderId: order.id }
 			);
 		}
-		return { warehouses, digest: yield* sha256Hex(JSON.stringify([...warehouses].sort())) };
+		return { warehouses, digest: sha256_hex(JSON.stringify([...warehouses].sort())) };
 	});
 	const ordersWatermark = unchanged && prior ? prior.ordersWatermark : yield* checkLedger;
 	const ordersUnchanged =

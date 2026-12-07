@@ -22,7 +22,7 @@
 		open_record,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Columns, Stack, Cluster } from '@norbital-ai/ui/layout';
+	import { Grid, Stack, Cluster } from '@norbital-ai/ui/layout';
 	import BalanceAdjustment from '../../../lib/ui/person/balance_adjustment.svelte';
 	import BalanceLedger from '../../../lib/ui/person/balance_ledger.svelte';
 	import { jsonObject } from '../../../lib/foundation.js';
@@ -123,12 +123,12 @@
 				>
 					<Stack gap="md">
 						{#if record}{@render face()}{/if}
-						<Columns count={2}>
+						<Grid minimum="compact">
 							{#each ['name', 'email', 'phone', 'location', 'address'] as name (name)}<Field
 									{ctx}
 									{name}
 								/>{/each}
-						</Columns>
+						</Grid>
 					</Stack>
 				</Section>
 				<Section
@@ -136,12 +136,12 @@
 					icon="lucide:id-card"
 					title={t('person.section_particulars')}
 				>
-					<Columns count={2}>
-						{#each ['date_of_birth', 'identity_number', 'gender', 'birth_city', 'bank', 'cumulative_service', 'dock_undertime'] as name (name)}<Field
+					<Grid minimum="compact">
+						{#each ['date_of_birth', 'identity_number', 'gender', 'birth_city', 'cumulative_service', 'dock_undertime', 'bank'] as name (name)}<Field
 								{ctx}
 								{name}
 							/>{/each}
-					</Columns>
+					</Grid>
 				</Section>
 				{#if record}
 					<Section

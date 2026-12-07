@@ -66,6 +66,7 @@ export default automation({
 			if (document === undefined) continue;
 			const source = yield* documentSource(document.file, 'purchase_order_read', ctx);
 			const read = yield* ctx.ai.sys_2.infer({
+				mode: 'multi',
 				label: 'purchase order',
 				system:
 					'You read a purchase order the company raised on a supplier. Copy what is printed; never guess or calculate, and never return bank account numbers.',

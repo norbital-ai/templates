@@ -3,8 +3,7 @@
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { PlainDate, type ListRow } from '@norbital-ai/fuselage';
 	import { AppShell, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
-	import { Board, Button, TimeInput, EmptyState, Form, Map, Sheet } from '@norbital-ai/ui';
-	import Icon from '@iconify/svelte';
+	import { Board, Button, EmptyState, Form, Icon, Map, Sheet, TimeInput } from '@norbital-ai/ui';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	/** Today in the workspace zone, rolling over at midnight. */
@@ -94,18 +93,20 @@
 	<Stack gap="xs">
 		<p class="line-clamp-2 text-sm leading-snug font-medium">
 			{#if suspicious.has(row.id)}
-				<Icon
-					icon="lucide:shield-alert"
-					class="inline size-3.5 text-warning"
+				<span
+					role="img"
 					aria-label={t('component.suspicion_open')}
-				/>
+					class="inline-flex align-middle"
+				>
+					<Icon name="lucide:shield-alert" class="inline size-3.5 text-warning" />
+				</span>
 			{/if}
 			{row.nature ?? row.title}
 		</p>
 		<p class="line-clamp-2 text-meta">{siteName.get(row.site_id) ?? '—'}</p>
 		{#if row.assignee_user_id == null}
 			<p class="text-meta text-warning">
-				<Icon icon="lucide:user-x" class="inline size-3.5" aria-hidden="true" />
+				<Icon name="lucide:user-x" class="inline size-3.5" />
 				{t('component.no_contractor')}
 			</p>
 		{/if}

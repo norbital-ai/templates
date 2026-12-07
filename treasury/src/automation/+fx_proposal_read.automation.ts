@@ -65,6 +65,7 @@ export default automation({
 						? { text: '', files: [] }
 						: yield* documentSource(p.file, 'fx_proposal_read', ctx);
 				return yield* ctx.ai.sys_2.infer({
+					mode: 'multi',
 					label: 'fx proposal',
 					system: SYSTEM,
 					prompt: `Today is ${ctx.today}. Set bank_code to the bank's code from this list, or leave it empty:\n${banks}\n\n${p.text ?? ''}\n\n${source.text}`,

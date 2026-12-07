@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		create_values,
 		Field,
 		open_record,
 		RecordForm,
@@ -10,7 +11,6 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
-	import { createValues } from '../../../../lib/ui/create-values.js';
 	import FloorWarning from '../../../../lib/ui/floor-warning.svelte';
 	let {
 		view,
@@ -19,8 +19,8 @@
 		view: RecordView<'pricing_floors'>;
 		ctx: PageContext;
 	} = $props();
-	// a floor opened from the price book (`openCreate`) carries its region, currency and day: fixed, not asked
-	const preset = createValues<'pricing_floors'>();
+	// a floor opened from the price book (`open_record`) carries its region, currency and day: fixed, not asked
+	const preset = create_values<InsertOf<'pricing_floors'>>();
 	const scoped = $derived(
 		Object.keys(preset).length > 0 ||
 			(view.mode === 'create' && Object.keys(view.values ?? {}).length > 0)

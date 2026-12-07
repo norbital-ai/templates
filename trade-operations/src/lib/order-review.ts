@@ -1,4 +1,4 @@
-import { Array as Arr, Effect } from 'effect';
+import { Effect } from 'effect';
 import type {
 	AutomationCtx,
 	Clock,
@@ -141,25 +141,16 @@ export const linesOrders = Effect.fnUntraced(function* (
 const stepNames = { manager: 'Commercial review', finance: 'Finance review' } as const;
 /** An approval held for the teams holding each policy, one step per policy in order: the commercial manager's review, Finance's sign-off, or both. */
 export const review = Effect.fnUntraced(function* (
-	ctx: Pick<PolicyCtx<'orders', 'update'>, 'query' | 'approve'> & Pick<AutomationCtx, 'refuse'>,
+	ctx: Pick<PolicyCtx<'orders', 'update'>, 'approve'>,
 	first: keyof typeof stepNames,
 	...rest: readonly (keyof typeof stepNames)[]
 ) {
-	const { sys_team } = yield* ctx.query({
-		sys_team: {
-			where: { or: [first, ...rest].map((policy) => ({ policies: { has: policy } })) },
-			fields: ['id', 'policies']
-		}
+	const step = (policy: keyof typeof stepNames) => ({
+		name: stepNames[policy],
+		policy,
+		no_approver: 'errors.no_approver' as const
 	});
-	const step = Effect.fnUntraced(function* (policy: keyof typeof stepNames) {
-		const teams = sys_team.rows.flatMap((team) =>
-			team.policies.includes(policy) ? [team.id] : []
-		);
-		return Arr.isReadonlyArrayNonEmpty(teams)
-			? { name: stepNames[policy], teams }
-			: yield* ctx.refuse('errors.no_approver');
-	});
-	return ctx.approve({ steps: [yield* step(first), ...(yield* Effect.forEach(rest, step))] });
+	return ctx.approve({ steps: [step(first), ...rest.map(step)] });
 });
 /** Only an unarchived draft order is deleted. */
 export const draftOrders = (orders: readonly Pick<Row<'orders'>, 'status' | 'archived'>[]) =>

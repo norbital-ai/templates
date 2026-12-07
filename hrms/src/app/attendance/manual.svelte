@@ -6,10 +6,9 @@
 	 */
 	import { Effect, FiberSet, type Fiber } from 'effect';
 	import { attach } from '@norbital-ai/ui/effect';
-	import Icon from '@iconify/svelte';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { DescriptionHint, Button, Input } from '@norbital-ai/ui';
+	import { DescriptionHint, Button, Icon, Input } from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { punchTime, punchWork, rangeCovers, type PunchResult } from './punch.js';
@@ -158,7 +157,7 @@
 		<Stack as="section" gap="lg" class="rounded-md border bg-card p-5 sm:p-7">
 			<Inline as="header" align="start" gap="md" class="border-b pb-5">
 				<Frame ratio="square" class="size-11 rounded-lg bg-muted">
-					<Icon icon="lucide:keyboard" class="size-5" />
+					<Icon name="lucide:keyboard" class="size-5" />
 				</Frame>
 				<div>
 					<h1 class="text-heading">{ctx.t('kiosk.manual_entry')}</h1>
@@ -212,7 +211,7 @@
 								>
 									<Inline as="span" gap="sm">
 										<Frame as="span" ratio="square" class="size-9 rounded-full bg-background">
-											<Icon icon="lucide:user-round" class="size-4" />
+											<Icon name="lucide:user-round" class="size-4" />
 										</Frame>
 										<span class="min-w-0 flex-1">
 											<span class="block truncate text-sm font-medium">{person.name}</span>
@@ -221,7 +220,7 @@
 											{/if}
 										</span>
 										{#if chosenId === person.id}
-											<Icon icon="lucide:check" class="size-4 text-success" />
+											<Icon name="lucide:check" class="size-4 text-success" />
 										{/if}
 									</Inline>
 								</button>
@@ -259,7 +258,7 @@
 									disabled={submission.status === 'working'}
 									onclick={() => recordPunch(employment.id)}
 								>
-									<Icon icon="lucide:clock" class="size-4" />
+									<Icon name="lucide:clock" class="size-4" />
 									{ctx.t('kiosk.record_punch')}
 								</Button>
 							</Cluster>
@@ -278,7 +277,7 @@
 					role="status"
 				>
 					<Icon
-						icon={submission.tone === 'warning' ? 'lucide:circle-alert' : 'lucide:circle-check'}
+						name={submission.tone === 'warning' ? 'lucide:circle-alert' : 'lucide:circle-check'}
 						class="mt-0.5 size-5 shrink-0"
 					/>
 					<p class="text-sm font-medium">{submission.message}</p>
@@ -287,7 +286,7 @@
 
 			<Inline as="footer" justify="end" class="border-t pt-5">
 				<Button variant="ghost" onclick={ondone}>
-					<Icon icon="lucide:arrow-left" class="size-4" />
+					<Icon name="lucide:arrow-left" class="size-4" />
 					{ctx.t('kiosk.back_to_clock')}
 				</Button>
 			</Inline>

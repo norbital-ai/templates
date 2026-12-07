@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import type { Actor, Id, WorkspaceQuery } from '@norbital-ai/fuselage';
+import { teams_holding, type Actor, type Id, type WorkspaceQuery } from '@norbital-ai/fuselage';
 
 type Filing = { company?: Id<'companies'> | null; project_id?: Id<'projects'> | null };
 
@@ -43,12 +43,6 @@ export const salesStarter = Effect.fnUntraced(function* (
 	const member = trigger.actor.kind === 'envoy' ? trigger.actor.linked : trigger.actor;
 	if (member?.kind !== 'member') return false;
 	if (member.admin) return true;
-	const { sys_team } = yield* ctx.query({
-		sys_team: {
-			where: { id: { in: member.teams }, policies: { has: 'sales' } },
-			fields: ['id'],
-			limit: 1
-		}
-	});
-	return sys_team.rows.length > 0;
+	const salesTeams = new Set(yield* teams_holding(ctx, 'sales'));
+	return member.teams.some((id) => salesTeams.has(id));
 });
