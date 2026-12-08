@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Column, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		Badge,
 		Field,
@@ -30,7 +30,7 @@
 >
 	{#if record && (record.bim_asset_count > 0 || toNumber(record.bim_subtotal) !== 0 || toNumber(record.total_estimate) !== 0)}
 		<Surface tone="card" padding="md" radius="control">
-			<Grid minimum="card" gap="md">
+			<Grid minimum="compact" gap="md">
 				{#if record.bim_asset_count > 0}
 					<Stack gap="xs">
 						<span class="text-meta">{t('bim_costing.coverage')}</span>
@@ -97,14 +97,11 @@
 					<Field {ctx} name="analyzed_at" readonly />
 				{/if}
 			{/if}
+			<Column span="all"><Field {ctx} name="notes" /></Column>
 		</Grid>
 	</Section>
 
 	<Section icon="lucide:box" name="bim_takeoff" title={t('section.bim_asset_takeoff')}>
 		<Field {ctx} name="bim_assets" />
-	</Section>
-
-	<Section icon="lucide:file-text" name="notes" title={t('section.notes')} default_open={false}>
-		<Field {ctx} name="notes" />
 	</Section>
 </RecordForm>

@@ -6,6 +6,7 @@
 	import {
 		Button,
 		Combobox,
+		Icon,
 		Input,
 		type FieldEditor,
 		type Value,
@@ -84,7 +85,7 @@
 				aria-label={`Remove ${code}`}
 				onclick={() => remove(code)}
 			>
-				×
+				<Icon name="lucide:x" class="size-3.5" />
 			</Button>
 		</Inline>
 	{/each}

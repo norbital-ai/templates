@@ -11,7 +11,12 @@ const profileColumns = [
 	'gender',
 	'birth_city',
 	'bank',
-	'documents'
+	'documents',
+	'face_embedding',
+	'face_templates',
+	'face_photo',
+	'face_enrollment_status',
+	'face_enrolled_at'
 ] as const;
 const claimColumns = [
 	'entity_id',
@@ -29,6 +34,9 @@ export default policy({
 		'Own identity and documents, admitted requests, work, loans, balances, immutable ledger and payslips. User identity is the linked member ID.',
 	capabilities: { apps: ['hr_employee'] },
 	grants: {
+		sys_file: {
+			outputs: { meta: { where: { field: { eq: 'employee_profile.face_photo' } } } }
+		},
 		employee_profile: {
 			outputs: { default: { where: OWN_EMPLOYEE } },
 			update: {
@@ -37,9 +45,20 @@ export default policy({
 					const other = changes.findIndex(
 						({ before }) => ctx.actor.kind !== 'member' || before.user_id !== ctx.actor.id
 					);
-					return other < 0
+					if (other >= 0)
+						return yield* ctx.refuse('errors.employee_own_profile_documents', { row: other });
+					const suspended = changes.findIndex(
+						({ before, after }) =>
+							before.face_enrollment_status !== after.face_enrollment_status &&
+							(before.face_enrollment_status === 'SUSPENDED' ||
+								after.face_enrollment_status === 'SUSPENDED')
+					);
+					return suspended < 0
 						? ctx.allow()
-						: yield* ctx.refuse('errors.employee_own_profile_documents', { row: other });
+						: yield* ctx.refuse('errors.kiosk_face_enrollment_undo', {
+								row: suspended,
+								field: 'face_enrollment_status'
+							});
 				}
 			}
 		},

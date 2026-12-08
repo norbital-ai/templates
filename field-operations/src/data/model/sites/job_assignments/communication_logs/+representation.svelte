@@ -29,13 +29,13 @@
 			locale: ctx.locale,
 			zone: ctx.tz
 		})}`}
-		fields={['message', 'sent_at', 'job_assignment_id']}
+		fields={['sent_at', 'job_assignment_id', 'message']}
 		sections={[
 			{
 				name: 'message',
 				icon: 'lucide:message-square',
 				title: ctx.t('section.message'),
-				fields: ['message', 'sent_at', 'job_assignment_id']
+				fields: ['sent_at', 'job_assignment_id', 'message']
 			}
 		]}
 	/>

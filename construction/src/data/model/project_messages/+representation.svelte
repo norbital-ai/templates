@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Column, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
 		Button,
 		enum_text,
@@ -171,16 +171,14 @@
 		default_open={false}
 		{...transcriptionLabel ? { summary: transcriptionLabel } : {}}
 	>
-		<Stack gap="sm">
-			<Field {ctx} name="attachments" />
-			<Grid minimum="compact">
-				<Field {ctx} name="recording" />
-				<Field {ctx} name="transcription" />
-				{#if record?.transcription_error}
-					<Column span="all"><Field {ctx} name="transcription_error" readonly /></Column>
-				{/if}
-			</Grid>
-		</Stack>
+		<Grid minimum="compact">
+			<Field {ctx} name="recording" />
+			<Field {ctx} name="transcription" />
+			{#if record?.transcription_error}
+				<Column span="all"><Field {ctx} name="transcription_error" readonly /></Column>
+			{/if}
+			<Column span="all"><Field {ctx} name="attachments" /></Column>
+		</Grid>
 	</Section>
 
 	<Section

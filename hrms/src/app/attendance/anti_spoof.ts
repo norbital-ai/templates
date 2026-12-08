@@ -1,5 +1,6 @@
-import { env, InferenceSession, Tensor } from 'onnxruntime-web/wasm';
+import { InferenceSession, Tensor } from 'onnxruntime-web/wasm';
 import { Effect, Exit, Schema } from 'effect';
+import { configureOrtWasm } from './arcface.js';
 import { KIOSK_ASSET_BASE } from './config.js';
 import type { FrameSize } from './silhouette.js';
 
@@ -64,13 +65,7 @@ const infer = (session: InferenceSession, input: Record<string, Tensor>) =>
 export const loadAntiSpoof = Effect.fnUntraced(function* () {
 	const model = yield* Effect.try({
 		try: () => {
-			// onnxruntime's wasm from the CDN at the installed package's own version; the export is the workspace's own
-			const runtime = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${env.versions.web}/dist/`;
-			env.wasm.numThreads = 1;
-			env.wasm.wasmPaths = {
-				wasm: `${runtime}ort-wasm-simd-threaded.wasm`,
-				mjs: `${runtime}ort-wasm-simd-threaded.mjs`
-			};
+			configureOrtWasm();
 			return new URL(`${KIOSK_ASSET_BASE}/models/minifasnet.onnx`, location.origin).href;
 		},
 		catch: failed

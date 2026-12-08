@@ -177,7 +177,7 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 		({ rule }) => (isJsonObject(rule.reads) ? rule.reads : {})
 	);
 	// a row stops at its first refusing rule, in rule order; the other rows go on
-	const refused = new Map<number, string>();
+	const refused = new Map<number, { readonly code: string; readonly detail?: string }>();
 	for (const [nth, { rule, law, at }] of applied.entries()) {
 		const code = String(rule.code ?? '');
 		for (const [own, index] of at.entries()) {
@@ -207,20 +207,22 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 					})
 				);
 			const answer = evaluate(validate, 'CALCULATION', context, `${code}.validate`);
-			if (!truth(answer)) refused.set(index, code);
+			if (typeof answer === 'string') {
+				if (answer.trim() !== '') refused.set(index, { code, detail: answer.trim() });
+			} else if (!truth(answer)) refused.set(index, { code });
 		}
 	}
 	// owner, 2026-11-15: for now a rule that answers no warns and the write stands. Each warning names its row.
 	const warnings = [...refused]
 		.toSorted(([left], [right]) => left - right)
-		.map(([index, code]) => {
+		.map(([index, { code, detail }]) => {
 			const key = [pathValue(subjects[index], 'employment.employee_number'), rows[index]?.work_date]
 				.filter((part) => typeof part === 'string' && part !== '')
 				.join(' ');
 			return {
 				index,
 				code,
-				message: `${key === '' ? '' : `${key}: `}${code}: outside its registered rule.`
+				message: detail ?? `${key === '' ? '' : `${key}: `}${code}: outside its registered rule.`
 			};
 		});
 	if (warnings.length > 0)

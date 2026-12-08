@@ -13,6 +13,7 @@
 		Icon,
 		RecordShell,
 		Section,
+		Surface,
 		Table,
 		Tabs,
 		Button,
@@ -225,46 +226,50 @@
 					{ name: 'ledger', title: t('balance.ledger'), icon: 'lucide:list', body: ledgerTab }
 				]}
 			/>{/if}{/if}{/snippet}
-{#snippet face()}{#if record}{@const faceStatus = record.face_enrollment_status ?? 'NONE'}<Cluster
-			gap="sm"
-			align="center"
-			justify="between"
-			class="rounded-lg border px-3 py-2"
+{#snippet face()}{#if record}{@const faceStatus = record.face_enrollment_status ?? 'NONE'}<Surface
+			tone="subtle"
+			padding="sm"
+			radius="control"
 		>
-			<Cluster gap="sm" align="center">
-				<Icon name="lucide:scan-face" class="size-4 text-muted-foreground" />
-				<span class="text-sm">
-					{faceStatus === 'NONE'
-						? ctx.t('face.empty_title')
-						: `${ctx.t('v2.face_status')}: ${faceStatus}`}
-				</span>
-			</Cluster>
-			<Cluster gap="xs">
-				<Button
-					variant="secondary"
-					disabled={saving || faceStatus === 'PENDING' || faceStatus === 'SUSPENDED'}
-					onclick={() => (modal = 'enroll')}
-				>
-					{faceStatus === 'NONE' ? ctx.t('face.enroll') : ctx.t('v2.update_face')}
-				</Button>
-				{#if faceStatus === 'PENDING'}<Button disabled={saving} onclick={() => status('APPROVED')}>
-						{ctx.t('v2.approve_face')}
-					</Button><Button variant="secondary" disabled={saving} onclick={() => status('NONE')}>
-						{ctx.t('v2.reject_face')}
-					</Button>{:else if faceStatus === 'APPROVED'}<Button
+			<Cluster gap="sm" align="center" justify="between">
+				<Cluster gap="sm" align="center">
+					<Icon name="lucide:scan-face" class="size-4 text-muted-foreground" />
+					<span class="text-sm">
+						{faceStatus === 'NONE'
+							? ctx.t('face.empty_title')
+							: `${ctx.t('v2.face_status')}: ${faceStatus}`}
+					</span>
+				</Cluster>
+				<Cluster gap="xs">
+					<Button
 						variant="secondary"
-						disabled={saving}
-						onclick={() => status('SUSPENDED')}
+						disabled={saving || faceStatus === 'PENDING' || faceStatus === 'SUSPENDED'}
+						onclick={() => (modal = 'enroll')}
 					>
-						{ctx.t('v2.suspend_face')}
-					</Button>{:else if faceStatus === 'SUSPENDED'}<Button
-						disabled={saving}
-						onclick={() => status('APPROVED')}
-					>
-						{ctx.t('v2.reinstate_face')}
-					</Button>{/if}
+						{faceStatus === 'NONE' ? ctx.t('face.enroll') : ctx.t('v2.update_face')}
+					</Button>
+					{#if faceStatus === 'PENDING'}<Button
+							disabled={saving}
+							onclick={() => status('APPROVED')}
+						>
+							{ctx.t('v2.approve_face')}
+						</Button><Button variant="secondary" disabled={saving} onclick={() => status('NONE')}>
+							{ctx.t('v2.reject_face')}
+						</Button>{:else if faceStatus === 'APPROVED'}<Button
+							variant="secondary"
+							disabled={saving}
+							onclick={() => status('SUSPENDED')}
+						>
+							{ctx.t('v2.suspend_face')}
+						</Button>{:else if faceStatus === 'SUSPENDED'}<Button
+							disabled={saving}
+							onclick={() => status('APPROVED')}
+						>
+							{ctx.t('v2.reinstate_face')}
+						</Button>{/if}
+				</Cluster>
 			</Cluster>
-		</Cluster>{/if}{/snippet}
+		</Surface>{/if}{/snippet}
 <RecordShell
 	{ctx}
 	of="employee_profile"

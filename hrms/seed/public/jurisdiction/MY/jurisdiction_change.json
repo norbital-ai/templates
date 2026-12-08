@@ -4259,6 +4259,72 @@
 					"condition": "// Employment Act 1955 (Act 265) s.60FA(3)(a) employed by the same employer at least twelve months immediately before the: Requires twelve months' continuous service before paternity leave begins.\nreturn get(first(ctx.reads.leave_catalog), 'code', '') === 'PATERNITY_LEAVE';",
 					"validate": "// EA s.60FA(3)(a): employed by the same employer at least twelve months immediately before the leave commences.\nconst contract = ctx.subject.employment;\nconst started = get(contract, 'service_started_on', get(contract, 'effective_range.from'));\nconst from = get(ctx.entry, 'leave_catalog_entry_day', [])\n\t.map((slot) => String(slot.incurred_on))\n\t.toSorted()\n\t.at(0);\nconst needed = first(ctx.reads.leave_catalog).lookup.eligibility.min_service_months;\nif (calendar_completed_months(started, from) < needed)\n\tthrow 'Paternity leave needs ' + needed + ' months with this employer before it begins.';\nreturn true;",
 					"order": 902
+				},
+				"DEDUCTION_CEILING": {
+					"description": "Block marking a payroll run PAID when any active employee's non-statutory monthly deductions exceed the 50% statutory cap (EA 1955 s.24(8)–(9)), so HR can delete the unpaid run, adjust deduction or loan inputs for the month, and re-run.",
+					"name": "Monthly deduction ceiling (EA s.24(8))",
+					"lookup": {
+						"share": 0.5,
+						"housing_share": 0.75,
+						"excluded_codes": [
+							"EPF",
+							"EPF_PR",
+							"EPF_NON_CITIZEN",
+							"SOCSO",
+							"EIS",
+							"SKBBK",
+							"PCB",
+							"CP38_INSTALMENT",
+							"NOTICE_INDEMNITY",
+							"RECOVERY"
+						]
+					},
+					"references": [
+						{
+							"title": "Employment Act 1955 (Act 265) s.24(8)–(9)",
+							"locator": "s.24(8)–(9)",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "Total monthly deductions (excluding termination indemnity, housing loan with DG approval up to 75%, final-pay termination settlements, and statutory withholdings) must not exceed 50% of wages.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"target_collection": "payroll_run",
+					"events": ["update"],
+					"reads": {
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": [
+								"id",
+								"employee_id",
+								"employment_id",
+								"period",
+								"gross_earnings",
+								"total_deductions",
+								"net_pay",
+								"breakdown"
+							],
+							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["id", "employee_number", "effective_range"],
+							"limit": 10000
+						}
+					},
+					"condition": "return ctx.entry.state === 'PAID';",
+					"validate": "// EA 1955 s.24(8)-(9): non-statutory deductions (incl. loan repayments) must not exceed 50% of gross wages (75% with DG-approved housing loan) on ongoing runs.\nconst slips = get(ctx, 'reads.payslip', []);\nconst stints = get(ctx, 'reads.employment', []);\nconst coverageTo = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst breaches = slips\n\t.map((slip) => {\n\t\tconst gross = Number(get(slip, 'gross_earnings', 0));\n\t\tif (!(gross > 0)) return null;\n\t\tconst stint = stints.find((s) => s.id === slip.employment_id);\n\t\tconst exitTo = get(stint, 'effective_range.to', null);\n\t\tif (exitTo != null && coverageTo !== '' && String(exitTo) <= coverageTo) return null;\n\t\tconst lines = get(slip, 'breakdown.lines', []);\n\t\tconst eligible = lines.filter(\n\t\t\t(l) =>\n\t\t\t\tl.party === 'EMPLOYEE' &&\n\t\t\t\tl.direction === 'DEDUCT' &&\n\t\t\t\tl.subtotal !== 'PAID_BASIC' &&\n\t\t\t\t!ctx.lookup.excluded_codes.includes(l.code)\n\t\t);\n\t\tconst capped = sum(eligible.map((l) => Number(l.amount)));\n\t\tconst hasHousing = eligible.some((l) => l.code === 'APPROVED_HOUSING_LOAN');\n\t\tconst share = hasHousing ? ctx.lookup.housing_share : ctx.lookup.share;\n\t\tconst limit = round(share * gross, 0.01, 'HALF_UP');\n\t\tif (!(capped > limit + 0.005)) return null;\n\t\tconst label = get(stint, 'employee_number', slip.employment_id);\n\t\tconst pct = String(round(share * 100, 1, 'HALF_UP'));\n\t\treturn String(label) + ' (deductions ' + String(round(capped, 0.01, 'HALF_UP')) + ' > ' + pct + '% cap ' + String(limit) + ')';\n\t})\n\t.filter((item) => item != null);\nif (breaches.length === 0) return true;\nreturn 'EA 1955 s.24(8) monthly deduction cap exceeded for ' + breaches.join(', ') + '. Delete this unpaid run, adjust the loan repayment or deduction entries for this period, and re-run payroll.';"
 				}
 			},
 			"conversions": {
@@ -4292,7 +4358,7 @@
 					"hrd_registration_class": {
 						"type": "string",
 						"enum": ["COMPULSORY", "OPTIONAL", "NOT_REGISTERED", "DEREGISTERED"],
-						"title": "HRD employer registration class",
+						"title": "HRD registration class",
 						"description": "Employer-level HRD Corp standing, retained after a headcount fall until approved deregistration."
 					},
 					"hrd_education_schedule_code": {
@@ -4309,20 +4375,20 @@
 							"8549",
 							"85500"
 						],
-						"title": "2026 HRD education exemption schedule code",
+						"title": "HRD education schedule",
 						"description": "P.U. (A) 13/2026 Schedule MSIC code or listed 8541/8542/8549 group; NONE when the registered education industry is not scheduled. Verify against the employer's HRD registration.",
 						"default": "NONE"
 					},
 					"pdpa_dpo_required": {
 						"type": "boolean",
 						"default": false,
-						"title": "Data protection officer required (PDPA s.12A)",
+						"title": "DPO required (PDPA)",
 						"description": "True where the entity processes personal data of more than 20,000 data subjects, sensitive personal data including financial information of more than 10,000, or carries on regular and systematic monitoring (Commissioner's DPO Guideline para 4.2, under Personal Data Protection Act 2010 s.12A)."
 					},
 					"hrd_registration_liability_on": {
 						"type": "string",
 						"format": "date",
-						"title": "HRD compulsory registration liability began on",
+						"title": "HRD liability start",
 						"description": "The actual date this employer first met the applicable compulsory PSMB coverage conditions, supported by the real workforce/sector history or an authority determination. This is not incorporation or first employment by default."
 					},
 					"ceased_on": {
@@ -4385,7 +4451,7 @@
 					"controls_employer": {
 						"type": "boolean",
 						"default": false,
-						"title": "Controls the employer (no perquisite exemptions)",
+						"title": "Controls employer",
 						"description": "LHDN PR 5/2019 para 7.5 and MTD Specification 2026 E(9): the exempt allowances and awards do not apply to an employee with control over the employer."
 					},
 					"paternity_confinements": {
@@ -4425,28 +4491,31 @@
 					},
 					"wage_payment_dg_approval": {
 						"type": "string",
-						"title": "Director General's approval reference (s.25A(2))"
+						"title": "DG approval reference",
+						"description": "Director General's approval reference under EA s.25A(2)."
 					},
 					"employer_provided_accommodation": {
 						"type": "boolean",
 						"default": false,
-						"title": "Housed by the employer (Act 446)"
+						"title": "Employer housing",
+						"description": "Housed by the employer (Act 446)."
 					},
 					"industrial_training_student": {
 						"type": "boolean",
 						"default": false,
-						"title": "Industrial-training student without a contract of service",
+						"title": "Industrial trainee",
 						"description": "EPF Act 1991 s.2, Employees’ Social Security Act 1969 s.2(5) and Employment Insurance System Act 2017 s.2: a person not employed under a contract of service or apprenticeship is not an employee — no EPF, SOCSO, SKBBK or EIS. Reported as status 5 (Pelatih Industri) in the C.P.8D."
 					},
 					"contractual_epf_employer_rate": {
 						"type": "number",
 						"minimum": 0,
 						"maximum": 1,
-						"title": "Contractual employer EPF rate (above the Third Schedule)"
+						"title": "Contractual EPF rate",
+						"description": "Contractual employer EPF rate above the Third Schedule."
 					},
 					"minor_employment_kind": {
 						"type": "string",
-						"title": "Employment category for a child",
+						"title": "Minor work category",
 						"enum": [
 							"LIGHT_FAMILY",
 							"LICENSED_ENTERTAINMENT",
@@ -4458,22 +4527,22 @@
 					},
 					"hazardous_work": {
 						"type": "boolean",
-						"title": "Fourth Schedule hazardous work",
+						"title": "Hazardous work",
 						"description": "Whether the work falls within Act 350 Fourth Schedule machinery, hazardous environment, construction, timber, offshore or near-water work."
 					},
 					"hazardous_work_personal_supervision": {
 						"type": "boolean",
-						"title": "Personal supervision for hazardous training",
+						"title": "Supervised hazardous work",
 						"description": "A young person is personally supervised during hazardous work under s.2(1B)."
 					},
 					"hazardous_work_training": {
 						"type": "boolean",
-						"title": "Hazardous work under apprenticeship or vocational training",
+						"title": "Hazardous training work",
 						"description": "A young person is performing hazardous work under an apprenticeship contract or undergoing vocational training (s.2(1B))."
 					},
 					"prohibited_minor_employment": {
 						"type": "boolean",
-						"title": "Fifth Schedule prohibited employment",
+						"title": "Prohibited minor work",
 						"description": "Whether work involves prostitution, social escorts/hostesses, alcoholic-beverage production or trade, gambling/lotteries, massage/reflexology, pornography, or prohibited drugs/substances (Act 350 Fifth Schedule)."
 					},
 					"receiving_pension": {
@@ -4492,7 +4561,8 @@
 					"pregnant_or_pregnancy_illness": {
 						"type": "boolean",
 						"default": false,
-						"title": "Pregnant or ill from the pregnancy at notice (EA s.41A)"
+						"title": "Pregnant at notice",
+						"description": "Pregnant or ill from the pregnancy at notice (EA s.41A)."
 					},
 					"statutory": {
 						"type": "object",
@@ -4508,25 +4578,25 @@
 									"domestic_servant_notice_given": {
 										"type": "boolean",
 										"default": false,
-										"title": "EPF: domestic servant gave notice to be a member",
+										"title": "Domestic servant notice",
 										"description": "EPF standing only. ACT 452 First Schedule paras (2)–(3): a domestic servant is a member only after one month’s notice in the prescribed form to the Board and the employer."
 									},
 									"elected_before_1998": {
 										"type": "boolean",
 										"default": false,
-										"title": "EPF: elected to contribute before 1 August 1998",
+										"title": "Elected before Aug 1998",
 										"description": "EPF standing only. ACT 452 Third Schedule Part A para 1(c) and Part C para 1(c): a non-citizen who elected to contribute before 1 August 1998 contributes at the Part A rates below 60 and Part C from 60, not Part F."
 									},
 									"employee_rate": {
 										"type": "number",
 										"minimum": 0,
 										"maximum": 1,
-										"title": "EPF: elected employee rate (Form KWSP 17A (Khas))",
-										"description": "EPF standing only. A share above the Third Schedule the employee elected; never below it."
+										"title": "Elected employee rate",
+										"description": "Form KWSP 17A (Khas). EPF standing only. A share above the Third Schedule the employee elected; never below it."
 									},
 									"registration_number": {
 										"type": "string",
-										"title": "EPF registration number",
+										"title": "Registration number",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
@@ -4539,7 +4609,7 @@
 									"board_approved_other_scheme": {
 										"type": "boolean",
 										"default": false,
-										"title": "EPF: Board approved another provident scheme",
+										"title": "Approved other scheme",
 										"description": "EPF_NON_CITIZEN standing only. ACT 452 First Schedule para (8): a person domiciled outside Malaysia with the Board’s prior written approval to participate in another scheme is not an employee."
 									}
 								}
@@ -4552,12 +4622,12 @@
 									"first_insured_at_55_or_more": {
 										"type": "boolean",
 										"default": false,
-										"title": "SOCSO: first insured at 55 or more",
+										"title": "First insured at 55+",
 										"description": "SOCSO standing only. Act 4 First Schedule para 12(i): no contribution was payable for the employee before 55, so the employee is in the Second Category (employment injury only)."
 									},
 									"registration_number": {
 										"type": "string",
-										"title": "SOCSO registration number",
+										"title": "Registration number",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
@@ -4570,18 +4640,18 @@
 									"first_insured_at_57_or_more": {
 										"type": "boolean",
 										"default": false,
-										"title": "EIS: first insured at 57 or more",
+										"title": "First insured at 57+",
 										"description": "EIS standing only. Act 800 First Schedule para 9: no contribution was payable for the employee before 57, so from 57 the employee is outside EIS."
 									},
 									"mykas_resident": {
 										"type": "boolean",
 										"default": false,
-										"title": "EIS: resident non-citizen with MyKAS or similar card",
+										"title": "MyKAS resident card",
 										"description": "EIS standing only. Act 800 First Schedule para 10(a)–(c): a foreign employee with a permanent-resident, MyKAS or similar identity card under the National Registration Regulations 1990 is covered."
 									},
 									"registration_number": {
 										"type": "string",
-										"title": "EIS registration number",
+										"title": "Registration number",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
@@ -4595,54 +4665,54 @@
 										"type": "integer",
 										"minimum": 0,
 										"default": 0,
-										"title": "RM16,000: a disabled child in diploma or degree study",
-										"description": "Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
+										"title": "Disabled child (tertiary)",
+										"description": "RM16,000 relief: disabled child in diploma or degree study. Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
 									},
 									"children_disabled_tertiary_half": {
 										"type": "integer",
 										"minimum": 0,
 										"default": 0,
-										"title": "RM16,000: a disabled child in diploma or degree study — half share",
-										"description": "Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
+										"title": "Disabled child (tertiary, half)",
+										"description": "RM16,000 relief (half share): disabled child in diploma or degree study. Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
 									},
 									"children_tertiary_or_disabled": {
 										"type": "integer",
 										"minimum": 0,
 										"default": 0,
-										"title": "RM8,000: 18 and over in diploma or degree study, or a disabled child",
-										"description": "Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
+										"title": "Child 18+ tertiary / disabled",
+										"description": "RM8,000 relief: child 18+ in diploma/degree study, or disabled child. Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
 									},
 									"children_tertiary_or_disabled_half": {
 										"type": "integer",
 										"minimum": 0,
 										"default": 0,
-										"title": "RM8,000: 18 and over in diploma or degree study, or a disabled child — half share",
-										"description": "Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
+										"title": "Child 18+ / disabled (half)",
+										"description": "RM8,000 relief (half share): child 18+ in diploma/degree study, or disabled child. Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
 									},
 									"children_under_18_or_studying": {
 										"type": "integer",
 										"minimum": 0,
 										"default": 0,
-										"title": "RM2,000: under 18, or 18 and over in full-time A-level/matriculation study",
-										"description": "Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
+										"title": "Child under 18 / pre-U",
+										"description": "RM2,000 relief: child under 18, or 18+ in full-time A-level/matriculation study. Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
 									},
 									"children_under_18_or_studying_half": {
 										"type": "integer",
 										"minimum": 0,
 										"default": 0,
-										"title": "RM2,000: under 18, or 18 and over in full-time A-level/matriculation study — half share",
-										"description": "Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
+										"title": "Child under 18 / pre-U (half)",
+										"description": "RM2,000 relief (half share): child under 18, or 18+ in full-time A-level/matriculation study. Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
 									},
 									"pcb_epf_normal_month": {
 										"type": "number",
 										"minimum": 0,
-										"title": "PCB: reviewed employee EPF on normal remuneration (K1)",
+										"title": "Employee EPF normal (K1)",
 										"description": "Actual/verified expected employee EPF for this month’s normal remuneration, including EPF on tax-exempt cash allowances.0 for an excluded employee. Retain the allocation evidence; the combined contribution remains the statutory scheme’s amount."
 									},
 									"socso_eis_relief": {
 										"type": "boolean",
 										"default": false,
-										"title": "PCB: claim SOCSO and EIS contributions as TP1 relief",
+										"title": "SOCSO/EIS TP1 relief",
 										"description": "Form TP1 2026 item C14 (Income Tax Act 1967 s.46(1)(n); MTD Specification 2026 D.2(ii) item k): the employee claims the SOCSO, EIS and LINDUNG 24 Jam (SKBBK) employee contributions deducted this year as LP1, up to RM350 a year; the relief follows the contributions this payroll actually charged. Payroll never relieves them unclaimed, so the default is false; do not also include them in tp1_monthly_deductions."
 									},
 									"tax_residency": {
@@ -4654,71 +4724,71 @@
 									"tp1_accumulated_deductions": {
 										"type": "number",
 										"minimum": 0,
-										"title": "PCB: actual prior TP1 deductions this year (ΣLP)",
+										"title": "Prior TP1 deductions (ΣLP)",
 										"description": "Actual allowable claims from this employment before the declaration month. Enter 0 explicitly if none. Previous-employer amounts belong to tp3_prior_deductions. Respect each deduction category’s remaining annual limit."
 									},
 									"tp1_monthly_deductions": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PCB: TP1 deductions for the month (LP1)",
+										"title": "Monthly TP1 deductions (LP1)",
 										"description": "Actual allowable TP1 deductions claimed for the stated declaration month (LP1), excluding separately claimed SOCSO/EIS and rebates. Enter actual earlier-year claims in tp1_accumulated_deductions; never multiply this amount by the month number."
 									},
 									"tp1_zakat_current": {
 										"type": "number",
 										"minimum": 0,
-										"title": "PCB: employee-paid TP1 rebate this month",
+										"title": "Monthly TP1 zakat rebate",
 										"description": "Actual zakat paid directly by the employee, and qualifying departure-levy rebate, claimed through TP1 in tp1_declaration_month. Excludes the ZAKAT payroll deduction and TP3 previous-employer rebate."
 									},
 									"tp1_zakat_prior": {
 										"type": "number",
 										"minimum": 0,
-										"title": "PCB: actual earlier employee-paid TP1 rebates this year",
+										"title": "Prior TP1 zakat rebates",
 										"description": "Actual previous-month TP1 zakat/departure-levy rebates in this employment, excluding payroll ZAKAT deductions and tp3_prior_zakat. Must be updated with tp1_declaration_month."
 									},
 									"tp3_prior_deductions": {
 										"type": "number",
 										"minimum": 0,
-										"title": "PCB: TP3 actual prior allowable deductions",
+										"title": "TP3 prior deductions",
 										"description": "Section D actual allowable deductions claimed with previous employers in the stated tp3_year, subject to each applicable annual limit. Exclude EPF already entered as tp3_prior_epf."
 									},
 									"tp3_prior_epf": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PCB: TP3 earlier EPF this year",
+										"title": "TP3 prior EPF",
 										"description": "Form TP3: EPF contributions on that remuneration (part of K)."
 									},
 									"tp3_prior_mtd": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PCB: TP3 earlier MTD this year",
+										"title": "TP3 prior MTD",
 										"description": "Form TP3: MTD deducted by previous employers in the current year (part of X)."
 									},
 									"tp3_prior_remuneration": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PCB: TP3 earlier remuneration this year",
+										"title": "TP3 prior remuneration",
 										"description": "Taxable gross normal and additional remuneration from previous employers in tp3_year, AFTER the applicable exemptions; excludes the separately recorded tp3_prior_exempt_remuneration. Retain Form TP3 C1/C2 reconciliation."
 									},
 									"tp3_prior_zakat": {
 										"type": "number",
 										"minimum": 0,
-										"title": "PCB: TP3 prior zakat and qualifying departure-levy rebate",
+										"title": "TP3 prior zakat rebate",
 										"description": "TP3 C4 actual previous-employer zakat and qualifying departure-levy rebate for tp3_year. Excludes CP38 and tax instalments."
 									},
 									"tp3_year": {
 										"type": "integer",
 										"minimum": 2025,
 										"maximum": 2100,
-										"title": "PCB: tax year of TP3 previous-employer amounts",
+										"title": "TP3 tax year",
 										"description": "The calendar tax year of the TP3 figures. They affect this year only and never roll into the next tax year."
 									},
 									"registration_number": {
 										"type": "string",
-										"title": "PCB registration number",
+										"title": "Registration number",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
@@ -4730,13 +4800,13 @@
 								"properties": {
 									"kind": {
 										"type": "string",
-										"title": "Registration or exemption status",
+										"title": "Registration status",
 										"pattern": "\\S"
 									},
 									"designated_employer": {
 										"type": "boolean",
 										"default": true,
-										"title": "SKBBK: the employer the employee designated",
+										"title": "Designated employer",
 										"description": "SKBBK standing only. PERKESO LINDUNG 24 Jam FAQ Q21: contributions are deducted through one employer only, the one the employee chose; false at every other employer."
 									}
 								},
@@ -4747,7 +4817,7 @@
 					"comparable_full_time_hours_per_day": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Comparable full-time hours per day",
+						"title": "Full-time hours / day",
 						"description": "The full-time equivalent hours per day for a part-time contract, as agreed."
 					},
 					"exit_ground": {
@@ -5075,7 +5145,7 @@
 						"eligibility": {
 							"excluded_employment_types": ["DOMESTIC", "VESSEL_CREW"]
 						},
-						"entitlement": "// EA First Schedule para 2(5): s.60E does not apply to a domestic employee.\n// EA s.60E(1); Employment (Part-Time Employees) Regulations 2010 reg.7(1): the days for the length of service, a share by completed months before the first band.\nconst employment = ctx.subject.employment;\nif (ctx.lookup.eligibility.excluded_employment_types.includes(get(employment, 'terms.statutory_work_category', ''))) return 0;\nconst bands = get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.part_time_service_bands : ctx.lookup.service_bands;\nconst started = get(employment, 'service_started_on', get(employment, 'effective_range.from'));\nconst months = calendar_completed_months(started, ctx.as_of);\nconst [opening] = bands;\nconst exit = get(employment, 'effective_range.to', null);\nconst exitMonths = exit === null ? null : calendar_completed_months(started, exit);\n// EA s.60E(1): completed months, the day itself served; a first-year leaver earns to the exit.\nconst accruedTo = exit !== null && exitMonths < opening.service_months ? exit : ctx.as_of;\nif (months < opening.service_months) return Math.round((opening.days * calendar_completed_months(started, add_days(accruedTo, 1))) / opening.service_months);\nconst band = bands.filter((b) => b.service_months <= months).at(-1);\n// EA s.60E(1) closing words and s.60E(2A): the service year the contract ends in earns in proportion to its completed months; a half day or more is a day.\nif (exit === null) return band.days;\nconst years = Math.floor(months / 12);\nif (exitMonths < years * 12 || exitMonths >= (years + 1) * 12) return band.days;\nconst served = calendar_completed_months(add_months(started, years * 12), add_days(exit, 1));\nreturn Math.round((band.days * served) / 12);"
+						"entitlement": "// EA First Schedule para 2(5): s.60E does not apply to a domestic employee.\n// EA s.60E(1); Employment (Part-Time Employees) Regulations 2010 reg.7(1): full service-year annual leave entitlement granted upfront ahead of time;\n// if employment ends early in a service year, prorated to completed months served (s.60E(2A), half day or more rounded to a day) so the final payslip recovers any over-taken days.\nconst employment = ctx.subject.employment;\nif (ctx.lookup.eligibility.excluded_employment_types.includes(get(employment, 'terms.statutory_work_category', ''))) return 0;\nconst bands = get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.part_time_service_bands : ctx.lookup.service_bands;\nconst started = get(employment, 'service_started_on', get(employment, 'effective_range.from'));\nconst months = calendar_completed_months(started, ctx.as_of);\nconst [opening] = bands;\nconst exit = get(employment, 'effective_range.to', null);\nconst exitMonths = exit === null ? null : calendar_completed_months(started, exit);\nif (months < opening.service_months) {\n\tif (exit === null || exitMonths >= opening.service_months) return opening.days;\n\treturn Math.round((opening.days * calendar_completed_months(started, add_days(exit, 1))) / opening.service_months);\n}\nconst band = bands.filter((b) => b.service_months <= months).at(-1);\nif (exit === null) return band.days;\nconst years = Math.floor(months / 12);\nif (exitMonths < years * 12 || exitMonths >= (years + 1) * 12) return band.days;\nconst served = calendar_completed_months(add_months(started, years * 12), add_days(exit, 1));\nreturn Math.round((band.days * served) / 12);"
 					},
 					"references": [
 						{

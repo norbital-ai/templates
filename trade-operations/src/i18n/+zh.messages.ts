@@ -534,7 +534,6 @@ export default messages({
 	'errors.sales_scope': '您只能处理自己的销售订单。',
 	'errors.purchasing_scope': '您只能处理采购订单。',
 	'errors.report_range': '结束日期须不早于开始日期。',
-	'section.sync': '同步',
 	'section.custom_formula': '计算公式',
 	'app.trade_configuration.description': '订单的单据模板、最低价格和提成。',
 	'component.price_book_help':

@@ -12,15 +12,15 @@
 		Combobox,
 		confirm_action,
 		Editor,
+		FieldControl,
 		is_json_schema,
-		Label,
 		notify_outcome,
 		Sheet,
 		toast,
 		type Value
 	} from '@norbital-ai/ui';
 	import { run } from '@norbital-ai/ui/effect';
-	import { Cluster, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Effect } from 'effect';
 	import { inForce } from '../../dated.js';
 	import {
@@ -284,62 +284,65 @@
 			</p>{/if}
 		{#if from !== null}
 			<p class="text-sm text-muted-foreground">{t('contract.change_help')}</p>
-			<Stack gap="xs">
-				<Label for="stint-month">{t('contract.takes_effect')}</Label>
-				<Combobox
+		{/if}
+		<Grid minimum="compact">
+			{#if from !== null}
+				<FieldControl
 					id="stint-month"
-					options={months}
-					value={firstDay}
-					disabled={locked}
-					on_change={(next) => (firstDay = next == null ? null : PlainDate.unsafe(next))}
-				/>
-				{#if !valid && lastDay !== null && lastDay < from.effective_range.from}
-					<p class="text-xs text-destructive">{t('contract.last_day_invalid')}</p>
-				{/if}
-			</Stack>
-		{/if}
-		<Stack gap="xs">
-			<Label for="stint-entity">
-				{from === null ? t('person.company') : t('contract.target_entity')}
-			</Label>
-			<Combobox
+					label={t('contract.takes_effect')}
+					{...!valid && lastDay !== null && lastDay < from.effective_range.from
+						? { error: t('contract.last_day_invalid') }
+						: {}}
+				>
+					<Combobox
+						id="stint-month"
+						options={months}
+						value={firstDay}
+						disabled={locked}
+						on_change={(next) => (firstDay = next == null ? null : PlainDate.unsafe(next))}
+					/>
+				</FieldControl>
+			{/if}
+			<FieldControl
 				id="stint-entity"
-				options={read.companies.map((row) => ({ value: row.id, label: row.name }))}
-				value={entity}
-				disabled={locked}
-				on_change={chooseEntity}
-			/>
-		</Stack>
-		{#if from === null}
-			<Stack gap="xs">
-				<Label for="stint-first-day">{t('person.first_day')}</Label>
-				<Editor
-					{ctx}
-					id="stint-first-day"
-					name="first_day"
-					kind={{ kind: 'date' }}
-					value={firstDay}
+				label={from === null ? t('person.company') : t('contract.target_entity')}
+			>
+				<Combobox
+					id="stint-entity"
+					options={read.companies.map((row) => ({ value: row.id, label: row.name }))}
+					value={entity}
 					disabled={locked}
-					on_change={(next) => (firstDay = next == null ? null : PlainDate.unsafe(String(next)))}
+					on_change={chooseEntity}
 				/>
-			</Stack>
-			<Stack gap="xs">
-				<Label for="stint-service-start">{t('person.service_started_on')}</Label>
-				<Editor
-					{ctx}
-					id="stint-service-start"
-					name="service_started_on"
-					kind={{ kind: 'date', optional: true }}
-					value={serviceStart}
-					disabled={locked}
-					on_change={(next) =>
-						(serviceStart = next == null ? null : PlainDate.unsafe(String(next)))}
-				/>
-			</Stack>
-		{/if}
+			</FieldControl>
+			{#if from === null}
+				<FieldControl id="stint-first-day" label={t('person.first_day')}>
+					<Editor
+						{ctx}
+						id="stint-first-day"
+						name="first_day"
+						kind={{ kind: 'date' }}
+						value={firstDay}
+						disabled={locked}
+						on_change={(next) => (firstDay = next == null ? null : PlainDate.unsafe(String(next)))}
+					/>
+				</FieldControl>
+				<FieldControl id="stint-service-start" label={t('person.service_started_on')}>
+					<Editor
+						{ctx}
+						id="stint-service-start"
+						name="service_started_on"
+						kind={{ kind: 'date', optional: true }}
+						value={serviceStart}
+						disabled={locked}
+						on_change={(next) =>
+							(serviceStart = next == null ? null : PlainDate.unsafe(String(next)))}
+					/>
+				</FieldControl>
+			{/if}
+		</Grid>
 		{#if entity !== null}
-			<Stack gap="xs">
-				<span class="text-sm font-medium">{t('models.contract_terms.label')}</span>
+			<FieldControl id="stint-terms" label={t('models.contract_terms.label')} wide>
 				<ContractTermsEditor
 					{ctx}
 					{law}
@@ -352,9 +355,8 @@
 						on_change: (next) => (termsEdit = next)
 					}}
 				/>
-			</Stack>
-			<Stack gap="xs">
-				<span class="text-sm font-medium">{t('models.statutory_parameters.label')}</span>
+			</FieldControl>
+			<FieldControl id="stint-parameters" label={t('models.statutory_parameters.label')} wide>
 				<ContractTermsEditor
 					{ctx}
 					{law}
@@ -367,35 +369,37 @@
 						on_change: (next) => (parametersEdit = next)
 					}}
 				/>
-			</Stack>
+			</FieldControl>
 		{/if}
 		{#if from !== null}
-			{#if loanTotal > 0 && !sameLaw}
-				<Cluster gap="sm" align="center">
-					<Editor
-						{ctx}
-						id="stint-settle-loans"
-						name="settle_loans"
-						kind={{ kind: 'bool' }}
-						value={settleLoans}
-						disabled={locked}
-						on_change={(next) => (settleLoans = next === true)}
-					/>
-					<Label for="stint-settle-loans">{t('contract.settle_loan')}</Label>
-				</Cluster>
-			{/if}
-			<Stack gap="xs">
-				<Label for="stint-note">{t('contract.reason')}</Label>
-				<Editor
-					{ctx}
-					id="stint-note"
-					name="reason"
-					kind={{ kind: 'text' }}
-					value={note}
-					disabled={locked}
-					on_change={(next) => (note = next == null ? '' : String(next))}
-				/>
-			</Stack>
+			<Grid minimum="compact">
+				{#if loanTotal > 0 && !sameLaw}
+					<FieldControl id="stint-settle-loans" label={t('contract.settle_loan')}>
+						<Editor
+							{ctx}
+							id="stint-settle-loans"
+							name="settle_loans"
+							kind={{ kind: 'bool' }}
+							value={settleLoans}
+							disabled={locked}
+							on_change={(next) => (settleLoans = next === true)}
+						/>
+					</FieldControl>
+				{/if}
+				<Column span="all">
+					<FieldControl id="stint-note" label={t('contract.reason')} wide>
+						<Editor
+							{ctx}
+							id="stint-note"
+							name="reason"
+							kind={{ kind: 'text' }}
+							value={note}
+							disabled={locked}
+							on_change={(next) => (note = next == null ? '' : String(next))}
+						/>
+					</FieldControl>
+				</Column>
+			</Grid>
 			{#if entity !== null}
 				<p class="text-sm text-muted-foreground">
 					{sameLaw

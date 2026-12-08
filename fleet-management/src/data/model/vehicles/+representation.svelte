@@ -74,6 +74,7 @@
 			<Field {ctx} name="required_license_class" />
 			<Field {ctx} name="speed_limit_kmh" />
 			<Field {ctx} name="tank_capacity_l" />
+			<Column span="all"><Field {ctx} name="notes" /></Column>
 		</Grid>
 	</Section>
 	<Section icon="lucide:shield-check" name="compliance" title={t('section.vehicle_compliance')}>
@@ -111,7 +112,7 @@
 	{#if tcoSummary !== null}
 		<Section icon="lucide:wallet" name="tco" title={t('section.vehicle_tco')}>
 			<Surface tone="subtle" padding="md" radius="control">
-				<Grid minimum="card" gap="md">
+				<Grid minimum="compact" gap="md">
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.total_cost')}</span>
 						<span class="text-label tabular-nums">
@@ -149,15 +150,6 @@
 			</Surface>
 		</Section>
 	{/if}
-	<Section
-		icon="lucide:file-text"
-		name="notes"
-		title={t('section.notes')}
-		default_open={false}
-		{...record?.notes ? { summary: t('section.has_notes') } : {}}
-	>
-		<Field {ctx} name="notes" />
-	</Section>
 {/snippet}
 
 {#if view.mode === 'create' || record === null}

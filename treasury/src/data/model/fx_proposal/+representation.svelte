@@ -14,7 +14,7 @@
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { Stack } from '@norbital-ai/ui/layout';
 	import { dealView, odds, pairHistory, play, type FxDealRow } from '../../../lib/fx.js';
 	let { view, ctx }: { view: RecordView<'fx_proposal'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -195,60 +195,65 @@
 			t('fx.compare.at', { pct: p > 0 ? `+${p}` : String(p) })
 		])
 	] as const;
+	type ComparisonRow = {
+		readonly id: string;
+		readonly metric: string;
+		readonly [col: string]: string;
+	};
+	const comparisonRows = $derived<readonly ComparisonRow[]>(
+		LABELS.map(([key, label]) => ({
+			id: key,
+			metric: label,
+			...Object.fromEntries(columns.map((c) => [c.id, c.rows.get(key) ?? '—']))
+		}))
+	);
 </script>
 
 {#snippet alternatives()}
+	<Table
+		{ctx}
+		of={deals.map((d) => ({
+			id: d.id,
+			name: d.notes ?? '—',
+			pair: d.pair,
+			structure: t(`models.fx_deal.fields.structure.${d.structure}`),
+			strike: d.strike,
+			knock_out: d.knock_out,
+			target: d.target,
+			status: t(`models.fx_deal.fields.status.${d.status}`)
+		}))}
+		controlled
+		embedded
+		columns={[
+			{ field: 'name', label: t('fx.alternative') },
+			{ field: 'pair', label: t('fx.pair') },
+			{ field: 'structure', label: t('fx.structure') },
+			{ field: 'strike', label: t('fx.strike') },
+			{ field: 'knock_out', label: t('fx.knock_out') },
+			{ field: 'target', label: t('fx.target') },
+			{ field: 'status', label: t('fx.status') }
+		]}
+		on_open={(row) => open_record('fx_deal', row.id)}
+	/>
+{/snippet}
+
+{#snippet comparison()}
 	<Stack gap="md">
-		<Table
-			{ctx}
-			of={deals.map((d) => ({
-				id: d.id,
-				name: d.notes ?? '—',
-				pair: d.pair,
-				structure: t(`models.fx_deal.fields.structure.${d.structure}`),
-				strike: d.strike,
-				knock_out: d.knock_out,
-				target: d.target,
-				status: t(`models.fx_deal.fields.status.${d.status}`)
-			}))}
-			controlled
-			embedded
-			columns={[
-				{ field: 'name', label: t('fx.alternative') },
-				{ field: 'pair', label: t('fx.pair') },
-				{ field: 'structure', label: t('fx.structure') },
-				{ field: 'strike', label: t('fx.strike') },
-				{ field: 'knock_out', label: t('fx.knock_out') },
-				{ field: 'target', label: t('fx.target') },
-				{ field: 'status', label: t('fx.status') }
-			]}
-			on_open={(row) => open_record('fx_deal', row.id)}
-		/>
 		{#if !compare}
 			<Button variant="outline" onclick={() => (compare = true)}>{t('fx.compare')}</Button>
 		{:else}
-			<Scroll axis="x" name="fx-proposal-comparison">
-				<table class="w-full text-sm">
-					<thead>
-						<tr>
-							<th></th>
-							{#each columns as c (c.id)}<th class="px-2 py-1 text-left text-label">
-									{c.name}
-								</th>{/each}
-						</tr>
-					</thead>
-					<tbody>
-						{#each LABELS as [key, label] (key)}
-							<tr class="border-t border-border">
-								<td class="px-2 py-1 text-meta">{label}</td>
-								{#each columns as c (c.id)}<td class="px-2 py-1 tabular-nums">
-										{c.rows.get(key) ?? '—'}
-									</td>{/each}
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</Scroll>
+			<Table
+				{ctx}
+				of={comparisonRows}
+				key="fx-proposal-comparison"
+				controlled
+				embedded
+				toolbar={false}
+				columns={[
+					{ field: 'metric', label: '', kind: { kind: 'text' } },
+					...columns.map((c) => ({ field: c.id, label: c.name, kind: { kind: 'text' as const } }))
+				]}
+			/>
 		{/if}
 	</Stack>
 {/snippet}
@@ -260,7 +265,7 @@
 		{sections}
 		mode="create"
 		values={view.mode === 'create' ? view.values : {}}
-		fields={['text', 'file', 'bank']}
+		fields={['bank', 'text', 'file']}
 		footer={t('fx.proposal_hint')}
 	/>
 {:else}
@@ -276,6 +281,12 @@
 				title: t('fx.alternatives'),
 				icon: 'lucide:git-compare',
 				body: alternatives
+			},
+			{
+				name: 'compare',
+				title: t('fx.compare'),
+				icon: 'lucide:columns-3',
+				body: comparison
 			}
 		]}
 	/>

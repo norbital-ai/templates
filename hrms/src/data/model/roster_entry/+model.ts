@@ -112,7 +112,35 @@ export default model('roster_entry', {
 			shift_definition_id: { fields: 'all' },
 			payroll_run_id: { fields: 'all' }
 		},
-		kiosk: { fields: ['employment_id', 'work_date', 'actual_worked_intervals', 'payroll_run_id'] }
+		kiosk: {
+			fields: [
+				'employment_id',
+				'work_date',
+				'shift_definition_id',
+				'planned_overtime_intervals',
+				'actual_worked_intervals',
+				'payroll_run_id'
+			]
+		},
+		// team-leader & supervisor scheduling board: roster day + shift + minimal employee number/name only (zero PII, zero payroll)
+		schedule: {
+			fields: [
+				'employment_id',
+				'work_date',
+				'shift_definition_id',
+				'planned_overtime_intervals',
+				'overtime_as_time_off',
+				'actual_worked_intervals',
+				'findings',
+				'consent',
+				'payroll_run_id'
+			],
+			employment_id: {
+				fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'],
+				employee_id: { fields: ['name'] }
+			},
+			shift_definition_id: { fields: ['code', 'name', 'entity_id', 'effective_range', 'variant'] }
+		}
 	},
 	create: {
 		fields: [

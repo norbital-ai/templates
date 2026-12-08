@@ -14,6 +14,7 @@
 		confirm_action,
 		Field,
 		Form,
+		Icon,
 		label,
 		open_record,
 		RecordShell,
@@ -286,7 +287,7 @@
 													aria-label={t('entity.hr_controllers_remove', { name: displayName })}
 													onclick={() => removeController(uid)}
 												>
-													×
+													<Icon name="lucide:x" class="size-3.5" />
 												</Button>
 											{/if}
 										</Badge>

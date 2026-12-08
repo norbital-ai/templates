@@ -54,7 +54,6 @@
 				{@attach group.item(opt.value)}
 				size="icon"
 				variant={value === opt.value ? 'secondary' : 'ghost'}
-				class="size-7"
 				aria-label={opt.label}
 				hint={opt.label}
 			>
@@ -67,7 +66,6 @@
 				{...group.item_attrs(opt.value)}
 				{@attach group.item(opt.value)}
 				variant={value === opt.value ? 'secondary' : 'ghost'}
-				class="h-7 px-2.5 text-xs"
 			>
 				{#if opt.icon}
 					<Icon name={opt.icon} class="size-3.5" />

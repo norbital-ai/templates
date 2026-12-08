@@ -30,7 +30,7 @@
 			name: 'advice',
 			icon: 'lucide:file-text',
 			title: t('app.advices.title'),
-			fields: ['file', 'doc_type', 'bank', 'drawdown']
+			fields: ['doc_type', 'bank', 'drawdown', 'file']
 		},
 		{
 			name: 'figures',
@@ -186,10 +186,10 @@
 									record={shown.record}
 									mode={shown.mode === 'view' ? 'view' : 'update'}
 									fields={[
-										'file',
 										'doc_type',
 										'bank',
 										'drawdown',
+										'file',
 										'extracted',
 										'advice_reference',
 										'advice_date',

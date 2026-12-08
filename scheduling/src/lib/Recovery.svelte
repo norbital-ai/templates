@@ -4,8 +4,8 @@
 		Button,
 		Combobox,
 		EmptyState,
+		FieldControl,
 		format,
-		Label,
 		RunStatus,
 		Spinner,
 		TimeInput,
@@ -295,20 +295,21 @@
 		{#if a.status === 'scheduled' && canUpdate}
 			{#if timing.mode === 'other_time'}
 				<Stack gap="sm">
-					<Label for={`${uid}-from`}>{t('app.recovery.from')}</Label>
-					<TimeInput
-						{ctx}
-						id={`${uid}-from`}
-						value={from}
-						on_change={(d: string | null) => {
-							timing = {
-								mode: 'other_time',
-								fromOverride: d === null ? null : (PlainDate.parse(d) ?? null),
-								picked: null
-							};
-							chosen = null;
-						}}
-					/>
+					<FieldControl id={`${uid}-from`} label={t('app.recovery.from')}>
+						<TimeInput
+							{ctx}
+							id={`${uid}-from`}
+							value={from}
+							on_change={(d: string | null) => {
+								timing = {
+									mode: 'other_time',
+									fromOverride: d === null ? null : (PlainDate.parse(d) ?? null),
+									picked: null
+								};
+								chosen = null;
+							}}
+						/>
+					</FieldControl>
 					{#if ahead.error}
 						<Alert.Root variant="destructive">
 							<Alert.Title>{ahead.error.message}</Alert.Title>
@@ -355,18 +356,19 @@
 				</Surface>
 			{:else if best !== undefined}
 				<Stack gap="sm">
-					<Label for={`${uid}-replacement`}>{t('app.recovery.recommended')}</Label>
-					<Combobox
-						id={`${uid}-replacement`}
-						value={chosen ?? best.provider}
-						options={(candidates ?? []).map((c) => ({
-							value: c.provider,
-							label: c.name
-						}))}
-						on_change={(id) => {
-							if (id !== null) chosen = id;
-						}}
-					/>
+					<FieldControl id={`${uid}-replacement`} label={t('app.recovery.recommended')}>
+						<Combobox
+							id={`${uid}-replacement`}
+							value={chosen ?? best.provider}
+							options={(candidates ?? []).map((c) => ({
+								value: c.provider,
+								label: c.name
+							}))}
+							on_change={(id) => {
+								if (id !== null) chosen = id;
+							}}
+						/>
+					</FieldControl>
 					<p class="text-sm text-muted-foreground">
 						{t('app.recovery.metrics', { drive: best.drive_minutes, hours: best.week_hours })}
 					</p>

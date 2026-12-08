@@ -132,8 +132,6 @@ export default messages({
 	'section.vehicle_compliance': 'Compliance & Service Schedule',
 	'section.live_telemetry': 'Live Telemetry Snapshot',
 	'section.vehicle_tco': 'Total Cost of Ownership (TCO)',
-	'section.notes': 'Notes',
-	'section.has_notes': 'Notes recorded',
 	'section.route_dispatch': 'Dispatch & Schedule',
 	'section.route_locations': 'Origin, Destination & Waypoints',
 	'section.route_metrics': 'Distance, Odometer & Track',

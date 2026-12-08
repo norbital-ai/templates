@@ -1,11 +1,18 @@
 <script lang="ts">
 	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, type UiContext } from '@norbital-ai/ui';
-	import { Cluster, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Badge, Table, type UiContext } from '@norbital-ai/ui';
+	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { computeTrackDistanceKm } from '../../../lib/geo.js';
 
 	type Point = NonNullable<CustomFieldView<'route_track'>['value']>[number];
+	type TrackRow = {
+		readonly id: string;
+		readonly index: number;
+		readonly time: string;
+		readonly coords: string;
+		readonly speed_kmh: number;
+	};
 
 	let {
 		ctx,
@@ -21,7 +28,20 @@
 	const compact = $derived(view.mode === 'show' && view.dense === true);
 	const distanceKm = $derived(computeTrackDistanceKm(points));
 	const peakSpeed = $derived(points.reduce((max, p) => (p.speed_kmh > max ? p.speed_kmh : max), 0));
+	const trackRows = $derived<readonly TrackRow[]>(
+		points.map((pt, idx) => ({
+			id: `pt-${idx}`,
+			index: idx + 1,
+			time: pt.at.slice(11, 19),
+			coords: `${pt.lat.toFixed(4)}, ${pt.lng.toFixed(4)}`,
+			speed_kmh: pt.speed_kmh
+		}))
+	);
 </script>
+
+{#snippet speedCell({ row }: { row: TrackRow })}
+	<span class="font-mono text-xs tabular-nums">{row.speed_kmh.toFixed(1)} km/h</span>
+{/snippet}
 
 {#if points.length === 0}
 	<span class="text-meta">{t('track.empty')}</span>
@@ -42,37 +62,25 @@
 				{t('track.peak_badge', { speed: peakSpeed.toFixed(1) })}
 			</Badge>
 		</Cluster>
-		<Surface tone="card" padding="none" radius="control">
-			<Scroll name={t('models.routes.fields.track')} axis="x">
-				<table class="w-full text-left text-sm">
-					<thead
-						class="border-b border-border-subtle bg-surface-subtle text-micro text-muted-foreground"
-					>
-						<tr>
-							<th class="px-3 py-2">#</th>
-							<th class="px-3 py-2">{t('track.col_time')}</th>
-							<th class="px-3 py-2">{t('waypoints.col_coords')}</th>
-							<th class="px-3 py-2 text-right">{t('track.col_speed')}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each points as pt, idx (idx)}
-							<tr class="border-t border-border-subtle">
-								<td class="px-3 py-2 text-meta tabular-nums">{idx + 1}</td>
-								<td class="px-3 py-2 font-mono text-xs text-muted-foreground tabular-nums">
-									{pt.at.slice(11, 19)}
-								</td>
-								<td class="px-3 py-2 font-mono text-xs text-muted-foreground tabular-nums">
-									{pt.lat.toFixed(4)}, {pt.lng.toFixed(4)}
-								</td>
-								<td class="px-3 py-2 text-right font-mono text-xs tabular-nums">
-									{pt.speed_kmh.toFixed(1)} km/h
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</Scroll>
-		</Surface>
+		<Table
+			{ctx}
+			of={trackRows}
+			key="route-track"
+			controlled
+			embedded
+			toolbar={false}
+			columns={[
+				{ field: 'index', label: '#', kind: { kind: 'int' }, align: 'end' },
+				{ field: 'time', label: t('track.col_time'), kind: { kind: 'text' } },
+				{ field: 'coords', label: t('waypoints.col_coords'), kind: { kind: 'text' } },
+				{
+					field: 'speed_kmh',
+					label: t('track.col_speed'),
+					kind: { kind: 'number' },
+					align: 'end',
+					cell: speedCell
+				}
+			]}
+		/>
 	</Stack>
 {/if}

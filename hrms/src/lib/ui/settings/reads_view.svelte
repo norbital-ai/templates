@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { UiContext } from '@norbital-ai/ui';
-	import { FilterEditor, type FilterValue } from '@norbital-ai/ui';
+	import { FilterEditor, Surface, type FilterValue } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 
 	type Json = NonNullable<FilterValue['where']>;
@@ -88,7 +88,7 @@
 {:else}
 	<Stack gap="sm">
 		{#each reads as read (read.model)}
-			<div class="rounded-md border border-border/70">
+			<Surface tone="card" padding="none" radius="control">
 				<div class="flex items-center justify-between gap-3 border-b border-border/70 px-3 py-2">
 					<code class="font-mono text-xs">{read.model}</code>
 					{#if read.limit !== null}<span class="text-xs text-muted-foreground">
@@ -116,7 +116,7 @@
 							{variables}
 						/>{/if}
 				</div>
-			</div>
+			</Surface>
 		{/each}
 	</Stack>
 {/if}

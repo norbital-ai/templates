@@ -7,14 +7,17 @@
 	import {
 		Button,
 		Combobox,
+		FieldControl,
 		FilterEditor,
+		Icon,
 		Input,
+		Surface,
 		type FilterVariables,
 		type UiContext,
 		type Value,
 		value_object
 	} from '@norbital-ai/ui';
-	import { Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Schema } from 'effect';
 	import { JsonObject } from '../../../lib/contracts.js';
 	import ReadsView from '../../../lib/ui/settings/reads_view.svelte';
@@ -101,60 +104,74 @@
 {:else}
 	<Stack gap="sm">
 		{#each entries as [model, value], index (model)}
-			<div class="rounded-md border p-2">
-				<Inline gap="sm" class="items-center">
-					<Combobox
-						id={id(String(index), 'model')}
-						{disabled}
-						value={model}
-						options={models.map((name) => ({ value: name, label: name }))}
-						display={model}
-						on_change={(next) => next !== null && rename(model, next)}
+			<Surface tone="subtle" padding="sm" radius="control">
+				<Stack gap="sm">
+					<Grid tracks="minmax(0, 1fr) minmax(6rem, 8rem) auto" gap="sm" align="end">
+						<FieldControl
+							id={id(String(index), 'model')}
+							label={ctx.ui.fuselage?.t('component.model') ?? 'Model'}
+						>
+							<Combobox
+								id={id(String(index), 'model')}
+								{disabled}
+								value={model}
+								options={models.map((name) => ({ value: name, label: name }))}
+								display={model}
+								on_change={(next) => next !== null && rename(model, next)}
+							/>
+						</FieldControl>
+						<FieldControl
+							id={id(String(index), 'limit')}
+							label={ctx.ui.fuselage?.t('component.row_limit') ?? 'Row limit'}
+						>
+							<Input
+								id={id(String(index), 'limit')}
+								type="number"
+								min="1"
+								{disabled}
+								value={value.limit ?? 100}
+								oninput={(event) => set(model, 'limit', Number(event.currentTarget.value))}
+							/>
+						</FieldControl>
+						<Button
+							variant="ghost"
+							size="icon"
+							{disabled}
+							aria-label={`Remove ${model}`}
+							onclick={() => remove(model)}
+						>
+							<Icon name="lucide:x" class="size-3.5" />
+						</Button>
+					</Grid>
+					<FilterEditor
+						{ctx}
+						{model}
+						value={{ where: value.where ?? {} }}
+						readonly={disabled}
+						{variables}
+						on_change={(next) => edit(model, next)}
 					/>
-					<Input
-						id={id(String(index), 'limit')}
-						type="number"
-						min="1"
-						{disabled}
-						value={value.limit ?? 100}
-						aria-label={`${model} row limit`}
-						oninput={(event) => set(model, 'limit', Number(event.currentTarget.value))}
-					/>
-					<Button
-						variant="ghost"
-						size="icon"
-						{disabled}
-						aria-label={`Remove ${model}`}
-						onclick={() => remove(model)}
+					<FieldControl
+						id={id(String(index), 'fields')}
+						label={ctx.ui.fuselage?.t('component.fields_comma') ?? 'Fields (comma separated)'}
 					>
-						×
-					</Button>
-				</Inline>
-				<FilterEditor
-					{ctx}
-					{model}
-					value={{ where: value.where ?? {} }}
-					readonly={disabled}
-					{variables}
-					on_change={(next) => edit(model, next)}
-				/>
-				<Input
-					id={id(String(index), 'fields')}
-					{disabled}
-					value={(value.fields ?? []).join(', ')}
-					placeholder={ctx.ui.fuselage?.t('component.fields_comma') ?? 'Fields (comma separated)'}
-					aria-label={`${model} fields`}
-					oninput={(event) =>
-						set(
-							model,
-							'fields',
-							event.currentTarget.value
-								.split(',')
-								.map((field) => field.trim())
-								.filter((field) => field !== '')
-						)}
-				/>
-			</div>
+						<Input
+							id={id(String(index), 'fields')}
+							{disabled}
+							value={(value.fields ?? []).join(', ')}
+							oninput={(event) =>
+								set(
+									model,
+									'fields',
+									event.currentTarget.value
+										.split(',')
+										.map((field) => field.trim())
+										.filter((field) => field !== '')
+								)}
+						/>
+					</FieldControl>
+				</Stack>
+			</Surface>
 		{/each}
 		{#if !disabled}
 			<Combobox

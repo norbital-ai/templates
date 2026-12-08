@@ -10,13 +10,14 @@
 		Button,
 		Combobox,
 		Editor,
+		FieldControl,
 		Sheet,
 		Textarea,
 		notify_outcome,
 		toast
 	} from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
-	import { Cluster, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import { isJsonObject, type JsonObject } from '../../foundation.js';
 	import { pageLaws } from '../law.svelte.js';
@@ -144,51 +145,52 @@
 <Sheet open title={t('balance.adjust')} on_open_change={(open) => !open && onclose()}>
 	<Stack gap="md">
 		<p class="text-muted-foreground text-sm">{t('balance.adjust_help')}</p>
-		<label class="grid gap-1" for="balance-adjust-date">
-			<span class="text-xs font-medium text-muted-foreground">{t('balance.date')}</span>
-			<Editor
-				{ctx}
-				id="balance-adjust-date"
-				name="effective_on"
-				kind={{ kind: 'date' }}
-				value={date}
-				disabled={saving}
-				on_change={(next) => next != null && (date = PlainDate.unsafe(String(next)))}
-			/>
-		</label>
-		<label class="grid gap-1" for="balance-adjust-row">
-			<span class="text-xs font-medium text-muted-foreground">{t('balance.row')}</span>
-			<Combobox
-				id="balance-adjust-row"
-				{options}
-				value={chosen}
-				disabled={saving}
-				status={stints.loading || laws.loading ? 'loading' : 'idle'}
-				on_change={(next) => (chosen = next)}
-			/>
-		</label>
-		<label class="grid gap-1" for="balance-adjust-amount">
-			<span class="text-xs font-medium text-muted-foreground">
-				{unit === 'MONEY'
+		<Grid minimum="compact">
+			<FieldControl id="balance-adjust-date" label={t('balance.date')}>
+				<Editor
+					{ctx}
+					id="balance-adjust-date"
+					name="effective_on"
+					kind={{ kind: 'date' }}
+					value={date}
+					disabled={saving}
+					on_change={(next) => next != null && (date = PlainDate.unsafe(String(next)))}
+				/>
+			</FieldControl>
+			<FieldControl id="balance-adjust-row" label={t('balance.row')}>
+				<Combobox
+					id="balance-adjust-row"
+					{options}
+					value={chosen}
+					disabled={saving}
+					status={stints.loading || laws.loading ? 'loading' : 'idle'}
+					on_change={(next) => (chosen = next)}
+				/>
+			</FieldControl>
+			<FieldControl
+				id="balance-adjust-amount"
+				label={unit === 'MONEY'
 					? t('balance.money')
 					: unit === 'HOUR'
 						? t('balance.hours')
 						: t('balance.days')}
-			</span>
-			<Editor
-				{ctx}
-				id="balance-adjust-amount"
-				name="amount"
-				kind={{ kind: 'number' }}
-				value={amount}
-				disabled={saving}
-				on_change={(next) => (amount = typeof next === 'number' ? next : null)}
-			/>
-		</label>
-		<label class="grid gap-1" for="balance-adjust-note">
-			<span class="text-xs font-medium text-muted-foreground">{t('balance.note')}</span>
-			<Textarea id="balance-adjust-note" bind:value={note} disabled={saving} />
-		</label>
+			>
+				<Editor
+					{ctx}
+					id="balance-adjust-amount"
+					name="amount"
+					kind={{ kind: 'number' }}
+					value={amount}
+					disabled={saving}
+					on_change={(next) => (amount = typeof next === 'number' ? next : null)}
+				/>
+			</FieldControl>
+			<Column span="all">
+				<FieldControl id="balance-adjust-note" label={t('balance.note')} wide>
+					<Textarea id="balance-adjust-note" bind:value={note} disabled={saving} />
+				</FieldControl>
+			</Column>
+		</Grid>
 		<Cluster gap="sm" justify="end">
 			<Button variant="outline" disabled={saving} onclick={onclose}>{t('component.cancel')}</Button>
 			<Button disabled={saving || !valid} onclick={save}>{t('balance.adjust')}</Button>

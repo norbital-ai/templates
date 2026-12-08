@@ -641,7 +641,11 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 					subtotals: subtotalsSnapshot
 				};
 				const roots = group.roots;
-				if (!eligible(catalog.eligibility, context, `${catalogCode}.eligibility`, roots)) continue;
+				if (
+					!(leave && entry.take_back === true) &&
+					!eligible(catalog.eligibility, context, `${catalogCode}.eligibility`, roots)
+				)
+					continue;
 				// a cash-out takes no day off and pays its row's payout
 				const field = leave ? 'payout' : 'conversion';
 				const value = evaluateNumber(catalog[field], context, `${catalogCode}.${field}`, roots);

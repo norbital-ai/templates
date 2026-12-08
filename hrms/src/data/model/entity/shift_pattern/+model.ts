@@ -58,7 +58,10 @@ export default model('shift_pattern', {
 		}
 	},
 	constraints: { entity_code: { unique: ['entity_id', 'code'] } },
-	outputs: { default: { fields: 'all' } },
+	outputs: {
+		default: { fields: 'all' },
+		kiosk: { fields: ['entity_id', 'code', 'name', 'effective_range', 'pattern'] }
+	},
 	create: {
 		fields: columns,
 		transform: function* (changes, ctx) {

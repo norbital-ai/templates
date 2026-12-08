@@ -644,7 +644,6 @@ export default messages({
 	'errors.sales_scope': 'You can only work on your own sales orders.',
 	'errors.purchasing_scope': 'You can only work on purchasing orders.',
 	'errors.report_range': 'The end date must be on or after the start date.',
-	'section.sync': 'Sync',
 	'section.custom_formula': 'Formula',
 	'app.trade_configuration.description':
 		'Document layouts, minimum prices and commission for orders.',

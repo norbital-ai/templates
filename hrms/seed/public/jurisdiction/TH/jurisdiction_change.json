@@ -7825,26 +7825,26 @@
 						"type": "number",
 						"minimum": 0.04,
 						"maximum": 1.5,
-						"title": "Experience-rated WCF rate the SSO notified (%)",
+						"title": "WCF rate (%)",
 						"description": "the Ministry of Labour notification on business types, sizes and areas liable to contribute, contribution rates, deposits and the assessment and collection of contributions (21 February 2019, under WCA ss.44 para 1 and 45) cl.19: from the fifth year of contributions the rate is lowered or raised by the employer's loss ratio and notified by the SSO; recorded here it overrides the Table 1 rate of the employer's WCF business code. https://web.archive.org/web/20211117025540id_/https://www.mol.go.th/wp-content/uploads/sites/2/2021/02/6-%E0%B8%9B%E0%B8%A3%E0%B8%B0%E0%B8%81%E0%B8%B2%E0%B8%A8%E0%B8%81%E0%B8%A3%E0%B8%B0%E0%B8%97%E0%B8%A3%E0%B8%A7%E0%B8%87%E0%B9%81%E0%B8%A3%E0%B8%87%E0%B8%87%E0%B8%B2%E0%B8%99-%E0%B9%80%E0%B8%A3%E0%B8%B7%E0%B9%88%E0%B8%AD%E0%B8%87-%E0%B8%9B%E0%B8%A3%E0%B8%B0%E0%B9%80%E0%B8%A0%E0%B8%97-%E0%B8%82%E0%B8%99%E0%B8%B2%E0%B8%94%E0%B8%82%E0%B8%AD%E0%B8%87%E0%B8%81%E0%B8%B4%E0%B8%88%E0%B8%81%E0%B8%B2%E0%B8%A3-%E0%B8%97%E0%B9%89%E0%B8%AD%E0%B8%87%E0%B8%97%E0%B8%B5%E0%B9%88%E0%B8%97%E0%B8%B5%E0%B9%88%E0%B9%83%E0%B8%AB%E0%B9%89%E0%B8%99%E0%B8%B2%E0%B8%A2%E0%B8%88%E0%B9%89%E0%B8%B2%E0%B8%87%E0%B8%88%E0%B9%88%E0%B8%B2%E0%B8%A2%E0%B9%80%E0%B8%87%E0%B8%B4%E0%B8%99%E0%B8%AA%E0%B8%A1%E0%B8%97%E0%B8%9A%E0%B8%AF.pdf This records the actual SSO-notified rate, not a base-table selection; experience discounts or increases can take it outside0.20%–1.00%. Verify the notification; the numeric input range is not proof of legal eligibility."
 					},
 					"pvd_employer_percent": {
 						"type": "number",
 						"minimum": 2,
 						"maximum": 15,
-						"title": "Provident fund employer contribution rate under the fund rules (%)",
+						"title": "PVD employer rate (%)",
 						"description": "Provident Fund Act s.10 as amended in 2015: the employer rate is independently prescribed by the registered fund rules, normally 2%-15% of wages. Required for a member; no employee-rate fallback. https://www.fpo.go.th/main/getattachment/Department/Bureau-of-Legal-Affairs/11/2464/CNT0017302-1.pdf.aspx"
 					},
 					"minimum_wage_400_business": {
 						"type": "boolean",
 						"default": false,
-						"title": "Hotel (category 2-4) or service establishment",
+						"title": "Hotel / service (400 THB)",
 						"description": "Wage Committee Notification on Minimum Wage Rates (No. 14), Royal Gazette 1 July 2025, in force 1 July 2025 (repeals No. 13 of 23 December 2024 and the hotel notification of 27 March 2024): 400 baht a day applies nationwide to hotel businesses of categories 2, 3 and 4 under the hotel law and to service establishments under the Service Establishments Act B.E. 2509, whatever the province."
 					},
 					"minimum_wage_exempt": {
 						"type": "boolean",
 						"default": false,
-						"title": "Outside the minimum-wage notification",
+						"title": "Minimum-wage exempt",
 						"description": "Wage Committee Notification No. 13 explanatory note item 7 (repeated for No. 14): the minimum wage does not bind central, regional and local government, state enterprises under the state-enterprise labour relations law, employers whose work is not for economic profit, sea-cargo loading or unloading, home work, or agricultural work not employed all year round. https://web.archive.org/web/20261018192145/https://www.mol.go.th/"
 					},
 					"files_online": {
@@ -7856,13 +7856,13 @@
 					"ewf_exempt": {
 						"type": "boolean",
 						"default": false,
-						"title": "Business-wide legal or equivalent-welfare EWF exemption",
+						"title": "EWF exempt",
 						"description": "Record only a verified legal business exemption or qualifying equivalent termination/death welfare covering the employees. Offering a provident fund to only some employees does not exempt others, including probationers and opt-outs. Individual PVD membership is read separately from each employee’s dated statutory standing. DLPW Legal Division guidance 2.2(5)(2), page 6. https://www.siamsafety.com/Employee_welfare_fund.pdf"
 					},
 					"wcf_instalments": {
 						"type": "boolean",
 						"default": false,
-						"title": "WCF contribution paid by instalments (SSO approval)",
+						"title": "WCF instalments",
 						"description": "Ministry of Labour notification of 21 February 2019 cl.16-18: a 25% deposit in January and four quarterly instalments."
 					},
 					"sdf_exemption": {
@@ -7876,7 +7876,7 @@
 							"STATE_BODY"
 						],
 						"default": "NONE",
-						"title": "Verified Skill Development Fund scope exemption",
+						"title": "SDF exempt",
 						"description": "Select only with evidence of the legal employer category. Seasonal agriculture covers cultivation, fishing, forestry, animal husbandry or salt production without year-round employees and without related activities. Private schools and private higher education must fall under their respective laws. Non-profit foundations, charitable organisations or organisations established by law must not seek economic profit. State ministries, departments, agencies and organisations are outside Act section 4. Ministry scope notice 9 April 2015 clause 4; DSD official manual กสพ.-01-2568 appendix p.25. NONE retains the ordinary employer duties. Existing unpaid obligations remain payable even if the current category changes."
 					},
 					"sdf_registration_reference": {
@@ -7887,18 +7887,20 @@
 					"sso_reviewed_rate_percent": {
 						"type": "number",
 						"enum": [3, 5],
-						"title": "SSO: documented rate for the southern disaster-relief review",
+						"title": "SSO relief rate (%)",
 						"description": "The nine-province rate of 3 percent for December 2025 to May 2026 applies without any entry (Ministry of Labour notification B.E. 2569, Royal Gazette 8 January 2026). Enter 5 only with an SSO assessment showing the employer is registered outside those provinces; the month and reference below must match it."
 					},
 					"sso_rate_review_month": {
 						"type": "string",
 						"pattern": "^[0-9]{4}-[0-9]{2}$",
-						"title": "SSO: salary month of regional-rate review"
+						"title": "SSO review month",
+						"description": "Salary month of regional-rate review."
 					},
 					"sso_rate_review_reference": {
 						"type": "string",
 						"minLength": 1,
-						"title": "SSO: enacted notification or SSO assessment evidence"
+						"title": "SSO review evidence",
+						"description": "Enacted notification or SSO assessment evidence."
 					},
 					"region": {
 						"type": "string",
@@ -7966,7 +7968,7 @@
 					"work_permit_basis": {
 						"type": "string",
 						"enum": ["ROYAL_ORDINANCE", "SECTION_62"],
-						"title": "Basis of a foreign worker's permission to work",
+						"title": "Work permit basis",
 						"description": "Royal Ordinance on the Management of the Employment of Foreign Workers B.E. 2560 s.62: SECTION_62 when the worker is permitted under the investment-promotion, petroleum or another law the section names; the employer is then exempt from the s.13 notices."
 					},
 					"sso_excluded_category": {
@@ -7979,31 +7981,31 @@
 							"SEASONAL_AGRICULTURE",
 							"OTHER_EXCLUDED"
 						],
-						"title": "Outside the Social Security Act (s.4)",
+						"title": "SSA s.4 excluded",
 						"description": "SSA s.4 and the Royal Decree under it: employment the Act does not cover. https://web.archive.org/web/20250617180601id_/https://www.mol.go.th/wp-content/uploads/sites/2/2019/07/social_security_act_2533_sso_1.pdf"
 					},
 					"sso_continuing_insured": {
 						"type": "boolean",
 						"default": false,
-						"title": "Insured under SSA s.33 before 60 and still insured",
+						"title": "SSA s.33 insured before 60",
 						"description": "SSA s.33 para 2: an employee who was an insured person before reaching 60 and joins this employer without a break in insured employment stays insured after 60; true registers and charges them whatever their age at this contract’s start."
 					},
 					"overtime_category": {
 						"type": "string",
 						"enum": ["MANAGER", "SECTION_65_OTHER"],
-						"title": "Overtime-exempt category (LPA s.65)",
+						"title": "OT-exempt (LPA s.65)",
 						"description": "Labour Protection Act B.E. 2541 s.65: MANAGER — power to hire, reward, cut wages or dismiss for the employer (s.65(1)): no overtime or holiday overtime pay, and no holiday pay unless agreed (s.66); SECTION_65_OTHER — the work listed in s.65(2)-(8): paid 1 × the hourly wage for overtime."
 					},
 					"skill_standard_day_rate": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Skill-standard day rate of the trade",
+						"title": "Skill-standard day rate",
 						"description": "Wage Committee notification on wage rates by skill standard: the day rate for the worker's certified trade and level."
 					},
 					"security_deposit_post": {
 						"type": "boolean",
 						"default": false,
-						"title": "Post allowed to take a security deposit",
+						"title": "Security deposit post",
 						"description": "Labour Protection Act B.E. 2541 s.10 with the Minister's notification on security money."
 					},
 					"disabled": {
@@ -8013,13 +8015,13 @@
 					"section_119_ground": {
 						"type": "boolean",
 						"default": false,
-						"title": "Dismissed on a section 119 ground",
+						"title": "Section 119 dismissal",
 						"description": "Labour Protection Act B.E. 2541 (1998) s.119: no severance pay where the employee was dismissed for dishonesty, an intentional offence against the employer, wilful damage, a serious breach of work rules after a written warning, three consecutive working days' absence without cause, or imprisonment; s.67 then also withholds annual-leave pay for the year of dismissal."
 					},
 					"fixed_term_project": {
 						"type": "boolean",
 						"default": false,
-						"title": "End of a fixed-term project, seasonal or occasional contract of up to two years",
+						"title": "Fixed-term project (≤2y)",
 						"description": "Labour Protection Act B.E. 2541 s.118 para 3: no severance."
 					},
 					"special_severance_ground": {
@@ -8057,18 +8059,20 @@
 									"wcf_ceiling_review_reference": {
 										"type": "string",
 										"minLength": 1,
-										"title": "WCF: SSO assessment or proportional-ceiling review evidence"
+										"title": "Ceiling review evidence",
+										"description": "SSO assessment or proportional-ceiling review evidence."
 									},
 									"wcf_ceiling_review_tax_year": {
 										"type": "string",
 										"pattern": "^[0-9]{4}$",
-										"title": "WCF: calendar year of the proportional ceiling"
+										"title": "Ceiling tax year",
+										"description": "Calendar year of the proportional ceiling."
 									},
 									"wcf_reviewed_annual_wage_ceiling": {
 										"type": "number",
 										"minimum": 0,
 										"maximum": 240000,
-										"title": "WCF: reviewed proportional annual wage ceiling (THB)",
+										"title": "Annual wage ceiling (THB)",
 										"description": "For less than a complete calendar year of work, enter the SSO-assessed or independently reviewed proportional wage ceiling under clause11 of the21 February2019 MOL notification. Six full months:120,000. The precise method for a partial calendar month must be verified externally; this seed does not invent a day-count convention."
 									}
 								}
@@ -8080,14 +8084,14 @@
 								"properties": {
 									"kind": {
 										"type": "string",
-										"title": "Registration or exemption status",
+										"title": "Registration status",
 										"pattern": "\\S"
 									},
 									"employee_percent": {
 										"type": "number",
 										"minimum": 2,
 										"maximum": 15,
-										"title": "PVD: member contribution rate (%)",
+										"title": "Employee rate (%)",
 										"description": "Provident Fund Act B.E. 2530 (1987) s.10: a member contributes 2% to 15% of wages to the registered fund the employer set up."
 									}
 								},
@@ -8101,49 +8105,49 @@
 									"severance_separate": {
 										"type": "boolean",
 										"default": false,
-										"title": "PND1: tax severance separately (s.48(5))",
+										"title": "Tax severance separately",
 										"description": "Revenue Code s.48(5): with at least five years' service, the severance taxed on leaving is withheld apart from other income (Notification No. 45)."
 									},
 									"child_allowance_count": {
 										"type": "integer",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: children qualifying for the child allowance",
+										"title": "Qualifying children",
 										"description": "Revenue Code s.47(1)(c): 30,000 baht a year for each legitimate or adopted child under 20, or under 25 and studying, or of any age and adjudged incompetent. s.47(3): a non-resident gets this only for children in Thailand, on the annual return, not in payroll."
 									},
 									"disabled_dependants_count": {
 										"type": "integer",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: disabled dependants (count)",
+										"title": "Disabled dependants",
 										"description": "Revenue Code s.47(1)(h): 60,000 for each disabled or incapacitated dependant with income of at most 30,000."
 									},
 									"exempt_190k_used_elsewhere": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: part of the 190,000 exemption used on other income",
+										"title": "190k exemption used",
 										"description": "The exemption for a taxpayer aged 65+ or disabled is at most 190,000 across all income."
 									},
 									"home_loan_interest": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: home-loan interest paid",
+										"title": "Home-loan interest",
 										"description": "Up to 100,000."
 									},
 									"life_insurance": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: life insurance premiums paid",
+										"title": "Life insurance",
 										"description": "Up to 100,000."
 									},
 									"other_annual_deductions": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: other annual allowances and deductions declared on Lor Yor 01",
+										"title": "Other Lor Yor 01 deductions",
 										"description": "Revenue Code s.47: deductions the employee declares that have no input of their own here, such as health insurance, prenatal costs, RMF and donations, in baht for the year after their own limits. Everything with its own input (spouse, children, parents, disabled dependants, life, pension and parents’ health insurance, home-loan interest) and social security and the provident fund, which payroll computes, must not be repeated here."
 									},
 									"parents_count": {
@@ -8151,48 +8155,48 @@
 										"minimum": 0,
 										"maximum": 4,
 										"default": 0,
-										"title": "PND1: parents allowance (count)",
+										"title": "Qualifying parents",
 										"description": "Revenue Code s.47(1)(g): 30,000 for each parent of the taxpayer or of a spouse without income, aged 60+ with income of at most 30,000."
 									},
 									"parents_health_insurance": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: parents' health insurance paid",
+										"title": "Parents' health insurance",
 										"description": "Up to 15,000."
 									},
 									"pension_insurance": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: pension life insurance premiums paid",
+										"title": "Pension insurance",
 										"description": "Up to 15% of income and 200,000, within 500,000 with the provident fund."
 									},
 									"previous_employer_income": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: income from an earlier employer this year",
+										"title": "Prior employer income",
 										"description": "Tor Por 4/2528: joins the annual estimate (50 Tawi of the earlier employer) only when same_withholding_agent is true; otherwise it is used for annual reconciliation only."
 									},
 									"previous_employer_tax": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: tax withheld by an earlier employer this year",
+										"title": "Prior employer tax",
 										"description": "Credited against the year's tax only when same_withholding_agent is true; otherwise it is used for annual reconciliation only."
 									},
 									"same_withholding_agent": {
 										"type": "boolean",
 										"default": false,
-										"title": "PND1: earlier employer is the same withholding agent",
+										"title": "Same withholding agent",
 										"description": "Tor Por 4/2528: earlier-employer income and tax join this PND1 estimate only when the same withholding agent/declaration continues; otherwise they are left to the employee's annual reconciliation."
 									},
 									"second_child_from_2018_count": {
 										"type": "integer",
 										"minimum": 0,
 										"default": 0,
-										"title": "PND1: of those, second and later children born in or after 2018",
+										"title": "2nd+ child born 2018+",
 										"description": "Revenue Code s.47(1)(c) as amended by the Revenue Code Amendment Act (No. 49) B.E. 2562: a further 30,000 baht (60,000 in all) for the second and each later legitimate child born on or after 1 January 2018; adopted children do not count (\"ยกเว้นบุตรบุญธรรม\", Revenue Department https://www.rd.go.th/62777.html)."
 									},
 									"registration_number": {
@@ -8210,7 +8214,7 @@
 									"kind": {
 										"type": "string",
 										"enum": ["MEMBER", "VOLUNTARY", "EXEMPT"],
-										"title": "Registration or exemption status"
+										"title": "Registration status"
 									}
 								}
 							},

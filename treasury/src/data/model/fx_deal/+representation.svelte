@@ -9,7 +9,9 @@
 	import {
 		Alert,
 		Button,
+		FieldControl,
 		Icon,
+		Input,
 		RecordShell,
 		Table,
 		format,
@@ -17,7 +19,7 @@
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		dealView,
 		gainUsd,
@@ -30,6 +32,7 @@
 		type Odds
 	} from '../../../lib/fx.js';
 	let { view, ctx }: { view: RecordView<'fx_deal'>; ctx: PageContext } = $props();
+	const uid = $props.id();
 	const t = ctx.t;
 	const day = ctx.clock('day');
 	const sections: readonly RecordSection[] = [
@@ -261,12 +264,12 @@
 			{/each}
 			<Grid minimum="compact">
 				{#each [[t('fx.spot'), v.spot.toFixed(4)], [t('fx.state'), t(`fx.state.${v.state}`)], [t('fx.value_today'), v.position?.total_usd == null ? '—' : `USD ${num(v.position.total_usd)}`], [t('fx.ko_distance'), v.position?.ko_distance_pct == null ? '—' : `${v.position.ko_distance_pct.toFixed(2)}%`], [t('fx.target_used'), v.target_used_pct === null ? '—' : `${v.target_used_pct.toFixed(0)}%`], [t('fx.open_fixings'), String(v.open.length)]] as const as [title, value] (title)}
-					<div class="rounded-md border border-border bg-card p-4">
+					<Surface tone="card" padding="md" radius="control">
 						<Stack gap="xs">
 							<p class="text-meta">{title}</p>
-							<p class="text-heading tabular-nums">{value}</p>
+							<p class="text-metric">{value}</p>
 						</Stack>
-					</div>
+					</Surface>
 				{/each}
 			</Grid>
 			<Table
@@ -310,13 +313,9 @@
 
 {#snippet played()}
 	<Stack gap="sm">
-		<label class="grid gap-1 text-meta">
-			{t('fx.rates_to_try')}<input
-				class="rounded-md border border-input bg-background px-2 py-1 text-sm"
-				bind:value={extra}
-				placeholder="1.3500, 1.2500"
-			/>
-		</label>
+		<FieldControl id={`${uid}-extra-rates`} label={t('fx.rates_to_try')}>
+			<Input id={`${uid}-extra-rates`} bind:value={extra} placeholder="1.3500, 1.2500" />
+		</FieldControl>
 		<Table
 			{ctx}
 			of={table}
@@ -344,12 +343,12 @@
 		{:else if deal !== null && v !== null && v.spot !== null}
 			<Grid minimum="compact">
 				{#each [[t('fx.p_knock_out'), range((o) => o.p_knock_out)], [t('fx.p_target'), range((o) => o.p_target)], [t('fx.p_pays'), range((o) => o.p_pays)], [t('fx.typical'), range((o) => o.typical, true)], [t('fx.bad_case'), range((o) => o.bad, true)], [t('fx.p_convert'), range((o) => o.p_convert)]] as const as [title, value] (title)}
-					{#if value !== '—'}<div class="rounded-md border border-border bg-card p-4">
+					{#if value !== '—'}<Surface tone="card" padding="md" radius="control">
 							<Stack gap="xs">
 								<p class="text-meta">{title}</p>
-								<p class="text-heading tabular-nums">{value}</p>
+								<p class="text-metric">{value}</p>
 							</Stack>
-						</div>{/if}
+						</Surface>{/if}
 				{/each}
 			</Grid>
 			<p class="text-meta">{t('fx.odds_basis')}</p>

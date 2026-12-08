@@ -58,7 +58,7 @@
 	{#if scorecard !== null}
 		<Section icon="lucide:award" name="scorecard" title={t('section.driver_scorecard')}>
 			<Surface tone="subtle" padding="md" radius="control">
-				<Grid minimum="card" gap="md">
+				<Grid minimum="compact" gap="md">
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.safety_score')}</span>
 						<Badge variant={scorecard.safetyScore >= 85 ? 'success' : 'warning'}>

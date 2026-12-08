@@ -6,6 +6,7 @@
 		Icon,
 		MoneyInput,
 		RecordShell,
+		Surface,
 		Table,
 		TimeInput,
 		confirm_action,
@@ -509,22 +510,24 @@
 					{#if loadState.status === 'error'}
 						<p role="alert" class="text-sm text-destructive">{loadState.message}</p>
 					{/if}
-					<Bound class="rounded-md border">
-						<Table
-							{ctx}
-							of={shown}
-							key="loan-repayments-matrix"
-							layout="grid"
-							embedded
-							controlled
-							row_trailing={removeControl}
-							empty={repaymentsEmpty}
-							columns={[
-								{ field: 'amount', label: ctx.t('loan.repayment_amount'), cell: amountCell },
-								{ field: 'paid_on', label: ctx.t('loan.column_date'), cell: dateCell }
-							]}
-						/>
-					</Bound>
+					<Surface tone="card" padding="none" radius="control" class="overflow-hidden">
+						<Bound>
+							<Table
+								{ctx}
+								of={shown}
+								key="loan-repayments-matrix"
+								layout="grid"
+								embedded
+								controlled
+								row_trailing={removeControl}
+								empty={repaymentsEmpty}
+								columns={[
+									{ field: 'amount', label: ctx.t('loan.repayment_amount'), cell: amountCell },
+									{ field: 'paid_on', label: ctx.t('loan.column_date'), cell: dateCell }
+								]}
+							/>
+						</Bound>
+					</Surface>
 					<Cluster gap="sm" align="center">
 						{#each problems as problem}<span class="text-xs text-tone-warning-text">
 								{label(problem)}

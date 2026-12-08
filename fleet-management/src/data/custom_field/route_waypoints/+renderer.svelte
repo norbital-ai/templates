@@ -1,13 +1,31 @@
 <script lang="ts">
 	import type { CustomFieldView, PlainTime } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Button, Icon, Input, Label, TimeInput, type UiContext } from '@norbital-ai/ui';
-	import { Grid, Inline, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
+	import {
+		Badge,
+		Button,
+		FieldControl,
+		Icon,
+		Input,
+		Table,
+		TimeInput,
+		type UiContext
+	} from '@norbital-ai/ui';
+	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { parsePlainTime } from '../../../lib/geo.js';
 	import WaypointStatus from './waypoint-status.svelte';
 
 	type WaypointRow = NonNullable<CustomFieldView<'route_waypoints'>['value']>[number];
 	type StopStatus = WaypointRow['status'];
+	type DisplayStopRow = {
+		readonly id: string;
+		readonly index: number;
+		readonly name: string;
+		readonly coords: string;
+		readonly eta: string;
+		readonly arrived_at: string;
+		readonly status: StopStatus;
+	};
 
 	let {
 		ctx,
@@ -23,6 +41,17 @@
 	const stops = $derived<readonly WaypointRow[]>(view.value ?? []);
 	const compact = $derived(view.mode === 'show' && view.dense === true);
 	const arrivedCount = $derived(stops.filter((s) => s.status === 'arrived').length);
+	const stopRows = $derived<readonly DisplayStopRow[]>(
+		stops.map((stop, idx) => ({
+			id: `stop-${idx}`,
+			index: idx + 1,
+			name: stop.name,
+			coords: `${stop.lat.toFixed(4)}, ${stop.lng.toFixed(4)}`,
+			eta: stop.eta ?? '—',
+			arrived_at: stop.status === 'arrived' ? (stop.arrived_at ?? '—') : '—',
+			status: stop.status
+		}))
+	);
 
 	function badgeVariant(status: WaypointRow['status']): 'default' | 'outline' {
 		if (status === 'arrived') return 'default';
@@ -125,6 +154,12 @@
 	}
 </script>
 
+{#snippet statusCell({ row }: { row: DisplayStopRow })}
+	<Badge variant={badgeVariant(row.status)}>
+		{statusLabel(row.status)}
+	</Badge>
+{/snippet}
+
 {#if view.mode === 'edit'}
 	<Stack gap="sm">
 		{#if stops.length === 0}
@@ -140,18 +175,16 @@
 								{t('waypoints.remove')}
 							</Button>
 						</Inline>
-						<Grid minimum="card" gap="sm">
-							<Stack gap="xs">
-								<Label for={`${uid}-name-${idx}`}>{t('waypoints.col_stop')}</Label>
+						<Grid minimum="compact" gap="sm">
+							<FieldControl id={`${uid}-name-${idx}`} label={t('waypoints.col_stop')}>
 								<Input
 									id={`${uid}-name-${idx}`}
 									value={stop.name}
 									disabled={view.disabled}
 									oninput={(e) => updateStopBase(idx, { name: e.currentTarget.value })}
 								/>
-							</Stack>
-							<Stack gap="xs">
-								<Label for={`${uid}-lat-${idx}`}>{t('waypoints.col_lat')}</Label>
+							</FieldControl>
+							<FieldControl id={`${uid}-lat-${idx}`} label={t('waypoints.col_lat')}>
 								<Input
 									id={`${uid}-lat-${idx}`}
 									type="number"
@@ -167,9 +200,8 @@
 										if (Number.isFinite(n) && n >= -90 && n <= 90) updateStopBase(idx, { lat: n });
 									}}
 								/>
-							</Stack>
-							<Stack gap="xs">
-								<Label for={`${uid}-lng-${idx}`}>{t('waypoints.col_lng')}</Label>
+							</FieldControl>
+							<FieldControl id={`${uid}-lng-${idx}`} label={t('waypoints.col_lng')}>
 								<Input
 									id={`${uid}-lng-${idx}`}
 									type="number"
@@ -186,9 +218,8 @@
 											updateStopBase(idx, { lng: n });
 									}}
 								/>
-							</Stack>
-							<Stack gap="xs">
-								<Label for={`${uid}-eta-${idx}`}>{t('waypoints.col_eta')}</Label>
+							</FieldControl>
+							<FieldControl id={`${uid}-eta-${idx}`} label={t('waypoints.col_eta')}>
 								<TimeInput
 									{ctx}
 									of="time"
@@ -198,10 +229,9 @@
 									on_change={(next: string | null) =>
 										updateStopBase(idx, { eta: parsePlainTime(next) })}
 								/>
-							</Stack>
+							</FieldControl>
 							{#if stop.status === 'arrived'}
-								<Stack gap="xs">
-									<Label for={`${uid}-arrived-${idx}`}>{t('waypoints.col_arrived_at')}</Label>
+								<FieldControl id={`${uid}-arrived-${idx}`} label={t('waypoints.col_arrived_at')}>
 									<TimeInput
 										{ctx}
 										of="time"
@@ -211,20 +241,17 @@
 										on_change={(next: string | null) =>
 											updateStopArrivedAt(idx, parsePlainTime(next))}
 									/>
-								</Stack>
+								</FieldControl>
 							{/if}
-							<Stack gap="xs">
-								<span id={`${uid}-status-${idx}`} class="text-label">
-									{t('waypoints.col_status')}
-								</span>
+							<FieldControl id={`${uid}-status-${idx}`} label={t('waypoints.col_status')} readonly>
 								<WaypointStatus
 									value={stop.status}
 									disabled={view.disabled}
-									labelled_by={`${uid}-status-${idx}`}
+									labelled_by={`${uid}-status-${idx}-label`}
 									label_of={statusLabel}
 									on_change={(status) => updateStopStatus(idx, status)}
 								/>
-							</Stack>
+							</FieldControl>
 						</Grid>
 					</Stack>
 				</Surface>
@@ -244,42 +271,25 @@
 		{t('waypoints.compact_summary', { arrived: arrivedCount, total: stops.length })}
 	</span>
 {:else}
-	<Surface tone="card" padding="none" radius="control">
-		<Scroll name={t('models.routes.fields.waypoints')} axis="x">
-			<table class="w-full text-left text-sm">
-				<thead
-					class="border-b border-border-subtle bg-surface-subtle text-micro text-muted-foreground"
-				>
-					<tr>
-						<th class="px-3 py-2">#</th>
-						<th class="px-3 py-2">{t('waypoints.col_stop')}</th>
-						<th class="px-3 py-2">{t('waypoints.col_coords')}</th>
-						<th class="px-3 py-2">{t('waypoints.col_eta')}</th>
-						<th class="px-3 py-2">{t('waypoints.col_arrived_at')}</th>
-						<th class="px-3 py-2">{t('waypoints.col_status')}</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each stops as stop, idx (idx)}
-						<tr class="border-t border-border-subtle">
-							<td class="px-3 py-2 text-meta">{idx + 1}</td>
-							<td class="px-3 py-2 text-label">{stop.name}</td>
-							<td class="px-3 py-2 font-mono text-xs text-muted-foreground">
-								{stop.lat.toFixed(4)}, {stop.lng.toFixed(4)}
-							</td>
-							<td class="px-3 py-2 text-meta">{stop.eta ?? '—'}</td>
-							<td class="px-3 py-2 text-meta">
-								{stop.status === 'arrived' ? (stop.arrived_at ?? '—') : '—'}
-							</td>
-							<td class="px-3 py-2">
-								<Badge variant={badgeVariant(stop.status)}>
-									{statusLabel(stop.status)}
-								</Badge>
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</Scroll>
-	</Surface>
+	<Table
+		{ctx}
+		of={stopRows}
+		key="route-waypoints"
+		controlled
+		embedded
+		toolbar={false}
+		columns={[
+			{ field: 'index', label: '#', kind: { kind: 'int' }, align: 'end' },
+			{ field: 'name', label: t('waypoints.col_stop'), kind: { kind: 'text' } },
+			{ field: 'coords', label: t('waypoints.col_coords'), kind: { kind: 'text' } },
+			{ field: 'eta', label: t('waypoints.col_eta'), kind: { kind: 'text' } },
+			{ field: 'arrived_at', label: t('waypoints.col_arrived_at'), kind: { kind: 'text' } },
+			{
+				field: 'status',
+				label: t('waypoints.col_status'),
+				kind: { kind: 'text' },
+				cell: statusCell
+			}
+		]}
+	/>
 {/if}

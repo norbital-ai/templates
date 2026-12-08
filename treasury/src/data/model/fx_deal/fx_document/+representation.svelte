@@ -28,13 +28,13 @@
 			name: 'document',
 			icon: 'lucide:file-text',
 			title: t('fx.document'),
-			fields: ['file', 'kind', 'bank', 'deal', 'bank_reference', 'trade_date', 'signed']
+			fields: ['kind', 'bank', 'deal', 'bank_reference', 'trade_date', 'signed', 'file']
 		},
 		{
 			name: 'reading',
 			icon: 'lucide:scan-text',
 			title: t('fx.reading'),
-			fields: ['extracted', 'read_status', 'read_note']
+			fields: ['read_status', 'read_note', 'extracted']
 		}
 	];
 	const act = use_act(ctx);
@@ -125,16 +125,16 @@
 									record={shown.record}
 									mode={shown.mode === 'view' ? 'view' : 'update'}
 									fields={[
-										'file',
 										'kind',
 										'bank',
 										'deal',
 										'bank_reference',
 										'trade_date',
 										'signed',
-										'extracted',
+										'file',
 										'read_status',
-										'read_note'
+										'read_note',
+										'extracted'
 									]}
 									{sections}
 								/>

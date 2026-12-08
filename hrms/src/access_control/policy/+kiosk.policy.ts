@@ -26,6 +26,7 @@ export default policy({
 			update: {
 				fields: [
 					'face_embedding',
+					'face_templates',
 					'face_photo',
 					'face_enrollment_status',
 					'face_consent_at',
@@ -50,9 +51,28 @@ export default policy({
 		employment: {
 			outputs: { kiosk: { where: { entity_id: { is: { confidential: { eq: false } } } } } }
 		},
-		// the kiosk output reads no leave and never exposes confidential entities
+		// the kiosk reads non-confidential schedule metadata to verify today's shift before recording a punch
 		entity: { outputs: { kiosk: { where: { confidential: { eq: false } } } } },
 		jurisdiction: { outputs: { kiosk: {} } },
+		contract_terms: {
+			outputs: {
+				kiosk: {
+					where: { employment_id: { is: { entity_id: { is: { confidential: { eq: false } } } } } }
+				}
+			}
+		},
+		shift_pattern: {
+			outputs: { kiosk: { where: { entity_id: { is: { confidential: { eq: false } } } } } }
+		},
+		shift_definition: {
+			outputs: { kiosk: { where: { entity_id: { is: { confidential: { eq: false } } } } } }
+		},
+		holiday: {
+			outputs: { kiosk: { where: { entity_id: { is: { confidential: { eq: false } } } } } }
+		},
+		leave_catalog_entry: {
+			outputs: { kiosk: { where: { entity_id: { is: { confidential: { eq: false } } } } } }
+		},
 		roster_entry: {
 			outputs: {
 				kiosk: {
@@ -60,7 +80,7 @@ export default policy({
 				}
 			},
 			create: {
-				fields: ['employment_id', 'work_date', 'actual_worked_intervals']
+				fields: ['employment_id', 'work_date', 'shift_definition_id', 'actual_worked_intervals']
 			},
 			update: { fields: ['actual_worked_intervals'] }
 		}

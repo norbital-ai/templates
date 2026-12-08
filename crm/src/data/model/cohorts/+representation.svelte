@@ -126,7 +126,7 @@
 			of="cohort_members"
 			mode="create"
 			values={{ cohort: record.id }}
-			fields={['cohort', 'contact']}
+			fields={['contact']}
 			on_done={() => (adding = false)}
 		/>
 	{/if}

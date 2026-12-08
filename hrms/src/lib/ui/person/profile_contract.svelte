@@ -13,7 +13,6 @@
 		Editor,
 		FieldControl,
 		Form,
-		Label,
 		Sheet,
 		Show,
 		enum_text,
@@ -22,7 +21,7 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
-	import { Cluster, Column, Columns, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import type { DatedEntry } from '../components/dated_facts.svelte';
 	import { PAID_QUESTION, paidPeriods } from '../payroll/paid_period.svelte.js';
@@ -229,11 +228,11 @@
 {#snippet joined(stint: StintRow, change: { on: string; first: boolean; viewing: boolean })}
 	{#if change.first}
 		<Stack gap="md">
-			<Columns count={3} collapse="compact">
+			<Grid minimum="compact">
 				{@render answerField(stint, 'employee_number', change.viewing)}
 				{@render answerField(stint, 'service_started_on', change.viewing)}
 				<Column span="all">{@render answerField(stint, 'events', change.viewing)}</Column>
-			</Columns>
+			</Grid>
 			{#if !change.viewing}
 				<Cluster gap="xs" justify="end">
 					<Button
@@ -262,7 +261,7 @@
 
 <!-- under the last day: the exit answers; clearing the day cancels the exit -->
 {#snippet left(stint: StintRow, _entry: DatedEntry, viewing: boolean)}
-	<Columns count={3} collapse="compact">
+	<Grid minimum="compact">
 		{#if !viewing}
 			<FieldControl id="stint-{stint.id}-last-day" label={t('contract.last_working_day')}>
 				<Editor
@@ -283,7 +282,7 @@
 		{@render answerField(stint, 'encash_leave', viewing)}
 		{@render answerField(stint, 'final_pay_due_on', viewing)}
 		<Column span="all">{@render answerField(stint, 'reason', viewing)}</Column>
-	</Columns>
+	</Grid>
 {/snippet}
 
 <Form
@@ -344,8 +343,7 @@
 		{@const active = moveState}
 		<Stack gap="md">
 			<p class="text-sm text-muted-foreground">{t('person.move_first_day_help')}</p>
-			<Stack gap="xs">
-				<Label for="stint-first-day">{t('person.first_day')}</Label>
+			<FieldControl id="stint-first-day" label={t('person.first_day')}>
 				<Editor
 					{ctx}
 					id="stint-first-day"
@@ -361,7 +359,7 @@
 							};
 					}}
 				/>
-			</Stack>
+			</FieldControl>
 			<Cluster gap="sm" justify="end">
 				<Button
 					variant="outline"

@@ -32,14 +32,14 @@
 <RecordForm {ctx} {view} subtitle={['author', 'occurred_at']}>
 	<Section icon="lucide:activity" first name="activity" title={ctx.t('section.activity')}>
 		<Grid minimum="compact">
-			{#if !fixedAbout}
-				<Column span="all"><Field {ctx} name="about" /></Column>
-			{/if}
-			<Column span="all"><Field {ctx} name="title" /></Column>
 			<Field {ctx} name="occurred_at" />
 			{#if record?.source_message_id != null}
 				<Field {ctx} name="source_message_id" readonly />
 			{/if}
+			{#if !fixedAbout}
+				<Column span="all"><Field {ctx} name="about" /></Column>
+			{/if}
+			<Column span="all"><Field {ctx} name="title" /></Column>
 			<Column span="all">
 				<Field {ctx} name="description" editor={descriptionEditor} />
 			</Column>

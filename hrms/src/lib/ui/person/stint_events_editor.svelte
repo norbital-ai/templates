@@ -9,13 +9,14 @@
 		Combobox,
 		Editor,
 		FieldControl,
+		Icon,
 		Input,
 		enum_text,
 		label,
 		type Value,
 		value_object
 	} from '@norbital-ai/ui';
-	import { Columns, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Law } from '../../../data/model/jurisdiction/service/law.js';
 	import { isJsonObject } from '../../foundation.js';
@@ -63,74 +64,74 @@
 
 <Stack gap="sm">
 	{#each events as event, index (index)}
-		<Columns count={disabled ? (allocates ? 5 : 4) : allocates ? 6 : 5} collapse="compact">
-			<FieldControl id={`${id}-${index}-kind`} label={label(ctx, 'employment', 'events.kind')}>
-				{#if named === undefined}
-					<Input
-						id={`${id}-${index}-kind`}
-						{disabled}
-						value={text(event.kind) ?? ''}
-						oninput={(input) => put(index, 'kind', input.currentTarget.value)}
-					/>
-				{:else}
-					<Combobox
-						id={`${id}-${index}-kind`}
-						{disabled}
-						value={text(event.kind)}
-						{options}
-						display={text(event.kind) === null ? '' : enum_text(text(event.kind) ?? '')}
-						searchable
-						on_change={(next) => next !== null && put(index, 'kind', next)}
-					/>
-				{/if}
-			</FieldControl>
-			{#each ['on', 'opened_on', 'ended_on'] as name (name)}
-				<FieldControl
-					id={`${id}-${index}-${name}`}
-					label={label(ctx, 'employment', `events.${name}`)}
-					readonly={disabled}
-				>
-					<Editor
-						{ctx}
+		<Grid tracks={disabled ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) auto'} gap="sm" align="end">
+			<Grid minimum="compact">
+				<FieldControl id={`${id}-${index}-kind`} label={label(ctx, 'employment', 'events.kind')}>
+					{#if named === undefined}
+						<Input
+							id={`${id}-${index}-kind`}
+							{disabled}
+							value={text(event.kind) ?? ''}
+							oninput={(input) => put(index, 'kind', input.currentTarget.value)}
+						/>
+					{:else}
+						<Combobox
+							id={`${id}-${index}-kind`}
+							{disabled}
+							value={text(event.kind)}
+							{options}
+							display={text(event.kind) === null ? '' : enum_text(text(event.kind) ?? '')}
+							searchable
+							on_change={(next) => next !== null && put(index, 'kind', next)}
+						/>
+					{/if}
+				</FieldControl>
+				{#each ['on', 'opened_on', 'ended_on'] as name (name)}
+					<FieldControl
 						id={`${id}-${index}-${name}`}
-						{name}
-						kind={DATE}
-						{disabled}
-						value={event[name] ?? null}
-						on_change={(next) => put(index, name, next ?? null)}
-					/>
-				</FieldControl>
-			{/each}
-			{#if allocates}
-				<FieldControl
-					id={`${id}-${index}-allocated_days`}
-					label={label(ctx, 'employment', 'events.allocated_days')}
-					readonly={disabled}
-				>
-					<Editor
-						{ctx}
-						id={`${id}-${index}-allocated_days`}
-						name="allocated_days"
-						kind={DAYS}
-						{disabled}
-						value={event.allocated_days ?? null}
-						on_change={(next) => put(index, 'allocated_days', next ?? null)}
-					/>
-				</FieldControl>
-			{/if}
-			{#if !disabled}
-				<Inline class="items-end">
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label={ctx.t('component.remove_event')}
-						onclick={() => on_change(events.filter((_, at) => at !== index))}
+						label={label(ctx, 'employment', `events.${name}`)}
+						readonly={disabled}
 					>
-						×
-					</Button>
-				</Inline>
+						<Editor
+							{ctx}
+							id={`${id}-${index}-${name}`}
+							{name}
+							kind={DATE}
+							{disabled}
+							value={event[name] ?? null}
+							on_change={(next) => put(index, name, next ?? null)}
+						/>
+					</FieldControl>
+				{/each}
+				{#if allocates}
+					<FieldControl
+						id={`${id}-${index}-allocated_days`}
+						label={label(ctx, 'employment', 'events.allocated_days')}
+						readonly={disabled}
+					>
+						<Editor
+							{ctx}
+							id={`${id}-${index}-allocated_days`}
+							name="allocated_days"
+							kind={DAYS}
+							{disabled}
+							value={event.allocated_days ?? null}
+							on_change={(next) => put(index, 'allocated_days', next ?? null)}
+						/>
+					</FieldControl>
+				{/if}
+			</Grid>
+			{#if !disabled}
+				<Button
+					variant="ghost"
+					size="icon"
+					aria-label={ctx.t('component.remove_event')}
+					onclick={() => on_change(events.filter((_, at) => at !== index))}
+				>
+					<Icon name="lucide:x" class="size-3.5" />
+				</Button>
 			{/if}
-		</Columns>
+		</Grid>
 	{/each}
 	{#if !disabled}
 		<Inline>

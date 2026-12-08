@@ -18,6 +18,7 @@
 		Form,
 		Icon,
 		Section,
+		Surface,
 		format,
 		notify_outcome,
 		open_record
@@ -544,9 +545,9 @@
 						class="flex w-full items-start gap-3 rounded-lg border bg-card p-3.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
 						onclick={() => (choice = option.type)}
 					>
-						<div class="mt-0.5 rounded-md border bg-muted/40 p-2 text-foreground">
+						<Surface tone="muted" padding="xs" radius="control" class="mt-0.5">
 							<Icon name={option.icon} class="size-4" />
-						</div>
+						</Surface>
 						<div class="min-w-0 flex-1">
 							<div class="flex items-center gap-2">
 								<span class="text-sm font-medium">{option.title}</span>
@@ -703,20 +704,23 @@
 									</Cluster>
 								{/if}
 								{#if queuedFiles.length > 0}
-									<div class="flex flex-col gap-1.5 rounded-md border bg-muted/20 p-2.5">
-										{#each queuedFiles as qf, i (`${qf.name}:${i}`)}
-											<div class="flex items-center justify-between gap-2 text-xs">
-												<span class="truncate font-medium">{qf.name}</span>
-												<button
-													type="button"
-													class="text-muted-foreground hover:text-foreground"
-													onclick={() => (queuedFiles = queuedFiles.filter((_, idx) => idx !== i))}
-												>
-													{t('meetings.discard')}
-												</button>
-											</div>
-										{/each}
-									</div>
+									<Surface tone="subtle" padding="xs" radius="control">
+										<Stack gap="xs">
+											{#each queuedFiles as qf, i (`${qf.name}:${i}`)}
+												<div class="flex items-center justify-between gap-2 text-xs">
+													<span class="truncate font-medium">{qf.name}</span>
+													<button
+														type="button"
+														class="text-muted-foreground hover:text-foreground"
+														onclick={() =>
+															(queuedFiles = queuedFiles.filter((_, idx) => idx !== i))}
+													>
+														{t('meetings.discard')}
+													</button>
+												</div>
+											{/each}
+										</Stack>
+									</Surface>
 								{/if}
 								{#if captureState.kind === 'saving'}
 									<p class="text-xs text-muted-foreground" role="status">

@@ -79,6 +79,18 @@ export default model('holiday', {
 			fields: 'all',
 			// the person a holiday is for alone shows by name
 			employee_id: { fields: ['name'] }
+		},
+		kiosk: {
+			fields: [
+				'entity_id',
+				'employee_id',
+				'date',
+				'name',
+				'kind',
+				'published_at',
+				'replaces',
+				'given_to'
+			]
 		}
 	},
 	create: {

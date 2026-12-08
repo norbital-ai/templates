@@ -558,7 +558,7 @@
 					"optional": true
 				},
 				"face_embedding": {
-					"dim": 1024,
+					"dim": 512,
 					"kind": "vector",
 					"metric": "cosine",
 					"optional": true
@@ -585,6 +585,34 @@
 					"kind": "file",
 					"max": "5MiB",
 					"optional": true
+				},
+				"face_templates": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"model": {
+								"kind": "text"
+							},
+							"vectors": {
+								"fields": {
+									"embedding": {
+										"kind": "number",
+										"many": true
+									},
+									"quality": {
+										"kind": "number"
+									},
+									"tag": {
+										"kind": "text"
+									}
+								},
+								"kind": "object",
+								"many": true
+							}
+						},
+						"kind": "object"
+					}
 				},
 				"gender": {
 					"kind": "enum",

@@ -114,8 +114,6 @@ export default messages({
 	'section.vehicle_compliance': '合规有效期与保养计划',
 	'section.live_telemetry': '实时遥测快照',
 	'section.vehicle_tco': '全生命周期成本 (TCO)',
-	'section.notes': '备注',
-	'section.has_notes': '已填写备注',
 	'section.route_dispatch': '调度与时间窗',
 	'section.route_locations': '起点、终点与途经点',
 	'section.route_metrics': '里程、仪表读数与行程轨迹',

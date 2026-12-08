@@ -664,29 +664,31 @@
 								"deaths": {
 									"type": "integer",
 									"minimum": 0,
-									"title": "Workers killed in this accident",
+									"title": "Fatalities",
 									"description": "職業安全衛生法 §37(2)(1). Count workers killed in the same accident."
 								},
 								"injured": {
 									"type": "integer",
 									"minimum": 0,
-									"title": "Workers with permanent total, permanent partial or temporary total disability",
+									"title": "Disabled workers",
 									"description": "職業安全衛生法施行細則 §48: the §37(2)(2) count is the total number of workers in the same accident who suffer 永久全失能、永久部分失能或暫時全失能. Do not include workers who died; use deaths."
 								},
 								"hospitalised": {
 									"type": "integer",
 									"minimum": 0,
-									"title": "Workers requiring hospital treatment",
+									"title": "Hospitalised workers",
 									"description": "職業安全衛生法施行細則 §48: a worker injured in the accident and diagnosed by a medical institution as requiring hospital treatment. One is enough under §37(2)(3)."
 								},
 								"accident_on": {
 									"type": "string",
-									"title": "Actual accident or legally recognized occupational-disease event date",
+									"title": "Accident date",
+									"description": "Actual accident or legally recognized occupational-disease event date.",
 									"format": "date"
 								},
 								"designated_hospital_reference": {
 									"type": "string",
-									"title": "Original designated-hospital assessment",
+									"title": "Hospital assessment ref.",
+									"description": "Original designated-hospital assessment.",
 									"minLength": 1
 								},
 								"assessed_on": {
@@ -696,7 +698,8 @@
 								},
 								"disability_grade": {
 									"type": "string",
-									"title": "Actual designated-hospital disability grade",
+									"title": "Disability grade",
+									"description": "Actual designated-hospital disability grade.",
 									"enum": [
 										"OCC_DISABILITY_G01",
 										"OCC_DISABILITY_G02",
@@ -717,25 +720,30 @@
 								},
 								"medical_treatment_from": {
 									"type": "string",
-									"title": "Actual medical treatment commencement",
+									"title": "Treatment start date",
+									"description": "Actual medical treatment commencement.",
 									"format": "date"
 								},
 								"original_capacity_lost": {
 									"type": "boolean",
-									"title": "Designated hospital found original work capacity lost"
+									"title": "Work capacity lost",
+									"description": "Designated hospital found original work capacity lost."
 								},
 								"disability_benefit_eligible": {
 									"type": "boolean",
-									"title": "Actually qualifies for §59(3) disability compensation"
+									"title": "§59(3) disability eligible",
+									"description": "Actually qualifies for §59(3) disability compensation."
 								},
 								"employer_election_on": {
 									"type": "string",
-									"title": "Actual employer election of §59(2) lump-sum settlement",
+									"title": "§59(2) lump-sum date",
+									"description": "Actual employer election of §59(2) lump-sum settlement.",
 									"format": "date"
 								},
 								"occupational_death": {
 									"type": "boolean",
-									"title": "Actual occupational-death finding"
+									"title": "Occupational death",
+									"description": "Actual occupational-death finding."
 								},
 								"death_on": {
 									"type": "string",
@@ -747,7 +755,8 @@
 									"properties": {
 										"reference": {
 											"type": "string",
-											"title": "Original insurer decision reference",
+											"title": "Insurer decision ref.",
+											"description": "Original insurer decision reference.",
 											"minLength": 1
 										},
 										"decided_on": {
@@ -757,20 +766,24 @@
 										},
 										"employer_covered_and_paid": {
 											"type": "boolean",
-											"title": "Employer actually insured the worker and paid the premiums"
+											"title": "Insured & premiums paid",
+											"description": "Employer actually insured the worker and paid the premiums."
 										},
 										"accepted_occupational_accident": {
 											"type": "boolean",
-											"title": "Insurer accepted this as an occupational accident"
+											"title": "Accepted by insurer",
+											"description": "Insurer accepted this as an occupational accident."
 										},
 										"insurance_law": {
 											"type": "string",
-											"title": "Actual governing insurance law",
+											"title": "Governing insurance law",
+											"description": "Actual governing insurance law.",
 											"enum": ["OCCUPATIONAL_ACCIDENT_INSURANCE", "LABOR_INSURANCE"]
 										},
 										"insured_from": {
 											"type": "string",
-											"title": "Actual insurance commencement date",
+											"title": "Insurance start date",
+											"description": "Actual insurance commencement date.",
 											"format": "date"
 										},
 										"monthly_insured_salaries": {
@@ -786,7 +799,8 @@
 													},
 													"amount": {
 														"type": "number",
-														"title": "Actual filed or authority-determined monthly salary class",
+														"title": "Monthly salary class",
+														"description": "Actual filed or authority-determined monthly salary class.",
 														"minimum": 0
 													},
 													"currency": {
@@ -796,7 +810,8 @@
 													},
 													"reference": {
 														"type": "string",
-														"title": "Original insurer salary-record reference",
+														"title": "Salary-record ref.",
+														"description": "Original insurer salary-record reference.",
 														"minLength": 1
 													}
 												},
@@ -1173,7 +1188,7 @@
 								"original_payment_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage payment reference",
+									"title": "Payment reference",
 									"description": "For PAYMENT, the unique actual payment/source reference. For COST_ALLOCATION, the original payment to which the actual recharge/allocation relates."
 								},
 								"earned_period": {
@@ -1182,7 +1197,8 @@
 								"component_code": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage/benefit component code"
+									"title": "Component code",
+									"description": "Original wage or benefit component code."
 								},
 								"amount": {
 									"type": "number",
@@ -1207,7 +1223,8 @@
 								"reverses_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original record being corrected/reversed"
+									"title": "Reverses reference",
+									"description": "Original record being corrected or reversed."
 								}
 							},
 							"additionalProperties": false,
@@ -1513,7 +1530,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -1571,7 +1589,8 @@
 								"benefit_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Actual benefit/award reference"
+									"title": "Benefit reference",
+									"description": "Actual benefit or award reference."
 								},
 								"service_period": {
 									"$ref": "#/$defs/period"
@@ -1877,7 +1896,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -5298,7 +5318,7 @@
 					},
 					"nhi_month_insured_totals": {
 						"type": "object",
-						"title": "Reviewed NHI insured totals by payment month",
+						"title": "NHI monthly totals",
 						"propertyNames": {
 							"pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
 						},
@@ -5610,7 +5630,7 @@
 								"properties": {
 									"tax_residency_reviews": {
 										"type": "object",
-										"title": "Reviewed tax residence by payment year",
+										"title": "Tax residence reviews",
 										"propertyNames": {
 											"pattern": "^[0-9]{4}$"
 										},
@@ -5675,7 +5695,7 @@
 									},
 									"registration_number": {
 										"type": "string",
-										"title": "INCOME_TAX registration number",
+										"title": "Registration number",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}

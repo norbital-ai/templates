@@ -47,7 +47,7 @@ The owner's design. Every agent reads it first and wires around it. Only the own
 - Where the law gives such leave a time to be taken in, its row says so (`opened_by.<KIND>.use_within_months`, from the fact's own day). A later day is refused, and the day after the last what was not taken lapses: the period then holds what was taken and no more (owner, 2026-12-06).
 - A leave entry shows its slots: employment, catalogue item and every `leave_catalog_entry_day` slot with its sealed state. A slot a run paid is changed or removed on the entry itself; the write leaves its amendment row.
 - A leave seal is the slot's `payroll_run_id`; a loan seal is the repayment's. The entry keeps its run roll-up only for attachment and filtering.
-- A leave day is judged by what its leave year holds by that day, less what is taken of the year by then. A day ahead holds what the year holds now plus what its rule gives by that day over what it gives today; a year not opened yet holds its rule's figure alone, and days carried into it can be booked once it opens. A day booked later in the year is judged again, so an earlier day cannot leave it short (owner, 2026-12-06).
+- A leave day is judged by what its leave year holds by that day, less what is taken of the year by then. A day ahead holds what the year holds now plus what its rule gives by that day over what it gives today; a year not opened yet holds its rule's figure alone, and days carried into it can be booked once it opens. A day booked later in the year is judged again, so an earlier day cannot leave it short (owner, 2026-12-06). Annual leave grants the full year's entitlement ahead of time when the leave year opens; if an employee leaves early in the year, the exit sync prorates the entitlement to completed service and the final payslip automatically takes back any over-taken days at the statutory payout rate (owner, 2026-12-08).
 - A leave day may be dated in a paid period, no-pay leave included. It is that period's: the next run works the period out again and carries the difference.
 
 ### Work events
@@ -142,7 +142,7 @@ The owner's design. Every agent reads it first and wires around it. Only the own
 
 ### Registered rules and effects
 
-- A rule validates on an event. An effect is a side effect of one, and a check on a finished payslip is an effect that raises an obligation.
+- A rule validates on an event. On `payroll_run.update` (transitioning `UNPAID → PAID`), a failing registered rule (such as the monthly 50% deduction ceiling) blocks marking the run paid so the HR controller can delete the unpaid run, amend the employee's deduction or loan inputs for that month, and re-run (owner, 2026-12-08). An effect is a side effect of one, and a check on a finished payslip is an effect that raises an obligation.
 - Reads happen once, up front, for the whole batch, never per payslip.
 - A rule or effect states what it does in a human `description`; `references` stays the law, article and quote.
 

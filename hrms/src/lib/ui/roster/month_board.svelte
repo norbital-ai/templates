@@ -59,7 +59,8 @@
 		company,
 		from,
 		to,
-		today
+		today,
+		scheduleMode = false
 	}: {
 		ctx: PageContext;
 		company: {
@@ -72,6 +73,8 @@
 		from: string;
 		to: string;
 		today: string;
+		/** Narrow team-schedule mode (non-HR team leaders & supervisors): uses named schedule outputs and hides payroll exports. */
+		scheduleMode?: boolean;
 	} = $props();
 
 	const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
@@ -104,10 +107,19 @@
 	const rowPx = $derived(Math.round(remPx * ROW_REM + 1));
 	const dayPx = $derived(remPx * DAY_REM);
 
+	const canUpload = $derived(
+		!scheduleMode ||
+			ctx.policies.includes('team_leader') ||
+			ctx.policies.includes('hr_controller') ||
+			ctx.policies.includes('entity_hr_controller') ||
+			ctx.policies.includes('hr_manager')
+	);
+
 	// Keyed by company only so month changes hit the live cache and never refetch stints or shift definitions.
 	const companyData = $derived(
 		ctx.query({
 			employment: {
+				...(scheduleMode ? { output: 'schedule' as const } : {}),
 				where: { entity_id: { eq: companyId } },
 				fields: ['employee_id', 'employee_number', 'effective_range'],
 				order_by: { employee_number: 'asc' },
@@ -116,11 +128,13 @@
 				terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'], limit: 10000 }
 			},
 			shift_definition: {
+				...(scheduleMode ? { output: 'kiosk' as const } : {}),
 				where: { entity_id: { eq: companyId } },
 				fields: ['code', 'variant'],
 				limit: 10000
 			},
 			shift_pattern: {
+				...(scheduleMode ? { output: 'kiosk' as const } : {}),
 				where: { entity_id: { eq: companyId } },
 				fields: ['pattern', 'effective_range'],
 				limit: 10000
@@ -131,6 +145,7 @@
 	const monthData = $derived(
 		ctx.query({
 			roster_entry: {
+				...(scheduleMode ? { output: 'schedule' as const } : {}),
 				where: {
 					employment_id: { is: { entity_id: { eq: companyId } } },
 					work_date: { gte: fromDate, lte: toDate }
@@ -139,6 +154,7 @@
 				limit: 10000
 			},
 			holiday: {
+				...(scheduleMode ? { output: 'kiosk' as const } : {}),
 				where: {
 					entity_id: { eq: companyId },
 					published_at: { is_null: false },
@@ -149,6 +165,7 @@
 				limit: 10000
 			},
 			leave_catalog_entry: {
+				...(scheduleMode ? { output: 'kiosk' as const } : {}),
 				where: {
 					entity_id: { eq: companyId },
 					leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
@@ -171,9 +188,11 @@
 		const scopeCompany = companyId;
 		const scopeFrom = fromDate;
 		const scopeTo = toDate;
+		const scopeSchedule = scheduleMode;
 		const readRosterPage = (after: typeof firstNext) =>
 			ctx.query({
 				roster_entry: {
+					...(scopeSchedule ? { output: 'schedule' as const } : {}),
 					where: {
 						employment_id: { is: { entity_id: { eq: scopeCompany } } },
 						work_date: { gte: scopeFrom, lte: scopeTo }
@@ -434,7 +453,7 @@
 			open_record('roster_entry', day.entryId);
 			return;
 		}
-		if (person.locked) return;
+		if (!canUpload || person.locked) return;
 		if (day.employmentId == null) return;
 		creating = { employmentId: idOf('employment', day.employmentId), date: day.date };
 	}
@@ -446,7 +465,8 @@
 			runRosterImport(ctx, {
 				entity_id: company.id,
 				entity_name: company.name,
-				settings_code: company.settings_code
+				settings_code: company.settings_code,
+				scheduleMode
 			}).pipe(
 				Effect.ensuring(
 					Effect.sync(() => {
@@ -539,13 +559,17 @@
 		toolbar={{
 			new: false,
 			actions: [
-				{
-					landmark: 'import',
-					run: importRoster,
-					icon: 'lucide:file-spreadsheet',
-					name: ctx.t('holiday_calendar.import_spreadsheet'),
-					disabled: () => (importing || loading ? ctx.t('component.loading') : null)
-				},
+				...(canUpload
+					? [
+							{
+								landmark: 'import',
+								run: importRoster,
+								icon: 'lucide:file-spreadsheet',
+								name: ctx.t('holiday_calendar.import_spreadsheet'),
+								disabled: () => (importing || loading ? ctx.t('component.loading') : null)
+							}
+						]
+					: []),
 				{
 					landmark: 'workbook',
 					run: downloadRoster,
@@ -553,12 +577,16 @@
 					name: ctx.t('roster.download_workbook'),
 					disabled: () => (loading ? ctx.t('component.loading') : null)
 				},
-				{
-					run: downloadOvertimeReport,
-					icon: 'lucide:clock',
-					name: ctx.t('roster.export_overtime'),
-					disabled: () => (exportingOvertime || loading ? ctx.t('component.loading') : null)
-				}
+				...(!scheduleMode
+					? [
+							{
+								run: downloadOvertimeReport,
+								icon: 'lucide:clock',
+								name: ctx.t('roster.export_overtime'),
+								disabled: () => (exportingOvertime || loading ? ctx.t('component.loading') : null)
+							}
+						]
+					: [])
 			]
 		}}
 	>

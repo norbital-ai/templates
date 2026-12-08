@@ -5,9 +5,17 @@
 	 */
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, Editor, Label, notify_outcome, Sheet, toast, type Kind } from '@norbital-ai/ui';
+	import {
+		Button,
+		Editor,
+		FieldControl,
+		notify_outcome,
+		Sheet,
+		toast,
+		type Kind
+	} from '@norbital-ai/ui';
 	import { run } from '@norbital-ai/ui/effect';
-	import { Cluster, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { companyOn } from '../../../data/model/entity/service/company.js';
 	import { inForce } from '../../dated.js';
 	import {
@@ -206,116 +214,126 @@
 				{submit.failure}
 			</p>{/if}
 		<p class="text-sm text-muted-foreground">{t('contract.termination_help')}</p>
-		<Stack gap="xs">
-			<Label for="stint-last-day">{t('contract.last_working_day')}</Label>
-			<Editor
-				{ctx}
+		<Grid minimum="compact">
+			<FieldControl
 				id="stint-last-day"
-				name="last_day"
-				kind={{ kind: 'date' }}
-				value={lastDay}
-				disabled={saving}
-				on_change={(next) => (lastDay = next == null ? null : PlainDate.unsafe(String(next)))}
-			/>
-			{#if lastDayInvalid}
-				<p class="text-xs text-destructive">{t('contract.last_day_invalid')}</p>
+				label={t('contract.last_working_day')}
+				{...lastDayInvalid ? { error: t('contract.last_day_invalid') } : {}}
+			>
+				<Editor
+					{ctx}
+					id="stint-last-day"
+					name="last_day"
+					kind={{ kind: 'date' }}
+					value={lastDay}
+					disabled={saving}
+					on_change={(next) => (lastDay = next == null ? null : PlainDate.unsafe(String(next)))}
+				/>
+			</FieldControl>
+			{#if outstandingLoans.length > 0}
+				<Column span="all">
+					<Stack gap="sm">
+						<h3 class="font-medium">{t('contract.loan_recovery')}</h3>
+						{#each outstandingLoans as item (item.row.id)}
+							<p class="text-sm">
+								{t('contract.loan_outstanding', {
+									amount: item.amount,
+									final:
+										recovery?.allocations.find((row) => row.id === String(item.row.id))?.final ?? 0
+								})}
+							</p>
+						{/each}
+						<Grid minimum="compact">
+							<FieldControl
+								id="stint-expected-pay"
+								label={t('contract.expected_final_pay')}
+								help={recoveryBasis}
+							>
+								<Editor
+									{ctx}
+									id="stint-expected-pay"
+									name="expected_final_pay"
+									kind={{ kind: 'number', min: 0 }}
+									value={expectedPay}
+									disabled={saving}
+									on_change={(next) => (expectedPayEdit = typeof next === 'number' ? next : null)}
+								/>
+							</FieldControl>
+						</Grid>
+						{#if recovery !== null && floorPercent !== null}
+							<p class="text-sm text-muted-foreground">
+								{t('contract.recovery_summary', {
+									outstanding: outstandingLoans.reduce((sum, item) => sum + item.amount, 0),
+									floor: floorPercent,
+									maximum: recovery.maximum,
+									proposed: recovery.proposed,
+									remaining: recovery.remaining
+								})}
+							</p>
+							{#if recovery.remaining > 0}
+								<p class="text-sm text-tone-warning-text">
+									{t('contract.recovery_notice', { remaining: recovery.remaining })}
+								</p>
+							{/if}
+						{/if}
+					</Stack>
+				</Column>
 			{/if}
-		</Stack>
-		{#if outstandingLoans.length > 0}
-			<Stack gap="sm">
-				<h3 class="font-medium">{t('contract.loan_recovery')}</h3>
-				{#each outstandingLoans as item (item.row.id)}
-					<p class="text-sm">
-						{t('contract.loan_outstanding', {
-							amount: item.amount,
-							final: recovery?.allocations.find((row) => row.id === String(item.row.id))?.final ?? 0
-						})}
-					</p>
-				{/each}
-				<Stack gap="xs">
-					<Label for="stint-expected-pay">{t('contract.expected_final_pay')}</Label>
-					<Editor
-						{ctx}
-						id="stint-expected-pay"
-						name="expected_final_pay"
-						kind={{ kind: 'number', min: 0 }}
-						value={expectedPay}
-						disabled={saving}
-						on_change={(next) => (expectedPayEdit = typeof next === 'number' ? next : null)}
-					/>
-					<span class="text-xs text-muted-foreground">{recoveryBasis}</span>
-				</Stack>
-				{#if recovery !== null && floorPercent !== null}
-					<p class="text-sm text-muted-foreground">
-						{t('contract.recovery_summary', {
-							outstanding: outstandingLoans.reduce((sum, item) => sum + item.amount, 0),
-							floor: floorPercent,
-							maximum: recovery.maximum,
-							proposed: recovery.proposed,
-							remaining: recovery.remaining
-						})}
-					</p>
-					{#if recovery.remaining > 0}
-						<p class="text-sm text-tone-warning-text">
-							{t('contract.recovery_notice', { remaining: recovery.remaining })}
-						</p>
-					{/if}
-				{/if}
-			</Stack>
-		{/if}
-		<Stack gap="xs">
-			<Label for="stint-exit-ground">{t('contract.exit_ground')}</Label>
-			<Editor
-				{ctx}
-				id="stint-exit-ground"
-				name="exit_ground"
-				kind={EXIT_GROUND}
-				value={exitGround}
-				disabled={saving}
-				on_change={(next) => (exitGround = EXIT_GROUNDS.find((ground) => ground === next) ?? null)}
-			/>
-		</Stack>
-		<Stack gap="xs">
-			<Label for="stint-encash-leave">{t('contract.encash_leave')}</Label>
-			<Editor
-				{ctx}
+			<FieldControl id="stint-exit-ground" label={t('contract.exit_ground')}>
+				<Editor
+					{ctx}
+					id="stint-exit-ground"
+					name="exit_ground"
+					kind={EXIT_GROUND}
+					value={exitGround}
+					disabled={saving}
+					on_change={(next) =>
+						(exitGround = EXIT_GROUNDS.find((ground) => ground === next) ?? null)}
+				/>
+			</FieldControl>
+			<FieldControl
 				id="stint-encash-leave"
-				name="encash_leave"
-				kind={{ kind: 'bool' }}
-				value={encashLeave}
-				disabled={saving}
-				on_change={(next) => (encashLeave = next === true)}
-			/>
-			<span class="text-xs text-muted-foreground">
-				{encashLeave
+				label={t('contract.encash_leave')}
+				help={encashLeave
 					? t('contract.leave_encash_preview', { days: leaveDays })
 					: t('contract.leave_not_encashed')}
-			</span>
-		</Stack>
-		<Stack gap="xs">
-			<Label for="stint-final-pay-due">{t('contract.final_pay_due')}</Label>
-			<Editor
-				{ctx}
-				id="stint-final-pay-due"
-				name="final_pay_due_on"
-				kind={{ kind: 'date' }}
-				value={finalPayDueOn}
-				disabled={saving}
-				on_change={(next) => (finalPayDueOn = next == null ? null : PlainDate.unsafe(String(next)))}
-			/>
-		</Stack>
-		<Stack gap="xs">
-			<Label for="stint-reason">{t('contract.reason')}</Label>
-			<Editor
-				{ctx}
-				id="stint-reason"
-				name="reason"
-				kind={{ kind: 'text' }}
-				value={note}
-				disabled={saving}
-				on_change={(next) => (note = next == null ? '' : String(next))}
-			/>
-		</Stack>
+			>
+				<Editor
+					{ctx}
+					id="stint-encash-leave"
+					name="encash_leave"
+					kind={{ kind: 'bool' }}
+					value={encashLeave}
+					disabled={saving}
+					on_change={(next) => (encashLeave = next === true)}
+				/>
+			</FieldControl>
+			<FieldControl id="stint-final-pay-due" label={t('contract.final_pay_due')}>
+				<Editor
+					{ctx}
+					id="stint-final-pay-due"
+					name="final_pay_due_on"
+					kind={{ kind: 'date' }}
+					value={finalPayDueOn}
+					disabled={saving}
+					on_change={(next) =>
+						(finalPayDueOn = next == null ? null : PlainDate.unsafe(String(next)))}
+				/>
+			</FieldControl>
+			<Column span="all">
+				<FieldControl id="stint-reason" label={t('contract.reason')} wide>
+					<Editor
+						{ctx}
+						id="stint-reason"
+						name="reason"
+						kind={{ kind: 'text' }}
+						value={note}
+						disabled={saving}
+						on_change={(next) => (note = next == null ? '' : String(next))}
+					/>
+				</FieldControl>
+			</Column>
+		</Grid>
 		<Cluster gap="sm" justify="end">
 			<Button variant="outline" disabled={saving} onclick={onclose}>{t('component.cancel')}</Button>
 			<Button disabled={saving || !valid} onclick={commit}>{t('contract.terminate')}</Button>

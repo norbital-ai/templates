@@ -722,7 +722,7 @@
 								"original_payment_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage payment reference",
+									"title": "Payment reference",
 									"description": "For PAYMENT, the unique actual payment/source reference. For COST_ALLOCATION, the original payment to which the actual recharge/allocation relates."
 								},
 								"earned_period": {
@@ -731,7 +731,8 @@
 								"component_code": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage/benefit component code"
+									"title": "Component code",
+									"description": "Original wage or benefit component code."
 								},
 								"amount": {
 									"type": "number",
@@ -756,7 +757,8 @@
 								"reverses_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original record being corrected/reversed"
+									"title": "Reverses reference",
+									"description": "Original record being corrected or reversed."
 								}
 							},
 							"additionalProperties": false,
@@ -1062,7 +1064,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -1119,7 +1122,8 @@
 								"benefit_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Actual benefit/award reference"
+									"title": "Benefit reference",
+									"description": "Actual benefit or award reference."
 								},
 								"service_period": {
 									"$ref": "#/$defs/period"
@@ -1425,7 +1429,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -5449,21 +5454,21 @@
 					"risk_class": {
 						"type": "string",
 						"enum": ["1", "2", "3", "4", "5", "6", "7", "8"],
-						"title": "Work-injury industry risk class",
+						"title": "Work-injury risk class",
 						"description": "工伤保险条例 第八条; 人社部发〔2015〕71号 行业基准费率 0.2%–1.9%; used when work_injury_rate_percent is not recorded."
 					},
 					"hpf_rate_percent": {
 						"type": "integer",
 						"minimum": 5,
 						"maximum": 12,
-						"title": "Housing provident fund rate (%)",
+						"title": "HPF rate (%)",
 						"description": "住房公积金管理条例 第十八条: employer and employee at the same rate; Shanghai 5–7%, Kunming 5–12%."
 					},
 					"hpf_supplementary_rate_percent": {
 						"type": "integer",
 						"minimum": 1,
 						"maximum": 5,
-						"title": "Shanghai supplementary HPF rate (%)",
+						"title": "Supplementary HPF (%)",
 						"description": "Shanghai 补充住房公积金 1–5%; unrecorded is none."
 					},
 					"work_injury_rate_percent": {
@@ -5488,50 +5493,50 @@
 					"rest_day_work_compensated": {
 						"type": "boolean",
 						"default": false,
-						"title": "Rest-day work compensated by time off (补休)",
+						"title": "Rest-day time off (补休)",
 						"description": "劳动法 第四十四条第二项: rest-day work is paid at 200% only when no compensatory rest is arranged; an entity that arranges it records true."
 					},
 					"wi_voluntary_interns_and_retirees": {
 						"type": "boolean",
 						"default": false,
-						"title": "Shanghai: interns in work-injury insurance",
+						"title": "Interns in work-injury",
 						"description": "沪人社规〔2025〕22号: the employer may insure interns for work injury only. Since 2026-07-01 over-age workers are insured by law (人社部令第56号 第十五条)."
 					},
 					"union_preparatory": {
 						"type": "boolean",
 						"default": false,
-						"title": "Trade union preparatory organisation established (工会筹备组织)",
+						"title": "Union preparatory body",
 						"description": "上海市工会条例 第四十一条: a Shanghai unit with a union preparatory organisation remits 2% of total wages from its establishment."
 					},
 					"transfers_hr_data_abroad": {
 						"type": "boolean",
 						"default": false,
-						"title": "Sends employee data to an overseas group (跨境人力资源管理)",
+						"title": "Overseas HR data transfer",
 						"description": "促进和规范数据跨境流动规定 第五条(二); 个人信息保护法 第三十九条."
 					},
 					"prior_year_average_headcount": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Prior-year average headcount (上年用人单位在职职工人数)",
+						"title": "Prior-year headcount",
 						"description": "财税〔2015〕72号 第八条."
 					},
 					"prior_year_disabled_employees": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Prior-year disabled employees (上年实际安排残疾人就业人数)",
+						"title": "Prior-year disabled staff",
 						"description": "财税〔2015〕72号 第八条."
 					},
 					"prior_year_average_wage": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Prior-year average annual wage of the entity (上年在职职工年平均工资)",
+						"title": "Prior-year avg wage",
 						"description": "财税〔2015〕72号 第八条; capped at 2× the local average."
 					},
 					"wage_zone": {
 						"type": "string",
 						"enum": ["1", "2", "3"],
 						"default": "1",
-						"title": "Minimum-wage zone of the region (最低工资档次)",
+						"title": "Minimum-wage zone",
 						"description": "The zone key of the region's minimum-wage table (Kunming classes 1–3); blank = the region's default zone. Also the Kunming housing-fund floor."
 					}
 				}
@@ -5578,13 +5583,13 @@
 						"minimum": 0,
 						"maximum": 1,
 						"default": 1,
-						"title": "Share of the month worked in China (non-resident)",
+						"title": "China workday share",
 						"description": "财政部 税务总局公告2019年第35号 第二条: a non-resident's wage 收入额 is the China-workday share (境内工作天数 ÷ 当期公历天数). Customer input; default 1."
 					},
 					"retirement_category": {
 						"type": "string",
 						"enum": ["FEMALE_50", "FEMALE_55"],
-						"title": "Original statutory retirement age (women)",
+						"title": "Retirement age category",
 						"description": "全国人民代表大会常务委员会《关于实施渐进式延迟法定退休年龄的决定》(2024年9月13日, 自2025年1月1日) 及《国务院关于渐进式延迟法定退休年龄的办法》第二条: 男职工和原法定退休年龄为五十五周岁的女职工每四个月延迟一个月, 分别逐步延迟至六十三周岁和五十八周岁; 原法定退休年龄为五十周岁的女职工每二个月延迟一个月, 逐步延迟至五十五周岁 https://www.gov.cn/yaowen/liebiao/202409/content_6974294.htm. Women record `retirement_category` FEMALE_55 (cadres) or FEMALE_50 (default, workers)."
 					},
 					"si_exempt_schemes": {
@@ -5593,31 +5598,31 @@
 							"type": "string",
 							"enum": ["PENSION", "MEDICAL", "UNEMPLOYMENT", "WORK_INJURY"]
 						},
-						"title": "Schemes exempted by a social-security agreement",
+						"title": "Treaty-exempt schemes",
 						"description": "人社部令第16号 and the bilateral agreement: the schemes the certificate of coverage exempts."
 					},
 					"hpf_voluntary": {
 						"type": "boolean",
 						"default": false,
-						"title": "Joins the housing provident fund voluntarily (foreign / HK / MO / TW)",
+						"title": "Voluntary HPF",
 						"description": "上海市住房公积金缴存管理办法; 建金〔2017〕237号. A tax non-resident joins only with this choice."
 					},
 					"minor_employment_approved": {
 						"type": "boolean",
 						"default": false,
-						"title": "Approved employment under 16 (文艺、体育、特种工艺)",
+						"title": "Approved under-16 work",
 						"description": "劳动法 第十五条: an arts, sports or special-crafts unit may employ a person under 16 with approval."
 					},
 					"nursing_protection_until": {
 						"type": "string",
 						"format": "date",
-						"title": "Nursing/pregnancy protection end date",
+						"title": "Nursing protection until",
 						"description": "女职工劳动保护特别规定 第九条; 劳动法 第六十一条: no night work or overtime during the protected period."
 					},
 					"protected_work": {
 						"type": "boolean",
 						"default": false,
-						"title": "Work the Shanghai 办法 protects during menstruation",
+						"title": "Menstruation-protected work",
 						"description": "上海市女职工劳动保护办法 第八条: 1 day of 公假 in each period for a woman in the listed work."
 					},
 					"severe_dysmenorrhea_diagnosed": {
@@ -5629,7 +5634,7 @@
 					"si_contribution_base": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Declared social insurance and HPF contribution base (月缴费基数)",
+						"title": "SI & HPF base (月缴费基数)",
 						"description": "社会保险法第十二条: reviewed SI wage base. When omitted, payroll uses the actual basic wage (BASIC) paid this month, never the contract monthly rate; city floor/ceiling still apply. HPF uses its separately reviewed base when supplied; first-ever HPF employment starts in the second month. 人社部令第56号: past the statutory retirement date pension, medical and unemployment run only when an agreement signed on or after that date declares this base; list a scheme in si_exempt_schemes to leave it out."
 					},
 					"post_lowest_wage": {
@@ -5647,7 +5652,7 @@
 					"school_vacation_days": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Statutory school vacation days a year (寒暑假)",
+						"title": "School vacation days",
 						"description": "职工带薪年休假条例 第四条(一); 实施办法 第七条: annual leave is reduced by these days, none when they reach it."
 					},
 					"hpf_first_employment": {
@@ -5657,7 +5662,7 @@
 					},
 					"hpf_contribution_base": {
 						"type": "number",
-						"title": "Reviewed housing-fund wage base",
+						"title": "Reviewed HPF base",
 						"description": "Separate from the SI base where first/second-month rules or actual paid wages differ. When neither this nor si_contribution_base is supplied, payroll uses the actual basic wage paid this month. Housing-fund floor/ceiling still apply.",
 						"minimum": 0
 					},
@@ -5681,13 +5686,13 @@
 							},
 							"excess_nonholiday_hours": {
 								"type": "number",
-								"title": "Reviewed unpaid cycle excess hours",
+								"title": "Unpaid cycle excess hours",
 								"description": "Actual cycle hours above the lawful standard after holiday/credited-absence treatment, less excess hours already paid. Reviewed from the approval and complete attendance history; never the sum of outside-shift overtime alone.",
 								"minimum": 0
 							},
 							"reference": {
 								"type": "string",
-								"title": "Approval, attendance and calculation evidence",
+								"title": "Review evidence",
 								"description": "Reference to the approved cycle and reviewed hours calculation, including incomplete-cycle termination where applicable.",
 								"minLength": 1
 							}
@@ -5721,21 +5726,21 @@
 								},
 								"waived_days": {
 									"type": "number",
-									"title": "Unused days declined in writing for personal reasons",
+									"title": "Waived unused days",
 									"description": "Up to this many current-year unused days: employer arranged leave; employee declined in writing for their own reasons (第十条第二款). These days are consumed without extra pay and never carried.",
 									"minimum": 0,
 									"maximum": 15
 								},
 								"deferred_days": {
 									"type": "number",
-									"title": "Unused days agreed to defer once",
+									"title": "Deferred unused days",
 									"description": "Up to this many current-year unused days, after any valid waiver, deferred by agreement because of work needs (第九条). They leave this year and join the next, and cannot be deferred a second time.",
 									"minimum": 0,
 									"maximum": 15
 								},
 								"reference": {
 									"type": "string",
-									"title": "Reviewed decision and supporting evidence",
+									"title": "Decision evidence",
 									"description": "Evidence of annual review, disqualification sequence, employer-arranged leave/personal written refusal or work-need deferral consent, as applicable.",
 									"minLength": 1
 								}
@@ -5753,17 +5758,17 @@
 					"job_salary": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Job salary for probation comparison",
+						"title": "Probation job salary",
 						"description": "劳动合同法 第二十条: the wage for the same post; probation pay must reach 80% of it or the post minimum, whichever applies."
 					},
 					"medical_period_review": {
 						"type": "string",
-						"title": "Medical-period review reference",
+						"title": "Medical-period review",
 						"description": "劳部发〔1994〕479号 第三条: reviewed medical-treatment period and its expiry; required once sick leave exceeds 65 days."
 					},
 					"work_injury_leave_extension": {
 						"type": "string",
-						"title": "Work-injury leave extension review",
+						"title": "Injury leave extension",
 						"description": "工伤保险条例 第三十三条第二款: reviewed extension beyond 12 months; required once work-injury leave exceeds 365 days."
 					},
 					"prior_employment": {
@@ -5784,13 +5789,13 @@
 									"type": "integer",
 									"minimum": 0,
 									"maximum": 12,
-									"title": "Months withheld in the tax year",
+									"title": "Months withheld",
 									"description": "Months in the tax year during which that withholding agent paid this employee. Used only when same_withholding_agent is true."
 								},
 								"gross_income": {
 									"type": "number",
 									"minimum": 0,
-									"title": "Wage income paid by that agent",
+									"title": "Prior gross income",
 									"description": "Gross wage income before the employee's social insurance and housing-fund contributions."
 								},
 								"iit_withheld": {
@@ -5801,13 +5806,13 @@
 								"employee_social_contributions": {
 									"type": "number",
 									"minimum": 0,
-									"title": "Employee social insurance and housing-fund contributions withheld",
+									"title": "Prior SI & HPF withheld",
 									"description": "Pension, medical, unemployment and housing-fund contributions already deducted from that income."
 								},
 								"same_withholding_agent": {
 									"type": "boolean",
 									"default": false,
-									"title": "Same withholding agent as this employer",
+									"title": "Same withholding agent",
 									"description": "True only when the prior period was under this same withholding agent (an earlier contract or a payroll migration), not a different employer. True joins the monthly cumulative withholding; false stays for the annual reconciliation."
 								}
 							},
@@ -5825,12 +5830,12 @@
 						"type": "number",
 						"minimum": 0,
 						"maximum": 1,
-						"title": "Agreed sick pay share of the wage",
+						"title": "Agreed sick pay share",
 						"description": "劳部发〔1995〕309号 第59条: the law sets only a floor of 80% of the minimum wage. A higher share in the contract, collective contract or handbook binds."
 					},
 					"medical_period_extension": {
 						"type": "string",
-						"title": "Medical-period extension approval",
+						"title": "Medical extension approval",
 						"description": "劳部发〔1995〕236号 第二条: the approval extending the medical period past 24 months for a special illness."
 					},
 					"layoff_batch_size": {
@@ -5859,13 +5864,13 @@
 									"annual_bonus_separate": {
 										"type": "boolean",
 										"default": false,
-										"title": "Tax the annual one-time bonus separately",
+										"title": "Separate annual bonus tax",
 										"description": "财政部 税务总局公告2023年第30号: to 31 December 2027 the annual bonus may be taxed apart from comprehensive income, once a year."
 									},
 									"annuity_employee_monthly": {
 										"type": "number",
 										"minimum": 0,
-										"title": "Enterprise annuity employee contribution a month",
+										"title": "Monthly annuity (employee)",
 										"description": "财税〔2013〕103号: up to 4% of the base."
 									},
 									"children_education_children": {
@@ -5878,19 +5883,19 @@
 									"children_education_split": {
 										"type": "boolean",
 										"default": false,
-										"title": "Children education split 50/50 with the other parent",
+										"title": "Child education 50% split",
 										"description": "国发〔2018〕41号 第六条: one parent takes 100% or each takes 50%."
 									},
 									"commercial_health_monthly": {
 										"type": "number",
 										"minimum": 0,
-										"title": "Tax-qualified health insurance a month",
+										"title": "Monthly health insurance",
 										"description": "财税〔2017〕39号: 200 a month."
 									},
 									"continuing_education_degree": {
 										"type": "boolean",
 										"default": false,
-										"title": "Degree continuing education (学历继续教育)",
+										"title": "Degree education",
 										"description": "国发〔2018〕41号 第八条: 400 a month during the degree education, at most 48 months."
 									},
 									"elderly_support_monthly": {
@@ -5898,31 +5903,31 @@
 										"minimum": 0,
 										"maximum": 1500,
 										"default": 0,
-										"title": "Agreed elderly-support share (not an only child)",
+										"title": "Elderly support share",
 										"description": "国发〔2023〕13号: siblings share 3000 a month, at most 1500 each."
 									},
 									"elderly_support_only_child": {
 										"type": "boolean",
 										"default": false,
-										"title": "Only child supporting a parent aged 60+ (赡养老人)",
+										"title": "Elderly support (only child)",
 										"description": "国发〔2023〕13号: 3000 a month for an only child."
 									},
 									"first_job_in_year": {
 										"type": "boolean",
 										"default": false,
-										"title": "First wage income of the year (公告2020年第13号)",
+										"title": "First job in year",
 										"description": "Cumulative deduction from January in the hire month."
 									},
 									"foreign_allowance_exemption": {
 										"type": "boolean",
 										"default": false,
-										"title": "Foreign allowance exemption instead of special deductions",
+										"title": "Foreign allowance exempt",
 										"description": "财政部 税务总局公告2023年第29号."
 									},
 									"housing_loan_interest": {
 										"type": "boolean",
 										"default": false,
-										"title": "First-home loan interest (住房贷款利息)",
+										"title": "Housing loan interest",
 										"description": "国发〔2018〕41号 第十四条: 1000 a month, at most 240 months; not with housing rent."
 									},
 									"housing_rent": {
@@ -5941,13 +5946,13 @@
 									"infant_care_split": {
 										"type": "boolean",
 										"default": false,
-										"title": "Infant care split 50/50 with the other parent",
+										"title": "Infant care 50% split",
 										"description": "国发〔2022〕8号 第二条."
 									},
 									"prior_year_60000": {
 										"type": "boolean",
 										"default": false,
-										"title": "Prior-year wages ≤ 60,000 here (公告2020年第19号)",
+										"title": "Prior-year wage ≤ 60k",
 										"description": "The 60,000 deduction applies from January."
 									},
 									"receipt_deduction_review": {
@@ -5964,20 +5969,20 @@
 											},
 											"personal_pension_paid_ytd": {
 												"type": "number",
-												"title": "Qualified personal-pension payments this year",
+												"title": "Personal pension YTD",
 												"description": "Actual receipt-backed cumulative payments, capped at 12000 for relief. Includes irregular and lump-sum contributions.",
 												"minimum": 0
 											},
 											"qualification_year": {
 												"type": "integer",
-												"title": "Qualifying certificate year; zero if none",
+												"title": "Certificate year",
 												"description": "Year on the qualifying national vocational/professional certificate. One 3600 deduction per tax year, independently of degree continuing education.",
 												"minimum": 0,
 												"maximum": 2200
 											},
 											"reference": {
 												"type": "string",
-												"title": "Receipts and prior deduction review",
+												"title": "Review reference",
 												"description": "Personal-pension platform receipt and/or certificate details, plus checked year-to-date deduction history.",
 												"minLength": 1
 											}
@@ -6024,7 +6029,7 @@
 								"properties": {
 									"registration_number": {
 										"type": "string",
-										"title": "UNEMPLOYMENT registration number",
+										"title": "Registration number",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}

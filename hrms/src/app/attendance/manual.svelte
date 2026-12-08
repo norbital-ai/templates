@@ -97,14 +97,17 @@
 				? {
 						status: 'done',
 						tone: 'warning',
-						message: ctx.t('kiosk.manual_refused', {
-							reason:
-								outcome.reason === 'cooldown'
-									? ctx.t('kiosk.too_soon_detail', {
-											seconds: Math.ceil(outcome.retryAfterMs / 1000)
-										})
-									: ctx.t('kiosk.unchanged_detail')
-						})
+						message:
+							outcome.reason === 'notScheduled'
+								? ctx.t('kiosk.not_scheduled_detail')
+								: ctx.t('kiosk.manual_refused', {
+										reason:
+											outcome.reason === 'cooldown'
+												? ctx.t('kiosk.too_soon_detail', {
+														seconds: Math.ceil(outcome.retryAfterMs / 1000)
+													})
+												: ctx.t('kiosk.unchanged_detail')
+									})
 					}
 				: {
 						status: 'done',

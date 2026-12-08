@@ -3,9 +3,20 @@
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import { DateTime, Effect } from 'effect';
 	import { onDestroy } from 'svelte';
-	import { Button, Combobox, confirm_action, Field, Picker, use_form } from '@norbital-ai/ui';
+	import {
+		Button,
+		Combobox,
+		confirm_action,
+		Field,
+		FieldControl,
+		Icon,
+		Picker,
+		Surface,
+		ui_text,
+		use_form
+	} from '@norbital-ai/ui';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
-	import { Cluster, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import {
 		accountsOf,
 		eventsOf,
@@ -495,6 +506,7 @@
 				: Effect.succeed(true);
 		})
 	);
+	const ui = ui_text();
 	const shiftMonth = (delta: number) =>
 		(pickedMonth = DateTime.formatIsoDateUtc(DateTime.add(at, { months: delta })));
 	const monthLabel = $derived(
@@ -531,13 +543,12 @@
 </script>
 
 <Stack gap="md">
-	<div class="grid gap-3 sm:grid-cols-2">
-		{#if showPerson}<Stack gap="xs">
-				<span class="text-xs font-medium text-muted-foreground">
-					{ctx.t('component.employment')}
-				</span>
+	<Grid minimum="compact">
+		{#if showPerson}
+			<FieldControl id="leave-entry-employment" label={ctx.t('component.employment')}>
 				<Picker
 					{ctx}
+					id="leave-entry-employment"
 					of="employment"
 					where={{
 						entity_id: { eq: entityId },
@@ -552,33 +563,47 @@
 						putDays([]);
 					}}
 				/>
-			</Stack>{/if}
-		<Stack gap="xs" class={showPerson ? 'relative' : 'relative sm:col-span-2'}>
-			<span class="text-xs font-medium text-muted-foreground">{ctx.t('component.catalog')}</span>
-			<Combobox
-				options={catalogOptions}
-				value={catalog}
-				placeholder={ctx.t('component.select_leave_type')}
-				aria-label={ctx.t('component.leave_type')}
-				disabled={!editable}
-				on_change={(value) => form.set('catalog_code', value)}
-			/>
-			{#if chosenCatalog !== null && !isNoCap(chosenCatalog)}<span
-					class="pointer-events-none absolute top-6 right-9 rounded-full bg-muted px-2 py-0.5 text-micro font-medium tabular-nums text-muted-foreground"
-				>
-					{ctx.t('component.days_left', { count: availableDays })}
-				</span>{/if}
-		</Stack>
-	</div>
+			</FieldControl>
+		{/if}
+		<Column span={showPerson ? 1 : 'all'}>
+			<FieldControl id="leave-entry-catalog" label={ctx.t('component.catalog')}>
+				<div class="relative min-w-0 flex-1">
+					<Combobox
+						id="leave-entry-catalog"
+						options={catalogOptions}
+						value={catalog}
+						placeholder={ctx.t('component.select_leave_type')}
+						aria-label={ctx.t('component.leave_type')}
+						disabled={!editable}
+						on_change={(value) => form.set('catalog_code', value)}
+					/>
+					{#if chosenCatalog !== null && !isNoCap(chosenCatalog)}<span
+							class="pointer-events-none absolute top-1/2 right-9 -translate-y-1/2 rounded-full bg-muted px-2 py-0.5 text-micro font-medium tabular-nums text-muted-foreground"
+						>
+							{ctx.t('component.days_left', { count: availableDays })}
+						</span>{/if}
+				</div>
+			</FieldControl>
+		</Column>
+	</Grid>
 
 	{#if editable}<p class="text-xs text-muted-foreground">
 			{ctx.t('component.half_day_hint')}
 		</p>{/if}
-	<div class="rounded-md border">
-		<Cluster justify="between" class="border-b px-3 py-2">
-			<Button variant="ghost" onclick={() => shiftMonth(-1)}>‹</Button>
+	<Surface tone="card" padding="none" radius="control" class="overflow-hidden">
+		<Cluster justify="between" align="center" class="border-b px-3 py-2">
+			<Button
+				variant="ghost"
+				size="icon"
+				aria-label={ui('previous')}
+				onclick={() => shiftMonth(-1)}
+			>
+				<Icon name="lucide:chevron-left" class="size-3.5" />
+			</Button>
 			<span class="text-sm font-medium">{monthLabel}</span>
-			<Button variant="ghost" onclick={() => shiftMonth(1)}>›</Button>
+			<Button variant="ghost" size="icon" aria-label={ui('next')} onclick={() => shiftMonth(1)}>
+				<Icon name="lucide:chevron-right" class="size-3.5" />
+			</Button>
 		</Cluster>
 		<div
 			class="grid grid-cols-7 border-b bg-muted/40 text-center text-micro font-medium text-muted-foreground"
@@ -624,7 +649,7 @@
 				</div>
 			{/each}
 		</div>
-	</div>
+	</Surface>
 
 	<Cluster justify="between">
 		<span

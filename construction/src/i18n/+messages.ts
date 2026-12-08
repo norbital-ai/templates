@@ -57,6 +57,7 @@ export default messages({
 	'bim.camera_x': 'Camera X',
 	'bim.camera_y': 'Camera Y',
 	'bim.camera_z': 'Camera Z',
+	'bim.coordinates_and_camera': 'Coordinates & camera',
 
 	// BIM Cost Estimation pipeline
 	'bim.open_task': 'Open task',
@@ -237,7 +238,6 @@ export default messages({
 	'section.adhoc_cost': 'Ad-hoc cost details',
 	'section.cost_estimate': 'BIM cost estimate details',
 	'section.bim_asset_takeoff': 'Classified BIM asset takeoff',
-	'section.notes': 'Notes',
 	'section.matrix_rate': 'Item',
 	'section.quantifiable_pricing': 'Unit, rate & carbon',
 	'section.bim_classification_rules': 'BIM IFC matching rules',

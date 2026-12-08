@@ -29,6 +29,7 @@ export const runRosterImport = (
 		readonly entity_id: Id<'entity'>;
 		readonly entity_name: string;
 		readonly settings_code: string;
+		readonly scheduleMode?: boolean;
 	}
 ) =>
 	runWorkbookImportSteps(ctx, {
@@ -40,23 +41,28 @@ export const runRosterImport = (
 					catch: workbookImportError
 				});
 				const day = `${month}-01`;
+				const scheduleMode = options.scheduleMode === true;
 				const scope = yield* ctx.query({
 					employment: {
+						...(scheduleMode ? { output: 'schedule' as const } : {}),
 						where: { entity_id: { eq: options.entity_id } },
 						fields: ['employee_number', 'entity_id', 'effective_range'],
 						limit: 10000
 					},
 					shift_definition: {
+						...(scheduleMode ? { output: 'kiosk' as const } : {}),
 						where: { entity_id: { eq: options.entity_id } },
 						fields: ['code', 'entity_id', 'effective_range', 'variant'],
 						limit: 10000
 					},
 					entity: {
+						...(scheduleMode ? { output: 'self_service' as const } : {}),
 						where: { id: { eq: options.entity_id } },
 						fields: ['time_zone'],
 						limit: 1
 					},
 					jurisdiction: {
+						...(scheduleMode ? { output: 'kiosk' as const } : {}),
 						where: { code: { eq: options.settings_code } },
 						fields: ['timezone'],
 						limit: 1
@@ -74,6 +80,7 @@ export const runRosterImport = (
 						? []
 						: (yield* ctx.query({
 								roster_entry: {
+									...(scheduleMode ? { output: 'schedule' as const } : {}),
 									where: {
 										employment_id: {
 											in: scope.employment.rows.map((row) => row.id)
@@ -137,13 +144,29 @@ export const runRosterImport = (
 					catch: workbookImportError
 				});
 			}).pipe(Effect.mapError(workbookImportError)),
-		submit: (plan) =>
-			// the server judges the whole file through the write itself, then writes all of it or nothing
-			ctx.act({ 'roster_entry.import': { rows: plan.rows, on_conflict: 'update' } }).pipe(
-				Effect.as({
-					imported: plan.rows.length,
-					overwritten: plan.overwritten,
-					warnings: plan.warnings
+		submit: (plan) => {
+			const rows =
+				options.scheduleMode === true
+					? plan.rows.map(({ actual_worked_intervals: _drop, ...rest }) => rest)
+					: plan.rows;
+			// the server judges the whole file through the write itself, then writes all of it or nothing (or holds it for approval)
+			return ctx.act({ 'roster_entry.import': { rows, on_conflict: 'update' } }).pipe(
+				Effect.map((outcome) => {
+					if (outcome.kind === 'pending_approval') {
+						return {
+							imported: rows.length,
+							overwritten: plan.overwritten,
+							warnings: [
+								ctx.t('roster.submitted_for_approval', { count: rows.length }),
+								...plan.warnings
+							]
+						};
+					}
+					return {
+						imported: rows.length,
+						overwritten: plan.overwritten,
+						warnings: plan.warnings
+					};
 				}),
 				Effect.catchTag('ActRefused', (refused) =>
 					Effect.fail(
@@ -158,7 +181,8 @@ export const runRosterImport = (
 						new WorkbookImportError({ message: ctx.t('roster.import_interrupted'), detail: [] })
 					)
 				)
-			)
+			);
+		}
 	});
 
 /** The month as its two sheets: what the board shows, ready to fill in and import. */

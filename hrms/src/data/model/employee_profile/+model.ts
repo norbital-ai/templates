@@ -39,6 +39,7 @@ const columns = [
 	'location',
 	'documents',
 	'face_embedding',
+	'face_templates',
 	'face_photo',
 	'face_enrollment_status',
 	'face_consent_at',
@@ -94,9 +95,28 @@ export default model('employee_profile', {
 		},
 		face_embedding: {
 			kind: 'vector',
-			dim: 1024,
+			dim: 512,
 			metric: 'cosine',
 			optional: true
+		},
+		face_templates: {
+			kind: 'json',
+			optional: true,
+			shape: {
+				kind: 'object',
+				fields: {
+					model: { kind: 'text' },
+					vectors: {
+						kind: 'object',
+						many: true,
+						fields: {
+							tag: { kind: 'text' },
+							embedding: { kind: 'number', many: true },
+							quality: { kind: 'number' }
+						}
+					}
+				}
+			}
 		},
 		face_photo: {
 			kind: 'file',
@@ -157,6 +177,7 @@ export default model('employee_profile', {
 				'email',
 				'phone',
 				'face_embedding',
+				'face_templates',
 				'face_photo',
 				'face_enrollment_status',
 				'face_enrolled_at'

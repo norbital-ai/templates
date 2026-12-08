@@ -370,13 +370,13 @@
 				</Stack>
 				<Button
 					variant="secondary"
-					disabled={(me.face_enrollment_status ?? 'NONE') === 'PENDING'}
+					disabled={(me.face_enrollment_status ?? 'NONE') === 'SUSPENDED'}
 					onclick={() => (activeModal = 'enroll')}
 				>
 					<Icon name="lucide:scan-face" class="size-3.5" />
 					{(me.face_enrollment_status ?? 'NONE') === 'NONE'
-						? ctx.t('face.empty_title')
-						: ctx.t('v2.face_status')}
+						? ctx.t('face.enroll')
+						: ctx.t('v2.update_face')}
 				</Button>
 			</Cluster>
 		{/if}

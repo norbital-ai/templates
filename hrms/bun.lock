@@ -7,8 +7,8 @@
       "dependencies": {
         "@iconify/svelte": "^5.2.4",
         "@noble/hashes": "2.4.0",
-        "@norbital-ai/fuselage": "0.0.20",
-        "@norbital-ai/ui": "0.0.15",
+        "@norbital-ai/fuselage": "0.0.22",
+        "@norbital-ai/ui": "0.0.17",
         "@vladmandic/human": "3.3.6",
         "acorn": "8.19.0",
         "effect": "4.1.7",
@@ -20,7 +20,7 @@
       },
       "devDependencies": {
         "@effect/vitest": "4.1.7",
-        "@norbital-ai/fuselage-cli": "0.0.20",
+        "@norbital-ai/fuselage-cli": "0.0.22",
         "@sveltejs/vite-plugin-svelte": "7.3.2",
         "@types/node": "26.6.11",
         "@types/papaparse": "5.5.2",
@@ -77,7 +77,7 @@
 
     "@electric-sql/pglite": ["@electric-sql/pglite@0.6.1", "", {}, "sha512-vdKk6mgzw8uqouCyPa20eNhPafF1OI5LXTvdWBj2plJhDHT2j5ohDdVdZUClJrWwU5MZZB018z68qZec/JmjRw=="],
 
-    "@electric-sql/pglite-pgvector": ["@electric-sql/pglite-pgvector@0.1.1", "", { "peerDependencies": { "@electric-sql/pglite": "0.6.1" } }, "sha512-9TbcAjBrasPAR1mt80CSZPtFR4aBzfh8SHsCPOF3BHdl9DwSssn8zlZBi0ZfYpO9ExWOsGeqPKh5vjn2a6yeAg=="],
+    "@electric-sql/pglite-pgvector": ["@electric-sql/pglite-pgvector@0.1.2", "", { "peerDependencies": { "@electric-sql/pglite": "0.6.2" } }, "sha512-8RCjYou0kK41I3dQgDEx5hVdFBQ74CCKR24x78NhtYvbKlP2FQ2pltSExcAfhYA2n90LzuEdJzsaoBNHXj3fcA=="],
 
     "@fast-csv/format": ["@fast-csv/format@4.3.5", "", { "dependencies": { "@types/node": "^14.0.1", "lodash.escaperegexp": "^4.1.2", "lodash.isboolean": "^3.0.3", "lodash.isequal": "^4.5.0", "lodash.isfunction": "^3.0.9", "lodash.isnil": "^4.0.0" } }, "sha512-8iRn6QF3I8Ak78lNAa+Gdl5MJJBM5vRHivFtMRUWINdevNo00K7OXxS2PshawLKTejVwieIlPmK5YlLu6w4u8A=="],
 
@@ -89,9 +89,9 @@
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
 
-    "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.0", "", {}, "sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA=="],
+    "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.1", "", {}, "sha512-s87HOQJ5W0CjbcUleorSPFCZHs/P8i/a3Pl/OWU6U0LAKJAY01HuwVe2JRshu0agZCQnuf8SYDZDp0RuBWN38w=="],
 
-    "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@5.3.0", "", {}, "sha512-vBbuwDEo9AkrqADMXOrlAR3DFcJi4/JxeuU43FoiQERnNwsfXNnvxvReZG02cQKmyk4DZkZdBZX3oTDvy2zBAw=="],
+    "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@5.3.1", "", {}, "sha512-v56FPkAweNYp/9XlfU2pTs+8nDAKDuP8VGyXty/95BDJjEuGftAY7sWQ58C7iQF2MXM4rL2zGlpzPDIEGJWebw=="],
 
     "@iconify-json/lucide": ["@iconify-json/lucide@1.2.161", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-vqnIm6PfUnSnfD1boZSS74iJbYOL+ckFczHNIGFKUQTIynz7E4RH8szrehBPjGIUe1SioCaXsRNgnamDeSAmDg=="],
 
@@ -161,15 +161,15 @@
 
     "@noble/hashes": ["@noble/hashes@2.4.0", "", {}, "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="],
 
-    "@norbital-ai/fuselage": ["@norbital-ai/fuselage@0.0.20", "https://npm.pkg.github.com/download/@norbital-ai/fuselage/0.0.20/e4467c18c1aa948cbc397a795be869f45118fa73", { "dependencies": { "@cfworker/json-schema": "4.1.7", "@effect/platform-node": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@iconify/svelte": "^5.2.4", "@jridgewell/trace-mapping": "^0.3.31", "@norbital-ai/host-api": "0.0.6", "@norbital-ai/store": "0.0.4", "@norbital-ai/ui": "0.0.15", "@xyflow/svelte": "2.0.3", "fflate": "0.8.3", "tailwindcss": "4.3.5", "typescript": "6.0.3" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.0.0" } }, "sha512-llKMoRMepQaaxYffgNeMVQsVdREhSzuuNsGR53RK+GGMaly7WKIa9UVCqzeUVWDoxI4/6so5lKApMLQPMTB/Dw=="],
+    "@norbital-ai/fuselage": ["@norbital-ai/fuselage@0.0.22", "https://npm.pkg.github.com/download/@norbital-ai/fuselage/0.0.22/18c4108d0ca21e89ffcc9d221923a05349a7cfd0", { "dependencies": { "@cfworker/json-schema": "4.1.7", "@effect/platform-node": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@iconify/svelte": "^5.2.4", "@jridgewell/trace-mapping": "^0.3.31", "@norbital-ai/host-api": "0.0.8", "@norbital-ai/store": "0.0.6", "@norbital-ai/ui": "0.0.17", "@xyflow/svelte": "2.0.3", "fflate": "0.8.3", "tailwindcss": "4.3.5", "typescript": "6.0.3" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.0.0" } }, "sha512-6788gxlxRBeN7P6OaR0LFzrwGjFxWcN2cG9C5DEm60z0HBzWT1jooeruo3BVFhl3oJT4Ak7ieEPBAm/2IPG5TQ=="],
 
-    "@norbital-ai/fuselage-cli": ["@norbital-ai/fuselage-cli@0.0.20", "https://npm.pkg.github.com/download/@norbital-ai/fuselage-cli/0.0.20/5095a8474fe1aee009788acd2767a7b43c167de2", { "dependencies": { "@effect/platform-node": "4.1.7", "@effect/vitest": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@iconify-json/lucide": "1.2.161", "@iconify/svelte": "^5.2.4", "@norbital-ai/fuselage": "0.0.20", "@norbital-ai/host-api": "0.0.6", "@norbital-ai/store": "0.0.4", "@norbital-ai/ui": "0.0.15", "@sveltejs/vite-plugin-svelte": "^7.3.2", "@tailwindcss/vite": "4.3.5", "tailwindcss": "4.3.5", "typescript": "6.0.3", "vite": "^8.4.0" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.0.0" }, "bin": { "fuselage": "build/cli/main.js" } }, "sha512-aykQdq02RGdbpPuAdPTrdp9KBCse4wryuQfwLMzrnt+F814knepzqcZGlw2bgRI/mCuE8VkOvQV/fQqZZEzbOw=="],
+    "@norbital-ai/fuselage-cli": ["@norbital-ai/fuselage-cli@0.0.22", "https://npm.pkg.github.com/download/@norbital-ai/fuselage-cli/0.0.22/46d018b464caf46024ef92758891a1298f7da2e3", { "dependencies": { "@effect/platform-node": "4.1.7", "@effect/vitest": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@iconify-json/lucide": "1.2.161", "@iconify/svelte": "^5.2.4", "@norbital-ai/fuselage": "0.0.22", "@norbital-ai/host-api": "0.0.8", "@norbital-ai/store": "0.0.6", "@norbital-ai/ui": "0.0.17", "@sveltejs/vite-plugin-svelte": "^7.3.2", "@tailwindcss/vite": "4.3.5", "tailwindcss": "4.3.5", "typescript": "6.0.3", "vite": "^8.4.0" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.0.0" }, "bin": { "fuselage": "build/cli/main.js" } }, "sha512-ActFco1tUV4TWgHfHk1aSAfL7xL/EKr17J/V2ndSKl80ISLr4/Cee1xLvHtenUHwSg5HNWI7zMcKhom8uJ+jIA=="],
 
-    "@norbital-ai/host-api": ["@norbital-ai/host-api@0.0.6", "https://npm.pkg.github.com/download/@norbital-ai/host-api/0.0.6/8b685c84da96b3170db85839fcd1a5fc79da04a8", { "dependencies": { "@effect/platform-node": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@electric-sql/pglite-pgvector": "^0.1.1", "@jridgewell/trace-mapping": "^0.3.31", "@modelcontextprotocol/client": "2.4.0", "@norbital-ai/store": "0.0.4", "@typescript/native": "npm:typescript@7.0.2", "effect": "4.1.7", "exceljs": "4.4.0", "exifr": "7.1.3", "fast-png": "8.0.0", "jpeg-js": "0.4.4", "libheif-js": "1.23.5", "mammoth": "1.13.0", "pdfjs-dist": "6.5.438", "pdq-wasm": "0.3.9", "rolldown": "1.3.4", "svelte2tsx": "0.7.63", "typescript": "6.0.3" }, "peerDependencies": { "svelte": "^5.0.0" } }, "sha512-d4LVmgkJEmOBwsujSTS58m9fYgjT7tbWt/ZcFGGHxKvVCjadNc37Da6mi7G4ESic/x48igmwGNfDxR7F8BCgEg=="],
+    "@norbital-ai/host-api": ["@norbital-ai/host-api@0.0.8", "https://npm.pkg.github.com/download/@norbital-ai/host-api/0.0.8/1dbf7cab79eccc50db093edd03967806e72ab103", { "dependencies": { "@effect/platform-node": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@electric-sql/pglite-pgvector": "^0.1.1", "@jridgewell/trace-mapping": "^0.3.31", "@modelcontextprotocol/client": "2.4.0", "@norbital-ai/store": "0.0.6", "@typescript/native": "npm:typescript@7.0.2", "effect": "4.1.7", "exceljs": "4.4.0", "exifr": "7.1.3", "fast-png": "8.0.0", "jpeg-js": "0.4.4", "libheif-js": "1.23.5", "mammoth": "1.13.0", "pdfjs-dist": "6.5.438", "pdq-wasm": "0.3.9", "rolldown": "1.3.4", "svelte2tsx": "0.7.63", "typescript": "6.0.3" }, "peerDependencies": { "svelte": "^5.0.0" } }, "sha512-83fVzXJ6lCjOdQiGVSTSxPeNgvi/3OAB46LVPGEFeFA3+zRORnN3h9Xp6L9AP4ARYEDXTCdlsqBW0vE/4QSRag=="],
 
-    "@norbital-ai/store": ["@norbital-ai/store@0.0.4", "https://npm.pkg.github.com/download/@norbital-ai/store/0.0.4/4b1e05fef296b24749c0fe899c6fd9e4a9cb97e7", { "dependencies": { "@marcbachmann/cel-js": "^8.0.0", "fflate": "0.8.3" }, "peerDependencies": { "effect": "4.1.7" } }, "sha512-OnDAKdGcN30dlmIV7360Vtkrgvm1sgTVVVvKSTXf7F80j/s6q3GfwrRdELVyhe1A0v5lO/CYhzvrJePLz3S4sA=="],
+    "@norbital-ai/store": ["@norbital-ai/store@0.0.6", "https://npm.pkg.github.com/download/@norbital-ai/store/0.0.6/e8ebc11700bfa0b54a82c4225eaf194e8430e0e3", { "dependencies": { "@marcbachmann/cel-js": "^8.0.0", "fflate": "0.8.3" }, "peerDependencies": { "effect": "4.1.7" } }, "sha512-3sX436gaKfWoYECLokQboEF2ScqJC5eYS7nqWq5dLWvFR8M6LTFe4ywzsrKfwpyKkmpcbstd7FSRxYhM1SxAcg=="],
 
-    "@norbital-ai/ui": ["@norbital-ai/ui@0.0.15", "https://npm.pkg.github.com/download/@norbital-ai/ui/0.0.15/e913830bc07e65647c17f5fbfcc85d80382d1d94", { "dependencies": { "@codemirror/lang-javascript": "^6.2.5", "@codemirror/lang-json": "^6.0.2", "@codemirror/language": "^6.13.1", "@codemirror/merge": "^6.13.0", "@codemirror/state": "^6.7.6", "@codemirror/view": "^6.44.2", "@fontsource-variable/geist": "^5.3.0", "@fontsource-variable/geist-mono": "^5.3.0", "@iconify/svelte": "^5.2.4", "@internationalized/date": "^3.12.4", "@lezer/highlight": "^1.2.5", "@norbital-ai/host-api": "0.0.6", "@norbital-ai/store": "0.0.4", "@tailwindcss/typography": "^0.5.20", "@tiptap/core": "3.35.1", "@tiptap/extension-image": "3.35.1", "@tiptap/extensions": "3.35.1", "@tiptap/markdown": "3.35.1", "@tiptap/pm": "3.35.1", "@tiptap/starter-kit": "3.35.1", "clsx": "^2.1.1", "codemirror": "^6.0.2", "d3-shape": "^3.2.1", "layerchart": "2.13.0", "marked": "18.3.0", "qrcode": "^1.5.4", "tailwind-merge": "^3.7.1", "tailwind-variants": "^4.1.0", "tw-animate-css": "^1.4.0" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.56.10" } }, "sha512-OYj0eYeUaluJ7Uoidkf52MUCNqeaB5tHaoR2Tb+DLWJZd3hV40d0ljeUw7WgFuQ9htIAmKd38pKffnhSJdLWSQ=="],
+    "@norbital-ai/ui": ["@norbital-ai/ui@0.0.17", "https://npm.pkg.github.com/download/@norbital-ai/ui/0.0.17/6bb399478d54444601f53e74bf0c1de26ff7ed31", { "dependencies": { "@codemirror/lang-javascript": "^6.2.5", "@codemirror/lang-json": "^6.0.2", "@codemirror/language": "^6.13.1", "@codemirror/merge": "^6.13.0", "@codemirror/state": "^6.7.6", "@codemirror/view": "^6.44.2", "@fontsource-variable/geist": "^5.3.0", "@fontsource-variable/geist-mono": "^5.3.0", "@iconify/svelte": "^5.2.4", "@internationalized/date": "^3.12.4", "@lezer/highlight": "^1.2.5", "@norbital-ai/host-api": "0.0.8", "@norbital-ai/store": "0.0.6", "@tailwindcss/typography": "^0.5.20", "@tiptap/core": "3.35.1", "@tiptap/extension-image": "3.35.1", "@tiptap/extensions": "3.35.1", "@tiptap/markdown": "3.35.1", "@tiptap/pm": "3.35.1", "@tiptap/starter-kit": "3.35.1", "clsx": "^2.1.1", "codemirror": "^6.0.2", "d3-shape": "^3.2.1", "layerchart": "2.13.0", "marked": "18.3.0", "qrcode": "^1.5.4", "tailwind-merge": "^3.7.1", "tailwind-variants": "^4.1.0", "tw-animate-css": "^1.4.0" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.56.10" } }, "sha512-iqYBJY1Qv1ZTLE9D68DDr8wDTtO5xfNcvyU39sJkqT2lMAz7CrdT9JTqga09zxK54Zf2uCNiSblc9Plv3swwjA=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 
@@ -1049,7 +1049,7 @@
 
     "tinybench": ["tinybench@6.2.5", "", {}, "sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA=="],
 
-    "tinyexec": ["tinyexec@1.5.0", "", {}, "sha512-3ceVRkbEofk74zXCqiwhSlbxt62E8qveDnmC7Fn1d9FZ1cIgk1/fcZWzq+vBpWg+GRpQ8jbzDCFS/ZasEbkp6w=="],
+    "tinyexec": ["tinyexec@1.5.1", "", {}, "sha512-ncVVchJeBcLMSNzA59tp8kx2Z6KYoQxMexzwWxBAA5NctPBN2iJxAlfRAgIGAnnTCevY3MPO0MA2aPE070LYfw=="],
 
     "tinyglobby": ["tinyglobby@0.2.17", "", { "dependencies": { "fdir": "^6.5.0", "picomatch": "^4.0.4" } }, "sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g=="],
 

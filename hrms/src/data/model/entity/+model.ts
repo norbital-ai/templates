@@ -70,6 +70,7 @@ export default model('entity', {
 						'email',
 						'phone',
 						'face_embedding',
+						'face_templates',
 						'face_photo',
 						'face_enrollment_status',
 						'face_enrolled_at'

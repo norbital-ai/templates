@@ -167,7 +167,6 @@
 				{@attach kindGroup.item(opt.value)}
 				disabled={field.disabled}
 				variant={activeKind === opt.value ? 'secondary' : 'ghost'}
-				class="h-7 px-2.5 text-xs"
 			>
 				<Icon name={opt.icon} class="size-3.5" />
 				{opt.label}

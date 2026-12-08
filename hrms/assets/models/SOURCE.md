@@ -36,5 +36,8 @@ inputs for integration edge case tests, not proof against all phones, replays, o
 ## Shipped files
 
 Only `minifasnet.onnx` ships in the release (served at `/assets/models/`). The browser fetches the large
-dependencies itself from jsdelivr at their pinned versions: Human's face models from `@vladmandic/human@3.3.6/models`
-(`KIOSK_MODEL_BASE`) and onnxruntime's wasm from the installed `onnxruntime-web`.
+dependencies itself from pinned immutable URLs and caches them locally: Human's detector + 468-pt 3D FaceMesh
+models from `@vladmandic/human@3.3.6/models` (`KIOSK_MODEL_BASE`), InsightFace ArcFace ResNet-50 (`w600k_r50`)
+from `huggingface.co/immich-app/buffalo_l/resolve/d09715916a0778919a770c343533641e250b8699/recognition/model.onnx`
+(`ARCFACE_MODEL_URL`, cached in Browser Cache API `norbital-face-models-v1`), and onnxruntime's wasm from the
+installed `onnxruntime-web`.

@@ -974,7 +974,7 @@
 								"original_payment_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage payment reference",
+									"title": "Payment reference",
 									"description": "For PAYMENT, the unique actual payment/source reference. For COST_ALLOCATION, the original payment to which the actual recharge/allocation relates."
 								},
 								"earned_period": {
@@ -983,7 +983,8 @@
 								"component_code": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage/benefit component code"
+									"title": "Component code",
+									"description": "Original wage or benefit component code."
 								},
 								"amount": {
 									"type": "number",
@@ -1008,7 +1009,8 @@
 								"reverses_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original record being corrected/reversed"
+									"title": "Reverses reference",
+									"description": "Original record being corrected or reversed."
 								}
 							},
 							"additionalProperties": false,
@@ -1314,7 +1316,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -1371,7 +1374,8 @@
 								"benefit_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Actual benefit/award reference"
+									"title": "Benefit reference",
+									"description": "Actual benefit or award reference."
 								},
 								"service_period": {
 									"$ref": "#/$defs/period"
@@ -1677,7 +1681,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -6750,6 +6755,74 @@
 						}
 					],
 					"validate": "// EA 1968 Part 8 s.68(1)-(2): prohibit employment under age 13 and industrial employment under age 15.\nconst born = get(ctx.entry, 'payroll.date_of_birth', null);\nif (born == null || get(ctx.entry, 'effective_range.from', null) == null) return true;\nconst years = age_on(String(born), String(ctx.entry.effective_range.from));\nif (years < ctx.lookup.min_age) throw 'Employment Act s.68(1) prohibits employing a child below age 13.';\nif (years < ctx.lookup.industrial_min_age && get(ctx.subject.employer, 'statutory_parameters.industrial_undertaking', false) === true)\n\tthrow 'Employment Act s.68(2) prohibits employing a child below age 15 in an industrial undertaking.';\nreturn true;"
+				},
+				"DEDUCTION_LIMIT": {
+					"description": "Block marking a payroll run PAID when any active EA-covered employee's non-exempt monthly deductions exceed the 50% statutory cap (EA 1968 s.32(1)–(2)), so HR can delete the unpaid run, adjust deduction entries for the month, and re-run.",
+					"name": "Monthly deduction limit (EA s.32(1))",
+					"lookup": {
+						"share": 0.5,
+						"excluded_codes": [
+							"CPF",
+							"CDAC",
+							"MBMF",
+							"SINDA",
+							"ECF",
+							"SALARY_ADVANCE",
+							"FESTIVE_ADVANCE",
+							"SALARY_OVERPAYMENT",
+							"UNEARNED_BENEFIT_RECOVERY",
+							"TRAVEL_ADVANCE",
+							"COOPERATIVE_DUES",
+							"FOOD_ABSENCE_COST",
+							"RECOVERY"
+						]
+					},
+					"references": [
+						{
+							"title": "Employment Act 1968 s.32(1)–(2)",
+							"locator": "s.32(1)–(2)",
+							"url": "https://www.mom.gov.sg",
+							"quote": "All deductions in one salary period other than under s.27(1)(a) (absence), (f) (advances, loans, overpayments) and (j) (co-operative society) must not exceed 50% of the salary payable for the period; final termination pay is exempt under s.32(2).",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"target_collection": "payroll_run",
+					"events": ["update"],
+					"reads": {
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": [
+								"id",
+								"employee_id",
+								"employment_id",
+								"period",
+								"gross_earnings",
+								"total_deductions",
+								"net_pay",
+								"breakdown"
+							],
+							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["id", "employee_number", "effective_range"],
+							"limit": 10000
+						}
+					},
+					"condition": "return ctx.entry.state === 'PAID';",
+					"validate": "// EA 1968 s.32(1)-(2): non-exempt deductions must not exceed 50% of gross salary on ongoing runs (final pay & s.27(1)(f) overpayment/loan recoveries are exempt).\nconst slips = get(ctx, 'reads.payslip', []);\nconst stints = get(ctx, 'reads.employment', []);\nconst coverageTo = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst breaches = slips\n\t.map((slip) => {\n\t\tconst gross = Number(get(slip, 'gross_earnings', 0));\n\t\tif (!(gross > 0)) return null;\n\t\tconst stint = stints.find((s) => s.id === slip.employment_id);\n\t\tconst exitTo = get(stint, 'effective_range.to', null);\n\t\tif (exitTo != null && coverageTo !== '' && String(exitTo) <= coverageTo) return null;\n\t\tconst lines = get(slip, 'breakdown.lines', []);\n\t\tconst capped = sum(\n\t\t\tlines\n\t\t\t\t.filter(\n\t\t\t\t\t(l) =>\n\t\t\t\t\t\tl.party === 'EMPLOYEE' &&\n\t\t\t\t\t\tl.direction === 'DEDUCT' &&\n\t\t\t\t\t\tl.subtotal !== 'PAID_BASIC' &&\n\t\t\t\t\t\tget(l, 'period', null) == null &&\n\t\t\t\t\t\t!ctx.lookup.excluded_codes.includes(l.code)\n\t\t\t\t)\n\t\t\t\t.map((l) => Number(l.amount))\n\t\t);\n\t\tconst limit = round(ctx.lookup.share * gross, 0.01, 'HALF_UP');\n\t\tif (!(capped > limit + 0.005)) return null;\n\t\tconst label = get(stint, 'employee_number', slip.employment_id);\n\t\treturn String(label) + ' (deductions ' + String(round(capped, 0.01, 'HALF_UP')) + ' > 50% cap ' + String(limit) + ')';\n\t})\n\t.filter((item) => item != null);\nif (breaches.length === 0) return true;\nreturn 'EA 1968 s.32(1) 50% monthly deduction cap exceeded for ' + breaches.join(', ') + '. Delete this unpaid run, adjust the deduction entries for this period, and re-run payroll.';"
 				}
 			},
 			"conversions": {
@@ -7040,12 +7113,12 @@
 					"dismissed_for_misconduct": {
 						"type": "boolean",
 						"default": false,
-						"title": "Dismissed for misconduct after due inquiry",
+						"title": "Dismissed for misconduct",
 						"description": "Employment Act 1968 s.14(1) (due inquiry) with s.88A: untaken annual leave is paid on every exit except a DISMISSAL for misconduct; HR switches the pay-out off on the contract when this is true on a DISMISSAL."
 					},
 					"final_pay_not_possible": {
 						"type": "boolean",
-						"title": "Pay on the dismissal day not possible",
+						"title": "Same-day final pay impossible",
 						"description": "Employment Act 1968 s.22: then within 3 days, excluding rest days and public holidays."
 					},
 					"ir21_clearance_on": {
@@ -7067,7 +7140,7 @@
 					"ir21_additional_clearance_on": {
 						"type": "string",
 						"format": "date",
-						"title": "IRAS clearance of the Additional/Amended IR21 received on",
+						"title": "Amended IR21 clearance",
 						"description": "Income Tax Act 1947 s.68(7); IRAS, Tax clearance for employees: a payment after the IR21 clearance waits for clearance of an Additional/Amended Form IR21; until this is recorded such a payment is held (IR21_ADDITIONAL_PAYMENT_HOLD)."
 					},
 					"ir21_additional_cleared_month": {
@@ -7099,13 +7172,13 @@
 									"spr_employer_full_rates": {
 										"type": "boolean",
 										"default": false,
-										"title": "SPR employer full rate elected (CPF, F/G)",
+										"title": "SPR employer full rate",
 										"description": "CPF Board Tables 4–5: the employer of an SPR in the first or second year of status may apply to contribute at the full employer rate while the employee stays on the graduated rate; record it on the CPF standing from the month the Board approves. spr_full_rates (both full) takes precedence."
 									},
 									"spr_full_rates": {
 										"type": "boolean",
 										"default": false,
-										"title": "SPR full rates jointly elected (CPF)",
+										"title": "SPR joint full rates",
 										"description": "CPF Board: an SPR in year one or two and employer may jointly elect full employer/full employee rates from the approved month. The separate spr_employer_full_rates election supports full employer/graduated employee rates."
 									}
 								}
@@ -7437,7 +7510,8 @@
 						},
 						"eligibility": {
 							"engagement": "FULL_TIME"
-						}
+						},
+						"entitlement": "// Employment Act 1968 s.88A: full service-year annual leave entitlement granted upfront ahead of time (7 days in Year 1, 8-14 days from Year 2);\n// if employment ends early in a service year, prorated to completed months served (0 if under 3 months total service) so the final payslip recovers any over-taken days.\nconst employment = ctx.subject.employment;\nif (get(employment, 'engagement', 'EMPLOYEE') === 'PART_TIME') return 0;\nconst started = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(started, ctx.as_of);\nconst bands = ctx.lookup.service_bands;\nconst [first] = bands;\nconst exit = get(employment, 'effective_range.to', null);\nconst exitServed = exit === null ? null : calendar_completed_months(started, add_days(exit, 1));\nif (months < first.service_months) {\n\tif (exit === null || exitServed >= first.service_months) return ctx.lookup.first_year_days;\n\treturn exitServed < ctx.lookup.eligibility_months\n\t\t? 0\n\t\t: Math.round((ctx.lookup.first_year_days * exitServed) / first.service_months);\n}\nconst band = bands.filter((b) => b.service_months <= months).at(-1);\nif (exit === null) return band.days;\nconst years = Math.floor(months / 12);\nconst exitMonths = calendar_completed_months(started, exit);\nif (exitMonths < years * 12 || exitMonths >= (years + 1) * 12) return band.days;\nconst served = calendar_completed_months(add_months(started, years * 12), add_days(exit, 1));\nreturn Math.round((band.days * served) / 12);"
 					},
 					"subtotal": "ADDITIONAL_WAGES",
 					"eligibility": "// Employment Act 1968 s.88A: eligibility gate.\nreturn (\n\tget(ctx.subject.employment, 'engagement', 'EMPLOYEE') !== 'PART_TIME' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",

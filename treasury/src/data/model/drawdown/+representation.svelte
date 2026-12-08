@@ -17,7 +17,7 @@
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { accruedDays, decimal, interest, sum, text } from '../../../lib/calculations.js';
 	import { CONVERTIBLE } from '../../../lib/products.js';
 	import {
@@ -244,12 +244,12 @@
 		{/if}
 		<Grid minimum="compact">
 			{#each [[t('app.line.tenor'), calculated?.tenor_days == null ? '—' : t( 'app.line.days', { days: calculated.tenor_days } )], [t('app.line.interest_to_maturity'), money(calculated?.interest_to_maturity ?? null)], [t('app.line.accrued_today'), money(accrued)], [t('app.line.latest_due'), calculated?.latest_due_date == null ? '—' : format( { kind: 'date' }, calculated.latest_due_date, { locale: ctx.locale } )]] as const as [title, value] (title)}
-				<div class="rounded-md border border-border bg-card p-4">
+				<Surface tone="card" padding="md" radius="control">
 					<Stack gap="xs">
 						<p class="text-meta">{title}</p>
-						<p class="text-heading tabular-nums">{value}</p>
+						<p class="text-metric">{value}</p>
 					</Stack>
-				</div>
+				</Surface>
 			{/each}
 		</Grid>
 		<Table

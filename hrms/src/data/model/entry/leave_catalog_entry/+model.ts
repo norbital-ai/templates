@@ -86,6 +86,10 @@ export default model('leave_catalog_entry', {
 			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
 			payroll_run_id: { fields: 'all' },
 			leave_catalog_entry_day: { fields: 'all' }
+		},
+		kiosk: {
+			fields: ['entity_id', 'employment_id', 'catalog_code', 'encashment'],
+			leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }
 		}
 	},
 	create: {

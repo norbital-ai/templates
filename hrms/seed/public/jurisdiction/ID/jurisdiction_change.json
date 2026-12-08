@@ -1147,7 +1147,7 @@
 								"original_payment_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage payment reference",
+									"title": "Payment reference",
 									"description": "For PAYMENT, the unique actual payment/source reference. For COST_ALLOCATION, the original payment to which the actual recharge/allocation relates."
 								},
 								"earned_period": {
@@ -1156,7 +1156,8 @@
 								"component_code": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage/benefit component code"
+									"title": "Component code",
+									"description": "Original wage or benefit component code."
 								},
 								"amount": {
 									"type": "number",
@@ -1181,7 +1182,8 @@
 								"reverses_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original record being corrected/reversed"
+									"title": "Reverses reference",
+									"description": "Original record being corrected or reversed."
 								}
 							},
 							"additionalProperties": false,
@@ -1487,7 +1489,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -1545,7 +1548,8 @@
 								"benefit_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Actual benefit/award reference"
+									"title": "Benefit reference",
+									"description": "Actual benefit or award reference."
 								},
 								"service_period": {
 									"$ref": "#/$defs/period"
@@ -1851,7 +1855,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -7509,7 +7514,7 @@
 					"company_regulation_valid_until": {
 						"type": "string",
 						"format": "date",
-						"title": "Company regulations valid until",
+						"title": "Company rules valid until",
 						"description": "The last day of the ratified Peraturan Perusahaan (at most 2 years, UU 13/2003 art.111(3))."
 					},
 					"umsp_export_oriented": {
@@ -7521,19 +7526,19 @@
 					"umsp_assets_over_1_trillion": {
 						"type": "boolean",
 						"default": false,
-						"title": "Assets above Rp1 trillion (sector minimum wage)",
+						"title": "Assets > Rp1T (UMSP)",
 						"description": "A Keterangan condition of the DKI Kep. Gubernur 33/2026 Lampiran; record it only where the employer meets it."
 					},
 					"umsp_astra_group": {
 						"type": "boolean",
 						"default": false,
-						"title": "Astra group member (sector minimum wage)",
+						"title": "Astra group (UMSP)",
 						"description": "A Keterangan condition of the DKI Kep. Gubernur 33/2026 Lampiran; record it only where the employer meets it."
 					},
 					"umsp_class_a_private_hospital": {
 						"type": "boolean",
 						"default": false,
-						"title": "Class A private hospital (sector minimum wage)",
+						"title": "Class A hospital (UMSP)",
 						"description": "A Keterangan condition of the DKI Kep. Gubernur 33/2026 Lampiran; record it only where the employer meets it."
 					},
 					"umsp_hotel_star": {
@@ -7541,7 +7546,7 @@
 						"minimum": 0,
 						"maximum": 5,
 						"default": 0,
-						"title": "Hotel star class (sector minimum wage)",
+						"title": "Hotel star class (UMSP)",
 						"description": "DKI Kep. Gubernur 33/2026 Lampiran row 60: star hotels of 4 and 5 stars; Banten Kep. 704/2025 Lampiran V (Kota Tangerang sector 3): 3, 4 and 5 stars. Sumatera Utara Kep. 188.44/909/KPTS/2025 annex XI (Medan): exact 3-, 4- or 5-star class selects a separate rate."
 					},
 					"klu": {
@@ -7552,7 +7557,7 @@
 					},
 					"managerial_group_defined": {
 						"type": "boolean",
-						"title": "Golongan jabatan tertentu defined",
+						"title": "Managerial group defined",
 						"description": "The employment agreement, company regulation or collective agreement defines the art.27(2) managerial group exempt from overtime pay (PP 35/2021 art.27(4)–(5))."
 					},
 					"lks_bipartit_formed_on": {
@@ -7574,25 +7579,25 @@
 					},
 					"construction_services": {
 						"type": "boolean",
-						"title": "Construction services (jasa konstruksi)",
+						"title": "Construction services",
 						"description": "The employer is in the construction-services sector (PP 44/2015 art.1(10), BAB VI): its daily, piece, task and PKWT workers pay JKK at 1.74% of the monthly wage (art.54(1))."
 					},
 					"umsp_rayon_viscose": {
 						"type": "boolean",
 						"default": false,
-						"title": "Rayon viscose staple fibre (sector minimum wage)",
+						"title": "Rayon viscose (UMSP)",
 						"description": "Kep. Gubernur Jawa Barat 561.7/Kep.876-Kesra/2025, Purwakarta: KBLI 20302 rayon viscose (5,193,876) rather than polyester (5,062,344); record it only where the worksite makes rayon viscose."
 					},
 					"umsp_freeport_area": {
 						"type": "boolean",
 						"default": false,
-						"title": "Works in the PT Freeport Indonesia area (Mimika sector minimum wage)",
+						"title": "Freeport area (UMSP)",
 						"description": "Kep. Gubernur Papua Tengah 100.3.3.1/337/2025 diktum KETIGA (2026: any company) and 258/2024 diktum KESATU 3 (2025: a construction company): a company working in the PT Freeport Indonesia area pays the Mimika mining sector minimum wage. Unrecorded is false."
 					},
 					"umsp_bank_category": {
 						"type": "string",
 						"enum": ["PRIVATE_CONVENTIONAL_FOREX", "SYARIAH_FOREX", "OTHER"],
-						"title": "Bank category (sector minimum wage)",
+						"title": "Bank category (UMSP)",
 						"description": "Medan annex XI of Kep. 188.44/909/KPTS/2025: private conventional foreign-exchange bank (printed KBLI 2015 64125, KBLI 2020 64121), foreign-exchange syariah bank (2015 64131, 2020 64122), or another bank. Declare actual licensed status; the broader KBLI 2020 code does not establish it."
 					},
 					"region": {
@@ -7609,7 +7614,7 @@
 					"registration_number": {
 						"type": "string",
 						"minLength": 1,
-						"title": "Company registration number (NIB)",
+						"title": "Registration no. (NIB)",
 						"description": "The business identification number (NIB) issued through OSS."
 					},
 					"tax_registration_number": {
@@ -7634,7 +7639,7 @@
 					"first_employed_on": {
 						"type": "string",
 						"format": "date",
-						"title": "Date the business first employed a worker",
+						"title": "First employed date",
 						"description": "The actual date the business first employed a worker, including employment before this workspace."
 					},
 					"jkk_labour_intensive_industry": {
@@ -7647,7 +7652,7 @@
 							"CHILDREN_TOYS",
 							"FURNITURE"
 						],
-						"title": "Labour-intensive industry under the 2025 JKK relief",
+						"title": "Labour-intensive (JKK)",
 						"description": "Set only where the company qualifies under PP 7/2025 as extended by PP 36/2025: the JKK rate is halved for the contribution months February 2025 to January 2026."
 					}
 				}
@@ -7692,7 +7697,7 @@
 					"zakat_monthly": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Zakat paid through the employer a month",
+						"title": "Monthly zakat",
 						"description": "Zakat or a compulsory religious contribution paid through the employer to a recognised body; deducted from gross income (PMK 168/2023 art.10(1)(c))."
 					},
 					"pph26_treaty_rate": {
@@ -7756,7 +7761,7 @@
 					"kesehatan_extra_members": {
 						"type": "integer",
 						"minimum": 0,
-						"title": "Extra BPJS Kesehatan family members",
+						"title": "Extra Kesehatan members",
 						"description": "KESEHATAN: family members beyond the spouse and three children the worker enrols (Perpres 82/2018 arts.30(1)(b), 36): 1% of the capped wage each, deducted from the worker."
 					},
 					"ptkp_standings": {
@@ -7775,11 +7780,12 @@
 								"ptkp_dependents_count": {
 									"type": "integer",
 									"minimum": 0,
-									"title": "Fully supported qualifying dependants on that date"
+									"title": "PTKP dependants",
+									"description": "Fully supported qualifying dependants on that date."
 								},
 								"husband_no_income_certified": {
 									"type": "boolean",
-									"title": "Reviewed husband no-income statement",
+									"title": "Husband no-income cert.",
 									"description": "Required for a married female employee; true requires the actual local-government statement reference."
 								}
 							},
@@ -7795,7 +7801,7 @@
 					"umsp_job_category": {
 						"type": "string",
 						"enum": ["BUS_DRIVER_MECHANIC", "NURSING_MIDWIFERY", "MEDICAL_SUPPORT"],
-						"title": "Job category (sector minimum wage)",
+						"title": "Job category (UMSP)",
 						"description": "DKI Kep. Gubernur 33/2026 rows 58–59 (bus drivers and mechanics of private companies) and 61 (nursing and midwifery, medical support at a class A private hospital)."
 					},
 					"tax_subject_from": {
@@ -7818,13 +7824,13 @@
 					"indonesia_work_months_planned": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Planned months of work in Indonesia",
+						"title": "Planned months in ID",
 						"description": "For a foreign worker: the planned period of work in Indonesia; under 6 months the worker is insured privately, not by BPJS (UU 24/2011 art.14; PP 34/2021 art.8)."
 					},
 					"dplk_employee_monthly": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Employee pension-fund contribution a month",
+						"title": "Monthly DPLK (employee)",
 						"description": "The employee’s own monthly contribution to an OJK-approved pension fund (DPLK/DPPK), deducted from the year’s gross for PPh 21 (PMK 168/2023 art.10(1)(b))."
 					},
 					"personnel_position": {
@@ -7840,18 +7846,18 @@
 					"pre_employment_exam_on": {
 						"type": "string",
 						"format": "date",
-						"title": "Accepted pre-employment examination date",
+						"title": "Pre-employment exam date",
 						"description": "PER.02/MEN/1980 art.2(7): an examination within the previous three calendar months can remove the need for another pre-employment examination."
 					},
 					"pre_employment_exam_accepted": {
 						"type": "boolean",
-						"title": "Previous examination meets statutory requirements",
+						"title": "Prior exam accepted",
 						"description": "A physician satisfying art.1(d) performed the recorded examination and there is no doubt about its suitability (art.2(7)). A date alone does not qualify."
 					},
 					"pph21_payment_cadence": {
 						"type": "string",
 						"enum": ["MONTHLY", "NON_MONTHLY"],
-						"title": "Non-permanent worker tax payment cadence",
+						"title": "PPh 21 payment cadence",
 						"description": "A non-permanent worker's tax cadence. MONTHLY uses monthly TER without an annual reckoning (PMK 168/2023 art.12(2)(c), annex III.2). NON_MONTHLY uses the daily TER on the average day, or art.17 on 50% above Rp2,500,000 a day (arts.12(2)(a)–(b), 16(2))."
 					},
 					"termination_cause": {
@@ -7910,7 +7916,7 @@
 					},
 					"pension_offset_applies": {
 						"type": "boolean",
-						"title": "Employer-funded pension offset applies",
+						"title": "Pension offset applies",
 						"description": "PP 35/2021 art.58: an employer pension programme's benefit is set against the separation pay."
 					},
 					"exit_ground": {
@@ -7971,7 +7977,7 @@
 								"properties": {
 									"registration_number": {
 										"type": "string",
-										"title": "KESEHATAN registration number",
+										"title": "Registration number",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}

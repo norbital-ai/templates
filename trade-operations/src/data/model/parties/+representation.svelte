@@ -156,6 +156,7 @@
 			<Field {ctx} name="currency" readonly />
 			<Field {ctx} name="phone" readonly />
 			<Field {ctx} name="active" readonly />
+			<Field {ctx} name="source_updated_at" readonly />
 			<Field {ctx} name="address" readonly wide />
 		</Grid>
 	</Section>
@@ -205,21 +206,5 @@
 			</Stack>
 		</Section>
 	{/if}
-	<Section
-		name="sync"
-		icon="lucide:refresh-cw"
-		title={ctx.t('section.sync')}
-		default_open={false}
-		summary={view.mode === 'create'
-			? ''
-			: format({ kind: 'instant' }, view.record.source_updated_at, {
-					locale: ctx.locale,
-					...(ctx.tz == null ? {} : { zone: ctx.tz })
-				})}
-	>
-		<Grid gap="md" minimum="compact">
-			<Field {ctx} name="source_updated_at" readonly />
-		</Grid>
-	</Section>
 	{@render credit()}
 </RecordForm>

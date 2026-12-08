@@ -12,6 +12,7 @@
 		Combobox,
 		Editor,
 		FieldControl,
+		Icon,
 		Show,
 		Timeline,
 		confirm_action,
@@ -24,7 +25,7 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { Effect } from 'effect';
-	import { Cluster, Column, Columns, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { onDestroy, type Snippet } from 'svelte';
 	import type { Fact } from '../../dated_facts.js';
 	import { jsonObject, type Json } from '../../foundation.js';
@@ -393,7 +394,7 @@
 					title={t('dated.back', { fact: labelOf(line.name), date: day(line.held.from) })}
 					onclick={() => back(line.name)}
 				>
-					↺
+					<Icon name="lucide:rotate-ccw" class="size-3.5" />
 				</Button>
 			{:else}
 				<span></span>
@@ -442,7 +443,7 @@
 							</Cluster>
 						{/if}
 						{@render extra?.({ on: entry.on, first, viewing })}
-						<Columns count={3} collapse="compact">
+						<Grid minimum="compact">
 							{#each lines.filter((line) => viewing || !attributes.includes(line.name)) as line (line.name)}
 								{#if wide(line.name, line.value, entry.on)}
 									<Column span="all">{@render field(line, entry.on)}</Column>
@@ -450,7 +451,7 @@
 									{@render field(line, entry.on)}
 								{/if}
 							{/each}
-						</Columns>
+						</Grid>
 					</Stack>
 				{:else if !entry.change && entry.expands && entryBody !== undefined && entry.key === opened}
 					<div class="pb-2">{@render entryBody(entry, viewing)}</div>

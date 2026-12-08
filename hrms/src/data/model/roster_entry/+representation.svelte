@@ -514,7 +514,7 @@
 					default_open={hasConsent}
 					summary={consentSummaryOf(consentVal)}
 				>
-					<Field {ctx} name="consent" />
+					<Field {ctx} name="consent" label={ctx.t('roster.consent_section')} />
 				</Section>
 			</Stack>
 		{/snippet}

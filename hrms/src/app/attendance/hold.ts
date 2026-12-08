@@ -1,57 +1,102 @@
-import { KIOSK_CONFIRMATION_SECONDS, KIOSK_LIVE_MIN } from './config.js';
-import { faceDistance, KIOSK_MATCH_THRESHOLD } from './embed.js';
+/**
+ * Multi-frame kiosk probe accumulator: collects sharp, live frames during an explicit
+ * "Record Attendance" capture and fuses them via quality-weighted ArcFace centroiding.
+ *
+ * Also supports borderline-PAD micro-motion verification when MiniFASNet sits in [0.62, 0.80]
+ * (e.g. bright overhead lighting or glasses glare on a real person).
+ */
+import {
+	KIOSK_LIVE_BORDERLINE_MIN,
+	KIOSK_LIVE_MIN,
+	KIOSK_PROBE_FRAMES,
+	KIOSK_SAME_PERSON_MIN_SIMILARITY
+} from './config.js';
+import { cosineSimilarity, weightedMeanEmbedding } from './embed.js';
 
-export type KioskHold = Readonly<{
-	/** The first embedding of the hold: every later frame must still be this person. */
-	probe: readonly number[];
-	/** The newest embedding: what recognition is asked about while the hold runs. */
+export type KioskProbeSample = Readonly<{
 	embedding: readonly number[];
-	startedAt: number;
-	seenAt: number;
-	/** Smoothed MiniFASNet live score: one dim frame does not end a hold, a spoof or a dim run does. */
+	quality: number;
 	liveScore: number;
+	yawDeg: number;
+	pitchDeg: number;
+	seenAt: number;
 }>;
 
-/**
- * The weight of the newest frame in the smoothed live score. At 0.4 a steady 0.99 hold survives one
- * frame at 0.6 (0.83) but not two in a row (0.74) or one frame at 0.2 (0.67).
- */
+export type KioskHold = Readonly<{
+	samples: readonly KioskProbeSample[];
+	startedAt: number;
+	seenAt: number;
+	liveScore: number;
+	/** True when PAD was borderline and we require subtle head micro-motion before accepting. */
+	needsMicroMotion: boolean;
+}>;
+
 const KIOSK_LIVE_SMOOTHING = 0.4;
+const MICRO_MOTION_MIN_SPAN_DEG = 2.5;
 
-export const sameKioskPerson = (first: readonly number[], second: readonly number[]): boolean =>
-	faceDistance(first, second) <= KIOSK_MATCH_THRESHOLD;
+export const sameKioskPerson = (first: readonly number[], second: readonly number[]): boolean => {
+	const sim = cosineSimilarity(first, second);
+	return Number.isFinite(sim) && sim >= KIOSK_SAME_PERSON_MIN_SIMILARITY;
+};
 
-/**
- * Camera observations own the hold. A server response cannot start or extend it, and neither can
- * the clock: the scan loop resets the hold itself on every frame without a readable face, so a slow
- * device whose frames arrive a second apart still accumulates the full second. Liveness is judged
- * on the hold's running mean, so one frame that dips under the line while the person blinks or the
- * light flickers keeps the hold; a run of them or a frame that plainly fails ends it, and a frame
- * under the line starts nothing.
- */
+/** Observe one quality-passing live frame during an explicit kiosk attendance capture. */
 export const observeKioskHold = (
 	previous: KioskHold | null,
-	face: Readonly<{ embedding: readonly number[]; liveScore: number }> | null,
+	sample: Readonly<{
+		embedding: readonly number[];
+		quality: number;
+		liveScore: number;
+		yawDeg: number;
+		pitchDeg: number;
+	}> | null,
 	now: number
 ): KioskHold | null => {
-	if (face === null || !Number.isFinite(face.liveScore)) return null;
-	// A zero or non-finite embedding is no face to hold.
-	const norm = face.embedding.reduce((sum, value) => sum + value * value, 0);
-	if (!Number.isFinite(norm) || norm === 0) return null;
+	if (sample === null || !Number.isFinite(sample.liveScore)) return null;
+	const norm = sample.embedding.reduce((sum, v) => sum + v * v, 0);
+	if (!Number.isFinite(norm) || norm <= 1e-12) return null;
+
+	const first = previous?.samples[0];
 	const continuing =
-		previous !== null && now >= previous.seenAt && sameKioskPerson(previous.probe, face.embedding);
+		previous !== null &&
+		first !== undefined &&
+		now >= previous.seenAt &&
+		sameKioskPerson(first.embedding, sample.embedding);
+
 	const liveScore = continuing
-		? previous.liveScore * (1 - KIOSK_LIVE_SMOOTHING) + face.liveScore * KIOSK_LIVE_SMOOTHING
-		: face.liveScore;
-	if (liveScore < KIOSK_LIVE_MIN) return null;
+		? previous.liveScore * (1 - KIOSK_LIVE_SMOOTHING) + sample.liveScore * KIOSK_LIVE_SMOOTHING
+		: sample.liveScore;
+
+	if (liveScore < KIOSK_LIVE_BORDERLINE_MIN) return null;
+
+	const nextSample: KioskProbeSample = { ...sample, seenAt: now };
+	const samples = continuing
+		? [...previous.samples.slice(-(KIOSK_PROBE_FRAMES + 1)), nextSample]
+		: [nextSample];
+
+	const yaws = samples.map((s) => s.yawDeg);
+	const pitches = samples.map((s) => s.pitchDeg);
+	const motionSpan = Math.max(
+		Math.max(...yaws) - Math.min(...yaws),
+		Math.max(...pitches) - Math.min(...pitches)
+	);
+	const needsMicroMotion = liveScore < KIOSK_LIVE_MIN && motionSpan < MICRO_MOTION_MIN_SPAN_DEG;
+
 	return {
-		probe: continuing ? previous.probe : [...face.embedding],
-		embedding: [...face.embedding],
+		samples,
 		startedAt: continuing ? previous.startedAt : now,
 		seenAt: now,
-		liveScore
+		liveScore,
+		needsMicroMotion
 	};
 };
 
-export const kioskSecondsLeft = (hold: KioskHold): number =>
-	Math.max(0, Math.ceil(KIOSK_CONFIRMATION_SECONDS - (hold.seenAt - hold.startedAt) / 1000));
+/** True once enough live, consistent frames have been accumulated to run 1:N identification. */
+export const kioskHoldReady = (hold: KioskHold): boolean =>
+	hold.samples.length >= KIOSK_PROBE_FRAMES && !hold.needsMicroMotion;
+
+/** Quality-weighted 512-d fused probe vector from the accumulated frames. */
+export const fusedKioskProbe = (hold: KioskHold): number[] =>
+	weightedMeanEmbedding(hold.samples.map((s) => ({ embedding: s.embedding, quality: s.quality })));
+
+export const kioskHoldProgress = (hold: KioskHold | null): number =>
+	hold === null ? 0 : Math.min(1, hold.samples.length / KIOSK_PROBE_FRAMES);

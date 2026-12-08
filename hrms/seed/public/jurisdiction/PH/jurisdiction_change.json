@@ -1307,7 +1307,7 @@
 								"original_payment_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage payment reference",
+									"title": "Payment reference",
 									"description": "For PAYMENT, the unique actual payment/source reference. For COST_ALLOCATION, the original payment to which the actual recharge/allocation relates."
 								},
 								"earned_period": {
@@ -1316,7 +1316,8 @@
 								"component_code": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original wage/benefit component code"
+									"title": "Component code",
+									"description": "Original wage or benefit component code."
 								},
 								"amount": {
 									"type": "number",
@@ -1341,7 +1342,8 @@
 								"reverses_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Original record being corrected/reversed"
+									"title": "Reverses reference",
+									"description": "Original record being corrected or reversed."
 								}
 							},
 							"additionalProperties": false,
@@ -1647,7 +1649,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -1705,7 +1708,8 @@
 								"benefit_reference": {
 									"type": "string",
 									"minLength": 1,
-									"title": "Actual benefit/award reference"
+									"title": "Benefit reference",
+									"description": "Actual benefit or award reference."
 								},
 								"service_period": {
 									"$ref": "#/$defs/period"
@@ -2011,7 +2015,8 @@
 										"registration_reference": {
 											"type": "string",
 											"minLength": 1,
-											"title": "Actual entity registration or source identifier"
+											"title": "Registration reference",
+											"description": "Actual entity registration or source identifier."
 										}
 									},
 									"additionalProperties": false,
@@ -6221,12 +6226,12 @@
 					},
 					"small_establishment": {
 						"type": "boolean",
-						"title": "Regularly fewer than ten employees",
+						"title": "Under 10 employees",
 						"description": "Labor Code art.95(b); Omnibus Rules Book III Rule V s.1(e): outside service incentive leave."
 					},
 					"retirement_exempt_establishment": {
 						"type": "boolean",
-						"title": "Retail, service or agricultural establishment of ten or fewer",
+						"title": "≤10 staff (retirement exempt)",
 						"description": "Labor Code art.302 (RA 7641): outside retirement pay."
 					},
 					"bmbe_certificate_of_authority": {
@@ -6238,13 +6243,13 @@
 					"nsd_small_retail_exempt": {
 						"type": "boolean",
 						"default": false,
-						"title": "Retail or service establishment of five workers or fewer",
+						"title": "≤5 staff (NSD exempt)",
 						"description": "DOLE Handbook 2024 ch.5 §B.2 (Labor Code art.86; Omnibus Rules Book III Rule II s.1): outside the night-shift differential. Unrecorded, the differential is paid."
 					},
 					"minimum_wage_exemption_approved": {
 						"type": "boolean",
 						"default": false,
-						"title": "Exempted from the wage order by the regional board",
+						"title": "Wage-order exempt",
 						"description": "RA 6727 s.4(c): an establishment the regional wages board exempted from the wage order in force. Unrecorded, no exemption."
 					},
 					"retail_or_service_establishment": {
@@ -6256,7 +6261,7 @@
 					"maternity_differential_exempt": {
 						"type": "boolean",
 						"default": false,
-						"title": "Exempt from the maternity salary differential",
+						"title": "Maternity diff. exempt",
 						"description": "Customer input. RA 11210 s.5(c) and IRR Rule VI: distressed, retail/service of ten or fewer, micro business, or already paying the equivalent."
 					},
 					"bir_qualified_retirement_plan": {
@@ -6267,7 +6272,7 @@
 					},
 					"processes_sensitive_pi_1000": {
 						"type": "boolean",
-						"title": "Processes sensitive personal information of 1,000 or more individuals",
+						"title": "Sensitive PI ≥ 1,000",
 						"description": "Customer input (NPC Circular 2022-04 s.5): mandatory NPC registration below 250 employees."
 					},
 					"npc_registered_on": {
@@ -6278,12 +6283,12 @@
 					},
 					"npc_processing_likely_risk": {
 						"type": "boolean",
-						"title": "NPC processing likely poses risk to data subjects",
+						"title": "High-risk NPC processing",
 						"description": "Qualified external review under NPC Circular2022-04 s.5: processing likely poses risk to rights and freedoms; includes non-payroll data subjects and operations."
 					},
 					"npc_automated_decisions_or_profiling": {
 						"type": "boolean",
-						"title": "Uses automated decision-making or profiling",
+						"title": "Automated profiling",
 						"description": "Actual processing qualification under NPC Circular2022-04 s.5(A), not whether payroll merely uses formula calculations. Register and notify the qualifying processing even below population thresholds."
 					}
 				}
@@ -6335,25 +6340,25 @@
 					"previous_employer_taxable_compensation": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Previous employer’s taxable compensation this year",
+						"title": "Prior taxable comp.",
 						"description": "Customer input from the previous employer’s BIR Form 2316 (RR 2-98 s.2.79(B)(5)(b) Step 2): added to the year-end annualisation. Its presence also disqualifies substituted filing."
 					},
 					"previous_employer_tax_withheld": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Tax withheld by the previous employer this year",
+						"title": "Prior tax withheld",
 						"description": "Customer input from the previous employer’s 2316: credited in the annualisation."
 					},
 					"retirement_plan_exemption_availed": {
 						"type": "boolean",
 						"default": false,
-						"title": "RA 4917 retirement exemption already availed",
+						"title": "RA 4917 already availed",
 						"description": "Customer input: the employee already received a tax-exempt retirement benefit under a private plan (NIRC s.32(B)(6)(a): the exemption is availed of only once)."
 					},
 					"previous_employer_year": {
 						"type": "integer",
 						"minimum": 1900,
-						"title": "Year of the previous employer’s 2316 figures",
+						"title": "Prior 2316 tax year",
 						"description": "Calendar cash year of reported taxable compensation and withholding; stale prior-year values are excluded."
 					},
 					"statutory": {
@@ -6370,13 +6375,13 @@
 									"covered_before_60": {
 										"type": "boolean",
 										"default": false,
-										"title": "SSS member covered before sixty",
+										"title": "Covered before age 60",
 										"description": "SSS standing election (RA 11199 s.9(a)), an override: coverage past sixty is derived from the employment — hired before sixty, or an SSS charge on this payroll in the twelve months before; set this when the member was first covered before sixty through an earlier employer. Nothing is charged from sixty-five (s.12-B)."
 									},
 									"exempt_by_totalisation": {
 										"type": "boolean",
 										"default": false,
-										"title": "Exempt from SSS under a social security agreement",
+										"title": "Treaty exempt",
 										"description": "SSS standing election (customer input): a foreign employee covered by their own system under a Philippine bilateral social security agreement."
 									},
 									"registration_number": {
@@ -6394,7 +6399,7 @@
 									"treaty_exempt": {
 										"type": "boolean",
 										"default": false,
-										"title": "Exempt under an income-tax treaty",
+										"title": "Tax-treaty exempt",
 										"description": "Customer input. A resident or non-resident alien whom an applicable Philippine tax treaty relieves from withholding on this compensation."
 									}
 								}
@@ -6418,7 +6423,7 @@
 								"properties": {
 									"registration_number": {
 										"type": "string",
-										"title": "PhilHealth registration number",
+										"title": "Registration number",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
@@ -6463,7 +6468,7 @@
 					},
 					"employed_at_payment_place": {
 						"type": "boolean",
-						"title": "Employee works at the bar, club or gaming place",
+						"title": "Works at payment venue",
 						"description": "Customer input. Omnibus Rules Book III Rule VIII s.4(d): the exception for persons employed in those places."
 					},
 					"solo_parent": {

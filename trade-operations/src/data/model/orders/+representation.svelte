@@ -15,6 +15,7 @@
 	import { purchaseLotCostRead } from '../../../lib/lot-cost.js';
 	import {
 		Field,
+		FieldControl,
 		Form,
 		Editor,
 		RecordShell,
@@ -119,8 +120,6 @@
 			(floorBookRead?.current?.warehouses.rows ?? []).map((w) => [w.id, w.group_code])
 		)
 	);
-	// Uniform 3-4 equal-width columns across every form section (wider controls span full width below)
-	const FIELD_TRACKS = 'repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr))';
 	const roundDisplayDecimal = (value: string | null, unit: string | null): string | null => {
 		if (value === null) return null;
 		const parsed = BigDecimal.fromString(value.trim());
@@ -762,12 +761,15 @@
 	{@const busy = form.pending}
 	{@const tradeError = form.field_errors.get('trade')}
 	<Section name="trade" icon="lucide:truck" title={ctx.t('section.shipping')}>
-		<Grid gap="md" tracks={FIELD_TRACKS}>
-			<Stack gap="xs" data-field="trade-kind">
+		<Grid gap="md" minimum="compact">
+			<FieldControl
+				id="order-trade-kind"
+				label={ctx.t('models.orders.fields.trade')}
+				readonly={!editable}
+				{...tradeError !== undefined ? { error: tradeError } : {}}
+				data-field="trade-kind"
+			>
 				{#if editable}
-					<label for="order-trade-kind" class="text-xs font-medium text-muted-foreground">
-						{ctx.t('models.orders.fields.trade')}
-					</label>
 					<Combobox
 						id="order-trade-kind"
 						options={kinds.map((value) => ({ value, label: ctx.t(`component.order_${value}`) }))}
@@ -779,28 +781,23 @@
 						}}
 					/>
 				{:else}
-					<span class="text-xs font-medium text-muted-foreground">
-						{ctx.t('models.orders.fields.trade')}
-					</span>
 					<span class="text-sm font-medium">{ctx.t(`component.order_${kind}`)}</span>
 				{/if}
-			</Stack>
+			</FieldControl>
 			{#each Object.entries(orderTrade.arms[kind]) as [name, descriptor] (name)}
 				{@const fieldId = `order-trade-${name}`}
 				{@const value = data[name] ?? null}
 				{@const change = (next: Value) =>
 					form.set('trade', { ...tradeValue(form.get('trade')), [name]: next })}
 				{@const wideSub = name === 'other_terms' || (editable && name === 'shipment')}
-				<Stack gap="xs" class={wideSub ? 'col-span-full' : undefined} data-field={`trade-${name}`}>
-					{#if editable}
-						<label for={fieldId} class="text-xs font-medium text-muted-foreground">
-							{translated(ctx, `models.orders.fields.${name}`)}
-						</label>
-					{:else}
-						<span class="text-xs font-medium text-muted-foreground">
-							{translated(ctx, `models.orders.fields.${name}`)}
-						</span>
-					{/if}
+				<FieldControl
+					id={fieldId}
+					label={translated(ctx, `models.orders.fields.${name}`)}
+					readonly={!editable}
+					wide={wideSub}
+					class={wideSub ? 'col-span-full' : undefined}
+					data-field={`trade-${name}`}
+				>
 					{#if !editable}<Show {ctx} kind={descriptor} {value} readonly />
 					{:else if name === 'shipment'}{@render shipment(form, busy, value, change, fieldId)}
 					{:else}<Editor
@@ -812,7 +809,7 @@
 							on_change={change}
 							disabled={busy}
 						/>{/if}
-				</Stack>
+				</FieldControl>
 			{/each}
 		</Grid>
 		{#if tradeError}<p class="mt-2 text-xs text-destructive">{tradeError}</p>{/if}
@@ -833,7 +830,6 @@
 					{layout}
 					scope="order"
 					mode="edit"
-					tracks={FIELD_TRACKS}
 					value={printValuesOf(form.get('print_values'))}
 					on_change={(next) => form.set('print_values', next)}
 					id="order-print-values"
@@ -845,7 +841,6 @@
 					{layout}
 					scope="order"
 					mode="readonly"
-					tracks={FIELD_TRACKS}
 					value={printValuesOf(form.get('print_values'))}
 				/>
 			{/if}
@@ -1572,7 +1567,7 @@
 		>
 			{#snippet children(form)}
 				<Section first name="order">
-					<Grid gap="md" tracks={FIELD_TRACKS}>
+					<Grid gap="md" minimum="compact">
 						<Field {ctx} name="title" />
 						<!-- the page a new order is opened from fixes its direction (`open_record`) -->
 						{#if view.mode === 'create' && (view.values.direction ?? preset.direction) == null}
@@ -1592,7 +1587,7 @@
 					title={ctx.t('section.seal')}
 					actions={contractActions}
 				>
-					<Grid gap="md" tracks={FIELD_TRACKS}>
+					<Grid gap="md" minimum="compact">
 						<Field {ctx} name="warehouse">
 							{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
 						</Field>

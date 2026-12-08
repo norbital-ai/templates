@@ -103,6 +103,9 @@ export default model('contract_terms', {
 				employee_id: { fields: 'all', employment: { fields: 'all' } },
 				entity_id: { fields: 'all' }
 			}
+		},
+		kiosk: {
+			fields: ['employment_id', 'effective_from', 'shift_pattern_id', 'clears']
 		}
 	},
 	// every write is checked on the stint it leaves, on its date and at every later change, and carries the amendment

@@ -25,19 +25,19 @@
 			name: 'order',
 			icon: 'lucide:clipboard-list',
 			title: t('app.sections.order'),
-			fields: ['po_number', 'po_date', 'supplier', 'salesperson', 'currency']
+			fields: ['po_number', 'po_date', 'supplier', 'salesperson', 'currency', 'notes']
 		},
 		{
 			name: 'items',
 			icon: 'lucide:package',
 			title: t('app.sections.items'),
 			fields: [
-				'lines',
 				'ship_to_country',
 				'payment_date',
 				'lc_requested',
 				'no_financing',
-				'is_cancelled'
+				'is_cancelled',
+				'lines'
 			]
 		},
 		{
@@ -45,13 +45,6 @@
 			icon: 'lucide:paperclip',
 			title: t('app.sections.evidence'),
 			fields: ['documents', 'invoices'],
-			default_open: false
-		},
-		{
-			name: 'notes',
-			icon: 'lucide:notebook-pen',
-			title: t('app.sections.notes'),
-			fields: ['notes'],
 			default_open: false
 		}
 	];

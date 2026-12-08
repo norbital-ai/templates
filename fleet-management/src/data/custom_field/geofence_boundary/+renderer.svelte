@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, Icon, Input, Label, type UiContext } from '@norbital-ai/ui';
+	import { Button, FieldControl, Icon, Input, type UiContext } from '@norbital-ai/ui';
 	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 
 	type Vertex = NonNullable<CustomFieldView<'geofence_boundary'>['value']>[number];
@@ -47,11 +47,11 @@
 		{:else}
 			{#each vertices as v, idx (idx)}
 				<Surface tone="subtle" padding="sm" radius="control">
-					<Grid minimum="card" gap="sm">
-						<Stack gap="xs">
-							<Label for={`${uid}-lat-${idx}`}>
-								{t('boundary.vertex_lat', { index: idx + 1 })}
-							</Label>
+					<Grid minimum="compact" gap="sm">
+						<FieldControl
+							id={`${uid}-lat-${idx}`}
+							label={t('boundary.vertex_lat', { index: idx + 1 })}
+						>
 							<Input
 								id={`${uid}-lat-${idx}`}
 								type="number"
@@ -65,11 +65,11 @@
 									if (Number.isFinite(n) && n >= -90 && n <= 90) updateVertex(idx, { lat: n });
 								}}
 							/>
-						</Stack>
-						<Stack gap="xs">
-							<Label for={`${uid}-lng-${idx}`}>
-								{t('boundary.vertex_lng', { index: idx + 1 })}
-							</Label>
+						</FieldControl>
+						<FieldControl
+							id={`${uid}-lng-${idx}`}
+							label={t('boundary.vertex_lng', { index: idx + 1 })}
+						>
 							<Input
 								id={`${uid}-lng-${idx}`}
 								type="number"
@@ -83,7 +83,7 @@
 									if (Number.isFinite(n) && n >= -180 && n <= 180) updateVertex(idx, { lng: n });
 								}}
 							/>
-						</Stack>
+						</FieldControl>
 						<Inline align="end">
 							<Button variant="ghost" disabled={view.disabled} onclick={() => removeVertex(idx)}>
 								<Icon name="lucide:trash-2" class="size-3.5" />

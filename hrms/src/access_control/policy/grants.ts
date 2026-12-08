@@ -7,6 +7,11 @@ export const OWN_EMPLOYMENT = { employee_id: { is: OWN_EMPLOYEE } } as const;
 export const OWN = { employment_id: { is: OWN_EMPLOYMENT } } as const;
 /** Matches only non-confidential legal entities (`confidential = false`). */
 export const NON_CONFIDENTIAL_ENTITY = { confidential: { eq: false } } as const;
+/** Matches only non-confidential legal entities where the signed-in member holds an employment. */
+export const OWN_NON_CONFIDENTIAL_ENTITY = {
+	confidential: { eq: false },
+	employment: { some: OWN_EMPLOYMENT }
+} as const;
 /** Matches only non-confidential legal entities explicitly assigned to the signed-in member. */
 export const ASSIGNED_NON_CONFIDENTIAL_ENTITY = {
 	confidential: { eq: false },
@@ -48,6 +53,47 @@ export const ownsEmployments = Effect.fn('policy.ownsEmployments')(function* (
 		got.employment.next === null &&
 		got.employment.rows.length === ids.length &&
 		got.employment.rows.every((c) => c.employee_id?.user_id === actorId)
+	);
+});
+
+/** Whether every target employment belongs to a non-confidential entity where the signed-in member is employed. */
+export const ownsEntityEmployments = Effect.fn('policy.ownsEntityEmployments')(function* (
+	ctx: VerdictQuery,
+	values: readonly (Id<'employment'> | null | undefined)[]
+) {
+	if (ctx.actor.kind !== 'member' || values.some((v) => v == null)) return false;
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ids.length === 0) return true;
+	const [mine, targets] = yield* Effect.all([
+		ctx.query({
+			employment: {
+				where: { employee_id: { is: { user_id: { eq: ctx.actor.id } } } },
+				fields: ['entity_id'],
+				limit: 10000,
+				entity_id: { fields: ['confidential'] }
+			}
+		}),
+		ctx.query({
+			employment: {
+				where: { id: { in: ids } },
+				fields: ['entity_id'],
+				limit: 10000,
+				entity_id: { fields: ['confidential'] }
+			}
+		})
+	]);
+	const myEntities = new Set(
+		mine.employment.rows.flatMap((row) =>
+			row.entity_id?.confidential === false ? [row.entity_id.id] : []
+		)
+	);
+	return (
+		myEntities.size > 0 &&
+		targets.employment.next === null &&
+		targets.employment.rows.length === ids.length &&
+		targets.employment.rows.every(
+			(row) => row.entity_id?.confidential === false && myEntities.has(row.entity_id.id)
+		)
 	);
 });
 
@@ -356,6 +402,53 @@ export const requestReview = Effect.fnUntraced(function* <
 		{ name: 'HR review', policies: ['hr_controller', 'hr_manager'] }
 	]);
 });
+/**
+ * Schedule upload approval flow: team leaders submit schedule changes for Production Manager / Supervisor approval
+ * (superseded by HR Manager & Senior Management). Confidential entities route strictly to HR Manager & Senior Management.
+ */
+export const scheduleReview = Effect.fnUntraced(function* <
+	M,
+	V extends 'create' | 'update' | 'delete'
+>(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[] = []) {
+	if (yield* hasConfidentialEmployment(ctx, employmentIds)) {
+		return yield* review(ctx, [
+			{ name: 'HR Manager review', policies: ['hr_manager', 'senior_management'] }
+		]);
+	}
+	return yield* review(ctx, [
+		{ name: 'Schedule approval', policies: ['supervisor', 'manager'], preferDirectParent: true }
+	]);
+});
+/**
+ * Narrow read-only scheduling grants scoped strictly to the signed-in member's own non-confidential legal entity.
+ * Exposes zero other-employee profile PII (`employee_profile`), zero salary/rates (`contract_terms`), and zero payroll.
+ */
+export const SCHEDULE_READ_GRANTS = {
+	entity: { outputs: { self_service: { where: OWN_NON_CONFIDENTIAL_ENTITY } } },
+	jurisdiction: { outputs: { kiosk: {} } },
+	employment: {
+		outputs: { schedule: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+	},
+	shift_definition: {
+		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+	},
+	shift_pattern: {
+		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+	},
+	holiday: {
+		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+	},
+	leave_catalog_entry: {
+		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+	},
+	roster_entry: {
+		outputs: {
+			schedule: {
+				where: { employment_id: { is: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+			}
+		}
+	}
+} as const;
 /**
  * Payroll payment approval flow. Confidential entities route strictly to HR Manager & Senior Management
  * (never L1 manager).

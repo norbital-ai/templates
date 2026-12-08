@@ -54,6 +54,7 @@ export default messages({
 	'bim.camera_x': '相机 X',
 	'bim.camera_y': '相机 Y',
 	'bim.camera_z': '相机 Z',
+	'bim.coordinates_and_camera': '坐标与相机',
 
 	// BIM Cost Estimation pipeline
 	'bim.open_task': '打开任务',
@@ -230,7 +231,6 @@ export default messages({
 	'section.adhoc_cost': '非 BIM / 临时成本详情',
 	'section.cost_estimate': 'BIM 造价估算详情',
 	'section.bim_asset_takeoff': 'BIM 构件分类算量明细',
-	'section.notes': '备注',
 	'section.matrix_rate': '清单项',
 	'section.quantifiable_pricing': '计量单位、单价与碳排放',
 	'section.bim_classification_rules': 'BIM IFC 分类匹配规则',

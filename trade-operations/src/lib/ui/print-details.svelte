@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Combobox, Input, Label, Textarea } from '@norbital-ai/ui';
-	import { Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Combobox, FieldControl, Input, Textarea } from '@norbital-ai/ui';
+	import { Grid } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import {
 		type PrintValues,
@@ -75,10 +75,15 @@
 		{#each fields as field (field.key)}
 			{@const fieldId = `${props.id ?? fallbackId}-${field.key}`}
 			{@const text = saved.get(field.key) ?? field.default_value ?? ''}
-			<Stack gap="xs" class={field.multiline ? 'col-span-full' : undefined}>
+			<FieldControl
+				id={fieldId}
+				label={label(field)}
+				readonly={props.mode !== 'edit'}
+				wide={Boolean(field.multiline)}
+				class={field.multiline ? 'col-span-full' : undefined}
+			>
 				{#if props.mode === 'edit'}
 					{@const disabled = props.disabled ?? false}
-					<Label for={fieldId}>{label(field)}</Label>
 					{#if printChoices(field).length}
 						<Combobox
 							id={fieldId}
@@ -109,10 +114,9 @@
 						/>
 					{/if}
 				{:else}
-					<div class="text-label">{label(field)}</div>
 					<p class="whitespace-pre-wrap break-words text-sm">{shown(field, text) || '—'}</p>
 				{/if}
-			</Stack>
+			</FieldControl>
 		{/each}
 	</Grid>
 {:else if props.mode === 'edit'}

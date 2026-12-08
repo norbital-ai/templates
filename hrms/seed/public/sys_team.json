@@ -20,5 +20,11 @@
 		"name": "Production Manager",
 		"policies": ["employee", "supervisor"]
 	},
+	{
+		"id": "team_leader",
+		"name": "Team Leader",
+		"parent": "production_manager",
+		"policies": ["employee", "team_leader"]
+	},
 	{ "id": "attendance_kiosk", "name": "Attendance Kiosk", "policies": ["kiosk"] }
 ]

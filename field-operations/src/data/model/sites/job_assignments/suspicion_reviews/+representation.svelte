@@ -2,7 +2,7 @@
 	/** One automated review: its decision, reason and the evidence it judged. Written by the review run only. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { type RecordView, EmptyState, Field, Form, RecordShell, Section } from '@norbital-ai/ui';
-	import { Grid } from '@norbital-ai/ui/layout';
+	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import EvidenceBasis from '../../../../../lib/evidence-basis.svelte';
 	let {
 		ctx,
@@ -51,13 +51,15 @@
 				>
 					<Grid minimum="compact">
 						<Field {ctx} name="model" />
-						<Field {ctx} name="basis">
-							{#snippet view()}<EvidenceBasis
-									{ctx}
-									basis={record.basis}
-									job={record.job_assignment_id}
-								/>{/snippet}
-						</Field>
+						<Column span="all">
+							<Field {ctx} name="basis" wide>
+								{#snippet view()}<EvidenceBasis
+										{ctx}
+										basis={record.basis}
+										job={record.job_assignment_id}
+									/>{/snippet}
+							</Field>
+						</Column>
 					</Grid>
 				</Section>
 			{/snippet}

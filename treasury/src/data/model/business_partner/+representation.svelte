@@ -15,14 +15,7 @@
 			name: 'terms',
 			icon: 'lucide:file-check-2',
 			title: t('app.sections.terms'),
-			fields: ['payment_terms', 'products', 'eligible_banks']
-		},
-		{
-			name: 'notes',
-			icon: 'lucide:notebook-pen',
-			title: t('app.sections.notes'),
-			fields: ['notes'],
-			default_open: false
+			fields: ['payment_terms', 'products', 'eligible_banks', 'notes']
 		}
 	];
 </script>

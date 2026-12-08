@@ -24,6 +24,7 @@
 		RunStatus,
 		Show,
 		Spinner,
+		Surface,
 		Table,
 		notify_outcome,
 		use_act
@@ -784,7 +785,7 @@
 						{@const labelMap = speakerLabels(item.speakers)}
 						{@const namesMap = resolvedSpeakerNames(item.speakers, labelMap)}
 						{@const contacts = contactsQuery?.current?.contacts.rows ?? []}
-						<div class="rounded-lg border bg-card p-4">
+						<Surface tone="card" padding="md" radius="control">
 							<Stack gap="md">
 								<Cluster align="center" justify="between" gap="sm">
 									<Cluster align="center" gap="sm">
@@ -843,7 +844,7 @@
 									/>
 								{:else if item.transcription === 'done'}
 									{#if item.speakers.length > 0}
-										<div class="rounded-md border bg-muted/20 p-3">
+										<Surface tone="subtle" padding="sm" radius="control">
 											<Stack gap="sm">
 												{#if record}
 													<MeetingVoices
@@ -855,10 +856,13 @@
 														{labelMap}
 													/>
 												{/if}
-												<div class="flex flex-wrap gap-2">
+												<Cluster gap="xs" align="center">
 													{#each item.speakers as sp (sp.id)}
-														<div
-															class="flex items-center gap-2 rounded-md border bg-background px-2.5 py-1 text-xs"
+														<Surface
+															tone="card"
+															padding="xs"
+															radius="control"
+															class="flex items-center gap-2 text-xs"
 														>
 															<span class="font-medium text-muted-foreground">
 																{labelMap.get(sp.label) ?? sp.label}
@@ -876,11 +880,11 @@
 																}))}
 																on_change={(value) => assignSpeakerContact(sp, value ?? null)}
 															/>
-														</div>
+														</Surface>
 													{/each}
-												</div>
+												</Cluster>
 											</Stack>
-										</div>
+										</Surface>
 									{/if}
 
 									{#if item.segments.length === 0}
@@ -892,7 +896,7 @@
 									{/if}
 								{/if}
 							</Stack>
-						</div>
+						</Surface>
 					{/each}
 				</Stack>
 			{/if}

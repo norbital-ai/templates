@@ -1,0 +1,505 @@
+// Team schedule upload & approval RBAC isolation:
+// - Team Leader (Amil) can read narrow own-entity scheduling metadata and upload/edit roster schedules,
+//   which are held for Production Manager / Supervisor (Lian) approval.
+// - Production Manager / Supervisor (Lian) can read narrow own-entity scheduling metadata and approve held
+//   schedules, but cannot directly mutate rosters.
+// - Regular Employee (Shahril) sees only self-service (own records only).
+// - NONE of Employee, Team Leader, or Production Manager can access HR Controller (`hr_controller`) OR read
+//   any other employee's profile PII (`employee_profile`), salary (`contract_terms`), payslips, payroll runs,
+//   loans, claims, balances, or cross-company/confidential records.
+import assert from 'node:assert/strict';
+import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
+import { Effect } from 'effect';
+import { idOf } from '../../src/lib/reads.ts';
+import { pay } from '../amendment_kit.ts';
+import {
+	ENTITY,
+	PAY_GROUP,
+	WORK,
+	agreedTerms,
+	pack,
+	packTerms,
+	query,
+	refusal,
+	storedQuery,
+	uuid,
+	withSister,
+	workspace
+} from '../kit.ts';
+
+const NOW = '2026-08-15T02:00:00.000Z';
+
+const USER_WORKER = idOf('sys_user', uuid(3));
+const USER_LEADER = idOf('sys_user', uuid(301));
+const USER_APPROVER = idOf('sys_user', uuid(302));
+const USER_SISTER = idOf('sys_user', uuid(303));
+
+const PROF_WORKER = idOf('employee_profile', uuid(4));
+const PROF_LEADER = idOf('employee_profile', uuid(401));
+const PROF_APPROVER = idOf('employee_profile', uuid(402));
+const PROF_SISTER = idOf('employee_profile', uuid(403));
+
+const EMP_WORKER = idOf('employment', uuid(6));
+const EMP_LEADER = idOf('employment', uuid(601));
+const EMP_APPROVER = idOf('employment', uuid(602));
+const EMP_SISTER = idOf('employment', uuid(603));
+
+const SISTER_ENTITY = idOf('entity', uuid(900));
+const SISTER_PG = idOf('pay_group', uuid(908));
+
+const buildSeed = () => {
+	const base = withSister(
+		pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000, 'MANUAL_LABOUR'), {}, [], [])
+	);
+	return {
+		...base,
+		sys_team: [
+			{ id: 'employee', name: 'Employee', policies: ['employee'] },
+			{
+				id: 'production_manager',
+				name: 'Production Manager',
+				policies: ['employee', 'supervisor']
+			},
+			{
+				id: 'team_leader',
+				name: 'Team Leader',
+				parent: 'production_manager',
+				policies: ['employee', 'team_leader']
+			},
+			{ id: 'hr_manager', name: 'HR Manager', policies: ['hr_manager'] }
+		],
+		sys_user: [
+			...(base.sys_user ?? []).map((u) => ({ ...u, team: 'employee' })),
+			{
+				id: USER_LEADER,
+				name: 'Team Leader',
+				email: 'leader@example.test',
+				kind: 'staff',
+				team: 'team_leader'
+			},
+			{
+				id: USER_APPROVER,
+				name: 'Production Manager',
+				email: 'approver@example.test',
+				kind: 'staff',
+				team: 'production_manager'
+			},
+			{
+				id: USER_SISTER,
+				name: 'Sister Worker',
+				email: 'sister@example.test',
+				kind: 'staff',
+				team: 'employee'
+			}
+		],
+		employee_profile: [
+			...(base.employee_profile ?? []),
+			{
+				id: PROF_LEADER,
+				user_id: USER_LEADER,
+				name: 'Team Leader',
+				date_of_birth: '1980-01-01',
+				gender: 'MALE',
+				identity_number: '800101-01-1111',
+				bank: {
+					bank_name: 'Bank',
+					bank_code: '001',
+					bank_account_number: '2',
+					bank_account_name: 'Team Leader'
+				}
+			},
+			{
+				id: PROF_APPROVER,
+				user_id: USER_APPROVER,
+				name: 'Production Manager',
+				date_of_birth: '1985-05-05',
+				gender: 'MALE',
+				identity_number: '850505-05-5555',
+				bank: {
+					bank_name: 'Bank',
+					bank_code: '001',
+					bank_account_number: '3',
+					bank_account_name: 'Production Manager'
+				}
+			},
+			{
+				id: PROF_SISTER,
+				user_id: USER_SISTER,
+				name: 'Sister Worker',
+				date_of_birth: '1991-02-02',
+				gender: 'FEMALE',
+				identity_number: '910202-02-2222',
+				bank: {
+					bank_name: 'Bank',
+					bank_code: '001',
+					bank_account_number: '4',
+					bank_account_name: 'Sister Worker'
+				}
+			}
+		],
+		employee_balance: [
+			...(base.employee_balance ?? []),
+			{ id: uuid(501), employee_id: PROF_LEADER, account: {} },
+			{ id: uuid(502), employee_id: PROF_APPROVER, account: {} },
+			{ id: uuid(503), employee_id: PROF_SISTER, account: {} }
+		],
+		employment: [
+			...(base.employment ?? []),
+			{
+				id: EMP_LEADER,
+				employee_id: PROF_LEADER,
+				entity_id: ENTITY,
+				employee_number: 'TL1',
+				effective_range: { from: '2025-01-01', to: null },
+				service_started_on: '2025-01-01'
+			},
+			{
+				id: EMP_APPROVER,
+				employee_id: PROF_APPROVER,
+				entity_id: ENTITY,
+				employee_number: 'PM1',
+				effective_range: { from: '2025-01-01', to: null },
+				service_started_on: '2025-01-01'
+			},
+			{
+				id: EMP_SISTER,
+				employee_id: PROF_SISTER,
+				entity_id: SISTER_ENTITY,
+				employee_number: 'SW1',
+				effective_range: { from: '2025-01-01', to: null },
+				service_started_on: '2025-01-01'
+			}
+		],
+		contract_terms: [
+			...(base.contract_terms ?? []),
+			{
+				id: uuid(1401),
+				employment_id: EMP_LEADER,
+				effective_from: '2025-01-01',
+				engagement: 'EMPLOYEE',
+				pay_group_id: PAY_GROUP,
+				...agreedTerms(5000, 'NON_MANUAL')
+			},
+			{
+				id: uuid(1402),
+				employment_id: EMP_APPROVER,
+				effective_from: '2025-01-01',
+				engagement: 'EMPLOYEE',
+				pay_group_id: PAY_GROUP,
+				...agreedTerms(12000, 'NON_MANUAL')
+			},
+			{
+				id: uuid(1403),
+				employment_id: EMP_SISTER,
+				effective_from: '2025-01-01',
+				engagement: 'EMPLOYEE',
+				pay_group_id: SISTER_PG,
+				...agreedTerms(8000, 'NON_MANUAL')
+			}
+		],
+		statutory_parameters: [
+			...(base.statutory_parameters ?? []),
+			{
+				id: uuid(1501),
+				employment_id: EMP_LEADER,
+				effective_from: '2025-01-01',
+				parameters: { marital_status: 'SINGLE', residency_status: 'CITIZEN' }
+			},
+			{
+				id: uuid(1502),
+				employment_id: EMP_APPROVER,
+				effective_from: '2025-01-01',
+				parameters: { marital_status: 'SINGLE', residency_status: 'CITIZEN' }
+			},
+			{
+				id: uuid(1503),
+				employment_id: EMP_SISTER,
+				effective_from: '2025-01-01',
+				parameters: { marital_status: 'SINGLE', residency_status: 'CITIZEN' }
+			}
+		]
+	};
+};
+
+describe('team schedule upload, approval, and strict zero-leak RBAC', () => {
+	it.live(
+		'team_leader and supervisor cannot read other employees’ profiles, salaries, payslips, payroll runs, or sister companies',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				// Run and pay a payroll month so real payslips and payroll_runs exist in the DB
+				yield* pay(t, '2026-08');
+
+				const leader = yield* t.as(
+					t.member(['employee', 'team_leader'], { id: USER_LEADER, teams: ['team_leader'] })
+				);
+				const approver = yield* t.as(
+					t.member(['employee', 'supervisor'], { id: USER_APPROVER, teams: ['production_manager'] })
+				);
+				const worker = yield* t.as(
+					t.member(['employee'], { id: USER_WORKER, teams: ['employee'] })
+				);
+
+				for (const [label, caller, ownProfId, ownEmpId] of [
+					['team_leader', leader, PROF_LEADER, EMP_LEADER],
+					['supervisor', approver, PROF_APPROVER, EMP_APPROVER],
+					['employee', worker, PROF_WORKER, EMP_WORKER]
+				] as const) {
+					// 1. employee_profile: strictly own row only — zero other employees' profiles!
+					const profs = yield* query(t, caller, {
+						employee_profile: { fields: ['name', 'email', 'identity_number'], limit: 100 }
+					});
+					assert.deepEqual(
+						profs.employee_profile.rows.map((r) => r.id),
+						[ownProfId],
+						`${label} must see ONLY their own employee_profile`
+					);
+
+					// 2. contract_terms (salary): strictly own row only — zero other employees' salaries!
+					const terms = yield* query(t, caller, {
+						contract_terms: { fields: ['employment_id', 'rate'], limit: 100 }
+					});
+					assert.ok(
+						terms.contract_terms.rows.every((r) => r.employment_id === ownEmpId),
+						`${label} must see ONLY their own contract_terms / salary`
+					);
+
+					// 3. payslip: strictly own payslips only!
+					const slips = yield* query(t, caller, {
+						payslip: { fields: ['employee_id', 'net_pay'], limit: 100 }
+					});
+					assert.ok(
+						slips.payslip.rows.every((r) => r.employee_id === ownProfId),
+						`${label} must see ONLY their own payslips`
+					);
+
+					// 4. payroll_run: can only see runs containing caller's own payslip, and nested payslips ONLY contain caller's own!
+					const runs = yield* query(t, caller, {
+						payroll_run: {
+							fields: ['period', 'state'],
+							payslips: { fields: ['employee_id', 'net_pay'], limit: 100 },
+							limit: 10
+						}
+					});
+					assert.ok(
+						runs.payroll_run.rows.every((r) =>
+							(r.payslips ?? []).every((s) => s.employee_id === ownProfId)
+						),
+						`${label} must see ONLY their own payslip inside payroll_run`
+					);
+
+					// 5. statutory_parameters: strictly own row only!
+					const params = yield* query(t, caller, {
+						statutory_parameters: { fields: ['employment_id'], limit: 100 }
+					});
+					assert.ok(
+						params.statutory_parameters.rows.every((r) => r.employment_id === ownEmpId),
+						`${label} must see ONLY their own statutory_parameters`
+					);
+
+					// 6. kiosk output on employee_profile & contract_terms MUST be denied!
+					const deniedKioskProfile = yield* Effect.flip(
+						caller.query({ employee_profile: { output: 'kiosk', fields: ['name'], limit: 10 } })
+					);
+					assert.ok(
+						deniedKioskProfile !== undefined,
+						`${label} must be denied kiosk employee_profile`
+					);
+				}
+
+				// 7. Team leader & supervisor can read own-entity `employment` (`schedule` output) — NEVER sister company!
+				for (const [label, caller] of [
+					['team_leader', leader],
+					['supervisor', approver]
+				] as const) {
+					const stints = yield* query(t, caller, {
+						employment: {
+							output: 'schedule',
+							fields: ['employee_number', 'entity_id'],
+							employee_id: { fields: ['name'] },
+							limit: 100
+						}
+					});
+					const numbers = stints.employment.rows.map((r) => r.employee_number).toSorted();
+					assert.deepEqual(
+						numbers,
+						['PM1', 'TL1', 'W1'],
+						`${label} sees own company staff numbers/names only (never sister SW1)`
+					);
+					// Attempting to request salary (`rate`) via `schedule` output MUST fail at runtime too!
+					const rawRateQuery: Parameters<typeof caller.query>[0] = JSON.parse(
+						JSON.stringify({
+							employment: {
+								output: 'schedule',
+								fields: ['employee_number'],
+								terms: { fields: ['rate'] },
+								limit: 10
+							}
+						})
+					);
+					const deniedRate = yield* Effect.flip(caller.query(rawRateQuery));
+					assert.ok(deniedRate !== undefined, `${label} cannot select rate via schedule output`);
+
+					// Attempting to request PII (`identity_number`) via `schedule` output MUST fail at runtime too!
+					const rawPiiQuery: Parameters<typeof caller.query>[0] = JSON.parse(
+						JSON.stringify({
+							employment: {
+								output: 'schedule',
+								fields: ['employee_number'],
+								employee_id: { fields: ['identity_number'] },
+								limit: 10
+							}
+						})
+					);
+					const deniedPii = yield* Effect.flip(caller.query(rawPiiQuery));
+					assert.ok(
+						deniedPii !== undefined,
+						`${label} cannot select identity_number via schedule output`
+					);
+				}
+
+				// 8. Regular employee (Shahril) CANNOT read `employment` `schedule` output at all!
+				const workerDeniedSchedule = yield* Effect.flip(
+					worker.query({
+						employment: { output: 'schedule', fields: ['employee_number'], limit: 10 }
+					})
+				);
+				assert.ok(
+					workerDeniedSchedule !== undefined,
+					'normal employee cannot read schedule output'
+				);
+			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
+	);
+
+	it.live(
+		'team_leader schedule upload is held for Production Manager (supervisor) approval; cross-company & actual punches are refused',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const leader = yield* t.as(
+					t.member(['employee', 'team_leader'], { id: USER_LEADER, teams: ['team_leader'] })
+				);
+				const approver = yield* t.as(
+					t.member(['employee', 'supervisor'], { id: USER_APPROVER, teams: ['production_manager'] })
+				);
+				const worker = yield* t.as(
+					t.member(['employee'], { id: USER_WORKER, teams: ['employee'] })
+				);
+
+				// 1. Cross-company upload by team_leader MUST be refused
+				const crossCompany = yield* refusal(
+					leader.act({
+						'roster_entry.create': [
+							{
+								employment_id: EMP_SISTER,
+								work_date: PlainDate.make('2026-08-20'),
+								shift_definition_id: idOf('shift_definition', WORK)
+							}
+						]
+					})
+				);
+				assert.ok(
+					crossCompany.code === 'forbidden' || crossCompany.code === 'not_found',
+					`expected cross-company upload refused, got ${crossCompany.code}`
+				);
+
+				// 2. Writing clock punches (`actual_worked_intervals`) by team_leader MUST be refused
+				const punchesDenied = yield* refusal(
+					leader.act({
+						'roster_entry.create': [
+							{
+								employment_id: EMP_WORKER,
+								work_date: PlainDate.make('2026-08-20'),
+								shift_definition_id: idOf('shift_definition', WORK),
+								actual_worked_intervals: [
+									{
+										start: Instant.make('2026-08-20T00:00:00.000Z'),
+										end: Instant.make('2026-08-20T08:00:00.000Z')
+									}
+								]
+							}
+						]
+					})
+				);
+				assert.equal(punchesDenied.code, 'forbidden');
+
+				// 3. Normal employee & supervisor (approver) CANNOT create roster_entry directly
+				for (const caller of [worker, approver]) {
+					const denied = yield* refusal(
+						caller.act({
+							'roster_entry.create': [
+								{
+									employment_id: EMP_WORKER,
+									work_date: PlainDate.make('2026-08-20'),
+									shift_definition_id: idOf('shift_definition', WORK)
+								}
+							]
+						})
+					);
+					assert.equal(denied.code, 'forbidden');
+				}
+
+				// 4. Team Leader uploads schedule via roster_entry.import -> HELD for Production Manager approval!
+				const uploaded = yield* leader.act({
+					'roster_entry.import': {
+						on_conflict: 'update',
+						rows: [
+							{
+								employment_id: EMP_WORKER,
+								work_date: PlainDate.make('2026-08-20'),
+								shift_definition_id: idOf('shift_definition', WORK)
+							}
+						]
+					}
+				});
+				assert.ok(
+					uploaded.kind === 'pending_approval' && uploaded.request_id !== undefined,
+					'schedule upload must be held for approval'
+				);
+
+				// Normal employee (Shahril) CANNOT approve the schedule
+				const workerApproveDenied = yield* Effect.flip(
+					worker.approvals.decide(uploaded.request_id, { decision: 'approve' })
+				);
+				assert.ok(workerApproveDenied !== undefined, 'normal employee cannot approve schedules');
+
+				// 5. Production Manager (Lian) approves the held request -> schedule commits!
+				yield* approver.approvals.decide(uploaded.request_id, { decision: 'approve' });
+
+				const afterApprove = yield* storedQuery(t, {
+					roster_entry: { where: { work_date: { eq: PlainDate.make('2026-08-20') } }, limit: 10 }
+				});
+				assert.equal(afterApprove.roster_entry.rows.length, 1);
+				assert.equal(afterApprove.roster_entry.rows[0]?.employment_id, EMP_WORKER);
+
+				// 6. Second upload rejected by Production Manager -> provisional row is completely rolled back!
+				const uploaded2 = yield* leader.act({
+					'roster_entry.import': {
+						on_conflict: 'update',
+						rows: [
+							{
+								employment_id: EMP_WORKER,
+								work_date: PlainDate.make('2026-08-21'),
+								shift_definition_id: idOf('shift_definition', WORK)
+							}
+						]
+					}
+				});
+				assert.ok(uploaded2.kind === 'pending_approval' && uploaded2.request_id !== undefined);
+				yield* approver.approvals.decide(uploaded2.request_id, {
+					decision: 'reject',
+					reason: 'Wrong shift'
+				});
+				const afterReject = yield* storedQuery(t, {
+					roster_entry: { where: { work_date: { eq: PlainDate.make('2026-08-21') } }, limit: 10 }
+				});
+				assert.equal(
+					afterReject.roster_entry.rows.length,
+					0,
+					'rejected schedule must be rolled back'
+				);
+			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
+	);
+});

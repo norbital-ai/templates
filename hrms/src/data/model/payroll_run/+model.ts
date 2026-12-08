@@ -745,12 +745,22 @@ export default model('payroll_run', {
 						});
 				}
 			}
-			yield* validateRegistered(
+			const warnings = yield* validateRegistered(
 				ctx.query,
 				'payroll_run',
 				'update',
 				changes.map((change) => jsonObject(change.after))
 			).pipe(refusing(ctx));
+			if (paying.length > 0 && warnings.length > 0) {
+				const payingRows = new Set(paying.map(({ index }) => index));
+				const blocking = warnings.find((warning) => payingRows.has(warning.index));
+				if (blocking !== undefined)
+					return yield* ctx.refuse('errors.payroll_run_validation_failed', {
+						row: blocking.index,
+						field: 'state',
+						values: { detail: blocking.message }
+					});
+			}
 			return changes.map((change) => change.set);
 		},
 		effect: function* (changes, ctx) {

@@ -34,7 +34,10 @@ export default model('shift_definition', {
 		}
 	},
 	constraints: { entity_code: { unique: ['entity_id', 'code'] } },
-	outputs: { default: { fields: 'all' } },
+	outputs: {
+		default: { fields: 'all' },
+		kiosk: { fields: ['entity_id', 'code', 'name', 'effective_range', 'variant'] }
+	},
 	create: {
 		fields: columns,
 		effect: function* (changes, ctx) {

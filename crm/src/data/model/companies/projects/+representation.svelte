@@ -21,7 +21,7 @@
 		Table,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Grid, Scroll } from '@norbital-ai/ui/layout';
+	import { Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 	import DocumentTab from '../../../../lib/DocumentTab.svelte';
 	let { view, ctx }: { view: RecordView<'projects'>; ctx: PageContext } = $props();
@@ -45,14 +45,7 @@
 		name: 'job',
 		icon: 'lucide:briefcase',
 		title: t('models.projects.singular'),
-		fields: [...jobFields]
-	};
-	const captureSection: RecordSection = {
-		name: 'capture',
-		icon: 'lucide:scan-line',
-		title: t('jobs.capture'),
-		fields: ['capture_rules'],
-		default_open: false
+		fields: [...jobFields, 'capture_rules']
 	};
 	const sections: RecordSection[] = [
 		jobSection,
@@ -62,8 +55,7 @@
 			title: t('jobs.sow_content'),
 			hint: t('jobs.generate_help'),
 			fields: [...sowFields]
-		},
-		captureSection
+		}
 	];
 	let run = $state<string | null>(null);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
@@ -92,7 +84,26 @@
 		])
 	);
 	type Cited = { origin?: 'generated' | 'manual' | null; sources?: readonly string[] | null };
+	type SowRow = {
+		readonly id: string;
+		readonly _manual: boolean;
+		readonly _cites: string;
+		readonly [key: string]: string | boolean;
+	};
 	const join = (values: readonly string[] | null | undefined) => (values ?? []).join(' · ');
+	const cites = (item: Cited) =>
+		(item.sources ?? []).map((source) => names.get(source)).filter((name) => name !== undefined);
+	const makeRow = (
+		prefix: string,
+		index: number,
+		item: Cited,
+		entries: Record<string, string>
+	): SowRow => ({
+		id: `${prefix}-${index}`,
+		_manual: item.origin === 'manual',
+		_cites: cites(item).join('; '),
+		...entries
+	});
 	/** Each scope-of-work list as its table: the columns a reader scans, in reading order, and each item's cells. */
 	const sowLists = $derived(
 		record === null
@@ -101,57 +112,75 @@
 					{
 						field: 'definitions' as const,
 						columns: ['term', 'meaning'] as const,
-						rows: (record.definitions ?? []).map((i) => ({ item: i, cells: [i.term, i.meaning] }))
+						rows: (record.definitions ?? []).map((i, idx) =>
+							makeRow('definitions', idx, i, { term: i.term, meaning: i.meaning })
+						)
 					},
 					{
 						field: 'implementation_scope' as const,
 						columns: ['feature', 'included', 'dependencies'] as const,
-						rows: (record.implementation_scope ?? []).map((i) => ({
-							item: i,
-							cells: [i.feature, join(i.included), join(i.dependencies)]
-						}))
+						rows: (record.implementation_scope ?? []).map((i, idx) =>
+							makeRow('implementation_scope', idx, i, {
+								feature: i.feature,
+								included: join(i.included),
+								dependencies: join(i.dependencies)
+							})
+						)
 					},
 					{
 						field: 'data_migration' as const,
 						columns: ['data', 'included', 'format'] as const,
-						rows: (record.data_migration ?? []).map((i) => ({
-							item: i,
-							cells: [i.data, join(i.included), i.format]
-						}))
+						rows: (record.data_migration ?? []).map((i, idx) =>
+							makeRow('data_migration', idx, i, {
+								data: i.data,
+								included: join(i.included),
+								format: i.format
+							})
+						)
 					},
 					{
 						field: 'milestones' as const,
 						columns: ['timeline', 'milestone', 'due_on', 'client_review'] as const,
-						rows: (record.milestones ?? []).map((i) => ({
-							item: i,
-							cells: [i.timeline, i.milestone, i.due_on ?? '', i.client_review ?? '']
-						}))
+						rows: (record.milestones ?? []).map((i, idx) =>
+							makeRow('milestones', idx, i, {
+								timeline: i.timeline,
+								milestone: i.milestone,
+								due_on: i.due_on ?? '',
+								client_review: i.client_review ?? ''
+							})
+						)
 					},
 					{
 						field: 'uat_tests' as const,
 						columns: ['ref', 'name', 'objective', 'expected_result'] as const,
-						rows: (record.uat_tests ?? []).map((i) => ({
-							item: i,
-							cells: [i.ref, i.name, i.objective, i.expected_result]
-						}))
+						rows: (record.uat_tests ?? []).map((i, idx) =>
+							makeRow('uat_tests', idx, i, {
+								ref: i.ref,
+								name: i.name,
+								objective: i.objective,
+								expected_result: i.expected_result
+							})
+						)
 					},
 					{
 						field: 'fees' as const,
 						columns: ['item', 'includes', 'fee'] as const,
-						rows: (record.fees ?? []).map((i) => ({ item: i, cells: [i.item, i.includes, i.fee] }))
+						rows: (record.fees ?? []).map((i, idx) =>
+							makeRow('fees', idx, i, { item: i.item, includes: i.includes, fee: i.fee })
+						)
 					},
 					{
 						field: 'decisions' as const,
 						columns: ['decision', 'decided_on'] as const,
-						rows: (record.decisions ?? []).map((i) => ({
-							item: i,
-							cells: [i.decision, i.decided_on ?? '']
-						}))
+						rows: (record.decisions ?? []).map((i, idx) =>
+							makeRow('decisions', idx, i, {
+								decision: i.decision,
+								decided_on: i.decided_on ?? ''
+							})
+						)
 					}
 				]
 	);
-	const cites = (item: Cited) =>
-		(item.sources ?? []).map((source) => names.get(source)).filter((name) => name !== undefined);
 	const act = use_act(ctx);
 	const extract = () => {
 		if (record === null) return;
@@ -168,38 +197,38 @@
 {#snippet origin(manual: boolean)}
 	<span class="text-meta">{t(manual ? 'jobs.origin.manual' : 'jobs.origin.generated')}</span>
 {/snippet}
+{#snippet sourcesCell({ row }: { row: SowRow })}
+	<Stack gap="none">
+		{@render origin(row._manual)}
+		{#if row._cites}<p class="text-meta">{row._cites}</p>{/if}
+	</Stack>
+{/snippet}
 {#snippet sowTable({ name }: { name: string })}
 	{@const list = sowLists.find((one) => one.field === name)}
 	{#if list === undefined || list.rows.length === 0}
 		<p class="text-meta">—</p>
 	{:else}
-		<Scroll name="sow-{name}" axis="x" class="rounded-md border">
-			<table class="w-full text-sm">
-				<thead class="bg-muted/50 text-left text-muted-foreground">
-					<tr>
-						{#each list.columns as column (column)}
-							<th class="px-3 py-2 font-medium">{t(`jobs.column.${column}`)}</th>
-						{/each}
-						<th class="px-3 py-2 font-medium">{t('jobs.sources')}</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each list.rows as row, i (i)}
-						<tr class="border-t align-top">
-							{#each row.cells as cell, c (c)}
-								<td class="px-3 py-2" class:font-medium={c === 0}>{cell || '—'}</td>
-							{/each}
-							<td class="px-3 py-2">
-								{@render origin(row.item.origin === 'manual')}
-								{#if cites(row.item).length > 0}<p class="text-meta">
-										{cites(row.item).join('; ')}
-									</p>{/if}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</Scroll>
+		<Table
+			{ctx}
+			of={list.rows}
+			key={`sow-${name}`}
+			controlled
+			embedded
+			toolbar={false}
+			columns={[
+				...list.columns.map((column) => ({
+					field: column,
+					label: t(`jobs.column.${column}`),
+					kind: { kind: 'text' as const }
+				})),
+				{
+					field: '_cites',
+					label: t('jobs.sources'),
+					kind: { kind: 'text' as const },
+					cell: sourcesCell
+				}
+			]}
+		/>
 	{/if}
 {/snippet}
 {#snippet overviewView({ value }: { value: unknown })}
@@ -224,6 +253,7 @@
 				<Section icon="lucide:briefcase" first name="job" title={t('models.projects.singular')}>
 					<Grid minimum="compact">
 						{#each jobFields as name (name)}<Field {ctx} {name} />{/each}
+						<Column span="all"><Field {ctx} name="capture_rules" /></Column>
 					</Grid>
 				</Section>
 				<Section
@@ -243,14 +273,6 @@
 							<Field {ctx} name={list.field} view={sowTable} />
 						{/each}
 					{/if}
-				</Section>
-				<Section
-					icon="lucide:scan-line"
-					name="capture"
-					title={t('jobs.capture')}
-					default_open={false}
-				>
-					<Field {ctx} name="capture_rules" />
 				</Section>
 			{/snippet}
 		</Form>
@@ -287,7 +309,7 @@
 		mode="create"
 		values={view.mode === 'create' ? view.values : {}}
 		fields={[...createFields, 'capture_rules']}
-		sections={[{ ...jobSection, fields: [...createFields] }, captureSection]}
+		sections={[{ ...jobSection, fields: [...createFields, 'capture_rules'] }]}
 	/>
 {:else}
 	<RecordShell
@@ -335,7 +357,7 @@
 			of="project_documents"
 			mode="create"
 			values={{ company: record.company_id, project_id: record.id }}
-			fields={['title', 'kind', 'project_id', 'attachment', 'markdown_body', 'received_on']}
+			fields={['title', 'kind', 'attachment', 'markdown_body', 'received_on']}
 			on_done={() => (creating = false)}
 		/>
 	{/if}

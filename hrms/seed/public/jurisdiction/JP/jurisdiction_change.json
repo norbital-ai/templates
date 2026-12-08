@@ -11436,25 +11436,25 @@
 					"social_insurance_applicable_on": {
 						"type": "string",
 						"format": "date",
-						"title": "Health and pension insurance applicability began on",
+						"title": "Social insurance start",
 						"description": "Actual date this establishment became applicable to Japanese health and employee pension insurance; differs from incorporation where coverage begins later."
 					},
 					"labour_insurance_established_on": {
 						"type": "string",
 						"format": "date",
-						"title": "Labour insurance relationship established on",
+						"title": "Labour insurance start",
 						"description": "Actual date the labour insurance relationship legally arose, including the reviewed opening date for pre-workspace coverage; do not replace it with incorporation."
 					},
 					"employment_insurance_established_on": {
 						"type": "string",
 						"format": "date",
-						"title": "Employment insurance establishment began on",
+						"title": "Employment insurance start",
 						"description": "Actual date the business became an applicable employment-insurance establishment, distinct from first employment of a person outside insured coverage."
 					},
 					"payroll_office_opened_on": {
 						"type": "string",
 						"format": "date",
-						"title": "Japanese salary payment office opened on",
+						"title": "Payroll office opened",
 						"description": "Actual opening date of the office handling salary-payment administration under Income Tax Act art.230, distinct from incorporation and the first date wages are paid."
 					},
 					"region": {
@@ -11671,13 +11671,13 @@
 								"properties": {
 									"registration_number": {
 										"type": "string",
-										"title": "INCOME_TAX registration number",
+										"title": "Registration number",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									},
 									"dependency_declaration_filed": {
 										"type": "boolean",
 										"default": false,
-										"title": "扶養控除等申告書 filed with this employer",
+										"title": "Dependency form filed",
 										"description": "INCOME_TAX. 所得税法 art.194: the 給与所得者の扶養控除等(異動)申告書 filed with this employer (the main employer) — withholding by the 甲欄 and the bonus 甲 rates. Unfiled is the 乙欄."
 									},
 									"secondary_dependants": {
@@ -11813,7 +11813,7 @@
 									"monthly_amount": {
 										"type": "number",
 										"minimum": 0,
-										"title": "住民税 特別徴収 monthly amount (July–May)",
+										"title": "Monthly amount (Jul–May)",
 										"description": "RESIDENT_TAX. 地方税法 art.321の4: the monthly amount from July to May on the notice; replaced each June. Unrecorded is no special collection."
 									}
 								}
@@ -11823,19 +11823,19 @@
 					"commute_car_km_one_way": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Car commuting distance, one way (km)",
+						"title": "Car commute (km, 1-way)",
 						"description": "所得税法施行令 art.20の2(ii): the non-taxable limit of a car or bicycle commuter's allowance by one-way distance. Unrecorded is a public-transport commuter (150,000 cap)."
 					},
 					"commute_parking_fee": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Monthly parking fee borne (yen)",
+						"title": "Monthly parking (JPY)",
 						"description": "From 1 April 2026 (令和8年度改正): a qualifying car park fee the commuter regularly bears adds up to 5,000 a month to the car limit."
 					},
 					"commute_transit_fare": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Monthly reasonable transit fare (yen)",
+						"title": "Monthly transit (JPY)",
 						"description": "所得税法施行令 art.20の2(iv): a commuter using both transport and a car adds the reasonable fare to the car limit, at most 150,000 a month."
 					},
 					"insured_office_region": {

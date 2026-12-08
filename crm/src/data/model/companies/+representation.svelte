@@ -18,7 +18,7 @@
 		Table,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Grid } from '@norbital-ai/ui/layout';
+	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import ActivityTimeline from '../../../lib/ActivityTimeline.svelte';
 	import ResearchView from '../../../lib/ResearchView.svelte';
 
@@ -121,7 +121,11 @@
 						columns={['full_name', 'job_title', 'seniority', 'email', 'phone', 'company_signatory']}
 					/>
 				</Section>
-				<Section icon="lucide:file-text" name="documents" title={t('customer.documents')}>
+				<Section
+					icon="lucide:file-text"
+					name="documents"
+					title={t('models.companies.fields.documents')}
+				>
 					<Field {ctx} name="documents" />
 				</Section>
 				<Section
@@ -148,20 +152,9 @@
 					<Grid minimum="compact">
 						<Field {ctx} name="industry" />
 						<Field {ctx} name="description" />
+						<Column span="all"><Field {ctx} name="preferences" /></Column>
+						<Column span="all"><Field {ctx} name="notes" /></Column>
 					</Grid>
-					<Field {ctx} name="preferences" />
-				</Section>
-				<Section
-					icon="lucide:notebook-pen"
-					name="notes"
-					title={t('section.notes')}
-					default_open={false}
-					summary={(Predicate.isString(record.notes) ? record.notes : '')
-						.trim()
-						.split('\n')[0]
-						?.replace(/^#+\s*/, '') || t('summary.no_notes')}
-				>
-					<Field {ctx} name="notes" />
 				</Section>
 			{/snippet}
 		</Form>
@@ -184,20 +177,13 @@
 				name: 'customer',
 				icon: 'lucide:user-round',
 				title: t('models.companies.singular'),
-				fields: [...customerFields]
+				fields: [...customerFields, 'notes']
 			},
 			{
 				name: 'documents',
 				icon: 'lucide:file-text',
-				title: t('customer.documents'),
+				title: t('models.companies.fields.documents'),
 				fields: ['documents']
-			},
-			{
-				name: 'notes',
-				icon: 'lucide:notebook-pen',
-				title: t('section.notes'),
-				fields: ['notes'],
-				default_open: false
 			}
 		]}
 	/>
@@ -236,7 +222,6 @@
 			values={{ company_id: record.id }}
 			fields={[
 				'full_name',
-				'company_id',
 				'job_title',
 				'email',
 				'phone',

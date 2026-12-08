@@ -997,6 +997,12 @@ export default model('employment', {
 			leave_catalog_entry: { fields: 'all' }
 		},
 		kiosk: { fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'] },
+		// team-leader & supervisor scheduling board: stint + employee display name + shift pattern only (zero PII, zero salary)
+		schedule: {
+			fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'],
+			employee_id: { fields: ['name'] },
+			terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'] }
+		},
 		// the payroll run's named read: the stint, and the relations a run finds its stints by
 		run: RUN_STINT
 	},

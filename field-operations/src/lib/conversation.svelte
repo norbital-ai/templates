@@ -7,7 +7,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { create_stick_to_bottom } from '@norbital-ai/ui/behaviors';
 	import type { Id } from '@norbital-ai/fuselage';
-	import { Button, EmptyState, Image } from '@norbital-ai/ui';
+	import { Button, EmptyState, Image, Surface } from '@norbital-ai/ui';
 	import { Frame, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Duration, Option } from 'effect';
 	import { senderName } from './dispatch.js';
@@ -226,65 +226,62 @@
 	{#if traced?.error ?? untraced?.error}<p class="text-sm text-destructive" role="alert">
 			{t('component.evidence_load_failed')}
 		</p>{/if}
-	<Scroll
-		name={t('component.conversation')}
-		max="tall"
-		class="min-h-80 rounded-lg border bg-muted/25 p-3"
-		{@attach tail.viewport}
-	>
-		{#if timeline.size === 0}
-			<EmptyState variant="inset" title={t('component.conversation_empty')} />
-		{/if}
-		<Stack as="ol" gap="sm">
-			{#each timeline as [day, items] (day)}
-				{@const first = items[0]}
-				{#if first}
-					<li class="text-center text-meta">
-						{new Intl.DateTimeFormat(locale, {
-							timeZone: ctx.tz,
-							weekday: 'short',
-							day: 'numeric',
-							month: 'short',
-							year: 'numeric'
-						}).format(new Date(first.sentAt))}
-					</li>
-				{/if}
-				{#each items as item (item.id)}
-					<li class="rounded-md border bg-card p-2" data-conversation-item>
-						<p class="text-meta">
-							{item.sender} · {new Intl.DateTimeFormat(locale, {
+	<Surface tone="subtle" padding="sm" radius="control">
+		<Scroll name={t('component.conversation')} max="tall" class="min-h-80" {@attach tail.viewport}>
+			{#if timeline.size === 0}
+				<EmptyState variant="inset" title={t('component.conversation_empty')} />
+			{/if}
+			<Stack as="ol" gap="sm">
+				{#each timeline as [day, items] (day)}
+					{@const first = items[0]}
+					{#if first}
+						<li class="text-center text-meta">
+							{new Intl.DateTimeFormat(locale, {
 								timeZone: ctx.tz,
-								hour: 'numeric',
-								minute: '2-digit'
-							}).format(new Date(item.sentAt))}
-						</p>
-						{#if item.text}<p class="text-sm whitespace-pre-wrap">{item.text}</p>{/if}
-						{#if item.photos.length > 0}
-							<Grid minimum="compact" gap="xs">
-								{#each item.photos as photo (photo.id)}
-									<button
-										type="button"
-										aria-label={t('component.open_photo', { name: photo.name })}
-										onclick={() => on_open(photo)}
-									>
-										<Frame ratio="square" class="rounded-md">
-											<Image
-												src={photo.url}
-												alt={photo.name}
-												loading="lazy"
-												class="size-full"
-												image_class="size-full object-cover"
-											/>
-										</Frame>
-									</button>
-								{/each}
-							</Grid>
-						{/if}
-					</li>
+								weekday: 'short',
+								day: 'numeric',
+								month: 'short',
+								year: 'numeric'
+							}).format(new Date(first.sentAt))}
+						</li>
+					{/if}
+					{#each items as item (item.id)}
+						<Surface as="li" tone="card" padding="xs" radius="control" data-conversation-item>
+							<p class="text-meta">
+								{item.sender} · {new Intl.DateTimeFormat(locale, {
+									timeZone: ctx.tz,
+									hour: 'numeric',
+									minute: '2-digit'
+								}).format(new Date(item.sentAt))}
+							</p>
+							{#if item.text}<p class="text-sm whitespace-pre-wrap">{item.text}</p>{/if}
+							{#if item.photos.length > 0}
+								<Grid minimum="compact" gap="xs">
+									{#each item.photos as photo (photo.id)}
+										<button
+											type="button"
+											aria-label={t('component.open_photo', { name: photo.name })}
+											onclick={() => on_open(photo)}
+										>
+											<Frame ratio="square" class="rounded-md">
+												<Image
+													src={photo.url}
+													alt={photo.name}
+													loading="lazy"
+													class="size-full"
+													image_class="size-full object-cover"
+												/>
+											</Frame>
+										</button>
+									{/each}
+								</Grid>
+							{/if}
+						</Surface>
+					{/each}
 				{/each}
-			{/each}
-		</Stack>
-	</Scroll>
+			</Stack>
+		</Scroll>
+	</Surface>
 	{#if !tail.stuck}
 		<Button variant="secondary" onclick={() => tail.scroll_to_bottom()}>
 			{t('component.conversation_to_latest')}

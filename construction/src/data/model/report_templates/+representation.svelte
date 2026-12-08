@@ -78,10 +78,10 @@
 					{:else}
 						<Field {ctx} name="status" editor={statusMoves} />
 					{/if}
-					<Column span="all"><Field {ctx} name="body" editor={longBody} /></Column>
-					<Column span="all"><Field {ctx} name="print_layout" /></Column>
 					<Field {ctx} name="letterhead" />
 					<Field {ctx} name="company_stamp" />
+					<Column span="all"><Field {ctx} name="body" editor={longBody} /></Column>
+					<Column span="all"><Field {ctx} name="print_layout" /></Column>
 				</Grid>
 				{#if !published}
 					<Stack gap="xs">

@@ -6,7 +6,17 @@
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
-	import { EmptyState, enum_text, Form, format, Icon, Image } from '@norbital-ai/ui';
+	import {
+		Alert,
+		Badge,
+		EmptyState,
+		enum_text,
+		Form,
+		format,
+		Icon,
+		Image,
+		Surface
+	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { reviewCandidatesFrom } from './suspicion-evidence.js';
 	import { isMessageKey } from './format.js';
@@ -92,7 +102,13 @@
 			{t('component.suspicion_logs_description')}
 		</p>{/if}
 	<Grid minimum="compact" gap="md">
-		<section class="rounded-md border p-3" aria-label={t('component.evidence_facts')}>
+		<Surface
+			as="section"
+			tone="card"
+			padding="sm"
+			radius="control"
+			aria-label={t('component.evidence_facts')}
+		>
 			<h4 class="text-label">{t('component.evidence_facts')}</h4>
 			<p class="text-tiny text-muted-foreground">{t('component.evidence_facts_description')}</p>
 			{#if photos.error}<p class="pt-2 text-tiny text-destructive" role="alert">
@@ -119,24 +135,25 @@
 								<span class="block truncate text-tiny font-medium">{photo.photo.name}</span>
 								<Cluster gap="xs">
 									{#each photo.flags as flag (flag)}
-										<span
-											class="rounded-full bg-muted px-2 py-0.5 text-micro text-muted-foreground"
-										>
+										<Badge variant="outline">
 											{enum_text(flag, {
 												t: (key) => (isMessageKey(key) ? ctx.t(key) : key),
 												model: 'photo_evidence',
 												field: 'flags'
 											})}
-										</span>
+										</Badge>
 									{/each}
 								</Cluster>
 							</span>
 						</Inline>
 					{/each}
 				</Stack>{/if}
-		</section>
-		<section
-			class="rounded-md border p-3"
+		</Surface>
+		<Surface
+			as="section"
+			tone="card"
+			padding="sm"
+			radius="control"
 			aria-label={t('component.similar_photos_other_assignments')}
 		>
 			<h4 class="text-label">{t('component.similar_photos_other_assignments')}</h4>
@@ -153,7 +170,7 @@
 					title={t('component.similar_photos_other_assignments_empty')}
 				/>{:else}<Stack gap="sm" class="pt-2">
 					{#each pairs as pair (pair.id)}
-						<article class="rounded-md border p-2">
+						<Surface as="article" tone="subtle" padding="xs" radius="control">
 							<p class="text-micro text-muted-foreground">
 								{t('component.shown_to_review_agent')} · {t('component.similar_photo_distance', {
 									distance: format({ kind: 'number' }, pair.distance, { locale: ctx.locale })
@@ -182,10 +199,10 @@
 										t('component.similar_photo_assignment_unavailable')}
 								</span>
 							</Cluster>
-						</article>
+						</Surface>
 					{/each}
 				</Stack>{/if}
-		</section>
+		</Surface>
 	</Grid>
 	{#if findings}<section aria-label={t('component.suspicion_judgements')}>
 			<h4 class="text-label">{t('component.suspicion_judgements')}</h4>
@@ -197,36 +214,37 @@
 				/>{/if}
 			<Stack gap="sm">
 				{#each logs?.current?.suspicious_activity_logs.rows ?? [] as log (log.id)}
-					<Stack
-						gap="xs"
-						class={log.resolved_at == null
-							? 'rounded-md border border-warning/40 bg-warning/5 p-3'
-							: 'rounded-md border p-3'}
-					>
-						<p class="text-tiny font-medium">
-							<Icon
-								name={log.resolved_at == null ? 'lucide:shield-alert' : 'lucide:shield-check'}
-								class="inline size-4"
-							/>
-							{log.resolved_at == null
-								? t('component.suspicion_open')
-								: t('component.suspicion_resolved')}
-						</p>
-						<p class="text-tiny break-words">{log.reason}</p>
-						{#if log.resolved_at != null}
-							<p class="text-tiny text-muted-foreground">
-								{log.resolution ?? t('component.suspicion_resolution_missing')}
-							</p>
-						{:else}
-							<Form
-								{ctx}
-								of={{ automation: 'suspicious_activity_logs_resolve' }}
-								values={{ finding: [log.id] }}
-								fields={['resolution']}
-								submit={t('component.suspicion_resolve')}
-							/>
-						{/if}
-					</Stack>
+					{#if log.resolved_at == null}
+						<Alert.Root variant="warning" size="sm">
+							<Icon name="lucide:shield-alert" class="size-4" />
+							<Alert.Title>{t('component.suspicion_open')}</Alert.Title>
+							<Alert.Description>
+								<Stack gap="xs">
+									<p class="text-tiny break-words">{log.reason}</p>
+									<Form
+										{ctx}
+										of={{ automation: 'suspicious_activity_logs_resolve' }}
+										values={{ finding: [log.id] }}
+										fields={['resolution']}
+										submit={t('component.suspicion_resolve')}
+									/>
+								</Stack>
+							</Alert.Description>
+						</Alert.Root>
+					{:else}
+						<Surface tone="card" padding="sm" radius="control">
+							<Stack gap="xs">
+								<p class="text-tiny font-medium">
+									<Icon name="lucide:shield-check" class="inline size-4" />
+									{t('component.suspicion_resolved')}
+								</p>
+								<p class="text-tiny break-words">{log.reason}</p>
+								<p class="text-tiny text-muted-foreground">
+									{log.resolution ?? t('component.suspicion_resolution_missing')}
+								</p>
+							</Stack>
+						</Surface>
+					{/if}
 				{/each}
 			</Stack>
 		</section>{/if}
