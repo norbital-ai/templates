@@ -4276,7 +4276,8 @@
 							"PCB",
 							"CP38_INSTALMENT",
 							"NOTICE_INDEMNITY",
-							"RECOVERY"
+							"RECOVERY",
+							"PRORATED"
 						]
 					},
 					"references": [
