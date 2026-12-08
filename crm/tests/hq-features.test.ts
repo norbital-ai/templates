@@ -162,6 +162,7 @@ it.live(
 						host_tools: [
 							{
 								name: 'web_search',
+								caller: 'script',
 								description: 'Stub search tool for test workspace.',
 								input: { type: 'object' },
 								read_only: true,
@@ -252,6 +253,7 @@ it.live(
 						host_tools: [
 							{
 								name: 'web_search',
+								caller: 'script',
 								description: 'Stub search tool for test workspace.',
 								input: { type: 'object' },
 								read_only: true,
@@ -355,6 +357,7 @@ it.live(
 						host_tools: [
 							{
 								name: 'web_search',
+								caller: 'script',
 								description: 'Stub search tool for test workspace.',
 								input: { type: 'object' },
 								read_only: true,
