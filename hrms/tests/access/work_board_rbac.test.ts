@@ -645,4 +645,77 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				assert.equal((yield* dayOn(LOOSE_DAY))?.payroll_run_id, second.id);
 			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
 	);
+
+	it.live(
+		"a held upload of the next cycle's days leaves the run alone; a held day the run would pay stops it",
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const leader = yield* t.as(
+					t.member(['employee', 'team_leader'], { id: USER_LEADER, teams: ['team_leader'] })
+				);
+				const held = (dates: readonly Parameters<typeof PlainDate.make>[0][]) =>
+					leader
+						.act({
+							'roster_entry.import': {
+								on_conflict: 'update',
+								rows: dates.map((date) => ({
+									employment_id: EMP_WORKER,
+									work_date: PlainDate.make(date),
+									shift_definition_id: idOf('shift_definition', WORK)
+								}))
+							}
+						})
+						.pipe(Effect.map((made) => made.kind));
+				// August attends 21 July to 20 August: from 21 August a day is September's
+				assert.equal(yield* held(['2026-08-21', '2026-08-25', '2026-08-31']), 'pending_approval');
+				const august = yield* run(t, '2026-08');
+				const { roster_entry } = yield* storedQuery(t, {
+					roster_entry: {
+						where: { payroll_run_id: { eq: august.id } },
+						fields: ['work_date'],
+						limit: 10
+					}
+				});
+				assert.deepEqual(roster_entry.rows.map((row) => String(row.work_date)).toSorted(), [
+					PRICED_DAY,
+					LOOSE_DAY
+				]);
+				yield* dropped(t, august);
+
+				assert.equal(yield* held(['2026-08-10']), 'pending_approval');
+				assert.match(
+					String(yield* Effect.flip(run(t, '2026-08'))),
+					/Under approval: roster days this run would pay still wait for their decision \(W1 2026-08-10\)\. Decide them, then run\./
+				);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: {
+							...buildSeed(),
+							// the sister's payroll as the pack's; the company's attends to the 20th
+							pay_group: (
+								[
+									[PAY_GROUP, ENTITY, 21],
+									[SISTER_PG, SISTER_ENTITY, 1]
+								] as const
+							).map(([id, entity_id, pay_cutoff_day]) => ({
+								id,
+								entity_id,
+								name: 'Monthly',
+								payment_schedule: {
+									frequency: 'MONTHLY',
+									business_day: 'PREVIOUS',
+									non_working_weekdays: [0, 6],
+									short_month: 'LAST_DAY',
+									pay_cutoff_day,
+									pay_days: [25]
+								}
+							}))
+						},
+						now: NOW
+					})
+				)
+			)
+	);
 });
