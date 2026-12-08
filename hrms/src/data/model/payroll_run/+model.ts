@@ -2,7 +2,7 @@ import { model, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import { jsonObject } from '../../../lib/foundation.js';
 import { attendanceOf, cycleOf, cycleStarted, payDateOf } from './service/pay_cycle.js';
-import { idOf } from '../../../lib/reads.js';
+import { idOf, restOf } from '../../../lib/reads.js';
 
 import {
 	runPostings,
@@ -464,6 +464,12 @@ export default model('payroll_run', {
 					id: { in: list.slice(at * 1000, at * 1000 + 1000) }
 				}))
 			});
+			// a large workforce's month of roster days is more than one page
+			const sealedDays = {
+				where: anyOf(attaches('roster_entry').map((entry) => idOf('roster_entry', entry))),
+				fields: ['revision'],
+				limit: 10000
+			} as const;
 			// what the runs post goes on the laws they were priced on, which this invocation has read
 			const laws = yield* lawsAt(
 				ctx.query,
@@ -523,11 +529,7 @@ export default model('payroll_run', {
 							fields: ['revision'],
 							limit: 10000
 						},
-						roster_entry: {
-							where: anyOf(attaches('roster_entry').map((entry) => idOf('roster_entry', entry))),
-							fields: ['revision'],
-							limit: 10000
-						},
+						roster_entry: sealedDays,
 						pay_amendment: {
 							where: anyOf(
 								worked
@@ -575,6 +577,14 @@ export default model('payroll_run', {
 				],
 				{ concurrency: 'unbounded' }
 			);
+			const rosterDays = [
+				...sealed.roster_entry.rows,
+				...(yield* restOf(sealed.roster_entry, (after) =>
+					ctx
+						.query({ roster_entry: { ...sealedDays, after } })
+						.pipe(Effect.map((got) => got.roster_entry))
+				))
+			];
 			/** A run's own rows of one layer, each at the revision read. */
 			const linked = <R extends { readonly id: string; readonly revision: number }>(
 				rows: readonly R[],
@@ -631,7 +641,7 @@ export default model('payroll_run', {
 					adhoc: linked(sealed.adhoc_catalog_entry.rows, ids('adhoc')),
 					repayment: linked(sealed.loan_catalog_entry_repayment.rows, ids('repayment')),
 					case: linked(sealed.workplace_case_catalog_entry.rows, ids('case')),
-					roster_entry: linked(sealed.roster_entry.rows, ids('roster_entry')),
+					roster_entry: linked(rosterDays, ids('roster_entry')),
 					amendments: linked(sealed.pay_amendment.rows, result.taken)
 				});
 				// Someone who has left and still owes: no later run pays them, so the rest is HR's to recover. One task says so;
