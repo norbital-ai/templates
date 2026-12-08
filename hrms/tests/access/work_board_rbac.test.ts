@@ -572,6 +572,57 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 	);
 
 	it.live(
+		'a held roster day is locked for its team leader until the Production Manager asks for changes; the next save resubmits',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const leader = yield* t.as(
+					t.member(['employee', 'team_leader'], { id: USER_LEADER, teams: ['team_leader'] })
+				);
+				const approver = yield* t.as(
+					t.member(['employee', 'supervisor'], { id: USER_APPROVER, teams: ['production_manager'] })
+				);
+				const dayOn = (date: Parameters<typeof PlainDate.make>[0]) =>
+					storedQuery(t, {
+						roster_entry: { where: { work_date: { eq: PlainDate.make(date) } }, limit: 1 }
+					}).pipe(Effect.map(({ roster_entry }) => roster_entry.rows[0]));
+				const shiftOf = (shift: string) => idOf('shift_definition', shift);
+
+				const day = yield* dayOn(LOOSE_DAY);
+				assert.ok(day !== undefined);
+				const held = yield* leader.act({
+					'roster_entry.update': [{ target: day, set: { shift_definition_id: shiftOf(REST) } }]
+				});
+				assert.ok(held.kind === 'pending_approval' && held.request_id !== undefined);
+				// while it waits, the team leader cannot change the day again
+				const waiting = yield* dayOn(LOOSE_DAY);
+				assert.ok(waiting !== undefined);
+				const locked = yield* refusal(
+					leader.act({
+						'roster_entry.update': [
+							{ target: waiting, set: { shift_definition_id: shiftOf(WORK) } }
+						]
+					})
+				);
+				assert.match(locked.message, /Under approval/);
+				// asked for changes, the team leader's next save goes back into the same request
+				yield* approver.approvals.decide(held.request_id, {
+					decision: 'request_changes',
+					reason: 'Keep the morning shift this week'
+				});
+				const asked = yield* dayOn(LOOSE_DAY);
+				assert.ok(asked !== undefined);
+				const resubmitted = yield* leader.act({
+					'roster_entry.update': [{ target: asked, set: { shift_definition_id: shiftOf(WORK) } }]
+				});
+				assert.ok(resubmitted.kind === 'pending_approval');
+				assert.equal(resubmitted.request_id, held.request_id);
+				yield* approver.approvals.decide(held.request_id, { decision: 'approve' });
+				assert.equal((yield* dayOn(LOOSE_DAY))?.shift_definition_id, shiftOf(WORK));
+			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
+	);
+
+	it.live(
 		'a roster change waiting for approval stops the payroll run; a rejected one leaves the approved day in force',
 		() =>
 			Effect.gen(function* () {
