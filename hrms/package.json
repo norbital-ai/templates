@@ -14,8 +14,8 @@
 	"dependencies": {
 		"@iconify/svelte": "^5.2.4",
 		"@noble/hashes": "2.4.0",
-		"@norbital-ai/fuselage": "0.0.24",
-		"@norbital-ai/ui": "0.0.19",
+		"@norbital-ai/fuselage": "0.0.25",
+		"@norbital-ai/ui": "0.0.20",
 		"@vladmandic/human": "3.3.6",
 		"acorn": "8.19.0",
 		"effect": "4.1.7",
@@ -27,7 +27,7 @@
 	},
 	"devDependencies": {
 		"@effect/vitest": "4.1.7",
-		"@norbital-ai/fuselage-cli": "0.0.24",
+		"@norbital-ai/fuselage-cli": "0.0.25",
 		"@sveltejs/vite-plugin-svelte": "7.3.2",
 		"@types/node": "26.6.11",
 		"@types/papaparse": "5.5.2",
