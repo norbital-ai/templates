@@ -40,6 +40,7 @@ const L1_MGR_ID = idOf('sys_user', uuid(306));
 const EXEC_USER_ID = idOf('sys_user', uuid(307));
 const SUP_ID = idOf('sys_user', uuid(308));
 const SENIOR_ID = idOf('sys_user', uuid(309));
+const EXEC_MANAGER_ID = idOf('sys_user', uuid(310));
 
 const ENTITY_CONF = idOf('entity', uuid(220));
 const PAY_GROUP_CONF = idOf('pay_group', uuid(221));
@@ -387,7 +388,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 	);
 
 	it.live(
-		'strictly locks confidential entities to HR Manager, Senior Management, and Admin only (blocking hr_controller, entity_hr_controller, L1 manager, supervisor, kiosk, transfers, and approvals)',
+		'strictly locks confidential entities to HR Manager, Senior Management, and Admin only (blocking hr_controller, entity_hr_controller, L1 manager, supervisor, kiosk and transfers); their leave goes to the direct manager alone',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -399,7 +400,16 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				const l1Mgr = yield* t.as(t.member(['manager'], { id: L1_MGR_ID }));
 				const sup = yield* t.as(t.member(['supervisor'], { id: SUP_ID }));
 				const kiosk = yield* t.as(t.member(['kiosk']));
-				const execEmployee = yield* t.as(t.member(['employee'], { id: EXEC_USER_ID }));
+				const execEmployee = yield* t.as(
+					t.member(['employee'], { id: EXEC_USER_ID, teams: ['employee'] })
+				);
+				// the Employee team's parent: the exec's direct manager
+				const execManager = yield* t.as(
+					t.member(['employee', 'supervisor'], {
+						id: EXEC_MANAGER_ID,
+						teams: ['production_manager']
+					})
+				);
 
 				// Assign Alice to normal Entity A; HR Manager CANNOT assign anyone to confidential entity
 				yield* hrManager.act({
@@ -507,8 +517,8 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				);
 				assert.equal(errConfSalary._tag, 'ActRefused');
 
-				// 5. Confidential employee's own leave request routes ONLY to HR Manager / Senior Management
-				//    (never supervisor, L1 manager, or HR controller!)
+				// 5. A confidential company's leave request goes to the requester's direct manager like anyone's
+				//    (never another team's supervisor or L1 manager, nor an HR controller)
 				const reqOutcome = yield* execEmployee.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
@@ -526,8 +536,17 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					).pipe(Effect.map(String));
 					assert.match(decideErr, /Only the approver|not allowed|refused|exist/i);
 				}
-				// HR Manager approves in one step cleanly
-				yield* hrManager.approvals.decide(reqOutcome.request_id, { decision: 'approve' });
+				yield* execManager.approvals.decide(reqOutcome.request_id, { decision: 'approve' });
+				// deciding a request reads the request, never the company's pay
+				const execTerms = yield* execManager.query({
+					contract_terms: { where: { employment_id: { eq: EXEC_EMP } }, fields: ['id'], limit: 10 }
+				});
+				assert.deepEqual(
+					execTerms.contract_terms !== undefined && 'rows' in execTerms.contract_terms
+						? execTerms.contract_terms.rows
+						: [],
+					[]
+				);
 
 				// 6. Flipping normal Entity A to confidential revokes access IMMEDIATELY (even before async cleanup)
 				//    and its post-commit effect strips existing controller assignments cleanly

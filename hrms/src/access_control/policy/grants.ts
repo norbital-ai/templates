@@ -391,18 +391,13 @@ const review = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | '
 /**
  * Leave and claim requests, whoever asks: the requester's direct manager decides, the members of the parent team
  * (`sys_team.parent`) of the team they sit in, whatever that team's policies; an HR manager or senior management may
- * decide in its place. A requester whose team has no parent has no manager, and the request is refused. A confidential
- * company's request goes to HR Manager and Senior Management alone, so its records reach no one else.
+ * decide in its place. A requester whose team has no parent has no manager, and the request is refused. A
+ * confidential company's request goes the same way: its manager reads the records it holds, and no one else.
  */
 export const requestReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
->(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[]) {
-	if (yield* hasConfidentialEmployment(ctx, employmentIds)) {
-		return yield* review(ctx, [
-			{ name: 'HR Manager review', policies: ['hr_manager', 'senior_management'] }
-		]);
-	}
+>(ctx: PolicyCtx<M, V>) {
 	const teams = yield* teamGraph(ctx);
 	const own = new Set<string>(ctx.actor.kind === 'member' ? ctx.actor.teams : []);
 	const managers = [
@@ -512,9 +507,7 @@ const keyedUnlessOwn = <M>(scope: ScopeMode | null) => {
 	) {
 		if (scope !== null && !(yield* ownsScopedEmployments(ctx, scope, scoped)))
 			return yield* ctx.refuse('errors.entity_not_assigned');
-		return (yield* ownsAnyEmployment(ctx, touched))
-			? yield* requestReview(ctx, touched)
-			: ctx.allow();
+		return (yield* ownsAnyEmployment(ctx, touched)) ? yield* requestReview(ctx) : ctx.allow();
 	});
 	return {
 		create: {

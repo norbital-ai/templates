@@ -949,9 +949,8 @@ An `employment` is one continuous stint of one person with one legal entity (`no
    The parent team (`sys_team.parent`) of   |  Teams holding `hr_manager`    |
    the requester's team, whatever its       |         or `senior_management` |
    policies; no parent: refused             |  (decides in place of steps)   |
-   (`errors.no_manager`); confidential      |                                |
-   company: HR Manager review instead;      |                                |
-   no self-approval                         |                                |
+   (`errors.no_manager`); a confidential    |                                |
+   company's too; no self-approval          |                                |
            | approve                        |                                |
            +----------------+---------------+                                |
                             v                                                |
