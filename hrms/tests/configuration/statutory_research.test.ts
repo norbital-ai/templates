@@ -140,6 +140,7 @@ const scenario = (
 						host_tools: [
 							{
 								name: 'web_search',
+								caller: 'script',
 								description: 'The host search the cassette never calls.',
 								input: { type: 'object' },
 								read_only: true,
