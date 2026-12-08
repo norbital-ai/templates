@@ -143,6 +143,18 @@ describe('roster workbook', () => {
 		);
 	});
 
+	it('names each person-day it writes, for a result that says what went for approval', () => {
+		const plan = planRosterUpload(
+			rosterSheet(
+				['1001', '2026-03-02', 'DAY', '08:00', '17:00'],
+				['1001', '2026-03-03', 'DAY', '08:00', '17:00']
+			),
+			rosterKnown([stored({ work_date: '2026-03-04' })])
+		);
+		assert.deepEqual(plan.days, ['1001 2026-03-02', '1001 2026-03-03']);
+		assert.equal(plan.days.length, plan.rows.length);
+	});
+
 	it('carries the day\u2019s consent columns onto the roster entry', () => {
 		const plan = planRosterUpload(
 			grid([

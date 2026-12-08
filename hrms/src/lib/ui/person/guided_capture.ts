@@ -1,52 +1,59 @@
 /**
- * Apple Face ID / Persona-style 360-degree circular enrollment state machine with strict
- * non-progression gating.
+ * Face enrollment: the per-frame capture and the one flow around it.
  *
- * Phase 1 (`framing`): Lock 3 sharp, live, neutral frontal frames to form the anchor embedding.
- * Phase 2 (`sweeping`): Slowly rotate head through 12 radial clock-face sectors (2 shots per
- *   sector = 24 radial ticks around the circular aperture).
- * Phase 3 (`secondary_prompt` -> optional `secondary_sweeping`): Optional second appearance scan
- *   (e.g. without spectacles) using 8 radial sectors for cross-appearance resilience.
+ * Capture: three steady frontal frames lock the anchor, then the head turns once around the ring through
+ * `RING_SECTORS` wide sectors, clockwise from straight up, one shot each and strictly in order: only the next
+ * sector can fill, so the ring only grows. A frame that fails a gate (quality, speed, liveness, identity)
+ * captures nothing and names what to fix.
  *
- * STRICT NON-PROGRESSION: If ANY quality, liveness, speed, or identity-coherence gate fails on
- * a frame, zero ticks advance and the exact corrective blocker is returned.
+ * Flow: one union from loading the model to done or failed. `advanceEnrollment` never returns to an earlier
+ * step; only `restart`, from done or failed, begins a new capture.
  */
+import type { ActInput, FileRef, Instant } from '@norbital-ai/fuselage';
 import type { QualityFailureReason } from '../../../app/attendance/align.js';
 import {
+	ARCFACE_MODEL_ID,
 	ENROLL_COHERENCE_MIN_SIMILARITY,
-	KIOSK_LIVE_MIN,
-	QUALITY_MAX_ANGULAR_SPEED_DEG_PER_SEC
+	KIOSK_LIVE_BORDERLINE_MIN,
+	KIOSK_LIVE_MIN
 } from '../../../app/attendance/config.js';
-import { cosineSimilarity, weightedMeanEmbedding } from '../../../app/attendance/embed.js';
+import {
+	buildFaceTemplateBank,
+	cosineSimilarity,
+	weightedMeanEmbedding
+} from '../../../app/attendance/embed.js';
 
-export const PRIMARY_SECTORS = 12;
-export const PRIMARY_SHOTS_PER_SECTOR = 2;
-export const PRIMARY_TOTAL_TICKS = PRIMARY_SECTORS * PRIMARY_SHOTS_PER_SECTOR; // 24 ticks
-
-export const SECONDARY_SECTORS = 8;
-export const SECONDARY_SHOTS_PER_SECTOR = 1;
-
-export const FRONTAL_SHOTS_REQUIRED = 3;
+export const FRONTAL_SHOTS = 3;
+export const RING_SECTORS = 8;
+/** The angle one sector spans on the ring. */
+export const SECTOR_DEG = 360 / RING_SECTORS;
+/** How far from the next sector's centre the head may point and still fill it: wider than half a sector. */
+const SECTOR_TOLERANCE_DEG = 35;
+const FRONTAL_MAX_DEG = 10;
+const TURN_MIN_DEG = 8;
+const TURN_MAX_DEG = 40;
+const MIN_SHOT_INTERVAL_MS = 220;
+const MAX_TURN_SPEED_DEG_PER_SEC = 90;
+/** The profile photo keeps the face and this much room around it. */
+const PHOTO_MARGIN = 1.9;
 
 const RAD_TO_DEG = 180 / Math.PI;
-/** Match Human's person-frame axis signs (verified on live camera). */
-const HUMAN_YAW_LEFT_SIGN = -1;
+/** Human's pitch grows downward; the person frame here grows upward. Its yaw already grows to the person's right. */
 const HUMAN_PITCH_UP_SIGN = -1;
 
-const FRONTAL_MAX_YAW_DEG = 10;
-const FRONTAL_MAX_PITCH_DEG = 10;
-const SWEEP_MIN_RADIUS_DEG = 10;
-const SWEEP_MAX_RADIUS_DEG = 38;
-const MIN_SHOT_INTERVAL_MS = 220;
+/** Guidance: the next instruction rather than a fault. */
+const GUIDANCE = ['look_straight', 'turn_more', 'turn_less', 'follow_marker'] as const;
 
-export type CaptureBlocker =
+export type CaptureHint =
 	| QualityFailureReason
 	| 'too_fast'
 	| 'live_face_required'
 	| 'person_changed'
-	| 'look_straight'
-	| 'tilt_more'
-	| 'tilt_less';
+	| (typeof GUIDANCE)[number];
+
+/** A hint that names a fault to fix, not the next instruction. */
+export const isWarningHint = (hint: CaptureHint | null): boolean =>
+	hint !== null && !GUIDANCE.some((guide) => guide === hint);
 
 export type CapturedShot = Readonly<{
 	tag: string;
@@ -57,61 +64,39 @@ export type CapturedShot = Readonly<{
 	capturedAt: number;
 }>;
 
-export type CircularPhase =
-	'framing' | 'sweeping' | 'secondary_prompt' | 'secondary_sweeping' | 'complete';
+/** The head's last pose: person-frame degrees (+yaw to their right, +pitch up) and when it was seen. */
+type Pose = Readonly<{ yawDeg: number; pitchDeg: number; at: number }>;
 
-export type CircularCaptureState = Readonly<{
-	phase: CircularPhase;
-	frontalShots: readonly CapturedShot[];
-	anchorEmbedding: readonly number[] | null;
-	/** Per-sector shot counts for the active sweep (length 12 for primary, 8 for secondary). */
-	sectorCounts: readonly number[];
-	sweepShots: readonly CapturedShot[];
-	secondaryShots: readonly CapturedShot[];
-	/** Last observed head angles for angular speed gating. */
-	lastAngle: Readonly<{ yawDeg: number; pitchDeg: number; at: number }> | null;
-	/** Current head azimuth sector (0..N-1) if tilted inside sweep ring, else null. */
-	activeSector: number | null;
-	/** Current non-progression blocker (null when frame passed or awaiting tilt). */
-	blocker: CaptureBlocker | null;
-	/** Current live head orientation in person-frame degrees for subtle visual indicator. */
-	headYawDeg: number;
-	headPitchDeg: number;
+export type Framing = Readonly<{
+	_tag: 'framing';
+	frontal: readonly CapturedShot[];
+	pose: Pose | null;
+	hint: CaptureHint | null;
 }>;
+export type Turning = Readonly<{
+	_tag: 'turning';
+	frontal: readonly CapturedShot[];
+	anchor: readonly number[];
+	/** One shot per filled sector, in ring order: `turned.length` is the next sector. */
+	turned: readonly CapturedShot[];
+	pose: Pose | null;
+	hint: CaptureHint | null;
+}>;
+export type Complete = Readonly<{
+	_tag: 'complete';
+	frontal: readonly CapturedShot[];
+	turned: readonly CapturedShot[];
+}>;
+export type Capture = Framing | Turning | Complete;
 
-export const initialCircularCapture = (): CircularCaptureState => ({
-	phase: 'framing',
-	frontalShots: [],
-	anchorEmbedding: null,
-	sectorCounts: new Array<number>(PRIMARY_SECTORS).fill(0),
-	sweepShots: [],
-	secondaryShots: [],
-	lastAngle: null,
-	activeSector: null,
-	blocker: null,
-	headYawDeg: 0,
-	headPitchDeg: 0
+export const initialCapture = (): Framing => ({
+	_tag: 'framing',
+	frontal: [],
+	pose: null,
+	hint: null
 });
 
-/** Start the optional second-appearance sweep (e.g. without glasses). */
-export const startSecondarySweep = (state: CircularCaptureState): CircularCaptureState => ({
-	...state,
-	phase: 'secondary_sweeping',
-	sectorCounts: new Array<number>(SECONDARY_SECTORS).fill(0),
-	secondaryShots: [],
-	lastAngle: null,
-	activeSector: null,
-	blocker: null
-});
-
-/** Finish enrollment directly after primary sweep without a second scan. */
-export const finishCircularCapture = (state: CircularCaptureState): CircularCaptureState => ({
-	...state,
-	phase: 'complete',
-	blocker: null
-});
-
-export type CircularObservation =
+export type FrameObservation =
 	| Readonly<{ ok: false; reason: QualityFailureReason }>
 	| Readonly<{
 			ok: true;
@@ -122,302 +107,231 @@ export type CircularObservation =
 			embedding: readonly number[];
 	  }>;
 
-export type CircularStepResult = Readonly<{
-	state: CircularCaptureState;
-	/** Non-null when this frame strictly passed every gate and captured a new shot. */
-	captured: Readonly<{
-		kind: 'frontal' | 'sweep' | 'secondary';
-		tag: string;
-		isBestFrontal: boolean;
-	}> | null;
-	/** True when this frame advanced the phase (e.g. framing -> sweeping, or sweep complete). */
-	phaseChanged: boolean;
-}>;
+export type Captured =
+	Readonly<{ kind: 'frontal'; best: boolean }> | Readonly<{ kind: 'sector'; index: number }>;
 
-/** Convert `(yawDeg, pitchDeg)` into radial clock-face sector index `0..sectorCount-1` (0 = 12 o'clock / Up, clockwise). */
-export const angleToSector = (yawDeg: number, pitchDeg: number, sectorCount: number): number => {
-	// Person frame: +pitchDeg = up (12 o'clock), +yawDeg = person's right (3 o'clock on mirrored preview -> left/right symmetric)
-	// Clockwise angle from 12 o'clock (+pitchDeg axis): atan2(yawDeg, pitchDeg)
-	const theta = (Math.atan2(yawDeg, pitchDeg) * RAD_TO_DEG + 360) % 360;
-	const sectorSize = 360 / sectorCount;
-	return Math.floor(((theta + sectorSize / 2) % 360) / sectorSize) % sectorCount;
+export type FrameStep = Readonly<{ capture: Capture; captured: Captured | null }>;
+
+/** The head's direction on the mirrored preview, clockwise from straight up, in `[0, 360)`. */
+export const headAngle = (yawDeg: number, pitchDeg: number): number =>
+	(Math.atan2(yawDeg, pitchDeg) * RAD_TO_DEG + 360) % 360;
+
+/** The centre of a ring sector, clockwise from straight up. */
+export const sectorAngle = (index: number): number => index * SECTOR_DEG;
+
+const angularDistance = (a: number, b: number): number => {
+	const delta = Math.abs(a - b) % 360;
+	return delta > 180 ? 360 - delta : delta;
 };
 
-/** Total filled ticks across the active sweep ring. */
-export const totalSweepTicks = (
-	state: CircularCaptureState
-): Readonly<{ filled: number; total: number }> => {
-	const shotsPerSector =
-		state.phase === 'secondary_sweeping' ? SECONDARY_SHOTS_PER_SECTOR : PRIMARY_SHOTS_PER_SECTOR;
-	const total = state.sectorCounts.length * shotsPerSector;
-	const filled = state.sectorCounts.reduce(
-		(sum, count) => sum + Math.min(shotsPerSector, count),
-		0
-	);
-	return { filled, total };
+const sameFace = (left: readonly number[], right: readonly number[]): boolean => {
+	const similarity = cosineSimilarity(left, right);
+	return Number.isFinite(similarity) && similarity >= ENROLL_COHERENCE_MIN_SIMILARITY;
 };
+
+/** Filled and total ring sectors: nothing fills while framing. */
+export const ringProgress = (capture: Capture): Readonly<{ filled: number; total: number }> => ({
+	filled:
+		capture._tag === 'framing'
+			? 0
+			: capture._tag === 'turning'
+				? capture.turned.length
+				: RING_SECTORS,
+	total: RING_SECTORS
+});
 
 /**
- * Observe one frame. Enforces strict non-progression: if any quality, speed, liveness, or
- * identity-coherence check fails, returns `captured: null` and pauses ring progression.
+ * Observe one frame. A frame that fails any gate captures nothing; a passing frame adds a frontal shot or fills the
+ * next sector, and only the next one.
  */
-export const observeCircularFrame = (
-	state: CircularCaptureState,
-	obs: CircularObservation,
-	nowMs: number
-): CircularStepResult => {
-	if (state.phase === 'secondary_prompt' || state.phase === 'complete') {
-		return { state, captured: null, phaseChanged: false };
-	}
+export const observeFrame = (capture: Capture, obs: FrameObservation, nowMs: number): FrameStep => {
+	if (capture._tag === 'complete') return { capture, captured: null };
+	if (!obs.ok) return { capture: { ...capture, hint: obs.reason }, captured: null };
 
-	if (!obs.ok) {
-		return {
-			state: { ...state, activeSector: null, blocker: obs.reason },
-			captured: null,
-			phaseChanged: false
-		};
-	}
-
-	// Person-frame degrees: +yaw = person's right, -yaw = person's left; +pitch = up, -pitch = down
-	const yawDeg = obs.yawRad * RAD_TO_DEG * -HUMAN_YAW_LEFT_SIGN;
+	const yawDeg = obs.yawRad * RAD_TO_DEG;
 	const pitchDeg = obs.pitchRad * RAD_TO_DEG * HUMAN_PITCH_UP_SIGN;
+	const pose: Pose = { yawDeg, pitchDeg, at: nowMs };
+	const hold = (hint: CaptureHint | null): FrameStep => ({
+		capture: { ...capture, pose, hint },
+		captured: null
+	});
 
-	// Angular velocity gate (prevents motion blur from rapid head spinning).
-	if (state.lastAngle !== null && nowMs > state.lastAngle.at) {
-		const dtSec = (nowMs - state.lastAngle.at) / 1000;
-		if (dtSec > 0.01) {
-			const deltaDeg = Math.hypot(
-				yawDeg - state.lastAngle.yawDeg,
-				pitchDeg - state.lastAngle.pitchDeg
-			);
-			if (deltaDeg / dtSec > QUALITY_MAX_ANGULAR_SPEED_DEG_PER_SEC) {
-				return {
-					state: {
-						...state,
-						lastAngle: { yawDeg, pitchDeg, at: nowMs },
-						headYawDeg: yawDeg,
-						headPitchDeg: pitchDeg,
-						blocker: 'too_fast'
-					},
-					captured: null,
-					phaseChanged: false
-				};
-			}
-		}
+	const last = capture.pose;
+	if (last !== null && nowMs - last.at > 10) {
+		const speed =
+			Math.hypot(yawDeg - last.yawDeg, pitchDeg - last.pitchDeg) / ((nowMs - last.at) / 1000);
+		if (speed > MAX_TURN_SPEED_DEG_PER_SEC) return hold('too_fast');
 	}
+	// a turned face scores lower on the liveness model; the turn itself is the motion a photo cannot make
+	const liveMin = capture._tag === 'framing' ? KIOSK_LIVE_MIN : KIOSK_LIVE_BORDERLINE_MIN;
+	if (!Number.isFinite(obs.liveScore) || obs.liveScore < liveMin) return hold('live_face_required');
 
-	const nextAngle = { yawDeg, pitchDeg, at: nowMs };
-
-	// Strict passive PAD gate: flat photos / phone screens cannot enroll.
-	if (!Number.isFinite(obs.liveScore) || obs.liveScore < KIOSK_LIVE_MIN) {
-		return {
-			state: {
-				...state,
-				lastAngle: nextAngle,
-				headYawDeg: yawDeg,
-				headPitchDeg: pitchDeg,
-				blocker: 'live_face_required'
-			},
-			captured: null,
-			phaseChanged: false
-		};
-	}
-
-	// Phase 1: Neutral frontal anchor lock.
-	if (state.phase === 'framing') {
-		if (Math.abs(yawDeg) > FRONTAL_MAX_YAW_DEG || Math.abs(pitchDeg) > FRONTAL_MAX_PITCH_DEG) {
-			return {
-				state: {
-					...state,
-					lastAngle: nextAngle,
-					headYawDeg: yawDeg,
-					headPitchDeg: pitchDeg,
-					blocker: 'look_straight'
-				},
-				captured: null,
-				phaseChanged: false
-			};
-		}
-		const prevShot = state.frontalShots.at(-1);
-		if (prevShot !== undefined) {
-			// Verify same person across frontal anchor shots.
-			const sim = cosineSimilarity(prevShot.embedding, obs.embedding);
-			if (!Number.isFinite(sim) || sim < ENROLL_COHERENCE_MIN_SIMILARITY) {
-				return {
-					state: {
-						...state,
-						lastAngle: nextAngle,
-						headYawDeg: yawDeg,
-						headPitchDeg: pitchDeg,
-						blocker: 'person_changed'
-					},
-					captured: null,
-					phaseChanged: false
-				};
-			}
-			if (nowMs - prevShot.capturedAt < MIN_SHOT_INTERVAL_MS) {
-				return {
-					state: {
-						...state,
-						lastAngle: nextAngle,
-						headYawDeg: yawDeg,
-						headPitchDeg: pitchDeg,
-						blocker: null
-					},
-					captured: null,
-					phaseChanged: false
-				};
-			}
-		}
-
-		const shot: CapturedShot = {
-			tag: `frontal_${state.frontalShots.length + 1}`,
-			embedding: [...obs.embedding],
-			quality: obs.qualityScore,
-			yawDeg,
-			pitchDeg,
-			capturedAt: nowMs
-		};
-		const bestPrevQuality =
-			state.frontalShots.length > 0 ? Math.max(...state.frontalShots.map((s) => s.quality)) : -1;
-		const frontalShots = [...state.frontalShots, shot];
-		const readyToSweep = frontalShots.length >= FRONTAL_SHOTS_REQUIRED;
-		const anchorEmbedding = readyToSweep
-			? weightedMeanEmbedding(
-					frontalShots.map((s) => ({ embedding: s.embedding, quality: s.quality }))
-				)
-			: null;
-
-		return {
-			state: {
-				...state,
-				phase: readyToSweep ? 'sweeping' : 'framing',
-				frontalShots,
-				anchorEmbedding,
-				lastAngle: nextAngle,
-				headYawDeg: yawDeg,
-				headPitchDeg: pitchDeg,
-				blocker: null
-			},
-			captured: {
-				kind: 'frontal',
-				tag: shot.tag,
-				isBestFrontal: shot.quality >= bestPrevQuality
-			},
-			phaseChanged: readyToSweep
-		};
-	}
-
-	// Phase 2 (primary sweeping) or Phase 3 (secondary sweeping).
-	const isSecondary = state.phase === 'secondary_sweeping';
-	const sectorCount = isSecondary ? SECONDARY_SECTORS : PRIMARY_SECTORS;
-	const shotsPerSector = isSecondary ? SECONDARY_SHOTS_PER_SECTOR : PRIMARY_SHOTS_PER_SECTOR;
-
-	// Identity coherence gate against frontal anchor (prevents person swap mid-circle).
-	if (state.anchorEmbedding !== null) {
-		const coherence = cosineSimilarity(state.anchorEmbedding, obs.embedding);
-		if (!Number.isFinite(coherence) || coherence < ENROLL_COHERENCE_MIN_SIMILARITY) {
-			return {
-				state: {
-					...state,
-					lastAngle: nextAngle,
-					headYawDeg: yawDeg,
-					headPitchDeg: pitchDeg,
-					activeSector: null,
-					blocker: 'person_changed'
-				},
-				captured: null,
-				phaseChanged: false
-			};
-		}
-	}
-
-	const radiusDeg = Math.hypot(yawDeg, pitchDeg);
-	if (radiusDeg < SWEEP_MIN_RADIUS_DEG) {
-		return {
-			state: {
-				...state,
-				lastAngle: nextAngle,
-				headYawDeg: yawDeg,
-				headPitchDeg: pitchDeg,
-				activeSector: null,
-				blocker: 'tilt_more'
-			},
-			captured: null,
-			phaseChanged: false
-		};
-	}
-	if (radiusDeg > SWEEP_MAX_RADIUS_DEG) {
-		return {
-			state: {
-				...state,
-				lastAngle: nextAngle,
-				headYawDeg: yawDeg,
-				headPitchDeg: pitchDeg,
-				activeSector: null,
-				blocker: 'tilt_less'
-			},
-			captured: null,
-			phaseChanged: false
-		};
-	}
-
-	const sector = angleToSector(yawDeg, pitchDeg, sectorCount);
-	const currentCount = state.sectorCounts[sector] ?? 0;
-	const pool = isSecondary ? state.secondaryShots : state.sweepShots;
-	const lastCapturedAt = pool.at(-1)?.capturedAt ?? 0;
-
-	if (currentCount >= shotsPerSector || nowMs - lastCapturedAt < MIN_SHOT_INTERVAL_MS) {
-		return {
-			state: {
-				...state,
-				lastAngle: nextAngle,
-				headYawDeg: yawDeg,
-				headPitchDeg: pitchDeg,
-				activeSector: sector,
-				blocker: null
-			},
-			captured: null,
-			phaseChanged: false
-		};
-	}
-
-	const tag = `${isSecondary ? 'alt' : 'sec'}_${sector}_${currentCount + 1}`;
-	const shot: CapturedShot = {
+	const shot = (tag: string): CapturedShot => ({
 		tag,
 		embedding: [...obs.embedding],
 		quality: obs.qualityScore,
 		yawDeg,
 		pitchDeg,
 		capturedAt: nowMs
-	};
-	const nextCounts = state.sectorCounts.map((c, idx) => (idx === sector ? c + 1 : c));
-	const allFilled = nextCounts.every((c) => c >= shotsPerSector);
+	});
 
-	const nextPhase: CircularPhase = allFilled
-		? isSecondary
-			? 'complete'
-			: 'secondary_prompt'
-		: state.phase;
+	if (capture._tag === 'framing') {
+		if (Math.abs(yawDeg) > FRONTAL_MAX_DEG || Math.abs(pitchDeg) > FRONTAL_MAX_DEG)
+			return hold('look_straight');
+		const previous = capture.frontal.at(-1);
+		if (previous !== undefined) {
+			if (!sameFace(previous.embedding, obs.embedding)) return hold('person_changed');
+			if (nowMs - previous.capturedAt < MIN_SHOT_INTERVAL_MS) return hold(null);
+		}
+		const captured: Captured = {
+			kind: 'frontal',
+			best: capture.frontal.every((s) => obs.qualityScore >= s.quality)
+		};
+		const frontal = [...capture.frontal, shot(`frontal_${capture.frontal.length + 1}`)];
+		if (frontal.length < FRONTAL_SHOTS)
+			return { capture: { _tag: 'framing', frontal, pose, hint: null }, captured };
+		return {
+			capture: {
+				_tag: 'turning',
+				frontal,
+				anchor: weightedMeanEmbedding(frontal),
+				turned: [],
+				pose,
+				hint: null
+			},
+			captured
+		};
+	}
 
+	if (!sameFace(capture.anchor, obs.embedding)) return hold('person_changed');
+	const radius = Math.hypot(yawDeg, pitchDeg);
+	if (radius < TURN_MIN_DEG) return hold('turn_more');
+	if (radius > TURN_MAX_DEG) return hold('turn_less');
+	const index = capture.turned.length;
+	if (angularDistance(headAngle(yawDeg, pitchDeg), sectorAngle(index)) > SECTOR_TOLERANCE_DEG)
+		return hold('follow_marker');
+	const previous = capture.turned.at(-1) ?? capture.frontal.at(-1);
+	if (previous !== undefined && nowMs - previous.capturedAt < MIN_SHOT_INTERVAL_MS)
+		return hold(null);
+	const turned = [...capture.turned, shot(`ring_${index + 1}`)];
 	return {
-		state: {
-			...state,
-			phase: nextPhase,
-			sectorCounts: nextCounts,
-			sweepShots: isSecondary ? state.sweepShots : [...state.sweepShots, shot],
-			secondaryShots: isSecondary ? [...state.secondaryShots, shot] : state.secondaryShots,
-			lastAngle: nextAngle,
-			headYawDeg: yawDeg,
-			headPitchDeg: pitchDeg,
-			activeSector: sector,
-			blocker: null
-		},
-		captured: {
-			kind: isSecondary ? 'secondary' : 'sweep',
-			tag,
-			isBestFrontal: false
-		},
-		phaseChanged: allFilled
+		capture:
+			turned.length < RING_SECTORS
+				? { ...capture, turned, pose, hint: null }
+				: { _tag: 'complete', frontal: capture.frontal, turned },
+		captured: { kind: 'sector', index }
 	};
+};
+
+/** The square a profile photo keeps around a face box, inside the frame. */
+export const photoCrop = (
+	box: readonly [number, number, number, number],
+	frame: Readonly<{ width: number; height: number }>
+): Readonly<{ x: number; y: number; size: number }> => {
+	const [x, y, width, height] = box;
+	const size = Math.min(Math.max(width, height) * PHOTO_MARGIN, frame.width, frame.height);
+	const clamp = (start: number, limit: number) => Math.min(Math.max(start, 0), limit - size);
+	return {
+		x: Math.round(clamp(x + width / 2 - size / 2, frame.width)),
+		y: Math.round(clamp(y + height / 2 - size / 2, frame.height)),
+		size: Math.round(size)
+	};
+};
+
+type ProfileChange = ActInput<'employee_profile.update'>[number]['set'];
+
+/** What a completed capture writes on the profile: the templates, the enrolled photo (the avatar) and the approval. */
+export const enrollmentChange = (
+	capture: Complete,
+	photo: FileRef,
+	now: Instant
+): ProfileChange | null => {
+	const { primary, bank } = buildFaceTemplateBank({
+		frontalShots: capture.frontal,
+		sweepShots: capture.turned,
+		model: ARCFACE_MODEL_ID
+	});
+	if (primary.length === 0 || bank.vectors.length === 0) return null;
+	return {
+		face_embedding: primary,
+		face_templates: {
+			model: bank.model,
+			vectors: bank.vectors.map((v) => ({
+				tag: v.tag,
+				embedding: [...v.embedding],
+				quality: v.quality
+			}))
+		},
+		face_photo: photo,
+		face_enrolled_at: now,
+		face_enrollment_status: 'APPROVED'
+	};
+};
+
+export type EnrollmentFailure = Readonly<{
+	kind: 'engine' | 'camera' | 'save';
+	message: string;
+}>;
+
+export type Enrollment =
+	| Readonly<{ _tag: 'loading_model'; progress: number | null }>
+	| Readonly<{ _tag: 'positioning'; capture: Framing }>
+	| Readonly<{ _tag: 'scanning'; capture: Turning }>
+	| Readonly<{ _tag: 'saving'; photo: string }>
+	| Readonly<{ _tag: 'done'; photo: string; outcome: 'committed' | 'pending_approval' }>
+	| Readonly<{ _tag: 'failed'; reason: EnrollmentFailure }>;
+
+export type EnrollmentEvent =
+	| Readonly<{ _tag: 'model_progress'; ratio: number }>
+	| Readonly<{ _tag: 'engine_ready' }>
+	| Readonly<{ _tag: 'captured'; capture: Framing | Turning }>
+	| Readonly<{ _tag: 'save_started'; photo: string }>
+	| Readonly<{ _tag: 'saved'; outcome: 'committed' | 'pending_approval' }>
+	| Readonly<{ _tag: 'failed'; reason: EnrollmentFailure }>
+	| Readonly<{ _tag: 'restart' }>;
+
+export const initialEnrollment = (): Enrollment => ({ _tag: 'loading_model', progress: null });
+
+/**
+ * The flow's one transition. Each step moves forward only: progress never falls, a scan never returns to
+ * positioning, and an event out of order leaves the state as it is. `restart` is the one way back, from done or
+ * failed: to the model again after an engine failure, otherwise to a fresh capture.
+ */
+export const advanceEnrollment = (state: Enrollment, event: EnrollmentEvent): Enrollment => {
+	switch (event._tag) {
+		case 'model_progress':
+			return state._tag === 'loading_model'
+				? {
+						_tag: 'loading_model',
+						progress: Math.max(state.progress ?? 0, Math.min(1, Math.max(0, event.ratio)))
+					}
+				: state;
+		case 'engine_ready':
+			return state._tag === 'loading_model'
+				? { _tag: 'positioning', capture: initialCapture() }
+				: state;
+		case 'captured':
+			if (state._tag === 'positioning')
+				return event.capture._tag === 'framing'
+					? { _tag: 'positioning', capture: event.capture }
+					: { _tag: 'scanning', capture: event.capture };
+			return state._tag === 'scanning' && event.capture._tag === 'turning'
+				? { _tag: 'scanning', capture: event.capture }
+				: state;
+		case 'save_started':
+			return state._tag === 'scanning' ? { _tag: 'saving', photo: event.photo } : state;
+		case 'saved':
+			return state._tag === 'saving'
+				? { _tag: 'done', photo: state.photo, outcome: event.outcome }
+				: state;
+		case 'failed':
+			return state._tag === 'done' || state._tag === 'failed'
+				? state
+				: { _tag: 'failed', reason: event.reason };
+		case 'restart':
+			if (state._tag === 'failed' && state.reason.kind === 'engine') return initialEnrollment();
+			return state._tag === 'done' || state._tag === 'failed'
+				? { _tag: 'positioning', capture: initialCapture() }
+				: state;
+	}
 };

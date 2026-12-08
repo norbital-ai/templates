@@ -25,6 +25,8 @@
 	import WorkCalendar from '../../lib/ui/person/work_calendar.svelte';
 	import { pageLaws } from '../../lib/ui/law.svelte.js';
 	import FaceEnrollFlow from '../../lib/ui/person/face_enroll_flow.svelte';
+	import ProfileAvatar from '../../lib/ui/person/profile_avatar.svelte';
+	import { profilePhoto } from '../../lib/ui/person/profile_photo.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	// the shell's chrome in the page's locale, with the native virtual-label search described in employee terms
 	set_ui_text({ ...ui_text_for(ctx.locale), searchFields: ctx.t('v2.search_records_hint') });
@@ -356,6 +358,7 @@
 				class="text-right"
 				aria-label={ctx.t('app.hr_employee.my_profile')}
 			>
+				<ProfileAvatar {ctx} name={me.name} photo={profilePhoto(me)} size="md" />
 				<Stack gap="none" class="min-w-0">
 					<span class="text-sm font-medium">{me.name}</span>
 					{#if employment}<span class="text-xs text-muted-foreground">
@@ -411,12 +414,6 @@
 			on_open_change={(open) => !open && (activeModal = null)}
 			title={ctx.t('face.enroll')}
 		>
-			<FaceEnrollFlow
-				{ctx}
-				record={me}
-				self
-				onsaved={() => (activeModal = null)}
-				onclose={() => (activeModal = null)}
-			/>
+			<FaceEnrollFlow {ctx} record={me} onclose={() => (activeModal = null)} />
 		</Sheet>{/if}
 </AppShell>

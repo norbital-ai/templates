@@ -149,6 +149,25 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 			// a paid period this run works out again prices its own late rows
 			frame.leftOut?.has(String(row.id)) !== true);
 	const employeeIdSet = new Set(contracts.map((row) => String(row.employee_id)));
+	// a roster day waiting for its decision is not the roster yet: the run neither prices it nor passes over it
+	if (pays === undefined) {
+		const numbers = new Map(
+			(data.employment ?? []).map((row) => [String(row.id), String(row.employee_number)])
+		);
+		const held = (data.roster_entry ?? []).filter(
+			(row) =>
+				row.$approval != null && employeeIdSet.has(employeeOf.get(String(row.employment_id)) ?? '')
+		);
+		if (held.length > 0)
+			return yield* Effect.fail(
+				new Refusal({
+					message: `Under approval: roster days this run would pay still wait for their decision (${held
+						.map((row) => `${numbers.get(String(row.employment_id))} ${String(row.work_date)}`)
+						.toSorted()
+						.join(', ')}). Decide them, then run.`
+				})
+			);
+	}
 	// every stint of the person answers for its entries by their dates, a run pays on the one in force
 	const answering = (data.employment ?? []).filter((row) =>
 		employeeIdSet.has(String(row.employee_id))

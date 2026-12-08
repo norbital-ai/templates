@@ -11,17 +11,20 @@
 	import { DescriptionHint, Button, Icon, Input } from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { punchTime, punchWork, rangeCovers, type PunchResult } from './punch.js';
+	import { punchTime, punchWork, rangeCovers, type PunchResult, type Station } from './punch.js';
 	import { getErrorMessage } from '../../lib/foundation.js';
 
 	let {
 		ctx,
 		companyId,
+		station,
 		ondone,
 		onworkingchange
 	}: {
 		ctx: PageContext;
 		companyId: Id<'entity'> | null;
+		/** The kiosk's loaded day the punch is planned from; null while it loads. */
+		station: Station | null;
 		ondone: () => void;
 		onworkingchange: (value: boolean) => void;
 	} = $props();
@@ -136,11 +139,11 @@
 		})
 	);
 	const recordPunch = (employmentId: Id<'employment'>) => {
-		if (submission.status === 'working' || submit === null) return;
+		if (submission.status === 'working' || submit === null || station === null) return;
 		submission = { status: 'working' };
 		onworkingchange(true);
 		submit(
-			punchWork(ctx, employmentId, 'MANUAL').pipe(
+			punchWork(ctx, station, employmentId, 'MANUAL').pipe(
 				Effect.tap((outcome) => Effect.sync(() => acceptPunch(outcome))),
 				Effect.catch((failure) => Effect.sync(() => failPunch(failure))),
 				Effect.asVoid,
@@ -258,7 +261,7 @@
 									<p class="mt-1 font-mono text-meta">{employment.employee_number}</p>
 								</div>
 								<Button
-									disabled={submission.status === 'working'}
+									disabled={submission.status === 'working' || station === null}
 									onclick={() => recordPunch(employment.id)}
 								>
 									<Icon name="lucide:clock" class="size-4" />

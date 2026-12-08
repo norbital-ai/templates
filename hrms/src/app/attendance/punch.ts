@@ -1,16 +1,18 @@
-import { Instant, PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type ActInput, type Id, type Row } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { Clock, DateTime, Effect, Schema } from 'effect';
 import { addDays } from '../../lib/foundation.js';
 import {
 	resolveKioskSchedule,
-	type KioskRosterRow,
+	type KioskContractTerm,
+	type KioskHolidayRow,
+	type KioskLeaveEntryRow,
 	type KioskShiftDefinition,
 	type KioskShiftPattern,
 	type NotScheduledReason
 } from './schedule.js';
 
-/** Typed failure when a punch cannot run because employer or jurisdiction configuration is missing. */
+/** Typed failure when a punch cannot run because the person has no stint at the station's legal employer. */
 export class PunchUnavailable extends Schema.TaggedError<PunchUnavailable>()('PunchUnavailable', {
 	message: Schema.String
 }) {}
@@ -64,141 +66,184 @@ const PUNCH_COOLDOWN_MS = 60000;
 const pending = (outcome: { readonly kind: string; readonly code?: string }) =>
 	outcome.kind === 'pending_approval' || (outcome.kind === 'refused' && outcome.code === 'locked');
 
+export type StationEmployment = Readonly<{
+	id: Id<'employment'>;
+	employee_id: Id<'employee_profile'>;
+	employee_number: string;
+	effective_range: Readonly<{ from: string; to: string | null }>;
+}>;
+
+export type StationRosterRow = Readonly<{
+	id: Id<'roster_entry'>;
+	revision: number;
+	employment_id: string;
+	work_date: string;
+	shift_definition_id: string | null;
+	planned_overtime_intervals: readonly Interval[] | null;
+	actual_worked_intervals: readonly Interval[] | null;
+}>;
+
 /**
- * Schedule-matched kiosk punch: verifies today's roster entry or active contract shift pattern
- * (plus overnight open-shift clock-out, holidays, and full-day leave) before writing `roster_entry`.
- * If the person is not scheduled to work today, writes nothing and reports `notScheduled`.
+ * What a kiosk keeps loaded, live, for its legal employer: its zone and shift catalogue, every stint and its terms,
+ * and yesterday's and today's roster, holidays and leave. A punch reads nothing more: it is one write.
  */
-export const punchWork = Effect.fnUntraced(function* (
-	ctx: Pick<PageContext, 'query' | 'act'>,
-	employment_id: Id<'employment'>,
-	kind: 'FACE' | 'MANUAL'
-) {
-	const capturedAt = yield* Clock.currentTimeMillis;
-	const assignment = yield* ctx.query({
-		employment: {
-			output: 'kiosk',
-			where: { id: { eq: employment_id } },
-			fields: ['employee_id', 'entity_id'],
-			limit: 1
-		},
+export type Station = Readonly<{
+	timeZone: string;
+	employments: readonly StationEmployment[];
+	terms: readonly (KioskContractTerm & { readonly employment_id: string })[];
+	patterns: ReadonlyMap<string, KioskShiftPattern>;
+	shifts: ReadonlyMap<string, KioskShiftDefinition & { readonly id: Id<'shift_definition'> }>;
+	roster: readonly StationRosterRow[];
+	holidays: readonly KioskHolidayRow[];
+	leaves: readonly (KioskLeaveEntryRow & { readonly employment_id: string })[];
+}>;
+
+/** The station's work date at `nowMs`, in its zone. */
+export const stationDay = (timeZone: string, nowMs: number): string =>
+	DateTime.formatIsoDate(DateTime.makeZonedUnsafe(nowMs, { timeZone }));
+
+/** The station's catalogue: what changes rarely, read once and kept live. */
+export const stationCatalogue = (ctx: Pick<PageContext, 'query'>, entity: Id<'entity'>) =>
+	ctx.query({
 		entity: {
 			output: 'kiosk',
-			where: { employment: { some: { id: { eq: employment_id } } } },
+			where: { id: { eq: entity } },
 			fields: ['settings_code', 'time_zone'],
 			limit: 1
-		}
-	});
-	const company = assignment.entity.rows[0];
-	const employment = assignment.employment.rows[0];
-	if (company === undefined || employment === undefined)
-		return yield* Effect.fail(
-			new PunchUnavailable({
-				message: 'Assign the person to a legal employer before recording attendance.'
-			})
-		);
-
-	const policies = yield* ctx.query({
-		jurisdiction: {
+		},
+		jurisdiction: { output: 'kiosk', fields: ['code', 'timezone'], limit: 200 },
+		employment: {
 			output: 'kiosk',
-			where: { code: { eq: company.settings_code } },
-			limit: 1
+			where: { entity_id: { eq: entity } },
+			fields: ['employee_id', 'employee_number', 'effective_range'],
+			limit: 10000
+		},
+		shift_pattern: {
+			output: 'kiosk',
+			where: { entity_id: { eq: entity } },
+			fields: ['code', 'name', 'effective_range', 'pattern'],
+			limit: 500
+		},
+		shift_definition: {
+			output: 'kiosk',
+			where: { entity_id: { eq: entity } },
+			fields: ['code', 'name', 'effective_range', 'variant'],
+			limit: 500
 		}
 	});
-	const law = policies.jurisdiction.rows[0];
-	if (law === undefined)
-		return yield* Effect.fail(
-			new PunchUnavailable({ message: 'Attendance requires the jurisdiction time zone.' })
-		);
 
-	const workDateStr = DateTime.formatIsoDate(
-		DateTime.makeZonedUnsafe(capturedAt, { timeZone: company.time_zone ?? law.timezone })
-	);
-	const day = PlainDate.unsafe(workDateStr);
-	const yesterday = PlainDate.unsafe(addDays(workDateStr, -1));
+type CatalogueAnswer = NonNullable<ReturnType<typeof stationCatalogue>['current']>;
 
-	const scheduleData = yield* ctx.query({
+/** The stints that can punch on `day`: in force on it or the day before (an overnight shift's clock-out). */
+export const stationStints = (catalogue: CatalogueAnswer, day: string): Id<'employment'>[] => {
+	const yesterday = String(addDays(day, -1));
+	return catalogue.employment.rows
+		.filter(
+			(row) =>
+				String(row.effective_range.from) <= day &&
+				(row.effective_range.to == null || String(row.effective_range.to) >= yesterday)
+		)
+		.map((row) => row.id);
+};
+
+/** The station's day for those stints: their terms, yesterday's and today's roster, holidays and leave, kept live. */
+export const stationAttendance = (
+	ctx: Pick<PageContext, 'query'>,
+	entity: Id<'entity'>,
+	day: string,
+	stints: readonly Id<'employment'>[]
+) => {
+	const days = [addDays(day, -1), PlainDate.unsafe(day)];
+	return ctx.query({
+		contract_terms: {
+			output: 'kiosk',
+			where: { employment_id: { in: stints } },
+			fields: ['employment_id', 'effective_from', 'shift_pattern_id', 'clears'],
+			limit: 10000
+		},
 		roster_entry: {
 			output: 'kiosk',
 			where: {
-				employment_id: { eq: employment_id },
-				work_date: { in: [yesterday, day] }
+				employment_id: { in: stints },
+				work_date: { in: days }
 			},
 			fields: [
+				'employment_id',
 				'work_date',
 				'shift_definition_id',
 				'planned_overtime_intervals',
 				'actual_worked_intervals',
 				'revision'
 			],
-			limit: 5
-		},
-		contract_terms: {
-			output: 'kiosk',
-			where: { employment_id: { eq: employment_id } },
-			fields: ['effective_from', 'shift_pattern_id', 'clears'],
-			limit: 200
-		},
-		shift_pattern: {
-			output: 'kiosk',
-			where: { entity_id: { eq: employment.entity_id } },
-			fields: ['code', 'name', 'effective_range', 'pattern'],
-			limit: 200
-		},
-		shift_definition: {
-			output: 'kiosk',
-			where: { entity_id: { eq: employment.entity_id } },
-			fields: ['code', 'name', 'effective_range', 'variant'],
-			limit: 500
+			limit: 20000
 		},
 		holiday: {
 			output: 'kiosk',
-			where: { entity_id: { eq: employment.entity_id }, date: { eq: day } },
+			where: { entity_id: { eq: entity }, date: { in: days } },
 			fields: ['date', 'name', 'kind', 'published_at', 'replaces', 'given_to', 'employee_id'],
-			limit: 20
+			limit: 200
 		},
 		leave_catalog_entry: {
 			output: 'kiosk',
-			where: { employment_id: { eq: employment_id } },
-			fields: ['encashment'],
+			where: {
+				entity_id: { eq: entity },
+				leave_catalog_entry_day: { some: { incurred_on: { in: days } } }
+			},
+			fields: ['employment_id', 'encashment'],
 			leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },
-			limit: 500
+			limit: 10000
 		}
 	});
+};
 
-	const toRosterRow = (row: (typeof scheduleData.roster_entry.rows)[number]): KioskRosterRow => ({
+type AttendanceAnswer = NonNullable<ReturnType<typeof stationAttendance>['current']>;
+
+/** The station's zone: the employer's own, else its law's. Null while either is missing. */
+export const stationZone = (catalogue: CatalogueAnswer): string | null => {
+	const company = catalogue.entity.rows[0];
+	if (company === undefined) return null;
+	return (
+		company.time_zone ??
+		catalogue.jurisdiction.rows.find((law) => law.code === company.settings_code)?.timezone ??
+		null
+	);
+};
+
+export const stationOf = (
+	timeZone: string,
+	catalogue: CatalogueAnswer,
+	attendance: AttendanceAnswer
+): Station => ({
+	timeZone,
+	employments: catalogue.employment.rows.map((row) => ({
 		id: row.id,
-		revision: row.revision,
-		work_date: String(row.work_date),
-		shift_definition_id: row.shift_definition_id ?? null,
-		planned_overtime_intervals: row.planned_overtime_intervals ?? null,
-		actual_worked_intervals: row.actual_worked_intervals ?? null
-	});
-
-	const todayRosterRaw = scheduleData.roster_entry.rows.find(
-		(r) => String(r.work_date) === workDateStr
-	);
-	const yesterdayRosterRaw = scheduleData.roster_entry.rows.find(
-		(r) => String(r.work_date) === String(yesterday)
-	);
-
-	const patternsById = new Map<string, KioskShiftPattern>(
-		scheduleData.shift_pattern.rows.map((p) => [
+		employee_id: row.employee_id,
+		employee_number: row.employee_number,
+		effective_range: {
+			from: String(row.effective_range.from),
+			to: row.effective_range.to == null ? null : String(row.effective_range.to)
+		}
+	})),
+	terms: attendance.contract_terms.rows.map((row) => ({
+		employment_id: row.employment_id,
+		effective_from: String(row.effective_from),
+		shift_pattern_id: row.shift_pattern_id ?? null,
+		clears: row.clears ?? null
+	})),
+	patterns: new Map(
+		catalogue.shift_pattern.rows.map((p) => [
 			p.id,
 			{
 				id: p.id,
 				code: p.code,
 				name: p.name ?? null,
 				effective_range: p.effective_range ?? null,
-				pattern: {
-					days: p.pattern.days ?? null,
-					cycle: p.pattern.cycle ?? null
-				}
+				pattern: { days: p.pattern.days ?? null, cycle: p.pattern.cycle ?? null }
 			}
 		])
-	);
-	const shiftsById = new Map<string, KioskShiftDefinition>(
-		scheduleData.shift_definition.rows.map((s) => [
+	),
+	shifts: new Map(
+		catalogue.shift_definition.rows.map((s) => [
 			s.id,
 			{
 				id: s.id,
@@ -212,149 +257,192 @@ export const punchWork = Effect.fnUntraced(function* (
 				}
 			}
 		])
-	);
+	),
+	roster: attendance.roster_entry.rows.map((row) => ({
+		id: row.id,
+		revision: row.revision,
+		employment_id: row.employment_id,
+		work_date: String(row.work_date),
+		shift_definition_id: row.shift_definition_id ?? null,
+		planned_overtime_intervals: row.planned_overtime_intervals ?? null,
+		actual_worked_intervals: row.actual_worked_intervals ?? null
+	})),
+	holidays: attendance.holiday.rows.map((h) => ({
+		date: String(h.date),
+		name: h.name,
+		kind: h.kind,
+		published_at: h.published_at == null ? null : String(h.published_at),
+		replaces: h.replaces == null ? null : String(h.replaces),
+		given_to: h.given_to ?? null,
+		employee_id: h.employee_id ?? null
+	})),
+	leaves: attendance.leave_catalog_entry.rows.map((l) => ({
+		employment_id: l.employment_id,
+		encashment: l.encashment,
+		leave_catalog_entry_day: (l.leave_catalog_entry_day ?? []).map((d) => ({
+			incurred_on: String(d.incurred_on),
+			part: d.part
+		}))
+	}))
+});
 
-	const nowMs = yield* Clock.currentTimeMillis;
+/** The one write a punch makes, or why it makes none. */
+export type PunchPlan =
+	| Readonly<{ _tag: 'blocked'; punch: BlockedPunch }>
+	| Readonly<{
+			_tag: 'create';
+			input: ActInput<'roster_entry.create'>[number];
+			punch: CommittedPunch;
+	  }>
+	| Readonly<{
+			_tag: 'update';
+			input: ActInput<'roster_entry.update'>[number];
+			punch: CommittedPunch;
+	  }>;
+
+/**
+ * Schedule-matched punch from the station's loaded day: today's roster entry or active contract shift pattern (plus
+ * an overnight open shift's clock-out, holidays and full-day leave) decide whether `roster_entry` is written. If the
+ * person is not scheduled today, nothing is written and the plan says why.
+ */
+export const planPunch = (
+	station: Station,
+	employment: StationEmployment,
+	kind: 'FACE' | 'MANUAL',
+	nowMs: number
+): PunchPlan => {
+	const workDate = stationDay(station.timeZone, nowMs);
+	const yesterday = String(addDays(workDate, -1));
+	const own = station.roster.filter((row) => row.employment_id === employment.id);
+	const today = own.find((row) => row.work_date === workDate);
+	const before = own.find((row) => row.work_date === yesterday);
 	const resolution = resolveKioskSchedule({
-		workDate: workDateStr,
+		workDate,
 		nowMs,
 		employeeId: employment.employee_id,
-		todayRoster: todayRosterRaw ? toRosterRow(todayRosterRaw) : null,
-		yesterdayRoster: yesterdayRosterRaw ? toRosterRow(yesterdayRosterRaw) : null,
-		contractTerms: scheduleData.contract_terms.rows.map((t) => ({
-			effective_from: String(t.effective_from),
-			shift_pattern_id: t.shift_pattern_id ?? null,
-			clears: t.clears ?? null
-		})),
-		patternsById,
-		shiftsById,
-		holidays: scheduleData.holiday.rows.map((h) => ({
-			date: String(h.date),
-			name: h.name,
-			kind: h.kind,
-			published_at: h.published_at == null ? null : String(h.published_at),
-			replaces: h.replaces == null ? null : String(h.replaces),
-			given_to: h.given_to ?? null,
-			employee_id: h.employee_id ?? null
-		})),
-		leaves: scheduleData.leave_catalog_entry.rows.map((l) => ({
-			encashment: l.encashment,
-			leave_catalog_entry_day: (l.leave_catalog_entry_day ?? []).map((d) => ({
-				incurred_on: String(d.incurred_on),
-				part: d.part
-			}))
-		}))
+		todayRoster: today ?? null,
+		yesterdayRoster: before ?? null,
+		contractTerms: station.terms.filter((t) => t.employment_id === employment.id),
+		patternsById: station.patterns,
+		shiftsById: station.shifts,
+		holidays: station.holidays,
+		leaves: station.leaves.filter((l) => l.employment_id === employment.id)
 	});
 
-	if (resolution._tag === 'not_scheduled') {
+	if (resolution._tag === 'not_scheduled')
 		return {
-			status: 'blocked',
-			kind,
-			reason: 'notScheduled',
-			scheduleReason: resolution.reason,
-			detail: resolution.detail
-		} satisfies PunchResult;
-	}
+			_tag: 'blocked',
+			punch: {
+				status: 'blocked',
+				kind,
+				reason: 'notScheduled',
+				scheduleReason: resolution.reason,
+				detail: resolution.detail
+			}
+		};
 
-	const targetRaw = resolution._tag === 'close_overnight' ? yesterdayRosterRaw : todayRosterRaw;
-	const intervals = targetRaw?.actual_worked_intervals ?? [];
+	const target = resolution._tag === 'close_overnight' ? before : today;
+	const intervals = target?.actual_worked_intervals ?? [];
 	const last = intervals.at(-1);
 	const lastPunch = last == null ? undefined : Date.parse(last.end ?? last.start);
 	if (lastPunch != null && Number.isFinite(lastPunch)) {
 		const elapsed = nowMs - lastPunch;
 		if (elapsed >= 0 && elapsed < PUNCH_COOLDOWN_MS)
 			return {
-				status: 'blocked',
-				kind,
-				reason: 'cooldown',
-				retryAfterMs: PUNCH_COOLDOWN_MS - elapsed
-			} satisfies PunchResult;
+				_tag: 'blocked',
+				punch: {
+					status: 'blocked',
+					kind,
+					reason: 'cooldown',
+					retryAfterMs: PUNCH_COOLDOWN_MS - elapsed
+				}
+			};
 	}
 
 	const time = Instant.fromEpochMillis(nowMs);
-	if (resolution._tag === 'close_overnight') {
-		if (yesterdayRosterRaw === undefined)
-			return yield* Effect.fail(new PunchUnavailable({ message: 'Overnight roster row missing.' }));
-		const next: Interval[] = intervals.map((interval, index) =>
+	const closeLast = (): Interval[] =>
+		intervals.map((interval, index) =>
 			index === intervals.length - 1 ? { ...interval, end: time } : interval
 		);
-		const updated = yield* ctx.act({
-			'roster_entry.update': [
-				{
-					target: { id: yesterdayRosterRaw.id, revision: yesterdayRosterRaw.revision },
-					set: { actual_worked_intervals: next }
-				}
-			]
-		});
-		if (updated.kind !== 'committed')
-			return {
-				status: 'blocked',
-				kind,
-				reason: pending(updated) ? 'pendingApproval' : 'refused'
-			} satisfies PunchResult;
+
+	if (resolution._tag === 'close_overnight' && before !== undefined)
 		return {
-			status: 'out',
-			kind,
-			time,
-			shiftLabel: resolution.shiftLabel,
-			source: 'roster'
-		} satisfies PunchResult;
+			_tag: 'update',
+			input: {
+				target: { id: before.id, revision: before.revision },
+				set: { actual_worked_intervals: closeLast() }
+			},
+			punch: { status: 'out', kind, time, shiftLabel: resolution.shiftLabel, source: 'roster' }
+		};
+	if (resolution._tag !== 'scheduled')
+		return { _tag: 'blocked', punch: { status: 'blocked', kind, reason: 'refused' } };
+
+	if (today === undefined) {
+		const shift = station.shifts.get(resolution.shift.id);
+		return {
+			_tag: 'create',
+			input: {
+				employment_id: employment.id,
+				work_date: PlainDate.unsafe(workDate),
+				...(shift === undefined ? {} : { shift_definition_id: shift.id }),
+				actual_worked_intervals: [{ start: time, end: null }]
+			},
+			punch: {
+				status: 'in',
+				kind,
+				time,
+				shiftLabel: resolution.shiftLabel,
+				source: resolution.source
+			}
+		};
 	}
 
-	if (todayRosterRaw === undefined) {
-		const matchedShiftId = scheduleData.shift_definition.rows.find(
-			(s) => s.id === resolution.shift.id
-		)?.id;
-		const created = yield* ctx.act({
-			'roster_entry.create': [
-				{
-					employment_id,
-					work_date: day,
-					...(matchedShiftId !== undefined ? { shift_definition_id: matchedShiftId } : {}),
-					actual_worked_intervals: [{ start: time, end: null }]
-				}
-			]
-		});
-		if (created.kind !== 'committed')
-			return {
-				status: 'blocked',
-				kind,
-				reason: pending(created) ? 'pendingApproval' : 'refused'
-			} satisfies PunchResult;
-		return {
-			status: 'in',
+	const arriving = intervals.length === 0 || last?.end != null;
+	return {
+		_tag: 'update',
+		input: {
+			target: { id: today.id, revision: today.revision },
+			set: {
+				actual_worked_intervals: arriving ? [...intervals, { start: time, end: null }] : closeLast()
+			}
+		},
+		punch: {
+			status: arriving ? 'in' : 'out',
 			kind,
 			time,
 			shiftLabel: resolution.shiftLabel,
 			source: resolution.source
-		} satisfies PunchResult;
-	}
+		}
+	};
+};
 
-	const next: Interval[] =
-		intervals.length === 0 || last?.end != null
-			? [...intervals, { start: time, end: null }]
-			: intervals.map((interval, index) =>
-					index === intervals.length - 1 ? { ...interval, end: time } : interval
-				);
-	const updated = yield* ctx.act({
-		'roster_entry.update': [
-			{
-				target: { id: todayRosterRaw.id, revision: todayRosterRaw.revision },
-				set: { actual_worked_intervals: next }
-			}
-		]
-	});
-	if (updated.kind !== 'committed')
-		return {
-			status: 'blocked',
-			kind,
-			reason: pending(updated) ? 'pendingApproval' : 'refused'
-		} satisfies PunchResult;
+/**
+ * Record a punch for a stint of the station's employer: plan it from the loaded day, then write it once. Success is
+ * the write's acceptance; nothing is read back.
+ */
+export const punchWork = Effect.fnUntraced(function* (
+	ctx: Pick<PageContext, 'act'>,
+	station: Station,
+	employmentId: Id<'employment'>,
+	kind: 'FACE' | 'MANUAL'
+) {
+	const employment = station.employments.find((row) => row.id === employmentId);
+	if (employment === undefined)
+		return yield* Effect.fail(
+			new PunchUnavailable({
+				message: 'Assign the person to this legal employer before recording attendance.'
+			})
+		);
+	const plan = planPunch(station, employment, kind, yield* Clock.currentTimeMillis);
+	if (plan._tag === 'blocked') return plan.punch;
+	const outcome =
+		plan._tag === 'create'
+			? yield* ctx.act({ 'roster_entry.create': [plan.input] })
+			: yield* ctx.act({ 'roster_entry.update': [plan.input] });
+	if (outcome.kind === 'committed') return plan.punch;
 	return {
-		status: intervals.length === 0 || last?.end != null ? 'in' : 'out',
+		status: 'blocked',
 		kind,
-		time,
-		shiftLabel: resolution.shiftLabel,
-		source: resolution.source
+		reason: pending(outcome) ? 'pendingApproval' : 'refused'
 	} satisfies PunchResult;
 });

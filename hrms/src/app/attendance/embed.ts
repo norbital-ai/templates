@@ -91,18 +91,14 @@ export const weightedMeanEmbedding = (
 };
 
 /**
- * Curates a compact multi-template prototype bank (up to 8 vectors) from circular enrollment shots:
+ * Curates a compact multi-template prototype bank (up to 6 vectors) from circular enrollment shots:
  * - Always includes the quality-weighted frontal anchor (`frontal`).
  * - Adds up to 5 maximally diverse / high-quality directional prototypes from the 360° sweep
  *   (greedy farthest-point selection in embedding space weighted by frame quality).
- * - Adds up to 2 prototypes from an optional second appearance pass (e.g. without spectacles).
  */
 export const buildFaceTemplateBank = (input: {
 	readonly frontalShots: ReadonlyArray<Readonly<{ embedding: readonly number[]; quality: number }>>;
 	readonly sweepShots: ReadonlyArray<
-		Readonly<{ tag: string; embedding: readonly number[]; quality: number }>
-	>;
-	readonly secondaryShots?: ReadonlyArray<
 		Readonly<{ tag: string; embedding: readonly number[]; quality: number }>
 	>;
 	readonly model?: string;
@@ -152,18 +148,6 @@ export const buildFaceTemplateBank = (input: {
 	};
 
 	pickDiverse(input.sweepShots, 5);
-	if (input.secondaryShots && input.secondaryShots.length > 0) {
-		const altFrontal = weightedMeanEmbedding(input.secondaryShots);
-		if (altFrontal.length === ARCFACE_EMBEDDING_DIM) {
-			const q = Math.max(...input.secondaryShots.map((s) => s.quality));
-			selected.push({
-				tag: 'alt_mean',
-				embedding: altFrontal,
-				quality: Math.round(q * 1000) / 1000
-			});
-		}
-		pickDiverse(input.secondaryShots, 1);
-	}
 
 	const fallbackPrimary =
 		primary.length === ARCFACE_EMBEDDING_DIM ? primary : [...(selected[0]?.embedding ?? [])];
@@ -180,12 +164,19 @@ export type GalleryHolder<ID extends string = string> = Readonly<{
 	face_templates?: unknown;
 }>;
 
+/** A holder's usable templates, decoded once when the gallery loads rather than at every frame. */
+export type GalleryEntry<ID extends string = string> = Readonly<{
+	id: ID;
+	name: string;
+	templates: readonly (readonly number[])[];
+}>;
+
 export type GalleryMatchResult<ID extends string = string> =
 	| Readonly<{ _tag: 'match'; id: ID; name: string; score: number; margin: number }>
 	| Readonly<{ _tag: 'ambiguous'; bestScore: number; margin: number }>
 	| Readonly<{ _tag: 'unknown'; bestScore: number }>;
 
-const extractBankVectors = (
+const bankVectors = (
 	holder: GalleryHolder,
 	expectedModel: string
 ): readonly (readonly number[])[] => {
@@ -211,6 +202,16 @@ const extractBankVectors = (
 	return out;
 };
 
+/** The enrolled holders' templates for one model, holders without any left out. */
+export const prepareGallery = <ID extends string>(
+	holders: ReadonlyArray<GalleryHolder<ID>>,
+	model: string = ARCFACE_MODEL_ID
+): readonly GalleryEntry<ID>[] =>
+	holders.flatMap((holder) => {
+		const templates = bankVectors(holder, model);
+		return templates.length === 0 ? [] : [{ id: holder.id, name: holder.name, templates }];
+	});
+
 /**
  * 1:N gallery matching with multi-template top-2 fusion and impostor margin verification.
  * Fuses each holder's best matching prototype (65%) with their top-2 average (35%) so a single
@@ -218,16 +219,14 @@ const extractBankVectors = (
  */
 export const matchFaceGallery = <ID extends string>(
 	probe: readonly number[],
-	holders: ReadonlyArray<GalleryHolder<ID>>,
+	gallery: ReadonlyArray<GalleryEntry<ID>>,
 	options?: Readonly<{
 		minSimilarity?: number;
 		minMargin?: number;
-		model?: string;
 	}>
 ): GalleryMatchResult<ID> => {
 	const minSimilarity = options?.minSimilarity ?? KIOSK_MATCH_MIN_SIMILARITY;
 	const minMargin = options?.minMargin ?? KIOSK_IMPOSTOR_MARGIN;
-	const expectedModel = options?.model ?? ARCFACE_MODEL_ID;
 	const normProbe = l2Normalize(probe);
 	if (normProbe.length !== ARCFACE_EMBEDDING_DIM) return { _tag: 'unknown', bestScore: 0 };
 
@@ -235,13 +234,11 @@ export const matchFaceGallery = <ID extends string>(
 	let secondScore = -1;
 	let evaluatedCount = 0;
 
-	for (const holder of holders) {
-		const templates = extractBankVectors(holder, expectedModel);
-		if (templates.length === 0) continue;
+	for (const holder of gallery) {
 		evaluatedCount += 1;
 		let top1 = -1;
 		let top2 = -1;
-		for (const vec of templates) {
+		for (const vec of holder.templates) {
 			const sim = cosineSimilarity(normProbe, vec);
 			if (!Number.isFinite(sim)) continue;
 			if (sim > top1) {

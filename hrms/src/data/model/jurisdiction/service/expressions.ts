@@ -313,7 +313,8 @@ const BREAK = Symbol('break'),
 class Interpreter {
 	steps = 0;
 	tick(): void {
-		if (++this.steps > 50000) bad('Expression exceeded its 50,000 operation limit.');
+		// a run-wide check reads every payslip's lines: a thousand payslips stay well inside; a runaway loop stops in well under a second
+		if (++this.steps > 1_000_000) bad('Expression exceeded its 1,000,000 operation limit.');
 	}
 	bind(pattern: Pattern, value: unknown, env: Environment, constant: boolean): void {
 		this.tick();

@@ -3,6 +3,7 @@
 	 * Workforce health for one legal entity (headcount in force today and twelve months of turnover and hire rate,
 	 * derived from its stints' first and last days, never stored) and one profile per person employed there.
 	 */
+	import type { FileRef } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Columns, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DescriptionHint, Chart, EmptyState, Table, Tabs } from '@norbital-ai/ui';
@@ -11,6 +12,8 @@
 	import { fork } from '@norbital-ai/ui/effect';
 	import { BigDecimal, DateTime, Effect } from 'effect';
 	import { importDataRequest } from '../../../lib/ui/workbook/data_request_import.js';
+	import ProfileAvatar from '../../../lib/ui/person/profile_avatar.svelte';
+	import { profilePhoto } from '../../../lib/ui/person/profile_photo.js';
 	let { ctx }: { ctx: PageContext } = $props();
 
 	const clock = ctx.clock('day');
@@ -146,6 +149,16 @@
 	</Scroll>
 {/snippet}
 
+{#snippet photoCell({
+	row
+}: {
+	row: {
+		readonly name: string;
+		readonly face_photo?: FileRef | null;
+		readonly face_enrollment_status?: string | null;
+	};
+})}<ProfileAvatar {ctx} name={row.name} photo={profilePhoto(row)} />{/snippet}
+
 {#snippet profiles()}
 	{#if scope.id == null}
 		{@render empty(ctx.t('app.people.empty_profiles'))}
@@ -177,7 +190,13 @@
 					employment: { some: { effective_range: { contains: clock.today } } }
 				}}
 				order_by={{ name: 'asc' }}
-				columns={['name', 'email', 'phone', 'face_enrollment_status']}
+				columns={[
+					{ field: 'face_photo', label: ctx.t('person.photo'), width: 64, cell: photoCell },
+					'name',
+					'email',
+					'phone',
+					'face_enrollment_status'
+				]}
 			/>
 		{/key}
 	{/if}

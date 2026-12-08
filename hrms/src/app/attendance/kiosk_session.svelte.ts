@@ -13,14 +13,15 @@ type ArcFaceFailure = Effect.Error<ReturnType<typeof loadArcFace>>;
 
 /**
  * Kiosk runtime lifecycle:
- * - Pre-warms face detector, 468-pt FaceMesh, ArcFace ResNet-50, and MiniFASNet in the background
- *   on page mount so pressing "Record Attendance" on the Landing Spot opens capture instantaneously.
- * - Camera opens ONLY while an explicit attendance capture is active (`startScan` / `stopScan`),
- *   keeping the Landing Spot idle with zero background scanning or accidental punches.
+ * - Warms the face detector, 468-pt FaceMesh, ArcFace ResNet-50 and MiniFASNet on page mount, reporting the
+ *   ArcFace download's real byte progress.
+ * - Holds the camera open while the station wants it (`camera(true)`: the landing card and capture), so pressing
+ *   "Record attendance" analyses a live frame at once instead of waiting for the device to start.
+ * - Analyses frames only during an explicit capture (`startScan` / `stopScan`): the landing card never scans.
  */
 export function createKioskSession(options: {
 	readonly boot: () => void;
-	readonly progress: (downloadPct: number) => void;
+	readonly progress: (ratio: number) => void;
 	readonly enginesReady: (
 		human: Human,
 		arcFace: Result.Result<ArcFace, ArcFaceFailure>,
@@ -42,9 +43,12 @@ export function createKioskSession(options: {
 				readonly runTask: (effect: Effect.Effect<void>) => Fiber.Fiber<void, never>;
 				resetFiber: Fiber.Fiber<void, never> | null;
 				cameraFiber: Fiber.Fiber<void, never> | null;
+				scanFiber: Fiber.Fiber<void, never> | null;
 		  };
 
 	let state: SessionState = { status: 'idle' };
+	/** Whether the station wants the camera; applied on mount when asked before it. */
+	let wanted = false;
 	const isCurrent = (token: object) => state.status === 'mounted' && state.token === token;
 
 	const cancelReset = () => {
@@ -55,15 +59,20 @@ export function createKioskSession(options: {
 
 	const stopScan = () => {
 		if (state.status !== 'mounted') return;
+		state.scanFiber?.interruptUnsafe();
+		state.scanFiber = null;
+	};
+
+	const stopCamera = () => {
+		if (state.status !== 'mounted') return;
+		stopScan();
 		state.cameraFiber?.interruptUnsafe();
 		state.cameraFiber = null;
 		options.cameraStopped();
 	};
 
-	const startScan = () => {
-		if (state.status !== 'mounted') return;
-		cancelReset();
-		stopScan();
+	const startCamera = () => {
+		if (state.status !== 'mounted' || state.cameraFiber !== null) return;
 		const token = state.token;
 		state.cameraFiber = state.runTask(
 			Effect.scoped(
@@ -75,12 +84,14 @@ export function createKioskSession(options: {
 					);
 					if (!isCurrent(token)) return;
 					options.cameraReady(stream);
-					yield* options.scan().pipe(Effect.repeat(Schedule.spaced(KIOSK_LOOP_MS)));
+					yield* Effect.never;
 				})
 			).pipe(
 				Effect.catch((failure) =>
 					Effect.sync(() => {
-						if (isCurrent(token)) options.cameraFailed(failure);
+						if (!isCurrent(token) || state.status !== 'mounted') return;
+						state.cameraFiber = null;
+						options.cameraFailed(failure);
 					})
 				)
 			)
@@ -89,8 +100,29 @@ export function createKioskSession(options: {
 
 	return {
 		cancelReset,
-		startScan,
 		stopScan,
+		/** Open or close the camera; an open camera stays open across captures. */
+		camera: (on: boolean) => {
+			wanted = on;
+			if (on) startCamera();
+			else stopCamera();
+		},
+		/** Close and reopen the camera, after it failed. */
+		restartCamera: () => {
+			stopCamera();
+			if (wanted) startCamera();
+		},
+		/** Analyse frames until stopped; frames arrive once the camera is open. */
+		startScan: () => {
+			if (state.status !== 'mounted') return;
+			cancelReset();
+			stopScan();
+			state.scanFiber = state.runTask(
+				Effect.scoped(options.scan().pipe(Effect.repeat(Schedule.spaced(KIOSK_LOOP_MS)))).pipe(
+					Effect.asVoid
+				)
+			);
+		},
 		resumeAfter: (delay: number, resume: () => void) => {
 			if (state.status !== 'mounted') return;
 			cancelReset();
@@ -102,19 +134,27 @@ export function createKioskSession(options: {
 			const token = {};
 			return Effect.gen(function* () {
 				cancelReset();
-				stopScan();
+				stopCamera();
 				options.boot();
 				const runTask = yield* FiberSet.makeRuntime<never, void, never>();
-				state = { status: 'mounted', token, runTask, resetFiber: null, cameraFiber: null };
+				state = {
+					status: 'mounted',
+					token,
+					runTask,
+					resetFiber: null,
+					cameraFiber: null,
+					scanFiber: null
+				};
 				yield* Effect.addFinalizer(() =>
 					Effect.sync(() => {
 						if (!isCurrent(token)) return;
 						cancelReset();
-						stopScan();
+						stopCamera();
 						state = { status: 'idle' };
 						options.disposed();
 					})
 				);
+				if (wanted) startCamera();
 				yield* Effect.forkScoped(
 					Effect.gen(function* () {
 						const now = new Date(yield* Clock.currentTimeMillis);
@@ -133,7 +173,7 @@ export function createKioskSession(options: {
 								arcFace: Effect.result(
 									Effect.acquireRelease(
 										loadArcFace((ratio) => {
-											if (isCurrent(token)) options.progress(Math.round(ratio * 100));
+											if (isCurrent(token)) options.progress(ratio);
 										}),
 										releaseArcFace,
 										{ interruptible: true }

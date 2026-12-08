@@ -82,6 +82,8 @@ type RosterImportRow = RosterFields & {
 };
 export type RosterPlan = {
 	readonly rows: readonly RosterImportRow[];
+	/** Each row's person-day as `<employee number> <date>`, in the rows' order. */
+	readonly days: readonly string[];
 	readonly overwritten: readonly string[];
 	readonly warnings: readonly string[];
 };
@@ -380,14 +382,22 @@ const intervalOf = (
 const minutesOf = (time: string): number =>
 	Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
-/** The day planned overtime's bare times fall on: past midnight, nearer a night shift's end than its next start. */
+/** The day planned overtime starting at a bare time (`HH:MM`) falls on: past midnight, nearer a night shift's end than its next start. */
+export const overtimeStartDay = (
+	day: string,
+	time: string,
+	timed: RosterShift['timed'] | undefined
+): string =>
+	timed?.ends_next_day === true &&
+	minutesOf(time) * 2 < minutesOf(timed.start_time) + minutesOf(timed.end_time)
+		? DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days: 1 }))
+		: day;
+
 const overtimeDay = (row: RawRow, shift: RosterShift | null, zone: string): string => {
 	const start = clockAt(row.first, row.day, zone, '', '', []);
-	if (start == null || start.explicitDate || shift?.timed?.ends_next_day !== true) return row.day;
-	return minutesOf(start.time) * 2 <
-		minutesOf(shift.timed.start_time) + minutesOf(shift.timed.end_time)
-		? DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(row.day), { days: 1 }))
-		: row.day;
+	return start == null || start.explicitDate
+		? row.day
+		: overtimeStartDay(row.day, start.time, shift?.timed);
 };
 
 const shiftOf = (
@@ -577,9 +587,11 @@ export function planRosterUpload(grids: WorkbookSheetGrids, known: RosterKnown):
 	}
 	raiseProblems(problems);
 	const rows: RosterImportRow[] = [];
+	const labels: string[] = [];
 	const overwritten: string[] = [];
 	for (const { employment_id, number, day, entry, set } of days.values()) {
 		rows.push({ employment_id, work_date: PlainDate.unsafe(day), ...set });
+		labels.push(`${number} ${day}`);
 		if (entry === undefined) continue;
 		const replaced =
 			(set.shift_definition_id !== undefined && entry.shift_definition_id != null) ||
@@ -591,7 +603,7 @@ export function planRosterUpload(grids: WorkbookSheetGrids, known: RosterKnown):
 		if (set.actual_worked_intervals !== undefined && hasBreaks(entry.actual_worked_intervals))
 			warnings.push(`${number} ${day}: the stored break detail was replaced by the import.`);
 	}
-	return { rows, overwritten, warnings };
+	return { rows, days: labels, overwritten, warnings };
 }
 
 /** A person-day as the workbook writes it out. */

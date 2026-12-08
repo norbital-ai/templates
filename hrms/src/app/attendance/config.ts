@@ -39,8 +39,14 @@ export const ENROLL_COHERENCE_MIN_SIMILARITY = 0.44;
 /** Minimum similarity to consider consecutive kiosk frames the same person. */
 export const KIOSK_SAME_PERSON_MIN_SIMILARITY = 0.52;
 
-/** Number of sharp, live frames fused for a kiosk identification probe. */
+/** Number of sharp, live frames fused for a kiosk identification probe when no earlier frame settles it. */
 export const KIOSK_PROBE_FRAMES = 4;
+/**
+ * A clear match settles on its first live frame: well above the match floor, well clear of the runner-up, and
+ * live at the full threshold. Anything less waits for the fused probe of `KIOSK_PROBE_FRAMES`.
+ */
+export const KIOSK_CONFIDENT_SIMILARITY = 0.6;
+export const KIOSK_CONFIDENT_MARGIN = 0.15;
 
 /** Capture quality gate thresholds (calibrated for 640x480 analysis canvas & 112x112 aligned crop). */
 export const QUALITY_MIN_CONFIDENCE = 0.72;
@@ -58,11 +64,8 @@ export const QUALITY_MAX_ANGULAR_SPEED_DEG_PER_SEC = 42;
 export const QUALITY_MAX_ROLL_DEG = 18;
 export const QUALITY_MIN_3D_DEPTH_RATIO = 0.08;
 
-/** No overlapping inference; a busy frame skips the next tick. */
-export const KIOSK_LOOP_MS = 100;
-
-/** Seconds the same face must stay live during kiosk capture before confirming. */
-export const KIOSK_CONFIRMATION_SECONDS = 1;
+/** The pause between analysed frames: about one camera frame. Inference never overlaps; a frame already analysed is skipped. */
+export const KIOSK_LOOP_MS = 16;
 
 /** Faces smaller than this are background, not the person at the kiosk. */
 export const KIOSK_MIN_FACE_PX = 80;

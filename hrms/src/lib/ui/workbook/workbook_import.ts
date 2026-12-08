@@ -98,6 +98,8 @@ export const workbookImportError = (cause: unknown): WorkbookImportError => {
 
 type WorkbookImportSummary = {
 	readonly imported: number;
+	/** The write was held for approval: what waits for it, one line each. */
+	readonly held?: readonly string[];
 	readonly overwritten?: readonly string[];
 	readonly warnings?: readonly string[];
 };
@@ -123,19 +125,25 @@ export const runWorkbookImportSteps = Effect.fnUntraced(function* <P>(
 		const report = yield* options.submit(payload);
 		if ('skipped' in report) return;
 		const overwritten = report.overwritten ?? [];
-		toast.success(
-			ctx.t('component.workbook_imported', {
-				count: report.imported,
-				label: options.recordLabel,
-				file: file.name
-			}),
+		const replaced =
 			overwritten.length === 0
-				? {}
-				: {
-						description: `${ctx.t('component.workbook_overwritten', { count: overwritten.length })}\n${overwritten.join(', ')}`,
-						duration: FAILURE_TOAST_MS
-					}
-		);
+				? []
+				: [
+						`${ctx.t('component.workbook_overwritten', { count: overwritten.length })}\n${overwritten.join(', ')}`
+					];
+		const words = { count: report.imported, label: options.recordLabel, file: file.name };
+		if (report.held !== undefined)
+			toast.info(ctx.t('component.workbook_held', words), {
+				description: [report.held.join(', '), ...replaced].join('\n'),
+				duration: FAILURE_TOAST_MS
+			});
+		else
+			toast.success(
+				ctx.t('component.workbook_imported', words),
+				replaced.length === 0
+					? {}
+					: { description: replaced.join('\n'), duration: FAILURE_TOAST_MS }
+			);
 		const warnings = report.warnings ?? [];
 		if (warnings.length > 0)
 			toast.warning(ctx.t('component.workbook_warnings', { count: warnings.length }), {

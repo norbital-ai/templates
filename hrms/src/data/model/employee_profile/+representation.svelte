@@ -23,7 +23,7 @@
 		open_record,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Grid, Stack, Cluster } from '@norbital-ai/ui/layout';
+	import { Grid, Inline, Stack, Cluster } from '@norbital-ai/ui/layout';
 	import BalanceAdjustment from '../../../lib/ui/person/balance_adjustment.svelte';
 	import BalanceLedger from '../../../lib/ui/person/balance_ledger.svelte';
 	import { jsonObject } from '../../../lib/foundation.js';
@@ -31,6 +31,8 @@
 	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
 	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';
 	import FaceEnrollFlow from '../../../lib/ui/person/face_enroll_flow.svelte';
+	import ProfileAvatar from '../../../lib/ui/person/profile_avatar.svelte';
+	import { profilePhoto } from '../../../lib/ui/person/profile_photo.js';
 	import { personRead } from '../../../lib/ui/person/person_read.svelte.js';
 	import ProfileContract from '../../../lib/ui/person/profile_contract.svelte';
 	import ProfileFamily from '../../../lib/ui/person/profile_family.svelte';
@@ -270,11 +272,17 @@
 				</Cluster>
 			</Cluster>
 		</Surface>{/if}{/snippet}
+{#snippet heading()}{#if record}<Inline gap="sm" class="min-w-0">
+			<ProfileAvatar {ctx} name={record.name} photo={profilePhoto(record)} size="md" />
+			<h1 class="truncate text-heading">{record.name}</h1>
+		</Inline>{/if}{/snippet}
 <RecordShell
 	{ctx}
 	of="employee_profile"
 	mode={view.mode}
-	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
+	{...record === null
+		? { values: view.mode === 'create' ? view.values : {} }
+		: { id: record.id, header: heading }}
 >
 	{#if record === null}{@render general()}{:else}<Tabs
 			orientation="vertical"
@@ -319,5 +327,5 @@
 		on_open_change={(open) => !open && (modal = null)}
 		title={ctx.t('face.enroll')}
 	>
-		<FaceEnrollFlow {ctx} {record} onsaved={() => (modal = null)} onclose={() => (modal = null)} />
+		<FaceEnrollFlow {ctx} {record} onclose={() => (modal = null)} />
 	</Sheet>{/if}

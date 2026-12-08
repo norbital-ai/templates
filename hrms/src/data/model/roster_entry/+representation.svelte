@@ -5,15 +5,18 @@
 		Alert,
 		Badge,
 		Button,
+		confirm_action,
 		Field,
 		FieldControl,
 		Form,
 		Icon,
 		Input,
+		notify_outcome,
 		Picker,
 		RecordShell,
 		Section,
 		TimeRangeInput,
+		toast,
 		use_record_controller,
 		type FieldEditor,
 		type FieldView,
@@ -21,19 +24,26 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { DateTime, Option } from 'effect';
+	import { fork } from '@norbital-ai/ui/effect';
+	import { DateTime, Effect } from 'effect';
 	import { isIsoDate, isJsonObject, jsonObject } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
-	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import { PAID_NOTE, paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import {
+		clockOf,
 		clockStampOf,
 		cycleShiftId,
 		hoursLabel,
+		instantAt,
+		intervalOn,
+		nextDayOf,
 		shiftMinutes,
 		workedMinutes,
+		type DayClocks,
 		type ShiftRow
 	} from '../../../lib/ui/roster/month_board.js';
 	import { employmentOn } from '../employee_profile/service/person.js';
+	import { overtimeStartDay } from './service/roster_workbook.js';
 
 	type EditableInterval = {
 		readonly start: string | null;
@@ -190,21 +200,41 @@
 		});
 	});
 
-	const instantAt = (date: string, hhmm: string, zone: string): string | null =>
-		!isIsoDate(date)
-			? null
-			: DateTime.makeZoned(`${date}T${hhmm}:00`, {
-					timeZone: zone,
-					adjustForTimeZone: true
-				}).pipe(Option.map(DateTime.formatIso), Option.getOrNull);
+	/** The day's shift: the one recorded on it, else the pattern's. It places planned overtime's times. */
+	const dayShift = $derived.by<ShiftRow | null>(() => {
+		const raw = liveForm?.get('shift_definition_id') ?? record?.shift_definition_id;
+		const recorded =
+			typeof raw === 'string'
+				? contextQuery?.current?.shift_definition.rows.find((row) => String(row.id) === raw)
+				: undefined;
+		return recorded ?? projected.shift;
+	});
 
-	const nextDayOf = (date: string): string =>
-		DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(date), { days: 1 }));
+	/**
+	 * An interval's clock times on the work date: the start on it (planned overtime's on the morning after when it
+	 * follows a night shift, as the roster workbook reads it), an end at or before the start the day after.
+	 */
+	const atClocks = (clocks: DayClocks, stored: DayClocks, forOvertime: boolean): DayClocks => {
+		const day = validDate ?? String(clock.today);
+		const variant = dayShift?.variant;
+		const startDay =
+			forOvertime &&
+			clocks.start !== null &&
+			variant?.start_time != null &&
+			variant.end_time != null
+				? overtimeStartDay(day, clocks.start, {
+						start_time: variant.start_time,
+						end_time: variant.end_time,
+						ends_next_day: variant.ends_next_day === true
+					})
+				: day;
+		return intervalOn(startDay, clocks, timeZone, stored);
+	};
 
 	const defaultInterval = (forOvertime: boolean): EditableInterval => {
 		const day = validDate ?? String(clock.today);
 		if (!isIsoDate(day)) return { start: null, end: null };
-		const variant = projected.shift?.variant;
+		const variant = dayShift?.variant;
 		if (forOvertime) {
 			const startClock =
 				variant?.day_type === 'WORK' && typeof variant.end_time === 'string'
@@ -309,7 +339,52 @@
 			? ctx.t('roster.consent_recorded')
 			: `${ctx.t('roster.consent_recorded')} · ${ref}`;
 	};
+
+	// the day's delete as the record's permissions read it: direct, or held for approval
+	const deletion = $derived(liveForm?.capabilities?.delete);
+	let deleting = $state(false);
+	function remove() {
+		if (record === null || deleting) return;
+		const target = { id: record.id, revision: record.revision };
+		const body = [
+			ctx.t('roster.delete_day_body'),
+			...(deletion?.proposal === true ? [ctx.t('roster.delete_day_held')] : []),
+			...(record.payroll_run_id != null || paid.covers(record.work_date, entityId)
+				? [PAID_NOTE]
+				: [])
+		].join(' ');
+		deleting = true;
+		fork(
+			Effect.gen(function* () {
+				const proceed = yield* confirm_action({
+					title: ctx.t('roster.delete_day_title'),
+					body,
+					confirm_label: ctx.t('roster.delete_day'),
+					destructive: true
+				});
+				if (!proceed) return;
+				const outcome = yield* ctx.act({ 'roster_entry.delete': [{ target }] });
+				notify_outcome(ctx, outcome);
+				if (outcome.kind === 'committed') history.back();
+			}).pipe(
+				Effect.catch((error) =>
+					Effect.sync(() =>
+						toast.error(error instanceof Error ? error.message : ctx.t('component.error'))
+					)
+				),
+				Effect.ensuring(Effect.sync(() => (deleting = false)))
+			)
+		);
+	}
 </script>
+
+{#snippet deleteAction()}{#if record !== null && (deletion?.allowed === true || deletion?.proposal === true)}<Button
+			variant="destructive"
+			disabled={deleting}
+			onclick={remove}
+		>
+			{ctx.t('roster.delete_day')}
+		</Button>{/if}{/snippet}
 
 {#snippet shiftEditor(field: FieldEditor)}
 	<Picker
@@ -334,23 +409,47 @@
 			<p class="text-sm text-muted-foreground">{ctx.t('roster.intervals_none')}</p>
 		{:else}
 			{#each items as item, index (index)}
+				{@const minutes =
+					item.start === null
+						? null
+						: workedMinutes([
+								{
+									start: item.start,
+									end: item.end,
+									break_minutes: item.break_minutes ?? null,
+									breaks: item.breaks ?? null
+								}
+							])}
 				<Surface tone="subtle" padding="sm" radius="control">
 					<div class="grid gap-3 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
 						<FieldControl id={`${field.id}-${index}-range`} label={ctx.t('roster.interval_range')}>
-							<TimeRangeInput
-								{ctx}
-								of="instant"
-								precision="minute"
-								id={`${field.id}-${index}-range`}
-								value={{ start: item.start, end: item.end }}
-								disabled={field.disabled}
-								on_change={(next) => {
-									const start =
-										isJsonObject(next) && typeof next.start === 'string' ? next.start : null;
-									const end = isJsonObject(next) && typeof next.end === 'string' ? next.end : null;
-									commit(items.map((row, i) => (i === index ? { ...row, start, end } : row)));
-								}}
-							/>
+							<Cluster gap="sm" align="center">
+								<TimeRangeInput
+									{ctx}
+									of="time"
+									precision="minute"
+									id={`${field.id}-${index}-range`}
+									value={{
+										start: clockOf(item.start, timeZone),
+										end: clockOf(item.end, timeZone)
+									}}
+									disabled={field.disabled}
+									on_change={(next) => {
+										const clocks = {
+											start:
+												isJsonObject(next) && typeof next.start === 'string' ? next.start : null,
+											end: isJsonObject(next) && typeof next.end === 'string' ? next.end : null
+										};
+										const { start, end } = atClocks(clocks, item, forOvertime);
+										commit(items.map((row, i) => (i === index ? { ...row, start, end } : row)));
+									}}
+								/>
+								{#if minutes !== null}
+									<span class="text-meta tabular-nums" data-interval-hours>
+										{hoursLabel(minutes)}
+									</span>
+								{/if}
+							</Cluster>
 						</FieldControl>
 						<FieldControl id={`${field.id}-${index}-break`} label={ctx.t('roster.interval_break')}>
 							<Input
@@ -429,6 +528,7 @@
 	{ctx}
 	of="roster_entry"
 	mode={view.mode}
+	footer_actions={deleteAction}
 	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
 >
 	<Form

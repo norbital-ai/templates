@@ -1,18 +1,18 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { createKioskSession } from './kiosk_session.svelte.js';
-	import { Clock, Data, DateTime, Effect, Match, Result } from 'effect';
+	import { Clock, Data, Effect, Match, Result } from 'effect';
 	import { create_switch, watch } from '@norbital-ai/ui/behaviors';
 	/**
 	 * The attendance kiosk:
 	 * 1. Setup gate (when no valid `?entity=<id>` URL param is locked) configures entity, voice, and
 	 *    manual entry options and persists them directly into the URL for tablet/MDM deployment.
-	 * 2. Landing spot displays the company's HRMS header + logo, Norbius centerpiece, live clock,
-	 *    explicit "Record Attendance" button (no background scanning), and "Powered by Norbital" footer.
-	 * 3. Active capture opens the camera on demand, collects multi-frame live ArcFace ResNet-50 probes,
-	 *    matches against APPROVED multi-template galleries with impostor margin checks, verifies today's
-	 *    roster entry or shift pattern (plus overnight clock-out, holidays, and full-day leave), and
-	 *    records attendance or explains why the employee is not scheduled to work today.
+	 * 2. The station card, in the access pages' card look: the company, a large Norbius mark that scales with the
+	 *    screen, the live clock and one action. Face recognition loads (with its real download progress) and the
+	 *    camera warms up as the kiosk opens; nothing is analysed until "Record attendance".
+	 * 3. Capture, in the same card: live frames are matched against the enrolled faces already loaded on the device and
+	 *    settle on the first clear, live match; the punch is planned from the station's loaded roster day (roster entry
+	 *    or shift pattern, overnight clock-out, holidays and full-day leave) and written once.
 	 */
 	import type Human from '@vladmandic/human';
 	import type { Id } from '@norbital-ai/fuselage';
@@ -30,10 +30,17 @@
 		Stack
 	} from '@norbital-ai/ui/layout';
 	import ManualTab from './manual.svelte';
+	import ModelStatus, { type ModelStatus as ModelLoad } from './model_status.svelte';
 	import {
 		punchTime,
 		punchWork,
 		rangeCovers,
+		stationAttendance,
+		stationCatalogue,
+		stationDay,
+		stationOf,
+		stationStints,
+		stationZone,
 		type BlockedPunch,
 		type CommittedPunch,
 		type PunchResult
@@ -49,8 +56,7 @@
 		showStream,
 		unpaddedFaceBox
 	} from './face.js';
-	import { ARCFACE_MODEL_ID, KIOSK_IMPOSTOR_MARGIN, KIOSK_MATCH_MIN_SIMILARITY } from './config.js';
-	import { matchFaceGallery } from './embed.js';
+	import { prepareGallery } from './embed.js';
 	import {
 		buildKioskUrl,
 		parseKioskUrlParams,
@@ -61,21 +67,16 @@
 	import { browserNarratorPlatform, createKioskNarrator } from './voice.js';
 	import { kioskVoiceLanguage, type KioskPhraseKey } from './phrases.js';
 	import { type loadAntiSpoof, scoreAntiSpoof } from './anti_spoof.js';
-	import {
-		fusedKioskProbe,
-		kioskHoldProgress,
-		kioskHoldReady,
-		observeKioskHold,
-		type KioskHold
-	} from './hold.js';
+	import { kioskHoldProgress, observeKioskHold, settleKioskHold, type KioskHold } from './hold.js';
 	import { getErrorMessage } from '../../lib/foundation.js';
+	import { nameInitials } from '../../lib/ui/person/profile_photo.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 
 	type Screen = 'setup' | 'landing' | 'capture' | 'manual';
 
 	type EngineState = Data.TaggedEnum<{
-		warming: { readonly downloadPct: number };
+		warming: { readonly progress: number | null };
 		ready: {};
 		unavailable: { readonly models: readonly string[] };
 		failed: { readonly message: string };
@@ -88,7 +89,6 @@
 		employeeName: string;
 		employmentId: Id<'employment'>;
 		employeeNumber: string;
-		companyId: Id<'entity'>;
 	}>;
 
 	type StatusTone = 'neutral' | 'success' | 'warning' | 'error';
@@ -102,7 +102,6 @@
 	type CapturePhase = Data.TaggedEnum<{
 		opening_camera: {};
 		scanning: { readonly hold: KioskHold | null; readonly hint: CaptureHint | null };
-		matching: {};
 		working: { readonly candidate: Candidate };
 		done: { readonly candidate: Candidate; readonly punch: CommittedPunch };
 		blocked: { readonly candidate: Candidate; readonly punch: BlockedPunch };
@@ -112,21 +111,8 @@
 	}>;
 	const CapturePhase = Data.taggedEnum<CapturePhase>();
 
-	type MatchResult =
-		| { readonly status: 'unknown'; readonly ambiguous: boolean }
-		| {
-				readonly status: 'unenrolled';
-				readonly employee: { readonly id: Id<'employee_profile'>; readonly name: string };
-		  }
-		| {
-				readonly status: 'match';
-				readonly employee: { readonly id: Id<'employee_profile'>; readonly name: string };
-				readonly employment: {
-					readonly id: Id<'employment'>;
-					readonly employee_number: string;
-					readonly entity_id: Id<'entity'>;
-				};
-		  };
+	/** The landing card's one action: ready to record, or the models' load (or its failure) in its place. */
+	type Readiness = { readonly _tag: 'ready' } | ModelLoad;
 
 	const storedSettings = readKioskSettings();
 	const urlParams = parseKioskUrlParams(
@@ -139,10 +125,13 @@
 	let voiceEnabled = $state(urlParams.voiceEnabled ?? storedSettings.voiceEnabled);
 	let manualEnabled = $state(urlParams.manualEnabled ?? storedSettings.manualEnabled);
 	let screen = $state<Screen>(urlParams.entityId !== null ? 'landing' : 'setup');
-	let engine = $state<EngineState>(EngineState.warming({ downloadPct: 0 }));
+	let engine = $state<EngineState>(EngineState.warming({ progress: null }));
 	let capturePhase = $state<CapturePhase>(CapturePhase.opening_camera());
+	let cameraFault = $state<string | null>(null);
 	let manualWorking = $state(false);
 	let now = $state(new Date());
+	let cardWidth = $state(0);
+	let viewportHeight = $state(0);
 
 	const RING_CIRCUMFERENCE = 2 * Math.PI * 130;
 
@@ -221,19 +210,62 @@
 		}
 	});
 
+	// Everything a punch reads, loaded once and kept live: the enrolled faces, and the station's catalogue and day.
+	const enrolled = $derived(
+		companyId === null
+			? null
+			: ctx.query({
+					employee_profile: {
+						output: 'kiosk',
+						where: { face_enrollment_status: { eq: 'APPROVED' } },
+						fields: ['name', 'face_embedding', 'face_templates'],
+						limit: 1000
+					}
+				})
+	);
+	const gallery = $derived(
+		enrolled?.current === undefined ? null : prepareGallery(enrolled.current.employee_profile.rows)
+	);
+	const catalogue = $derived(companyId === null ? null : stationCatalogue(ctx, companyId));
+	const zone = $derived(catalogue?.current === undefined ? null : stationZone(catalogue.current));
+	const workDate = $derived(zone === null ? null : stationDay(zone, now.getTime()));
+	const stints = $derived(
+		catalogue?.current === undefined || workDate === null
+			? null
+			: stationStints(catalogue.current, workDate)
+	);
+	const attendance = $derived(
+		companyId === null || workDate === null || stints === null
+			? null
+			: stationAttendance(ctx, companyId, workDate, stints)
+	);
+	const station = $derived(
+		zone === null || catalogue?.current === undefined || attendance?.current === undefined
+			? null
+			: stationOf(zone, catalogue.current, attendance.current)
+	);
+
+	const readiness = $derived.by((): Readiness => {
+		if (engine._tag === 'failed') return { _tag: 'failed', message: engine.message };
+		if (engine._tag === 'unavailable')
+			return {
+				_tag: 'failed',
+				message: ctx.t('kiosk.engine_unavailable_detail', { models: engine.models.join(', ') })
+			};
+		const loadError = enrolled?.error ?? catalogue?.error ?? attendance?.error;
+		if (loadError != null) return { _tag: 'failed', message: loadError.message };
+		if (catalogue?.current !== undefined && zone === null)
+			return { _tag: 'failed', message: ctx.t('kiosk.station_unavailable') };
+		if (engine._tag === 'warming') return { _tag: 'loading', progress: engine.progress };
+		if (gallery === null || station === null) return { _tag: 'loading', progress: 1 };
+		return { _tag: 'ready' };
+	});
+
 	const companyDisplayName = $derived(
 		lockedEntityRow?.name ?? ctx.org?.name ?? ctx.t('kiosk.organization_fallback')
 	);
 	const companyLogoUrl = $derived(ctx.org?.logo ?? null);
-	const companyInitials = $derived(
-		companyDisplayName
-			.split(/\s+/)
-			.filter((w) => w.length > 0)
-			.slice(0, 2)
-			.map((word) => word[0] ?? '')
-			.join('')
-			.toUpperCase() || 'HR'
-	);
+	const companyInitials = $derived(nameInitials(companyDisplayName) || 'HR');
 
 	const setupUrlPreview = $derived(
 		buildKioskUrl(typeof window === 'undefined' ? '/attendance/clock' : window.location.href, {
@@ -253,6 +285,13 @@
 			month: 'long'
 		}).format(now)
 	);
+
+	/** Pixel sizes that follow the card and the screen, in 8 px steps: the Norbius mark and the camera lens. */
+	const fit = (share: number, heightShare: number, min: number, max: number) =>
+		Math.round(Math.max(min, Math.min(max, cardWidth * share, viewportHeight * heightShare)) / 8) *
+		8;
+	const markSize = $derived(fit(0.72, 0.3, 96, 320));
+	const lensSize = $derived(fit(0.86, 0.42, 192, 360));
 
 	const captureProgress = $derived(
 		capturePhase._tag === 'scanning' ? kioskHoldProgress(capturePhase.hold) : 0
@@ -366,17 +405,11 @@
 										: ctx.t('kiosk.ready'),
 								detail: ctx.t('kiosk.hold_steady_capture')
 							},
-				matching: (): KioskStatus => ({
-					tone: 'neutral',
-					icon: 'lucide:loader-circle',
-					title: ctx.t('kiosk.reading_face'),
-					detail: ctx.t('kiosk.recording_detail')
-				}),
 				working: ({ candidate }): KioskStatus => ({
 					tone: 'neutral',
 					icon: 'lucide:loader-circle',
 					title: ctx.t('kiosk.identity_confirmed', { name: candidate.employeeName }),
-					detail: ctx.t('kiosk.checking_schedule')
+					detail: ctx.t('kiosk.recording_detail')
 				}),
 				done: ({ candidate, punch }): KioskStatus => ({
 					tone: 'success',
@@ -444,27 +477,34 @@
 		screen = 'setup';
 	};
 
-	const startAttendanceCapture = () => {
-		if (companyId === null || engine._tag !== 'ready') return;
+	/** Begin a capture on the camera already open: frames are analysed from the next one on. */
+	const beginScan = () => {
 		handles.scanSession = {};
 		handles.inFlight = false;
 		handles.lastFrameTime = -1;
-		capturePhase = CapturePhase.opening_camera();
+		capturePhase =
+			cameraFault !== null
+				? CapturePhase.camera_error({ message: cameraFault })
+				: handles.stream === null
+					? CapturePhase.opening_camera()
+					: CapturePhase.scanning({ hold: null, hint: null });
+		if (cameraFault === null) session.startScan();
+	};
+
+	const startAttendanceCapture = () => {
+		if (companyId === null || readiness._tag !== 'ready') return;
 		screen = 'capture';
-		session.startScan();
+		beginScan();
 	};
 
 	const retryCapture = () => {
 		if (companyId === null) return;
 		session.cancelReset();
-		handles.scanSession = {};
-		handles.inFlight = false;
-		handles.lastFrameTime = -1;
-		capturePhase = CapturePhase.scanning({ hold: null, hint: null });
-		if (handles.stream === null) {
-			capturePhase = CapturePhase.opening_camera();
-			session.startScan();
+		if (capturePhase._tag === 'camera_error') {
+			cameraFault = null;
+			session.restartCamera();
 		}
+		beginScan();
 	};
 
 	const openManual = () => {
@@ -493,60 +533,6 @@
 		scheduleReturnToLanding();
 	};
 
-	const matchFace = Effect.fnUntraced(function* (
-		requestedCompanyId: Id<'entity'>,
-		probe: readonly number[]
-	) {
-		const { employee_profile: holders } = yield* ctx.query({
-			employee_profile: {
-				output: 'kiosk',
-				where: { face_enrollment_status: { eq: 'APPROVED' } },
-				fields: ['name', 'face_embedding', 'face_templates'],
-				limit: 1000
-			}
-		});
-		const verdict = matchFaceGallery(probe, holders.rows, {
-			minSimilarity: KIOSK_MATCH_MIN_SIMILARITY,
-			minMargin: KIOSK_IMPOSTOR_MARGIN,
-			model: ARCFACE_MODEL_ID
-		});
-		if (verdict._tag !== 'match') {
-			return {
-				status: 'unknown',
-				ambiguous: verdict._tag === 'ambiguous'
-			} satisfies MatchResult;
-		}
-		const matchedEmployee = { id: verdict.id, name: verdict.name };
-		const { employment: stints } = yield* ctx.query({
-			employment: {
-				output: 'kiosk',
-				where: {
-					employee_id: { eq: matchedEmployee.id },
-					entity_id: { eq: requestedCompanyId }
-				},
-				fields: ['employee_number', 'entity_id', 'effective_range'],
-				limit: 100
-			}
-		});
-		const day = DateTime.formatIsoDate(
-			DateTime.makeZonedUnsafe(yield* Clock.currentTimeMillis, {
-				timeZone: DateTime.zoneMakeLocal()
-			})
-		);
-		const active = stints.rows.find((row) => rangeCovers(row.effective_range, day));
-		if (active == null)
-			return { status: 'unenrolled', employee: matchedEmployee } satisfies MatchResult;
-		return {
-			status: 'match',
-			employee: matchedEmployee,
-			employment: {
-				id: active.id,
-				employee_number: active.employee_number,
-				entity_id: active.entity_id
-			}
-		} satisfies MatchResult;
-	});
-
 	const acceptPunch = (candidate: Candidate, result: PunchResult) => {
 		if (result.status === 'blocked') {
 			capturePhase = CapturePhase.blocked({ candidate, punch: result });
@@ -561,10 +547,12 @@
 	};
 
 	const scanAttendanceFrame = Effect.fnUntraced(function* () {
-		const activeCompanyId = companyId;
+		const known = gallery;
+		const here = station;
 		if (
 			screen !== 'capture' ||
-			activeCompanyId === null ||
+			known === null ||
+			here === null ||
 			capturePhase._tag !== 'scanning' ||
 			handles.human === null ||
 			handles.arcFace === null ||
@@ -586,6 +574,8 @@
 		const antiSpoof = handles.antiSpoof;
 		const analyseCanvas = handles.analyseCanvas;
 		const cropCanvas = handles.cropCanvas;
+		const stale = () =>
+			handles.disposed || activeSession !== handles.scanSession || capturePhase._tag !== 'scanning';
 
 		return yield* Effect.gen(function* () {
 			const result = yield* Effect.tryPromise({
@@ -596,12 +586,7 @@
 					}),
 				catch: (cause) => new FaceUnavailable({ message: getErrorMessage(cause) })
 			});
-			if (
-				handles.disposed ||
-				activeSession !== handles.scanSession ||
-				capturePhase._tag !== 'scanning'
-			)
-				return;
+			if (stale()) return;
 
 			const eligible = result.face.map((f) => ({ ...f, unpaddedBox: unpaddedFaceBox(f.box) }));
 
@@ -645,59 +630,50 @@
 				face.unpaddedBox,
 				cropCanvas
 			);
-			if (
-				handles.disposed ||
-				activeSession !== handles.scanSession ||
-				capturePhase._tag !== 'scanning'
-			)
-				return;
+			if (stale()) return;
 
 			const embedding = yield* extractArcFaceEmbedding(arcFace, aligned.rawRgba112);
-			if (
-				handles.disposed ||
-				activeSession !== handles.scanSession ||
-				capturePhase._tag !== 'scanning'
-			)
-				return;
+			if (stale() || capturePhase._tag !== 'scanning') return;
 
 			const nowMs = yield* Clock.currentTimeMillis;
 			const yawDeg = ((face.rotation?.angle.yaw ?? 0) * 180) / Math.PI;
 			const pitchDeg = ((face.rotation?.angle.pitch ?? 0) * 180) / Math.PI;
-			const nextHold = observeKioskHold(
+			const hold = observeKioskHold(
 				capturePhase.hold,
 				{ embedding, quality: quality.qualityScore, liveScore, yawDeg, pitchDeg },
 				nowMs
 			);
-			if (nextHold === null) {
+			if (hold === null) {
 				capturePhase = CapturePhase.scanning({ hold: null, hint: 'live_face_required' });
 				return;
 			}
-			if (!kioskHoldReady(nextHold)) {
+			// matched on the device against the enrolled faces already loaded: no read per frame
+			const verdict = settleKioskHold(hold, known);
+			if (verdict._tag === 'continue') {
 				capturePhase = CapturePhase.scanning({
-					hold: nextHold,
-					hint: nextHold.needsMicroMotion ? 'move_slightly' : null
+					hold,
+					hint: hold.needsMicroMotion ? 'move_slightly' : null
 				});
 				return;
 			}
 
-			// Multi-frame live probe complete -> identify and verify schedule.
-			capturePhase = CapturePhase.matching();
-			const probe = fusedKioskProbe(nextHold);
-			const matched = yield* matchFace(activeCompanyId, probe);
-			if (handles.disposed || activeSession !== handles.scanSession) return;
-
-			if (matched.status === 'unknown') {
-				capturePhase = CapturePhase.unknown({ ambiguous: matched.ambiguous });
+			const matched = verdict.result;
+			if (matched._tag !== 'match') {
+				capturePhase = CapturePhase.unknown({ ambiguous: matched._tag === 'ambiguous' });
 				narrator.say('identity_unknown');
 				scheduleReturnToLanding(2000);
 				return;
 			}
-			if (matched.status === 'unenrolled') {
+			const day = stationDay(here.timeZone, nowMs);
+			const stint = here.employments.find(
+				(row) => row.employee_id === matched.id && rangeCovers(row.effective_range, day)
+			);
+			if (stint === undefined) {
 				rejectCapture(
 					{
 						tone: 'warning',
 						icon: 'lucide:badge-alert',
-						title: matched.employee.name,
+						title: matched.name,
 						detail: ctx.t('kiosk.no_active_contract_in_entity')
 					},
 					'no_active_employment'
@@ -706,13 +682,13 @@
 			}
 
 			const candidate: Candidate = {
-				employeeName: matched.employee.name,
-				employmentId: matched.employment.id,
-				employeeNumber: matched.employment.employee_number,
-				companyId: matched.employment.entity_id
+				employeeName: matched.name,
+				employmentId: stint.id,
+				employeeNumber: stint.employee_number
 			};
 			capturePhase = CapturePhase.working({ candidate });
-			const punch = yield* punchWork(ctx, candidate.employmentId, 'FACE');
+			// planned from the loaded day and written once; success is the write's acceptance
+			const punch = yield* punchWork(ctx, here, candidate.employmentId, 'FACE');
 			if (handles.disposed || activeSession !== handles.scanSession) return;
 			acceptPunch(candidate, punch);
 		}).pipe(
@@ -753,10 +729,12 @@
 			handles.human = null;
 			handles.arcFace = null;
 			handles.antiSpoof = null;
-			engine = EngineState.warming({ downloadPct: 0 });
+			cameraFault = null;
+			engine = EngineState.warming({ progress: null });
 		},
-		progress: (downloadPct) => {
-			if (engine._tag === 'warming') engine = EngineState.warming({ downloadPct });
+		progress: (ratio) => {
+			if (engine._tag === 'warming')
+				engine = EngineState.warming({ progress: Math.max(engine.progress ?? 0, ratio) });
 		},
 		enginesReady: (human, arcFace, spoof) => {
 			handles.human = human;
@@ -777,14 +755,17 @@
 		},
 		cameraReady: (stream) => {
 			handles.stream = stream;
+			cameraFault = null;
 			if (handles.videoNode !== null) showStream(handles.videoNode, stream);
-			if (screen === 'capture') {
+			if (screen === 'capture' && capturePhase._tag === 'opening_camera') {
 				capturePhase = CapturePhase.scanning({ hold: null, hint: null });
 			}
 		},
 		cameraFailed: (failure) => {
+			cameraFault = getErrorMessage(failure);
 			if (screen === 'capture') {
-				capturePhase = CapturePhase.camera_error({ message: getErrorMessage(failure) });
+				session.stopScan();
+				capturePhase = CapturePhase.camera_error({ message: cameraFault });
 			}
 		},
 		cameraStopped: () => {
@@ -806,6 +787,12 @@
 		}
 	});
 
+	// the camera warms up with the kiosk: open on the station card and during capture, closed elsewhere
+	watch(
+		() => screen === 'landing' || screen === 'capture',
+		(open) => session.camera(open)
+	);
+
 	const voiceSwitch = create_switch({
 		checked: () => voiceEnabled,
 		on_change: (next) => {
@@ -814,8 +801,10 @@
 	});
 </script>
 
+<svelte:window bind:innerHeight={viewportHeight} />
+
 {#snippet poweredByFooter()}
-	<footer class="border-t bg-card/80 px-4 py-3 sm:px-6">
+	<footer class="px-4 py-3">
 		<Inline justify="center" gap="sm" class="text-xs text-muted-foreground">
 			<span>{ctx.t('kiosk.powered_by')}</span>
 			<img
@@ -855,24 +844,17 @@
 	</Cluster>
 {/snippet}
 
-{#snippet landingHeader()}
-	<Cluster
-		as="header"
-		justify="between"
-		gap="md"
-		class="min-h-14 border-b bg-card/70 px-4 py-2.5 sm:px-6"
-	>
-		<Inline gap="sm" class="min-w-0">
-			<Icon name="lucide:building-2" class="size-4 shrink-0 text-muted-foreground" />
-			<span class="truncate text-sm font-medium">{companyDisplayName}</span>
-		</Inline>
+{#snippet stationBar()}
+	<Cluster as="header" justify="between" gap="md" class="min-h-14 px-4 py-2.5">
+		{#if screen === 'capture'}
+			<Button variant="ghost" onclick={returnToLanding}>
+				<Icon name="lucide:arrow-left" class="size-4" />
+				{ctx.t('kiosk.back_to_start')}
+			</Button>
+		{:else}
+			<span></span>
+		{/if}
 		<Inline gap="xs" aria-label={ctx.t('kiosk.tools')}>
-			{#if manualEnabled}
-				<Button variant="ghost" onclick={openManual}>
-					<Icon name="lucide:keyboard" class="size-4" />
-					<span class="hidden sm:inline">{ctx.t('kiosk.manual_entry')}</span>
-				</Button>
-			{/if}
 			<Button
 				{...voiceSwitch.attrs()}
 				variant="ghost"
@@ -917,6 +899,30 @@
 			<p class="hidden text-meta sm:block">{currentDate}</p>
 		</div>
 	</Cluster>
+{/snippet}
+
+<!-- The card's identity row, as the access card's: what this is, then the company it records for. -->
+{#snippet stationIdentity()}
+	<Inline as="header" gap="sm" class="w-full min-w-0 border-b pb-4 text-left">
+		{#if companyLogoUrl !== null}
+			<img
+				src={companyLogoUrl}
+				alt=""
+				class="size-10 shrink-0 rounded-md border bg-background object-contain p-1"
+			/>
+		{:else}
+			<Frame
+				ratio="square"
+				class="size-10 shrink-0 rounded-md border bg-background text-sm font-medium"
+			>
+				<span>{companyInitials}</span>
+			</Frame>
+		{/if}
+		<Stack gap="none" class="min-w-0">
+			<p class="text-overline">{ctx.t('kiosk.title')}</p>
+			<p class="truncate text-base font-medium text-foreground">{companyDisplayName}</p>
+		</Stack>
+	</Inline>
 {/snippet}
 
 <Bound size="fill">
@@ -1050,311 +1056,251 @@
 						</Center>
 					</Scroll>
 				</Cover>
-			{:else if screen === 'landing'}
-				<!-- SCREEN 2: BRANDED LANDING SPOT WITH EXPLICIT "RECORD ATTENDANCE" BUTTON -->
+			{:else if screen === 'landing' || screen === 'capture'}
+				<!-- SCREENS 2 & 3: THE STATION CARD (landing, then capture in the same card) -->
 				<Cover
 					as="main"
 					size="fill"
-					top={landingHeader}
+					top={stationBar}
 					bottom={poweredByFooter}
 					gap="none"
 					class="bg-background text-foreground"
 				>
-					<Stack align="center" justify="center" size="fill" gap="lg" class="px-5 py-6 text-center">
-						<!-- Company HRMS + Logo -->
-						<Stack align="center" gap="sm">
-							{#if companyLogoUrl !== null}
-								<img
-									src={companyLogoUrl}
-									alt={companyDisplayName}
-									class="size-16 rounded-xl border bg-card object-contain p-2 shadow-xs"
-								/>
-							{:else}
-								<Frame
-									ratio="square"
-									class="size-16 rounded-xl border bg-card text-subhead font-medium shadow-xs"
-								>
-									<span>{companyInitials}</span>
-								</Frame>
-							{/if}
-							<Stack gap="none" align="center">
-								<h1 class="text-heading tracking-tight">
-									{ctx.t('kiosk.company_hrms', { name: companyDisplayName })}
-								</h1>
-								<p class="text-sm text-muted-foreground">{ctx.t('kiosk.title')}</p>
-							</Stack>
-						</Stack>
-
-						<!-- Live Time & Date -->
-						<Stack align="center" gap="none">
-							<time datetime={now.toISOString()} class="text-metric tracking-tight tabular-nums">
-								{currentTime}
-							</time>
-							<p class="mt-1 text-sm text-muted-foreground">{currentDate}</p>
-						</Stack>
-
-						<!-- Centerpiece: Norbius Icon -->
-						<div class="flex flex-col items-center gap-2 py-2">
-							<NorbiusStrip
-								size={72}
-								state={engine._tag === 'ready'
-									? 'ready'
-									: engine._tag === 'warming'
-										? 'working'
-										: 'error'}
-								label={ctx.t('kiosk.brand_norbius')}
-							/>
-						</div>
-
-						<!-- Explicit Record Attendance CTA -->
-						<Stack align="center" gap="md" class="w-full max-w-xs">
-							{#if engine._tag === 'ready'}
-								<Button size="lg" class="h-14 w-full text-base" onclick={startAttendanceCapture}>
-									<Icon name="lucide:scan-face" class="size-5" />
-									{ctx.t('kiosk.record_attendance')}
-								</Button>
-							{:else if engine._tag === 'warming'}
-								<Button size="lg" class="h-14 w-full text-base" disabled>
-									<Spinner class="size-5" label={ctx.t('kiosk.preparing')} />
-									{engine.downloadPct > 0 && engine.downloadPct < 100
-										? ctx.t('face.downloading_model', { percent: engine.downloadPct })
-										: ctx.t('kiosk.preparing')}
-								</Button>
-							{:else}
-								<Surface tone="subtle" padding="md" radius="control" class="w-full text-center">
-									<Stack gap="sm" align="center">
-										<p class="text-sm font-medium text-destructive">
-											{ctx.t('kiosk.engine_unavailable')}
-										</p>
-										<p class="text-xs text-muted-foreground">
-											{engine._tag === 'unavailable'
-												? ctx.t('kiosk.engine_unavailable_detail', {
-														models: engine.models.join(', ')
-													})
-												: engine.message}
-										</p>
-										<Button variant="secondary" onclick={reboot}>
-											<Icon name="lucide:refresh-cw" class="size-4" />
-											{ctx.t('kiosk.retry')}
-										</Button>
-									</Stack>
-								</Surface>
-							{/if}
-
-							{#if manualEnabled}
-								<Button variant="ghost" onclick={openManual}>
-									<Icon name="lucide:keyboard" class="size-4" />
-									{ctx.t('kiosk.manual_entry')}
-								</Button>
-							{/if}
-						</Stack>
-					</Stack>
-				</Cover>
-			{:else if screen === 'capture'}
-				<!-- SCREEN 3: COMPACT SINGLE-COLUMN CAPTURE & RESULT (iPhone / iPad / Desktop) -->
-				<Cover
-					as="main"
-					size="fill"
-					top={captureHeader}
-					bottom={poweredByFooter}
-					gap="none"
-					class="bg-background text-foreground"
-				>
-					{#if capturePhase._tag === 'camera_error'}
-						<Stack align="center" justify="center" size="fill" gap="md" class="px-6 text-center">
-							<Frame ratio="square" class="size-14 rounded-full bg-destructive/10 text-destructive">
-								<Icon name="lucide:camera-off" class="size-7" />
-							</Frame>
-							<Stack gap="xs" align="center">
-								<h1 class="text-heading">{ctx.t('kiosk.camera_unavailable')}</h1>
-								<p class="max-w-sm text-sm text-muted-foreground">
-									{capturePhase.message || ctx.t('kiosk.camera_help')}
-								</p>
-							</Stack>
-							<Inline gap="sm">
-								<Button onclick={retryCapture}>
-									<Icon name="lucide:refresh-cw" class="size-4" />
-									{ctx.t('kiosk.retry')}
-								</Button>
-								<Button variant="ghost" onclick={returnToLanding}>
-									{ctx.t('kiosk.done')}
-								</Button>
-							</Inline>
-						</Stack>
-					{:else}
-						<Scroll name={ctx.t('kiosk.identity')} size="fill">
-							<Stack
-								align="center"
-								justify="center"
-								size="fill"
-								gap="md"
-								class="mx-auto w-full max-w-sm px-4 py-5"
-							>
-								<!-- Compact circular camera aperture with radial progress ring -->
-								<section
-									class="relative flex size-60 items-center justify-center sm:size-68"
-									aria-label={ctx.t('kiosk.camera')}
-								>
-									<svg
-										viewBox="0 0 280 280"
-										class="pointer-events-none absolute inset-0 size-full -rotate-90"
-										aria-hidden="true"
-									>
-										<circle
-											cx="140"
-											cy="140"
-											r="130"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="6"
-											class="text-border"
+					<Scroll name={ctx.t('kiosk.title')} size="fill" inset layout="stack" align="center">
+						<Surface
+							as="section"
+							tone="card"
+							radius="overlay"
+							padding="lg"
+							class="my-auto w-full max-w-lg"
+							aria-label={ctx.t('kiosk.company_hrms', { name: companyDisplayName })}
+						>
+							<div bind:clientWidth={cardWidth}>
+								<Stack gap="lg" align="center" class="text-center">
+									{@render stationIdentity()}
+									{#if screen === 'landing'}
+										<NorbiusStrip
+											size={markSize}
+											state={readiness._tag === 'ready'
+												? 'ready'
+												: readiness._tag === 'loading'
+													? 'working'
+													: 'error'}
+											label={ctx.t('kiosk.brand_norbius')}
 										/>
-										<circle
-											cx="140"
-											cy="140"
-											r="130"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="6"
-											stroke-linecap="round"
-											stroke-dasharray={RING_CIRCUMFERENCE}
-											stroke-dashoffset={RING_CIRCUMFERENCE *
-												(1 -
-													(capturePhase._tag === 'done'
-														? 1
-														: capturePhase._tag === 'matching' || capturePhase._tag === 'working'
-															? 1
-															: captureProgress))}
-											class="transition-all duration-150 {capturePhase._tag === 'done'
-												? 'text-success'
-												: capturePhase._tag === 'blocked' ||
-													  capturePhase._tag === 'unknown' ||
-													  capturePhase._tag === 'rejected'
-													? 'text-tone-warning-text'
-													: 'text-success'}"
-										/>
-									</svg>
-
-									<div
-										class="relative size-52 overflow-hidden rounded-full border-2 bg-foreground shadow-xs sm:size-60 {capturePhase._tag ===
-										'done'
-											? 'border-success'
-											: capturePhase._tag === 'blocked' ||
-												  capturePhase._tag === 'unknown' ||
-												  capturePhase._tag === 'rejected'
-												? 'border-tone-warning-border'
-												: 'border-border'}"
-									>
-										<video
-											{@attach attachVideo}
-											playsinline
-											autoplay
-											muted
-											class="size-full -scale-x-100 object-cover"
-										></video>
-
-										{#if capturePhase._tag === 'opening_camera'}
-											<div
-												class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55"
+										<Stack gap="none" align="center">
+											<time datetime={now.toISOString()} class="text-metric tabular-nums">
+												{currentTime}
+											</time>
+											<p class="text-sm text-muted-foreground">{currentDate}</p>
+										</Stack>
+										<Stack gap="sm" class="w-full">
+											<!-- one fixed slot: the load, its failure or the action, without moving the card -->
+											<Stack justify="center" class="min-h-14 w-full text-left">
+												{#if readiness._tag === 'ready'}
+													<Button
+														size="lg"
+														class="h-14 w-full text-base"
+														onclick={startAttendanceCapture}
+													>
+														<Icon name="lucide:scan-face" class="size-5" />
+														{ctx.t('kiosk.record_attendance')}
+													</Button>
+												{:else}
+													<ModelStatus {ctx} status={readiness} onretry={reboot} />
+												{/if}
+											</Stack>
+											{#if manualEnabled}
+												<Button variant="ghost" class="w-full" onclick={openManual}>
+													<Icon name="lucide:keyboard" class="size-4" />
+													{ctx.t('kiosk.manual_entry')}
+												</Button>
+											{/if}
+										</Stack>
+									{:else if capturePhase._tag === 'camera_error'}
+										<Frame
+											ratio="square"
+											class="size-14 rounded-full bg-destructive/10 text-destructive"
+										>
+											<Icon name="lucide:camera-off" class="size-7" />
+										</Frame>
+										<Stack gap="xs" align="center">
+											<h1 class="text-heading">{ctx.t('kiosk.camera_unavailable')}</h1>
+											<p class="text-sm break-words text-muted-foreground">
+												{capturePhase.message || ctx.t('kiosk.camera_help')}
+											</p>
+										</Stack>
+										<Stack gap="sm" class="w-full">
+											<Button class="w-full" onclick={retryCapture}>
+												<Icon name="lucide:refresh-cw" class="size-4" />
+												{ctx.t('kiosk.retry')}
+											</Button>
+											<Button variant="ghost" class="w-full" onclick={returnToLanding}>
+												{ctx.t('kiosk.done')}
+											</Button>
+										</Stack>
+									{:else}
+										<!-- circular camera aperture with its progress ring -->
+										<section
+											class="relative grid place-items-center"
+											style="width: {lensSize}px; height: {lensSize}px"
+											aria-label={ctx.t('kiosk.camera')}
+										>
+											<svg
+												viewBox="0 0 280 280"
+												class="pointer-events-none absolute inset-0 size-full -rotate-90"
+												aria-hidden="true"
 											>
-												<Spinner class="size-7 text-white" label={ctx.t('kiosk.opening_camera')} />
-											</div>
-										{:else if capturePhase._tag === 'done'}
-											<div class="absolute inset-0 flex items-center justify-center bg-success/20">
-												<Frame
-													ratio="square"
-													class="size-14 rounded-full bg-success text-white shadow-sm"
-												>
-													<Icon name="lucide:check" class="size-8" />
-												</Frame>
-											</div>
-										{/if}
-									</div>
-								</section>
-
-								<!-- Compact single-column status / verdict card -->
-								{#if capturePhase._tag === 'done'}
-									{@const c = capturePhase.candidate}
-									{@const p = capturePhase.punch}
-									<Surface
-										tone="card"
-										padding="md"
-										radius="control"
-										class="w-full border border-success/30 bg-success/5"
-									>
-										<Stack gap="sm" role="status" aria-live="polite">
-											<Cluster justify="between" align="center" gap="sm">
-												<Inline align="center" gap="xs" class="text-success">
-													<Icon name="lucide:circle-check" class="size-5 shrink-0" />
-													<span class="text-sm font-medium">
-														{p.status === 'out'
-															? ctx.t('kiosk.recorded_out')
-															: ctx.t('kiosk.recorded_in')}
-													</span>
-												</Inline>
-												<span class="font-mono text-sm font-medium tabular-nums text-success">
-													{punchTime(ctx.locale, p.time)}
-												</span>
-											</Cluster>
-											<div class="border-t pt-2.5 text-sm">
-												<p class="truncate font-medium">{c.employeeName}</p>
-												<p class="text-meta">
-													{ctx.t('kiosk.employee_number')}:
-													<span class="font-mono">{c.employeeNumber}</span>
-												</p>
-												{#if p.shiftLabel !== null}
-													<p class="mt-1 text-xs text-muted-foreground">
-														{ctx.t('kiosk.matched_shift')}: {p.shiftLabel} ·
-														{ctx.t('kiosk.schedule_source')}:
-														{p.source === 'roster'
-															? ctx.t('kiosk.source_roster')
-															: ctx.t('kiosk.source_shift_pattern')}
-													</p>
+												<circle
+													cx="140"
+													cy="140"
+													r="130"
+													fill="none"
+													stroke="currentColor"
+													stroke-width="6"
+													class="text-border"
+												/>
+												{#if capturePhase._tag === 'done' || capturePhase._tag === 'working' || captureProgress > 0}
+													<circle
+														cx="140"
+														cy="140"
+														r="130"
+														fill="none"
+														stroke="currentColor"
+														stroke-width="6"
+														stroke-linecap="round"
+														stroke-dasharray={RING_CIRCUMFERENCE}
+														stroke-dashoffset={RING_CIRCUMFERENCE *
+															(1 -
+																(capturePhase._tag === 'done' || capturePhase._tag === 'working'
+																	? 1
+																	: captureProgress))}
+														class="text-success transition-[stroke-dashoffset] duration-150"
+													/>
+												{/if}
+											</svg>
+											<div
+												class="relative size-[86%] overflow-hidden rounded-full border-2 bg-foreground {capturePhase._tag ===
+												'done'
+													? 'border-success'
+													: capturePhase._tag === 'blocked' ||
+														  capturePhase._tag === 'unknown' ||
+														  capturePhase._tag === 'rejected'
+														? 'border-tone-warning-border'
+														: 'border-border'}"
+											>
+												<video
+													{@attach attachVideo}
+													playsinline
+													autoplay
+													muted
+													class="size-full -scale-x-100 object-cover"
+												></video>
+												{#if capturePhase._tag === 'opening_camera'}
+													<div class="absolute inset-0 grid place-items-center bg-black/55">
+														<Spinner
+															class="size-7 text-white"
+															label={ctx.t('kiosk.opening_camera')}
+														/>
+													</div>
+												{:else if capturePhase._tag === 'done'}
+													<div class="absolute inset-0 grid place-items-center bg-success/20">
+														<Frame
+															ratio="square"
+															class="size-14 rounded-full bg-success text-white shadow-sm"
+														>
+															<Icon name="lucide:check" class="size-8" />
+														</Frame>
+													</div>
 												{/if}
 											</div>
-										</Stack>
-									</Surface>
-									<Button class="w-full" onclick={returnToLanding}>
-										{ctx.t('kiosk.done')}
-									</Button>
-								{:else if capturePhase._tag === 'blocked'}
-									{@const c = capturePhase.candidate}
-									{@const b = blockedStatus(capturePhase.punch)}
-									<Surface
-										tone="card"
-										padding="md"
-										radius="control"
-										class="w-full border {STATUS_TONE_CLASSES[b.tone]}"
-									>
-										<Inline align="start" gap="sm" role="status" aria-live="polite">
-											<Icon name={b.icon} class="mt-0.5 size-5 shrink-0" />
-											<Stack gap="xs" class="min-w-0">
-												<p class="text-sm font-medium">{b.title}</p>
-												<p class="truncate text-xs">
-													{c.employeeName} · <span class="font-mono">{c.employeeNumber}</span>
-												</p>
-												<p class="text-xs opacity-90">{b.detail}</p>
-											</Stack>
-										</Inline>
-									</Surface>
-									<Button variant="secondary" class="w-full" onclick={returnToLanding}>
-										{ctx.t('kiosk.done')}
-									</Button>
-								{:else if capturePhase._tag === 'unknown'}
-									<Surface tone="card" padding="md" radius="control" class="w-full border">
-										<Stack gap="sm" role="status" aria-live="polite">
-											<Inline align="start" gap="sm">
-												<Icon name="lucide:user-round-question" class="mt-0.5 size-5 shrink-0" />
-												<div class="min-w-0">
-													<p class="text-sm font-medium">{ctx.t('kiosk.unknown_person')}</p>
-													<p class="mt-0.5 text-xs text-muted-foreground">
-														{capturePhase.ambiguous
-															? ctx.t('kiosk.ambiguous_hint')
-															: ctx.t('kiosk.unknown_hint')}
+										</section>
+
+										{#if capturePhase._tag === 'done'}
+											{@const c = capturePhase.candidate}
+											{@const p = capturePhase.punch}
+											<Stack gap="sm" class="w-full text-left" role="status" aria-live="polite">
+												<Cluster justify="between" align="center" gap="sm" class="text-success">
+													<Inline align="center" gap="xs">
+														<Icon name="lucide:circle-check" class="size-5 shrink-0" />
+														<span class="text-sm font-medium">
+															{p.status === 'out'
+																? ctx.t('kiosk.recorded_out')
+																: ctx.t('kiosk.recorded_in')}
+														</span>
+													</Inline>
+													<span class="font-mono text-sm font-medium tabular-nums">
+														{punchTime(ctx.locale, p.time)}
+													</span>
+												</Cluster>
+												<div class="border-t pt-2.5 text-sm">
+													<p class="truncate font-medium">{c.employeeName}</p>
+													<p class="text-meta">
+														{ctx.t('kiosk.employee_number')}:
+														<span class="font-mono">{c.employeeNumber}</span>
 													</p>
+													{#if p.shiftLabel !== null}
+														<p class="mt-1 text-xs text-muted-foreground">
+															{ctx.t('kiosk.matched_shift')}: {p.shiftLabel} ·
+															{ctx.t('kiosk.schedule_source')}:
+															{p.source === 'roster'
+																? ctx.t('kiosk.source_roster')
+																: ctx.t('kiosk.source_shift_pattern')}
+														</p>
+													{/if}
+												</div>
+											</Stack>
+											<Button class="w-full" onclick={returnToLanding}>
+												{ctx.t('kiosk.done')}
+											</Button>
+										{:else if capturePhase._tag === 'blocked'}
+											{@const c = capturePhase.candidate}
+											{@const b = blockedStatus(capturePhase.punch)}
+											<Surface
+												tone="card"
+												padding="md"
+												radius="control"
+												class="w-full border text-left {STATUS_TONE_CLASSES[b.tone]}"
+											>
+												<Inline align="start" gap="sm" role="status" aria-live="polite">
+													<Icon name={b.icon} class="mt-0.5 size-5 shrink-0" />
+													<Stack gap="xs" class="min-w-0">
+														<p class="text-sm font-medium">{b.title}</p>
+														<p class="truncate text-xs">
+															{c.employeeName} · <span class="font-mono">{c.employeeNumber}</span>
+														</p>
+														<p class="text-xs opacity-90">{b.detail}</p>
+													</Stack>
+												</Inline>
+											</Surface>
+											<Button variant="secondary" class="w-full" onclick={returnToLanding}>
+												{ctx.t('kiosk.done')}
+											</Button>
+										{:else if capturePhase._tag === 'unknown' || capturePhase._tag === 'rejected'}
+											{@const notice =
+												capturePhase._tag === 'rejected'
+													? capturePhase.notice
+													: {
+															icon: 'lucide:user-round-question',
+															title: ctx.t('kiosk.unknown_person'),
+															detail: capturePhase.ambiguous
+																? ctx.t('kiosk.ambiguous_hint')
+																: ctx.t('kiosk.unknown_hint')
+														}}
+											<Inline
+												align="start"
+												gap="sm"
+												class="w-full text-left"
+												role="status"
+												aria-live="polite"
+											>
+												<Icon name={notice.icon} class="mt-0.5 size-5 shrink-0" />
+												<div class="min-w-0">
+													<p class="text-sm font-medium">{notice.title}</p>
+													<p class="mt-0.5 text-xs text-muted-foreground">{notice.detail}</p>
 												</div>
 											</Inline>
-											<Inline gap="sm">
+											<Inline gap="sm" class="w-full">
 												<Button variant="secondary" class="flex-1" onclick={retryCapture}>
 													<Icon name="lucide:refresh-cw" class="size-4" />
 													{ctx.t('kiosk.retry')}
@@ -1363,68 +1309,43 @@
 													{ctx.t('kiosk.done')}
 												</Button>
 											</Inline>
-										</Stack>
-									</Surface>
-								{:else if capturePhase._tag === 'rejected'}
-									<Surface tone="card" padding="md" radius="control" class="w-full border">
-										<Stack gap="sm" role="status" aria-live="polite">
-											<Inline align="start" gap="sm">
-												<Icon
-													name={capturePhase.notice.icon}
-													class="mt-0.5 size-5 shrink-0 text-destructive"
-												/>
-												<div class="min-w-0">
-													<p class="text-sm font-medium">{capturePhase.notice.title}</p>
-													<p class="mt-0.5 text-xs text-muted-foreground">
-														{capturePhase.notice.detail}
-													</p>
-												</div>
-											</Inline>
-											<Inline gap="sm">
-												<Button variant="secondary" class="flex-1" onclick={retryCapture}>
-													{ctx.t('kiosk.retry')}
-												</Button>
-												<Button variant="ghost" class="flex-1" onclick={returnToLanding}>
-													{ctx.t('kiosk.done')}
-												</Button>
-											</Inline>
-										</Stack>
-									</Surface>
-								{:else}
-									<Stack
-										align="center"
-										gap="xs"
-										class="w-full text-center"
-										role="status"
-										aria-live="polite"
-									>
-										<Inline
-											align="center"
-											justify="center"
-											gap="xs"
-											class="rounded-full px-4 py-1.5 text-sm font-medium {STATUS_TONE_CLASSES[
-												captureStatus.tone
-											]} border"
-										>
-											{#if capturePhase._tag === 'matching' || capturePhase._tag === 'working' || capturePhase._tag === 'opening_camera'}
-												<Spinner class="size-4" label={captureStatus.title} />
-											{:else}
-												<Icon name={captureStatus.icon} class="size-4" />
-											{/if}
-											<span>
-												{capturePhase._tag === 'scanning' && captureProgress > 0
-													? ctx.t('kiosk.verifying_progress', {
-															percent: Math.round(captureProgress * 100)
-														})
-													: captureStatus.title}
-											</span>
-										</Inline>
-										<p class="text-xs text-muted-foreground">{captureStatus.detail}</p>
-									</Stack>
-								{/if}
-							</Stack>
-						</Scroll>
-					{/if}
+										{:else}
+											<Stack
+												align="center"
+												gap="xs"
+												class="min-h-14 w-full justify-center"
+												role="status"
+												aria-live="polite"
+											>
+												<Inline
+													align="center"
+													justify="center"
+													gap="xs"
+													class="rounded-full border px-4 py-1.5 text-sm font-medium {STATUS_TONE_CLASSES[
+														captureStatus.tone
+													]}"
+												>
+													{#if capturePhase._tag === 'working' || capturePhase._tag === 'opening_camera'}
+														<Spinner class="size-4" label={captureStatus.title} />
+													{:else}
+														<Icon name={captureStatus.icon} class="size-4" />
+													{/if}
+													<span>
+														{capturePhase._tag === 'scanning' && captureProgress > 0
+															? ctx.t('kiosk.verifying_progress', {
+																	percent: Math.round(captureProgress * 100)
+																})
+															: captureStatus.title}
+													</span>
+												</Inline>
+												<p class="text-xs text-muted-foreground">{captureStatus.detail}</p>
+											</Stack>
+										{/if}
+									{/if}
+								</Stack>
+							</div>
+						</Surface>
+					</Scroll>
 				</Cover>
 			{:else}
 				<!-- SCREEN 4: MANUAL ENTRY -->
@@ -1441,6 +1362,7 @@
 							<ManualTab
 								{ctx}
 								{companyId}
+								{station}
 								ondone={returnToLanding}
 								onworkingchange={(value) => {
 									manualWorking = value;

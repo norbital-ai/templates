@@ -6,6 +6,7 @@
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		ApprovalAccent,
 		cn,
 		CustomView,
 		open_record,
@@ -46,6 +47,8 @@
 		readonly actual_worked_intervals: unknown;
 		readonly findings: unknown;
 		readonly consent: unknown;
+		/** The open approval request holding the day, as the read attaches it. */
+		readonly $approval: unknown;
 	};
 	type BoardPerson = Person & {
 		readonly number: string;
@@ -213,7 +216,8 @@
 						overtime_as_time_off: entry.overtime_as_time_off,
 						actual_worked_intervals: entry.actual_worked_intervals,
 						findings: entry.findings,
-						consent: entry.consent
+						consent: entry.consent,
+						$approval: entry.$approval
 					});
 				}
 				cursor = answer.roster_entry.next;
@@ -251,7 +255,8 @@
 				overtime_as_time_off: entry.overtime_as_time_off,
 				actual_worked_intervals: entry.actual_worked_intervals,
 				findings: entry.findings,
-				consent: entry.consent
+				consent: entry.consent,
+				$approval: entry.$approval
 			});
 		}
 		for (const entry of extraRosterEntries.current ?? []) push(entry);
@@ -319,6 +324,7 @@
 	});
 	const byId = $derived(new Map(people.map((person) => [person.id, person])));
 	const entries = $derived(people.flatMap((person) => person.entries));
+	const entryById = $derived(new Map(entries.map((entry) => [entry.id, entry])));
 	const locked = $derived(new Set(people.filter((person) => person.locked).map((p) => p.id)));
 	const timeZone = $derived(company.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 	const holidayByDate = $derived(
@@ -691,7 +697,7 @@
 									<button
 										type="button"
 										class={cn(
-											'block h-14 w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+											'relative block h-14 w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
 											day.employed
 												? 'cursor-pointer hover:ring-1 hover:ring-ring'
 												: day.left != null
@@ -711,6 +717,10 @@
 										onclick={() => openDay(day, person)}
 									>
 										<DayCell {ctx} {day} />
+										{#if day.entryId != null}<ApprovalAccent
+												{ctx}
+												row={entryById.get(day.entryId)}
+											/>{/if}
 									</button>
 								{/if}
 							</td>

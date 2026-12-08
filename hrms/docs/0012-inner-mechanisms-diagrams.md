@@ -417,7 +417,7 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
 **Deterministic Expression Sandbox (`expressions.ts` + `programs.ts`):**
 
 - Parsed once via Acorn (ECMA 2022, cached in `parsed` Map; max 64 KiB source) with cached `BigDecimal` numeric literals and single-pass `enrichWorkDays` per-terms-reference rate caching.
-- Bounded AST interpreter: **50,000 step limit** (`tick()`), immutable array methods only (mutators like `push`/`sort`/`splice` rejected at parse time), prototype keys blocked, `new`/`while`/`try`/`async`/`this` disallowed.
+- Bounded AST interpreter: **1,000,000 step limit** (`tick()`), immutable array methods only (mutators like `push`/`sort`/`splice` rejected at parse time), prototype keys blocked, `new`/`while`/`try`/`async`/`this` disallowed.
 - Arithmetic runs on Effect `BigDecimal` (`+`, `-`, `*`, exact `/` rounded at scale 24 `half-from-zero`, comparisons via `BigDecimal.Order`), with fast-path integer/decimal handling where exact.
 - Every catalogue family declares its exact allowed `ctx.*` root list in `PROGRAMS` (`programs.ts`), verified at `jurisdiction_change` write time by `checkLaw`.
 
@@ -714,33 +714,37 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 ```text
   PART 1: ATTENDANCE KIOSK BIOMETRIC & PUNCH PIPELINE (src/app/attendance/)
   =========================================================================
-  [Webcam 1280x720] -> [Analyse Canvas 640x480 (100ms spaced loop, no overlap)]
+  [Webcam 1280x720, open from kiosk load] -> [Analyse Canvas 640x480 (16ms loop, no overlap)]
           |
           v
   [@vladmandic/human (WebGL -> WASM fallback; CDN @3.3.6)]
-  blazeface (min 80px, straighten) + histogram eq + facemesh + faceres (1024d embedding)
+  blazeface (min 80px) + 468-pt facemesh -> 5-point aligned 112x112 crop
           |
-          +--> Single face inside silhouette? (else hint: move_closer / no_face)
+          +--> One face passing the quality gates? (else a hint: move_closer / no_face / ...)
           v
   [MiniFASNet Anti-Spoof (onnxruntime-web WASM; assets/models/minifasnet.onnx)]
   Dual edge-shifted BGR crops (scales 2.7x and 4.0x, 80x80 float32) -> real-class probability
           |
           v
-  [KioskHold State (hold.ts)]
-  * EMA smoothing: liveScore = prev * 0.6 + current * 0.4  (must stay >= KIOSK_LIVE_MIN 0.80)
-  * Identity check: cosine faceDistance(hold.probe, curr) <= KIOSK_MATCH_THRESHOLD (0.25)
-  * Hold duration: 1 second (`KIOSK_CONFIRMATION_SECONDS = 1`)
+  [ArcFace ResNet-50 (onnxruntime-web WASM; pinned Hugging Face commit, kept in Cache Storage)]
           |
-          +--> Concurrent lookup (`matchFace`, `output: 'kiosk'`):
-          |      Query `employee_profile` where `face_enrollment_status == 'APPROVED'`
-          |      Nearest cosine distance <= 0.25 -> check active `employment` in selected entity
           v
-  [punchWork(ctx, employment_id, 'FACE' | 'MANUAL')]
-  * Resolves local work_date in `entity.time_zone ?? jurisdiction.timezone`
+  [KioskHold (hold.ts) + settleKioskHold, after every frame]
+  * EMA liveness: prev * 0.6 + current * 0.4; borderline (0.62-0.80) waits for micro-motion
+  * Matched on the device against the enrolled gallery loaded live at kiosk open (`prepareGallery`)
+  * A clear match (>= 0.60, margin >= 0.15, live >= 0.80) settles on its first frame; otherwise
+    the fused probe of 4 frames decides (match >= 0.48, impostor margin >= 0.08)
+  * Active stint from the station catalogue loaded at kiosk open (no read)
+          |
+          v
+  [punchWork(ctx, station, employment_id, 'FACE' | 'MANUAL') -> planPunch]
+  * Planned from the station's loaded day: zone `entity.time_zone ?? jurisdiction.timezone`, terms,
+    shift catalogue, yesterday's and today's roster, holidays and leave (live queries)
   * Enforces 60s `PUNCH_COOLDOWN_MS` against last punch timestamp
   * No roster row for date -> `roster_entry.create` with `[{ start: now, end: null }]`
   * Open interval exists   -> `roster_entry.update` sets `end: now` (status: 'out')
   * Closed intervals only  -> `roster_entry.update` appends `{ start: now, end: null }` ('in')
+  * One act; success shows on its acceptance, nothing is read back
   * Speaks bilingual audio clip (`assets/kiosk-voice/{en,zh}/{checked_in,checked_out,...}.mp3`)
           |
           v  (batched triggers: roster_entry/entity/shift/leave/holiday + keyed schedule)
@@ -752,11 +756,12 @@ An `employment` is one continuous stint of one person with one legal entity (`no
     flags `late_notice_policies` (`once: late-absent:<id>`); arms earliest future unclocked shift
     deadline via `ctx.schedule` (or `ctx.unschedule` when idle)
 
-  Face Enrolment (`face_enroll_flow.svelte`):
-  5 guided poses (straight, left, right, up, down) -> `meanEmbedding()` (L2-normalized 1024d)
-  + straight JPEG upload -> `employee_profile.update`:
-    * Employee self-service (`self: true`) -> status `PENDING` (awaits HR Approve/Reject)
-    * HR Controller / Kiosk (`self: false`) -> status `APPROVED` (HR may Suspend/Reinstate)
+  Face Enrolment (`face_enroll_flow.svelte`, `guided_capture.ts`):
+  loading_model (download %) -> positioning (3 steady frontal frames) -> scanning (8 ring sectors,
+  clockwise from up, each filled only in turn) -> saving -> done | failed; forward only, and
+  "Capture again" only from done or failed.
+  Frontal mean + up to 5 diverse ring shots -> `face_templates`; the best frontal frame, square
+  around the face -> `face_photo`, the profile's avatar while its status is not NONE -> `APPROVED`
 ```
 
 ```text

@@ -1,12 +1,20 @@
 <script lang="ts">
+	/**
+	 * Face enrollment for Self-Service and HR alike: one flow, one state (`Enrollment`), forward only.
+	 *
+	 * Loading the model shows its real download progress while the camera warms up; positioning locks three steady
+	 * frontal frames; scanning fills one ring, sector by sector in order, as the head turns toward the dot; saving
+	 * uploads the best frontal frame as the profile photo with the templates; done shows that photo with a check.
+	 * "Capture again" is offered only once it is done or has failed.
+	 */
 	import { attach, fork } from '@norbital-ai/ui/effect';
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Clock, Effect, Result, Schedule, Schema } from 'effect';
-	import type Human from '@vladmandic/human';
-	import { Instant, type ActInput, type Id } from '@norbital-ai/fuselage';
-	import { file_ref } from '@norbital-ai/fuselage/page';
+	import { Instant, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, Icon, Spinner, Surface } from '@norbital-ai/ui';
-	import { Cluster, Columns, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Button, Icon } from '@norbital-ai/ui';
+	import { Cluster, Frame, Stack } from '@norbital-ai/ui/layout';
+	import type Human from '@vladmandic/human';
 	import { assessFaceQuality } from '../../../app/attendance/align.js';
 	import {
 		loadAntiSpoof,
@@ -18,13 +26,13 @@
 		loadArcFace,
 		releaseArcFace
 	} from '../../../app/attendance/arcface.js';
-	import { ARCFACE_MODEL_ID, KIOSK_LOOP_MS } from '../../../app/attendance/config.js';
-	import { buildFaceTemplateBank } from '../../../app/attendance/embed.js';
+	import { KIOSK_LOOP_MS } from '../../../app/attendance/config.js';
 	import {
 		alignFaceFromCanvas,
 		closeCamera,
 		createAnalyseCanvas,
 		drawVideoFrame,
+		FaceUnavailable,
 		largestFace,
 		missingFaceModels,
 		openCamera,
@@ -32,153 +40,139 @@
 		unpaddedFaceBox,
 		warmFaceEngine
 	} from '../../../app/attendance/face.js';
-	import { kioskVoiceLanguage } from '../../../app/attendance/phrases.js';
+	import ModelStatus from '../../../app/attendance/model_status.svelte';
+	import { kioskVoiceLanguage, type KioskPhraseKey } from '../../../app/attendance/phrases.js';
 	import { readKioskSettings } from '../../../app/attendance/settings.js';
 	import { browserNarratorPlatform, createKioskNarrator } from '../../../app/attendance/voice.js';
 	import { getErrorMessage } from '../../foundation.js';
 	import {
-		finishCircularCapture,
-		FRONTAL_SHOTS_REQUIRED,
-		initialCircularCapture,
-		observeCircularFrame,
-		PRIMARY_SECTORS,
-		PRIMARY_SHOTS_PER_SECTOR,
-		SECONDARY_SECTORS,
-		SECONDARY_SHOTS_PER_SECTOR,
-		startSecondarySweep,
-		totalSweepTicks,
-		type CaptureBlocker
+		advanceEnrollment,
+		enrollmentChange,
+		headAngle,
+		initialEnrollment,
+		isWarningHint,
+		observeFrame,
+		photoCrop,
+		ringProgress,
+		sectorAngle,
+		type CaptureHint,
+		type Complete,
+		type Enrollment,
+		type EnrollmentEvent,
+		type FrameObservation
 	} from './guided_capture.js';
 
-	/**
-	 * Apple Face ID / Persona-style circular face enrollment for both Self-Service and HR Controller.
-	 *
-	 * - No consent checkbox.
-	 * - Phase 1 locks a crisp neutral frontal anchor (3 frames).
-	 * - Phase 2 captures 12 clock-face angles x 2 shots (24 radial ticks) around a circular camera aperture.
-	 * - Strict non-progression: if lighting, sharpness, distance, centering, single-face, 3D depth,
-	 *   MiniFASNet liveness, speed, or identity coherence fail, zero ticks advance.
-	 * - Optional second appearance pass (e.g. without spectacles) builds a multi-template 512-d ArcFace bank.
-	 */
 	let {
 		ctx,
 		record,
-		onsaved,
 		onclose
 	}: {
 		ctx: PageContext;
 		record: {
 			readonly id: Id<'employee_profile'>;
 			readonly revision: number;
-			readonly face_enrollment_status?: unknown;
+			readonly name: string;
 		};
-		onsaved: (previewUrl: string) => void;
 		onclose: () => void;
-		/** Kept optional for call-site clarity; self-help and HR controller share the same flow. */
-		self?: boolean;
 	} = $props();
 
-	type AntiSpoofSession = Effect.Success<ReturnType<typeof loadAntiSpoof>>;
-	type ArcFaceSession = Effect.Success<ReturnType<typeof loadArcFace>>;
+	type Engines = {
+		readonly human: Human;
+		readonly arcFace: Effect.Success<ReturnType<typeof loadArcFace>>;
+		readonly antiSpoof: Effect.Success<ReturnType<typeof loadAntiSpoof>>;
+		readonly analyse: HTMLCanvasElement;
+		readonly crop: HTMLCanvasElement;
+	};
+	type Capturing = Extract<Enrollment, { _tag: 'positioning' | 'scanning' }>;
 
-	type EngineState =
-		| { readonly _tag: 'warming'; readonly downloadPct: number }
-		| { readonly _tag: 'ready' }
-		| { readonly _tag: 'missing_models'; readonly models: readonly string[] }
-		| { readonly _tag: 'fatal'; readonly message: string };
+	class EnrollmentFailed extends Schema.TaggedError<EnrollmentFailed>()('EnrollmentFailed', {
+		message: Schema.String
+	}) {}
 
-	type SaveState =
-		| { readonly _tag: 'idle' }
-		| { readonly _tag: 'saving' }
-		| { readonly _tag: 'failed'; readonly message: string }
-		| { readonly _tag: 'done' };
-
-	type StepKey = 'position' | 'scan' | 'done';
-	const STEPS: readonly StepKey[] = ['position', 'scan', 'done'];
-
-	const NO_FACE_AFTER_MS = 3000;
-	const settings = readKioskSettings();
-	const narrator = createKioskNarrator(browserNarratorPlatform(), {
-		language: kioskVoiceLanguage(ctx.locale),
-		enabled: settings.voiceEnabled
-	});
-	const kinds = ctx.ui.kinds;
-
-	let engineState = $state<EngineState>({ _tag: 'warming', downloadPct: 0 });
-	let capture = $state(initialCircularCapture());
-	let saveState = $state<SaveState>({ _tag: 'idle' });
-	let captureError = $state<string | null>(null);
-	let frontalPhotoDataUrl = $state<string | null>(null);
-
-	const blocked = $derived(record.face_enrollment_status === 'SUSPENDED');
-
-	const currentStep = $derived<StepKey>(
-		saveState._tag === 'done' ? 'done' : capture.phase === 'framing' ? 'position' : 'scan'
-	);
-
-	const handles: {
-		videoNode: HTMLVideoElement | null;
-		stream: MediaStream | null;
-		human: Human | null;
-		arcFace: ArcFaceSession | null;
-		antiSpoof: AntiSpoofSession | null;
-		analyseCanvas: HTMLCanvasElement | null;
-		cropCanvas: HTMLCanvasElement | null;
-		frontalCanvas: HTMLCanvasElement | null;
-		inFlight: boolean;
-		absentSince: number;
-		absentSpoken: boolean;
-		disposed: boolean;
-	} = {
-		videoNode: null,
-		stream: null,
-		human: null,
-		arcFace: null,
-		antiSpoof: null,
-		analyseCanvas: null,
-		cropCanvas: null,
-		frontalCanvas: null,
-		inFlight: false,
-		absentSince: 0,
-		absentSpoken: false,
-		disposed: false
+	/** The photo keeps at most this many pixels a side. */
+	const PHOTO_PX = 512;
+	/** The ring's radius in its 100-unit box. */
+	const RING_R = 46;
+	/** Spoken once as the next sector reaches each quarter of the ring (mirrored: the person's right is on the right). */
+	const QUARTER_CUES: Readonly<Record<number, KioskPhraseKey>> = {
+		0: 'enroll_up',
+		2: 'enroll_right',
+		4: 'enroll_down',
+		6: 'enroll_left'
 	};
 
-	const tickStats = $derived(totalSweepTicks(capture));
-	const isSweeping = $derived(
-		capture.phase === 'sweeping' || capture.phase === 'secondary_sweeping'
+	const narrator = createKioskNarrator(browserNarratorPlatform(), {
+		language: kioskVoiceLanguage(ctx.locale),
+		enabled: readKioskSettings().voiceEnabled
+	});
+	watch(
+		() => ctx.locale,
+		(locale) => narrator.setLanguage(kioskVoiceLanguage(locale))
 	);
-	const ringTicks = $derived.by(() => {
-		const isSecondary = capture.phase === 'secondary_sweeping';
-		const sectors = isSecondary ? SECONDARY_SECTORS : PRIMARY_SECTORS;
-		const perSector = isSecondary ? SECONDARY_SHOTS_PER_SECTOR : PRIMARY_SHOTS_PER_SECTOR;
-		const total = sectors * perSector;
-		const items: Array<{
-			readonly index: number;
-			readonly angleDeg: number;
-			readonly filled: boolean;
-			readonly active: boolean;
-		}> = [];
-		for (let s = 0; s < sectors; s += 1) {
-			const count = capture.sectorCounts[s] ?? 0;
-			for (let k = 0; k < perSector; k += 1) {
-				const idx = s * perSector + k;
-				items.push({
-					index: idx,
-					angleDeg: (idx / total) * 360,
-					filled:
-						capture.phase === 'framing'
-							? idx < (capture.frontalShots.length / FRONTAL_SHOTS_REQUIRED) * total
-							: k < count,
-					active: isSweeping && capture.activeSector === s
-				});
-			}
+
+	let enrollment = $state.raw<Enrollment>(initialEnrollment());
+	/** Bumped to load the models afresh after they failed. */
+	let attempt = $state(0);
+	const dispatch = (event: EnrollmentEvent) => {
+		enrollment = advanceEnrollment(enrollment, event);
+	};
+
+	// what the frame loop works with: never rendered, so never reactive
+	let engines: Engines | null = null;
+	let video: HTMLVideoElement | null = null;
+	let lastFrameTime = -1;
+	let photo: HTMLCanvasElement | null = null;
+
+	const cue = $derived.by((): KioskPhraseKey | null => {
+		switch (enrollment._tag) {
+			case 'positioning':
+				return 'enroll_straight';
+			case 'scanning':
+				return QUARTER_CUES[enrollment.capture.turned.length] ?? null;
+			case 'done':
+				return 'enroll_done';
+			default:
+				return null;
 		}
-		return items;
+	});
+	watch(
+		() => cue,
+		(next) => {
+			if (next !== null) narrator.say(next);
+		}
+	);
+
+	const progress = $derived(
+		enrollment._tag === 'positioning' || enrollment._tag === 'scanning'
+			? ringProgress(enrollment.capture)
+			: null
+	);
+	const hint = $derived<CaptureHint | null>(
+		enrollment._tag === 'positioning' || enrollment._tag === 'scanning'
+			? enrollment.capture.hint
+			: null
+	);
+	const warning = $derived(isWarningHint(hint));
+
+	const ringPoint = (deg: number) => {
+		const rad = (deg * Math.PI) / 180;
+		return { x: 50 + RING_R * Math.sin(rad), y: 50 - RING_R * Math.cos(rad) };
+	};
+	/** The next sector to fill and where the head points now, both on the ring; only while scanning. */
+	const markers = $derived.by(() => {
+		if (enrollment._tag !== 'scanning') return null;
+		const pose = enrollment.capture.pose;
+		return {
+			next: ringPoint(sectorAngle(enrollment.capture.turned.length)),
+			head:
+				pose === null || Math.hypot(pose.yawDeg, pose.pitchDeg) < 4
+					? null
+					: ringPoint(headAngle(pose.yawDeg, pose.pitchDeg))
+		};
 	});
 
-	const blockerMessage = (blocker: CaptureBlocker): string => {
-		switch (blocker) {
+	const hintText = (value: CaptureHint): string => {
+		switch (value) {
 			case 'no_face':
 				return ctx.t('face.blocker_no_face');
 			case 'multiple_faces':
@@ -211,555 +205,428 @@
 				return ctx.t('face.blocker_person_changed');
 			case 'look_straight':
 				return ctx.t('face.guide_straight');
-			case 'tilt_more':
-				return ctx.t('face.guide_rotate_circle');
-			case 'tilt_less':
+			case 'turn_more':
+				return ctx.t('face.guide_turn_more');
+			case 'turn_less':
 				return ctx.t('face.blocker_tilt_less');
+			case 'follow_marker':
+				return ctx.t('face.guide_follow');
 		}
 	};
+	const guidance = $derived(
+		hint !== null
+			? hintText(hint)
+			: enrollment._tag === 'scanning'
+				? ctx.t('face.guide_follow')
+				: ctx.t('face.guide_position')
+	);
 
-	const isWarningBlocker = (blocker: CaptureBlocker | null): boolean =>
-		blocker !== null && blocker !== 'look_straight' && blocker !== 'tilt_more';
-
-	const guidanceText = $derived.by(() => {
-		if (engineState._tag === 'fatal') return engineState.message;
-		if (engineState._tag === 'missing_models')
-			return ctx.t('face.engine_unavailable', { models: engineState.models.join(', ') });
-		if (engineState._tag === 'warming')
-			return engineState.downloadPct > 0 && engineState.downloadPct < 100
-				? ctx.t('face.downloading_model', { percent: engineState.downloadPct })
-				: ctx.t('face.preparing');
-		if (capture.blocker !== null) return blockerMessage(capture.blocker);
-		if (capture.phase === 'framing') return ctx.t('face.guide_position');
-		if (capture.phase === 'sweeping') return ctx.t('face.guide_rotate_circle');
-		if (capture.phase === 'secondary_sweeping') return ctx.t('face.guide_rotate_second');
-		return ctx.t('face.first_scan_done');
-	});
-
-	$effect(() => {
-		narrator.setLanguage(kioskVoiceLanguage(ctx.locale));
-	});
-
-	const stopCamera = () => {
-		closeCamera(handles.stream);
-		handles.stream = null;
+	/** The best frontal frame, square around the face, from the camera's full resolution. */
+	const takePhoto = (
+		source: HTMLVideoElement,
+		analysed: HTMLCanvasElement,
+		box: readonly number[]
+	) => {
+		const scale = source.videoWidth / analysed.width;
+		const [x = 0, y = 0, width = 0, height = 0] = box.map((v) => v * scale);
+		const crop = photoCrop([x, y, width, height], {
+			width: source.videoWidth,
+			height: source.videoHeight
+		});
+		const canvas = document.createElement('canvas');
+		canvas.width = canvas.height = Math.min(PHOTO_PX, crop.size);
+		canvas
+			.getContext('2d')
+			?.drawImage(source, crop.x, crop.y, crop.size, crop.size, 0, 0, canvas.width, canvas.height);
+		return canvas;
 	};
 
-	const restartCapture = () => {
-		capture = initialCircularCapture();
-		saveState = { _tag: 'idle' };
-		captureError = null;
-		frontalPhotoDataUrl = null;
-		handles.frontalCanvas = null;
-		handles.absentSince = 0;
-		handles.absentSpoken = false;
-	};
-
-	class EnrollmentFailed extends Schema.TaggedError<EnrollmentFailed>()('EnrollmentFailed', {
-		message: Schema.String
-	}) {}
-
-	const enrollmentFailed = (cause: unknown) =>
-		new EnrollmentFailed({ message: getErrorMessage(cause) });
-
-	const snapshotCanvas = (source: HTMLCanvasElement): HTMLCanvasElement => {
-		const copy = document.createElement('canvas');
-		copy.width = source.width;
-		copy.height = source.height;
-		const ctx2d = copy.getContext('2d');
-		ctx2d?.drawImage(source, 0, 0);
-		return copy;
-	};
-
-	const canvasToFile = (source: HTMLCanvasElement) =>
+	const canvasFile = (canvas: HTMLCanvasElement) =>
 		Effect.callback<File, EnrollmentFailed>((resume) => {
-			source.toBlob(
+			canvas.toBlob(
 				(blob) =>
 					resume(
 						blob === null
-							? Effect.fail(enrollmentFailed('Snapshot encoding failed.'))
+							? Effect.fail(new EnrollmentFailed({ message: ctx.t('face.capture_incomplete') }))
 							: Effect.succeed(new File([blob], 'face.jpg', { type: 'image/jpeg' }))
 					),
 				'image/jpeg',
-				0.85
+				0.88
 			);
 		});
 
-	const saveEnrollment = () => {
-		if (saveState._tag === 'saving' || blocked) return;
-		const photoCanvas = handles.frontalCanvas;
-		if (photoCanvas === null || capture.frontalShots.length === 0) return;
-
-		saveState = { _tag: 'saving' };
-		const target = { id: record.id, revision: record.revision };
-		const frontalShots = capture.frontalShots;
-		const sweepShots = capture.sweepShots;
-		const secondaryShots = capture.secondaryShots;
-		const previewUrl = frontalPhotoDataUrl ?? photoCanvas.toDataURL('image/jpeg', 0.85);
-
-		const runSave = Effect.fnUntraced(function* () {
-			const { primary, bank } = buildFaceTemplateBank({
-				frontalShots,
-				sweepShots,
-				secondaryShots,
-				model: ARCFACE_MODEL_ID
+	const save = (capture: Complete) => {
+		const shot = photo;
+		if (shot === null) {
+			dispatch({
+				_tag: 'failed',
+				reason: { kind: 'save', message: ctx.t('face.capture_incomplete') }
 			});
-			if (primary.length === 0 || bank.vectors.length === 0) {
-				return yield* Effect.fail(enrollmentFailed('No valid face templates were captured.'));
-			}
-			const upload = kinds.upload;
-			if (upload === undefined)
-				return yield* Effect.fail(enrollmentFailed(ctx.t('face.upload_unavailable')));
-
-			const file = yield* canvasToFile(photoCanvas);
-			const facePhoto = yield* upload(file, 'employee_profile.face_photo');
-			const now = Instant.fromEpochMillis(yield* Clock.currentTimeMillis);
-			const payload: ActInput<'employee_profile.update'> = [
-				{
-					target,
-					set: {
-						face_embedding: primary,
-						face_templates: {
-							model: bank.model,
-							vectors: bank.vectors.map((v) => ({
-								tag: v.tag,
-								embedding: [...v.embedding],
-								quality: v.quality
-							}))
-						},
-						face_photo: file_ref(facePhoto),
-						face_enrolled_at: now,
-						face_enrollment_status: 'APPROVED'
-					}
-				}
-			];
-			const outcome = yield* ctx.act({ 'employee_profile.update': payload });
-			if (handles.disposed) return;
-			if (outcome.kind !== 'committed') {
-				saveState = { _tag: 'failed', message: ctx.t('kiosk.refused_detail') };
-				return;
-			}
-			stopCamera();
-			saveState = { _tag: 'done' };
-			narrator.say('enroll_done');
-			onsaved(previewUrl);
-		});
-
+			return;
+		}
+		dispatch({ _tag: 'save_started', photo: shot.toDataURL('image/jpeg', 0.88) });
 		fork(
-			runSave().pipe(
-				Effect.catch((failure) =>
-					Effect.sync(() => {
-						if (!handles.disposed) {
-							saveState = { _tag: 'failed', message: getErrorMessage(failure) };
-						}
-					})
-				)
-			)
+			Effect.gen(function* () {
+				const stored = yield* ctx.upload(yield* canvasFile(shot), 'employee_profile.face_photo');
+				const set = enrollmentChange(
+					capture,
+					stored,
+					Instant.fromEpochMillis(yield* Clock.currentTimeMillis)
+				);
+				if (set === null)
+					return yield* new EnrollmentFailed({ message: ctx.t('face.capture_incomplete') });
+				const outcome = yield* ctx.act({
+					'employee_profile.update': [{ target: { id: record.id, revision: record.revision }, set }]
+				});
+				dispatch({
+					_tag: 'saved',
+					outcome: outcome.kind === 'pending_approval' ? 'pending_approval' : 'committed'
+				});
+			}),
+			(failure) =>
+				dispatch({ _tag: 'failed', reason: { kind: 'save', message: getErrorMessage(failure) } })
 		);
 	};
 
-	const startCapture = Effect.fnUntraced(function* (node: HTMLVideoElement) {
-		handles.videoNode = node;
-		handles.disposed = false;
-		engineState = { _tag: 'warming', downloadPct: 0 };
-		yield* Effect.addFinalizer(() =>
-			Effect.sync(() => {
-				handles.disposed = true;
-				handles.videoNode = null;
-				narrator.stop();
-			})
-		);
-		const stream = yield* Effect.acquireRelease(openCamera('user'), (stream) =>
-			Effect.sync(() => {
-				closeCamera(stream);
-				handles.stream = null;
-			})
-		);
-		handles.stream = stream;
-		showStream(node, stream);
-
-		const loaded = yield* Effect.all(
-			{
-				human: Effect.acquireRelease(warmFaceEngine(), (engine) =>
-					Effect.sync(() => {
-						engine.reset();
-						handles.human = null;
-					})
-				),
-				arcFace: Effect.result(
-					Effect.acquireRelease(
-						loadArcFace((ratio) => {
-							if (engineState._tag === 'warming') {
-								engineState = { _tag: 'warming', downloadPct: Math.round(ratio * 100) };
-							}
-						}),
-						releaseArcFace
-					)
-				),
-				antiSpoof: Effect.result(Effect.acquireRelease(loadAntiSpoof(), releaseAntiSpoof))
-			},
-			{ concurrency: 'unbounded' }
-		);
-
-		handles.human = loaded.human;
-		handles.arcFace = Result.isSuccess(loaded.arcFace) ? loaded.arcFace.success : null;
-		handles.antiSpoof = Result.isSuccess(loaded.antiSpoof) ? loaded.antiSpoof.success : null;
-		handles.analyseCanvas = createAnalyseCanvas();
-		handles.cropCanvas = document.createElement('canvas');
-		handles.cropCanvas.width = handles.cropCanvas.height = 80;
-
-		const missing = missingFaceModels(loaded.human);
-		if (Result.isFailure(loaded.arcFace)) missing.push('ArcFace-R50');
-		if (Result.isFailure(loaded.antiSpoof)) missing.push('MiniFASNet');
-
-		engineState =
-			missing.length === 0 ? { _tag: 'ready' } : { _tag: 'missing_models', models: missing };
-		if (missing.length === 0) narrator.say('enroll_straight');
-	});
+	/** Apply one analysed frame, unless the flow moved on while it was analysed. */
+	const apply = (
+		from: Capturing,
+		obs: FrameObservation,
+		nowMs: number,
+		face?: {
+			readonly source: HTMLVideoElement;
+			readonly analysed: HTMLCanvasElement;
+			readonly box: readonly number[];
+		}
+	) => {
+		if (enrollment !== from) return;
+		const step = observeFrame(from.capture, obs, nowMs);
+		if (step.captured?.kind === 'frontal' && step.captured.best && face !== undefined)
+			photo = takePhoto(face.source, face.analysed, face.box);
+		if (step.capture._tag === 'complete') save(step.capture);
+		else dispatch({ _tag: 'captured', capture: step.capture });
+	};
 
 	const tick = Effect.fnUntraced(function* () {
+		const current = enrollment;
+		const loaded = engines;
+		const source = video;
 		if (
-			engineState._tag !== 'ready' ||
-			capture.phase === 'secondary_prompt' ||
-			capture.phase === 'complete' ||
-			saveState._tag === 'saving' ||
-			saveState._tag === 'done' ||
-			handles.human === null ||
-			handles.arcFace === null ||
-			handles.antiSpoof === null ||
-			handles.analyseCanvas === null ||
-			handles.cropCanvas === null ||
-			handles.videoNode === null ||
-			handles.inFlight ||
-			!drawVideoFrame(handles.videoNode, handles.analyseCanvas)
+			(current._tag !== 'positioning' && current._tag !== 'scanning') ||
+			loaded === null ||
+			source === null ||
+			source.currentTime === lastFrameTime ||
+			!drawVideoFrame(source, loaded.analyse)
 		)
 			return;
-
-		const human = handles.human;
-		const arcFace = handles.arcFace;
-		const antiSpoof = handles.antiSpoof;
-		const canvas = handles.analyseCanvas;
-		const cropCanvas = handles.cropCanvas;
-		handles.inFlight = true;
-
-		return yield* Effect.gen(function* () {
-			const result = yield* Effect.tryPromise({
-				try: () => human.detect(canvas),
-				catch: enrollmentFailed
-			});
-			if (handles.disposed) return;
-
-			const nowMs = yield* Clock.currentTimeMillis;
-			const detected = result.face ?? [];
-			const face = largestFace(detected);
-
-			if (face === undefined || face.box === undefined || face.mesh === undefined) {
-				if (handles.absentSince === 0) handles.absentSince = nowMs;
-				else if (!handles.absentSpoken && nowMs - handles.absentSince >= NO_FACE_AFTER_MS) {
-					handles.absentSpoken = true;
-					narrator.say('enroll_no_face');
-				}
-				const step = observeCircularFrame(capture, { ok: false, reason: 'no_face' }, nowMs);
-				capture = step.state;
-				return;
-			}
-			handles.absentSince = 0;
-			handles.absentSpoken = false;
-
-			const aligned = alignFaceFromCanvas(canvas, face.mesh);
-			if (aligned === null) {
-				capture = observeCircularFrame(
-					capture,
-					{ ok: false, reason: 'low_confidence' },
-					nowMs
-				).state;
-				return;
-			}
-
-			const unpaddedBox = unpaddedFaceBox(face.box);
-			const rollDeg = ((face.rotation?.angle.roll ?? 0) * 180) / Math.PI;
-			const quality = assessFaceQuality({
-				faceCount: detected.length,
-				score: face.score,
-				box: unpaddedBox,
-				imageWidth: canvas.width,
-				imageHeight: canvas.height,
-				fivePoints: aligned.fivePoints,
-				mesh: face.mesh,
-				rollDeg,
-				rawRgba112: aligned.rawRgba112,
-				angled: capture.phase !== 'framing'
-			});
-			if (!quality.ok) {
-				capture = observeCircularFrame(capture, { ok: false, reason: quality.reason }, nowMs).state;
-				return;
-			}
-
-			const liveScore = yield* scoreAntiSpoof(antiSpoof, canvas, unpaddedBox, cropCanvas);
-			if (handles.disposed) return;
-
-			const embedding = yield* extractArcFaceEmbedding(arcFace, aligned.rawRgba112);
-			if (handles.disposed) return;
-
-			const angle = face.rotation?.angle;
-			if (angle === undefined) {
-				capture = observeCircularFrame(
-					capture,
-					{ ok: false, reason: 'low_confidence' },
-					nowMs
-				).state;
-				return;
-			}
-
-			const step = observeCircularFrame(
-				capture,
-				{
-					ok: true,
-					yawRad: angle.yaw,
-					pitchRad: angle.pitch,
-					qualityScore: quality.qualityScore,
-					liveScore,
-					embedding
-				},
-				nowMs
-			);
-			capture = step.state;
-			captureError = null;
-
-			if (step.captured?.kind === 'frontal' && step.captured.isBestFrontal) {
-				const snap = snapshotCanvas(canvas);
-				handles.frontalCanvas = snap;
-				frontalPhotoDataUrl = snap.toDataURL('image/jpeg', 0.85);
-			}
-			if (step.phaseChanged && step.state.phase === 'complete') {
-				saveEnrollment();
-			}
-		}).pipe(
-			Effect.catch((failure) =>
-				Effect.sync(() => {
-					if (!handles.disposed) captureError = getErrorMessage(failure);
-				})
-			),
-			Effect.ensuring(
-				Effect.sync(() => {
-					handles.inFlight = false;
-				})
-			)
+		lastFrameTime = source.currentTime;
+		const { human, arcFace, antiSpoof, analyse, crop } = loaded;
+		const result = yield* Effect.tryPromise({
+			try: () => human.detect(analyse),
+			catch: (cause) => new FaceUnavailable({ message: getErrorMessage(cause) })
+		});
+		const nowMs = yield* Clock.currentTimeMillis;
+		const detected = result.face ?? [];
+		const face = largestFace(detected);
+		if (face?.box === undefined || face.mesh === undefined)
+			return apply(current, { ok: false, reason: 'no_face' }, nowMs);
+		const aligned = alignFaceFromCanvas(analyse, face.mesh);
+		const angle = face.rotation?.angle;
+		if (aligned === null || angle === undefined)
+			return apply(current, { ok: false, reason: 'low_confidence' }, nowMs);
+		const box = unpaddedFaceBox(face.box);
+		const quality = assessFaceQuality({
+			faceCount: detected.length,
+			score: face.score,
+			box,
+			imageWidth: analyse.width,
+			imageHeight: analyse.height,
+			fivePoints: aligned.fivePoints,
+			mesh: face.mesh,
+			rollDeg: (angle.roll * 180) / Math.PI,
+			rawRgba112: aligned.rawRgba112,
+			angled: current._tag === 'scanning'
+		});
+		if (!quality.ok) return apply(current, { ok: false, reason: quality.reason }, nowMs);
+		const liveScore = yield* scoreAntiSpoof(antiSpoof, analyse, box, crop);
+		const embedding = yield* extractArcFaceEmbedding(arcFace, aligned.rawRgba112);
+		apply(
+			current,
+			{
+				ok: true,
+				yawRad: angle.yaw,
+				pitchRad: angle.pitch,
+				qualityScore: quality.qualityScore,
+				liveScore,
+				embedding
+			},
+			nowMs,
+			{ source, analysed: analyse, box }
 		);
 	});
 
-	const attachVideo = attach<HTMLVideoElement>((node) =>
+	/** The models, loaded once for the sheet; their download's bytes are the progress shown. */
+	const loadEngines = attach<HTMLElement>(() =>
 		Effect.gen(function* () {
-			yield* startCapture(node);
-			yield* tick().pipe(Effect.repeat(Schedule.spaced(KIOSK_LOOP_MS)));
+			const loaded = yield* Effect.all(
+				{
+					human: Effect.acquireRelease(warmFaceEngine(), (human) =>
+						Effect.sync(() => human.reset())
+					),
+					arcFace: Effect.result(
+						Effect.acquireRelease(
+							loadArcFace((ratio) => dispatch({ _tag: 'model_progress', ratio })),
+							releaseArcFace
+						)
+					),
+					antiSpoof: Effect.result(Effect.acquireRelease(loadAntiSpoof(), releaseAntiSpoof))
+				},
+				{ concurrency: 'unbounded' }
+			);
+			const missing = missingFaceModels(loaded.human);
+			if (Result.isFailure(loaded.arcFace)) missing.push('ArcFace-R50');
+			if (Result.isFailure(loaded.antiSpoof)) missing.push('MiniFASNet');
+			if (
+				Result.isFailure(loaded.arcFace) ||
+				Result.isFailure(loaded.antiSpoof) ||
+				missing.length > 0
+			)
+				return dispatch({
+					_tag: 'failed',
+					reason: {
+						kind: 'engine',
+						message: ctx.t('face.engine_unavailable', { models: missing.join(', ') })
+					}
+				});
+			const crop = document.createElement('canvas');
+			crop.width = crop.height = 80;
+			engines = {
+				human: loaded.human,
+				arcFace: loaded.arcFace.success,
+				antiSpoof: loaded.antiSpoof.success,
+				analyse: createAnalyseCanvas(),
+				crop
+			};
+			yield* Effect.addFinalizer(() =>
+				Effect.sync(() => {
+					engines = null;
+					narrator.stop();
+				})
+			);
+			dispatch({ _tag: 'engine_ready' });
+			yield* Effect.never;
 		}).pipe(
 			Effect.catch((failure) =>
-				Effect.sync(() => {
-					engineState = { _tag: 'fatal', message: getErrorMessage(failure) };
-				})
+				Effect.sync(() =>
+					dispatch({
+						_tag: 'failed',
+						reason: { kind: 'engine', message: getErrorMessage(failure) }
+					})
+				)
 			)
 		)
 	);
+
+	/** The camera, open while capturing (from the model's load on), and the frame loop on it. */
+	const attachCamera = attach<HTMLVideoElement>((node) =>
+		Effect.gen(function* () {
+			const stream = yield* Effect.acquireRelease(openCamera('user'), (stream) =>
+				Effect.sync(() => closeCamera(stream))
+			);
+			showStream(node, stream);
+			video = node;
+			lastFrameTime = -1;
+			yield* Effect.addFinalizer(() =>
+				Effect.sync(() => {
+					if (video === node) video = null;
+				})
+			);
+			yield* tick().pipe(Effect.repeat(Schedule.spaced(KIOSK_LOOP_MS)));
+		}).pipe(
+			Effect.catch((failure) =>
+				Effect.sync(() =>
+					dispatch({
+						_tag: 'failed',
+						reason: { kind: 'camera', message: getErrorMessage(failure) }
+					})
+				)
+			)
+		)
+	);
+
+	const restart = () => {
+		if (enrollment._tag === 'failed' && enrollment.reason.kind === 'engine') attempt += 1;
+		photo = null;
+		dispatch({ _tag: 'restart' });
+	};
 </script>
 
-<Stack gap="lg" data-face-enroll-step={currentStep} data-face-enroll-phase={capture.phase}>
-	<Columns as="ol" count={3} gap="sm" collapse="none" aria-label={ctx.t('face.progress')}>
-		{#each STEPS as name, index (name)}
-			<li
-				class="border-t-2 pt-2 text-meta {index <= STEPS.indexOf(currentStep)
-					? 'border-primary text-foreground'
-					: 'border-border'}"
-			>
-				{ctx.t(`face.step_${name}`)}
-			</li>
-		{/each}
-	</Columns>
-
-	<!-- Circular Apple Face ID / Persona-style viewport; stays mounted until saved so stream persists. -->
-	<Stack
-		hidden={capture.phase === 'secondary_prompt' || saveState._tag === 'done'}
-		gap="md"
-		align="center"
-	>
-		<div class="relative flex size-72 items-center justify-center sm:size-80">
-			<!-- Radial 24-tick (or 8-tick) progress ring around the circular aperture -->
-			<svg
-				viewBox="0 0 280 280"
-				class="pointer-events-none absolute inset-0 size-full"
-				aria-hidden="true"
-			>
-				{#each ringTicks as tick (tick.index)}
-					<line
-						x1="140"
-						y1={tick.filled ? '8' : '12'}
-						x2="140"
-						y2="26"
-						stroke-width={tick.filled ? '4' : '3'}
-						stroke-linecap="round"
-						transform="rotate({tick.angleDeg} 140 140)"
-						class={tick.filled
-							? 'text-success transition-all duration-150'
-							: isWarningBlocker(capture.blocker)
-								? 'text-tone-warning-text/60'
-								: tick.active
-									? 'text-brand'
-									: 'text-border'}
-						stroke="currentColor"
-					/>
-				{/each}
-			</svg>
-
-			<!-- Circular camera aperture -->
-			<div
-				class="relative size-56 overflow-hidden rounded-full border-2 bg-foreground shadow-sm transition-colors sm:size-64 {isWarningBlocker(
-					capture.blocker
-				)
-					? 'border-tone-warning-border'
-					: capture.phase === 'framing'
-						? 'border-primary/60'
-						: 'border-success/60'}"
-			>
-				<video
-					{@attach attachVideo}
-					playsinline
-					autoplay
-					muted
-					class="size-full -scale-x-100 object-cover"
-				></video>
-
-				{#if engineState._tag === 'warming'}
-					<div class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55">
-						<Spinner class="size-8 text-white" label={ctx.t('face.preparing')} />
-						{#if engineState.downloadPct > 0 && engineState.downloadPct < 100}
-							<span class="font-mono text-xs text-white/90">{engineState.downloadPct}%</span>
+{#key attempt}
+	<div {@attach loadEngines} class="contents">
+		<Stack gap="lg" align="center" class="text-center" data-face-enroll={enrollment._tag}>
+			{#if enrollment._tag === 'loading_model' || enrollment._tag === 'positioning' || enrollment._tag === 'scanning'}
+				<div class="relative aspect-square w-full max-w-72">
+					<svg
+						viewBox="0 0 100 100"
+						class="pointer-events-none absolute inset-0 size-full"
+						aria-hidden="true"
+					>
+						<circle
+							cx="50"
+							cy="50"
+							r={RING_R}
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2.5"
+							class={warning ? 'text-tone-warning-border' : 'text-border'}
+						/>
+						{#if progress !== null && progress.filled > 0}
+							<circle
+								cx="50"
+								cy="50"
+								r={RING_R}
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2.5"
+								stroke-linecap="round"
+								pathLength="100"
+								stroke-dasharray="100"
+								stroke-dashoffset={100 - (100 * progress.filled) / progress.total}
+								transform="rotate(-90 50 50)"
+								class="text-success transition-[stroke-dashoffset] duration-300 ease-out"
+							/>
+						{/if}
+						{#if markers !== null}
+							{#if markers.head !== null}
+								<circle
+									cx={markers.head.x}
+									cy={markers.head.y}
+									r="1.6"
+									class="fill-muted-foreground/60"
+								/>
+							{/if}
+							<circle cx={markers.next.x} cy={markers.next.y} r="3" class="fill-brand" />
+						{/if}
+					</svg>
+					<div
+						class="absolute inset-[9%] overflow-hidden rounded-full border-2 bg-foreground transition-colors {warning
+							? 'border-tone-warning-border'
+							: 'border-transparent'}"
+					>
+						<video
+							{@attach attachCamera}
+							playsinline
+							autoplay
+							muted
+							class="size-full -scale-x-100 object-cover"
+						></video>
+						{#if enrollment._tag === 'loading_model'}
+							<div class="absolute inset-0 bg-black/45"></div>
 						{/if}
 					</div>
-				{/if}
-			</div>
-		</div>
+				</div>
 
-		<Stack gap="xs" align="center" class="max-w-sm text-center">
-			<p
-				class="rounded-full px-4 py-1.5 text-sm font-medium {isWarningBlocker(capture.blocker)
-					? 'bg-tone-warning-bg text-tone-warning-text'
-					: 'bg-muted text-foreground'}"
-				role="status"
-				aria-live="polite"
-				data-capture-blocker={capture.blocker ?? ''}
-			>
-				{guidanceText}
-			</p>
-			{#if engineState._tag === 'ready'}
-				<p class="text-meta tabular-nums">
-					{#if capture.phase === 'framing'}
-						{ctx.t('face.anchor_progress', {
-							count: capture.frontalShots.length,
-							total: FRONTAL_SHOTS_REQUIRED
-						})}
+				<Stack gap="xs" align="center" class="min-h-16 w-full max-w-sm justify-center">
+					{#if enrollment._tag === 'loading_model'}
+						<ModelStatus
+							{ctx}
+							status={{ _tag: 'loading', progress: enrollment.progress }}
+							onretry={restart}
+						/>
 					{:else}
-						{ctx.t('face.ring_progress', {
-							count: tickStats.filled,
-							total: tickStats.total
-						})}
-					{/if}
-				</p>
-			{/if}
-		</Stack>
-
-		{#if captureError !== null}
-			<p role="alert" class="text-sm text-destructive">{captureError}</p>
-		{/if}
-		{#if blocked}
-			<p role="note" class="text-sm text-warning-foreground">{ctx.t('face.status_suspended')}</p>
-		{/if}
-
-		<Cluster justify="between" gap="sm" class="w-full border-t pt-4">
-			<Button variant="ghost" onclick={restartCapture} disabled={saveState._tag === 'saving'}>
-				<Icon name="lucide:rotate-ccw" class="size-4" />
-				{ctx.t('face.recapture')}
-			</Button>
-			<Button variant="ghost" onclick={onclose} disabled={saveState._tag === 'saving'}>
-				{ctx.t('face.cancel')}
-			</Button>
-		</Cluster>
-	</Stack>
-
-	<!-- Phase 3: First Scan Complete — Optional Glasses-Off / Second Appearance or Save Now (NO consent checkbox) -->
-	{#if capture.phase === 'secondary_prompt' && saveState._tag !== 'done'}
-		<Stack gap="md" align="center" class="py-2 text-center">
-			{#if frontalPhotoDataUrl !== null}
-				<img
-					src={frontalPhotoDataUrl}
-					alt={ctx.t('face.step_position')}
-					class="size-28 -scale-x-100 rounded-full border-2 border-success object-cover"
-				/>
-			{/if}
-			<Stack gap="xs" align="center" class="max-w-md">
-				<h2 class="text-heading">{ctx.t('face.first_scan_done')}</h2>
-				<p class="text-sm text-muted-foreground">{ctx.t('face.second_scan_hint')}</p>
-			</Stack>
-
-			{#if saveState._tag === 'failed'}
-				<p role="alert" class="text-sm text-destructive">{saveState.message}</p>
-			{/if}
-
-			<Surface tone="subtle" padding="sm" radius="control" class="w-full">
-				<Cluster justify="between" gap="sm">
-					<Button
-						variant="secondary"
-						disabled={saveState._tag === 'saving' || blocked}
-						onclick={() => {
-							capture = startSecondarySweep(capture);
-						}}
-					>
-						<Icon name="lucide:glasses" class="size-4" />
-						{ctx.t('face.add_second_scan')}
-					</Button>
-					<Button
-						disabled={saveState._tag === 'saving' || blocked}
-						onclick={() => {
-							capture = finishCircularCapture(capture);
-							saveEnrollment();
-						}}
-					>
-						{#if saveState._tag === 'saving'}
-							<Icon name="lucide:loader-circle" class="size-4 animate-spin" />
-							{ctx.t('face.enrolling')}
-						{:else}
-							<Icon name="lucide:check" class="size-4" />
-							{ctx.t('face.finish_and_save')}
+						<p
+							class="text-sm font-medium {warning ? 'text-tone-warning-text' : 'text-foreground'}"
+							role="status"
+							aria-live="polite"
+							data-capture-hint={hint ?? ''}
+						>
+							{guidance}
+						</p>
+						{#if progress !== null}
+							<p class="text-meta tabular-nums">
+								{ctx.t('face.ring_progress', { count: progress.filled, total: progress.total })}
+							</p>
 						{/if}
-					</Button>
+					{/if}
+				</Stack>
+
+				<Cluster justify="end" class="w-full border-t pt-4">
+					<Button variant="ghost" onclick={onclose}>{ctx.t('face.cancel')}</Button>
 				</Cluster>
-			</Surface>
-
-			<Cluster justify="between" gap="sm" class="w-full border-t pt-4">
-				<Button variant="ghost" onclick={restartCapture} disabled={saveState._tag === 'saving'}>
-					<Icon name="lucide:rotate-ccw" class="size-4" />
-					{ctx.t('face.recapture')}
-				</Button>
-				<Button variant="ghost" onclick={onclose} disabled={saveState._tag === 'saving'}>
-					{ctx.t('face.cancel')}
-				</Button>
-			</Cluster>
+			{:else if enrollment._tag === 'saving' || enrollment._tag === 'done'}
+				{@const done = enrollment._tag === 'done'}
+				<div class="relative">
+					<Frame
+						ratio="square"
+						class="size-40 overflow-hidden rounded-full border-2 {done
+							? 'border-success'
+							: 'border-border'}"
+					>
+						<img src={enrollment.photo} alt={record.name} class="size-full object-cover" />
+					</Frame>
+					<Frame
+						as="span"
+						ratio="square"
+						class="absolute right-1 bottom-1 size-10 rounded-full border-2 border-card {done
+							? 'bg-success text-white'
+							: 'bg-muted text-muted-foreground'}"
+					>
+						<Icon
+							name={done ? 'lucide:check' : 'lucide:loader-circle'}
+							class="size-5 {done ? '' : 'animate-spin'}"
+						/>
+					</Frame>
+				</div>
+				<Stack gap="xs" align="center" class="max-w-sm" role="status" aria-live="polite">
+					<h2 class="text-heading">{done ? ctx.t('face.done_title') : ctx.t('face.enrolling')}</h2>
+					<p class="text-sm font-medium">{record.name}</p>
+					{#if enrollment._tag === 'done'}
+						<p class="text-sm text-muted-foreground">
+							{enrollment.outcome === 'committed'
+								? ctx.t('face.saved')
+								: ctx.t('face.saved_pending')}
+						</p>
+					{/if}
+				</Stack>
+				<Cluster justify="between" gap="sm" class="w-full border-t pt-4">
+					<Button variant="ghost" disabled={!done} onclick={restart}>
+						<Icon name="lucide:rotate-ccw" class="size-4" />
+						{ctx.t('face.recapture')}
+					</Button>
+					<Button disabled={!done} onclick={onclose}>{ctx.t('face.close')}</Button>
+				</Cluster>
+			{:else}
+				<Frame ratio="square" class="size-14 rounded-full bg-destructive/10 text-destructive">
+					<Icon name="lucide:circle-alert" class="size-7" />
+				</Frame>
+				{#if enrollment.reason.kind === 'engine'}
+					<ModelStatus
+						{ctx}
+						status={{ _tag: 'failed', message: enrollment.reason.message }}
+						onretry={restart}
+					/>
+				{:else}
+					<Stack gap="xs" align="center" class="max-w-sm" role="alert">
+						<h2 class="text-heading">
+							{enrollment.reason.kind === 'camera'
+								? ctx.t('kiosk.camera_unavailable')
+								: ctx.t('face.save_failed')}
+						</h2>
+						<p class="text-sm break-words text-muted-foreground">{enrollment.reason.message}</p>
+					</Stack>
+				{/if}
+				<Cluster justify="between" gap="sm" class="w-full border-t pt-4">
+					{#if enrollment.reason.kind === 'engine'}
+						<span></span>
+					{:else}
+						<Button variant="secondary" onclick={restart}>
+							<Icon name="lucide:rotate-ccw" class="size-4" />
+							{ctx.t('face.recapture')}
+						</Button>
+					{/if}
+					<Button variant="ghost" onclick={onclose}>{ctx.t('face.cancel')}</Button>
+				</Cluster>
+			{/if}
 		</Stack>
-	{/if}
-
-	<!-- Done -->
-	{#if saveState._tag === 'done'}
-		<Stack gap="md">
-			<Inline
-				align="start"
-				gap="sm"
-				class="rounded-lg bg-success/10 p-4 text-success"
-				role="status"
-			>
-				<Icon name="lucide:circle-check" class="mt-0.5 size-5 shrink-0" />
-				<p class="text-sm font-medium">{ctx.t('face.saved')}</p>
-			</Inline>
-			<Inline justify="end" class="border-t pt-4">
-				<Button onclick={onclose}>{ctx.t('face.close')}</Button>
-			</Inline>
-		</Stack>
-	{/if}
-</Stack>
+	</div>
+{/key}

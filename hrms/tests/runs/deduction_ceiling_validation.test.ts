@@ -8,12 +8,15 @@ import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
+import { evaluate } from '../../src/data/model/jurisdiction/service/expressions.ts';
+import { isJsonObject } from '../../src/lib/foundation.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { dropped, pay, run } from '../amendment_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
 	current,
+	lawAt,
 	leaveCreate,
 	ledgerWhole,
 	pack,
@@ -340,4 +343,83 @@ describe('monthly deduction cap validation flow', () => {
 				assert.match(blocked.message, /PP 36\/2021 art\.65/);
 			}).pipe(Effect.provide(workspace({ seed: idWithLoan(), now: NOW })))
 	);
+});
+
+describe('the PAID cap check at a large company', () => {
+	// Nihon's January is 89 payslips in an entity of 292 stints (every rehire is one): the check reads every line of every
+	// payslip, and finds a stint only for a payslip over the cap.
+	const SLIPS = 120,
+		STINTS = 400,
+		LINES = 40;
+	const stints = Array.from({ length: STINTS }, (_, i) => ({
+		id: `stint-${i}`,
+		employee_number: `E${i}`,
+		effective_range: { from: '2020-01-01', to: null }
+	}));
+	const slip = (i: number, loan: number) => ({
+		id: `slip-${i}`,
+		employee_id: `person-${i}`,
+		// the payslips belong to the last stints, so a search from the front walks nearly all of them
+		employment_id: `stint-${STINTS - 1 - i}`,
+		period: '2026-01',
+		gross_earnings: 3000,
+		total_deductions: 300 + loan,
+		net_pay: 2700 - loan,
+		breakdown: {
+			lines: [
+				...Array.from({ length: LINES - 1 }, (_, l) => ({
+					code: `ALLOWANCE_${l}`,
+					subtotal: 'FIXED_ALLOWANCE',
+					direction: 'ADD',
+					party: 'EMPLOYEE',
+					amount: 10
+				})),
+				{
+					code: 'LOAN_RECOVERY',
+					subtotal: 'NET',
+					direction: 'DEDUCT',
+					party: 'EMPLOYEE',
+					amount: loan
+				}
+			]
+		}
+	});
+	for (const [code, rule] of [
+		['MY', 'DEDUCTION_CEILING'],
+		['SG', 'DEDUCTION_LIMIT'],
+		['ID', 'DEDUCTION_CEILING']
+	] as const)
+		it(`${code} checks ${SLIPS} payslips within its budget and still names the one over the cap`, () => {
+			const law = lawAt(code, '2026-01-31');
+			const row = law.rows.registered_rule.find((r) => r.code === rule);
+			const validate = row?.validate;
+			assert.ok(typeof validate === 'string', rule);
+			const lookup = {
+				...(isJsonObject(law.settings.lookup) ? law.settings.lookup : {}),
+				...(isJsonObject(row?.lookup) ? row.lookup : {}),
+				// as the run's rules read it (`contracts.ts`)
+				deduction_cap: law.settings.deduction_cap ?? null
+			};
+			const context = (loans: readonly number[]) => ({
+				lookup,
+				entry: {
+					id: 'run',
+					entity_id: ENTITY,
+					state: 'PAID',
+					salary_coverage: { from: '2026-01-01', to: '2026-01-31' }
+				},
+				reads: { payslip: loans.map((loan, i) => slip(i, loan)), employment: stints }
+			});
+			assert.equal(evaluate(validate, 'CALCULATION', context(Array(SLIPS).fill(100)), rule), true);
+			const verdict = evaluate(
+				validate,
+				'CALCULATION',
+				context(Array.from({ length: SLIPS }, (_, i) => (i === 7 ? 2900 : 100))),
+				rule
+			);
+			assert.ok(
+				typeof verdict === 'string' && verdict.includes(`E${STINTS - 1 - 7}`),
+				String(verdict)
+			);
+		});
 });

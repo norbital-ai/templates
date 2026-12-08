@@ -1,6 +1,6 @@
 import type { MessageKey } from '@norbital-ai/fuselage';
-import { DateTime, Duration } from 'effect';
-import { isJsonObject } from '../../foundation.js';
+import { DateTime, Duration, Option } from 'effect';
+import { isIsoDate, isJsonObject } from '../../foundation.js';
 
 /** One worked interval as `roster_entry.actual_worked_intervals` stores it. */
 export type Interval = {
@@ -437,6 +437,62 @@ export const isUnrecorded = (day: Day): boolean =>
 /** The recorded calendar date and clock, in the entity's zone. */
 export const clockStampOf = (instant: string, timeZone: string): string =>
 	clockFormatterFor(timeZone).format(new Date(instant));
+
+/** A clock time (`HH:MM`) on a calendar date in the zone, as an instant; null when the date is not one. */
+export const instantAt = (date: string, hhmm: string, zone: string): string | null =>
+	!isIsoDate(date)
+		? null
+		: DateTime.makeZoned(`${date}T${hhmm}:00`, { timeZone: zone, adjustForTimeZone: true }).pipe(
+				Option.map(DateTime.formatIso),
+				Option.getOrNull
+			);
+
+export const nextDayOf = (date: string): string =>
+	DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(date), { days: 1 }));
+
+/** Two clock times (`HH:MM`): a roster day's interval as its form edits it. */
+export type DayClocks = { readonly start: string | null; readonly end: string | null };
+
+/** An instant's clock time (`HH:MM`) in the zone. */
+export const clockOf = (instant: string | null, zone: string): string | null =>
+	instant === null
+		? null
+		: DateTime.makeZoned(instant, { timeZone: zone }).pipe(
+				Option.map((at) => {
+					const { hour, minute } = DateTime.toParts(at);
+					return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+				}),
+				Option.getOrNull
+			);
+
+const minuteOf = (instant: string): number => Math.floor(Date.parse(instant) / 60_000);
+
+/**
+ * Clock times as the instants a roster day stores: the start on `day`, an end at or before it on the day after. An end
+ * that still reads the minute `stored` holds keeps that instant, seconds included.
+ */
+export function intervalOn(
+	day: string,
+	clocks: DayClocks,
+	zone: string,
+	stored: DayClocks
+): DayClocks {
+	const kept = (was: string | null, at: string | null) =>
+		was !== null && at !== null && minuteOf(was) === minuteOf(at) ? was : at;
+	return {
+		start: kept(stored.start, clocks.start === null ? null : instantAt(day, clocks.start, zone)),
+		end: kept(
+			stored.end,
+			clocks.end === null
+				? null
+				: instantAt(
+						clocks.start !== null && clocks.end <= clocks.start ? nextDayOf(day) : day,
+						clocks.end,
+						zone
+					)
+		)
+	};
+}
 
 type Translator = (key: MessageKey, vars?: { readonly [name: string]: string | number }) => string;
 

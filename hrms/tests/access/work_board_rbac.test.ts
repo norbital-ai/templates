@@ -13,7 +13,7 @@ import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { pay } from '../amendment_kit.ts';
+import { dropped, pay, run, slip } from '../amendment_kit.ts';
 import {
 	ENTITY,
 	PAY_GROUP,
@@ -568,6 +568,81 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				assert.equal(keyOf(changed), 'errors.roster_day_priced');
 				const deleted = yield* refusal(leader.act({ 'roster_entry.delete': [{ target: priced }] }));
 				assert.equal(keyOf(deleted), 'errors.roster_day_priced');
+			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
+	);
+
+	it.live(
+		'a roster change waiting for approval stops the payroll run; a rejected one leaves the approved day in force',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const leader = yield* t.as(
+					t.member(['employee', 'team_leader'], { id: USER_LEADER, teams: ['team_leader'] })
+				);
+				const approver = yield* t.as(
+					t.member(['employee', 'supervisor'], { id: USER_APPROVER, teams: ['production_manager'] })
+				);
+				const dayOn = (date: Parameters<typeof PlainDate.make>[0]) =>
+					storedQuery(t, {
+						roster_entry: { where: { work_date: { eq: PlainDate.make(date) } }, limit: 1 }
+					}).pipe(Effect.map(({ roster_entry }) => roster_entry.rows[0]));
+
+				// the month as approved, priced once and the run deleted, so the team leader may change it
+				const first = yield* run(t, '2026-08');
+				const approved = yield* slip(t, '2026-08', PROF_WORKER);
+				yield* dropped(t, first);
+
+				// a changed day and a deleted day, each held for the Production Manager
+				const changing = yield* dayOn(PRICED_DAY);
+				const deleting = yield* dayOn(LOOSE_DAY);
+				assert.ok(changing !== undefined && deleting !== undefined);
+				const changed = yield* leader.act({
+					'roster_entry.update': [
+						{ target: changing, set: { shift_definition_id: idOf('shift_definition', REST) } }
+					]
+				});
+				const deleted = yield* leader.act({ 'roster_entry.delete': [{ target: deleting }] });
+				assert.ok(changed.kind === 'pending_approval' && changed.request_id !== undefined);
+				assert.ok(deleted.kind === 'pending_approval' && deleted.request_id !== undefined);
+				// the board's own read carries the request on each held day: what its cells mark
+				const board = yield* query(t, approver, {
+					roster_entry: { output: 'schedule', fields: ['work_date'], limit: 100 }
+				});
+				assert.deepEqual(
+					board.roster_entry.rows.flatMap((row) =>
+						row.$approval == null
+							? []
+							: [
+									`${String(row.work_date)} ${row.$approval.pending_delete === true ? 'delete' : 'change'}`
+								]
+					),
+					['2026-08-03 change', '2026-08-04 delete']
+				);
+
+				// the run neither prices the provisional days nor passes over them: it names them
+				assert.match(
+					String(yield* Effect.flip(run(t, '2026-08'))),
+					/Under approval: roster days this run would pay still wait for their decision \(W1 2026-08-03, W1 2026-08-04\)\. Decide them, then run\./
+				);
+				const { payroll_run } = yield* storedQuery(t, { payroll_run: { limit: 10 } });
+				assert.deepEqual(payroll_run.rows, [], 'no run was made');
+
+				// rejected, both days stand as approved, and the run prices them as before
+				yield* approver.approvals.decide(changed.request_id, {
+					decision: 'reject',
+					reason: 'Keep the day shift'
+				});
+				yield* approver.approvals.decide(deleted.request_id, {
+					decision: 'reject',
+					reason: 'Keep the day'
+				});
+				yield* t.run_due();
+				assert.equal((yield* dayOn(PRICED_DAY))?.shift_definition_id, WORK);
+				assert.ok((yield* dayOn(LOOSE_DAY)) !== undefined);
+				const second = yield* run(t, '2026-08');
+				assert.equal((yield* slip(t, '2026-08', PROF_WORKER)).net, approved.net);
+				assert.equal((yield* dayOn(PRICED_DAY))?.payroll_run_id, second.id);
+				assert.equal((yield* dayOn(LOOSE_DAY))?.payroll_run_id, second.id);
 			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
 	);
 });

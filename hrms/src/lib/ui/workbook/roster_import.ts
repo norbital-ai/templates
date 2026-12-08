@@ -151,23 +151,13 @@ export const runRosterImport = (
 					: plan.rows;
 			// the server judges the whole file through the write itself, then writes all of it or nothing (or holds it for approval)
 			return ctx.act({ 'roster_entry.import': { rows, on_conflict: 'update' } }).pipe(
-				Effect.map((outcome) => {
-					if (outcome.kind === 'pending_approval') {
-						return {
-							imported: rows.length,
-							overwritten: plan.overwritten,
-							warnings: [
-								ctx.t('roster.submitted_for_approval', { count: rows.length }),
-								...plan.warnings
-							]
-						};
-					}
-					return {
-						imported: rows.length,
-						overwritten: plan.overwritten,
-						warnings: plan.warnings
-					};
-				}),
+				Effect.map((outcome) => ({
+					imported: rows.length,
+					// held for approval, every day the file writes waits for it, and none applies until approved
+					...(outcome.kind === 'pending_approval' ? { held: plan.days } : {}),
+					overwritten: plan.overwritten,
+					warnings: plan.warnings
+				})),
 				Effect.catchTag('ActRefused', (refused) =>
 					Effect.fail(
 						new WorkbookImportError({
