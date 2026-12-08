@@ -445,9 +445,6 @@ export const entityColumns = (
 			required: true,
 			help: "1 attends the calendar month; 2 to 28 attend from the previous month's cut-off."
 		}),
-		column('Final-Pay Loan Floor (%)', 'integer', ['final_pay_loan_floor_percent'], PAY, {
-			help: 'Share of expected final pay that stays with the employee after loan recovery. 10 if left empty.'
-		}),
 		...bankColumns('Company bank', ['$entity']),
 		...schemes.map((scheme) =>
 			column(

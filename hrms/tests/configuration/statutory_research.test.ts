@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import type { Id } from '@norbital-ai/fuselage';
-import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { Effect } from 'effect';
+import { JobResult, TestWorkspace, WebRead, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { Unavailable } from '@norbital-ai/fuselage/errors';
+import { Effect, Layer } from 'effect';
 import { lawOn } from '../../src/data/model/jurisdiction/service/law.ts';
 import { isJsonObject } from '../../src/lib/foundation.ts';
 import {
@@ -63,11 +64,19 @@ const answer = (value: unknown) => ({
 	finish: 'stop' as const,
 	usage: { input: 0, output: 0 }
 });
+/** An agent that calls `refuse`: the inference fails `invalid` with its message. */
+const refuses = (message: string) => ({
+	content: '',
+	tool_calls: [{ id: 'refuse-1', name: 'refuse', input: { message } }],
+	finish: 'tool' as const,
+	usage: { input: 0, output: 0 }
+});
+type Turn = ReturnType<typeof answer> | ReturnType<typeof refuses>;
 const found = (...findings: readonly object[]) => answer({ findings, new_sources: [] });
 const quiet = found();
 /** One answer per research agent of a run, all at once: these, then nothing from the rest. */
 const AGENTS = FAMILIES.length + 1;
-const round = (...answers: readonly ReturnType<typeof answer>[]) => [
+const round = (...answers: readonly Turn[]) => [
 	...answers,
 	...Array.from({ length: AGENTS - answers.length }, () => quiet)
 ];
@@ -122,10 +131,21 @@ const rateOn = (t: Kit, on: string) =>
 			)
 		)
 	);
+/** The public web as a test holds it: these pages open, every other does not. */
+const web = (pages: { readonly [url: string]: string }) =>
+	Layer.succeed(WebRead, {
+		read: (url) => {
+			const text = pages[url];
+			return text === undefined
+				? Effect.fail(new Unavailable({ facility: 'web', reason: `${url} does not open` }))
+				: Effect.succeed({ url, title: null, text });
+		}
+	});
 const scenario = (
-	turns: readonly ReturnType<typeof answer>[],
+	turns: readonly Turn[],
 	body: (t: Kit) => Effect.Effect<void, unknown>,
-	code = 'MY'
+	code = 'MY',
+	pages: { readonly [url: string]: string } = {}
 ) =>
 	Effect.gen(function* () {
 		yield* body(yield* TestWorkspace);
@@ -134,6 +154,7 @@ const scenario = (
 			workspace({
 				seed: law(code),
 				now: NOW,
+				ports: web(pages),
 				fakes: { ai: { cassette: { strong: [...turns] } } },
 				host: {
 					agent: {
@@ -522,7 +543,7 @@ describe('statutory research', () => {
 						.map((request) => JSON.stringify(request))
 						.find((asked) => asked.includes('# MY/statutory_contribution_catalog:'));
 					assert.ok(prompt !== undefined);
-					assert.ok(prompt.includes('Audit these values'));
+					assert.ok(prompt.includes('The values of statutory_contribution_catalog in force'));
 					assert.ok(prompt.includes('new_entrant_senior_age'), 'the row values');
 					assert.ok(prompt.includes('Act 452'), 'the row citations');
 				})
@@ -592,6 +613,233 @@ describe('statutory research', () => {
 					}),
 				'SG'
 			)
+	);
+
+	it.live(
+		"a catalogue agent sees the shared lookup its rows read and the change already filed to it: Singapore's 2027 CPF rates are no finding",
+		() =>
+			scenario(
+				round(),
+				(t) =>
+					Effect.gen(function* () {
+						yield* research(t, { code: 'SG' });
+						const prompt = (t.fakes.ai?.requests ?? [])
+							.map((request) => JSON.stringify(request))
+							.find((asked) => asked.includes('# SG/statutory_contribution_catalog:'));
+						assert.ok(prompt !== undefined);
+						assert.ok(prompt.includes('The shared `lookup` these rows read'), 'what its rows read');
+						assert.ok(prompt.includes('r15_total: 0.34'), 'the rate in force today');
+						assert.ok(prompt.includes('r15_total: 0.355'), 'the 2027 rate already filed');
+						assert.ok(
+							!prompt.includes('SECURITY_OUTSOURCED_SUPERVISOR'),
+							'only what its rows read'
+						);
+						assert.deepEqual((yield* ledger(t)).findings, []);
+					}),
+				'SG'
+			)
+	);
+
+	it.live('a change the law already holds files nothing: its finding closes, saying why', () =>
+		scenario(
+			[
+				...round(
+					found(
+						finding({
+							instrument: 'CPF senior worker rates 2027',
+							title: 'CPF rates for senior workers',
+							families: ['jurisdiction'],
+							source_urls: ['https://www.cpf.gov.sg/rates'],
+							source_quote: 'Above 55 to 60: 35.5 (16.5 employer, 19 employee)'
+						})
+					)
+				),
+				answer({
+					changes: [
+						{
+							row_code: null,
+							field_path: 'lookup.cpf_rates.r15_total',
+							new_value: 0.355,
+							effective_from: '2027-01-01'
+						}
+					]
+				})
+			],
+			(t) =>
+				Effect.gen(function* () {
+					yield* research(t, { code: 'SG' });
+					const { findings, changes } = yield* ledger(t);
+					assert.deepEqual(changes, []);
+					assert.equal(first(findings).status, 'REJECTED');
+					assert.match(
+						String(first(findings).notes),
+						/No change, SG\/jurisdiction: the law already holds/
+					);
+				}),
+			'SG'
+		)
+	);
+
+	it.live(
+		'a drafting agent that finds nothing to change says why, and the finding of its family alone closes',
+		() =>
+			scenario(
+				[
+					...round(found(finding())),
+					answer({ changes: [], notes: 'Act A2001 sets no contribution rate.' })
+				],
+				(t) =>
+					Effect.gen(function* () {
+						yield* research(t);
+						const { findings, changes } = yield* ledger(t);
+						assert.deepEqual(changes, []);
+						assert.equal(first(findings).status, 'REJECTED');
+						assert.match(
+							String(first(findings).notes),
+							/No change, MY\/statutory_contribution_catalog: Act A2001 sets no contribution rate\./
+						);
+					})
+			)
+	);
+
+	it.live(
+		'a finding of several families that drafts nothing stays for a person, with each family saying why',
+		() =>
+			scenario(
+				[
+					...round(
+						found(finding({ families: ['statutory_contribution_catalog', 'jurisdiction'] }))
+					),
+					answer({ changes: [], notes: 'No contribution rate changes.' }),
+					answer({ changes: [], notes: 'No shared table changes.' })
+				],
+				(t) =>
+					Effect.gen(function* () {
+						yield* research(t);
+						const { findings, changes } = yield* ledger(t);
+						assert.deepEqual(changes, []);
+						assert.equal(first(findings).status, 'PROPOSED');
+						const notes = String(first(findings).notes);
+						assert.match(notes, /No change, MY\/statutory_contribution_catalog:/);
+						assert.match(notes, /No change, MY\/jurisdiction:/);
+					})
+			)
+	);
+
+	it.live(
+		'a drafting agent that refuses drafts nothing: no run fails, and its finding says why and stays for a person',
+		() =>
+			scenario(
+				[
+					...round(found(finding())),
+					refuses('Section 43 sets no rate: the figure is the employer’s own.')
+				],
+				(t) =>
+					Effect.gen(function* () {
+						const { failed } = yield* research(t);
+						assert.deepEqual(
+							failed.map((run) => run.automation),
+							[]
+						);
+						const { findings, changes } = yield* ledger(t);
+						assert.deepEqual(changes, []);
+						assert.equal(first(findings).status, 'PROPOSED');
+						assert.match(
+							String(first(findings).notes),
+							/Not drafted, MY\/statutory_contribution_catalog: .*Section 43 sets no rate/
+						);
+					})
+			)
+	);
+
+	it.live(
+		'a drafting agent reads the official pages its finding cites, a long one by the lines its quote names; a page that does not open is said so',
+		() => {
+			const filler = 'An unrelated paragraph of the act.\n'.repeat(2000);
+			return scenario(
+				[
+					...round(
+						found(
+							finding({
+								source_urls: [OFFICIAL, 'https://www.hasil.gov.my/gone', 'https://example.com/news']
+							})
+						)
+					),
+					answer({ changes: [rate()] })
+				],
+				(t) =>
+					Effect.gen(function* () {
+						yield* research(t);
+						const draft = (t.fakes.ai?.requests ?? [])
+							.map((request) => JSON.stringify(request))
+							.find((asked) => asked.includes('# MY · statutory_contribution_catalog:'));
+						assert.ok(draft !== undefined);
+						assert.ok(
+							draft.includes('The employee rate becomes 12% from 1 March 2027.'),
+							'the line its quote names'
+						);
+						assert.ok(
+							!draft.includes('An unrelated paragraph of the act.'),
+							'not all of a long page'
+						);
+						assert.ok(
+							draft.includes('https://www.hasil.gov.my/gone') && draft.includes('Not read'),
+							'a page that does not open'
+						);
+						assert.ok(!draft.includes('A news story'), 'an unofficial page is not read');
+						assert.equal((yield* ledger(t)).changes.length, 1);
+					}),
+				'MY',
+				{
+					[OFFICIAL]: `${filler}The employee rate becomes 12% from 1 March 2027.\n${filler}`,
+					'https://example.com/news': 'A news story'
+				}
+			);
+		}
+	);
+
+	it.live('a finding and a source name the research run whose agent found them', () =>
+		scenario([...round(found(finding())), answer({ changes: [rate()] })], (t) =>
+			Effect.gen(function* () {
+				yield* research(t);
+				const { findings, sources } = yield* ledger(t);
+				const ran = (id: unknown) =>
+					t.db
+						.read([
+							{
+								text: `SELECT automation, input->>'family' AS family, input->>'finding' AS finding FROM sys_run WHERE id = $1`,
+								params: [String(id)]
+							}
+						])
+						.pipe(Effect.map(([got]) => got?.rows[0]));
+				const agent = yield* ran(first(findings).research_run_id);
+				assert.equal(agent?.['automation'], 'statutory_research');
+				assert.equal(typeof agent?.['family'], 'string');
+				assert.equal(agent?.['finding'], null, 'the agent that searched, not one that drafted');
+				const reference = sources.find((row) => row.origin === 'REFERENCE');
+				assert.ok(reference !== undefined);
+				assert.equal((yield* ran(reference.research_run_id))?.['automation'], 'statutory_research');
+			})
+		)
+	);
+
+	it.live('asks again for a citation past its bound, and keys the finding by its instrument', () =>
+		scenario(
+			[
+				found(
+					finding({ instrument: `Act A2001 ${'as amended and read with its schedule '.repeat(4)}` })
+				),
+				...round(found(finding({ instrument: 'Act A2001, s. 43(1)' }))),
+				answer({ changes: [rate()] })
+			],
+			(t) =>
+				Effect.gen(function* () {
+					yield* research(t);
+					const { findings } = yield* ledger(t);
+					assert.equal(findings.length, 1);
+					assert.equal(first(findings).instrument_key, 'act-a2001');
+				})
+		)
 	);
 
 	it('recognises official statutory hosts across all 9 jurisdictions and rejects archives/unofficial hosts', () => {

@@ -82,16 +82,16 @@ export function pageDeductionCap(
 			},
 			adhoc_catalog_entry: {
 				where: { employment_id: employment, incurred_on: window },
-				fields: ['id', 'employment_id', 'catalog_code', 'quantity', 'unit', 'incurred_on'],
+				fields: ['id', 'employment_id', 'catalog_code', 'quantity', 'incurred_on'],
 				limit: 10000
 			}
 		});
 	});
 	return {
-		/** Whether an ad hoc entry of this code and unit deducts under the law in force on its day. */
-		deducts: (catalog: string, unit: unknown, day: string): boolean => {
+		/** Whether an ad hoc entry of this code deducts under the law in force on its day, whatever its unit. */
+		deducts: (catalog: string, day: string): boolean => {
 			const law = code === undefined ? undefined : laws.on(code, day);
-			return law !== undefined && adhocDeducts(law, catalog, unit);
+			return law !== undefined && adhocDeducts(law, catalog);
 		},
 		breach: (proposed: readonly DatedDeduction[], replaced: readonly string[]) => {
 			const rows = stored?.current;
@@ -120,7 +120,7 @@ export function pageDeductionCap(
 					const law = laws.on(code, String(row.incurred_on));
 					return gone.has(String(row.id)) ||
 						law === undefined ||
-						!adhocDeducts(law, row.catalog_code, row.unit)
+						!adhocDeducts(law, row.catalog_code)
 						? []
 						: [
 								{

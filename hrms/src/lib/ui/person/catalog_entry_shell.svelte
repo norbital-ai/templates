@@ -64,7 +64,7 @@
 			typeof on !== 'string' ||
 			typeof employment !== 'string' ||
 			(typeof quantity !== 'string' && typeof quantity !== 'number') ||
-			!deductionCap.deducts(code, values['unit'] ?? record?.unit, on)
+			!deductionCap.deducts(code, on)
 		)
 			return [];
 		const breach = deductionCap.breach(

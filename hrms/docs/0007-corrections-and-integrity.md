@@ -221,10 +221,10 @@ The rest follows in the same write. The stint's effect, for every exit raised, m
 
 What the routine does to each dependant of an exit that no longer stands:
 
-| Dependant                                    | In no run                                          | Under an unpaid run  | In a paid run                                          |
-| -------------------------------------------- | -------------------------------------------------- | -------------------- | ------------------------------------------------------ |
-| Exit tasks (the law's duties, the loan task) | Open ones are waived                               | Open ones are waived | Open ones are waived; a fulfilled one keeps its record |
-| Loan final settlement                        | Back to monthly instalments over the loan's period | Untouched            | Stands                                                 |
+| Dependant                     | In no run                                          | Under an unpaid run  | In a paid run                                          |
+| ----------------------------- | -------------------------------------------------- | -------------------- | ------------------------------------------------------ |
+| Exit tasks (the law's duties) | Open ones are waived                               | Open ones are waived | Open ones are waived; a fulfilled one keeps its record |
+| Loan final settlement         | Back to monthly instalments over the loan's period | Untouched            | Stands                                                 |
 
 Then, for an exit that stands (the new last day of a moved exit, or an exit raised again), the tasks the routine waived are opened again. None is raised twice.
 
@@ -291,9 +291,9 @@ The ledger and the exit routine:
 
 Each has its manual way out.
 
-| State                                                    | Manual way out                                                        |
-| -------------------------------------------------------- | --------------------------------------------------------------------- |
-| Someone who has left still owes after their last payslip | One task names the amount; it is settled outside payroll              |
-| A paid loan final settlement, and the exit was cancelled | It stands. The open schedule is untouched and the loan task is waived |
-| A fulfilled task whose cause was cancelled               | It keeps its record                                                   |
-| More amended periods than one run works out              | They wait, shown as waiting, and the next run takes them              |
+| State                                                    | Manual way out                                           |
+| -------------------------------------------------------- | -------------------------------------------------------- |
+| Someone who has left still owes after their last payslip | One task names the amount; it is settled outside payroll |
+| A paid loan final settlement, and the exit was cancelled | It stands. Nothing is rescheduled                        |
+| A fulfilled task whose cause was cancelled               | It keeps its record                                      |
+| More amended periods than one run works out              | They wait, shown as waiting, and the next run takes them |

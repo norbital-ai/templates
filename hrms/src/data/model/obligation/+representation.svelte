@@ -93,7 +93,6 @@
 		if (typeof effectDesc === 'string' && effectDesc.trim() !== '') return effectDesc.trim();
 		const key = record.occurrence_key;
 		if (key.startsWith('CONTRACT_RENEWAL:')) return ctx.t('obligation.guidance.contract_renewal');
-		if (key.startsWith('LOAN_RECOVERY:')) return ctx.t('obligation.guidance.loan_recovery');
 		if (key.startsWith('recovery:')) return ctx.t('obligation.guidance.recovery');
 		if (
 			key.startsWith('entitlement-failure:') ||

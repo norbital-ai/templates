@@ -6,28 +6,26 @@ import { refusing } from '../../payroll_run/service/amendments.js';
 import { jsonObject } from '../../../../lib/foundation.js';
 import { capBreach } from '../service/deduction_cap.js';
 import { adhocDeducts } from '../../../../lib/deduction_cap.js';
-import type { WriteCtx } from '@norbital-ai/fuselage';
+import type { Id, WriteCtx } from '@norbital-ai/fuselage';
 
-/** No ad hoc deduction takes its month past the jurisdiction's deduction cap (`capBreach`): `replaced` are the rows it edits. */
+/** No ad hoc deduction takes its month past the jurisdiction's deduction cap (`capBreach`), as the act leaves the month. */
 const assertWithinCap = function* (
 	ctx: WriteCtx<'adhoc_catalog_entry'>,
 	rows: readonly {
+		readonly id: Id<'adhoc_catalog_entry'>;
 		readonly employment_id: string;
 		readonly catalog_code: string;
 		readonly quantity: string;
-		readonly unit?: string | undefined;
 		readonly incurred_on: string;
-	}[],
-	replaced: readonly string[]
+	}[]
 ) {
 	const breach = yield* capBreach(
 		ctx.query,
 		'adhoc_catalog_entry',
 		rows.map((row) => jsonObject(row)),
-		replaced,
 		(index, law) => {
 			const row = rows[index];
-			return row === undefined || !adhocDeducts(law, row.catalog_code, row.unit)
+			return row === undefined || !adhocDeducts(law, row.catalog_code)
 				? undefined
 				: {
 						employment_id: row.employment_id,
@@ -98,8 +96,7 @@ export default model('adhoc_catalog_entry', {
 		transform: function* (changes, ctx) {
 			yield* assertWithinCap(
 				ctx,
-				changes.map((change) => change.after),
-				[]
+				changes.map((change) => change.after)
 			);
 			return yield* entryCreate(ctx, 'adhoc_catalog_entry', changes, (touched) =>
 				amendmentsFor(ctx.query, touched)
@@ -127,8 +124,7 @@ export default model('adhoc_catalog_entry', {
 		transform: function* (changes, ctx) {
 			yield* assertWithinCap(
 				ctx,
-				changes.map((change) => change.after),
-				changes.map((change) => String(change.before.id))
+				changes.map((change) => change.after)
 			);
 			return yield* entryUpdate(ctx, 'adhoc_catalog_entry', changes, (touched) =>
 				amendmentsFor(ctx.query, touched)

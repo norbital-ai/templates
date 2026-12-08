@@ -62,23 +62,22 @@ const assertOfLoan = function* (
 	}
 	return loans.rows;
 };
-/** No instalment takes its month past the jurisdiction's deduction cap (`capBreach`): `replaced` are the rows it edits. */
+/** No instalment takes its month past the jurisdiction's deduction cap (`capBreach`), as the act leaves the month. */
 const assertWithinCap = function* (
 	ctx: WriteCtx<'loan_catalog_entry_repayment'>,
 	rows: readonly {
+		readonly id: Id<'loan_catalog_entry_repayment'>;
 		readonly loan_id: Id<'loan_catalog_entry'>;
 		readonly employment_id: string;
 		readonly paid_on?: string | null | undefined;
 		readonly amount: string;
 	}[],
-	loans: readonly { readonly id: Id<'loan_catalog_entry'>; readonly catalog_code: string }[],
-	replaced: readonly string[]
+	loans: readonly { readonly id: Id<'loan_catalog_entry'>; readonly catalog_code: string }[]
 ) {
 	const breach = yield* capBreach(
 		ctx.query,
 		'loan_catalog_entry_repayment',
 		rows.map((row) => jsonObject(row)),
-		replaced,
 		(index) => {
 			const row = rows[index];
 			const loan = loans.find((held) => held.id === row?.loan_id);
@@ -148,7 +147,7 @@ export default model('loan_catalog_entry_repayment', {
 				rows.map((row) => jsonObject(row))
 			).pipe(refusing(ctx));
 			const loans = yield* assertOfLoan(ctx, rows);
-			yield* assertWithinCap(ctx, rows, loans, []);
+			yield* assertWithinCap(ctx, rows, loans);
 			return {
 				sets: changes.map((c) => c.set),
 				on_approved: yield* amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx))
@@ -180,12 +179,7 @@ export default model('loan_catalog_entry_repayment', {
 			);
 			const after = changes.map((change) => change.after);
 			const loans = yield* assertOfLoan(ctx, after);
-			yield* assertWithinCap(
-				ctx,
-				after,
-				loans,
-				changes.map((change) => String(change.before.id))
-			);
+			yield* assertWithinCap(ctx, after, loans);
 			return {
 				// a date that moves leaves the run that priced it: the period it joins prices it, and seals it
 				sets: changes.map((c) =>

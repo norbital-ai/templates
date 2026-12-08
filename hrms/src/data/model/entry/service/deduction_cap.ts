@@ -17,15 +17,14 @@ import { lawsFor, type SubjectCache } from '../../jurisdiction/service/registrat
 
 /**
  * The first input of a write that takes its month past its jurisdiction's deduction cap (`law.deduction_cap`), decided
- * by `firstBreach` on the stints' terms and the months' loan instalments and ad hoc deductions as they are stored, the
- * rows the write replaces left out. Three reads: the rows' laws (two), then the stints, their terms and the months'
- * other inputs.
+ * by `firstBreach` on the stints' terms and the months' loan instalments and ad hoc deductions as the act leaves them
+ * (`as_of: 'act'`), each of `rows` (this write's `collection` rows, with their ids) counted once, as proposed. Four
+ * reads: the rows' laws (two), then the stints, their terms and the months' inputs, then the instalments' loans.
  */
 export const capBreach = Effect.fnUntraced(function* (
 	read: Reader,
 	collection: 'loan_catalog_entry_repayment' | 'adhoc_catalog_entry',
 	rows: readonly JsonObject[],
-	replaced: readonly string[],
 	deduction: (index: number, law: Law) => DatedDeduction | undefined
 ) {
 	if (rows.length === 0) return undefined;
@@ -50,50 +49,77 @@ export const capBreach = Effect.fnUntraced(function* (
 		lt: PlainDate.unsafe(`${nextMonth(last)}-01`)
 	};
 	const stints = idsOf('employment', new Set(proposed.map(({ input }) => input.employment_id)));
-	const stored = yield* queryRows(read, {
+	// what the act leaves: a stint ended, terms agreed or instalments replaced in the same write count as written
+	const held = yield* queryRows(read, {
 		employment: {
 			where: { id: { in: stints } },
 			fields: ['id', 'effective_range'],
-			limit: 10000
+			limit: 10000,
+			as_of: 'act'
 		},
 		contract_terms: {
 			where: { employment_id: { in: stints } },
 			fields: ['employment_id', 'effective_from', 'rate'],
-			limit: 10000
+			limit: 10000,
+			as_of: 'act'
 		},
 		loan_catalog_entry_repayment: {
 			where: { employment_id: { in: stints }, paid_on: window },
-			fields: ['id', 'employment_id', 'amount', 'paid_on'],
-			loan_id: { fields: ['catalog_code'] },
-			limit: 10000
+			fields: ['id', 'employment_id', 'loan_id', 'amount', 'paid_on'],
+			limit: 10000,
+			as_of: 'act'
 		},
 		adhoc_catalog_entry: {
 			where: { employment_id: { in: stints }, incurred_on: window },
-			fields: ['id', 'employment_id', 'catalog_code', 'quantity', 'unit', 'incurred_on'],
-			limit: 10000
+			fields: ['id', 'employment_id', 'catalog_code', 'quantity', 'incurred_on'],
+			limit: 10000,
+			as_of: 'act'
 		}
 	});
-	const gone = new Set(replaced);
+	// an act's read names no layers: each instalment's code is its loan's, as the act leaves the loan
+	const { loan_catalog_entry: loans } = yield* queryRows(read, {
+		loan_catalog_entry: {
+			where: {
+				id: {
+					in: idsOf(
+						'loan_catalog_entry',
+						held.loan_catalog_entry_repayment.map((row) => row.loan_id)
+					)
+				}
+			},
+			fields: ['id', 'catalog_code'],
+			limit: 10000,
+			as_of: 'act'
+		}
+	});
+	const codeOf = new Map(loans.map((loan) => [String(loan.id), loan.catalog_code]));
+	// the act's read holds the proposed rows too: they count as proposed, not again
+	const own = new Set(rows.map((row) => String(row.id)));
+	const proposedHere = (model: typeof collection, id: unknown) =>
+		model === collection && own.has(String(id));
 	// an ad hoc row deducts under the law of its stint's inputs: one company's law within a month
 	const lawOf = new Map(proposed.map(({ input, law }) => [input.employment_id, law]));
 	const deductions: DatedDeduction[] = [
-		...stored.loan_catalog_entry_repayment.flatMap((row) =>
-			gone.has(String(row.id)) || row.paid_on == null || row.loan_id == null
+		...held.loan_catalog_entry_repayment.flatMap((row) => {
+			const code = codeOf.get(String(row.loan_id));
+			return proposedHere('loan_catalog_entry_repayment', row.id) ||
+				row.paid_on == null ||
+				code === undefined
 				? []
 				: [
 						{
 							employment_id: String(row.employment_id),
 							on: String(row.paid_on),
-							code: row.loan_id.catalog_code,
+							code,
 							amount: row.amount
 						}
-					]
-		),
-		...stored.adhoc_catalog_entry.flatMap((row) => {
+					];
+		}),
+		...held.adhoc_catalog_entry.flatMap((row) => {
 			const law = lawOf.get(String(row.employment_id));
-			return gone.has(String(row.id)) ||
+			return proposedHere('adhoc_catalog_entry', row.id) ||
 				law === undefined ||
-				!adhocDeducts(law, row.catalog_code, row.unit)
+				!adhocDeducts(law, row.catalog_code)
 				? []
 				: [
 						{
@@ -107,13 +133,13 @@ export const capBreach = Effect.fnUntraced(function* (
 	];
 	const breach = firstBreach(
 		proposed,
-		stored.contract_terms.map((row) => ({
+		held.contract_terms.map((row) => ({
 			employment_id: String(row.employment_id),
 			effective_from: String(row.effective_from),
 			rate: row.rate
 		})),
 		deductions,
-		stored.employment.map((row) => ({
+		held.employment.map((row) => ({
 			employment_id: String(row.id),
 			to: row.effective_range.to == null ? null : String(row.effective_range.to)
 		}))

@@ -58,7 +58,7 @@ A loan is a receivable of the old employer. It does not disappear because the pe
 - **Cross-jurisdiction** — the old open schedule is deleted first, then for each outstanding loan:
   - **TRANSFER**: when the target law has a loan row with the same code, create the target loan and monthly schedule from the outstanding principal.
   - **SETTLE**: otherwise, or when the user checks **Settle from final pay instead of transferring**, create the settlement repayment.
-- **Termination** — final pay repays what `final_pay_loan_floor_percent` allows. The rest stays open on a recalibrated schedule, and HR gets a task to chase it (`LOAN_RECOVERY:<employment>:exit:<last day>`). If the exit is cancelled the task is waived and a final settlement no run took goes back to monthly instalments over the loan's period; one a paid run took stands.
+- **Termination** — final pay settles each loan's whole balance on the last day (the statute leaves final pay out of the monthly deduction cap in Malaysia and Singapore). What final pay cannot cover is carried on the last payslip, and the final run names it in one task for HR to recover outside payroll (`recovery:<employment>:<period>`). If the exit is cancelled, a final settlement no run took goes back to monthly instalments over the loan's period; one a paid run took stands.
 
 Silent carry is unsafe across jurisdictions: the new jurisdiction's payroll reads its own loan catalogue, so the old loan's `catalog_code` may name no row there and the deduction silently stops.
 

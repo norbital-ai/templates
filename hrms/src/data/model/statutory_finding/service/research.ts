@@ -62,9 +62,13 @@ export const officialSource = (url: string): boolean => {
 };
 /** The host a source lives on, empty for what is not a URL; sources move page by page, rarely host by host. */
 export const hostOf = (url: string): string => URL.parse(url)?.hostname ?? '';
-/** A citation as a stable key: the same instrument, however a run spells it, is one finding. */
+/** A pinpoint after a citation (a section, article, regulation, paragraph or schedule of it): the instrument is the same without it. */
+const PINPOINT =
+	/[\s,;]+(?:s|ss|sec|secs|section|sections|reg|regs|regulation|regulations|para|paras|paragraph|paragraphs|art|arts|article|articles|sch|schedule|pasal|điều|มาตรา|§)\.?\s*\d{1,3}(?!\d).*$|第[\d一二三四五六七八九十百千]+条.*$/iu;
+/** A citation as a stable key: the same instrument, however a run spells it or whichever part of it a run cites, is one finding. */
 export const instrumentKey = (instrument: string): string =>
 	instrument
+		.replace(PINPOINT, '')
 		.toLowerCase()
 		.normalize('NFKD')
 		.replace(/[^\p{L}\p{N}]+/gu, '-')

@@ -63,25 +63,23 @@
 					"description": "The employer's share of the BPJS Kesehatan contribution for a month still owed after the employment ends, at the amount entered. An employer cost; nothing is paid to the employee (Perpres 82/2018 art.30)."
 				},
 				"DEDUCTION": {
-					"lookup": {
-						"wage_deduction_ceiling": 0.5
-					},
+					"lookup": {},
 					"references": [
 						{
 							"title": "PP 36/2021 arts.58, 63–64",
 							"locator": "s.58, 63–64",
 							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP362021.pdf",
-							"quote": "each by its reference (`entry.basis_reference`); an overpaid wage needs no consent (art.63(4)). Art.65 caps the total at 50% (WAGE_DEDUCTION_CEILING).",
+							"quote": "each by its reference (`entry.basis_reference`); an overpaid wage needs no consent (art.63(4)). Art.65 caps the total at 50% (DEDUCTION_CEILING).",
 							"effective_from": "2025-12-01"
 						}
 					],
 					"off_cycle_eligible": false,
 					"subtotal": "NET",
 					"eligibility": "// PP 36/2021 arts.58, 63–64: eligibility gate.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nreturn end == null || ctx.entry.incurred_on <= end;",
-					"conversion": "// PP 36/2021 arts.58, 63–64: statutory pricing formula.\nreturn Math.min(ctx.entry.quantity, ctx.base_pay * ctx.lookup.wage_deduction_ceiling);",
+					"conversion": "return ctx.entry.quantity;",
 					"direction": "DEDUCT",
 					"party": "EMPLOYEE",
-					"description": "A wage deduction such as a fine, damages, a wage advance, rent or a debt, as the employment agreement, company regulation or the worker's written consent allows: the amount entered, and no more than 50% of the wage (PP 36/2021 arts.63–65)."
+					"description": "A wage deduction such as a fine, damages, a wage advance, rent or a debt, as the employment agreement, company regulation or the worker's written consent allows: the amount entered. With every other such deduction it takes no more than 50% of a wage payment (deduction_cap; PP 36/2021 arts.63–65)."
 				},
 				"KESEHATAN_TERMINATION_MONTH_EMPLOYEE": {
 					"lookup": {},
@@ -7475,6 +7473,56 @@
 							"effective_from": "2025-12-01"
 						}
 					]
+				},
+				"DEDUCTION_CEILING": {
+					"description": "Block marking a payroll run PAID when any employee's wage deductions under PP 36/2021 art.63 (fines, damages, advances, rent, debts, overpayments) exceed 50% of a wage payment, the final one included (PP 36/2021 art.65), so HR can delete the unpaid run, adjust the deduction or loan inputs for the month, and re-run.",
+					"name": "Wage deduction ceiling (PP 36/2021 art.65)",
+					"references": [
+						{
+							"title": "PP 36/2021 art.65",
+							"locator": "art.65",
+							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP362021.pdf",
+							"quote": "Jumlah keseluruhan pemotongan Upah sebagaimana dimaksud dalam Pasal 63 paling banyak 50% (lima puluh persen) dari setiap pembayaran Upah yang diterima Pekerja/Buruh.",
+							"effective_from": "2021-02-02"
+						}
+					],
+					"target_collection": "payroll_run",
+					"events": ["update"],
+					"reads": {
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": {
+										"var": "ctx.entry.id"
+									}
+								}
+							},
+							"fields": [
+								"id",
+								"employee_id",
+								"employment_id",
+								"period",
+								"gross_earnings",
+								"total_deductions",
+								"net_pay",
+								"breakdown"
+							],
+							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["id", "employee_number", "effective_range"],
+							"limit": 10000
+						}
+					},
+					"condition": "return ctx.entry.state === 'PAID';",
+					"validate": "// PP 36/2021 art.65: what a wage payment deducts outside deduction_cap.exempt_codes takes no more than deduction_cap.share of it, the final wage payment included.\nconst cap = ctx.lookup.deduction_cap;\nif (cap == null) return true;\nconst slips = get(ctx, 'reads.payslip', []);\nconst stints = get(ctx, 'reads.employment', []);\nconst breaches = slips\n\t.map((slip) => {\n\t\tconst gross = Number(get(slip, 'gross_earnings', 0));\n\t\tif (!(gross > 0)) return null;\n\t\tconst lines = get(slip, 'breakdown.lines', []);\n\t\tconst capped = sum(\n\t\t\tlines\n\t\t\t\t.filter(\n\t\t\t\t\t(l) =>\n\t\t\t\t\t\tl.party === 'EMPLOYEE' &&\n\t\t\t\t\t\tl.direction === 'DEDUCT' &&\n\t\t\t\t\t\tl.subtotal !== 'PAID_BASIC' &&\n\t\t\t\t\t\t!cap.exempt_codes.includes(l.code)\n\t\t\t\t)\n\t\t\t\t.map((l) => Number(l.amount))\n\t\t);\n\t\tconst limit = round(cap.share * gross, 0.01, 'HALF_UP');\n\t\tif (!(capped > limit + 0.005)) return null;\n\t\tconst stint = stints.find((s) => s.id === slip.employment_id);\n\t\tconst label = get(stint, 'employee_number', slip.employment_id);\n\t\tconst pct = String(round(cap.share * 100, 1, 'HALF_UP'));\n\t\treturn String(label) + ' (deductions ' + String(round(capped, 0.01, 'HALF_UP')) + ' > ' + pct + '% cap ' + String(limit) + ')';\n\t})\n\t.filter((item) => item != null);\nif (breaches.length === 0) return true;\nreturn 'PP 36/2021 art.65 wage deduction cap exceeded for ' + breaches.join(', ') + '. Delete this unpaid run, adjust the deduction or loan entries for this period, and re-run payroll.';"
 				}
 			},
 			"conversions": {
@@ -8001,6 +8049,33 @@
 			},
 			"ledger": {
 				"ytd_scope": "EMPLOYER"
+			},
+			"deduction_cap": {
+				"share": 0.5,
+				"exempt_codes": [
+					"JHT",
+					"JP",
+					"JKK",
+					"JKM",
+					"KESEHATAN",
+					"JKP",
+					"PPH21",
+					"PPH21_DTP",
+					"PPH21_FINAL_SEVERANCE",
+					"PPH21_FINAL_PENSION",
+					"PPH21_BUKAN_PEGAWAI",
+					"PPH26",
+					"DKPTKA",
+					"PPH21_BENEFIT_NONFINAL",
+					"PPH21_EMPLOYER_BORNE",
+					"KESEHATAN_TERMINATION_MONTH_EMPLOYEE",
+					"COURT_GARNISHMENT",
+					"BANKRUPTCY_ESTATE",
+					"PENSION_OFFSET",
+					"STATUTORY_ADJUSTMENT",
+					"RECOVERY_CARRIED",
+					"PRORATED"
+				]
 			},
 			"claim_catalog": {
 				"SWAB_TEST_REIMBURSEMENT": {

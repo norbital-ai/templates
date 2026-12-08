@@ -3,10 +3,8 @@ import { describe, it } from '@effect/vitest';
 import {
 	buildLoanSchedule,
 	loanDisposition,
-	loanRecovery,
 	loanScheduleProblems,
-	loanScheduleState,
-	monthlyEquivalent
+	loanScheduleState
 } from '../../src/data/model/entry/loan_catalog_entry/service/loan_schedule.ts';
 
 const base = { principal: 1000, from: '2026-01-01', to: '2026-03-01', repayments: [] };
@@ -160,69 +158,5 @@ describe('loan repayment schedule', () => {
 		assert.equal(loanDisposition({ carry: false, settle: false, targetCatalog: true }), 'TRANSFER');
 		assert.equal(loanDisposition({ carry: false, settle: false, targetCatalog: false }), 'SETTLE');
 		assert.equal(loanDisposition({ carry: false, settle: true, targetCatalog: true }), 'SETTLE');
-	});
-});
-
-describe('final-pay loan recovery', () => {
-	const two = [
-		{ id: 'b', outstanding: 300 },
-		{ id: 'a', outstanding: 700.55 }
-	];
-	const recover = (expectedPay: number, floorPercent = 10, decimals = 2) =>
-		loanRecovery({ loans: two, expectedPay, floorPercent, decimals });
-
-	it('settles in full when pay covers the balance', () => {
-		const plan = recover(10000);
-		assert.equal(plan.proposed, 1000.55);
-		assert.equal(plan.remaining, 0);
-		assert.deepEqual(plan.allocations, [
-			{ id: 'a', final: 700.55, remaining: 0 },
-			{ id: 'b', final: 300, remaining: 0 }
-		]);
-	});
-
-	it('caps at expected pay less the floor and allocates in id order, to the exact cap', () => {
-		const plan = recover(800);
-		assert.equal(plan.maximum, 720);
-		assert.equal(plan.proposed, 720);
-		assert.equal(plan.remaining, 280.55);
-		assert.deepEqual(plan.allocations, [
-			{ id: 'a', final: 700.55, remaining: 0 },
-			{ id: 'b', final: 19.45, remaining: 280.55 }
-		]);
-	});
-
-	it('honours the 0% and 100% floors and zero pay', () => {
-		assert.equal(recover(800, 0).proposed, 800);
-		assert.equal(recover(800, 100).proposed, 0);
-		const none = recover(0);
-		assert.equal(none.proposed, 0);
-		assert.equal(none.remaining, 1000.55);
-		assert.equal(recover(-50).proposed, 0);
-	});
-
-	it('rounds down to the currency, so a zero-decimal cap never overflows', () => {
-		assert.equal(
-			loanRecovery({
-				loans: [{ id: 'a', outstanding: 900 }],
-				expectedPay: 333,
-				floorPercent: 10,
-				decimals: 0
-			}).proposed,
-			299
-		);
-	});
-
-	it('normalises a contract rate to a month, leaving an unknown unit to a person', () => {
-		assert.equal(monthlyEquivalent({ rate: { amount: 3000, unit: 'MONTHLY' } }), 3000);
-		assert.equal(
-			monthlyEquivalent({ rate: { amount: 120, unit: 'DAILY' }, normal_days_per_week: 5 }),
-			2600
-		);
-		assert.equal(
-			monthlyEquivalent({ rate: { amount: 10, unit: 'HOURLY' }, normal_hours_per_week: 48 }),
-			2080
-		);
-		assert.equal(monthlyEquivalent({ rate: { amount: 10, unit: 'HOURLY' } }), null);
 	});
 });

@@ -520,7 +520,8 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 			lines.map((line) => line.amount),
 			[300]
 		);
-		assert.throws(() => calculatePayroll(value(999999)), /loan recovery would leave net pay/);
+		// one past the pay leaves net below zero: the run carries the rest forward, it does not refuse
+		assert.ok(calculatePayroll(value(999999)).net_pay < 0);
 	});
 
 	it('keeps final pay out of ordinary wages while it reaches net and tax', () => {

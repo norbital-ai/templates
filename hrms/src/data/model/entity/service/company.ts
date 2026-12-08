@@ -11,11 +11,7 @@ export const LATE_NOTICE_POLICIES = [
 ] as const;
 
 /** What a company changes by date. Every other field of a company is plain: an edit to it was always so. */
-export const COMPANY_FIELDS = [
-	'pay_methods',
-	'final_pay_loan_floor_percent',
-	'statutory_parameters'
-] as const;
+export const COMPANY_FIELDS = ['pay_methods', 'statutory_parameters'] as const;
 
 /** A company's pay methods and statutory parameters are read key by key: a change holds only those it changes. */
 const KEYED = ['pay_methods', 'statutory_parameters'] as const;
@@ -68,7 +64,6 @@ export const companyOn = (changes: readonly JsonObject[], day: string): JsonObje
 	const { state } = inForce(changes.map(companyChange), day, COMPANY_DEPTH);
 	return {
 		pay_methods: state.pay_methods ?? null,
-		final_pay_loan_floor_percent: state.final_pay_loan_floor_percent ?? 10,
 		statutory_parameters: state.statutory_parameters ?? {}
 	};
 };

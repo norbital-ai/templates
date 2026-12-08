@@ -261,10 +261,14 @@
 			? []
 			: [{ field: 'quantity', message: ctx.t('errors.deduction_cap_exceeded', breach) }];
 	};
-	const validateEdit = (values: Readonly<Record<string, Value>>) =>
-		loadState.status === 'ready' && loadState.draft !== null
-			? capProblem(values['catalog_code'] ?? record?.catalog_code)
+	// an edited schedule, or another code (another cap: an approved housing loan's is higher), is held to it again
+	const validateEdit = (values: Readonly<Record<string, Value>>) => {
+		const code = values['catalog_code'] ?? record?.catalog_code;
+		return loadState.status === 'ready' &&
+			(loadState.draft !== null || code !== record?.catalog_code)
+			? capProblem(code)
 			: [];
+	};
 
 	const validateCreate = (values: Readonly<Record<string, Value>>) => {
 		const terms = termsOf(values['quantity'], values['repayment_period']);

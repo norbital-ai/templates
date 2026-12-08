@@ -222,9 +222,20 @@ describe('statutory research planning', () => {
 			assert.equal(officialSource(url), false);
 	});
 
-	it('keys an instrument however it is spelled', () => {
+	it('keys an instrument however it is spelled, whichever section a run cites', () => {
 		assert.equal(instrumentKey('Act No. 452/1991'), instrumentKey('act no 452 1991'));
-		assert.equal(instrumentKey('労働基準法 第32条'), '労働基準法-第32条');
+		assert.equal(instrumentKey('労働基準法 第32条'), '労働基準法');
+		assert.equal(instrumentKey('Act A1651, s. 60F'), instrumentKey('ACT A1651'));
+		assert.equal(
+			instrumentKey('Employment Act 1955 (Act 265), ss.24(4),(7),(8)'),
+			'employment-act-1955-act-265'
+		);
+		assert.equal(instrumentKey('Labour Code, art. 98(2)'), instrumentKey('Labour Code'));
+		// a year names the instrument, never a section of it
+		assert.equal(
+			instrumentKey('Employees Provident Fund Rules 1991'),
+			'employees-provident-fund-rules-1991'
+		);
 	});
 
 	it('merges repeats, keeps decisions and flags what no family holds', () => {

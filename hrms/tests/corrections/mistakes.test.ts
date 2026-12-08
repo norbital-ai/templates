@@ -305,7 +305,7 @@ const leave = (
 	});
 
 // 1. transfer-semantics.md §3.4: an exit is read from a person's stints, so undoing one is a write to the stint. One
-// routine then settles what the exit left (docs/0007 §4): its tasks are waived, the loan task with them. The leave is
+// routine then settles what the exit left (docs/0007 §4): its tasks are waived. The leave is
 // settled by the last payslip itself, so nothing is keyed to withdraw; a paid one is amended, and the next run takes the
 // money back.
 describe('a stint ended by mistake', () => {
@@ -335,7 +335,7 @@ describe('a stint ended by mistake', () => {
 			.pipe(Effect.andThen(t.run_due()));
 
 	it.live(
-		'before any run: reopened, its duties and the loan task are waived, the leave returns, and the month pays whole',
+		'before any run: reopened, its duties are waived, the leave returns, and the month pays whole',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -356,23 +356,6 @@ describe('a stint ended by mistake', () => {
 					'2026-09-22'
 				);
 				assert.deepEqual(yield* cashOuts(t), []);
-				// the loan task the profile raises beside a leaver's recovery
-				yield* t.as(t.admin).pipe(
-					Effect.andThen((caller) =>
-						caller.act({
-							'obligation.create': [
-								{
-									entity_id: ENTITY,
-									employee_id: idOf('employee_profile', PERSON),
-									employment_id: FIRST,
-									title: 'Recover 500 from W1',
-									due_on: PlainDate.make('2026-10-01'),
-									occurrence_key: `LOAN_RECOVERY:${FIRST}:exit:${LAST}`
-								}
-							]
-						})
-					)
-				);
 
 				// the correction: the last day and the final pay date come off the stint
 				yield* (yield* t.as(t.admin)).act({
@@ -397,16 +380,9 @@ describe('a stint ended by mistake', () => {
 					[]
 				);
 				const waived = after.filter((row) => row.state === 'WAIVED');
-				// every duty the law raised, and the loan task
-				assert.equal(waived.length, raised.length + 1);
+				// every duty the law raised
+				assert.equal(waived.length, raised.length);
 				assert.ok(waived.every((row) => /exit was cancelled/.test(String(row.waiver_reason))));
-				const { obligation } = yield* storedQuery(t, { obligation: { limit: 500 } });
-				assert.deepEqual(
-					obligation.rows
-						.filter((row) => row.occurrence_key.startsWith('LOAN_RECOVERY:'))
-						.map((row) => row.state),
-					['WAIVED']
-				);
 				// sync gives back what the exit's proration took
 				assert.equal((yield* held(t, 'ANNUAL_LEAVE')).entitled, before.entitled);
 

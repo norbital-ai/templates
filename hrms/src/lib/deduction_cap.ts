@@ -93,8 +93,8 @@ export type CapBreach = {
 export type StintEnd = { readonly employment_id: string; readonly to: string | null };
 
 /**
- * The first proposed input that takes its stint's month past the cap: the month's stored deductions (those the write
- * replaces left out) and every proposed one, against the cap's share of the monthly wage the terms in force agree. A
+ * The first proposed input that takes its stint's month past the cap: the month's other deductions (`stored`, without
+ * the proposed ones) and every proposed one, against the cap's share of the monthly wage the terms in force agree. A
  * stint paid by the day or the hour agrees no month and is left to the run, which meets the cap on what it pays; a
  * stint's final month is its final pay, which the statute leaves out (the run's rule does too), so an exit settlement
  * may take more. The server and the forms both decide with this, on rows they have read.
@@ -139,7 +139,6 @@ export const breachValues = (breach: CapBreach) => ({
 	percent: String(Math.round(breach.reading.share * 1000) / 10)
 });
 
-/** Whether an ad hoc entry of this code takes money off the pay under this law (an entry's unit defaults to money). */
-export const adhocDeducts = (law: Law, code: string, unit: unknown): boolean =>
-	(unit ?? 'MONEY') === 'MONEY' &&
+/** Whether an ad hoc entry of this code takes money off the pay under this law: its quantity, whatever its unit. */
+export const adhocDeducts = (law: Law, code: string): boolean =>
 	law.rows.adhoc_catalog.some((row) => row.code === code && row.direction === 'DEDUCT');

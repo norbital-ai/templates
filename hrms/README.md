@@ -37,17 +37,19 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 | **Dashboard**             | Live inbox of approvals waiting on you, unpaid payroll runs, open compliance tasks and new statutory law findings.     |
 | **Entities**              | Companies, bank details, pay groups, shifts, shift patterns, company pay methods and publishable holiday calendars.    |
 | **People**                | Staff directory, headcount and turnover trends, contracts, documents, loans, workplace cases and leave/claim balances. |
-| **Events**                | Monthly work roster, leave, expense claims, bonuses, loans, workplace cases and work events, all with Excel import.    |
+| **Events**                | Leave, expense claims, bonuses, loans, workplace cases and work events, all with Excel import.                         |
 | **Payroll Runs**          | On-cycle and off-cycle payroll runs, itemised payslips, earlier-period differences, Excel reports and bank files.      |
 | **Obligations**           | Statutory filing reminders, work-permit renewals, exit duties and compliance evidence in one register.                 |
 | **Settings**              | Jurisdiction rules, statutory tables, calculation overview and change log with on-demand regulatory research.          |
+| **Work**                  | Monthly roster per company with Excel import; team leaders plan their own, held for the production manager.            |
 | **Employee Self-Service** | Staff portal for schedules, payslips, live balances, document uploads, face enrolment and leave/claim requests.        |
 | **Attendance Kiosk**      | Shared workplace facial recognition time clock with liveness checks, voice feedback and manual name lookup.            |
 
 ## Who can do what
 
 - **Employees** view their own schedule, payslips, loans and live balances, enrol their face for attendance, and submit leave or claim requests.
-- **Supervisors & managers** hold employee access plus first-step approval on their team's leave and claim requests.
+- **Supervisors & managers** hold employee access plus first-step approval on their team's leave and claim requests, and see the roster in **Work**; a production manager approves their team leaders' roster changes.
+- **Team leaders** hold employee access and plan their own company's roster in **Work**; each change waits for their production manager.
 - **HR controllers** run companies, staff records, rosters, events, payroll runs, exports, compliance tasks, statutory settings and manual balance adjustments, and give final HR approval.
 - **HR & senior managers** hold full HR oversight and can fast-track pending approvals when needed, without making direct manual balance edits.
 - **Attendance kiosks** sign in on shared workplace devices to record clock-ins and clock-outs only, with no access to salaries, payslips or staff files.

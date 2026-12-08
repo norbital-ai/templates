@@ -23,7 +23,7 @@ import { idsOf, objectValue, queryRows } from '../../../../lib/reads.js';
  */
 const EXIT = 'exit:';
 const RENEWAL = 'CONTRACT_RENEWAL:';
-/** A task an exit raised: a law's duty or the loan task (`…:<stint>:exit:<last day>` or `exit:<stint>:…:<last day>`). */
+/** A task an exit raised: a law's duty (`…:<stint>:exit:<last day>` or `exit:<stint>:…:<last day>`). */
 export const isExitDuty = (key: string) => key.includes(':exit:') || key.startsWith(EXIT);
 /** A renewal review task raised by `contract_renewal` (`CONTRACT_RENEWAL:<stint>:<endDate>`). */
 export const isContractRenewal = (key: string) => key.startsWith(RENEWAL);

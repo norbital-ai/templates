@@ -66,8 +66,8 @@ How changes fold into the law on a day is in [the architecture](0001-hrms-calcul
 - The first change is the whole law on 1 December 2025. Each later change has the same keys and holds only what changes.
 - A patch states the whole new value of a field, never a part of it: an expression or a list of citations is replaced whole. A field or a row set to `null` is removed. The one exception is a row's `lookup`, patched key by key: a change names only the lookup keys it changes (each key's value whole) and sets a key to `null` to remove it.
 - A change exists only because something changed that day.
-- A change already enacted with a later date of effect is seeded in advance, as its own change from that date.
-- A change not yet enacted is not seeded. Research files it as a `statutory_finding` with its `jurisdiction_change` rows, and it is in force once a person confirms the finding.
+- A change already enacted with a later date of effect is seeded in advance, as its own change from that date. Research shows each family the changes filed ahead of today, a catalogue's the shared `lookup` keys its rows read included, and reports none of them again.
+- A change not yet enacted is not seeded. Research files it as a `statutory_finding` with its `jurisdiction_change` rows, and it is in force once a person confirms the finding. Research reports only drift: an official instrument that sets, changes or schedules a value the law holds. A figure the statute leaves to the employer, or wording that disagrees with its own value, is no finding.
 - A value wrong since it was set is corrected on the change that set it, never copied into a later one.
 - A reference's `effective_from` is the date its source took effect. A later change does not rewrite it.
 
@@ -106,7 +106,7 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 
 ### References
 
-- A reference's URL opens for a plain reader (curl, an agent's fetch): audits and research read it again. Fetch a URL before citing it, in a `url` field or inside a title or quote.
+- A reference's URL opens for a plain reader (curl, `ctx.web.read`): audits read it again, and research checks its host. Research agents search (`web_search` answers titles, links and excerpts; an inference has no tool that opens a page); a finding's drafting run reads the official pages the finding cites with `ctx.web.read` and gives them to its agent. Fetch a URL before citing it, in a `url` field or inside a title or quote.
 - Where the authority's page refuses a reader, cite a copy that opens, in this order: the authority's own API or file endpoint; another official host carrying the same text; a dated `web.archive.org` snapshot of the page (`/web/<timestamp>/<url>`, with `id_` or `if_` after the timestamp for a PDF).
 - A source that does not open is not cited: the reference names its instrument with no link, or goes. Research takes no host as a place to read unless a reference cites it directly.
 - A reference says what its source says. Where the seed's method goes beyond the source's words, the quote names the method and why.

@@ -16,9 +16,9 @@ Read [section 0 of the architecture](../../docs/0001-hrms-calculation-architectu
 ## Surfaces
 
 - Models: `src/data/model/` mirrors ownership. A child model sits inside its owner's folder; only the leaf folder names the model. Top-level folders: `employee_profile` (with `employment`, its `contract_terms` and `statutory_parameters`, `dependant` and `employee_balance`), `entity`, `entry` (the catalogue entry models), `jurisdiction` (with `jurisdiction_change`: a law is data in its rows, not models), `obligation`, `payroll_run`, `roster_entry`, `statutory_finding`, `statutory_source`, `work_event`.
-- Apps: `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}`, `hr_employee`, `attendance` (kiosk shell)
+- Apps: `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}`, `work` (the month roster board), `hr_employee`, `attendance` (kiosk shell)
 - Automations: `annual_particulars_notice`, `invitation_profile`, `late_notice`, `ledger`, `registered_effects`, `statutory_filing`, `statutory_research`
-- Policies: `configuration_execution`, `employee`, `entity_hr_controller`, `hr_controller`, `hr_manager`, `invitation_profile_automation`, `kiosk`, `manager`, `payroll_execution`, `senior_management`, `supervisor`
+- Policies: `configuration_execution`, `employee`, `entity_hr_controller`, `hr_controller`, `hr_manager`, `invitation_profile_automation`, `kiosk`, `manager`, `payroll_execution`, `senior_management`, `supervisor`, `team_leader`
 - Model services (co-located under each owning model's `service/` folder):
   - `src/data/model/payroll_run/service/` (payroll engine `engine.ts`/`rates.ts`, run orchestration `run_calculation.ts`/`run_loader.ts`, cross-period amendments `amended.ts`/`history_slice.ts`/`amendments.ts`, `pay_cycle.ts`, `payslip_breakdown.ts`, and `exports/` for salary listing, overtime report, bank files, and shared `xlsx_sheet.ts`)
   - `src/data/model/employee_profile/employee_balance/service/` (the single ledger service: `core.ts`, `entitlement.ts`, `ledger_store.ts`, `posting_plans.ts`, `entry_postings.ts`, `guards.ts`, `entitlement_sync.ts`, `service.ts`)

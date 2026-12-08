@@ -73,7 +73,7 @@
 		from: string;
 		to: string;
 		today: string;
-		/** Narrow team-schedule mode (non-HR team leaders & supervisors): uses named schedule outputs and hides payroll exports. */
+		/** Work's own-company schedule mode (non-HR team leaders & supervisors): uses named schedule outputs and hides payroll exports. */
 		scheduleMode?: boolean;
 	} = $props();
 
@@ -107,13 +107,7 @@
 	const rowPx = $derived(Math.round(remPx * ROW_REM + 1));
 	const dayPx = $derived(remPx * DAY_REM);
 
-	const canUpload = $derived(
-		!scheduleMode ||
-			ctx.policies.includes('team_leader') ||
-			ctx.policies.includes('hr_controller') ||
-			ctx.policies.includes('entity_hr_controller') ||
-			ctx.policies.includes('hr_manager')
-	);
+	const canUpload = $derived(!scheduleMode || ctx.policies.includes('team_leader'));
 
 	// Keyed by company only so month changes hit the live cache and never refetch stints or shift definitions.
 	const companyData = $derived(

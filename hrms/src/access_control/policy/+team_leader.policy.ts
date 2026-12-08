@@ -19,8 +19,8 @@ const SCHEDULE_UPDATE_FIELDS = [
 
 export default policy({
 	description:
-		'Upload and edit shift schedules for the member’s own non-confidential company, held for supervisor / production manager approval. Zero access to HR Controller, other employees’ profiles, salaries, or payroll.',
-	capabilities: { apps: ['hr_employee', 'team_schedule'] },
+		'Upload, edit and delete shift schedules for the member’s own non-confidential company, held for supervisor / production manager approval; a day a payroll run priced is HR’s to correct. Zero access to HR Controller, other employees’ profiles, salaries, or payroll.',
+	capabilities: { apps: ['hr_employee', 'work'] },
 	grants: {
 		...SCHEDULE_READ_GRANTS,
 		roster_entry: {
@@ -38,7 +38,17 @@ export default policy({
 				fields: SCHEDULE_UPDATE_FIELDS,
 				verdict: function* (changes, ctx) {
 					if (changes.some(({ before }) => before.payroll_run_id != null))
+						return yield* ctx.refuse('errors.roster_day_priced');
+					const employmentIds = changes.map(({ before }) => before.employment_id);
+					if (!(yield* ownsEntityEmployments(ctx, employmentIds)))
 						return yield* ctx.refuse('errors.entity_not_assigned');
+					return yield* scheduleReview(ctx, employmentIds);
+				}
+			},
+			delete: {
+				verdict: function* (changes, ctx) {
+					if (changes.some(({ before }) => before.payroll_run_id != null))
+						return yield* ctx.refuse('errors.roster_day_priced');
 					const employmentIds = changes.map(({ before }) => before.employment_id);
 					if (!(yield* ownsEntityEmployments(ctx, employmentIds)))
 						return yield* ctx.refuse('errors.entity_not_assigned');

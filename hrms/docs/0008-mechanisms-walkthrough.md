@@ -74,9 +74,9 @@ What to expect:
 | HR or the employee does                                                         | The system writes                                                                   | Where it shows |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------- |
 | Nothing, for an office worker                                                   | Nothing. A day with no roster row is a day worked as the agreed shift pattern plans | —              |
-| Plans a shift worker's month, by hand or by importing the roster workbook       | One `roster_entry` per person and day: the shift, and any planned overtime          | Events → Work  |
-| Clocks in and out at the kiosk                                                  | `actual_worked_intervals` on that day's `roster_entry`                              | Events → Work  |
-| Marks planned overtime as time off instead of pay, where the law has such a row | `overtime_as_time_off` on the day                                                   | Events → Work  |
+| Plans a shift worker's month, by hand or by importing the roster workbook       | One `roster_entry` per person and day: the shift, and any planned overtime          | Work           |
+| Clocks in and out at the kiosk                                                  | `actual_worked_intervals` on that day's `roster_entry`                              | Work           |
+| Marks planned overtime as time off instead of pay, where the law has such a row | `overtime_as_time_off` on the day                                                   | Work           |
 
 What the run will do with it:
 
@@ -185,7 +185,7 @@ In June, the joining month, `PRORATED` was 1,500.00: 15 of 30 calendar days from
 
 The law's run effects then raise the period's tasks: remittances, filings, payslip issue. See Obligations.
 
-**The run refuses**, and writes nothing, when: no law is in force on its pay date; a later cycle of the group has already run; the group already ran this period; an entry it would pay, or one in a period it works out again, still waits for approval; or a loan recovery would take someone below zero.
+**The run refuses**, and writes nothing, when: no law is in force on its pay date; a later cycle of the group has already run; the group already ran this period; or an entry it would pay, or one in a period it works out again, still waits for approval. A loan recovery past someone's pay is carried forward, never refused ("Recovery carried forward").
 
 **Off-cycle.** An off-cycle run is for what cannot wait: a bonus or severance. HR names the ad hoc entries it pays. Only their people get a payslip, and it pays no salary. Only rows marked `off_cycle_eligible` may be named; a recurring item is refused. Statutory schemes still apply, on the month's total, so the month owes the same as if the entry had gone on-cycle. A leaver's off-cycle run goes on the period of their last day, for their own pay group. An off-cycle run carries earlier periods only when HR names them; it never takes money back. It refuses an entry or amended period another run already took.
 
@@ -285,14 +285,14 @@ What to expect:
 
 The employee resigns; the last day is 20 November.
 
-| HR does                                                                                        | The system writes                                                                                                                                                                        | Where it shows              |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| On the Contract tab chooses Terminate: last day, reason, exit ground, whether to pay out leave | The stint ends on 20 November. With no later stint under the same law, that is an exit                                                                                                   | People                      |
-| Nothing                                                                                        | The law's exit effects raise the exit duties, each keyed to this exit                                                                                                                    | Obligations                 |
-| Nothing                                                                                        | The sync prorates the leaving year's entitlement by the row's rule                                                                                                                       | The balance                 |
-| Confirms the loan settlement the Terminate sheet proposes                                      | A final settlement repayment, up to what the employer's final-pay floor leaves. The rest is rescheduled and one task asks HR to chase it                                                 | Events → Loans; Obligations |
-| Keys any notice pay or severance as ad hoc entries                                             | Ad hoc entries on the law's rows                                                                                                                                                         | Events → Ad hoc             |
-| Runs November                                                                                  | The final payslip: salary for 1 to 20 November, the leave left paid out at the row's `payout`, the loan settlement, the entries. Its posting takes the days, so the balance ends at zero | Payroll                     |
+| HR does                                                                                        | The system writes                                                                                                                                                                           | Where it shows              |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| On the Contract tab chooses Terminate: last day, reason, exit ground, whether to pay out leave | The stint ends on 20 November. With no later stint under the same law, that is an exit                                                                                                      | People                      |
+| Nothing                                                                                        | The law's exit effects raise the exit duties, each keyed to this exit                                                                                                                       | Obligations                 |
+| Nothing                                                                                        | The sync prorates the leaving year's entitlement by the row's rule                                                                                                                          | The balance                 |
+| Confirms the loan settlement the Terminate sheet proposes                                      | A final settlement repayment of each loan's whole balance on the last day. What final pay cannot cover is carried, and the final run names it in one task for HR to recover outside payroll | Events → Loans; Obligations |
+| Keys any notice pay or severance as ad hoc entries                                             | Ad hoc entries on the law's rows                                                                                                                                                            | Events → Ad hoc             |
+| Runs November                                                                                  | The final payslip: salary for 1 to 20 November, the leave left paid out at the row's `payout`, the loan settlement, the entries. Its posting takes the days, so the balance ends at zero    | Payroll                     |
 
 What to expect:
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * A company: its plain fields and, beside them, what changes by date (pay methods, the final-pay loan floor and the
-	 * statutory parameters its law declares), shown as in force on a day and edited in place. Saving writes what
+	 * A company: its plain fields and, beside them, what changes by date (pay methods and the statutory parameters its
+	 * law declares), shown as in force on a day and edited in place. Saving writes what
 	 * differs from that day: on the change already dated that day, else on a new one. One Save for the view.
 	 */
 	import { Instant, type Id } from '@norbital-ai/fuselage';
@@ -27,7 +27,6 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { COMPANY_FIELDS } from './service/company.js';
 	import { factWrites, factsOf, type Fact } from '../../../lib/dated_facts.js';
 	import { jsonObject, type Json } from '../../../lib/foundation.js';
 	import DatedFacts from '../../../lib/ui/components/dated_facts.svelte';
@@ -139,10 +138,7 @@
 		controllerDraft = assignedUserIds.filter((item) => item !== id);
 	};
 	const rows = $derived((changes?.current?.entity_change.rows ?? []).map(jsonObject));
-	const own = COMPANY_FIELDS.filter(
-		(name) => name !== 'statutory_parameters' && name !== 'pay_methods'
-	);
-	const shape = { fields: own, record: 'statutory_parameters', keyed: ['pay_methods'] };
+	const shape = { fields: [], record: 'statutory_parameters', keyed: ['pay_methods'] };
 	let draft = $state<readonly Fact[] | null>(null);
 	const facts = $derived(draft ?? factsOf(rows, shape));
 	const fields = $derived(ctx.ui.kinds.catalog?.['entity_change']?.fields ?? {});
@@ -157,9 +153,9 @@
 				.entity_statutory_parameters
 		);
 	const names = $derived([
-		...[...Object.keys(methods).map((key) => `pay_methods.${key}`), ...own].map((value) => ({
-			value,
-			label: label(ctx, 'entity_change', value)
+		...Object.keys(methods).map((key) => ({
+			value: `pay_methods.${key}`,
+			label: label(ctx, 'entity_change', `pay_methods.${key}`)
 		})),
 		...Object.entries(declared(clock.today)).map(([value, { label }]) => ({ value, label }))
 	]);
@@ -167,9 +163,7 @@
 		const method = fact.name.startsWith('pay_methods.')
 			? methods[fact.name.slice('pay_methods.'.length)]
 			: undefined;
-		const field =
-			method ?? (own.some((name) => name === fact.name) ? fields[fact.name] : undefined);
-		return field === undefined ? declared(fact.from)[fact.name] : { kind: field };
+		return method === undefined ? declared(fact.from)[fact.name] : { kind: method };
 	};
 	const acts = (): Readonly<Record<string, readonly Json[]>> => {
 		if (record === null) return {};

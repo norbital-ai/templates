@@ -332,7 +332,7 @@
 	<StintStart {ctx} {person} {read} from={starting.from} onclose={() => (starting = null)} />
 {/if}
 {#if ending !== null}
-	<StintEnd {ctx} stint={ending} {read} onclose={() => (ending = null)} />
+	<StintEnd {ctx} stint={ending} onclose={() => (ending = null)} />
 {/if}
 <Sheet
 	open={moveState !== null}

@@ -56,8 +56,8 @@ What to expect:
 
 | HR or the employee does                                                        | The system writes                                                                                                                                  | Where it shows |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| HR rosters a work shift on the holiday, with any overtime beyond it as planned | A `roster_entry`                                                                                                                                   | Events → Work  |
-| The employee clocks in and out                                                 | `actual_worked_intervals` on the day                                                                                                               | Events → Work  |
+| HR rosters a work shift on the holiday, with any overtime beyond it as planned | A `roster_entry`                                                                                                                                   | Work           |
+| The employee clocks in and out                                                 | `actual_worked_intervals` on the day                                                                                                               | Work           |
 | HR runs payroll                                                                | The day carries its holiday kind. `HOLIDAY_WORK` pays the hours within normal hours; `HOLIDAY_OVERTIME` pays the planned overtime the clock covers | The payslip    |
 
 What to expect:

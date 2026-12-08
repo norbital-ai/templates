@@ -1,9 +1,9 @@
 import { automation } from '@norbital-ai/fuselage';
-import { Effect, Schema } from 'effect';
+import { Effect, Hash, Schema } from 'effect';
 import type { JsonObject } from '../lib/contracts.js';
 import { lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
 import { idsOf, objectValue, queryRows, valueText } from '../lib/reads.js';
-import { isJsonObject, jsonObject, Refusal, type Json } from '../lib/foundation.js';
+import { isJsonObject, jsonObject, Refusal, stableJson, type Json } from '../lib/foundation.js';
 import {
 	FAMILIES,
 	planChanges,
@@ -49,7 +49,11 @@ const Answer = Schema.Struct({
 				notes: Text
 			})
 		)
-	)
+	),
+	/** A drafting agent's word on why the instrument changes nothing of its family. */
+	notes: Text,
+	/** Why a drafting agent gave no answer: it refused, or ended without a valid one. */
+	refused: Text
 });
 const text = (value: Json | undefined): string | null =>
 	typeof value === 'string' && value !== '' ? value : null;
@@ -60,7 +64,8 @@ const findingOf = (row: JsonObject): string | null =>
 /**
  * Files one research agent's answer: its findings and sources, or the changes it drafted for one finding. One answer at
  * a time across every jurisdiction, so no two filings refuse each other's writes; a filing is a few reads and writes,
- * never an agent. A new finding asks `statutory_research` for one drafting agent per family it touches.
+ * never an agent. A new finding asks `statutory_research` for one drafting agent per family it touches. A draft that
+ * changes nothing says why on its finding, and closes a finding of that family alone: it was no drift.
  */
 export default automation({
 	description:
@@ -73,8 +78,15 @@ export default automation({
 	},
 	policies: ['configuration_execution'],
 	concurrency: { max: 1 },
+	// a write that lost a race to a person's edit, or a moment's failure, files the answer again
+	retry: { attempts: 5, backoff: '10s' },
 	run: function* (input, ctx) {
 		const { code, family } = input;
+		const { trigger } = ctx;
+		// the research run whose agent gave this answer: its transcript is that run's
+		const by = trigger.kind === 'system' ? trigger.by : undefined;
+		const agentRun = by !== undefined && 'run' in by ? by.run : null;
+		const researchRun = agentRun === null ? {} : { research_run_id: agentRun };
 		const answer = yield* Schema.decodeUnknownEffect(Answer)(input.answer).pipe(
 			Effect.mapError(
 				() => new Refusal({ message: `${code}/${family}: not an answer a research agent gives.` })
@@ -102,7 +114,10 @@ export default automation({
 			new Map(rows.map((row) => [valueText(row, 'id'), targetOf(row)]));
 		const write = Effect.fnUntraced(function* (acts: JsonObject) {
 			if (Object.keys(acts).length === 0) return [];
-			const written = yield* ctx.act(acts);
+			// a retried run answers an act it already committed from that commit, and makes one it did not
+			const written = yield* ctx.act(acts, {
+				key: `${ctx.trigger.id}:${Hash.string(stableJson(acts))}`
+			});
 			if (written.kind !== 'committed')
 				return yield* Effect.fail(
 					new Refusal({ message: `${code}/${family}: the write was held for approval.` })
@@ -122,7 +137,7 @@ export default automation({
 				law: objectValue(row.law)
 			});
 			const mine = changes.filter((row) => findingOf(row) === finding);
-			const { planned, undated } = planChanges({
+			const { planned, skipped, undated } = planChanges({
 				family,
 				chain: changes.filter(standing).map((row) => ({
 					id: valueText(row, 'id'),
@@ -142,6 +157,30 @@ export default automation({
 				const row = drafted.get(patch.effective_from);
 				return row === undefined ? [] : [{ target: targetOf(row), law: patch.law }];
 			});
+			const refused = text(answer.refused ?? null);
+			const unchanged = refused === null && planned.length === 0 && undated.length === 0;
+			const noted = [
+				// what the source does not date is left for a person: a change of law always has its date
+				...(undated.length === 0 ? [] : [`Undated, ${code}/${family}:`, ...undated]),
+				...(refused === null ? [] : [`Not drafted, ${code}/${family}: ${refused}`]),
+				...(unchanged
+					? [
+							`No change, ${code}/${family}: ${
+								text(answer.notes ?? null) ??
+								(skipped.length === 0
+									? 'the instrument sets no value of this family.'
+									: `the law already holds, or does not take, ${skipped.join(', ')}.`)
+							}`
+						]
+					: [])
+			];
+			// a finding of this family alone that drafts no change is no drift: it closes, saying why
+			const families = Array.isArray(instrument.families) ? instrument.families : [];
+			const closes =
+				unchanged &&
+				mine.length === 0 &&
+				instrument.status === 'PROPOSED' &&
+				families.every((name) => name === family);
 			yield* write({
 				...(fresh.length === 0
 					? {}
@@ -160,17 +199,17 @@ export default automation({
 								set: { law }
 							}))
 						}),
-				// what the source does not date is left for a person: a change of law always has its date
-				...(undated.length === 0 || instrument.status === 'REJECTED'
+				...(noted.length === 0 || instrument.status === 'REJECTED'
 					? {}
 					: {
 							'statutory_finding.update': [
 								{
 									target: targetOf(instrument),
 									set: {
-										notes: [text(instrument.notes), `Undated, ${code}/${family}:`, ...undated]
+										notes: [text(instrument.notes), ...noted]
 											.filter((line) => line !== null)
-											.join('\n')
+											.join('\n'),
+										...(closes ? { status: 'REJECTED' } : {})
 									}
 								}
 							]
@@ -179,17 +218,21 @@ export default automation({
 			return;
 		}
 
-		const live = sources.filter((row) => row.status === 'ACTIVE');
+		// what an earlier attempt of this run filed is filed again from the same reads: those acts answer from their commits
+		const others = (row: JsonObject) => agentRun === null || row.research_run_id !== agentRun;
+		const known = findings.filter(others);
+		const kept = sources.filter(others);
+		const live = kept.filter((row) => row.status === 'ACTIVE');
 		// an activated replacement takes over from the page it replaces
 		const moved = new Set(live.map((row) => row.replaces_url));
 		const active = live.filter((row) => !moved.has(row.url));
 		const bootstrapped = referenceSources(
 			FAMILIES.flatMap((name) => law.rows[name]),
-			sources.map((row) => valueText(row, 'url'))
+			kept.map((row) => valueText(row, 'url'))
 		);
 		const { fresh, merged } = sortFindings(
 			answer.findings ?? [],
-			findings.flatMap((row) => {
+			known.flatMap((row) => {
 				const status = valueText(row, 'status');
 				return status === 'PROPOSED' || status === 'CONFIRMED' || status === 'REJECTED'
 					? [
@@ -214,12 +257,12 @@ export default automation({
 				? {}
 				: {
 						'statutory_finding.create': fresh.map((row) =>
-							jsonObject({ ...row, jurisdiction_code: code, research_run_id: ctx.trigger.id })
+							jsonObject({ ...row, jurisdiction_code: code, ...researchRun })
 						)
 					}
 		);
 		if (merged.length > 0) {
-			const findingTargets = targetsById(findings);
+			const findingTargets = targetsById(known);
 			yield* write({
 				'statutory_finding.update': merged.map(([target, source_urls]) => ({
 					target: findingTargets.get(target) ?? null,
@@ -228,7 +271,7 @@ export default automation({
 			});
 		}
 		const recorded = new Set([
-			...sources.map((row) => row.url),
+			...kept.map((row) => row.url),
 			...bootstrapped.map((row) => row.url)
 		]);
 		const proposedSources = new Map(
@@ -247,7 +290,7 @@ export default automation({
 									url,
 									jurisdiction_code: code,
 									origin: 'REFERENCE',
-									research_run_id: ctx.trigger.id
+									...researchRun
 								})
 							),
 							...[...proposedSources.values()].map((row) =>
@@ -255,7 +298,7 @@ export default automation({
 									...row,
 									jurisdiction_code: code,
 									origin: 'AGENT',
-									research_run_id: ctx.trigger.id
+									...researchRun
 								})
 							)
 						]

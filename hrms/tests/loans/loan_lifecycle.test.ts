@@ -9,11 +9,12 @@ import { Effect, Schema } from 'effect';
 import {
 	buildLoanSchedule,
 	FINAL_SETTLEMENT,
-	loanRecovery,
 	newLoanRepayments
 } from '../../src/data/model/entry/loan_catalog_entry/service/loan_schedule.ts';
+import { RECOVERY } from '../../src/data/model/payroll_run/service/history_slice.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { loansRead, recoverLoans } from '../../src/lib/ui/person/stint_loans.ts';
 import { pay, run } from '../amendment_kit.ts';
 import {
 	ENTITY,
@@ -30,6 +31,8 @@ import {
 	decimalNumber,
 	packTerms,
 	endStint,
+	query,
+	stintOf,
 	withSister
 } from '../kit.ts';
 
@@ -38,7 +41,6 @@ const EMPLOYMENT = idOf('employment', uuid(6));
 const LOAN = idOf('loan_catalog_entry', uuid(300));
 // `withSister`'s company
 const SISTER = idOf('entity', uuid(900));
-const FLOOR = 40;
 const FESTIVE = 'LOAN_RECOVERY_FESTIVE_ADVANCE';
 // no leave row pays out, so an exit here raises no cash-out request for a run to wait on
 const base = lawWith(
@@ -55,10 +57,6 @@ const base = lawWith(
 /** One loan of `principal`, to be repaid August to November. */
 const lent = (principal: number): ReturnType<typeof pack> => ({
 	...base,
-	entity_change: (base.entity_change ?? []).map((row) => ({
-		...row,
-		final_pay_loan_floor_percent: FLOOR
-	})),
 	loan_catalog_entry: [
 		{
 			id: LOAN,
@@ -398,61 +396,50 @@ describe('a loan', () => {
 	);
 
 	it.live(
-		'recovery that would take net pay below zero refuses the run and says how; reduced, it runs',
+		'past net pay is carried forward, not refused: the payslip ends at zero and the next run takes the rest',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* repay(t, 999_999, '2026-08-10');
-				assert.match(
-					yield* refused(run(t, '2026-08')),
-					/loan recovery would leave net pay at -[\d.]+; reduce the final repayment/
+				yield* run(t, '2026-08');
+				assert.deepEqual(yield* moved(t), [['2026-08', 'DEDUCT', 999_999]]);
+				const [slip] = yield* slips(t);
+				assert.ok(slip !== undefined);
+				assert.equal(decimalNumber(slip.net_pay), 0);
+				const carried = Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown).lines.filter(
+					(line) => line.code === RECOVERY
 				);
-				// the refused run left nothing behind
+				assert.equal(carried.length, 1);
+				assert.ok(carried[0]?.direction === 'ADD' && carried[0].amount > 0);
+				// someone still employed: the run leaves its own period for the next run, and no task
+				assert.deepEqual(yield* amended(t), ['2026-08']);
+				const { obligation } = yield* storedQuery(t, { obligation: { limit: 200 } });
 				assert.deepEqual(
-					(yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows,
+					obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')),
 					[]
 				);
-				const [open] = yield* repayments(t);
-				assert.ok(open !== undefined);
-				assert.equal(open.payroll_run_id, null);
-				// the way out it names: the instalment reduced, the same run goes through
-				yield* change(t, open.id, 100);
-				yield* run(t, '2026-08');
-				assert.deepEqual(yield* moved(t), [['2026-08', 'DEDUCT', 100]]);
-				const [slip] = yield* slips(t);
-				assert.ok((decimalNumber(slip?.net_pay) ?? 0) > 0);
 			}).pipe(Effect.provide(workspace({ seed: lent(1_000_000), now: NOW })))
 	);
 });
 
-// Ending a stint settles a leaver's loans (`recoverLoans`, src/lib/ui/person/stint_end.svelte): final pay
-// repays what `loanRecovery` allows under the entity's floor, the rest goes on a new schedule after the last day, and
-// HR gets one task. The page is not reachable from here, so the test sends the same acts in the same order. The exit
-// cancelled, the routine that follows it (docs/0007 §4) waives the task and puts an unpaid final settlement back on
-// monthly instalments; one a paid run took stands.
+// Ending a stint settles a leaver's loans (`recoverLoans`, src/lib/ui/person/stint_end.svelte): final pay takes what is
+// outstanding, whole, on the last day, in place of the instalments no run has taken; nothing is rescheduled after it.
+// What final pay cannot cover is carried on the last payslip, and the run names it in one task for HR to recover outside
+// payroll. The page is not reachable from here, so the test sends the acts its planner returns. The exit cancelled, the
+// routine that follows it (docs/0007 §4) puts an unpaid final settlement back on monthly instalments; one a paid run took
+// stands.
 describe('a leaver’s loan', () => {
 	const LAST = '2026-09-30';
-	const ends = (t: Kit, to: string | null) =>
-		endStint(t, to, to === null ? 'Ended in error' : 'Resignation').pipe(
-			Effect.andThen(t.run_due())
-		);
-	const task = (plan: { readonly remaining: number }) => ({
-		entity_id: ENTITY,
-		employee_id: idOf('employee_profile', uuid(4)),
-		employment_id: EMPLOYMENT,
-		title: `Recover ${plan.remaining} from W1`,
-		due_on: PlainDate.make('2026-10-01'),
-		occurrence_key: `LOAN_RECOVERY:${EMPLOYMENT}:exit:${LAST}`
-	});
-	const tasks = (t: Kit) =>
+	/** The tasks a run raised for what someone who has left still owes: `[key, state]`. */
+	const owing = (t: Kit) =>
 		storedQuery(t, { obligation: { limit: 200 } }).pipe(
 			Effect.map(({ obligation }) =>
 				obligation.rows
-					.filter((row) => row.occurrence_key.startsWith('LOAN_RECOVERY:'))
-					.map((row) => [row.state, String(row.due_on)])
+					.filter((row) => row.occurrence_key.startsWith('recovery:'))
+					.map((row) => [row.occurrence_key, row.state])
 			)
 		);
-	/** The loan scheduled and one month run, the stint ended, and the page's settlement of what is outstanding. */
+	/** The loan scheduled and one month paid, then the stint ended as the Terminate sheet ends it. */
 	const settled = (t: Kit) =>
 		Effect.gen(function* () {
 			const admin = yield* t.as(t.admin);
@@ -465,64 +452,23 @@ describe('a leaver’s loan', () => {
 			}).create)
 				yield* repay(t, row.amount, row.paid_on);
 			yield* pay(t, '2026-08');
-			const [august] = yield* slips(t);
-			assert.ok(august !== undefined);
-			yield* ends(t, LAST);
-			const held = yield* repayments(t);
-			const outstanding =
-				6000 -
-				held
-					.filter((row) => row.payroll_run_id != null)
-					.reduce((sum, row) => sum + (decimalNumber(row.amount) ?? 0), 0);
-			const [change] = (yield* storedQuery(t, { entity_change: { limit: 1 } })).entity_change.rows;
-			assert.equal(change?.final_pay_loan_floor_percent, FLOOR);
-			const plan = loanRecovery({
-				loans: [{ id: LOAN, outstanding }],
-				expectedPay: Number(august.net_pay),
-				floorPercent: FLOOR,
-				decimals: 2
-			});
-			// the fixture is a partial recovery: pay cannot cover the loan
-			assert.ok(plan.proposed > 0 && plan.remaining > 0);
+			const stint = yield* stintOf(t);
 			yield* admin.act({
-				'loan_catalog_entry_repayment.delete': held
-					.filter((row) => row.payroll_run_id == null)
-					.map((row) => ({ target: row }))
-			});
-			yield* admin.act({
-				'loan_catalog_entry_repayment.create': [
+				...recoverLoans(yield* query(t, admin, loansRead(EMPLOYMENT)), stint, PlainDate.make(LAST)),
+				'employment.update': [
 					{
-						entity_id: ENTITY,
-						employment_id: EMPLOYMENT,
-						loan_id: LOAN,
-						amount: String(plan.proposed),
-						paid_on: PlainDate.make(LAST),
-						payment_reference: `${FINAL_SETTLEMENT} (partial)`
-					}
-				]
-			});
-			yield* admin.act({
-				'loan_catalog_entry.update': [
-					{
-						target: yield* current(t, 'loan_catalog_entry', LOAN),
+						target: { id: stint.id, revision: stint.revision },
 						set: {
-							repayment_period: {
-								from: PlainDate.make('2026-10-01'),
-								to: PlainDate.make('2026-11-30')
-							}
+							effective_range: {
+								from: stint.effective_range.from,
+								to: PlainDate.make(LAST)
+							},
+							reason: 'Resignation'
 						}
 					}
 				]
 			});
-			for (const row of buildLoanSchedule({
-				principal: plan.remaining,
-				from: '2026-10-01',
-				to: '2026-11-30',
-				repayments: []
-			}).create)
-				yield* repay(t, row.amount, row.paid_on);
-			yield* admin.act({ 'obligation.create': [task(plan)] });
-			return plan;
+			yield* t.run_due();
 		});
 	const open = (t: Kit) =>
 		repayments(t).pipe(Effect.map((rows) => rows.filter((row) => row.payroll_run_id == null)));
@@ -530,47 +476,53 @@ describe('a leaver’s loan', () => {
 		Math.round(rows.reduce((sum, row) => sum + (decimalNumber(row.amount) ?? 0), 0) * 100);
 
 	it.live(
-		'is recovered up to the floor in the final run; the rest is rescheduled, with one task',
+		'is settled whole on the last day; what final pay cannot cover is carried and named in one task',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const plan = yield* settled(t);
-				// settled twice, the task is still one
-				assert.match(
-					yield* refused(
-						Effect.flatMap(t.as(t.admin), (caller) =>
-							caller.act({ 'obligation.create': [task(plan)] })
-						)
-					),
-					/already/
+				yield* settled(t);
+				// one settlement of what August left, on the last day, and nothing after it
+				const [settlement, ...after] = yield* open(t);
+				assert.deepEqual(after, []);
+				assert.equal(String(settlement?.paid_on), LAST);
+				assert.equal(settlement?.payment_reference, FINAL_SETTLEMENT);
+				assert.equal(decimalNumber(settlement?.amount), 4500);
+				assert.equal(
+					(yield* storedQuery(t, { loan_catalog_entry: { limit: 10 } })).loan_catalog_entry.rows[0]
+						?.repayment_period.to,
+					PlainDate.make('2026-11-30')
 				);
+				assert.deepEqual(yield* owing(t), []);
+				// the final run takes all of it: the payslip ends at zero and carries the rest, which one task names
 				yield* run(t, '2026-09');
-				// the final run takes exactly what the floor allowed, and leaves pay standing
+				assert.deepEqual((yield* moved(t)).at(-1), ['2026-09', 'DEDUCT', 4500]);
 				const [, final] = yield* slips(t);
-				assert.deepEqual((yield* moved(t)).at(-1), ['2026-09', 'DEDUCT', plan.proposed]);
-				assert.ok((decimalNumber(final?.net_pay) ?? 0) > 0);
-				// what is left is open, after the last day, and adds up to the remainder
-				const left = yield* open(t);
-				assert.ok(left.length > 0 && left.every((row) => String(row.paid_on) > LAST));
-				assert.equal(cents(left), Math.round(plan.remaining * 100));
-				assert.deepEqual(yield* tasks(t), [['OPEN', '2026-10-01']]);
+				assert.ok(final !== undefined);
+				assert.equal(decimalNumber(final.net_pay), 0);
+				const carried = Schema.decodeUnknownSync(PayslipBreakdown)(final.breakdown).lines.find(
+					(line) => line.code === RECOVERY
+				);
+				assert.ok(carried !== undefined && carried.amount > 0 && carried.amount < 4500);
+				assert.deepEqual(yield* open(t), []);
+				assert.deepEqual(yield* owing(t), [[`recovery:${EMPLOYMENT}:2026-09`, 'OPEN']]);
+				// no open amendment row: nobody's later run takes it
+				assert.deepEqual(yield* amended(t), []);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
 	it.live(
-		'whose exit is cancelled before the final run: the task is waived and the unpaid final settlement goes back to monthly instalments, once',
+		'whose exit is cancelled before the final run: the unpaid final settlement goes back to monthly instalments, once',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* settled(t);
 				const taken = (yield* repayments(t)).filter((row) => row.payroll_run_id != null);
-				yield* ends(t, null);
-				assert.deepEqual(yield* tasks(t), [['WAIVED', '2026-10-01']]);
-				// no lump is left for the next run: what no run took is spread over the loan's remaining months
+				yield* endStint(t, null, 'Ended in error').pipe(Effect.andThen(t.run_due()));
+				// no lump is left for the next run: what no run took is spread over the loan's months after August
 				const spread = yield* open(t);
 				assert.deepEqual(
 					spread.map((row) => String(row.paid_on)),
-					['2026-10-01', '2026-11-01']
+					['2026-09-01', '2026-10-01', '2026-11-01']
 				);
 				assert.ok(spread.every((row) => row.payment_reference == null));
 				assert.equal(cents(spread) + cents(taken), 6000 * 100);
@@ -585,39 +537,36 @@ describe('a leaver’s loan', () => {
 					(yield* repayments(t)).filter((row) => row.payroll_run_id != null),
 					taken
 				);
-				// the month of the mistaken last day takes no loan line; the next takes its instalment
+				// each month takes its own instalment, and nobody is asked to recover anything
 				yield* pay(t, '2026-09');
 				yield* run(t, '2026-10');
 				assert.deepEqual((yield* moved(t)).slice(1), [
-					['2026-10', 'DEDUCT', decimalNumber(spread[0]?.amount)]
+					['2026-09', 'DEDUCT', 1500],
+					['2026-10', 'DEDUCT', 1500]
 				]);
+				assert.deepEqual(yield* owing(t), []);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
 	it.live(
-		'whose exit is cancelled after a paid final run: the paid settlement stands, the open schedule is untouched and the task is waived',
+		'whose exit is cancelled after a paid final run: the paid settlement stands and nothing is rescheduled',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const plan = yield* settled(t);
-				yield* run(t, '2026-09');
-				const final = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows.find(
-					(row) => row.period === '2026-09'
-				);
-				assert.ok(final !== undefined);
+				yield* settled(t);
+				const final = yield* run(t, '2026-09');
 				yield* (yield* t.as(t.admin)).act({
 					'payroll_run.update': [{ target: final, set: { state: 'PAID' } }]
 				});
 				yield* t.run_due();
 				const before = yield* repayments(t);
-				yield* ends(t, null);
+				yield* endStint(t, null, 'Ended in error').pipe(Effect.andThen(t.run_due()));
 				assert.deepEqual(yield* repayments(t), before);
 				assert.deepEqual(yield* moved(t), [
 					['2026-08', 'DEDUCT', 1500],
-					['2026-09', 'DEDUCT', plan.proposed]
+					['2026-09', 'DEDUCT', 4500]
 				]);
-				assert.equal(cents(yield* open(t)), Math.round(plan.remaining * 100));
-				assert.deepEqual(yield* tasks(t), [['WAIVED', '2026-10-01']]);
+				assert.deepEqual(yield* open(t), []);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

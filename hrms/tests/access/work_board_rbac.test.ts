@@ -1,9 +1,9 @@
-// Team schedule upload & approval RBAC isolation:
-// - Team Leader (Amil) can read narrow own-entity scheduling metadata and upload/edit roster schedules,
-//   which are held for Production Manager / Supervisor (Lian) approval.
-// - Production Manager / Supervisor (Lian) can read narrow own-entity scheduling metadata and approve held
+// The Work board's schedule mode: upload & approval RBAC isolation.
+// - A Team Leader can read narrow own-entity scheduling metadata and upload/edit/delete roster days,
+//   which are held for the Production Manager's (Supervisor's) approval; a day a payroll run priced is HR's.
+// - A Production Manager (Supervisor) can read narrow own-entity scheduling metadata and approve held
 //   schedules, but cannot directly mutate rosters.
-// - Regular Employee (Shahril) sees only self-service (own records only).
+// - A regular Employee sees only self-service (own records only).
 // - NONE of Employee, Team Leader, or Production Manager can access HR Controller (`hr_controller`) OR read
 //   any other employee's profile PII (`employee_profile`), salary (`contract_terms`), payslips, payroll runs,
 //   loans, claims, balances, or cross-company/confidential records.
@@ -17,8 +17,10 @@ import { pay } from '../amendment_kit.ts';
 import {
 	ENTITY,
 	PAY_GROUP,
+	REST,
 	WORK,
 	agreedTerms,
+	keyOf,
 	pack,
 	packTerms,
 	query,
@@ -49,9 +51,23 @@ const EMP_SISTER = idOf('employment', uuid(603));
 const SISTER_ENTITY = idOf('entity', uuid(900));
 const SISTER_PG = idOf('pay_group', uuid(908));
 
+// two planned days of the worker's: the August run prices the first, a team leader deletes the second
+const PRICED_DAY = '2026-08-03';
+const LOOSE_DAY = '2026-08-04';
+
 const buildSeed = () => {
 	const base = withSister(
-		pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000, 'MANUAL_LABOUR'), {}, [], [])
+		pack(
+			'MY',
+			'Asia/Kuala_Lumpur',
+			packTerms(3000, 'MANUAL_LABOUR'),
+			{},
+			[
+				{ date: PRICED_DAY, shift: WORK, hours: 8 },
+				{ date: LOOSE_DAY, shift: WORK, hours: 8 }
+			],
+			[]
+		)
 	);
 	return {
 		...base,
@@ -223,7 +239,7 @@ const buildSeed = () => {
 	};
 };
 
-describe('team schedule upload, approval, and strict zero-leak RBAC', () => {
+describe('Work board schedule upload, approval, and strict zero-leak RBAC', () => {
 	it.live(
 		'team_leader and supervisor cannot read other employees’ profiles, salaries, payslips, payroll runs, or sister companies',
 		() =>
@@ -360,7 +376,7 @@ describe('team schedule upload, approval, and strict zero-leak RBAC', () => {
 					);
 				}
 
-				// 8. Regular employee (Shahril) CANNOT read `employment` `schedule` output at all!
+				// 8. A regular employee CANNOT read `employment` `schedule` output at all!
 				const workerDeniedSchedule = yield* Effect.flip(
 					worker.query({
 						employment: { output: 'schedule', fields: ['employee_number'], limit: 10 }
@@ -459,13 +475,13 @@ describe('team schedule upload, approval, and strict zero-leak RBAC', () => {
 					'schedule upload must be held for approval'
 				);
 
-				// Normal employee (Shahril) CANNOT approve the schedule
+				// A normal employee CANNOT approve the schedule
 				const workerApproveDenied = yield* Effect.flip(
 					worker.approvals.decide(uploaded.request_id, { decision: 'approve' })
 				);
 				assert.ok(workerApproveDenied !== undefined, 'normal employee cannot approve schedules');
 
-				// 5. Production Manager (Lian) approves the held request -> schedule commits!
+				// 5. The Production Manager approves the held request -> schedule commits!
 				yield* approver.approvals.decide(uploaded.request_id, { decision: 'approve' });
 
 				const afterApprove = yield* storedQuery(t, {
@@ -500,6 +516,58 @@ describe('team schedule upload, approval, and strict zero-leak RBAC', () => {
 					0,
 					'rejected schedule must be rolled back'
 				);
+			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
+	);
+
+	it.live(
+		'team_leader deletes are held for Production Manager approval; a day a payroll run priced is refused as HR’s to correct',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const leader = yield* t.as(
+					t.member(['employee', 'team_leader'], { id: USER_LEADER, teams: ['team_leader'] })
+				);
+				const approver = yield* t.as(
+					t.member(['employee', 'supervisor'], { id: USER_APPROVER, teams: ['production_manager'] })
+				);
+				const worker = yield* t.as(
+					t.member(['employee'], { id: USER_WORKER, teams: ['employee'] })
+				);
+				const dayOn = (date: Parameters<typeof PlainDate.make>[0]) =>
+					storedQuery(t, {
+						roster_entry: { where: { work_date: { eq: PlainDate.make(date) } }, limit: 1 }
+					}).pipe(Effect.map(({ roster_entry }) => roster_entry.rows[0]));
+
+				// 1. A team leader's delete is held for the Production Manager; the day stays until approved
+				const loose = yield* dayOn(LOOSE_DAY);
+				assert.ok(loose !== undefined);
+				const held = yield* leader.act({ 'roster_entry.delete': [{ target: loose }] });
+				assert.ok(
+					held.kind === 'pending_approval' && held.request_id !== undefined,
+					'a team leader delete must be held for approval'
+				);
+				assert.ok((yield* dayOn(LOOSE_DAY)) !== undefined, 'a held delete changes nothing yet');
+				const workerApproveDenied = yield* Effect.flip(
+					worker.approvals.decide(held.request_id, { decision: 'approve' })
+				);
+				assert.ok(workerApproveDenied !== undefined, 'normal employee cannot approve schedules');
+				yield* approver.approvals.decide(held.request_id, { decision: 'approve' });
+				assert.equal(yield* dayOn(LOOSE_DAY), undefined, 'the approved delete removes the day');
+
+				// 2. Once the August run has priced a day, the team leader may neither change nor delete it
+				yield* pay(t, '2026-08');
+				const priced = yield* dayOn(PRICED_DAY);
+				assert.ok(priced !== undefined && priced.payroll_run_id != null, 'the run priced the day');
+				const changed = yield* refusal(
+					leader.act({
+						'roster_entry.update': [
+							{ target: priced, set: { shift_definition_id: idOf('shift_definition', REST) } }
+						]
+					})
+				);
+				assert.equal(keyOf(changed), 'errors.roster_day_priced');
+				const deleted = yield* refusal(leader.act({ 'roster_entry.delete': [{ target: priced }] }));
+				assert.equal(keyOf(deleted), 'errors.roster_day_priced');
 			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
 	);
 });

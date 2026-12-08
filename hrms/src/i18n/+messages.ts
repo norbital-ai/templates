@@ -224,19 +224,9 @@ export default messages({
 		"Upload a country's data-request workbook: its Entity, Employment Profile and Employment Contract sheets, in one go. Rows already recorded are skipped.",
 	'data_request.records': 'employment records',
 	'contract.loan_recovery': 'Loan recovery from final pay',
-	'contract.loan_outstanding': 'Outstanding {amount}; final repayment {final}.',
-	'contract.expected_final_pay': 'Expected final pay',
-	'contract.recovery_basis_payslip':
-		'Basis: net pay of the latest payslip ({period}). Leave encashment is not assumed.',
-	'contract.recovery_basis_rate':
-		'Basis: the contract rate as a monthly amount. Leave encashment is not assumed.',
-	'contract.recovery_basis_manual': 'Basis: the figure entered here.',
-	'contract.recovery_basis_none': 'No payslip or usable rate: enter the expected final pay.',
-	'contract.recovery_summary':
-		'Outstanding {outstanding}. Floor {floor}% of expected pay stays with the employee, so at most {maximum} is recovered: {proposed} now, {remaining} remaining.',
+	'contract.loan_outstanding': 'Outstanding {amount}: taken in full from final pay.',
 	'contract.recovery_notice':
-		'{remaining} cannot be recovered from final pay. The loan stays open on a new schedule and HR is notified to chase it.',
-	'contract.loan_recovery_task': 'Recover loan balance {amount} from former employee {number}',
+		'What final pay cannot cover is carried forward on the last payslip, and HR gets a task to recover it outside payroll.',
 	'contract.allowances': 'Allowances',
 	'contract.termination_help':
 		'Set the last working day. Without another employment under the same law this is an exit: encashable leave is paid in the final payroll.',
@@ -476,13 +466,13 @@ export default messages({
 	'component.cancel': 'Cancel',
 	'app.hr_controller.title': 'HR Controller',
 	'app.hr_controller.description':
-		'Everything the HR team runs for one legal entity: people, roster, leave, loans, pay requests and payroll runs.',
+		'Everything the HR team runs for one legal entity: people, leave, loans, pay requests and payroll runs.',
 	'app.events.title': 'Events',
 	'app.work_events.records': 'Recorded events',
 	'app.work_events.description':
 		'Dated real-world events affecting work: heat periods, natural disasters, epidemics and suspensions.',
 	'app.work_events.title': 'Work events',
-	'app.events.description': 'Work, leave, claims, ad hoc payments, loans and work events.',
+	'app.events.description': 'Leave, claims, ad hoc payments, loans and work events.',
 	'app.cases.title': 'Workplace cases',
 	'app.cases.description':
 		'Requests, incidents and changes a jurisdiction duty answers, with their deadlines.',
@@ -492,14 +482,14 @@ export default messages({
 	'app.leave.title': 'Leave',
 	'app.loans.title': 'Loans',
 	'app.work.title': 'Work',
+	'app.work.description':
+		'Each company’s monthly roster: shifts, planned overtime and clocked attendance, with workbook import.',
 	'app.adhoc.description':
 		'One-off payments and deductions, with the payroll capture that settled each.',
 	'app.claims.description':
 		'Expenses people are claiming back, with the payroll capture that settled each.',
 	'app.kiosk.title': 'Attendance Kiosk',
 	'app.kiosk.description': 'Face-recognition time clock for the shop floor.',
-	'app.team_schedule.title': 'Team Schedule',
-	'app.team_schedule.description': 'Upload and review shift schedules for your company.',
 	'app.hr_employee.title': 'Employee Self-Service',
 	'app.hr_employee.description': 'Your schedule, leave, pay requests, loans, payslips and profile.',
 	'models.entity.label': 'Legal entities',
@@ -533,7 +523,6 @@ export default messages({
 	'models.holiday.fields.given_to.ONLY_IF_OFF_ON_REPLACED_DATE': 'Only if off on the replaced date',
 	'models.holiday.fields.published_at': 'Published',
 	'models.holiday.fields.employee_id': 'Only for',
-	'models.entity_change.fields.final_pay_loan_floor_percent': 'Final-pay loan floor (%)',
 	'models.entity_change.fields.pay_methods': 'Employer pay methods',
 	'app.settings.changes': 'Changes',
 	'settings_form.conversions': 'Conversions',
@@ -826,8 +815,6 @@ export default messages({
 		'The company’s stable business code for imports and cross-references. This is separate from its immutable record ID, name, jurisdiction and dated registration numbers.',
 	'models.entity.help.representative_name':
 		'The responsible person the law names for filing and registration duties.',
-	'models.entity_change.help.final_pay_loan_floor_percent':
-		'The share of expected final pay that must remain after loan recovery.',
 	'models.entity_change.help.pay_methods':
 		"The employer's own pay methods. Each applies only where it pays at least the law; otherwise the law stands.",
 	'models.entity_change.fields.pay_methods.overtime_hour_basis': 'Overtime hour rate',
@@ -985,6 +972,7 @@ export default messages({
 	'errors.employee_own_leave_request': 'Request leave on your own employment.',
 	'errors.employee_own_leave_update': 'Update leave on your own employment.',
 	'errors.no_approver': 'No team can decide this request. Ask an administrator to check the teams.',
+	'errors.roster_day_priced': 'A payroll run has priced this day. Ask HR to correct it.',
 	'errors.kiosk_face_enrollment_undo':
 		'A kiosk enrols or refreshes a face; it never undoes an approval.',
 	'models.payroll_run.syncs.ocbc_fast.schema.fields.line': 'Record',
@@ -1191,8 +1179,6 @@ export default messages({
 	'obligation.employee': 'Employee',
 	'obligation.guidance.contract_renewal':
 		'Review the fixed-term contract before it expires. Add a new contract terms row to renew or convert to permanent, or record the employee’s exit date on their employment.',
-	'obligation.guidance.loan_recovery':
-		'The employee’s final payroll could not recover the remaining loan balance in full. Arrange repayment outside payroll, attach proof of settlement, and mark this task Completed.',
 	'obligation.guidance.recovery':
 		'An earlier-period payroll correction left an amount owed after the employee’s final payslip ended at zero. Recover the balance outside payroll (for example by demand letter), attach proof, and mark this task Completed so no future run attempts recovery again.',
 	'obligation.guidance.sync_failure':

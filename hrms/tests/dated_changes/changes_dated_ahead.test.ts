@@ -338,15 +338,17 @@ describe('a company change dated ahead of its day', () => {
 					{
 						entity_id: ENTITY,
 						effective_from: PlainDate.make('2026-02-01'),
-						final_pay_loan_floor_percent: 25
+						pay_methods: { overtime_hour_basis: 'CONTRACT_WEEKLY' }
 					}
 				]
 			});
 			yield* t.run_due();
 			const filed = yield* companyChanges(t);
 			assert.equal(filed.length, 2);
-			assert.equal(companyOn(filed, '2026-01-31').final_pay_loan_floor_percent, 10);
-			assert.equal(companyOn(filed, '2026-02-01').final_pay_loan_floor_percent, 25);
+			assert.equal(companyOn(filed, '2026-01-31').pay_methods, null);
+			assert.deepEqual(companyOn(filed, '2026-02-01').pay_methods, {
+				overtime_hour_basis: 'CONTRACT_WEEKLY'
+			});
 
 			t.clock.set('2026-02-01T02:00:00.000Z');
 			yield* t.run_due();

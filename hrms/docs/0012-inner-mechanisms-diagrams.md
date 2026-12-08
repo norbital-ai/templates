@@ -23,20 +23,24 @@ Visual reference for every runtime, data, calculation, ledger, attendance, compl
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **8 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6` and `onnxruntime-web` WASM) load from pinned CDNs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) and the workspace anti-spoof model (`minifasnet.onnx`) stay in `assets/`.
+The workspace comprises **10 apps**, **30 models**, **3 custom fields**, **8 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6` and `onnxruntime-web` WASM) load from pinned CDNs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) and the workspace anti-spoof model (`minifasnet.onnx`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
-|                               CLIENT SURFACES (9 FUSELAGE APPS)                                  |
+|                              CLIENT SURFACES (10 FUSELAGE APPS)                              |
 +==============================================================================================+
 |  [HR Controller Group: src/app/hr_controller/]                                               |
 |   +-- dashboard   (approvals, unpaid runs, open obligations, proposed statutory findings)    |
 |   +-- entities    (legal entities, dated changes, pay groups, shifts, patterns, holidays)    |
 |   +-- people      (workforce 12m turnover/hire chart, employee profiles & stints)            |
-|   +-- events      (7 pages: work board, leave, claims, adhoc, loans, cases, work_events)     |
+|   +-- events      (6 pages: leave, claims, adhoc, loans, cases, work_events)                 |
 |   +-- payroll     (on-cycle & off-cycle runs, payslips, salary listing & OT report exports)  |
 |   +-- obligations (statutory compliance tasks & reminders)                                   |
 |   +-- settings    (jurisdiction law-on-a-day editor, change log, manual research trigger)    |
+|                                                                                              |
+|  [Work: src/app/work/]                                                                       |
+|   +-- work        (month roster board: HR picks the company; supervisors & team leaders      |
+|                    see their own company's schedule, team leader changes held for approval)  |
 |                                                                                              |
 |  [Employee Self-Service: src/app/hr_employee/]                                               |
 |   +-- self_service (work calendar, leave/claim requests, loans, docs, payslips, face enroll) |
@@ -76,7 +80,7 @@ The workspace comprises **9 apps**, **30 models**, **3 custom fields**, **8 auto
 | 4. annual_particulars  (entity-zone Jan 1)     |
 | 5. contract_renewal    (-60d 09:00 timers)     |   +-------------------------------------------+
 | 6. statutory_research  (Sat 03:00 UTC + HR)  |   |   EXTERNAL SOURCES (Research Policy Only) |
-| 7. statutory_filing    (serialized max: 1)   |   |   web_search + browser on official HTTPS  |
+| 7. statutory_filing    (serialized max: 1)   |   |   web_search + cited pages (ctx.web.read) |
 | 8. invitation_profile  (sys_user writes)     |   |   gov/tax/social-security authorities     |
 +----------------------------------------------+   +-------------------------------------------+
 ```
@@ -100,8 +104,8 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
   | jurisdiction_change|                 | entity_change | | +-----------+  +---------------+
   | effective_from,    |                 | effective_from| | | pay_group |  | shift_pattern |
   | law (JSON patch)   |                 | pay_methods,  | | | schedule  |  | days | cycle  |
-  +--------------------+                 | loan_floor_%, | | | (ent,name)|  +-------+-------+
-            ^ finding_id                 | statutory_p., | | +-----+-----+          |
+  +--------------------+                 | statutory_p., | | | (ent,name)|  +-------+-------+
+            ^ finding_id                 |               | | +-----+-----+          |
             |                            | clears        | |       |                |
   +---------+----------+                 +---------------+ |       |        +-------v--------+
   | statutory_finding  |                                   |       |        |shift_definition|
@@ -698,10 +702,9 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   * Transfer (`loanDisposition`):
       same jurisdiction -> CARRY | cross-jurisdiction & target has catalog code -> TRANSFER
       (relocates unsealed repayments in same write) | otherwise -> SETTLE on final pay.
-  * Final-pay recovery cap (`loanRecovery`):
-      maximum = floor(max(0, expectedPay) * (100 - final_pay_loan_floor_percent) / 100)
-      (default floor = 10%, dated on `entity_change`). Loans allocate in id order;
-      unrecovered remainder triggers `LOAN_RECOVERY:` obligation notification to HR Controllers.
+  * Exit (`recoverLoans`): each loan's whole balance is one `Final settlement` on the last day,
+      in place of its open instalments. What final pay cannot cover is `RECOVERY_CARRIED` on the
+      last payslip and one `recovery:<employment>:<period>` task for HR to recover outside payroll.
 ```
 
 ---
@@ -823,36 +826,52 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   Trigger: Cron Sat 03:00 UTC (`0 3 * * 6`) OR HR manual click in Settings -> Change log
           |
           v
-  [1] `statutory_research` (fan-out dispatcher; policy: `configuration_execution`, max: 16)
+  [1] `statutory_research` (fan-out dispatcher; policy: `configuration_execution`, max: 16,
+      `retry: 3` on a transient model/search/write failure)
       Reads distinct `entity.settings_code` in use (or requested `code`)
       Schedules 12 parallel discovery runs per jurisdiction:
         `jurisdiction` + 11 `FAMILIES` (9 catalogues + registered_rule + registered_effect)
           |
           v
   [2] DISCOVERY AGENT RUN (per code/family, read-only -- writes NO models!)
-      Loads current law on `ctx.today`, future standing dates (`ahead`), existing findings,
-      ACTIVE `statutory_source` URLs (excluding replaced URLs) + official `references` origins.
+      Loads current law on `ctx.today`, future standing dates (`ahead`), existing findings
+      (with their `instrument_key`), ACTIVE `statutory_source` URLs (excluding replaced URLs)
+      + official `references` origins. A catalogue family also gets the shared top-level
+      `lookup` keys its rows name (current values) and the scheduled patches to them.
       Calls `ctx.ai.sys_2.infer({ model: 'strong', tools: ['web_search'], steps: 6 })`
-      Audits every rate/ceiling/deadline against official gov/tax/social-security sources.
-      Classifies each finding: `fit` (VALUE|ROW|STRUCTURAL), `families[]`, `instrument`, quote.
+      (search snippets only: an inference has no page-reading tool).
+      Reports only drift: an official instrument that sets, changes or schedules a stored
+      value. Employer-policy figures and text that disagrees with its own value are not findings.
+      Classifies each finding: `fit` (VALUE|ROW|STRUCTURAL), `families[]`, `instrument` (the
+      short citation, <= 80 chars, a CEL `rules` check), official `source_urls`, quote.
           |
           v  ctx.schedule('statutory_filing', { code, family, answer })
-  [3] `statutory_filing` (serialized writer; `concurrency: { max: 1 }` -> zero write conflicts)
+  [3] `statutory_filing` (serialized writer; `concurrency: { max: 1 }` -> zero write conflicts;
+      `retry: 5`, each act keyed by run + content, so a retry answers what it already wrote)
       * Retires replaced `statutory_source` rows; bootstraps `REFERENCE` sources; adds `AGENT`
         proposed sources (must be activated by a human member!); stamps `last_checked_on`.
-      * `sortFindings()` deduplicates by normalized `instrumentKey(instrument)`:
+      * `sortFindings()` deduplicates by `instrumentKey(instrument)` (normalized, a section or
+        article pinpoint dropped):
           - New -> creates `statutory_finding` in `PROPOSED`
           - Existing `PROPOSED` -> merges new `source_urls`
           - Already `CONFIRMED` or `REJECTED` -> untouched
+      * `research_run_id` (finding and source) is the discovery run whose transcript holds the
+        agent's work (`ctx.trigger.by.run`), not the filing run.
       * For each fresh non-`STRUCTURAL` finding, fans out 1 drafting run per touched family:
           ctx.schedule('statutory_research', { code, family: touched, finding: id })
           |
           v
   [4] DRAFTING AGENT RUN -> `statutory_filing` (with `finding` id)
-      Agent diffs official instrument vs current family rows (`steps: 3`, `web_search` <= 2).
+      The run reads up to 3 cited pages on an official or ACTIVE-source host (`ctx.web.read`;
+      a long page by the lines its quote names, 24 000 chars; a page that does not open is
+      said so) and hands them to the agent (`steps: 3`, `web_search` for what they do not show).
       `planChanges()` deterministically builds one dated `jurisdiction_change` patch per
       `effective_from` (never invents dates: undated items append to `finding.notes`).
       Drafted changes carry `finding_id` -> **DORMANT** (`standing()` is false until CONFIRMED).
+      Nothing to change (the agent's `notes`, or every value already held): `No change` on
+      `finding.notes`, and a finding of that family alone moves to `REJECTED`. An agent that
+      refuses or gives no valid answer: `Not drafted` on `finding.notes`, finding stays
+      `PROPOSED`. Either way the run succeeds.
           |
           v
   [5] HUMAN VERIFICATION GATE (`statutory_finding.update` -> `CONFIRMED`)
@@ -949,20 +968,21 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 
 Teams are `sys_team` rows an administrator edits; these are the seeded ones. A flow's approvers and a notice's readers are the teams holding the named policy.
 
-| Seeded team id          | Display Name            | Policies                        | Apps                           | Key Grants & Boundaries                                                                                                                                                                                                                                              |
-| ----------------------- | ----------------------- | ------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `employee`              | Employee                | `employee`                      | `hr_employee`                  | Own profile (`documents` update only), own stints/terms/params/dependants/balances/ledger/payslips/rosters, `entity` (`self_service` output), `holiday`, `jurisdiction*`, `pay_group`, `shift*`; leave create/update & claim create/update held via `requestReview`. |
-| `supervisor`            | Supervisor              | `employee`, `supervisor`        | `hr_employee`                  | Employee grants + Step 1 approval authority on `requestReview`.                                                                                                                                                                                                      |
-| `production_manager`    | Production Manager      | `employee`, `supervisor`        | `hr_employee`                  | Same as Supervisor.                                                                                                                                                                                                                                                  |
-| `manager`               | L1 Manager              | `employee`, `manager`           | `hr_employee`                  | Employee grants + Step 1 approval authority on `requestReview`.                                                                                                                                                                                                      |
-| `hr_controller`         | HQ Payroll HR           | `hr_controller`                 | `hr_controller`, `hr_employee` | Full `READ_ALL` (with history), `HR_OPERATIONS`, `CONFIGURATION`, manual `ledger_entry.create` (exclusive to `hr_controller`), manual start of `ledger`, `contract_renewal` & `statutory_research`, Step 2 HR approval.                                              |
-| `manager_hr_controller` | Manager (HR Controller) | `hr_controller`                 | `hr_controller`, `hr_employee` | Same as HQ Payroll HR.                                                                                                                                                                                                                                               |
-| `hr_manager`            | HR Manager              | `hr_manager`                    | `hr_controller`, `hr_employee` | `READ_ALL`, `HR_OPERATIONS`, `CONFIGURATION`, starts `ledger`, `contract_renewal` & `statutory_research`, Step 2 HR approval + `superseded_by` override. No manual `ledger_entry.create`.                                                                            |
-| `senior_management`     | Senior Management       | `senior_management`             | `hr_controller`, `hr_employee` | Same grants as HR Manager + `superseded_by` override.                                                                                                                                                                                                                |
-| `attendance_kiosk`      | Attendance Kiosk        | `kiosk`                         | `attendance`                   | `kiosk` named outputs only (`employee_profile`, `employment`, `entity`, `jurisdiction`, `roster_entry`, `sys_file` face_photo meta); `roster_entry` punch create/update; face enrollment `NONE/APPROVED -> APPROVED` only (cannot undo).                             |
-| _(system)_              | —                       | `payroll_execution`             | —                              | Held only by `ledger`, `registered_effects`, `late_notice`, `contract_renewal`. Sole direct writer of `employee_balance` & system `ledger_entry`.                                                                                                                    |
-| _(system)_              | —                       | `configuration_execution`       | —                              | Held only by `statutory_research`, `statutory_filing`. Grants `web_search` & `browser` tools + `CONFIGURATION`.                                                                                                                                                      |
-| _(system)_              | —                       | `invitation_profile_automation` | —                              | Held only by `invitation_profile`. Links/creates `employee_profile` (`user_id`, `invitation_id`) when `sys_user` accepts an internal `sys_invitation`.                                                                                                               |
+| Seeded team id          | Display Name            | Policies                        | Apps                                   | Key Grants & Boundaries                                                                                                                                                                                                                                              |
+| ----------------------- | ----------------------- | ------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `employee`              | Employee                | `employee`                      | `hr_employee`                          | Own profile (`documents` update only), own stints/terms/params/dependants/balances/ledger/payslips/rosters, `entity` (`self_service` output), `holiday`, `jurisdiction*`, `pay_group`, `shift*`; leave create/update & claim create/update held via `requestReview`. |
+| `supervisor`            | Supervisor              | `employee`, `supervisor`        | `hr_employee`, `work`                  | Employee grants + Step 1 approval authority on `requestReview` + `SCHEDULE_READ_GRANTS` (Work board, own company, schedule mode) + `scheduleReview` approval.                                                                                                        |
+| `production_manager`    | Production Manager      | `employee`, `supervisor`        | `hr_employee`, `work`                  | Same as Supervisor. Parent of `team_leader`, so it is that team's `scheduleReview` approver and its Step 1 on `requestReview`.                                                                                                                                       |
+| `manager`               | L1 Manager              | `employee`, `manager`           | `hr_controller`, `hr_employee`, `work` | Employee grants + Step 1 approval authority on `requestReview`.                                                                                                                                                                                                      |
+| `team_leader`           | Team Leader             | `employee`, `team_leader`       | `hr_employee`, `work`                  | Employee grants + `SCHEDULE_READ_GRANTS`; `roster_entry` create/update/delete of own-company days, held via `scheduleReview`; a day a payroll run priced is refused (`errors.roster_day_priced`).                                                                    |
+| `hr_controller`         | HQ Payroll HR           | `hr_controller`                 | `hr_controller`, `hr_employee`, `work` | Full `READ_ALL` (with history), `HR_OPERATIONS`, `CONFIGURATION`, manual `ledger_entry.create` (exclusive to `hr_controller`), manual start of `ledger`, `contract_renewal` & `statutory_research`, Step 2 HR approval.                                              |
+| `manager_hr_controller` | Manager (HR Controller) | `hr_controller`                 | `hr_controller`, `hr_employee`, `work` | Same as HQ Payroll HR.                                                                                                                                                                                                                                               |
+| `hr_manager`            | HR Manager              | `hr_manager`                    | `hr_controller`, `hr_employee`, `work` | `READ_ALL`, `HR_OPERATIONS`, `CONFIGURATION`, starts `ledger`, `contract_renewal` & `statutory_research`, Step 2 HR approval + `superseded_by` override. No manual `ledger_entry.create`.                                                                            |
+| `senior_management`     | Senior Management       | `senior_management`             | `hr_controller`, `hr_employee`, `work` | Same grants as HR Manager + `superseded_by` override.                                                                                                                                                                                                                |
+| `attendance_kiosk`      | Attendance Kiosk        | `kiosk`                         | `attendance`                           | `kiosk` named outputs only (`employee_profile`, `employment`, `entity`, `jurisdiction`, `roster_entry`, `sys_file` face_photo meta); `roster_entry` punch create/update; face enrollment `NONE/APPROVED -> APPROVED` only (cannot undo).                             |
+| _(system)_              | —                       | `payroll_execution`             | —                                      | Held only by `ledger`, `registered_effects`, `late_notice`, `contract_renewal`. Sole direct writer of `employee_balance` & system `ledger_entry`.                                                                                                                    |
+| _(system)_              | —                       | `configuration_execution`       | —                                      | Held only by `statutory_research`, `statutory_filing`. Grants the `web_search` tool + `CONFIGURATION`.                                                                                                                                                               |
+| _(system)_              | —                       | `invitation_profile_automation` | —                                      | Held only by `invitation_profile`. Links/creates `employee_profile` (`user_id`, `invitation_id`) when `sys_user` accepts an internal `sys_invitation`.                                                                                                               |
 
 **Rate limits (`src/+workspace.ts`):** All member policies allow `act: '600/min'`, `read: '600/min'`, `agent: '100/h'`. All automation policies allow `act: '600/min'`, `read: '600/min'`.
 
@@ -1013,7 +1033,7 @@ Teams are `sys_team` rows an administrator edits; these are the seeded ones. A f
   - Payroll & Compliance (4): `payroll_run`, `payslip`, `pay_amendment`, `obligation`
     _(Total: 7 + 6 + 9 + 4 + 4 = 30 models.)_
 - **Custom Fields (3):** `bank`, `reads`, `references`
-- **Apps (9):** `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}` (7 apps in 1 group), `hr_employee` (1), `attendance` (1 kiosk shell)
+- **Apps (10):** `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}` (7 apps in 1 group), `work` (1), `hr_employee` (1), `attendance` (1 kiosk shell)
 - **Automations (8):** `annual_particulars_notice`, `contract_renewal`, `invitation_profile`, `late_notice`, `ledger`, `registered_effects`, `statutory_filing`, `statutory_research`
 - **File Syncs (2):** `payroll_run.metro_bank`, `payroll_run.ocbc_fast`
 - **Seeded teams (9, `seed/public/sys_team.json`):** `employee`, `supervisor`, `manager`, `senior_management`, `hr_controller`, `hr_manager`, `manager_hr_controller`, `production_manager`, `attendance_kiosk`

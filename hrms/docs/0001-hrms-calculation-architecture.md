@@ -494,27 +494,29 @@ All run as the system identity under their declared policy. Each is safe to run 
 | `statutory_filing`          | A research agent's answer                                                                                                                                                                                        | Files findings, sources and drafted changes, one answer at a time. A change is not in force until a person confirms its finding                                                                                                       |
 | `invitation_profile`        | `sys_user` create/update writes                                                                                                                                                                                  | Creates one employee profile per accepted staff invitation and links it to the user                                                                                                                                                   |
 
-`ledger`, `registered_effects`, `late_notice` and `annual_particulars_notice` hold `payroll_execution`. `statutory_research` and `statutory_filing` hold `configuration_execution`. `invitation_profile` holds its own policy. A sync or follow-up that fails for good raises a task.
+`ledger`, `registered_effects`, `late_notice` and `annual_particulars_notice` hold `payroll_execution`. `statutory_research` and `statutory_filing` hold `configuration_execution`. `invitation_profile` holds its own policy. A sync or follow-up that fails for good raises a task. `ledger`, `statutory_research` and `statutory_filing` retry a transient failure; a drafting agent reads the official pages its finding cites ([the research pipeline](0012-inner-mechanisms-diagrams.md#10-registered-rules-effects--statutory-research--filing-pipeline)).
 
 ## 9. Roles and approvals
 
-| Team                                   | Policy                   | May do                                                                                                                |
-| -------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| Employee                               | `employee`               | Read their own records, balance, ledger and payslips. Request leave and claims. Upload their documents                |
-| Supervisor, Production Manager         | `employee`, `supervisor` | The same, and decide the first review step of leave and claim requests                                                |
-| L1 Manager                             | `employee`, `manager`    | The same, and decide the first review step                                                                            |
-| HQ Payroll HR, Manager (HR Controller) | `hr_controller`          | All HR records, configuration and payroll runs. Alone: manual balance rows. Decide the HR review step                 |
-| HR Manager                             | `hr_manager`             | All HR records, configuration and payroll runs. Decide the HR review step. May decide a request in place of its steps |
-| Senior Management                      | `senior_management`      | The same grants as the HR Manager. May decide a request in place of its steps                                         |
-| Attendance Kiosk                       | `kiosk`                  | Record clock times for people and enrol a face                                                                        |
+| Team                                   | Policy                    | Apps                              | May do                                                                                                                                                                                |
+| -------------------------------------- | ------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Employee                               | `employee`                | Self-service                      | Read their own records, balance, ledger and payslips. Request leave and claims. Upload their documents                                                                                |
+| Supervisor, Production Manager         | `employee`, `supervisor`  | Self-service, Work                | The same, and read their own company's roster in Work. Decide the first review step of leave and claim requests, and approve a team leader's roster changes                           |
+| L1 Manager                             | `employee`, `manager`     | HR Controller, Self-service, Work | The same, and decide the first review step                                                                                                                                            |
+| Team Leader                            | `employee`, `team_leader` | Self-service, Work                | The same as Employee, and plan their own company's roster in Work: each day added, changed or deleted waits for the Production Manager. A day a payroll run priced is HR's to correct |
+| HQ Payroll HR, Manager (HR Controller) | `hr_controller`           | HR Controller, Self-service, Work | All HR records, configuration and payroll runs. Alone: manual balance rows. Decide the HR review step                                                                                 |
+| HR Manager                             | `hr_manager`              | HR Controller, Self-service, Work | All HR records, configuration and payroll runs. Decide the HR review step. May decide a request in place of its steps                                                                 |
+| Senior Management                      | `senior_management`       | HR Controller, Self-service, Work | The same grants as the HR Manager. May decide a request in place of its steps                                                                                                         |
+| Attendance Kiosk                       | `kiosk`                   | Attendance Kiosk                  | Record clock times for people and enrol a face                                                                                                                                        |
 
 HR policies may start `ledger` and `statutory_research` by hand.
 
-| Request                          | Who asks     | Steps                                                                           | When it posts                                     |
-| -------------------------------- | ------------ | ------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Leave or claim from self-service | The employee | 1. Supervisor review (Supervisor, L1 Manager, Production Manager). 2. HR review | On the final approving decision                   |
-| Leave or claim keyed by HR       | HR           | None                                                                            | In the entry's own write                          |
-| A correction of a paid period    | HR           | None                                                                            | In the record's own write, with its amendment row |
+| Request                                        | Who asks      | Steps                                                                                                    | When it posts                                     |
+| ---------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Leave or claim from self-service               | The employee  | 1. Supervisor review (Supervisor, L1 Manager, Production Manager). 2. HR review                          | On the final approving decision                   |
+| A roster day added, changed or deleted in Work | A team leader | 1. Schedule approval (the nearest parent team holding `supervisor` or `manager`: the Production Manager) | On the approving decision                         |
+| Leave or claim keyed by HR                     | HR            | None                                                                                                     | In the entry's own write                          |
+| A correction of a paid period                  | HR            | None                                                                                                     | In the record's own write, with its amendment row |
 
 A requester cannot decide their own request. Each step is decided once. A rejection takes back the record the request made. The requester alone can withdraw. A payroll run refuses while an entry it would pay still waits for its decision.
 
@@ -565,14 +567,15 @@ src/lib/                    foundation.ts, contracts.ts, reads.ts, dated.ts, dat
 src/automation/             the six automations (ledger, registered_effects, late_notice,
                             statutory_research, statutory_filing, invitation_profile)
 src/access_control/         policies and shared approval/grant helpers
-src/app/                    HR controller apps, employee self-service, attendance kiosk
+src/app/                    HR controller apps, Work, employee self-service, attendance kiosk
 ```
 
 ## 11. Screens
 
 - HR Controller opens on its Dashboard: what waits on the person, being the requests they may approve and, for the chosen company, the runs to pay, the open tasks and the proposed law changes. It also holds Entities, People, Events, Payroll runs, Obligations, Formats and Settings.
 - Settings is one screen for a jurisdiction and a day. Its tabs: General (currency, calendar, conversions, ledger, work regions, statutory parameter declarations), Lookup (the shared tables), Calculation overview, Catalog, Registered rules, Registered behaviour and Change log (the timeline of the law's changes; research is the automation that files them, and is started from there). Each shows the law in force on the chosen day. A change opens to show what it changed. Saving a value asks whether it was always so or changes from a date.
-- Events lists each entry family on its own page: leave, claims, ad hoc, loans, workplace cases, the work month board and work events.
+- Events lists each entry family on its own page: leave, claims, ad hoc, loans, workplace cases and work events.
+- Work is its own app: the month board of a company's roster, one row per person and one cell per day. HR and L1 Managers choose the company; Supervisors, Production Managers and Team Leaders see their own company's schedule, and a team leader's changes wait for the Production Manager.
 - An employee profile's tabs: Profile (face enrolment first, then the particulars, the statutory parameters and the family, a table of dependants), Contract (the stints, newest first, each a line of time), Documents, Loans, Workplace cases, and Balances (a balance overview of what is left today, and the ledger where HR adds manual adjustments).
 - Dated facts are a line of time, newest first: each change is a row with its day, and opens in place on the facts as they stand from that day, several to a row. A day is written once, on its row; only an edit shows it again, to move it. A change is stored as typed: the facts of one date are one change row, and an emptied value takes the fact away from its day. A stint is named by its company and employee number; the day the person joined is its first change, and holds the stint's own answers (number, credited service, life events); its last day is a row that opens on the exit answers. A company's pay methods are a fact each. The view has one Save. Hire or Rehire, Transfer and Terminate are single sheets on the Contract tab, each one write.
 - A rule's or effect's `reads` show the record id as a variable chip and the rest of the filter in the shared filter editor; every expression is a read-only code block.

@@ -190,17 +190,9 @@ export default messages({
 		'上传某国家的资料收集工作簿：一次导入其实体、员工档案和雇佣合同工作表。已记录的行将被跳过。',
 	'data_request.records': '雇佣记录',
 	'contract.loan_recovery': '从最后一期薪资回收贷款',
-	'contract.loan_outstanding': '未偿还 {amount}；最后一期还款 {final}。',
-	'contract.expected_final_pay': '预计最后一期薪资',
-	'contract.recovery_basis_payslip': '依据：最新工资单（{period}）的实发工资。未计入年假折现。',
-	'contract.recovery_basis_rate': '依据：按合同薪率折算的月额。未计入年假折现。',
-	'contract.recovery_basis_manual': '依据：此处输入的金额。',
-	'contract.recovery_basis_none': '没有工资单或可用薪率：请输入预计最后一期薪资。',
-	'contract.recovery_summary':
-		'未偿还 {outstanding}。预计薪资的 {floor}% 须留给员工，最多回收 {maximum}：现回收 {proposed}，剩余 {remaining}。',
+	'contract.loan_outstanding': '未偿还 {amount}：从最后一期薪资中全额扣回。',
 	'contract.recovery_notice':
-		'{remaining} 无法从最后一期薪资中回收。贷款保持未结，按新计划偿还，并通知人事跟进。',
-	'contract.loan_recovery_task': '向前员工 {number} 追回贷款余额 {amount}',
+		'最后一期薪资不足扣回的部分在末张工资单上结转，并生成任务由人事在薪资外追回。',
 	'contract.allowances': '津贴',
 	'contract.termination_help':
 		'设置最后工作日。若同一法域下没有其他雇佣，即为离职：可折现的假期在最后一期薪资中支付。',
@@ -422,7 +414,6 @@ export default messages({
 	'roster.consent_none': '无',
 	'roster.consent_recorded': '已记录',
 	'app.adhoc.title': '临时项目',
-	'models.entity_change.fields.final_pay_loan_floor_percent': '最后一期薪资贷款下限（%）',
 	'models.entity_change.fields.pay_methods': '雇主薪酬方法',
 	'models.entity_change.fields.pay_methods.paid_leave': '公司带薪假',
 	'models.entity_change.help.pay_methods.paid_leave':
@@ -465,12 +456,12 @@ export default messages({
 	'component.cancel': '取消',
 	'app.hr_controller.title': '人事管理',
 	'app.hr_controller.description':
-		'人事团队为一个法律实体处理的全部事务：人员、排班、假期、贷款、薪酬申请和薪资运行。',
+		'人事团队为一个法律实体处理的全部事务：人员、假期、贷款、薪酬申请和薪资运行。',
 	'app.events.title': '事件',
 	'app.work_events.records': '已记录事件',
 	'app.work_events.description': '影响工作的有日期现实事件：高温、自然灾害、疫情和停工。',
 	'app.work_events.title': '工作事件',
-	'app.events.description': '工作、休假、报销、临时付款、贷款与工作事件。',
+	'app.events.description': '休假、报销、临时付款、贷款与工作事件。',
 	'app.cases.title': '职场事件',
 	'app.cases.description': '由法定职责处理的请求、事件与变更，含办理期限。',
 	'app.people.title': '人员',
@@ -478,12 +469,11 @@ export default messages({
 	'app.leave.title': '假期',
 	'app.loans.title': '贷款',
 	'app.work.title': '工作',
+	'app.work.description': '各公司的月度排班：班次、计划加班与打卡出勤，支持工作簿导入。',
 	'app.adhoc.description': '一次性付款和扣款，以及结算每一项的薪资记录。',
 	'app.claims.description': '员工报销的费用，以及结算每一项的薪资记录。',
 	'app.kiosk.title': '考勤终端',
 	'app.kiosk.description': '车间用人脸识别打卡终端。',
-	'app.team_schedule.title': '团队排班',
-	'app.team_schedule.description': '上传并审批本公司的排班计划。',
 	'app.hr_employee.title': '员工自助',
 	'app.hr_employee.description': '你的排班、假期、薪酬申请、贷款、工资单和个人资料。',
 	'models.entity.label': '法律实体',
@@ -933,8 +923,6 @@ export default messages({
 	'models.entity.help.code':
 		'公司用于导入和交叉引用的稳定业务代码。它不同于不可变的记录 ID、名称、司法管辖区及带日期的注册编号。',
 	'models.entity.help.representative_name': '法律为申报和登记义务指定的负责人。',
-	'models.entity_change.help.final_pay_loan_floor_percent':
-		'贷款回收后须保留的预计最后一期薪资比例。',
 	'models.entity_change.help.pay_methods':
 		'雇主自有的薪酬方法。各项仅在支付不低于法律要求时适用；否则以法律为准。',
 	'models.entity_change.help.pay_methods.overtime_hour_basis':
@@ -1059,6 +1047,7 @@ export default messages({
 	'errors.employee_own_leave_request': '只能为自己的雇佣关系申请休假。',
 	'errors.employee_own_leave_update': '只能更新自己的休假申请。',
 	'errors.no_approver': '没有团队可以审批此申请。请管理员检查团队设置。',
+	'errors.roster_day_priced': '薪资运行已为这一天计薪，请联系人事更正。',
 	'errors.kiosk_face_enrollment_undo': '考勤机负责录入或刷新人脸；绝不撤销批准。',
 	'models.payroll_run.syncs.ocbc_fast.schema.fields.line': '记录',
 	'models.payroll_run.syncs.metro_bank.schema.fields.line': '记录',
@@ -1348,8 +1337,6 @@ export default messages({
 	'obligation.employee': '员工',
 	'obligation.guidance.contract_renewal':
 		'请在固定期限合同到期前复核：新增一条合同条款记录以续签或转为无固定期限，或在雇佣记录中填写离职日期。',
-	'obligation.guidance.loan_recovery':
-		'该员工的末期薪资未能足额扣回剩余借款。请在线下安排追回、上传结清凭证，并将本任务标记为已完成。',
 	'obligation.guidance.recovery':
 		'前期薪资更正导致该已离职员工仍有应退余额（末期工资条净发已为零）。请在线下追回（如发出催款函）、上传凭证，并将本任务标记为已完成，以免后续批次重复追回。',
 	'obligation.guidance.sync_failure':

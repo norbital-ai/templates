@@ -63,6 +63,7 @@ export const adhoc_catalog = {
 			'COOPERATIVE_DUES',
 			'CPF_MISSED_SHARE_RECOVERY',
 			'DAMAGE_RECOVERY',
+			'DEDUCTION',
 			'DIRECTOR_GENERAL_MEETING_FEE',
 			'DISMISSAL_NOTICE_ALLOWANCE',
 			'EARLY_RETIREMENT_LUMP_SUM',
@@ -180,7 +181,6 @@ export const adhoc_catalog = {
 	BANKRUPTCY_ESTATE: struct({ ceiling: num }),
 	COURT_GARNISHMENT: struct({ ceiling: optNum }),
 	DAMAGE_COMPENSATION_DEDUCTION: struct({ max_share_of_wage: num }),
-	DEDUCTION: struct({ wage_deduction_ceiling: num }),
 	DETENTION_FAMILY_AID: struct({
 		dependants_share: struct({ '1': num, '2': num, '3': num, '4': num })
 	}),

@@ -3,10 +3,8 @@ import { DateTime } from 'effect';
 import type { Law } from '../../../data/model/jurisdiction/service/law.js';
 import type { Json, JsonObject } from '../../foundation.js';
 import {
-	buildLoanSchedule,
 	FINAL_SETTLEMENT,
 	loanDisposition,
-	loanRecovery,
 	newLoanRepayments
 } from '../../../data/model/entry/loan_catalog_entry/service/loan_schedule.js';
 
@@ -14,7 +12,6 @@ import {
 export type Leaving = {
 	readonly id: Id<'employment'>;
 	readonly entity_id: Id<'entity'>;
-	readonly employee_id: Id<'employee_profile'>;
 };
 /** Rows by callable, for one `ctx.act` map: planned in the order its callables were added. */
 export type Writes = Record<string, Json[]>;
@@ -80,95 +77,28 @@ const targetOf = (row: { readonly id: string; readonly revision: number }) => ({
 });
 
 /**
- * A leaver's loans: final pay repays what the recovery allows, the rest stays open on a recalibrated schedule from
- * the month after the last day, and HR gets a task to chase it. The rows go in the write that ends the stint.
+ * A leaver's loans: final pay takes what is outstanding of each, whole, on the last day, in place of the instalments
+ * no run has taken. The statute leaves final pay out of the monthly cap; what it cannot cover is carried forward on the
+ * last payslip, and the run that pays it names it in one task for HR to recover outside payroll. The rows go in the
+ * write that ends the stint.
  */
-export function recoverLoans(
-	held: Loans,
-	current: Leaving,
-	lastDay: PlainDate,
-	pay: {
-		readonly expectedPay: number | null;
-		readonly floorPercent: number;
-		readonly decimals: number;
-	},
-	task: (remaining: number) => string
-): Writes {
+export function recoverLoans(held: Loans, current: Leaving, lastDay: PlainDate): Writes {
 	const { outstanding, open } = position(held);
 	const writes: Writes = {};
-	if (outstanding.length === 0 || pay.expectedPay === null) return writes;
-	const plan = loanRecovery({
-		loans: outstanding.map((item) => ({ id: item.row.id, outstanding: item.amount })),
-		expectedPay: pay.expectedPay,
-		floorPercent: pay.floorPercent,
-		decimals: pay.decimals
-	});
+	if (outstanding.length === 0) return writes;
 	add(writes, 'loan_catalog_entry_repayment.delete', open.map(targetOf));
-	const nextMonth = DateTime.formatIsoDateUtc(
-		DateTime.add(DateTime.startOf(DateTime.makeUnsafe(lastDay), 'month'), { months: 1 })
+	add(
+		writes,
+		'loan_catalog_entry_repayment.create',
+		outstanding.map((item) => ({
+			entity_id: current.entity_id,
+			employment_id: current.id,
+			loan_id: item.row.id,
+			amount: plain(item.amount),
+			paid_on: lastDay,
+			payment_reference: FINAL_SETTLEMENT
+		}))
 	);
-	for (const item of outstanding) {
-		const share = plan.allocations.find((row) => row.id === item.row.id);
-		if (share === undefined) continue;
-		if (share.final > 0)
-			add(writes, 'loan_catalog_entry_repayment.create', [
-				{
-					entity_id: current.entity_id,
-					employment_id: current.id,
-					loan_id: item.row.id,
-					amount: plain(share.final),
-					paid_on: lastDay,
-					payment_reference:
-						share.remaining > 0 ? `${FINAL_SETTLEMENT} (partial)` : FINAL_SETTLEMENT
-				}
-			]);
-		if (share.remaining <= 0) continue;
-		const oldEnd = item.row.repayment_period.to;
-		const end =
-			oldEnd !== null && oldEnd.slice(0, 7) >= nextMonth.slice(0, 7)
-				? oldEnd
-				: DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(nextMonth), { months: 11 }));
-		add(writes, 'loan_catalog_entry.update', [
-			{
-				...targetOf(item.row),
-				set: {
-					repayment_period: {
-						from: DateTime.formatIsoDateUtc(
-							DateTime.add(DateTime.makeUnsafe(lastDay), { days: 1 })
-						),
-						to: end
-					}
-				}
-			}
-		]);
-		add(
-			writes,
-			'loan_catalog_entry_repayment.create',
-			buildLoanSchedule({
-				principal: share.remaining,
-				from: nextMonth,
-				to: end,
-				repayments: []
-			}).create.map((row) => ({
-				entity_id: current.entity_id,
-				employment_id: current.id,
-				loan_id: item.row.id,
-				amount: plain(row.amount),
-				paid_on: row.paid_on
-			}))
-		);
-	}
-	if (plan.remaining > 0)
-		add(writes, 'obligation.create', [
-			{
-				entity_id: current.entity_id,
-				employee_id: current.employee_id,
-				employment_id: current.id,
-				title: task(plan.remaining),
-				due_on: nextMonth,
-				occurrence_key: `LOAN_RECOVERY:${current.id}:exit:${lastDay}`
-			}
-		]);
 	return writes;
 }
 
@@ -181,7 +111,7 @@ export function recoverLoans(
  */
 export function transferActs(
 	held: Loans,
-	from: Omit<Leaving, 'employee_id'> & {
+	from: Leaving & {
 		readonly revision: number;
 		readonly effective_range: { readonly from: PlainDate };
 	},
