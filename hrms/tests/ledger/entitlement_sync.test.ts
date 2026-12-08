@@ -158,7 +158,7 @@ describe('run by hand', () => {
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 	});
 
-	it.live('a leaver is left alone', () => {
+	it.live('a leaver keyed after their last day is worked out on that day, once', () => {
 		const base = seedOf('2023-01-01');
 		const seed: Seed = {
 			...base,
@@ -170,7 +170,15 @@ describe('run by hand', () => {
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* compute(t);
-			assert.equal((yield* ledgerRows(t)).length, 0);
+			const rows = yield* ledgerRows(t);
+			// the year they left is worked out to their last day, through the same difference posting as anyone's
+			assert.ok(rows.length > 0);
+			assert.ok(
+				rows.every((row) => String(row.effective_on) <= '2026-06-30'),
+				JSON.stringify(rows)
+			);
+			yield* compute(t);
+			assert.equal((yield* ledgerRows(t)).length, rows.length, 'a second sync posts nothing more');
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 	});
 

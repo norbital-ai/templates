@@ -689,6 +689,8 @@ describe('Formal-proof transition guards — adversarial suite', () => {
 			const seed = {
 				...base,
 				sys_team: [
+					// the worker's own team, which a pack naming its teams must hold
+					{ id: 'employee', name: 'Employee', policies: ['employee'] },
 					{ id: uuid(201), name: 'HR Controllers', policies: ['hr_controller'] },
 					{ id: uuid(202), name: 'HR Managers', policies: ['hr_manager'] }
 				],

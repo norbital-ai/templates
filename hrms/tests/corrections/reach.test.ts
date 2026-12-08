@@ -35,6 +35,7 @@ import {
 	workspace,
 	storedQuery,
 	stintOver,
+	syncAll,
 	uuid,
 	withSister
 } from '../kit.ts';
@@ -322,6 +323,8 @@ describe('someone no on-cycle run pays any more', () => {
 		const months = ['2026-02', '2026-03'];
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
+			// the leaver's year is worked out to their last day before their final pay, as in the oracle
+			yield* syncAll(t);
 			yield* pay(t, '2026-02');
 			yield* overtimeKeyed(t, '2026-02-10');
 			yield* carriedOffCycle(t, '2026-03');
@@ -338,6 +341,7 @@ describe('someone no on-cycle run pays any more', () => {
 			Effect.flatMap((corrected) =>
 				Effect.gen(function* () {
 					const t = yield* TestWorkspace;
+					yield* syncAll(t);
 					yield* pay(t, '2026-02');
 					return earned(yield* paidInAll(t, '2026-02'));
 				}).pipe(
