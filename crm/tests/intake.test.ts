@@ -46,7 +46,11 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 						}
 					]
 				});
-				const account = yield* personalAccount(t, yield* member(t, ['sales', 'crm']), 'whatsapp');
+				const account = yield* personalAccount(
+					t,
+					yield* member(t, ['sales', 'crm']),
+					'personal_whatsapp'
+				);
 				const message = {
 					id: 'late',
 					thread: 'customer',

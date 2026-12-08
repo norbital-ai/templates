@@ -10,7 +10,7 @@ export default policy({
 	},
 	capabilities: {
 		apps: ['crm', 'configuration'],
-		personal_connections: ['whatsapp', 'email', 'google_calendar'],
+		personal_connections: ['personal_whatsapp', 'personal_email', 'google_calendar'],
 		automations: [
 			'import_leads',
 			'research_lead',

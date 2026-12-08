@@ -5,7 +5,7 @@ export default policy({
 	description: 'Connect personal WhatsApp and email accounts and access workspace configuration.',
 	capabilities: {
 		apps: ['configuration'],
-		personal_connections: ['whatsapp', 'email']
+		personal_connections: ['personal_whatsapp', 'personal_email']
 	},
 	grants: {}
 });

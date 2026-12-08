@@ -101,8 +101,8 @@ it.live(
 			});
 			if (projectRes.kind !== 'committed') throw new Error(JSON.stringify(projectRes));
 
-			const aliceMail = yield* personalAccount(t, alice, 'email');
-			const bobMail = yield* personalAccount(t, bob, 'email');
+			const aliceMail = yield* personalAccount(t, alice, 'personal_email');
+			const bobMail = yield* personalAccount(t, bob, 'personal_email');
 
 			// Configure Alice's mailbox with custom classifier guidance; turn Bob's mailbox auto-processing off
 			const aliceConfigured = yield* (yield* t.as(alice)).act({

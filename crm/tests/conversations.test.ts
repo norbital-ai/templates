@@ -88,7 +88,7 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 					const aaron = recordOf(contact.records, 'contacts', 0).id;
 					const at = t.clock.now();
 					const sales = yield* member(t, ['sales', 'crm']);
-					const mailbox = yield* personalAccount(t, sales, 'email');
+					const mailbox = yield* personalAccount(t, sales, 'personal_email');
 					yield* t.receive(mailbox, [
 						{
 							id: '<m1@example.test>',
@@ -162,7 +162,7 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 				const mainLine = yield* connectedAccount(t, 'whatsapp', 'Main line');
 				const supportLine = yield* connectedAccount(t, 'whatsapp', 'Support line');
 				const sales = yield* member(t, ['sales', 'crm']);
-				const phone = yield* personalAccount(t, sales, 'whatsapp');
+				const phone = yield* personalAccount(t, sales, 'personal_whatsapp');
 				yield* t.receive(mainLine, { ...chat, id: 'on-main-line' });
 				yield* t.receive(supportLine, { ...chat, id: 'on-support-line' });
 				yield* t.receive(phone, { ...chat, id: 'on-personal-phone' });

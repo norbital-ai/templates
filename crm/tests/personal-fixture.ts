@@ -2,11 +2,11 @@ import type { Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { required, recordOf, pageOf, nativeId } from './workspace.js';
 
-/** A sales member's own email or WhatsApp account (owner = self), created under their own grants. */
+/** A sales member's own mailbox or WhatsApp number (owner = self), created under their own grants. */
 export const personalAccount = Effect.fnUntraced(function* (
 	t: Kit,
 	member: ReturnType<Kit['member']>,
-	integration: 'email' | 'whatsapp',
+	integration: 'personal_email' | 'personal_whatsapp',
 	name: string = `My ${integration}`
 ) {
 	const owner = required(

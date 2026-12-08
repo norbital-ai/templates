@@ -818,7 +818,7 @@ it.effect(
 			const ownConn = yield* delivery.act({
 				'sys_integration.create': [
 					{
-						integration: 'whatsapp',
+						integration: 'personal_whatsapp',
 						name: 'My WhatsApp',
 						owner: fixtureId('sys_user', deliveryUser.id),
 						classifier: { enabled: true, guidance: 'Focus on site progress and variations.' }
@@ -830,14 +830,20 @@ it.effect(
 
 			const sharedConnDenied = yield* delivery
 				.act({
-					'sys_integration.create': [{ integration: 'whatsapp', name: 'Shared WA', owner: null }]
+					'sys_integration.create': [
+						{ integration: 'personal_whatsapp', name: 'Shared WA', owner: null }
+					]
 				})
 				.pipe(Effect.flip);
 			expect(sharedConnDenied._tag).toBe('ActRefused');
 			const otherOwnerConnDenied = yield* delivery
 				.act({
 					'sys_integration.create': [
-						{ integration: 'whatsapp', name: 'Other WA', owner: fixtureId('sys_user', qsUser.id) }
+						{
+							integration: 'personal_whatsapp',
+							name: 'Other WA',
+							owner: fixtureId('sys_user', qsUser.id)
+						}
 					]
 				})
 				.pipe(Effect.flip);

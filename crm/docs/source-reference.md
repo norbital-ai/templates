@@ -83,12 +83,12 @@ All named automations run under the reserved system identity with their declared
 - **Custom integration definitions (2):**
   - [apollo](../src/integration/apollo/+integration.ts) — HTTP driver (`https://api.apollo.io`, `X-Api-Key`, `rate: '50/min'`, config `label_ids`, `email_account_id`).
   - [google_calendar](../src/integration/google_calendar/+integration.ts) — Calendar driver (config `calendars`, default `['primary']`).
-- **Built-in Fuselage channel integrations used (5):** `whatsapp`, `email`, `telegram`, `slack`, `discord`.
-- **Workspace connection slots (`+workspace.ts`):** `connections` (`email`, `whatsapp`, `telegram`, `slack`, `discord`, each with explicit `title` and `description`); personal and workspace connections are paired at runtime in Fuselage's native `/connections` and **Settings → Integrations → Connections** views.
+- **Built-in Fuselage channel integrations used (7):** the workspace's `whatsapp`, `email`, `telegram`, `slack`, `discord`, and each sales member's own `personal_whatsapp`, `personal_email`.
+- **Workspace connection slots (`+workspace.ts`):** `connections` (`email`, `whatsapp`, `telegram`, `slack`, `discord`, each with explicit `title` and `description`); members pair their own accounts at Fuselage's native `/connections`, administrators the workspace's in **Settings → Integrations → Connections**; neither lists the other's.
 - **Seeded teams (1):** [sales](../seed/public/sys_team.json) (`Sales`, policies `['sales', 'crm']`), a `sys_team` row administrators edit.
 - **Policies (6):**
   - [crm](../src/access_control/policy/+crm.policy.ts) — shared lead pipeline, CRM records, documents, products, and outreach grants.
-  - [sales](../src/access_control/policy/+sales.policy.ts) — owner-scoped personal accounts (`whatsapp`, `email`, `google_calendar`), private `calendar_entries`, app capabilities (`crm`, `configuration`), and 10 manual automation grants.
+  - [sales](../src/access_control/policy/+sales.policy.ts) — owner-scoped personal accounts (`personal_whatsapp`, `personal_email`, `google_calendar`), private `calendar_entries`, app capabilities (`crm`, `configuration`), and 10 manual automation grants.
   - [hq_automation](../src/access_control/policy/+hq_automation.policy.ts) — background sync, research (`tools: ['web_search']`), extraction, transcription, cohort, messaging, and reminder authority.
   - [calendar_activities](../src/access_control/policy/+calendar_activities.policy.ts) — calendar-to-meeting projection and `open <-> cancelled` transition authority.
   - [calendar_import](../src/access_control/policy/+calendar_import.policy.ts) — inbound Google Calendar event import into `calendar_entries`.

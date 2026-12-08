@@ -12,11 +12,15 @@ import { readClassifier } from '../lib/classifier.js';
 
 const OLDEST_PAGE = 50;
 const BATCH = 25;
-const TRANSPORTS = ['whatsapp', 'email'] as const;
+/** The conversation definitions whose messages are filed: the workspace's accounts and members' own (`personal_*`). */
+const TRANSPORTS = ['whatsapp', 'email', 'personal_whatsapp', 'personal_email'] as const;
 
-type SyncTransport = (typeof TRANSPORTS)[number];
-const isSyncTransport = (value: string | undefined): value is SyncTransport =>
-	value !== undefined && TRANSPORTS.some((item) => item === value);
+type SyncTransport = 'whatsapp' | 'email';
+/** A definition's transport: a member's own number or mailbox files as the workspace's does. */
+const syncTransport = (definition: string): SyncTransport | undefined => {
+	const transport = definition.replace(/^personal_/, '');
+	return transport === 'whatsapp' || transport === 'email' ? transport : undefined;
+};
 
 export default automation({
 	description:
@@ -38,13 +42,14 @@ export default automation({
 		const transportOf = new Map<Id<'sys_integration'>, SyncTransport>();
 		for (const r of connections.rows) {
 			if (!(yield* readClassifier(r.classifier)).enabled) continue;
-			if (!isSyncTransport(r.integration)) {
+			const transport = syncTransport(r.integration);
+			if (transport === undefined) {
 				return yield* ctx.refuse('errors.intake_failed', {
 					values: { kind: `unsupported_transport:${r.integration}` }
 				});
 			}
 			owned.push(r);
-			transportOf.set(r.id, r.integration);
+			transportOf.set(r.id, transport);
 		}
 		if (owned.length === 0) return;
 		const boundary = {

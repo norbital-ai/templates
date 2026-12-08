@@ -38,7 +38,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 - Automations: `activities_file`, `classify_messages`, `import_leads`, `launch_cohort`, `meeting_notes`, `meeting_speakers_save_voice`, `refresh_job_capture_rules`, `remind_follow_ups`, `replay_calendar_activities`, `replay_message_routes`, `research_lead`, `send_message`, `sync_calendar_activities`, `sync_cohort`, `sync_messages`, `template_documents_new_version`, `transcribe_meeting`, `update_requirements`
 - Policies: `calendar_activities`, `calendar_import`, `crm`, `hq_automation`, `sales`, `template_publishing`
 - Custom fields: none
-- Integrations: `apollo`, `google_calendar` (and Fuselage's own whatsapp, email, telegram, slack, discord)
+- Integrations: `apollo`, `google_calendar` (and Fuselage's own workspace whatsapp, email, telegram, slack, discord, and members' own personal_whatsapp, personal_email)
 
 ## Gates
 

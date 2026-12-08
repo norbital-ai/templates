@@ -14,8 +14,16 @@ import { readClassifier } from '../lib/classifier.js';
 const OLDEST_PAGE = 50;
 /** Messages filed per run unless a start names a smaller catch-up batch. */
 const BATCH = 25;
-/** The conversation definitions whose messages HQ files. */
-const TRANSPORTS = ['email', 'whatsapp', 'telegram', 'slack', 'discord'] as const;
+/** The conversation definitions whose messages HQ files: the workspace's accounts and members' own (`personal_*`). */
+const TRANSPORTS = [
+	'email',
+	'whatsapp',
+	'telegram',
+	'slack',
+	'discord',
+	'personal_email',
+	'personal_whatsapp'
+] as const;
 
 export default automation({
 	description:
@@ -37,7 +45,8 @@ export default automation({
 			readClassifier(r.classifier).pipe(Effect.map((cfg) => cfg.enabled))
 		);
 		if (owned.length === 0) return;
-		const transportOf = new Map(owned.map((r) => [r.id, r.integration]));
+		// a member's own mailbox or number files under its platform, as the workspace's does
+		const transportOf = new Map(owned.map((r) => [r.id, r.integration.replace(/^personal_/, '')]));
 		const boundary = {
 			...(yield* messageImportWhere(owned, ctx)),
 			deleted_at: { is_null: true }

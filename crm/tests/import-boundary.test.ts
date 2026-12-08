@@ -91,7 +91,11 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 				Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					const admin = yield* t.as(t.admin);
-					const phone = yield* personalAccount(t, yield* member(t, ['sales', 'crm']), 'whatsapp');
+					const phone = yield* personalAccount(
+						t,
+						yield* member(t, ['sales', 'crm']),
+						'personal_whatsapp'
+					);
 					// already stored when the account chooses its import boundary
 					for (const [id, sentAt, sourceAt] of [
 						['before', NOW, OLD],

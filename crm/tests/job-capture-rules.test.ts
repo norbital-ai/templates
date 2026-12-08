@@ -25,7 +25,11 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 				}
 			]
 		});
-		const phone = yield* personalAccount(t, yield* member(t, ['sales', 'crm']), 'whatsapp');
+		const phone = yield* personalAccount(
+			t,
+			yield* member(t, ['sales', 'crm']),
+			'personal_whatsapp'
+		);
 		for (const id of ['automatic', 'manual'])
 			yield* t.receive(phone, {
 				id,

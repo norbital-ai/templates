@@ -53,7 +53,7 @@ Each model folder under `src/data/model/` contains `+model.ts` and `+representat
 ## Integrations (1 Custom + Built-In WhatsApp & Email)
 
 - `src/integration/autodesk_acc/+integration.ts` — Autodesk Platform Services / Construction Cloud OAuth 2.0 HTTP integration (`base_url: 'https://developer.api.autodesk.com'`, scopes `data:read`, `data:write`, `account:read`, rate `10/s`, allow-listed `/project/v1/**`, `/data/v1/**`, `/construction/schedule/v1/**`, `/construction/sheets/v1/**`, `/modelderivative/v2/**`, connection test via `GET /project/v1/hubs`)
-- Built-in host channels `whatsapp` and `email` (personal accounts per member via `capabilities.personal_connections`, plus workspace-shared accounts managed in Settings → Integrations → Connections)
+- Built-in host channels: the workspace's `whatsapp` and `email` (managed in Settings → Integrations → Connections) and each member's own `personal_whatsapp` and `personal_email` (granted via `capabilities.personal_connections`, managed at `/connections`)
 
 ## Apps (2) & Pages (5)
 
@@ -82,7 +82,7 @@ All 4 automations execute under policy `construction_automation`:
 - `src/access_control/policy/+construction_read.policy.ts` — `operations` app + read grants on all 16 models and `sys_user`
 - `src/access_control/policy/+construction_delivery.policy.ts` — delivery writes on `projects`, `project_files`, `tasks`, `sustainability_logs` (CRUD), `activities` (CRUD), `contacts` (CRUD), `project_messages`, status-only `-> void` move on `cost_estimates`, `sync_messages` and `analyze_bim_file`, and Autodesk ACC syncs
 - `src/access_control/policy/+construction_commercial.policy.ts` — commercial writes on `projects` (`currency`, `bim_takeoff`, `bim_takeoff_views`, `gfa_m2`, `building_typology`, `green_mark_target`, `sustainability_assessor`, `bca_project_ref`, `submission_gateway`, `qualified_person`, `bim_manager`, `bep_version`, `conquas_band_target`), `contracts`, `commercial_documents`, `cost_estimates`, `report_templates` (C/U, all moves), `adhoc_costs` (CRUD), `item_matrix` (CRUD), `sop_rules` (CRUD), `sustainability_logs` (CRUD), `bim_settings` (C/U), `contacts` (C/U), `activities` (C/U, no delete), `asset_mappings` (`item_id`, `note`, `ifc_class`, `continuity`, `service`, `review_status`), plus `generate_payment_claim` and `analyze_bim_file`
-- `src/access_control/policy/+construction_connections.policy.ts` — `configuration` app + `capabilities.personal_connections: ['whatsapp', 'email']`
+- `src/access_control/policy/+construction_connections.policy.ts` — `configuration` app + `capabilities.personal_connections: ['personal_whatsapp', 'personal_email']`
 - `src/access_control/policy/+construction_automation.policy.ts` — background system policy used by all 4 automations and both Autodesk syncs (creates/updates activities filed from messages; reads `report_templates`, `sustainability_logs`, and `sys_*`); its `item_matrix` create verdict holds each System 2 proposal for the **Item Matrix proposal review** flow, decided by the teams holding `construction_commercial`
 
 ## Domain Services (`src/services/`) & Shared Libraries (`src/lib/`)

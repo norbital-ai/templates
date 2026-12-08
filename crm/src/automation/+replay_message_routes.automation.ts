@@ -2,7 +2,15 @@ import { automation } from '@norbital-ai/fuselage';
 import { skipRacedWrite } from '../lib/message-import.js';
 
 const REPLAY_PAGE = 50;
-const CHANNELS = ['email', 'whatsapp', 'telegram', 'slack', 'discord'] as const;
+const CHANNELS = [
+	'email',
+	'whatsapp',
+	'telegram',
+	'slack',
+	'discord',
+	'personal_email',
+	'personal_whatsapp'
+] as const;
 
 /**
  * A bounded pass after PIC or connection classifier changes (queued by the contacts effects or triggered on

@@ -61,8 +61,8 @@ it.live(
 			const t = yield* workspace({ now: '2026-10-01T02:00:00Z', providers });
 			const alice = yield* member(t, ['sales', 'crm'], { email: 'alice@norbital.test' });
 			const bob = yield* member(t, ['sales', 'crm'], { email: 'bob@norbital.test' });
-			const phone = yield* personalAccount(t, alice, 'whatsapp');
-			const mailbox = yield* personalAccount(t, alice, 'email');
+			const phone = yield* personalAccount(t, alice, 'personal_whatsapp');
+			const mailbox = yield* personalAccount(t, alice, 'personal_email');
 			for (const [instance, account] of [
 				[phone, '+6591110000'],
 				[mailbox, 'alice@norbital.test']
@@ -131,13 +131,13 @@ it.live(
 			const alice = yield* member(t, ['sales', 'crm']);
 			const bob = yield* member(t, ['sales', 'crm']);
 			const as = yield* t.as(alice);
-			const phone = yield* personalAccount(t, alice, 'whatsapp');
+			const phone = yield* personalAccount(t, alice, 'personal_whatsapp');
 			expect(
 				yield* Effect.flip(
 					as.act({
 						'sys_integration.create': [
 							{
-								integration: 'whatsapp',
+								integration: 'personal_whatsapp',
 								name: 'Bob',
 								owner: bob.id
 							}

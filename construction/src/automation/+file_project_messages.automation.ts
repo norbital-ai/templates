@@ -21,7 +21,7 @@ export default automation({
 				sys_integration: {
 					where: {
 						id: { in: [...ctx.trigger.records] },
-						integration: { in: ['whatsapp', 'email'] }
+						integration: { in: ['whatsapp', 'email', 'personal_whatsapp', 'personal_email'] }
 					},
 					fields: ['integration'],
 					limit: ctx.trigger.records.length
