@@ -365,14 +365,14 @@ describe('a change that waits for approval', () => {
 			...packed,
 			sys_user: [
 				...(packed.sys_user ?? []),
-				staff(40, 'Lead', 'supervisor'),
-				staff(41, 'Payroll', 'hr_controller')
+				// the employee team's manager
+				staff(40, 'Lead', 'production_manager')
 			]
 		};
 	};
 	const claimed = (t: Kit, quantity: number) =>
 		t
-			.as(t.member(['employee'], { id: uuid(3) }))
+			.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }))
 			.pipe(
 				Effect.andThen((caller) =>
 					caller.act({
@@ -400,13 +400,10 @@ describe('a change that waits for approval', () => {
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
-			const payroll = yield* t.as(yield* t.sign_in('payroll@example.test'));
 			yield* pay(t, '2026-02');
 			const request = yield* claimed(t, 50);
 			assert.deepEqual(yield* amendments(t), [], 'a request amends nothing');
 			yield* lead.approvals.decide(request, { decision: 'approve' });
-			assert.deepEqual(yield* amendments(t), [], 'nor does a first step');
-			yield* payroll.approvals.decide(request, { decision: 'approve' });
 			yield* t.run_due();
 			const open = yield* amendments(t);
 			assert.equal(open.length, 1);
@@ -452,15 +449,13 @@ describe('a change that waits for approval', () => {
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
-				const payroll = yield* t.as(yield* t.sign_in('payroll@example.test'));
 				yield* pay(t, '2026-02');
 				const request = yield* claimed(t, 50);
-				yield* lead.approvals.decide(request, { decision: 'approve' });
 				assert.match(
 					String(yield* Effect.flip(run(t, '2026-03'))),
 					/Under approval: an entry this run would pay still waits for its decision\. Decide it, then run\./
 				);
-				yield* payroll.approvals.decide(request, { decision: 'approve' });
+				yield* lead.approvals.decide(request, { decision: 'approve' });
 				yield* t.run_due();
 				yield* run(t, '2026-03');
 				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {
@@ -501,27 +496,27 @@ describe('a change that waits for approval', () => {
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
-				const payroll = yield* t.as(yield* t.sign_in('payroll@example.test'));
 				yield* pay(t, '2026-02');
 				// a day of no-pay leave asked for next month: March's run does not pay it, so the run can be made
-				const asked = yield* t.as(t.member(['employee'], { id: uuid(3) })).pipe(
-					Effect.andThen((caller) =>
-						caller.act({
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									entity_id: ENTITY,
-									employment_id: FIRST,
-									catalog_code: 'NPL',
-									days: wholeDays('2026-04-10')
-								})
-							]
-						})
-					)
-				);
+				const asked = yield* t
+					.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }))
+					.pipe(
+						Effect.andThen((caller) =>
+							caller.act({
+								'leave_catalog_entry.create': [
+									leaveCreate({
+										entity_id: ENTITY,
+										employment_id: FIRST,
+										catalog_code: 'NPL',
+										days: wholeDays('2026-04-10')
+									})
+								]
+							})
+						)
+					);
 				assert.ok(asked.kind === 'pending_approval');
-				yield* lead.approvals.decide(asked.request_id, { decision: 'approve' });
 				yield* run(t, '2026-03');
-				yield* payroll.approvals.decide(asked.request_id, { decision: 'approve' });
+				yield* lead.approvals.decide(asked.request_id, { decision: 'approve' });
 				yield* t.run_due();
 				const { leave_catalog_entry } = yield* storedQuery(t, {
 					leave_catalog_entry: { limit: 10 }
@@ -547,26 +542,26 @@ describe('a change that waits for approval', () => {
 				return Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
-					const payroll = yield* t.as(yield* t.sign_in('payroll@example.test'));
 					yield* pay(t, '2026-02');
-					const asked = yield* t.as(t.member(['employee'], { id: uuid(3) })).pipe(
-						Effect.andThen((caller) =>
-							caller.act({
-								'leave_catalog_entry.create': [
-									leaveCreate({
-										entity_id: ENTITY,
-										employment_id: FIRST,
-										catalog_code: 'NPL',
-										days: wholeDays(DAY)
-									})
-								]
-							})
-						)
-					);
+					const asked = yield* t
+						.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }))
+						.pipe(
+							Effect.andThen((caller) =>
+								caller.act({
+									'leave_catalog_entry.create': [
+										leaveCreate({
+											entity_id: ENTITY,
+											employment_id: FIRST,
+											catalog_code: 'NPL',
+											days: wholeDays(DAY)
+										})
+									]
+								})
+							)
+						);
 					assert.ok(asked.kind === 'pending_approval');
-					yield* lead.approvals.decide(asked.request_id, { decision: 'approve' });
 					const march = yield* run(t, '2026-03');
-					const decision = payroll.approvals.decide(asked.request_id, { decision: 'approve' });
+					const decision = lead.approvals.decide(asked.request_id, { decision: 'approve' });
 					assert.match(
 						String(yield* Effect.flip(decision)),
 						/holds this person and is not paid yet/

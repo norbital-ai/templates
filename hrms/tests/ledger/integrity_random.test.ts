@@ -631,7 +631,7 @@ describe('random sequences of real acts keep the ledger whole', () => {
 						next: dice.next,
 						admin: yield* t.as(t.admin),
 						hr: yield* t.as(t.member(['hr_controller'])),
-						me: yield* t.as(t.member(['employee'], { id: uuid(3) })),
+						me: yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] })),
 						chief: yield* t.as(yield* t.sign_in('chief@example.test')),
 						requests: [],
 						paid: new Map(),

@@ -1,5 +1,5 @@
 // End-to-end verification of:
-// 1. Direct-manager leave/claim approval routing via sys_team.parent + flat fallback
+// 1. Direct-manager leave/claim approval routing via sys_team.parent
 // 2. Employee self-service modification of past (PAID-period) leaves under requestReview + payroll amendment
 // 3. SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect (balance hits 0 -> MSF obligation once)
 // 4. Fixed-term / contractor contract_renewal automation (60-day notice window, idempotent obligations + notices)
@@ -114,15 +114,15 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 				assert.ok(submitted.kind === 'pending_approval');
 				const reqId = submitted.request_id;
 
-				// Unrelated supervisor (Line B) MUST be refused from deciding Line A's request
-				const wrongLead = yield* Effect.flip(
-					leadB.approvals.decide(reqId, { decision: 'approve' })
-				);
-				assert.ok(wrongLead !== undefined);
+				// Neither an unrelated supervisor (Line B) nor HR may decide Line A's request
+				for (const other of [leadB, hr])
+					assert.ok(
+						(yield* Effect.flip(other.approvals.decide(reqId, { decision: 'approve' }))) !==
+							undefined
+					);
 
-				// Direct parent supervisor (Line A) + HR approve
+				// The direct parent supervisor (Line A) alone approves
 				yield* leadA.approvals.decide(reqId, { decision: 'approve' });
-				yield* hr.approvals.decide(reqId, { decision: 'approve' });
 				yield* t.run_due();
 
 				// Pay April (deducts 2d NPL = -200)
@@ -156,7 +156,6 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 						undefined
 				);
 				yield* leadA.approvals.decide(editReqId, { decision: 'approve' });
-				yield* hr.approvals.decide(editReqId, { decision: 'approve' });
 				yield* t.run_due();
 
 				// Paid April stands unchanged; May carries the exact +200 NPL refund!

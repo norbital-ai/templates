@@ -122,7 +122,7 @@ What follows:
 
 ## 6. Approvals
 
-Two things are held for approval: an employee's own claim and leave request (direct manager via `sys_team.parent`, then HR). HR's own writes are direct. On approval of a routed update (`leave_catalog_entry.update` or `claim_catalog_entry.update`), the transform runs with `ctx.approving === true` and recovers pre-request paid periods (`approval_request` + `as_of` for claims; parent seal + `ledger_entry` + `payslip` lines for leaves) so moving a paid entry through approval always creates the prior period's `pay_amendment` while rejection restores the original record and its `payroll_run_id` seal.
+Two things are held for approval: a person's own claim and leave request, HR's included (their direct manager via `sys_team.parent`). HR's writes for others are direct. On approval of a routed update (`leave_catalog_entry.update` or `claim_catalog_entry.update`), the transform runs with `ctx.approving === true` and recovers pre-request paid periods (`approval_request` + `as_of` for claims; parent seal + `ledger_entry` + `payslip` lines for leaves) so moving a paid entry through approval always creates the prior period's `pay_amendment` while rejection restores the original record and its `payroll_run_id` seal.
 
 | Case                                                          | What happens                                                                                                                   |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -132,7 +132,7 @@ Two things are held for approval: an employee's own claim and leave request (dir
 | The request is dated under an unpaid run                      | Refused at once: the run holds the person                                                                                      |
 | The decision comes while an unpaid run holds the person       | The decision is refused and the request stays pending. Decide it after the run is paid or deleted                              |
 | A period worked out again holds a record still under approval | The run refuses, as it does for its own period. Decide it, then run                                                            |
-| An employee dates a request in a paid period                  | HR review is the last step of the flow, so HR's approval is the confirmation of the paid-period warning                        |
+| An employee dates a request in a paid period                  | The manager's approval confirms the paid-period warning; HR sees the difference in the next run before marking it paid         |
 
 One open row serves a person and period however many edits, which is why the row is written at approval: a rejected request then has nothing to take back.
 

@@ -117,7 +117,7 @@ describe('a leave entry written to the server', () => {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 				const admin = yield* t.as(t.admin);
-				const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+				const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
 				for (const by of [admin, me]) {
 					const rest = yield* refusal(by.act({ 'leave_catalog_entry.create': [ask(SATURDAY)] }));
 					assert.match(String(rest.message), /2026-07-18 is a rest day/);

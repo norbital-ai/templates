@@ -34,16 +34,16 @@ const staff = (id: number, name: string, team: string) => ({
 	kind: 'staff',
 	team
 });
-// the reviewers of the policy's flow: a supervisor, then HR; an HR manager may decide in any step's place
+// the employee team's manager decides its members' requests; HR has no step, and an HR manager may decide in its place
 const reviewers = [
-	staff(40, 'Lead', 'supervisor'),
+	staff(40, 'Lead', 'production_manager'),
 	staff(41, 'Payroll', 'hr_controller'),
 	staff(42, 'Chief', 'hr_manager')
 ];
 const seed = { ...base, sys_user: [...(base.sys_user ?? []), ...reviewers] };
 const people = Effect.fnUntraced(function* (t: Kit) {
 	return {
-		me: yield* t.as(t.member(['employee'], { id: uuid(3) })),
+		me: yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] })),
 		lead: yield* t.as(yield* t.sign_in('lead@example.test')),
 		payroll: yield* t.as(yield* t.sign_in('payroll@example.test')),
 		chief: yield* t.as(yield* t.sign_in('chief@example.test'))
@@ -126,22 +126,51 @@ describe('who may decide a request', () => {
 				/Only the approver or superseder may reject/
 			);
 			yield* approve(lead, asked.request_id);
-			assert.equal(yield* posted(t, 'leave_catalog_entry', asked.id), 0);
+			assert.ok((yield* posted(t, 'leave_catalog_entry', asked.id)) > 0);
 		}).pipe(Effect.provide(live()))
 	);
 
-	// a supervisor's team holds two policies with the same limits: their own request is one act like anyone's, and a
-	// reviewer who is the requester still cannot decide it
-	it.live('a supervisor asks for their own leave, and another supervisor decides it', () =>
+	it.live(
+		'the manager decides a claim as a leave, and nobody else does: not HR, not a manager of other teams',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* syncAll(t);
+				const { me, lead, payroll } = yield* people(t);
+				const boss = yield* t.as(yield* t.sign_in('boss@example.test'));
+				const asked = yield* claim(me, 80);
+				for (const other of [payroll, boss])
+					assert.match(
+						yield* refusal(approve(other, asked.request_id)),
+						/Only the approver may approve/
+					);
+				yield* approve(lead, asked.request_id);
+				assert.ok((yield* posted(t, 'claim_catalog_entry', asked.id)) > 0);
+			}).pipe(
+				Effect.provide(
+					live({ ...seed, sys_user: [...seed.sys_user, staff(44, 'Boss', 'manager')] })
+				)
+			)
+	);
+
+	// a supervisor's team holds two policies with the same limits: their own request is one act like anyone's, and goes
+	// to their own manager, the L1 manager, never to a fellow supervisor or the production manager of other people
+	it.live('a supervisor asks for their own leave, and their manager decides it', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
 			const me = yield* t.as(yield* t.sign_in('worker@example.test'));
+			const { lead, payroll } = yield* people(t);
 			const deputy = yield* t.as(yield* t.sign_in('deputy@example.test'));
+			const boss = yield* t.as(yield* t.sign_in('boss@example.test'));
 			const asked = yield* leave(me, DAY);
-			assert.match(yield* refusal(approve(me, asked.request_id)), /Only the approver may approve/);
-			yield* approve(deputy, asked.request_id);
-			assert.equal(yield* posted(t, 'leave_catalog_entry', asked.id), 0);
+			for (const other of [me, deputy, lead, payroll])
+				assert.match(
+					yield* refusal(approve(other, asked.request_id)),
+					/Only the approver may approve/
+				);
+			yield* approve(boss, asked.request_id);
+			assert.ok((yield* posted(t, 'leave_catalog_entry', asked.id)) > 0);
 		}).pipe(
 			Effect.provide(
 				live({
@@ -151,37 +180,26 @@ describe('who may decide a request', () => {
 							row.id === uuid(3) ? { ...row, team: 'supervisor' } : row
 						),
 						...reviewers,
-						staff(43, 'Deputy', 'supervisor')
+						staff(43, 'Deputy', 'supervisor'),
+						staff(44, 'Boss', 'manager')
 					]
 				})
 			)
 		)
 	);
 
-	it.live('each step is decided once: a second approval moves and posts nothing more', () =>
+	it.live('the manager decides once: a second approval moves and posts nothing more', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const { me, lead, payroll } = yield* people(t);
+			const { me, lead } = yield* people(t);
 			const asked = yield* leave(me, DAY);
 			assert.equal(yield* posted(t, 'leave_catalog_entry', asked.id), 0);
-			// HR's step has not come yet
-			assert.match(
-				yield* refusal(approve(payroll, asked.request_id)),
-				/Only the approver may approve/
-			);
 			yield* approve(lead, asked.request_id);
-			// the supervisor's step is done: their second approval is not HR's
-			assert.match(
-				yield* refusal(approve(lead, asked.request_id)),
-				/Only the approver may approve/
-			);
-			assert.equal(yield* posted(t, 'leave_catalog_entry', asked.id), 0);
-			yield* approve(payroll, asked.request_id);
 			const once = yield* posted(t, 'leave_catalog_entry', asked.id);
 			assert.ok(once > 0);
 			assert.match(
-				yield* refusal(approve(payroll, asked.request_id)),
+				yield* refusal(approve(lead, asked.request_id)),
 				/This request is Approved; it no longer changes/
 			);
 			assert.match(
@@ -224,6 +242,74 @@ describe('who may decide a request', () => {
 			assert.equal(yield* posted(t, 'leave_catalog_entry', asked.id), once);
 			const { leave_catalog_entry } = yield* storedQuery(t, { leave_catalog_entry: { limit: 10 } });
 			assert.equal(leave_catalog_entry.rows.length, 1);
+		}).pipe(Effect.provide(live()))
+	);
+});
+
+describe('an HR person asks like anyone', () => {
+	it.live(
+		'an HR controller keys anyone’s leave directly, and their own goes to the HR manager alone',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* syncAll(t);
+				// the worker sits in HQ Payroll HR, whose parent team is the HR manager's
+				const me = yield* t.as(yield* t.sign_in('worker@example.test'));
+				const { lead, payroll, chief } = yield* people(t);
+				const asked = yield* leave(me, DAY);
+				for (const other of [me, payroll, lead])
+					assert.match(
+						yield* refusal(approve(other, asked.request_id)),
+						/Only the approver may approve/
+					);
+				yield* approve(chief, asked.request_id);
+				assert.ok((yield* posted(t, 'leave_catalog_entry', asked.id)) > 0);
+				const keyed = yield* payroll.act({
+					'leave_catalog_entry.create': [
+						leaveCreate({
+							entity_id: ENTITY,
+							employment_id: STINT,
+							catalog_code: 'MEDICAL_LEAVE',
+							days: wholeDays('2026-02-11')
+						})
+					]
+				});
+				assert.equal(keyed.kind, 'committed');
+			}).pipe(
+				Effect.provide(
+					live({
+						...base,
+						sys_user: [
+							...(base.sys_user ?? []).map((row) =>
+								row.id === uuid(3) ? { ...row, team: 'hr_controller' } : row
+							),
+							...reviewers
+						]
+					})
+				)
+			)
+	);
+
+	it.live('without a manager the request is refused, and says who can help', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* syncAll(t);
+			const alone = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+			assert.match(
+				yield* refusal(
+					alone.act({
+						'leave_catalog_entry.create': [
+							leaveCreate({
+								entity_id: ENTITY,
+								employment_id: STINT,
+								catalog_code: 'MEDICAL_LEAVE',
+								days: wholeDays(DAY)
+							})
+						]
+					})
+				),
+				/You have no manager to decide this request/
+			);
 		}).pipe(Effect.provide(live()))
 	);
 });
@@ -385,7 +471,6 @@ describe('requested changes', () => {
 				assert.deepEqual(yield* claims(t), []);
 				const again = yield* claim(me, 60);
 				yield* approve(lead, again.request_id);
-				yield* approve(payroll, again.request_id);
 				yield* run(t, '2026-02');
 				assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 60);
 			}).pipe(Effect.provide(live()))
@@ -396,7 +481,7 @@ describe('requested changes', () => {
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const { me, lead, payroll } = yield* people(t);
+				const { me, lead } = yield* people(t);
 				yield* syncAll(t);
 				const asked = yield* claim(me, 80);
 				yield* lead.approvals.decide(asked.request_id, {
@@ -412,7 +497,6 @@ describe('requested changes', () => {
 				assert.equal(saved.request_id, asked.request_id);
 				assert.equal((yield* claims(t)).length, 1);
 				yield* approve(lead, asked.request_id);
-				yield* approve(payroll, asked.request_id);
 				yield* run(t, '2026-02');
 				assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 60);
 			}).pipe(Effect.provide(live()))
@@ -422,7 +506,7 @@ describe('requested changes', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const { me, lead, payroll } = yield* people(t);
+			const { me, lead } = yield* people(t);
 			const asked = yield* leave(me, DAY);
 			yield* lead.approvals.decide(asked.request_id, {
 				decision: 'request_changes',
@@ -439,7 +523,6 @@ describe('requested changes', () => {
 			assert.equal(yield* posted(t, 'leave_catalog_entry', asked.id), 0);
 			const again = yield* leave(me, '2026-02-11');
 			yield* approve(lead, again.request_id);
-			yield* approve(payroll, again.request_id);
 			assert.ok((yield* posted(t, 'leave_catalog_entry', again.id)) > 0);
 			const { leave_catalog_entry } = yield* storedQuery(t, { leave_catalog_entry: { limit: 10 } });
 			assert.deepEqual(
@@ -471,7 +554,7 @@ describe('a request and the balance', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
-				const { me, lead, payroll } = yield* people(t);
+				const { me, lead } = yield* people(t);
 				// HR grants the one day there is
 				yield* (yield* t.as(t.member(['hr_controller']))).act({
 					'ledger_entry.create': [
@@ -504,7 +587,6 @@ describe('a request and the balance', () => {
 				const [record] = second.records;
 				assert.ok(record !== undefined);
 				yield* approve(lead, second.request_id);
-				yield* approve(payroll, second.request_id);
 				assert.ok((yield* posted(t, 'leave_catalog_entry', record.id)) > 0);
 				assert.match(
 					yield* refusal(inLieu(me, '2026-02-12')),
@@ -518,7 +600,7 @@ describe('a request and the payroll run', () => {
 	it.live('still waiting, holds the run that would pay it; decided, the run pays it once', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const { me, lead, payroll } = yield* people(t);
+			const { me, lead } = yield* people(t);
 			// the year's claim limit is on the balance before anyone claims
 			yield* syncAll(t);
 			const asked = yield* claim(me, 80);
@@ -529,7 +611,6 @@ describe('a request and the payroll run', () => {
 				0
 			);
 			yield* approve(lead, asked.request_id);
-			yield* approve(payroll, asked.request_id);
 			yield* run(t, '2026-02');
 			const [febRun] = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
 			assert.ok(febRun !== undefined);
@@ -543,14 +624,13 @@ describe('a request and the payroll run', () => {
 		}).pipe(Effect.provide(live(seed, '2026-03-28T02:00:00.000Z')))
 	);
 
-	it.live('still waiting, holds the run of the very reviewer whose step it is', () =>
+	it.live('still waiting on the manager, holds HR’s run too', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const { me, lead, payroll } = yield* people(t);
+			const { me, payroll } = yield* people(t);
 			yield* syncAll(t);
 			const asked = yield* claim(me, 80);
-			yield* approve(lead, asked.request_id);
-			// the run is not a decision: a reviewer who runs payroll neither pays the claim nor joins its request
+			// the run is not a decision: HR running payroll neither pays the claim nor joins its request
 			assert.match(
 				yield* refusal(
 					payroll.act({
@@ -613,7 +693,7 @@ describe('a request and the payroll run', () => {
 	it.live('approved after its month is paid, is carried by the next run and by no other', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const { me, lead, payroll } = yield* people(t);
+			const { me, lead } = yield* people(t);
 			// the year's claim limit is on the balance before anyone claims
 			yield* syncAll(t);
 			yield* run(t, '2026-02');
@@ -626,7 +706,6 @@ describe('a request and the payroll run', () => {
 			yield* t.run_due();
 			const asked = yield* claim(me, 80);
 			yield* approve(lead, asked.request_id);
-			yield* approve(payroll, asked.request_id);
 			assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 0);
 			yield* run(t, '2026-03');
 			const marRun = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows.find(

@@ -326,6 +326,19 @@ const hasConfidentialEntity = Effect.fn('policy.hasConfidentialEntity')(function
 });
 
 const SUPERSEDERS = ['hr_manager', 'senior_management'];
+type TeamRow = {
+	readonly id: Id<'sys_team'>;
+	readonly parent: Id<'sys_team'> | null;
+	readonly policies: readonly string[];
+};
+const teamGraph = (ctx: Pick<WorkspaceQuery, 'query'>) =>
+	ctx
+		.query({ sys_team: { fields: ['id', 'parent', 'policies'], limit: 10000 } })
+		.pipe(Effect.map(({ sys_team }): readonly TeamRow[] => sys_team.rows));
+const holding = (teams: readonly TeamRow[], policies: readonly string[]) =>
+	teams
+		.filter((team) => team.policies.some((policy) => policies.includes(policy)))
+		.map((team) => team.id);
 /**
  * A flow whose approvers are the teams holding each step's policies when the request opens; an HR manager or senior
  * management may decide in any step's place. When `preferDirectParent` is set on a step, walks the requester's
@@ -341,17 +354,8 @@ const review = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | '
 		readonly preferDirectParent?: boolean;
 	}>
 ) {
-	const { sys_team } = yield* ctx.query({
-		sys_team: {
-			fields: ['id', 'parent', 'policies'],
-			limit: 10000
-		}
-	});
-	const byId = new Map(sys_team.rows.map((team) => [team.id, team] as const));
-	const holding = (policies: readonly string[]) =>
-		sys_team.rows
-			.filter((team) => team.policies.some((policy) => policies.includes(policy)))
-			.map((team) => team.id);
+	const teams = yield* teamGraph(ctx);
+	const byId = new Map(teams.map((team) => [team.id, team] as const));
 	const directParentsHolding = (policies: readonly string[]): readonly Id<'sys_team'>[] => {
 		if (ctx.actor.kind !== 'member' || ctx.actor.teams.length === 0) return [];
 		const found: Id<'sys_team'>[] = [];
@@ -377,30 +381,40 @@ const review = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | '
 	};
 	const decided = steps.flatMap((step) => {
 		const direct = step.preferDirectParent ? directParentsHolding(step.policies) : [];
-		const teams = direct.length > 0 ? direct : holding(step.policies);
-		return Arr.isReadonlyArrayNonEmpty(teams) ? [{ name: step.name, teams }] : [];
+		const approvers = direct.length > 0 ? direct : holding(teams, step.policies);
+		return Arr.isReadonlyArrayNonEmpty(approvers) ? [{ name: step.name, teams: approvers }] : [];
 	});
 	if (!Arr.isReadonlyArrayNonEmpty(decided) || decided.length !== steps.length)
 		return yield* ctx.refuse('errors.no_approver');
-	return ctx.approve({ steps: decided, superseded_by: holding(SUPERSEDERS) });
+	return ctx.approve({ steps: decided, superseded_by: holding(teams, SUPERSEDERS) });
 });
 /**
- * Leave & claim approval flow. Confidential-entity employees route strictly to HR Manager & Senior Management
- * (never supervisor, L1 manager, or HR controller) so held records never leak confidential data to approvers.
+ * Leave and claim requests, whoever asks: the requester's direct manager decides, the members of the parent team
+ * (`sys_team.parent`) of the team they sit in, whatever that team's policies; an HR manager or senior management may
+ * decide in its place. A requester whose team has no parent has no manager, and the request is refused. A confidential
+ * company's request goes to HR Manager and Senior Management alone, so its records reach no one else.
  */
 export const requestReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
->(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[] = []) {
+>(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[]) {
 	if (yield* hasConfidentialEmployment(ctx, employmentIds)) {
 		return yield* review(ctx, [
 			{ name: 'HR Manager review', policies: ['hr_manager', 'senior_management'] }
 		]);
 	}
-	return yield* review(ctx, [
-		{ name: 'Supervisor review', policies: ['supervisor', 'manager'], preferDirectParent: true },
-		{ name: 'HR review', policies: ['hr_controller', 'hr_manager'] }
-	]);
+	const teams = yield* teamGraph(ctx);
+	const own = new Set<string>(ctx.actor.kind === 'member' ? ctx.actor.teams : []);
+	const managers = [
+		...new Set(
+			teams.flatMap((team) => (own.has(team.id) && team.parent !== null ? [team.parent] : []))
+		)
+	];
+	if (!Arr.isReadonlyArrayNonEmpty(managers)) return yield* ctx.refuse('errors.no_manager');
+	return ctx.approve({
+		steps: [{ name: 'Manager review', teams: managers }],
+		superseded_by: holding(teams, SUPERSEDERS)
+	});
 });
 /**
  * Schedule upload approval flow: team leaders submit schedule changes for Production Manager / Supervisor approval
@@ -470,6 +484,75 @@ const payrollPaymentReview = Effect.fnUntraced(function* <
 	]);
 });
 
+/** Whether any of these stints is the signed-in member's own. */
+const ownsAnyEmployment = Effect.fn('policy.ownsAnyEmployment')(function* (
+	ctx: VerdictQuery,
+	values: readonly (Id<'employment'> | null | undefined)[]
+) {
+	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
+	if (ctx.actor.kind !== 'member' || ids.length === 0) return false;
+	const { employment } = yield* ctx.query({
+		employment: {
+			where: { id: { in: ids }, employee_id: { is: { user_id: { eq: ctx.actor.id } } } },
+			fields: ['id'],
+			limit: 1
+		}
+	});
+	return employment.rows.length > 0;
+});
+/**
+ * HR's leave and claim verbs (within `scope`, when given): HR keys anyone's directly, and its own go to its manager
+ * like anyone's.
+ */
+const keyedUnlessOwn = <M>(scope: ScopeMode | null) => {
+	const decide = Effect.fnUntraced(function* <V extends 'create' | 'update' | 'delete'>(
+		ctx: PolicyCtx<M, V>,
+		scoped: readonly Id<'employment'>[],
+		touched: readonly Id<'employment'>[]
+	) {
+		if (scope !== null && !(yield* ownsScopedEmployments(ctx, scope, scoped)))
+			return yield* ctx.refuse('errors.entity_not_assigned');
+		return (yield* ownsAnyEmployment(ctx, touched))
+			? yield* requestReview(ctx, touched)
+			: ctx.allow();
+	});
+	return {
+		create: {
+			verdict: function* (
+				changes: readonly { readonly set: { readonly employment_id: Id<'employment'> } }[],
+				ctx: PolicyCtx<M, 'create'>
+			) {
+				const ids = changes.map(({ set }) => set.employment_id);
+				return yield* decide(ctx, ids, ids);
+			}
+		},
+		update: {
+			verdict: function* (
+				changes: readonly {
+					readonly before: { readonly employment_id: Id<'employment'> };
+					readonly after: { readonly employment_id: Id<'employment'> };
+				}[],
+				ctx: PolicyCtx<M, 'update'>
+			) {
+				const before = changes.map((change) => change.before.employment_id);
+				return yield* decide(ctx, before, [
+					...before,
+					...changes.map(({ after }) => after.employment_id)
+				]);
+			}
+		},
+		delete: {
+			verdict: function* (
+				changes: readonly { readonly before: { readonly employment_id: Id<'employment'> } }[],
+				ctx: PolicyCtx<M, 'delete'>
+			) {
+				const ids = changes.map(({ before }) => before.employment_id);
+				return yield* decide(ctx, ids, ids);
+			}
+		}
+	};
+};
+
 const READ = { outputs: { default: {} } } as const;
 const HISTORY = { outputs: { default: { history: true } } } as const;
 export const READ_ALL = {
@@ -532,17 +615,13 @@ export const HR_OPERATIONS = {
 	dependant: { ...READ_ALL.dependant, create: {}, update: {}, delete: {} },
 	leave_catalog_entry: {
 		...READ_ALL.leave_catalog_entry,
-		create: {},
-		update: {},
-		delete: {}
+		...keyedUnlessOwn<'leave_catalog_entry'>(null)
 	},
 	// slots are written through their leave, which checks the balance and posts to the ledger
 	leave_catalog_entry_day: { ...READ, update: {} },
 	claim_catalog_entry: {
 		...READ_ALL.claim_catalog_entry,
-		create: {},
-		update: {},
-		delete: {}
+		...keyedUnlessOwn<'claim_catalog_entry'>(null)
 	},
 	adhoc_catalog_entry: {
 		...READ_ALL.adhoc_catalog_entry,
@@ -550,12 +629,8 @@ export const HR_OPERATIONS = {
 		update: {},
 		delete: {}
 	},
-	loan_catalog_entry: {
-		...READ_ALL.loan_catalog_entry,
-		create: {},
-		update: {},
-		delete: {}
-	},
+	// no create: a loan is the HR manager's or an HR controller's to make
+	loan_catalog_entry: { ...READ_ALL.loan_catalog_entry, update: {}, delete: {} },
 	loan_catalog_entry_repayment: {
 		...READ_ALL.loan_catalog_entry_repayment,
 		create: {},
@@ -940,7 +1015,7 @@ export const scopedHrGrants = <W extends EntityWhere>(
 		},
 		leave_catalog_entry: {
 			...reads.leave_catalog_entry,
-			...employmentCrud<'leave_catalog_entry'>()
+			...keyedUnlessOwn<'leave_catalog_entry'>(mode)
 		},
 		leave_catalog_entry_day: {
 			...reads.leave_catalog_entry_day,
@@ -963,7 +1038,7 @@ export const scopedHrGrants = <W extends EntityWhere>(
 		},
 		claim_catalog_entry: {
 			...reads.claim_catalog_entry,
-			...employmentCrud<'claim_catalog_entry'>()
+			...keyedUnlessOwn<'claim_catalog_entry'>(mode)
 		},
 		adhoc_catalog_entry: {
 			...reads.adhoc_catalog_entry,

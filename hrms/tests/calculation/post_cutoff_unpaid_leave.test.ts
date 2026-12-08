@@ -962,15 +962,14 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				...base,
 				sys_user: [
 					...(base.sys_user ?? []),
-					staff(40, 'Lead', 'supervisor'),
-					staff(41, 'Payroll', 'hr_controller')
+					// the employee team's manager
+					staff(40, 'Lead', 'production_manager')
 				]
 			};
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+				const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
 				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
-				const payroll = yield* t.as(yield* t.sign_in('payroll@example.test'));
 
 				const asked = yield* me.act({
 					'leave_catalog_entry.create': [
@@ -988,7 +987,6 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], undefined);
 
 				yield* lead.approvals.decide(asked.request_id, { decision: 'approve' });
-				yield* payroll.approvals.decide(asked.request_id, { decision: 'approve' });
 				yield* t.run_due();
 
 				const mayRun = yield* pay(t, '2026-05');

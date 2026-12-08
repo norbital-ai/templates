@@ -298,14 +298,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 							name: 'Lead',
 							email: 'lead@example.test',
 							kind: 'staff',
-							team: 'supervisor'
-						},
-						{
-							id: uuid(41),
-							name: 'Payroll',
-							email: 'payroll@example.test',
-							kind: 'staff',
-							team: 'hr_controller'
+							team: 'production_manager'
 						}
 					]
 				};
@@ -313,9 +306,8 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					const t = yield* TestWorkspace;
 					yield* syncAll(t);
 					const admin = yield* t.as(t.admin);
-					const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+					const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
 					const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
-					const payroll = yield* t.as(yield* t.sign_in('payroll@example.test'));
 
 					// Mar: create NPL on 2026-03-10 -> pay Mar (seals slots to Mar)
 					yield* admin.act({
@@ -388,7 +380,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					})).pay_amendment.rows;
 					assert.equal(openAfterReject.length, 0, 'Rejection must leave zero open pay_amendments');
 
-					// Employee resubmits -> Lead + Payroll approve!
+					// Employee resubmits -> their manager (Lead) approves!
 					leaveRow = must(
 						(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
 							.rows[0],
@@ -411,15 +403,6 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					});
 					assert.equal(req2.kind, 'pending_approval');
 					yield* lead.approvals.decide(req2.request_id, { decision: 'approve' });
-					const pendingCheck = yield* storedQuery(t, {
-						pay_amendment: { where: { payroll_run_id: { is_null: true } }, limit: 10 }
-					});
-					// If two-step approval (lead -> payroll), complete second step
-					if (pendingCheck.pay_amendment.rows.length === 0) {
-						yield* payroll.approvals
-							.decide(req2.request_id, { decision: 'approve' })
-							.pipe(Effect.ignore);
-					}
 					yield* t.run_due();
 
 					// After approval: pay_amendment for 2026-03 MUST exist, AND slots MUST be on 2026-04-10 with payroll_run_id: null!
@@ -473,14 +456,6 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					});
 					assert.equal(claimReq.kind, 'pending_approval');
 					yield* lead.approvals.decide(claimReq.request_id, { decision: 'approve' });
-					const afterLeadClaim = yield* storedQuery(t, {
-						pay_amendment: { where: { payroll_run_id: { is_null: true } }, limit: 10 }
-					});
-					if (afterLeadClaim.pay_amendment.rows.length === 0) {
-						yield* payroll.approvals
-							.decide(claimReq.request_id, { decision: 'approve' })
-							.pipe(Effect.ignore);
-					}
 					yield* t.run_due();
 					const claimAmend = (yield* storedQuery(t, {
 						pay_amendment: { where: { payroll_run_id: { is_null: true } }, limit: 10 }
