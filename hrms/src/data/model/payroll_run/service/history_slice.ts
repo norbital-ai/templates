@@ -10,7 +10,7 @@ import { payslipWanted } from '../../employee_profile/employee_balance/service/s
 import { isJsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import { type PayWindow } from './pay_cycle.js';
 import { type PayslipBreakdown } from './payslip_breakdown.js';
-import { idsOf, objectValue, queryRows, type Reader } from '../../../../lib/reads.js';
+import { idsOf, objectValue, queryRows, restOf, type Reader } from '../../../../lib/reads.js';
 import { type Law } from '../../jurisdiction/service/law.js';
 import { type BackPayLine } from './rates.js';
 import {
@@ -251,141 +251,152 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 		from: PlainDate.unsafe(bucket.from),
 		since: PlainDate.unsafe(bucket.since)
 	}));
-	const data = yield* queryRows(read, {
-		employment: { where: { employee_id: { in: who } }, limit: 10000 },
-		contract_terms: { where: theirs, limit: 10000 },
-		statutory_parameters: { where: theirs, limit: 10000 },
-		...(missingIds.length === 0
-			? {}
-			: {
-					dependant: { where: { employee_id: { in: missingIds } }, limit: 10000 },
-					employee_balance: { where: { employee_id: { in: missingIds } }, limit: 10000 }
-				}),
-		employee_profile: {
-			where: { id: { in: who } },
-			limit: 10000,
-			employment: {
-				fields: ['id', 'employee_id', 'effective_range', 'entity_id', 'service_started_on'],
+	// every roster day of the periods worked out again: for many people, more than one page
+	const roster = {
+		where: scopedOr(
+			entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
+				employment_id: { is: { employee_id: { in: bucketWho } } },
+				or: [{ work_date: dated }, { payroll_run_id: { in: paidBy } }]
+			}))
+		),
+		fields: [
+			'id',
+			'employment_id',
+			'payroll_run_id',
+			'work_date',
+			'shift_definition_id',
+			'actual_worked_intervals',
+			'planned_overtime_intervals',
+			'overtime_as_time_off'
+		],
+		limit: 10000
+	} as const;
+	const data = yield* queryRows(
+		read,
+		{
+			employment: { where: { employee_id: { in: who } }, limit: 10000 },
+			contract_terms: { where: theirs, limit: 10000 },
+			statutory_parameters: { where: theirs, limit: 10000 },
+			...(missingIds.length === 0
+				? {}
+				: {
+						dependant: { where: { employee_id: { in: missingIds } }, limit: 10000 },
+						employee_balance: { where: { employee_id: { in: missingIds } }, limit: 10000 }
+					}),
+			employee_profile: {
+				where: { id: { in: who } },
 				limit: 10000,
+				employment: {
+					fields: ['id', 'employee_id', 'effective_range', 'entity_id', 'service_started_on'],
+					limit: 10000,
+					entity_id: { fields: ['settings_code'] }
+				}
+			},
+			leave_catalog_entry: {
+				where: scopedOr(
+					entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
+						employment_id: { is: { employee_id: { in: bucketWho } } },
+						leave_catalog_entry_day: {
+							some: { or: [{ incurred_on: dated }, { payroll_run_id: { in: paidBy } }] }
+						}
+					}))
+				),
+				limit: 10000,
+				leave_catalog_entry_day: {
+					fields: ['id', 'leave_entry_id', 'incurred_on', 'part', 'payroll_run_id'],
+					limit: 10000
+				}
+			},
+			// what is dated in each bucket's span, and what a run of the span priced whatever its date
+			claim_catalog_entry: {
+				where: scopedOr(
+					entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
+						employment_id: { is: { employee_id: { in: bucketWho } } },
+						or: [{ incurred_on: dated }, { payroll_run_id: { in: paidBy } }]
+					}))
+				),
+				limit: 10000
+			},
+			adhoc_catalog_entry: {
+				where: scopedOr(
+					entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
+						employment_id: { is: { employee_id: { in: bucketWho } } },
+						or: [{ incurred_on: dated }, { payroll_run_id: { in: paidBy } }]
+					}))
+				),
+				limit: 10000
+			},
+			loan_catalog_entry: { where: theirs, limit: 10000 },
+			loan_catalog_entry_repayment: {
+				where: scopedOr(
+					entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
+						employment_id: { is: { employee_id: { in: bucketWho } } },
+						or: [{ paid_on: dated }, { payroll_run_id: { in: paidBy } }]
+					}))
+				),
+				limit: 10000
+			},
+			roster_entry: roster,
+			// what was paid from each person's first recalculated period on, whichever company: with its run and its law, as
+			// a payslip in the same totals took the balance past that period (plus any off-cycle carrier runs whose
+			// `pay_date` fell before the carried period's scheduled `pay_date`)
+			payslip: {
+				where: scopedOr([
+					...balanceScope.map(({ who: bucketWho, since }) => ({
+						employee_id: { in: bucketWho },
+						payroll_run_id: { is: { pay_date: { gte: since } } }
+					})),
+					...(offCycleCarriers.length === 0
+						? []
+						: [
+								{
+									employee_id: { in: who },
+									payroll_run_id: { in: idsOf('payroll_run', offCycleCarriers) }
+								}
+							])
+				]),
+				fields: ['id', 'employee_id', 'employment_id', 'payroll_run_id', 'entity_id', 'breakdown'],
+				limit: 10000,
+				payroll_run_id: { fields: ['pay_date', 'run_number', 'kind'] },
 				entity_id: { fields: ['settings_code'] }
-			}
-		},
-		leave_catalog_entry: {
-			where: scopedOr(
-				entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
-					employment_id: { is: { employee_id: { in: bucketWho } } },
-					leave_catalog_entry_day: {
-						some: { or: [{ incurred_on: dated }, { payroll_run_id: { in: paidBy } }] }
-					}
-				}))
-			),
-			limit: 10000,
-			leave_catalog_entry_day: {
-				fields: ['id', 'leave_entry_id', 'incurred_on', 'part', 'payroll_run_id'],
+			},
+			// what records posted outside any payslip, after each person's earliest recalculated period opened
+			ledger_entry: {
+				where: scopedOr(
+					balanceScope.map(({ who: bucketWho, from }) => ({
+						balance_id: { is: { employee_id: { in: bucketWho } } },
+						or: [
+							{ account: { in: ['leave', 'claim'] }, effective_on: { gt: from } },
+							{
+								account: { in: ['pay', 'statutory'] },
+								source: { like: 'adhoc_catalog_entry:%' },
+								effective_on: { gt: from }
+							}
+						]
+					}))
+				),
+				fields: [
+					'balance_id',
+					'source',
+					'operation',
+					'account',
+					'code',
+					'period',
+					'measure',
+					'amount',
+					'unit',
+					'effective_on'
+				],
 				limit: 10000
 			}
 		},
-		// what is dated in each bucket's span, and what a run of the span priced whatever its date
-		claim_catalog_entry: {
-			where: scopedOr(
-				entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
-					employment_id: { is: { employee_id: { in: bucketWho } } },
-					or: [{ incurred_on: dated }, { payroll_run_id: { in: paidBy } }]
-				}))
-			),
-			limit: 10000
-		},
-		adhoc_catalog_entry: {
-			where: scopedOr(
-				entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
-					employment_id: { is: { employee_id: { in: bucketWho } } },
-					or: [{ incurred_on: dated }, { payroll_run_id: { in: paidBy } }]
-				}))
-			),
-			limit: 10000
-		},
-		loan_catalog_entry: { where: theirs, limit: 10000 },
-		loan_catalog_entry_repayment: {
-			where: scopedOr(
-				entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
-					employment_id: { is: { employee_id: { in: bucketWho } } },
-					or: [{ paid_on: dated }, { payroll_run_id: { in: paidBy } }]
-				}))
-			),
-			limit: 10000
-		},
-		roster_entry: {
-			where: scopedOr(
-				entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
-					employment_id: { is: { employee_id: { in: bucketWho } } },
-					or: [{ work_date: dated }, { payroll_run_id: { in: paidBy } }]
-				}))
-			),
-			fields: [
-				'id',
-				'employment_id',
-				'payroll_run_id',
-				'work_date',
-				'shift_definition_id',
-				'actual_worked_intervals',
-				'planned_overtime_intervals',
-				'overtime_as_time_off'
-			],
-			limit: 10000
-		},
-		// what was paid from each person's first recalculated period on, whichever company: with its run and its law, as
-		// a payslip in the same totals took the balance past that period (plus any off-cycle carrier runs whose
-		// `pay_date` fell before the carried period's scheduled `pay_date`)
-		payslip: {
-			where: scopedOr([
-				...balanceScope.map(({ who: bucketWho, since }) => ({
-					employee_id: { in: bucketWho },
-					payroll_run_id: { is: { pay_date: { gte: since } } }
-				})),
-				...(offCycleCarriers.length === 0
-					? []
-					: [
-							{
-								employee_id: { in: who },
-								payroll_run_id: { in: idsOf('payroll_run', offCycleCarriers) }
-							}
-						])
-			]),
-			fields: ['id', 'employee_id', 'employment_id', 'payroll_run_id', 'entity_id', 'breakdown'],
-			limit: 10000,
-			payroll_run_id: { fields: ['pay_date', 'run_number', 'kind'] },
-			entity_id: { fields: ['settings_code'] }
-		},
-		// what records posted outside any payslip, after each person's earliest recalculated period opened
-		ledger_entry: {
-			where: scopedOr(
-				balanceScope.map(({ who: bucketWho, from }) => ({
-					balance_id: { is: { employee_id: { in: bucketWho } } },
-					or: [
-						{ account: { in: ['leave', 'claim'] }, effective_on: { gt: from } },
-						{
-							account: { in: ['pay', 'statutory'] },
-							source: { like: 'adhoc_catalog_entry:%' },
-							effective_on: { gt: from }
-						}
-					]
-				}))
-			),
-			fields: [
-				'balance_id',
-				'source',
-				'operation',
-				'account',
-				'code',
-				'period',
-				'measure',
-				'amount',
-				'unit',
-				'effective_on'
-			],
-			limit: 10000
+		{
+			roster_entry: (answer) =>
+				restOf(answer.roster_entry, (after) =>
+					read({ roster_entry: { ...roster, after } }).pipe(Effect.map((got) => got.roster_entry))
+				)
 		}
-	});
+	);
 	const ownDependants = (own.dependant ?? []).filter((row) =>
 		peopleSet.has(String(row.employee_id))
 	);

@@ -339,7 +339,14 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 	}
 	const planOf = (employee: string): CandidatePlan => {
 		const myOpen = openByEmployee.get(employee) ?? [];
-		const myLate = lateByEmployee.get(employee) ?? [];
+		// a late entry no paid period holds is this run's own: it works nothing out again, so it widens no read
+		const myLate = (lateByEmployee.get(employee) ?? []).filter(({ row }) =>
+			orderedPeriods.some(
+				(period) =>
+					String(row.incurred_on) >= period.frame.attendance.from &&
+					String(row.incurred_on) <= period.closes
+			)
+		);
 		const mySigned = signedLatelyByEmployee.get(employee) ?? [];
 		const dates: string[] = [];
 		const openPeriods: Period[] = [];

@@ -2,7 +2,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import type { JsonObject } from '../../../../lib/contracts.js';
 import type { PayWindow } from './pay_cycle.js';
-import { idOf, idsOf, objectValue, queryRows, type Reader } from '../../../../lib/reads.js';
+import { idOf, idsOf, objectValue, queryRows, restOf, type Reader } from '../../../../lib/reads.js';
 import { isJsonObject } from '../../../../lib/foundation.js';
 import type { PayslipBreakdown } from './payslip_breakdown.js';
 import type { BackPayLine } from './rates.js';
@@ -211,107 +211,118 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 			{ roster_entry: { some: { work_date: window } } }
 		]
 	};
+	// the pay group's roster days in the window: a large workforce's month is more than one page
+	const roster = {
+		output: 'run',
+		where: { employment_id: { is: paid }, work_date: window },
+		fields: [
+			'id',
+			'employment_id',
+			'payroll_run_id',
+			'work_date',
+			'shift_definition_id',
+			'actual_worked_intervals',
+			'planned_overtime_intervals',
+			'overtime_as_time_off'
+		],
+		limit: 10000
+	} as const;
 	const { got: data, laws } = yield* lawsWith(read, [jurisdiction], (law) =>
-		queryRows(read, {
-			...law,
-			// ponytail: the company's whole history of these; bound them to the run's window if a company outgrows the limit
-			work_event: { where: own, limit: 10000 },
-			shift_definition: { where: own, limit: 10000 },
-			shift_pattern: { where: own, limit: 10000 },
-			holiday: { where: own, limit: 10000 },
-			pay_group: {
-				where: { id: { eq: idOf('pay_group', run.pay_group_id) } },
-				fields: ['payment_schedule'],
-				limit: 1
-			},
-			// the company: its plain fields, and every dated change, folded on the day each period is priced for
-			entity: { where: { id: { eq: company } }, limit: 1 },
-			entity_change: { where: own, limit: 10000 },
-			// each stint with every dated row of it, its person and their dependants: how it stands on any day, a signed date
-			// included. All through the run's named read, by the one stint filter.
-			employment: { output: 'run', where: stint, limit: 10000 },
-			contract_terms: { output: 'run', where: { employment_id: { is: stint } }, limit: 10000 },
-			statutory_parameters: {
-				output: 'run',
-				where: { employment_id: { is: stint } },
-				limit: 10000
-			},
-			dependant: {
-				output: 'run',
-				where: { employee_id: { is: { employment: { some: stint } } } },
-				limit: 10000
-			},
-			employee_profile: {
-				output: 'run',
-				where: { employment: { some: stint } },
-				limit: 10000,
-				employment: {
-					fields: ['id', 'employee_id', 'effective_range', 'entity_id', 'service_started_on'],
+		queryRows(
+			read,
+			{
+				...law,
+				// ponytail: the company's whole history of these; bound them to the run's window if a company outgrows the limit
+				work_event: { where: own, limit: 10000 },
+				shift_definition: { where: own, limit: 10000 },
+				shift_pattern: { where: own, limit: 10000 },
+				holiday: { where: own, limit: 10000 },
+				pay_group: {
+					where: { id: { eq: idOf('pay_group', run.pay_group_id) } },
+					fields: ['payment_schedule'],
+					limit: 1
+				},
+				// the company: its plain fields, and every dated change, folded on the day each period is priced for
+				entity: { where: { id: { eq: company } }, limit: 1 },
+				entity_change: { where: own, limit: 10000 },
+				// each stint with every dated row of it, its person and their dependants: how it stands on any day, a signed date
+				// included. All through the run's named read, by the one stint filter.
+				employment: { output: 'run', where: stint, limit: 10000 },
+				contract_terms: { output: 'run', where: { employment_id: { is: stint } }, limit: 10000 },
+				statutory_parameters: {
+					output: 'run',
+					where: { employment_id: { is: stint } },
+					limit: 10000
+				},
+				dependant: {
+					output: 'run',
+					where: { employee_id: { is: { employment: { some: stint } } } },
+					limit: 10000
+				},
+				employee_profile: {
+					output: 'run',
+					where: { employment: { some: stint } },
 					limit: 10000,
-					entity_id: { fields: ['settings_code'] }
-				}
-			},
-			employee_balance: {
-				output: 'run',
-				where: { employee_id: { is: { employment: { some: stint } } } },
-				limit: 10000
-			},
-			roster_entry: {
-				output: 'run',
-				where: { employment_id: { is: paid }, work_date: window },
-				fields: [
-					'id',
-					'employment_id',
-					'payroll_run_id',
-					'work_date',
-					'shift_definition_id',
-					'actual_worked_intervals',
-					'planned_overtime_intervals',
-					'overtime_as_time_off'
-				],
-				limit: 10000
-			},
-			loan_catalog_entry: {
-				output: 'run',
-				where: { ...own, repayments: { some: repaid } },
-				limit: 10000
-			},
-			// a leave with a slot in this window, an unsealed deferred slot from a prior run, or one still pending
-			leave_catalog_entry: {
-				where: {
-					...own,
-					or: [
-						{ leave_catalog_entry_day: { some: { incurred_on: window } } },
-						...(leaveFrom < attendance.from
-							? [
-									{
-										leave_catalog_entry_day: {
-											some: {
-												...unsealed,
-												incurred_on: { gte: leaveFromDate, lt: attendanceFromDate }
+					employment: {
+						fields: ['id', 'employee_id', 'effective_range', 'entity_id', 'service_started_on'],
+						limit: 10000,
+						entity_id: { fields: ['settings_code'] }
+					}
+				},
+				employee_balance: {
+					output: 'run',
+					where: { employee_id: { is: { employment: { some: stint } } } },
+					limit: 10000
+				},
+				roster_entry: roster,
+				loan_catalog_entry: {
+					output: 'run',
+					where: { ...own, repayments: { some: repaid } },
+					limit: 10000
+				},
+				// a leave with a slot in this window, an unsealed deferred slot from a prior run, or one still pending
+				leave_catalog_entry: {
+					where: {
+						...own,
+						or: [
+							{ leave_catalog_entry_day: { some: { incurred_on: window } } },
+							...(leaveFrom < attendance.from
+								? [
+										{
+											leave_catalog_entry_day: {
+												some: {
+													...unsealed,
+													incurred_on: { gte: leaveFromDate, lt: attendanceFromDate }
+												}
 											}
 										}
-									}
-								]
-							: []),
-						pendingLeave
-					]
+									]
+								: []),
+							pendingLeave
+						]
+					},
+					limit: 10000,
+					leave_catalog_entry_day: {
+						fields: ['id', 'leave_entry_id', 'incurred_on', 'part', 'payroll_run_id'],
+						limit: 10000
+					}
 				},
-				limit: 10000,
-				leave_catalog_entry_day: {
-					fields: ['id', 'leave_entry_id', 'incurred_on', 'part', 'payroll_run_id'],
+				claim_catalog_entry: { where: unpaid('claim_catalog_entry'), limit: 10000 },
+				adhoc_catalog_entry: { where: unpaid('adhoc_catalog_entry'), limit: 10000 },
+				loan_catalog_entry_repayment: { where: repaid, limit: 10000 },
+				workplace_case_catalog_entry: {
+					where: { ...own, ...unsealed },
+					fields: ['id', 'employment_id', 'opened_on', 'closed_on'],
 					limit: 10000
 				}
 			},
-			claim_catalog_entry: { where: unpaid('claim_catalog_entry'), limit: 10000 },
-			adhoc_catalog_entry: { where: unpaid('adhoc_catalog_entry'), limit: 10000 },
-			loan_catalog_entry_repayment: { where: repaid, limit: 10000 },
-			workplace_case_catalog_entry: {
-				where: { ...own, ...unsealed },
-				fields: ['id', 'employment_id', 'opened_on', 'closed_on'],
-				limit: 10000
+			{
+				roster_entry: (answer) =>
+					restOf(answer.roster_entry, (after) =>
+						read({ roster_entry: { ...roster, after } }).pipe(Effect.map((got) => got.roster_entry))
+					)
 			}
-		})
+		)
 	);
 	return yield* claimsAsPosted(read, {
 		...withStints(data),
