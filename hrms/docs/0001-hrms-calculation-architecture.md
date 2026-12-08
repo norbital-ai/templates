@@ -142,7 +142,7 @@ The owner's design. Every agent reads it first and wires around it. Only the own
 
 ### Registered rules and effects
 
-- A rule validates on an event. On `payroll_run.update` (transitioning `UNPAID → PAID`), a failing registered rule (such as the monthly 50% deduction ceiling) blocks marking the run paid so the HR controller can delete the unpaid run, amend the employee's deduction or loan inputs for that month, and re-run (owner, 2026-12-08). An effect is a side effect of one, and a check on a finished payslip is an effect that raises an obligation.
+- A rule validates on an event. On `payroll_run.update` (transitioning `UNPAID → PAID`), a failing registered rule (such as the monthly 50% deduction ceiling) blocks marking the run paid so the HR controller can delete the unpaid run, amend the employee's deduction or loan inputs for that month, and re-run (owner, 2026-12-08). A correction of a paid period that takes back more than the cap fails the run the same way: HR spreads it by hand, never the run (owner, 2026-12-08). The cap counts what is deducted from the wages earned: the proration that sets those wages, and a recovery carried in from an exempt final month, are not deductions. An effect is a side effect of one, and a check on a finished payslip is an effect that raises an obligation.
 - Reads happen once, up front, for the whole batch, never per payslip.
 - A rule or effect states what it does in a human `description`; `references` stays the law, article and quote.
 

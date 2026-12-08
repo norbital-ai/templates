@@ -6774,7 +6774,7 @@
 							"TRAVEL_ADVANCE",
 							"COOPERATIVE_DUES",
 							"FOOD_ABSENCE_COST",
-							"RECOVERY",
+							"RECOVERY_CARRIED",
 							"PRORATED"
 						]
 					},

@@ -273,7 +273,7 @@ describe('a paid period corrected at its source', () => {
 	);
 
 	it.live(
-		'a recovery larger than the pay: net pay stops at zero, and the next run takes the rest once',
+		'a recovery past the month’s deduction cap fails the run: it stays unpaid, and HR amends by hand',
 		() => {
 			const from = rostered(['2026-02', '2026-03', '2026-04']);
 			const now = '2026-04-20T02:00:00.000Z';
@@ -305,37 +305,20 @@ describe('a paid period corrected at its source', () => {
 				const first = yield* run(t, '2026-03');
 				yield* (yield* t.as(t.admin)).act({ 'payroll_run.delete': [{ target: first }] });
 				yield* t.run_due();
-				yield* pay(t, '2026-03');
-				const march = yield* slip(t, '2026-03');
-				assert.equal(march.net, 0);
-				// someone a later run still pays is asked nothing: the next run takes the rest
-				assert.deepEqual(
-					(yield* storedQuery(t, { obligation: { limit: 500 } })).obligation.rows.filter((row) =>
-						row.occurrence_key.startsWith('recovery:')
-					),
-					[]
+				// taking the 4000 back at once is past the month's 50% deduction cap: the run cannot be marked paid, and HR
+				// spreads the correction by hand (owner, 2026-12-08)
+				assert.match(
+					String(yield* Effect.flip(pay(t, '2026-03'))),
+					/monthly deduction cap exceeded/
 				);
-				const deferred = march.breakdown.lines.find((line) => line.code === 'RECOVERY_CARRIED');
-				assert.ok(deferred !== undefined && deferred.direction === 'ADD' && deferred.amount > 0);
-				// the run left its own month to be worked out again: that is where the rest is taken
-				assert.ok(
-					(yield* amendments(t)).some(
-						(row) => row.period === '2026-03' && row.payroll_run_id === null
-					)
-				);
-				yield* run(t, '2026-04');
-				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-03'), {
-					'RECOVERY_CARRIED/EMPLOYEE': -cents(deferred.amount)
+				const { payroll_run } = yield* storedQuery(t, {
+					payroll_run: { where: { period: { eq: '2026-03' } }, limit: 5 }
 				});
-				return yield* net(t, '2026-02', '2026-03', '2026-04');
-			}).pipe(
-				Effect.provide(workspace({ seed: from, now })),
-				Effect.flatMap((corrected) =>
-					neverWrong(from, ['2026-02', '2026-03'], '2026-04', now).pipe(
-						Effect.map((never) => assert.equal(corrected, never))
-					)
-				)
-			);
+				assert.deepEqual(
+					payroll_run.rows.map((row) => row.state),
+					['UNPAID']
+				);
+			}).pipe(Effect.provide(workspace({ seed: from, now })));
 		}
 	);
 
