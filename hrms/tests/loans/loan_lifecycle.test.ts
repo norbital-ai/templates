@@ -165,6 +165,28 @@ describe('a loan and its schedule', () => {
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
+	// a loan is HR's to make, directly: nobody else asks for one to be held for approval
+	it.live('are made by an HR controller or the HR manager, and by nobody else', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			for (const policy of ['hr_controller', 'hr_manager'])
+				assert.equal(
+					(yield* (yield* t.as(t.member([policy]))).act(created(schedule))).kind,
+					'committed'
+				);
+			for (const holder of [
+				t.member(['senior_management']),
+				t.member(['employee', 'manager']),
+				t.member(['employee', 'supervisor']),
+				t.member(['employee'], { id: uuid(3), teams: ['employee'] })
+			]) {
+				const failure = yield* Effect.flip((yield* t.as(holder)).act(created(schedule)));
+				assert.equal(failure._tag, 'ActRefused');
+			}
+			assert.equal((yield* made(t)).loan_catalog_entry.rows.length, 2);
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
 	it.live('refused in one instalment, writes neither the loan nor any instalment', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;

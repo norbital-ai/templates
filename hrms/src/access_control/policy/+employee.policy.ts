@@ -91,7 +91,7 @@ export default policy({
 					const employmentIds = changes.map((c) => c.after.employment_id);
 					if (!(yield* ownsEmployments(ctx, employmentIds)))
 						return yield* ctx.refuse('errors.employee_own_claim_submit');
-					return yield* requestReview(ctx, employmentIds);
+					return yield* requestReview(ctx);
 				}
 			},
 			update: {
@@ -100,7 +100,7 @@ export default policy({
 					const employmentIds = changes.map((c) => c.before.employment_id);
 					if (!(yield* ownsEmployments(ctx, employmentIds)))
 						return yield* ctx.refuse('errors.employee_own_claim_update');
-					return yield* requestReview(ctx, employmentIds);
+					return yield* requestReview(ctx);
 				}
 			}
 		},
@@ -113,7 +113,7 @@ export default policy({
 					const employmentIds = changes.map((c) => c.after.employment_id);
 					if (!(yield* ownsEmployments(ctx, employmentIds)))
 						return yield* ctx.refuse('errors.employee_own_leave_request');
-					return yield* requestReview(ctx, employmentIds);
+					return yield* requestReview(ctx);
 				}
 			},
 			update: {
@@ -123,7 +123,7 @@ export default policy({
 					const employmentIds = changes.map((c) => c.before.employment_id);
 					if (!(yield* ownsEmployments(ctx, employmentIds)))
 						return yield* ctx.refuse('errors.employee_own_leave_update');
-					return yield* requestReview(ctx, employmentIds);
+					return yield* requestReview(ctx);
 				}
 			}
 		},

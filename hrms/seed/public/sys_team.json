@@ -1,30 +1,58 @@
 [
-	{ "id": "employee", "name": "Employee", "policies": ["employee"] },
-	{ "id": "supervisor", "name": "Supervisor", "policies": ["employee", "supervisor"] },
-	{ "id": "manager", "name": "L1 Manager", "policies": ["employee", "manager"] },
 	{ "id": "senior_management", "name": "Senior Management", "policies": ["senior_management"] },
-	{ "id": "hr_controller", "name": "HQ Payroll HR", "policies": ["hr_controller"] },
 	{
-		"id": "entity_hr_controller",
-		"name": "Entity HR Controller",
-		"policies": ["entity_hr_controller"]
+		"id": "manager",
+		"name": "L1 Manager",
+		"parent": "senior_management",
+		"policies": ["employee", "manager"]
 	},
-	{ "id": "hr_manager", "name": "HR Manager", "policies": ["hr_manager"] },
 	{
-		"id": "manager_hr_controller",
-		"name": "Manager (HR Controller)",
-		"policies": ["hr_controller"]
+		"id": "hr_manager",
+		"name": "HR Manager",
+		"parent": "senior_management",
+		"policies": ["hr_manager"]
+	},
+	{
+		"id": "supervisor",
+		"name": "Supervisor",
+		"parent": "manager",
+		"policies": ["employee", "supervisor"]
 	},
 	{
 		"id": "production_manager",
 		"name": "Production Manager",
+		"parent": "manager",
 		"policies": ["employee", "supervisor"]
+	},
+	{
+		"id": "employee",
+		"name": "Employee",
+		"parent": "production_manager",
+		"policies": ["employee"]
 	},
 	{
 		"id": "team_leader",
 		"name": "Team Leader",
 		"parent": "production_manager",
 		"policies": ["employee", "team_leader"]
+	},
+	{
+		"id": "hr_controller",
+		"name": "HQ Payroll HR",
+		"parent": "hr_manager",
+		"policies": ["hr_controller"]
+	},
+	{
+		"id": "entity_hr_controller",
+		"name": "Entity HR Controller",
+		"parent": "hr_manager",
+		"policies": ["entity_hr_controller"]
+	},
+	{
+		"id": "manager_hr_controller",
+		"name": "Manager (HR Controller)",
+		"parent": "hr_manager",
+		"policies": ["hr_controller"]
 	},
 	{ "id": "attendance_kiosk", "name": "Attendance Kiosk", "policies": ["kiosk"] }
 ]

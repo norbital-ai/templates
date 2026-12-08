@@ -9,7 +9,8 @@ never copy it into a second model.
 Your tools already carry each person's access:
 
 - **Employees** use self-service for their own records, leave and claims.
-- **Supervisors** and **L1 Managers** review their team's leave and claims.
+- A **manager**, the parent team of a person's team, decides that person's leave and claims, HR's
+  own included.
 - **HQ Payroll HR**, **HR Managers** and **Senior Management** prepare records, configure a
   jurisdiction, start payroll and act on its findings. A held write is awaiting approval, not an
   approved fact.

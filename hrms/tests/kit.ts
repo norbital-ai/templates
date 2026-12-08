@@ -343,7 +343,10 @@ export const pack = (
 		],
 		// the company's dated values: none set, so the defaults hold from its first day
 		entity_change: [{ id: uuid(2), entity_id: ENTITY, effective_from: '2025-01-01' }],
-		sys_user: [{ id: uuid(3), name: 'Worker', email: 'worker@example.test', kind: 'staff' }],
+		// the Employee team: its parent team, the Production Manager's, decides the worker's requests
+		sys_user: [
+			{ id: uuid(3), name: 'Worker', email: 'worker@example.test', kind: 'staff', team: 'employee' }
+		],
 		employee_profile: [
 			{
 				id: uuid(4),

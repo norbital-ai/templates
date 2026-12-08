@@ -62,8 +62,8 @@ const seed = {
 	...lawWith(base, { registered_effect: { LEAVE_NOTICE: notice } }),
 	sys_user: [
 		...(base.sys_user ?? []),
-		staff(40, 'Lead', 'supervisor'),
-		staff(41, 'Payroll', 'hr_controller')
+		// the employee team's manager
+		staff(40, 'Lead', 'production_manager')
 	]
 };
 const live = workspace({ seed, now: '2026-03-20T02:00:00.000Z' });
@@ -117,19 +117,13 @@ describe("the law's effects on a leave entry", () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+			const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
 			const asked = yield* ask(me, '2026-03-03');
 			assert.ok(asked.kind === 'pending_approval');
 			// the employee cannot read the law: nothing fails, and nothing is raised while the request waits
 			yield* settle(t);
 			assert.deepEqual(yield* notices(t), []);
 			yield* (yield* t.as(yield* t.sign_in('lead@example.test'))).approvals.decide(
-				asked.request_id,
-				{ decision: 'approve' }
-			);
-			yield* settle(t);
-			assert.deepEqual(yield* notices(t), []);
-			yield* (yield* t.as(yield* t.sign_in('payroll@example.test'))).approvals.decide(
 				asked.request_id,
 				{ decision: 'approve' }
 			);
@@ -142,7 +136,10 @@ describe("the law's effects on a leave entry", () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const asked = yield* ask(yield* t.as(t.member(['employee'], { id: uuid(3) })), '2026-03-04');
+			const asked = yield* ask(
+				yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] })),
+				'2026-03-04'
+			);
 			assert.ok(asked.kind === 'pending_approval');
 			yield* (yield* t.as(yield* t.sign_in('lead@example.test'))).approvals.decide(
 				asked.request_id,

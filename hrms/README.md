@@ -20,7 +20,7 @@ Statutory contributions, tax rules, leave entitlements and company pay methods a
 Staff clock in at a shared facial recognition kiosk with liveness checks, and punches appear straight on the monthly work roster alongside working-hour and overtime warnings. Leave requests, receipt-backed expense claims, bonuses, staff loans, workplace cases and company-wide work events (such as severe weather or stoppages) live in the same workspace.
 
 - Leave balances and annual claim caps update automatically from approved entries, preventing double-booking or manual balance drift.
-- Employee leave and claim requests pass through line-manager and HR approval before they affect balances or payroll.
+- Every leave and claim request goes to the requester's own manager, the parent of their team, and affects balances or payroll only once approved.
 
 ### Automatic back-dated corrections
 
@@ -48,9 +48,9 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 ## Who can do what
 
 - **Employees** view their own schedule, payslips, loans and live balances, enrol their face for attendance, and submit leave or claim requests.
-- **Supervisors & managers** hold employee access plus first-step approval on their team's leave and claim requests, and see the roster in **Work**; a production manager approves their team leaders' roster changes.
+- **Managers** (the parent team of a team) approve their own team members' leave and claims; supervisors and managers see the roster in **Work**, and a production manager approves their team leaders' roster changes.
 - **Team leaders** hold employee access and plan their own company's roster in **Work**; each change waits for their production manager.
-- **HR controllers** run companies, staff records, rosters, events, payroll runs, exports, compliance tasks, statutory settings and manual balance adjustments, and give final HR approval.
+- **HR controllers** run companies, staff records, rosters, events, loans, payroll runs, exports, compliance tasks, statutory settings and manual balance adjustments; their own leave and claims go to the HR manager.
 - **HR & senior managers** hold full HR oversight and can fast-track pending approvals when needed, without making direct manual balance edits.
 - **Attendance kiosks** sign in on shared workplace devices to record clock-ins and clock-outs only, with no access to salaries, payslips or staff files.
 

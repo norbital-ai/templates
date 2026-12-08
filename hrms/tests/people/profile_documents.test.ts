@@ -291,7 +291,7 @@ describe('a person asking for leave', () => {
 					quantity: '80',
 					incurred_on: PlainDate.make('2026-11-03')
 				};
-				const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+				const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
 				const other = yield* t.as(t.member(['employee'], { id: uuid(50) }));
 				const refusedText = <A, E>(effect: Effect.Effect<A, E>) =>
 					Effect.flip(effect).pipe(Effect.map(String));

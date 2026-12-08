@@ -972,6 +972,8 @@ export default messages({
 	'errors.employee_own_leave_request': 'Request leave on your own employment.',
 	'errors.employee_own_leave_update': 'Update leave on your own employment.',
 	'errors.no_approver': 'No team can decide this request. Ask an administrator to check the teams.',
+	'errors.no_manager':
+		'You have no manager to decide this request: your team has no parent team. Ask an administrator to set one in Settings, or ask HR to key it.',
 	'errors.roster_day_priced': 'A payroll run has priced this day. Ask HR to correct it.',
 	'errors.kiosk_face_enrollment_undo':
 		'A kiosk enrols or refreshes a face; it never undoes an approval.',
