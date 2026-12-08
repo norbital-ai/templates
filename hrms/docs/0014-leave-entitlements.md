@@ -248,7 +248,8 @@ The workspace's time zone is UTC (`src/+workspace.ts`), so "today" and the wake 
      +-- read 200 people at a time: their stints, dated rows and family,
      |   balances, and HR's manual rows; each company and its law once
      +-- for each person, each row, on today's date (a row that fails
-     |   stops no other row and no other person):
+     |   stops no other row and no other person); someone whose last
+     |   stint has ended, on its last day, however late the exit was keyed:
      |     what the row owes in today's window
      |     + the window that just closed, settled once
      |     + what carries into today's window

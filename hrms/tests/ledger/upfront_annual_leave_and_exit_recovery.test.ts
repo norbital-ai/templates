@@ -8,7 +8,15 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { cents, pay, signed, slip } from '../amendment_kit.ts';
+import {
+	amendments,
+	carriedFor,
+	carriedOffCycle,
+	cents,
+	pay,
+	signed,
+	slip
+} from '../amendment_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
@@ -19,6 +27,7 @@ import {
 	measureOf,
 	pack,
 	packTerms,
+	storedQuery,
 	syncAll,
 	wholeDays,
 	workspace
@@ -232,5 +241,103 @@ describe('upfront full-year annual leave and early-exit recovery', () => {
 					})
 				)
 			)
+	);
+});
+
+// HR keys an exit when they learn of it, often after the last day. The sync answers a stint no longer covering today on
+// its last day, so the proration and the final payslip are the same whenever the exit is keyed.
+const FEBRUARY = [
+	'2026-02-02',
+	'2026-02-03',
+	'2026-02-04',
+	'2026-02-05',
+	'2026-02-06',
+	'2026-02-09'
+];
+const LAST_DAY = '2026-04-30';
+const newcomer = () =>
+	workspace({
+		seed: hiredPack('MY', 'Asia/Kuala_Lumpur', 3120, '2026-01-01'),
+		now: '2026-01-15T02:00:00.000Z'
+	});
+/** The newcomer takes six February days and leaves on the last day of April, keyed at `keyedAt`; then April is paid. */
+const exitKeyedAt = (keyedAt: string) =>
+	Effect.gen(function* () {
+		const t = yield* TestWorkspace;
+		yield* syncAll(t);
+		yield* takeLeave(t, FEBRUARY);
+		t.clock.set(keyedAt);
+		yield* t.run_due();
+		yield* resignOn(t, '2026-01-01', LAST_DAY);
+		const held = { entitled: yield* entitled(t), remaining: yield* remaining(t) };
+		yield* pay(t, '2026-04');
+		const last = yield* slip(t, '2026-04');
+		const settled = {
+			...held,
+			net: last.net,
+			// the leave lines it prices of its own period, signed
+			leave: cents(
+				last.breakdown.lines
+					.filter((line) => line.code === LEAVE && line.period === undefined)
+					.reduce((sum, line) => sum + signed(line), 0)
+			),
+			cash_out: (last.breakdown.cash_out ?? []).map((row) => [row.code, row.amount]),
+			left: yield* remaining(t)
+		};
+		yield* ledgerWhole(t);
+		return settled;
+	}).pipe(Effect.provide(newcomer()));
+
+describe('an exit keyed after its last day', () => {
+	it.live('prorates the year and takes back the over-taken days as one keyed in time', () =>
+		Effect.gen(function* () {
+			const inTime = yield* exitKeyedAt('2026-04-20T02:00:00.000Z');
+			assert.deepEqual(
+				[inTime.entitled, inTime.remaining, inTime.cash_out, inTime.left],
+				[3, -3, [[LEAVE, -3]], 0]
+			);
+			assert.ok(inTime.leave < 0);
+			assert.deepEqual(yield* exitKeyedAt('2026-05-06T02:00:00.000Z'), inTime);
+		})
+	);
+
+	it.live(
+		'after its last month is paid: the next run carries the take-back, and what no run can take is one task',
+		() =>
+			Effect.gen(function* () {
+				const inTime = yield* exitKeyedAt('2026-04-20T02:00:00.000Z');
+				yield* Effect.gen(function* () {
+					const t = yield* TestWorkspace;
+					yield* syncAll(t);
+					yield* takeLeave(t, FEBRUARY);
+					yield* pay(t, '2026-04');
+					assert.deepEqual((yield* slip(t, '2026-04')).breakdown.cash_out ?? [], []);
+					t.clock.set('2026-05-06T02:00:00.000Z');
+					yield* t.run_due();
+					yield* resignOn(t, '2026-01-01', LAST_DAY);
+					assert.deepEqual(
+						(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
+						[['2026-04', null]]
+					);
+					assert.deepEqual(
+						[yield* entitled(t), yield* remaining(t)],
+						[inTime.entitled, inTime.remaining]
+					);
+					// no on-cycle run pays them any more: an off-cycle run carries April as it should have settled
+					yield* carriedOffCycle(t, '2026-05');
+					yield* t.run_due();
+					assert.equal(
+						(yield* carriedFor(t, '2026-05', '2026-04'))[`${LEAVE}/EMPLOYEE`],
+						inTime.leave
+					);
+					assert.equal(yield* remaining(t), 0);
+					const { obligation } = yield* storedQuery(t, { obligation: { limit: 500 } });
+					assert.equal(
+						obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')).length,
+						1
+					);
+					yield* ledgerWhole(t);
+				}).pipe(Effect.provide(newcomer()));
+			})
 	);
 });
