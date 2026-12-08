@@ -333,7 +333,20 @@ const syncPeople = Effect.fnUntraced(function* (
 				}))
 			};
 		};
-		const today = answerOn(day);
+		const covering = own.find((parts) => covers(parts.stint.effective_range, day));
+		// no stint covers today: the latest to have ended is answered on its last day, so an exit keyed after it prorates
+		// what the last payslip settles as one keyed in time, and nothing of it moves after that day
+		const ended =
+			covering === undefined
+				? own
+						.flatMap(({ stint }) => {
+							const { to } = objectValue(stint.effective_range);
+							return typeof to === 'string' && to < day ? [to] : [];
+						})
+						.toSorted()
+						.at(-1)
+				: undefined;
+		const today = answerOn(ended ?? day);
 		if (today !== undefined) {
 			const task = {
 				entity_id: idOf('entity', today.contract.entity_id),
@@ -363,7 +376,6 @@ const syncPeople = Effect.fnUntraced(function* (
 		// the law changes is known and taken as it is. Between two of those only the day itself moves a figure (a month of
 		// service, a child's age, a window turning): no rule lists such days, so each is asked in turn, and none is
 		// guessed. Only days before the earliest found so far are asked.
-		const covering = own.find((parts) => covers(parts.stint.effective_range, day));
 		const turn = [
 			...own.map((parts) => rangeFrom(parts.stint)),
 			...(covering === undefined
@@ -376,7 +388,7 @@ const syncPeople = Effect.fnUntraced(function* (
 						...lawTurn(covering.stint.entity_id)
 					]),
 			// the day after an event's leave runs out, what is left of it lapses
-			...(today === undefined
+			...(today === undefined || covering === undefined
 				? []
 				: rowsOf(today.law).flatMap(({ lookup }) =>
 						today.events.flatMap((event) => {
@@ -402,7 +414,7 @@ const syncPeople = Effect.fnUntraced(function* (
 			.flatMap((on) => (on === undefined ? [] : [on]))
 			.toSorted()[0];
 		if (turn !== undefined && turn === last) boundary = turn;
-		if (today === undefined || last === undefined) continue;
+		if (today === undefined || covering === undefined || last === undefined) continue;
 		const windowed = rowsOf(today.law).flatMap(({ account, lookup }) =>
 			Object.keys(openedBy(lookup)).length > 0
 				? []
