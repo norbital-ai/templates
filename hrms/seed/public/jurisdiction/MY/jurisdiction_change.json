@@ -3582,20 +3582,6 @@
 				"DEDUCTION_CEILING": {
 					"description": "Review and resolve when monthly wage deductions exceed the 50% statutory cap (EA 1955 s.24(8)).",
 					"name": "Wage deductions over 50% cap (EA s.24(8))",
-					"lookup": {
-						"share": 0.5,
-						"excluded_codes": [
-							"EPF",
-							"EPF_PR",
-							"EPF_NON_CITIZEN",
-							"SOCSO",
-							"EIS",
-							"SKBBK",
-							"PCB",
-							"CP38_INSTALMENT",
-							"NOTICE_INDEMNITY"
-						]
-					},
 					"references": [
 						{
 							"title": "Employment Act 1955 (Act 265) s.24(8)–(9)",
@@ -3619,7 +3605,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// EA 1955 s.24(8): check non-statutory deductions against 50% of gross earnings.\nconst row = ctx.entry;\nif (Number(row.gross_earnings) <= 0) return false;\nconst lines = get(row, 'breakdown.lines', []);\nconst excluded = sum(lines.filter((l) => l.direction === 'DEDUCT' && ctx.lookup.excluded_codes.includes(l.code)).map((l) => Number(l.amount)));\nif (Number(row.total_deductions) - excluded <= ctx.lookup.share * Number(row.gross_earnings)) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// EA 1955 s.24(8): a payslip whose deductions outside deduction_cap.exempt_codes pass deduction_cap.share of gross earnings (its raised share with an approved housing loan) is reviewed.\nconst cap = ctx.lookup.deduction_cap;\nconst row = ctx.entry;\nconst gross = Number(row.gross_earnings);\nif (cap == null || !(gross > 0)) return false;\nconst eligible = get(row, 'breakdown.lines', []).filter(\n\t(l) => l.party === 'EMPLOYEE' && l.direction === 'DEDUCT' && l.subtotal !== 'PAID_BASIC' && !cap.exempt_codes.includes(l.code)\n);\nconst raised = get(cap, 'raised', null);\nconst share = raised != null && eligible.some((l) => raised.codes.includes(l.code)) ? raised.share : cap.share;\nif (sum(eligible.map((l) => Number(l.amount))) <= share * gross) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// EA 1955 s.24(8): flag payslip exceeding the 50% monthly deduction ceiling.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: 'Review monthly wage deductions exceeding 50% cap (EA s.24(8))',\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'MY:DEDUCTION_CEILING:' + row.id\n}];"
@@ -4263,23 +4249,6 @@
 				"DEDUCTION_CEILING": {
 					"description": "Block marking a payroll run PAID when any active employee's non-statutory monthly deductions exceed the 50% statutory cap (EA 1955 s.24(8)–(9)), so HR can delete the unpaid run, adjust deduction or loan inputs for the month, and re-run.",
 					"name": "Monthly deduction ceiling (EA s.24(8))",
-					"lookup": {
-						"share": 0.5,
-						"housing_share": 0.75,
-						"excluded_codes": [
-							"EPF",
-							"EPF_PR",
-							"EPF_NON_CITIZEN",
-							"SOCSO",
-							"EIS",
-							"SKBBK",
-							"PCB",
-							"CP38_INSTALMENT",
-							"NOTICE_INDEMNITY",
-							"RECOVERY_CARRIED",
-							"PRORATED"
-						]
-					},
 					"references": [
 						{
 							"title": "Employment Act 1955 (Act 265) s.24(8)–(9)",
@@ -4325,7 +4294,7 @@
 						}
 					},
 					"condition": "return ctx.entry.state === 'PAID';",
-					"validate": "// EA 1955 s.24(8)-(9): non-statutory deductions (incl. loan repayments) must not exceed 50% of gross wages (75% with DG-approved housing loan) on ongoing runs.\nconst slips = get(ctx, 'reads.payslip', []);\nconst stints = get(ctx, 'reads.employment', []);\nconst coverageTo = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst breaches = slips\n\t.map((slip) => {\n\t\tconst gross = Number(get(slip, 'gross_earnings', 0));\n\t\tif (!(gross > 0)) return null;\n\t\tconst stint = stints.find((s) => s.id === slip.employment_id);\n\t\tconst exitTo = get(stint, 'effective_range.to', null);\n\t\tif (exitTo != null && coverageTo !== '' && String(exitTo) <= coverageTo) return null;\n\t\tconst lines = get(slip, 'breakdown.lines', []);\n\t\tconst eligible = lines.filter(\n\t\t\t(l) =>\n\t\t\t\tl.party === 'EMPLOYEE' &&\n\t\t\t\tl.direction === 'DEDUCT' &&\n\t\t\t\tl.subtotal !== 'PAID_BASIC' &&\n\t\t\t\t!ctx.lookup.excluded_codes.includes(l.code)\n\t\t);\n\t\tconst capped = sum(eligible.map((l) => Number(l.amount)));\n\t\tconst hasHousing = eligible.some((l) => l.code === 'APPROVED_HOUSING_LOAN');\n\t\tconst share = hasHousing ? ctx.lookup.housing_share : ctx.lookup.share;\n\t\tconst limit = round(share * gross, 0.01, 'HALF_UP');\n\t\tif (!(capped > limit + 0.005)) return null;\n\t\tconst label = get(stint, 'employee_number', slip.employment_id);\n\t\tconst pct = String(round(share * 100, 1, 'HALF_UP'));\n\t\treturn String(label) + ' (deductions ' + String(round(capped, 0.01, 'HALF_UP')) + ' > ' + pct + '% cap ' + String(limit) + ')';\n\t})\n\t.filter((item) => item != null);\nif (breaches.length === 0) return true;\nreturn 'EA 1955 s.24(8) monthly deduction cap exceeded for ' + breaches.join(', ') + '. Delete this unpaid run, adjust the loan repayment or deduction entries for this period, and re-run payroll.';"
+					"validate": "// EA 1955 s.24(8)-(9): what a payslip deducts outside deduction_cap.exempt_codes takes no more than deduction_cap.share of gross wages (its raised share in a month repaying an approved housing loan), on ongoing runs.\nconst cap = ctx.lookup.deduction_cap;\nif (cap == null) return true;\nconst slips = get(ctx, 'reads.payslip', []);\nconst stints = get(ctx, 'reads.employment', []);\nconst coverageTo = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst raised = get(cap, 'raised', null);\nconst breaches = slips\n\t.map((slip) => {\n\t\tconst gross = Number(get(slip, 'gross_earnings', 0));\n\t\tif (!(gross > 0)) return null;\n\t\tconst stint = stints.find((s) => s.id === slip.employment_id);\n\t\tconst exitTo = get(stint, 'effective_range.to', null);\n\t\tif (exitTo != null && coverageTo !== '' && String(exitTo) <= coverageTo) return null;\n\t\tconst lines = get(slip, 'breakdown.lines', []);\n\t\tconst eligible = lines.filter(\n\t\t\t(l) =>\n\t\t\t\tl.party === 'EMPLOYEE' &&\n\t\t\t\tl.direction === 'DEDUCT' &&\n\t\t\t\tl.subtotal !== 'PAID_BASIC' &&\n\t\t\t\t!cap.exempt_codes.includes(l.code)\n\t\t);\n\t\tconst capped = sum(eligible.map((l) => Number(l.amount)));\n\t\tconst share = raised != null && eligible.some((l) => raised.codes.includes(l.code)) ? raised.share : cap.share;\n\t\tconst limit = round(share * gross, 0.01, 'HALF_UP');\n\t\tif (!(capped > limit + 0.005)) return null;\n\t\tconst label = get(stint, 'employee_number', slip.employment_id);\n\t\tconst pct = String(round(share * 100, 1, 'HALF_UP'));\n\t\treturn String(label) + ' (deductions ' + String(round(capped, 0.01, 'HALF_UP')) + ' > ' + pct + '% cap ' + String(limit) + ')';\n\t})\n\t.filter((item) => item != null);\nif (breaches.length === 0) return true;\nreturn 'EA 1955 s.24(8) monthly deduction cap exceeded for ' + breaches.join(', ') + '. Delete this unpaid run, adjust the loan repayment or deduction entries for this period, and re-run payroll.';"
 				}
 			},
 			"conversions": {
@@ -4839,6 +4808,27 @@
 			},
 			"ledger": {
 				"ytd_scope": "JURISDICTION"
+			},
+			"deduction_cap": {
+				"share": 0.5,
+				"exempt_codes": [
+					"EPF",
+					"EPF_PR",
+					"EPF_NON_CITIZEN",
+					"SOCSO",
+					"EIS",
+					"SKBBK",
+					"PCB",
+					"CP38_INSTALMENT",
+					"NOTICE_INDEMNITY",
+					"STATUTORY_ADJUSTMENT",
+					"RECOVERY_CARRIED",
+					"PRORATED"
+				],
+				"raised": {
+					"share": 0.75,
+					"codes": ["APPROVED_HOUSING_LOAN"]
+				}
 			},
 			"claim_catalog": {
 				"DENTAL_CLAIM": {

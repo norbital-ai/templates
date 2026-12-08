@@ -7,7 +7,6 @@ import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
-import type { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import { dates, pay, run, slip } from '../amendment_kit.ts';
 import { verify } from '../integrity_oracle.ts';
@@ -82,23 +81,6 @@ const createRosterWindow = (
 		Effect.andThen((caller) => caller.act({ 'roster_entry.create': rows })),
 		Effect.andThen(t.run_due())
 	);
-};
-
-const totalGrossPaid = (bd: PayslipBreakdown) => {
-	const ownGross =
-		bd.checkpoints.find((c) => c.code === 'FINAL_PAY')?.value ??
-		bd.checkpoints.find((c) => c.code === 'PAID_BASIC')?.value ??
-		0;
-	const carriedNonStat = bd.lines
-		.filter(
-			(l) =>
-				l.period !== undefined &&
-				l.party === 'EMPLOYEE' &&
-				l.source !== 'statutory_contribution_catalog' &&
-				l.code !== 'RECOVERY_CARRIED'
-		)
-		.reduce((s, l) => s + (l.direction === 'ADD' ? l.amount : -l.amount), 0);
-	return Math.round((ownGross + carriedNonStat) * 100) / 100;
 };
 
 const assertOracleClean = (t: Kit, today: string) =>
@@ -209,7 +191,7 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 	);
 
 	it.live(
-		'C2: huge retroactive bonus clawback triggers RECOVERY_CARRIED net-zero floor in May and recovers cleanly in June',
+		'C2: a huge retroactive bonus clawback past May’s deduction cap fails May’s run: it stays unpaid, and HR amends by hand',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -241,24 +223,19 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 				yield* admin.act({ 'adhoc_catalog_entry.delete': [{ target: bonus }] });
 				yield* t.run_due();
 
-				// May clamps to net = 0 via RECOVERY_CARRIED and emits deferred amendment for May
-				yield* pay(t, '2026-05');
-				const may = yield* slip(t, '2026-05');
-				assert.equal(may.net, 0);
-				const recLine = may.breakdown.lines.find((l) => l.code === 'RECOVERY_CARRIED');
-				assert.ok(recLine !== undefined && recLine.amount > 0);
-
-				// June recovers the deferred balance automatically; total 3-month gross = 3 * 3000 = 9000!
-				yield* pay(t, '2026-06');
-				const apr = yield* slip(t, '2026-04');
-				const jun = yield* slip(t, '2026-06');
-				assert.ok(jun.net > 0);
-				const sumGross =
-					totalGrossPaid(apr.breakdown) +
-					totalGrossPaid(may.breakdown) +
-					totalGrossPaid(jun.breakdown);
-				assert.equal(Math.round(sumGross * 100), 900000);
-				yield* assertOracleClean(t, '2026-06-30');
+				// taking the RM5,000 back in May is past its 50% deduction cap: May's run cannot be marked paid, and HR
+				// spreads the clawback by hand (owner, 2026-12-08)
+				assert.match(
+					String(yield* Effect.flip(pay(t, '2026-05'))),
+					/monthly deduction cap exceeded/
+				);
+				const { payroll_run } = yield* storedQuery(t, {
+					payroll_run: { where: { period: { eq: '2026-05' } }, limit: 5 }
+				});
+				assert.deepEqual(
+					payroll_run.rows.map((row) => row.state),
+					['UNPAID']
+				);
 			}).pipe(Effect.provide(workspace({ seed: baseSeed(), now: '2026-06-28T02:00:00.000Z' })))
 	);
 

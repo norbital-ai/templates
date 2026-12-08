@@ -1,7 +1,7 @@
-// Monthly deduction ceiling validation on payroll_run.update (UNPAID -> PAID):
-// HR creates the unpaid run, sees which employee breached the statutory 50% cap (MY EA 1955 s.24(8); SG EA 1968
-// s.32(1)), cannot mark the run PAID until they delete the unpaid run, adjust the loan repayment or deduction input
-// for that month, re-run payroll, and then mark it PAID. Final-pay exit slips (and SG s.27(1)(f) advances) are exempt.
+// The monthly deduction cap (MY EA 1955 s.24(8); SG EA 1968 s.32(1)), the law's `deduction_cap`: an input that takes a
+// month past the cap of the agreed wage is refused at entry; a run whose month earns less than that wage meets the cap
+// on what it pays, and cannot be marked PAID until HR deletes the unpaid run, lowers the input and re-runs. Final-pay
+// exit slips (and SG s.27(1)(f) advances) are exempt.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -13,12 +13,14 @@ import {
 	EMPLOYMENT,
 	ENTITY,
 	current,
+	leaveCreate,
 	ledgerWhole,
 	pack,
 	packTerms,
 	refusal,
 	storedQuery,
 	uuid,
+	wholeDays,
 	workspace
 } from '../kit.ts';
 
@@ -78,35 +80,52 @@ const markPaid = (t: Kit, ran: { readonly id: ReturnType<typeof idOf<'payroll_ru
 
 describe('monthly deduction cap validation flow', () => {
 	it.live(
-		'MY EA s.24(8): loan repayment > 50% of gross blocks PAID; HR deletes unpaid run, lowers instalment <= 50%, re-runs and marks PAID',
+		'MY EA s.24(8): a repayment past 50% of the agreed wage is refused at entry; one within it still blocks PAID when unpaid leave lowers the month, until HR lowers it and re-runs',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				// RM2,000 loan repayment against RM3,000 gross = 66.7% > 50% cap (RM1,500)
+				const repay = (amount: string) =>
+					Effect.gen(function* () {
+						return yield* (yield* t.as(t.admin)).act({
+							'loan_catalog_entry_repayment.create': [
+								{
+									entity_id: ENTITY,
+									employment_id: STINT,
+									loan_id: LOAN,
+									amount,
+									paid_on: PlainDate.make('2026-08-15')
+								}
+							]
+						});
+					});
+				// RM2,000 against the agreed RM3,000 = 66.7% > the 50% cap (RM1,500): refused as it is keyed
+				const entered = yield* refusal(repay('2000'));
+				assert.equal(entered.key, 'errors.deduction_cap_exceeded');
+				assert.match(entered.message, /2000\.00.*50%.*1500\.00/);
+
+				// RM1,400 is within the agreed wage's cap, but three days of unpaid leave leave August earning less
+				assert.equal((yield* repay('1400')).kind, 'committed');
 				yield* (yield* t.as(t.admin)).act({
-					'loan_catalog_entry_repayment.create': [
-						{
+					'leave_catalog_entry.create': [
+						leaveCreate({
 							entity_id: ENTITY,
 							employment_id: STINT,
-							loan_id: LOAN,
-							amount: '2000',
-							paid_on: PlainDate.make('2026-08-15')
-						}
+							catalog_code: 'NPL',
+							days: wholeDays('2026-08-11', '2026-08-12', '2026-08-13')
+						})
 					]
 				});
 				yield* t.run_due();
 
-				// Step 1: Creating the UNPAID run succeeds so HR can inspect the payslips
+				// Marking the run PAID meets the cap on what it pays, with clear guidance
 				const firstRun = yield* run(t, '2026-08');
-
-				// Step 2: Marking PAID is refused with clear guidance
 				const blocked = yield* refusal(markPaid(t, firstRun));
 				assert.equal(blocked.key, 'errors.payroll_run_validation_failed');
 				assert.match(blocked.message, /EA 1955 s\.24\(8\)/);
-				assert.match(blocked.message, /2000\.00 > 50% cap 1500\.00/);
+				assert.match(blocked.message, /1400\.00 > 50% cap/);
 				assert.match(blocked.message, /Delete this unpaid run/);
 
-				// Step 3: HR deletes the unpaid run, lowers the August repayment to RM1,400 (<= RM1,500), re-runs
+				// HR deletes the unpaid run, lowers the August repayment to RM1,000, re-runs and marks it PAID
 				yield* dropped(t, firstRun);
 				const { loan_catalog_entry_repayment } = yield* storedQuery(t, {
 					loan_catalog_entry_repayment: { limit: 10 }
@@ -117,7 +136,7 @@ describe('monthly deduction cap validation flow', () => {
 					'loan_catalog_entry_repayment.update': [
 						{
 							target: yield* current(t, 'loan_catalog_entry_repayment', repayment.id),
-							set: { amount: '1400' }
+							set: { amount: '1000' }
 						}
 					]
 				});
@@ -174,46 +193,32 @@ describe('monthly deduction cap validation flow', () => {
 	);
 
 	it.live(
-		'SG EA s.32(1): non-exempt deduction > 50% blocks PAID until HR deletes run and amends input; s.27(1)(f) SALARY_ADVANCE > 50% is exempt',
+		'SG EA s.32(1): a non-exempt deduction past 50% of the agreed wage is refused at entry; a s.27(1)(f) SALARY_ADVANCE past it is exempt and the run marks PAID',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				// S$1,800 DAMAGE_RECOVERY against S$3,000 gross = 60% > 50% cap (S$1,500)
-				yield* (yield* t.as(t.admin)).act({
-					'adhoc_catalog_entry.create': [
-						{
-							entity_id: ENTITY,
-							employment_id: STINT,
-							catalog_code: 'DAMAGE_RECOVERY',
-							description: 'Damaged equipment recovery',
-							quantity: '1800',
-							incurred_on: PlainDate.make('2026-08-15')
-						}
-					]
-				});
-				yield* t.run_due();
+				const recover = (quantity: string) =>
+					Effect.gen(function* () {
+						return yield* (yield* t.as(t.admin)).act({
+							'adhoc_catalog_entry.create': [
+								{
+									entity_id: ENTITY,
+									employment_id: STINT,
+									catalog_code: 'DAMAGE_RECOVERY',
+									description: 'Damaged equipment recovery',
+									quantity,
+									incurred_on: PlainDate.make('2026-08-15')
+								}
+							]
+						});
+					});
+				// S$1,800 DAMAGE_RECOVERY against the agreed S$3,000 = 60% > the 50% cap (S$1,500): refused as it is keyed
+				const entered = yield* refusal(recover('1800'));
+				assert.equal(entered.key, 'errors.deduction_cap_exceeded');
+				assert.match(entered.message, /1800\.00.*50%.*1500\.00/);
 
-				const firstRun = yield* run(t, '2026-08');
-				const blocked = yield* refusal(markPaid(t, firstRun));
-				assert.equal(blocked.key, 'errors.payroll_run_validation_failed');
-				assert.match(blocked.message, /EA 1968 s\.32\(1\)/);
-				assert.match(blocked.message, /1800\.00 > 50% cap 1500\.00/);
-
-				// HR deletes unpaid run, lowers DAMAGE_RECOVERY to S$700, adds an exempt S$2,000 SALARY_ADVANCE repayment
-				yield* dropped(t, firstRun);
-				const { adhoc_catalog_entry } = yield* storedQuery(t, {
-					adhoc_catalog_entry: { where: { catalog_code: { eq: 'DAMAGE_RECOVERY' } }, limit: 10 }
-				});
-				const entry = adhoc_catalog_entry.rows[0];
-				assert.ok(entry !== undefined);
-				yield* (yield* t.as(t.admin)).act({
-					'adhoc_catalog_entry.update': [
-						{
-							target: yield* current(t, 'adhoc_catalog_entry', entry.id),
-							set: { quantity: '700' }
-						}
-					]
-				});
+				// S$700 is within it; an S$1,600 SALARY_ADVANCE repayment (> 50% alone) is s.27(1)(f) exempt
+				assert.equal((yield* recover('700')).kind, 'committed');
 				yield* (yield* t.as(t.admin)).act({
 					'loan_catalog_entry_repayment.create': [
 						{
@@ -227,9 +232,8 @@ describe('monthly deduction cap validation flow', () => {
 				});
 				yield* t.run_due();
 
-				// Non-exempt deductions = S$700 <= S$1,500 cap; SALARY_ADVANCE S$1,600 (> 50% alone) is s.27(1)(f) exempt -> PAID commits!
-				const secondRun = yield* run(t, '2026-08');
-				const paid = yield* markPaid(t, secondRun);
+				const ran = yield* run(t, '2026-08');
+				const paid = yield* markPaid(t, ran);
 				assert.equal(paid.kind, 'committed');
 				yield* t.run_due();
 				yield* ledgerWhole(t);

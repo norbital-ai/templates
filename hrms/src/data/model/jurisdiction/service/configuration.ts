@@ -1,7 +1,8 @@
 import { PlainDate, type CarriedWrites } from '@norbital-ai/fuselage';
-import { Effect, Schema } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import { amendmentsOf } from '../../payroll_run/service/amendments.js';
 import { reachOf, type Change } from '../../../../lib/dated.js';
+import { decodeDeductionCap } from '../../../../lib/deduction_cap.js';
 import {
 	LAW_DEPTH,
 	LAW_ROWS,
@@ -137,6 +138,14 @@ const checkRow = (family: LawFamily, row: JsonObject, subtotals: ReadonlySet<str
 export const checkLaw = (law: Law, seen: Set<string> = new Set()): void => {
 	const arm = conversionArmError({ conversions: law.settings.conversions, code: law.code });
 	if (arm !== undefined) throw new Refusal({ message: arm });
+	const cap = law.settings.deduction_cap;
+	if (cap !== undefined && cap !== null) {
+		const decoded = decodeDeductionCap(cap);
+		if (Option.isNone(decoded) || (decoded.value.raised?.share ?? 1) < decoded.value.share)
+			throw new Refusal({
+				message: `${law.code}: deduction_cap needs a share from 0 to 1, its exempt codes, and a raised share no lower than it.`
+			});
+	}
 	const subtotals = new Set(subtotalChain(law.rows.subtotal).map((row) => String(row.code)));
 	const backPay = isDynObject(law.settings.conversions)
 		? law.settings.conversions.back_pay

@@ -31,6 +31,7 @@
 		loanScheduleState,
 		type LoanScheduleProblem
 	} from './service/loan_schedule.js';
+	import { pageDeductionCap } from '../../../../lib/ui/deduction_cap.svelte.js';
 
 	let { view, ctx }: { view: RecordView<'loan_catalog_entry'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
@@ -233,6 +234,38 @@
 										: 'loan.invalid_dates'
 		);
 
+	// the cap the server holds each instalment to (`capBreach`), told before the Save: the schedule shown, against the
+	// stint's month as stored with this loan's own stored instalments left out
+	const stint = $derived(record?.employment_id ?? liveForm?.get('employment_id'));
+	const deductionCap = pageDeductionCap(ctx, () => {
+		const entity = fixedEntity ?? liveForm?.get('entity_id');
+		return {
+			entity: typeof entity === 'string' ? entity : undefined,
+			employment: typeof stint === 'string' ? stint : undefined,
+			days: shown.flatMap((row) => (row.paid_on === null ? [] : [row.paid_on]))
+		};
+	});
+	const capProblem = (code: Value | undefined) => {
+		if (typeof code !== 'string' || typeof stint !== 'string') return [];
+		const breach = deductionCap.breach(
+			shown.flatMap((row) =>
+				row.paid_on === null
+					? []
+					: [{ employment_id: stint, on: row.paid_on, code, amount: row.amount }]
+			),
+			loadState.status === 'ready'
+				? loadState.rows.flatMap((row) => (row.id === null ? [] : [String(row.id)]))
+				: []
+		);
+		return breach === undefined
+			? []
+			: [{ field: 'quantity', message: ctx.t('errors.deduction_cap_exceeded', breach) }];
+	};
+	const validateEdit = (values: Readonly<Record<string, Value>>) =>
+		loadState.status === 'ready' && loadState.draft !== null
+			? capProblem(values['catalog_code'] ?? record?.catalog_code)
+			: [];
+
 	const validateCreate = (values: Readonly<Record<string, Value>>) => {
 		const terms = termsOf(values['quantity'], values['repayment_period']);
 		const problems = loanScheduleProblems({
@@ -244,17 +277,22 @@
 				payroll_run_id: row.payroll_run_id
 			}))
 		});
-		return problems.flatMap((problem) => {
-			if (problem === 'principal')
-				return values['quantity'] !== null ? [{ field: 'quantity', message: label(problem) }] : [];
-			if (problem === 'period')
-				return values['repayment_period'] !== null
-					? [{ field: 'repayment_period', message: label(problem) }]
+		return [
+			...problems.flatMap((problem) => {
+				if (problem === 'principal')
+					return values['quantity'] !== null
+						? [{ field: 'quantity', message: label(problem) }]
+						: [];
+				if (problem === 'period')
+					return values['repayment_period'] !== null
+						? [{ field: 'repayment_period', message: label(problem) }]
+						: [];
+				return values['quantity'] !== null && values['repayment_period'] !== null
+					? [{ field: 'quantity', message: label(problem) }]
 					: [];
-			return values['quantity'] !== null && values['repayment_period'] !== null
-				? [{ field: 'quantity', message: label(problem) }]
-				: [];
-		});
+			}),
+			...(problems.length === 0 ? capProblem(values['catalog_code']) : [])
+		];
 	};
 
 	const updateRow = (key: string, patch: { amount?: string; paid_on?: string | null }) => {
@@ -404,7 +442,7 @@
 		size="content"
 		{...record === null
 			? { values: view.mode === 'create' ? view.values : {}, validate: validateCreate }
-			: { id: record.id, record, acts: repaymentActs }}
+			: { id: record.id, record, acts: repaymentActs, validate: validateEdit }}
 		on_reset={() => {
 			draftState = { mode: 'auto' };
 		}}

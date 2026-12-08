@@ -990,6 +990,8 @@ export default messages({
 	'models.payroll_run.syncs.ocbc_fast.schema.fields.line': 'Record',
 	'models.payroll_run.syncs.metro_bank.schema.fields.line': 'Record',
 	'errors.payroll_refused': '{message}',
+	'errors.deduction_cap_exceeded':
+		'This takes {month}’s deductions to {total}, past the statutory cap of {percent}% of the month’s agreed wages ({limit}). Spread it over more months or lower it.',
 	'models.entity_change.fields.pay_methods.overtime_hour_basis.STATUTORY': 'Statutory',
 	'models.entity_change.fields.pay_methods.overtime_hour_basis.CONTRACT_WEEKLY':
 		'Contract weekly hours',

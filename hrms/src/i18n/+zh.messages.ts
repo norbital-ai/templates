@@ -1063,6 +1063,8 @@ export default messages({
 	'models.payroll_run.syncs.ocbc_fast.schema.fields.line': '记录',
 	'models.payroll_run.syncs.metro_bank.schema.fields.line': '记录',
 	'errors.payroll_refused': '{message}',
+	'errors.deduction_cap_exceeded':
+		'这会使 {month} 的扣款达到 {total}，超过法定上限（当月约定工资的 {percent}%，即 {limit}）。请分摊到更多月份或降低金额。',
 	'component.code': '代码',
 	'component.model': '模型',
 	'component.row_limit': '行数上限',

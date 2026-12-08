@@ -3,6 +3,7 @@ import { guardSeal } from '../../service/entries.js';
 import { tap, validateRegistered } from '../../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
 import { repaymentProblem } from '../service/loan_schedule.js';
+import { capBreach } from '../../service/deduction_cap.js';
 import type { Id, WriteCtx } from '@norbital-ai/fuselage';
 import { amendmentsFor, refusing } from '../../../payroll_run/service/amendments.js';
 
@@ -32,7 +33,10 @@ type Repayment = {
 	readonly employment_id: unknown;
 	readonly entity_id: unknown;
 };
-/** Each repayment against its loan as this act leaves it: a loan moved in the same act is read where it now stands. */
+/**
+ * Each repayment against its loan as this act leaves it: a loan moved in the same act is read where it now stands. The
+ * loans read, for the code each instalment is deducted under.
+ */
 const assertOfLoan = function* (
 	ctx: WriteCtx<'loan_catalog_entry_repayment'>,
 	rows: readonly Repayment[]
@@ -40,7 +44,7 @@ const assertOfLoan = function* (
 	const { loan_catalog_entry: loans } = yield* ctx.query({
 		loan_catalog_entry: {
 			where: { id: { in: rows.map((row) => row.loan_id) } },
-			fields: ['employment_id', 'entity_id'],
+			fields: ['employment_id', 'entity_id', 'catalog_code'],
 			as_of: 'act',
 			limit: 10000
 		}
@@ -56,6 +60,44 @@ const assertOfLoan = function* (
 				values: { message: problem }
 			});
 	}
+	return loans.rows;
+};
+/** No instalment takes its month past the jurisdiction's deduction cap (`capBreach`): `replaced` are the rows it edits. */
+const assertWithinCap = function* (
+	ctx: WriteCtx<'loan_catalog_entry_repayment'>,
+	rows: readonly {
+		readonly loan_id: Id<'loan_catalog_entry'>;
+		readonly employment_id: string;
+		readonly paid_on?: string | null | undefined;
+		readonly amount: string;
+	}[],
+	loans: readonly { readonly id: Id<'loan_catalog_entry'>; readonly catalog_code: string }[],
+	replaced: readonly string[]
+) {
+	const breach = yield* capBreach(
+		ctx.query,
+		'loan_catalog_entry_repayment',
+		rows.map((row) => jsonObject(row)),
+		replaced,
+		(index) => {
+			const row = rows[index];
+			const loan = loans.find((held) => held.id === row?.loan_id);
+			return row === undefined || row.paid_on == null || loan === undefined
+				? undefined
+				: {
+						employment_id: row.employment_id,
+						on: row.paid_on,
+						code: loan.catalog_code,
+						amount: row.amount
+					};
+		}
+	).pipe(refusing(ctx));
+	if (breach !== undefined)
+		return yield* ctx.refuse('errors.deduction_cap_exceeded', {
+			row: breach.index,
+			field: 'amount',
+			values: breach.values
+		});
 };
 
 export default model('loan_catalog_entry_repayment', {
@@ -105,7 +147,8 @@ export default model('loan_catalog_entry_repayment', {
 				'create',
 				rows.map((row) => jsonObject(row))
 			).pipe(refusing(ctx));
-			yield* assertOfLoan(ctx, rows);
+			const loans = yield* assertOfLoan(ctx, rows);
+			yield* assertWithinCap(ctx, rows, loans, []);
 			return {
 				sets: changes.map((c) => c.set),
 				on_approved: yield* amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx))
@@ -135,9 +178,13 @@ export default model('loan_catalog_entry_repayment', {
 			yield* validateRegistered(ctx.query, 'loan_catalog_entry_repayment', 'update', proposed).pipe(
 				refusing(ctx)
 			);
-			yield* assertOfLoan(
+			const after = changes.map((change) => change.after);
+			const loans = yield* assertOfLoan(ctx, after);
+			yield* assertWithinCap(
 				ctx,
-				changes.map((change) => change.after)
+				after,
+				loans,
+				changes.map((change) => String(change.before.id))
 			);
 			return {
 				// a date that moves leaves the run that priced it: the period it joins prices it, and seals it

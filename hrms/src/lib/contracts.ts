@@ -135,7 +135,9 @@ const settingsView = (settings: JsonObject): Lookup => {
 		rounding: rounding.mode,
 		rounding_scale: rounding.scale,
 		day_rate_rounding: rounding.day_rate === 'AMOUNT' ? 'AMOUNT' : 'RATE',
-		ytd_scope: ledger.ytd_scope === 'EMPLOYER' ? 'EMPLOYER' : 'JURISDICTION'
+		ytd_scope: ledger.ytd_scope === 'EMPLOYER' ? 'EMPLOYER' : 'JURISDICTION',
+		// the jurisdiction's monthly deduction cap (`DeductionCap`, deduction_cap.ts), as the rules that enforce it read it
+		deduction_cap: isPlainObject(settings.deduction_cap) ? settings.deduction_cap : null
 	};
 };
 const isPlainObject = (value: unknown): value is Lookup =>
