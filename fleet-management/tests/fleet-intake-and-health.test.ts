@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
-import { Instant, PlainDate } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 import { JobResult } from '@norbital-ai/fuselage-cli/test';
 import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
 
@@ -209,11 +209,37 @@ it.effect(
 );
 
 it.effect(
-	'folds a burst of odometer changes into one hourly service check, not one run per telemetry fix',
+	'checks service the moment a vehicle comes due, once; not again while it stays due; again once serviced and due anew',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({ root, now: '2026-06-15T09:00:00.000Z' });
 			const dispatcher = yield* t.as(t.member(['fleet_read', 'fleet_operations']));
+			const writeRuns = Effect.map(
+				t.db.rows(Schema.Struct({ n: Schema.Number }), {
+					text: "SELECT count(*)::int AS n FROM sys_run WHERE automation = 'check_fleet_health' AND cause = 'write'",
+					params: []
+				}),
+				(rows) => rows[0]?.n
+			);
+			const serviceAlerts = Effect.map(
+				dispatcher.query({
+					fleet_alerts: {
+						where: { alert_type: { eq: 'maintenance_due' } },
+						fields: ['revision', 'vehicle_id', 'status', 'summary'],
+						order_by: { recorded_at: 'asc' }
+					}
+				}),
+				(answer) => rowsOf(answer, 'fleet_alerts')
+			);
+			const move = Effect.fnUntraced(function* (
+				vehicle: { readonly id: Id<'vehicles'>; readonly revision: number },
+				set: { readonly odometer_km?: string; readonly next_service_km?: string }
+			) {
+				const moved = yield* dispatcher.act({ 'vehicles.update': [{ target: vehicle, set }] });
+				if (moved.kind !== 'committed') throw new Error('Vehicle update failed');
+				return recordOf(moved.records, 'vehicles');
+			});
+
 			const created = yield* dispatcher.act({
 				'vehicles.create': [
 					{
@@ -227,33 +253,50 @@ it.effect(
 			});
 			if (created.kind !== 'committed') throw new Error('Vehicle failed');
 			let vehicle = recordOf(created.records, 'vehicles');
-			for (const odometer of ['19500.0', '19900.0', '19950.0']) {
-				const moved = yield* dispatcher.act({
-					'vehicles.update': [{ target: vehicle, set: { odometer_km: odometer } }]
-				});
-				if (moved.kind !== 'committed') throw new Error('Odometer update failed');
-				vehicle = recordOf(moved.records, 'vehicles');
-			}
-			expect(yield* t.quiet('check_fleet_health')).toBe(false);
-
-			t.clock.advance('1h');
-			expect((yield* t.run_due()).failed).toEqual([]);
 			expect(yield* t.quiet('check_fleet_health')).toBe(true);
 
-			const runs = yield* t.db.rows(Schema.Struct({ n: Schema.Number }), {
-				text: "SELECT count(*)::int AS n FROM sys_run WHERE automation = 'check_fleet_health' AND cause = 'write'",
-				params: []
-			});
-			expect(runs[0]?.n).toBe(1);
-			const alerts = rowsOf(
-				yield* dispatcher.query({
-					fleet_alerts: {
-						where: { alert_type: { eq: 'maintenance_due' } },
-						fields: ['vehicle_id']
+			// within 500 km of the next service: due now, checked now
+			vehicle = yield* move(vehicle, { odometer_km: '19900.0' });
+			expect(yield* t.quiet('check_fleet_health')).toBe(false);
+			expect((yield* t.run_due()).failed).toEqual([]);
+			expect((yield* serviceAlerts).map((a) => [a['vehicle_id'], a['status']])).toEqual([
+				[vehicle.id, 'open']
+			]);
+
+			// still due: another odometer write starts nothing
+			vehicle = yield* move(vehicle, { odometer_km: '19950.0' });
+			expect(yield* t.quiet('check_fleet_health')).toBe(true);
+			expect(yield* writeRuns).toBe(1);
+
+			// serviced: the alert is resolved and the next service moves out of reach
+			const [open] = yield* serviceAlerts;
+			if (open === undefined) throw new Error('Expected the service alert');
+			const resolved = yield* dispatcher.act({
+				'fleet_alerts.update': [
+					{
+						target: recordOf(
+							[
+								{
+									model: 'fleet_alerts',
+									id: String(open['id']),
+									revision: Number(open['revision'])
+								}
+							],
+							'fleet_alerts'
+						),
+						set: { status: 'resolved' }
 					}
-				}),
-				'fleet_alerts'
-			);
-			expect(alerts).toEqual([expect.objectContaining({ vehicle_id: vehicle.id })]);
+				]
+			});
+			if (resolved.kind !== 'committed') throw new Error('Resolve failed');
+			vehicle = yield* move(vehicle, { next_service_km: '34950.0' });
+			expect(yield* t.quiet('check_fleet_health')).toBe(true);
+
+			// due again: checked again, a new alert
+			vehicle = yield* move(vehicle, { odometer_km: '34500.0' });
+			expect(yield* t.quiet('check_fleet_health')).toBe(false);
+			expect((yield* t.run_due()).failed).toEqual([]);
+			expect(yield* writeRuns).toBe(2);
+			expect((yield* serviceAlerts).map((a) => a['status']).sort()).toEqual(['open', 'resolved']);
 		}).pipe(Effect.scoped)
 );

@@ -3051,6 +3051,11 @@
 					"kind": "date",
 					"optional": true
 				},
+				"service_due": {
+					"default": false,
+					"hidden": true,
+					"kind": "bool"
+				},
 				"service_interval_km": {
 					"default": 15000,
 					"kind": "int",

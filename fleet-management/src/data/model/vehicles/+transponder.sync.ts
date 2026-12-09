@@ -87,7 +87,8 @@ export default sync('vehicles', 'transponder', {
 					'fuel_pct',
 					'last_ping_at',
 					'idle_since',
-					'active_geofences'
+					'active_geofences',
+					'service_due'
 				],
 				limit: transponderIds.length + 10
 			}
@@ -152,7 +153,9 @@ export default sync('vehicles', 'transponder', {
 				fuel_pct: fix.fuel_pct ?? veh.fuel_pct,
 				last_ping_at: fix.recorded_at,
 				idle_since: veh.idle_since,
-				active_geofences: [...veh.active_geofences]
+				active_geofences: [...veh.active_geofences],
+				// the write transform rederives it from the odometer; carried so that rewrite stays within the sync's fields
+				service_due: veh.service_due
 			});
 		}
 

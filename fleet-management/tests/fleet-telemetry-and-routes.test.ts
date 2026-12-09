@@ -1494,14 +1494,12 @@ it.effect(
 				)
 			).toHaveLength(0);
 
-			// 1. Odometer write trigger (batched hourly): non-odometer update does not alert; advancing within 500km
-			// does once the hour's batch runs
+			// 1. Odometer write trigger: non-odometer update does not alert; advancing within 500km does
 			const noteEdit = yield* configAdmin.act({
 				'vehicles.update': [{ target: vOdo, set: { notes: 'Checked tyres' } }]
 			});
 			if (noteEdit.kind !== 'committed') throw new Error('Note edit failed');
 			vOdo = recordOf(noteEdit.records, 'vehicles');
-			t.clock.advance('1h');
 			yield* t.run_due();
 			expect(
 				rowsOf(
@@ -1516,7 +1514,6 @@ it.effect(
 				'vehicles.update': [{ target: vOdo, set: { odometer_km: '14600.0' } }]
 			});
 			if (odoAdvance.kind !== 'committed') throw new Error('Odometer update failed');
-			t.clock.advance('1h');
 			const odoDue = yield* t.run_due();
 			expect(odoDue.failed).toHaveLength(0);
 			const odoAlerts = rowsOf(

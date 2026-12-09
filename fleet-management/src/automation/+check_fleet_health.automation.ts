@@ -1,11 +1,10 @@
 import { BigDecimal, DateTime, Duration, Effect, Option } from 'effect';
 import { automation, PlainDate, type Id, type Instant, type Point } from '@norbital-ai/fuselage';
-import { toDecimal } from '../lib/geo.js';
+import { serviceKmDue, toDecimal } from '../lib/geo.js';
 
 const OFFLINE_THRESHOLD = Duration.minutes(30);
 const EXPIRY_LEAD_DAYS = 30;
 const SERVICE_LEAD_DAYS = 14;
-const SERVICE_LEAD_KM = BigDecimal.fromBigInt(500n);
 const ZERO = BigDecimal.fromBigInt(0n);
 
 type VehicleOfflineUpdate = {
@@ -155,12 +154,7 @@ function evaluateVehicleMaintenance(
 	const alerts: FleetAlertCreate[] = [];
 	for (const vehicle of vehicles) {
 		if (openMaintenance.has(vehicle.id)) continue;
-		const kmDue =
-			vehicle.next_service_km !== null &&
-			BigDecimal.isGreaterThanOrEqualTo(
-				BigDecimal.sum(toDecimal(vehicle.odometer_km, ZERO), SERVICE_LEAD_KM),
-				toDecimal(vehicle.next_service_km, ZERO)
-			);
+		const kmDue = serviceKmDue(vehicle.odometer_km, vehicle.next_service_km);
 		const dateDue =
 			vehicle.next_service_date !== null && vehicle.next_service_date <= serviceHorizon;
 		if (!kmDue && !dateDue) continue;
@@ -275,12 +269,13 @@ export default automation({
 			offset: ['-30d', '1d'],
 			time: '07:00'
 		},
-		// odometer moves on every telemetry fix: the hourly `batch` below folds them into one run
+		// the moment a vehicle comes due for service by distance (`service_due`, stored by its write transform), once:
+		// not on every odometer change while it stays due
 		{
 			model: 'vehicles',
 			verbs: ['create', 'update'],
-			changed: ['odometer_km', 'next_service_km'],
-			where: { next_service_km: { is_null: false } }
+			where: { service_due: { eq: true } },
+			enters: true
 		},
 		{
 			model: 'drivers',
@@ -290,7 +285,6 @@ export default automation({
 			where: { status: { eq: 'active' } }
 		}
 	],
-	batch: '1h',
 	input: {},
 	output: {
 		kind: 'object',

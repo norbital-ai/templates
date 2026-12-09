@@ -10,6 +10,7 @@ import {
 	isInsideZone,
 	parseInstant,
 	parsePlainTime,
+	serviceKmDue,
 	toDecimal
 } from '../../../lib/geo.js';
 
@@ -63,6 +64,12 @@ export default model('vehicles', {
 		service_interval_km: { kind: 'int', min: 1, default: 15000, optional: true },
 		next_service_km: { kind: 'decimal', scale: 1, optional: true },
 		next_service_date: { kind: 'date', optional: true },
+		/**
+		 * Due for service by distance (`serviceKmDue`): the write transforms store it from the odometer and the next service
+		 * odometer on every write (a value written directly is overwritten), so the health check fires the moment a
+		 * vehicle comes due, once.
+		 */
+		service_due: { kind: 'bool', default: false, hidden: true },
 		last_location: { kind: 'point', optional: true },
 		current_speed_kmh: { kind: 'decimal', scale: 1, default: 0 },
 		speed_limit_kmh: { kind: 'decimal', scale: 1, default: 70 },
@@ -112,7 +119,13 @@ export default model('vehicles', {
 		}
 	},
 	create: {
-		fields: 'all'
+		fields: 'all',
+		transform: function* (changes) {
+			return changes.map((c) => ({
+				...c.set,
+				service_due: serviceKmDue(c.after.odometer_km, c.after.next_service_km)
+			}));
+		}
 	},
 	update: {
 		fields: 'all',
@@ -140,7 +153,11 @@ export default model('vehicles', {
 			return changes.map((c) => {
 				const isTelemetryUpdate =
 					c.changed('last_ping_at') || (c.changed('last_location') && c.after.last_ping_at != null);
-				if (!isTelemetryUpdate) return c.set;
+				if (!isTelemetryUpdate)
+					return {
+						...c.set,
+						service_due: serviceKmDue(c.after.odometer_km, c.after.next_service_km)
+					};
 
 				// Reject stale out-of-order telemetry from overwriting a newer live snapshot.
 				const beforeDt = parseInstant(c.before.last_ping_at);
@@ -157,7 +174,8 @@ export default model('vehicles', {
 						fuel_pct: c.before.fuel_pct,
 						status: c.before.status,
 						idle_since: c.before.idle_since,
-						active_geofences: [...c.before.active_geofences]
+						active_geofences: [...c.before.active_geofences],
+						service_due: serviceKmDue(c.before.odometer_km, c.after.next_service_km)
 					};
 				}
 
@@ -205,7 +223,8 @@ export default model('vehicles', {
 					odometer_km: odometerKm,
 					status: derivedStatus,
 					idle_since: idleSince,
-					active_geofences: occupiedCodes
+					active_geofences: occupiedCodes,
+					service_due: serviceKmDue(odometerKm, c.after.next_service_km)
 				};
 			});
 		},

@@ -325,6 +325,23 @@ export function estimateEtaMinutes(
 	return Math.max(1, Math.ceil((roadKm / effectiveSpeed) * 60));
 }
 
+/** How far ahead of the next service odometer a vehicle counts as due for service. */
+const SERVICE_LEAD_KM = BigDecimal.fromBigInt(500n);
+
+/** Whether a vehicle is due for service by distance: within the service lead of its next service odometer (none set: never). */
+export function serviceKmDue(
+	odometerKm: string | null | undefined,
+	nextServiceKm: string | null | undefined
+): boolean {
+	return (
+		nextServiceKm != null &&
+		BigDecimal.isGreaterThanOrEqualTo(
+			BigDecimal.sum(toDecimal(odometerKm, ZERO_DEC), SERVICE_LEAD_KM),
+			toDecimal(nextServiceKm, ZERO_DEC)
+		)
+	);
+}
+
 /** Derives live vehicle operational status from the latest GPS transponder fix using exact BigDecimal speed. */
 export function deriveVehicleStatus(
 	currentStatus: VehicleStatus,
