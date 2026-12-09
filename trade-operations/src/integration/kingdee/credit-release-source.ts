@@ -21,7 +21,7 @@ import {
 	kingdeeCreditPolicyOf,
 	kingdeeOrgCreditPolicy
 } from './configuration.js';
-import { checked } from './order-source.js';
+import { checked, inChunks } from './order-source.js';
 import {
 	columns,
 	Instant,
@@ -1074,11 +1074,11 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 					...releaseByFid.keys()
 				]
 	);
-	if (allFids.size > 0)
-		yield* ctx.query(
+	yield* Effect.forEach(inChunks([...allFids]), (fids) =>
+		ctx.query(
 			{
 				credit_releases: {
-					where: { source: { eq: instance }, delivery_fid: { in: [...allFids] } },
+					where: { source: { eq: instance }, delivery_fid: { in: fids } },
 					fields: priorFields,
 					limit: 1000
 				}
@@ -1086,7 +1086,8 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			function* (batch) {
 				priorReleases.push(...batch);
 			}
-		);
+		)
+	);
 	for (const row of priorReleases)
 		if (row.release_log_key) seenReleaseLogKeys.add(row.release_log_key);
 	const closedReleaseFids = new Set(
@@ -1108,33 +1109,36 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	}
 
 	// a party is unique by its code, a document by its erp id: one row at most per key
-	const { parties: customerParties, transactions: deliveries } =
-		allFids.size > 0
-			? yield* ctx.query({
-					parties: {
-						where: {
-							source: { eq: instance },
-							active: { eq: true },
-							kind: { ne: 'supplier' },
-							currency: { eq: 'CNY' },
-							external_code: { in: [...customerIds] }
-						},
-						fields: ['external_code'],
-						limit: customerIds.size
-					},
-					transactions: {
-						where: { source: { eq: instance }, erp_id: { in: [...deliveryErpIds] } },
-						fields: ['erp_id', 'order'],
-						limit: deliveryErpIds.size
-					}
-				})
-			: { parties: { rows: [] }, transactions: { rows: [] } };
-	const partyByExternal = new Map(customerParties.rows.map((p) => [p.external_code, p.id]));
+	const customerParties = (yield* Effect.forEach(inChunks([...customerIds]), (codes) =>
+		ctx.query({
+			parties: {
+				where: {
+					source: { eq: instance },
+					active: { eq: true },
+					kind: { ne: 'supplier' },
+					currency: { eq: 'CNY' },
+					external_code: { in: codes }
+				},
+				fields: ['external_code'],
+				limit: codes.length
+			}
+		})
+	)).flatMap(({ parties }) => parties.rows);
+	const deliveries = (yield* Effect.forEach(inChunks([...deliveryErpIds]), (erpIds) =>
+		ctx.query({
+			transactions: {
+				where: { source: { eq: instance }, erp_id: { in: erpIds } },
+				fields: ['erp_id', 'order'],
+				limit: erpIds.length
+			}
+		})
+	)).flatMap(({ transactions }) => transactions.rows);
+	const partyByExternal = new Map(customerParties.map((p) => [p.external_code, p.id]));
 	const deliveryByFid = new Map<
 		string,
 		{ readonly id: Id<'transactions'>; readonly order: Id<'orders'> }
 	>();
-	for (const tx of deliveries.rows) {
+	for (const tx of deliveries) {
 		const match = /^delivery:(\d+)(?::|$)/.exec(tx.erp_id);
 		if (match?.[1]) deliveryByFid.set(match[1], { id: tx.id, order: tx.order });
 	}
@@ -1155,14 +1159,14 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		)
 	];
 	const orderBySoFid = new Map<string, Id<'orders'>>();
-	if (soFids.length > 0)
-		yield* ctx.query(
+	yield* Effect.forEach(inChunks(soFids), (fids) =>
+		ctx.query(
 			{
 				orders: {
 					where: {
 						ledger: { eq: instance },
 						direction: { eq: 'sales' },
-						kingdee_fid: { in: soFids }
+						kingdee_fid: { in: fids }
 					},
 					fields: ['kingdee_fid'],
 					limit: 1000
@@ -1172,7 +1176,8 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 				for (const order of batch)
 					if (order.kingdee_fid) orderBySoFid.set(order.kingdee_fid, order.id);
 			}
-		);
+		)
+	);
 
 	type SyncOutBase = {
 		readonly $id: string;

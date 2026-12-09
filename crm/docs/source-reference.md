@@ -33,6 +33,7 @@ Outputs fix field visibility; policies select outputs and scope rows; transforms
 | [issues](../src/data/model/companies/projects/issues/+model.ts)                                    | 9      | `default`        | `create`, `update`                                             | none                | none                      |
 | [meeting_recordings](../src/data/model/companies/projects/activities/meeting_recordings/+model.ts) | 7      | `default`        | `create`, `update`, `delete`                                   | `create`, `update`  | none                      |
 | [meeting_speakers](../src/data/model/companies/projects/activities/meeting_speakers/+model.ts)     | 6      | `default`, `crm` | `create`, `update`, `delete`                                   | none                | none                      |
+| [message_filing](../src/data/model/message_filing/+model.ts)                                       | 2      | `default`        | `create`, `update` (`sync_messages` only; `import_key`)        | none                | none                      |
 | [notes](../src/data/model/notes/+model.ts)                                                         | 2      | `default`        | none (read-only)                                               | none                | none                      |
 | [offering_settings](../src/data/model/offering_settings/+model.ts)                                 | 4      | `default`        | `create`, `update`                                             | none                | none                      |
 | [outreach_settings](../src/data/model/outreach_settings/+model.ts)                                 | 6      | `default`        | `create`, `update`                                             | none                | none                      |
@@ -47,7 +48,7 @@ Outputs fix field visibility; policies select outputs and scope rows; transforms
 
 ### Key Model Notes
 
-- **Import key:** Only `calendar_entries` declares `import_key: true` (`one_entry_per_event` on `['account', 'calendar_id', 'external_id']`); only the `calendar_import` policy grants its writes, owned by `calendar_entries/+google_calendar.sync.ts`.
+- **Import keys:** `message_filing` (`one_message_filing` on `['scope']`, how far `sync_messages` has filed captured history) and `calendar_entries` (`one_entry_per_event` on `['account', 'calendar_id', 'external_id']`); only the `calendar_import` policy grants `calendar_entries` writes, owned by `calendar_entries/+google_calendar.sync.ts`.
 - **Biometric output split:** `contacts` and `meeting_speakers` expose both `default` and `crm` outputs. Background policies (`hq_automation`, `calendar_activities`) receive only `crm`, hiding `voice_embedding`, `voice_consent_at`, `voice_enrolled_at`, `voice_samples`, and `voice_last_match_at`.
 - **Custom record representations (`+representation.svelte`):** `companies`, `contacts`, `projects`, `activities`, `meeting_speakers`, `calendar_entries`, `cohorts`, `products`, `sequences`, `tasks`, `template_documents`.
 

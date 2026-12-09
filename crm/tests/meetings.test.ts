@@ -283,5 +283,46 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 				});
 			})
 		);
+
+		it.effect('a recorded activity is created with its audio, in one act', () =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				transcribe = () => Effect.succeed([]);
+				const admin = yield* t.as(t.admin);
+				const upload = yield* admin.upload('meeting_recordings.audio', {
+					name: 'call.m4a',
+					mime: 'audio/mp4',
+					bytes: new Uint8Array([4, 5, 6])
+				});
+				if (upload.kind !== 'committed') throw new Error(JSON.stringify(upload));
+				const created = yield* admin.act({
+					'activities.create': [
+						{
+							kind: 'recording',
+							subject: 'Recorded call',
+							recordings: [{ title: 'call.m4a', audio: upload.output }]
+						}
+					]
+				});
+				if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
+				const recordings = pageOf(
+					yield* admin.query({
+						meeting_recordings: {
+							where: { meeting: { eq: recordOf(created.records, 'activities').id } },
+							fields: ['title']
+						}
+					}),
+					'meeting_recordings'
+				).rows;
+				expect(recordings.map((row) => row['title'])).toEqual(['call.m4a']);
+				yield* t.run_due();
+				// creating it queued its transcription
+				expect(
+					(yield* recordingOf(t, nativeId('meeting_recordings', recordings[0]?.id)))?.[
+						'transcription'
+					]
+				).not.toBe('pending');
+			})
+		);
 	}
 );

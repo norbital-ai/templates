@@ -615,8 +615,8 @@ Runs under `policies: ['field_ops_controller']` for `ids: ref<sites>[]` (`min_it
   input: { ids: [site_id, ...] }
         |
         v
-  Single Multi-Root ctx.query:
-    - sites           WHERE id IN ids
+  ctx.query: sites            WHERE id IN ids (limit: ids.length)
+  Batched ctx.query scans (durable accumulator, any number of rows):
     - job_assignments WHERE site_id IN ids
     - photo_evidence  WHERE job_assignment_id.site_id IN ids
                       fields: [job_assignment_id, photo, sha256 (none if unreadable),

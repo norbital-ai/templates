@@ -1,6 +1,12 @@
 import { sync, type Id } from '@norbital-ai/fuselage';
 import { Effect, Option, Schema } from 'effect';
-import { ACC_PAGE, accPage, later } from '../../../../integration/autodesk_acc/paging.js';
+import {
+	ACC_PAGE,
+	accListing,
+	accMore,
+	accPage,
+	later
+} from '../../../../integration/autodesk_acc/paging.js';
 
 const AccSheetSchema = Schema.Struct({
 	urn: Schema.optional(Schema.NullOr(Schema.String)),
@@ -9,21 +15,18 @@ const AccSheetSchema = Schema.Struct({
 	title: Schema.optional(Schema.NullOr(Schema.String)),
 	name: Schema.optional(Schema.NullOr(Schema.String)),
 	kind: Schema.optional(Schema.NullOr(Schema.String)),
-	versionSetName: Schema.optional(Schema.NullOr(Schema.String)),
+	versionSet: Schema.optional(
+		Schema.NullOr(Schema.Struct({ name: Schema.optional(Schema.NullOr(Schema.String)) }))
+	),
 	revision: Schema.optional(Schema.NullOr(Schema.String)),
 	updatedAt: Schema.optional(Schema.NullOr(Schema.String))
 });
-
-const AccSheetsResponseSchema = Schema.Union([
-	Schema.Array(AccSheetSchema),
-	Schema.Struct({ results: Schema.Array(AccSheetSchema) })
-]);
 
 const AccUpdateResponseSchema = Schema.Struct({
 	updatedAt: Schema.optional(Schema.NullOr(Schema.String))
 });
 
-const decodeSheets = Schema.decodeUnknownEffect(AccSheetsResponseSchema);
+const decodeSheets = Schema.decodeUnknownEffect(accListing(AccSheetSchema));
 const decodeUpdate = Schema.decodeUnknownOption(AccUpdateResponseSchema);
 
 const trimmed = (v: string | null | undefined): string | null => {
@@ -72,8 +75,7 @@ export default sync('project_files', 'autodesk_files', {
 					},
 					output: { kind: 'json' }
 				});
-				const decoded = yield* decodeSheets(response);
-				const items = 'results' in decoded ? decoded.results : decoded;
+				const { results: items, pagination } = yield* decodeSheets(response);
 				const rows = items.flatMap((rec) => {
 					const urn = trimmed(rec.urn) ?? trimmed(rec.id);
 					const number = trimmed(rec.number) ?? urn;
@@ -84,7 +86,7 @@ export default sync('project_files', 'autodesk_files', {
 						title.toLowerCase().endsWith('.ifc') ||
 						trimmed(rec.kind) === 'model';
 					const version = trimmed(rec.updatedAt);
-					const currentVersion = trimmed(rec.versionSetName) ?? trimmed(rec.revision) ?? 'ACC-1';
+					const currentVersion = trimmed(rec.versionSet?.name) ?? trimmed(rec.revision) ?? 'ACC-1';
 					return [
 						{
 							$id: `${accProjectId}:${urn ?? number}`,
@@ -102,7 +104,8 @@ export default sync('project_files', 'autodesk_files', {
 					(max, rec) => later(max, trimmed(rec.updatedAt)),
 					null
 				);
-				return { rows, count: items.length, newest };
+				const count = items.length;
+				return { rows, count, more: accMore(offset, count, pagination?.totalResults), newest };
 			})
 		);
 	},

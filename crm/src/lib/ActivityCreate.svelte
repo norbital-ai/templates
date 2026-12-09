@@ -6,11 +6,11 @@
 	 *    and multi-file audio upload for recordings (creating `meeting_recordings` child entities).
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { id_of, Instant, new_id } from '@norbital-ai/fuselage';
-	import type { FormProps, InsertOf } from '@norbital-ai/ui';
+	import { Instant, type FileRef } from '@norbital-ai/fuselage';
+	import type { FormProps, FormState, InsertOf } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { async_action, attach, fork } from '@norbital-ai/ui/effect';
-	import { Duration, Effect, Exit, Fiber, Option, Schema, Scope } from 'effect';
+	import { Duration, Effect, Exit, Fiber, Scope } from 'effect';
 	import {
 		Alert,
 		Button,
@@ -20,9 +20,7 @@
 		Section,
 		Surface,
 		format,
-		notify_outcome,
-		open_record,
-		toast
+		open_record
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import type { ActivityKindChoice } from './activity-create.js';
@@ -91,7 +89,8 @@
 
 	let captureState = $state<CaptureState>({ kind: 'idle' });
 	let problem = $state<string | null>(null);
-	let queuedFiles = $state<File[]>([]);
+	/** Picked files still uploading. */
+	let uploading = $state(0);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	let activeParts: Blob[] = [];
 	let activeMime = '';
@@ -350,50 +349,59 @@
 		);
 	}
 
-	/** Who the form names and what it says, as the recording's activity carries them. */
-	const activityOf = (formValues: Record<string, unknown>, startedAt: string) => {
-		const at =
-			(typeof formValues['occurred_at'] === 'string' && formValues['occurred_at'] !== ''
-				? Instant.parse(formValues['occurred_at'])
-				: undefined) ?? Instant.unsafe(startedAt);
-		const subject =
-			typeof formValues['subject'] === 'string' && formValues['subject'].trim() !== ''
-				? formValues['subject'].trim()
-				: t('meetings.recorded_subject', {
-						at: format({ kind: 'instant' }, at, { locale: ctx.locale })
-					});
-		const detail =
-			typeof formValues['detail'] === 'string' && formValues['detail'].trim() !== ''
-				? formValues['detail']
-				: null;
-		const contact_id = Option.getOrNull(
-			Schema.decodeUnknownOption(id_of('contacts'))(formValues['contact_id'])
+	const recordings = (form: FormState) => form.children['recordings'] ?? [];
+	/** One more recording for the form's one Save: the activity and its recordings commit in one act. */
+	const queueRecording = (form: FormState, values: { title: string; audio: FileRef }) =>
+		form.queue_children('recordings', [...recordings(form), { action: 'create', values }]);
+	const unqueue = (form: FormState, at: number) =>
+		form.queue_children(
+			'recordings',
+			recordings(form).filter((_, i) => i !== at)
 		);
-		return {
-			...values,
-			kind: 'recording' as const,
-			subject,
-			occurred_at: at,
-			...(contact_id !== null ? { contact_id } : {}),
-			...(detail !== null ? { detail } : {})
-		};
-	};
 
-	const uploadAll = (files: readonly File[]) =>
-		Effect.forEach(
-			files,
-			(file) =>
-				ctx
-					.upload(file, 'meeting_recordings.audio')
-					.pipe(Effect.map((audio) => ({ title: file.name, audio }))),
-			{ concurrency: 2 }
-		);
+	/** Uploads picked files while the form is filled; Save waits for them (`track`). */
+	function queueFiles(form: FormState, files: readonly File[]) {
+		problem = null;
+		uploading += files.length;
+		for (const file of files)
+			fork(
+				form
+					.track(
+						ctx
+							.upload(file, 'meeting_recordings.audio')
+							.pipe(
+								Effect.tap((audio) =>
+									Effect.sync(() => queueRecording(form, { title: file.name, audio }))
+								)
+							)
+					)
+					.pipe(Effect.ensuring(Effect.sync(() => (uploading -= 1)))),
+				(error) => {
+					problem = error.message;
+				}
+			);
+	}
+
+	/** A recording's activity names when it started and says so, unless the person has. */
+	function fillRecorded(form: FormState, startedAt: string) {
+		const at = Instant.unsafe(startedAt);
+		const blank = (value: unknown) =>
+			value == null || (typeof value === 'string' && value.trim() === '');
+		if (blank(form.get('occurred_at'))) form.set('occurred_at', at);
+		if (blank(form.get('subject')))
+			form.set(
+				'subject',
+				t('meetings.recorded_subject', {
+					at: format({ kind: 'instant' }, at, { locale: ctx.locale })
+				})
+			);
+	}
 
 	/**
-	 * Stops the capture, uploads its audio and every queued file, then creates the activity and its recordings in one
-	 * act: a failure anywhere leaves no activity behind, so saving again never makes a second one.
+	 * Stops the capture, uploads its audio and saves it with the activity in the form's own act: a failure anywhere
+	 * leaves no activity behind, so saving again never makes a second one.
 	 */
-	function saveRecordedDraft(formValues: Record<string, unknown>) {
+	function saveRecordedDraft(form: FormState) {
 		const key = storageKey;
 		if (
 			owner === undefined ||
@@ -410,7 +418,6 @@
 		const priorDraft = captureState.draft;
 		const stopping = stopCapture();
 		captureState = { kind: 'saving', draft: priorDraft };
-		const files = [...queuedFiles];
 		fork(
 			Effect.gen(function* () {
 				const draft: PersistedRecording | null =
@@ -432,20 +439,19 @@
 				}
 				captureState = { kind: 'saving', draft };
 				const recording = yield* buildRecordingFile(draft, 'recording');
-				const audio = yield* uploadAll([recording, ...files]);
-				const meeting = new_id('activities');
-				const outcome = yield* ctx.act({
-					'activities.create': [{ id: meeting, ...activityOf(formValues, draft.startedAt) }],
-					'meeting_recordings.create': audio.map((row) => ({ meeting, ...row }))
-				});
-				notify_outcome(ctx, outcome);
-				if (outcome.kind !== 'committed' && outcome.kind !== 'pending_approval') {
+				const audio = yield* ctx.upload(recording, 'meeting_recordings.audio');
+				fillRecorded(form, draft.startedAt);
+				const at = recordings(form).length;
+				queueRecording(form, { title: recording.name, audio });
+				const outcome = yield* form.submit();
+				if (outcome?.kind !== 'committed' && outcome?.kind !== 'pending_approval') {
+					// the recording goes back to its draft, so saving it again queues it once
+					unqueue(form, at);
 					captureState = { kind: 'draft', draft };
 					return;
 				}
 				yield* reportStore(clearRecordingDraft(key));
 				activeParts = [];
-				queuedFiles = [];
 				captureState = { kind: 'idle' };
 				handleOutcome(outcome);
 			}),
@@ -457,37 +463,9 @@
 		);
 	}
 
-	/**
-	 * The Form created the activity; its queued files join it. The activity is handed over either way, so a failed
-	 * upload is retried on that activity and never by creating it again.
-	 */
-	function attachQueued(outcome: Outcome) {
-		const created =
-			outcome.kind === 'committed'
-				? outcome.records.find((r: { model: string; id: string }) => r.model === 'activities')
-				: undefined;
-		const files = [...queuedFiles];
-		if (created === undefined || files.length === 0) return handleOutcome(outcome);
-		const meeting = Schema.decodeUnknownSync(id_of('activities'))(created.id);
-		fork(
-			uploadAll(files).pipe(
-				Effect.flatMap((audio) =>
-					ctx.act({ 'meeting_recordings.create': audio.map((row) => ({ meeting, ...row })) })
-				),
-				Effect.tap((recorded) =>
-					Effect.sync(() => {
-						if (recorded.kind !== 'committed') notify_outcome(ctx, recorded);
-					})
-				),
-				Effect.ensuring(
-					Effect.sync(() => {
-						queuedFiles = [];
-						handleOutcome(outcome);
-					})
-				)
-			),
-			(error) => toast.error(error.message)
-		);
+	/** The form's Save hands its outcome on at once; a recorded save only once its stored draft is cleared. */
+	function formOutcome(outcome: Outcome) {
+		if (captureState.kind !== 'saving') handleOutcome(outcome);
 	}
 
 	function handleOutcome(outcome: Outcome) {
@@ -573,7 +551,7 @@
 					mode="create"
 					values={{ ...values, kind: 'recording' }}
 					fields={['subject', 'occurred_at', 'contact_id', 'detail']}
-					on_outcome={attachQueued}
+					on_outcome={formOutcome}
 				>
 					{#snippet children(form)}
 						<Section
@@ -592,7 +570,7 @@
 									onchange={(event) => {
 										const list = event.currentTarget.files;
 										if (list && list.length > 0) {
-											queuedFiles = [...queuedFiles, ...Array.from(list)];
+											queueFiles(form, Array.from(list));
 											event.currentTarget.value = '';
 										}
 									}}
@@ -613,7 +591,7 @@
 												<Button
 													variant="outline"
 													disabled={isBusy}
-													onclick={() => saveRecordedDraft(form.values)}
+													onclick={() => saveRecordedDraft(form)}
 												>
 													{t('meetings.save_recording')}
 												</Button>
@@ -639,7 +617,7 @@
 										<Button
 											variant="default"
 											disabled={isBusy}
-											onclick={() => saveRecordedDraft(form.values)}
+											onclick={() => saveRecordedDraft(form)}
 										>
 											{t('meetings.stop_and_save')}
 										</Button>
@@ -663,24 +641,30 @@
 										</Button>
 									</Cluster>
 								{/if}
-								{#if queuedFiles.length > 0}
+								{#if recordings(form).length > 0}
 									<Surface tone="subtle" padding="xs" radius="control">
 										<Stack gap="xs">
-											{#each queuedFiles as qf, i (`${qf.name}:${i}`)}
-												<div class="flex items-center justify-between gap-2 text-xs">
-													<span class="truncate font-medium">{qf.name}</span>
-													<button
-														type="button"
-														class="text-muted-foreground hover:text-foreground"
-														onclick={() =>
-															(queuedFiles = queuedFiles.filter((_, idx) => idx !== i))}
-													>
-														{t('meetings.discard')}
-													</button>
-												</div>
+											{#each recordings(form) as op, i (i)}
+												{#if op.action === 'create'}
+													<div class="flex items-center justify-between gap-2 text-xs">
+														<span class="truncate font-medium">{op.values['title']}</span>
+														<button
+															type="button"
+															class="text-muted-foreground hover:text-foreground"
+															onclick={() => unqueue(form, i)}
+														>
+															{t('meetings.discard')}
+														</button>
+													</div>
+												{/if}
 											{/each}
 										</Stack>
 									</Surface>
+								{/if}
+								{#if uploading > 0}
+									<p class="text-xs text-muted-foreground" role="status">
+										{t('meetings.uploading')}
+									</p>
 								{/if}
 								{#if captureState.kind === 'saving'}
 									<p class="text-xs text-muted-foreground" role="status">

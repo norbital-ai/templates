@@ -1,7 +1,13 @@
 import { sync, type Id } from '@norbital-ai/fuselage';
 import { Effect, Option, Schema } from 'effect';
 import { parseScheduleDate } from '../../../../lib/dates.js';
-import { ACC_PAGE, accPage, later } from '../../../../integration/autodesk_acc/paging.js';
+import {
+	ACC_PAGE,
+	accListing,
+	accMore,
+	accPage,
+	later
+} from '../../../../integration/autodesk_acc/paging.js';
 
 const AccActivitySchema = Schema.Struct({
 	id: Schema.optional(Schema.NullOr(Schema.String)),
@@ -24,7 +30,7 @@ const AccActivitySchema = Schema.Struct({
 
 const AccScheduleResponseSchema = Schema.Union([
 	Schema.Array(AccActivitySchema),
-	Schema.Struct({ results: Schema.Array(AccActivitySchema) })
+	accListing(AccActivitySchema)
 ]);
 
 const AccUpdateResponseSchema = Schema.Struct({
@@ -82,7 +88,8 @@ export default sync('tasks', 'autodesk_schedule', {
 					output: { kind: 'json' }
 				});
 				const decoded = yield* decodeSchedule(response);
-				const items = 'results' in decoded ? decoded.results : decoded;
+				const { results: items, pagination } =
+					'results' in decoded ? decoded : { results: decoded, pagination: undefined };
 				const rows = items.flatMap((rec) => {
 					const extId = trimmed(rec.id) ?? trimmed(rec.externalId);
 					const code = trimmed(rec.code) ?? trimmed(rec.activityId) ?? extId;
@@ -119,7 +126,8 @@ export default sync('tasks', 'autodesk_schedule', {
 					(max, rec) => later(max, trimmed(rec.updatedAt)),
 					null
 				);
-				return { rows, count: items.length, newest };
+				const count = items.length;
+				return { rows, count, more: accMore(offset, count, pagination?.totalResults), newest };
 			})
 		);
 	},

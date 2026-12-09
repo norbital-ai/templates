@@ -1,8 +1,19 @@
 import { DateTime, Effect, Option, Schema } from 'effect';
 import { id_of, type Id, type Json } from '@norbital-ai/fuselage';
 
-/** Rows an ACC listing answers per request; a full page means another follows. */
-export const ACC_PAGE = 200;
+/** Rows an ACC listing answers per request: the most its Sheets API takes (1 to 100). */
+export const ACC_PAGE = 100;
+
+/** An ACC listing's answer: its items, and the `pagination` beside them that says how many there are in all. */
+export const accListing = <S extends Schema.Top>(item: S) =>
+	Schema.Struct({
+		results: Schema.Array(item),
+		pagination: Schema.optional(Schema.Struct({ totalResults: Schema.optional(Schema.Number) }))
+	});
+
+/** Whether a listing goes on past the `count` items it answered at `offset`: by its total, else by a full page. */
+export const accMore = (offset: number, count: number, total: number | undefined) =>
+	total === undefined ? count >= ACC_PAGE : count > 0 && offset + count < total;
 
 /**
  * Where an ACC read stands: each linked project (workspace id → its ACC id) with the newest upstream `updatedAt` read
@@ -51,7 +62,12 @@ export const accPage = Effect.fnUntraced(function* <Row, E1, E2>(
 		since: string | null,
 		offset: number
 	) => Effect.Effect<
-		{ readonly rows: readonly Row[]; readonly count: number; readonly newest: string | null },
+		{
+			readonly rows: readonly Row[];
+			readonly count: number;
+			readonly more: boolean;
+			readonly newest: string | null;
+		},
 		E2
 	>
 ) {
@@ -80,7 +96,7 @@ export const accPage = Effect.fnUntraced(function* <Row, E1, E2>(
 	}
 	const got = yield* fetch(projectId(page.project), current.acc, current.since, page.offset);
 	const newest = later(page.newest, got.newest);
-	if (got.count >= ACC_PAGE) {
+	if (got.more) {
 		const cursor: AccCursor = {
 			projects,
 			page: { project: page.project, offset: page.offset + got.count, newest }

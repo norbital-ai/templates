@@ -3,7 +3,7 @@
 Verified directly against `templates/treasury/src/` on 25 November 2026.
 
 **Totals:** 26 models (9 ownership roots), 4 applications (16 pages), 10 custom record views,
-17 automations, 11 policies (4 teams), 1 integration, 1 file sync, 8 shared library modules,
+16 automations, 11 policies (4 teams), 1 integration, 1 file sync, 1 remote sync, 8 shared library modules,
 2 message catalogs (`en`, `zh`), 1 SQL migration (`0001_initial.sql`).
 
 ## Workspace configuration
@@ -72,13 +72,19 @@ Verified directly against `templates/treasury/src/` on 25 November 2026.
 | └ `fx_document`                          | create, update, delete     | `set_null` on `bank` and `deal`; create/update effect schedules `fx_document_read`                                                                                                                                   |
 | **`fx_proposal`**                        | create, update, delete     | `set_null` on `bank`; create transform refuses when both `text` and `file` are null; effects schedule `fx_proposal_read`                                                                                             |
 
+### Remote syncs (1)
+
+| Model     | Sync        | File                                        | Behavior                                                                                                                                                                                      |
+| --------- | ----------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fx_rate` | `mas_rates` | `src/data/model/fx_rate/+mas_rates.sync.ts` | `every: '8h'` per active `mas_rates` account, policy `fx_rates`: asks for each weekday of the last 16 days not yet final, adopts keyed rows by `(currency, rate_date)`, never sends edits out |
+
 ### File syncs (1)
 
 | Model            | Sync    | File                                                     | Behavior                                                                                           |
 | ---------------- | ------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `month_end_line` | `sheet` | `src/data/model/month_end/month_end_line/+sheet.sync.ts` | Export-only (`xlsx`, `csv`), context `{ month: date }`; serves locked lines or live `monthEndFrom` |
 
-## Automations (17)
+## Automations (16)
 
 | Automation               | Trigger(s)                                                          | Policy              | Summary                                                                                                   |
 | ------------------------ | ------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -98,7 +104,6 @@ Verified directly against `templates/treasury/src/` on 25 November 2026.
 | `month_end_lock`         | Manual (`treasury`)                                                 | `month_end_closing` | Cursor-paginates full book, computes `monthEndFrom`, freezes `month_end` + `month_end_line`               |
 | `month_end_unlock`       | Manual (`treasury`)                                                 | `month_end_closing` | Unlocks a portal-closed `month_end` (refuses `excel` imports)                                             |
 | `daily_alerts`           | Cron `0 8 * * *`                                                    | `treasury`          | Evaluates `attention()` and notifies `treasury` policy holders once per day if non-empty                  |
-| `fx_rates_fetch`         | Cron `30 13 * * 1-5` + manual (`treasury`)                          | `fx_rates`          | Queries `mas_rates` for missing/preliminary weekdays in prior 15 days and upserts `fx_rate`               |
 
 ## Teams (4) and policies (11)
 
@@ -106,7 +111,7 @@ Teams are `sys_team` rows an administrator edits; `seed/public/sys_team.json` se
 
 | Policy              | Bound to                                                                                 | Key scope & rules                                                                                                                                        |
 | ------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `treasury`          | Team `treasury` (Treasury)                                                               | All 4 apps, 15 automations; full operational writes; `month_end` notes only                                                                              |
+| `treasury`          | Team `treasury` (Treasury)                                                               | All 4 apps, 14 automations, `fx_rate.mas_rates` sync-now; full operational writes; `month_end` notes only                                                |
 | `finance`           | Team `finance` (Finance)                                                                 | All 4 apps, 4 automations; partner metadata, earmarked-only `drawdown` verdict, PO updates/invoices/docs                                                 |
 | `purchasing`        | Team `purchasing` (Purchasing)                                                           | `purchasing` app only, 3 automations; own POs only (`created_by == actor.id`, locked after 1st invoice), own PO docs (restricted kinds), `facility_form` |
 | `viewer`            | Team `viewers` (View)                                                                    | All 4 apps read-only across all 26 models + `facility_form_pack`                                                                                         |
@@ -116,7 +121,7 @@ Teams are `sys_team` rows an administrator edits; `seed/public/sys_team.json` se
 | `purchase_orders`   | `purchase_order_read`                                                                    | Updates blank fields & initial lines on `purchase_order`; reads `sys_team` to check a person's start                                                     |
 | `facility_forms`    | `facility_form_read`, `facility_form_pack`                                               | Reads/updates `facility_form` & `facility_attachment`, links `purchase_order`                                                                            |
 | `fx_reader`         | `fx_document_read`, `fx_proposal_read`                                                   | Updates `fx_document`/`fx_proposal`, creates/deletes `fx_deal`, updates `fx_deal.ended_on` only                                                          |
-| `fx_rates`          | `fx_rates_fetch`                                                                         | Reads `sys_integration`, creates/updates `fx_rate`                                                                                                       |
+| `fx_rates`          | `fx_rate` `mas_rates` sync                                                               | Reads, creates and updates `fx_rate`                                                                                                                     |
 
 ## Integrations (1)
 

@@ -860,7 +860,7 @@ it.effect(
 									urn: 'urn:adsk.wipprod:fs.file:vf.acc01',
 									number: 'ACC-A-101',
 									title: 'Level 1 Coordination Model.rvt',
-									versionSetName: accVersion,
+									versionSet: { name: accVersion },
 									updatedAt: accUpdatedAt
 								}
 							]

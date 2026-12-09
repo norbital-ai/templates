@@ -1671,6 +1671,34 @@
 				}
 			]
 		},
+		"message_filing": {
+			"audit": true,
+			"fields": {
+				"filed_through": {
+					"default": 0,
+					"kind": "int",
+					"min": 0
+				},
+				"scope": {
+					"default": "workspace",
+					"hidden": true,
+					"kind": "enum",
+					"values": [
+						"workspace"
+					]
+				}
+			},
+			"record_label": "'Message filing'",
+			"unique": [
+				{
+					"fields": [
+						"scope"
+					],
+					"import_key": true,
+					"name": "one_message_filing"
+				}
+			]
+		},
 		"notes": {
 			"audit": true,
 			"fields": {

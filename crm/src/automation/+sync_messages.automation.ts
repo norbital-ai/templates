@@ -93,37 +93,41 @@ export default automation({
 			const unfiled = fresh.filter((row) => !taken.has(row.id));
 			return { messages: unfiled.slice(0, batch), more: unfiled.length > batch };
 		});
-		/** Stored history the boundary admits, past its longest filed prefix, beside each provider's newest. */
-		const backlog = Effect.fnUntraced(function* () {
+		/**
+		 * Stored history the boundary admits past `from` (everything up to it is filed), beside each provider's newest.
+		 * `through` is the new watermark once the run's batch is filed.
+		 */
+		const backlog = Effect.fnUntraced(function* (from: number) {
 			// a message is filed when an activity names it: the activity's `source_message` layer (a system model has no tenant layer)
 			const filed = { source_message: { is: boundary } } as const;
-			/** Whether every message of the boundary up to `seq` is filed: as many activities name one as there are. */
+			/** Whether every message of the boundary past `from` up to `seq` is filed: as many activities name one as there are. */
 			const filedThrough = Effect.fnUntraced(function* (seq: number) {
+				const span = { gt: from, lte: seq };
 				const counts = yield* ctx.query({
-					sys_message: { where: { ...boundary, seq: { lte: seq } }, aggregate: { count: true } },
-					activities: { where: { ...filed, source_seq: { lte: seq } }, aggregate: { count: true } }
+					sys_message: { where: { ...boundary, seq: span }, aggregate: { count: true } },
+					activities: { where: { ...filed, source_seq: span }, aggregate: { count: true } }
 				});
 				return counts.sys_message.count === counts.activities.count;
 			});
 			const page = (yield* ctx.query({
 				sys_message: {
-					where: boundary,
+					where: { ...boundary, seq: { gt: from } },
 					fields: ['seq'],
 					order_by: { seq: 'asc' },
 					limit: OLDEST_PAGE
 				}
 			})).sys_message.rows;
 			const last = page.at(-1);
-			if (last === undefined) return { messages: [], more: false };
+			if (last === undefined) return { messages: [], more: false, through: from };
 			// a whole page of filed history: every lane reads past the longest filed prefix (by sequence), so it never fills one
-			let low = 0;
+			let low = from;
 			if (page.length === OLDEST_PAGE && (yield* filedThrough(last.seq))) {
 				const newest = (yield* ctx.query({
 					sys_message: { where: boundary, fields: ['seq'], order_by: { seq: 'desc' }, limit: 1 }
 				})).sys_message.rows[0];
-				if (newest === undefined || (yield* filedThrough(newest.seq)))
-					return { messages: [], more: false };
-				let high = newest.seq;
+				const top = newest?.seq ?? last.seq;
+				if (yield* filedThrough(top)) return { messages: [], more: false, through: top };
+				let high = top;
 				low = last.seq;
 				while (high - low > 1) {
 					const mid = Math.floor((low + high) / 2);
@@ -193,20 +197,47 @@ export default automation({
 			);
 			const taken = yield* filedOf([...oldest.rows, ...recent.flat()].map((row) => row.id));
 			const messages = selectBatch(oldest.rows, recent, taken, batch);
+			const selected = new Set(messages.map((m) => m.id));
+			// the watermark reaches the first oldest message neither filed already nor filed by this run
+			let through = low;
+			for (const row of oldest.rows) {
+				if (!taken.has(row.id) && !selected.has(row.id)) break;
+				through = row.seq;
+			}
 			return {
 				messages,
-				more: messages.length === batch || oldest.rows.length === OLDEST_PAGE
+				more: messages.length === batch || oldest.rows.length === OLDEST_PAGE,
+				through
 			};
 		});
 		const trigger = ctx.trigger;
-		const { messages, more } =
-			trigger.kind === 'system' &&
-			trigger.cause === 'write' &&
-			trigger.model === 'sys_message' &&
-			!trigger.overflow
-				? yield* intake([...trigger.records])
-				: yield* backlog();
+		const written = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : null;
+		/** The messages just captured; null files the backlog (a larger or mixed burst, a changed connection, a start). */
+		const captured =
+			written?.model === 'sys_message' && !written.overflow ? [...written.records] : null;
+		const watermark =
+			captured !== null
+				? 0
+				: ((yield* ctx.query({
+						message_filing: { fields: ['filed_through'], limit: 1 }
+					})).message_filing.rows[0]?.filed_through ?? 0);
+		const { messages, more, through } =
+			captured !== null
+				? { ...(yield* intake(captured)), through: watermark }
+				: // a changed connection (or a burst across models) may admit messages below the watermark: from the start
+					yield* backlog(written === null ? watermark : 0);
+		/** The watermark row, when this run moves it. */
+		const filing =
+			through === watermark
+				? null
+				: {
+						'message_filing.import': {
+							rows: [{ scope: 'workspace' as const, filed_through: through }],
+							on_conflict: 'update' as const
+						}
+					};
 		if (messages.length === 0) {
+			if (filing !== null) yield* ctx.act(filing);
 			if (more) yield* ctx.schedule('sync_messages', input, { key: 'crm-message-sync-backlog' });
 			return;
 		}
@@ -295,10 +326,16 @@ export default automation({
 			});
 		}
 		let raced = false;
-		if (creates.length > 0) {
+		if (creates.length > 0 || filing !== null) {
 			// the account, its member and the thread are the source message's own (the activities transform derives them)
 			// the import selection may change after this run read it: that batch is skipped, not the run
-			const outcome = yield* skipRacedWrite(ctx.act({ 'activities.create': creates }));
+			const outcome = yield* skipRacedWrite(
+				// the watermark moves with the messages it passes, or not at all
+				ctx.act({
+					...(creates.length > 0 ? { 'activities.create': creates } : {}),
+					...(filing ?? {})
+				})
+			);
 			raced = outcome === null;
 			if (outcome !== null) {
 				if (outcome.kind !== 'committed')

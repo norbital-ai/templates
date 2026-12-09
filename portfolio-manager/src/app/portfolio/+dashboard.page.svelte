@@ -18,16 +18,9 @@
 		type ShowProps
 	} from '@norbital-ai/ui';
 	import { AppShell, Bound, Columns, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { isPosition } from '../../lib/portfolio/book.ts';
 	let { ctx }: { ctx: PageContext } = $props();
 
-	const read = ctx.query({
-		report: { order_by: { for_date: 'desc' }, limit: 1 },
-		holding: {
-			fields: ['instrument', 'symbol', 'asset_class', 'pnl_history'],
-			limit: 200
-		}
-	});
+	const read = ctx.query({ report: { order_by: { for_date: 'desc' }, limit: 1 } });
 	/** The trend plots three figures a report: only those cross for the last 90. */
 	const trendRead = ctx.query({
 		report: {
@@ -53,16 +46,10 @@
 			}))
 			.reverse()
 	);
-	/** Each position's P&L on the last day the agent filed it. */
+	/** Each position's P&L in the latest report. */
 	const pnl = $derived(
-		(read.current?.holding.rows ?? [])
-			.filter(isPosition)
-			.flatMap((one) => {
-				const last = one.pnl_history?.at(-1);
-				return last
-					? [{ line: one.symbol ?? one.instrument, profit_and_loss: Number(last.pnl) }]
-					: [];
-			})
+		(latest?.positions ?? [])
+			.map((one) => ({ line: one.symbol ?? one.instrument, profit_and_loss: Number(one.pnl) }))
 			.sort((a, b) => b.profit_and_loss - a.profit_and_loss)
 	);
 	const baseMoneyKind = $derived<Kind>({

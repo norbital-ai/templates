@@ -264,7 +264,7 @@ Four models declare native `state` fields, backed by cross-model transactional t
 
 Message ingestion separates **mirroring** (`sync_messages`: each burst of `sys_message.create` (2 s) files the messages it captured without reading history; a backlog scan runs only when a burst overflows or races, the import start widens or a connection's classifier is turned on, and re-queues itself while a backlog remains) from **classification** (`classify_messages`, queued by captured messages, qualifying activity or connection changes, and pending classification deadlines) and uses two fairness mechanisms so historical backfills never starve live client messages:
 
-1. **Binary-Search Prefix Skip (`filedThrough`, backlog scan only):** When the oldest 50-row page is already filed, `sync_messages` binary-searches the sequence space (`low..high`) using paired `sys_message` vs `activities` count queries to jump directly past the longest contiguous filed prefix.
+1. **Stored Watermark & Prefix Skip (backlog scan only):** `message_filing.filed_through` holds how far captured history is filed, written in the same act as the messages it passes; a backlog run reads from it, never from the start. When the oldest 50-row page past it is already filed, the run binary-searches the sequence space (`low..high`) using paired `sys_message` vs `activities` count queries past the watermark. A changed connection (import start, classifier) or a burst across models reads from the start again.
 2. **Dual-Lane Batch Selection (`selectBatch`):** Reserves `floor((batch - 1) / 2)` slots (12 of 25) round-robin across each provider's 4 newest unfiled messages (`dated` by `source_at` + `undated` by `created_at`), then fills the remaining slots in ascending `seq` order to steadily drain backfill.
 
 ```text
@@ -286,7 +286,7 @@ Message ingestion separates **mirroring** (`sync_messages`: each burst of `sys_m
   | sync_messages [on: sys_message.create (batch 2s) + boundary changes, max: 1]      |
   | Intake: the burst's own unfiled messages, oldest first (batch=25), no history read |
   | Backlog (overflow, race, widened boundary, self-requeue):                         |
-  | 1. Binary-search filedThrough(mid) to skip already-filed seq prefix               |
+  | 1. From the stored watermark (message_filing), binary-search past filed prefix    |
   | 2. Dual-lane selectBatch(oldest[50], recent[4/provider], batch=25):               |
   |      - up to 12 fresh slots (round-robin across providers)                        |
   |      - remaining slots oldest-first by seq                                        |

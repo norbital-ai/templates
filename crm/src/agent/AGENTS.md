@@ -23,6 +23,7 @@ companies/
     issues/
     project_documents/
     signed_documents/
+message_filing/
 notes/
 offering_settings/
 outreach_settings/

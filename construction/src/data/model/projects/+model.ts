@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 
 export default model('projects', {
 	description:
@@ -256,22 +257,30 @@ export default model('projects', {
 				}
 			})).cost_estimates.rows;
 			if (existing.length === 0) return;
-			yield* ctx.act(
-				{
-					'cost_estimates.update': existing.map((est) => ({
-						target: { id: est.id, revision: est.revision },
-						set: { status: 'void' as const }
-					}))
-				},
-				{
-					// one key per model swap (old file → new file), so a rerun of this effect voids nothing twice
-					key: `bim-void-${swapped
-						.map(
-							(c) => `${c.after.id}:${c.before.bim_file?.id ?? '-'}>${c.after.bim_file?.id ?? '-'}`
-						)
-						.join(',')}`
-				}
-			);
+			yield* ctx
+				.act(
+					{
+						'cost_estimates.update': existing.map((est) => ({
+							target: { id: est.id, revision: est.revision },
+							set: { status: 'void' as const }
+						}))
+					},
+					{
+						// one key per model swap (old file → new file), so a rerun of this effect voids nothing twice
+						key: `bim-void-${swapped
+							.map(
+								(c) =>
+									`${c.after.id}:${c.before.bim_file?.id ?? '-'}>${c.after.bim_file?.id ?? '-'}`
+							)
+							.join(',')}`
+					}
+				)
+				.pipe(
+					// the key is used: this swap voided its estimates already, and one priced since stands
+					Effect.catchTag('ActRefused', (refused) =>
+						refused.code === 'key_reuse' ? Effect.void : Effect.fail(refused)
+					)
+				);
 		}
 	}
 });

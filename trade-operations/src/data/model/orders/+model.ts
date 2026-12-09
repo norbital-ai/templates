@@ -122,6 +122,16 @@ type Contact = Pick<StoredRow<'contacts'>, 'id' | 'party' | 'primary'>;
 /** The contact an order's buyer is: one of its party's, by default the party's Kingdee contact. */
 const buyerOf = (contacts: readonly Contact[], party: Id<'parties'>) =>
 	contacts.find((c) => c.party === party && c.primary)?.id ?? null;
+/** The contacts a batch of orders can name: each party's Kingdee contact and each buyer contact set. */
+const buyersRead = (parties: readonly Id<'parties'>[], named: readonly Id<'contacts'>[]) =>
+	({
+		where: {
+			or: [{ party: { in: [...parties] }, primary: { eq: true } }, { id: { in: [...named] } }]
+		},
+		fields: ['party', 'primary'],
+		// a party Kingdee keeps as customer and supplier has a contact from each
+		limit: Math.max(1, 2 * parties.length + named.length)
+	}) as const;
 /** Follow the previous party or warehouse default until the writer supplies their own place. */
 function defaultPlaces(
 	direction: Row<'orders'>['direction'],
@@ -376,10 +386,10 @@ export default model('orders', {
 								fields: warehouseFields,
 								limit: Math.max(1, warehouseIds.length)
 							},
-							contacts: {
-								where: { party: { in: partyIds } },
-								fields: ['party', 'primary']
-							}
+							contacts: buyersRead(
+								partyIds,
+								rows.flatMap((r) => r.buyer_contact ?? [])
+							)
 						}),
 						staffOf(
 							ctx,
@@ -545,7 +555,10 @@ export default model('orders', {
 							fields: warehouseFields,
 							limit: Math.max(1, warehouseIds.length)
 						},
-						contacts: { where: { party: { in: partyIds } }, fields: ['party', 'primary'] },
+						contacts: buyersRead(
+							partyIds,
+							priced.flatMap(({ after }) => after.buyer_contact ?? [])
+						),
 						sys_integration: {
 							where: { id: { in: ledgerIds }, integration: { eq: 'kingdee' } },
 							fields: ['configuration'],

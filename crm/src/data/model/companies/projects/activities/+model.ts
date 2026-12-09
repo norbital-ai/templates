@@ -368,6 +368,8 @@ export default model('activities', {
 	create: {
 		fields: 'all',
 		filled: { fields: ['company', 'occurred_at', 'status'] },
+		// a recorded activity's audio is created with it, in one act
+		recordings: { fields: ['title', 'audio'] },
 		transform: function* (changes, ctx) {
 			const patches = yield* derived(
 				changes.map(({ set, after }) => ({ input: set, before: undefined, after })),

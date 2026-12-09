@@ -1989,6 +1989,7 @@
 						"currency",
 						"rate_date"
 					],
+					"import_key": true,
 					"name": "fx_per_day"
 				}
 			]

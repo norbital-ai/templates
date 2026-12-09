@@ -10,7 +10,7 @@ Technical documentation and developer guide for the `templates/treasury` Norbita
 - **[业务概览（简体中文）](../README.zh.md)** — Customer-facing Simplified Chinese overview.
 - **[Architecture and inner mechanisms](architecture.md)** — Deep technical guide with 10 pure-ASCII diagrams covering runtime topology, 26-model ownership ER graph, drawdown state machine & atomic bill conversion, bank-advice AI & approval pipeline, purchasing/PDF pack flow, `BigDecimal` calculation engines, month-end locking & export sync, FX hedging & 3,000-path bootstrap simulation, attention fan-out, and access-control authority matrix.
 - **[Domain and calculation reference](reference.md)** — Glossary, 37-product catalogue, interest/charge/month-end formulas, invoice cross-check tolerances, FX hedging mechanics, and attention criteria.
-- **[Source reference](source-reference.md)** — Verified inventory of all 26 models, 4 applications (16 pages), 10 custom record views, 17 automations, 11 policies, 4 teams, 1 integration, 1 file sync, and 8 shared libraries.
+- **[Source reference](source-reference.md)** — Verified inventory of all 26 models, 4 applications (16 pages), 10 custom record views, 16 automations, 11 policies, 4 teams, 1 integration, 1 file sync, 1 remote sync, and 8 shared libraries.
 - **[App media credits](../assets/app-media/CREDITS.md)** — Attribution for application banner photography.
 
 ## Developer Quickstart
@@ -35,5 +35,5 @@ bun run format                  # Format workspace source with Prettier
 ### Workspace Configuration & External Connections
 
 - A fresh workspace starts with its teams and no business rows: configure banks, facilities, sub-limits, fee rules, and reporting exchange rates under **Configuration**, and assign members to the four seeded teams (`seed/public/sys_team.json`: Treasury, Finance, Purchasing, View).
-- To enable automated weekday official exchange rates (`fx_rates_fetch`), connect an organization-wide `mas_rates` integration instance with a Monetary Authority of Singapore API key under **Settings → Integrations → Connections** (credentials stay in the host's sealed store and are never seeded).
+- To enable the official daily exchange rates (the `fx_rate` `mas_rates` sync), connect an organization-wide `mas_rates` integration instance with a Monetary Authority of Singapore API key under **Settings → Integrations → Connections** (credentials stay in the host's sealed store and are never seeded).
 - Optional demonstration data is loaded out-of-band via `fuselage seed` using `seed/+seeder.ts` (which also kicks off initial document reading for unread advices, FX documents, and proposals).

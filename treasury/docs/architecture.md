@@ -531,24 +531,23 @@ Month-end reporting separates live preview from frozen closing snapshots and enf
 The hedging subsystem combines automated official exchange-rate ingestion, multimodal document/proposal parsing, a deterministic sequential payoff engine across 11 derivative structures, and an in-browser 3,000-path historical bootstrap simulator.
 
 ```text
-  A. OFFICIAL DAILY RATES FEED (fx_rates_fetch)
+  A. OFFICIAL DAILY RATES FEED (fx_rate/+mas_rates.sync.ts)
   ======================================================================================
-  [Cron: 30 13 * * 1-5 OR manual run | policy: fx_rates]
+  [Sync: every 8h + Sync now | policy: fx_rates | per active mas_rates account]
         |
         v
-  Find single active org-wide sys_integration('mas_rates', owner: null)
-        | (if != 1 active account -> log warning, no-op)
-        v
-  businessDays(today - 16d, today) -> filter out dates with non-preliminary fx_rate
+  businessDays(today_sg - 16d, today_sg once past 13:00 SGT)
+        -> filter out days the cursor already holds as final
         |
-        v  For each missing/preliminary weekday, all at once:
+        v  For each day not final, all at once:
   GET mas_rates: .../exchange_rates_end_of_period_daily?end_of_day=<YYYY-MM-DD>
         |
         | Parse keys matching /^([a-z]{3})_sgd(_100)?$/ (divide _100 by 100; SGD=1)
         | Cross through USD: usd_per_unit(CCY) = sgd_per_unit(CCY) / sgd_per_unit(USD)
         | Scale: 12 decimal places | preliminary = (element.preliminary === '1')
         v
-  Upsert fx_rate rows (skip USD=1; replace preliminary once final publishes)
+  Upsert fx_rate rows by (currency, rate_date) (skip USD=1); cursor keeps days now final.
+  Treasury's keyed rates stay editable and local: `write` sends nothing.
 
   B. HEDGE DOCUMENT & PROPOSAL INGESTION (policy: fx_reader, AI sys_2)
   ======================================================================================
@@ -722,8 +721,7 @@ Access control is strictly declarative across 4 seeded teams (`sys_team` rows, `
   |                   | fx_proposal_read                | fx_proposal; creates/deletes      |
   |                   |                                 | fx_deal & updates ended_on only   |
   +-------------------+---------------------------------+-----------------------------------+
-  | fx_rates          | fx_rates_fetch                  | Reads sys_integration; creates/   |
-  |                   |                                 | updates fx_rate                   |
+  | fx_rates          | fx_rate mas_rates sync          | Reads, creates & updates fx_rate  |
   +-------------------+---------------------------------+-----------------------------------+
 ```
 

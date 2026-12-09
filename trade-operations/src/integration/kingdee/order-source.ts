@@ -571,7 +571,7 @@ export function pairLines<
 	}
 	return pairs;
 }
-/** `values` in lists of at most 1,000: what one read's `in` takes. */
+/** `values` in lists of at most 1,000: one read's page of them. Every local read by a list of keys takes them this way. */
 export const inChunks = <A>(values: readonly A[]) =>
 	Array.from({ length: Math.ceil(values.length / 1000) }, (_, i) =>
 		values.slice(i * 1000, (i + 1) * 1000)

@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
+import { Instant } from '@norbital-ai/fuselage';
 import { JobResult, runAutomation } from '@norbital-ai/fuselage-cli/test';
 import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
 import sys_team from '../seed/public/sys_team.json' with { type: 'json' };
@@ -208,66 +209,91 @@ it.effect('only a holder of estimating authority starts the BIM analysis’s pri
 	})
 );
 
-it.effect('a model swap voids its estimate once, even when the voiding effect runs again', () =>
-	Effect.gen(function* () {
-		const t = yield* acquireWorkspace({ root, now: '2026-06-15T06:00:00.000Z' });
-		const delivery = yield* t.as(t.member(['construction_read', 'construction_delivery']));
-		const qs = yield* t.as(t.member(['construction_read', 'construction_commercial']));
-		const createdProject = yield* delivery.act({
-			'projects.create': [
+it.effect(
+	'a model swap voids its estimate once: one priced since stands, even when the voiding runs again',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* acquireWorkspace({ root, now: '2026-06-15T06:00:00.000Z' });
+			const delivery = yield* t.as(t.member(['construction_read', 'construction_delivery']));
+			const qs = yield* t.as(t.member(['construction_read', 'construction_commercial']));
+			const createdProject = yield* delivery.act({
+				'projects.create': [
+					{
+						project_name: 'Synthetic Pavilion',
+						project_number: 'SPV-400',
+						project_role: 'main_contractor',
+						currency: 'SGD'
+					}
+				]
+			});
+			if (createdProject.kind !== 'committed') throw new Error('Project create failed');
+			const projectRef = recordOf(createdProject.records, 'projects');
+			const estimate = yield* qs.act({
+				'cost_estimates.create': [
+					{ project_id: projectRef.id, title: 'Synthetic estimate', currency: 'SGD' }
+				]
+			});
+			if (estimate.kind !== 'committed') throw new Error('Estimate create failed');
+			const estimateRef = recordOf(estimate.records, 'cost_estimates');
+
+			const ifc = yield* delivery.upload('projects.bim_file', {
+				name: 'synthetic.ifc',
+				mime: 'application/octet-stream',
+				bytes: new TextEncoder().encode('ISO-10303-21;\nEND-ISO-10303-21;\n')
+			});
+			if (ifc.kind !== 'committed') throw new Error('IFC upload failed');
+			const swapped = yield* delivery.act({
+				'projects.update': [{ target: projectRef, set: { bim_file: ifc.output } }]
+			});
+			expect(swapped.kind).toBe('committed');
+
+			// the host dies as the voiding effect ends, before its end is recorded; past its lease it runs again from the start
+			const [queued] = yield* t.db.read([
 				{
-					project_name: 'Synthetic Pavilion',
-					project_number: 'SPV-400',
-					project_role: 'main_contractor',
-					currency: 'SGD'
+					text: `SELECT id::text AS id FROM sys_run WHERE state = 'queued' AND automation LIKE 'projects.%effect%'`,
+					params: []
 				}
-			]
-		});
-		if (createdProject.kind !== 'committed') throw new Error('Project create failed');
-		const projectRef = recordOf(createdProject.records, 'projects');
-		const estimate = yield* qs.act({
-			'cost_estimates.create': [
-				{ project_id: projectRef.id, title: 'Synthetic estimate', currency: 'SGD' }
-			]
-		});
-		if (estimate.kind !== 'committed') throw new Error('Estimate create failed');
-		const estimateRef = recordOf(estimate.records, 'cost_estimates');
+			]);
+			const effectRun = queued?.rows[0]?.['id'];
+			if (typeof effectRun !== 'string') throw new Error('The voiding effect was not queued');
+			yield* t.crash(effectRun);
+			t.clock.advance('31min');
+			const estimateNow = Effect.fnUntraced(function* () {
+				return rowsOf(
+					yield* qs.query({
+						cost_estimates: {
+							where: { id: { eq: estimateRef.id } },
+							fields: ['revision', 'status'],
+							limit: 1
+						}
+					}),
+					'cost_estimates'
+				)[0];
+			});
+			expect(yield* estimateNow()).toMatchObject({
+				status: 'void',
+				revision: estimateRef.revision + 1
+			});
+			// meanwhile the new model is priced
+			const repriced = yield* qs.act({
+				'cost_estimates.update': [
+					{
+						target: { id: estimateRef.id, revision: estimateRef.revision + 1 },
+						set: { status: 'draft', analyzed_at: Instant.unsafe(t.clock.now()) }
+					}
+				]
+			});
+			expect(repriced.kind).toBe('committed');
+			yield* t.run_due();
+			const [rerun] = yield* t.db.rows(Schema.Struct({ state: Schema.String }), {
+				text: 'SELECT state FROM sys_run WHERE id = $1',
+				params: [effectRun]
+			});
+			expect(rerun?.state).toBe('succeeded');
 
-		const ifc = yield* delivery.upload('projects.bim_file', {
-			name: 'synthetic.ifc',
-			mime: 'application/octet-stream',
-			bytes: new TextEncoder().encode('ISO-10303-21;\nEND-ISO-10303-21;\n')
-		});
-		if (ifc.kind !== 'committed') throw new Error('IFC upload failed');
-		const swapped = yield* delivery.act({
-			'projects.update': [{ target: projectRef, set: { bim_file: ifc.output } }]
-		});
-		expect(swapped.kind).toBe('committed');
-
-		// the host dies as the voiding effect ends, before its end is recorded; past its lease it runs again from the start
-		const [queued] = yield* t.db.read([
-			{
-				text: `SELECT id::text AS id FROM sys_run WHERE state = 'queued' AND automation LIKE 'projects.%effect%'`,
-				params: []
-			}
-		]);
-		const effectRun = queued?.rows[0]?.['id'];
-		if (typeof effectRun !== 'string') throw new Error('The voiding effect was not queued');
-		yield* t.crash(effectRun);
-		t.clock.advance('31min');
-		yield* t.run_due();
-
-		const voided = rowsOf(
-			yield* qs.query({
-				cost_estimates: {
-					where: { id: { eq: estimateRef.id } },
-					fields: ['revision', 'status'],
-					limit: 1
-				}
-			}),
-			'cost_estimates'
-		)[0];
-		expect(voided?.['status']).toBe('void');
-		expect(voided?.['revision']).toBe(estimateRef.revision + 1);
-	})
+			expect(yield* estimateNow()).toMatchObject({
+				status: 'draft',
+				revision: estimateRef.revision + 2
+			});
+		})
 );

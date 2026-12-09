@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { InstanceId, SyncCtx, Json } from '@norbital-ai/fuselage';
+import type { InstanceId, StoredRow, SyncCtx, Json } from '@norbital-ai/fuselage';
 import {
 	computeCreditExposure,
 	ORG_CREDIT_PLAN,
@@ -18,7 +18,7 @@ import {
 	populateOverdueSummarySql,
 	READ_CREDIT_ENABLED_SQL
 } from './credit-sql.js';
-import { checked } from './order-source.js';
+import { checked, inChunks } from './order-source.js';
 import { SourceRowInvalid, SourceUnavailable, type DatabaseContext } from './polling.js';
 import { requireReadAccount } from './sql.js';
 
@@ -317,31 +317,39 @@ export const readCreditSource = Effect.fnUntraced(function* (
 		});
 	const cursorAfter = { account, fingerprint: current.fingerprint };
 	if (native === null) return { rows: [], cursor: cursorAfter, more: false };
-	const { credit_snapshots: existing } = yield* ctx.query({
-		credit_snapshots: {
-			where: { source: { eq: instance } },
-			fields: ['external_code', 'party', 'currency'],
-			limit: 2000
+	const existing: Pick<
+		StoredRow<'credit_snapshots'>,
+		'id' | 'external_code' | 'party' | 'currency'
+	>[] = [];
+	yield* ctx.query(
+		{
+			credit_snapshots: {
+				where: { source: { eq: instance } },
+				fields: ['external_code', 'party', 'currency'],
+				limit: 1000
+			}
+		},
+		function* (batch) {
+			existing.push(...batch);
 		}
-	});
+	);
 	// a party is unique by its code: one row at most per customer
-	const { parties } =
-		customerIds.length > 0
-			? yield* ctx.query({
-					parties: {
-						where: {
-							source: { eq: instance },
-							active: { eq: true },
-							external_code: { in: customerIds }
-						},
-						fields: ['external_code', 'kind', 'currency'],
-						limit: customerIds.length
-					}
-				})
-			: { parties: { rows: [] } };
+	const parties = (yield* Effect.forEach(inChunks(customerIds), (codes) =>
+		ctx.query({
+			parties: {
+				where: {
+					source: { eq: instance },
+					active: { eq: true },
+					external_code: { in: codes }
+				},
+				fields: ['external_code', 'kind', 'currency'],
+				limit: codes.length
+			}
+		})
+	)).flatMap(({ parties: page }) => page.rows);
 	const rows = yield* checked(() =>
 		native.map((row) => {
-			const party = parties.rows.filter(
+			const party = parties.filter(
 				(p) => p.external_code === row.customer_id && p.kind !== 'supplier' && p.currency === 'CNY'
 			);
 			if (party.length !== 1 || !party[0])
@@ -359,7 +367,7 @@ export const readCreditSource = Effect.fnUntraced(function* (
 		})
 	);
 	// Removing a native limit must not leave a previously imported limit/hold looking current.
-	const removed = existing.rows
+	const removed = existing
 		.filter((row) => !native.some((source) => source.customer_id === row.external_code))
 		.map((row) => ({
 			$id: row.external_code,

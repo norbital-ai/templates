@@ -22,6 +22,8 @@ export default policy({
 		activities: { read: { history: true }, create: {}, update: {} },
 		meeting_recordings: { read: { history: true }, create: {}, update: {} },
 		// a speaker's contact shows by name: the voice profile stays with the Sales policy
+		// how far captured history has been filed: `sync_messages` alone moves it
+		message_filing: { read: true, create: {}, update: {} },
 		meeting_speakers: { outputs: { crm: {} }, create: {}, delete: {} },
 		sys_user: { read: true },
 		sys_conversation: { read: true },

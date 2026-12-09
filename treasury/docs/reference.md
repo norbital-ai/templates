@@ -134,8 +134,8 @@ Shared engine in [`src/lib/fx.ts`](../src/lib/fx.ts) supports 11 structures (`fw
 `eko`, `eko_eki`, `enh`, `enh_spot`, `pivot`, `acc`, `other`) and 8 fixing outcomes (`exercised`,
 `leveraged`, `not_exercised`, `knocked_out`, `converted`, `not_converted`, `ended`, `target_not_paid`):
 
-- **Official daily FX feed (`fx_rates_fetch` via `mas_rates`):** Runs Monday–Friday at 13:30 (`Asia/Singapore`),
-  queries missing or preliminary weekdays over the prior 15 days from the Monetary Authority of Singapore
+- **Official daily FX feed (`fx_rate` `mas_rates` sync):** Reads every 8 hours and on Sync now, asks for each
+  weekday of the last 16 days (Singapore) without a final rate from the Monetary Authority of Singapore
   daily end-of-period endpoint, divides `_sgd_100` quotes by 100, and crosses through USD (`usd_per_unit`).
 - **Documents & proposals (`fx_document_read`, `fx_proposal_read`):** Auto-classifies uploaded term sheets,
   confirmations, notices, and letters; links to matching draft/live deals (by normalized reference or

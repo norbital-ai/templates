@@ -26,10 +26,11 @@ export default policy({
 			'bank_document_apply',
 			'month_end_lock',
 			'month_end_unlock',
-			'fx_rates_fetch',
 			'fx_document_read',
 			'fx_proposal_read'
-		]
+		],
+		// pulling the official rates now, ahead of their next read
+		syncs: ['fx_rate.mas_rates']
 	},
 	grants: {
 		bank: { read: true, create: {}, update: {} },
