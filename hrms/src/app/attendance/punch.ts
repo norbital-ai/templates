@@ -103,6 +103,20 @@ export type Station = Readonly<{
 export const stationDay = (timeZone: string, nowMs: number): string =>
 	DateTime.formatIsoDate(DateTime.makeZonedUnsafe(nowMs, { timeZone }));
 
+/** The faces a station matches against: the approved enrollments of people who work at its legal employer. */
+export const stationFacesRead = (entity: Id<'entity'>) =>
+	({
+		employee_profile: {
+			output: 'kiosk',
+			where: {
+				face_enrollment_status: { eq: 'APPROVED' },
+				employment: { some: { entity_id: { eq: entity } } }
+			},
+			fields: ['name', 'face_embedding', 'face_templates'],
+			limit: 10000
+		}
+	}) as const;
+
 /** The station's catalogue read: the employer's zone and shift catalogue, what changes rarely. */
 export const stationCatalogueRead = (entity: Id<'entity'>) =>
 	({

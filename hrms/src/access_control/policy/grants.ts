@@ -398,14 +398,21 @@ const managersOf = Effect.fnUntraced(function* <M, V extends 'create' | 'update'
 	const ids = [...new Set(employmentIds.flatMap((id) => (id == null ? [] : [id])))];
 	const [{ employment }, { sys_user }] = yield* Effect.all([
 		ctx.query({ employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 } }),
-		ctx.query({ sys_user: { where: { team: { in: bound } }, fields: ['team'], limit: 10000 } })
+		ctx.query({
+			sys_user: {
+				where: { team: { in: bound }, active: { eq: true } },
+				fields: ['team'],
+				limit: 10000
+			}
+		})
 	]);
 	const teamOf = new Map(sys_user.rows.map((user) => [user.id, user.team] as const));
-	// who of those teams works in the stints' company
+	// who of those teams, active, works in the stints' company today
 	const staff = yield* ctx.query({
 		employment: {
 			where: {
 				entity_id: { in: [...new Set(employment.rows.map((row) => row.entity_id))] },
+				effective_range: { contains: ctx.today },
 				employee_id: { is: { user_id: { in: [...teamOf.keys()] } } }
 			},
 			fields: ['employee_id'],

@@ -170,7 +170,7 @@ export default model('employee_profile', {
 			},
 			dependants: { fields: 'all' }
 		},
-		// the attendance kiosk: who may punch and their enrolled face
+		// the attendance kiosk: who may punch and their enrolled face, by the companies they work at
 		kiosk: {
 			fields: [
 				'name',
@@ -181,7 +181,8 @@ export default model('employee_profile', {
 				'face_photo',
 				'face_enrollment_status',
 				'face_enrolled_at'
-			]
+			],
+			employment: { fields: ['entity_id'] }
 		}
 	},
 	create: {

@@ -8,12 +8,14 @@ import { Effect } from 'effect';
 import { isJsonObject, type Json } from '../../src/lib/foundation.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { stationFacesRead } from '../../src/app/attendance/punch.ts';
 import { pay } from '../amendment_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
 	PAY_GROUP,
 	agreedTerms,
+	endStint,
 	leaveCreate,
 	pack,
 	packTerms,
@@ -342,7 +344,7 @@ describe('people outside HR', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const manager = yield* t.as(yield* t.sign_in('production.manager@example.test'));
-				const ask = (email: string, entity: string, employment: string) =>
+				const ask = (email: string, entity: string, employment: string, day: string) =>
 					Effect.gen(function* () {
 						const asker = yield* t.as(yield* t.sign_in(email));
 						const asked = yield* asker.act({
@@ -351,15 +353,20 @@ describe('people outside HR', () => {
 									entity_id: idOf('entity', entity),
 									employment_id: idOf('employment', employment),
 									catalog_code: 'NPL',
-									days: wholeDays('2026-08-20')
+									days: wholeDays(day)
 								})
 							]
 						});
 						assert.ok(asked.kind === 'pending_approval');
 						return asked.request_id;
 					});
-				const ours = yield* ask('worker@example.test', ENTITY, EMPLOYMENT);
-				const other = yield* ask('other.worker@example.test', theirs(ENTITY), theirs(EMPLOYMENT));
+				const ours = yield* ask('worker@example.test', ENTITY, EMPLOYMENT, '2026-08-20');
+				const other = yield* ask(
+					'other.worker@example.test',
+					theirs(ENTITY),
+					theirs(EMPLOYMENT),
+					'2026-08-20'
+				);
 				// the other company's request goes up to the group's managers, past the Production Manager
 				const refused = yield* Effect.flip(
 					manager.approvals.decide(other, { decision: 'approve' })
@@ -375,6 +382,40 @@ describe('people outside HR', () => {
 						`the Production Manager reads none of the other company's leave (${output})`
 					);
 				yield* manager.approvals.decide(ours, { decision: 'approve' });
+				// once their stint there has ended, they decide that company's requests no more
+				yield* endStint(t, '2026-08-10', 'Resigned', people[1]?.employment);
+				const after = yield* ask('worker@example.test', ENTITY, EMPLOYMENT, '2026-08-21');
+				assert.ok(
+					(yield* Effect.flip(manager.approvals.decide(after, { decision: 'approve' }))) !==
+						undefined
+				);
 			}).pipe(Effect.provide(workspace({ seed: twoCompanies, now: NOW })))
+	);
+
+	it.live("a company's kiosk loads only the faces of people who work there", () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const kiosk = yield* t.as(t.member(['kiosk']));
+			const faces = yield* query(t, kiosk, stationFacesRead(ENTITY));
+			assert.deepEqual(
+				faces.employee_profile.rows.map((row) => row.id),
+				[uuid(4)]
+			);
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: {
+						...twoCompanies,
+						// both companies' workers are enrolled
+						employee_profile: (twoCompanies.employee_profile ?? []).map((row) =>
+							row['id'] === uuid(4) || row['id'] === theirs(uuid(4))
+								? { ...row, face_enrollment_status: 'APPROVED' }
+								: row
+						)
+					},
+					now: NOW
+				})
+			)
+		)
 	);
 });

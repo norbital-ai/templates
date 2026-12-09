@@ -37,6 +37,7 @@
 		rangeCovers,
 		stationCatalogue,
 		stationDay,
+		stationFacesRead,
 		stationFor,
 		stationZone,
 		type BlockedPunch,
@@ -210,18 +211,7 @@
 
 	// Loaded once and kept live: the enrolled faces to match against, and the station's zone and shift catalogue.
 	// A person's own day is read only when they are identified.
-	const enrolled = $derived(
-		companyId === null
-			? null
-			: ctx.query({
-					employee_profile: {
-						output: 'kiosk',
-						where: { face_enrollment_status: { eq: 'APPROVED' } },
-						fields: ['name', 'face_embedding', 'face_templates'],
-						limit: 1000
-					}
-				})
-	);
+	const enrolled = $derived(companyId === null ? null : ctx.query(stationFacesRead(companyId)));
 	const gallery = $derived(
 		enrolled?.current === undefined ? null : prepareGallery(enrolled.current.employee_profile.rows)
 	);
@@ -244,6 +234,8 @@
 			};
 		const loadError = enrolled?.error ?? catalogue?.error;
 		if (loadError != null) return { _tag: 'failed', message: loadError.message };
+		if (enrolled?.current !== undefined && enrolled.current.employee_profile.next !== null)
+			return { _tag: 'failed', message: ctx.t('kiosk.too_many_faces') };
 		if (catalogue?.current !== undefined && zone === null)
 			return { _tag: 'failed', message: ctx.t('kiosk.station_unavailable') };
 		if (engine._tag === 'warming') return { _tag: 'loading', progress: engine.progress };

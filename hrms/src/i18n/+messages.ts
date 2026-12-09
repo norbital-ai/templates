@@ -267,6 +267,8 @@ export default messages({
 	'face.save_failed': 'Enrollment not saved',
 	'kiosk.station_unavailable':
 		'This legal entity has no time zone set. Ask HR to complete its setup.',
+	'kiosk.too_many_faces':
+		'This company has more enrolled faces than one kiosk can load. Ask HR to help.',
 	'person.photo': 'Photo',
 	'face.cancel': 'Cancel',
 	'face.close': 'Close',

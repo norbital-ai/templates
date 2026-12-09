@@ -227,6 +227,7 @@ export default messages({
 	'face.saved_pending': '已保存，人事批准后打卡机方可使用。',
 	'face.save_failed': '录入未保存',
 	'kiosk.station_unavailable': '该法律实体未设置时区，请联系人事完成设置。',
+	'kiosk.too_many_faces': '该公司已登记的人脸超过一台考勤机可载入的数量，请联系人事。',
 	'person.photo': '照片',
 	'face.cancel': '取消',
 	'face.close': '关闭',
