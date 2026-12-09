@@ -144,7 +144,9 @@ it.live('a Kingdee-created SO missing its settlement waits instead of failing th
 			text: "SELECT health::text AS health FROM sys_sync WHERE sync='orders.sync.kingdee'",
 			params: []
 		});
-		expect(sync?.health).toContain(`Kingdee settlement is incomplete; import waits: 1 order (${s.uuid}).`);
+		expect(sync?.health).toContain(
+			`Kingdee settlement is incomplete; import waits: 1 order (${s.uuid}).`
+		);
 		// the SO this ledger wrote reads on regardless
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows).toHaveLength(0);

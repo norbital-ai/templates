@@ -16,7 +16,13 @@
 	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { inForce, leaves, type Change } from '../../../lib/dated.js';
 	import { LAW_DEPTH, LAW_ROWS } from '../../../data/model/jurisdiction/service/law.js';
-	import { codeTitle, isJsonObject, stableJson, type Json, type JsonObject } from '../../../lib/foundation.js';
+	import {
+		codeTitle,
+		isJsonObject,
+		stableJson,
+		type Json,
+		type JsonObject
+	} from '../../../lib/foundation.js';
 	import { changeOf, standingChanges, type LawChange } from '../../../lib/ui/settings/law_save.js';
 
 	let { ctx, chain, today }: { ctx: PageContext; chain: readonly LawChange[]; today: string } =
