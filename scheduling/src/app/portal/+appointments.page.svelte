@@ -27,12 +27,13 @@
 	const statusWord = (value: 'in_progress' | 'completed') =>
 		ctx.t(`models.appointments.fields.status.${value}`);
 
+	// Upcoming and completed are read apart so a long history never crowds out what is next.
 	const reads = $derived(
 		me
 			? ctx.query({
 					appointments: {
 						output: 'customer',
-						where: { status: { in: ['scheduled', 'in_progress', 'completed'] } },
+						where: { status: { in: ['scheduled', 'in_progress'] } },
 						fields: ['number', 'slot', 'address', 'status', 'eta_minutes', 'provider', 'booking'],
 						limit: 100,
 						provider: { fields: ['name'] },
@@ -47,19 +48,27 @@
 				})
 			: null
 	);
+	const history = $derived(
+		me
+			? ctx.query({
+					appointments: {
+						output: 'customer',
+						where: { status: { eq: 'completed' } },
+						fields: ['slot', 'booking', 'completed_at'],
+						order_by: { completed_at: 'desc' },
+						limit: 10,
+						booking: { service: { fields: ['name'] } }
+					}
+				})
+			: null
+	);
 	const answer = $derived(reads?.current);
-	const sorted = $derived(
+	const upcoming = $derived(
 		[...(answer?.appointments?.rows ?? [])].sort(
 			(a, b) => epochMs(a.slot.start) - epochMs(b.slot.start)
 		)
 	);
-	const upcoming = $derived(sorted.filter((a) => a.status !== 'completed'));
-	const completed = $derived(
-		sorted
-			.filter((a) => a.status === 'completed')
-			.reverse()
-			.slice(0, 10)
-	);
+	const completed = $derived(history?.current?.appointments.rows ?? []);
 </script>
 
 <AppShell
@@ -75,9 +84,9 @@
 				{#if !me}
 					<p class="text-sm text-muted-foreground">{t('app.portal.verify_to_see')}</p>
 					<PhoneVerify {ctx} session={ctx.session} />
-				{:else if reads?.error}
+				{:else if reads?.error || history?.error}
 					<Alert.Root variant="destructive">
-						<Alert.Title>{reads.error.message}</Alert.Title>
+						<Alert.Title>{(reads?.error ?? history?.error)?.message}</Alert.Title>
 					</Alert.Root>
 				{:else}
 					<Stack gap="sm">

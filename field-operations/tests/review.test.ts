@@ -12,7 +12,7 @@ import { expect, layer } from '@effect/vitest';
 import { Ai, Files, Port, type Json } from '@norbital-ai/fuselage/engine';
 import { Unavailable } from '@norbital-ai/fuselage/errors';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
-import type { Id } from '@norbital-ai/fuselage';
+import { Instant, type Id } from '@norbital-ai/fuselage';
 import { committed, CONTROLLER, rows, shared, siteWithJob, target, type T } from './kit.ts';
 import { fixtureId } from './test-runtime.js';
 const JPEG = readFileSync('tests/fixtures/photo-evidence.jpg');
@@ -128,11 +128,12 @@ layer(scripted)('suspicion review', (it) => {
 				yield* t.run_due();
 				const [facts] = yield* rows(
 					t,
-					`SELECT source, source_key, sha256, photo->>'id' AS file, flags FROM photo_evidence WHERE id = $1`,
+					`SELECT inspection, source, source_key, sha256, photo->>'id' AS file, flags FROM photo_evidence WHERE id = $1`,
 					[photo]
 				);
 				// a photo filed directly is a workspace upload under its assignment
 				expect(facts).toMatchObject({
+					inspection: 'inspected',
 					source: { kind: 'workspace_upload' },
 					source_key: `workspace:${present(facts).file}`,
 					sha256: createHash('sha256').update(JPEG).digest('hex'),
@@ -141,9 +142,10 @@ layer(scripted)('suspicion review', (it) => {
 				// the unreadable photo does not block the review and stays visibly failed after one attempt
 				const [failure] = yield* rows(
 					t,
-					`SELECT inspection_failed_at, inspection_failure_reason FROM photo_evidence WHERE id = $1`,
+					`SELECT inspection, sha256, inspection_failed_at, inspection_failure_reason FROM photo_evidence WHERE id = $1`,
 					[failed]
 				);
+				expect(present(failure)).toMatchObject({ inspection: 'failed', sha256: null });
 				expect(present(failure).inspection_failed_at).not.toBeNull();
 				expect(String(present(failure).inspection_failure_reason)).toContain('JPEG, PNG and HEIC');
 				expect(calls.unreadable_reads).toBe(1);
@@ -173,6 +175,49 @@ layer(scripted)('suspicion review', (it) => {
 				expect(yield* checkedAt(t, job)).not.toBeNull();
 				expect(calls.infer).toBe(2);
 				expect(yield* logs()).toHaveLength(1); // the open finding stands; no second one
+			})
+	);
+	it.effect(
+		'leaves a bare work order unchecked, with no model call, until its first evidence',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				verdict = () => ({
+					suspicious: false,
+					reason: 'The message matches the work order.',
+					evidence_asset_name: ''
+				});
+				const asked = calls.infer;
+				const { job } = yield* siteWithJob(t);
+				yield* t.run_due();
+				expect(calls.infer).toBe(asked);
+				expect(yield* checkedAt(t, job)).toBeNull();
+				// a report's first message makes it reviewable, and its update starts the review
+				committed(
+					yield* (yield* t.as(t.member(CONTROLLER))).act({
+						'job_assignments.update': [
+							{
+								target: yield* target(t, 'job_assignments', job),
+								set: {
+									summary: 'Installed',
+									communication_logs: {
+										create: [
+											{
+												message: 'Installed both bars',
+												sent_at: Instant.make('2026-09-25T09:00:00.000Z'),
+												sender: 'contractor',
+												source_message_id: 'bare-work-order-1'
+											}
+										]
+									}
+								}
+							}
+						]
+					})
+				);
+				yield* t.run_due();
+				expect(calls.infer).toBe(asked + 1);
+				expect(yield* checkedAt(t, job)).not.toBeNull();
 			})
 	);
 });

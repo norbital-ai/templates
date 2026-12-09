@@ -1,55 +1,80 @@
-import type { MessageKey, ReadAnswer } from '@norbital-ai/fuselage';
+import type { MessageKey, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
 import { addDays } from './calculations.js';
 import { FX_DEAL_READ, workOut } from './fx.js';
 import { urgentPayment } from './purchasing.js';
 import { FACILITY_FIELDS, LINE_FIELDS, lineFigures, utilisation } from './treasury.js';
 
-/** The page and morning notification share their facts and rules. */
-export const ATTENTION_READ = {
-	facility: {
-		fields: [...FACILITY_FIELDS, 'review_date', 'expiry_date'],
-		bank: { fields: ['code'] }
-	},
-	drawdown: {
-		where: { status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
-		fields: [
-			...LINE_FIELDS,
-			'discrepancy_note',
-			'fx_rate_to_usd',
-			'bank_reference',
-			'expected_draw_date',
-			'earliest_invoice_date',
-			'lc_expiry_date'
-		]
-	},
-	purchase_order: {
-		where: { is_cancelled: { eq: false } },
-		fields: [
-			'po_number',
-			'po_date',
-			'currency',
-			'amount',
-			'lc_requested',
-			'no_financing',
-			'payment_date'
-		],
-		financings: { fields: ['drawdown'], drawdown: { fields: ['product', 'lc_number', 'status'] } }
-	},
-	facility_form: {
-		where: { facility_required: { eq: 'tt' } },
-		fields: ['po_number', 'currency', 'amount', 'pay_by_date']
-	},
-	fx_deal: {
-		where: { status: { in: ['draft', 'live'] } },
-		fields: FX_DEAL_READ.fx_deal.fields,
-		fixings: FX_DEAL_READ.fx_deal.fixings,
-		limit: 1000
-	},
-	fx_document: {
-		where: { read_status: { in: ['checked', 'failed'] } },
-		fields: ['kind', 'bank_reference', 'trade_date', 'read_status']
-	}
-} as const;
+/**
+ * The page and morning notification share their facts and rules. The orders and forms read are only those needing
+ * attention on `today`: an LC asked for that no line opens, an order no live line pays, a T/T due within the window.
+ */
+export const attentionRead = (today: PlainDate) =>
+	({
+		facility: {
+			fields: [...FACILITY_FIELDS, 'review_date', 'expiry_date'],
+			bank: { fields: ['code'] }
+		},
+		drawdown: {
+			where: { status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
+			fields: [
+				...LINE_FIELDS,
+				'discrepancy_note',
+				'fx_rate_to_usd',
+				'bank_reference',
+				'expected_draw_date',
+				'earliest_invoice_date',
+				'lc_expiry_date'
+			]
+		},
+		purchase_order: {
+			where: {
+				is_cancelled: { eq: false },
+				or: [
+					{
+						lc_requested: { eq: true },
+						financings: {
+							none: {
+								drawdown: {
+									is: { or: [{ product: { eq: 'lc' } }, { lc_number: { is_null: false } }] }
+								}
+							}
+						}
+					},
+					{
+						no_financing: { eq: false },
+						financings: { every: { drawdown: { is: { status: { eq: 'cancelled' } } } } }
+					}
+				]
+			},
+			fields: [
+				'po_number',
+				'po_date',
+				'currency',
+				'amount',
+				'lc_requested',
+				'no_financing',
+				'payment_date'
+			],
+			financings: { fields: ['drawdown'], drawdown: { fields: ['product', 'lc_number', 'status'] } }
+		},
+		facility_form: {
+			where: {
+				facility_required: { eq: 'tt' },
+				pay_by_date: { gte: addDays(today, -7), lte: addDays(today, 14) }
+			},
+			fields: ['po_number', 'currency', 'amount', 'pay_by_date']
+		},
+		fx_deal: {
+			where: { status: { in: ['draft', 'live'] } },
+			fields: FX_DEAL_READ.fx_deal.fields,
+			fixings: FX_DEAL_READ.fx_deal.fixings,
+			limit: 1000
+		},
+		fx_document: {
+			where: { read_status: { in: ['checked', 'failed'] } },
+			fields: ['kind', 'bank_reference', 'trade_date', 'read_status']
+		}
+	}) as const;
 
 export type AttentionItem = {
 	readonly id: string;
@@ -62,7 +87,10 @@ export type AttentionItem = {
 };
 
 /** One item per record; overlapping conditions become reasons on that item. */
-export function attention(data: ReadAnswer<typeof ATTENTION_READ>, today: string): AttentionItem[] {
+export function attention(
+	data: ReadAnswer<ReturnType<typeof attentionRead>>,
+	today: string
+): AttentionItem[] {
 	const items: AttentionItem[] = [];
 	for (const line of data.drawdown.rows) {
 		const reasons: MessageKey[] = [];
@@ -143,13 +171,7 @@ export function attention(data: ReadAnswer<typeof ATTENTION_READ>, today: string
 				reasons
 			});
 	}
-	for (const form of data.facility_form.rows) {
-		if (
-			form.pay_by_date === null ||
-			form.pay_by_date < addDays(today, -7) ||
-			form.pay_by_date > addDays(today, 14)
-		)
-			continue;
+	for (const form of data.facility_form.rows)
 		items.push({
 			id: form.id,
 			model: 'facility_form',
@@ -161,7 +183,6 @@ export function attention(data: ReadAnswer<typeof ATTENTION_READ>, today: string
 					: { amount: form.amount, currency: form.currency },
 			reasons: ['app.alerts.tt']
 		});
-	}
 	for (const deal of data.fx_deal.rows) {
 		const reasons: MessageKey[] = [];
 		if (deal.status === 'draft') reasons.push('app.alerts.fx_confirm');

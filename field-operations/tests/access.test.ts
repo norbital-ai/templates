@@ -10,6 +10,8 @@ import {
 	committed,
 	CONTRACTOR,
 	CONTROLLER,
+	filePhoto,
+	filesAndAi,
 	person,
 	rootRows,
 	rows,
@@ -137,6 +139,98 @@ it.live('the review stamps an unchecked job once, and fills a photo’s facts on
 			job
 		]);
 		expect(present(row).suspicion_checked_at).not.toBeNull();
+	})
+);
+it.live('a contractor files photos on their own jobs only, and no messages', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace({ ports: filesAndAi() });
+		const me = yield* person(t, CONTRACTOR);
+		const mine = yield* siteWithJob(t, { assignee_user_id: fixtureId('sys_user', me.id) });
+		const theirs = yield* siteWithJob(t);
+		const as = yield* t.as(me);
+		// another contractor's job is not even readable to them: the link is refused before the grant's own scope
+		expect(yield* Effect.flip(filePhoto(as, theirs.job))).toMatchObject({
+			_tag: 'ActRefused',
+			code: 'not_found',
+			field: 'job_assignment_id'
+		});
+		committed(yield* filePhoto(as, mine.job));
+		expect(
+			yield* rows(t, 'SELECT job_assignment_id FROM photo_evidence ORDER BY created_at')
+		).toEqual([{ job_assignment_id: mine.job }]);
+		// messages are the WhatsApp envoy's to file, on any job
+		expect(
+			yield* Effect.flip(
+				as.act({
+					'communication_logs.create': [
+						{
+							job_assignment_id: mine.job,
+							message: 'Installed',
+							sent_at: Instant.make('2026-09-25T09:00:00.000Z'),
+							sender: me.id,
+							source_message_id: 'contractor-typed-1'
+						}
+					]
+				})
+			)
+		).toMatchObject({ _tag: 'ActRefused' });
+	})
+);
+it.live('a photo moves pending, claimed, then inspected with exactly its facts, once', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace({ ports: filesAndAi() });
+		const { job } = yield* siteWithJob(t);
+		const filed = yield* filePhoto(yield* t.as(t.admin), job);
+		if (filed.kind !== 'committed') throw new Error(JSON.stringify(filed));
+		const photo = fixtureId(
+			'photo_evidence',
+			filed.records.find((record) => record.model === 'photo_evidence')?.id
+		);
+		const review = yield* t.as(t.member(['suspicion_review_automation']));
+		type PhotoUpdate = Extract<ActInput<'photo_evidence.update'>, readonly unknown[]>[number];
+		const move = Effect.fnUntraced(function* (set: PhotoUpdate['set']) {
+			return yield* review.act({
+				'photo_evidence.update': [{ target: yield* target(t, 'photo_evidence', photo), set }]
+			});
+		});
+		const vector = Array.from({ length: 256 }, (_, i) => (i === 0 ? 1 : 0));
+		const facts = { sha256: 'a'.repeat(64), perceptual_embedding: vector } as const;
+		const state = Effect.fnUntraced(function* () {
+			return present(
+				(yield* rows(
+					t,
+					'SELECT inspection, sha256, inspection_claimed_at FROM photo_evidence WHERE id = $1',
+					[photo]
+				))[0]
+			);
+		});
+		expect(yield* state()).toMatchObject({ inspection: 'pending', sha256: null });
+		// facts before the claim, and a claim that skips to a verdict, are refused
+		expect(yield* Effect.flip(move(facts))).toMatchObject({ _tag: 'ActRefused' });
+		expect(yield* Effect.flip(move({ inspection: 'inspected', ...facts }))).toMatchObject({
+			_tag: 'ActRefused'
+		});
+		committed(yield* move({ inspection: 'claimed' }));
+		expect((yield* state()).inspection_claimed_at).not.toBeNull();
+		// a verdict carries exactly its state's facts
+		expect(yield* Effect.flip(move({ inspection: 'inspected' }))).toMatchObject({
+			_tag: 'ActRefused'
+		});
+		expect(
+			yield* Effect.flip(move({ inspection: 'failed', inspection_failure_reason: 'x', ...facts }))
+		).toMatchObject({ _tag: 'ActRefused' });
+		committed(yield* move({ inspection: 'inspected', ...facts, flags: ['missing_geolocation'] }));
+		expect(yield* state()).toMatchObject({ inspection: 'inspected', sha256: 'a'.repeat(64) });
+		// inspected facts are written once; only a missing scene is filled
+		expect(yield* Effect.flip(move({ flags: ['low_quality'] }))).toMatchObject({
+			_tag: 'ActRefused',
+			key: 'errors.photo_already_inspected'
+		});
+		committed(yield* move({ scene_embedding: vector }));
+		expect(yield* Effect.flip(move({ scene_embedding: vector }))).toMatchObject({
+			_tag: 'ActRefused',
+			key: 'errors.photo_already_inspected'
+		});
 	})
 );
 class TestIoFailed extends Schema.TaggedError<TestIoFailed>()('TestIoFailed', {

@@ -1,13 +1,13 @@
-import { model, type Id } from '@norbital-ai/fuselage';
-import { BigDecimal } from 'effect';
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
+import { BigDecimal, Effect } from 'effect';
 import {
 	computeDocumentTotals,
 	evaluateThreeWayMatch,
 	resolveCatalogLines,
 	type BimTakeoffBucketRef,
 	type CatalogItemRef
-} from '../../../../services/commercial/lines.js';
-import { toDecimal } from '../../../../services/commercial/decimal.js';
+} from '../../../../lib/commercial/lines.js';
+import { toDecimal } from '../../../../lib/commercial/decimal.js';
 import { addCalendarDays } from '../../../../lib/dates.js';
 
 const DERIVED = [
@@ -17,6 +17,31 @@ const DERIVED = [
 	'match_status',
 	'match_notes'
 ] as const;
+
+/**
+ * The stored non-cancelled documents under each of `parents`, their `total_amount` summed per parent and type in SQL (a
+ * PO's deliveries may run to thousands), the documents `aside` (this write's own) excluded: the caller adds this write's
+ * rows as it leaves them (an aggregate has no `as_of: 'act'`).
+ */
+const siblingTotals = (
+	parents: readonly Id<'commercial_documents'>[],
+	aside: readonly Id<'commercial_documents'>[],
+	ctx: Pick<WriteCtx<'commercial_documents'>, 'query'>
+) =>
+	parents.length === 0
+		? Effect.succeed([])
+		: ctx
+				.query({
+					commercial_documents: {
+						where: {
+							parent_document_id: { in: [...parents] },
+							status: { ne: 'cancelled' },
+							...(aside.length > 0 ? { not: { id: { in: [...aside] } } } : {})
+						},
+						aggregate: { by: ['parent_document_id', 'doc_type'], sum: ['total_amount'] }
+					}
+				})
+				.pipe(Effect.map((answer) => answer.commercial_documents.rows));
 
 export default model('commercial_documents', {
 	description:
@@ -195,11 +220,9 @@ export default model('commercial_documents', {
 				...(parentIds.length > 0
 					? {
 							commercial_documents: {
-								where: {
-									or: [{ id: { in: parentIds } }, { parent_document_id: { in: parentIds } }]
-								},
-								fields: ['doc_type', 'status', 'total_amount', 'parent_document_id'],
-								limit: 500,
+								where: { id: { in: parentIds } },
+								fields: ['total_amount'],
+								limit: parentIds.length,
 								as_of: 'act'
 							}
 						}
@@ -237,22 +260,20 @@ export default model('commercial_documents', {
 					c.payment_terms_days
 				])
 			);
-			const relatedDocs = 'commercial_documents' in lookup ? lookup.commercial_documents.rows : [];
-			const parentTotals = new Map<Id<'commercial_documents'>, string>();
-			const siblingSums = new Map<string, BigDecimal.BigDecimal>();
-			for (const d of relatedDocs) {
-				if (parentIds.includes(d.id)) parentTotals.set(d.id, d.total_amount);
-				if (d.parent_document_id && d.status !== 'cancelled') {
-					const k = `${d.parent_document_id}:${d.doc_type}`;
-					siblingSums.set(
-						k,
-						BigDecimal.sum(
-							siblingSums.get(k) ?? BigDecimal.fromBigInt(0n),
-							toDecimal(d.total_amount)
-						)
-					);
-				}
-			}
+			const parentTotals = new Map<Id<'commercial_documents'>, string>(
+				('commercial_documents' in lookup ? lookup.commercial_documents.rows : []).map(
+					(d) => [d.id, d.total_amount] as const
+				)
+			);
+			const siblingSums = new Map<string, BigDecimal.BigDecimal>(
+				(yield* siblingTotals(parentIds, [], ctx)).map(
+					(b) =>
+						[
+							`${b.key.parent_document_id}:${b.key.doc_type}`,
+							toDecimal(b.sum?.total_amount)
+						] as const
+				)
+			);
 
 			const out = [];
 			for (const [row, { set, after }] of changes.entries()) {
@@ -328,9 +349,16 @@ export default model('commercial_documents', {
 	update: {
 		fields: { exclude: DERIVED },
 		transform: function* (changes, ctx) {
+			const recomputes = (c: (typeof changes)[number]) =>
+				c.changed('lines', 'subtotal', 'tax_rate', 'retention_amount', 'certified_amount');
+			// a linked document is matched again only when its totals or its parent change
+			const rematched = changes.filter(
+				(c) =>
+					c.after.parent_document_id != null && (recomputes(c) || c.changed('parent_document_id'))
+			);
 			const parentIds = [
 				...new Set(
-					changes.flatMap(({ after }) =>
+					rematched.flatMap(({ after }) =>
 						after.parent_document_id ? [after.parent_document_id] : []
 					)
 				)
@@ -347,19 +375,31 @@ export default model('commercial_documents', {
 			];
 			const lineProjectIds = [...new Set(changedWithLines.map((c) => c.before.project_id))];
 
-			const relatedDocs =
+			const parents =
 				parentIds.length === 0
 					? []
 					: (yield* ctx.query({
 							commercial_documents: {
-								where: {
-									or: [{ id: { in: parentIds } }, { parent_document_id: { in: parentIds } }]
-								},
-								fields: ['doc_type', 'status', 'total_amount', 'parent_document_id'],
-								limit: 500,
+								where: { id: { in: parentIds } },
+								fields: ['total_amount'],
+								limit: parentIds.length,
 								as_of: 'act'
 							}
 						})).commercial_documents.rows;
+			// the stored siblings' totals, the documents this write changes aside: each counts below as the write leaves it
+			const siblingSums = new Map(
+				(yield* siblingTotals(
+					parentIds,
+					changes.map((c) => c.before.id),
+					ctx
+				)).map(
+					(b) =>
+						[
+							`${b.key.parent_document_id}:${b.key.doc_type}`,
+							toDecimal(b.sum?.total_amount)
+						] as const
+				)
+			);
 			const catalogLookup =
 				lineCodes.length === 0
 					? null
@@ -385,10 +425,9 @@ export default model('commercial_documents', {
 					(est) => [est.project_id, est.bim_assets ?? []] as const
 				)
 			);
-			const parentTotals = new Map<Id<'commercial_documents'>, string>();
-			for (const d of relatedDocs) {
-				if (parentIds.includes(d.id)) parentTotals.set(d.id, d.total_amount);
-			}
+			const parentTotals = new Map<Id<'commercial_documents'>, string>(
+				parents.map((d) => [d.id, d.total_amount] as const)
+			);
 
 			const out = [];
 			for (const [row, c] of changes.entries()) {
@@ -408,13 +447,7 @@ export default model('commercial_documents', {
 					}
 					normalizedLines = [...resolved.lines];
 				}
-				const recompute = c.changed(
-					'lines',
-					'subtotal',
-					'tax_rate',
-					'retention_amount',
-					'certified_amount'
-				);
+				const recompute = recomputes(c);
 				const totals = recompute
 					? computeDocumentTotals({
 							lines: normalizedLines,
@@ -435,15 +468,17 @@ export default model('commercial_documents', {
 					c.after.parent_document_id != null &&
 					(recompute || c.changed('parent_document_id'))
 				) {
-					let siblingSum = BigDecimal.fromBigInt(0n);
-					for (const d of relatedDocs) {
+					let siblingSum =
+						siblingSums.get(`${c.after.parent_document_id}:${c.after.doc_type}`) ??
+						BigDecimal.fromBigInt(0n);
+					for (const d of changes) {
 						if (
-							d.id !== c.before.id &&
-							d.parent_document_id === c.after.parent_document_id &&
-							d.doc_type === c.after.doc_type &&
-							d.status !== 'cancelled'
+							d.before.id !== c.before.id &&
+							d.after.parent_document_id === c.after.parent_document_id &&
+							d.after.doc_type === c.after.doc_type &&
+							d.after.status !== 'cancelled'
 						) {
-							siblingSum = BigDecimal.sum(siblingSum, toDecimal(d.total_amount));
+							siblingSum = BigDecimal.sum(siblingSum, toDecimal(d.after.total_amount));
 						}
 					}
 					const parentAmt = parentTotals.get(c.after.parent_document_id);

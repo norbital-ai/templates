@@ -17,21 +17,30 @@ const answer = (value: object) => ({
 	finish: 'stop' as const,
 	usage: { input: 0, output: 0 }
 });
-/** Acme's call cites its sources ([1] the quotes, [2] its story); the bond's cites nothing and is dropped. */
-const hold = answer({
-	headline: 'Acme wins a large order',
-	happened: 'Acme won a large order, per [2].',
-	matters: 'The line is the largest in the book, per [1].',
-	call: 'hold',
-	reason: 'The order backs the backlog, per [2].',
-	confidence: 0.6
-});
-const watch = answer({
-	headline: 'Bond yields ease',
-	happened: 'Yields eased.',
-	matters: 'Duration risk is the watch item.',
-	call: 'watch',
-	reason: 'Nothing changed.'
+/**
+ * Both lines read headlines only, so one call answers a section for each ([1] the quotes, [2] Acme's story, [3] the
+ * bond's): Acme's cites its sources; the bond's cites nothing and is dropped.
+ */
+const lines = answer({
+	sections: [
+		{
+			line: 'L1',
+			headline: 'Acme wins a large order',
+			happened: 'Acme won a large order, per [2].',
+			matters: 'The line is the largest in the book, per [1].',
+			call: 'hold',
+			reason: 'The order backs the backlog, per [2].',
+			confidence: 0.6
+		},
+		{
+			line: 'L2',
+			headline: 'Bond yields ease',
+			happened: 'Yields eased.',
+			matters: 'Duration risk is the watch item.',
+			call: 'watch',
+			reason: 'Nothing changed.'
+		}
+	]
 });
 /** Lead sources: [1] quotes, [2] rates, [3] Acme's story. */
 const lead = answer({
@@ -171,7 +180,7 @@ it.layer(
 		root,
 		now: '2026-11-01T23:00:00.000Z',
 		ports,
-		fakes: { ai: { cassette: { default: [hold, watch, lead, hold, watch, lead] } } }
+		fakes: { ai: { cassette: { default: [lines, lead, lines, lead] } } }
 	})
 )('the daily agent', (it) => {
 	it.effect(
@@ -290,21 +299,21 @@ const settled = (answer: { readonly kind: string }) =>
 it.layer(TestWorkspace.layer({ root, now: '2026-11-02T12:00:00.000Z', ports }))(
 	'subscribers with no envoy deployed',
 	(it) => {
-		it.effect('get the report in the app; the run files it and logs why nothing was sent', () =>
+		it.effect('get the report in their app inbox only', () =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const owner = yield* t.as(t.member(['portfolio_manage']));
-				const client = yield* t.as(t.member(['portfolio_read'], { phone: '+65 9000 0001' }));
+				const reader = t.member(['portfolio_read'], { phone: '+65 9000 0001' });
+				const client = yield* t.as(reader);
 				yield* settled(yield* client.act({ 'report_subscription.create': [{}] }));
 				yield* owner.run('portfolio_agent', {}, JobResult);
 				expect((yield* t.run_due()).failed).toEqual([]);
 				expect(
-					yield* owner.query({ report: { fields: ['research_log'], limit: 1 } })
-				).toMatchObject({
-					report: {
-						rows: [{ research_log: expect.stringContaining('notified in the app only') }]
-					}
-				});
+					yield* t.db.rows(Schema.Struct({ member: Schema.String, title: Schema.String }), {
+						text: 'SELECT member, title FROM sys_notification WHERE member = $1',
+						params: [reader.id]
+					})
+				).toEqual([{ member: reader.id, title: 'Portfolio report · 2026-11-02' }]);
 			})
 		);
 	}
@@ -316,7 +325,7 @@ it.layer(
 		now: '2026-11-02T12:00:00.000Z',
 		ports,
 		providers: [whatsapp],
-		fakes: { ai: { cassette: { default: [hold, watch, lead] } } }
+		fakes: { ai: { cassette: { default: [lines, lead] } } }
 	})
 )('the report in another currency, sent on WhatsApp', (it) => {
 	it.effect(
@@ -464,11 +473,6 @@ it.layer(
 				// 1. Neither channel is paired yet → inbox only, no queued outbound messages.
 				yield* owner.run('portfolio_agent', {}, JobResult);
 				expect((yield* t.run_due()).failed).toEqual([]);
-				expect(
-					yield* owner.query({ report: { fields: ['research_log'], limit: 1 } })
-				).toMatchObject({
-					report: { rows: [{ research_log: expect.stringContaining('not connected yet') }] }
-				});
 				yield* t.syncs.deliver();
 				expect(t.fakes.links.sent).toEqual([]);
 
@@ -480,17 +484,9 @@ it.layer(
 				expect((yield* t.run_due()).failed).toEqual([]);
 				expect(
 					yield* owner.query({
-						report: {
-							where: { for_date: { eq: '2026-11-03' } },
-							fields: ['research_log'],
-							limit: 1
-						}
+						report: { where: { for_date: { eq: '2026-11-03' } }, fields: ['for_date'], limit: 1 }
 					})
-				).toMatchObject({
-					report: {
-						rows: [{ research_log: expect.stringContaining('2 connected envoy channels found') }]
-					}
-				});
+				).toMatchObject({ report: { rows: [{ for_date: '2026-11-03' }] } });
 				yield* t.syncs.deliver();
 				expect(t.fakes.links.sent).toEqual([]);
 
@@ -512,3 +508,40 @@ it.layer(
 			})
 	);
 });
+
+it.layer(TestWorkspace.layer({ root, now: '2026-11-02T12:00:00.000Z', ports }))(
+	'a book past the lines a run reads',
+	(it) => {
+		it.effect('refuses the run rather than leave its smallest lines out of the totals', () =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const owner = yield* t.as(t.member(['portfolio_manage']));
+				// the seeded book's four lines and 200 deposits: past the 200 lines a run reads
+				yield* settled(
+					yield* owner.act({
+						'holding.create': Array.from(
+							{ length: 200 },
+							(_, index) =>
+								({
+									instrument: `Deposit ${index + 1}`,
+									asset_class: 'cash',
+									currency: 'USD',
+									value_base: '1'
+								}) as const
+						)
+					})
+				);
+				yield* owner.run('portfolio_agent', {}, JobResult);
+				expect((yield* t.run_due()).failed).toMatchObject([{ automation: 'portfolio_agent' }]);
+				expect(yield* owner.query({ report: { fields: ['for_date'], limit: 1 } })).toMatchObject({
+					report: { rows: [] }
+				});
+				expect(
+					yield* owner.query({
+						holding: { where: { symbol: { eq: 'ACME UW' } }, fields: ['research_at'] }
+					})
+				).toMatchObject({ holding: { rows: [{ research_at: null }] } });
+			})
+		);
+	}
+);

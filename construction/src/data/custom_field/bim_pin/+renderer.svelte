@@ -4,13 +4,7 @@
 	import { Accordion, Badge, FieldControl, Input, Surface, type UiContext } from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import * as Predicate from 'effect/Predicate';
-	import {
-		number,
-		optionalText,
-		text,
-		type Part,
-		type Value
-	} from '../../../lib/record-editor.svelte';
+	import { number, optionalText, text, type Part, type Value } from './record-editor.svelte';
 
 	let {
 		view,

@@ -56,19 +56,14 @@ export const SOW_FIELDS = {
 } as const;
 export const PREFERENCES_FIELD = stored(ITEM_FIELDS.preferences);
 
-/** The job extraction's answers: two calls, so neither answer grows past the model's step budget. */
-export const SCOPE_ANSWER = {
+/** The job extraction's answer: the scope of work, its plan and the decisions, in one call over the job's evidence. */
+export const JOB_ANSWER = {
 	kind: 'object',
 	fields: {
 		overview: text,
 		definitions: answered(ITEM_FIELDS.definitions),
 		implementation_scope: answered(ITEM_FIELDS.implementation_scope),
-		data_migration: answered(ITEM_FIELDS.data_migration)
-	}
-} as const;
-export const PLAN_ANSWER = {
-	kind: 'object',
-	fields: {
+		data_migration: answered(ITEM_FIELDS.data_migration),
 		milestones: answered(ITEM_FIELDS.milestones),
 		uat_tests: answered(ITEM_FIELDS.uat_tests),
 		fees: answered(ITEM_FIELDS.fees),

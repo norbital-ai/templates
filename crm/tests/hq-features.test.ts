@@ -304,6 +304,9 @@ it.live(
 					}
 				]
 			});
+			// the evidence's effects queue its customer's profile, which waits for the evidence to settle
+			yield* t.run_due();
+			t.clock.advance('10min');
 			yield* t.run_due();
 			const refreshed = pageOf(
 				yield* admin.query({

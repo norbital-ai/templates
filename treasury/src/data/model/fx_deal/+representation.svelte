@@ -29,6 +29,7 @@
 		scenarios,
 		watch,
 		FX_DEAL_READ,
+		fxRates,
 		type Odds
 	} from '../../../lib/fx.js';
 	let { view, ctx }: { view: RecordView<'fx_deal'>; ctx: PageContext } = $props();
@@ -105,16 +106,7 @@
 			? null
 			: ctx.query({
 					fx_deal: { ...FX_DEAL_READ.fx_deal, where: { id: { eq: record.id } }, limit: 1 },
-					fx_rate: {
-						...FX_DEAL_READ.fx_rate,
-						where: {
-							currency: {
-								in: [pair.slice(0, 3), pair.slice(3, 6)].filter(
-									(c): c is Uppercase<string> => c === c.toUpperCase()
-								)
-							}
-						}
-					}
+					fx_rate: fxRates([pair.slice(0, 3), pair.slice(3, 6)])
 				})
 	);
 	const rows = $derived(read?.current?.fx_rate.rows ?? []);

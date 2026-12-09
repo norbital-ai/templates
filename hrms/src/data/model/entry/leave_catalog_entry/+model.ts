@@ -311,10 +311,16 @@ export default model('leave_catalog_entry', {
 						fields: ['source', 'effective_on'],
 						limit: 10000
 					},
+					// only the paid payslips with a line these leaves priced
 					payslip: {
 						where: {
 							employment_id: { in: employmentIds },
-							payroll_run_id: { is: { state: { eq: 'PAID' } } }
+							payroll_run_id: { is: { state: { eq: 'PAID' } } },
+							or: [...leaveIds].map((id) => ({
+								breakdown: {
+									contains: { lines: [{ source_id: { model: 'leave_catalog_entry', id } }] }
+								}
+							}))
 						},
 						fields: ['employment_id', 'payroll_run_id', 'breakdown'],
 						limit: 10000

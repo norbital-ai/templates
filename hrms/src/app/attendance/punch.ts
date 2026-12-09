@@ -156,6 +156,21 @@ export const personStintsRead = (entity: Id<'entity'>, employee: Id<'employee_pr
 			limit: 100
 		}
 	}) as const;
+/** Those stints' roster rows on `days`. */
+const rosterRead = (stints: readonly Id<'employment'>[], days: readonly PlainDate[]) =>
+	({
+		output: 'kiosk',
+		where: { employment_id: { in: stints }, work_date: { in: days } },
+		fields: [
+			'employment_id',
+			'work_date',
+			'shift_definition_id',
+			'planned_overtime_intervals',
+			'actual_worked_intervals',
+			'revision'
+		],
+		limit: 1000
+	}) as const;
 /** Those stints' day: their terms, yesterday's and today's roster, the employer's holidays and their leave. */
 export const stintsDayRead = (
 	entity: Id<'entity'>,
@@ -170,19 +185,7 @@ export const stintsDayRead = (
 			fields: ['employment_id', 'effective_from', 'shift_pattern_id', 'clears'],
 			limit: 1000
 		},
-		roster_entry: {
-			output: 'kiosk',
-			where: { employment_id: { in: stints }, work_date: { in: days } },
-			fields: [
-				'employment_id',
-				'work_date',
-				'shift_definition_id',
-				'planned_overtime_intervals',
-				'actual_worked_intervals',
-				'revision'
-			],
-			limit: 1000
-		},
+		roster_entry: rosterRead(stints, days),
 		holiday: {
 			output: 'kiosk',
 			where: { entity_id: { eq: entity }, date: { in: days } },
@@ -215,6 +218,7 @@ const stintsDay = (
 
 type StintsAnswer = NonNullable<ReturnType<typeof personStints>['current']>;
 type DayAnswer = NonNullable<ReturnType<typeof stintsDay>['current']>;
+type RosterAnswerRow = DayAnswer['roster_entry']['rows'][number];
 
 /** The station's zone: the employer's own, else its law's. Null while either is missing. */
 export const stationZone = (catalogue: CatalogueAnswer): string | null => {
@@ -231,7 +235,8 @@ const stationOf = (
 	timeZone: string,
 	catalogue: CatalogueAnswer,
 	stints: StintsAnswer,
-	attendance: DayAnswer
+	attendance: DayAnswer,
+	roster: readonly RosterAnswerRow[]
 ): Station => ({
 	timeZone,
 	employments: stints.employment.rows.map((row) => ({
@@ -277,7 +282,7 @@ const stationOf = (
 			}
 		])
 	),
-	roster: attendance.roster_entry.rows.map((row) => ({
+	roster: roster.map((row) => ({
 		id: row.id,
 		revision: row.revision,
 		employment_id: row.employment_id,
@@ -315,13 +320,27 @@ export const stationFor = Effect.fnUntraced(function* (
 ) {
 	const nowMs = yield* Clock.currentTimeMillis;
 	const stints = yield* personStints(ctx, entity, employee);
-	const day = yield* stintsDay(
-		ctx,
-		entity,
-		stints.employment.rows.map((row) => row.id),
-		stationDay(timeZone, nowMs)
-	);
-	return stationOf(timeZone, catalogue, stints, day);
+	const ids = stints.employment.rows.map((row) => row.id);
+	const today = stationDay(timeZone, nowMs);
+	const day = yield* stintsDay(ctx, entity, ids, today);
+	// a holiday given only to those off on the date it replaces needs that date's roster, when not already read
+	const replaced = [
+		...new Set(
+			day.holiday.rows.flatMap((row) =>
+				row.given_to === 'ONLY_IF_OFF_ON_REPLACED_DATE' &&
+				row.replaces != null &&
+				String(row.replaces) !== today &&
+				String(row.replaces) !== String(addDays(today, -1))
+					? [row.replaces]
+					: []
+			)
+		)
+	];
+	const replacedRoster =
+		replaced.length === 0
+			? []
+			: (yield* ctx.query({ roster_entry: rosterRead(ids, replaced) })).roster_entry.rows;
+	return stationOf(timeZone, catalogue, stints, day, [...day.roster_entry.rows, ...replacedRoster]);
 });
 
 /** The one write a punch makes, or why it makes none. */
@@ -360,6 +379,7 @@ export const planPunch = (
 		employeeId: employment.employee_id,
 		todayRoster: today ?? null,
 		yesterdayRoster: before ?? null,
+		replacedRoster: own.filter((row) => station.holidays.some((h) => h.replaces === row.work_date)),
 		contractTerms: station.terms.filter((t) => t.employment_id === employment.id),
 		patternsById: station.patterns,
 		shiftsById: station.shifts,

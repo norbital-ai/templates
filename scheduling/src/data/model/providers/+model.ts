@@ -1,18 +1,26 @@
-import type { Instant, StoredRow } from '@norbital-ai/fuselage';
+import type { Instant } from '@norbital-ai/fuselage';
 import { model } from '@norbital-ai/fuselage';
 import { DAYS, normalizeSkill, type Point } from '../../../lib/matching.js';
 
-/** Stamp `last_location_at` whenever GPS coordinates change, or clear it when cleared. */
+/** Five decimals (about a metre): finer GPS digits are jitter, not movement. */
+const rounded = (p: Point): Point => ({
+	lat: Math.round(p.lat * 1e5) / 1e5,
+	lng: Math.round(p.lng * 1e5) / 1e5
+});
+
+/**
+ * Store a reported GPS fix to five decimals and stamp `last_location_at` (a stationary provider's
+ * liveness report refreshes the stamp alone); clearing the fix clears the stamp.
+ */
 const withLocationStamp = <S extends { readonly last_location?: Point | null }>(
 	set: S,
-	before: Pick<StoredRow<'providers'>, 'last_location'> | null,
 	now: Instant
 ) =>
-	set.last_location !== undefined &&
-	(set.last_location?.lat !== before?.last_location?.lat ||
-		set.last_location?.lng !== before?.last_location?.lng)
-		? { ...set, last_location_at: set.last_location === null ? null : now }
-		: set;
+	set.last_location === undefined
+		? set
+		: set.last_location === null
+			? { ...set, last_location_at: null }
+			: { ...set, last_location: rounded(set.last_location), last_location_at: now };
 
 const cleanSkills = (skills: readonly string[]): string[] => [
 	...new Set(skills.map(normalizeSkill).filter((s) => s !== ''))
@@ -59,17 +67,16 @@ export default model('providers', {
 		fields: { exclude: ['last_location_at'] },
 		transform: function* (changes, ctx) {
 			return changes.map(({ set }) =>
-				withLocationStamp({ ...set, skills: cleanSkills(set.skills) }, null, ctx.now)
+				withLocationStamp({ ...set, skills: cleanSkills(set.skills) }, ctx.now)
 			);
 		}
 	},
 	update: {
 		fields: { exclude: ['last_location_at'] },
 		transform: function* (changes, ctx) {
-			return changes.map(({ before, set }) =>
+			return changes.map(({ set }) =>
 				withLocationStamp(
 					set.skills === undefined ? set : { ...set, skills: cleanSkills(set.skills) },
-					before,
 					ctx.now
 				)
 			);

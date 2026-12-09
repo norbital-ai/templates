@@ -661,6 +661,7 @@ export default messages({
 	'models.orders.fields.commission': 'Commission rule',
 	'models.orders.fields.write_target': 'Kingdee write target',
 	'models.orders.fields.kingdee': 'Kingdee SO',
+	'models.orders.fields.kingdee_fid': 'Kingdee SO ID',
 	'reports.sales.truncated': 'first 10,000 lines; narrow the period',
 	'reports.sales.lines': 'Lines',
 	'reports.sales.purchase_price': 'Lot purchase price',
@@ -957,6 +958,7 @@ export default messages({
 	'models.credit_releases.fields.temp_bump_amount': 'Temporary limit bump',
 	'models.credit_releases.fields.temp_bump_days': 'Temporary days bump',
 	'models.credit_releases.fields.temp_bump_status': 'Temporary bump state',
+	'models.credit_releases.fields.temp_bump_restore': 'Temporary bump restore',
 	'models.credit_releases.fields.temp_bump_status.none': 'None',
 	'models.credit_releases.fields.temp_bump_status.active': 'Active (awaiting KIS audit)',
 	'models.credit_releases.fields.temp_bump_status.restored': 'Restored',
@@ -1108,6 +1110,8 @@ export default messages({
 		'Order must be linked to Kingdee before changing its Kingdee status.',
 	'errors.kingdee_status_action_invalid':
 		'This Kingdee status action is not allowed in the order’s current Kingdee state.',
+	'errors.kingdee_status_configuration':
+		'Kingdee was not changed: the ledger cannot write this status change ({reason}).',
 	'errors.kingdee_write_disabled':
 		'Kingdee order writes require an active ledger with a verified writeAccount pin.'
 });

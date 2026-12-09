@@ -11,10 +11,11 @@
 		Input,
 		Surface
 	} from '@norbital-ai/ui';
+	import { Debounced } from '@norbital-ai/ui/behaviors';
 	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
-	import { formatTrimmed, moneyStr, toDecimal } from '../services/commercial/decimal.js';
-	import type { NormalizedPricedLine } from '../services/commercial/lines.js';
+	import { formatTrimmed, moneyStr, toDecimal } from './commercial/decimal.js';
+	import type { NormalizedPricedLine } from './commercial/lines.js';
 
 	type Line = NormalizedPricedLine;
 
@@ -40,46 +41,72 @@
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const lines = $derived<readonly Line[]>(value ?? []);
 
+	/** Catalogue items offered per search: the page shown, never the rows searched. */
+	const CATALOG_PAGE = 20;
+	let search = $state('');
+	const term = new Debounced(() => search.trim(), 250);
+	const CATALOG_FIELDS = ['code', 'name', 'category', 'unit', 'currency', 'unit_rate'] as const;
+	// The catalogue is searched on the server as the picker is typed into, never loaded whole.
 	const catalogQuery = $derived(
-		ctx.query({
-			item_matrix: {
-				where: { active: { eq: true } },
-				fields: ['code', 'name', 'category', 'unit', 'currency', 'unit_rate'],
-				order_by: { code: 'asc' },
-				limit: 500
-			},
-			...(projectId !== null
-				? {
-						cost_estimates: {
-							where: { project_id: { eq: projectId }, status: { ne: 'void' } },
-							fields: ['status', 'bim_assets'],
-							limit: 1
-						}
+		term.current === ''
+			? ctx.query({
+					item_matrix: {
+						where: { active: { eq: true } },
+						fields: CATALOG_FIELDS,
+						order_by: { code: 'asc' },
+						limit: CATALOG_PAGE
 					}
-				: {}),
-			...(parentContractId !== null
-				? {
-						contracts: {
-							where: { id: { eq: parentContractId } },
-							fields: ['contract_number', 'title', 'lines'],
-							limit: 1
-						}
+				})
+			: ctx.query({
+					item_matrix: {
+						where: { active: { eq: true } },
+						fields: CATALOG_FIELDS,
+						search: term.current,
+						limit: CATALOG_PAGE
 					}
-				: {}),
-			...(parentDocumentId !== null
-				? {
-						commercial_documents: {
-							where: { id: { eq: parentDocumentId } },
-							fields: ['document_number', 'external_reference', 'lines'],
-							limit: 1
-						}
-					}
-				: {})
-		})
+				})
+	);
+	const contextQuery = $derived(
+		projectId === null && parentContractId === null && parentDocumentId === null
+			? null
+			: ctx.query({
+					...(projectId !== null
+						? {
+								cost_estimates: {
+									where: { project_id: { eq: projectId }, status: { ne: 'void' } },
+									fields: ['status', 'bim_assets'],
+									limit: 1
+								}
+							}
+						: {}),
+					...(parentContractId !== null
+						? {
+								contracts: {
+									where: { id: { eq: parentContractId } },
+									fields: ['contract_number', 'title', 'lines'],
+									limit: 1
+								}
+							}
+						: {}),
+					...(parentDocumentId !== null
+						? {
+								commercial_documents: {
+									where: { id: { eq: parentDocumentId } },
+									fields: ['document_number', 'external_reference', 'lines'],
+									limit: 1
+								}
+							}
+						: {})
+				})
+	);
+	const readError = $derived(catalogQuery.error ?? contextQuery?.error ?? null);
+	const reading = $derived(
+		(catalogQuery.loading && !catalogQuery.current) ||
+			(contextQuery !== null && contextQuery.loading && !contextQuery.current)
 	);
 
 	const parentLines = $derived.by<readonly Line[]>(() => {
-		const data = catalogQuery.current;
+		const data = contextQuery?.current;
 		if (!data) return [];
 		if ('commercial_documents' in data) {
 			const docLines = data.commercial_documents.rows[0]?.lines;
@@ -104,8 +131,7 @@
 	};
 
 	const candidates = $derived.by<readonly CandidateEntry[]>(() => {
-		const data = catalogQuery.current;
-		if (!data) return [];
+		const data = contextQuery?.current;
 		const out: CandidateEntry[] = [];
 		const seen = new Set<string>();
 
@@ -137,7 +163,7 @@
 		}
 
 		// 2. Project BIM Takeoff Assets (from the project's single non-void BIM cost estimate)
-		if ('cost_estimates' in data) {
+		if (data && 'cost_estimates' in data) {
 			const bimAssets = data.cost_estimates.rows[0]?.bim_assets ?? [];
 			for (const b of bimAssets) {
 				if (!b.matrix_code || b.status === 'unmatched') continue;
@@ -174,7 +200,7 @@
 		}
 
 		// 3. Active Item Matrix catalog (BIM asset catalog & Ad-hoc cost catalog)
-		for (const item of data.item_matrix.rows) {
+		for (const item of catalogQuery.current?.item_matrix.rows ?? []) {
 			const rate = moneyStr(toDecimal(item.unit_rate));
 			const isBim = item.category === 'bim_asset';
 			out.push({
@@ -201,16 +227,23 @@
 	});
 
 	const candidateByKey = $derived(new Map(candidates.map((c) => [c.key, c] as const)));
+	// The server answers the catalogue's search; the parent and takeoff lines filter here, as the combobox would.
 	const pickerOptions = $derived(
-		candidates.map((c) => ({
-			value: c.key,
-			label: c.label,
-			description: c.description,
-			suffix: c.suffix,
-			group: c.group,
-			icon: c.icon,
-			keywords: c.keywords
-		}))
+		candidates
+			.filter(
+				(c) =>
+					c.key.startsWith('cat::') ||
+					`${c.label} ${c.keywords} ${c.key}`.toLowerCase().includes(search.trim().toLowerCase())
+			)
+			.map((c) => ({
+				value: c.key,
+				label: c.label,
+				description: c.description,
+				suffix: c.suffix,
+				group: c.group,
+				icon: c.icon,
+				keywords: c.keywords
+			}))
 	);
 
 	let pickerValue = $state<string | null>(null);
@@ -305,9 +338,9 @@
 	{/each}
 
 	{#if !disabled}
-		{#if catalogQuery.error}
+		{#if readError}
 			<Alert.Root variant="destructive">
-				<Alert.Title>{catalogQuery.error.message}</Alert.Title>
+				<Alert.Title>{readError.message}</Alert.Title>
 			</Alert.Root>
 		{/if}
 		<Cluster align="center" gap="sm">
@@ -315,12 +348,9 @@
 				<Combobox
 					options={pickerOptions}
 					value={pickerValue}
-					status={catalogQuery.error
-						? 'failed'
-						: catalogQuery.loading && !catalogQuery.current
-							? 'loading'
-							: 'idle'}
+					status={readError ? 'failed' : reading ? 'loading' : 'idle'}
 					placeholder={t('priced_lines.pick_catalog_line')}
+					on_search={(query) => (search = query)}
 					on_change={handlePick}
 				/>
 			</div>

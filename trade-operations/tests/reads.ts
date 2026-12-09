@@ -5,20 +5,26 @@ import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import type { Typed } from './test-runtime.js';
 import { belowInventoryCost, quotationCostRead, quotationScopeRead } from '../src/lib/quotation.js';
 import { inventoryCost, inventoryCostRead } from '../src/lib/lot-cost.js';
-import { boardRead, commissionBoard, monthOf } from '../src/lib/monthly-commission.js';
-import { documentRead, orderDocument } from '../src/lib/order-document.js';
+import { boardRead, completeCommissionBoard, monthOf } from '../src/lib/monthly-commission.js';
+import { documentRead, orderDocument } from '../src/lib/order-document/order-document.js';
 import { numeric } from '../src/lib/commercial.js';
 import {
-	agingRead,
+	logisticsStockAvailabilityRead,
+	logisticsStockProductsRead,
+	stockAvailabilityRead,
+	stockProductsRead
+} from '../src/app/operations/warehouse/stock-availability.js';
+import {
 	arAging,
 	commissionCalculation,
 	commissionFloorFields,
 	commercialSalesRead,
-	ledgerRead,
-	paymentLedger,
+	readAging,
+	readSalesAnalysis,
 	reportFields,
 	reportLayers,
-	salesDetail
+	salesDetail,
+	type SalesBasis
 } from '../src/lib/reports.js';
 type Reader = Pick<Typed, 'query'>;
 /** The message key a page's helper refuses with. */
@@ -31,7 +37,7 @@ export const quotationOf = Effect.fnUntraced(function* (as: Reader, order: Id<'o
 	return { answer, below_inventory_cost: belowInventoryCost(answer) };
 });
 export const documentOf = Effect.fnUntraced(function* (as: Reader, input: { order: Id<'orders'> }) {
-	return yield* orderDocument(yield* as.query(documentRead(input.order)));
+	return yield* orderDocument(yield* as.query(documentRead([input.order])), input.order);
 });
 /** Each synced sales order's commission on its agreed lines, under the rule it was synced with. */
 export const commissionOf = Effect.fnUntraced(function* (
@@ -77,26 +83,31 @@ export const salesDetailOf = Effect.fnUntraced(function* (
 		return yield* new Refusal({ message: 'errors.report_range' });
 	return salesDetail(yield* as.query(commercialSalesRead), range);
 });
-export const agingOf = Effect.fnUntraced(function* (as: Reader, input: { as_of: PlainDate }) {
-	return arAging(yield* as.query(agingRead(input.as_of)), input.as_of);
-});
-export const ledgerOf = Effect.fnUntraced(function* (
+/** The sales lines of a range on one basis, as the analysis page reads them, without its billing or purchase chain. */
+export const salesOf = (
 	as: Reader,
-	input: {
-		order?: Id<'orders'> | null;
-		as_of?: PlainDate | null;
-		unapplied?: boolean;
-		include_withdrawn?: boolean;
-	} = {}
-) {
-	return paymentLedger(yield* as.query(ledgerRead(input)), input);
+	range: { from: PlainDate | null; to: PlainDate | null; basis: SalesBasis },
+	commercial = false
+) => readSalesAnalysis(as, range, commercial, { collection: false, purchases: false });
+/** The stock tab's two reads, as the page makes them: the summed lots and commitments, then the products they name. */
+export const stockOf = Effect.fnUntraced(function* (as: Reader, logistics = false) {
+	if (logistics) {
+		const stock = yield* as.query(logisticsStockAvailabilityRead);
+		return { ...stock, ...(yield* as.query(logisticsStockProductsRead(stock))) };
+	}
+	const stock = yield* as.query(stockAvailabilityRead);
+	return { ...stock, ...(yield* as.query(stockProductsRead(stock))) };
+});
+export const agingOf = Effect.fnUntraced(function* (as: Reader, input: { as_of: PlainDate }) {
+	return arAging(yield* readAging(as, input.as_of), input.as_of);
 });
 export const boardOf = Effect.fnUntraced(function* (
 	as: Reader,
 	input: { period: string; commercial?: boolean }
 ) {
 	const period = monthOf(input.period);
-	return yield* commissionBoard(yield* as.query(boardRead(period, input.commercial)), period);
+	const request = boardRead(period, input.commercial);
+	return yield* completeCommissionBoard(as, request, yield* as.query(request), period);
 });
 export const inventoryCostOf = Effect.fnUntraced(function* (
 	as: Reader,

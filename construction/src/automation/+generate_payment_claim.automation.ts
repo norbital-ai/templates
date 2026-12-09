@@ -1,5 +1,10 @@
+import { Effect } from 'effect';
 import { automation, type CreateInput } from '@norbital-ai/fuselage';
-import { clientContractOf, computeProjectCommercial } from '../services/commercial/analytics.js';
+import { computeProjectCommercial } from '../lib/commercial/analytics.js';
+
+const IN_FORCE = ['active', 'completed'] as const;
+/** The inflow documents a claim values: claims and invoices. */
+const CLAIMED = ['progress_claim', 'invoice'] as const;
 
 export default automation({
 	description:
@@ -25,55 +30,87 @@ export default automation({
 	},
 	policies: ['construction_automation'],
 	run: function* (input, ctx) {
-		const data = yield* ctx.query({
-			projects: {
-				where: { id: { eq: input.project_id } },
-				fields: ['project_number', 'project_name', 'currency'],
-				limit: 1
-			},
-			contracts: {
-				where: { project_id: { eq: input.project_id } },
-				fields: [
-					'direction',
-					'contract_type',
-					'status',
-					'contract_value',
-					'retention_rate',
-					'retention_cap_rate',
-					'tax_rate'
-				],
-				limit: 500
-			},
-			tasks: {
-				where: { project_id: { eq: input.project_id } },
-				fields: ['progress_pct', 'status'],
-				limit: 2000
-			},
-			commercial_documents: {
-				where: { project_id: { eq: input.project_id } },
-				fields: [
-					'doc_type',
-					'direction',
-					'status',
-					'total_amount',
-					'certified_amount',
-					'net_amount'
-				],
-				limit: 2000
-			}
-		});
+		const project_id = { eq: input.project_id };
+		const claimed = {
+			project_id,
+			direction: { eq: 'inflow' },
+			doc_type: { in: [...CLAIMED] }
+		} as const;
+		// every figure is a SQL total over the project's whole history, never a page of rows
+		const [data, terms] = yield* Effect.all(
+			[
+				ctx.query({
+					projects: {
+						where: { id: project_id },
+						fields: ['project_number', 'project_name', 'currency'],
+						limit: 1
+					},
+					contracts: {
+						where: { project_id, status: { in: [...IN_FORCE] } },
+						aggregate: { by: ['direction', 'contract_type'], sum: ['contract_value'] }
+					},
+					tasks: {
+						where: { project_id, status: { ne: 'cancelled' } },
+						aggregate: { count: true, sum: ['progress_pct'] }
+					},
+					commercial_documents: {
+						where: { ...claimed, status: { in: ['issued', 'verified', 'certified', 'paid'] } },
+						aggregate: { by: ['status'], sum: ['total_amount', 'certified_amount'] }
+					}
+				}),
+				ctx.query({
+					// the client contract in force: the project's retention and tax terms
+					contracts: {
+						where: {
+							project_id,
+							direction: { eq: 'upstream' },
+							contract_type: { ne: 'variation_order' },
+							status: { in: [...IN_FORCE] }
+						},
+						fields: ['retention_rate', 'retention_cap_rate', 'tax_rate'],
+						order_by: { created_at: 'asc' },
+						limit: 1
+					},
+					// certified documents with no certified amount count as billed
+					commercial_documents: {
+						where: {
+							...claimed,
+							status: { in: ['certified', 'paid'] },
+							certified_amount: { is_null: true }
+						},
+						aggregate: { sum: ['total_amount'] }
+					}
+				})
+			],
+			{ concurrency: 'unbounded' }
+		);
 
 		const project = data.projects.rows[0];
 		if (project === undefined) return yield* ctx.refuse('errors.project_not_found');
 
-		const upstreamContract = clientContractOf(data.contracts.rows);
+		const upstreamContract = terms.contracts.rows[0];
 		if (upstreamContract === undefined)
 			return yield* ctx.refuse('errors.claim_needs_main_contract');
 
+		const valued = data.commercial_documents.rows;
+		const certifiedAsCertified = valued.flatMap((b) =>
+			b.key.status === 'certified' || b.key.status === 'paid' ? [b.sum?.certified_amount] : []
+		);
+		const pendingAsBilled = valued.flatMap((b) =>
+			b.key.status === 'issued' || b.key.status === 'verified' ? [b.sum?.total_amount] : []
+		);
 		const summary = computeProjectCommercial({
-			contracts: data.contracts.rows,
-			tasks: data.tasks.rows,
-			documents: data.commercial_documents.rows
+			contracts: data.contracts.rows.map((b) => ({
+				direction: b.key.direction,
+				contract_type: b.key.contract_type,
+				value: b.sum?.contract_value
+			})),
+			client: upstreamContract,
+			progress: { total: data.tasks.sum?.progress_pct, tasks: data.tasks.count ?? 0 },
+			claimed: {
+				certified: [...certifiedAsCertified, terms.commercial_documents.sum?.total_amount],
+				pending: pendingAsBilled
+			}
 		});
 
 		const issueDate = input.issue_date ?? ctx.today;

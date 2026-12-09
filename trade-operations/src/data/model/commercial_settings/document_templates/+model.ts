@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { validateDocumentTemplate } from '../../../../lib/order-document.js';
+import { validateDocumentTemplate } from '../../../../lib/order-document/order-document.js';
 import { printFieldKind, validPrintFields } from '../../../../lib/print-details.js';
 
 const POSITIVE_INT_RE = /^[1-9]\d*$/;

@@ -87,6 +87,21 @@ describe('the deduction cap, on rows already read', () => {
 		assert.equal(breachOf(proposed(input('LOAN', 99999)), daily, []), undefined);
 	});
 
+	it('keeps the rate through a later row that changes another term, until a row takes it away', () => {
+		// a terms row is a patch: one that moves the person's job or pay group leaves their rate as it was
+		const patched = [
+			...monthly,
+			{ employment_id: 'e', effective_from: '2026-09-01', rate: null, clears: null }
+		];
+		assert.equal(breachOf(proposed(input('LOAN', 1501)), patched, [])?.reading.limit, 1500);
+		// one that takes the rate away agrees no month: the run meets the cap on what it pays
+		const cleared = [
+			...monthly,
+			{ employment_id: 'e', effective_from: '2026-09-01', rate: null, clears: ['rate'] }
+		];
+		assert.equal(breachOf(proposed(input('LOAN', 99999)), cleared, []), undefined);
+	});
+
 	it('leaves the final month to the exit settlement, which the statute does not cap', () => {
 		const leaving: readonly StintEnd[] = [{ employment_id: 'e', to: '2026-09-30' }];
 		assert.equal(breachOf(proposed(input('LOAN', 2500)), monthly, [], leaving), undefined);

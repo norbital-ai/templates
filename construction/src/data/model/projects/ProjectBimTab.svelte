@@ -35,7 +35,7 @@
 		type ComboboxOption,
 		type InsertOf
 	} from '@norbital-ai/ui';
-	import { watch } from '@norbital-ai/ui/behaviors';
+	import { use_debounce, watch } from '@norbital-ai/ui/behaviors';
 	import { async_action, fork } from '@norbital-ai/ui/effect';
 	import {
 		Bound,
@@ -49,18 +49,15 @@
 	} from '@norbital-ai/ui/layout';
 	import { Effect, Schema } from 'effect';
 	import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../lib/trades.js';
-	import {
-		cleanAndOrganizeIfcStep,
-		type BimAssetOverride
-	} from '../../../services/bim/organizer.js';
-	import { recomputeCostEstimateTotals } from '../../../services/bim/pricing.js';
+	import { cleanAndOrganizeIfcStep, type BimAssetOverride } from './organizer.js';
+	import { recomputeCostEstimateTotals } from '../../../lib/bim/pricing.js';
 	import {
 		recomputeEstimateAfterReclassify,
 		resolveTappedElement,
 		suggestNewMatrixItemDefaults,
 		type AssetMappingRef,
 		type ReclassifyOverride
-	} from '../../../services/bim/reclassify.js';
+	} from '../../../lib/bim/reclassify.js';
 	import {
 		ExtractedBimModelSchema,
 		toMatrixItem,
@@ -69,16 +66,16 @@
 		type ExtractedBimModel,
 		type MatrixItem,
 		type SopRule
-	} from '../../../services/bim/schema.js';
-	import { safeFilename } from '../../../services/ui/download.js';
-	import { storeProjectTakeoff, takeoffProgressText } from '../../../services/viewer/takeoff.js';
+	} from '../../../lib/bim/schema.js';
+	import { safeFilename } from './download.js';
+	import { storeProjectTakeoff, takeoffProgressText } from './takeoff.js';
 	import {
 		fetchEffect,
 		type IFCSelectedElement,
 		type IFCViewerFocus,
 		type IFCViewerMarkerGroup,
 		type IFCViewerTask
-	} from '../../../services/viewer/types.js';
+	} from '../../../lib/viewer/types.js';
 	import BimClassifyLens from './BimClassifyLens.svelte';
 	import BimComplianceLens from './BimComplianceLens.svelte';
 	import BimCostingLens from './BimCostingLens.svelte';
@@ -133,16 +130,26 @@
 	type AddItemSheetState =
 		| { readonly status: 'closed' }
 		| {
-				readonly status: 'editing' | 'submitting';
+				readonly status: 'editing';
 				readonly target: ReclassifyTarget | null;
 				readonly draft: NewItemDraft;
 		  };
+
+	/** The costing figures as edited here: `editing` waits for the debounce, `submitted` was handed to the save. */
+	type FiguresDraft = {
+		readonly estimate: Id<'cost_estimates'>;
+		readonly lines: readonly BimTakeoffLine[];
+		readonly contingency: string;
+	};
+	type Figures =
+		| { readonly kind: 'clean' }
+		| ({ readonly kind: 'editing' } & FiguresDraft)
+		| ({ readonly kind: 'submitted' } & FiguresDraft);
 
 	type PipelineState =
 		| { readonly status: 'idle'; readonly notice?: string }
 		| { readonly status: 'uploading' }
 		| { readonly status: 'streaming'; readonly notice: string | null }
-		| { readonly status: 'starting'; readonly baselineAt: string | null }
 		| {
 				readonly status: 'running';
 				readonly run: { readonly id: string };
@@ -200,6 +207,11 @@
 	const canEditTask = $derived(ctx.catalog?.tasks?.update !== undefined);
 	const canCreateTask = $derived(ctx.catalog?.tasks?.create !== undefined);
 	const canRunAnalyze = $derived(canEditCosting || canUpdateProject);
+	/** Pricing (the analysis's cost phase) belongs to commercial: anyone else re-runs the preparation only. */
+	const canPrice = $derived(
+		ctx.policies.includes('construction_commercial') ||
+			(ctx.actor?.kind === 'member' && ctx.actor.admin)
+	);
 
 	// ── Queries ──
 	const estimateQuery = $derived(
@@ -234,8 +246,8 @@
 			tasks: {
 				where: { project_id: { eq: record.id }, kind: { eq: 'bim' } },
 				fields: ['revision', 'task_code', 'title', 'status', 'bim_express_ids', 'bim_global_ids'],
-				order_by: { task_code: 'asc' },
-				limit: 500
+				// unlimited: past 10,000 BIM tasks the read fails (shown above the lenses) rather than dropping tasks
+				order_by: { task_code: 'asc' }
 			}
 		})
 	);
@@ -392,8 +404,42 @@
 	let classifyFilter = $state<'all' | 'unmatched' | 'proposals'>('all');
 	let focusedRowKey = $state<string | null>(null);
 	let pipeline = $state<PipelineState>({ status: 'idle' });
-	type BimBusy = 'idle' | 'cleaning_ifc' | 'binding_task' | 'reclassifying' | 'unlocking_estimate';
-	let bimBusy = $state<BimBusy>('idle');
+	const bimWriter = use_act(ctx);
+	const analyzer = use_act(ctx);
+	const estimateSync = use_act(ctx);
+	const ifcCleaner = async_action(
+		(input: {
+			readonly url: string;
+			readonly extracted: ExtractedBimModel;
+			readonly overrides: ReadonlyMap<string, BimAssetOverride>;
+			readonly name: string;
+		}) =>
+			fetchEffect(input.url, 'fetch-ifc-for-clean').pipe(
+				Effect.flatMap((res) =>
+					res.ok
+						? Effect.tryPromise({
+								try: () => res.text(),
+								catch: (cause) => new Error(String(cause))
+							})
+						: Effect.fail(new Error('Failed to fetch IFC file'))
+				),
+				Effect.flatMap((rawIfc) => {
+					const cleaned = cleanAndOrganizeIfcStep(rawIfc, input.extracted, input.overrides);
+					return cleaned.ok
+						? Effect.succeed(cleaned.ifcText)
+						: Effect.fail(new Error(cleaned.error));
+				}),
+				Effect.match({
+					onFailure: (error) => toast.error(error.message),
+					onSuccess: (ifcText) => {
+						download_blob(ifcText, { name: input.name, mime: 'application/x-step;charset=utf-8' });
+						toast.success(t('bim_bench.clean_ifc_downloaded'));
+					}
+				})
+			)
+	);
+	const cleaningIfc = $derived(ifcCleaner.phase.status === 'running');
+	const bimBusy = $derived(bimWriter.pending || cleaningIfc);
 	let bimUploadInput = $state<HTMLInputElement | null>(null);
 
 	// Clear active run baseline once server finishes updating `bim_summary.analyzed_at` or fails.
@@ -420,18 +466,12 @@
 
 	// Costing inline edit state
 	const figuresSaver = use_act(ctx);
-	let editedLines = $state<readonly BimTakeoffLine[] | null>(null);
-	let editedContingency = $state<string | null>(null);
-	let editedEstimateId = $state<string | null>(null);
-	let draftVersion = $state(0);
-	let savedVersion = $state(0);
+	let figures = $state.raw<Figures>({ kind: 'clean' });
 
 	// ── Derived workflow status ──
 	const projectBimFile = $derived(record.bim_file ?? null);
 	const activeIfcSrc = $derived(projectBimFile ? ctx.file_url(projectBimFile) : '');
-	const viewer = $derived(
-		projectBimFile ? import('../../../services/viewer/IfcViewer.svelte') : null
-	);
+	const viewer = $derived(projectBimFile ? import('../../../lib/viewer/IfcViewer.svelte') : null);
 	const costingLocked = $derived(singleEstimate?.status === 'baselined');
 	const hasClassification = $derived(
 		activeEstimate != null || mappings.length > 0 || record.bim_compliance != null
@@ -451,7 +491,7 @@
 	);
 	const isRunning = $derived(
 		pipeline.status === 'streaming' ||
-			pipeline.status === 'starting' ||
+			analyzer.pending ||
 			(pipeline.status === 'running' &&
 				!record.bim_costing_error &&
 				(record.bim_summary?.analyzed_at ?? null) === pipeline.baselineAt) ||
@@ -459,21 +499,16 @@
 	);
 
 	// ── Live BOQ figures ──
-	const liveLines = $derived(
-		singleEstimate && editedEstimateId === singleEstimate.id && editedLines !== null
-			? editedLines
-			: (activeEstimate?.bim_assets ?? [])
+	const editedFigures = $derived(
+		figures.kind !== 'clean' && singleEstimate !== null && figures.estimate === singleEstimate.id
+			? figures
+			: null
 	);
+	const liveLines = $derived(editedFigures?.lines ?? activeEstimate?.bim_assets ?? []);
 	const liveContingency = $derived(
-		singleEstimate && editedEstimateId === singleEstimate.id && editedContingency !== null
-			? editedContingency
-			: String(activeEstimate?.contingency_pct ?? '5')
+		editedFigures?.contingency ?? String(activeEstimate?.contingency_pct ?? '5')
 	);
-	const figuresDirty = $derived(
-		singleEstimate !== null &&
-			editedEstimateId === singleEstimate.id &&
-			(editedLines !== null || editedContingency !== null)
-	);
+	const figuresDirty = $derived(editedFigures !== null);
 	const liveTotals = $derived(
 		figuresDirty
 			? recomputeCostEstimateTotals({ bim_assets: liveLines, contingency_pct: liveContingency })
@@ -482,82 +517,55 @@
 
 	function updateDraftLines(next: readonly BimTakeoffLine[]) {
 		if (!singleEstimate || costingLocked) return;
-		editedEstimateId = singleEstimate.id;
-		editedLines = next;
-		draftVersion += 1;
+		figures = {
+			kind: 'editing',
+			estimate: singleEstimate.id,
+			lines: next,
+			contingency: liveContingency
+		};
 	}
 	function updateDraftContingency(next: string) {
 		if (!singleEstimate || costingLocked) return;
-		editedEstimateId = singleEstimate.id;
-		editedContingency = next;
-		draftVersion += 1;
+		figures = { kind: 'editing', estimate: singleEstimate.id, lines: liveLines, contingency: next };
 	}
 
-	const debouncedSave = async_action(
-		(payload: {
-			readonly version: number;
-			readonly id: Id<'cost_estimates'>;
-			readonly revision: number;
-			readonly lines: readonly BimTakeoffLine[];
-			readonly contingency: string;
-		}) =>
-			Effect.sleep('450 millis').pipe(
-				Effect.andThen(
-					Effect.sync(() => {
-						if (costingLocked || figuresSaver.pending) return;
-						savedVersion = payload.version;
-						figuresSaver.run(
-							ctx
-								.act({
-									'cost_estimates.update': [
-										{
-											target: { id: payload.id, revision: payload.revision },
-											set: {
-												bim_assets: [...payload.lines],
-												contingency_pct: payload.contingency
-											}
-										}
-									]
-								})
-								.pipe(
-									Effect.tap(() =>
-										Effect.sync(() => {
-											if (draftVersion === payload.version) {
-												editedLines = null;
-												editedContingency = null;
-												editedEstimateId = null;
-											}
-										})
-									)
-								)
-						);
-					})
-				)
-			)
+	const saveFigures = use_debounce(
+		(edited: Extract<Figures, { kind: 'editing' }>, revision: number) => {
+			if (figuresSaver.pending) return;
+			const submitted: Figures = { ...edited, kind: 'submitted' };
+			figures = submitted;
+			figuresSaver.run(
+				ctx.act({
+					'cost_estimates.update': [
+						{
+							target: { id: edited.estimate, revision },
+							set: { bim_assets: [...edited.lines], contingency_pct: edited.contingency }
+						}
+					]
+				}),
+				{
+					then: () => {
+						if (figures === submitted) figures = { kind: 'clean' };
+					}
+				}
+			);
+		},
+		450
 	);
 
 	watch(
 		() =>
-			singleEstimate &&
-			figuresDirty &&
+			figures.kind === 'editing' &&
+			singleEstimate !== null &&
+			figures.estimate === singleEstimate.id &&
 			!costingLocked &&
-			!figuresSaver.pending &&
-			draftVersion !== savedVersion
-				? {
-						version: draftVersion,
-						id: singleEstimate.id,
-						revision: singleEstimate.revision,
-						lines: [...liveLines],
-						contingency: liveContingency
-					}
+			!figuresSaver.pending
+				? { edited: figures, revision: singleEstimate.revision }
 				: null,
-		(payload) => {
-			if (payload === null) {
-				debouncedSave.cancel();
-				return;
-			}
-			debouncedSave.run(payload);
-			return () => debouncedSave.cancel();
+		(pending) => {
+			if (pending === null) return;
+			saveFigures(pending.edited, pending.revision);
+			return () => saveFigures.cancel();
 		}
 	);
 
@@ -689,7 +697,7 @@
 
 	function toggleElementOnFocusedTask(element: IFCSelectedElement) {
 		const task = focusedTask;
-		if (!task || !canEditTask || bimBusy !== 'idle') return;
+		if (!task || !canEditTask || bimBusy) return;
 		const prevIds = [...(task.bim_express_ids ?? [])];
 		const prevGids = [...(task.bim_global_ids ?? [])];
 		const hasId = prevIds.includes(element.expressId);
@@ -705,37 +713,27 @@
 			: gid
 				? [...new Set([...prevGids, gid])].sort()
 				: prevGids;
-		bimBusy = 'binding_task';
-		fork(
-			ctx
-				.act({
-					'tasks.update': [
-						{
-							target: { id: task.id, revision: task.revision },
-							set: {
-								bim_express_ids: nextIds.length > 0 ? nextIds : null,
-								bim_global_ids: nextGids.length > 0 ? nextGids : null
-							}
+		bimWriter.run(
+			ctx.act({
+				'tasks.update': [
+					{
+						target: { id: task.id, revision: task.revision },
+						set: {
+							bim_express_ids: nextIds.length > 0 ? nextIds : null,
+							bim_global_ids: nextGids.length > 0 ? nextGids : null
 						}
-					]
-				})
-				.pipe(
-					Effect.match({
-						onFailure: (err) => {
-							bimBusy = 'idle';
-							toast.error('message' in err ? err.message : String(err));
-						},
-						onSuccess: () => {
-							bimBusy = 'idle';
-							onFocusChange({
-								kind: 'task',
-								task: task.id,
-								label: `${task.task_code} · ${task.title}`,
-								expressIds: nextIds
-							});
-						}
+					}
+				]
+			}),
+			{
+				then: () =>
+					onFocusChange({
+						kind: 'task',
+						task: task.id,
+						label: `${task.task_code} · ${task.title}`,
+						expressIds: nextIds
 					})
-				)
+			}
 		);
 	}
 
@@ -752,29 +750,16 @@
 	}
 
 	function unlockBaselinedEstimate() {
-		if (!singleEstimate || !canEditCosting || bimBusy !== 'idle' || !costingLocked) return;
-		bimBusy = 'unlocking_estimate';
-		fork(
-			ctx
-				.act({
-					'cost_estimates.update': [
-						{
-							target: { id: singleEstimate.id, revision: singleEstimate.revision },
-							set: { status: 'draft' as const }
-						}
-					]
-				})
-				.pipe(
-					Effect.match({
-						onFailure: (err) => {
-							bimBusy = 'idle';
-							toast.error('message' in err ? err.message : String(err));
-						},
-						onSuccess: () => {
-							bimBusy = 'idle';
-						}
-					})
-				)
+		if (!singleEstimate || !canEditCosting || bimBusy || !costingLocked) return;
+		bimWriter.run(
+			ctx.act({
+				'cost_estimates.update': [
+					{
+						target: { id: singleEstimate.id, revision: singleEstimate.revision },
+						set: { status: 'draft' as const }
+					}
+				]
+			})
 		);
 	}
 
@@ -826,7 +811,7 @@
 		readonly continuity?: ContinuityMode;
 		readonly extraMatrixItem?: MatrixItem;
 	}) {
-		if (bimBusy !== 'idle') return;
+		if (bimBusy) return;
 		const { target } = input;
 		const nextRow = input.nextItemId ? (matrixById.get(input.nextItemId) ?? null) : null;
 		const nextItem: MatrixItem | null =
@@ -888,49 +873,25 @@
 			return;
 		}
 
-		bimBusy = 'reclassifying';
-		fork(
-			ctx
-				.act({
-					...(mappingWrite.length > 0 ? { 'asset_mappings.update': mappingWrite } : {}),
-					...(estimateWrite.length > 0 ? { 'cost_estimates.update': estimateWrite } : {})
-				})
-				.pipe(
-					Effect.match({
-						onFailure: (err) => {
-							bimBusy = 'idle';
-							toast.error('message' in err ? err.message : String(err));
-						},
-						onSuccess: (res) => {
-							bimBusy = 'idle';
-							editedLines = null;
-							editedEstimateId = null;
-							if (res.kind !== 'committed') return notify_outcome(ctx, res);
-							toast.success(
-								nextItem
-									? t('bim_bench.reclassified_toast', { code: nextItem.code })
-									: t('bim_bench.unassigned_toast')
-							);
-						}
-					})
-				)
+		bimWriter.run(
+			ctx.act({
+				...(mappingWrite.length > 0 ? { 'asset_mappings.update': mappingWrite } : {}),
+				...(estimateWrite.length > 0 ? { 'cost_estimates.update': estimateWrite } : {})
+			}),
+			{
+				saved: nextItem
+					? t('bim_bench.reclassified_toast', { code: nextItem.code })
+					: t('bim_bench.unassigned_toast'),
+				then: () => {
+					figures = { kind: 'clean' };
+				}
+			}
 		);
 	}
 
 	function syncEstimateAfterTunnelChange() {
-		if (!singleEstimate || costingLocked || !canEditCosting || !record.bim_takeoff) return;
-		fork(
-			ctx.run('analyze_bim_file', { project_id: record.id, phase: 'cost' }).pipe(
-				Effect.match({
-					onFailure: (error) => {
-						toast.error('message' in error ? error.message : String(error));
-					},
-					onSuccess: (res) => {
-						if (res.kind !== 'committed') notify_outcome(ctx, res);
-					}
-				})
-			)
-		);
+		if (!singleEstimate || costingLocked || !canPrice || !record.bim_takeoff) return;
+		estimateSync.run(ctx.run('analyze_bim_file', { project_id: record.id, phase: 'cost' }));
 	}
 
 	function basisForUnit(unit: MatrixUnit): DirectMatrixBasis {
@@ -1024,66 +985,56 @@
 				}))
 			: null;
 
-		addItemSheet = { status: 'submitting', target, draft };
-		fork(
-			ctx
-				.act({
-					'item_matrix.create': [
-						{
-							id: newItemId,
-							code,
-							name,
-							category: 'bim_asset' as const,
-							discipline: draft.discipline,
-							trade_specialty: draft.trade,
-							...(target ? { ifc_classes: [target.ifcClass] } : {}),
-							...(target?.service ? { system_services: [target.service] } : {}),
-							unit: draft.unit,
-							quantity_basis: draft.basis,
-							currency: record.currency,
-							unit_rate: rateVal,
-							waste_factor_pct: wasteVal,
-							carbon_factor: carbonVal,
-							rate_basis: 'assumption' as const,
-							active: true
+		bimWriter.run(
+			ctx.act({
+				'item_matrix.create': [
+					{
+						id: newItemId,
+						code,
+						name,
+						category: 'bim_asset' as const,
+						discipline: draft.discipline,
+						trade_specialty: draft.trade,
+						...(target ? { ifc_classes: [target.ifcClass] } : {}),
+						...(target?.service ? { system_services: [target.service] } : {}),
+						unit: draft.unit,
+						quantity_basis: draft.basis,
+						currency: record.currency,
+						unit_rate: rateVal,
+						waste_factor_pct: wasteVal,
+						carbon_factor: carbonVal,
+						rate_basis: 'assumption' as const,
+						active: true
+					}
+				],
+				...(target?.mapping && canEditMapping && target.mapping.$approval == null
+					? {
+							'asset_mappings.update': [
+								{
+									target: { id: target.mapping.id, revision: target.mapping.revision },
+									set: { item_id: newItemId }
+								}
+							]
 						}
-					],
-					...(target?.mapping && canEditMapping && target.mapping.$approval == null
-						? {
-								'asset_mappings.update': [
-									{
-										target: { id: target.mapping.id, revision: target.mapping.revision },
-										set: { item_id: newItemId }
-									}
-								]
-							}
-						: {}),
-					...(nextLines && singleEstimate && canEditCosting && !costingLocked
-						? {
-								'cost_estimates.update': [
-									{
-										target: { id: singleEstimate.id, revision: singleEstimate.revision },
-										set: { bim_assets: nextLines }
-									}
-								]
-							}
-						: {})
-				})
-				.pipe(
-					Effect.match({
-						onFailure: (err) => {
-							addItemSheet = { status: 'editing', target, draft };
-							toast.error('message' in err ? err.message : String(err));
-						},
-						onSuccess: (res) => {
-							addItemSheet = { status: 'closed' };
-							editedLines = null;
-							editedEstimateId = null;
-							if (res.kind === 'committed') toast.success(t('bim_step.item_created', { code }));
-							else notify_outcome(ctx, res);
+					: {}),
+				...(nextLines && singleEstimate && canEditCosting && !costingLocked
+					? {
+							'cost_estimates.update': [
+								{
+									target: { id: singleEstimate.id, revision: singleEstimate.revision },
+									set: { bim_assets: nextLines }
+								}
+							]
 						}
-					})
-				)
+					: {})
+			}),
+			{
+				saved: t('bim_step.item_created', { code }),
+				then: () => {
+					addItemSheet = { status: 'closed' };
+					figures = { kind: 'clean' };
+				}
+			}
 		);
 	}
 
@@ -1091,7 +1042,7 @@
 		if (
 			pipeline.status === 'uploading' ||
 			pipeline.status === 'streaming' ||
-			pipeline.status === 'starting' ||
+			analyzer.pending ||
 			!projectBimFile
 		) {
 			return;
@@ -1101,25 +1052,16 @@
 			return;
 		}
 		const baselineAt = record.bim_summary?.analyzed_at ?? null;
-		pipeline = { status: 'starting', baselineAt };
-		fork(
-			ctx.run('analyze_bim_file', { project_id: record.id, phase }).pipe(
-				Effect.match({
-					onFailure: (error) => {
-						const message = 'message' in error ? error.message : String(error);
-						pipeline = { status: 'failed', error: message };
-						toast.error(message);
-					},
-					onSuccess: (res) => {
-						if (res.kind === 'committed') {
-							pipeline = { status: 'running', run: { id: res.output.id }, baselineAt };
-						} else {
-							pipeline = { status: 'idle' };
-							notify_outcome(ctx, res);
-						}
-					}
-				})
-			)
+		analyzer.run(
+			ctx.run('analyze_bim_file', {
+				project_id: record.id,
+				phase: canPrice || phase === 'prepare' ? phase : 'prepare'
+			}),
+			{
+				then: (res) => {
+					pipeline = { status: 'running', run: { id: res.output.id }, baselineAt };
+				}
+			}
 		);
 	}
 
@@ -1187,54 +1129,25 @@
 	}
 
 	function downloadCleanIfc() {
-		if (!projectBimFile || !extractedModel || bimBusy !== 'idle') return;
-		bimBusy = 'cleaning_ifc';
-		const overrides = new Map<string, BimAssetOverride>(
-			mappings.map((m) => [
-				m.signature,
-				{
-					ifc_class: m.ifc_class,
-					continuity: m.continuity,
-					service: m.service,
-					matrix_code: m.item_id?.code ?? null,
-					review_status: m.review_status,
-					source: m.source
-				}
-			])
-		);
-		const snapExtracted = extractedModel;
-		const fileUrl = ctx.file_url(projectBimFile);
-		fork(
-			fetchEffect(fileUrl, 'fetch-ifc-for-clean').pipe(
-				Effect.flatMap((res) =>
-					res.ok
-						? Effect.tryPromise({
-								try: () => res.text(),
-								catch: (cause) => new Error(String(cause))
-							})
-						: Effect.fail(new Error('Failed to fetch IFC file'))
-				),
-				Effect.match({
-					onFailure: (err) => {
-						bimBusy = 'idle';
-						toast.error(err.message);
-					},
-					onSuccess: (rawIfc) => {
-						bimBusy = 'idle';
-						const cleaned = cleanAndOrganizeIfcStep(rawIfc, snapExtracted, overrides);
-						if (!cleaned.ok) {
-							toast.error(cleaned.error);
-							return;
-						}
-						download_blob(cleaned.ifcText, {
-							name: `${safeFilename(record.project_name, 'model')}_CLEAN.ifc`,
-							mime: 'application/x-step;charset=utf-8'
-						});
-						toast.success(t('bim_bench.clean_ifc_downloaded'));
+		if (!projectBimFile || !extractedModel || bimBusy) return;
+		ifcCleaner.run({
+			url: ctx.file_url(projectBimFile),
+			extracted: extractedModel,
+			overrides: new Map<string, BimAssetOverride>(
+				mappings.map((m) => [
+					m.signature,
+					{
+						ifc_class: m.ifc_class,
+						continuity: m.continuity,
+						service: m.service,
+						matrix_code: m.item_id?.code ?? null,
+						review_status: m.review_status,
+						source: m.source
 					}
-				})
-			)
-		);
+				])
+			),
+			name: `${safeFilename(record.project_name, 'model')}_CLEAN.ifc`
+		});
 	}
 
 	const lensOptions = $derived([
@@ -1307,7 +1220,7 @@
 					<Button
 						variant={isBound ? 'outline' : 'secondary'}
 						class="h-6 px-2 text-micro"
-						disabled={bimBusy !== 'idle'}
+						disabled={bimBusy}
 						onclick={() => toggleElementOnFocusedTask(element)}
 					>
 						<Icon name={isBound ? 'lucide:minus' : 'lucide:plus'} class="size-3" />
@@ -1399,7 +1312,7 @@
 						<Button
 							variant="outline"
 							class="h-6 px-2 text-micro"
-							disabled={bimBusy !== 'idle'}
+							disabled={bimBusy}
 							onclick={unlockBaselinedEstimate}
 						>
 							{t('bim_bench.unlock_estimate')}
@@ -1416,7 +1329,7 @@
 						active: { eq: true }
 					}}
 					value={currentItemId}
-					disabled={bimBusy !== 'idle'}
+					disabled={bimBusy}
 					on_change={(nextId) => {
 						if (nextId === currentItemId) return;
 						applyManualReclassification({
@@ -1522,7 +1435,7 @@
 			canRerun={canRunAnalyze}
 			locked={costingLocked}
 			busy={isRunning}
-			cleaningIfc={bimBusy === 'cleaning_ifc'}
+			{cleaningIfc}
 			onHighlight={highlightIn3d}
 			onReclassify={({ target, nextItemId, ifcClass, service, continuity }) =>
 				applyManualReclassification({
@@ -1841,6 +1754,12 @@
 				</Alert.Root>
 			{/if}
 
+			{#if bimTasksQuery.error}
+				<Alert.Root variant="destructive">
+					<Alert.Description>{bimTasksQuery.error.message}</Alert.Description>
+				</Alert.Root>
+			{/if}
+
 			{#if takeoffError}
 				<Alert.Root variant="destructive">
 					<Inline align="center" justify="between" gap="sm">
@@ -1875,7 +1794,7 @@
 <Sheet
 	open={addItemSheet.status !== 'closed'}
 	on_open_change={(open) => {
-		if (!open && addItemSheet.status !== 'submitting') {
+		if (!open && !bimWriter.pending) {
 			addItemSheet = { status: 'closed' };
 		}
 	}}
@@ -1885,7 +1804,7 @@
 	{#if addItemSheet.status !== 'closed'}
 		{@const sheetTarget = addItemSheet.target}
 		{@const draft = addItemSheet.draft}
-		{@const submitting = addItemSheet.status === 'submitting'}
+		{@const submitting = bimWriter.pending}
 		<Bound size="content" inset>
 			<Stack gap="md">
 				{#if sheetTarget}

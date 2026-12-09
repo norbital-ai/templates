@@ -4,7 +4,7 @@
 	import { Badge, Table, type UiContext } from '@norbital-ai/ui';
 	import { Bound, Inline } from '@norbital-ai/ui/layout';
 	import CatalogLinesEditor from '../../../lib/CatalogLinesEditor.svelte';
-	import type { NormalizedPricedLine } from '../../../services/commercial/lines.js';
+	import type { NormalizedPricedLine } from '../../../lib/commercial/lines.js';
 
 	let {
 		view,

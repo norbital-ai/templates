@@ -6,7 +6,7 @@ Technical documentation and developer guide for the **Fleet Management** (`norbi
 
 ## Documentation Map
 
-- **[Architecture & Inner Mechanisms](architecture.md)** — Detailed pure-ASCII diagrams and specifications covering system topology, data ownership ER model, state machines and locks, real-time GPS telemetry ingestion and atomic propagation, route dispatch destination sync, geospatial formulas, proactive monitoring automations, and RBAC.
+- **[Architecture & Inner Mechanisms](architecture.md)** — Detailed pure-ASCII diagrams and specifications covering system topology, data ownership ER model, state machines and locks, real-time GPS telemetry ingestion and atomic propagation, route dispatch vehicle status sync, geospatial formulas, proactive monitoring automations, and RBAC.
 - **[Source Reference](source-reference.md)** — Exact file-by-file inventory of workspace configuration, models, custom fields, syncs, integrations, apps/pages, automations, shared libraries, policies, migrations, and tests.
 - **[Business Overview (English)](../README.md)** / **[业务概览（简体中文）](../README.zh.md)** — Customer-facing scope, roles, apps, automations, and boundaries.
 

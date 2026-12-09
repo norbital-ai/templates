@@ -7,7 +7,7 @@ import {
 	FLOOR_MATRIX_SHEET,
 	FLOOR_STAMP_SHEET,
 	parseFloorMatrixXlsx
-} from '../src/lib/floor-matrix-xlsx.js';
+} from '../src/app/trade_configuration/floor-matrix-xlsx.js';
 import {
 	buildFloorMatrixExportRows,
 	monthDays,
@@ -16,7 +16,7 @@ import {
 	priceBookExportPriorRead,
 	priceBookImportFloorsRead,
 	priceBookImportProductsRead
-} from '../src/lib/price-book.js';
+} from '../src/app/trade_configuration/price-book.js';
 import { zip } from '../src/lib/xlsx.js';
 import { PRODUCT, workspace } from './kit.js';
 import { sameDecimal } from './test-runtime.js';

@@ -24,8 +24,13 @@ const syncTransport = (definition: string): SyncTransport | undefined => {
 
 export default automation({
 	description:
-		'Files each WhatsApp and email message as it lands, personal and workspace accounts alike, into project_messages with its voice note and attachments (site photos, PO/DO/invoice PDFs); the message model files it from there.',
-	on: [{ model: 'sys_message', verbs: ['create'] }],
+		'Files each WhatsApp and email message as it lands, personal and workspace accounts alike, into project_messages with its voice note and attachments (site photos, PO/DO/invoice PDFs); the message model files it from there. Messages that land are filed by id; a start by hand, a connection change or a burst past the batch scans the backlog.',
+	on: [
+		{ model: 'sys_message', verbs: ['create'] },
+		// a connection that starts filing (or files from an earlier day) has a backlog to scan
+		{ model: 'sys_integration', verbs: ['update'], changed: ['classifier', 'import_start'] }
+	],
+	batch: '2s',
 	input: { batch: { kind: 'int', optional: true } },
 	policies: ['construction_automation'],
 	concurrency: { max: 1 },
@@ -56,43 +61,6 @@ export default automation({
 			...(yield* messageImportWhere(owned, ctx)),
 			deleted_at: { is_null: true }
 		} as const;
-		const filed = { source_message: { is: boundary } } as const;
-		const filedThrough = Effect.fnUntraced(function* (seq: number) {
-			const counts = yield* ctx.query({
-				sys_message: { where: { ...boundary, seq: { lte: seq } }, aggregate: { count: true } },
-				project_messages: {
-					where: { ...filed, source_seq: { lte: seq } },
-					aggregate: { count: true }
-				}
-			});
-			return counts.sys_message.count === counts.project_messages.count;
-		});
-		const page = (yield* ctx.query({
-			sys_message: {
-				where: boundary,
-				fields: ['seq'],
-				order_by: { seq: 'asc' },
-				limit: OLDEST_PAGE
-			}
-		})).sys_message.rows;
-		const last = page.at(-1);
-		if (last === undefined) return;
-		let low = 0;
-		if (page.length === OLDEST_PAGE && (yield* filedThrough(last.seq))) {
-			const newest = (yield* ctx.query({
-				sys_message: { where: boundary, fields: ['seq'], order_by: { seq: 'desc' }, limit: 1 }
-			})).sys_message.rows[0];
-			if (newest === undefined || (yield* filedThrough(newest.seq))) return;
-			let high = newest.seq;
-			low = last.seq;
-			while (high - low > 1) {
-				const mid = Math.floor((low + high) / 2);
-				if (yield* filedThrough(mid)) low = mid;
-				else high = mid;
-			}
-		}
-		const where: Where<'sys_message'> = { ...boundary, seq: { gt: low } };
-		const narrowed = (lane: Where<'sys_message'>): Where<'sys_message'> => ({ ...where, ...lane });
 		const fields = [
 			'seq',
 			'integration',
@@ -103,67 +71,136 @@ export default automation({
 			'sent_at',
 			'created_at'
 		] as const;
-		const [oldest, recent] = yield* Effect.all(
-			[
-				ctx
-					.query({
-						sys_message: {
-							where: narrowed({ integration: { in: owned.map((r) => r.id) } }),
-							fields,
-							order_by: { seq: 'asc' },
-							limit: OLDEST_PAGE
-						}
-					})
-					.pipe(Effect.map((answer) => answer.sys_message)),
-				Effect.forEach(
-					[...new Set(owned.map((r) => r.integration))],
-					Effect.fnUntraced(function* (provider) {
-						const integration = {
-							in: owned.filter((r) => r.integration === provider).map((r) => r.id)
-						};
-						const [dated, undated] = yield* Effect.all(
-							[
-								ctx
-									.query({
-										sys_message: {
-											where: narrowed({ integration, source_at: { is_null: false } }),
-											fields,
-											order_by: [{ source_at: 'desc' }, { seq: 'desc' }],
-											limit: 4
-										}
-									})
-									.pipe(Effect.map((answer) => answer.sys_message)),
-								ctx
-									.query({
-										sys_message: {
-											where: narrowed({ integration, source_at: { is_null: true } }),
-											fields,
-											order_by: [{ created_at: 'desc' }, { seq: 'desc' }],
-											limit: 4
-										}
-									})
-									.pipe(Effect.map((answer) => answer.sys_message))
-							],
-							{ concurrency: 3 }
-						);
-						return yield* newestOf([...dated.rows, ...undated.rows], 4);
-					}),
-					{ concurrency: 3 }
-				)
-			],
-			{ concurrency: 2 }
-		);
-		const candidates = [...oldest.rows, ...recent.flat()].map((row) => row.id);
-		const taken = new Set(
-			(yield* ctx.query({
+		const filedOf = Effect.fnUntraced(function* (ids: readonly Id<'sys_message'>[]) {
+			const taken = (yield* ctx.query({
 				project_messages: {
-					where: { source_message: { in: candidates } },
+					where: { source_message: { in: [...ids] } },
 					fields: ['source_message'],
-					limit: candidates.length
+					limit: Math.max(1, ids.length)
 				}
-			})).project_messages.rows.map((row) => row.source_message)
-		);
-		const messages = selectBatch(oldest.rows, recent, taken, batch);
+			})).project_messages.rows.map((row) => row.source_message);
+			return new Set<string | null>(taken);
+		});
+		const trigger = ctx.trigger;
+		// messages that just landed are filed by id; a person's start, a connection change or an overflowing burst scans
+		const landed =
+			trigger.kind === 'system' &&
+			trigger.cause === 'write' &&
+			trigger.model === 'sys_message' &&
+			trigger.overflow !== true
+				? trigger.records
+				: null;
+		let messages: readonly { readonly id: Id<'sys_message'>; readonly seq: number }[];
+		let backlog: boolean;
+		if (landed !== null) {
+			if (landed.length === 0) return;
+			const rows = (yield* ctx.query({
+				sys_message: {
+					where: { ...boundary, id: { in: [...landed] } },
+					fields,
+					order_by: { seq: 'asc' },
+					limit: landed.length
+				}
+			})).sys_message.rows;
+			const taken = yield* filedOf(rows.map((row) => row.id));
+			const unfiled = rows.filter((row) => !taken.has(row.id));
+			messages = unfiled.slice(0, batch);
+			backlog = unfiled.length > batch;
+		} else {
+			const filed = { source_message: { is: boundary } } as const;
+			const filedThrough = Effect.fnUntraced(function* (seq: number) {
+				const counts = yield* ctx.query({
+					sys_message: { where: { ...boundary, seq: { lte: seq } }, aggregate: { count: true } },
+					project_messages: {
+						where: { ...filed, source_seq: { lte: seq } },
+						aggregate: { count: true }
+					}
+				});
+				return counts.sys_message.count === counts.project_messages.count;
+			});
+			const page = (yield* ctx.query({
+				sys_message: {
+					where: boundary,
+					fields: ['seq'],
+					order_by: { seq: 'asc' },
+					limit: OLDEST_PAGE
+				}
+			})).sys_message.rows;
+			const last = page.at(-1);
+			if (last === undefined) return;
+			let low = 0;
+			if (page.length === OLDEST_PAGE && (yield* filedThrough(last.seq))) {
+				const newest = (yield* ctx.query({
+					sys_message: { where: boundary, fields: ['seq'], order_by: { seq: 'desc' }, limit: 1 }
+				})).sys_message.rows[0];
+				if (newest === undefined || (yield* filedThrough(newest.seq))) return;
+				let high = newest.seq;
+				low = last.seq;
+				while (high - low > 1) {
+					const mid = Math.floor((low + high) / 2);
+					if (yield* filedThrough(mid)) low = mid;
+					else high = mid;
+				}
+			}
+			const where: Where<'sys_message'> = { ...boundary, seq: { gt: low } };
+			const narrowed = (lane: Where<'sys_message'>): Where<'sys_message'> => ({
+				...where,
+				...lane
+			});
+			const [oldest, recent] = yield* Effect.all(
+				[
+					ctx
+						.query({
+							sys_message: {
+								where: narrowed({ integration: { in: owned.map((r) => r.id) } }),
+								fields,
+								order_by: { seq: 'asc' },
+								limit: OLDEST_PAGE
+							}
+						})
+						.pipe(Effect.map((answer) => answer.sys_message)),
+					Effect.forEach(
+						[...new Set(owned.map((r) => r.integration))],
+						Effect.fnUntraced(function* (provider) {
+							const integration = {
+								in: owned.filter((r) => r.integration === provider).map((r) => r.id)
+							};
+							const [dated, undated] = yield* Effect.all(
+								[
+									ctx
+										.query({
+											sys_message: {
+												where: narrowed({ integration, source_at: { is_null: false } }),
+												fields,
+												order_by: [{ source_at: 'desc' }, { seq: 'desc' }],
+												limit: 4
+											}
+										})
+										.pipe(Effect.map((answer) => answer.sys_message)),
+									ctx
+										.query({
+											sys_message: {
+												where: narrowed({ integration, source_at: { is_null: true } }),
+												fields,
+												order_by: [{ created_at: 'desc' }, { seq: 'desc' }],
+												limit: 4
+											}
+										})
+										.pipe(Effect.map((answer) => answer.sys_message))
+								],
+								{ concurrency: 3 }
+							);
+							return yield* newestOf([...dated.rows, ...undated.rows], 4);
+						}),
+						{ concurrency: 3 }
+					)
+				],
+				{ concurrency: 2 }
+			);
+			const taken = yield* filedOf([...oldest.rows, ...recent.flat()].map((row) => row.id));
+			messages = selectBatch(oldest.rows, recent, taken, batch);
+			backlog = messages.length === batch || oldest.rows.length === OLDEST_PAGE;
+		}
 		if (messages.length === 0) return;
 
 		// Batch-fetch message contents and conversations once instead of N+1 queries inside the loop.
@@ -171,7 +208,7 @@ export default automation({
 		const contentRows = (yield* ctx.query({
 			sys_message: {
 				where: { id: { in: messageIds } },
-				fields: ['text', 'email', 'conversation'],
+				fields: [...fields, 'text', 'email', 'conversation'],
 				limit: messageIds.length
 			}
 		})).sys_message.rows;
@@ -263,7 +300,7 @@ export default automation({
 		}
 
 		yield* ctx.progress({ text: `${messages.length} WhatsApp/email messages synced` });
-		if (messages.length === batch || oldest.rows.length === OLDEST_PAGE) {
+		if (backlog) {
 			yield* ctx.schedule('sync_messages', input, {
 				key: 'construction-sync-backlog'
 			});

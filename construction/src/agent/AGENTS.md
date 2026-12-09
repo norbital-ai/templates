@@ -24,14 +24,13 @@ Generic contractor workspace (`norbital-construction`) for both main contractors
 - **Integration (1):** `src/integration/autodesk_acc/+integration.ts` (OAuth 2.0 to Autodesk Platform Services / ACC).
 - **Apps (2):** `operations` (`projects`, `partners`) and `configuration` (`item_matrix`, `bim_compliance` combining `sop_rules` + `bim_settings`, `report_templates`). Personal connections (with native listening scope, smart classifier, automation toggles & delivery history) live in Fuselage's `/connections`; workspace connections (`whatsapp`, `email`, `autodesk_acc`) live in Settings → Integrations → Connections.
 - **Automations (4):** `sync_messages`, `file_project_messages`, `analyze_bim_file`, `generate_payment_claim`.
-- **Services (`src/services/`):**
-  - `src/services/commercial/` — `decimal.ts` (`BigDecimal`), `lines.ts` (line totals, 3-way match, catalog resolution), `analytics.ts` (project commercial, cashflow, catalog ledger, embodied carbon).
-  - `src/services/bim/` — `schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `organizer.ts`, `classifier.ts` (zero hardcoded business/SOP/regional trade tables; driven by `bim_settings`, `sop_rules`, and `item_matrix`).
-  - `src/services/reports/` — `template-validation.ts`, `report-document.ts`, `ReportPreviewDialog.svelte` (A4 PDF previewer & customizable HTML template engine for BCA Green Mark Sustainability & CORENET X / BCA / SCDF / PUB / SOP Compliance reports).
-  - `src/services/viewer/` — `types.ts`, `runtime.d.ts`, `engine.ts`, `IfcViewer.svelte`, `converter.ts`, `converter.worker.ts`, `geometry-pass.ts`, `takeoff.ts`, `takeoff.worker.ts`.
-  - `src/services/ui/` — `SegmentedToggle.svelte`, `download.ts`.
-- **Libraries (`src/lib/`):** `ActivityTimeline.svelte`, `CatalogLinesEditor.svelte`, `ProjectTimeline.svelte`, `record-editor.svelte`, `schedule-parsers.ts`, `trades.ts`, `zones.ts`, `dates.ts`, `conversations.ts`, `message-import.ts`, `classifier.ts`, `ai.ts`.
-- **Co-located project hub tabs & BIM workbench lenses (`src/data/model/projects/`):** `ProjectProgrammeTab.svelte`, `ProjectBimTab.svelte`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`, `ProjectFinanceTab.svelte`.
+- **Shared libraries (`src/lib/`):**
+  - `src/lib/commercial/` — `decimal.ts` (`BigDecimal`), `lines.ts` (line totals, 3-way match, catalog resolution), `analytics.ts` (project commercial, catalog ledger, embodied carbon).
+  - `src/lib/bim/` — `schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `classifier.ts` (zero hardcoded business/SOP/regional trade tables; driven by `bim_settings`, `sop_rules`, and `item_matrix`).
+  - `src/lib/reports/` — `template-validation.ts`, `report-document.ts` (customizable HTML template engine for BCA Green Mark Sustainability & CORENET X / BCA / SCDF / PUB / SOP Compliance reports).
+  - `src/lib/viewer/` — `types.ts`, `runtime.d.ts`, `engine.ts`, `IfcViewer.svelte`, `converter.ts`, `converter.worker.ts`.
+  - `ActivityTimeline.svelte`, `CatalogLinesEditor.svelte`, `SegmentedToggle.svelte`, `trades.ts`, `zones.ts`, `dates.ts`, `conversations.ts`, `message-import.ts`, `classifier.ts`, `ai.ts`.
+- **Co-located project hub tabs & BIM workbench lenses (`src/data/model/projects/`):** `ProjectProgrammeTab.svelte`, `ProjectTimeline.svelte`, `ProjectBimTab.svelte`, `takeoff.ts` + `takeoff.worker.ts` + `geometry-pass.ts` (browser takeoff), `organizer.ts`, `download.ts`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`, `ReportPreviewDialog.svelte` (A4 PDF report previewer), `ProjectFinanceTab.svelte`; `tasks/schedule-parsers.ts` beside the schedule-file sync; `src/data/custom_field/bim_pin/record-editor.svelte` beside its renderer.
 
 ## Verification gates
 

@@ -3,7 +3,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import { format, type UiContext } from '@norbital-ai/ui';
-	import { senderName } from '../../../lib/dispatch.js';
+	import { memberKeys, senderName } from '../../../lib/dispatch.js';
 	/** The view's context; a page's carries its reads, words and zone, a standalone mount's does not. */
 	let {
 		ctx,
@@ -13,8 +13,15 @@
 		view: CustomFieldView<'photo_source'>;
 	} = $props();
 	const source = $derived(view.value);
-	// identical in every cell, so the cells share one read; a reader without members sees no names
-	const members = ctx.query?.({ sys_user: { fields: ['name', 'email', 'phone'], limit: 1000 } });
+	// the member the sender names: cells of one sender share one read; a reader without members sees no names
+	const keys = $derived(source?.kind === 'message' ? memberKeys([source.sender_id]) : null);
+	const members = $derived(
+		keys === null
+			? undefined
+			: ctx.query?.({
+					sys_user: { where: keys.where, fields: ['name', 'email', 'phone'], limit: 2 }
+				})
+	);
 </script>
 
 {#if source?.kind === 'message'}

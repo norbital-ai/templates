@@ -554,6 +554,7 @@ export default messages({
 	'models.orders.fields.commission': '提成规则',
 	'models.orders.fields.write_target': '金蝶写入目标',
 	'models.orders.fields.kingdee': '金蝶销售订单',
+	'models.orders.fields.kingdee_fid': '金蝶订单内码',
 	'reports.sales.truncated': '仅前 10,000 行，请缩小期间',
 	'reports.sales.lines': '行数',
 	'reports.sales.purchase_price': '批次采购单价',
@@ -955,6 +956,7 @@ export default messages({
 	'models.credit_releases.fields.temp_bump_amount': '临时调增额度',
 	'models.credit_releases.fields.temp_bump_days': '临时调增天数',
 	'models.credit_releases.fields.temp_bump_status': '临时提额状态',
+	'models.credit_releases.fields.temp_bump_restore': '临时提额回退',
 	'models.credit_releases.fields.temp_bump_status.none': '无',
 	'models.credit_releases.fields.temp_bump_status.active': '生效中（等待金蝶审核）',
 	'models.credit_releases.fields.temp_bump_status.restored': '已自动扣回',
@@ -1092,5 +1094,6 @@ export default messages({
 	'component.kingdee_close': '在金蝶关闭',
 	'errors.kingdee_status_order_unlinked': '订单必须先关联至金蝶，才能变更金蝶状态。',
 	'errors.kingdee_status_action_invalid': '订单当前的金蝶状态不允许执行此操作。',
+	'errors.kingdee_status_configuration': '金蝶未变更：该账套无法写入此状态变更（{reason}）。',
 	'errors.kingdee_write_disabled': '变更金蝶订单需要已启用且已核验写入账套的连接。'
 });

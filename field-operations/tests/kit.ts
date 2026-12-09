@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { PlainDate, type CreateInput, type Id } from '@norbital-ai/fuselage';
-import { Ai, Port, type Json } from '@norbital-ai/fuselage/engine';
+import { Ai, Files, Port, type Json } from '@norbital-ai/fuselage/engine';
 import { Unavailable } from '@norbital-ai/fuselage/errors';
 import {
 	TestWorkspace,
+	type Caller,
 	type Kit,
 	NativeReadRow,
 	type NativeActAnswer,
@@ -30,6 +32,49 @@ const TestAi = Layer.succeed(Ai, {
 		Effect.succeed(
 			inputs.map(() => Array.from({ length: dimensions }, (_, index) => (index === 0 ? 1 : 0)))
 		)
+});
+/** The host's file store in memory, beside the test AI: for a fixture that files photos. */
+export const filesAndAi = () => {
+	const blobs = new Map<string, Uint8Array>();
+	return Layer.mergeAll(
+		TestAi,
+		Layer.succeed(Files, {
+			put: (bytes, meta) =>
+				Effect.sync(() => {
+					const key = crypto.randomUUID();
+					blobs.set(key, bytes);
+					return {
+						key,
+						bytes: bytes.byteLength,
+						mime: meta.mime,
+						sha256: createHash('sha256').update(bytes).digest('hex')
+					};
+				}),
+			get: (key) =>
+				Effect.suspend(() => {
+					const bytes = blobs.get(key);
+					return bytes === undefined
+						? Port.unavailable('files', `Missing fixture blob ${key}`)
+						: Effect.succeed(bytes);
+				}),
+			url: (key) => Effect.succeed(`memory://${key}`),
+			remove: (key) =>
+				Effect.sync(() => {
+					blobs.delete(key);
+				}),
+			download: () => Port.unavailable('files', 'fixtures download nothing')
+		})
+	);
+};
+/** A photo uploaded and filed under `job` by `as`, or the act's refusal. */
+export const filePhoto = Effect.fnUntraced(function* (as: Caller, job: Id<'job_assignments'>) {
+	const up = yield* as.upload('photo_evidence.photo', {
+		name: 'IMG_0001.jpg',
+		mime: 'image/jpeg',
+		bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9])
+	});
+	if (up.kind !== 'committed') throw new Error(JSON.stringify(up));
+	return yield* as.act({ 'photo_evidence.create': [{ job_assignment_id: job, photo: up.output }] });
 });
 export const workspace = <P extends TestPorts = never>(options: Options<P> = {}) => {
 	const { ports, fakes, ...rest } = options;

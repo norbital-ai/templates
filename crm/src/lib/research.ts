@@ -19,13 +19,9 @@ export type ParsedResearch = {
 const REF_LINE = /^\[(\d+)\]\s+(?:\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/\S+))\s*$/;
 const MD_REF_LINE = /^\[(\d+)\]:\s*(https?:\/\/\S+)(?:\s+"([^"]*)")?\s*$/;
 
-function hostOf(url: string): string {
-	try {
-		return new URL(url).hostname.replace(/^www\./, '');
-	} catch {
-		return url;
-	}
-}
+/** A reference's host without `www.`; a URL that does not parse shows as written. */
+const hostOf = (url: string): string =>
+	URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : url;
 
 /**
  * Extracts `[n] [Title](url)` reference definitions (whether grouped under `## References` or per-section),

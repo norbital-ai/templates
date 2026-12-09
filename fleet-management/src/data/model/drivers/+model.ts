@@ -17,6 +17,8 @@ export default model('drivers', {
 		license_expiry: { kind: 'date', optional: true },
 		phone: { kind: 'text', format: 'phone', optional: true },
 		email: { kind: 'text', format: 'email', optional: true },
+		/** The phone number's digits, as a WhatsApp sender handle compares it. */
+		phone_key: { kind: 'text', computed: "regex_replace(phone, r'\\D', '')" },
 		status: {
 			kind: 'enum',
 			values: ['active', 'on_leave', 'suspended', 'inactive'],
@@ -29,6 +31,7 @@ export default model('drivers', {
 	},
 	indexes: {
 		by_status: { on: ['status'] },
+		by_phone_key: { on: ['phone_key'] },
 		find: { text: ['employee_code', 'full_name', 'license_number', 'phone', 'email'] }
 	},
 	outputs: { default: 'all' },

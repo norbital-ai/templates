@@ -188,6 +188,15 @@
 					"kind": "text",
 					"optional": true
 				},
+				"open_findings": {
+					"kind": "count",
+					"of": "suspicion_logs",
+					"where": {
+						"resolved_at": {
+							"is_null": true
+						}
+					}
+				},
 				"scheduled_for": {
 					"kind": "date"
 				},
@@ -269,8 +278,66 @@
 		},
 		"photo_evidence": {
 			"audit": true,
+			"check": {
+				"inspection_facts": {
+					"or": [
+						{
+							"inspection": {
+								"in": [
+									"pending",
+									"claimed"
+								]
+							},
+							"inspection_failure_reason": {
+								"is_null": true
+							},
+							"perceptual_embedding": {
+								"is_null": true
+							},
+							"scene_embedding": {
+								"is_null": true
+							},
+							"sha256": {
+								"is_null": true
+							}
+						},
+						{
+							"inspection": {
+								"eq": "inspected"
+							},
+							"inspection_failure_reason": {
+								"is_null": true
+							},
+							"perceptual_embedding": {
+								"is_null": false
+							},
+							"sha256": {
+								"is_null": false
+							}
+						},
+						{
+							"inspection": {
+								"eq": "failed"
+							},
+							"inspection_failure_reason": {
+								"is_null": false
+							},
+							"perceptual_embedding": {
+								"is_null": true
+							},
+							"scene_embedding": {
+								"is_null": true
+							},
+							"sha256": {
+								"is_null": true
+							}
+						}
+					]
+				}
+			},
 			"fields": {
 				"flags": {
+					"default": [],
 					"kind": "enum",
 					"many": true,
 					"values": [
@@ -282,6 +349,29 @@
 						"missing_geolocation",
 						"location_mismatch"
 					]
+				},
+				"inspection": {
+					"hidden": true,
+					"initial": "pending",
+					"kind": "state",
+					"states": {
+						"claimed": {
+							"stamp": "inspection_claimed_at",
+							"to": [
+								"inspected",
+								"failed"
+							]
+						},
+						"failed": {
+							"stamp": "inspection_failed_at"
+						},
+						"inspected": {},
+						"pending": {
+							"to": [
+								"claimed"
+							]
+						}
+					}
 				},
 				"inspection_claimed_at": {
 					"hidden": true,
@@ -305,6 +395,7 @@
 					"to": "job_assignments"
 				},
 				"matched_evidence_ids": {
+					"default": [],
 					"hidden": true,
 					"kind": "text",
 					"many": true
@@ -313,7 +404,8 @@
 					"dim": 256,
 					"hidden": true,
 					"kind": "vector",
-					"metric": "l2"
+					"metric": "l2",
+					"optional": true
 				},
 				"photo": {
 					"accept": [
@@ -335,7 +427,8 @@
 				},
 				"sha256": {
 					"hidden": true,
-					"kind": "text"
+					"kind": "text",
+					"optional": true
 				},
 				"source": {
 					"kind": "custom",
@@ -553,7 +646,8 @@
 											"to": "photo_evidence"
 										},
 										"sha256": {
-											"kind": "text"
+											"kind": "text",
+											"optional": true
 										}
 									},
 									"kind": "object",
@@ -628,7 +722,8 @@
 											"many": true
 										},
 										"sha256": {
-											"kind": "text"
+											"kind": "text",
+											"optional": true
 										}
 									},
 									"kind": "object",
@@ -829,7 +924,8 @@
 											"to": "photo_evidence"
 										},
 										"sha256": {
-											"kind": "text"
+											"kind": "text",
+											"optional": true
 										}
 									},
 									"kind": "object",
@@ -904,7 +1000,8 @@
 											"many": true
 										},
 										"sha256": {
-											"kind": "text"
+											"kind": "text",
+											"optional": true
 										}
 									},
 									"kind": "object",

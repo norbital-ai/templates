@@ -1,4 +1,4 @@
-import { PlainDate, type CarriedWrites } from '@norbital-ai/fuselage';
+import { PlainDate, type CarriedWrites, type Id } from '@norbital-ai/fuselage';
 import { Effect, Option, Schema } from 'effect';
 import { amendmentsOf } from '../../payroll_run/service/amendments.js';
 import { reachOf, type Change } from '../../../../lib/dated.js';
@@ -106,6 +106,17 @@ const checkRow = (family: LawFamily, row: JsonObject, subtotals: ReadonlySet<str
 				message: `${family}: ${code}: params do not match the family shape: ${String(error)}`
 			});
 		}
+	}
+	// an effect writes its records with one verb to one model: one that names neither would never write them
+	if (family === 'registered_effect') {
+		if (!['create', 'update', 'delete'].includes(String(row.target_action)))
+			throw new Refusal({
+				message: `${family}: ${code}: target_action must be create, update or delete.`
+			});
+		if (typeof row.target_collection !== 'string' || row.target_collection === '')
+			throw new Refusal({
+				message: `${family}: ${code}: target_collection names the model it writes.`
+			});
 	}
 	// a declared read names a model a rule may read and a key to find its rows by: no law reads a whole table
 	if ((family === 'registered_rule' || family === 'registered_effect') && isJsonObject(row.reads))
@@ -222,8 +233,14 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	const was = lawsOf(got);
 	const now = lawsOf({ ...got, jurisdiction_change: next });
 	const seen = new Set<string>();
-	type Carried = NonNullable<NonNullable<CarriedWrites['pay_amendment']>['create']>;
-	const carried: Carried[number][] = [];
+	// each law's companies and the codes each entry family loses there, and the spans its write reaches: asked of
+	// storage once, after every law is checked
+	const asked: {
+		readonly entities: readonly Id<'entity'>[];
+		readonly lost: ReadonlyMap<LawFamily, { readonly codes: Set<string>; readonly from: string }>;
+	}[] = [];
+	const spans: { readonly entity: string; readonly from: string; readonly to: string | null }[] =
+		[];
 	for (const code of new Set(codes)) {
 		const of = (rows: readonly JsonObject[]) =>
 			rows.filter((row) => row.jurisdiction_code === code && standing(row)).map(changeOf);
@@ -257,9 +274,10 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 		const days = [
 			...new Set([from, ...after.map((row) => row.effective_from).filter((day) => day > from)])
 		].toSorted();
-		const entities = (got.entity ?? [])
-			.filter((row) => row.settings_code === code)
-			.map((row) => row.id);
+		const entities = idsOf(
+			'entity',
+			(got.entity ?? []).filter((row) => row.settings_code === code).map((row) => row.id)
+		);
 		// the codes each entry family loses, from the first day it loses one
 		const lost = new Map<LawFamily, { readonly codes: Set<string>; readonly from: string }>();
 		for (const day of days) {
@@ -283,81 +301,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 					}
 			}
 		}
-		if (lost.size > 0 && entities.length > 0) {
-			// ponytail: every lost code of a family is asked from the family's first lost day; ask per code if a
-			// write ever takes two codes away on different days
-			// one entry of each family, dated on or after the day its code went; a family that lost none asks for none
-			const of = (family: (typeof ENTRY_FAMILIES)[number]) => ({
-				codes: [...(lost.get(family)?.codes ?? [])],
-				since: PlainDate.unsafe(lost.get(family)?.from ?? '9999-12-31')
-			});
-			const FAR_FUTURE = PlainDate.make('9999-12-31');
-			const [leave, claim, adhoc, loan, cases, events] = ENTRY_FAMILIES.map(of);
-			const ids = idsOf('entity', entities);
-			const named = yield* queryRows(read, {
-				leave_catalog_entry: {
-					where: {
-						entity_id: { in: ids },
-						catalog_code: { in: leave?.codes ?? [] },
-						leave_catalog_entry_day: { some: { incurred_on: { gte: leave?.since ?? FAR_FUTURE } } }
-					},
-					fields: ['catalog_code'],
-					limit: 1
-				},
-				claim_catalog_entry: {
-					where: {
-						entity_id: { in: ids },
-						catalog_code: { in: claim?.codes ?? [] },
-						incurred_on: { gte: claim?.since ?? FAR_FUTURE }
-					},
-					fields: ['catalog_code'],
-					limit: 1
-				},
-				adhoc_catalog_entry: {
-					where: {
-						entity_id: { in: ids },
-						catalog_code: { in: adhoc?.codes ?? [] },
-						incurred_on: { gte: adhoc?.since ?? FAR_FUTURE }
-					},
-					fields: ['catalog_code'],
-					limit: 1
-				},
-				loan_catalog_entry: {
-					where: {
-						entity_id: { in: ids },
-						catalog_code: { in: loan?.codes ?? [] },
-						repayment_period: { overlaps: { from: loan?.since ?? FAR_FUTURE, to: null } }
-					},
-					fields: ['catalog_code'],
-					limit: 1
-				},
-				workplace_case_catalog_entry: {
-					where: {
-						entity_id: { in: ids },
-						catalog_code: { in: cases?.codes ?? [] },
-						opened_on: { gte: cases?.since ?? FAR_FUTURE }
-					},
-					fields: ['catalog_code'],
-					limit: 1
-				},
-				work_event: {
-					where: {
-						entity_id: { in: ids },
-						catalog_code: { in: events?.codes ?? [] },
-						or: [{ to: { gte: events?.since ?? FAR_FUTURE } }, { to: { is_null: true } }]
-					},
-					fields: ['catalog_code'],
-					limit: 1
-				}
-			});
-			const [model, rows] = Object.entries(named).find(([, rows]) => rows.length > 0) ?? [];
-			if (model !== undefined)
-				return yield* Effect.fail(
-					new Refusal({
-						message: `${String(rows?.[0]?.catalog_code)}: ${model} rows dated on or after this change name it. Move or delete them before taking the row away.`
-					})
-				);
-		}
+		if (lost.size > 0 && entities.length > 0) asked.push({ entities, lost });
 		const reached = written.flatMap(
 			(id) =>
 				reachOf(
@@ -368,12 +312,84 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 					priced
 				) ?? []
 		);
-		const amended: CarriedWrites = yield* amendmentsOf(
-			read,
-			entities.flatMap((entity) => reached.map((span) => ({ entity, ...span })))
-		);
-		carried.push(...(amended.pay_amendment?.create ?? []));
+		spans.push(...entities.flatMap((entity) => reached.map((span) => ({ entity, ...span }))));
 	}
-	const writes: CarriedWrites = carried.length === 0 ? {} : { pay_amendment: { create: carried } };
+	if (asked.length > 0) {
+		// ponytail: every lost code of a family is asked from the family's first lost day; ask per code if a
+		// write ever takes two codes away on different days
+		// one entry of each family, dated on or after the day its code went; a family that lost none asks for none
+		const of = (family: (typeof ENTRY_FAMILIES)[number]) =>
+			asked.map(({ entities, lost }) => ({
+				entity_id: { in: [...entities] },
+				catalog_code: { in: [...(lost.get(family)?.codes ?? [])] },
+				since: PlainDate.unsafe(lost.get(family)?.from ?? '9999-12-31')
+			}));
+		const [leave = [], claim = [], adhoc = [], loan = [], cases = [], events = []] =
+			ENTRY_FAMILIES.map(of);
+		// one row is enough to refuse: a page, never a refusal for more rows than it holds
+		const named = yield* read({
+			leave_catalog_entry: {
+				where: {
+					or: leave.map(({ since, ...where }) => ({
+						...where,
+						leave_catalog_entry_day: { some: { incurred_on: { gte: since } } }
+					}))
+				},
+				fields: ['catalog_code'],
+				limit: 1
+			},
+			claim_catalog_entry: {
+				where: {
+					or: claim.map(({ since, ...where }) => ({ ...where, incurred_on: { gte: since } }))
+				},
+				fields: ['catalog_code'],
+				limit: 1
+			},
+			adhoc_catalog_entry: {
+				where: {
+					or: adhoc.map(({ since, ...where }) => ({ ...where, incurred_on: { gte: since } }))
+				},
+				fields: ['catalog_code'],
+				limit: 1
+			},
+			loan_catalog_entry: {
+				where: {
+					or: loan.map(({ since, ...where }) => ({
+						...where,
+						repayment_period: { overlaps: { from: since, to: null } }
+					}))
+				},
+				fields: ['catalog_code'],
+				limit: 1
+			},
+			workplace_case_catalog_entry: {
+				where: {
+					or: cases.map(({ since, ...where }) => ({ ...where, opened_on: { gte: since } }))
+				},
+				fields: ['catalog_code'],
+				limit: 1
+			},
+			work_event: {
+				where: {
+					or: events.map(({ since, ...where }) => ({
+						...where,
+						or: [{ to: { gte: since } }, { to: { is_null: true } }]
+					}))
+				},
+				fields: ['catalog_code'],
+				limit: 1
+			}
+		});
+		const found = Object.entries(named).flatMap(([model, page]) =>
+			page.rows.slice(0, 1).map((row) => ({ model, code: row.catalog_code }))
+		)[0];
+		if (found !== undefined)
+			return yield* Effect.fail(
+				new Refusal({
+					message: `${found.code}: ${found.model} rows dated on or after this change name it. Move or delete them before taking the row away.`
+				})
+			);
+	}
+	const writes: CarriedWrites = yield* amendmentsOf(read, spans);
 	return writes;
 });

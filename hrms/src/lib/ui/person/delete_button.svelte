@@ -1,10 +1,10 @@
 <script lang="ts">
 	/** Deletes the record a screen shows, after asking, and leaves the screen. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, confirm_action } from '@norbital-ai/ui';
+	import type { ActFailure, ProtocolFailed } from '@norbital-ai/fuselage/errors';
+	import { Button, confirm_action, use_act } from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';
-	import { saved } from './save.js';
 
 	let {
 		ctx,
@@ -18,20 +18,26 @@
 		title: string;
 		body: string;
 		/** The delete, as one act. */
-		act: Parameters<typeof saved>[2];
+		act: () => Effect.Effect<{ readonly kind: string }, ActFailure | ProtocolFailed>;
 	} = $props();
-	let deleting = $state(false);
+	const deletion = use_act(ctx);
 	function remove() {
-		if (deleting) return;
-		deleting = true;
+		if (deletion.pending) return;
 		fork(
 			confirm_action({ title, body, confirm_label: label, destructive: true }).pipe(
-				Effect.flatMap((proceed) => (proceed ? saved(ctx, false, act) : Effect.succeed(false))),
-				Effect.tap((done) => Effect.sync(() => done && history.back())),
-				Effect.ensuring(Effect.sync(() => (deleting = false)))
+				Effect.tap((proceed) =>
+					Effect.sync(() => {
+						if (proceed)
+							deletion.run(act(), {
+								then: (outcome) => {
+									if (outcome.kind === 'committed') history.back();
+								}
+							});
+					})
+				)
 			)
 		);
 	}
 </script>
 
-<Button variant="destructive" disabled={deleting} onclick={remove}>{label}</Button>
+<Button variant="destructive" disabled={deletion.pending} onclick={remove}>{label}</Button>

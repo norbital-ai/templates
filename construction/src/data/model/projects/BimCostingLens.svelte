@@ -19,8 +19,8 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
-	import { buildTenderBoqCsv } from '../../../services/bim/organizer.js';
-	import type { BimTakeoffLine } from '../../../services/bim/schema.js';
+	import { buildTenderBoqCsv } from './organizer.js';
+	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
 	import {
 		divSafe,
 		formatTrimmed,
@@ -29,8 +29,8 @@
 		ONE,
 		toDecimal,
 		ZERO
-	} from '../../../services/commercial/decimal.js';
-	import { safeFilename } from '../../../services/ui/download.js';
+	} from '../../../lib/commercial/decimal.js';
+	import { safeFilename } from './download.js';
 
 	let {
 		ctx,

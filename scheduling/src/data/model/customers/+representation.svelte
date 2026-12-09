@@ -98,12 +98,16 @@
 		}))
 	);
 
-	const completedCount = $derived(
-		(past?.current?.appointments.rows ?? []).filter((a) => a.status === 'completed').length
+	// The timeline shows the latest 100; the summary counts the whole history.
+	const tally = $derived(
+		pastWhere === null
+			? null
+			: ctx.query({ appointments: { where: pastWhere, aggregate: { by: 'status', count: true } } })
 	);
-	const cancelledCount = $derived(
-		(past?.current?.appointments.rows ?? []).filter((a) => a.status === 'cancelled').length
-	);
+	const countOf = (status: 'completed' | 'cancelled') =>
+		tally?.current?.appointments.rows.find((row) => row.key.status === status)?.count ?? 0;
+	const completedCount = $derived(countOf('completed'));
+	const cancelledCount = $derived(countOf('cancelled'));
 
 	const sections = $derived<RecordSection[]>([
 		{
@@ -151,11 +155,11 @@
 	{#if record && pastWhere}
 		<Scroll name={t('app.customers.past_appointments')} size="fill" inset>
 			<Stack gap="md">
-				{#if past?.error}
+				{#if past?.error || tally?.error}
 					<Alert.Root variant="destructive">
-						<Alert.Title>{past.error.message}</Alert.Title>
+						<Alert.Title>{(past?.error ?? tally?.error)?.message}</Alert.Title>
 					</Alert.Root>
-				{:else if past?.current === undefined}
+				{:else if past?.current === undefined || tally?.current === undefined}
 					<Surface tone="subtle" padding="md" radius="control" aria-busy="true">
 						<Inline gap="sm" align="center">
 							<Spinner />

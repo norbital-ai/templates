@@ -96,7 +96,8 @@ bounded roles:
   other assignments. Observations are recorded as neutral facts rather than automatic accusations.
 - **AI-Assisted Suspicion Review & Scheduled Retries:** Runs automatically whenever jobs are filed
   or updated (and once newly uploaded photos finish screening), and can also be started manually by
-  controllers. Evaluates job scope, field messages, photo observations, representative site images,
+  controllers. A job with no photo or message yet waits for its first evidence instead of being
+  sent to the model. Evaluates job scope, field messages, photo observations, representative site images,
   and candidate cross-job photo matches, logs an immutable review record for every check, opens a
   finding only when concrete evidence warrants escalation, alerts controllers in-app, and
   automatically retries incomplete reviews at the next two-hour window.

@@ -71,7 +71,7 @@ export function pageDeductionCap(
 			},
 			contract_terms: {
 				where: { employment_id: employment },
-				fields: ['employment_id', 'effective_from', 'rate'],
+				fields: ['employment_id', 'effective_from', 'rate', 'clears'],
 				limit: 1000
 			},
 			loan_catalog_entry_repayment: {
@@ -137,7 +137,8 @@ export function pageDeductionCap(
 				rows.contract_terms.rows.map((row) => ({
 					employment_id: String(row.employment_id),
 					effective_from: String(row.effective_from),
-					rate: row.rate
+					rate: row.rate,
+					clears: row.clears
 				})),
 				deductions,
 				rows.employment.rows.map((row) => ({

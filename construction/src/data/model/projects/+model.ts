@@ -245,7 +245,8 @@ export default model('projects', {
 			});
 		},
 		effect: function* (changes, ctx) {
-			const changedProjectIds = changes.filter((c) => c.changed('bim_file')).map((c) => c.after.id);
+			const swapped = changes.filter((c) => c.changed('bim_file'));
+			const changedProjectIds = swapped.map((c) => c.after.id);
 			if (changedProjectIds.length === 0) return;
 			const existing = (yield* ctx.query({
 				cost_estimates: {
@@ -262,7 +263,14 @@ export default model('projects', {
 						set: { status: 'void' as const }
 					}))
 				},
-				{ key: `bim-void-${changedProjectIds.join(',')}-${ctx.now}` }
+				{
+					// one key per model swap (old file → new file), so a rerun of this effect voids nothing twice
+					key: `bim-void-${swapped
+						.map(
+							(c) => `${c.after.id}:${c.before.bim_file?.id ?? '-'}>${c.after.bim_file?.id ?? '-'}`
+						)
+						.join(',')}`
+				}
 			);
 		}
 	}

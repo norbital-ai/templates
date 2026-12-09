@@ -1,56 +1,128 @@
 import { automation } from '@norbital-ai/fuselage';
-import { isJsonObject } from '../lib/foundation.js';
-import { idOf, queryRows, valueText } from '../lib/reads.js';
+import { Effect } from 'effect';
+import { Refusal } from '../lib/foundation.js';
+import { idOf, idsOf, queryRows } from '../lib/reads.js';
+
+/** Policies that see every company; `hr_controller` sees the non-confidential ones, `entity_hr_controller` those assigned to them. */
+const EVERY_COMPANY = ['hr_manager', 'senior_management'];
 
 /**
  * Annual reminder to every active user linked to an employee profile to review and update their personal particulars
- * and documents in Employee Self-Service. Runs on 1 January each year (and may be started manually by HR); deduplicated
- * once per year per profile.
+ * and documents in Employee Self-Service. Runs on 1 January each year in each company's zone; a person who starts it
+ * by hand reaches only the companies they hold. Deduplicated once per year per profile.
  */
 export default automation({
 	description:
-		'Notify all active HRMS users once per year to review and update their personal particulars and documents.',
+		'Notify active HRMS users once per year to review and update their personal particulars and documents: on 1 January everyone, or by hand the companies the starter holds.',
 	on: [{ cron: '0 9 1 1 *', zone: { model: 'entity', field: 'time_zone' } }],
 	policies: ['payroll_execution'],
 	run: function* (_, ctx) {
 		const year = ctx.today.slice(0, 4);
+		const { trigger } = ctx;
 		const targetZone =
-			ctx.trigger.kind === 'system' && ctx.trigger.cause === 'cron' ? ctx.trigger.zone : undefined;
-		const { employee_profile, entity } = yield* queryRows(ctx.query, {
-			entity: { fields: ['id', 'time_zone'], limit: 10000 },
-			employee_profile: {
-				where: { user_id: { is_null: false } },
-				fields: ['id', 'name', 'user_id'],
-				employment: { fields: ['effective_range', 'entity_id'] },
-				limit: 10000
+			trigger.kind === 'system' && trigger.cause === 'cron' ? trigger.zone : undefined;
+		// who started it by hand: their companies, or every one. The run's own policies see them all
+		let scope: readonly string[] | undefined;
+		if (trigger.kind === 'person') {
+			const { actor } = trigger;
+			if (actor.kind !== 'member')
+				return yield* Effect.fail(
+					new Refusal({ message: 'Only a member starts the particulars review by hand.' })
+				);
+			if (!actor.admin) {
+				const held = yield* queryRows(ctx.query, {
+					sys_team: {
+						where: { id: { in: [...actor.teams] } },
+						fields: ['policies'],
+						limit: 1000
+					},
+					entity_hr_controller: {
+						where: { user_id: { eq: actor.id } },
+						fields: ['entity_id'],
+						limit: 10000
+					}
+				});
+				const policies = new Set(
+					held.sys_team.flatMap((row) =>
+						Array.isArray(row.policies) ? row.policies.map(String) : []
+					)
+				);
+				if (!EVERY_COMPANY.some((name) => policies.has(name))) {
+					const { entity } = yield* queryRows(ctx.query, {
+						entity: {
+							where: {
+								confidential: { eq: false },
+								...(policies.has('hr_controller')
+									? {}
+									: {
+											id: {
+												in: idsOf(
+													'entity',
+													held.entity_hr_controller.map((row) => row.entity_id)
+												)
+											}
+										})
+							},
+							fields: ['id'],
+							limit: 10000
+						}
+					});
+					scope = entity.map((row) => String(row.id));
+				}
 			}
-		});
-		const zoneByEntity = new Map(
-			entity.map((row) => [
-				valueText(row, 'id'),
-				typeof row.time_zone === 'string' && row.time_zone !== '' ? row.time_zone : ctx.tz
-			])
+		}
+		// a stint in force from today on, in a company of the cron's zone (its own, else the workspace's) and the scope
+		const zoned =
+			targetZone === undefined
+				? {}
+				: {
+						entity_id: {
+							is: {
+								or: [
+									{ time_zone: { eq: targetZone } },
+									...(targetZone === ctx.tz ? [{ time_zone: { is_null: true } }] : [])
+								]
+							}
+						}
+					};
+		const stint = {
+			effective_range: { overlaps: { from: ctx.today, to: null } },
+			...zoned,
+			...(scope === undefined ? {} : { entity_id: { in: idsOf('entity', scope) } })
+		};
+		// someone with no stint belongs to no company: only an unscoped start, or the workspace's own zone, reaches them
+		const stintless = scope === undefined && (targetZone === undefined || targetZone === ctx.tz);
+		yield* ctx.query(
+			{
+				employee_profile: {
+					where: {
+						user_id: { is_null: false },
+						or: [
+							{ employment: { some: stint } },
+							...(stintless ? [{ employment: { none: {} } }] : [])
+						]
+					},
+					fields: ['id', 'user_id'],
+					limit: 1000
+				}
+			},
+			function* (rows) {
+				const notices = rows.flatMap((row) =>
+					row.user_id === null
+						? []
+						: [
+								{
+									title: `Annual personal particulars review (${year})`,
+									description:
+										'Please review and update your personal particulars and documents in Employee Self-Service.',
+									to: [{ user: idOf('sys_user', row.user_id) }],
+									link: { model: 'employee_profile' as const, id: row.id },
+									once: `annual-particulars:${year}:${row.id}`
+								}
+							]
+				);
+				if (notices.length > 0) yield* ctx.notify(notices);
+			}
 		);
-		const active = employee_profile.filter((row) => {
-			if (typeof row.user_id !== 'string' || row.user_id === '') return false;
-			const stints = Array.isArray(row.employment) ? row.employment.filter(isJsonObject) : [];
-			if (stints.length === 0) return targetZone === undefined || targetZone === ctx.tz;
-			return stints.some((stint) => {
-				const range = isJsonObject(stint.effective_range) ? stint.effective_range : null;
-				if (range != null && range.to != null && String(range.to) < ctx.today) return false;
-				if (targetZone === undefined) return true;
-				const stintZone = zoneByEntity.get(valueText(stint, 'entity_id')) ?? ctx.tz;
-				return stintZone === targetZone;
-			});
-		});
-		const notices = active.map((row) => ({
-			title: `Annual personal particulars review (${year})`,
-			description:
-				'Please review and update your personal particulars and documents in Employee Self-Service.',
-			to: [{ user: idOf('sys_user', row.user_id) }],
-			link: { model: 'employee_profile' as const, id: idOf('employee_profile', row.id) },
-			once: `annual-particulars:${year}:${valueText(row, 'id')}`
-		}));
-		if (notices.length > 0) yield* ctx.notify(notices);
 	}
 });

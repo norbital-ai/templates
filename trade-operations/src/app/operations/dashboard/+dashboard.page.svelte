@@ -3,7 +3,6 @@
 	// A tile shows only what the viewer's policies read and opens the table or report it counts; money stays in its own
 	// currency. The outer page stays fixed while only the active drill-down table scrolls internally.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Effect } from 'effect';
 	import {
 		EmptyState,
 		Show,
@@ -16,13 +15,7 @@
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Bound, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { observe_once } from '@norbital-ai/ui/effect';
-	import {
-		agingSummary,
-		estimateAging,
-		overdueTotals,
-		readAgingAt,
-		reportPages
-	} from '../../../lib/reports.js';
+	import { agingSummary, estimateAging, overdueTotals, readAgingAt } from '../../../lib/reports.js';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
@@ -65,38 +58,9 @@
 			{ kingdee: { contains: { status: 'draft', closed: false } } }
 		]
 	} as const;
-	const awaitingFirst = $derived(
-		orders
-			? ctx.query({
-					orders: {
-						where: awaitingWhere,
-						fields: ['number'],
-						limit: 500
-					}
-				})
-			: null
+	const awaiting = $derived(
+		orders ? ctx.query({ orders: { where: awaitingWhere, fields: ['number'], limit: 1 } }) : null
 	);
-	const awaiting = observe_once(() => {
-		const first = awaitingFirst?.current;
-		if (!first) return null;
-		return reportPages(
-			first.orders,
-			(after) =>
-				Effect.map(
-					ctx.query({
-						orders: { where: awaitingWhere, fields: ['number'], limit: 500, after }
-					}),
-					(page) => page.orders
-				),
-			() =>
-				Effect.map(
-					ctx.query({
-						orders: { where: awaitingWhere, fields: ['number'], limit: 500 }
-					}),
-					(page) => page.orders
-				)
-		);
-	});
 	// ponytail: `$sync` is not filterable, so only the 200 latest-changed synced orders are checked for a failed sync
 	const recent = $derived(
 		orders
@@ -115,9 +79,22 @@
 			row.$sync?.kingdee?.status === 'failed' ? [row.id] : []
 		) ?? []
 	);
-	const failedSet = $derived(new Set(failed));
+	// the failed ones Kingdee has yet to audit are counted once, as failed
+	const failedAwaiting = $derived(
+		orders && failed.length > 0
+			? ctx.query({
+					orders: {
+						where: { ...awaitingWhere, id: { in: failed } },
+						fields: ['number'],
+						limit: 1
+					}
+				})
+			: null
+	);
 	const pending = $derived(
-		awaiting.current?.flatMap((row) => (failedSet.has(row.id) ? [] : [row.id])) ?? []
+		awaiting?.current && (failedAwaiting === null || failedAwaiting.current)
+			? awaiting.current.orders.total - (failedAwaiting?.current?.orders.total ?? 0)
+			: undefined
 	);
 
 	// the open requests on orders, order lines, credit releases, and credit limit changes the viewer may decide or asked for
@@ -145,9 +122,10 @@
 	const aging = observe_once(() =>
 		ages
 			? readAgingAt(ctx, day.today, Boolean(ctx.catalog?.source_receivables), {
-					transactions: Boolean(ctx.catalog?.transactions),
+					// the tile sums per customer: it shows no invoice links and no related parties
+					transactions: false,
 					integrations: Boolean(ctx.catalog?.sys_integration),
-					parties: Boolean(ctx.catalog?.parties)
+					parties: false
 				})
 			: null
 	);
@@ -159,43 +137,28 @@
 			: []
 	);
 	const overdue = $derived(aging.current ? overdueTotals(agingSummary(agingRows)) : null);
-	const creditReleaseQuery = $derived(
+	// how many releases stand blocked or bypassed in Kingdee, counted per status in the read
+	const creditReleases = $derived(
 		ctx.catalog?.credit_releases
-			? ({
+			? ctx.query({
 					credit_releases: {
 						...(ctx.catalog.credit_releases.output === 'logistics'
 							? { output: 'logistics' as const }
 							: {}),
 						where: { source_status: { in: ['blocked', 'bypassed'] as const } },
-						fields: ['source_status'] as const,
-						limit: 500
+						aggregate: { by: ['source_status'] as const },
+						limit: 2
 					}
-				} as const)
+				})
 			: null
 	);
-	const creditReleasesFirst = $derived(creditReleaseQuery ? ctx.query(creditReleaseQuery) : null);
-	const creditReleases = observe_once(() => {
-		const req = creditReleaseQuery;
-		const first = creditReleasesFirst?.current;
-		if (!req || !first) return null;
-		return reportPages(
-			first.credit_releases,
-			(after) =>
-				Effect.map(
-					ctx.query({ credit_releases: { ...req.credit_releases, after } }),
-					(page) => page.credit_releases
-				),
-			() => Effect.map(ctx.query(req), (page) => page.credit_releases)
-		);
-	});
-	const blockedReleases = $derived(
-		creditReleases.current?.filter((r) => r.source_status === 'blocked').length ?? 0
-	);
-	const bypassedReleases = $derived(
-		creditReleases.current?.filter((r) => r.source_status === 'bypassed').length ?? 0
-	);
+	const releasesIn = (status: 'blocked' | 'bypassed') =>
+		creditReleases?.current?.credit_releases.rows.find((row) => row.key.source_status === status)
+			?.count ?? 0;
+	const blockedReleases = $derived(releasesIn('blocked'));
+	const bypassedReleases = $derived(releasesIn('bypassed'));
 	const creditHeadline = $derived(
-		creditReleases.current ? blockedReleases + bypassedReleases : undefined
+		creditReleases?.current ? blockedReleases + bypassedReleases : undefined
 	);
 
 	type Opens = 'drafts' | 'approvals' | 'kingdee';
@@ -348,8 +311,8 @@
 						selected={opened === 'kingdee'}
 					>
 						{@render count(
-							awaiting.current && recent?.current ? failed.length + pending.length : undefined,
-							awaitingFirst?.error ?? awaiting.error ?? recent?.error
+							pending !== undefined && recent?.current ? failed.length + pending : undefined,
+							awaiting?.error ?? failedAwaiting?.error ?? recent?.error
 						)}
 						{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
 							<span
@@ -368,7 +331,7 @@
 						{/if}
 						{@render meta([
 							[ctx.t('dashboard.kingdee_failed'), failed.length],
-							[ctx.t('component.contract_pending'), pending.length]
+							[ctx.t('component.contract_pending'), pending ?? 0]
 						])}
 					</Tile>
 				{/if}
@@ -394,7 +357,7 @@
 						icon="lucide:shield-alert"
 						href={ctx.href('operations/partners', 'credit')}
 					>
-						{@render count(creditHeadline, creditReleasesFirst?.error ?? creditReleases.error)}
+						{@render count(creditHeadline, creditReleases?.error)}
 						{@render meta([
 							[ctx.t('dashboard.credit_blocked'), blockedReleases],
 							[ctx.t('dashboard.credit_bypassed'), bypassedReleases]

@@ -16,8 +16,8 @@ const unchecked = Effect.fnUntraced(function* (
 /**
  * The review run's authority. It inspects any photo still awaiting facts (so it reads every assignment, site
  * and photo), and judges only unchecked assignments: the private ledgers and messages it reads and appends
- * are scoped to those. Each write is one transition: a photo's facts once (stored with an empty hash or no scene), and
- * an unchecked job's stamp once.
+ * are scoped to those. Each write is one transition: a photo's inspection (claimed, then inspected or failed) or its
+ * missing scene, and an unchecked job's stamp once.
  */
 export default policy({
 	description:
@@ -44,9 +44,15 @@ export default policy({
 		photo_evidence: {
 			read: true,
 			update: {
-				// a photo awaiting inspection, or a hashed one (seeded, bank-loaded) still without a scene
-				where: { or: [{ sha256: { eq: '' } }, { scene_embedding: { is_null: true } }] },
-				refuse: 'errors.photo_already_inspected'
+				// a photo awaiting inspection, or an inspected one (seeded, bank-loaded) still without a scene
+				where: {
+					or: [
+						{ inspection: { in: ['pending', 'claimed'] } },
+						{ inspection: { eq: 'inspected' }, scene_embedding: { is_null: true } }
+					]
+				},
+				refuse: 'errors.photo_already_inspected',
+				moves: 'all'
 			}
 		},
 		communication_logs: { read: { where: UNCHECKED_JOB } },

@@ -4,11 +4,12 @@ import { Effect } from 'effect';
 import { fileURLToPath } from 'node:url';
 import {
 	buildProjectReport,
+	projectReportCatalogRead,
 	projectReportRead,
 	renderReportLayout,
 	summarizeSiteSustainability
-} from '../src/services/reports/report-document.js';
-import { validateReportTemplateBody } from '../src/services/reports/template-validation.js';
+} from '../src/lib/reports/report-document.js';
+import { validateReportTemplateBody } from '../src/lib/reports/template-validation.js';
 import {
 	fixtureId,
 	queryTyped,
@@ -346,7 +347,14 @@ it.effect(
 
 			// 6. Build Sustainability (EN) & Compliance (ZH) reports from live workspace answer
 			const answer = yield* queryTyped(viewer, t.manifest, projectReportRead(project.id));
-			const susDoc = yield* buildProjectReport(answer, 'sustainability_report', 'en', '2026-06-15');
+			const catalog = yield* queryTyped(viewer, t.manifest, projectReportCatalogRead(answer));
+			const susDoc = yield* buildProjectReport(
+				answer,
+				catalog,
+				'sustainability_report',
+				'en',
+				'2026-06-15'
+			);
 			// 2000 m3 * 250 kgCO2e/m3 = 500,000 kgCO2e = 500 tCO2e; GFA 1000 m2 -> 500 kgCO2e/m2 vs 1000 baseline (-50%)
 			expect(susDoc.fields.embodied_tco2e).toBe('500');
 			expect(susDoc.fields.carbon_intensity).toBe('500 kgCO₂e/m²');
@@ -357,7 +365,13 @@ it.effect(
 			expect(susDoc.sections.items?.[0]?.recycled_pct).toBe('30.0%');
 			expect(susDoc.fallback_html).toContain('Signed for SCC-100.');
 
-			const cmpDoc = yield* buildProjectReport(answer, 'compliance_report', 'zh', '2026-06-15');
+			const cmpDoc = yield* buildProjectReport(
+				answer,
+				catalog,
+				'compliance_report',
+				'zh',
+				'2026-06-15'
+			);
 			expect(cmpDoc.fields.compliance_score).toBe('50%');
 			expect(cmpDoc.fields.rules_passed).toBe('1 / 2');
 			expect(cmpDoc.fields.revisions_required).toBe('1');

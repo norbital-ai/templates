@@ -1,4 +1,5 @@
-import { automation } from '@norbital-ai/fuselage';
+import { automation, teams_holding, type Id } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 import { blank, documentSource } from '../lib/documents.js';
 
 const key = (value: string | null | undefined) =>
@@ -32,13 +33,15 @@ const READ = {
  * supplier (matched to the list by name or alias), salesperson (who requested it), ship-to country, the remarks word
  * for word into notes and, while the order has no items yet, its currency and item lines. Only empty fields are
  * filled; a number another order already has is left for the purchaser. It never picks the bank or ticks Pay by LC.
+ * Started by hand, it reads only orders its starter may change: Treasury, Finance and administrators any, a purchaser
+ * their own until its first invoice is recorded.
  */
 export default automation({
 	description: 'Fill a purchase order from its PO document; the purchaser checks it.',
 	input: { po: { kind: 'ref', to: 'purchase_order', many: true } },
 	policies: ['purchase_orders'],
 	run: function* ({ po }, ctx) {
-		const { purchase_order, po_document, business_partner } = yield* ctx.query({
+		const { purchase_order, po_document } = yield* ctx.query({
 			purchase_order: {
 				where: { id: { in: po } },
 				fields: [
@@ -49,7 +52,9 @@ export default automation({
 					'salesperson',
 					'currency',
 					'ship_to_country',
-					'notes'
+					'notes',
+					'created_by',
+					'invoice_count'
 				],
 				lines: { fields: ['item'] }
 			},
@@ -57,9 +62,27 @@ export default automation({
 				where: { po: { in: po }, kind: { eq: 'purchase_order' } },
 				fields: ['po', 'file'],
 				order_by: { created_at: 'desc' }
-			},
-			business_partner: { fields: ['name', 'aliases'], limit: 1000 }
+			}
 		});
+		// a person's start reaches only the orders they may change themselves, as purchasing's policy has it
+		if (ctx.trigger.kind === 'person') {
+			const actor = ctx.trigger.actor;
+			const member = actor.kind === 'envoy' ? actor.linked : actor;
+			if (member?.kind !== 'member') return yield* ctx.refuse('errors.po_owner');
+			if (!member.admin) {
+				const keepers = new Set(
+					(yield* Effect.all([teams_holding(ctx, 'treasury'), teams_holding(ctx, 'finance')], {
+						concurrency: 'unbounded'
+					})).flat()
+				);
+				if (!member.teams.some((team) => keepers.has(team))) {
+					const away = purchase_order.rows.findIndex((o) => o.created_by !== member.id);
+					if (away >= 0) return yield* ctx.refuse('errors.po_owner', { row: away });
+					const invoiced = purchase_order.rows.findIndex((o) => o.invoice_count > 0);
+					if (invoiced >= 0) return yield* ctx.refuse('errors.po_invoiced', { row: invoiced });
+				}
+			}
+		}
 		const readings = [];
 		for (const order of purchase_order.rows) {
 			const document = po_document.rows.find((d) => d.po === order.id);
@@ -74,12 +97,30 @@ export default automation({
 				files: source.files,
 				output: READ
 			});
-			const supplier = business_partner.rows.find((p) =>
-				[p.name, ...(p.aliases ?? [])].some((n) => key(n) !== '' && key(n) === key(read.supplier))
-			);
-			readings.push({ order, read, supplier });
+			readings.push({ order, read });
 		}
 		if (readings.length === 0) return;
+		// the supplier list matched by name or alias in one keyset scan: the first partner holding each wanted key
+		const wanted = new Set(
+			readings.flatMap(({ order, read }) =>
+				order.supplier === null && key(read.supplier) !== '' ? [key(read.supplier)] : []
+			)
+		);
+		const none: Readonly<Record<string, Id<'business_partner'>>> = {};
+		const partners =
+			wanted.size === 0
+				? none
+				: yield* ctx.query(
+						{ business_partner: { fields: ['name', 'aliases'], limit: 1000 } },
+						function* (rows, { acc }) {
+							const found = { ...acc };
+							for (const p of rows)
+								for (const n of [p.name, ...(p.aliases ?? [])])
+									if (wanted.has(key(n)) && found[key(n)] === undefined) found[key(n)] = p.id;
+							return found;
+						},
+						{ initial: none }
+					);
 		const candidatePoNumbers = [
 			...new Set(
 				readings.flatMap(({ order, read }) =>
@@ -98,7 +139,7 @@ export default automation({
 						}
 					})).purchase_order.rows.flatMap((row) => (row.po_number === null ? [] : [row.po_number]))
 		);
-		const updates = readings.map(({ order, read, supplier }) => {
+		const updates = readings.map(({ order, read }) => {
 			const canClaim =
 				order.po_number === null && read.po_number != null && !takenNumbers.has(read.po_number);
 			if (canClaim && read.po_number != null) takenNumbers.add(read.po_number);
@@ -108,7 +149,7 @@ export default automation({
 				set: {
 					po_number: canClaim ? blank(order.po_number, read.po_number) : order.po_number,
 					po_date: blank(order.po_date, read.po_date),
-					supplier: order.supplier ?? supplier?.id ?? null,
+					supplier: order.supplier ?? partners[key(read.supplier)] ?? null,
 					salesperson: blank(order.salesperson, read.salesperson),
 					ship_to_country: blank(order.ship_to_country, read.ship_to_country),
 					notes: blank(order.notes, read.remarks),

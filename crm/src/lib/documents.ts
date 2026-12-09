@@ -70,7 +70,7 @@ export const valuesRead = (company: Id<'companies'>, project: Id<'projects'> | n
 			limit: 1
 		}
 	}) as const;
-/** A template's versions and its values, as one read: by a page for a preview, by the workspace when a signed copy freezes it, by an automation that sends it. */
+/** A template's latest version and its values, as one read: by a page for a preview, by the workspace when a signed copy freezes it, by an automation that sends it. */
 export const documentRead = (
 	key: string,
 	company: Id<'companies'>,
@@ -89,7 +89,9 @@ export const documentRead = (
 				'subject',
 				'body',
 				'drafting_instructions'
-			]
+			],
+			order_by: { version: 'desc' },
+			limit: 1
 		},
 		...valuesRead(company, project)
 	}) as const;
@@ -150,20 +152,23 @@ export type ValuesData = {
 /** What `documentRead` answers. */
 type DocumentData = ValuesData & { readonly template_documents: Rows<Template> };
 
-/** The latest version of the template read. */
-const latestTemplate = (data: Pick<DocumentData, 'template_documents'>) =>
-	latestByKey(data.template_documents.rows)[0];
-/** Each key's latest version, in first-seen key order. */
-export const latestByKey = <T extends { readonly key: string; readonly version: number }>(
-	rows: readonly T[]
-) => [
-	...rows
-		.reduce((latest, row) => {
-			const held = latest.get(row.key);
-			return held === undefined || row.version > held.version ? latest.set(row.key, row) : latest;
-		}, new Map<string, T>())
-		.values()
-];
+/** Each catalogue key's latest version number: a `template_documents` aggregate. */
+export const LATEST_VERSIONS = { by: 'key', max: ['version'] } as const;
+/**
+ * The rows of each key's latest version, from the `LATEST_VERSIONS` buckets: a `where` matching one key and version
+ * each, or `null` when the catalogue holds none.
+ */
+export const latestWhere = (
+	buckets: readonly {
+		readonly key: { readonly key: string };
+		readonly max?: { readonly version?: number | null };
+	}[]
+) => {
+	const latest = buckets.flatMap(({ key, max }) =>
+		max?.version == null ? [] : [{ key: { eq: key.key }, version: { eq: max.version } }]
+	);
+	return latest.length === 0 ? null : { or: latest };
+};
 
 /**
  * The contact a template addresses: the one named, else the job's SOW signer, the customer's signatory, its primary
@@ -367,7 +372,7 @@ export const termsKey = (template: Id<'template_documents'> | null, values: Valu
 
 /** A template as rendered now: its version, text, subject, what is missing, its drift key and its addressee. */
 export const preview = (data: DocumentData, today: string, named: Id<'contacts'> | null = null) => {
-	const template = latestTemplate(data);
+	const template = data.template_documents.rows[0];
 	const contact = addressee(data, named);
 	const values = documentValues(data, today, contact);
 	return {

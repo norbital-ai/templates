@@ -6,6 +6,7 @@ export default custom_field({
 	shape: {
 		kind: 'object',
 		many: true,
+		max_items: 500,
 		fields: {
 			lat: { kind: 'number', min: -90, max: 90 },
 			lng: { kind: 'number', min: -180, max: 180 }

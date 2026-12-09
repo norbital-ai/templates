@@ -148,7 +148,7 @@ export default automation({
 						ActRefused: (error) => Effect.logWarning(error)
 					})
 				);
-		const late = new Map<Id<'providers'>, Id<'appointments'>[]>();
+		const late = new Set<Id<'appointments'>>();
 		for (const day of days) {
 			const [first, ...rest] = day;
 			let last: Busy = first;
@@ -165,34 +165,29 @@ export default automation({
 					continue;
 				}
 				if (reachable || DateTime.isLessThanOrEqualTo(start, now)) last = b;
-				else late.set(b.provider, [...(late.get(b.provider) ?? []), b.id]);
+				else late.add(b.id);
 			}
 		}
 		let retryConflict = false;
 		if (late.size > 0) {
-			const allLateIds = [...new Set([...late.values()].flat())];
-			const { rows: allLateRows } = (yield* ctx.query(
+			const { rows } = (yield* ctx.query(
 				appointmentsToMove({
-					id: { in: allLateIds },
+					id: { in: [...late] },
 					status: { eq: 'scheduled' },
 					shift_check: HELD_SHIFT
 				})
 			)).appointments;
-			for (const [provider, ids] of late) {
-				const idSet = new Set(ids);
-				const rows = allLateRows.filter((row) => idSet.has(row.id));
-				yield* reassign(ctx, rows, provider).pipe(
-					Effect.catchTag('ActConflict', (error) =>
-						Effect.logWarning(error).pipe(
-							Effect.andThen(
-								Effect.sync(() => {
-									retryConflict = true;
-								})
-							)
+			yield* reassign(ctx, rows).pipe(
+				Effect.catchTag('ActConflict', (error) =>
+					Effect.logWarning(error).pipe(
+						Effect.andThen(
+							Effect.sync(() => {
+								retryConflict = true;
+							})
 						)
 					)
-				);
-			}
+				)
+			);
 		} else {
 			yield* optimise(ctx, { ...pool, drive }).pipe(
 				Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
@@ -206,17 +201,19 @@ export default automation({
 		for (const [first, second] of days) {
 			if (second !== undefined) next = Math.min(next, epochMs(first.slot.end));
 		}
-		// A later booking becomes eligible when the moving horizon reaches its slot.
+		// A later booking becomes eligible when the moving horizon reaches its slot. A period neither sorts nor
+		// aggregates, so the scan stops one week past the horizon; anything later wakes the run at that week's end.
 		const lead = DateTime.toEpochMillis(horizon) - DateTime.toEpochMillis(now);
+		const edge = toInstant(DateTime.add(horizon, { days: 7 }));
+		const held = {
+			status: { eq: 'scheduled' },
+			provider: { is_null: false },
+			shift_check: HELD_SHIFT
+		} as const;
 		yield* ctx.query(
 			{
 				appointments: {
-					where: {
-						status: { eq: 'scheduled' },
-						provider: { is_null: false },
-						shift_check: HELD_SHIFT,
-						slot: { starts_within: { start: until, end: null } }
-					},
+					where: { ...held, slot: { starts_within: { start: until, end: edge } } },
 					fields: ['slot'],
 					limit: 1000
 				}
@@ -228,6 +225,14 @@ export default automation({
 				}
 			}
 		);
+		const { rows: beyond } = (yield* ctx.query({
+			appointments: {
+				where: { ...held, slot: { starts_within: { start: edge, end: null } } },
+				fields: ['id'],
+				limit: 1
+			}
+		})).appointments;
+		if (beyond.length > 0) next = Math.min(next, epochMs(edge) - lead + 1);
 		if (Number.isFinite(next))
 			yield* ctx.schedule(
 				'check_drives',

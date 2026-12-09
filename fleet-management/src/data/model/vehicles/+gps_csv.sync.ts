@@ -1,6 +1,6 @@
 import { BigDecimal } from 'effect';
 import { sync, type Instant } from '@norbital-ai/fuselage';
-import { formatDecimal, toDecimal } from '../../../lib/geo.js';
+import { formatDecimal, roundCoord, toDecimal } from '../../../lib/geo.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
 
@@ -24,9 +24,29 @@ export default sync('vehicles', 'gps_csv', {
 		fuel_pct: { kind: 'number', optional: true }
 	},
 	read: function* ({ records }, ctx) {
-		const { vehicles } = yield* ctx.query({
-			vehicles: { fields: ['registration_no', 'vehicle_name', 'transponder_id'], limit: 1000 }
-		});
+		// only the vehicles the file names, matched as written or in either case
+		const spellings = (keys: readonly (string | null | undefined)[]) => [
+			...new Set(
+				keys.flatMap((k) => {
+					const key = k?.trim() ?? '';
+					return key === '' ? [] : [key, key.toUpperCase(), key.toLowerCase()];
+				})
+			)
+		];
+		const transponders = spellings(records.map((r) => r.transponder_id));
+		const plates = spellings(records.map((r) => r.registration_no));
+		const { vehicles } =
+			transponders.length + plates.length === 0
+				? { vehicles: { rows: [] } }
+				: yield* ctx.query({
+						vehicles: {
+							where: {
+								or: [{ transponder_id: { in: transponders } }, { registration_no: { in: plates } }]
+							},
+							fields: ['registration_no', 'vehicle_name', 'transponder_id'],
+							limit: transponders.length + plates.length
+						}
+					});
 		const byTransponder = new Map(vehicles.rows.map((v) => [v.transponder_id.toUpperCase(), v]));
 		const byReg = new Map(vehicles.rows.map((v) => [v.registration_no.toUpperCase(), v]));
 
@@ -145,7 +165,7 @@ export default sync('vehicles', 'gps_csv', {
 			transponder_id: item.vehicle.transponder_id,
 			registration_no: item.vehicle.registration_no,
 			vehicle_name: item.vehicle.vehicle_name,
-			last_location: { lat: item.lat, lng: item.lng },
+			last_location: { lat: roundCoord(item.lat), lng: roundCoord(item.lng) },
 			current_speed_kmh: item.speed_kmh,
 			...(item.heading_deg !== null ? { heading_deg: item.heading_deg } : {}),
 			ignition_on: item.ignition_on,

@@ -9,14 +9,9 @@
 	import { Badge, Button, Icon, Input, Table, type UiContext } from '@norbital-ai/ui';
 	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
-	import {
-		divSafe,
-		formatTrimmed,
-		moneyStr,
-		toDecimal
-	} from '../../../services/commercial/decimal.js';
-	import type { BimTakeoffLine } from '../../../services/bim/schema.js';
-	import SegmentedToggle from '../../../services/ui/SegmentedToggle.svelte';
+	import { divSafe, formatTrimmed, moneyStr, toDecimal } from '../../../lib/commercial/decimal.js';
+	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
+	import SegmentedToggle from '../../../lib/SegmentedToggle.svelte';
 
 	let {
 		view,

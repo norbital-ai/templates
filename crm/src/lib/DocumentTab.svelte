@@ -24,7 +24,14 @@
 	import { Cluster, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import DocumentPaper from './DocumentPaper.svelte';
 	import { documentForPdf } from './document-layout.js';
-	import { documentRead, latestByKey, preview, render, termsKey } from './documents.js';
+	import {
+		documentRead,
+		LATEST_VERSIONS,
+		latestWhere,
+		preview,
+		render,
+		termsKey
+	} from './documents.js';
 
 	let {
 		ctx,
@@ -32,15 +39,23 @@
 		project
 	}: { ctx: PageContext; company: Id<'companies'>; project?: Id<'projects'> } = $props();
 	const t = ctx.t;
-	const catalogue = $derived(
+	const versions = $derived(
 		ctx.query({
 			template_documents: {
 				where: { kind: { eq: 'document' }, scope: { eq: project ? 'project' : 'company' } },
-				fields: ['title', 'key', 'version']
+				aggregate: LATEST_VERSIONS
 			}
 		})
 	);
-	const templates = $derived(latestByKey(catalogue.current?.template_documents.rows ?? []));
+	const latestVersions = $derived(latestWhere(versions.current?.template_documents.rows ?? []));
+	const catalogue = $derived(
+		latestVersions === null
+			? null
+			: ctx.query({
+					template_documents: { where: latestVersions, fields: ['title', 'key', 'version'] }
+				})
+	);
+	const templates = $derived(catalogue?.current?.template_documents.rows ?? []);
 	let chosen = $state<string | null>(null);
 	const key = $derived(chosen ?? templates[0]?.key ?? null);
 	// the preview is dated today and rolls over at midnight

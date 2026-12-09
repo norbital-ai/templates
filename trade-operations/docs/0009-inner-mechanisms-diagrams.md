@@ -4,20 +4,20 @@ Pure-ASCII reference diagrams for every runtime, data, integration, pricing, cre
 commission, reporting, and access-control mechanism in `templates/trade-operations`. Every symbol,
 state, formula, error code, and constraint below is verified directly against `src/`.
 
-| #   | Mechanism                                                | Primary source files                                                                           |
-| --- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| 1   | System topology and runtime architecture                 | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`           |
-| 2   | 26-model data ownership and ER graph                     | `src/data/model/**/+model.ts`                                                                  |
-| 3   | Order lifecycle, header ownership and cascade re-pricing | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`               |
-| 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`         |
-| 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`     |
-| 6   | Pricing math, floor rules and price-book concurrency     | `src/lib/commercial.ts`, `src/lib/order-review.ts`, `src/data/model/products/pricing_floors/`  |
-| 7   | Credit exposure, release approvals and `t_Log` check     | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit_releases/`     |
-| 8   | Stock availability, commitments and FIFO lot costing     | `src/lib/stock-availability.ts`, `src/lib/lot-cost.ts`, `src/lib/quotation.ts`                 |
-| 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/lib/order-document.ts`          |
-| 10  | Commission rule lock, CEL evaluation and sign-off        | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`, `commission_statements/` |
-| 11  | Financial analysis, as-at AR/AP aging and expense split  | `src/lib/reports.ts`, `src/lib/receivables.ts`, `src/lib/payables.ts`, `purchase-listing.ts`   |
-| 12  | Access control, output masking and separation of duties  | `seed/public/sys_team.json`, `src/access_control/policy/+*.policy.ts`                          |
+| #   | Mechanism                                                | Primary source files                                                                                |
+| --- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 1   | System topology and runtime architecture                 | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`                |
+| 2   | 26-model data ownership and ER graph                     | `src/data/model/**/+model.ts`                                                                       |
+| 3   | Order lifecycle, header ownership and cascade re-pricing | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`                    |
+| 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`              |
+| 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`          |
+| 6   | Pricing math, floor rules and price-book concurrency     | `src/lib/commercial.ts`, `src/lib/order-review.ts`, `src/data/model/products/pricing_floors/`       |
+| 7   | Credit exposure, release approvals and `t_Log` check     | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit_releases/`          |
+| 8   | Stock availability, commitments and FIFO lot costing     | `src/app/operations/warehouse/stock-availability.ts`, `src/lib/lot-cost.ts`, `src/lib/quotation.ts` |
+| 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/lib/order-document/`                 |
+| 10  | Commission rule lock, CEL evaluation and sign-off        | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`, `commission_statements/`      |
+| 11  | Financial analysis, as-at AR/AP aging and expense split  | `src/lib/reports.ts`, `src/lib/receivables.ts`, `src/lib/payables.ts`, `purchase-listing.ts`        |
+| 12  | Access control, output masking and separation of duties  | `seed/public/sys_team.json`, `src/access_control/policy/+*.policy.ts`                               |
 
 ---
 
@@ -257,8 +257,8 @@ in a single-trip T-SQL `SERIALIZABLE` batch with `SET LOCK_TIMEOUT 5000`, and ac
 exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
 
 ```text
-  OUTBOUND WRITE PATH (pushOrder -> submitOrder)
-  ==============================================
+  OUTBOUND WRITE PATH (orderWriter push -> submitOrder)
+  =====================================================
   Confirmed order or line mutation in Fuselage
        |
        v
@@ -579,7 +579,7 @@ commitments (`source_stock_commitments`), while draft order cost warnings use ex
 receipt lots (`source_lot_costs`) with fail-closed freshness and unit guards.
 
 ```text
-  PER-REGION STOCK AVAILABILITY (stockAvailability, src/lib/stock-availability.ts)
+  PER-REGION STOCK AVAILABILITY (stockAvailability, src/app/operations/warehouse/stock-availability.ts)
   ================================================================================
   +------------------------+          +-------------------------------+
   | stock_snapshots        |          | source_stock_commitments      |
@@ -631,7 +631,7 @@ demand in memory without creating stored file rows unless a user files a signed 
 `order_files`.
 
 ```text
-  SLOT & LANGUAGE RESOLUTION (src/data/model/orders/order-pdf.ts)
+  SLOT & LANGUAGE RESOLUTION (src/lib/order-document/order-document.ts)
   ===============================================================
   Order { direction, status, currency }
        |

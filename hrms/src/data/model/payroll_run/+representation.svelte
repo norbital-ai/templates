@@ -1,44 +1,23 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Effect } from 'effect';
-	import { fork } from '@norbital-ai/ui/effect';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import {
-		Button,
-		Form,
-		notify_outcome,
-		RecordShell,
-		Table,
-		toast,
-		type RecordView
-	} from '@norbital-ai/ui';
+	import { Button, Form, RecordShell, Table, use_act, type RecordView } from '@norbital-ai/ui';
 	import { moneyKind } from '../../../lib/ui/format/money_kind.js';
 	let { view, ctx }: { view: RecordView<'payroll_run'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	let paying = $state(false);
+	const payment = use_act(ctx);
 	const markPaid = () => {
 		if (record === null) return;
-		paying = true;
-		fork(
-			ctx
-				.act({
-					'payroll_run.update': [
-						{ target: { id: record.id, revision: record.revision }, set: { state: 'PAID' } }
-					]
-				})
-				.pipe(
-					Effect.tap((outcome) => Effect.sync(() => notify_outcome(ctx, outcome))),
-					Effect.catch((error) =>
-						Effect.sync(() =>
-							toast.error(error instanceof Error ? error.message : ctx.t('component.error'))
-						)
-					),
-					Effect.ensuring(Effect.sync(() => (paying = false)))
-				)
+		payment.run(
+			ctx.act({
+				'payroll_run.update': [
+					{ target: { id: record.id, revision: record.revision }, set: { state: 'PAID' } }
+				]
+			})
 		);
 	};
 	// the run's company pays in its law's currency
-	const paidIn = $derived(
+	const company = $derived(
 		record === null
 			? null
 			: ctx.query({
@@ -46,20 +25,24 @@
 						where: { id: { eq: record.entity_id } },
 						fields: ['settings_code'],
 						limit: 1
-					},
-					jurisdiction: { fields: ['code', 'currency'], limit: 1000 }
+					}
 				})
 	);
-	const MONEY = $derived(
-		moneyKind(
-			paidIn?.current?.jurisdiction.rows.find(
-				(law) => law.code === paidIn.current?.entity.rows[0]?.settings_code
-			)?.currency
-		)
+	const settingsCode = $derived(company?.current?.entity.rows[0]?.settings_code ?? null);
+	const paidIn = $derived(
+		settingsCode === null
+			? null
+			: ctx.query({
+					jurisdiction: { where: { code: { eq: settingsCode } }, fields: ['currency'], limit: 1 }
+				})
 	);
+	const MONEY = $derived(moneyKind(paidIn?.current?.jurisdiction.rows[0]?.currency));
 </script>
 
-{#snippet actions()}{#if record?.state === 'UNPAID'}<Button disabled={paying} onclick={markPaid}>
+{#snippet actions()}{#if record?.state === 'UNPAID'}<Button
+			disabled={payment.pending}
+			onclick={markPaid}
+		>
 			{ctx.t('app.payroll.mark_paid')}
 		</Button>{/if}{/snippet}
 <RecordShell

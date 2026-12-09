@@ -12,19 +12,36 @@ export default sync('stock_snapshots', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
 	read: function* ({ cursor, instance }, ctx) {
-		// an unchanged listing comes back empty: the workspace is asked for its products only to map rows
+		// an unchanged listing comes back empty: the workspace is asked for the page's products and warehouses only to map rows
 		const page = yield* readSource(bindings.stock_snapshots, cursor, ctx, (row) => row);
 		if (page.rows.length === 0) return fromSource({ ...page, rows: [] }, instance);
-		const own = { source: { eq: instance } };
+		const codes = yield* checked(() =>
+			page.rows.map((row) => ({
+				product: columns(row).text('product_code'),
+				warehouse: columns(row).text('warehouse_code')
+			}))
+		);
+		const productCodes = [...new Set(codes.map((code) => code.product))];
+		const warehouseCodes = [...new Set(codes.map((code) => code.warehouse))];
 		const { products, warehouses } = yield* ctx.query({
-			products: { where: own, fields: ['external_code'] },
-			warehouses: { where: own, fields: ['external_code'] }
+			products: {
+				where: { source: { eq: instance }, external_code: { in: productCodes } },
+				fields: ['external_code'],
+				limit: productCodes.length
+			},
+			warehouses: {
+				where: { source: { eq: instance }, external_code: { in: warehouseCodes } },
+				fields: ['external_code'],
+				limit: warehouseCodes.length
+			}
 		});
+		const productByCode = new Map(products.rows.map((p) => [p.external_code, p.id]));
+		const warehouseByCode = new Map(warehouses.rows.map((w) => [w.external_code, w.id]));
 		const rows = yield* checked(() =>
 			page.rows.map((row) => {
 				const r = columns(row);
-				const product = products.rows.find((p) => p.external_code === r.text('product_code'));
-				const warehouse = warehouses.rows.find((w) => w.external_code === r.text('warehouse_code'));
+				const product = productByCode.get(r.text('product_code'));
+				const warehouse = warehouseByCode.get(r.text('warehouse_code'));
 				if (!product || !warehouse)
 					throw new SourceRowInvalid({
 						column: '$row',
@@ -39,8 +56,8 @@ export default sync('stock_snapshots', 'kingdee', {
 					unit: r.text('unit', null),
 					on_hand: r.decimalText('on_hand'),
 					as_of: r.instant('as_of'),
-					product: product.id,
-					warehouse: warehouse.id
+					product,
+					warehouse
 				};
 			})
 		);

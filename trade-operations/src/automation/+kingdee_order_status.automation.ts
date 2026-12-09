@@ -1,7 +1,10 @@
 import { automation, instance_id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { kingdeeWriteTarget } from '../integration/kingdee/configuration.js';
-import { transitionKingdeeOrderStatus } from '../integration/kingdee/submission.js';
+import {
+	kingdeeStatusTransition,
+	transitionKingdeeOrderStatus
+} from '../integration/kingdee/submission.js';
 
 /**
  * Guarded Kingdee order status transitions (`approve`, `void`, `close`) invoked explicitly from the UI
@@ -84,7 +87,8 @@ export default automation({
 			return yield* ctx.refuse('errors.kingdee_write_disabled');
 
 		const kingdeeInstance = instance_id('kingdee', ledger);
-		const nextKingdee = yield* transitionKingdeeOrderStatus(
+		// a problem found before the write leaves Kingdee untouched: refused with its reason
+		const transition = yield* kingdeeStatusTransition(
 			{
 				order_id: order.id,
 				key: order.source_order_key,
@@ -95,13 +99,16 @@ export default automation({
 				biller_override: user_profiles.rows[0]?.kingdee_biller_id ?? null,
 				write_target: order.write_target
 			},
-			{
-				configuration: ledger.configuration,
-				request: (op) => ctx.request(kingdeeInstance, op)
-			}
+			ledger.configuration
 		).pipe(
-			Effect.catchTag('SourceRowInvalid', () => ctx.refuse('errors.kingdee_status_action_invalid'))
+			Effect.catchTag('SourceRowInvalid', (cause) =>
+				ctx.refuse('errors.kingdee_status_configuration', { values: { reason: cause.reason } })
+			)
 		);
+		// past the write, Kingdee may have applied it: an unreadable reply fails the run, never a refusal
+		const nextKingdee = yield* transitionKingdeeOrderStatus(transition, {
+			request: (op) => ctx.request(kingdeeInstance, op)
+		});
 
 		yield* ctx.act({
 			'orders.update': [

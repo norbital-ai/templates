@@ -6,7 +6,6 @@ export const claim_catalog = {
 		[
 			'BUSINESS_EXPENSE_REIMBURSEMENT',
 			'BUSINESS_TRAVEL',
-			'DENTAL_CLAIM',
 			'EXPENSE_REIMBURSEMENT',
 			'HOME_LEAVE_TRAVEL',
 			'MEDICAL_CONSULTATION_FEE',
@@ -17,6 +16,7 @@ export const claim_catalog = {
 		],
 		empty
 	),
+	DENTAL_CLAIM: struct({ annual_limit: optNum, limit_code: optStr }),
 	MEDICAL_CLAIM: struct({ annual_limit: optNum, limit_code: optStr }),
 	MEDICAL_CLAIM_DIRECT: struct({ annual_limit: num, limit_code: optStr })
 } as const;

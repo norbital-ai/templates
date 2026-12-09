@@ -29,7 +29,9 @@ export default sync('contacts', 'kingdee', {
 							source: { eq: instance },
 							external_code: { in: externalCodes }
 						},
-						fields: ['external_code']
+						fields: ['external_code'],
+						// a party is unique by its code
+						limit: externalCodes.length
 					}
 				})
 			: { parties: { rows: [] } };

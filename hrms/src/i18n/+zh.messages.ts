@@ -5,7 +5,7 @@ export default messages({
 	'models.payroll_run.syncs.export.context.authority_payment_on': '拟向主管机关付款日期',
 	'models.payroll_run.syncs.export.context.authority_advice_code': '主管机关通知代码',
 	'models.entity.fields.code': '公司代码',
-	'models.claim_catalog_entry.fields.quantity': '申报单位数',
+	'models.claim_catalog_entry.fields.quantity': '申报金额',
 	'roster.not_scheduled': '无需工作',
 	'roster.attendance_missing': '未记录出勤',
 	'app.payroll.configured_description': '计算所选薪酬周期的工资，审核工资单并记录付款。',
@@ -92,6 +92,7 @@ export default messages({
 	'app.people.tab_profiles': '员工档案',
 	'app.people.turnover_12m': '12 个月平均离职率',
 	'app.people.workforce': '人力',
+	'app.people.stints_cut': '该公司过去十二个月的任职记录超过单次读取的上限。',
 	'app.people.workforce_description': '当前状态由有效任职推导，而非重复的员工标志。',
 	'app.settings.choose_jurisdiction_empty': '请选择管辖地。',
 	'app.settings.header_description': '按生效日期管理薪资规则和目录。各法人实体分别管理假日日历。',
@@ -110,6 +111,8 @@ export default messages({
 	'component.gross': '毛额',
 	'component.incurred_on': '发生日期',
 	'component.legal_entity': '法人实体',
+	'component.legal_entities_cut':
+		'此工作区的法人实体超过 {count} 个；选择器按名称列出前 {count} 个。',
 	'component.loading': '正在加载…',
 	'component.loading_profile': '正在加载您的个人资料',
 	'component.net': '净额',
@@ -215,6 +218,7 @@ export default messages({
 	'component.workbook_overwritten':
 		'为与文件一致，已更改或删除 {count} 个已存工作日，包括上次导入后在应用内所做的修改：',
 	'component.workbook_not_spreadsheet': '无法将“{file}”作为电子表格打开。',
+	'component.workbook_records_cut': '可用于核对此文件的{models}记录过多，未导入任何内容。',
 	'component.workbook_save_as': '请另存为 .xlsx 或 .csv 后重试。',
 	'face.preparing_model': '正在准备人脸识别…',
 	'face.preparing_model_percent': '正在准备人脸识别… {percent}%',

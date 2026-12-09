@@ -16,11 +16,13 @@ export default model('order_files', {
 	create: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
+			const orderIds = [...new Set(changes.map(({ after }) => after.order))];
 			const { orders } = yield* ctx.query({
 				orders: {
-					where: { id: { in: changes.map(({ after }) => after.order) } },
+					where: { id: { in: orderIds } },
 					fields: ['archived', 'status'],
-					as_of: 'act'
+					as_of: 'act',
+					limit: orderIds.length
 				}
 			});
 			for (const [index, { after: row }] of changes.entries()) {

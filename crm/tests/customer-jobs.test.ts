@@ -11,6 +11,7 @@ import {
 	ofKind
 } from './workspace.js';
 import { Effect, Schema } from 'effect';
+import { Instant } from '@norbital-ai/fuselage';
 
 import { answeringModel, extraction } from './model.js';
 import { SOW_FIELDS } from '../src/lib/extracted.js';
@@ -98,6 +99,9 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 					});
 					if (activity.kind !== 'committed') throw new Error(JSON.stringify(activity));
 					activityId = recordOf(activity.records, 'activities', 0).id;
+					// the evidence's effects queue its job's extraction, which waits for the evidence to settle
+					yield* t.run_due();
+					t.clock.advance('10min');
 					yield* t.run_due();
 					const runs = yield* runRows(t, 'update_requirements');
 					expect(runs.length).toBeGreaterThan(0);
@@ -129,7 +133,8 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 					const scopePrompts = model.prompts.filter(
 						(prompt) => prompt.includes(activityId) && !prompt.includes('business nature')
 					);
-					expect(scopePrompts.length).toBeGreaterThanOrEqual(2);
+					// one extraction call reads the job's scope, plan and decisions together
+					expect(scopePrompts).toHaveLength(1);
 					expect(scopePrompts.every((prompt) => !prompt.includes('Other job secret'))).toBe(true);
 					expect(model.prompts.some((prompt) => prompt.includes('Other job secret'))).toBe(true);
 				})
@@ -167,6 +172,8 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 				yield* admin.act({
 					'activities.create': [{ kind: 'note', subject: 'Scope', project_id: project }]
 				});
+				yield* t.run_due();
+				t.clock.advance('10min');
 				yield* t.run_due();
 				const first = required(
 					pageOf(
@@ -234,6 +241,88 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 						).rows[0] ?? null
 					)?.overview
 				).toBe('Second extraction');
+			})
+		);
+
+		it.effect('extracts a busy job once its evidence settles, not once per activity', () =>
+			Effect.gen(function* () {
+				answer = extraction({});
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				const customer = yield* admin.act({ 'companies.create': [{ name: 'Busy example' }] });
+				if (customer.kind !== 'committed') throw new Error(JSON.stringify(customer));
+				const job = yield* admin.act({
+					'projects.create': [
+						{ name: 'Busy job', company_id: recordOf(customer.records, 'companies', 0).id }
+					]
+				});
+				if (job.kind !== 'committed') throw new Error(JSON.stringify(job));
+				const project = recordOf(job.records, 'projects', 0).id;
+				const extractions = () =>
+					model.prompts.filter(
+						(prompt) => prompt.includes('the project overview') && prompt.includes('Busy job')
+					).length;
+				for (const subject of ['First call', 'Second call', 'Third call']) {
+					yield* admin.act({
+						'activities.create': [{ kind: 'call', subject, project_id: project }]
+					});
+					yield* t.run_due();
+				}
+				expect(extractions()).toBe(0);
+				t.clock.advance('10min');
+				yield* t.run_due();
+				expect(extractions()).toBe(1);
+			})
+		);
+
+		it.effect('extracts a job whose evidence outgrows the prompt from its newest evidence', () =>
+			Effect.gen(function* () {
+				answer = extraction({});
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				const customer = yield* admin.act({ 'companies.create': [{ name: 'Long example' }] });
+				if (customer.kind !== 'committed') throw new Error(JSON.stringify(customer));
+				const job = yield* admin.act({
+					'projects.create': [
+						{ name: 'Long job', company_id: recordOf(customer.records, 'companies', 0).id }
+					]
+				});
+				if (job.kind !== 'committed') throw new Error(JSON.stringify(job));
+				const project = recordOf(job.records, 'projects', 0).id;
+				yield* admin.act({
+					'activities.create': [
+						{
+							kind: 'note',
+							subject: 'Old minutes',
+							project_id: project,
+							occurred_at: Instant.make('2026-01-05T02:00:00Z'),
+							detail: 'Earlier discussion. '.repeat(3_000)
+						},
+						{
+							kind: 'call',
+							subject: 'Latest call',
+							project_id: project,
+							detail: 'They want a weekly report.'
+						}
+					]
+				});
+				yield* admin.run('update_requirements', { project }, JobResult);
+				yield* t.run_due();
+				const extracted = required(
+					pageOf(
+						yield* admin.query({ projects: { where: { id: { eq: project } }, limit: 1 } }),
+						'projects'
+					).rows[0] ?? null
+				);
+				expect(extracted.generation_error).toBeNull();
+				expect(
+					model.prompts.some(
+						(prompt) =>
+							prompt.includes('the project overview') &&
+							prompt.includes('Long job') &&
+							prompt.includes('Latest call')
+					)
+				).toBe(true);
 			})
 		);
 	}

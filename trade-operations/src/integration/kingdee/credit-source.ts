@@ -324,40 +324,24 @@ export const readCreditSource = Effect.fnUntraced(function* (
 			limit: 2000
 		}
 	});
-	const partyRows: { id: string; external_code: string; kind: string; currency: string }[] = [];
-	if (customerIds.length > 0 && customerIds.length <= 1000) {
-		const { parties } = yield* ctx.query({
-			parties: {
-				where: {
-					source: { eq: instance },
-					active: { eq: true },
-					external_code: { in: customerIds }
-				},
-				fields: ['external_code', 'kind', 'currency'],
-				limit: 1000
-			}
-		});
-		partyRows.push(...parties.rows);
-	} else if (customerIds.length > 1000) {
-		const customerIdSet = new Set(customerIds);
-		yield* ctx.query(
-			{
-				parties: {
-					where: { source: { eq: instance }, active: { eq: true } },
-					fields: ['external_code', 'kind', 'currency'],
-					limit: 500
-				}
-			},
-			function* (batch) {
-				for (const row of batch) {
-					if (customerIdSet.has(row.external_code)) partyRows.push(row);
-				}
-			}
-		);
-	}
+	// a party is unique by its code: one row at most per customer
+	const { parties } =
+		customerIds.length > 0
+			? yield* ctx.query({
+					parties: {
+						where: {
+							source: { eq: instance },
+							active: { eq: true },
+							external_code: { in: customerIds }
+						},
+						fields: ['external_code', 'kind', 'currency'],
+						limit: customerIds.length
+					}
+				})
+			: { parties: { rows: [] } };
 	const rows = yield* checked(() =>
 		native.map((row) => {
-			const party = partyRows.filter(
+			const party = parties.rows.filter(
 				(p) => p.external_code === row.customer_id && p.kind !== 'supplier' && p.currency === 'CNY'
 			);
 			if (party.length !== 1 || !party[0])

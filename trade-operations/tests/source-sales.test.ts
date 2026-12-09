@@ -5,16 +5,14 @@ import { businessRows } from './business-source.js';
 import { expect, it } from '@effect/vitest';
 import type { Json } from '@norbital-ai/fuselage/engine';
 import { committed, confirm, draft, SETTINGS, workspace, type T } from './kit.js';
-import { salesDetailOf } from './reads.js';
+import { salesDetailOf, salesOf } from './reads.js';
 import {
 	purchaseChain,
 	purchaseChainRead,
-	readSalesReport,
 	salesCollection,
 	salesCollectionRead,
 	salesDetail,
-	salesRead,
-	salesReadDuring
+	salesRead
 } from '../src/lib/reports.js';
 import { setKingdeeOrder, sourceOrder, sourcePayment, sourceTransaction } from './synced-kit.js';
 const stamp = '2026-10-10T00:00:00Z';
@@ -190,42 +188,6 @@ it.live(
 			expect(yield* shown()).toEqual([before[0], before[2]]);
 		})
 );
-it.live(
-	'a paged sales report reads every fact on both bases and refuses rows that move mid-read',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace();
-			const own = yield* draft(t);
-			yield* confirm(t, own.order);
-			const base = yield* fact(t, own, 'SHIP-1');
-			const facts = ['SHIP-1', 'SHIP-2', 'INV-1', 'INV-2'].map((code) => ({
-				...base,
-				external_code: code,
-				reference: code,
-				kind: code.startsWith('INV') ? 'invoice' : 'shipment'
-			}));
-			yield* pull(t, facts);
-			const finance = yield* t.as(t.member(['finance']));
-			for (const basis of ['delivery', 'invoice'] as const) {
-				const paged = salesReadDuring({ from: null, to: null, basis }, false, 1);
-				const first = yield* finance.query(paged);
-				expect(first.source_sales_lines.next).not.toBeNull();
-				const rows = yield* readSalesReport(finance, paged, first, basis);
-				const complete = salesDetail(
-					yield* finance.query(salesReadDuring({ from: null, to: null, basis })),
-					{ basis }
-				);
-				expect(rows).toHaveLength(2);
-				expect(rows).toEqual(complete);
-			}
-			const paged = salesReadDuring({ from: null, to: null, basis: 'delivery' }, false, 1);
-			const first = yield* finance.query(paged);
-			yield* pull(t, [{ ...base, external_code: 'SHIP-3', reference: 'SHIP-3' }]);
-			expect(yield* Effect.flip(readSalesReport(finance, paged, first, 'delivery'))).toMatchObject({
-				_tag: 'ReportRowsChanged'
-			});
-		})
-);
 class TestIoFailed extends Schema.TaggedError<TestIoFailed>()('TestIoFailed', {
 	message: Schema.String
 }) {}
@@ -252,10 +214,7 @@ it.live('sales analysis follows each line to its invoice and how far it is colle
 		const finance = yield* t.as(t.member(['finance']));
 		const chain = (basis: 'delivery' | 'invoice') =>
 			Effect.gen(function* () {
-				const detail = salesDetail(
-					yield* finance.query(salesReadDuring({ from: null, to: null, basis })),
-					{ basis }
-				);
+				const detail = yield* salesOf(finance, { from: null, to: null, basis });
 				const orders = [...new Set(detail.flatMap((row) => row.order ?? []))];
 				return salesCollection(detail, yield* finance.query(salesCollectionRead(orders)));
 			});
@@ -341,10 +300,7 @@ it.live(
 				]);
 			const finance = yield* t.as(t.member(['finance']));
 			const chain = Effect.gen(function* () {
-				const detail = salesDetail(
-					yield* finance.query(salesReadDuring({ from: null, to: null, basis: 'delivery' })),
-					{ basis: 'delivery' }
-				);
+				const detail = yield* salesOf(finance, { from: null, to: null, basis: 'delivery' });
 				const lots = [...new Set(detail.flatMap((row) => row.lot_number ?? []))];
 				const purchased = (yield* finance.query(purchaseChainRead(lots))).source_purchase_lines
 					.rows;
@@ -475,16 +431,11 @@ it.live(
 				{ source: 'kingdee', ...standaloneUnmatched }
 			]);
 
-			const deliveryRows = salesDetail(
-				yield* finance.query(
-					salesReadDuring({
-						from: PlainDate.make('2026-09-01'),
-						to: PlainDate.make('2026-09-30'),
-						basis: 'delivery'
-					})
-				),
-				{ basis: 'delivery' }
-			);
+			const deliveryRows = yield* salesOf(finance, {
+				from: PlainDate.make('2026-09-01'),
+				to: PlainDate.make('2026-09-30'),
+				basis: 'delivery'
+			});
 			expect(deliveryRows.find((r) => r.external_code === 'SHIP-DIM-1')).toMatchObject({
 				party_region: 'East China',
 				related_party: true,
@@ -492,16 +443,11 @@ it.live(
 				tax: decimalText('1.80')
 			});
 
-			const invoiceRows = salesDetail(
-				yield* finance.query(
-					salesReadDuring({
-						from: PlainDate.make('2026-09-01'),
-						to: PlainDate.make('2026-09-30'),
-						basis: 'invoice'
-					})
-				),
-				{ basis: 'invoice' }
-			);
+			const invoiceRows = yield* salesOf(finance, {
+				from: PlainDate.make('2026-09-01'),
+				to: PlainDate.make('2026-09-30'),
+				basis: 'invoice'
+			});
 			expect(invoiceRows.find((r) => r.external_code === 'INV-ONLY-1')).toMatchObject({
 				party_region: 'East China',
 				related_party: true,
@@ -563,32 +509,22 @@ it.live(
 					}
 				}
 			]);
-			const deliveryRows = salesDetail(
-				yield* finance.query(
-					salesReadDuring({
-						from: PlainDate.make('2026-09-01'),
-						to: PlainDate.make('2026-09-30'),
-						basis: 'delivery'
-					})
-				),
-				{ basis: 'delivery' }
-			);
+			const deliveryRows = yield* salesOf(finance, {
+				from: PlainDate.make('2026-09-01'),
+				to: PlainDate.make('2026-09-30'),
+				basis: 'delivery'
+			});
 			const retRow = deliveryRows.find((r) => r.external_code === 'RET-NEG-1');
 			expect(retRow).toMatchObject({
 				net: decimalText('-100.00'),
 				margin: decimalText('-20.00'),
 				margin_rate: null
 			});
-			const invRows = salesDetail(
-				yield* finance.query(
-					salesReadDuring({
-						from: PlainDate.make('2026-09-01'),
-						to: PlainDate.make('2026-09-30'),
-						basis: 'invoice'
-					})
-				),
-				{ basis: 'invoice' }
-			);
+			const invRows = yield* salesOf(finance, {
+				from: PlainDate.make('2026-09-01'),
+				to: PlainDate.make('2026-09-30'),
+				basis: 'invoice'
+			});
 			expect(invRows.find((r) => r.external_code === 'INV-ONLY-NULL-FREIGHT')).toMatchObject({
 				net: decimalText('250.00'),
 				tax: decimalText('22.50')
@@ -609,16 +545,11 @@ it.live(
 				freight: '0'
 			};
 			yield* pull(t, [cnFact]);
-			const cnDetail = salesDetail(
-				yield* finance.query(
-					salesReadDuring({
-						from: PlainDate.make('2026-09-01'),
-						to: PlainDate.make('2026-09-30'),
-						basis: 'invoice'
-					})
-				),
-				{ basis: 'invoice' }
-			).filter((r) => r.external_code === 'CN-LINE-1');
+			const cnDetail = (yield* salesOf(finance, {
+				from: PlainDate.make('2026-09-01'),
+				to: PlainDate.make('2026-09-30'),
+				basis: 'invoice'
+			})).filter((r) => r.external_code === 'CN-LINE-1');
 			expect(
 				salesCollection(cnDetail, yield* finance.query(salesCollectionRead([own.order])))[0]
 					?.collection

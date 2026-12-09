@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { Id, InstanceId, Json, PlainDate, SyncCtx } from '@norbital-ai/fuselage';
+import type { Id, InstanceId, Json, PlainDate, StoredRow, SyncCtx } from '@norbital-ai/fuselage';
 import {
 	computeCreditExposure,
 	evaluateCreditBlock,
@@ -37,7 +37,7 @@ import {
 	populateOverdueItemsSql,
 	READ_CREDIT_ENABLED_SQL
 } from './credit-sql.js';
-import { restoreTempCreditBump } from './credit-limit-write.js';
+import { tempCreditRestore, type TempCreditRestore } from './credit-limit-write.js';
 
 const doLinesJsonSql = `JSON_QUERY(COALESCE((
      SELECT e.FEntryID AS entry_id,
@@ -769,14 +769,6 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		},
 		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
 	});
-	const { credit_releases: recentReleases } = yield* ctx.query({
-		credit_releases: {
-			where: { source: { eq: instance } },
-			fields: ['external_code', 'delivery_fid', 'source_status', 'release_log_key'],
-			order_by: { observed_at: 'desc' },
-			limit: 5000
-		}
-	});
 	if (
 		ledgers.rows.some(
 			(row) => row.id !== instance && kingdeeCreditAccount(row.configuration) === account
@@ -786,24 +778,33 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			reason: 'Enable account-wide credit on one ledger per account set'
 		});
 
-	const seenReleaseLogKeys = new Set([
-		...openAndActiveReleases.rows.flatMap((row) =>
-			row.release_log_key ? [row.release_log_key] : []
-		),
-		...recentReleases.rows.flatMap((row) => (row.release_log_key ? [row.release_log_key] : []))
-	]);
-	const closedReleaseFids = new Set([
+	// what this page's release logs and deliveries already hold, however old: read by their keys, never a window
+	const priorFields = [
+		'external_code',
+		'delivery_fid',
+		'source_status',
+		'release_log_key'
+	] as const;
+	const priorReleases: Pick<StoredRow<'credit_releases'>, 'id' | (typeof priorFields)[number]>[] = [
 		...openAndActiveReleases.rows
-			.filter((row) => row.source_status === 'released' || row.source_status === 'bypassed')
-			.map((row) => row.delivery_fid),
-		...recentReleases.rows
-			.filter((row) => row.source_status === 'released' || row.source_status === 'bypassed')
-			.map((row) => row.delivery_fid)
-	]);
-	const allExistingKeys = new Set([
-		...openAndActiveReleases.rows.map((row) => row.external_code),
-		...recentReleases.rows.map((row) => row.external_code)
-	]);
+	];
+	const pageLogKeys = [...new Set(logResult.releases.map((rel) => rel.logId))];
+	if (pageLogKeys.length > 0)
+		yield* ctx.query(
+			{
+				credit_releases: {
+					where: { source: { eq: instance }, release_log_key: { in: pageLogKeys } },
+					fields: priorFields,
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				priorReleases.push(...batch);
+			}
+		);
+	const seenReleaseLogKeys = new Set(
+		priorReleases.flatMap((row) => (row.release_log_key ? [row.release_log_key] : []))
+	);
 	const openByFid = new Map<string, OpenCreditRelease<Id<'orders'>, Id<'transactions'>>>();
 	const openMetaByFid = new Map<
 		string,
@@ -1073,6 +1074,27 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 					...releaseByFid.keys()
 				]
 	);
+	if (allFids.size > 0)
+		yield* ctx.query(
+			{
+				credit_releases: {
+					where: { source: { eq: instance }, delivery_fid: { in: [...allFids] } },
+					fields: priorFields,
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				priorReleases.push(...batch);
+			}
+		);
+	for (const row of priorReleases)
+		if (row.release_log_key) seenReleaseLogKeys.add(row.release_log_key);
+	const closedReleaseFids = new Set(
+		priorReleases
+			.filter((row) => row.source_status === 'released' || row.source_status === 'bypassed')
+			.map((row) => row.delivery_fid)
+	);
+	const allExistingKeys = new Set(priorReleases.map((row) => row.external_code));
 	const customerIds = new Set<string>();
 	const deliveryErpIds = new Set<string>();
 	for (const fid of allFids) {
@@ -1085,74 +1107,72 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		deliveryErpIds.add(`delivery:${fid}`);
 	}
 
-	const partyByExternal = new Map<string, Id<'parties'>>();
-	if (customerIds.size > 0) {
-		yield* ctx.query(
-			{
-				parties: {
-					where: {
-						source: { eq: instance },
-						active: { eq: true }
+	// a party is unique by its code, a document by its erp id: one row at most per key
+	const { parties: customerParties, transactions: deliveries } =
+		allFids.size > 0
+			? yield* ctx.query({
+					parties: {
+						where: {
+							source: { eq: instance },
+							active: { eq: true },
+							kind: { ne: 'supplier' },
+							currency: { eq: 'CNY' },
+							external_code: { in: [...customerIds] }
+						},
+						fields: ['external_code'],
+						limit: customerIds.size
 					},
-					fields: ['external_code', 'kind', 'currency'],
-					limit: 500
-				}
-			},
-			function* (batch) {
-				for (const p of batch) {
-					if (customerIds.has(p.external_code) && p.kind !== 'supplier' && p.currency === 'CNY')
-						partyByExternal.set(p.external_code, p.id);
-				}
-			}
-		);
-	}
-
+					transactions: {
+						where: { source: { eq: instance }, erp_id: { in: [...deliveryErpIds] } },
+						fields: ['erp_id', 'order'],
+						limit: deliveryErpIds.size
+					}
+				})
+			: { parties: { rows: [] }, transactions: { rows: [] } };
+	const partyByExternal = new Map(customerParties.rows.map((p) => [p.external_code, p.id]));
 	const deliveryByFid = new Map<
 		string,
 		{ readonly id: Id<'transactions'>; readonly order: Id<'orders'> }
 	>();
-	if (deliveryErpIds.size > 0) {
-		yield* ctx.query(
-			{
-				transactions: {
-					where: { source: { eq: instance } },
-					fields: ['erp_id', 'order'],
-					limit: 500
-				}
-			},
-			function* (batch) {
-				for (const tx of batch) {
-					if (!deliveryErpIds.has(tx.erp_id)) continue;
-					const match = /^delivery:(\d+)(?::|$)/.exec(tx.erp_id);
-					if (match?.[1]) deliveryByFid.set(match[1], { id: tx.id, order: tx.order });
-				}
-			}
-		);
+	for (const tx of deliveries.rows) {
+		const match = /^delivery:(\d+)(?::|$)/.exec(tx.erp_id);
+		if (match?.[1]) deliveryByFid.set(match[1], { id: tx.id, order: tx.order });
 	}
 
 	// Also match source SO fid -> orders only when a bill references an SO not already resolved via transactions.
-	const needsOrderLookup = [...allFids].some((fid) => {
-		if (deliveryByFid.has(fid)) return false;
-		const bill =
-			unauditedByFid.get(fid) ??
-			watchedByFid.get(fid) ??
-			recentAuditedByFid.get(fid) ??
-			releaseByFid.get(fid)?.bill;
-		return bill ? firstLineLink(bill.lines).sourceSoFid !== null : false;
-	});
+	const soFids = [
+		...new Set(
+			[...allFids].flatMap((fid) => {
+				if (deliveryByFid.has(fid)) return [];
+				const bill =
+					unauditedByFid.get(fid) ??
+					watchedByFid.get(fid) ??
+					recentAuditedByFid.get(fid) ??
+					releaseByFid.get(fid)?.bill;
+				const sourceSoFid = bill ? firstLineLink(bill.lines).sourceSoFid : null;
+				return sourceSoFid === null ? [] : [sourceSoFid];
+			})
+		)
+	];
 	const orderBySoFid = new Map<string, Id<'orders'>>();
-	if (needsOrderLookup) {
-		const { orders } = yield* ctx.query({
-			orders: {
-				where: { ledger: { eq: instance }, direction: { eq: 'sales' } },
-				fields: ['kingdee'],
-				limit: 5000
+	if (soFids.length > 0)
+		yield* ctx.query(
+			{
+				orders: {
+					where: {
+						ledger: { eq: instance },
+						direction: { eq: 'sales' },
+						kingdee_fid: { in: soFids }
+					},
+					fields: ['kingdee_fid'],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				for (const order of batch)
+					if (order.kingdee_fid) orderBySoFid.set(order.kingdee_fid, order.id);
 			}
-		});
-		for (const order of orders.rows) {
-			if (order.kingdee?.fid) orderBySoFid.set(order.kingdee.fid, order.id);
-		}
-	}
+		);
 
 	type SyncOutBase = {
 		readonly $id: string;
@@ -1165,6 +1185,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	type SyncOutClose = SyncOutBase & {
 		readonly source_status: 'withdrawn' | 'cleared' | 'superseded';
 		readonly temp_bump_status?: 'restored';
+		readonly temp_bump_restore?: TempCreditRestore;
 		readonly audit_seen_at: null;
 	};
 	type SyncOutAuditSeen = SyncOutBase & {
@@ -1175,6 +1196,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	type SyncOutRelease = SyncOutBase & {
 		readonly source_status: 'released' | 'bypassed';
 		readonly temp_bump_status?: 'active' | 'restored';
+		readonly temp_bump_restore?: TempCreditRestore;
 		readonly released_by: string;
 		readonly released_at: ReturnType<typeof Instant>;
 		readonly release_log_key: string;
@@ -1267,10 +1289,18 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 
 	const closedBumpsThisTick = new Set<string>();
 	const restoredDeferredCodes = new Set<string>();
+	// what a closing one-time bump leaves: the Kingdee restore it asks for, which `kingdee_restore` writes, or nothing
+	type BumpClose =
+		| { readonly state: 'none' }
+		| { readonly state: 'deferred' }
+		| { readonly state: 'restored'; readonly restore: TempCreditRestore };
+	const bumpKept: BumpClose = { state: 'none' };
+	const bumpDeferred: BumpClose = { state: 'deferred' };
+	const bumpRestored = (restore: TempCreditRestore): BumpClose => ({ state: 'restored', restore });
 	const restoreIfActive = Effect.fnUntraced(function* (fid: string, kind: 'release' | 'close') {
 		const open = openByFid.get(fid);
 		const meta = openMetaByFid.get(fid);
-		if (!open || !meta?.tempBumpEnabled) return 'none';
+		if (!open || !meta?.tempBumpEnabled) return bumpKept;
 		const partyCode = partyExternalById.get(meta.party);
 		if (!partyCode)
 			return yield* invalid(
@@ -1310,7 +1340,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 					temp_bump_days: meta.temp_bump_days
 				});
 				deferredClosedBumpsByParty.set(meta.party, list);
-				return 'deferred';
+				return bumpDeferred;
 			}
 			// DO was withdrawn/superseded without auditing: reduce KIS down to the remaining active wave target.
 			let remainingFloorLimit = baseLimit;
@@ -1334,7 +1364,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 				}
 				remainingFloorDays = baseDays + maxOtherDays;
 			}
-			const result = yield* restoreTempCreditBump(
+			const restore = yield* tempCreditRestore(
 				{
 					partyCode,
 					floorLimit: remainingFloorLimit,
@@ -1342,9 +1372,9 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 					floorDays: remainingFloorDays,
 					bumpDays: meta.temp_bump_days
 				},
-				ctx
+				ctx.configuration
 			);
-			return result !== null ? 'restored' : 'none';
+			return restore !== null ? bumpRestored(restore) : bumpKept;
 		}
 		// Last active temporary bump on this customer is closing: unwind this bump plus any deferred bumps in the wave.
 		const deferred = (deferredClosedBumpsByParty.get(meta.party) ?? []).filter(
@@ -1366,7 +1396,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		};
 		addPart(meta.temp_bump_amount, meta.temp_bump_days);
 		for (const d of deferred) addPart(d.temp_bump_amount, d.temp_bump_days);
-		const result = yield* restoreTempCreditBump(
+		const restore = yield* tempCreditRestore(
 			{
 				partyCode,
 				floorLimit: baseLimit,
@@ -1374,9 +1404,9 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 				floorDays: baseDays,
 				bumpDays: maxBumpDays
 			},
-			ctx
+			ctx.configuration
 		);
-		if (result === null) return 'none';
+		if (restore === null) return bumpKept;
 		for (const d of deferred) {
 			restoredDeferredCodes.add(d.external_code);
 			const existingIdx = outRows.findIndex((r) => r.$id === d.external_code);
@@ -1394,7 +1424,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 				});
 			}
 		}
-		return 'restored';
+		return bumpRestored(restore);
 	});
 
 	for (const fid of [...allFids].sort()) {
@@ -1633,7 +1663,9 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						$id: open.external_code,
 						external_code: open.external_code,
 						source_status: action.status,
-						...(restoreState === 'restored' ? { temp_bump_status: 'restored' as const } : {}),
+						...(restoreState.state === 'restored'
+							? { temp_bump_status: 'restored' as const, temp_bump_restore: restoreState.restore }
+							: {}),
 						audit_seen_at: null,
 						observed_at: snapshot.observedAt
 					});
@@ -1669,9 +1701,9 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						$id: open.external_code,
 						external_code: open.external_code,
 						source_status: action.status,
-						...(restoreState === 'restored'
-							? { temp_bump_status: 'restored' as const }
-							: restoreState === 'deferred'
+						...(restoreState.state === 'restored'
+							? { temp_bump_status: 'restored' as const, temp_bump_restore: restoreState.restore }
+							: restoreState.state === 'deferred'
 								? { temp_bump_status: 'active' as const }
 								: {}),
 						released_by: action.released_by,
@@ -1716,7 +1748,9 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						$id: open.external_code,
 						external_code: open.external_code,
 						source_status: 'superseded',
-						...(restoreState === 'restored' ? { temp_bump_status: 'restored' as const } : {}),
+						...(restoreState.state === 'restored'
+							? { temp_bump_status: 'restored' as const, temp_bump_restore: restoreState.restore }
+							: {}),
 						audit_seen_at: null,
 						observed_at: snapshot.observedAt
 					});

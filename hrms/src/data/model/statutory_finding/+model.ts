@@ -120,7 +120,12 @@ export default model('statutory_finding', {
 					limit: 10000
 				},
 				statutory_source: {
-					where: { status: { eq: 'ACTIVE' } },
+					where: {
+						status: { eq: 'ACTIVE' },
+						jurisdiction_code: {
+							in: [...new Set(confirming.map(({ after }) => after.jurisdiction_code))]
+						}
+					},
 					fields: ['jurisdiction_code', 'url'],
 					limit: 10000
 				}

@@ -28,9 +28,9 @@
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const id = $derived(record?.id);
-	/** Controllers read the review ledgers; the evidence tab and the finding banner are theirs. */
-	const reviewer = $derived(ctx.catalog?.['suspicion_reviews'] !== undefined);
-	const talker = $derived(ctx.catalog?.['communication_logs'] !== undefined);
+	/** The evidence tab and the finding banner are the controller's; the conversation is theirs and the contractor's. */
+	const reviewer = ctx.policies.includes('field_ops_controller');
+	const talker = reviewer || ctx.policies.includes('field_ops_contractor');
 	const open = $derived(
 		id == null || !reviewer
 			? null

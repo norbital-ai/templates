@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
 	 * Speaker identification for one recording, entirely in this browser: the recording audio is decoded here
-	 * and each separated voice embedded (`voice.ts`). Clear matches are assigned automatically; weaker matches
-	 * are offered for a person to tag. Tagged voices are saved only with recorded consent.
+	 * and each separated voice embedded (`voice.ts`) with the page's one voice model. Clear matches are assigned
+	 * automatically; weaker matches are offered for a person to tag. Tagged voices are saved only with recorded consent.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { attach, fork } from '@norbital-ai/ui/effect';
@@ -14,67 +14,49 @@
 	import {
 		decodeRecording,
 		embedSpeakers,
-		loadVoiceModel,
 		recognise,
 		suggest,
-		type Segment
+		type Segment,
+		type VoiceModel
 	} from './voice.js';
 
 	let {
 		ctx,
-		recordingId,
 		audio,
 		segments,
-		company,
+		speakers: rows,
+		known,
+		knownComplete,
+		voiceModel,
 		labelMap = new Map()
 	}: {
 		ctx: PageContext;
-		recordingId: Id<'meeting_recordings'>;
 		audio: FileRef | null | undefined;
 		segments: readonly Segment[] | null | undefined;
-		/** Whose contacts' profiles are compared; every profile when the meeting has no customer. */
-		company: Id<'companies'> | null;
+		/** This recording's separated speakers, as the meeting page reads them for all its recordings. */
+		speakers: readonly {
+			readonly id: Id<'meeting_speakers'>;
+			readonly label: string;
+			readonly voice_enrolled_at: string | null;
+			readonly revision: number;
+			readonly contact: {
+				readonly id: Id<'contacts'>;
+				readonly full_name: string;
+				readonly voice_consent_at: string | null;
+			} | null;
+		}[];
+		/** The consenting voice profiles compared: the customer's contacts, or the workspace's without one. */
+		known: readonly {
+			readonly id: Id<'contacts'>;
+			readonly name: string;
+			readonly embedding: readonly number[];
+		}[];
+		/** Every consenting profile is in `known`; otherwise a match is only suggested, never assigned. */
+		knownComplete: boolean;
+		voiceModel: VoiceModel;
 		labelMap?: ReadonlyMap<string, string>;
 	} = $props();
 	const t = ctx.t;
-
-	const speakers = $derived(
-		ctx.query({
-			meeting_speakers: {
-				where: { recording: { eq: recordingId } },
-				fields: ['label', 'voice_enrolled_at', 'revision'],
-				order_by: { label: 'asc' },
-				limit: 50,
-				contact: { fields: ['full_name', 'voice_consent_at'] }
-			}
-		})
-	);
-	const profiles = $derived(
-		ctx.query({
-			contacts: {
-				where: {
-					voice_samples: { gt: 0 },
-					voice_consent_at: { is_null: false },
-					...(company === null ? {} : { company_id: { eq: company } })
-				},
-				fields: ['full_name', 'voice_embedding']
-			}
-		})
-	);
-	const rows = $derived(speakers.current?.meeting_speakers.rows ?? []);
-	const known = $derived(
-		(profiles.current?.contacts.rows ?? []).flatMap((p) =>
-			p.voice_embedding == null
-				? []
-				: [
-						{
-							id: p.id,
-							name: p.full_name,
-							embedding: p.voice_embedding
-						}
-					]
-		)
-	);
 
 	type AnalysisState =
 		| { readonly status: 'idle' }
@@ -127,16 +109,11 @@
 		analysis = { status: 'analysing' };
 		const segs: readonly Segment[] = segments ?? [];
 		fork(
-			Effect.scoped(
-				Effect.gen(function* () {
-					const [session, decoded] = yield* Effect.all(
-						[loadVoiceModel(), ctx.file_bytes(audio).pipe(Effect.flatMap(decodeRecording))],
-						{ concurrency: 2 }
-					);
-					const embedded = yield* embedSpeakers(session, decoded, segs);
-					analysis = { status: 'ready', embeddings: embedded };
-				})
-			).pipe(
+			Effect.gen(function* () {
+				const decoded = yield* ctx.file_bytes(audio).pipe(Effect.flatMap(decodeRecording));
+				const embedded = yield* voiceModel((session) => embedSpeakers(session, decoded, segs));
+				analysis = { status: 'ready', embeddings: embedded };
+			}).pipe(
 				Effect.catch((error) =>
 					Effect.sync(() => {
 						analysis = { status: 'error', message: error.message };
@@ -244,7 +221,7 @@
 					save(speaker, speaker.contact, false);
 					return;
 				}
-				if (speaker.contact != null) continue;
+				if (speaker.contact != null || !knownComplete) continue;
 				const match = recognise(voice, known);
 				if (match !== null && !taken.has(match.id)) {
 					save(speaker, match, true);

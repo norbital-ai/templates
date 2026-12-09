@@ -3,6 +3,7 @@ import { automation, instance_id } from '@norbital-ai/fuselage';
 import { estimateEtaMinutes, type GeoPoint } from '../lib/geo.js';
 
 const DELAY_THRESHOLD_MINUTES = 15;
+const GOOGLE_CONCURRENCY = 8;
 
 export default automation({
 	description:
@@ -110,10 +111,19 @@ export default automation({
 			return null;
 		});
 
-		for (const route of routes) {
+		const originOf = (route: (typeof routes)[number]) =>
+			route.vehicle_id?.last_location ?? route.origin_location;
+		// Google requests in flight together, a few at a time: one sequential call per route would hold the page
+		const googleEtas = yield* Effect.forEach(
+			routes,
+			(route) => queryGoogleEta(originOf(route), route.destination_location),
+			{ concurrency: GOOGLE_CONCURRENCY }
+		);
+
+		for (const [index, route] of routes.entries()) {
 			const vehicle = route.vehicle_id;
-			const origin = vehicle?.last_location ?? route.origin_location;
-			const googleEta = yield* queryGoogleEta(origin, route.destination_location);
+			const origin = originOf(route);
+			const googleEta = googleEtas[index] ?? null;
 			if (googleEta !== null) usedGoogle = true;
 			const nextEta =
 				googleEta ??

@@ -77,10 +77,6 @@
 	const matchedEffect = $derived.by(() => {
 		if (record === null || law === undefined) return null;
 		const parts = new Set(record.occurrence_key.split(':'));
-		if (parts.has('WORK_AUTHORISATION_RETURN')) {
-			parts.add('WORK_PERMIT_RETURN');
-			parts.add('WORK_AUTHORISATION_INVALIDATION_RETURN_393');
-		}
 		return (
 			law.rows.registered_effect.find(
 				(row) => typeof row.code === 'string' && parts.has(row.code)

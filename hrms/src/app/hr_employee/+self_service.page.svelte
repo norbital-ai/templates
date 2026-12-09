@@ -22,7 +22,7 @@
 	} from '@norbital-ai/ui';
 	import ClaimRequest from '../../lib/ui/person/claim_request.svelte';
 	import LeaveEntryForm from '../../lib/ui/person/leave_entry_form.svelte';
-	import WorkCalendar from '../../lib/ui/person/work_calendar.svelte';
+	import WorkCalendar from './work_calendar.svelte';
 	import { pageLaws } from '../../lib/ui/law.svelte.js';
 	import FaceEnrollFlow from '../../lib/ui/person/face_enroll_flow.svelte';
 	import ProfileAvatar from '../../lib/ui/person/profile_avatar.svelte';
@@ -34,7 +34,12 @@
 	const clock = ctx.clock('day');
 	const today = $derived(clock.today);
 	const employee = ctx.query({
-		employee_profile: { where: { user_id: { eq: { var: 'actor.id' } } }, limit: 1 },
+		// what the page shows of the viewer and what enrolment targets; the profile tab's shell reads the rest
+		employee_profile: {
+			where: { user_id: { eq: { var: 'actor.id' } } },
+			fields: ['revision', 'name', 'face_photo', 'face_enrollment_status'],
+			limit: 1
+		},
 		entity: {
 			output: 'self_service',
 			fields: ['name', 'settings_code', 'time_zone'],
@@ -51,6 +56,7 @@
 			: ctx.query({
 					employment: {
 						where: { employee_id: { eq: me.id } },
+						fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'],
 						limit: 10000
 					}
 				})
@@ -191,14 +197,7 @@
 {#snippet documents()}
 	<Bound size="fill" inset>
 		{#if me != null}<RecordShell {ctx} of="employee_profile" id={me.id}>
-				<Form
-					{ctx}
-					of="employee_profile"
-					mode="update"
-					id={me.id}
-					record={me}
-					fields={PROFILE_FIELDS}
-				>
+				<Form {ctx} of="employee_profile" mode="update" id={me.id} fields={PROFILE_FIELDS}>
 					{#snippet children()}
 						<Stack gap="md">
 							<Section

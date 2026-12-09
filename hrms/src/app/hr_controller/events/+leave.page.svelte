@@ -8,7 +8,11 @@
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import { parseLeaveSheet } from '../../../data/model/entry/service/entry_workbook.js';
-	import { employmentQuery, entryImport } from '../../../lib/ui/workbook/entry_import.svelte.js';
+	import {
+		employmentQuery,
+		entryImport,
+		windowOf
+	} from '../../../lib/ui/workbook/entry_import.svelte.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const scope = companyScope(ctx);
 	const stints = stintNames(ctx, () => scope.id);
@@ -18,20 +22,29 @@
 	const importLeave = entryImport(ctx, scope, laws, {
 		action: 'leave_catalog_entry.create',
 		label: () => ctx.t('app.leave.title'),
-		load: (companyId) =>
-			ctx.query({
-				employment: employmentQuery(companyId),
+		load: (companyId) => ctx.query({ employment: employmentQuery(companyId) }),
+		held: (window) => {
+			const days = { gte: window.from, lte: window.to };
+			return ctx.query({
 				leave_catalog_entry: {
-					where: { entity_id: { eq: companyId } },
+					where: {
+						employment_id: { in: window.stints },
+						leave_catalog_entry_day: { some: { incurred_on: days } }
+					},
 					fields: ['employment_id', 'catalog_code'],
 					limit: 10000,
-					leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }
+					leave_catalog_entry_day: {
+						where: { incurred_on: days },
+						fields: ['incurred_on', 'part'],
+						limit: 10000
+					}
 				}
-			}),
-		build: (grids, current, party) => {
+			});
+		},
+		build: (grids, party, held) => {
 			const parsed = parseLeaveSheet(grids, {
 				...party,
-				existing: current.leave_catalog_entry.rows.map((row) => ({
+				existing: (held?.leave_catalog_entry.rows ?? []).map((row) => ({
 					employment_id: row.employment_id,
 					catalog_code: row.catalog_code,
 					days: (row.leave_catalog_entry_day ?? []).map((child) => ({
@@ -42,6 +55,12 @@
 			});
 			return {
 				warnings: parsed.warnings,
+				window: windowOf(
+					parsed.rows.map((row) => ({
+						employment_id: row.employment_id,
+						days: row.days.map((day) => day.date)
+					}))
+				),
 				rows: parsed.rows.map((row) => ({
 					entity_id: row.entity_id,
 					employment_id: row.employment_id,

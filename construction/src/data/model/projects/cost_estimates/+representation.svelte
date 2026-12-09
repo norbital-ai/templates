@@ -10,7 +10,7 @@
 		Show,
 		Surface
 	} from '@norbital-ai/ui';
-	import { formatCarbon, toNumber } from '../../../../services/commercial/decimal.js';
+	import { formatCarbon, toNumber } from '../../../../lib/commercial/decimal.js';
 
 	let { view, ctx }: { view: RecordView<'cost_estimates'>; ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);

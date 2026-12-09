@@ -71,8 +71,9 @@ const companyWrite = Effect.fnUntraced(function* (
 	const stored = got.entity_change ?? [];
 	const next = rewrite(stored);
 	const entries: JsonObject[] = [];
-	type Carried = NonNullable<NonNullable<CarriedWrites['pay_amendment']>['create']>;
-	const carried: Carried[number][] = [];
+	// every company's reach, then one read of whom they paid for it
+	const spans: { readonly entity: string; readonly from: string; readonly to: string | null }[] =
+		[];
 	for (const entity of got.entity ?? []) {
 		const after = of(entity, next);
 		const prior = new Map(
@@ -101,21 +102,21 @@ const companyWrite = Effect.fnUntraced(function* (
 			...[...post.values()].map((row) => row.effective_from).filter((day) => day > from)
 		]);
 		for (const day of [...days].toSorted()) entries.push(entryOn(entity, after, day));
-		const amended: CarriedWrites = yield* amendmentsOf(
-			read,
-			written.flatMap((id) => {
+		spans.push(
+			...written.flatMap((id) => {
 				const span = reachOf(
 					[...post.values()].filter((row) => row.id !== id),
 					prior.get(id),
 					post.get(id),
 					COMPANY_DEPTH
 				);
-				return span === undefined ? [] : [{ entity: entity.id, ...span }];
+				return span === undefined ? [] : [{ entity: String(entity.id), ...span }];
 			})
 		);
-		carried.push(...(amended.pay_amendment?.create ?? []));
 	}
+	const amended: CarriedWrites = yield* amendmentsOf(read, spans);
 	yield* validateRegistered(read, 'entity_change', verb, entries);
+	const carried = amended.pay_amendment?.create ?? [];
 	const writes: CarriedWrites = carried.length === 0 ? {} : { pay_amendment: { create: carried } };
 	return writes;
 });

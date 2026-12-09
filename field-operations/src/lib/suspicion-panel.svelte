@@ -32,10 +32,11 @@
 		findings?: boolean;
 	} = $props();
 	const t = ctx.t;
+	/** The job's flagged photos, filtered by the read. */
 	const photos = $derived(
 		ctx.query({
 			photo_evidence: {
-				where: { job_assignment_id: { eq: job } },
+				where: { job_assignment_id: { eq: job }, flags: { ne: [] } },
 				fields: ['photo', 'flags'],
 				limit: 250
 			}
@@ -54,12 +55,15 @@
 	const candidates = $derived(
 		reviewCandidatesFrom((reviews.current?.suspicion_reviews.rows ?? []).map((r) => r.basis))
 	);
-	const others = $derived(
+	/** Both sides of every pair the review showed the model: the other assignment's photo and this job's own. */
+	const paired = $derived(
 		candidates.length === 0
 			? null
 			: ctx.query({
 					photo_evidence: {
-						where: { id: { in: candidates.map((c) => c.id) } },
+						where: {
+							id: { in: [...new Set(candidates.flatMap((c) => [c.id, ...c.matchedPhotoIds]))] }
+						},
 						fields: ['photo'],
 						limit: 250,
 						job_assignment_id: { fields: ['title'] }
@@ -79,16 +83,13 @@
 				})
 	);
 	const view = (file: FileRef) => ({ name: file.name, url: ctx.file_url(file, { preview: 1024 }) });
-	const flagged = $derived(
-		(photos.current?.photo_evidence.rows ?? []).filter((p) => p.flags.length > 0)
-	);
+	const flagged = $derived(photos.current?.photo_evidence.rows ?? []);
 	const pairs = $derived(
 		candidates.flatMap((candidate) => {
-			const other = (others?.current?.photo_evidence.rows ?? []).find(
-				(row) => row.id === candidate.id
-			);
+			const pairRows = paired?.current?.photo_evidence.rows ?? [];
+			const other = pairRows.find((row) => row.id === candidate.id);
 			return candidate.matchedPhotoIds.flatMap((own) => {
-				const mine = (photos.current?.photo_evidence.rows ?? []).find((p) => p.id === own);
+				const mine = pairRows.find((p) => p.id === own);
 				return mine === undefined || other === undefined
 					? []
 					: [{ id: `${own}:${candidate.id}`, distance: candidate.distance, mine, other }];
@@ -160,10 +161,7 @@
 			<p class="text-tiny text-muted-foreground">
 				{t('component.similar_photos_other_assignments_description')}
 			</p>
-			{#if reviews.error || others?.error || photos.error}<p
-					class="pt-2 text-tiny text-destructive"
-					role="alert"
-				>
+			{#if reviews.error || paired?.error}<p class="pt-2 text-tiny text-destructive" role="alert">
 					{t('component.similar_photos_load_failed')}
 				</p>{:else if pairs.length === 0}<EmptyState
 					variant="inset"

@@ -376,7 +376,9 @@ export default messages({
 	'errors.lead_in_active_cohort': '此线索已在一个进行中的批次里。',
 	'errors.member_needs_company': '此联系人不属于任何公司。',
 	'errors.apollo_account': '请连接且只连接一个启用的 Apollo 账户。',
-	'errors.apollo_configuration': 'Apollo 连接配置无效。',
+	'errors.apollo_unreadable': 'Apollo 发送了 HQ 无法读取的联系人：{error}',
+	'errors.leads_file_required':
+		'请选择要导入的 CSV 或电子表格。Apollo 联系人通过 Apollo 连接的同步导入。',
 	'errors.apollo_mailbox': '请在 Apollo 连接上设置 Apollo 邮箱（email account ID）。',
 	'errors.invalid_message_mode': '请回复现有活动或向联系人发送新消息，不能同时提供两者。',
 	'errors.invalid_research_input':
@@ -384,6 +386,7 @@ export default messages({
 	'errors.cohort_done': '此批次已完成。',
 	'errors.outreach_settings_missing': '请先保存外联设置。',
 	'errors.cohort_empty': '请先向此批次添加线索。',
+	'errors.cohort_too_large': '一个批次最多包含 {max} 条线索。请拆分为较小的批次。',
 	'errors.cohort_not_launched': '此批次还没有 Apollo 序列。',
 	'dashboard.title': '工作台',
 	'dashboard.description': '日历、即将到期的工作及待跟进的业务关系。',
@@ -625,7 +628,6 @@ export default messages({
 	'errors.signer_not_customer': '签署人必须是该客户的联系人。',
 	'errors.signer_not_job_customer': '签署人必须是该项目客户的联系人。',
 	'errors.source_outside_import': '此来源消息不在连接的导入范围内。',
-	'errors.source_unavailable': '来源连接已不可用。',
 	'errors.template_needs_text': '模板需要有文本。',
 	'errors.voice_assign_first': '请先将此说话人分配给联系人，再保存其声音。',
 	'errors.voice_confirm': '此声音需要人工确认说话人。',

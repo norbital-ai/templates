@@ -1,9 +1,5 @@
 import { sync } from '@norbital-ai/fuselage';
-import {
-	importedLineId,
-	pushOrder,
-	readKingdeeOrderLines
-} from '../../../../integration/kingdee/orders.js';
+import { orderWriter, readKingdeeOrderLines } from '../../../../integration/kingdee/orders.js';
 
 // The Kingdee SO's or PO's lines: the read mirrors each entry, a write sends the whole order.
 export default sync('order_lines', 'kingdee', {
@@ -14,6 +10,10 @@ export default sync('order_lines', 'kingdee', {
 		return yield* readKingdeeOrderLines(instance, cursor, ctx, local_unchanged);
 	},
 	write: function* (changes, ctx) {
+		const writer = yield* orderWriter(
+			changes.map(({ row }) => row.order),
+			ctx
+		);
 		const pushed = new Map<
 			string,
 			{
@@ -24,7 +24,7 @@ export default sync('order_lines', 'kingdee', {
 		const acks = [];
 		for (const { op, row, instance } of changes) {
 			if (op === 'create') {
-				const imported = yield* importedLineId(row, ctx);
+				const imported = writer.importedLineId(row);
 				if (imported) {
 					acks.push({ id: row.id, $id: imported });
 					continue;
@@ -33,7 +33,7 @@ export default sync('order_lines', 'kingdee', {
 			const key = `${instance}:${row.order}`;
 			const written = pushed.has(key)
 				? (pushed.get(key) ?? null)
-				: yield* pushOrder(row.order, instance, ctx);
+				: yield* writer.push(row.order, instance);
 			if (!pushed.has(key)) pushed.set(key, written);
 			const entry = written?.lines.find((line) => line.line === row.id);
 			acks.push(

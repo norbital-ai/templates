@@ -60,6 +60,7 @@ export default sync('credit_releases', 'kingdee', {
 		});
 		const liveById = new Map(liveRows.rows.map((r) => [r.id, r]));
 		const partyIds = [...new Set(liveRows.rows.map((r) => r.party))];
+		const instances = [...new Set(eligible.map((c) => c.instance))];
 		const { parties: partyRows, credit_releases: waveRows } =
 			partyIds.length > 0
 				? yield* ctx.query({
@@ -68,12 +69,20 @@ export default sync('credit_releases', 'kingdee', {
 							fields: ['external_code', 'kind', 'currency'],
 							limit: partyIds.length
 						},
+						// the wave: each party's other approved one-time bumps still blocked or active, filtered here
+						// so closed history never crowds them out
 						credit_releases: {
 							where: {
+								source: { in: instances },
 								party: { in: partyIds },
 								approval_status: { eq: 'approved' },
 								route: { eq: 'one_time' },
-								temp_bump_status: { ne: 'restored' }
+								temp_bump_status: { ne: 'restored' },
+								or: [
+									{ id: { in: rowIds } },
+									{ source_status: { eq: 'blocked' } },
+									{ temp_bump_status: { eq: 'active' } }
+								]
 							},
 							fields: [
 								'source',
@@ -85,7 +94,7 @@ export default sync('credit_releases', 'kingdee', {
 								'temp_bump_days',
 								'temp_bump_status'
 							],
-							limit: 500
+							limit: 5000
 						}
 					})
 				: { parties: { rows: [] }, credit_releases: { rows: [] } };

@@ -4,7 +4,7 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Badge, Table, open_record } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import { newestFirst } from '../../lib/order-document.js';
+	import { newestFirst } from '../../lib/order-document/order-document.js';
 
 	type Template = Row<'document_templates'>;
 	const kinds = ['quotation', 'sales_contract', 'purchase_contract'] as const;

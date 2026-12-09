@@ -6,6 +6,8 @@
 	 * from those values; Activities is where meetings are recorded.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { id_of } from '@norbital-ai/fuselage';
+	import { Option, Schema } from 'effect';
 	import * as Predicate from 'effect/Predicate';
 	import type { RecordSection, RecordView } from '@norbital-ai/ui';
 	import {
@@ -59,25 +61,47 @@
 	];
 	let run = $state<string | null>(null);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	// Citations name the job's activities and documents by subject and title.
-	const cited = $derived(
-		record
-			? ctx.query({
-					activities: { where: { project_id: { eq: record.id } }, fields: ['subject'] }
-				})
-			: null
+	/** The activities and documents the scope of work cites, by id. */
+	const sources = $derived(
+		record === null
+			? []
+			: [
+					...new Set(
+						[
+							...(record.definitions ?? []),
+							...(record.implementation_scope ?? []),
+							...(record.data_migration ?? []),
+							...(record.milestones ?? []),
+							...(record.uat_tests ?? []),
+							...(record.fees ?? []),
+							...(record.decisions ?? [])
+						].flatMap((item) => item.sources ?? [])
+					)
+				]
 	);
-	const files = $derived(
-		record
-			? ctx.query({
-					project_documents: { where: { project_id: { eq: record.id } }, fields: ['title'] }
+	const idsOf = <C extends 'activities' | 'project_documents'>(model: C) =>
+		sources.flatMap((source) => Option.toArray(Schema.decodeUnknownOption(id_of(model))(source)));
+	// Citations name the cited activities and documents of the job by subject and title.
+	const cited = $derived(
+		record === null || sources.length === 0
+			? null
+			: ctx.query({
+					activities: {
+						where: { project_id: { eq: record.id }, id: { in: idsOf('activities') } },
+						fields: ['subject'],
+						limit: sources.length
+					},
+					project_documents: {
+						where: { project_id: { eq: record.id }, id: { in: idsOf('project_documents') } },
+						fields: ['title'],
+						limit: sources.length
+					}
 				})
-			: null
 	);
 	const names = $derived(
 		new Map<string, string>([
 			...(cited?.current?.activities.rows ?? []).map((r): [string, string] => [r.id, r.subject]),
-			...(files?.current?.project_documents.rows ?? []).map((r): [string, string] => [
+			...(cited?.current?.project_documents.rows ?? []).map((r): [string, string] => [
 				r.id,
 				r.title
 			])

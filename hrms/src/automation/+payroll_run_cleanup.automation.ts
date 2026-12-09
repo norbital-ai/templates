@@ -1,6 +1,7 @@
 import { automation } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
-import { idOf } from '../lib/reads.js';
+import { Effect, Hash } from 'effect';
+import { stableJson } from '../lib/foundation.js';
+import { idOf, queryRows } from '../lib/reads.js';
 
 /**
  * Cleans up deferred `pay_amendment` rows and `OPEN` leaver `recovery:` obligations left behind by a deleted unpaid
@@ -23,6 +24,8 @@ export default automation({
 		}
 	},
 	policies: ['payroll_execution'],
+	// a row changed since it was read is a conflict: the run reads again and decides on what stands
+	retry: { attempts: 3, backoff: '10s' },
 	run: function* ({ runs }, ctx) {
 		if (runs.length === 0) return;
 		const groupIds = [...new Set(runs.map((run) => run.pay_group_id))];
@@ -30,7 +33,11 @@ export default automation({
 		const periods = [...new Set(runs.map((run) => run.period))];
 		const { payroll_run, pay_amendment, obligation } = yield* ctx.query({
 			payroll_run: {
-				where: { pay_group_id: { in: groupIds }, kind: { eq: 'ON_CYCLE' } },
+				where: {
+					pay_group_id: { in: groupIds },
+					kind: { eq: 'ON_CYCLE' },
+					period: { in: periods }
+				},
 				fields: ['pay_group_id', 'period'],
 				limit: 10000
 			},
@@ -96,18 +103,19 @@ export default automation({
 					)
 				)
 			];
-			const { payslip } = yield* ctx.query({
+			const { payslip } = yield* queryRows(ctx.query, {
 				payslip: {
-					where: { employment_id: { in: empIds } },
+					where: {
+						employment_id: { in: empIds },
+						period: { in: periods },
+						payroll_run_id: { is: { kind: { eq: 'ON_CYCLE' } } }
+					},
 					fields: ['employment_id', 'period'],
-					payroll_run_id: { fields: ['kind'] },
 					limit: 10000
 				}
 			});
 			const stillHasOnCycle = new Set(
-				payslip.rows
-					.filter((slip) => slip.payroll_run_id?.kind === 'ON_CYCLE')
-					.map((slip) => `${slip.employment_id}/${slip.period}`)
+				payslip.map((slip) => `${String(slip.employment_id)}/${String(slip.period)}`)
 			);
 			orphanObligations = candidateObligations.filter((row) => {
 				const [, employmentId, period, sourceRunId] = row.occurrence_key.split(':');
@@ -116,20 +124,21 @@ export default automation({
 			});
 		}
 		if (orphanAmendments.length === 0 && orphanObligations.length === 0) return;
+		const acts = {
+			...(orphanAmendments.length === 0
+				? {}
+				: { 'pay_amendment.delete': orphanAmendments.map((target) => ({ target })) }),
+			...(orphanObligations.length === 0
+				? {}
+				: { 'obligation.delete': orphanObligations.map((target) => ({ target })) })
+		};
+		// a retried run answers a delete it already committed from that commit; one read again after a conflict is new
 		yield* ctx
-			.act({
-				...(orphanAmendments.length === 0
-					? {}
-					: { 'pay_amendment.delete': orphanAmendments.map((target) => ({ target })) }),
-				...(orphanObligations.length === 0
-					? {}
-					: { 'obligation.delete': orphanObligations.map((target) => ({ target })) })
-			})
+			.act(acts, { key: `${ctx.trigger.id}:${Hash.string(stableJson(acts))}` })
 			.pipe(
-				Effect.catchTags({
-					ActConflict: () => Effect.void,
-					ActRefused: (error) => (error.code === 'not_found' ? Effect.void : Effect.fail(error))
-				})
+				Effect.catchTag('ActRefused', (error) =>
+					error.code === 'not_found' ? Effect.void : Effect.fail(error)
+				)
 			);
 	}
 });

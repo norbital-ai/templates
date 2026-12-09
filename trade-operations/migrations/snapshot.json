@@ -608,6 +608,31 @@
 					"kind": "int",
 					"optional": true
 				},
+				"temp_bump_restore": {
+					"hidden": true,
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"bump_amount": {
+								"kind": "text"
+							},
+							"bump_days": {
+								"kind": "text"
+							},
+							"floor_amount": {
+								"kind": "text"
+							},
+							"floor_days": {
+								"kind": "text"
+							},
+							"party": {
+								"kind": "text"
+							}
+						},
+						"kind": "object"
+					}
+				},
 				"temp_bump_status": {
 					"default": "none",
 					"kind": "enum",
@@ -1060,6 +1085,17 @@
 						]
 					},
 					"kind": "bool"
+				},
+				"kingdee_fid": {
+					"expr": {
+						"json_text": [
+							{
+								"field": "kingdee"
+							},
+							"fid"
+						]
+					},
+					"kind": "text"
 				}
 			},
 			"fields": {
@@ -1416,6 +1452,12 @@
 				{
 					"on": [
 						"owner"
+					]
+				},
+				{
+					"on": [
+						"ledger",
+						"kingdee_fid"
 					]
 				}
 			],

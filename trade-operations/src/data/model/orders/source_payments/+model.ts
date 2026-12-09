@@ -19,10 +19,18 @@ const settle = Effect.fnUntraced(function* (
 	rows: readonly { readonly value: Payment; readonly old: StoredRow<'source_payments'> | null }[],
 	ctx: WriteCtx<'source_payments'>
 ) {
+	const orderIds = [...new Set(rows.flatMap(({ value }) => value.order ?? []))];
+	const invoiceIds = [...new Set(rows.flatMap(({ value }) => value.invoice ?? []))];
 	const { orders, transactions: invoices } = yield* ctx.query({
-		orders: { where: { id: { in: [...new Set(rows.flatMap(({ value }) => value.order ?? []))] } } },
+		orders: {
+			where: { id: { in: orderIds } },
+			fields: ['ledger', 'status', 'currency'],
+			limit: Math.max(1, orderIds.length)
+		},
 		transactions: {
-			where: { id: { in: [...new Set(rows.flatMap(({ value }) => value.invoice ?? []))] } }
+			where: { id: { in: invoiceIds } },
+			fields: ['order', 'kind', 'status', 'currency'],
+			limit: Math.max(1, invoiceIds.length)
 		}
 	});
 	for (const [i, { value, old }] of rows.entries()) {

@@ -98,10 +98,15 @@ export default model('loan_catalog_entry', {
 		},
 		transform: function* (changes, ctx) {
 			const rows = changes.map((c) => jsonObject(c.after));
-			yield* validateRegistered(ctx.query, 'loan_catalog_entry', 'create', rows).pipe(
-				refusing(ctx)
+			// both read beside each other; a registered rule refuses first
+			const [, eligible] = yield* Effect.all(
+				[
+					validateRegistered(ctx.query, 'loan_catalog_entry', 'create', rows).pipe(refusing(ctx)),
+					Effect.exit(refuseIneligible(ctx.query, 'loan_catalog_entry', rows).pipe(refusing(ctx)))
+				],
+				{ concurrency: 'unbounded' }
 			);
-			yield* refuseIneligible(ctx.query, 'loan_catalog_entry', rows).pipe(refusing(ctx));
+			yield* eligible;
 			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
@@ -126,29 +131,67 @@ export default model('loan_catalog_entry', {
 		transform: function* (changes, ctx) {
 			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const proposed = changes.map((change) => jsonObject(change.after));
-			yield* validateRegistered(ctx.query, 'loan_catalog_entry', 'update', proposed).pipe(
-				refusing(ctx)
-			);
-			yield* refuseIneligible(ctx.query, 'loan_catalog_entry', proposed).pipe(refusing(ctx));
 			// the loan's catalogue row says where each instalment lands on a payslip and which cap it meets: another row
 			// amends every period that took one
 			const moved = changes.filter((c) => c.changed('catalog_code'));
 			// a loan moved to another stint or company (a transfer) takes the instalments no run has taken, in this same
 			// write: a repayment stands where its loan does; one a run took keeps the stint and company that paid it
 			const relocated = changes.filter((c) => c.changed('employment_id') || c.changed('entity_id'));
-			const open =
-				relocated.length === 0
-					? []
-					: (yield* ctx.query({
-							loan_catalog_entry_repayment: {
-								where: {
-									loan_id: { in: relocated.map((c) => c.before.id) },
-									payroll_run_id: { is_null: true }
-								},
-								fields: ['id', 'revision', 'loan_id'],
-								limit: 10000
-							}
-						})).loan_catalog_entry_repayment.rows;
+			// either way each instalment, as the act leaves it, takes its month no further than the cap: under its loan's
+			// code, where it will stand
+			const rechecked = [...new Set([...moved, ...relocated])];
+			// the instalments read beside the law's checks; a registered rule refuses first, then eligibility
+			const [, eligible, [open, held]] = yield* Effect.all(
+				[
+					validateRegistered(ctx.query, 'loan_catalog_entry', 'update', proposed).pipe(
+						refusing(ctx)
+					),
+					Effect.exit(
+						refuseIneligible(ctx.query, 'loan_catalog_entry', proposed).pipe(refusing(ctx))
+					),
+					Effect.all(
+						[
+							relocated.length === 0
+								? Effect.succeed([])
+								: ctx
+										.query({
+											loan_catalog_entry_repayment: {
+												where: {
+													loan_id: { in: relocated.map((c) => c.before.id) },
+													payroll_run_id: { is_null: true }
+												},
+												fields: ['id', 'revision', 'loan_id'],
+												limit: 10000
+											}
+										})
+										.pipe(Effect.map((got) => got.loan_catalog_entry_repayment.rows)),
+							rechecked.length === 0
+								? Effect.succeed([])
+								: ctx
+										.query({
+											loan_catalog_entry_repayment: {
+												where: { loan_id: { in: rechecked.map((c) => c.before.id) } },
+												fields: [
+													'id',
+													'loan_id',
+													'entity_id',
+													'employment_id',
+													'amount',
+													'paid_on',
+													'payroll_run_id'
+												],
+												as_of: 'act',
+												limit: 10000
+											}
+										})
+										.pipe(Effect.map((got) => got.loan_catalog_entry_repayment.rows))
+						],
+						{ concurrency: 'unbounded' }
+					)
+				],
+				{ concurrency: 'unbounded' }
+			);
+			yield* eligible;
 			const follow = open.flatMap((row) => {
 				const loan = relocated.find((c) => c.before.id === row.loan_id)?.after;
 				return loan === undefined
@@ -160,51 +203,41 @@ export default model('loan_catalog_entry', {
 							}
 						];
 			});
-			// either way each instalment, as the act leaves it, takes its month no further than the cap: under its loan's
-			// code, where it will stand
-			const rechecked = [...new Set([...moved, ...relocated])];
-			const held =
-				rechecked.length === 0
-					? []
-					: (yield* ctx.query({
-							loan_catalog_entry_repayment: {
-								where: { loan_id: { in: rechecked.map((c) => c.before.id) } },
-								fields: [
-									'id',
-									'loan_id',
-									'entity_id',
-									'employment_id',
-									'amount',
-									'paid_on',
-									'payroll_run_id'
-								],
-								as_of: 'act',
-								limit: 10000
-							}
-						})).loan_catalog_entry_repayment.rows;
 			const instalments = held.map((row) => ({
 				...row,
 				...follow.find((moving) => moving.target.id === row.id)?.set
 			}));
 			const loanOf = (row: (typeof instalments)[number] | undefined) =>
 				rechecked.find((c) => c.before.id === row?.loan_id);
-			const breach = yield* capBreach(
-				ctx.query,
-				'loan_catalog_entry_repayment',
-				instalments.map((row) => jsonObject(row)),
-				(index) => {
-					const row = instalments[index];
-					const loan = loanOf(row)?.after;
-					return row === undefined || row.paid_on == null || loan === undefined
-						? undefined
-						: {
-								employment_id: row.employment_id,
-								on: row.paid_on,
-								code: loan.catalog_code,
-								amount: row.amount
-							};
-				}
-			).pipe(refusing(ctx));
+			// the cap refuses first; the amended periods read beside it
+			const [breach, carried] = yield* Effect.all(
+				[
+					capBreach(
+						ctx.query,
+						'loan_catalog_entry_repayment',
+						instalments.map((row) => jsonObject(row)),
+						(index) => {
+							const row = instalments[index];
+							const loan = loanOf(row)?.after;
+							return row === undefined || row.paid_on == null || loan === undefined
+								? undefined
+								: {
+										employment_id: row.employment_id,
+										on: row.paid_on,
+										code: loan.catalog_code,
+										amount: row.amount
+									};
+						}
+					).pipe(refusing(ctx)),
+					Effect.exit(
+						amendmentsFor(
+							ctx.query,
+							touchedBy(held.filter((row) => moved.some((c) => c.before.id === row.loan_id)))
+						).pipe(refusing(ctx))
+					)
+				],
+				{ concurrency: 'unbounded' }
+			);
 			if (breach !== undefined) {
 				const loan = loanOf(instalments[breach.index]);
 				return yield* ctx.refuse('errors.deduction_cap_exceeded', {
@@ -217,10 +250,7 @@ export default model('loan_catalog_entry', {
 				...(follow.length === 0
 					? {}
 					: { with: { loan_catalog_entry_repayment: { update: follow } } }),
-				on_approved: yield* amendmentsFor(
-					ctx.query,
-					touchedBy(held.filter((row) => moved.some((c) => c.before.id === row.loan_id)))
-				).pipe(refusing(ctx))
+				on_approved: yield* carried
 			};
 		},
 		effect: function* (changes, ctx) {
@@ -229,19 +259,26 @@ export default model('loan_catalog_entry', {
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			yield* validateRegistered(
-				ctx.query,
-				'loan_catalog_entry',
-				'delete',
-				changes.map((change) => jsonObject(change.before))
-			).pipe(refusing(ctx));
-			// a loan goes with its instalments: each period that took one is worked out again without it
-			return {
-				on_approved: yield* instalmentAmendments(
-					ctx.query,
-					changes.map((change) => change.before.id)
-				).pipe(refusing(ctx))
-			};
+			// a loan goes with its instalments: each period that took one is worked out again without it. A registered
+			// rule refuses first
+			const [, carried] = yield* Effect.all(
+				[
+					validateRegistered(
+						ctx.query,
+						'loan_catalog_entry',
+						'delete',
+						changes.map((change) => jsonObject(change.before))
+					).pipe(refusing(ctx)),
+					Effect.exit(
+						instalmentAmendments(
+							ctx.query,
+							changes.map((change) => change.before.id)
+						).pipe(refusing(ctx))
+					)
+				],
+				{ concurrency: 'unbounded' }
+			);
+			return { on_approved: yield* carried };
 		}
 	}
 });

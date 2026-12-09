@@ -107,33 +107,6 @@ export default model('routes', {
 				fields: ['registration_no', 'vehicle_name', 'status', 'current_speed_kmh', 'last_location']
 			},
 			driver_id: { fields: ['employee_code', 'full_name', 'phone'] }
-		},
-		tracking: {
-			fields: [
-				'route_number',
-				'title',
-				'status',
-				'origin_name',
-				'destination_name',
-				'planned_departure',
-				'planned_arrival',
-				'actual_departure',
-				'actual_arrival',
-				'eta_minutes',
-				'vehicle_id'
-			],
-			vehicle_id: {
-				fields: [
-					'registration_no',
-					'vehicle_name',
-					'vehicle_type',
-					'status',
-					'last_location',
-					'current_speed_kmh',
-					'heading_deg',
-					'last_ping_at'
-				]
-			}
 		}
 	},
 	create: {
@@ -371,11 +344,7 @@ export default model('routes', {
 				(typeof vehicleIds)[number],
 				{
 					readonly target: { readonly id: (typeof vehicleIds)[number]; readonly revision: number };
-					readonly set: {
-						readonly destination_label?: string | null;
-						readonly destination_location?: { readonly lat: number; readonly lng: number } | null;
-						readonly status?: 'available' | 'en_route';
-					};
+					readonly set: { readonly status: 'available' | 'en_route' };
 				}
 			>();
 
@@ -450,45 +419,35 @@ export default model('routes', {
 				const isActive = c.after.status === 'dispatched' || c.after.status === 'en_route';
 				const wasActive = c.before.status === 'dispatched' || c.before.status === 'en_route';
 
-				if (priorVehicle !== undefined && wasActive) {
+				// a vehicle's destination is its active route's: only its status follows the route here
+				if (priorVehicle !== undefined && wasActive && priorVehicle.status !== 'maintenance') {
 					vehicleUpdates.set(priorVehicle.id, {
 						target: { id: priorVehicle.id, revision: priorVehicle.revision },
-						set: {
-							destination_label: null,
-							destination_location: null,
-							...(priorVehicle.status !== 'maintenance' ? { status: 'available' as const } : {})
-						}
+						set: { status: 'available' }
 					});
 				}
 
-				if (vehicle !== undefined && c.after.kind === 'dispatched') {
-					if (isActive) {
-						if (
-							statusChanged ||
-							c.changed('vehicle_id', 'destination_name', 'destination_location')
-						) {
-							vehicleUpdates.set(vehicle.id, {
-								target: { id: vehicle.id, revision: vehicle.revision },
-								set: {
-									destination_label: c.after.destination_name,
-									destination_location: c.after.destination_location,
-									...(c.after.status === 'en_route' && vehicle.status !== 'maintenance'
-										? { status: 'en_route' as const }
-										: {})
-								}
-							});
-						}
+				if (
+					vehicle !== undefined &&
+					c.after.kind === 'dispatched' &&
+					vehicle.status !== 'maintenance'
+				) {
+					if (
+						isActive &&
+						c.after.status === 'en_route' &&
+						(statusChanged || c.changed('vehicle_id'))
+					) {
+						vehicleUpdates.set(vehicle.id, {
+							target: { id: vehicle.id, revision: vehicle.revision },
+							set: { status: 'en_route' }
+						});
 					} else if (
 						statusChanged &&
 						(c.after.status === 'completed' || c.after.status === 'cancelled')
 					) {
 						vehicleUpdates.set(vehicle.id, {
 							target: { id: vehicle.id, revision: vehicle.revision },
-							set: {
-								destination_label: null,
-								destination_location: null,
-								...(vehicle.status !== 'maintenance' ? { status: 'available' as const } : {})
-							}
+							set: { status: 'available' }
 						});
 					}
 				}
@@ -534,8 +493,8 @@ export default model('routes', {
 
 			const { vehicles } = yield* ctx.query({
 				vehicles: {
-					where: { id: { in: activeVehicleIds } },
-					fields: ['revision', 'status'],
+					where: { id: { in: activeVehicleIds }, status: { ne: 'maintenance' } },
+					fields: ['revision'],
 					limit: activeVehicleIds.length,
 					as_of: 'act'
 				}
@@ -547,11 +506,7 @@ export default model('routes', {
 					vehicles: {
 						update: vehicles.rows.map((v) => ({
 							target: { id: v.id, revision: v.revision },
-							set: {
-								destination_label: null,
-								destination_location: null,
-								...(v.status !== 'maintenance' ? { status: 'available' as const } : {})
-							}
+							set: { status: 'available' as const }
 						}))
 					}
 				}

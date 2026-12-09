@@ -2,6 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { RUN_STINT } from '../../../lib/run_output.js';
 import { amendmentsFor, refusing } from '../payroll_run/service/amendments.js';
 import { tap } from '../jurisdiction/service/registrations.js';
+import { ledgerKey } from './employee_balance/service/core.js';
 
 /** The s.113 register particulars the template owns on the profile: name and address. */
 export const registerChanged = <
@@ -219,8 +220,9 @@ export default model('employee_profile', {
 			// how service counts moves every service window and band, and a particular may move an entitlement: the
 			// person's entitlements sync again
 			const counted = changes.filter((change) => change.changed(...ENTITLEMENT_PRICED));
-			if (counted.length > 0)
-				yield* ctx.schedule('ledger', { employees: counted.map(({ after }) => after.id) });
+			const employees = counted.map(({ after }) => after.id);
+			if (employees.length > 0)
+				yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 			// s.113 register particulars only: email, phone, user_id, face, documents and location are not
 			// register changes, so they do not raise EMPLOYEE_REGISTER_UPDATE.
 			const register = registerChanged(changes);

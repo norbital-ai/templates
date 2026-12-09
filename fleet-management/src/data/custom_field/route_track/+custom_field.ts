@@ -6,6 +6,8 @@ export default custom_field({
 	shape: {
 		kind: 'object',
 		many: true,
+		// `appendCompressedTrackPoint` keeps at most 60 simplified points
+		max_items: 60,
 		fields: {
 			lat: { kind: 'number', min: -90, max: 90 },
 			lng: { kind: 'number', min: -180, max: 180 },

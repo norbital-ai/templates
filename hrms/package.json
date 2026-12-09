@@ -8,8 +8,7 @@
 		"build": "fuselage build",
 		"dev": "fuselage dev",
 		"test": "fuselage test",
-		"format": "prettier --write .",
-		"registry:generate": "node scripts/generate-registries.mjs"
+		"format": "prettier --write ."
 	},
 	"dependencies": {
 		"@iconify/svelte": "^5.2.4",

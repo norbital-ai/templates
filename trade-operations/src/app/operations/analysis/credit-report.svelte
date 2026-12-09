@@ -22,16 +22,16 @@
 	import {
 		creditPositionTotals,
 		creditPositions,
-		creditRead,
 		estimateAging,
-		readAgingAt
+		readAgingAt,
+		readCreditSnapshots
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
 	const hasSnapshots = $derived(Boolean(ctx.catalog?.credit_snapshots));
-	const credit = $derived(hasSnapshots ? ctx.query(creditRead) : null);
+	const credit = observe_once(() => (hasSnapshots ? readCreditSnapshots(ctx) : null));
 	const ages = $derived(
 		Boolean(
 			ctx.catalog?.source_receivables || (ctx.catalog?.transactions && ctx.catalog?.source_payments)
@@ -53,15 +53,10 @@
 				: aging.current.rows
 			: []
 	);
-	const error = $derived(credit?.error ?? aging.error);
+	const error = $derived(credit.error ?? aging.error);
 	const positions = $derived(
-		(!hasSnapshots || credit?.current) && (!ages || aging.current)
-			? creditPositions(
-					credit?.current?.credit_snapshots.rows ?? [],
-					agingRows,
-					day.today,
-					aging.current?.relatedKeys
-				)
+		(!hasSnapshots || credit.current) && (!ages || aging.current)
+			? creditPositions(credit.current ?? [], agingRows, day.today, aging.current?.relatedKeys)
 			: null
 	);
 	let filter = $state<'all' | 'exceptions'>('all');
@@ -324,7 +319,7 @@
 <Cover size="fill" min_height="18rem" gap="sm" {...totals.length > 0 ? { top: summary } : {}}>
 	{#if error}<EmptyState
 			tone="danger"
-			title={credit?.error ? credit.error.message : ctx.t('reports.aging.incomplete')}
+			title={credit.error ? credit.error.message : ctx.t('reports.aging.incomplete')}
 		/>
 	{:else if !rows}
 		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>

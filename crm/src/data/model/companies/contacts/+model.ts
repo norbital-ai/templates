@@ -41,10 +41,18 @@ const oneSignatory = Effect.fnUntraced(function* (
 		return yield* ctx.refuse('errors.signatory_taken', { field: 'company_signatory' });
 });
 
-const replayMessages = (ctx: Pick<EffectCtx, 'schedule'>) =>
-	ctx.schedule('replay_message_routes', {}, { key: 'crm-routing-history-all-all' });
-const replayCalendar = (ctx: Pick<EffectCtx, 'schedule'>) =>
-	ctx.schedule('replay_calendar_activities', {}, { key: 'hq:replay-calendar' });
+/** The messages these contacts' handles or filing can re-route: one replay per write, naming them. */
+const replayMessages = (contacts: readonly Id<'contacts'>[], ctx: Pick<EffectCtx, 'schedule'>) =>
+	contacts.length === 0
+		? Effect.void
+		: ctx.schedule('replay_message_routes', { contacts: [...new Set(contacts)] });
+/** The imported appointments these addresses attend: one replay per write, naming them. */
+const replayCalendar = (emails: readonly (string | null)[], ctx: Pick<EffectCtx, 'schedule'>) => {
+	const attending = [...new Set(emails.flatMap((email) => (email == null ? [] : [email])))];
+	return attending.length === 0
+		? Effect.void
+		: ctx.schedule('replay_calendar_activities', { emails: attending });
+};
 
 /**
  * A PIC (person in charge) at a company: a lead's or a client's. `email_key`, `phone_key`, `telegram_key`, `slack_key`
@@ -123,10 +131,16 @@ export default model('contacts', {
 			);
 			return changes.map(({ set }) => set);
 		},
-		// a new PIC re-matches captured history and imported appointments (both bounded replays)
-		effect: function* (_changes, ctx) {
-			yield* replayMessages(ctx);
-			yield* replayCalendar(ctx);
+		// a new PIC re-matches the captured history and imported appointments its handles reach
+		effect: function* (changes, ctx) {
+			yield* replayMessages(
+				changes.map(({ after }) => after.id),
+				ctx
+			);
+			yield* replayCalendar(
+				changes.map(({ after }) => after.email),
+				ctx
+			);
 		}
 	},
 	update: {
@@ -140,16 +154,22 @@ export default model('contacts', {
 			);
 			return changes.map(({ set }) => set);
 		},
-		// a changed PIC re-matches captured history and imported appointments
+		// a changed PIC re-matches the captured history and imported appointments its old and new handles reach
 		effect: function* (changes, ctx) {
-			if (
-				changes.some((change) =>
+			yield* replayMessages(
+				changes.flatMap((change) =>
 					change.changed('phone', 'email', 'telegram', 'slack', 'discord', 'company_id')
-				)
-			)
-				yield* replayMessages(ctx);
-			if (changes.some((change) => change.changed('email', 'company_id')))
-				yield* replayCalendar(ctx);
+						? [change.after.id]
+						: []
+				),
+				ctx
+			);
+			yield* replayCalendar(
+				changes.flatMap((change) =>
+					change.changed('email', 'company_id') ? [change.before.email, change.after.email] : []
+				),
+				ctx
+			);
 		}
 	}
 });

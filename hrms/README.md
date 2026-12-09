@@ -48,7 +48,7 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 ## Who can do what
 
 - **Employees** view their own schedule, payslips, loans and live balances, enrol their face for attendance, and submit leave or claim requests.
-- **Managers** (the parent team of a team) approve their own team members' leave and claims; supervisors and managers see the roster in **Work**, and a production manager approves their team leaders' roster changes.
+- **Managers** (the nearest team above a person's team, through its members in the person's company) approve their leave and claims; supervisors and managers see the roster in **Work**, and a production manager approves their team leaders' roster changes.
 - **Team leaders** hold employee access and plan their own company's roster in **Work**; each change waits for their production manager.
 - **HR controllers** run companies, staff records, rosters, events, loans, payroll runs, exports, compliance tasks, statutory settings and manual balance adjustments; their own leave and claims go to the HR manager.
 - **HR & senior managers** hold full HR oversight and can fast-track pending approvals when needed, without making direct manual balance edits.

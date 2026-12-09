@@ -100,12 +100,21 @@ export default automation({
 		}
 		const keys = [...new Set(rows.map((row) => siteKey(addressOf(row), unitOf(row))))];
 		const codes = [...new Set(rows.map((row) => row.site?.trim() ?? ''))];
-		// the sites the sheet names, the work already filed on them, and any job already holding a sheet reference
+		const days = [...new Set(rows.map((row) => row.scheduled_for))].map((day) =>
+			PlainDate.unsafe(day)
+		);
+		// the sites the sheet names, the work already filed on them on the sheet's days (a same-work match needs the day),
+		// and any job already holding a sheet reference
 		const MATCHED = { or: [{ site_key: { in: keys } }, { site_code: { in: codes } }] } as const;
 		const { sites, job_assignments: work } = yield* ctx.query({
 			sites: { where: MATCHED, fields: ['site_code', 'site_key'] },
 			job_assignments: {
-				where: { or: [{ site_id: { is: MATCHED } }, { external_ref: { in: [...refs] } }] },
+				where: {
+					or: [
+						{ site_id: { is: MATCHED }, scheduled_for: { in: days } },
+						{ external_ref: { in: [...refs] } }
+					]
+				},
 				fields: ['site_id', 'scheduled_for', 'title', 'external_ref']
 			}
 		});

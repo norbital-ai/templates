@@ -1,5 +1,5 @@
 import { new_id, type Id, type PlainDate, type ReadAnswer } from '@norbital-ai/fuselage';
-import { DateTime } from 'effect';
+import { BigDecimal, DateTime } from 'effect';
 import type { Law } from '../../../data/model/jurisdiction/service/law.js';
 import type { Json, JsonObject } from '../../foundation.js';
 import {
@@ -22,7 +22,14 @@ const add = (writes: Writes, callable: string, rows: readonly Json[]) => {
 const plain = (amount: number) =>
 	new Intl.NumberFormat('en', { useGrouping: false, maximumFractionDigits: 20 }).format(amount);
 
-/** Each loan less what payroll has already repaid; the open schedule does not count until a run seals it. */
+/** A stored decimal, exactly. */
+const decimalOf = (value: unknown) => BigDecimal.fromStringUnsafe(String(value ?? 0));
+const ZERO = BigDecimal.make(0n, 0);
+
+/**
+ * Each loan less what payroll has already repaid, in exact decimals: the stored amounts' own scale, never a float
+ * remainder. The open schedule does not count until a run seals it.
+ */
 export function outstandingOf<L extends { readonly id: unknown; readonly quantity: unknown }>(
 	loanRows: readonly L[],
 	repayments: readonly {
@@ -31,15 +38,19 @@ export function outstandingOf<L extends { readonly id: unknown; readonly quantit
 		readonly payroll_run_id?: unknown;
 	}[]
 ) {
-	const paid = new Map<string, number>();
+	const paid = new Map<string, BigDecimal.BigDecimal>();
 	for (const row of repayments) {
 		if (row.payroll_run_id == null) continue;
 		const key = String(row.loan_id);
-		paid.set(key, (paid.get(key) ?? 0) + Number(row.amount ?? 0));
+		paid.set(key, BigDecimal.sum(paid.get(key) ?? ZERO, decimalOf(row.amount)));
 	}
 	return loanRows
-		.map((row) => ({ row, amount: Number(row.quantity ?? 0) - (paid.get(String(row.id)) ?? 0) }))
-		.filter((item) => item.amount > 0.000001);
+		.map((row) => ({
+			row,
+			amount: BigDecimal.subtract(decimalOf(row.quantity), paid.get(String(row.id)) ?? ZERO)
+		}))
+		.filter((item) => BigDecimal.isPositive(item.amount))
+		.map((item) => ({ row: item.row, amount: BigDecimal.toNumberUnsafe(item.amount) }));
 }
 
 /** A stint's loans and instalments with the revisions a write targets: the read a leaver's or a transfer's plan takes. */

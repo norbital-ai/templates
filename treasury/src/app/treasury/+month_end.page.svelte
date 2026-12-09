@@ -19,7 +19,14 @@
 	import { AppShell, Cluster, Cover, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { addMonths, monthEnd, monthStart } from '../../lib/calculations.js';
 	import type { Product } from '../../lib/products.js';
-	import { FACILITY_FIELDS, MONTH_END_LINE_FIELDS, monthEndFrom } from '../../lib/treasury.js';
+	import {
+		FACILITY_FIELDS,
+		MONTH_END_LINE_FIELDS,
+		monthEndFrom,
+		monthEndLines,
+		rateDates,
+		ratesRead
+	} from '../../lib/treasury.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
@@ -59,18 +66,25 @@
 			? null
 			: ctx.query({
 					drawdown: {
-						where: { status: { in: ['applied', 'active', 'settled'] } },
+						where: monthEndLines(month),
 						fields: [...MONTH_END_LINE_FIELDS],
 						supplier: { fields: ['name'] },
 						charges: { fields: ['amount', 'fx_rate_to_usd', 'stage'] }
 					},
 					facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] } },
-					fx_rate: { fields: ['currency', 'rate_date', 'usd_per_unit'] }
+					fx_rate: rateDates(monthEnd(month))
 				})
 	);
+	// each currency's month-end rate: its latest on or before the month-end
+	const rateRead = $derived(
+		live?.current === undefined ? undefined : ratesRead(live.current.fx_rate.rows)
+	);
+	const rated = $derived(
+		rateRead === undefined || rateRead === null ? null : ctx.query({ fx_rate: rateRead })
+	);
 	const view = $derived.by(() => {
-		if (stored.error || live?.error)
-			return { kind: 'error' as const, error: stored.error ?? live?.error };
+		if (stored.error || live?.error || rated?.error)
+			return { kind: 'error' as const, error: stored.error ?? live?.error ?? rated?.error };
 		if (stored.current === undefined) return { kind: 'loading' as const };
 		const report = stored.current.month_end.rows[0];
 		if (report?.is_locked === true) {
@@ -78,7 +92,8 @@
 				? { kind: 'locked_imported' as const, report }
 				: { kind: 'locked' as const, report };
 		}
-		if (live?.current === undefined) return { kind: 'loading_live' as const, report };
+		if (live?.current === undefined || (rated !== null && rated.current === undefined))
+			return { kind: 'loading_live' as const, report };
 		return {
 			kind: 'live' as const,
 			report,
@@ -86,7 +101,7 @@
 				month,
 				live.current.drawdown.rows,
 				live.current.facility.rows,
-				live.current.fx_rate.rows
+				rated?.current?.fx_rate.rows ?? []
 			)
 		};
 	});

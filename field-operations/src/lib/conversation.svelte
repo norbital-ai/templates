@@ -10,7 +10,7 @@
 	import { Button, EmptyState, Image, Surface } from '@norbital-ai/ui';
 	import { Frame, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Duration, Option } from 'effect';
-	import { senderName } from './dispatch.js';
+	import { memberKeys, senderName } from './dispatch.js';
 	type Photo = {
 		id: string;
 		name: string;
@@ -68,18 +68,6 @@
 			}))
 		]
 	});
-	/** Who sent each message, by name; a reader without members sees none. */
-	const staff = contractor
-		? null
-		: ctx.query({ sys_user: { fields: ['name', 'email', 'phone'], limit: 1000 } });
-	const directory = contractor
-		? ctx.query({ sys_user: { output: 'directory', fields: ['name'], limit: 1000 } })
-		: null;
-	const members = $derived([
-		...(staff?.current?.sys_user.rows ?? []),
-		...(directory?.current?.sys_user.rows ?? []).map((m) => ({ ...m, email: null, phone: null }))
-	]);
-	const nameOf = (sender: string) => senderName(sender, members) ?? '—';
 	/** A contractor's output omits a photo's provenance: select it only where it is readable. */
 	const locale = ctx.locale;
 	const provenance = ctx.catalog?.['photo_evidence']?.fields['source'] !== undefined;
@@ -108,6 +96,40 @@
 					}
 				})
 	);
+	/** Only the members this conversation's senders name; a contractor reads them by id, by name only. */
+	const senders = $derived(
+		memberKeys([
+			...logs.rows.map((m) => m.sender),
+			...(traced?.current?.photo_evidence.rows ?? []).flatMap((row) =>
+				row.source.kind === 'message' ? [row.source.sender_id] : []
+			)
+		])
+	);
+	/** Who sent each message, by name; a reader without members sees none. */
+	const staff = $derived(
+		contractor || senders === null
+			? null
+			: ctx.query({
+					sys_user: { where: senders.where, fields: ['name', 'email', 'phone'], limit: 1000 }
+				})
+	);
+	const directory = $derived(
+		!contractor || senders === null
+			? null
+			: ctx.query({
+					sys_user: {
+						output: 'directory',
+						where: { id: { in: senders.ids } },
+						fields: ['name'],
+						limit: 1000
+					}
+				})
+	);
+	const members = $derived([
+		...(staff?.current?.sys_user.rows ?? []),
+		...(directory?.current?.sys_user.rows ?? []).map((m) => ({ ...m, email: null, phone: null }))
+	]);
+	const nameOf = (sender: string) => senderName(sender, members) ?? '—';
 	const zonedOf = (instant: string) =>
 		Option.getOrUndefined(DateTime.makeZoned(instant, { timeZone: ctx.tz }));
 	const photos = $derived<Photo[]>(

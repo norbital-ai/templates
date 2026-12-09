@@ -10,6 +10,7 @@ import {
 	reportPages,
 	type ReportReader,
 	type CommissionFact,
+	type CommissionFloor,
 	type CommissionFloorBook,
 	type ReportOrder
 } from './reports.js';
@@ -119,7 +120,7 @@ export function invoiceSettlementDate(
 	return settledOn;
 }
 
-/** The board's read for one month (`period`, its first day): statements, salespeople, floors, invoices, payments and invoice sales lines. */
+/** The board's read for one month (`period`, its first day): statements, salespeople, warehouses, invoices, payments and invoice sales lines. */
 export const boardRead = (
 	period: PlainDate,
 	commercial = false,
@@ -143,10 +144,6 @@ export const boardRead = (
 			output: 'directory' as const,
 			fields: ['name'] as const,
 			...(owner ? { where: { id: { eq: owner } } } : {}),
-			limit
-		},
-		pricing_floors: {
-			fields: commissionFloorFields,
 			limit
 		},
 		warehouses: {
@@ -370,6 +367,66 @@ const monthlyCommission = Effect.fnUntraced(function* (
 });
 type BoardRead = ReturnType<typeof boardRead>;
 type BoardAnswer = ReadAnswer<BoardRead>;
+/**
+ * The floors the month's invoice lines are judged against: their products, in their orders' currencies and warehouse
+ * regions, on or before the latest order date (`floorFor` picks each line's own).
+ */
+const factFloors = <E>(
+	reader: ReportReader<E>,
+	facts: BoardAnswer['source_sales_lines']['rows'],
+	warehouses: readonly Pick<Row<'warehouses'>, 'id' | 'group_code'>[],
+	pageLimit: number
+) => {
+	const orders = facts.flatMap(({ order }) => (order ? [order] : []));
+	const products = [
+		...new Set(
+			facts.flatMap(
+				({ order, order_line }) =>
+					order?.lines.find((line) => line.id === order_line)?.product ?? []
+			)
+		)
+	];
+	const currencies = [...new Set(orders.map((order) => order.currency))];
+	const groups = [
+		...new Set(
+			orders.flatMap(
+				(order) =>
+					warehouses.find((warehouse) => warehouse.id === order.warehouse)?.group_code ?? []
+			)
+		)
+	];
+	const latest = orders
+		.map((order) => order.ordered_on)
+		.reduce<Row<'orders'>['ordered_on'] | null>(
+			(on, next) => (on === null || next > on ? next : on),
+			null
+		);
+	return Effect.forEach(
+		latest === null || groups.length === 0
+			? []
+			: chunked(products, 500).map((batch) => ({ batch, latest })),
+		({ batch, latest }) =>
+			readAllPages((after) =>
+				Effect.map(
+					reader.query({
+						pricing_floors: {
+							where: {
+								product: { in: batch },
+								currency: { in: currencies },
+								group_code: { in: groups },
+								effective_on: { lte: latest }
+							},
+							fields: commissionFloorFields,
+							limit: Math.max(pageLimit, 1),
+							...(after ? { after } : {})
+						}
+					}),
+					(page) => page.pricing_floors
+				)
+			),
+		{ concurrency: 4 }
+	).pipe(Effect.map((batches): readonly CommissionFloor[] => batches.flat()));
+};
 export const readCommissionBoard = <E>(
 	reader: ReportReader<E>,
 	request: BoardRead,
@@ -404,21 +461,6 @@ export const readCommissionBoard = <E>(
 						),
 					() => Effect.map(reader.query({ sys_user: request.sys_user }), (page) => page.sys_user)
 				),
-				floors: reportPages(
-					first.pricing_floors,
-					(after) =>
-						Effect.map(
-							reader.query({
-								pricing_floors: { ...request.pricing_floors, after }
-							}),
-							(page) => page.pricing_floors
-						),
-					() =>
-						Effect.map(
-							reader.query({ pricing_floors: request.pricing_floors }),
-							(page) => page.pricing_floors
-						)
-				),
 				warehouses: reportPages(
 					first.warehouses,
 					(after) =>
@@ -432,7 +474,7 @@ export const readCommissionBoard = <E>(
 						Effect.map(reader.query({ warehouses: request.warehouses }), (page) => page.warehouses)
 				)
 			},
-			{ concurrency: 4 }
+			{ concurrency: 3 }
 		);
 		const needsScopedFetch =
 			first.source_payments.next !== null ||
@@ -483,7 +525,11 @@ export const readCommissionBoard = <E>(
 				},
 				{ concurrency: 3 }
 			);
-			return { ...meta, ...rest };
+			return {
+				...meta,
+				...rest,
+				floors: yield* factFloors(reader, rest.facts, meta.warehouses, request.warehouses.limit)
+			};
 		}
 		// Month-scoped resolution when any fact/payment/invoice table spans multiple pages:
 		// 1) Find only active invoice-linked payments in `period` (via `by_active_settled` index).
@@ -515,11 +561,13 @@ export const readCommissionBoard = <E>(
 			const emptyInvoices: BoardAnswer['transactions']['rows'] = [];
 			const emptyPayments: BoardAnswer['source_payments']['rows'] = [];
 			const emptyFacts: BoardAnswer['source_sales_lines']['rows'] = [];
+			const emptyFloors: readonly CommissionFloor[] = [];
 			return {
 				...meta,
 				invoices: emptyInvoices,
 				payments: emptyPayments,
-				facts: emptyFacts
+				facts: emptyFacts,
+				floors: emptyFloors
 			};
 		}
 		const [invoiceBatches, paymentBatches] = yield* Effect.all(
@@ -597,11 +645,13 @@ export const readCommissionBoard = <E>(
 						{ concurrency: 4 }
 					)
 				: [];
+		const facts = factBatches.flat();
 		return {
 			...meta,
 			invoices,
 			payments,
-			facts: factBatches.flat()
+			facts,
+			floors: yield* factFloors(reader, facts, meta.warehouses, request.warehouses.limit)
 		};
 	});
 
@@ -627,17 +677,6 @@ export const calculateBoard = (
 	);
 };
 
-/** The monthly commission board: per salesperson and currency, the amount to sign off and how it stands. */
-export const commissionBoard = (answer: BoardAnswer, period: PlainDate) =>
-	calculateBoard(
-		answer.source_sales_lines.rows,
-		answer.commission_statements.rows,
-		answer.sys_user.rows,
-		answer.transactions.rows,
-		answer.source_payments.rows,
-		{ floors: answer.pricing_floors.rows, warehouses: answer.warehouses.rows },
-		period
-	).pipe(Effect.map((rows) => rows.map(({ snapshot, ...row }) => row)));
 export const completeCommissionBoard = <E>(
 	reader: ReportReader<E>,
 	request: BoardRead,

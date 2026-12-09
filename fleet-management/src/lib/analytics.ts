@@ -3,20 +3,10 @@ import { formatBigDecimal, toDecimal } from './geo.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
 
-type TcoLogSample = {
-	readonly kind: 'inspection' | 'maintenance' | 'fuel' | 'incident';
-	readonly cost?: string | null;
-	readonly details?:
-		| { readonly kind: 'inspection' }
-		| { readonly kind: 'maintenance' }
-		| {
-				readonly kind: 'fuel';
-				readonly fuel_liters?: number | null;
-				readonly km_per_liter?: number | null;
-		  }
-		| { readonly kind: 'incident' }
-		| null;
-};
+/** How many of the latest fuel logs the average efficiency covers: km/L lives in each log's details, which no aggregate reads. */
+export const RECENT_FUEL_LOGS = 50;
+
+type LogKind = 'inspection' | 'maintenance' | 'fuel' | 'incident';
 
 type TcoSummary = {
 	readonly totalAmount: string;
@@ -28,57 +18,48 @@ type TcoSummary = {
 	readonly costPerKm: string | null;
 };
 
-/** Computes unified Total Cost of Ownership (TCO) and fuel efficiency from `vehicle_logs` and distance. */
-export function computeTcoSummary(
-	logs: readonly TcoLogSample[],
-	totalDistanceKm: number | string | null | undefined
-): TcoSummary {
-	let total = ZERO;
-	let maintenance = ZERO;
-	let fuel = ZERO;
-	let incident = ZERO;
-	let kmlSum = ZERO;
-	let kmlCount = 0;
+/** The mean of the positive km/L figures, or null without any. */
+function meanKmPerLiter(values: readonly number[]): string | null {
+	const positive = values.filter((v) => v > 0);
+	if (positive.length === 0) return null;
+	const sum = positive.reduce((acc, v) => BigDecimal.sum(acc, toDecimal(v, ZERO)), ZERO);
+	return formatBigDecimal(
+		BigDecimal.divideUnsafe(sum, BigDecimal.fromBigInt(BigInt(positive.length))),
+		2
+	);
+}
 
-	for (const log of logs) {
-		if (log.cost != null && log.cost.trim() !== '') {
-			const amt = toDecimal(log.cost, ZERO);
-			total = BigDecimal.sum(total, amt);
-			if (log.kind === 'maintenance') maintenance = BigDecimal.sum(maintenance, amt);
-			else if (log.kind === 'fuel') fuel = BigDecimal.sum(fuel, amt);
-			else if (log.kind === 'incident') incident = BigDecimal.sum(incident, amt);
-		}
-		if (
-			log.kind === 'fuel' &&
-			log.details?.kind === 'fuel' &&
-			log.details.km_per_liter != null &&
-			log.details.km_per_liter > 0
-		) {
-			kmlSum = BigDecimal.sum(kmlSum, toDecimal(log.details.km_per_liter, ZERO));
-			kmlCount++;
-		}
-	}
-
-	const distDec = toDecimal(totalDistanceKm, ZERO);
-	const costPerKm = BigDecimal.isGreaterThan(distDec, ZERO)
-		? formatBigDecimal(BigDecimal.divideUnsafe(total, distDec), 2)
-		: null;
-	const avgKmPerLiter =
-		kmlCount > 0
-			? formatBigDecimal(
-					BigDecimal.divideUnsafe(kmlSum, BigDecimal.fromBigInt(BigInt(kmlCount))),
-					2
-				)
-			: null;
-
+/**
+ * Total Cost of Ownership from SQL aggregates over the whole history: `vehicle_logs` cost summed per kind, the driven
+ * distance (summed `actual_distance_km`), and the recent fuel logs' km/L.
+ */
+export function computeTcoSummary(input: {
+	readonly costByKind: readonly {
+		readonly kind: LogKind;
+		readonly cost: string | null | undefined;
+	}[];
+	readonly distanceKm: string | null | undefined;
+	readonly kmPerLiter: readonly number[];
+}): TcoSummary {
+	const costOf = (kind: LogKind) =>
+		input.costByKind
+			.filter((row) => row.kind === kind)
+			.reduce((acc, row) => BigDecimal.sum(acc, toDecimal(row.cost, ZERO)), ZERO);
+	const total = input.costByKind.reduce(
+		(acc, row) => BigDecimal.sum(acc, toDecimal(row.cost, ZERO)),
+		ZERO
+	);
+	const distDec = toDecimal(input.distanceKm, ZERO);
 	return {
 		totalAmount: formatBigDecimal(total, 2),
-		maintenanceAmount: formatBigDecimal(maintenance, 2),
-		fuelAmount: formatBigDecimal(fuel, 2),
-		incidentAmount: formatBigDecimal(incident, 2),
+		maintenanceAmount: formatBigDecimal(costOf('maintenance'), 2),
+		fuelAmount: formatBigDecimal(costOf('fuel'), 2),
+		incidentAmount: formatBigDecimal(costOf('incident'), 2),
 		currency: 'SGD',
-		avgKmPerLiter,
-		costPerKm
+		avgKmPerLiter: meanKmPerLiter(input.kmPerLiter),
+		costPerKm: BigDecimal.isGreaterThan(distDec, ZERO)
+			? formatBigDecimal(BigDecimal.divideUnsafe(total, distDec), 2)
+			: null
 	};
 }
 
@@ -91,47 +72,25 @@ type DriverScorecard = {
 	readonly avgKmPerLiter: string | null;
 };
 
-/** Derives a driver safety & efficiency scorecard directly from routes, alerts, and logs (no stored counters). */
+/** A driver safety & efficiency scorecard from SQL aggregates over their routes, alerts and logs (no stored counters). */
 export function computeDriverScorecard(input: {
-	readonly routes: readonly {
-		readonly status: string;
-		readonly actual_distance_km?: string | null;
-		readonly planned_distance_km?: string | null;
-	}[];
-	readonly alerts: readonly {
-		readonly alert_type: string;
-		readonly occurrence_count?: number | null;
-	}[];
-	readonly logs: readonly TcoLogSample[];
+	readonly completedRoutes: number;
+	/** Driven distance sums, one per aggregate bucket. */
+	readonly distancesKm: readonly (string | null | undefined)[];
+	readonly overspeedCount: number;
+	readonly incidentCount: number;
+	readonly kmPerLiter: readonly number[];
 }): DriverScorecard {
-	let completedRoutes = 0;
-	let totalKm = ZERO;
-	for (const r of input.routes) {
-		if (r.status === 'completed' || r.status === 'arrived') completedRoutes++;
-		const km = r.actual_distance_km ?? r.planned_distance_km;
-		if (km != null) totalKm = BigDecimal.sum(totalKm, toDecimal(km, ZERO));
-	}
-
-	let overspeedCount = 0;
-	for (const a of input.alerts) {
-		if (a.alert_type === 'overspeed') overspeedCount += Math.max(1, a.occurrence_count ?? 1);
-	}
-
-	let incidentCount = 0;
-	for (const l of input.logs) {
-		if (l.kind === 'incident') incidentCount++;
-	}
-
-	const penalty = Math.min(60, overspeedCount * 4 + incidentCount * 12);
-	const safetyScore = Math.max(40, 100 - penalty);
-	const tco = computeTcoSummary(input.logs, formatBigDecimal(totalKm, 2));
-
+	const penalty = Math.min(60, input.overspeedCount * 4 + input.incidentCount * 12);
 	return {
-		completedRoutes,
-		totalDistanceKm: formatBigDecimal(totalKm, 1),
-		overspeedCount,
-		incidentCount,
-		safetyScore,
-		avgKmPerLiter: tco.avgKmPerLiter
+		completedRoutes: input.completedRoutes,
+		totalDistanceKm: formatBigDecimal(
+			input.distancesKm.reduce((km, d) => BigDecimal.sum(km, toDecimal(d, ZERO)), ZERO),
+			1
+		),
+		overspeedCount: input.overspeedCount,
+		incidentCount: input.incidentCount,
+		safetyScore: Math.max(40, 100 - penalty),
+		avgKmPerLiter: meanKmPerLiter(input.kmPerLiter)
 	};
 }

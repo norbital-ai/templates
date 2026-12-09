@@ -94,7 +94,7 @@
 			label="registration_no"
 			status="status"
 			badge="current_speed_kmh"
-			fields={['vehicle_name', 'driver_id', 'destination_label', 'heading_deg']}
+			fields={['vehicle_name', 'driver_id', 'heading_deg']}
 			labels="hover"
 			{overlays}
 			where={{ last_location: { is_null: false } }}

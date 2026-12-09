@@ -109,8 +109,10 @@ export const leadsFromSheet = (sheet: Sheet): Lead[] => {
 	});
 };
 
-/** An Apollo contact (`POST /api/v1/contacts/search`), the fields a lead takes. */
+/** An Apollo contact (`POST /api/v1/contacts/search`): its identity and version, and the fields a lead takes. */
 const ApolloContact = Schema.Struct({
+	id: Schema.String,
+	updated_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	name: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	title: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	email: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -138,8 +140,11 @@ export const ApolloPage = Schema.Struct({
 	contacts: Schema.Array(Schema.Json),
 	pagination: Schema.optionalKey(Schema.Struct({ total_pages: Schema.optionalKey(Schema.Number) }))
 });
-/** Apollo's contacts as leads; a contact that does not decode, or names no company, is left out. */
-export const leadsFromApollo = (contacts: readonly Json[]): Lead[] =>
+/**
+ * Apollo's contacts as `apollo_contacts` rows: a lead keyed by the contact's Apollo id (`$id`) and versioned by when
+ * Apollo last changed it (`$version`). A contact that does not decode, or names no company, is left out.
+ */
+export const apolloContactRows = (contacts: readonly Json[]) =>
 	contacts.flatMap((raw) =>
 		Option.match(Schema.decodeUnknownOption(ApolloContact)(raw), {
 			onNone: () => [],
@@ -153,6 +158,8 @@ export const leadsFromApollo = (contacts: readonly Json[]): Lead[] =>
 					? []
 					: [
 							{
+								$id: c.id,
+								...(c.updated_at == null ? {} : { $version: c.updated_at }),
 								company,
 								domain,
 								website,
@@ -161,7 +168,7 @@ export const leadsFromApollo = (contacts: readonly Json[]): Lead[] =>
 								job_title: c.title ?? null,
 								email: c.email?.toLowerCase() ?? null,
 								phone: c.phone_numbers?.[0]?.sanitized_number ?? null
-							}
+							} satisfies Lead & { readonly $id: string; readonly $version?: string }
 						];
 			}
 		})

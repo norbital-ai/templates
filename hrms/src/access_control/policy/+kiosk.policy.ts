@@ -1,17 +1,20 @@
 import { policy } from '@norbital-ai/fuselage';
 
+/** The kiosk reads and clocks only non-confidential companies' stints. */
+const NON_CONFIDENTIAL_STINT = {
+	employment_id: { is: { entity_id: { is: { confidential: { eq: false } } } } }
+} as const;
+
 /**
- * The attendance-kiosk device: the attendance kiosk (opening it and running inside it), punches for people, and enrolments that land PENDING for HR. The update
- * check keeps APPROVED out of kiosk reach: it may enrol NONE → APPROVED or refresh an APPROVED face, never undo one.
+ * The attendance-kiosk device: the attendance kiosk (opening it and running inside it) and punches for people of
+ * non-confidential companies. It reads enrolled faces to recognise them and writes none: a face is enrolled in
+ * self-service or by HR.
  */
 export default policy({
 	description:
-		'Attendance-kiosk device access: the attendance kiosk only, time entries for people, and kiosk enrollments that always land pending HR review.',
+		'Attendance-kiosk device access: the attendance kiosk only, and time entries for people of non-confidential companies. It enrols no face.',
 	capabilities: { apps: ['attendance'] },
 	grants: {
-		sys_file: {
-			outputs: { meta: { where: { field: { eq: 'employee_profile.face_photo' } } } }
-		},
 		employee_profile: {
 			outputs: {
 				kiosk: {
@@ -22,30 +25,6 @@ export default policy({
 						]
 					}
 				}
-			},
-			update: {
-				fields: [
-					'face_embedding',
-					'face_templates',
-					'face_photo',
-					'face_enrollment_status',
-					'face_consent_at',
-					'face_enrolled_at'
-				],
-				verdict: function* (changes, ctx) {
-					const undone = changes.findIndex(
-						({ before, after }) =>
-							(before.face_enrollment_status !== 'NONE' &&
-								before.face_enrollment_status !== 'APPROVED') ||
-							after.face_enrollment_status !== 'APPROVED'
-					);
-					return undone < 0
-						? ctx.allow()
-						: yield* ctx.refuse('errors.kiosk_face_enrollment_undo', {
-								row: undone,
-								field: 'face_enrollment_status'
-							});
-				}
 			}
 		},
 		employment: {
@@ -54,13 +33,7 @@ export default policy({
 		// the kiosk reads non-confidential schedule metadata to verify today's shift before recording a punch
 		entity: { outputs: { kiosk: { where: { confidential: { eq: false } } } } },
 		jurisdiction: { outputs: { kiosk: {} } },
-		contract_terms: {
-			outputs: {
-				kiosk: {
-					where: { employment_id: { is: { entity_id: { is: { confidential: { eq: false } } } } } }
-				}
-			}
-		},
+		contract_terms: { outputs: { kiosk: { where: NON_CONFIDENTIAL_STINT } } },
 		shift_pattern: {
 			outputs: { kiosk: { where: { entity_id: { is: { confidential: { eq: false } } } } } }
 		},
@@ -74,15 +47,12 @@ export default policy({
 			outputs: { kiosk: { where: { entity_id: { is: { confidential: { eq: false } } } } } }
 		},
 		roster_entry: {
-			outputs: {
-				kiosk: {
-					where: { employment_id: { is: { entity_id: { is: { confidential: { eq: false } } } } } }
-				}
-			},
+			outputs: { kiosk: { where: NON_CONFIDENTIAL_STINT } },
 			create: {
-				fields: ['employment_id', 'work_date', 'shift_definition_id', 'actual_worked_intervals']
+				fields: ['employment_id', 'work_date', 'shift_definition_id', 'actual_worked_intervals'],
+				where: NON_CONFIDENTIAL_STINT
 			},
-			update: { fields: ['actual_worked_intervals'] }
+			update: { fields: ['actual_worked_intervals'], where: NON_CONFIDENTIAL_STINT }
 		}
 	}
 });

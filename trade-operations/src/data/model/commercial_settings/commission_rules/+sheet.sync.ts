@@ -1,5 +1,10 @@
 import { sync, type Finding, type Json } from '@norbital-ai/fuselage';
+import { Result, Schema } from 'effect';
 import { commissionRuleWorkbook } from '../../../../lib/workbook.js';
+
+const decodeParameters = Schema.decodeUnknownResult(
+	Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })))
+);
 
 export default sync('commission_rules', 'sheet', {
 	with: 'file',
@@ -8,33 +13,21 @@ export default sync('commission_rules', 'sheet', {
 	read: function* ({ records }, _ctx) {
 		const findings: Finding[] = [];
 		const rows: Record<string, Json>[] = [];
-		const isParameter = (value: unknown): value is { name: string; value: string } =>
-			typeof value === 'object' &&
-			value !== null &&
-			'name' in value &&
-			'value' in value &&
-			typeof value.name === 'string' &&
-			typeof value.value === 'string';
 		for (const record of records) {
 			const at = Number(record.$at ?? 0);
-			let parameters: { name: string; value: string }[] | undefined;
+			let parameters: readonly { readonly name: string; readonly value: string }[] | undefined;
 			if (record.parameters) {
-				let parsed: unknown;
-				try {
-					parsed = JSON.parse(record.parameters);
-				} catch {
-					parsed = undefined;
-				}
-				if (!Array.isArray(parsed) || !parsed.every(isParameter)) {
+				const parsed = decodeParameters(record.parameters);
+				if (Result.isFailure(parsed)) {
 					findings.push({
 						at,
 						field: 'Parameters (JSON)',
 						severity: 'refuse',
-						message: 'Parameters must be a JSON array of { name, value } objects.'
+						message: `Parameters must be a JSON array of { name, value } objects: ${parsed.failure.message}`
 					});
 					continue;
 				}
-				parameters = parsed;
+				parameters = parsed.success;
 			}
 			const row: Record<string, Json> = {
 				code: record.code || 'default',

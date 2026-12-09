@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect';
+import { Effect, Hash, Schema } from 'effect';
 import {
 	id_of,
 	PlainDate,
@@ -6,7 +6,12 @@ import {
 	type EffectCtx,
 	type Id
 } from '@norbital-ai/fuselage';
-import { Refusal, isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
+import {
+	Refusal,
+	isJsonObject,
+	stableJson,
+	type JsonObject
+} from '../../../../../lib/foundation.js';
 import { idOf, idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
 import {
 	accountsOf,
@@ -231,7 +236,12 @@ const ledgerRow = (balance: Id<'employee_balance'>, row: PersistedMovement): Led
  * Sync writes the difference in batches of balances: every batch's read goes out together, then one write each.
  * Repeating it writes nothing.
  */
-export const settle = Effect.fn('ledger.settle')(function* (ctx: Ctx, plans: readonly Plan[]) {
+export const settle = Effect.fn('ledger.settle')(function* (
+	ctx: Ctx,
+	plans: readonly Plan[],
+	/** The sync's run: its write is keyed under it by what it writes, so no other run's write answers for it. */
+	run: string
+) {
 	const balances = [...new Set(plans.map((plan) => plan.balance_id))];
 	const batches = Array.from({ length: Math.ceil(balances.length / BATCH) }, (_, at) => {
 		const chunk = balances.slice(at * BATCH, (at + 1) * BATCH);
@@ -272,10 +282,8 @@ export const settle = Effect.fn('ledger.settle')(function* (ctx: Ctx, plans: rea
 		balanceUpdate.push(...employee_balance.update);
 	}
 	if (ledgerCreate.length === 0) return;
-	yield* ctx.act({
-		'ledger_entry.create': ledgerCreate,
-		'employee_balance.update': balanceUpdate
-	});
+	const acts = { 'ledger_entry.create': ledgerCreate, 'employee_balance.update': balanceUpdate };
+	yield* ctx.act(acts, { key: `${run}:ledger:settle:${Hash.string(stableJson(acts))}` });
 });
 
 /** What records that are gone posted, inverted exactly: what their delete carries. */

@@ -443,7 +443,6 @@ export default messages({
 	'errors.signer_not_job_customer': 'The signer must be a contact of the job’s customer.',
 	'errors.source_outside_import':
 		'This source message is outside the connection’s import selection.',
-	'errors.source_unavailable': 'The source connection is no longer available.',
 	'errors.template_needs_text': 'A template needs text.',
 	'errors.voice_assign_first': 'Assign this speaker to the contact before saving their voice.',
 	'errors.voice_confirm': 'This voice needs a person to confirm the speaker.',
@@ -520,7 +519,9 @@ export default messages({
 	'errors.lead_in_active_cohort': 'This lead is already in an active cohort.',
 	'errors.member_needs_company': 'This PIC belongs to no company.',
 	'errors.apollo_account': 'Connect exactly one active Apollo account.',
-	'errors.apollo_configuration': 'The Apollo connection has an invalid configuration.',
+	'errors.apollo_unreadable': 'Apollo sent contacts HQ cannot read: {error}',
+	'errors.leads_file_required':
+		'Choose a CSV or spreadsheet to import. Apollo contacts arrive through the Apollo connection’s sync.',
 	'errors.apollo_mailbox': 'Set the Apollo mailbox (email account ID) on the Apollo connection.',
 	'errors.invalid_message_mode':
 		'Reply to an existing activity or send a new message to a contact, not both.',
@@ -529,6 +530,7 @@ export default messages({
 	'errors.cohort_done': 'This cohort is done.',
 	'errors.outreach_settings_missing': 'Save the outreach settings first.',
 	'errors.cohort_empty': 'Add leads to this cohort first.',
+	'errors.cohort_too_large': 'A cohort holds at most {max} leads. Split it into smaller cohorts.',
 	'errors.cohort_not_launched': 'This cohort has no Apollo sequence yet.',
 	'dashboard.title': 'Dashboard',
 	'dashboard.description': 'Your calendar, upcoming work and relationships that need attention.',

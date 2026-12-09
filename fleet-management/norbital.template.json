@@ -6,13 +6,30 @@
 	"description": "Real-time GPS transponder tracking, live vehicle map with live alerts, day-to-day route schedule and ETAs, geofence boundaries, and overspeed or offline alerting with isolated configuration.",
 	"visibility": "public",
 	"counts": {
-		"models": 7,
+		"models": 8,
 		"apps": 3,
 		"automations": 3
 	},
-	"capabilities": ["data_modeling", "gps_geospatial", "third_party_saas", "scheduled_automations"],
-	"tags": ["Fleet", "GPS", "Telemetry", "Routing", "Logistics"],
+	"capabilities": [
+		"data_modeling",
+		"gps_geospatial",
+		"third_party_saas",
+		"scheduled_automations"
+	],
+	"tags": [
+		"Fleet",
+		"GPS",
+		"Telemetry",
+		"Routing",
+		"Logistics"
+	],
 	"name_zh": "车队管理",
 	"description_zh": "实时 GPS 应答器定位追踪、集成实时告警的在线车辆地图、按日路线调度与预计到达时间（ETA）、电子围栏以及超速/离线告警，配置独立隔离。",
-	"tags_zh": ["车队", "GPS", "遥测", "路线", "物流"]
+	"tags_zh": [
+		"车队",
+		"GPS",
+		"遥测",
+		"路线",
+		"物流"
+	]
 }

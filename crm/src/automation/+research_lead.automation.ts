@@ -7,7 +7,14 @@ import {
 	type Id
 } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
-import { addressee, documentValues, latestByKey, render, valuesRead } from '../lib/documents.js';
+import {
+	addressee,
+	documentValues,
+	LATEST_VERSIONS,
+	latestWhere,
+	render,
+	valuesRead
+} from '../lib/documents.js';
 import { mergeGenerated, PROFILE_ANSWER } from '../lib/extracted.js';
 import {
 	apolloAccount,
@@ -18,7 +25,6 @@ import {
 
 const ATTEMPTS = 3;
 const BACKOFF = Duration.minutes(1);
-const BATCH_CONCURRENCY = 5;
 const READABLE = /^(application\/pdf|image\/|text\/)/;
 const PROFILE_ACTIVITIES = 200;
 const USEFUL = { or: [{ kind: { ne: 'message' } }, { classification: { eq: 'useful' } }] } as const;
@@ -84,68 +90,71 @@ const processCompany = Effect.fnUntraced(function* (
 	ctx: AutomationCtx
 ) {
 	yield* ctx.progress({ text: 'Reading company and research prompts' });
-	const [data, catalogue, touched, outreach, offering] = yield* Effect.all([
-		ctx.query(valuesRead(companyId, null)),
-		ctx.query({
-			template_documents: {
-				where: { kind: { in: ['research', 'email'] } },
-				fields: ['title', 'key', 'kind', 'version', 'subject', 'body', 'drafting_instructions']
-			}
-		}),
-		ctx.query({
-			activities: { where: { company: { eq: companyId } }, aggregate: { count: true } }
-		}),
-		ctx.query({
-			companies: {
-				where: { id: { eq: companyId } },
-				fields: [
-					'domain',
-					'description',
-					'researched_at',
-					'preferences',
-					'documents',
-					'manual_fields',
-					'profiled_at'
-				],
-				limit: 1
-			},
-			contacts: {
-				output: 'crm',
-				where: { company_id: { eq: companyId } },
-				fields: ['phone']
-			},
-			potential_projects: {
-				where: { company: { eq: companyId } },
-				fields: ['summary', 'rank', 'status', 'revision']
-			},
-			outreach_settings: { fields: ['projects_prompt', 'prompt_version'], limit: 1 }
-		}),
-		ctx.query({
-			agreement_settings: {
-				fields: ['provider_company'],
-				limit: 1
-			},
-			offering_settings: {
-				fields: ['seller_name', 'offering_summary', 'research_focus'],
-				limit: 1
-			},
-			products: {
-				where: { active: { eq: true } },
-				fields: ['name', 'category', 'summary', 'fit_criteria'],
-				order_by: { category: 'asc' },
-				limit: 100
-			}
-		})
-	]);
+	// the company's values and everything else the pass reads, in two reads issued together
+	const [data, outreach] = yield* Effect.all(
+		[
+			ctx.query(valuesRead(companyId, null)),
+			ctx.query({
+				template_documents: {
+					where: { kind: { in: ['research', 'email'] } },
+					aggregate: LATEST_VERSIONS
+				},
+				activities: { where: { company: { eq: companyId } }, aggregate: { count: true } },
+				companies: {
+					where: { id: { eq: companyId } },
+					fields: [
+						'domain',
+						'description',
+						'researched_at',
+						'preferences',
+						'documents',
+						'manual_fields',
+						'profiled_at'
+					],
+					limit: 1
+				},
+				contacts: {
+					output: 'crm',
+					where: { company_id: { eq: companyId } },
+					fields: ['phone']
+				},
+				potential_projects: {
+					where: { company: { eq: companyId } },
+					fields: ['summary', 'rank', 'status', 'revision']
+				},
+				outreach_settings: { fields: ['projects_prompt', 'prompt_version'], limit: 1 },
+				offering_settings: {
+					fields: ['seller_name', 'offering_summary', 'research_focus'],
+					limit: 1
+				},
+				products: {
+					where: { active: { eq: true } },
+					fields: ['name', 'category', 'summary', 'fit_criteria'],
+					order_by: { category: 'asc' },
+					limit: 100
+				}
+			})
+		],
+		{ concurrency: 'unbounded' }
+	);
 	const stored = data.companies.rows[0];
 	const extra = outreach.companies.rows[0];
 	if (stored === undefined || extra === undefined) return;
-	const templates = latestByKey(catalogue.template_documents.rows);
+	const latestVersions = latestWhere(outreach.template_documents.rows);
+	const templates =
+		latestVersions === null
+			? []
+			: (yield* ctx.query({
+					template_documents: {
+						where: latestVersions,
+						fields: ['title', 'key', 'kind', 'version', 'subject', 'body', 'drafting_instructions']
+					}
+				})).template_documents.rows;
 	const known = addressee(data, null);
-	const legal = offering.agreement_settings.rows[0];
-	const seller = offering.offering_settings.rows[0];
+	const legal = data.agreement_settings.rows[0];
+	const seller = outreach.offering_settings.rows[0];
 	const sellerName = seller?.seller_name ?? legal?.provider_company ?? null;
-	const productList = offering.products.rows;
+	const productList = outreach.products.rows;
 
 	// ── 1. Web research, enrichment, product fit, potential projects & outreach ──
 	if (extra.researched_at == null || force) {
@@ -262,7 +271,7 @@ const processCompany = Effect.fnUntraced(function* (
 		const keptProjects = decided.filter((row) => row.status === 'kept').map((row) => row.summary);
 		const samples = templates.filter((template) => template.kind === 'email');
 		const wantOutreach =
-			company.stage === 'lead' && (touched.activities.count ?? 0) === 0 && samples.length > 0;
+			company.stage === 'lead' && (outreach.activities.count ?? 0) === 0 && samples.length > 0;
 		const evidence = cap(
 			JSON.stringify({
 				seller: {
@@ -721,8 +730,8 @@ const processCompany = Effect.fnUntraced(function* (
 /**
  * Unified company research & profile extraction automation.
  * - With `company`: researches (if unresearched or `force`) and extracts profile for that company.
- * - With `companies`: processes a batch concurrently (`concurrency: 5`).
- * - With neither: sweeps all companies with `researched_at == null` in parallel batches of 10 (scales to 1000+ imports).
+ * - With `companies`: queues one keyed run per company.
+ * - With neither: sweeps all companies with `researched_at == null`, queuing one keyed run per company.
  */
 export default automation({
 	description:
@@ -749,14 +758,14 @@ export default automation({
 			yield* processCompany(input.company, allowForce, input.attempt ?? 1, ctx);
 			return;
 		}
+		// A selection, like the sweep, is one run per company under the key `companies.create.effect` uses, so a company
+		// already queued is never researched twice.
 		if (input.companies != null && input.companies.length > 0) {
-			yield* Effect.forEach(input.companies, (id) => processCompany(id, false, 1, ctx), {
-				concurrency: BATCH_CONCURRENCY
-			});
+			for (const company of new Set(input.companies))
+				yield* ctx.schedule('research_lead', { company }, { key: `hq:research:${company}` });
 			return;
 		}
-		// Sweep mode: page through all companies where `researched_at == null` and enqueue per-company jobs
-		// with the same dedupe key as `companies.create.effect` so in-flight creates are never researched twice.
+		// Sweep mode: page through all companies where `researched_at == null` and enqueue per-company jobs.
 		const initial: number = 0;
 		const total = yield* ctx.query(
 			{

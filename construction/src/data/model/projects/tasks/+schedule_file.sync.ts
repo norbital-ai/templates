@@ -5,7 +5,7 @@ import {
 	parseMsProjectXml,
 	parsePrimaveraXer,
 	type ParsedScheduleTask
-} from '../../../../lib/schedule-parsers.js';
+} from './schedule-parsers.js';
 import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../../lib/trades.js';
 
 const toSyncRecord = (t: ParsedScheduleTask) => ({

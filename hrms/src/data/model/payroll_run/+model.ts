@@ -2,13 +2,14 @@ import { model, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import { jsonObject } from '../../../lib/foundation.js';
 import { attendanceOf, cycleOf, cycleStarted, payDateOf } from './service/pay_cycle.js';
-import { idOf, restOf } from '../../../lib/reads.js';
+import { idOf, idsOf, restOf } from '../../../lib/reads.js';
 
 import {
 	runPostings,
 	syncLatePosted,
 	undone
 } from '../employee_profile/employee_balance/service/service.js';
+import { ledgerKey } from '../employee_profile/employee_balance/service/core.js';
 import { amendedRun, RECOVERY } from './service/amended.js';
 import { loadRun } from './service/run_calculation.js';
 import { lawsAt } from '../jurisdiction/service/law.js';
@@ -108,6 +109,13 @@ export default model('payroll_run', {
 				};
 			const input = changes.map(({ after }) => after);
 			const entityIds = [...new Set(input.map((row) => row.entity_id))];
+			// open and closed amendment rows of these companies: open ones are carried, closed ones record which run carried
+			// which period. They outgrow a page, and a row left unread drops its period out of the chain
+			const amendmentRows = {
+				where: { pay_group_id: { is: { entity_id: { in: entityIds } } } },
+				fields: ['employee_id', 'pay_group_id', 'period', 'payroll_run_id'],
+				limit: 10000
+			} as const;
 			const known = yield* ctx.query({
 				pay_group: {
 					where: { entity_id: { in: entityIds } },
@@ -133,14 +141,7 @@ export default model('payroll_run', {
 					],
 					limit: 10000
 				},
-				// open and closed amendment rows of these companies: open ones are carried, closed ones record which run carried which period
-				pay_amendment: {
-					where: {
-						pay_group_id: { is: { entity_id: { in: entityIds } } }
-					},
-					fields: ['employee_id', 'pay_group_id', 'period', 'payroll_run_id'],
-					limit: 10000
-				},
+				pay_amendment: amendmentRows,
 				// the tasks already raised for what someone who has left still owes these companies
 				obligation: {
 					where: { entity_id: { in: entityIds }, occurrence_key: { like: 'recovery:%' } },
@@ -165,12 +166,20 @@ export default model('payroll_run', {
 					limit: 10000
 				}
 			});
+			const amendments = [
+				...known.pay_amendment.rows,
+				...(yield* restOf(known.pay_amendment, (after) =>
+					ctx
+						.query({ pay_amendment: { ...amendmentRows, after } })
+						.pipe(Effect.map((got) => got.pay_amendment))
+				))
+			];
 			const attached = new Set(
 				[...known.adhoc_catalog_entry.rows, ...known.claim_catalog_entry.rows].map(({ id }) => id)
 			);
 			// an amended period HR named that is no longer open was carried by another run
 			const open = new Set(
-				known.pay_amendment.rows.filter((entry) => entry.payroll_run_id == null).map(({ id }) => id)
+				amendments.filter((entry) => entry.payroll_run_id == null).map(({ id }) => id)
 			);
 			const runs = [];
 			for (const [index, row] of input.entries()) {
@@ -268,7 +277,7 @@ export default model('payroll_run', {
 						field: 'period',
 						values: { prior: String(unpaidPrior.period), period: row.period }
 					});
-				const futureCarry = known.pay_amendment.rows.find(
+				const futureCarry = amendments.find(
 					(entry) => carries.has(entry.id) && entry.period > row.period
 				);
 				if (offCycle && futureCarry !== undefined)
@@ -277,7 +286,7 @@ export default model('payroll_run', {
 						field: 'period',
 						values: { later: futureCarry.period, period: row.period }
 					});
-				const orphanCarry = known.pay_amendment.rows.find(
+				const orphanCarry = amendments.find(
 					(entry) =>
 						carries.has(entry.id) &&
 						!known.payroll_run.rows.some(
@@ -328,71 +337,75 @@ export default model('payroll_run', {
 			// fixed once the loop is done: the reads below close over it
 			const planned = [...runs];
 			const rows = planned.map(({ row }) => row);
-			// each run's one read and what it carries, one run after another, beside the registered rules' reads
-			const admit = Effect.gen(function* () {
-				const working = [];
-				for (const [index, { id, row, code, frame }] of planned.entries()) {
-					const data = yield* loadRun(ctx.query, jsonObject(row), frame, code);
-					if (data.law_settings?.[0] === undefined)
-						return yield* ctx.refuse('errors.payroll_run_no_law', {
-							row: index,
-							values: { code, date: row.pay_date }
-						});
-					const result = yield* amendedRun(
-						ctx.query,
-						{ id: id, row: jsonObject(row), frame, data },
-						{
-							runs: known.payroll_run.rows
-								.filter((entry) => entry.kind === 'ON_CYCLE')
-								.map((entry) => jsonObject(entry)),
-							groups: known.pay_group.rows.map((entry) => jsonObject(entry)),
-							amendments: known.pay_amendment.rows.map((entry) => jsonObject(entry)),
-							entities: known.entity.rows.map((entry) => jsonObject(entry)),
-							recovered: new Set(
-								known.obligation.rows
-									.filter((task) => task.state === 'FULFILLED')
-									.map((task) => task.occurrence_key)
+			// each run's one read and what it carries, every run at once, beside the registered rules' reads; the first run's
+			// refusal, in the write's order, is the one said
+			const admit = Effect.forEach(
+				planned,
+				({ id, row, code, frame }, index) =>
+					Effect.gen(function* () {
+						const data = yield* loadRun(ctx.query, jsonObject(row), frame, code).pipe(
+							refusing(ctx)
+						);
+						if (data.law_settings?.[0] === undefined)
+							return yield* ctx.refuse('errors.payroll_run_no_law', {
+								row: index,
+								values: { code, date: row.pay_date }
+							});
+						const result = yield* amendedRun(
+							ctx.query,
+							{ id: id, row: jsonObject(row), frame, data },
+							{
+								runs: known.payroll_run.rows
+									.filter((entry) => entry.kind === 'ON_CYCLE')
+									.map((entry) => jsonObject(entry)),
+								groups: known.pay_group.rows.map((entry) => jsonObject(entry)),
+								amendments: amendments.map((entry) => jsonObject(entry)),
+								entities: known.entity.rows.map((entry) => jsonObject(entry)),
+								recovered: new Set(
+									known.obligation.rows
+										.filter((task) => task.state === 'FULFILLED')
+										.map((task) => task.occurrence_key)
+								)
+							}
+						).pipe(refusing(ctx));
+						// a stint ends the employment only at an exit, with its last stretch: one that runs on, or ends later, is
+						// paid by a later run. Someone no later run pays owes what could not be taken: HR recovers it.
+						const coveredTo = row.salary_coverage.to;
+						const leaving = result.deferred.filter(
+							(employee) =>
+								![
+									...new Map(
+										(data.employment ?? [])
+											.filter((contract) => String(contract.employee_id) === employee)
+											.map((contract) => [String(contract.id), contract])
+									).values()
+								].some((contract) => {
+									const to = jsonObject(contract.effective_range).to;
+									return contract.exit !== true || to == null || String(to) > coveredTo;
+								})
+						);
+						// an off-cycle run seals what it pays: an entry with no payslip here would never be paid
+						const paid = new Set(result.payslips.map((slip) => slip.employment_id));
+						if (
+							frame.pays !== undefined &&
+							[...(data.adhoc_catalog_entry ?? []), ...(data.claim_catalog_entry ?? [])].some(
+								(entry) => !paid.has(String(entry.employment_id))
 							)
-						}
-					);
-					// a stint ends the employment only at an exit, with its last stretch: one that runs on, or ends later, is
-					// paid by a later run. Someone no later run pays owes what could not be taken: HR recovers it.
-					const coveredTo = row.salary_coverage.to;
-					const leaving = result.deferred.filter(
-						(employee) =>
-							![
-								...new Map(
-									(data.employment ?? [])
-										.filter((contract) => String(contract.employee_id) === employee)
-										.map((contract) => [String(contract.id), contract])
-								).values()
-							].some((contract) => {
-								const to = jsonObject(contract.effective_range).to;
-								return contract.exit !== true || to == null || String(to) > coveredTo;
-							})
-					);
-					// an off-cycle run seals what it pays: an entry with no payslip here would never be paid
-					const paid = new Set(result.payslips.map((slip) => slip.employment_id));
-					if (
-						frame.pays !== undefined &&
-						[...(data.adhoc_catalog_entry ?? []), ...(data.claim_catalog_entry ?? [])].some(
-							(entry) => !paid.has(String(entry.employment_id))
 						)
-					)
-						return yield* ctx.refuse('errors.payroll_run_not_in_group');
-					if (frame.pays !== undefined) {
-						// someone still employed it pays too little is left for their next on-cycle run. Someone who has left has
-						// no such run: the payslip ends at zero and one task names what they owe.
-						if (result.deferred.some((employee) => !leaving.includes(employee)))
-							return yield* ctx.refuse('errors.payroll_run_carry_takes_back');
-						// nothing negative posts to a balance, so a deduction that outruns the run waits for the next on-cycle run
-						if (result.payslips.some((slip) => slip.net_pay < 0))
-							return yield* ctx.refuse('errors.payroll_run_below_zero');
-					}
-					working.push({ id, row, frame, data, result, leaving });
-				}
-				return working;
-			});
+							return yield* ctx.refuse('errors.payroll_run_not_in_group');
+						if (frame.pays !== undefined) {
+							// someone still employed it pays too little is left for their next on-cycle run. Someone who has left has
+							// no such run: the payslip ends at zero and one task names what they owe.
+							if (result.deferred.some((employee) => !leaving.includes(employee)))
+								return yield* ctx.refuse('errors.payroll_run_carry_takes_back');
+							// nothing negative posts to a balance, so a deduction that outruns the run waits for the next on-cycle run
+							if (result.payslips.some((slip) => slip.net_pay < 0))
+								return yield* ctx.refuse('errors.payroll_run_below_zero');
+						}
+						return { id, row, frame, data, result, leaving };
+					}).pipe(Effect.exit),
+				{ concurrency: 'unbounded' }
+			).pipe(Effect.flatMap((exits) => Effect.all(exits)));
 			// a rule's refusal still comes first, as when the rules read before the runs
 			const [, admitted] = yield* Effect.all(
 				[
@@ -464,17 +477,70 @@ export default model('payroll_run', {
 					id: { in: list.slice(at * 1000, at * 1000 + 1000) }
 				}))
 			});
-			// a large workforce's month of roster days is more than one page
-			const sealedDays = {
-				where: anyOf(attaches('roster_entry').map((entry) => idOf('roster_entry', entry))),
-				fields: ['revision'],
-				limit: 10000
+			// the rows the runs seal, linked at the revision read: a large workforce's month of them is more than one page, and
+			// a row left unread would stay unsealed and be paid again
+			const seals = {
+				leave_catalog_entry: {
+					where: anyOf(attaches('leave').map((entry) => idOf('leave_catalog_entry', entry))),
+					fields: ['revision'],
+					limit: 10000
+				},
+				leave_catalog_entry_day: {
+					where: anyOf(
+						attaches('leave_day').map((entry) => idOf('leave_catalog_entry_day', entry))
+					),
+					fields: ['revision'],
+					limit: 10000
+				},
+				claim_catalog_entry: {
+					where: anyOf(attaches('claim').map((entry) => idOf('claim_catalog_entry', entry))),
+					fields: ['revision'],
+					limit: 10000
+				},
+				adhoc_catalog_entry: {
+					where: anyOf(attaches('adhoc').map((entry) => idOf('adhoc_catalog_entry', entry))),
+					fields: ['revision'],
+					limit: 10000
+				},
+				loan_catalog_entry_repayment: {
+					where: anyOf(
+						attaches('repayment').map((entry) => idOf('loan_catalog_entry_repayment', entry))
+					),
+					fields: ['revision'],
+					limit: 10000
+				},
+				workplace_case_catalog_entry: {
+					where: anyOf(
+						attaches('case').map((entry) => idOf('workplace_case_catalog_entry', entry))
+					),
+					fields: ['revision'],
+					limit: 10000
+				},
+				roster_entry: {
+					where: anyOf(attaches('roster_entry').map((entry) => idOf('roster_entry', entry))),
+					fields: ['revision'],
+					limit: 10000
+				},
+				pay_amendment: {
+					where: anyOf(
+						worked
+							.flatMap(({ result }) => result.taken)
+							.map((entry) => idOf('pay_amendment', entry))
+					),
+					fields: ['revision'],
+					limit: 10000
+				}
 			} as const;
+			// the people the runs pay: an unpaid run that holds any of them stops these
+			const paidHere = idsOf(
+				'employee_profile',
+				worked.flatMap(({ result }) => result.payslips.map((slip) => slip.employee_id))
+			);
 			// what the runs post goes on the laws they were priced on, which this invocation has read
 			const laws = yield* lawsAt(
 				ctx.query,
 				planned.map(({ code }) => code)
-			);
+			).pipe(refusing(ctx));
 			// one read for every run, beside those postings: where the people an off-cycle run pays work, and the rows each
 			// run seals, linked at the revision read (a row changed since is a conflict)
 			const [sealed, posted] = yield* Effect.all(
@@ -493,72 +559,11 @@ export default model('payroll_run', {
 							fields: ['employee_id', 'entity_id', 'effective_range'],
 							limit: 10000
 						},
-						leave_catalog_entry: {
-							where: anyOf(attaches('leave').map((entry) => idOf('leave_catalog_entry', entry))),
-							fields: ['revision'],
-							limit: 10000
-						},
-						leave_catalog_entry_day: {
-							where: anyOf(
-								attaches('leave_day').map((entry) => idOf('leave_catalog_entry_day', entry))
-							),
-							fields: ['revision'],
-							limit: 10000
-						},
-						claim_catalog_entry: {
-							where: anyOf(attaches('claim').map((entry) => idOf('claim_catalog_entry', entry))),
-							fields: ['revision'],
-							limit: 10000
-						},
-						adhoc_catalog_entry: {
-							where: anyOf(attaches('adhoc').map((entry) => idOf('adhoc_catalog_entry', entry))),
-							fields: ['revision'],
-							limit: 10000
-						},
-						loan_catalog_entry_repayment: {
-							where: anyOf(
-								attaches('repayment').map((entry) => idOf('loan_catalog_entry_repayment', entry))
-							),
-							fields: ['revision'],
-							limit: 10000
-						},
-						workplace_case_catalog_entry: {
-							where: anyOf(
-								attaches('case').map((entry) => idOf('workplace_case_catalog_entry', entry))
-							),
-							fields: ['revision'],
-							limit: 10000
-						},
-						roster_entry: sealedDays,
-						pay_amendment: {
-							where: anyOf(
-								worked
-									.flatMap(({ result }) => result.taken)
-									.map((entry) => idOf('pay_amendment', entry))
-							),
-							fields: ['revision'],
-							limit: 10000
-						},
+						...seals,
 						payroll_run: {
-							where: {
-								payslips: {
-									some: {
-										employee_id: {
-											in: [
-												...new Set(
-													worked.flatMap(({ result }) =>
-														result.payslips.map((slip) =>
-															idOf('employee_profile', slip.employee_id)
-														)
-													)
-												)
-											]
-										}
-									}
-								}
-							},
+							where: { payslips: { some: { employee_id: { in: paidHere } } } },
 							fields: ['id', 'kind', 'period', 'state'],
-							payslips: { fields: ['employee_id'] },
+							payslips: { where: { employee_id: { in: paidHere } }, fields: ['employee_id'] },
 							limit: 10000
 						}
 					}),
@@ -577,13 +582,59 @@ export default model('payroll_run', {
 				],
 				{ concurrency: 'unbounded' }
 			);
-			const rosterDays = [
-				...sealed.roster_entry.rows,
-				...(yield* restOf(sealed.roster_entry, (after) =>
-					ctx
-						.query({ roster_entry: { ...sealedDays, after } })
-						.pipe(Effect.map((got) => got.roster_entry))
-				))
+			const paged = yield* Effect.all(
+				{
+					leave_catalog_entry: restOf(sealed.leave_catalog_entry, (after) =>
+						ctx
+							.query({ leave_catalog_entry: { ...seals.leave_catalog_entry, after } })
+							.pipe(Effect.map((got) => got.leave_catalog_entry))
+					),
+					leave_catalog_entry_day: restOf(sealed.leave_catalog_entry_day, (after) =>
+						ctx
+							.query({ leave_catalog_entry_day: { ...seals.leave_catalog_entry_day, after } })
+							.pipe(Effect.map((got) => got.leave_catalog_entry_day))
+					),
+					claim_catalog_entry: restOf(sealed.claim_catalog_entry, (after) =>
+						ctx
+							.query({ claim_catalog_entry: { ...seals.claim_catalog_entry, after } })
+							.pipe(Effect.map((got) => got.claim_catalog_entry))
+					),
+					adhoc_catalog_entry: restOf(sealed.adhoc_catalog_entry, (after) =>
+						ctx
+							.query({ adhoc_catalog_entry: { ...seals.adhoc_catalog_entry, after } })
+							.pipe(Effect.map((got) => got.adhoc_catalog_entry))
+					),
+					loan_catalog_entry_repayment: restOf(sealed.loan_catalog_entry_repayment, (after) =>
+						ctx
+							.query({
+								loan_catalog_entry_repayment: { ...seals.loan_catalog_entry_repayment, after }
+							})
+							.pipe(Effect.map((got) => got.loan_catalog_entry_repayment))
+					),
+					workplace_case_catalog_entry: restOf(sealed.workplace_case_catalog_entry, (after) =>
+						ctx
+							.query({
+								workplace_case_catalog_entry: { ...seals.workplace_case_catalog_entry, after }
+							})
+							.pipe(Effect.map((got) => got.workplace_case_catalog_entry))
+					),
+					roster_entry: restOf(sealed.roster_entry, (after) =>
+						ctx
+							.query({ roster_entry: { ...seals.roster_entry, after } })
+							.pipe(Effect.map((got) => got.roster_entry))
+					),
+					pay_amendment: restOf(sealed.pay_amendment, (after) =>
+						ctx
+							.query({ pay_amendment: { ...seals.pay_amendment, after } })
+							.pipe(Effect.map((got) => got.pay_amendment))
+					)
+				},
+				{ concurrency: 'unbounded' }
+			);
+			/** Every row of a sealed layer: its first page and the pages after it. */
+			const every = <R>(first: { readonly rows: readonly R[] }, rest: readonly R[]) => [
+				...first.rows,
+				...rest
 			];
 			/** A run's own rows of one layer, each at the revision read. */
 			const linked = <R extends { readonly id: string; readonly revision: number }>(
@@ -635,14 +686,23 @@ export default model('payroll_run', {
 				calculated.push({
 					...row,
 					payslips,
-					leave: linked(sealed.leave_catalog_entry.rows, ids('leave')),
-					leave_day: linked(sealed.leave_catalog_entry_day.rows, ids('leave_day')),
-					claim: linked(sealed.claim_catalog_entry.rows, ids('claim')),
-					adhoc: linked(sealed.adhoc_catalog_entry.rows, ids('adhoc')),
-					repayment: linked(sealed.loan_catalog_entry_repayment.rows, ids('repayment')),
-					case: linked(sealed.workplace_case_catalog_entry.rows, ids('case')),
-					roster_entry: linked(rosterDays, ids('roster_entry')),
-					amendments: linked(sealed.pay_amendment.rows, result.taken)
+					leave: linked(every(sealed.leave_catalog_entry, paged.leave_catalog_entry), ids('leave')),
+					leave_day: linked(
+						every(sealed.leave_catalog_entry_day, paged.leave_catalog_entry_day),
+						ids('leave_day')
+					),
+					claim: linked(every(sealed.claim_catalog_entry, paged.claim_catalog_entry), ids('claim')),
+					adhoc: linked(every(sealed.adhoc_catalog_entry, paged.adhoc_catalog_entry), ids('adhoc')),
+					repayment: linked(
+						every(sealed.loan_catalog_entry_repayment, paged.loan_catalog_entry_repayment),
+						ids('repayment')
+					),
+					case: linked(
+						every(sealed.workplace_case_catalog_entry, paged.workplace_case_catalog_entry),
+						ids('case')
+					),
+					roster_entry: linked(every(sealed.roster_entry, paged.roster_entry), ids('roster_entry')),
+					amendments: linked(every(sealed.pay_amendment, paged.pay_amendment), result.taken)
 				});
 				// Someone who has left and still owes: no later run pays them, so the rest is HR's to recover. One task says so;
 				// fulfilling it settles the recovery. An off-cycle run may carry for the same person more than once.
@@ -669,7 +729,7 @@ export default model('payroll_run', {
 						.filter(
 							(employee) =>
 								!leaving.includes(employee) &&
-								!known.pay_amendment.rows.some(
+								!amendments.some(
 									(held) =>
 										held.payroll_run_id == null &&
 										held.employee_id === employee &&
@@ -792,9 +852,8 @@ export default model('payroll_run', {
 				{ concurrency: 'unbounded' }
 			);
 			if (payslip.rows.length === 0) return;
-			yield* ctx.schedule('ledger', {
-				employees: [...new Set(payslip.rows.map((row) => row.employee_id))]
-			});
+			const employees = [...new Set(payslip.rows.map((row) => row.employee_id))];
+			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 		}
 	},
 	// a paid run is locked (`paid_run`)
@@ -805,7 +864,7 @@ export default model('payroll_run', {
 			const back = undone(
 				ctx.query,
 				ids.map((id) => `payroll_run:${id}`)
-			);
+			).pipe(refusing(ctx));
 			if (ctx.approving) return { on_approved: yield* back };
 			// a later run's year-to-date already counts this one, for anyone paid in both, in any company of the same totals:
 			// the deleted runs' numbers and people, then one of their payslips in a run made after them
@@ -846,15 +905,25 @@ export default model('payroll_run', {
 						ctx,
 						changes.map(({ before }) => `payroll_run:${before.id}`)
 					),
-					ctx.schedule('payroll_run_cleanup', {
-						runs: changes.map(({ before }) => ({
-							id: before.id,
-							entity_id: before.entity_id,
-							pay_group_id: before.pay_group_id,
-							period: before.period,
-							kind: before.kind
-						}))
-					})
+					// keyed by the runs it cleans up after: a retried effect queues it once
+					ctx.schedule(
+						'payroll_run_cleanup',
+						{
+							runs: changes.map(({ before }) => ({
+								id: before.id,
+								entity_id: before.entity_id,
+								pay_group_id: before.pay_group_id,
+								period: before.period,
+								kind: before.kind
+							}))
+						},
+						{
+							key: `payroll_run_cleanup:${changes
+								.map(({ before }) => before.id)
+								.toSorted()
+								.join(',')}`
+						}
+					)
 				],
 				{ concurrency: 'unbounded' }
 			);

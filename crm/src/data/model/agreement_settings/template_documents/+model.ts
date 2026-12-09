@@ -51,12 +51,12 @@ export default model('template_documents', {
 			const latest = (yield* ctx.query({
 				template_documents: {
 					where: { key: { in: [...new Set(rows.map((input) => input.key))] } },
-					fields: ['key', 'version']
+					aggregate: { by: 'key', max: ['version'] }
 				}
 			})).template_documents;
-			const versions = new Map<string, number>();
-			for (const stored of latest.rows)
-				versions.set(stored.key, Math.max(versions.get(stored.key) ?? 0, stored.version));
+			const versions = new Map(
+				latest.rows.map((bucket) => [bucket.key.key, bucket.max?.version ?? 0] as const)
+			);
 			return rows.map((input) => {
 				const version = (versions.get(input.key) ?? 0) + 1;
 				versions.set(input.key, version);

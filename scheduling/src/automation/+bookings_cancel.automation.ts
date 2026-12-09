@@ -22,16 +22,18 @@ export default automation({
 		for (const booking of targets) {
 			if (booking.status === 'cancelled') return yield* ctx.refuse('errors.booking_cancelled');
 		}
-		const { rows: allAppointments } = (yield* ctx.query({
+		const { rows: allAppointments, next } = (yield* ctx.query({
 			appointments: {
 				where: {
 					booking: { in: targets.map((booking) => booking.id) },
 					status: { eq: 'scheduled' }
 				},
 				fields: ['booking', 'slot', 'revision'],
-				limit: Math.max(500, targets.length * 500)
+				limit: 2000
 			}
 		})).appointments;
+		// Every scheduled appointment is cancelled with its booking; none may be left behind.
+		if (next !== null) return yield* ctx.refuse('errors.schedule_too_large');
 		const appointmentsByBooking = new Map<string, (typeof allAppointments)[number][]>();
 		for (const a of allAppointments) {
 			const list = appointmentsByBooking.get(a.booking) ?? [];

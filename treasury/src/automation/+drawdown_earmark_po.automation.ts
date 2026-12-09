@@ -11,7 +11,7 @@ export default automation({
 	input: { po: { kind: 'ref', to: 'purchase_order' } },
 	policies: ['po_earmarks'],
 	run: function* ({ po }, ctx) {
-		const { purchase_order, po_financing, facility_form, fx_rate } = yield* ctx.query({
+		const { purchase_order, po_financing, facility_form } = yield* ctx.query({
 			purchase_order: {
 				where: { id: { eq: po } },
 				fields: [
@@ -36,8 +36,7 @@ export default automation({
 				fields: ['pay_by_date'],
 				order_by: { created_at: 'desc' },
 				limit: 1
-			},
-			fx_rate: { fields: ['currency', 'rate_date', 'usd_per_unit'] }
+			}
 		});
 		const order = purchase_order.rows[0];
 		if (order === undefined) return yield* ctx.refuse('errors.po_covered');
@@ -49,7 +48,20 @@ export default automation({
 			return yield* ctx.refuse('errors.po_covered');
 		if (order.supplier === null || Number(order.amount) <= 0)
 			return yield* ctx.refuse('errors.po_incomplete');
-		const fx = usdPerUnit(order.currency, order.po_date ?? ctx.today, fx_rate.rows);
+		// the order's currency on its date: the latest rate on or before it
+		const on = order.po_date ?? ctx.today;
+		const rates =
+			order.currency === 'USD'
+				? []
+				: (yield* ctx.query({
+						fx_rate: {
+							where: { currency: { eq: order.currency }, rate_date: { lte: on } },
+							fields: ['currency', 'rate_date', 'usd_per_unit'],
+							order_by: { rate_date: 'desc' },
+							limit: 1
+						}
+					})).fx_rate.rows;
+		const fx = usdPerUnit(order.currency, on, rates);
 		if (fx === null) return yield* ctx.refuse('errors.po_no_fx');
 		const line = new_id('drawdown');
 		yield* ctx.act({

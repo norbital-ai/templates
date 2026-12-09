@@ -23,18 +23,16 @@
 		Spinner,
 		Table,
 		TabStrip,
-		toast,
+		use_act,
 		type ComboboxOption
 	} from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { Effect } from 'effect';
-	import type { AssetMappingRef } from '../../../services/bim/reclassify.js';
+	import type { AssetMappingRef } from '../../../lib/bim/reclassify.js';
 	import type {
 		BimTakeoffLine,
 		ContinuityMode,
 		ExtractedBimModel
-	} from '../../../services/bim/schema.js';
+	} from '../../../lib/bim/schema.js';
 
 	type FilterMode = 'all' | 'unmatched' | 'proposals';
 
@@ -120,7 +118,7 @@
 	};
 
 	let editDraft = $state<EditDraft | null>(null);
-	let proposalBusyId = $state<string | null>(null);
+	const decider = use_act(ctx);
 
 	const archBySig = $derived(
 		new Map(
@@ -334,33 +332,21 @@
 
 	function decideProposal(item: ClassifyRowItem, decision: 'approve' | 'reject'): void {
 		const reqId = item.mapping?.$approval?.request_id;
-		if (!reqId || proposalBusyId) return;
-		proposalBusyId = item.id;
-		fork(
-			ctx.approvals
-				.decide(
-					reqId,
+		if (!reqId) return;
+		decider.run(
+			ctx.approvals.decide(
+				reqId,
+				decision === 'approve'
+					? { decision: 'approve' }
+					: { decision: 'reject', reason: 'Rejected in BIM workbench' }
+			),
+			{
+				saved:
 					decision === 'approve'
-						? { decision: 'approve' }
-						: { decision: 'reject', reason: 'Rejected in BIM workbench' }
-				)
-				.pipe(
-					Effect.match({
-						onFailure: (err) => {
-							proposalBusyId = null;
-							toast.error('message' in err ? err.message : String(err));
-						},
-						onSuccess: () => {
-							proposalBusyId = null;
-							toast.success(
-								decision === 'approve'
-									? t('bim_step.proposal_approved', { code: item.matrix_code ?? item.label })
-									: t('bim_step.proposal_rejected', { code: item.matrix_code ?? item.label })
-							);
-							onProposalDecided();
-						}
-					})
-				)
+						? t('bim_step.proposal_approved', { code: item.matrix_code ?? item.label })
+						: t('bim_step.proposal_rejected', { code: item.matrix_code ?? item.label }),
+				then: onProposalDecided
+			}
 		);
 	}
 
@@ -506,7 +492,7 @@
 				size="icon"
 				variant="ghost"
 				class="size-7"
-				disabled={proposalBusyId === item.id}
+				disabled={decider.pending}
 				aria-label={t('bim_step.approve')}
 				hint={t('bim_step.approve')}
 				onclick={(e) => {
@@ -520,7 +506,7 @@
 				size="icon"
 				variant="ghost"
 				class="size-7"
-				disabled={proposalBusyId === item.id}
+				disabled={decider.pending}
 				aria-label={t('bim_step.reject')}
 				hint={t('bim_step.reject')}
 				onclick={(e) => {

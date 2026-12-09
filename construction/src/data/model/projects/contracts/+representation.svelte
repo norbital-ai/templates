@@ -19,7 +19,7 @@
 	import { Option, Result, Schema } from 'effect';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 	import CatalogLinesEditor from '../../../../lib/CatalogLinesEditor.svelte';
-	import { decodePricedLines } from '../../../../services/commercial/lines.js';
+	import { decodePricedLines } from '../../../../lib/commercial/lines.js';
 
 	let { view, ctx }: { view: RecordView<'contracts'>; ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);

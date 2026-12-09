@@ -1,6 +1,7 @@
-import { sync } from '@norbital-ai/fuselage';
-import { Option, Schema } from 'effect';
+import { sync, type Id } from '@norbital-ai/fuselage';
+import { Effect, Option, Schema } from 'effect';
 import { parseScheduleDate } from '../../../../lib/dates.js';
+import { ACC_PAGE, accPage, later } from '../../../../integration/autodesk_acc/paging.js';
 
 const AccActivitySchema = Schema.Struct({
 	id: Schema.optional(Schema.NullOr(Schema.String)),
@@ -40,69 +41,87 @@ const trimmed = (v: string | null | undefined): string | null => {
 
 /**
  * Pulls large-scale programme activities and milestones from Autodesk Construction Cloud (ACC)
- * Schedule API into workspace `tasks`, matched by each project's `autodesk_project_id`.
+ * Schedule API into workspace `tasks`, matched by each project's `autodesk_project_id`: page by page, each project
+ * from its own upstream watermark (`accPage`).
  */
 export default sync('tasks', 'autodesk_schedule', {
 	with: 'autodesk_acc',
 	policies: ['construction_automation'],
 	every: '30min',
-	read: function* ({ cursor }, ctx) {
-		const { projects } = yield* ctx.query({
-			projects: {
-				where: { autodesk_project_id: { is_null: false } },
-				fields: ['autodesk_project_id'],
-				limit: 500
-			}
-		});
-		if (projects.rows.length === 0) {
-			return { rows: [], cursor: cursor ?? null };
-		}
-
-		const rows = [];
-		for (const project of projects.rows) {
-			const accProjectId = project.autodesk_project_id ?? ctx.configuration.default_project_id;
-			if (!accProjectId) continue;
-			const response = yield* ctx.request({
-				method: 'GET',
-				path: `/construction/schedule/v1/projects/${encodeURIComponent(accProjectId)}/activities`,
-				query: cursor ? { updatedSince: String(cursor) } : {},
-				output: { kind: 'json' }
-			});
-			const decoded = yield* decodeSchedule(response);
-			const items = 'results' in decoded ? decoded.results : decoded;
-			for (const rec of items) {
-				const extId = trimmed(rec.id) ?? trimmed(rec.externalId);
-				const code = trimmed(rec.code) ?? trimmed(rec.activityId) ?? extId;
-				const title = trimmed(rec.name) ?? trimmed(rec.title);
-				if (!code || !title) continue;
-				const start = parseScheduleDate(trimmed(rec.plannedStart) ?? trimmed(rec.startDate));
-				const finish =
-					parseScheduleDate(trimmed(rec.plannedFinish) ?? trimmed(rec.finishDate)) ?? start;
-				const rawPct = rec.percentComplete;
-				const pct =
-					typeof rawPct === 'number' && Number.isFinite(rawPct)
-						? String(Math.max(0, Math.min(100, Math.round(rawPct * 10) / 10)))
-						: '0';
-				const version = trimmed(rec.updatedAt);
-				const range = start
-					? { from: start, to: finish && finish >= start ? finish : start }
-					: null;
-				rows.push({
-					$id: `${accProjectId}:${extId ?? code}`,
-					...(version ? { $version: version } : {}),
-					project_id: project.id,
-					task_code: code,
-					wbs_path: trimmed(rec.wbsPath) ?? trimmed(rec.wbsCode),
-					external_id: extId ?? code,
-					title,
-					is_milestone: rec.isMilestone === true || trimmed(rec.type) === 'milestone',
-					schedule_range: range,
-					progress_pct: pct
+	read: function* (input, ctx) {
+		return yield* accPage(
+			input,
+			ctx
+				.query({
+					projects: {
+						where: { autodesk_project_id: { is_null: false } },
+						fields: ['autodesk_project_id']
+					}
+				})
+				.pipe(
+					Effect.map(({ projects }) =>
+						projects.rows.flatMap((p) =>
+							p.autodesk_project_id === null ? [] : [{ id: p.id, acc: p.autodesk_project_id }]
+						)
+					)
+				),
+			Effect.fnUntraced(function* (
+				project: Id<'projects'>,
+				accProjectId: string,
+				since: string | null,
+				offset: number
+			) {
+				const response = yield* ctx.request({
+					method: 'GET',
+					path: `/construction/schedule/v1/projects/${encodeURIComponent(accProjectId)}/activities`,
+					query: {
+						limit: String(ACC_PAGE),
+						offset: String(offset),
+						...(since === null ? {} : { updatedSince: since })
+					},
+					output: { kind: 'json' }
 				});
-			}
-		}
-
-		return { rows, cursor: rows.length > 0 ? ctx.now : (cursor ?? null) };
+				const decoded = yield* decodeSchedule(response);
+				const items = 'results' in decoded ? decoded.results : decoded;
+				const rows = items.flatMap((rec) => {
+					const extId = trimmed(rec.id) ?? trimmed(rec.externalId);
+					const code = trimmed(rec.code) ?? trimmed(rec.activityId) ?? extId;
+					const title = trimmed(rec.name) ?? trimmed(rec.title);
+					if (!code || !title) return [];
+					const start = parseScheduleDate(trimmed(rec.plannedStart) ?? trimmed(rec.startDate));
+					const finish =
+						parseScheduleDate(trimmed(rec.plannedFinish) ?? trimmed(rec.finishDate)) ?? start;
+					const rawPct = rec.percentComplete;
+					const pct =
+						typeof rawPct === 'number' && Number.isFinite(rawPct)
+							? String(Math.max(0, Math.min(100, Math.round(rawPct * 10) / 10)))
+							: '0';
+					const version = trimmed(rec.updatedAt);
+					const range = start
+						? { from: start, to: finish && finish >= start ? finish : start }
+						: null;
+					return [
+						{
+							$id: `${accProjectId}:${extId ?? code}`,
+							...(version ? { $version: version } : {}),
+							project_id: project,
+							task_code: code,
+							wbs_path: trimmed(rec.wbsPath) ?? trimmed(rec.wbsCode),
+							external_id: extId ?? code,
+							title,
+							is_milestone: rec.isMilestone === true || trimmed(rec.type) === 'milestone',
+							schedule_range: range,
+							progress_pct: pct
+						}
+					];
+				});
+				const newest = items.reduce<string | null>(
+					(max, rec) => later(max, trimmed(rec.updatedAt)),
+					null
+				);
+				return { rows, count: items.length, newest };
+			})
+		);
 	},
 	write: function* (changes, ctx) {
 		const acks = [];

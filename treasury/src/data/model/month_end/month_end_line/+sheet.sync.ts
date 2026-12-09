@@ -1,10 +1,13 @@
 import { sync } from '@norbital-ai/fuselage';
-import { monthStart } from '../../../../lib/calculations.js';
+import { monthEnd, monthStart } from '../../../../lib/calculations.js';
 import {
 	FACILITY_FIELDS,
 	MONTH_END_LINE_FIELDS,
 	monthEndFrom,
-	monthEndExportRow
+	monthEndExportRow,
+	monthEndLines,
+	rateDates,
+	ratesRead
 } from '../../../../lib/treasury.js';
 
 /**
@@ -70,16 +73,20 @@ export default sync('month_end_line', 'sheet', {
 		if (locked !== undefined) return locked.lines.map(monthEndExportRow);
 		const { drawdown, facility, fx_rate } = yield* ctx.query({
 			drawdown: {
-				where: { status: { in: ['applied', 'active', 'settled'] } },
+				where: monthEndLines(month),
 				fields: [...MONTH_END_LINE_FIELDS],
 				supplier: { fields: ['name'] },
 				charges: { fields: ['amount', 'fx_rate_to_usd', 'stage'] }
 			},
 			facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] } },
-			fx_rate: { fields: ['currency', 'rate_date', 'usd_per_unit'] }
+			fx_rate: rateDates(monthEnd(month))
 		});
-		return monthEndFrom(month, drawdown.rows, facility.rows, fx_rate.rows).lines.map(
-			monthEndExportRow
-		);
+		const rates = ratesRead(fx_rate.rows);
+		return monthEndFrom(
+			month,
+			drawdown.rows,
+			facility.rows,
+			rates === null ? [] : (yield* ctx.query({ fx_rate: rates })).fx_rate.rows
+		).lines.map(monthEndExportRow);
 	}
 });

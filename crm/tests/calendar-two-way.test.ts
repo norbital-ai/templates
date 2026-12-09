@@ -279,3 +279,70 @@ it.live(
 			});
 		}).pipe(Effect.scoped)
 );
+
+it.live(
+	'an event Google answers that HQ cannot read is refused, never acknowledged without its version',
+	() =>
+		Effect.gen(function* () {
+			const services = yield* Layer.build(
+				TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-10-12T08:00:00.000Z' })
+			);
+			const t = Context.get(services, TestWorkspace);
+			const admin = yield* t.as(t.admin);
+			const google = fakeGoogle();
+			// once garbled, Google's answer to a PATCH carries an etag that is not text
+			let garbled = false;
+			t.fakes.links.answer = (instance, raw) =>
+				google
+					.answer(instance, raw)
+					.pipe(
+						Effect.map((reply) =>
+							garbled && Op(raw).method === 'PATCH'
+								? { ...JsonObject(reply), body: { etag: 7 } }
+								: reply
+						)
+					);
+			t.fakes.links.page = google.page;
+			const alice = yield* member(t, ['sales', 'crm']);
+			const account = yield* (yield* t.as(alice)).act({
+				'sys_integration.create': [
+					{ integration: 'google_calendar', name: 'Google Calendar', owner: alice.id }
+				]
+			});
+			if (account.kind !== 'committed') throw new Error(JSON.stringify(account));
+			const created = yield* (yield* t.as(alice)).act({
+				'activities.create': [
+					{
+						kind: 'meeting',
+						subject: 'Kick-off',
+						scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
+						scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z')
+					}
+				]
+			});
+			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
+			const id = recordOf(created.records, 'activities', 0).id;
+			const meeting = admin
+				.query({ activities: { where: { id: { eq: id } }, limit: 1 } })
+				.pipe(Effect.map((answer) => pageOf(answer, 'activities').rows[0] ?? null));
+			yield* t.run_due();
+			expect(yield* meeting).toMatchObject({ $sync: { google_calendar: { status: 'ok' } } });
+
+			garbled = true;
+			const edited = yield* (yield* t.as(alice)).act({
+				'activities.update': [
+					{ target: yield* targetOf(t, 'activities', id), set: { subject: 'Agenda changed' } }
+				]
+			});
+			if (edited.kind !== 'committed') throw new Error(JSON.stringify(edited));
+			yield* t.run_due();
+			expect(yield* meeting).toMatchObject({
+				$sync: {
+					google_calendar: {
+						status: 'failed',
+						message: expect.stringContaining('cannot read')
+					}
+				}
+			});
+		}).pipe(Effect.scoped)
+);

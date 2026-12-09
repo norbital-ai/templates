@@ -4,6 +4,7 @@
 	 * the cost of funds now, over a chosen period and month by month, and the latest month-end status.
 	 * Every figure is USD and comes from one read of the facilities and lines plus the shared treasury helpers.
 	 */
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
@@ -52,51 +53,6 @@
 	let picked = $state<string | null>(null);
 	const as_of = $derived(picked ?? day.today);
 
-	const read = ctx.query({
-		facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] } },
-		drawdown: {
-			where: { status: { in: ['earmarked', 'applied', 'active', 'settled'] } },
-			fields: [...LINE_FIELDS]
-		},
-		month_end: {
-			order_by: { month: 'desc' },
-			limit: 1,
-			fields: ['month', 'source', 'is_locked']
-		},
-		purchase_order: {
-			where: { lc_requested: { eq: true }, is_cancelled: { eq: false } },
-			fields: ['po_number'],
-			financings: { fields: [], drawdown: { fields: ['product', 'lc_number'] } }
-		}
-	});
-	const facilities = $derived(read.current?.facility.rows ?? []);
-	const incomplete = $derived(
-		[read.current?.facility, read.current?.drawdown, read.current?.purchase_order].some(
-			(page) => page?.next != null
-		)
-	);
-	const lines = $derived(read.current?.drawdown.rows ?? []);
-	const open = $derived(lines.filter((l) => l.status === 'applied' || l.status === 'active'));
-	const usage = $derived(utilisation(facilities, lines));
-	const banks = $derived(new Map(facilities.map((f) => [f.id, f.bank?.code ?? '—'])));
-	const due = $derived(maturities(lines, as_of));
-	const ladder = $derived(
-		maturityLadder(lines, as_of).map((r) => ({
-			...r,
-			month:
-				r.month === 'earlier' || r.month === 'later'
-					? t(r.month === 'earlier' ? 'app.dashboard.earlier' : 'app.dashboard.later')
-					: axisMonth(r.month, r.month === as_of.slice(0, 7))
-		}))
-	);
-	const trend = $derived(
-		costOfFundsTrend(lines, as_of).map((point, index) => ({
-			...point,
-			month: axisMonth(point.month, index === 0)
-		}))
-	);
-	const latest = $derived(read.current?.month_end.rows[0]);
-
 	// the cost-of-funds period: quick picks counted from the as-of day; the financial year starts 1 April
 	type PeriodPreset = 'month' | 'last_month' | 'quarter' | 'fy' | 'year';
 	type PeriodSelection =
@@ -141,6 +97,78 @@
 			? { from: period.from, to: period.to }
 			: { from: presets[period.preset].from, to: presets[period.preset].to }
 	);
+	// settled lines only as far back as the cost-of-funds trend (24 month-ends) or the chosen period reach
+	const settledFrom = $derived.by(() => {
+		const trend = monthStart(addMonths(as_of, -23));
+		return window.from < trend ? PlainDate.unsafe(window.from) : trend;
+	});
+	const read = $derived(
+		ctx.query({
+			facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] }, limit: 1000 },
+			drawdown: {
+				where: {
+					or: [
+						{ status: { in: ['earmarked', 'applied', 'active'] } },
+						{
+							status: { eq: 'settled' },
+							or: [
+								{ settlement_date: { gte: settledFrom } },
+								{ settlement_date: { is_null: true }, due_date: { gte: settledFrom } }
+							]
+						}
+					]
+				},
+				fields: [...LINE_FIELDS],
+				limit: 10000
+			},
+			month_end: {
+				order_by: { month: 'desc' },
+				limit: 1,
+				fields: ['month', 'source', 'is_locked']
+			},
+			// LCs asked for that no line opens yet
+			purchase_order: {
+				where: {
+					lc_requested: { eq: true },
+					is_cancelled: { eq: false },
+					financings: {
+						none: {
+							drawdown: {
+								is: { or: [{ product: { eq: 'lc' } }, { lc_number: { is_null: false } }] }
+							}
+						}
+					}
+				},
+				aggregate: { count: true }
+			}
+		})
+	);
+	const facilities = $derived(read.current?.facility.rows ?? []);
+	const incomplete = $derived(
+		[read.current?.facility, read.current?.drawdown].some((page) => page?.next != null)
+	);
+	const lines = $derived(read.current?.drawdown.rows ?? []);
+	const open = $derived(lines.filter((l) => l.status === 'applied' || l.status === 'active'));
+	const usage = $derived(utilisation(facilities, lines));
+	const banks = $derived(new Map(facilities.map((f) => [f.id, f.bank?.code ?? '—'])));
+	const due = $derived(maturities(lines, as_of));
+	const ladder = $derived(
+		maturityLadder(lines, as_of).map((r) => ({
+			...r,
+			month:
+				r.month === 'earlier' || r.month === 'later'
+					? t(r.month === 'earlier' ? 'app.dashboard.earlier' : 'app.dashboard.later')
+					: axisMonth(r.month, r.month === as_of.slice(0, 7))
+		}))
+	);
+	const trend = $derived(
+		costOfFundsTrend(lines, as_of).map((point, index) => ({
+			...point,
+			month: axisMonth(point.month, index === 0)
+		}))
+	);
+	const latest = $derived(read.current?.month_end.rows[0]);
+
 	const cost = $derived(periodCost(lines, banks, window.from, window.to));
 	const costAll = $derived(cost.find((c) => c.bank === 'all'));
 
@@ -154,12 +182,7 @@
 		{ title: t('app.dashboard.free_after_earmarks'), value: usd(usage.total.free_after_earmarks) }
 	]);
 	const highBanks = $derived(usage.banks.filter((bank) => bank.high));
-	const lcsToOpen = $derived(
-		read.current?.purchase_order.rows.filter(
-			(po) =>
-				!po.financings.some((f) => f.drawdown?.product === 'lc' || f.drawdown?.lc_number != null)
-		).length ?? 0
-	);
+	const lcsToOpen = $derived(read.current?.purchase_order.count ?? 0);
 	// Bar widths alone are capped; the financial values remain the exact shared helper results.
 	const barPart = (amount: string, limit: string) =>
 		Number(limit) > 0 ? Math.max(0, Math.min(100, (Number(amount) / Number(limit)) * 100)) : 0;

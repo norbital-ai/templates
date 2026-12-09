@@ -1,11 +1,11 @@
 import { DateTime, Effect } from 'effect';
 import { model, type Id, type Instant, type WriteCtx } from '@norbital-ai/fuselage';
 import { alertProviders } from '../../../../lib/dispatch.js';
-import { epochMs, toInstant } from '../../../../lib/format.js';
+import { epochMs, toInstant, toPlainDate } from '../../../../lib/format.js';
 import {
 	closedSlot,
 	DEFAULTS,
-	lookups,
+	legOf,
 	normalizeSkill,
 	refusal,
 	type Point,
@@ -48,8 +48,10 @@ const verifyAssignments = Effect.fnUntraced(function* (
 	if (touched.length === 0) return;
 	const ids = [...new Set(touched)];
 	const starts = rows.map((r) => epochMs(r.slot.start));
-	const from = toInstant(DateTime.subtract(DateTime.makeUnsafe(Math.min(...starts)), { days: 2 }));
-	const to = toInstant(DateTime.add(DateTime.makeUnsafe(Math.max(...starts)), { days: 2 }));
+	const first = DateTime.subtract(DateTime.makeUnsafe(Math.min(...starts)), { days: 2 });
+	const last = DateTime.add(DateTime.makeUnsafe(Math.max(...starts)), { days: 2 });
+	const from = toInstant(first);
+	const to = toInstant(last);
 	const {
 		scheduling_settings,
 		providers,
@@ -70,10 +72,21 @@ const verifyAssignments = Effect.fnUntraced(function* (
 		},
 		provider_time_off: {
 			as_of: 'act',
-			where: { provider: { in: ids } },
+			where: {
+				provider: { in: ids },
+				period: {
+					overlaps: {
+						from: toPlainDate(DateTime.makeZonedUnsafe(first, { timeZone: ctx.tz })),
+						to: toPlainDate(DateTime.makeZonedUnsafe(last, { timeZone: ctx.tz }))
+					}
+				}
+			},
 			limit: 1000
 		}
 	});
+	// A truncated read would skip the very holds these invariants enforce.
+	if (stored.next !== null || off.next !== null)
+		return yield* ctx.refuse('errors.schedule_too_large');
 	const held = new Map(stored.rows.map((a) => [String(a.id), a]));
 	for (const r of rows)
 		held.set(String(r.id), {
@@ -94,11 +107,24 @@ const verifyAssignments = Effect.fnUntraced(function* (
 		off: off.rows,
 		bufferMinutes: scheduling_settings.rows[0]?.buffer_minutes ?? DEFAULTS.buffer_minutes
 	};
-	const legs = lookups(
-		holds,
-		rows.map((r) => r.location),
-		ctx.tz
-	);
+	// The travel buffer reads only the legs between a checked row and its provider's other stops that day.
+	const day = (instant: string) =>
+		DateTime.formatIsoDate(DateTime.makeZonedUnsafe(instant, { timeZone: ctx.tz }));
+	const legs = [
+		...new Set(
+			rows.flatMap((r) =>
+				!r.check || r.provider === null || r.status === 'cancelled'
+					? []
+					: holds.busy.flatMap((b) =>
+							b.provider !== r.provider || b.id === r.id || day(b.slot.start) !== day(r.slot.start)
+								? []
+								: [legOf(b.location, r.location), legOf(r.location, b.location)].flatMap(
+										(leg) => leg ?? []
+									)
+						)
+			)
+		)
+	];
 	const drive =
 		legs.length === 0
 			? []
@@ -107,7 +133,7 @@ const verifyAssignments = Effect.fnUntraced(function* (
 						as_of: 'act',
 						where: { leg: { in: legs } },
 						fields: ['leg', 'minutes'],
-						limit: legs.length + 1
+						limit: legs.length
 					}
 				})).drive_times.rows;
 	const pool = { ...holds, drive: new Map(drive.map((d) => [d.leg, d.minutes])) };

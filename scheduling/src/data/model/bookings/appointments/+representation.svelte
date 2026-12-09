@@ -8,7 +8,7 @@
 		use_enum_text
 	} from '@norbital-ai/ui';
 	import { Schema } from 'effect';
-	import Recovery from '../../../../lib/Recovery.svelte';
+	import Recovery from './Recovery.svelte';
 
 	let { view, ctx }: { view: RecordView<'appointments'>; ctx: PageContext } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);

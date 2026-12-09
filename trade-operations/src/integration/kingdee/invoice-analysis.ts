@@ -154,7 +154,8 @@ function invoiceFact(row: SqlRow, observedAt: string) {
 export const readInvoiceAnalysis = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
 	cursor: Json | null,
-	ctx: SyncCtx<'kingdee'>
+	ctx: SyncCtx<'kingdee'>,
+	unchanged: boolean
 ) {
 	if (!ctx.configuration.invoiceAnalysisAccount?.trim()) return { rows: [], cursor, more: false };
 	const account = kingdeeInvoiceAnalysisAccount(ctx.configuration);
@@ -162,18 +163,22 @@ export const readInvoiceAnalysis = Effect.fnUntraced(function* (
 		return yield* new SourceUnavailable({
 			reason: 'Invoice-only analysis requires a verified database and recovery fork identity'
 		});
-	const { sys_integration: ledgers } = yield* ctx.query({
-		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
-	});
-	if (
-		ledgers.rows.some(
-			(ledger) =>
-				ledger.id !== instance && kingdeeInvoiceAnalysisAccount(ledger.configuration) === account
-		)
-	)
-		return yield* new SourceUnavailable({
-			reason: 'Enable account-wide invoice-only analysis on just one Kingdee ledger per account set'
+	// one ledger per account set: what the last read proved stands while nothing changed here
+	if (!unchanged || cursor === null) {
+		const { sys_integration: ledgers } = yield* ctx.query({
+			sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
 		});
+		if (
+			ledgers.rows.some(
+				(ledger) =>
+					ledger.id !== instance && kingdeeInvoiceAnalysisAccount(ledger.configuration) === account
+			)
+		)
+			return yield* new SourceUnavailable({
+				reason:
+					'Enable account-wide invoice-only analysis on just one Kingdee ledger per account set'
+			});
+	}
 	return yield* readSource(
 		invoiceAnalysisProjection,
 		cursor,

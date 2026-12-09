@@ -348,6 +348,8 @@ Purchasing operates along two connected tracks that keep commercial documents sy
         |   (matched by normalized name/aliases), salesperson, ship_to_country, notes
         | - If order has 0 lines: sets currency + creates po_line items (qty kg, amount)
         | - Never picks bank or sets lc_requested
+        | - Started by hand: a purchaser reaches only own, uninvoiced orders
+        |   (Treasury, Finance and administrators any)
         v
   purchase_order (transform: payment_date must be Tue [urgent] or Fri, or null)
         |
@@ -531,7 +533,7 @@ The hedging subsystem combines automated official exchange-rate ingestion, multi
 ```text
   A. OFFICIAL DAILY RATES FEED (fx_rates_fetch)
   ======================================================================================
-  [Cron: 30 13 * * 1-5 (rest: 7d) OR manual run | policy: fx_rates]
+  [Cron: 30 13 * * 1-5 OR manual run | policy: fx_rates]
         |
         v
   Find single active org-wide sys_integration('mas_rates', owner: null)
@@ -539,7 +541,7 @@ The hedging subsystem combines automated official exchange-rate ingestion, multi
         v
   businessDays(today - 16d, today) -> filter out dates with non-preliminary fx_rate
         |
-        v  For each missing/preliminary weekday:
+        v  For each missing/preliminary weekday, all at once:
   GET mas_rates: .../exchange_rates_end_of_period_daily?end_of_day=<YYYY-MM-DD>
         |
         | Parse keys matching /^([a-z]{3})_sgd(_100)?$/ (divide _100 by 100; SGD=1)
@@ -607,12 +609,12 @@ The hedging subsystem combines automated official exchange-rate ingestion, multi
 
 ## 9. Unified Attention Engine and Daily Alert Fan-Out
 
-There is no separate alert or reminder table. Both the live **Attention** page (`+alerts.page.svelte`) and the morning cron job (`+daily_alerts.automation.ts`) evaluate the exact same query spec (`ATTENTION_READ`) and pure function (`attention()` in `src/lib/attention.ts`). Overlapping rules on the same record merge into one deduplicated item with multiple reason badges, sorted ascending by earliest action date.
+There is no separate alert or reminder table. Both the live **Attention** page (`+alerts.page.svelte`) and the morning cron job (`+daily_alerts.automation.ts`) evaluate the exact same query spec (`attentionRead(today)`, which narrows orders and T/T forms in SQL to those needing attention) and pure function (`attention()` in `src/lib/attention.ts`). Overlapping rules on the same record merge into one deduplicated item with multiple reason badges, sorted ascending by earliest action date.
 
 ```text
                        +-----------------------------------+
                        |  src/lib/attention.ts             |
-                       |  ATTENTION_READ  +  attention()   |
+                       |  attentionRead() + attention()    |
                        +--------+-----------------+--------+
                                 |                 |
         +-----------------------+                 +-------------------------+
@@ -620,7 +622,7 @@ There is no separate alert or reminder table. Both the live **Attention** page (
         v                                                                   v
   +---------------------------+                               +---------------------------+
   | +alerts.page.svelte       |                               | +daily_alerts.automation  |
-  | Reactive ctx.query()      |                               | Cron: 0 8 * * * (rest 7d) |
+  | Reactive ctx.query()      |                               | Cron: 0 8 * * *           |
   | Opens target record view  |                               | Policy: treasury          |
   +---------------------------+                               | If items.length > 0:      |
                                                               |   ctx.notify -> treasury  |
@@ -710,8 +712,8 @@ Access control is strictly declarative across 4 seeded teams (`sys_team` rows, `
   | po_earmarks       | drawdown_earmark_po             | Reads PO/partner/form/fx_rate;    |
   |                   |                                 | creates drawdown + po_financing   |
   +-------------------+---------------------------------+-----------------------------------+
-  | purchase_orders   | purchase_order_read             | Reads PO/docs/partners; updates   |
-  |                   |                                 | blank fields & initial lines      |
+  | purchase_orders   | purchase_order_read             | Reads PO/docs/partners/teams;     |
+  |                   |                                 | updates blank fields & lines      |
   +-------------------+---------------------------------+-----------------------------------+
   | facility_forms    | facility_form_read,             | Reads forms/attachments/POs;      |
   |                   | facility_form_pack              | updates forms & attachment labels |

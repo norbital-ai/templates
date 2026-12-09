@@ -7,9 +7,9 @@ import { Effect, Layer, Result, Schema } from 'effect';
 import { Convert, Port } from '@norbital-ai/fuselage/engine';
 import { JobResult } from '@norbital-ai/fuselage-cli/test';
 import {
+	apolloContactRows,
 	companyKey,
 	domainOf,
-	leadsFromApollo,
 	leadsFromSheet,
 	planLeads
 } from '../src/lib/leads.js';
@@ -62,19 +62,23 @@ it('reads a CSV by its headers, any case, taking the domain from the website or 
 	]);
 });
 
-it('reads Apollo contacts and leaves out one without a company', () => {
+it('reads Apollo contacts keyed by their Apollo id and leaves out one without a company', () => {
 	expect(
-		leadsFromApollo([
+		apolloContactRows([
 			{
+				id: 'apollo-cara',
+				updated_at: '2026-10-01T00:00:00.000+00:00',
 				name: 'Cara',
 				title: 'Owner',
 				email: 'cara@dock.test',
 				organization: { name: 'Dock', primary_domain: 'dock.test' }
 			},
-			{ name: 'Nobody' }
+			{ id: 'apollo-nobody', name: 'Nobody' }
 		])
 	).toEqual([
 		{
+			$id: 'apollo-cara',
+			$version: '2026-10-01T00:00:00.000+00:00',
 			company: 'Dock',
 			domain: 'dock.test',
 			website: null,
@@ -248,12 +252,15 @@ it.live('one company however it arrives: the form, a spreadsheet, Apollo and a s
 			'sys_integration.create': [{ integration: 'apollo', name: 'Apollo' }]
 		});
 		if (apollo.kind !== 'committed') throw new Error(JSON.stringify(apollo));
+		const apolloId = recordOf(apollo.records, 'sys_integration').id;
 		t.fakes.links.answer = () =>
 			Effect.succeed({
 				status: 200,
 				body: {
 					contacts: [
 						{
+							id: 'apollo-cara',
+							updated_at: '2026-10-01T00:00:00.000+00:00',
 							name: 'Cara Lim',
 							email: 'cara@harbour.test',
 							organization: { name: 'Harbour Private Limited', primary_domain: 'harbour.test' }
@@ -262,7 +269,7 @@ it.live('one company however it arrives: the form, a spreadsheet, Apollo and a s
 					pagination: { total_pages: 1 }
 				}
 			});
-		yield* admin.run('import_leads', {}, JobResult);
+		yield* t.syncs.read('apollo_contacts.sync.apollo', { instance: apolloId });
 		yield* t.run_due();
 		expect((yield* runRows(t, 'import_leads')).map((run) => run.state)).toEqual([
 			'succeeded',
@@ -321,5 +328,85 @@ it.live('two racing creates of one company leave one row', () =>
 		expect(
 			pageOf(yield* admin.query({ companies: { fields: ['name'] } }), 'companies').rows
 		).toHaveLength(1);
+	}).pipe(Effect.scoped)
+);
+
+/** The contacts search the Apollo sync sends. */
+const ContactSearch = Schema.Struct({
+	path: Schema.String,
+	body: Schema.Struct({ page: Schema.Number, per_page: Schema.Number })
+});
+/** One saved Apollo contact, changed `minute` minutes into the day; every third shares a company. */
+const savedContact = (n: number, minute = n) => ({
+	id: `apollo-${n}`,
+	updated_at: new Date(Date.UTC(2026, 9, 1, 0, minute)).toISOString(),
+	name: `Lead ${n}`,
+	email: `lead${n}@company${n % 3}.test`,
+	organization: { name: `Company ${n % 3}`, primary_domain: `company${n % 3}.test` }
+});
+
+it.live('the Apollo sync reads every page once, then only the contacts Apollo changed since', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace();
+		const admin = yield* t.as(t.admin);
+		const created = yield* admin.act({
+			'sys_integration.create': [{ integration: 'apollo', name: 'Apollo' }]
+		});
+		if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
+		const apollo = recordOf(created.records, 'sys_integration').id;
+		// oldest change first; Apollo answers newest first, a page at a time
+		let saved = Array.from({ length: 150 }, (_, i) => savedContact(i + 1));
+		let searches = 0;
+		t.fakes.links.answer = (_instance, raw) => {
+			const search = Schema.decodeUnknownOption(ContactSearch)(raw);
+			if (search._tag === 'None' || search.value.path !== '/api/v1/contacts/search')
+				return Effect.succeed({ status: 200, body: { organization: null, person: null } });
+			searches++;
+			const { page, per_page } = search.value.body;
+			const newestFirst = [...saved].reverse();
+			return Effect.succeed({
+				status: 200,
+				body: {
+					contacts: newestFirst.slice((page - 1) * per_page, page * per_page),
+					pagination: { total_pages: Math.ceil(saved.length / per_page) }
+				}
+			});
+		};
+		const pics = Effect.map(
+			admin.query({
+				contacts: {
+					output: 'crm',
+					where: { email: { like: 'lead%' } },
+					fields: ['email'],
+					limit: 1_000
+				}
+			}),
+			(answer) =>
+				pageOf(answer, 'contacts')
+					.rows.map((row) => String(row['email']))
+					.sort()
+		);
+		yield* t.syncs.read('apollo_contacts.sync.apollo', { instance: apollo });
+		yield* t.run_due();
+		expect(searches).toBe(2);
+		expect(yield* pics).toHaveLength(150);
+
+		// nothing changed in Apollo: one request, and nothing written
+		searches = 0;
+		yield* t.syncs.read('apollo_contacts.sync.apollo', { instance: apollo });
+		expect(searches).toBe(1);
+
+		// a contact Apollo changed and one it added are read on the next pass
+		saved = [
+			...saved.filter((contact) => contact.id !== 'apollo-3'),
+			savedContact(151),
+			{ ...savedContact(3, 200), email: 'lead3.new@company0.test' }
+		];
+		yield* t.syncs.read('apollo_contacts.sync.apollo', { instance: apollo });
+		yield* t.run_due();
+		expect(yield* pics).toEqual(
+			expect.arrayContaining(['lead151@company1.test', 'lead3.new@company0.test'])
+		);
+		expect(yield* pics).toHaveLength(152);
 	}).pipe(Effect.scoped)
 );

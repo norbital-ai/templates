@@ -147,6 +147,15 @@ export function legOf(a: Point | null, b: Point | null): string | null {
 	return from === to ? null : `${from}>${to}`;
 }
 
+/** Great-circle (Haversine) kilometres from `a` to `b`. */
+export function kilometres(a: Point, b: Point): number {
+	const rad = Math.PI / 180;
+	const h =
+		Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+		Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+	return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
 /** Drive minutes from `a` to `b`: cached Google Routes value when present, else Haversine estimate. */
 export function driveMinutes(
 	a: Point | null,
@@ -156,12 +165,7 @@ export function driveMinutes(
 	if (a === null || b === null) return UNKNOWN_DRIVE_MINUTES;
 	const known = drive?.get(legOf(a, b) ?? '');
 	if (known !== undefined) return known;
-	const rad = Math.PI / 180;
-	const h =
-		Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
-		Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
-	const km = 2 * 6371 * Math.asin(Math.sqrt(h));
-	return Math.ceil((km / KMH) * 60);
+	return Math.ceil((kilometres(a, b) / KMH) * 60);
 }
 
 const wallMinutes = (time: PlainTime): number =>

@@ -27,6 +27,8 @@
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	/** Rolls over at midnight in the workspace zone, so "upcoming" follows the day. */
 	const clock = ctx.clock('day');
+	/** The newest dispatched jobs the history shows; older ones stay in the jobs table. */
+	const HISTORY_SHOWN = 100;
 	const historyQuery = $derived(
 		record === null
 			? null
@@ -42,7 +44,8 @@
 							'location_address',
 							'summary'
 						],
-						order_by: { dispatched_at: 'desc' }
+						order_by: { dispatched_at: 'desc' },
+						limit: HISTORY_SHOWN
 					}
 				})
 	);
@@ -110,6 +113,9 @@
 					<EmptyState title={t('component.activity_history_empty')} />
 				{/snippet}
 			</Timeline>
+			{#if historyQuery?.current?.job_assignments.next != null}<p class="text-meta">
+					{t('component.activity_history_latest', { count: HISTORY_SHOWN })}
+				</p>{/if}
 		</Scroll>
 	{/if}
 {/snippet}

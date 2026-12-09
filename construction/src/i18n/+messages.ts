@@ -651,6 +651,8 @@ export default messages({
 		'Line item "{code}" must reference a BIM asset or active Item Matrix catalog code.',
 	'errors.bim_estimate_locked': 'Baselined cost estimates are locked. Return to draft first.',
 	'errors.bim_estimate_write_failed': 'Unable to save BIM cost estimate.',
+	'errors.bim_cost_authority':
+		'Only commercial members price a BIM model; run the preparation instead.',
 	'errors.bim_takeoff_missing':
 		'This project has no BIM takeoff yet: open its BIM costing and take the model off in the browser.',
 	'errors.bim_takeoff_unreadable':

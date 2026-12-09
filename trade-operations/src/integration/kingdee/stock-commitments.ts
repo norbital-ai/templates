@@ -1,8 +1,14 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import { sha256_hex, type InstanceId, type SyncCtx, type Json } from '@norbital-ai/fuselage';
+import {
+	sha256_hex,
+	type InstanceId,
+	type Json,
+	type Row,
+	type SyncCtx
+} from '@norbital-ai/fuselage';
 import { numeric } from '../../lib/commercial.js';
 import { kingdeeStockAvailabilityAccount } from './configuration.js';
-import { checked } from './order-source.js';
+import { checked, inChunks } from './order-source.js';
 import { SourceRowInvalid, SourceUnavailable, type DatabaseContext } from './polling.js';
 import { readChangedSnapshot, snapshotFingerprint, snapshotStatement } from './changed-snapshot.js';
 
@@ -96,15 +102,11 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			});
 		return `${orderAgg.count ?? 0}:${orderAgg.max?.updated_at ?? ''}`;
 	});
-	const loadWarehouses = Effect.gen(function* () {
-		const { orders } = yield* ctx.query({
-			orders: {
-				where: { ledger: { eq: instance } },
-				fields: ['id', 'kingdee', 'warehouse', 'direction']
-			}
-		});
+	type Placed = Pick<Row<'orders'>, 'id' | 'kingdee' | 'warehouse' | 'direction'>;
+	// each Kingdee order's warehouse, keyed as the snapshot names it; one held by two orders has none
+	const placements = (orders: readonly Placed[]) => {
 		const warehouses = new Map<string, { warehouse: string | null; orderId: string | null }>();
-		for (const order of orders.rows) {
+		for (const order of orders) {
 			if (!order.kingdee) continue;
 			const key = JSON.stringify([
 				ctx.configuration.branchNo,
@@ -118,6 +120,24 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 					: { warehouse: order.warehouse, orderId: order.id }
 			);
 		}
+		return warehouses;
+	};
+	// the digest covers every Kingdee order of the ledger: a moved warehouse reads the snapshot again
+	const loadWarehouses = Effect.gen(function* () {
+		const orders: Placed[] = [];
+		yield* ctx.query(
+			{
+				orders: {
+					where: { ledger: { eq: instance }, kingdee: { is_null: false } },
+					fields: ['kingdee', 'warehouse', 'direction'],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				orders.push(...batch);
+			}
+		);
+		const warehouses = placements(orders);
 		return { warehouses, digest: sha256_hex(JSON.stringify([...warehouses].sort())) };
 	});
 	const ordersWatermark = unchanged && prior ? prior.ordersWatermark : yield* checkLedger;
@@ -142,9 +162,23 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 	};
 	// an unchanged payload comes back without its entries: the committed header stands (freshness is the feed's health)
 	if (current.entries === null) return { rows: [], cursor: checkpoint, more: false };
-	const { warehouses } = known ?? (yield* loadWarehouses);
-	const header = { $id: 'open-stock', observed_at: current.observed_at };
 	const payload = current.entries;
+	const decoded = yield* checked(() => Schema.decodeUnknownSync(entriesSchema)(payload));
+	// with the orders unchanged, only the orders the snapshot names are read
+	const warehouses =
+		known?.warehouses ??
+		placements(
+			(yield* Effect.forEach(inChunks([...new Set(decoded.map((row) => row.fid))]), (fids) =>
+				ctx.query({
+					orders: {
+						where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
+						fields: ['kingdee', 'warehouse', 'direction'],
+						limit: 10_000
+					}
+				})
+			)).flatMap(({ orders }) => orders.rows)
+		);
+	const header = { $id: 'open-stock', observed_at: current.observed_at };
 	const formatDecimal = (value: BigDecimal.BigDecimal) =>
 		new Intl.NumberFormat('en', {
 			useGrouping: false,
@@ -152,7 +186,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			maximumFractionDigits: Math.max(0, value.scale)
 		}).format(numeric(BigDecimal.format(value)));
 	const entries = yield* checked(() => {
-		const rows = Schema.decodeUnknownSync(entriesSchema)(payload);
+		const rows = decoded;
 		if (rows.length > 10000)
 			throw invalid('SEOrderEntry', 'The open order snapshot exceeds its row bound');
 		const totals = new Map<

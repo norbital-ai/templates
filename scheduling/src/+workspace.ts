@@ -38,10 +38,8 @@ export default workspace({
 	},
 	limits: {
 		customer: { read: '300/min', act: '30/h' },
-		dispatch_automation: { act: '600/min', read: '600/min' },
 		operations: { act: '600/min', read: '600/min', agent: '100/h' },
 		portal_visitor: { read: '120/min' },
-		provider: { act: '120/min', read: '600/min', agent: '50/h' },
-		provider_shift: { act: '120/min', read: '600/min' }
+		provider: { act: '120/min', read: '600/min', agent: '50/h' }
 	}
 });

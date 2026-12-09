@@ -8,8 +8,8 @@
 	import { Table } from '@norbital-ai/ui';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
-	/** Dispatchers read the review ledgers; a contractor's catalog has no such model. */
-	const dispatcher = $derived(ctx.catalog?.['suspicion_reviews'] !== undefined);
+	/** Dispatchers hold the controller policy; a contractor sees only their own jobs. */
+	const dispatcher = ctx.policies.includes('field_ops_controller');
 </script>
 
 <AppShell

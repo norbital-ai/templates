@@ -39,7 +39,8 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 				text: 'Delivery update',
 				attachments: []
 			});
-		// reactive sync_messages captures both messages into activities automatically
+		// reactive sync_messages captures both messages into activities once the burst settles (2 s)
+		t.clock.advance('2s');
 		yield* t.run_due();
 		const captured = pageOf(
 			yield* admin.query({

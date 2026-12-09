@@ -6,10 +6,10 @@
 	 *    and multi-file audio upload for recordings (creating `meeting_recordings` child entities).
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { id_of, Instant, type Id } from '@norbital-ai/fuselage';
+	import { id_of, Instant, new_id } from '@norbital-ai/fuselage';
 	import type { FormProps, InsertOf } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { async_action, attach, run } from '@norbital-ai/ui/effect';
+	import { async_action, attach, fork } from '@norbital-ai/ui/effect';
 	import { Duration, Effect, Exit, Fiber, Option, Schema, Scope } from 'effect';
 	import {
 		Alert,
@@ -21,7 +21,8 @@
 		Surface,
 		format,
 		notify_outcome,
-		open_record
+		open_record,
+		toast
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import type { ActivityKindChoice } from './activity-create.js';
@@ -32,6 +33,8 @@
 		loadRecordingDraft,
 		recordingDraftKey,
 		saveRecordingDraft,
+		type DraftStoreFailed,
+		type DraftStoreUnavailable,
 		type PersistedRecording
 	} from './recording-store.js';
 
@@ -95,7 +98,7 @@
 	let startedAtIso = '';
 	let activeSeconds = 0;
 	let activeSession: CaptureSession | null = null;
-	let activeOperation: Promise<PersistedRecording | null> | null = null;
+	let activeCapture: Fiber.Fiber<PersistedRecording | null> | null = null;
 
 	const savedDraft = $derived(
 		captureState.kind === 'draft'
@@ -115,20 +118,28 @@
 	);
 	const isCapturing = $derived(captureState.kind === 'recording' || captureState.kind === 'paused');
 
+	/** No IndexedDB here keeps no draft; a store that refuses says why. */
+	const reportStore = <A,>(effect: Effect.Effect<A, DraftStoreUnavailable | DraftStoreFailed>) =>
+		effect.pipe(
+			Effect.catchTags({
+				DraftStoreUnavailable: () => Effect.void,
+				DraftStoreFailed: (error) =>
+					Effect.sync(() => {
+						problem = error.message;
+					})
+			})
+		);
+
 	const draftLoader = async_action((key: string) =>
-		Effect.promise(() => loadRecordingDraft(key)).pipe(
-			Effect.tap((res) =>
-				Effect.sync(() => {
-					if (storageKey !== key) return;
-					if (!res.ok) {
-						if (res.kind === 'failed') problem = res.message;
-						return;
-					}
-					if (captureState.kind === 'idle' || captureState.kind === 'draft') {
-						captureState =
-							res.value !== null ? { kind: 'draft', draft: res.value } : { kind: 'idle' };
-					}
-				})
+		reportStore(
+			loadRecordingDraft(key).pipe(
+				Effect.tap((draft) =>
+					Effect.sync(() => {
+						if (storageKey !== key) return;
+						if (captureState.kind === 'idle' || captureState.kind === 'draft')
+							captureState = draft !== null ? { kind: 'draft', draft } : { kind: 'idle' };
+					})
+				)
 			)
 		)
 	);
@@ -146,21 +157,10 @@
 			Duration.parts(Duration.seconds(secs))
 		);
 
-	let persistenceQueue: Promise<unknown> = Promise.resolve();
-
-	function enqueueStorage<T>(task: () => Promise<T>): Promise<T> {
-		const next = persistenceQueue.then(task, task);
-		persistenceQueue = next.then(
-			() => undefined,
-			() => undefined
-		);
-		return next;
-	}
-
-	async function persistCurrent(
-		extraSegments: readonly (readonly Blob[])[] = [],
-		session: CaptureSession | null = null
-	): Promise<PersistedRecording | null> {
+	const persistCurrent = Effect.fnUntraced(function* (
+		extraSegments: readonly (readonly Blob[])[],
+		session: CaptureSession | null
+	) {
 		if (session?.discarded) return null;
 		const segments = [...extraSegments, ...(activeParts.length > 0 ? [[...activeParts]] : [])];
 		if (segments.length === 0) return null;
@@ -185,13 +185,9 @@
 		} else if (captureState.kind === 'idle' || captureState.kind === 'draft') {
 			captureState = { kind: 'draft', draft };
 		}
-		const res = await enqueueStorage(async () =>
-			session?.discarded ? null : saveRecordingDraft(draft)
-		);
-		if (res === null || session?.discarded) return null;
-		if (!res.ok && res.kind === 'failed') problem = res.message;
-		return draft;
-	}
+		yield* reportStore(saveRecordingDraft(draft));
+		return session?.discarded ? null : draft;
+	});
 
 	function startCapture(existing: PersistedRecording | null = null) {
 		const scope = owner;
@@ -232,7 +228,7 @@
 			chunk: (part) => {
 				if (session.discarded) return;
 				activeParts.push(part);
-				void persistCurrent(priorSegments, session);
+				fork(persistCurrent(priorSegments, session));
 			}
 		}).pipe(
 			Effect.ensuring(
@@ -257,33 +253,34 @@
 			if (session.discarded) return null;
 			activeMime = audio.mimeType || activeMime;
 			if (audio.parts.length > 0) activeParts = [...audio.parts];
-			return yield* Effect.promise(() => persistCurrent(priorSegments, session));
-		})();
-
-		const tracked = Effect.gen(function* () {
-			const fiber = yield* operation.pipe(
-				Effect.catch((error) =>
-					Effect.sync(() => {
-						problem = error.message;
-						return null;
-					})
-				),
-				Effect.forkIn(scope)
-			);
-			const exit = yield* Fiber.await(fiber);
-			return Exit.isSuccess(exit) ? exit.value : null;
-		}).pipe(
+			return yield* persistCurrent(priorSegments, session);
+		})().pipe(
+			Effect.catch((error) =>
+				Effect.sync(() => {
+					problem = error.message;
+					return null;
+				})
+			),
 			Effect.ensuring(
 				Effect.sync(() => {
 					if (activeSession === session) {
 						activeSession = null;
-						activeOperation = null;
+						activeCapture = null;
 					}
 				})
 			)
 		);
 
-		activeOperation = run(tracked);
+		fork(
+			operation.pipe(
+				Effect.forkIn(scope),
+				Effect.tap((fiber) =>
+					Effect.sync(() => {
+						if (activeSession === session) activeCapture = fiber;
+					})
+				)
+			)
+		);
 	}
 
 	function pauseCapture() {
@@ -296,7 +293,7 @@
 				seconds: captureState.seconds,
 				draft: captureState.draft
 			};
-			void persistCurrent(activeSession?.priorSegments ?? [], activeSession);
+			fork(persistCurrent(activeSession?.priorSegments ?? [], activeSession));
 		}
 	}
 
@@ -316,53 +313,87 @@
 		}
 	}
 
-	async function discardCapture() {
-		if (captureState.kind === 'discarding' || captureState.kind === 'saving') return;
-		const key = storageKey;
-		if (activeSession !== null) activeSession.discarded = true;
-		const pendingOperation = activeOperation;
-		const activeRecorder =
+	/** Stops the live capture as it is now; the effect answers its last stored draft once that chunk is saved. */
+	function stopCapture(): Effect.Effect<PersistedRecording | null> {
+		const recorder =
 			captureState.kind === 'recording' || captureState.kind === 'paused'
 				? captureState.recorder
 				: null;
-		captureState = { kind: 'discarding' };
-		activeParts = [];
-		try {
-			if (activeRecorder !== null && activeRecorder.state !== 'inactive') {
-				activeRecorder.stop();
-			}
-			if (pendingOperation !== null) await pendingOperation;
-			const res = await enqueueStorage(() => clearRecordingDraft(key));
-			if (!res.ok && res.kind === 'failed') problem = res.message;
-		} finally {
-			captureState = { kind: 'idle' };
-			if (storageKey !== key) {
-				draftLoader.run(storageKey);
-			}
-		}
+		const pending = activeCapture;
+		return Effect.gen(function* () {
+			if (recorder !== null && recorder.state !== 'inactive') recorder.stop();
+			if (pending === null) return null;
+			const exit = yield* Fiber.await(pending);
+			return Exit.isSuccess(exit) ? exit.value : null;
+		});
 	}
 
-	async function uploadRecordingsForActivity(
-		activityId: Id<'activities'>,
-		files: readonly File[]
-	): Promise<Outcome | null> {
-		if (files.length === 0) return null;
-		return await run(
+	function discardCapture() {
+		if (captureState.kind === 'discarding' || captureState.kind === 'saving') return;
+		const key = storageKey;
+		if (activeSession !== null) activeSession.discarded = true;
+		const stopping = stopCapture();
+		captureState = { kind: 'discarding' };
+		activeParts = [];
+		fork(
 			Effect.gen(function* () {
-				const uploaded = yield* Effect.all(
-					files.map((file) =>
-						ctx
-							.upload(file, 'meeting_recordings.audio')
-							.pipe(Effect.map((audio) => ({ meeting: activityId, title: file.name, audio })))
-					),
-					{ concurrency: 2 }
-				);
-				return yield* ctx.act({ 'meeting_recordings.create': uploaded });
-			})
+				yield* stopping;
+				yield* reportStore(clearRecordingDraft(key));
+			}).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						captureState = { kind: 'idle' };
+						if (storageKey !== key) draftLoader.run(storageKey);
+					})
+				)
+			)
 		);
 	}
 
-	async function saveRecordedDraft(formValues: Record<string, unknown>) {
+	/** Who the form names and what it says, as the recording's activity carries them. */
+	const activityOf = (formValues: Record<string, unknown>, startedAt: string) => {
+		const at =
+			(typeof formValues['occurred_at'] === 'string' && formValues['occurred_at'] !== ''
+				? Instant.parse(formValues['occurred_at'])
+				: undefined) ?? Instant.unsafe(startedAt);
+		const subject =
+			typeof formValues['subject'] === 'string' && formValues['subject'].trim() !== ''
+				? formValues['subject'].trim()
+				: t('meetings.recorded_subject', {
+						at: format({ kind: 'instant' }, at, { locale: ctx.locale })
+					});
+		const detail =
+			typeof formValues['detail'] === 'string' && formValues['detail'].trim() !== ''
+				? formValues['detail']
+				: null;
+		const contact_id = Option.getOrNull(
+			Schema.decodeUnknownOption(id_of('contacts'))(formValues['contact_id'])
+		);
+		return {
+			...values,
+			kind: 'recording' as const,
+			subject,
+			occurred_at: at,
+			...(contact_id !== null ? { contact_id } : {}),
+			...(detail !== null ? { detail } : {})
+		};
+	};
+
+	const uploadAll = (files: readonly File[]) =>
+		Effect.forEach(
+			files,
+			(file) =>
+				ctx
+					.upload(file, 'meeting_recordings.audio')
+					.pipe(Effect.map((audio) => ({ title: file.name, audio }))),
+			{ concurrency: 2 }
+		);
+
+	/**
+	 * Stops the capture, uploads its audio and every queued file, then creates the activity and its recordings in one
+	 * act: a failure anywhere leaves no activity behind, so saving again never makes a second one.
+	 */
+	function saveRecordedDraft(formValues: Record<string, unknown>) {
 		const key = storageKey;
 		if (
 			owner === undefined ||
@@ -372,136 +403,94 @@
 		)
 			return;
 		problem = null;
-		const activeRecorder =
-			captureState.kind === 'recording' || captureState.kind === 'paused'
-				? captureState.recorder
-				: null;
 		const elapsedSeconds =
 			captureState.kind === 'recording' || captureState.kind === 'paused'
 				? captureState.seconds
 				: captureState.draft.elapsedSeconds;
-		const pendingOperation = activeOperation;
 		const priorDraft = captureState.draft;
+		const stopping = stopCapture();
 		captureState = { kind: 'saving', draft: priorDraft };
-		let draft: PersistedRecording | null = priorDraft;
-		try {
-			if (activeRecorder !== null && activeRecorder.state !== 'inactive') {
-				activeRecorder.stop();
-			}
-			if (pendingOperation !== null) {
-				const finalized = await pendingOperation;
-				if (finalized !== null) draft = finalized;
-			}
-			draft =
-				draft ??
-				(activeParts.length > 0
-					? {
-							key,
-							startedAt: startedAtIso || new Date().toISOString(),
-							elapsedSeconds,
-							mimeType: activeMime || 'audio/webm',
-							segments: [[...activeParts]],
-							updatedAt: new Date().toISOString()
-						}
-					: null);
-			if (draft === null) {
-				captureState = { kind: 'idle' };
-				return;
-			}
-			const recordedDraft = draft;
-			const file = await buildRecordingFile(recordedDraft, 'recording');
-			const allFiles = [file, ...queuedFiles];
-			const result = await run(
-				Effect.gen(function* () {
-					const at =
-						(typeof formValues['occurred_at'] === 'string' && formValues['occurred_at'] !== ''
-							? Instant.parse(formValues['occurred_at'])
-							: undefined) ?? Instant.unsafe(recordedDraft.startedAt);
-					const subject =
-						typeof formValues['subject'] === 'string' && formValues['subject'].trim() !== ''
-							? formValues['subject'].trim()
-							: t('meetings.recorded_subject', {
-									at: format({ kind: 'instant' }, at, { locale: ctx.locale })
-								});
-					const detail =
-						typeof formValues['detail'] === 'string' && formValues['detail'].trim() !== ''
-							? formValues['detail']
-							: null;
-					const contact_id = Option.getOrNull(
-						Schema.decodeUnknownOption(id_of('contacts'))(formValues['contact_id'])
-					);
-					const created = yield* ctx.act({
-						'activities.create': [
-							{
-								...values,
-								kind: 'recording',
-								subject,
-								occurred_at: at,
-								...(contact_id !== null ? { contact_id } : {}),
-								...(detail !== null ? { detail } : {})
+		const files = [...queuedFiles];
+		fork(
+			Effect.gen(function* () {
+				const draft: PersistedRecording | null =
+					(yield* stopping) ??
+					priorDraft ??
+					(activeParts.length > 0
+						? {
+								key,
+								startedAt: startedAtIso || new Date().toISOString(),
+								elapsedSeconds,
+								mimeType: activeMime || 'audio/webm',
+								segments: [[...activeParts]],
+								updatedAt: new Date().toISOString()
 							}
-						]
-					});
-					if (created.kind !== 'committed') {
-						return { activity: created, recordings: null };
-					}
-					const row = created.records.find(
-						(r: { model: string; id: string }) => r.model === 'activities'
-					);
-					if (row === undefined) {
-						return { activity: created, recordings: null };
-					}
-					const meeting = yield* Schema.decodeUnknownEffect(id_of('activities'))(row.id);
-					const uploaded = yield* Effect.all(
-						allFiles.map((f) =>
-							ctx.upload(f, 'meeting_recordings.audio').pipe(
-								Effect.map((audio) => ({
-									meeting,
-									title: f.name,
-									audio
-								}))
-							)
-						),
-						{ concurrency: 2 }
-					);
-					const recordings = yield* ctx.act({ 'meeting_recordings.create': uploaded });
-					return { activity: created, recordings };
-				})
-			);
-			notify_outcome(ctx, result.activity);
-			if (
-				result.activity.kind === 'committed' &&
-				result.recordings !== null &&
-				result.recordings.kind === 'committed'
-			) {
-				const cleared = await enqueueStorage(() => clearRecordingDraft(key));
-				if (!cleared.ok && cleared.kind === 'failed') problem = cleared.message;
+						: null);
+				if (draft === null) {
+					captureState = { kind: 'idle' };
+					return;
+				}
+				captureState = { kind: 'saving', draft };
+				const recording = yield* buildRecordingFile(draft, 'recording');
+				const audio = yield* uploadAll([recording, ...files]);
+				const meeting = new_id('activities');
+				const outcome = yield* ctx.act({
+					'activities.create': [{ id: meeting, ...activityOf(formValues, draft.startedAt) }],
+					'meeting_recordings.create': audio.map((row) => ({ meeting, ...row }))
+				});
+				notify_outcome(ctx, outcome);
+				if (outcome.kind !== 'committed' && outcome.kind !== 'pending_approval') {
+					captureState = { kind: 'draft', draft };
+					return;
+				}
+				yield* reportStore(clearRecordingDraft(key));
 				activeParts = [];
 				queuedFiles = [];
 				captureState = { kind: 'idle' };
-				if (on_done) on_done(result.activity);
-				else {
-					const created = result.activity.records.find(
-						(r: { model: string; id: string }) => r.model === 'activities'
-					);
-					if (created !== undefined) open_record('activities', created.id);
-				}
-			} else {
-				captureState = { kind: 'draft', draft };
-				if (result.recordings !== null && result.recordings.kind !== 'committed') {
-					notify_outcome(ctx, result.recordings);
-					problem = t('meetings.failed');
-				} else {
-					problem = t('meetings.failed');
-				}
+				handleOutcome(outcome);
+			}),
+			(error) => {
+				problem = error.message;
+				captureState =
+					savedDraft !== null ? { kind: 'draft', draft: savedDraft } : { kind: 'idle' };
 			}
-		} catch (error) {
-			problem = error instanceof Error ? error.message : String(error);
-			captureState = draft !== null ? { kind: 'draft', draft } : { kind: 'idle' };
-		}
+		);
 	}
 
-	const handleOutcome = (outcome: Outcome) => {
+	/**
+	 * The Form created the activity; its queued files join it. The activity is handed over either way, so a failed
+	 * upload is retried on that activity and never by creating it again.
+	 */
+	function attachQueued(outcome: Outcome) {
+		const created =
+			outcome.kind === 'committed'
+				? outcome.records.find((r: { model: string; id: string }) => r.model === 'activities')
+				: undefined;
+		const files = [...queuedFiles];
+		if (created === undefined || files.length === 0) return handleOutcome(outcome);
+		const meeting = Schema.decodeUnknownSync(id_of('activities'))(created.id);
+		fork(
+			uploadAll(files).pipe(
+				Effect.flatMap((audio) =>
+					ctx.act({ 'meeting_recordings.create': audio.map((row) => ({ meeting, ...row })) })
+				),
+				Effect.tap((recorded) =>
+					Effect.sync(() => {
+						if (recorded.kind !== 'committed') notify_outcome(ctx, recorded);
+					})
+				),
+				Effect.ensuring(
+					Effect.sync(() => {
+						queuedFiles = [];
+						handleOutcome(outcome);
+					})
+				)
+			),
+			(error) => toast.error(error.message)
+		);
+	}
+
+	function handleOutcome(outcome: Outcome) {
 		if (outcome.kind !== 'committed' && outcome.kind !== 'pending_approval') return;
 		if (on_done) on_done(outcome);
 		else {
@@ -510,7 +499,7 @@
 			);
 			if (created !== undefined) open_record('activities', created.id);
 		}
-	};
+	}
 
 	const options = [
 		{
@@ -584,32 +573,7 @@
 					mode="create"
 					values={{ ...values, kind: 'recording' }}
 					fields={['subject', 'occurred_at', 'contact_id', 'detail']}
-					on_outcome={async (outcome) => {
-						if (outcome.kind === 'committed') {
-							const created = outcome.records.find(
-								(r: { model: string; id: string }) => r.model === 'activities'
-							);
-							if (created !== undefined && queuedFiles.length > 0) {
-								try {
-									const recOutcome = await uploadRecordingsForActivity(
-										Schema.decodeUnknownSync(id_of('activities'))(created.id),
-										queuedFiles
-									);
-									if (recOutcome === null || recOutcome.kind === 'committed') {
-										queuedFiles = [];
-									} else {
-										notify_outcome(ctx, recOutcome);
-										problem = t('meetings.failed');
-										return;
-									}
-								} catch (error) {
-									problem = error instanceof Error ? error.message : String(error);
-									return;
-								}
-							}
-						}
-						handleOutcome(outcome);
-					}}
+					on_outcome={attachQueued}
 				>
 					{#snippet children(form)}
 						<Section
@@ -649,15 +613,11 @@
 												<Button
 													variant="outline"
 													disabled={isBusy}
-													onclick={() => void saveRecordedDraft(form.values)}
+													onclick={() => saveRecordedDraft(form.values)}
 												>
 													{t('meetings.save_recording')}
 												</Button>
-												<Button
-													variant="ghost"
-													disabled={isBusy}
-													onclick={() => void discardCapture()}
-												>
+												<Button variant="ghost" disabled={isBusy} onclick={discardCapture}>
 													{t('meetings.discard')}
 												</Button>
 											</Cluster>
@@ -679,11 +639,11 @@
 										<Button
 											variant="default"
 											disabled={isBusy}
-											onclick={() => void saveRecordedDraft(form.values)}
+											onclick={() => saveRecordedDraft(form.values)}
 										>
 											{t('meetings.stop_and_save')}
 										</Button>
-										<Button variant="ghost" disabled={isBusy} onclick={() => void discardCapture()}>
+										<Button variant="ghost" disabled={isBusy} onclick={discardCapture}>
 											{t('meetings.discard')}
 										</Button>
 										<span class="text-sm tabular-nums" role="status">

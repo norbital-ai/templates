@@ -407,6 +407,43 @@
 				}
 			]
 		},
+		"apollo_contacts": {
+			"audit": true,
+			"fields": {
+				"company": {
+					"kind": "text"
+				},
+				"domain": {
+					"kind": "text",
+					"optional": true
+				},
+				"email": {
+					"kind": "text",
+					"optional": true
+				},
+				"full_name": {
+					"kind": "text",
+					"optional": true
+				},
+				"industry": {
+					"kind": "text",
+					"optional": true
+				},
+				"job_title": {
+					"kind": "text",
+					"optional": true
+				},
+				"phone": {
+					"kind": "text",
+					"optional": true
+				},
+				"website": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"record_label": "record.company"
+		},
 		"approval_request": {
 			"fields": {
 				"action": {

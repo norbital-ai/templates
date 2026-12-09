@@ -27,9 +27,9 @@ export const messageImportWhere = (
 ) => message_import_where(accounts, ctx, IMPORT_OPTIONS);
 
 /**
- * A per-message write that lost a race is skipped, never the whole run: a concurrent write moved its rows (conflict),
- * or the connection's import selection changed after the run read it (refused on `source_message`). The message keeps
- * its state, so the next run reconsiders it against the current rows.
+ * A message write that lost a race is skipped, never the whole run: a concurrent write moved its rows (conflict),
+ * or the connection's import selection changed after the run read it (refused on `source_message`). The messages keep
+ * their state, so the next run reconsiders them against the current rows.
  */
 export const skipRacedWrite = <A, E, R>(write: Effect.Effect<A, E | ActConflict | ActRefused, R>) =>
 	write.pipe(

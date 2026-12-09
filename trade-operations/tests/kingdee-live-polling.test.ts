@@ -10,24 +10,17 @@ import { compile_sql_server } from '@norbital-ai/store/sqlserver';
 import { bindKingdeeOwner, committed, confirm, SETTINGS, workspace, NET30 } from './kit.js';
 import { decimalText, firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { quotationFifoCosts } from '../src/lib/quotation.js';
-import { quotationOf } from './reads.js';
+import { quotationOf, salesOf, stockOf } from './reads.js';
 import { estimateFifoCost, inventoryCostRead, purchaseLotCostRead } from '../src/lib/lot-cost.js';
-import {
-	logisticsStockAvailabilityRead,
-	stockAvailability,
-	stockAvailabilityRead
-} from '../src/lib/stock-availability.js';
+import { stockAvailability } from '../src/app/operations/warehouse/stock-availability.js';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
 import {
 	agingDetails,
-	agingRead,
 	agingSummary,
 	arAging,
 	estimateAging,
-	receivablesRead,
-	readSalesReport,
-	salesDetail,
-	salesReadDuring
+	readAging,
+	receivablesRead
 } from '../src/lib/reports.js';
 
 const password = process.env.TRADE_SQL2017_PROBE_PASSWORD;
@@ -199,12 +192,12 @@ it.effect.skipIf(!password)(
 				if (!row) throw new Error(`No stock row for region ${name}`);
 				return row;
 			};
-			expect(region(yield* sales.query(stockAvailabilityRead), 'WH').projected).toBeNull();
+			expect(region(yield* stockOf(sales), 'WH').projected).toBeNull();
 			yield* configure('11111111-1111-4111-8111-111111111111/11111111-1111-4111-8111-111111111111');
 			expect(Exit.isFailure(yield* Effect.exit(pull()))).toBe(true);
 			yield* configure(account);
 			yield* pull();
-			const observed = yield* sales.query(stockAvailabilityRead);
+			const observed = yield* stockOf(sales);
 			const snapshot = firstRow(observed.source_stock_commitments.rows);
 			expect(snapshot.entries).toEqual([
 				{
@@ -238,7 +231,7 @@ it.effect.skipIf(!password)(
 				region({ ...observed, stock_snapshots: { ...observed.stock_snapshots, rows: [] } }, null)
 					.projected
 			).toBeNull();
-			const logisticsReport = yield* logistics.query(logisticsStockAvailabilityRead);
+			const logisticsReport = yield* stockOf(logistics, true);
 			expect(sameDecimal(region(logisticsReport, 'WH').projected, '10.500')).toBe(true);
 			// a quiet read writes nothing: figures go stale only once their feed has failed past the limit
 			const failing = <A extends { products: { rows: readonly { source: object | null }[] } }>(
@@ -276,14 +269,12 @@ it.effect.skipIf(!password)(
 					]
 				})
 			);
-			const configured = yield* logistics.query(logisticsStockAvailabilityRead);
+			const configured = yield* stockOf(logistics, true);
 			expect(sameDecimal(region(failing(configured, 31), 'WH').projected, '10.500')).toBe(true);
 			yield* pull();
 			expect(payloads).toHaveLength(2);
 			expect(payloads[1]).toBeNull();
-			const unchanged = firstRow(
-				(yield* sales.query(stockAvailabilityRead)).source_stock_commitments.rows
-			);
+			const unchanged = firstRow((yield* stockOf(sales)).source_stock_commitments.rows);
 			expect(unchanged.id).toBe(snapshot.id);
 			expect(unchanged.entries).toEqual(snapshot.entries);
 			// an unchanged payload writes nothing, not even the time it was seen
@@ -292,7 +283,7 @@ it.effect.skipIf(!password)(
 				"UPDATE dbo.SEOrderEntry SET FStockQty=4 WHERE FBrNO='0' AND FInterID=1 AND FMrpClosed=0"
 			);
 			yield* pull();
-			const shipped = region(yield* sales.query(stockAvailabilityRead), null);
+			const shipped = region(yield* stockOf(sales), null);
 			// 8 less 4 shipped on branch 0, and 1 on branch 1
 			expect(sameDecimal(shipped.promised_out, '5')).toBe(true);
 			expect(sameDecimal(shipped.projected, '-5')).toBe(true);
@@ -301,7 +292,7 @@ it.effect.skipIf(!password)(
 				"INSERT dbo.POOrder VALUES ('0',16901,'PO-16901',0,1,0); INSERT dbo.POOrderEntry VALUES ('0',16901,210,7,1,0)"
 			);
 			yield* pull();
-			const incoming = region(yield* sales.query(stockAvailabilityRead), null);
+			const incoming = region(yield* stockOf(sales), null);
 			// 7 ordered less 1 received
 			expect(sameDecimal(incoming.promised_in, '6')).toBe(true);
 			expect(sameDecimal(incoming.projected, '1')).toBe(true);
@@ -415,13 +406,13 @@ it.effect.skipIf(!password)(
 				"INSERT dbo.t_Item (FItemID,FNumber,FName,FItemClassID,FDetail) VALUES (711,'box','box',7,1); UPDATE dbo.t_ICItem SET FUnitID=711 WHERE FItemID=210"
 			);
 			yield* pull();
-			const mismatched = region(yield* sales.query(stockAvailabilityRead), null);
+			const mismatched = region(yield* stockOf(sales), null);
 			expect(mismatched.projected).toBeNull();
 			expect(mismatched.unit).toBe('kg / box');
 			expect(sameDecimal(mismatched.promised_out, '5')).toBe(true);
 			yield* sql('DELETE dbo.SEOrderEntry');
 			yield* pull();
-			const empty = yield* sales.query(stockAvailabilityRead);
+			const empty = yield* stockOf(sales);
 			expect(firstRow(empty.source_stock_commitments.rows).entries).toEqual([]);
 			expect(sameDecimal(region(empty, 'WH').projected, '10.500')).toBe(true);
 		}),
@@ -926,37 +917,31 @@ it.effect.skipIf(!password)(
 				['delivery', '10', '26'],
 				['invoice', '11', '02']
 			] as const) {
-				const rows = salesDetail(
-					yield* finance.query(
-						salesReadDuring({
-							from: PlainDate.unsafe(`2026-${month}-01`),
-							to: PlainDate.unsafe(`2026-${month}-30`),
-							basis
-						})
-					),
-					{ basis }
-				);
+				const rows = yield* salesOf(finance, {
+					from: PlainDate.unsafe(`2026-${month}-01`),
+					to: PlainDate.unsafe(`2026-${month}-30`),
+					basis
+				});
 				expect(rows).toHaveLength(1);
 				expect(rows[0]?.business_on).toBe(`2026-${month}-${date}`);
 				expect(sameDecimal(rows[0]?.source_net, '8')).toBe(true);
 				expect(sameDecimal(rows[0]?.cost, '5.12')).toBe(true);
 				expect(rows[0]?.cost_currency).toBe('CNY');
 				const otherMonth = month === '10' ? '11' : '10';
-				const absent = yield* finance.query(
-					salesReadDuring({
+				expect(
+					yield* salesOf(finance, {
 						from: PlainDate.unsafe(`2026-${otherMonth}-01`),
 						to: PlainDate.unsafe(`2026-${otherMonth}-30`),
 						basis
 					})
-				);
-				expect(salesDetail(absent, { basis })).toEqual([]);
+				).toEqual([]);
 			}
 			for (const [date, balance] of [
 				['2026-11-03', '9.04'],
 				['2026-11-04', '6.04']
 			] as const) {
 				const cutoff = PlainDate.make(date);
-				const aging = arAging(yield* finance.query(agingRead(cutoff)), cutoff);
+				const aging = arAging(yield* readAging(finance, cutoff), cutoff);
 				expect(aging).toHaveLength(1);
 				expect(aging[0]).toMatchObject({
 					reference: 'INV-PROBE',
@@ -994,10 +979,7 @@ it.effect.skipIf(!password)(
 			expect(returned?.reference).toBe('RETURN-PROBE');
 			expect(sameDecimal(returned?.items?.[0]?.quantity, '-1')).toBe(true);
 			for (const basis of ['delivery', 'invoice'] as const) {
-				const request = salesReadDuring({ from: null, to: null, basis }, false, 1);
-				const first = yield* finance.query(request);
-				expect(first.source_sales_lines.next).not.toBeNull();
-				const rows = yield* readSalesReport(finance, request, first, basis);
+				const rows = yield* salesOf(finance, { from: null, to: null, basis });
 				expect(rows).toHaveLength(2);
 				const reversal = rows.find((row) =>
 					BigDecimal.isNegative(BigDecimal.fromStringUnsafe(row.quantity))
@@ -1016,7 +998,7 @@ it.effect.skipIf(!password)(
 				).toBe(true);
 			}
 			const creditDay = PlainDate.make('2026-11-05');
-			const credit = arAging(yield* finance.query(agingRead(creditDay)), creditDay).find(
+			const credit = arAging(yield* readAging(finance, creditDay), creditDay).find(
 				(row) => row.reference === 'CREDIT-PROBE'
 			);
 			expect(sameDecimal(credit?.credit, '2.26')).toBe(true);
@@ -1096,9 +1078,9 @@ it.effect.skipIf(!password)(
 					from: PlainDate.unsafe(`2026-${month}-01`),
 					to: PlainDate.unsafe(`2026-${month}-${month === '10' ? '31' : '30'}`)
 				};
-				const query = salesReadDuring({ ...span, basis: 'invoice' });
-				const answer = yield* finance.query(query);
-				const facts = salesDetail(answer, { basis: 'invoice' }).filter((row) => !row.order);
+				const facts = (yield* salesOf(finance, { ...span, basis: 'invoice' })).filter(
+					(row) => !row.order
+				);
 				expect(facts).toHaveLength(1);
 				const fact = firstRow(facts);
 				expect(fact).toMatchObject({
@@ -1117,16 +1099,12 @@ it.effect.skipIf(!password)(
 				});
 				expect(sameDecimal(fact.source_net, amount)).toBe(true);
 				expect(
-					salesDetail(yield* finance.query(salesReadDuring({ ...span, basis: 'delivery' })), {
-						basis: 'delivery'
-					}).some((row) => row.kind === 'invoice_only')
+					(yield* salesOf(finance, { ...span, basis: 'delivery' })).some(
+						(row) => row.kind === 'invoice_only'
+					)
 				).toBe(false);
 				const seller = yield* t.as(t.member(['sales']));
-				expect(
-					salesDetail(yield* seller.query(salesReadDuring({ ...span, basis: 'invoice' }, true)), {
-						basis: 'invoice'
-					})
-				).toEqual([]);
+				expect(yield* salesOf(seller, { ...span, basis: 'invoice' }, true)).toEqual([]);
 			}
 			yield* sql('UPDATE dbo.ICSale SET FCheckDate=NULL WHERE FInterID=30002');
 			yield* pullInvoices();
@@ -1205,11 +1183,7 @@ it.effect.skipIf(!password)(
 				Exit.isFailure(sellerSnapshot) || sellerSnapshot.value.source_receivables.rows.length === 0
 			).toBe(true);
 			const opening = PlainDate.make('2024-12-31');
-			const openingRows = agingDetails(
-				yield* finance.query(agingRead(opening)),
-				opening,
-				snapshots
-			);
+			const openingRows = agingDetails(yield* readAging(finance, opening), opening, snapshots);
 			expect(openingRows.map((row) => row.reference)).toEqual(['AR-OPENING']);
 			expect(sameDecimal(firstRow(openingRows).balance, '10')).toBe(true);
 			for (const [date, gross, cash, credit, net] of [
@@ -1218,7 +1192,7 @@ it.effect.skipIf(!password)(
 				['2026-11-06', '86.04', '20', '5', '61.04']
 			] as const) {
 				const cutoff = PlainDate.make(date);
-				const answer = yield* finance.query(agingRead(cutoff));
+				const answer = yield* readAging(finance, cutoff);
 				const details = agingDetails(answer, cutoff, snapshots);
 				expect(details.filter((row) => row.reference === 'INV-PROBE')).toHaveLength(1);
 				const independent = details.find((row) => row.reference === 'INV-INDEPENDENT');
@@ -1243,9 +1217,10 @@ it.effect.skipIf(!password)(
 					)
 				).toBe(true);
 				expect(sameDecimal(firstRow(agingSummary(estimated)).estimated_balance, net)).toBe(true);
-				const scoped = yield* finance.query(agingRead(cutoff, [instance]));
-				expect(scoped.transactions.rows).toHaveLength(0);
-				expect(scoped.source_payments.rows).toHaveLength(0);
+				const scoped = yield* readAging(finance, cutoff, [instance]);
+				expect(scoped.invoices).toHaveLength(0);
+				expect(scoped.paid).toHaveLength(0);
+				expect(scoped.unapplied).toHaveLength(0);
 			}
 			// an unchanged hour asks the checkpoint and an empty window, and writes nothing
 			const pullReceivablesCounted = () =>

@@ -4,7 +4,7 @@ import { fileMessages, requeueMessages } from '../data/model/project_messages/in
 export default automation({
 	description:
 		'Classifies and files pending WhatsApp/email project messages using each connection’s classifier settings and 30-message conversation window, and replays previously routed messages when a connection’s classifier changes.',
-	on: [{ model: 'sys_integration', verbs: ['update'] }],
+	on: [{ model: 'sys_integration', verbs: ['update'], changed: ['classifier'] }],
 	input: {
 		ids: { kind: 'ref', to: 'project_messages', many: true, optional: true }
 	},

@@ -7,7 +7,7 @@ import {
 	deliveredByLine,
 	orderDeliveries,
 	orderFulfillmentTotals
-} from '../src/lib/order-delivery.js';
+} from '../src/data/model/orders/order-delivery.js';
 layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 	test.effect(
 		'SQL invoices allow absent document files while retaining issued-evidence guards',

@@ -1,5 +1,12 @@
-import { BigDecimal, Option, Schema } from 'effect';
-import { sha256_hex, type Row } from '@norbital-ai/fuselage';
+import { BigDecimal, Effect, Option, Schema } from 'effect';
+import {
+	sha256_hex,
+	type Id,
+	type ReadAnswer,
+	type ReadRequest,
+	type ReadRequestBase,
+	type Row
+} from '@norbital-ai/fuselage';
 
 /** Decimal text as the numeric literal `Intl.NumberFormat` formats at full precision; anything else throws. */
 export const numeric = Schema.decodeUnknownSync(Schema.TemplateLiteral([Schema.Number]));
@@ -263,6 +270,87 @@ export function floorFor<F extends Floor>(
 		)
 		.sort((a, b) => b.effective_on.localeCompare(a.effective_on))[0];
 }
+
+const floorFields = [
+	'product',
+	'currency',
+	'group_code',
+	'effective_on',
+	'unit',
+	'floor_net'
+] as const;
+/** Where a sales order's lines find their floors: its currency and warehouse region, on or before its date. */
+export type FloorScope = {
+	readonly currency: Row<'pricing_floors'>['currency'];
+	readonly group_code: string;
+	readonly on: Row<'pricing_floors'>['effective_on'];
+	/** The products it prices; every product priced there when absent. */
+	readonly products?: readonly Id<'products'>[];
+};
+/** Per product, the newest floor date in the scope: one aggregate bucket each. */
+export const floorDatesRead = (scope: FloorScope) =>
+	({
+		pricing_floors: {
+			where: {
+				currency: { eq: scope.currency },
+				group_code: { eq: scope.group_code },
+				effective_on: { lte: scope.on },
+				...(scope.products ? { product: { in: [...scope.products] } } : {})
+			},
+			aggregate: { by: ['product'], max: ['effective_on'] },
+			limit: 10_000
+		}
+	}) as const;
+type FloorDate = {
+	readonly key: { readonly product: Id<'products'> };
+	readonly max?: { readonly effective_on?: Row<'pricing_floors'>['effective_on'] | null };
+};
+/** The floors those dates name: in the scope, exactly the rows `floorFor` picks. */
+export const floorsRead = (scope: FloorScope, dates: readonly FloorDate[]) =>
+	({
+		pricing_floors: {
+			where: {
+				currency: { eq: scope.currency },
+				group_code: { eq: scope.group_code },
+				or: dates.flatMap(({ key, max }) =>
+					max?.effective_on
+						? [{ product: { eq: key.product }, effective_on: { eq: max.effective_on } }]
+						: []
+				)
+			},
+			fields: floorFields,
+			limit: Math.max(1, dates.length)
+		}
+	}) as const;
+/**
+ * The floors `floorFor` picks from for each scope, filtered in SQL: per product, the newest row on or before the
+ * scope's date. Two reads per distinct currency, region and date, all scopes' read together.
+ */
+export const scopedFloors = Effect.fnUntraced(function* <E>(
+	ctx: {
+		query<const R extends ReadRequestBase>(
+			request: ReadRequest<R>
+		): Effect.Effect<ReadAnswer<R>, E>;
+	},
+	scopes: readonly (FloorScope & { readonly products: readonly Id<'products'>[] })[]
+) {
+	const merged = new Map<string, FloorScope & { readonly products: readonly Id<'products'>[] }>();
+	for (const scope of scopes) {
+		const key = JSON.stringify([scope.currency, scope.group_code, scope.on]);
+		const products = [...new Set([...(merged.get(key)?.products ?? []), ...scope.products])];
+		merged.set(key, { ...scope, products });
+	}
+	const books = yield* Effect.forEach(
+		[...merged.values()].filter((scope) => scope.products.length > 0),
+		(scope) =>
+			Effect.gen(function* () {
+				const dates = (yield* ctx.query(floorDatesRead(scope))).pricing_floors.rows;
+				return dates.length ? (yield* ctx.query(floorsRead(scope, dates))).pricing_floors.rows : [];
+			}),
+		{ concurrency: 'unbounded' }
+	);
+	return books.flat();
+});
 
 /**
  * A line is below its floor when its own net unit price is: the price after discount, before tax, at the floor's

@@ -15,16 +15,39 @@
 	} from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { addDays } from '../../lib/calculations.js';
-	import { dealView, gainUsd, FX_DEAL_READ, type FxOutcome, type FxSide } from '../../lib/fx.js';
+	import {
+		dealView,
+		fxRates,
+		gainUsd,
+		FX_DEAL_READ,
+		type FxOutcome,
+		type FxSide
+	} from '../../lib/fx.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
 	const read = ctx.query(FX_DEAL_READ);
+	// the deals' currencies as one key: the rates are read again only when the set changes
+	const currencies = $derived(
+		[
+			...new Set(
+				(read.current?.fx_deal.rows ?? []).flatMap((d) => [d.pair.slice(0, 3), d.pair.slice(3, 6)])
+			)
+		]
+			.sort()
+			.join(' ')
+	);
+	const rated = $derived(
+		currencies === '' ? null : ctx.query({ fx_rate: fxRates(currencies.split(' ')) })
+	);
+	const failed = $derived(read.error ?? rated?.error);
+	const loading = $derived(
+		read.current === undefined || (rated !== null && rated.current === undefined)
+	);
 	let show = $state<'todo' | 'next' | 'all'>('todo');
 	const allRows = $derived.by(() => {
-		const rates = read.current?.fx_rate.rows ?? [];
-		const deals = (read.current?.fx_deal.rows ?? []).filter((d) => d.status !== 'proposal');
-		return deals
+		const rates = rated?.current?.fx_rate.rows ?? [];
+		return (read.current?.fx_deal.rows ?? [])
 			.flatMap((d) => {
 				const v = dealView(d, rates, day.today);
 				const currency = d.notional_currency ?? d.pair.slice(0, 3);
@@ -81,10 +104,12 @@
 {/snippet}
 
 {#snippet fixingTable()}
-	{#if read.error}
-		<EmptyState title={t('app.dashboard.error')} hint={String(read.error)} />
-	{:else if read.current === undefined}
+	{#if failed !== undefined}
+		<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
+	{:else if loading}
 		<div aria-busy="true"><TableSkeleton /></div>
+	{:else if read.current?.fx_deal.next != null}
+		<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
 	{:else}
 		<Table
 			{ctx}
@@ -144,19 +169,19 @@
 			{
 				name: 'todo',
 				title: t('fx.fixings.todo'),
-				...(read.current === undefined ? {} : { count: todoRows.length }),
+				...(loading ? {} : { count: todoRows.length }),
 				body: fixingTable
 			},
 			{
 				name: 'next',
 				title: t('fx.fixings.next'),
-				...(read.current === undefined ? {} : { count: nextRows.length }),
+				...(loading ? {} : { count: nextRows.length }),
 				body: fixingTable
 			},
 			{
 				name: 'all',
 				title: t('fx.fixings.all'),
-				...(read.current === undefined ? {} : { count: allRows.length }),
+				...(loading ? {} : { count: allRows.length }),
 				body: fixingTable
 			}
 		]}

@@ -1,7 +1,7 @@
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
-import { salesDetail, salesReadDuring } from '../src/lib/reports.js';
 import { workspace } from './kit.js';
+import { salesOf } from './reads.js';
 import { fixtureId, sameDecimal } from './test-runtime.js';
 import { kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { PlainDate, type SqlRow } from '../src/integration/kingdee/polling.js';
@@ -187,16 +187,9 @@ it.live(
 			expect(facts).toHaveLength(4);
 			const october = { from: PlainDate('2026-10-01'), to: PlainDate('2026-10-31') };
 			const november = { from: PlainDate('2026-11-01'), to: PlainDate('2026-11-30') };
-			const octoberInvoices = yield* as.query(salesReadDuring({ ...october, basis: 'invoice' }));
-			expect(salesDetail(octoberInvoices, { basis: 'invoice' })).toEqual([]);
-			const delivered = salesDetail(
-				yield* as.query(salesReadDuring({ ...october, basis: 'delivery' })),
-				{ basis: 'delivery' }
-			);
-			const invoiced = salesDetail(
-				yield* as.query(salesReadDuring({ ...november, basis: 'invoice' })),
-				{ basis: 'invoice' }
-			);
+			expect(yield* salesOf(as, { ...october, basis: 'invoice' })).toEqual([]);
+			const delivered = yield* salesOf(as, { ...october, basis: 'delivery' });
+			const invoiced = yield* salesOf(as, { ...november, basis: 'invoice' });
 			expect(delivered).toHaveLength(2);
 			expect(invoiced).toHaveLength(2);
 			expect(

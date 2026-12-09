@@ -12,7 +12,8 @@
 	import {
 		employmentQuery,
 		entryImport,
-		plain
+		plain,
+		windowOf
 	} from '../../../lib/ui/workbook/entry_import.svelte.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const scope = companyScope(ctx);
@@ -23,19 +24,22 @@
 	const importAdhoc = entryImport(ctx, scope, laws, {
 		action: 'adhoc_catalog_entry.create',
 		label: () => ctx.t('app.adhoc.title'),
-		load: (companyId) =>
+		load: (companyId) => ctx.query({ employment: employmentQuery(companyId) }),
+		held: (window) =>
 			ctx.query({
-				employment: employmentQuery(companyId),
 				adhoc_catalog_entry: {
-					where: { entity_id: { eq: companyId } },
+					where: {
+						employment_id: { in: window.stints },
+						incurred_on: { gte: window.from, lte: window.to }
+					},
 					fields: ['employment_id', 'catalog_code', 'quantity', 'description', 'incurred_on'],
 					limit: 10000
 				}
 			}),
-		build: (grids, current, party) => {
+		build: (grids, party, held) => {
 			const parsed = parseAdhocSheet(grids, {
 				...party,
-				existing: current.adhoc_catalog_entry.rows.map((row) => ({
+				existing: (held?.adhoc_catalog_entry.rows ?? []).map((row) => ({
 					employment_id: row.employment_id,
 					catalog_code: row.catalog_code,
 					quantity: numberOf(row.quantity) ?? 0,
@@ -45,6 +49,9 @@
 			});
 			return {
 				warnings: parsed.warnings,
+				window: windowOf(
+					parsed.rows.map((row) => ({ employment_id: row.employment_id, days: [row.incurred_on] }))
+				),
 				rows: parsed.rows.map((row) => ({
 					entity_id: row.entity_id,
 					employment_id: row.employment_id,

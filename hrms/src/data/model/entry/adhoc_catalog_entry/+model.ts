@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 import { amendmentsFor } from '../../payroll_run/service/amendments.js';
 import { entryCreate, entryDelete, entryUpdate } from '../service/entries.js';
 import { tap } from '../../jurisdiction/service/registrations.js';
@@ -94,13 +95,24 @@ export default model('adhoc_catalog_entry', {
 			'evidence_file'
 		],
 		transform: function* (changes, ctx) {
-			yield* assertWithinCap(
-				ctx,
-				changes.map((change) => change.after)
+			// the cap refuses first; the entry's own reads cross beside it
+			const [, entry] = yield* Effect.all(
+				[
+					Effect.gen(function* () {
+						yield* assertWithinCap(
+							ctx,
+							changes.map((change) => change.after)
+						);
+					}),
+					Effect.exit(
+						entryCreate(ctx, 'adhoc_catalog_entry', changes, (touched) =>
+							amendmentsFor(ctx.query, touched)
+						)
+					)
+				],
+				{ concurrency: 'unbounded' }
 			);
-			return yield* entryCreate(ctx, 'adhoc_catalog_entry', changes, (touched) =>
-				amendmentsFor(ctx.query, touched)
-			);
+			return yield* entry;
 		},
 		effect: function* (changes, ctx) {
 			yield* tap(
@@ -122,13 +134,24 @@ export default model('adhoc_catalog_entry', {
 			'evidence_file'
 		],
 		transform: function* (changes, ctx) {
-			yield* assertWithinCap(
-				ctx,
-				changes.map((change) => change.after)
+			// the cap refuses first; the entry's own reads cross beside it
+			const [, entry] = yield* Effect.all(
+				[
+					Effect.gen(function* () {
+						yield* assertWithinCap(
+							ctx,
+							changes.map((change) => change.after)
+						);
+					}),
+					Effect.exit(
+						entryUpdate(ctx, 'adhoc_catalog_entry', changes, (touched) =>
+							amendmentsFor(ctx.query, touched)
+						)
+					)
+				],
+				{ concurrency: 'unbounded' }
 			);
-			return yield* entryUpdate(ctx, 'adhoc_catalog_entry', changes, (touched) =>
-				amendmentsFor(ctx.query, touched)
-			);
+			return yield* entry;
 		},
 		effect: function* (changes, ctx) {
 			yield* tap(ctx, 'update', 'adhoc_catalog_entry', changes);

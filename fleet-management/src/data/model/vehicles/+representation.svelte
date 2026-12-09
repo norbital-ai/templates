@@ -13,7 +13,7 @@
 		Sheet,
 		Table
 	} from '@norbital-ai/ui';
-	import { computeTcoSummary } from '../../../lib/analytics.js';
+	import { computeTcoSummary, RECENT_FUEL_LOGS } from '../../../lib/analytics.js';
 
 	let { view, ctx }: { view: RecordView<'vehicles'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -21,41 +21,75 @@
 
 	let createSheet = $state<'routes' | 'vehicle_logs' | 'fleet_alerts' | null>(null);
 
+	// Costs and driven distance are SQL aggregates over the whole history; efficiency is the latest fuel logs' km/L,
+	// which lives in each log's details.
 	const tcoQuery = $derived(
 		record === null
 			? null
 			: ctx.query({
 					vehicle_logs: {
 						where: { vehicle_id: { eq: record.id } },
-						fields: ['kind', 'cost', 'details'],
-						limit: 300
+						aggregate: { by: ['kind'], sum: ['cost'] }
 					},
 					routes: {
 						where: { vehicle_id: { eq: record.id } },
-						fields: ['actual_distance_km', 'planned_distance_km'],
-						limit: 300
+						aggregate: { sum: ['actual_distance_km'] }
+					}
+				})
+	);
+	const fuelQuery = $derived(
+		record === null
+			? null
+			: ctx.query({
+					vehicle_logs: {
+						where: { vehicle_id: { eq: record.id }, kind: { eq: 'fuel' } },
+						fields: ['details'],
+						order_by: { occurred_at: 'desc' },
+						limit: RECENT_FUEL_LOGS
 					}
 				})
 	);
 
 	const tcoSummary = $derived.by(() => {
 		const data = tcoQuery?.current;
-		if (!data) return null;
-		let totalKm = 0;
-		for (const r of data.routes.rows) {
-			const n = Number(r.actual_distance_km ?? r.planned_distance_km ?? 0);
-			if (Number.isFinite(n)) totalKm += n;
-		}
-		return computeTcoSummary(data.vehicle_logs.rows, totalKm);
+		const fuel = fuelQuery?.current;
+		if (!data || !fuel) return null;
+		return computeTcoSummary({
+			costByKind: data.vehicle_logs.rows.map((row) => ({
+				kind: row.key.kind,
+				cost: row.sum?.cost
+			})),
+			distanceKm: data.routes.sum?.actual_distance_km,
+			kmPerLiter: fuel.vehicle_logs.rows.flatMap((row) =>
+				row.details?.kind === 'fuel' && row.details.km_per_liter != null
+					? [row.details.km_per_liter]
+					: []
+			)
+		});
 	});
 
+	// The vehicle's destination is its active route's.
+	const activeRouteQuery = $derived(
+		record === null
+			? null
+			: ctx.query({
+					routes: {
+						where: { vehicle_id: { eq: record.id }, status: { in: ['dispatched', 'en_route'] } },
+						fields: ['destination_name', 'destination_location'],
+						order_by: { planned_departure: 'desc' },
+						limit: 1
+					}
+				})
+	);
+
 	const overlays = $derived.by(() => {
-		if (!record || record.destination_location === null) return [];
+		const route = activeRouteQuery?.current?.routes.rows[0];
+		if (!record || route === undefined) return [];
 		return [
 			{
-				lat: record.destination_location.lat,
-				lng: record.destination_location.lng,
-				text: `${record.registration_no} → ${record.destination_label ?? t('vehicle.destination')}`,
+				lat: route.destination_location.lat,
+				lng: route.destination_location.lng,
+				text: `${record.registration_no} → ${route.destination_name}`,
 				...(record.last_location !== null ? { from: record.last_location } : {})
 			}
 		];
@@ -104,9 +138,7 @@
 			{#if record != null && record.active_geofences.length > 0}
 				<Field {ctx} name="active_geofences" readonly />
 			{/if}
-			<Field {ctx} name="destination_label" />
 			<Column span="all"><Field {ctx} name="last_location" /></Column>
-			<Column span="all"><Field {ctx} name="destination_location" /></Column>
 		</Grid>
 	</Section>
 	{#if tcoSummary !== null}
@@ -168,7 +200,7 @@
 				label="registration_no"
 				status="status"
 				badge="current_speed_kmh"
-				fields={['vehicle_name', 'destination_label', 'heading_deg']}
+				fields={['vehicle_name', 'heading_deg']}
 				labels="always"
 				{overlays}
 				where={{ id: { eq: record.id } }}

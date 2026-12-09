@@ -2,7 +2,7 @@ import { automation } from '@norbital-ai/fuselage';
 
 export default automation({
 	description: 'Close this finding with the controller’s conclusion.',
-	policies: ['field_ops_controller'],
+	policies: ['suspicion_resolution_automation'],
 	input: {
 		finding: { kind: 'rows', of: 'suspicious_activity_logs' },
 		resolution: { kind: 'text' }

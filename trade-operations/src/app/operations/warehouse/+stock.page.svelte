@@ -28,9 +28,11 @@
 	} from '../../../lib/xlsx.js';
 	import {
 		logisticsStockAvailabilityRead,
+		logisticsStockProductsRead,
 		stockAvailability,
-		stockAvailabilityRead
-	} from '../../../lib/stock-availability.js';
+		stockAvailabilityRead,
+		stockProductsRead
+	} from './stock-availability.js';
 	import { displayUnit, priceToDisplay, qtyToDisplay } from '../../../lib/unit-display.js';
 
 	const clock = ctx.clock('minute');
@@ -54,12 +56,22 @@
 				: ctx.query(stockAvailabilityRead)
 			: null
 	);
-	const incomplete = $derived(
-		Boolean(inventory?.current && Object.values(inventory.current).some((page) => page.next))
-	);
-	const rows = $derived(
+	// the products the stock and open orders name, once the first read names them
+	const named = $derived(
 		inventory?.current
-			? stockAvailability(inventory.current, Date.parse(clock.now))
+			? logistics
+				? ctx.query(logisticsStockProductsRead(inventory.current))
+				: ctx.query(stockProductsRead(inventory.current))
+			: null
+	);
+	const answer = $derived(
+		inventory?.current && named?.current ? { ...inventory.current, ...named.current } : null
+	);
+	const failure = $derived(inventory?.error ?? named?.error);
+	const incomplete = $derived(Boolean(answer && Object.values(answer).some((page) => page.next)));
+	const rows = $derived(
+		answer
+			? stockAvailability(answer, Date.parse(clock.now))
 					.map((row) => ({
 						...row,
 						raw_unit: row.unit,
@@ -325,8 +337,8 @@
 	</Table>
 {/snippet}
 {#snippet stock()}
-	{#if inventory?.error}
-		<EmptyState tone="danger" title={inventory.error.message} />
+	{#if failure}
+		<EmptyState tone="danger" title={failure.message} />
 	{:else if !rows}
 		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
 	{:else}

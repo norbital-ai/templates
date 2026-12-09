@@ -9,12 +9,13 @@ never copy it into a second model.
 Your tools already carry each person's access:
 
 - **Employees** use self-service for their own records, leave and claims.
-- A **manager**, the parent team of a person's team, decides that person's leave and claims, HR's
-  own included.
+- A **manager**, the nearest team above a person's team, through its members in the person's
+  company, decides that person's leave and claims, HR's own included.
 - **HQ Payroll HR**, **HR Managers** and **Senior Management** prepare records, configure a
   jurisdiction, start payroll and act on its findings. A held write is awaiting approval, not an
   approved fact.
-- The **attendance kiosk** punches time and enrols faces; enrolment lands `PENDING` for HR.
+- The **attendance kiosk** punches time for people of non-confidential companies; it enrols no face.
+  A face is enrolled in self-service or by HR.
 
 ## How pay works
 

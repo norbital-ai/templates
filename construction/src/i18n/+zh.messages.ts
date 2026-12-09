@@ -789,6 +789,7 @@ export default messages({
 	'errors.line_requires_catalog': '明细行“{code}”必须关联 BIM 构件或清单矩阵中的有效目录编码。',
 	'errors.bim_estimate_locked': '已定版基准的成本估算已锁定，请先解锁回草稿状态。',
 	'errors.bim_estimate_write_failed': '无法保存 BIM 成本估算记录。',
+	'errors.bim_cost_authority': '只有商务成员可以为 BIM 模型计价；请改为运行准备阶段。',
 	'errors.bim_takeoff_missing': '该项目尚无 BIM 算量：请在 BIM 成本页于浏览器中完成模型算量。',
 	'errors.bim_takeoff_unreadable': '无法读取已存的 BIM 算量，请重新算量。',
 	'errors.bim_ai_unavailable':

@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { enrol, recognise } from '../lib/voice.js';
+import { enrol, recognise, VOICE_PROFILE_LIMIT } from '../lib/voice.js';
 import { salesStarter } from '../lib/customer.js';
 
 export default automation({
@@ -30,10 +30,11 @@ export default automation({
 				(yield* ctx.query({ activities: { where: { id: { eq: target.meeting } }, limit: 1 } }))
 					.activities.rows[0] ?? null;
 			if (meeting === null) return yield* ctx.refuse('errors.meeting_unavailable');
-			const { meeting_speakers: assigned, contacts: profiles } = yield* ctx.query({
+			const { meeting_speakers: taken, contacts: profiles } = yield* ctx.query({
 				meeting_speakers: {
-					where: { meeting: { eq: meeting.id }, contact: { is_null: false } },
-					fields: ['contact']
+					where: { meeting: { eq: meeting.id }, contact: { eq: contact.id } },
+					fields: ['contact'],
+					limit: 1
 				},
 				contacts: {
 					where: {
@@ -41,10 +42,13 @@ export default automation({
 						voice_consent_at: { is_null: false },
 						...(meeting.company == null ? {} : { company_id: { eq: meeting.company } })
 					},
-					fields: ['full_name', 'voice_embedding']
+					fields: ['full_name', 'voice_embedding'],
+					order_by: { voice_enrolled_at: 'desc' },
+					limit: VOICE_PROFILE_LIMIT
 				}
 			});
-			const taken = new Set(assigned.rows.map((speaker) => speaker.contact));
+			// a voice is assigned without a person only when it was compared with every consenting profile
+			if (profiles.next != null) return yield* ctx.refuse('errors.voice_confirm');
 			const match = recognise(
 				input.embedding,
 				profiles.rows.flatMap((profile) =>
@@ -53,7 +57,7 @@ export default automation({
 						: [{ id: profile.id, name: profile.full_name, embedding: profile.voice_embedding }]
 				)
 			);
-			if (match?.id !== contact.id || taken.has(contact.id))
+			if (match?.id !== contact.id || taken.rows.length > 0)
 				return yield* ctx.refuse('errors.voice_confirm');
 		}
 		if (Math.hypot(...input.embedding) === 0) return yield* ctx.refuse('errors.voice_too_short');

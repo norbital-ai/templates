@@ -1,9 +1,7 @@
 <script lang="ts">
 	/** Who gets the daily report, and which connected envoy channel delivers it. */
-	import { Effect } from 'effect';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Combobox, Table, toast } from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
+	import { Combobox, Table, use_act } from '@norbital-ai/ui';
 	import { AppShell, Cover, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { isConnected } from '../../lib/portfolio/channel.ts';
 
@@ -69,9 +67,9 @@
 		selectedId === null ? null : (channels.find((c) => c.id === selectedId) ?? null)
 	);
 
-	let saving = $state(false);
+	/** A held change (an approval) is toasted as held, never as saved. */
+	const save = use_act(ctx);
 	const saveChannel = (next: string | null) => {
-		if (saving) return;
 		let channelId: (typeof channels)[number]['id'] | null;
 		if (next === null || next === AUTO_CHANNEL) {
 			channelId = null;
@@ -81,42 +79,26 @@
 			channelId = matched.id;
 		}
 		if (channelId === selectedId) return;
-		saving = true;
-		const write: Effect.Effect<void, { readonly message: string }> =
-			settingsRow !== null
-				? ctx
-						.act({
-							'portfolio_settings.update': [
-								{
-									target: { id: settingsRow.id, revision: settingsRow.revision },
-									set: { report_channel: channelId }
-								}
-							]
-						})
-						.pipe(Effect.asVoid)
-				: ctx
-						.act({
-							'portfolio_settings.create': [
-								{
-									base_currency: 'USD',
-									report_channel: channelId
-								}
-							]
-						})
-						.pipe(Effect.asVoid);
-		fork(
-			write.pipe(
-				Effect.tap(() =>
-					Effect.sync(() => toast.success(ctx.t('component.subscribers.channel_saved')))
-				),
-				Effect.catch((cause) => Effect.sync(() => toast.error(cause.message))),
-				Effect.ensuring(
-					Effect.sync(() => {
-						saving = false;
-					})
-				)
-			)
-		);
+		const saved = ctx.t('component.subscribers.channel_saved');
+		if (settingsRow !== null)
+			save.run(
+				ctx.act({
+					'portfolio_settings.update': [
+						{
+							target: { id: settingsRow.id, revision: settingsRow.revision },
+							set: { report_channel: channelId }
+						}
+					]
+				}),
+				{ saved }
+			);
+		else
+			save.run(
+				ctx.act({
+					'portfolio_settings.create': [{ base_currency: 'USD', report_channel: channelId }]
+				}),
+				{ saved }
+			);
 	};
 
 	const channelOptions = $derived([
@@ -197,7 +179,7 @@
 				<Inline gap="xs" align="center" class="w-full sm:w-72">
 					<Combobox
 						aria-label={ctx.t('component.subscribers.delivery_channel')}
-						disabled={saving}
+						disabled={save.pending}
 						options={channelOptions}
 						value={selectedId ?? AUTO_CHANNEL}
 						on_change={(value) => saveChannel(value)}

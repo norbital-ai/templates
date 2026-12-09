@@ -46,7 +46,11 @@ const settle = Effect.fnUntraced(function* (
 ) {
 	const orderIds = [...new Set(rows.flatMap(({ value }) => value.order ?? []))];
 	const { orders: owners, order_lines: lines } = yield* ctx.query({
-		orders: { where: { id: { in: orderIds } } },
+		orders: {
+			where: { id: { in: orderIds } },
+			fields: ['ledger', 'kingdee', 'currency'],
+			limit: Math.max(1, orderIds.length)
+		},
 		order_lines: { where: { order: { in: orderIds } }, fields: ['order', 'unit', 'unit_price'] }
 	});
 	for (const [i, { value, old }] of rows.entries()) {

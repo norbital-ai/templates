@@ -639,23 +639,28 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 		facts.push(...mapped.map((fact) => ({ bill, fact })));
 	}
 	const factOrderIds = [...new Set(facts.map(({ fact }) => fact.order))];
-	const invoices =
-		factOrderIds.length > 0
-			? (yield* ctx.query({
-					transactions: {
-						where: {
-							source: { eq: instance },
-							kind: { eq: 'invoice' },
-							order: { in: factOrderIds }
-						},
-						fields: ['erp_id', 'order']
-					}
-				})).transactions
-			: { rows: [] };
+	const invoices: Pick<StoredRow<'transactions'>, 'id' | 'erp_id' | 'order'>[] = [];
+	if (factOrderIds.length > 0)
+		yield* ctx.query(
+			{
+				transactions: {
+					where: {
+						source: { eq: instance },
+						kind: { eq: 'invoice' },
+						order: { in: factOrderIds }
+					},
+					fields: ['erp_id', 'order'],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				invoices.push(...batch);
+			}
+		);
 	const current = yield* checked(() =>
 		facts
 			.flatMap(({ bill, fact: { invoiceFid, split, ...fact } }) => {
-				const orderInvoices = invoices.rows.filter((candidate) => candidate.order === fact.order);
+				const orderInvoices = invoices.filter((candidate) => candidate.order === fact.order);
 				const erp = erpId(
 					orderInvoices.map((row) => row.erp_id),
 					bill.ids.invoice,
@@ -677,23 +682,31 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 			.filter((fact) => !graph.held.has(fact.order))
 	);
 	const affectedIds = [...graph.affected];
-	const previous =
-		affectedIds.length > 0
-			? (yield* ctx.query({
-					source_payments: {
-						where: {
-							source: { eq: instance },
-							active: { eq: true },
-							order: { in: affectedIds }
-						},
-						fields: ['external_code', 'active', 'order']
-					}
-				})).source_payments
-			: { rows: [] };
+	const previous: Pick<
+		StoredRow<'source_payments'>,
+		'id' | 'external_code' | 'active' | 'order'
+	>[] = [];
+	if (affectedIds.length > 0)
+		yield* ctx.query(
+			{
+				source_payments: {
+					where: {
+						source: { eq: instance },
+						active: { eq: true },
+						order: { in: affectedIds }
+					},
+					fields: ['external_code', 'active', 'order'],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				previous.push(...batch);
+			}
+		);
 	const present = new Set(current.map((fact) => fact.external_code));
 	const rows = [
 		...current,
-		...previous.rows
+		...previous
 			.filter(
 				(row) =>
 					row.active &&
@@ -757,25 +770,29 @@ export const readSalesFactSource = Effect.fnUntraced(function* (
 		'booked_cost_currency'
 	] as const;
 	const affectedIds = [...graph.affected];
-	const affectedPrevious =
-		affectedIds.length > 0
-			? (yield* ctx.query({
-					source_sales_lines: {
-						where: { source: { eq: instance }, order: { in: affectedIds } },
-						fields: salesLineFields
-					}
-				})).source_sales_lines.rows
-			: [];
-	const previousById = new Map<string, (typeof affectedPrevious)[number]>();
-	const seenCodes = new Set<string>();
-	for (const row of affectedPrevious) {
-		previousById.set(row.id, row);
-		seenCodes.add(row.external_code);
-	}
+	const previousById = new Map<
+		string,
+		Pick<StoredRow<'source_sales_lines'>, 'id' | (typeof salesLineFields)[number]>
+	>();
+	if (affectedIds.length > 0)
+		yield* ctx.query(
+			{
+				source_sales_lines: {
+					where: { source: { eq: instance }, order: { in: affectedIds } },
+					fields: salesLineFields,
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				for (const row of batch) previousById.set(row.id, row);
+			}
+		);
+	const seenCodes = new Set([...previousById.values()].map((row) => row.external_code));
 	const missingFactCodes = [
 		...new Set(facts.map((fact) => fact.external_code).filter((code) => !seenCodes.has(code)))
 	];
-	if (missingFactCodes.length > 0 && missingFactCodes.length <= 1000) {
+	// a line is unique by its code: one row at most per missing code
+	if (missingFactCodes.length > 0) {
 		const { source_sales_lines: extra } = yield* ctx.query({
 			source_sales_lines: {
 				where: {
@@ -783,26 +800,11 @@ export const readSalesFactSource = Effect.fnUntraced(function* (
 					order: { is_null: false },
 					external_code: { in: missingFactCodes }
 				},
-				fields: salesLineFields
+				fields: salesLineFields,
+				limit: missingFactCodes.length
 			}
 		});
 		for (const row of extra.rows) previousById.set(row.id, row);
-	} else if (missingFactCodes.length > 1000) {
-		const missingSet = new Set(missingFactCodes);
-		yield* ctx.query(
-			{
-				source_sales_lines: {
-					where: { source: { eq: instance }, order: { is_null: false } },
-					fields: salesLineFields,
-					limit: 500
-				}
-			},
-			function* (batch) {
-				for (const row of batch) {
-					if (missingSet.has(row.external_code)) previousById.set(row.id, row);
-				}
-			}
-		);
 	}
 	const previous = { rows: [...previousById.values()] };
 	yield* checked(() => {

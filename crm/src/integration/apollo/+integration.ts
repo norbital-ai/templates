@@ -1,8 +1,8 @@
 import { integration } from '@norbital-ai/fuselage';
 
 /**
- * The workspace's Apollo account: `import_leads` reads its saved contacts (optionally only those under the configured
- * labels) into the lead pipeline; `research_lead` enriches what a lead lacks; `launch_cohort` pushes a cohort's sequence
+ * The workspace's Apollo account: its saved contacts (optionally only those under the configured labels) sync into
+ * `apollo_contacts`, which `import_leads` plans into the lead pipeline; `research_lead` enriches what a lead lacks; `launch_cohort` pushes a cohort's sequence
  * and enrols its leads, sending from `email_account_id` (the Apollo mailbox), and `sync_cohort` reads their progress.
  * The owner pastes the API key (a master key: sequences need one) into the native connection form; it is sealed
  * host-side.

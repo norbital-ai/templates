@@ -507,7 +507,8 @@ transactions so unauthenticated visitors can never enumerate provider schedules 
 
 `check_drives` runs one job at a time after route, eligibility, settings and Google Routes
 connection changes. It also schedules a job when a route head expires or an appointment enters
-the booking horizon. Each run learns route costs, repairs unreachable stops, or optimizes routes.
+the booking horizon (it scans one week past the horizon; a later appointment wakes it when that week
+has passed). Each run learns route costs, repairs unreachable stops, or optimizes routes.
 
 ```text
   Trigger: route-relevant write or deadline (write key: 'check_drives')
@@ -533,7 +534,7 @@ the booking horizon. Each run learns route costs, repairs unreachable stops, or 
   | 3. REACHABILITY AUDIT UNDER UPDATED TRAVEL TIMES                                  |
   |    Walk each provider-day route [first, ...rest]:                                 |
   |      reachable = b.start >= last.end + driveMinutes(last, b, drive) + buffer      |
-  |      if (!reachable && b.start > now && !b.planned) -> add b.id to `late` map     |
+  |      if (!reachable && b.start > now && !b.planned) -> add b.id to `late` set     |
   +-------------------------+--------------------------------------+------------------+
                             | late.size > 0                        | late.size === 0
                             v                                      v
@@ -541,8 +542,8 @@ the booking horizon. Each run learns route costs, repairs unreachable stops, or 
   | 4a. REPAIR UNREACHABLE STOPS (returns early)|  | 4b. RELOCATE LOCAL SEARCH        |
   |  Query `late` stops still scheduled with    |  |     optimise(ctx, pool)          |
   |  HELD_SHIFT (not_due | asked | confirmed).  |  |  Movable filter:                 |
-  |  reassign(ctx, rows, awayProvider):         |  |   - status = 'scheduled'         |
-  |   - rank() excluding `awayProvider`         |  |   - attention = 'none'           |
+  |  reassign(ctx, rows): one pool, one act     |  |   - status = 'scheduled'         |
+  |   - rank() excluding each stop's provider   |  |   - attention = 'none'           |
   |   - update provider (or null + 'unassigned')|  |   - shift_check in HELD_SHIFT    |
   |   - if preference='preferred' & reassigned: |  |   - booking.preference = 'any'   |
   |       queue customer_notices update         |  |   - start >= now+free_change_hrs |
@@ -584,28 +585,28 @@ deactivation).
        |
        +---> PHASE B: PROVIDER / DESK RESPONSE (separate manual automations)
        |       * appointments_confirm_shift (policy: provider_shift)
-       |         -> ownAppointments(ctx.trigger) -> sameDay() -> shift_check = 'confirmed'
+       |         -> ownAppointments(ctx.trigger) -> sameDays() -> shift_check = 'confirmed'
        |       * appointments_decline_shift (policy: provider_shift)
-       |         -> ownAppointments(ctx.trigger) -> sameDay() -> shift_check = 'declined'
+       |         -> ownAppointments(ctx.trigger) -> sameDays() -> shift_check = 'declined'
        |       * appointments_report_unavailable (policy: operations)
-       |         -> sameDay() -> shift_check = 'declined'
+       |         -> sameDays() -> shift_check = 'declined'
        |       (Any transition to 'declined' matches shift_watch's `enters` write trigger)
        |
        +---> PHASE C: HANDLE SILENT TIMEOUTS & DECLINES
                Query 1 (lapsed=true):  shift_check='asked' AND
                                        shift_asked_at <= now - shift_reply_minutes
                Query 2 (lapsed=false): shift_check='declined'
-               For each unique (provider, local day):
-                 1) If no provider_time_off overlaps that date:
+               1) For each unique (provider, local day) with no provider_time_off
+                  overlapping that date:
                       create provider_time_off { period: [d, d], reason: 'unavailable' }
                       (key: time-off:<provider>:<date>)
-                 2) recommend(ctx, dayAppointments, away, lapsed):
-                      Load pool (NOTE: poolRequest ALSO treats existing
+               2) recommend(ctx, appointments of every such day, each with its lapsed flag):
+                      Load ONE pool (NOTE: poolRequest ALSO treats existing
                       attention='awaiting_approval' proposals as busy holds so one
                       replacement provider is never double-proposed across appointments!)
-                      Sort day's appointments chronologically; for each:
-                        - rank() excluding `away` + updating in-memory `busy`
-                        - provider = null, unavailable_provider = away,
+                      Sort the appointments chronologically; for each:
+                        - rank() excluding its own provider + updating in-memory `busy`
+                        - provider = null, unavailable_provider = its provider,
                           proposed_provider = best?, proposed_slot = slot?,
                           attention = best ? 'awaiting_approval' : 'unassigned',
                           shift_check = 'no_response' (if lapsed), clear eta fields
@@ -653,7 +654,7 @@ deactivation).
 ### 8.3 Dispatcher Recovery & Provider Deactivation
 
 - **`Recovery.svelte` + `appointments_rebook` + `appointments_accept_proposal` (`src/lib/appointment-recovery.ts`):**
-  - `planRebooking()` re-validates live availability and travel via `loadPool` + `rank`.
+  - `planRebookings()` re-validates live availability and travel for every target in one `loadPool` + `rank` pass, each pick held for the next.
   - Free-change cutoff guard: if `targetStart !== a.slot.start` and `!recovery` and
     `a.slot.start < now + free_change_hours`, refuses with `errors.customer_change_window`.
   - `recovery` is true when `(a.unavailable_provider !== null && a.provider === null) || a.attention === 'provider_inactive' || a.provider === null`.
@@ -757,11 +758,10 @@ receive explicitly declared named outputs on each model.
 | Anonymous visitor | portal_visitor     | Apps: portal (public)  | read:  120/min           |
 |                   |                    | Autos: none            | act:   (none)            |
 +-------------------+--------------------+------------------------+--------------------------+
-| System automation | dispatch_automation| 8 background jobs     | read:  600/min           |
-|                   |                    |                        | act:   600/min           |
+| System automation | dispatch_automation| 8 background jobs     | (automations unlimited)  |
 +-------------------+--------------------+------------------------+--------------------------+
-| System automation | provider_shift     | confirm_shift,         | read:  600/min           |
-| (starter-checked) |                    |   decline_shift        | act:   120/min           |
+| System automation | provider_shift     | confirm_shift,         | (automations unlimited)  |
+| (starter-checked) |                    |   decline_shift        |                          |
 +-------------------+--------------------+------------------------+--------------------------+
 | System sync       | notice_mail        | customer_notices mail  | (sync internal)          |
 +-------------------+--------------------+------------------------+--------------------------+

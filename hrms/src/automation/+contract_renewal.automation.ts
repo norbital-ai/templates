@@ -1,7 +1,7 @@
 import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { addDays, isJsonObject } from '../lib/foundation.js';
 import { inForce } from '../lib/dated.js';
-import { idOf, idsOf, queryRows, valueText } from '../lib/reads.js';
+import { idOf, idsOf, objectValue, queryRows, valueText } from '../lib/reads.js';
 import { termsChange } from '../data/model/employee_profile/service/person.js';
 
 const NOTICE_DAYS = 60;
@@ -14,14 +14,8 @@ const NOTICE_DAYS = 60;
 export default automation({
 	description:
 		'Raise renewal obligations and notify HR when an open stint has a fixed-term contract ending within 60 days with no exit or renewal recorded.',
+	// a stint whose last day is recorded is never renewed: only the signed contract's end arms a reminder
 	on: [
-		{
-			model: 'employment',
-			at: 'effective_range.to',
-			offset: '-60d',
-			time: '09:00',
-			zone: 'entity_id.time_zone'
-		},
 		{
 			model: 'contract_terms',
 			at: 'signed_contract_period.to',
@@ -35,61 +29,27 @@ export default automation({
 		const today = ctx.today;
 		const horizon = addDays(today, NOTICE_DAYS);
 		const trigger = ctx.trigger;
-		let targetStintIds: readonly ReturnType<typeof idOf<'employment'>>[] | undefined = undefined;
-		if (trigger.kind === 'system' && trigger.cause === 'time') {
-			if (trigger.model === 'employment') {
-				targetStintIds = [...trigger.records];
-			} else {
-				const { contract_terms: triggeredTerms } = yield* ctx.query({
-					contract_terms: {
-						where: { id: { in: [...trigger.records] } },
-						fields: ['employment_id'],
-						limit: 10000
-					}
-				});
-				targetStintIds = idsOf(
-					'employment',
-					triggeredTerms.rows.map((row) => row.employment_id)
-				);
-			}
-			if (targetStintIds.length === 0) return;
-		}
-		const { entity, employment, contract_terms, employee_profile } = yield* queryRows(ctx.query, {
-			entity: {
-				fields: ['id', 'confidential'],
-				limit: 10000
-			},
+		const triggered =
+			trigger.kind === 'system' && trigger.cause === 'time'
+				? idsOf('contract_terms', trigger.records)
+				: undefined;
+		if (triggered?.length === 0) return;
+		// the stints in force today, each with its person, its company and its terms
+		const { employment } = yield* queryRows(ctx.query, {
 			employment: {
-				...(targetStintIds === undefined ? {} : { where: { id: { in: [...targetStintIds] } } }),
-				fields: ['id', 'entity_id', 'employee_id', 'employee_number', 'effective_range'],
-				limit: 10000
-			},
-			contract_terms: {
-				...(targetStintIds === undefined
-					? {}
-					: { where: { employment_id: { in: [...targetStintIds] } } }),
-				fields: [
-					'id',
-					'employment_id',
-					'effective_from',
-					'engagement',
-					'signed_contract_period',
-					'clears'
-				],
-				limit: 10000
-			},
-			employee_profile: {
-				fields: ['id', 'name'],
-				limit: 10000
+				where: {
+					effective_range: { contains: today },
+					...(triggered === undefined ? {} : { terms: { some: { id: { in: triggered } } } })
+				},
+				fields: ['id', 'employee_number', 'effective_range'],
+				limit: 10000,
+				entity_id: { fields: ['id', 'confidential'] },
+				employee_id: { fields: ['id', 'name'] },
+				terms: {
+					fields: ['id', 'effective_from', 'engagement', 'signed_contract_period', 'clears']
+				}
 			}
 		});
-		const confidentialEntityIds = new Set(
-			entity.filter((row) => row.confidential === true).map((row) => valueText(row, 'id'))
-		);
-		const nameByEmployee = new Map(
-			employee_profile.map((row) => [valueText(row, 'id'), valueText(row, 'name')])
-		);
-		const termsByStint = Map.groupBy(contract_terms, (row) => valueText(row, 'employment_id'));
 		const obligations: {
 			readonly entity_id: ReturnType<typeof idOf<'entity'>>;
 			readonly employee_id: ReturnType<typeof idOf<'employee_profile'>>;
@@ -119,12 +79,16 @@ export default automation({
 			if (start === null || start > today || stintEnd !== null) continue;
 
 			const stintId = valueText(stint, 'id');
-			const employeeId = valueText(stint, 'employee_id');
-			const entityId = valueText(stint, 'entity_id');
+			const person = objectValue(stint.employee_id);
+			const company = objectValue(stint.entity_id);
+			const employeeId = valueText(person, 'id');
+			const entityId = valueText(company, 'id');
 			const empNo = valueText(stint, 'employee_number');
-			const name = nameByEmployee.get(employeeId) ?? empNo;
+			const name = typeof person.name === 'string' ? person.name : empNo;
 
-			const changes = (termsByStint.get(stintId) ?? []).map(termsChange);
+			const changes = (Array.isArray(stint.terms) ? stint.terms.filter(isJsonObject) : []).map(
+				termsChange
+			);
 			const folded = inForce(changes, today, 1).state;
 			const signedPeriod = isJsonObject(folded.signed_contract_period)
 				? folded.signed_contract_period
@@ -154,9 +118,10 @@ export default automation({
 			notices.push({
 				title,
 				description: `Signed contract (${engagement}) ends on ${endDate}. Renew on the Contract tab or record the last working day to end the contract.`,
-				to: confidentialEntityIds.has(entityId)
-					? [{ policy: 'hr_manager' }]
-					: [{ policy: 'hr_controller' }, { policy: 'hr_manager' }],
+				to:
+					company.confidential === true
+						? [{ policy: 'hr_manager' }]
+						: [{ policy: 'hr_controller' }, { policy: 'hr_manager' }],
 				link: { model: 'employee_profile', id: idOf('employee_profile', employeeId) },
 				once: key
 			});

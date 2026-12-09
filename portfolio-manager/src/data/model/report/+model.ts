@@ -40,10 +40,6 @@ export default model('report', {
 		},
 		/** The data line (as of, providers) and one cited paragraph on the move. */
 		market_view: { kind: 'text', format: 'markdown', optional: true },
-		research_log: {
-			kind: 'text',
-			optional: true
-		},
 		net_assets: { kind: 'decimal', scale: 2 },
 		invested: { kind: 'decimal', scale: 2 },
 		cash: { kind: 'decimal', scale: 2 },

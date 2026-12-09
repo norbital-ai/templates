@@ -120,14 +120,16 @@ const EMPTY = {
 	plan: { milestones: [], uat_tests: [], fees: [], decisions: [] },
 	profile: { industry: '', description: '', preferences: [] }
 };
-/** `update_requirements`'s three extractions, answered by prompt; an absent part answers empty. */
+type JsonObject = { readonly [key: string]: Json };
+/**
+ * The job extraction (`update_requirements`: its scope and plan, one answer) and the customer profile (`research_lead`),
+ * answered by prompt; an absent part answers empty.
+ */
 export const extraction =
-	(answers: { scope?: Json; plan?: Json; profile?: Json }) =>
+	(answers: { scope?: JsonObject; plan?: JsonObject; profile?: Json }) =>
 	(prompt: string): Json | null =>
 		prompt.includes('the project overview')
-			? (answers.scope ?? EMPTY.scope)
-			: prompt.includes('the timeline of milestones')
-				? (answers.plan ?? EMPTY.plan)
-				: prompt.includes('business nature')
-					? (answers.profile ?? EMPTY.profile)
-					: null;
+			? { ...(answers.scope ?? EMPTY.scope), ...(answers.plan ?? EMPTY.plan) }
+			: prompt.includes('business nature')
+				? (answers.profile ?? EMPTY.profile)
+				: null;

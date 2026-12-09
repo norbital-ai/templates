@@ -188,11 +188,14 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 						account.id,
 						chat('PRE_BOUNDARY_RAW_SECRET', priorDisplay, '2026-10-21T01:50:00Z', CONTEXT_SENDER)
 					);
+					// intake files each burst of captured messages once it settles (2 s)
+					t.clock.advance('2s');
 					yield* t.run_due();
 					expect((yield* setBoundary(t, t.admin, account.id, since(cutoff))).kind).toBe(
 						'committed'
 					);
 					yield* t.receive(account.id, chat('FRESH_ELIGIBLE_CONTEXT', NOW, NOW, CONTEXT_SENDER));
+					t.clock.advance('2s');
 					yield* t.run_due();
 					const freshSource = required(
 						pageOf(

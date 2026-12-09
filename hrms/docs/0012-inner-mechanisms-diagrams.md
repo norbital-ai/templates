@@ -60,7 +60,7 @@ The workspace comprises **10 apps**, **30 models**, **3 custom fields**, **8 aut
 +==============================================================================================+
 |                           FUSELAGE HOST ENGINE & MODEL LAYER (30 MODELS)                         |
 +==============================================================================================+
-|  Access Control (9 seeded teams, 10 policies; 2-step requestReview approval flow)            |
+|  Access Control (11 seeded teams, 12 policies; one-step requestReview manager review)       |
 |  Model Transforms & Effects (src/data/model/**/service/)                                     |
 |   +-- Dated Fold (lib/dated.ts)          : law.ts, company.ts, person.ts                     |
 |   +-- Payroll Engine (payroll_run/svc)   : run_loader -> amended -> run_calc -> engine       |
@@ -923,10 +923,10 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 
   workplace_case_catalog_entry:         employee_profile.face_enrollment_status:
   Locked once `payroll_run_id != null`  NONE -> PENDING (self) -> APPROVED <-> SUSPENDED
-                                        NONE -> APPROVED (HR/kiosk) ; PENDING -> NONE (reject)
+                                        NONE -> APPROVED (HR)       ; PENDING -> NONE (reject)
 ```
 
-### Two-Step Self-Service Approval Flow (`requestReview` in `grants.ts`)
+### Manager Review Approval Flow (`requestReview` in `grants.ts`)
 
 ```text
   A person asks for their own leave_catalog_entry or claim_catalog_entry (an employee in self-service, or HR
@@ -945,10 +945,13 @@ An `employment` is one continuous stint of one person with one legal entity (`no
            +--------------------------------+--------------------------------+
            | Standard Path                  | Supersede Shortcut             |
            v                                | (`superseded_by`)              |
-  [Step 1: Manager review]                  |                                |
-   The parent team (`sys_team.parent`) of   |  Teams holding `hr_manager`    |
-   the requester's team, whatever its       |         or `senior_management` |
-   policies; no parent: refused             |  (decides in place of steps)   |
+  [The one step: Manager review]            |                                |
+   The nearest team above the requester's   |  Teams holding `hr_manager`    |
+   (`sys_team.parent`): one that sees every |         or `senior_management` |
+   company decides as a team; any other     |  (decides in place of steps)   |
+   through its active members employed in   |                                |
+   the requester's company today, else the  |                                |
+   walk goes on up; no manager: refused     |                                |
    (`errors.no_manager`); a confidential    |                                |
    company's too; no self-approval          |                                |
            | approve                        |                                |
@@ -978,9 +981,10 @@ Teams are `sys_team` rows an administrator edits; these are the seeded ones. A f
 | `team_leader`           | Team Leader             | `employee`, `team_leader`       | `hr_employee`, `work`                  | Employee grants + `SCHEDULE_READ_GRANTS`; `roster_entry` create/update/delete of own-company days, held via `scheduleReview`; a day a payroll run priced is refused (`errors.roster_day_priced`).                                                                                 |
 | `hr_controller`         | HQ Payroll HR           | `hr_controller`                 | `hr_controller`, `hr_employee`, `work` | Full `READ_ALL` (with history), `HR_OPERATIONS`, `CONFIGURATION`, manual `ledger_entry.create` (exclusive to `hr_controller`), manual start of `ledger`, `contract_renewal` & `statutory_research`, loan create. Own leave/claims held via `requestReview` (parent `hr_manager`). |
 | `manager_hr_controller` | Manager (HR Controller) | `hr_controller`                 | `hr_controller`, `hr_employee`, `work` | Same as HQ Payroll HR.                                                                                                                                                                                                                                                            |
+| `entity_hr_controller`  | Entity HR Controller    | `entity_hr_controller`          | `hr_controller`, `hr_employee`, `work` | HQ Payroll HR's grants, scoped to the non-confidential companies assigned to the member (`entity_hr_controller` rows); creates no company and changes no assignment.                                                                                                              |
 | `hr_manager`            | HR Manager              | `hr_manager`                    | `hr_controller`, `hr_employee`, `work` | `READ_ALL`, `HR_OPERATIONS`, `CONFIGURATION`, loan create, starts `ledger`, `contract_renewal` & `statutory_research`, decides the HR controllers' `requestReview` + `superseded_by` override. No manual `ledger_entry.create`.                                                   |
 | `senior_management`     | Senior Management       | `senior_management`             | `hr_controller`, `hr_employee`, `work` | Same grants as HR Manager but no loan create + `superseded_by` override.                                                                                                                                                                                                          |
-| `attendance_kiosk`      | Attendance Kiosk        | `kiosk`                         | `attendance`                           | `kiosk` named outputs only (`employee_profile`, `employment`, `entity`, `jurisdiction`, `roster_entry`, `sys_file` face_photo meta); `roster_entry` punch create/update; face enrollment `NONE/APPROVED -> APPROVED` only (cannot undo).                                          |
+| `attendance_kiosk`      | Attendance Kiosk        | `kiosk`                         | `attendance`                           | `kiosk` named outputs only (`employee_profile`, `employment`, `entity`, `jurisdiction`, `roster_entry`); `roster_entry` punch create/update for non-confidential companies' stints; no face enrolment.                                                                            |
 | _(system)_              | —                       | `payroll_execution`             | —                                      | Held only by `ledger`, `registered_effects`, `late_notice`, `contract_renewal`. Sole direct writer of `employee_balance` & system `ledger_entry`.                                                                                                                                 |
 | _(system)_              | —                       | `configuration_execution`       | —                                      | Held only by `statutory_research`, `statutory_filing`. Grants the `web_search` tool + `CONFIGURATION`.                                                                                                                                                                            |
 | _(system)_              | —                       | `invitation_profile_automation` | —                                      | Held only by `invitation_profile`. Links/creates `employee_profile` (`user_id`, `invitation_id`) when `sys_user` accepts an internal `sys_invitation`.                                                                                                                            |
@@ -1015,7 +1019,7 @@ Teams are `sys_team` rows an administrator edits; these are the seeded ones. A f
   ---------------------------------------------------
   * Data Request (`data_request_import.ts`):
       Entities -> Pay Groups -> Entity Changes -> Profiles -> Stints / Terms / Params
-      (batched by 25; idempotent re-upload skips rows already committed).
+      (one atomic act map in dependency order; a re-upload skips rows already committed).
   * Holidays (`holiday_workbook.ts`):
       Multi-entity sheets; skips held dates; lands unpublished.
   * Roster (`roster_import.ts`) & Entries (`entry_import.svelte.ts`):
@@ -1037,7 +1041,7 @@ Teams are `sys_team` rows an administrator edits; these are the seeded ones. A f
 - **Apps (10):** `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}` (7 apps in 1 group), `work` (1), `hr_employee` (1), `attendance` (1 kiosk shell)
 - **Automations (8):** `annual_particulars_notice`, `contract_renewal`, `invitation_profile`, `late_notice`, `ledger`, `registered_effects`, `statutory_filing`, `statutory_research`
 - **File Syncs (2):** `payroll_run.metro_bank`, `payroll_run.ocbc_fast`
-- **Seeded teams (9, `seed/public/sys_team.json`):** `employee`, `supervisor`, `manager`, `senior_management`, `hr_controller`, `hr_manager`, `manager_hr_controller`, `production_manager`, `attendance_kiosk`
-- **Policies (10):** `employee`, `supervisor`, `manager`, `hr_controller`, `hr_manager`, `senior_management`, `kiosk`, `payroll_execution`, `configuration_execution`, `invitation_profile_automation`
+- **Seeded teams (11, `seed/public/sys_team.json`):** `employee`, `supervisor`, `manager`, `senior_management`, `hr_controller`, `hr_manager`, `manager_hr_controller`, `production_manager`, `team_leader`, `entity_hr_controller`, `attendance_kiosk`
+- **Policies (12):** `employee`, `supervisor`, `manager`, `team_leader`, `hr_controller`, `entity_hr_controller`, `hr_manager`, `senior_management`, `kiosk`, `payroll_execution`, `configuration_execution`, `invitation_profile_automation`
 - **Public Seed Jurisdictions (9):** `CN`, `ID`, `JP`, `MY`, `PH`, `SG`, `TH`, `TW`, `VN` (under `seed/public/jurisdiction/<CODE>/`, seeded from 2025-12-01 with enacted dated changes)
 - **Shared UI & Service Primitives:** `src/lib/ui/events/event_page.svelte` (5 HR controller event pages), `src/lib/ui/person/catalog_entry_shell.svelte` & `scoped_employment_field.svelte` (catalog entry forms), `src/data/model/payroll_run/service/exports/xlsx_sheet.ts` (shared workbook pagination/styling/download), `src/data/model/jurisdiction/service/params/shared.ts` (shared catalog param schema combinators)

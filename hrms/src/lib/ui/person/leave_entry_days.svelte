@@ -154,43 +154,43 @@
 		]);
 	};
 
-	const employments = $derived(
-		ctx.query({
-			employment: {
-				where: { entity_id: { eq: entityId } },
-				fields: [
-					'employee_number',
-					'employee_id',
-					'entity_id',
-					'effective_range',
-					'service_started_on',
-					'events'
-				],
-				order_by: { employee_number: 'asc' },
-				limit: 10000,
-				employee_id: {
-					fields: ['name', 'cumulative_service'],
-					dependants: { fields: ['relation', 'born_on'], limit: 1000 }
-				},
-				entity_id: { fields: ['settings_code'] },
-				terms: {
-					fields: [
-						'employment_id',
-						'effective_from',
-						'normal_hours_per_day',
-						'normal_days_per_week',
-						'pay_group_id',
-						'shift_pattern_id',
-						'clears'
-					],
-					limit: 10000
-				}
-			}
-		})
+	// the chosen stint, with what its leave is judged by
+	const chosenStint = $derived(
+		chosen === null
+			? null
+			: ctx.query({
+					employment: {
+						where: { id: { eq: chosen }, entity_id: { eq: entityId } },
+						fields: [
+							'employee_number',
+							'employee_id',
+							'entity_id',
+							'effective_range',
+							'service_started_on',
+							'events'
+						],
+						limit: 1,
+						employee_id: {
+							fields: ['name', 'cumulative_service'],
+							dependants: { fields: ['relation', 'born_on'], limit: 1000 }
+						},
+						entity_id: { fields: ['settings_code'] },
+						terms: {
+							fields: [
+								'employment_id',
+								'effective_from',
+								'normal_hours_per_day',
+								'normal_days_per_week',
+								'pay_group_id',
+								'shift_pattern_id',
+								'clears'
+							],
+							limit: 10000
+						}
+					}
+				})
 	);
-	const contract = $derived(
-		(employments.current?.employment.rows ?? []).find((row) => row.id === chosen) ?? null
-	);
+	const contract = $derived(chosenStint?.current?.employment.rows[0] ?? null);
 	// leave is taken under the law in force today, of the stint's company
 	const code = $derived(contract?.entity_id?.settings_code);
 	const laws = pageLaws(ctx, () => (code === undefined ? [] : [code]));
@@ -329,16 +329,28 @@
 			DateTime.formatIsoDateUtc(DateTime.add(at, { days: day }))
 		)
 	);
-	const holidays = $derived(
+	// the holidays of the days judged: the month shown and every day chosen
+	const holidayFrom = $derived(
+		[monthStart, ...sessions.map((row) => row.date)].reduce((a, b) => (a < b ? a : b))
+	);
+	const holidayTo = $derived(
+		[monthEnd, ...sessions.map((row) => row.date)].reduce((a, b) => (a > b ? a : b))
+	);
+	const holidayRows = $derived(
 		ctx.query({
 			holiday: {
 				where: {
 					entity_id: { eq: entityId },
-					published_at: { is_null: false }
+					published_at: { is_null: false },
+					date: { gte: PlainDate.unsafe(holidayFrom), lte: PlainDate.unsafe(holidayTo) }
 				},
 				fields: ['date', 'name', 'published_at', 'employee_id', 'replaces', 'given_to'],
 				limit: 10000
-			},
+			}
+		})
+	);
+	const planRows = $derived(
+		ctx.query({
 			pay_group: {
 				where: { entity_id: { eq: entityId } },
 				fields: ['payment_schedule'],
@@ -383,28 +395,29 @@
 	);
 	// why no leave falls on a day: the check the server refuses with, on the rows it reads
 	const own = $derived(
-		contract === null || holidays.current === undefined
+		contract === null || planRows.current === undefined || holidayRows.current === undefined
 			? null
 			: leaveDaysOf(
 					{ stint: jsonObject(contract), terms: (contract.terms ?? []).map(jsonObject) },
 					{
-						holiday: holidays.current.holiday.rows.map(jsonObject),
-						pay_group: holidays.current.pay_group.rows.map(jsonObject),
-						shift_pattern: holidays.current.shift_pattern.rows.map(jsonObject),
-						shift_definition: holidays.current.shift_definition.rows.map(jsonObject),
+						holiday: holidayRows.current.holiday.rows.map(jsonObject),
+						pay_group: planRows.current.pay_group.rows.map(jsonObject),
+						shift_pattern: planRows.current.shift_pattern.rows.map(jsonObject),
+						shift_definition: planRows.current.shift_definition.rows.map(jsonObject),
 						roster_entry: (rostered?.current?.roster_entry.rows ?? []).map(jsonObject)
 					}
 				)
 	);
 	const off = (date: string) => (own === null ? undefined : leaveOffDay(date, own));
 	const holidayByDate = $derived(
-		new Map((holidays.current?.holiday.rows ?? []).map((row) => [String(row.date), row.name]))
+		new Map((holidayRows.current?.holiday.rows ?? []).map((row) => [String(row.date), row.name]))
 	);
 	// what the write's checks read, from this page's rows: the same functions judge here and there
 	const known = $derived.by(() => {
 		const found = stints?.current;
 		// no balance row, nothing posted; one whose rows are still loading is not known yet
-		if (found === undefined || holidays.current === undefined) return null;
+		if (found === undefined || planRows.current === undefined || holidayRows.current === undefined)
+			return null;
 		if (posted !== null && posted.current === undefined) return null;
 		const rows = (list: readonly object[]) => list.map(jsonObject);
 		return knownOf(
@@ -416,13 +429,13 @@
 				dependant: rows(found.dependant.rows),
 				employee_balance: rows(found.employee_balance.rows),
 				ledger_entry: rows(posted?.current?.ledger_entry.rows ?? []),
-				holiday: rows(holidays.current.holiday.rows),
-				pay_group: rows(holidays.current.pay_group.rows),
-				shift_pattern: rows(holidays.current.shift_pattern.rows),
-				shift_definition: rows(holidays.current.shift_definition.rows),
+				holiday: rows(holidayRows.current.holiday.rows),
+				pay_group: rows(planRows.current.pay_group.rows),
+				shift_pattern: rows(planRows.current.shift_pattern.rows),
+				shift_definition: rows(planRows.current.shift_definition.rows),
 				roster_entry: rows(rostered?.current?.roster_entry.rows ?? []),
-				entity: rows(holidays.current.entity.rows),
-				entity_change: rows(holidays.current.entity_change.rows)
+				entity: rows(planRows.current.entity.rows),
+				entity_change: rows(planRows.current.entity_change.rows)
 			},
 			rows(found.leave_catalog_entry.rows),
 			found.leave_catalog_entry.rows.flatMap((row) => rows(row.leave_catalog_entry_day ?? [])),
@@ -625,14 +638,14 @@
 					<span class="block text-micro tabular-nums text-muted-foreground">
 						{Number(date.slice(8))}
 					</span>
-					<div class="mt-1 flex flex-1 gap-0.5">
+					<div class="mt-1 flex flex-1 flex-col gap-0.5">
 						{#each PARTS as part (part)}
 							{@const key = slotKey(date, part)}
 							<button
 								{...slotGroup.item_attrs(key)}
 								{@attach slotGroup.item(key)}
 								aria-label={`${date} ${part}`}
-								class="min-h-10 flex-1 rounded-md border px-0.5 py-1 text-micro transition-colors disabled:cursor-not-allowed disabled:opacity-30 {selected(
+								class="min-h-9 w-full min-w-0 flex-1 rounded-md border px-0.5 py-1 text-micro transition-colors disabled:cursor-not-allowed disabled:opacity-30 {selected(
 									date,
 									part
 								)

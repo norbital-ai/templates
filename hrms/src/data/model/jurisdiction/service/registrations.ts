@@ -1,7 +1,13 @@
 import { Effect, Schema } from 'effect';
 import type { EffectCtx } from '@norbital-ai/fuselage';
 import { evaluate } from './expressions.js';
-import { Refusal, isJsonObject, jsonObject, type Json } from '../../../../lib/foundation.js';
+import {
+	Refusal,
+	getErrorMessage,
+	isJsonObject,
+	jsonObject,
+	type Json
+} from '../../../../lib/foundation.js';
 import { JsonObject, settingsConstants } from '../../../../lib/contracts.js';
 import { type Reader } from '../../../../lib/reads.js';
 import { programOf } from './programs.js';
@@ -26,6 +32,16 @@ import {
 } from './registration_context.js';
 
 export { rangeObject, resolveRead, startOf, type Operation } from './registration_context.js';
+
+/** An expression's answer, or the refusal that names its field: what it throws is no defect. */
+const evaluated = (...args: Parameters<typeof evaluate>) =>
+	Effect.try({
+		try: () => evaluate(...args),
+		catch: (cause) =>
+			cause instanceof Refusal
+				? cause
+				: new Refusal({ message: `${args[3]}: ${getErrorMessage(cause)}` })
+	});
 
 /** The law family an entry's `catalog_code` names. */
 const CATALOG: Readonly<Record<string, keyof Law['rows']>> = {
@@ -126,10 +142,14 @@ const loadRegisteredReads = Effect.fnUntraced(function* <
 	const declared = yield* Effect.forEach(applied, (item) => {
 		const stated = statedOf(item);
 		return Effect.forEach(item.at, (index) =>
-			readLaw(
-				item.law,
-				jsonObject(resolveRead(stated, { entry: rows[index], subject: subjects[index] }))
-			)
+			Effect.try({
+				try: () =>
+					jsonObject(resolveRead(stated, { entry: rows[index], subject: subjects[index] })),
+				catch: (cause) =>
+					cause instanceof Refusal
+						? cause
+						: new Refusal({ message: `reads: ${getErrorMessage(cause)}` })
+			}).pipe(Effect.flatMap((resolved) => readLaw(item.law, resolved)))
 		);
 	});
 	const reads = yield* batchRead(
@@ -196,7 +216,7 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 			};
 			const condition = rule.condition;
 			if (typeof condition === 'string' && condition.trim() !== '') {
-				const gate = evaluate(condition, 'CALCULATION', context, `${code}.condition`);
+				const gate = yield* evaluated(condition, 'CALCULATION', context, `${code}.condition`);
 				if (!truth(gate)) continue;
 			}
 			const validate = rule.validate;
@@ -206,7 +226,7 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 						message: `${code}: a registered rule needs its validation expression.`
 					})
 				);
-			const answer = evaluate(validate, 'CALCULATION', context, `${code}.validate`);
+			const answer = yield* evaluated(validate, 'CALCULATION', context, `${code}.validate`);
 			if (typeof answer === 'string') {
 				if (answer.trim() !== '') refused.set(index, { code, detail: answer.trim() });
 			} else if (!truth(answer)) refused.set(index, { code });
@@ -268,7 +288,7 @@ export const refuseIneligible = Effect.fn('payroll.refuseIneligible')(function* 
 	for (const [index, { row, item, law }] of gated.entries()) {
 		const code = String(item.code ?? '');
 		const subject = subjects[index] ?? {};
-		const answer = evaluate(
+		const answer = yield* evaluated(
 			String(item.eligibility),
 			'CALCULATION',
 			{
@@ -357,8 +377,15 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 		const code = String(effect.code ?? '');
 		const action = effect.target_action;
 		const target = effect.target_collection;
-		if (action !== 'create' && action !== 'update' && action !== 'delete') continue;
-		if (typeof target !== 'string' || target === '') continue;
+		// `checkLaw` holds a law to these: a stored row that breaks them fails here, never in silence
+		if (action !== 'create' && action !== 'update' && action !== 'delete')
+			return yield* Effect.fail(
+				new Refusal({ message: `${code}: target_action must be create, update or delete.` })
+			);
+		if (typeof target !== 'string' || target === '')
+			return yield* Effect.fail(
+				new Refusal({ message: `${code}: a registered effect needs its target_collection.` })
+			);
 		const reads = allReads[nth] ?? [];
 		const lookup = {
 			...(usesGlobalLookup(effect) ? settingsConstants(law.settings) : {}),
@@ -383,11 +410,17 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 				lookup
 			};
 			if (typeof condition === 'string' && condition.trim() !== '') {
-				if (!truth(evaluate(condition, 'CALCULATION', context, `${code}.condition`))) continue;
+				if (!truth(yield* evaluated(condition, 'CALCULATION', context, `${code}.condition`)))
+					continue;
 			}
-			const result = evaluate(body, 'CALCULATION', context, `${code}.effects`);
-			if (Array.isArray(result))
-				input.push(...Schema.decodeUnknownSync(Schema.Array(JsonObject))(result));
+			const result = yield* evaluated(body, 'CALCULATION', context, `${code}.effects`);
+			input.push(
+				...(yield* Schema.decodeUnknownEffect(Schema.Array(JsonObject))(result).pipe(
+					Effect.mapError(
+						() => new Refusal({ message: `${code}.effects: must return a list of records.` })
+					)
+				))
+			);
 		}
 		if (input.length > 0) (writes[`${target}.${action}`] ??= []).push(...input);
 	}

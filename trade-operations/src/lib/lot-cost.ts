@@ -229,7 +229,7 @@ export const inventoryCostRead = (product: Id<'products'>, group = '') =>
 			source: { fields: ['active', 'status'] },
 			limit: 1
 		},
-		warehouses: { where: { group_code: { eq: group } }, fields: ['source'] },
+		warehouses: { where: { group_code: { eq: group } }, fields: ['source'], limit: 10000 },
 		stock_snapshots: {
 			where: { product: { eq: product } },
 			fields: [...fifoStockFields, 'currency', 'unit_cost'],

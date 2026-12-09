@@ -39,6 +39,7 @@ export default policy({
 		project_messages: { read: true, create: {}, update: {} }
 	},
 	capabilities: {
+		// `analyze_bim_file` runs its preparation for delivery; its pricing refuses a starter without commercial authority
 		automations: ['sync_messages', 'analyze_bim_file'],
 		syncs: ['tasks.autodesk_schedule', 'project_files.autodesk_files']
 	}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { Instant, PlainDate } from '@norbital-ai/fuselage';
 	import {
 		EmptyState,
 		EventCalendar,
@@ -14,36 +15,95 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
-	const counts = $derived(
+	/** The most events one calendar window shows; more is said, never dropped silently. */
+	const WINDOW_LIMIT = 1000;
+	/** Each metric lists its first rows; its value counts them all. */
+	const METRIC_LIMIT = 50;
+
+	/** The day the viewer navigated to; the calendar opens on today. */
+	let anchor = $state(new Date(`${day.today}T12:00:00`));
+	/** Every day a view around `anchor` can show: its month's grid, and a week either side for a week crossing it. */
+	const shown = $derived({
+		from: new Date(anchor.getFullYear(), anchor.getMonth(), -6),
+		to: new Date(anchor.getFullYear(), anchor.getMonth() + 1, 8)
+	});
+	const dateOf = (at: Date) =>
+		PlainDate.unsafe(
+			`${String(at.getFullYear()).padStart(4, '0')}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
+		);
+	const read = $derived(
 		ctx.query({
+			// end dates are exclusive: an entry shows when it starts before the window ends and ends after it starts
+			calendar_entries: {
+				where: {
+					or: [
+						{
+							start_at: { lt: Instant.unsafe(shown.to.toISOString()) },
+							end_at: { gt: Instant.unsafe(shown.from.toISOString()) }
+						},
+						{ start_on: { lt: dateOf(shown.to) }, end_on: { gt: dateOf(shown.from) } }
+					]
+				},
+				fields: ['subject', 'event_status', 'start_at', 'end_at', 'start_on', 'end_on'],
+				limit: WINDOW_LIMIT
+			},
 			tasks: {
-				where: { status: { eq: 'open' }, due_on: { lt: day.today } },
-				aggregate: { count: true }
+				where: {
+					status: { eq: 'open' },
+					due_on: { gte: dateOf(shown.from), lt: dateOf(shown.to) }
+				},
+				fields: ['subject', 'due_on'],
+				limit: WINDOW_LIMIT
 			}
 		})
 	);
-	const read = ctx.query({
-		calendar_entries: {
-			fields: ['subject', 'event_status', 'start_at', 'end_at', 'start_on', 'end_on']
-		},
-		tasks: {
-			where: { status: { eq: 'open' } },
-			fields: ['subject', 'kind', 'due_on'],
-			company: { fields: ['name'] },
-			owner: { fields: ['name'] },
-			order_by: { due_on: 'asc' }
-		},
-		companies: { aggregate: { by: 'stage', count: true } }
-	});
-	// Query company names separately for the Clients / Leads metric popovers (capped to 50 rows).
-	const companiesRead = ctx.query({
+	// One read per metric: each filters in its own query and counts every match in `total`.
+	const clients = ctx.query({
 		companies: {
-			where: { stage: { in: ['client', 'lead', 'qualified'] } },
-			fields: ['name', 'stage'],
+			where: { stage: { eq: 'client' } },
+			fields: ['name'],
 			order_by: { name: 'asc' },
-			limit: 50
+			limit: METRIC_LIMIT
 		}
 	});
+	const leads = ctx.query({
+		companies: {
+			where: { stage: { in: ['lead', 'qualified'] } },
+			fields: ['name'],
+			order_by: { name: 'asc' },
+			limit: METRIC_LIMIT
+		}
+	});
+	const openTasks = ctx.query({
+		tasks: {
+			where: { status: { eq: 'open' } },
+			fields: ['subject', 'due_on'],
+			company: { fields: ['name'] },
+			order_by: { due_on: 'asc' },
+			limit: METRIC_LIMIT
+		}
+	});
+	const overdueTasks = $derived(
+		ctx.query({
+			tasks: {
+				where: { status: { eq: 'open' }, due_on: { lt: day.today } },
+				fields: ['subject', 'due_on'],
+				company: { fields: ['name'] },
+				order_by: { due_on: 'asc' },
+				limit: METRIC_LIMIT
+			}
+		})
+	);
+	const metricsError = $derived(
+		[clients.error, leads.error, openTasks.error, overdueTasks.error].find(
+			(error) => error !== undefined
+		)
+	);
+	const metricsLoading = $derived(
+		[clients.current, leads.current, openTasks.current, overdueTasks.current].some(
+			(answer) => answer === undefined
+		)
+	);
 	const events = $derived.by(() => {
 		const result: CalendarEvent[] = [];
 		for (const entry of read.current?.calendar_entries.rows ?? []) {
@@ -98,17 +158,7 @@
 		return result;
 	});
 	const incomplete = $derived(
-		[read.current?.calendar_entries, read.current?.tasks, read.current?.companies].some(
-			(page) => page?.next != null
-		)
-	);
-
-	const openTasks = $derived(read.current?.tasks.rows ?? []);
-	const overdueTasks = $derived(openTasks.filter((task) => task.due_on < day.today));
-	const allCompanies = $derived(companiesRead.current?.companies.rows ?? []);
-	const clientCompanies = $derived(allCompanies.filter((c) => c.stage === 'client'));
-	const leadCompanies = $derived(
-		allCompanies.filter((c) => c.stage === 'lead' || c.stage === 'qualified')
+		read.current?.calendar_entries.next != null || read.current?.tasks.next != null
 	);
 
 	type PopoverItem = {
@@ -118,52 +168,47 @@
 		readonly meta?: string;
 		readonly date?: string;
 	};
+	const companyItems = (rows: readonly { readonly id: string; readonly name: string }[]) =>
+		rows.map((c): PopoverItem => ({ id: c.id, model: 'companies', title: c.name }));
+	const taskItems = (
+		rows: readonly {
+			readonly id: string;
+			readonly subject: string;
+			readonly due_on: string;
+			readonly company: { readonly name: string } | null;
+		}[]
+	) =>
+		rows.map((task): PopoverItem => ({
+			id: task.id,
+			model: 'tasks',
+			title: task.subject,
+			date: task.due_on,
+			...(task.company?.name ? { meta: task.company.name } : {})
+		}));
 	const stats = $derived([
 		{
 			key: 'clients',
 			label: t('dashboard.clients'),
-			value: read.current?.companies.rows.find((row) => row.key.stage === 'client')?.count ?? 0,
-			items: clientCompanies.map((c): PopoverItem => ({
-				id: c.id,
-				model: 'companies',
-				title: c.name
-			}))
+			value: clients.current?.companies.total ?? 0,
+			items: companyItems(clients.current?.companies.rows ?? [])
 		},
 		{
 			key: 'leads',
 			label: t('dashboard.leads'),
-			value: (read.current?.companies.rows ?? [])
-				.filter((row) => row.key.stage === 'lead' || row.key.stage === 'qualified')
-				.reduce((n, row) => n + row.count, 0),
-			items: leadCompanies.map((c): PopoverItem => ({
-				id: c.id,
-				model: 'companies',
-				title: c.name
-			}))
+			value: leads.current?.companies.total ?? 0,
+			items: companyItems(leads.current?.companies.rows ?? [])
 		},
 		{
 			key: 'open_tasks',
 			label: t('dashboard.open_tasks'),
-			value: read.current?.tasks.total ?? 0,
-			items: openTasks.map((task): PopoverItem => ({
-				id: task.id,
-				model: 'tasks',
-				title: task.subject,
-				date: task.due_on,
-				...(task.company?.name ? { meta: task.company.name } : {})
-			}))
+			value: openTasks.current?.tasks.total ?? 0,
+			items: taskItems(openTasks.current?.tasks.rows ?? [])
 		},
 		{
 			key: 'overdue',
 			label: t('dashboard.overdue'),
-			value: counts.current?.tasks.count ?? 0,
-			items: overdueTasks.map((task): PopoverItem => ({
-				id: task.id,
-				model: 'tasks',
-				title: task.subject,
-				date: task.due_on,
-				...(task.company?.name ? { meta: task.company.name } : {})
-			}))
+			value: overdueTasks.current?.tasks.total ?? 0,
+			items: taskItems(overdueTasks.current?.tasks.rows ?? [])
 		}
 	]);
 
@@ -175,8 +220,8 @@
 </script>
 
 <Scroll name={t('dashboard.title')} size="fill" inset>
-	{#if read.error}<EmptyState title={t('dashboard.error')} hint={read.error.message} />
-	{:else if read.current === undefined}
+	{#if metricsError}<EmptyState title={t('dashboard.error')} hint={metricsError.message} />
+	{:else if metricsLoading}
 		<Stack gap="lg" role="status" aria-busy="true" aria-label={t('dashboard.loading')}>
 			<Grid minimum="compact" gap="md">
 				{#each [0, 1, 2, 3] as index (index)}
@@ -191,7 +236,6 @@
 				></div>
 			</Bound>
 		</Stack>
-	{:else if incomplete}<EmptyState title={t('dashboard.error')} hint={t('reports.incomplete')} />
 	{:else}
 		<Stack gap="lg">
 			<Grid as="dl" minimum="compact" gap="md">
@@ -260,6 +304,11 @@
 					</Popover.Root>
 				{/each}
 			</Grid>
+			{#if read.error}<p role="alert" class="text-sm text-destructive">
+					{t('dashboard.error')}: {read.error.message}
+				</p>{:else if incomplete}<p role="status" class="text-meta">
+					{t('reports.incomplete')}
+				</p>{/if}
 			<Bound size="viewport">
 				<EventCalendar
 					{ctx}
@@ -267,6 +316,7 @@
 					view="month"
 					views={['day', 'week', 'month']}
 					readonly
+					on_date_change={(next) => (anchor = next)}
 					on_event_click={(event) => open(String(event.id))}
 				/>
 			</Bound>

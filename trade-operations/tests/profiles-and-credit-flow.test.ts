@@ -955,6 +955,9 @@ it.live(
 			// 4) Warehouse audits DO in Kingdee -> next pull auto-deducts temporary bump back to 100 / 30 & closes as released!
 			creditDb.doStatus = 1;
 			yield* t.pull('credit_releases');
+			// the read records the restore; the outbox writes it to Kingdee
+			expect(creditDb.restoreCalls).toBe(0);
+			yield* t.deliver();
 			const released = firstRow((yield* admin.query({ credit_releases: {} })).credit_releases.rows);
 			expect(released.source_status).toBe('released');
 			expect(released.temp_bump_status).toBe('restored');

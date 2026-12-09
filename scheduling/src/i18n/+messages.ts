@@ -513,5 +513,7 @@ export default messages({
 	'errors.provider.time_off': '{name} is on time off that day.',
 	'errors.provider.booked':
 		'{name} has another appointment too close to this slot once travel and buffer time are counted.',
-	'errors.no_whatsapp_account': 'No active workspace WhatsApp account is connected.'
+	'errors.no_whatsapp_account': 'No active workspace WhatsApp account is connected.',
+	'errors.schedule_too_large':
+		'Too many appointments to check at once. Change fewer appointments or a shorter period at a time.'
 });

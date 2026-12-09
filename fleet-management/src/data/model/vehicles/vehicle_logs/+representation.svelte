@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { input_schema, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -18,62 +19,14 @@
 	} from '@norbital-ai/ui';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { Result, Schema } from 'effect';
+	import { VEHICLE_LOG_DETAILS } from '../../../custom_field/vehicle_log_details/shape.js';
 
 	type LogKind = 'inspection' | 'maintenance' | 'fuel' | 'incident';
 
-	const InspectionDetailsSchema = Schema.Struct({
-		kind: Schema.Literal('inspection'),
-		inspection_result: Schema.optional(
-			Schema.NullOr(Schema.Literals(['pass', 'minor_defect', 'critical_defect']))
-		),
-		tires_ok: Schema.optional(Schema.NullOr(Schema.Boolean)),
-		brakes_ok: Schema.optional(Schema.NullOr(Schema.Boolean)),
-		lights_ok: Schema.optional(Schema.NullOr(Schema.Boolean)),
-		fluids_ok: Schema.optional(Schema.NullOr(Schema.Boolean)),
-		safety_kit_ok: Schema.optional(Schema.NullOr(Schema.Boolean)),
-		defect_notes: Schema.optional(Schema.NullOr(Schema.String))
-	});
-
-	const MaintenanceDetailsSchema = Schema.Struct({
-		kind: Schema.Literal('maintenance'),
-		service_type: Schema.optional(
-			Schema.NullOr(
-				Schema.Literals(['preventive', 'corrective', 'tyre', 'body', 'statutory_inspection'])
-			)
-		),
-		vendor_name: Schema.optional(Schema.NullOr(Schema.String)),
-		invoice_ref: Schema.optional(Schema.NullOr(Schema.String)),
-		next_service_km: Schema.optional(Schema.NullOr(Schema.Number)),
-		next_service_date: Schema.optional(Schema.NullOr(Schema.String))
-	});
-
-	const FuelDetailsSchema = Schema.Struct({
-		kind: Schema.Literal('fuel'),
-		fuel_liters: Schema.optional(Schema.NullOr(Schema.Number)),
-		unit_price: Schema.optional(Schema.NullOr(Schema.Number)),
-		station_name: Schema.optional(Schema.NullOr(Schema.String)),
-		km_per_liter: Schema.optional(Schema.NullOr(Schema.Number)),
-		toll_ref: Schema.optional(Schema.NullOr(Schema.String))
-	});
-
-	const IncidentDetailsSchema = Schema.Struct({
-		kind: Schema.Literal('incident'),
-		incident_type: Schema.optional(
-			Schema.NullOr(Schema.Literals(['traffic_summons', 'accident', 'breakdown', 'cargo_damage']))
-		),
-		reference_no: Schema.optional(Schema.NullOr(Schema.String)),
-		authority_or_insurer: Schema.optional(Schema.NullOr(Schema.String)),
-		demerit_points: Schema.optional(Schema.NullOr(Schema.Number)),
-		due_date: Schema.optional(Schema.NullOr(Schema.String))
-	});
-
-	const DetailsSchema = Schema.Union([
-		InspectionDetailsSchema,
-		MaintenanceDetailsSchema,
-		FuelDetailsSchema,
-		IncidentDetailsSchema
-	]);
-	type Details = typeof DetailsSchema.Type;
+	/** The declared `vehicle_log_details` shape: the value's type and its runtime check both come from it. */
+	type Details = NonNullable<Row<'vehicle_logs'>['details']>;
+	const detailsCodec = input_schema(VEHICLE_LOG_DETAILS);
+	const isDetails = (value: unknown): value is Details => Schema.is(detailsCodec)(value);
 	type DecodedDetails =
 		| { readonly status: 'empty' }
 		| { readonly status: 'ok'; readonly value: Details }
@@ -139,11 +92,9 @@
 
 	function readDetails(val: unknown): DecodedDetails {
 		if (val == null) return { status: 'empty' };
-		const decoded = Schema.decodeUnknownResult(DetailsSchema, { onExcessProperty: 'error' })(val);
-		if (Result.isFailure(decoded)) {
-			return { status: 'error', message: decoded.failure.message };
-		}
-		return { status: 'ok', value: decoded.success };
+		if (isDetails(val)) return { status: 'ok', value: val };
+		const decoded = Schema.decodeUnknownResult(detailsCodec)(val);
+		return { status: 'error', message: Result.isFailure(decoded) ? decoded.failure.message : '' };
 	}
 
 	function writeDetails(field: FieldEditor, next: Details): void {

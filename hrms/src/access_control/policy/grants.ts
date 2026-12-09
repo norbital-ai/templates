@@ -100,18 +100,12 @@ export const ownsEntityEmployments = Effect.fn('policy.ownsEntityEmployments')(f
 /** Non-confidential entities explicitly assigned to the current member via `entity_hr_controller`. */
 const assignedEntityIds = Effect.fn('policy.assignedEntityIds')(function* (ctx: VerdictQuery) {
 	if (ctx.actor.kind !== 'member') return new Set<Id<'entity'>>();
-	const { entity_hr_controller } = yield* ctx.query({
-		entity_hr_controller: {
-			where: { user_id: { eq: ctx.actor.id } },
-			fields: ['entity_id'],
-			limit: 10000
-		}
-	});
-	const candidateIds = [...new Set(entity_hr_controller.rows.map((row) => row.entity_id))];
-	if (candidateIds.length === 0) return new Set<Id<'entity'>>();
 	const { entity } = yield* ctx.query({
 		entity: {
-			where: { id: { in: candidateIds }, confidential: { eq: false } },
+			where: {
+				confidential: { eq: false },
+				hr_controllers: { some: { user_id: { eq: ctx.actor.id } } }
+			},
 			fields: ['id'],
 			limit: 10000
 		}
@@ -138,12 +132,17 @@ const ownsScopedEntities = Effect.fn('policy.ownsScopedEntities')(function* (
 	if (values.some((v) => v == null)) return false;
 	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
 	if (ids.length === 0) return true;
-	const assigned = yield* scopeSet(ctx, mode);
-	if (assigned !== null && assigned.size === 0) return false;
-	const got = yield* ctx.query({
-		entity: { where: { id: { in: ids } }, fields: ['id', 'confidential'], limit: 10000 }
-	});
+	const [assigned, got] = yield* Effect.all(
+		[
+			scopeSet(ctx, mode),
+			ctx.query({
+				entity: { where: { id: { in: ids } }, fields: ['id', 'confidential'], limit: 10000 }
+			})
+		],
+		{ concurrency: 'unbounded' }
+	);
 	return (
+		(assigned === null || assigned.size > 0) &&
 		got.entity.next === null &&
 		got.entity.rows.length === ids.length &&
 		got.entity.rows.every((row) => allowedInScope(row.id, row.confidential, assigned))
@@ -158,14 +157,27 @@ const ownsScopedEmployments = Effect.fn('policy.ownsScopedEmployments')(function
 	if (values.some((v) => v == null)) return false;
 	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
 	if (ids.length === 0) return true;
-	const got = yield* ctx.query({
-		employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
-	});
-	if (got.employment.next !== null || got.employment.rows.length !== ids.length) return false;
-	return yield* ownsScopedEntities(
-		ctx,
-		mode,
-		got.employment.rows.map((row) => row.entity_id)
+	const [assigned, got] = yield* Effect.all(
+		[
+			scopeSet(ctx, mode),
+			ctx.query({
+				employment: {
+					where: { id: { in: ids } },
+					fields: ['entity_id'],
+					limit: 10000,
+					entity_id: { fields: ['confidential'] }
+				}
+			})
+		],
+		{ concurrency: 'unbounded' }
+	);
+	return (
+		got.employment.next === null &&
+		got.employment.rows.length === ids.length &&
+		got.employment.rows.every(
+			({ entity_id: entity }) =>
+				entity != null && allowedInScope(entity.id, entity.confidential, assigned)
+		)
 	);
 });
 
@@ -178,34 +190,32 @@ const ownsScopedEmployees = Effect.fn('policy.ownsScopedEmployees')(function* (
 	const actorId = ctx.actor.id;
 	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
 	if (ids.length === 0) return true;
-	const assigned = yield* scopeSet(ctx, mode);
-	if (assigned !== null && assigned.size === 0) return false;
-	const got = yield* ctx.query({
-		employee_profile: {
-			where: { id: { in: ids } },
-			fields: ['created_by'],
-			limit: 10000,
-			employment: { fields: ['entity_id'] }
-		}
-	});
-	if (got.employee_profile.next !== null || got.employee_profile.rows.length !== ids.length)
+	const [assigned, got] = yield* Effect.all(
+		[
+			scopeSet(ctx, mode),
+			ctx.query({
+				employee_profile: {
+					where: { id: { in: ids } },
+					fields: ['created_by'],
+					limit: 10000,
+					employment: { fields: ['entity_id'], entity_id: { fields: ['confidential'] } }
+				}
+			})
+		],
+		{ concurrency: 'unbounded' }
+	);
+	if (
+		(assigned !== null && assigned.size === 0) ||
+		got.employee_profile.next !== null ||
+		got.employee_profile.rows.length !== ids.length
+	)
 		return false;
-	const entityIds = [
-		...new Set(got.employee_profile.rows.flatMap((row) => row.employment.map((s) => s.entity_id)))
-	];
-	const confidentialByEntity = new Map<Id<'entity'>, boolean>();
-	if (entityIds.length > 0) {
-		const ent = yield* ctx.query({
-			entity: { where: { id: { in: entityIds } }, fields: ['id', 'confidential'], limit: 10000 }
-		});
-		for (const row of ent.entity.rows) confidentialByEntity.set(row.id, row.confidential);
-	}
 	return got.employee_profile.rows.every((row) => {
-		if (row.employment.some((stint) => confidentialByEntity.get(stint.entity_id) !== false))
-			return false;
+		if (row.employment.some((stint) => stint.entity_id?.confidential !== false)) return false;
 		if (row.employment.length === 0) return row.created_by === actorId;
-		return row.employment.some((stint) =>
-			allowedInScope(stint.entity_id, confidentialByEntity.get(stint.entity_id) ?? true, assigned)
+		return row.employment.some(
+			({ entity_id: entity }) =>
+				entity != null && allowedInScope(entity.id, entity.confidential, assigned)
 		);
 	});
 });
@@ -218,20 +228,28 @@ const ownsScopedBalances = Effect.fn('policy.ownsScopedBalances')(function* (
 	if (values.some((v) => v == null)) return false;
 	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
 	if (ids.length === 0) return true;
-	const assigned = yield* scopeSet(ctx, mode);
-	if (assigned !== null && assigned.size === 0) return false;
-	const got = yield* ctx.query({
-		employee_balance: {
-			where: { id: { in: ids } },
-			fields: ['employee_id'],
-			limit: 10000,
-			employee_id: {
-				fields: ['name'],
-				employment: { fields: ['entity_id'] }
-			}
-		}
-	});
-	if (got.employee_balance.next !== null || got.employee_balance.rows.length !== ids.length)
+	const [assigned, got] = yield* Effect.all(
+		[
+			scopeSet(ctx, mode),
+			ctx.query({
+				employee_balance: {
+					where: { id: { in: ids } },
+					fields: ['employee_id'],
+					limit: 10000,
+					employee_id: {
+						fields: ['name'],
+						employment: { fields: ['entity_id'] }
+					}
+				}
+			})
+		],
+		{ concurrency: 'unbounded' }
+	);
+	if (
+		(assigned !== null && assigned.size === 0) ||
+		got.employee_balance.next !== null ||
+		got.employee_balance.rows.length !== ids.length
+	)
 		return false;
 	const entityIds = [
 		...new Set(
@@ -298,21 +316,6 @@ const ownsScopedLeaves = Effect.fn('policy.ownsScopedLeaves')(function* (
 	);
 });
 
-const hasConfidentialEmployment = Effect.fn('policy.hasConfidentialEmployment')(function* (
-	ctx: VerdictQuery,
-	values: readonly (Id<'employment'> | null | undefined)[]
-) {
-	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
-	if (ids.length === 0) return false;
-	const got = yield* ctx.query({
-		employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
-	});
-	return yield* hasConfidentialEntity(
-		ctx,
-		got.employment.rows.map((row) => row.entity_id)
-	);
-});
-
 const hasConfidentialEntity = Effect.fn('policy.hasConfidentialEntity')(function* (
 	ctx: VerdictQuery,
 	values: readonly (Id<'entity'> | null | undefined)[]
@@ -345,9 +348,9 @@ const holding = (teams: readonly TeamRow[], policies: readonly string[]) =>
  */
 const review = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | 'delete'>(
 	ctx: PolicyCtx<M, V>,
-	steps: Arr.NonEmptyReadonlyArray<{ readonly name: string; readonly policies: readonly string[] }>
+	steps: Arr.NonEmptyReadonlyArray<{ readonly name: string; readonly policies: readonly string[] }>,
+	teams: readonly TeamRow[]
 ) {
-	const teams = yield* teamGraph(ctx);
 	const decided = steps.flatMap((step) => {
 		const approvers = holding(teams, step.policies);
 		return Arr.isReadonlyArrayNonEmpty(approvers) ? [{ name: step.name, teams: approvers }] : [];
@@ -396,36 +399,43 @@ const managersOf = Effect.fnUntraced(function* <M, V extends 'create' | 'update'
 		)
 	];
 	const ids = [...new Set(employmentIds.flatMap((id) => (id == null ? [] : [id])))];
-	const [{ employment }, { sys_user }] = yield* Effect.all([
-		ctx.query({ employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 } }),
-		ctx.query({
-			sys_user: {
-				where: { team: { in: bound }, active: { eq: true } },
-				fields: ['team'],
-				limit: 10000
-			}
-		})
-	]);
-	const teamOf = new Map(sys_user.rows.map((user) => [user.id, user.team] as const));
-	// who of those teams, active, works in the stints' company today
-	const staff = yield* ctx.query({
-		employment: {
-			where: {
-				entity_id: { in: [...new Set(employment.rows.map((row) => row.entity_id))] },
-				effective_range: { contains: ctx.today },
-				employee_id: { is: { user_id: { in: [...teamOf.keys()] } } }
-			},
-			fields: ['employee_id'],
-			limit: 10000,
-			employee_id: { fields: ['user_id'] }
-		}
-	});
+	// who of the teams that decide through their members, active, works in the stints' company today
 	const members = new Map<string, Id<'sys_user'>[]>();
-	for (const row of staff.employment.rows) {
-		const user = row.employee_id?.user_id;
-		const team = user == null ? undefined : teamOf.get(user);
-		if (user == null || team == null) continue;
-		members.set(team, [...(members.get(team) ?? []), user]);
+	if (bound.length > 0) {
+		const [{ employment }, { sys_user }] = yield* Effect.all(
+			[
+				ctx.query({
+					employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
+				}),
+				ctx.query({
+					sys_user: {
+						where: { team: { in: bound }, active: { eq: true } },
+						fields: ['team'],
+						limit: 10000
+					}
+				})
+			],
+			{ concurrency: 'unbounded' }
+		);
+		const teamOf = new Map(sys_user.rows.map((user) => [user.id, user.team] as const));
+		const staff = yield* ctx.query({
+			employment: {
+				where: {
+					entity_id: { in: [...new Set(employment.rows.map((row) => row.entity_id))] },
+					effective_range: { contains: ctx.today },
+					employee_id: { is: { user_id: { in: [...teamOf.keys()] } } }
+				},
+				fields: ['employee_id'],
+				limit: 10000,
+				employee_id: { fields: ['user_id'] }
+			}
+		});
+		for (const row of staff.employment.rows) {
+			const user = row.employee_id?.user_id;
+			const team = user == null ? undefined : teamOf.get(user);
+			if (user == null || team == null) continue;
+			members.set(team, [...(members.get(team) ?? []), user]);
+		}
 	}
 	const found = { teams: new Set<Id<'sys_team'>>(), users: new Set<Id<'sys_user'>>() };
 	for (const chain of chains)
@@ -469,21 +479,16 @@ export const requestReview = Effect.fnUntraced(function* <
 });
 /**
  * Schedule upload approval flow: team leaders submit schedule changes for their nearest Production Manager /
- * Supervisor in the same company, else the group's managers (superseded by HR Manager & Senior Management).
- * Confidential entities route strictly to HR Manager & Senior Management.
+ * Supervisor in the same company, else the group's managers (superseded by HR Manager & Senior Management). Its
+ * caller holds the stints to the member's own non-confidential company.
  */
 export const scheduleReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
 >(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[] = []) {
-	if (yield* hasConfidentialEmployment(ctx, employmentIds)) {
-		return yield* review(ctx, [
-			{ name: 'HR Manager review', policies: ['hr_manager', 'senior_management'] }
-		]);
-	}
 	const { gate, teams } = yield* managersOf(ctx, employmentIds, ['supervisor', 'manager']);
 	if (gate === null)
-		return yield* review(ctx, [{ name: 'Schedule approval', policies: ['manager'] }]);
+		return yield* review(ctx, [{ name: 'Schedule approval', policies: ['manager'] }], teams);
 	return ctx.approve({
 		steps: [{ name: 'Schedule approval', ...gate }],
 		superseded_by: holding(teams, SUPERSEDERS)
@@ -527,17 +532,22 @@ const payrollPaymentReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
 >(ctx: PolicyCtx<M, V>, entityIds: readonly (Id<'entity'> | null | undefined)[] = []) {
-	if (yield* hasConfidentialEntity(ctx, entityIds)) {
-		return yield* review(ctx, [
-			{ name: 'Payroll payment approval', policies: ['hr_manager', 'senior_management'] }
-		]);
-	}
-	return yield* review(ctx, [
-		{
-			name: 'Payroll payment approval',
-			policies: ['hr_manager', 'manager', 'senior_management']
-		}
-	]);
+	const [confidential, teams] = yield* Effect.all(
+		[hasConfidentialEntity(ctx, entityIds), teamGraph(ctx)],
+		{ concurrency: 'unbounded' }
+	);
+	return yield* review(
+		ctx,
+		[
+			{
+				name: 'Payroll payment approval',
+				policies: confidential
+					? ['hr_manager', 'senior_management']
+					: ['hr_manager', 'manager', 'senior_management']
+			}
+		],
+		teams
+	);
 });
 
 /** Whether any of these stints is the signed-in member's own. */
@@ -590,11 +600,11 @@ const keyedUnlessOwn = <M>(scope: ScopeMode | null) => {
 				}[],
 				ctx: PolicyCtx<M, 'update'>
 			) {
-				const before = changes.map((change) => change.before.employment_id);
-				return yield* decide(ctx, before, [
-					...before,
-					...changes.map(({ after }) => after.employment_id)
+				const touched = changes.flatMap(({ before, after }) => [
+					before.employment_id,
+					after.employment_id
 				]);
+				return yield* decide(ctx, touched, touched);
 			}
 		},
 		delete: {
@@ -855,10 +865,28 @@ export const scopedHrGrants = <W extends EntityWhere>(
 				: yield* ctx.refuse('errors.entity_not_assigned');
 		}
 	});
-	const guardBeforeEntity = <M, V extends 'update' | 'delete'>() => ({
+	// a row moved to another company is that company's too: an update holds both sides
+	const guardChangedEntity = <M>() => ({
+		verdict: function* (
+			changes: readonly {
+				readonly before: { readonly entity_id: Id<'entity'> };
+				readonly after: { readonly entity_id: Id<'entity'> };
+			}[],
+			ctx: PolicyCtx<M, 'update'>
+		) {
+			return (yield* ownsScopedEntities(
+				ctx,
+				mode,
+				changes.flatMap(({ before, after }) => [before.entity_id, after.entity_id])
+			))
+				? ctx.allow()
+				: yield* ctx.refuse('errors.entity_not_assigned');
+		}
+	});
+	const guardBeforeEntity = <M>() => ({
 		verdict: function* (
 			changes: readonly { readonly before: { readonly entity_id: Id<'entity'> } }[],
-			ctx: PolicyCtx<M, V>
+			ctx: PolicyCtx<M, 'delete'>
 		) {
 			return (yield* ownsScopedEntities(
 				ctx,
@@ -883,10 +911,27 @@ export const scopedHrGrants = <W extends EntityWhere>(
 				: yield* ctx.refuse('errors.entity_not_assigned');
 		}
 	});
-	const guardBeforeEmployment = <M, V extends 'update' | 'delete'>() => ({
+	const guardChangedEmployment = <M>() => ({
+		verdict: function* (
+			changes: readonly {
+				readonly before: { readonly employment_id: Id<'employment'> };
+				readonly after: { readonly employment_id: Id<'employment'> };
+			}[],
+			ctx: PolicyCtx<M, 'update'>
+		) {
+			return (yield* ownsScopedEmployments(
+				ctx,
+				mode,
+				changes.flatMap(({ before, after }) => [before.employment_id, after.employment_id])
+			))
+				? ctx.allow()
+				: yield* ctx.refuse('errors.entity_not_assigned');
+		}
+	});
+	const guardBeforeEmployment = <M>() => ({
 		verdict: function* (
 			changes: readonly { readonly before: { readonly employment_id: Id<'employment'> } }[],
-			ctx: PolicyCtx<M, V>
+			ctx: PolicyCtx<M, 'delete'>
 		) {
 			return (yield* ownsScopedEmployments(
 				ctx,
@@ -899,13 +944,13 @@ export const scopedHrGrants = <W extends EntityWhere>(
 	});
 	const entityCrud = <M>() => ({
 		create: guardCreateEntity<M>(),
-		update: guardBeforeEntity<M, 'update'>(),
-		delete: guardBeforeEntity<M, 'delete'>()
+		update: guardChangedEntity<M>(),
+		delete: guardBeforeEntity<M>()
 	});
 	const employmentCrud = <M>() => ({
 		create: guardCreateEmployment<M>(),
-		update: guardBeforeEmployment<M, 'update'>(),
-		delete: guardBeforeEmployment<M, 'delete'>()
+		update: guardChangedEmployment<M>(),
+		delete: guardBeforeEmployment<M>()
 	});
 	return {
 		...reads,
@@ -932,7 +977,7 @@ export const scopedHrGrants = <W extends EntityWhere>(
 		pay_group: {
 			...reads.pay_group,
 			create: guardCreateEntity<'pay_group'>(),
-			update: guardBeforeEntity<'pay_group', 'update'>()
+			update: guardChangedEntity<'pay_group'>()
 		},
 		holiday: { ...reads.holiday, ...entityCrud<'holiday'>() },
 		shift_definition: { ...reads.shift_definition, ...entityCrud<'shift_definition'>() },
@@ -941,16 +986,16 @@ export const scopedHrGrants = <W extends EntityWhere>(
 		workplace_case_catalog_entry: {
 			...reads.workplace_case_catalog_entry,
 			create: guardCreateEntity<'workplace_case_catalog_entry'>(),
-			update: guardBeforeEntity<'workplace_case_catalog_entry', 'update'>()
+			update: guardChangedEntity<'workplace_case_catalog_entry'>()
 		},
 		obligation: {
 			...reads.obligation,
 			create: guardCreateEntity<'obligation'>(),
 			update: {
 				moves: 'all' as const,
-				...guardBeforeEntity<'obligation', 'update'>()
+				...guardChangedEntity<'obligation'>()
 			},
-			delete: guardBeforeEntity<'obligation', 'delete'>()
+			delete: guardBeforeEntity<'obligation'>()
 		},
 		employee_profile: {
 			...reads.employee_profile,
@@ -1000,7 +1045,7 @@ export const scopedHrGrants = <W extends EntityWhere>(
 						: yield* ctx.refuse('errors.entity_not_assigned');
 				}
 			},
-			delete: guardBeforeEntity<'employment', 'delete'>()
+			delete: guardBeforeEntity<'employment'>()
 		},
 		contract_terms: { ...reads.contract_terms, ...employmentCrud<'contract_terms'>() },
 		statutory_parameters: {
@@ -1125,7 +1170,7 @@ export const scopedHrGrants = <W extends EntityWhere>(
 					return paying ? yield* payrollPaymentReview(ctx, entityIds) : ctx.allow();
 				}
 			},
-			delete: guardBeforeEntity<'payroll_run', 'delete'>()
+			delete: guardBeforeEntity<'payroll_run'>()
 		},
 		pay_amendment: {
 			...reads.pay_amendment,

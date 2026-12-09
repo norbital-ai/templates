@@ -5,7 +5,7 @@
 	import { DateTime } from 'effect';
 	import CompanyScope from '../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../lib/ui/scopes/company_scope.svelte.js';
-	import MonthBoard from '../../lib/ui/roster/month_board.svelte';
+	import MonthBoard from './month_board.svelte';
 	let { ctx }: { ctx: PageContext } = $props();
 	const FULL_BOARD = [
 		'hr_controller',

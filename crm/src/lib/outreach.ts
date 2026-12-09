@@ -108,6 +108,9 @@ const ApolloConfiguration = Schema.Struct({
 	email_account_id: Schema.optionalKey(Schema.NullOr(Schema.String))
 });
 /** The one active Apollo account and its mailbox; `null` when none or several are active (ambiguous routing). */
+/** The members a cohort launches or syncs in one run; a larger cohort is refused, never cut short. */
+export const COHORT_MEMBERS = 2_000;
+
 export const apolloAccount = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
 	const accounts = (yield* ctx.query({
 		sys_integration: {

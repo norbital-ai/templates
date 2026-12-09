@@ -1,10 +1,9 @@
 import { Effect } from 'effect';
-import type { Callable } from '@norbital-ai/fuselage';
+import { new_id, type Callable } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { notify_outcome } from '@norbital-ai/ui';
 import { lawsOf } from '../../../data/model/jurisdiction/service/law.js';
 import { jsonObject, type Json, type JsonObject } from '../../foundation.js';
-import { idOf } from '../../reads.js';
 import {
 	PARAMETER_FIELDS,
 	TERM_FIELDS
@@ -24,14 +23,19 @@ import {
 
 type Ctx = Pick<PageContext, 't' | 'act' | 'query' | 'clock'>;
 
-/** Writes small enough for one guest budget; registered effects run once per written batch. */
-const BATCH = 25;
-const batches = <T>(rows: readonly T[]): readonly (readonly T[])[] =>
-	Array.from({ length: Math.ceil(rows.length / BATCH) }, (_, index) =>
-		rows.slice(index * BATCH, (index + 1) * BATCH)
-	);
+/** What the import is planned and written against: the law's facts, and the ids and revisions its writes target. */
+type Held = {
+	readonly known: DataRequestKnown;
+	/** Pay groups by company, with the revision an update targets. */
+	readonly payGroups: readonly {
+		readonly id: string;
+		readonly entity_id: string;
+		readonly revision: number;
+	}[];
+	readonly profileRevisions: ReadonlyMap<string, number>;
+};
 
-const readKnown = Effect.fnUntraced(function* (ctx: Ctx, grids: WorkbookGrids) {
+const readHeld = Effect.fnUntraced(function* (ctx: Ctx, grids: WorkbookGrids) {
 	const code = jurisdictionOf(grids);
 	const today = ctx.clock('day').today;
 	const held = yield* ctx.query({
@@ -44,8 +48,10 @@ const readKnown = Effect.fnUntraced(function* (ctx: Ctx, grids: WorkbookGrids) {
 		},
 		entity: { fields: ['name', 'code'], limit: 10000 },
 		entity_change: { fields: ['entity_id', 'effective_from'], limit: 10000 },
+		pay_group: { fields: ['entity_id', 'revision'], limit: 10000 },
 		employee_profile: {
 			fields: [
+				'revision',
 				'name',
 				'email',
 				'phone',
@@ -66,6 +72,17 @@ const readKnown = Effect.fnUntraced(function* (ctx: Ctx, grids: WorkbookGrids) {
 		},
 		shift_pattern: { fields: ['entity_id', 'code'], limit: 10000 }
 	});
+	// a record left unread would be planned as new and written twice
+	const unread = Object.entries(held).flatMap(([model, answer]) =>
+		answer.next === null ? [] : [model]
+	);
+	if (unread.length > 0)
+		return yield* Effect.fail(
+			new WorkbookImportError({
+				message: `Too many records to check this file against (${unread.join(', ')}). Nothing was imported.`,
+				detail: []
+			})
+		);
 	const law = lawsOf({
 		jurisdiction: held.jurisdiction.rows.map(jsonObject),
 		jurisdiction_change: held.jurisdiction_change.rows.map(jsonObject)
@@ -123,7 +140,15 @@ const readKnown = Effect.fnUntraced(function* (ctx: Ctx, grids: WorkbookGrids) {
 		})),
 		patterns: held.shift_pattern.rows
 	};
-	return known;
+	return {
+		known,
+		payGroups: held.pay_group.rows.map((row) => ({
+			id: row.id,
+			entity_id: row.entity_id,
+			revision: row.revision
+		})),
+		profileRevisions: new Map(held.employee_profile.rows.map((row) => [row.id, row.revision]))
+	} satisfies Held;
 });
 
 const requireLookup = <V>(
@@ -137,97 +162,83 @@ const requireLookup = <V>(
 		: Effect.succeed(value);
 };
 
-/** One write of the import. A held batch stops it; re-uploading the file resumes after what landed. */
-const write = Effect.fnUntraced(function* (
-	ctx: Ctx,
-	callable: Callable,
-	input: readonly JsonObject[]
-) {
-	const acts: Readonly<Record<string, Json>> = { [callable]: [...input] };
-	const outcome = yield* ctx.act(acts);
-	if (outcome.kind !== 'committed') {
-		notify_outcome(ctx, outcome);
-		return yield* Effect.fail(
-			new WorkbookImportError({
-				message: `${callable} is waiting. Upload the file again once it is resolved: rows already written are skipped.`,
-				detail: []
-			})
-		);
-	}
-	return outcome.records;
-});
-const submit = Effect.fnUntraced(function* (ctx: Ctx, plan: DataRequestPlan) {
-	for (const group of batches(plan.entities)) yield* write(ctx, 'entity.create', group);
-	const { entity } = yield* ctx.query({ entity: { fields: ['name'], limit: 10000 } });
-	const entityIds = new Map(entity.rows.map((row) => [row.name.trim().toLowerCase(), row.id]));
+/**
+ * The whole file as one act map, in dependency order: the new companies, their pay groups and dated changes, the new
+ * and changed people, their stints with terms and statutory parameters, then dated rows added to stints already held.
+ * A row created here is named by an id minted for it, so the file lands whole or not at all.
+ */
+export const planDataRequestActs = Effect.fnUntraced(function* (held: Held, plan: DataRequestPlan) {
+	const key = (name: string) => name.trim().toLowerCase();
+	const acts: Record<string, Json[]> = {};
+	const add = (callable: Callable, rows: readonly Json[]) => {
+		if (rows.length > 0) (acts[callable] ??= []).push(...rows);
+	};
+	const created = plan.entities.map((row) => ({ row, id: new_id('entity') }));
+	const entityIds = new Map<string, string>([
+		...held.known.entities.map((row) => [key(row.name), row.id] as const),
+		...created.map(({ row, id }) => [key(String(row.name)), id] as const)
+	]);
+	add(
+		'entity.create',
+		created.map(({ row, id }) => ({ ...row, id }))
+	);
 	// the sheet states one pay schedule a company: its only pay group, made here when it has none. A company with
 	// several groups keeps them; HR edits those in the app
-	const { pay_group } = yield* ctx.query({
-		pay_group: { fields: ['entity_id', 'revision'], limit: 10000 }
-	});
 	for (const row of plan.entitySchedules) {
 		const target = yield* requireLookup(
 			entityIds,
-			row.name.trim().toLowerCase(),
+			key(row.name),
 			`Could not resolve company "${row.name}" for its pay schedule.`
 		);
 		const payment_schedule = { ...row.payment_schedule, pay_cutoff_day: row.pay_cutoff_day };
-		const groups = pay_group.rows.filter((group) => group.entity_id === target);
+		const groups = held.payGroups.filter((group) => group.entity_id === target);
 		const [onlyGroup] = groups;
 		if (onlyGroup === undefined)
-			yield* write(ctx, 'pay_group.create', [
-				{ name: 'Payroll', payment_schedule, entity_id: target }
-			]);
+			add('pay_group.create', [{ name: 'Payroll', payment_schedule, entity_id: target }]);
 		else if (groups.length === 1)
-			yield* write(ctx, 'pay_group.update', [
+			add('pay_group.update', [
 				{ target: { id: onlyGroup.id, revision: onlyGroup.revision }, set: { payment_schedule } }
 			]);
 	}
-	for (const group of batches(plan.changes)) {
-		const resolved = yield* Effect.forEach(group, ({ company, row }) =>
+	add(
+		'entity_change.create',
+		yield* Effect.forEach(plan.changes, ({ company, row }) =>
 			requireLookup(
 				entityIds,
 				company,
 				`Could not resolve company "${company}" for dated entity change.`
 			).pipe(Effect.map((entity_id): JsonObject => ({ ...row, entity_id })))
-		);
-		yield* write(ctx, 'entity_change.create', resolved);
-	}
-
-	for (const group of batches(plan.profiles)) yield* write(ctx, 'employee_profile.create', group);
-	const { employee_profile: updated } = yield* ctx.query({
-		employee_profile: {
-			where: {
-				id: { in: plan.profileUpdates.map((row) => idOf('employee_profile', row.target)) }
-			},
-			fields: ['revision'],
-			limit: 10000
-		}
-	});
-	const profileRevisions = new Map(updated.rows.map((row) => [String(row.id), row.revision]));
-	for (const group of batches(plan.profileUpdates)) {
-		const resolved = yield* Effect.forEach(group, ({ target, set }) =>
+		)
+	);
+	const profiles = plan.profiles.map((row) => ({ row, id: new_id('employee_profile') }));
+	add(
+		'employee_profile.create',
+		profiles.map(({ row, id }) => ({ ...row, id }))
+	);
+	add(
+		'employee_profile.update',
+		yield* Effect.forEach(plan.profileUpdates, ({ target, set }) =>
 			requireLookup(
-				profileRevisions,
+				held.profileRevisions,
 				target,
 				`Could not resolve revision for employee profile "${target}".`
 			).pipe(Effect.map((revision): JsonObject => ({ target: { id: target, revision }, set })))
-		);
-		yield* write(ctx, 'employee_profile.update', resolved);
-	}
-	const { employee_profile, employment } = yield* ctx.query({
-		employee_profile: { fields: ['source_reference'], limit: 10000 },
-		employment: { fields: ['employee_id', 'employee_number'], limit: 10000 }
-	});
-	const people = new Map(
-		employee_profile.rows.flatMap((row) =>
-			row.source_reference == null ? [] : [[row.source_reference, row.id] as const]
 		)
 	);
-	for (const row of employment.rows) people.set(row.employee_number, row.employee_id);
+	// a person by their number: the profile that references it, the stint that carries it, or the profile made here
+	const people = new Map<string, string>([
+		...held.known.profiles.flatMap((row) =>
+			row.source_reference == null ? [] : [[row.source_reference, row.id] as const]
+		),
+		...held.known.stints.map((row) => [row.employee_number, row.employee_id] as const),
+		...profiles.flatMap(({ row, id }) =>
+			typeof row.source_reference === 'string' ? [[row.source_reference, id] as const] : []
+		)
+	]);
 	// a hire is one write: the stint with its terms and statutory parameters
-	for (const group of batches(plan.employments)) {
-		const resolved = yield* Effect.forEach(group, ({ company, number, row }) =>
+	add(
+		'employment.create',
+		yield* Effect.forEach(plan.employments, ({ company, number, row }) =>
 			Effect.all([
 				requireLookup(
 					entityIds,
@@ -238,35 +249,43 @@ const submit = Effect.fnUntraced(function* (ctx: Ctx, plan: DataRequestPlan) {
 			]).pipe(
 				Effect.map(([entity_id, employee_id]): JsonObject => ({ ...row, entity_id, employee_id }))
 			)
-		);
-		yield* write(ctx, 'employment.create', resolved);
+		)
+	);
+	add(
+		'contract_terms.create',
+		plan.terms.map(({ employment: employment_id, row }) => ({ ...row, employment_id }))
+	);
+	add(
+		'statutory_parameters.create',
+		plan.parameters.map(({ employment: employment_id, row }) => ({ ...row, employment_id }))
+	);
+	return acts;
+});
+
+const submit = Effect.fnUntraced(function* (
+	ctx: Ctx,
+	{ held, plan }: { readonly held: Held; readonly plan: DataRequestPlan }
+) {
+	const outcome = yield* ctx.act(yield* planDataRequestActs(held, plan));
+	if (outcome.kind !== 'committed') {
+		notify_outcome(ctx, outcome);
+		return { skipped: true } as const;
 	}
-	for (const group of batches(plan.terms))
-		yield* write(
-			ctx,
-			'contract_terms.create',
-			group.map(({ employment: employment_id, row }) => ({ ...row, employment_id }))
-		);
-	for (const group of batches(plan.parameters))
-		yield* write(
-			ctx,
-			'statutory_parameters.create',
-			group.map(({ employment: employment_id, row }) => ({ ...row, employment_id }))
-		);
 	return { imported: plan.count, overwritten: [], warnings: plan.warnings };
 });
 
 /** One file, one click: the workbook's Entity, Employment Profile and Employment Contract sheets, in that order. */
 export const importDataRequest = (ctx: Ctx) =>
-	runWorkbookImportSteps<DataRequestPlan>(ctx, {
+	runWorkbookImportSteps<{ readonly held: Held; readonly plan: DataRequestPlan }>(ctx, {
 		recordLabel: ctx.t('data_request.records'),
 		buildPayload: (grids) =>
 			Effect.gen(function* () {
-				const known = yield* readKnown(ctx, grids);
-				return yield* Effect.try({
-					try: () => planDataRequest(grids, known),
+				const held = yield* readHeld(ctx, grids);
+				const plan = yield* Effect.try({
+					try: () => planDataRequest(grids, held.known),
 					catch: workbookImportError
 				});
+				return { held, plan };
 			}).pipe(Effect.mapError(workbookImportError)),
-		submit: (plan) => submit(ctx, plan).pipe(Effect.mapError(workbookImportError))
+		submit: (payload) => submit(ctx, payload).pipe(Effect.mapError(workbookImportError))
 	});

@@ -675,8 +675,11 @@ const StatusResultRow = Schema.Struct({
 	exchange_rate: Schema.Union([Schema.String, Schema.Number])
 });
 
-/** Explicitly approves (audits), voids (soft-cancels), or closes a Kingdee order under verified writeAccount pin. */
-export const transitionKingdeeOrderStatus = Effect.fnUntraced(function* (
+/**
+ * What a status transition checks before it writes to Kingdee: the verified writeAccount pin, the configuration, the
+ * order's FInterID and the approver. A failure here leaves Kingdee untouched.
+ */
+export const kingdeeStatusTransition = Effect.fnUntraced(function* (
 	input: {
 		readonly order_id: string;
 		readonly key: string;
@@ -687,9 +690,9 @@ export const transitionKingdeeOrderStatus = Effect.fnUntraced(function* (
 		readonly biller_override?: string | null;
 		readonly write_target: { readonly account: string; readonly branch: string };
 	},
-	ctx: DatabaseContext & { readonly configuration: unknown }
+	configuration: unknown
 ) {
-	const target = kingdeeWriteTarget(ctx.configuration);
+	const target = kingdeeWriteTarget(configuration);
 	if (target === null)
 		return yield* new SourceRowInvalid({
 			column: 'writeAccount',
@@ -707,7 +710,7 @@ export const transitionKingdeeOrderStatus = Effect.fnUntraced(function* (
 			billerId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			approverId: Schema.optionalKey(Schema.NullOr(Schema.String))
 		}),
-		ctx.configuration
+		configuration
 	);
 	const fid = yield* Effect.try({
 		try: () => sourceInteger(input.fid, 'FInterID'),
@@ -728,23 +731,34 @@ export const transitionKingdeeOrderStatus = Effect.fnUntraced(function* (
 				})
 			: '';
 	const correlation = yield* sourceOrderUuid(input.order_id, input.key);
+	return {
+		stmt: kingdeeOrderStatusSql(input.direction, input.action),
+		params:
+			'@write_account nvarchar(73),@branch nvarchar(20),@source_id varchar(32),@correlation nvarchar(36),@resource nvarchar(255)' +
+			(input.action === 'approve' ? ',@approver varchar(32),@check_date varchar(10)' : ''),
+		write_account: target.account,
+		branch: rawConfig.branchNo,
+		source_id: fid,
+		correlation,
+		resource: `norbital:trade:order:${correlation}`,
+		...(input.action === 'approve' ? { approver, check_date: input.check_date.slice(0, 10) } : {})
+	};
+});
+
+/**
+ * Approves (audits), voids (soft-cancels), or closes a Kingdee order, as `kingdeeStatusTransition` checked it. A reply
+ * it cannot read fails with its reason: Kingdee may already have applied the transition.
+ */
+export const transitionKingdeeOrderStatus = Effect.fnUntraced(function* (
+	transition: Effect.Success<ReturnType<typeof kingdeeStatusTransition>>,
+	ctx: DatabaseContext
+) {
 	const rows = yield* query(ctx, {
 		op: 'call',
 		procedure: { schema: 'sys', name: 'sp_executesql' },
 		transaction: 'serializable',
 		max_rows: 1,
-		arguments: {
-			stmt: kingdeeOrderStatusSql(input.direction, input.action),
-			params:
-				'@write_account nvarchar(73),@branch nvarchar(20),@source_id varchar(32),@correlation nvarchar(36),@resource nvarchar(255)' +
-				(input.action === 'approve' ? ',@approver varchar(32),@check_date varchar(10)' : ''),
-			write_account: target.account,
-			branch: rawConfig.branchNo,
-			source_id: fid,
-			correlation,
-			resource: `norbital:trade:order:${correlation}`,
-			...(input.action === 'approve' ? { approver, check_date: input.check_date.slice(0, 10) } : {})
-		}
+		arguments: transition
 	});
 	const decoded = yield* decode(Schema.Array(StatusResultRow), rows);
 	const row = decoded[0];

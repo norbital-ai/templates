@@ -12,7 +12,7 @@ workspace. Every symbol, constraint, threshold, and formula below is verified di
 2. [Data Model & Ownership ER Diagram](#2-data-model--ownership-er-diagram)
 3. [State Machines, Locks & Write-Time Invariants](#3-state-machines-locks--write-time-invariants)
 4. [Real-Time Telemetry Ingestion & Atomic Propagation Pipeline](#4-real-time-telemetry-ingestion--atomic-propagation-pipeline)
-5. [Route Dispatch Lifecycle, Vehicle Destination Sync & Geospatial Engine](#5-route-dispatch-lifecycle-vehicle-destination-sync--geospatial-engine)
+5. [Route Dispatch Lifecycle, Vehicle Status Sync & Geospatial Engine](#5-route-dispatch-lifecycle-vehicle-status-sync--geospatial-engine)
 6. [Proactive Monitoring Automations](#6-proactive-monitoring-automations)
 7. [Access Control, Authority Matrix & Rate Limits](#7-access-control-authority-matrix--rate-limits)
 
@@ -153,8 +153,6 @@ The workspace defines 6 models (`vehicles`, `telemetry_pings`, `routes`, `fleet_
 |     ignition_on     (bool)    |  |                                   |
 |     odometer_km     (>=0)     |  |                                   |
 |     fuel_pct?       (0..100)  |  |                                   |
-|     destination_label?        |  |                                   |
-|     destination_location?     |  |                                   |
 |     last_ping_at?   (instant) |  |                                   |
 | CEL is_overspeed =            |  |                                   |
 |       current > speed_limit   |  |                                   |
@@ -251,18 +249,17 @@ Four models enforce distinct lifecycle and immutability rules at the database tr
   | LOCK: closed_locked                  |              | LOCK: closed_locked                |
   | - Blocks delete & all field edits    |              | - Blocks delete & all field edits  |
   | - Exception: `cargo_notes` editable  |              | - Exception: `cargo_notes` editable|
-  | - Clears vehicle destination & sets  |              | - Stamps `actual_arrival`, ETA = 0 |
-  |   vehicle status = available*        |              | - Clears vehicle destination &     |
-  +--------------------------------------+              |   sets vehicle status = available* |
+  | - Sets vehicle status = available*   |              | - Stamps `actual_arrival`, ETA = 0 |
+  +--------------------------------------+              | - Sets vehicle status = available* |
                                                         +------------------------------------+
   Side-effects on transitions:
   - * -> en_route           : stamps actual_departure = ctx.now (if null); sets vehicle
-                              destination + status = en_route*
-  - * -> dispatched         : writes vehicle destination_label + destination_location
+                              status = en_route*
   - * -> arrived            : stamps actual_arrival = ctx.now (if null); sets eta_minutes = 0
-  - delete(dispatched |     : clears vehicle destination + sets vehicle status = available*
+  - delete(dispatched |     : sets vehicle status = available*
     en_route | arrived)
   (* never overwrites vehicle.status when vehicle.status === 'maintenance')
+  A vehicle stores no destination: its destination is its active route's.
 
 
 (B) fleet_alerts.status  (initial: open; create + update only, no delete verb)
@@ -427,12 +424,13 @@ idempotent post-commit propagation effect (`create.effect`).
 
 ---
 
-## 5. Route Dispatch Lifecycle, Vehicle Destination Sync & Geospatial Engine
+## 5. Route Dispatch Lifecycle, Vehicle Status Sync & Geospatial Engine
 
 ### Route Write Transforms & Cross-Model Vehicle Coupling
 
 Every route mutation runs an inline `transform` (`src/data/model/routes/+model.ts`) that keeps
-computed metrics and parent vehicle destination/status state synchronized atomically:
+computed metrics and the parent vehicle's status synchronized atomically (a vehicle's destination is read from
+its active route, never copied onto the vehicle):
 
 ```text
 +----------------------------------------------------------------------------------------------+
@@ -458,18 +456,16 @@ computed metrics and parent vehicle destination/status state synchronized atomic
 |         (& actual_arrival == null)                           actual_arrival = ctx.now        |
 |  4. Atomic `with: { vehicles: { update } }` synchronization:                                 |
 |       - Reassignment (before.vehicle_id != after.vehicle_id && before was active):           |
-|           prior vehicle --> destination = null, status = 'available' (unless maintenance)    |
-|       - Active route (`dispatched` | `en_route`) with status/vehicle/destination change:     |
-|           target vehicle --> destination_label = destination_name,                           |
-|                              destination_location = destination_location,                    |
-|                              status = 'en_route' (when route='en_route' & not maintenance)   |
+|           prior vehicle --> status = 'available' (unless maintenance)                        |
+|       - Route enters or moves to a vehicle while 'en_route':                                 |
+|           target vehicle --> status = 'en_route' (unless maintenance)                        |
 |       - Closing transition (`completed` | `cancelled`):                                      |
-|           target vehicle --> destination = null, status = 'available' (unless maintenance)   |
+|           target vehicle --> status = 'available' (unless maintenance)                       |
 |                                                                                              |
 |  routes.delete.transform                                                                     |
 |  -----------------------                                                                     |
 |  - If deleted route status IN ('dispatched', 'en_route', 'arrived'):                         |
-|      atomic `with.vehicles.update` --> destination = null, status = 'available' (if != maint)|
+|      atomic `with.vehicles.update` --> status = 'available' (if != maint)                    |
 +----------------------------------------------------------------------------------------------+
 ```
 
@@ -528,7 +524,7 @@ Triggered from **Live Map** and **Dispatch & Routes** toolbars (or via assistant
      |
      | (if 0 active routes --> return { updated_routes: 0, delay_alerts_created: 0, ... })
      v
-  For each active route:
+  For each active route (Google lookups in flight 8 at a time):
    +----------------------------------------------------------------------------------------+
    | origin = vehicle.last_location ?? route.origin_location                                |
    |                                                                                        |
@@ -563,9 +559,10 @@ Vehicle writes arm the earliest active heartbeat expiry. **Live Map** also offer
   Vehicle heartbeat write, next expiry deadline, or manual trigger (fleet_operations)
      |  concurrency: { max: 1 }
      v
-  Query in parallel:
-   - vehicles     WHERE status IN ('en_route', 'idle') AND last_ping_at IS NOT NULL (lim 500)
-   - fleet_alerts WHERE alert_type = 'offline' AND status IN ('open', 'acknowledged') (lim 500)
+  Deadline: the triggered vehicles only. Manual: every vehicle, 250 per keyset batch.
+  Per batch, in one read:
+   - fleet_alerts WHERE vehicle_id IN (batch) AND status IN ('open', 'acknowledged'),
+     one bucket per vehicle and alert type (never truncated)
      |
      v
   For each candidate vehicle:

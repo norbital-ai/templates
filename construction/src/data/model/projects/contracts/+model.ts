@@ -4,8 +4,8 @@ import {
 	resolveCatalogLines,
 	type BimTakeoffBucketRef,
 	type CatalogItemRef
-} from '../../../../services/commercial/lines.js';
-import { moneyStr, toDecimal } from '../../../../services/commercial/decimal.js';
+} from '../../../../lib/commercial/lines.js';
+import { moneyStr, toDecimal } from '../../../../lib/commercial/decimal.js';
 import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
 
 export default model('contracts', {

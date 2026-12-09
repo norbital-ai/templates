@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 import { tap } from '../../jurisdiction/service/registrations.js';
 import {
 	amendmentsFor,
@@ -94,13 +95,13 @@ export default model('shift_pattern', {
 			return {
 				sets: changes.map(({ set }) => set),
 				// everyone whose terms name it, from the day they began to follow it
-				on_approved: yield* amendmentsFor(
+				on_approved: yield* followers(
 					ctx.query,
-					yield* followers(
-						ctx.query,
-						moved.map(({ before }) => before.id)
-					)
-				).pipe(refusing(ctx))
+					moved.map(({ before }) => before.id)
+				).pipe(
+					Effect.flatMap((following) => amendmentsFor(ctx.query, following)),
+					refusing(ctx)
+				)
 			};
 		},
 		effect: function* (changes, ctx) {

@@ -1,4 +1,4 @@
-import { sync, type Finding } from '@norbital-ai/fuselage';
+import { sync, type Finding, type StoredRow } from '@norbital-ai/fuselage';
 import { unitRatio } from '../../../../lib/commercial.js';
 
 const priceBook = {
@@ -22,19 +22,30 @@ export default sync('pricing_floors', 'price_book', {
 	read: function* ({ records }, ctx) {
 		const codes = [...new Set(records.map((r) => r.product_code))];
 		const ids = [...new Set([...codes, ...records.flatMap((r) => (r.item_id ? [r.item_id] : []))])];
-		const { products } = yield* ctx.query({
-			products: {
-				where: {
-					active: { eq: true },
-					or: [{ source_number: { in: codes } }, { external_code: { in: ids } }]
-				},
-				fields: ['source', 'external_code', 'source_number', 'unit']
+		// a code may match a product in every ledger: scanned in batches rather than capped
+		const products: Pick<
+			StoredRow<'products'>,
+			'id' | 'source' | 'external_code' | 'source_number' | 'unit'
+		>[] = [];
+		yield* ctx.query(
+			{
+				products: {
+					where: {
+						active: { eq: true },
+						or: [{ source_number: { in: codes } }, { external_code: { in: ids } }]
+					},
+					fields: ['source', 'external_code', 'source_number', 'unit'],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				products.push(...batch);
 			}
-		});
+		);
 		const key = (ledger: string, code: string) => JSON.stringify([ledger, code]);
-		const byId = new Map(products.rows.map((p) => [key(p.source, p.external_code), p]));
-		const byNumber = new Map<string, (typeof products.rows)[number] | null>();
-		for (const product of products.rows) {
+		const byId = new Map(products.map((p) => [key(p.source, p.external_code), p]));
+		const byNumber = new Map<string, (typeof products)[number] | null>();
+		for (const product of products) {
 			if (!product.source_number) continue;
 			const numberKey = key(product.source, product.source_number);
 			byNumber.set(numberKey, byNumber.has(numberKey) ? null : product);
@@ -72,39 +83,59 @@ export default sync('pricing_floors', 'price_book', {
 		});
 		return { rows, findings };
 	},
-	write: function* (_input, ctx) {
-		const { pricing_floors } = yield* ctx.query({
-			pricing_floors: { product: { fields: ['source', 'external_code', 'source_number'] } }
-		});
-		return pricing_floors.rows.flatMap(
-			({
-				product,
-				revision,
-				group_code,
-				effective_on,
-				currency,
-				unit,
-				floor_price,
-				tax_inclusive,
-				tax_rate
-			}) =>
-				product
-					? [
-							{
-								ledger: product.source,
-								product_code: product.source_number || product.external_code,
-								item_id: product.external_code,
-								import_revision: revision,
-								group_code,
-								effective_on,
-								currency,
-								unit,
-								floor_price,
-								tax_inclusive,
-								tax_rate
-							}
-						]
-					: []
+	// the whole book, streamed a batch at a time: it grows daily per product, region and currency
+	write: function* ({ emit }, ctx) {
+		yield* ctx.query(
+			{
+				pricing_floors: {
+					fields: [
+						'revision',
+						'group_code',
+						'effective_on',
+						'currency',
+						'unit',
+						'floor_price',
+						'tax_inclusive',
+						'tax_rate'
+					],
+					product: { fields: ['source', 'external_code', 'source_number'] },
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				yield* emit(
+					batch.flatMap(
+						({
+							product,
+							revision,
+							group_code,
+							effective_on,
+							currency,
+							unit,
+							floor_price,
+							tax_inclusive,
+							tax_rate
+						}) =>
+							product
+								? [
+										{
+											ledger: product.source,
+											product_code: product.source_number || product.external_code,
+											item_id: product.external_code,
+											import_revision: revision,
+											group_code,
+											effective_on,
+											currency,
+											unit,
+											floor_price,
+											tax_inclusive,
+											tax_rate
+										}
+									]
+								: []
+					)
+				);
+			}
 		);
 	}
 });

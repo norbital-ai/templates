@@ -601,10 +601,6 @@
 					"many": true,
 					"optional": true
 				},
-				"research_log": {
-					"kind": "text",
-					"optional": true
-				},
 				"sources": {
 					"fields": {
 						"at": {

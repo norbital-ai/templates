@@ -51,14 +51,34 @@ const loadEntityContext = Effect.fn('payroll.overtimeEntityContext')(function* (
 
 	const own = { entity_id: { eq: entityId } } as const;
 	const ownReq = { where: own, limit: 10000 } as const;
+	const minFromDate = PlainDate.unsafe(minFrom);
+	const maxToDate = PlainDate.unsafe(maxTo);
+	// what is dated by the day is read for the report's window only: its holidays, the events over it, and the stints in
+	// it. A company's changes and shifts are read whole: a change before the window is still in force in it
+	const holidayReq = {
+		where: { ...own, date: { gte: minFromDate, lte: maxToDate } },
+		limit: 10000
+	} as const;
+	const workEventReq = {
+		where: {
+			...own,
+			from: { lte: maxToDate },
+			or: [{ to: { is_null: true } }, { to: { gte: minFromDate } }]
+		},
+		limit: 10000
+	} as const;
+	const employmentReq = {
+		where: { ...own, effective_range: { overlaps: { from: minFromDate, to: maxToDate } } },
+		limit: 10000
+	} as const;
 	const first = yield* read({
 		entity: { where: { id: { eq: entityId } }, limit: 1 },
 		entity_change: ownReq,
 		shift_definition: ownReq,
 		shift_pattern: ownReq,
-		holiday: ownReq,
-		work_event: ownReq,
-		employment: ownReq
+		holiday: holidayReq,
+		work_event: workEventReq,
+		employment: employmentReq
 	});
 
 	const entityRows = [...first.entity.rows];
@@ -72,13 +92,13 @@ const loadEntityContext = Effect.fn('payroll.overtimeEntityContext')(function* (
 		read({ shift_pattern: { ...ownReq, after } }).pipe(Effect.map((p) => p.shift_pattern))
 	);
 	const holidayRows = yield* collectPages(first.holiday, (after) =>
-		read({ holiday: { ...ownReq, after } }).pipe(Effect.map((p) => p.holiday))
+		read({ holiday: { ...holidayReq, after } }).pipe(Effect.map((p) => p.holiday))
 	);
 	const workEventRows = yield* collectPages(first.work_event, (after) =>
-		read({ work_event: { ...ownReq, after } }).pipe(Effect.map((p) => p.work_event))
+		read({ work_event: { ...workEventReq, after } }).pipe(Effect.map((p) => p.work_event))
 	);
 	const employmentRows = yield* collectPages(first.employment, (after) =>
-		read({ employment: { ...ownReq, after } }).pipe(Effect.map((p) => p.employment))
+		read({ employment: { ...employmentReq, after } }).pipe(Effect.map((p) => p.employment))
 	);
 
 	const entity = entityRows[0];
@@ -114,8 +134,6 @@ const loadEntityContext = Effect.fn('payroll.overtimeEntityContext')(function* (
 				entity_id: { fields: ['settings_code'] }
 			}
 		} as const;
-		const minFromDate = PlainDate.unsafe(minFrom);
-		const maxToDate = PlainDate.unsafe(maxTo);
 		const rosterReq = {
 			where: {
 				employment_id: { in: employmentIds },
@@ -417,9 +435,16 @@ const evaluateTargets = Effect.fn('payroll.overtimeEvaluateTargets')(function* (
 ) {
 	const sheets: OvertimeSheet[] = [];
 	if (targets.length === 0) return sheets;
-	const byEntity = Map.groupBy(targets, (target) => target.entityId);
-	for (const [entityId, entityTargets] of byEntity) {
-		const context = yield* loadEntityContext(read, entityId, entityTargets);
+	// every company's reads cross together, one wave at a time
+	const contexts = yield* Effect.forEach(
+		Map.groupBy(targets, (target) => target.entityId),
+		([entityId, entityTargets]) =>
+			loadEntityContext(read, entityId, entityTargets).pipe(
+				Effect.map((context) => ({ context, entityTargets }))
+			),
+		{ concurrency: 'unbounded' }
+	);
+	for (const { context, entityTargets } of contexts) {
 		for (const target of entityTargets) {
 			const sheet = yield* Effect.try({
 				try: () =>

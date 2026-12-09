@@ -24,16 +24,20 @@ const amended = Effect.fnUntraced(function* (read: Reader, rows: readonly Dated[
 	});
 	const own = rows.filter((row) => row.employment_id != null);
 	const wide = rows.filter((row) => row.employment_id == null);
-	return amendmentsIn(
-		yield* amendmentsOf(
-			read,
-			wide.map((row) => ({ entity: row.entity_id, ...span(row) }))
-		),
-		yield* amendmentsFor(
-			read,
-			own.map((row) => ({ employment: String(row.employment_id), ...span(row) }))
-		)
+	const [company, person] = yield* Effect.all(
+		[
+			amendmentsOf(
+				read,
+				wide.map((row) => ({ entity: row.entity_id, ...span(row) }))
+			),
+			amendmentsFor(
+				read,
+				own.map((row) => ({ employment: String(row.employment_id), ...span(row) }))
+			)
+		],
+		{ concurrency: 'unbounded' }
 	);
+	return amendmentsIn(company, person);
 });
 
 /** An event names a row its company's law holds, and answers that law's registered rules. */
@@ -90,8 +94,12 @@ export default model('work_event', {
 		],
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
-			yield* placed(ctx, 'create', changes);
-			return { sets: rows, on_approved: yield* amended(ctx.query, rows) };
+			// the law's rules refuse first; the paid periods the event reaches read beside them
+			const [, carried] = yield* Effect.all(
+				[placed(ctx, 'create', changes), Effect.exit(amended(ctx.query, rows).pipe(refusing(ctx)))],
+				{ concurrency: 'unbounded' }
+			);
+			return { sets: rows, on_approved: yield* carried };
 		},
 		effect: function* (changes, ctx) {
 			yield* tap(
@@ -113,14 +121,19 @@ export default model('work_event', {
 			'evidence_file'
 		],
 		transform: function* (changes, ctx) {
-			yield* placed(ctx, 'update', changes);
-			return {
-				sets: changes.map((change) => change.set),
-				on_approved: yield* amended(ctx.query, [
-					...changes.map((change) => change.before),
-					...changes.map((change) => change.after)
-				])
-			};
+			const [, carried] = yield* Effect.all(
+				[
+					placed(ctx, 'update', changes),
+					Effect.exit(
+						amended(ctx.query, [
+							...changes.map((change) => change.before),
+							...changes.map((change) => change.after)
+						]).pipe(refusing(ctx))
+					)
+				],
+				{ concurrency: 'unbounded' }
+			);
+			return { sets: changes.map((change) => change.set), on_approved: yield* carried };
 		},
 		effect: function* (changes, ctx) {
 			yield* tap(ctx, 'update', 'work_event', changes);
@@ -137,7 +150,7 @@ export default model('work_event', {
 				on_approved: yield* amended(
 					ctx.query,
 					changes.map(({ before }) => before)
-				)
+				).pipe(refusing(ctx))
 			};
 		},
 		effect: function* (changes, ctx) {

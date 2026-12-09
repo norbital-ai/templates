@@ -2,11 +2,11 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { EmptyState, Table, TableSkeleton, open_record } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	import { ATTENTION_READ, attention } from '../../lib/attention.js';
+	import { attention, attentionRead } from '../../lib/attention.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
-	const read = ctx.query(ATTENTION_READ);
+	const read = $derived(ctx.query(attentionRead(day.today)));
 	const items = $derived(
 		read.current === undefined
 			? []

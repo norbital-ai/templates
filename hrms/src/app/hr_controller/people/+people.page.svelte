@@ -1,16 +1,16 @@
 <script lang="ts">
 	/**
 	 * Workforce health for one legal entity (headcount in force today and twelve months of turnover and hire rate,
-	 * derived from its stints' first and last days, never stored) and one profile per person employed there.
+	 * derived from the first and last days of its stints held in those months, never stored) and one profile per person
+	 * employed there.
 	 */
-	import type { FileRef } from '@norbital-ai/fuselage';
+	import { PlainDate, type FileRef } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Columns, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DescriptionHint, Chart, EmptyState, Table, Tabs } from '@norbital-ai/ui';
 	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
-	import { fork } from '@norbital-ai/ui/effect';
-	import { BigDecimal, DateTime, Effect } from 'effect';
+	import { BigDecimal, DateTime } from 'effect';
 	import { importDataRequest } from '../../../lib/ui/workbook/data_request_import.js';
 	import ProfileAvatar from '../../../lib/ui/person/profile_avatar.svelte';
 	import { profilePhoto } from '../../../lib/ui/person/profile_photo.js';
@@ -18,17 +18,34 @@
 
 	const clock = ctx.clock('day');
 	const scope = companyScope(ctx);
-	const today = $derived(String(clock.today));
-	const stints = $derived.by(() =>
-		scope.id == null
+	/** The last twelve payroll months, this one last. */
+	const months = $derived.by(() => {
+		const thisMonth = DateTime.startOf(DateTime.makeUnsafe(clock.today), 'month');
+		return Array.from({ length: 12 }, (_, offset) => {
+			const first = DateTime.add(thisMonth, { months: offset - 11 });
+			return {
+				start: PlainDate.unsafe(DateTime.formatIsoDateUtc(first)),
+				end: PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.endOf(first, 'month')))
+			};
+		});
+	});
+	// only the stints held at some time in those months: every one a headcount, a hire or a leaver there counts
+	const stints = $derived.by(() => {
+		const from = months[0]?.start;
+		const to = months.at(-1)?.end;
+		return scope.id == null || from === undefined || to === undefined
 			? null
 			: ctx.query({
 					employment: {
-						where: { entity_id: { eq: scope.id } },
+						where: { entity_id: { eq: scope.id }, effective_range: { overlaps: { from, to } } },
 						fields: ['employee_id', 'effective_range'],
 						limit: 10000
 					}
-				})
+				});
+	});
+	const error = $derived(
+		stints?.error?.message ??
+			(stints?.current?.employment.next != null ? ctx.t('app.people.stints_cut') : undefined)
 	);
 	// a hire is a stint's first day and a leaver its last; an open stint runs to the end of time
 	const ranges = $derived(
@@ -39,8 +56,12 @@
 			exit: row.effective_range.to != null
 		}))
 	);
+	const today = $derived(String(clock.today));
 	const current = $derived(
-		new Set(ranges.filter((r) => r.start <= today && r.end >= today).map((r) => r.employee)).size
+		stints?.current === undefined
+			? undefined
+			: new Set(ranges.filter((r) => r.start <= today && r.end >= today).map((r) => r.employee))
+					.size
 	);
 	const TURNOVER = $derived(ctx.t('app.people.chart_turnover_rate'));
 	const HIRES = $derived(ctx.t('app.people.chart_hire_rate'));
@@ -57,32 +78,25 @@
 					)
 				)
 			: 0;
-	/** The last twelve payroll months: leavers and hires over the month's average headcount. */
+	/** Leavers and hires over each month's average headcount; null until the stints have answered. */
 	const trend = $derived.by(() => {
-		const thisMonth = DateTime.startOf(DateTime.makeUnsafe(today), 'month');
-		return Array.from({ length: 12 }, (_, offset) => {
-			const first = DateTime.add(thisMonth, { months: offset - 11 });
-			const start = DateTime.formatIsoDateUtc(first);
-			const end = DateTime.formatIsoDateUtc(DateTime.endOf(first, 'month'));
-			const key = start.slice(0, 7);
+		if (stints?.current === undefined) return null;
+		return months.map(({ start, end }) => {
 			const opening = ranges.filter((r) => r.start < start && r.end >= start).length;
 			const closing = ranges.filter((r) => r.start <= end && r.end >= end).length;
 			const average = (opening + closing) / 2;
 			const leavers = ranges.filter((r) => r.exit && r.end >= start && r.end <= end).length;
 			const hires = ranges.filter((r) => r.start >= start && r.start <= end).length;
 			return {
-				month: key,
+				month: start.slice(0, 7),
 				[TURNOVER]: rate(leavers, average),
 				[HIRES]: rate(hires, average)
 			};
 		});
 	});
-	const turnover = $derived(trend.reduce((sum, m) => sum + Number(m[TURNOVER]), 0) / trend.length);
-	let importing = $state(false);
-	function importRequest() {
-		importing = true;
-		fork(importDataRequest(ctx).pipe(Effect.ensuring(Effect.sync(() => (importing = false)))));
-	}
+	const turnover = $derived(
+		trend === null ? null : trend.reduce((sum, m) => sum + Number(m[TURNOVER]), 0) / trend.length
+	);
 </script>
 
 {#snippet empty(message: string)}
@@ -99,22 +113,26 @@
 		</div>
 		{#if scope.id == null}
 			{@render empty(ctx.t('app.people.empty_overview'))}
+		{:else if error != null}
+			<p class="text-sm text-destructive" role="alert">{error}</p>
 		{:else}
 			<!-- repository-health:allow UI27 -- a 1px hairline between the cards; the gap scale has none -->
 			<Columns count={2} gap="none" class="gap-px rounded-lg border bg-border">
 				<Stack gap="none" class="bg-card p-4">
 					<p class="text-xs font-medium text-muted-foreground">{ctx.t('app.people.current')}</p>
-					<p class="text-metric" data-headcount>{current}</p>
+					<p class="text-metric" data-headcount>{current ?? '—'}</p>
 				</Stack>
 				<Stack gap="none" class="bg-card p-4">
 					<p class="text-xs font-medium text-muted-foreground">
 						{ctx.t('app.people.turnover_12m')}
 					</p>
 					<p class="text-metric">
-						{new Intl.NumberFormat(ctx.locale, {
-							style: 'percent',
-							maximumFractionDigits: 1
-						}).format(turnover / 100)}
+						{turnover === null
+							? '—'
+							: new Intl.NumberFormat(ctx.locale, {
+									style: 'percent',
+									maximumFractionDigits: 1
+								}).format(turnover / 100)}
 					</p>
 				</Stack>
 			</Columns>
@@ -125,13 +143,15 @@
 {#snippet chart()}
 	{#if scope.id == null}
 		{@render empty(ctx.t('app.people.empty_trend'))}
+	{:else if error != null}
+		<p class="text-sm text-destructive" role="alert">{error}</p>
 	{:else}
 		<div class="min-w-0 rounded-lg border bg-card p-4">
 			<div class="mb-2 flex items-center gap-1">
 				<h2 class="text-sm font-medium">{ctx.t('app.people.chart_title')}</h2>
 				<DescriptionHint text={ctx.t('app.people.chart_description')} />
 			</div>
-			<Chart {ctx} of={trend} x="month" y={[TURNOVER, HIRES]} kind="line" />
+			<Chart {ctx} of={trend ?? []} x="month" y={[TURNOVER, HIRES]} kind="line" />
 		</div>
 	{/if}
 {/snippet}
@@ -173,11 +193,10 @@
 					new: true,
 					actions: [
 						{
-							run: importRequest,
+							run: () => importDataRequest(ctx),
 							icon: 'lucide:file-up',
 							name: ctx.t('data_request.import'),
-							description: ctx.t('data_request.import_description'),
-							disabled: () => (importing ? ctx.t('component.loading') : null)
+							description: ctx.t('data_request.import_description')
 						}
 					]
 				}}

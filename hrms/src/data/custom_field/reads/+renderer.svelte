@@ -20,7 +20,7 @@
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Schema } from 'effect';
 	import { JsonObject } from '../../../lib/contracts.js';
-	import ReadsView from '../../../lib/ui/settings/reads_view.svelte';
+	import ReadsView from './reads_view.svelte';
 
 	type Layer = {
 		readonly where?: JsonObject;

@@ -8,19 +8,16 @@
 		EmptyState,
 		Field,
 		Form,
-		notify_outcome,
 		RecordShell,
 		Section,
 		Tabs,
-		toast
+		use_act
 	} from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
-	import { Effect } from 'effect';
 	import { LAW_DEPTH, lawsOf } from '../../../data/model/jurisdiction/service/law.js';
 	import { patchOf } from '../../../lib/dated.js';
 	import { isJsonObject, jsonObject, type Json, type JsonObject } from '../../../lib/foundation.js';
-	import LawBlock from '../../../lib/ui/settings/law_block.svelte';
-	import LawChanges from '../../../lib/ui/settings/law_changes.svelte';
+	import LawBlock from './law_block.svelte';
+	import LawChanges from './law_changes.svelte';
 	import LawRow, { type LawRowTarget } from '../../../lib/ui/settings/law_row.svelte';
 	import LawSave from '../../../lib/ui/settings/law_save.svelte';
 	import { lawChain, lawWrites } from '../../../lib/ui/settings/law_save.js';
@@ -49,21 +46,7 @@
 
 	let editing = $state<LawRowTarget | null>(null);
 	const open = (target: LawRowTarget) => (editing = target);
-	let researching = $state(false);
-	function researchNow(code: string) {
-		researching = true;
-		fork(
-			ctx.run('statutory_research', { code }).pipe(
-				Effect.tap((outcome) => Effect.sync(() => notify_outcome(ctx, outcome))),
-				Effect.catch((error) =>
-					Effect.sync(() =>
-						toast.error(error instanceof Error ? error.message : ctx.t('component.error'))
-					)
-				),
-				Effect.ensuring(Effect.sync(() => (researching = false)))
-			)
-		);
-	}
+	const research = use_act(ctx);
 	const blocks = [
 		['conversions', 'settings_form.conversions', 'lucide:arrow-left-right'],
 		['ledger', 'settings_form.ledger', 'lucide:book-open'],
@@ -151,7 +134,11 @@
 <!-- the change log is the law's changes; research is the automation that files them, started from here -->
 {#snippet changeLog()}{#if head}<Stack size="fill" gap="sm">
 			<Cluster gap="xs" justify="end">
-				<Button variant="outline" disabled={researching} onclick={() => researchNow(head.code)}>
+				<Button
+					variant="outline"
+					disabled={research.pending}
+					onclick={() => research.run(ctx.run('statutory_research', { code: head.code }))}
+				>
 					{ctx.t('scheduled.research')}
 				</Button>
 			</Cluster>

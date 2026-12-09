@@ -41,19 +41,22 @@ export default sync('orders', 'sheet', {
 					'delivery_address',
 					'logistics_handler',
 					'notes'
-				]
+				],
+				limit: Math.max(1, numbers.length)
 			},
 			parties: {
 				where: {
 					or: [{ external_code: { in: codes } }, { source_number: { in: codes } }]
 				},
-				fields: ['id', 'source', 'external_code', 'source_number', 'name', 'kind', 'active']
+				fields: ['id', 'source', 'external_code', 'source_number', 'name', 'kind', 'active'],
+				limit: 10_000
 			},
 			warehouses: {
 				where: {
 					or: [{ external_code: { in: warehouseCodes } }, { source_number: { in: warehouseCodes } }]
 				},
-				fields: ['id', 'source', 'external_code', 'source_number', 'name', 'active']
+				fields: ['id', 'source', 'external_code', 'source_number', 'name', 'active'],
+				limit: 10_000
 			}
 		});
 		const { settlements, contacts } = yield* ctx.query({
@@ -63,7 +66,8 @@ export default sync('orders', 'sheet', {
 						in: [...new Set(records.flatMap((r) => (r.payment_terms ? [r.payment_terms] : [])))]
 					}
 				},
-				fields: ['code', 'source']
+				fields: ['code', 'source'],
+				limit: 10_000
 			},
 			contacts: {
 				where: {
@@ -72,7 +76,8 @@ export default sync('orders', 'sheet', {
 						in: [...new Set(records.flatMap((r) => (r.buyer_contact ? [r.buyer_contact] : [])))]
 					}
 				},
-				fields: ['party', 'name']
+				fields: ['party', 'name'],
+				limit: 10_000
 			}
 		});
 		const byNumber = new Map(orders.rows.map((order) => [order.number, order]));

@@ -4,7 +4,7 @@ import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { workspace, draft, confirm } from './kit.js';
 import { sourceOrder, sourceTransaction, sourcePayment, sync, writtenId } from './synced-kit.js';
-import { agingOf, ledgerOf } from './reads.js';
+import { agingOf } from './reads.js';
 it.live(
 	'receipts replay once, refunds and withdrawals move the balance, deposits stay separate, and a void invoice takes no new payment',
 	() =>
@@ -27,7 +27,14 @@ it.live(
 					Effect.map((rows) => rows.filter((row) => row.invoice === invoice.id))
 				);
 			expect(yield* aging()).toMatchObject([{ balance: decimalText('13.80') }]);
-			expect(yield* ledgerOf(as, { order: own.order, unapplied: true })).toMatchObject([
+			const unapplied = yield* as.query({
+				source_payments: {
+					where: { order: { eq: own.order }, invoice: { is_null: true }, active: { eq: true } },
+					fields: ['invoice', 'amount'],
+					limit: 10
+				}
+			});
+			expect(unapplied.source_payments.rows).toMatchObject([
 				{ invoice: null, amount: decimalText('3') }
 			]);
 			// a receipt cannot apply to a delivery or go back to an older revision
@@ -57,10 +64,13 @@ it.live(
 				'source_payments',
 				yield* sync(t, 'source_payments', [{ ...paid.input, active: false }])
 			);
-			expect(yield* ledgerOf(as, { order: own.order, include_withdrawn: true })).toEqual(
+			const payments = yield* as.query({
+				source_payments: { where: { order: { eq: own.order } }, fields: ['active'], limit: 10 }
+			});
+			expect(payments.source_payments.rows).toEqual(
 				expect.arrayContaining([
-					expect.objectContaining({ source_payment: paid.id, state: 'withdrawn' }),
-					expect.objectContaining({ source_payment: refund.id, state: 'withdrawn' })
+					expect.objectContaining({ id: paid.id, active: false }),
+					expect.objectContaining({ id: refund.id, active: false })
 				])
 			);
 		})

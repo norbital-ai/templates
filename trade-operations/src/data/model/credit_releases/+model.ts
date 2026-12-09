@@ -26,7 +26,7 @@ const orderOwners = Effect.fnUntraced(function* (
 	const ids = [...new Set(orderIds.flatMap((id) => (id ? [id] : [])))];
 	if (!ids.length) return new Map<Id<'orders'>, Id<'sys_user'>>();
 	const { orders } = yield* ctx.query({
-		orders: { where: { id: { in: ids } }, fields: ['owner'] }
+		orders: { where: { id: { in: ids } }, fields: ['owner'], limit: ids.length }
 	});
 	return new Map(orders.rows.map((row) => [row.id, row.owner]));
 });
@@ -89,6 +89,22 @@ export default model('credit_releases', {
 			kind: 'enum',
 			values: ['none', 'active', 'restored'],
 			default: 'none'
+		},
+		// the Kingdee restore a closing one-time bump asks for; `+kingdee_restore.sync.ts` writes it through the outbox
+		temp_bump_restore: {
+			kind: 'json',
+			optional: true,
+			hidden: true,
+			shape: {
+				kind: 'object',
+				fields: {
+					party: { kind: 'text' },
+					floor_amount: { kind: 'text' },
+					bump_amount: { kind: 'text' },
+					floor_days: { kind: 'text' },
+					bump_days: { kind: 'text' }
+				}
+			}
 		},
 		reason: { kind: 'text', optional: true },
 		source_oper_date: { kind: 'text', hidden: true, optional: true },

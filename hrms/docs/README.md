@@ -35,7 +35,6 @@ Additional helper scripts in `package.json`:
 
 - `bun run dev` (`fuselage dev`) — starts the local Fuselage compiler watcher.
 - `bun run format` — formats the template with Prettier.
-- `bun run registry:generate` — regenerates registry glue from `src/`.
 
 ### Schema Migrations
 

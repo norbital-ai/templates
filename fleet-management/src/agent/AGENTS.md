@@ -6,13 +6,14 @@
   - `vehicles/vehicle_logs` (polymorphic `inspection` | `maintenance` | `fuel` | `incident` with unified `cost` TCO and `vehicle_log_details`)
   - `routes` (dispatched routes & `unscheduled_trip` with compliance guardrails, compressed `route_track`, odometer deltas)
   - `routes/deliveries` (multi-stop delivery orders, optional `route_id`, customer `tracking_token`, GPS/hash-verified POD, A4 PDF receipt)
+  - `routes/deliveries/tracking_lookups` (a public visitor's token lookup; its create names the one matching delivery)
   - `fleet_alerts` (deduplicated alerts with `ended_at` & `occurrence_count`)
   - `geofences` (circle & polygon boundaries, speed limits, `max_idle_minutes`)
   - `drivers` (profiles, license classes/expiries, live derived safety/efficiency scorecard)
 - **Custom fields**: `route_waypoints`, `geofence_boundary`, `route_track`, `vehicle_log_details`.
 - **Integrations**: `gps_transponder` (Traccar-compatible HTTP polling + HMAC-SHA256 `webhook.handle`), `google_routes` (optional traffic ETA), built-in `whatsapp` & `email` channel connections.
-- **Automations**: `refresh_route_eta` (`mode: 'call'`), `check_fleet_health` (multi-field time triggers on `vehicles` & `drivers` plus odometer write trigger), `process_fleet_message` (`on: sys_message`).
-- **Policies**: `fleet_read`, `fleet_operations`, `fleet_configuration`, `fleet_automation`, `fleet_tracking` (public narrow `tracking` output).
+- **Automations**: `refresh_route_eta` (`mode: 'call'`), `check_fleet_health` (multi-field time triggers on `vehicles` & `drivers` plus an hourly-batched write trigger on odometer or next-service changes), `process_fleet_message` (each inbound `sys_message` once).
+- **Policies**: `fleet_read`, `fleet_operations`, `fleet_configuration`, `fleet_automation`, `fleet_tracking` (public visitors file a token as their own `tracking_lookups` row and read only their own lookups; no read on deliveries, routes or vehicles).
 
 ## Gates
 

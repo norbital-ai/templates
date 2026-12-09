@@ -41,8 +41,8 @@ Envoy-deployed channel accounts (`whatsapp`, `telegram`, `slack`, `discord`).
 |  | Policy & Constraint    |  | Automation Runtime     |  | Host Facilities              |  |
 |  | Guard                  |  | portfolio_agent        |  |  - ctx.web.read (HTTP/RSS)   |  |
 |  |  - portfolio_manage    |  |  - cron: 0 8 * * *     |  |  - ctx.browser (nav/eval)    |  |
-|  |  - portfolio_read      |  |    (tz: Asia/Singapore,|  |  - ctx.ai.sys_2.infer        |  |
-|  |  - portfolio_automation|  |     rest: 7d)          |  |  - ctx.convert.record (PDF)  |  |
+|  |  - portfolio_read      |  |    (tz: Asia/Singapore)|  |  - ctx.ai.sys_2.infer        |  |
+|  |  - portfolio_automation|  |                        |  |  - ctx.convert.record (PDF)  |  |
 |  |  - DB checks/uniques   |  |  - manual: { send? }   |  |  - ctx.notify (inbox + Envoy)|  |
 |  +------------+-----------+  +-----------+------------+  +---------------+--------------+  |
 |               |                          |                               |                 |
@@ -126,7 +126,7 @@ PostgreSQL layer via `store_json_valid(...)` check constraints.
 +-------------------------------------------+   +---------------------------------------------+
 |  - base_currency (ISO3; def USD if empty) |   |  - for_date (date)  - base_currency (ISO3)  |
 |  - benchmarks (obj[] key:symbol?):        |   |  - headline (md)    - summary (md)          |
-|      { name?: text, symbol: text }        |   |  - market_view (md?)- research_log (text?)  |
+|      { name?: text, symbol: text }        |   |  - market_view (md?)                        |
 |  - report_channel (ref -> sys_integration?|   |  - net_assets, invested, cash, liabilities, |
 |      on_delete: set_null)                 |   |    unrealised_pl?, day_change? (all dec:2)  |
 +-------------------------------------------+   |  - markets[]     (key: instrument)          |
@@ -323,19 +323,21 @@ zeros.
 ## 5. `portfolio_agent` Execution Pipeline & Citation Gate
 
 `src/automation/+portfolio_agent.automation.ts` is the sole automation in the workspace. It runs
-under policy `portfolio_automation`, triggered either daily by cron (`0 8 * * *`, `rest: '7d'`) or
-manually by a portfolio owner (`input: { send?: boolean }`, default `true`). It executes strictly
-sequentially in nine phases and records an execution transcript in `report.research_log` (truncated
-to 8,000 characters).
+under policy `portfolio_automation`, triggered either daily by cron (`0 8 * * *`, no `rest`: market
+data and the date move the report) or manually by a portfolio owner (`input: { send?: boolean }`,
+default `true`). It runs in nine phases; plain web reads (quotes, news feeds) run four at a time,
+browser pages one at a time (the run has one tab). It logs its transcript once, through `Effect.log`.
 
 ```text
-  TRIGGER: Cron 08:00 (workspace tz, rest 7d)  OR  Manual ctx.run('portfolio_agent', { send })
+  TRIGGER: Cron 08:00 (workspace tz)  OR  Manual ctx.run('portfolio_agent', { send })
                                               |
                                               v
   [Phase 1] PREFLIGHT & CONTEXT
    - Query holding (order_by value_base desc, limit 200), portfolio_settings (limit 2),
      report_subscription (limit 1000)
    - Guard: portfolio_settings.rows.length > 1  --> ctx.refuse('errors.settings_ambiguous')
+   - Guard: more than 200 holdings              --> ctx.refuse('errors.book_too_large')
+   - Guard: sending to more than 1000 subscribers --> ctx.refuse('errors.too_many_subscribers')
    - Guard: holding.rows.length == 0            --> early return (no-op)
    - base = settings?.base_currency ?? 'USD'
    - subscribers = (input.send === false) ? [] : report_subscription.rows.map(r => r.user)
@@ -350,29 +352,31 @@ to 8,000 characters).
                                               v
   [Phase 2] FX & MARKET VALUATION
    - Fetch open.er-api.com/v6/latest/{base} --> parseRates()
-   - For each holding: quoteSymbol() -> Yahoo v8 chart -> parseQuote() -> lineValue()
+   - For each holding (4 reads at a time): quoteSymbol() -> Yahoo v8 chart -> parseQuote() -> lineValue()
    - Build live{} update payload only if quote != null AND rateOf(quoteCurrency) != undefined
    - Compute book-wide metrics via computeMetrics()
                                               |
                                               v
   [Phase 3] MARKET & POSITION RESEARCH
    - Market search: search(ctx, 'stock market today', keep=3)
-   - For each position (ordered largest value_base first):
-       if index < RESEARCHED (6):
-           pages = browser search("${name} stock news", keep=2)
-       if pages.length == 0 (index >= 6 OR browser unavailable OR 0 readable hits):
-           fetch Google News RSS ("${name} stock when:7d") -> parseHeadlines(limit=4)
-           (filters out "stock price/quote/chart" boilerplate; stored with text='')
-       for each user-saved URL in holding.sources:
-           readPage(ctx, url)  [browser.navigate -> fallback web.read; clipped 1800 chars]
+   - The RESEARCHED (6) largest positions, one at a time:
+       pages = browser search("${name} stock news", keep=2)
+   - Every position with no pages (past the 6, browser unavailable OR 0 readable hits), 4 at a time:
+       fetch Google News RSS ("${name} stock when:7d") -> parseHeadlines(limit=4)
+       (filters out "stock price/quote/chart" boilerplate; stored with text='')
+   - Each user-saved URL in holding.sources, one at a time:
+       readPage(ctx, url)  [browser.navigate -> fallback web.read; clipped 1800 chars]
                                               |
                                               v
   [Phase 4] PER-POSITION LLM SYNTHESIS & CITATION GATE
    - For each position: compute pnl & pnl_pct
-   - If pages.length > 0 OR quote != null:
+   - A position with a page's text (browser research or a saved source):
        sources = [ [1] Yahoo Finance, [2..N] read pages (snippets sliced to 900 chars) ]
        ctx.ai.sys_2.infer({ headline, happened, matters, call, reason, confidence? })
-       Verify happened, matters, reason through cite(text, sources)
+   - Every other position with headlines or a quote: ONE shared call
+       sources = [ [1] Yahoo Finance, [2..N] every such line's headlines, numbered across lines ]
+       ctx.ai.sys_2.infer({ sections: [{ line: 'L1'.., headline, happened, matters, call, reason, confidence? }] })
+   - Each position: verify happened, matters, reason through cite(text, sources)
        - ALL 3 pass --> section joins positions[] & sections[]; cited URLs collected
        - ANY fails  --> section DROPPED ('dropped, uncited'); quantitative line stays
                                               |

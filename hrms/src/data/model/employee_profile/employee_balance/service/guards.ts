@@ -9,7 +9,7 @@ import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/r
 import { accountsOf, eventsOf, leftIn, openedBy, unlimited, type Wanted } from './core.js';
 import { employerOn } from '../../../entity/service/company.js';
 import { chainOf, employmentOn, leaveDaysOf, startsOf } from '../../service/person.js';
-import { lawRead, lawsOf, type Law } from '../../../jurisdiction/service/law.js';
+import { lawsAt, type Law } from '../../../jurisdiction/service/law.js';
 import { leaveOffDay } from '../../../roster_entry/service/attendance.js';
 import {
 	FIELDS,
@@ -316,7 +316,11 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 		...companies.map((row) => [row.id, row.settings_code] as const)
 	]);
 	const lawIn =
-		laws ?? lawsOf(yield* queryRows(read, lawRead(companies.map((row) => row.settings_code))));
+		laws ??
+		(yield* lawsAt(
+			read,
+			companies.map((row) => row.settings_code)
+		));
 	const manual = manualOf(manualRows);
 	const balance = new Map(balances.map((row) => [String(row.employee_id), row]));
 	for (const { employment, on } of facts) {

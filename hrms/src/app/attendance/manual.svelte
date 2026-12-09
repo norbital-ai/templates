@@ -18,15 +18,13 @@
 		ctx,
 		companyId,
 		stationOf,
-		ondone,
-		onworkingchange
+		ondone
 	}: {
 		ctx: PageContext;
 		companyId: Id<'entity'> | null;
 		/** The station as a punch for a person plans it, their day read then; null while the kiosk loads. */
 		stationOf: ((employee: Id<'employee_profile'>) => ReturnType<typeof stationFor>) | null;
 		ondone: () => void;
-		onworkingchange: (value: boolean) => void;
 	} = $props();
 
 	type Submission =
@@ -144,7 +142,6 @@
 		if (submission.status === 'working' || submit === null || plan === null || employee == null)
 			return;
 		submission = { status: 'working' };
-		onworkingchange(true);
 		submit(
 			Effect.flatMap(plan(employee), (station) =>
 				punchWork(ctx, station, employmentId, 'MANUAL')
@@ -155,7 +152,6 @@
 				Effect.ensuring(
 					Effect.sync(() => {
 						if (submission.status === 'working') submission = { status: 'idle' };
-						onworkingchange(false);
 					})
 				)
 			)

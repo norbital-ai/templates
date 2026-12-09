@@ -127,7 +127,6 @@
 	let engine = $state<EngineState>(EngineState.warming({ progress: null }));
 	let capturePhase = $state<CapturePhase>(CapturePhase.opening_camera());
 	let cameraFault = $state<string | null>(null);
-	let manualWorking = $state(false);
 	let now = $state(new Date());
 	let cardWidth = $state(0);
 	let viewportHeight = $state(0);
@@ -197,17 +196,18 @@
 	const companyId = $derived<Id<'entity'> | null>(lockedEntityRow?.id ?? null);
 
 	// If the URL carried an entity id that does not exist once loaded, return to setup gate cleanly.
-	$effect(() => {
-		if (
+	watch(
+		() =>
 			lockedEntityId !== null &&
 			!companies?.loading &&
 			companies?.current !== undefined &&
-			lockedEntityRow === null
-		) {
+			lockedEntityRow === null,
+		(missing) => {
+			if (!missing) return;
 			lockedEntityId = null;
 			screen = 'setup';
 		}
-	});
+	);
 
 	// Loaded once and kept live: the enrolled faces to match against, and the station's zone and shift catalogue.
 	// A person's own day is read only when they are identified.
@@ -1342,15 +1342,7 @@
 				>
 					<Scroll name={ctx.t('kiosk.manual_entry')} size="fill" inset class="bg-muted/40">
 						{#key companyId}
-							<ManualTab
-								{ctx}
-								{companyId}
-								{stationOf}
-								ondone={returnToLanding}
-								onworkingchange={(value) => {
-									manualWorking = value;
-								}}
-							/>
+							<ManualTab {ctx} {companyId} {stationOf} ondone={returnToLanding} />
 						{/key}
 					</Scroll>
 				</Cover>

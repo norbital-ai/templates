@@ -13,7 +13,8 @@
 		Surface,
 		Table,
 		Tabs,
-		open_record
+		open_record,
+		use_act
 	} from '@norbital-ai/ui';
 	import { AppShell, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Option } from 'effect';
@@ -24,10 +25,66 @@
 	const clockDay = ctx.clock('day');
 	const canCreate = $derived(ctx.catalog?.routes?.create !== undefined);
 	const canRefreshEta = $derived(ctx.catalog?.routes?.update !== undefined);
+	const refreshEta = use_act(ctx);
 
+	/** Plain-date arithmetic: a calendar day never shifts across zones. */
+	function shiftDay(iso: string, delta: number): string {
+		return DateTime.formatIsoDateUtc(
+			DateTime.add(DateTime.makeUnsafe(`${iso}T00:00:00Z`), { days: delta })
+		);
+	}
+
+	/** The instant a wall-clock time on `day` falls at in the workspace zone. */
+	function zonedInstant(day: string, time = '00:00'): Instant {
+		return Instant.unsafe(
+			DateTime.formatIso(
+				DateTime.makeZonedUnsafe(`${day}T${time}:00`, { timeZone: ctx.tz, adjustForTimeZone: true })
+			)
+		);
+	}
+
+	// Day chips: how many routes depart on each workspace-zone day from a week back to two weeks ahead.
+	const chipsQuery = $derived(
+		ctx.query({
+			routes: {
+				where: {
+					planned_departure: {
+						gte: zonedInstant(shiftDay(clockDay.today, -7)),
+						lt: zonedInstant(shiftDay(clockDay.today, 15))
+					}
+				},
+				aggregate: { by: { day: 'planned_departure' }, count: true },
+				limit: 22
+			}
+		})
+	);
+
+	const scheduledDays = $derived(
+		(chipsQuery.current?.routes.rows ?? [])
+			.map((row) => ({ day: row.key.planned_departure, count: row.count }))
+			.sort((a, b) => a.day.localeCompare(b.day))
+	);
+
+	let chosenDay = $state<string | null>(null);
+	const defaultDay = $derived(
+		scheduledDays.some((d) => d.day === clockDay.today)
+			? clockDay.today
+			: (scheduledDays.find((d) => d.day > clockDay.today)?.day ??
+					scheduledDays[scheduledDays.length - 1]?.day ??
+					clockDay.today)
+	);
+	const activeDay = $derived(chosenDay ?? defaultDay);
+
+	// Only the active day's routes: departures inside its workspace-zone span.
 	const routesQuery = $derived(
 		ctx.query({
 			routes: {
+				where: {
+					planned_departure: {
+						gte: zonedInstant(activeDay),
+						lt: zonedInstant(shiftDay(activeDay, 1))
+					}
+				},
 				fields: [
 					'route_number',
 					'title',
@@ -48,26 +105,12 @@
 				vehicle_id: { fields: ['registration_no', 'vehicle_name', 'status'] },
 				driver_id: { fields: ['employee_code', 'full_name'] },
 				order_by: { planned_departure: 'asc' },
-				limit: 400
+				limit: 500
 			}
 		})
 	);
 
-	function isoDayOf(instant: string): string {
-		const parsed = DateTime.make(instant);
-		if (Option.isNone(parsed)) {
-			console.warn('[routes] Invalid instant for isoDayOf:', instant);
-			return '';
-		}
-		return DateTime.formatIsoDateUtc(parsed.value);
-	}
-
-	function shiftDay(iso: string, delta: number): string {
-		return DateTime.formatIsoDateUtc(
-			DateTime.add(DateTime.makeUnsafe(`${iso}T00:00:00Z`), { days: delta })
-		);
-	}
-
+	// Plain dates format in UTC so the calendar day never moves; instants format in the workspace zone.
 	const dayFormatter = $derived(
 		new Intl.DateTimeFormat(ctx.locale, {
 			weekday: 'short',
@@ -92,7 +135,7 @@
 			hour: '2-digit',
 			minute: '2-digit',
 			hour12: false,
-			timeZone: 'UTC'
+			timeZone: ctx.tz
 		})
 	);
 
@@ -123,35 +166,7 @@
 		return timeFormatter.format(DateTime.toEpochMillis(parsed.value));
 	}
 
-	const allRoutes = $derived(routesQuery.current?.routes.rows ?? []);
-
-	const scheduledDays = $derived.by(() => {
-		const counts = new Map<string, number>();
-		for (const r of allRoutes) {
-			const d = isoDayOf(r.planned_departure);
-			if (d) counts.set(d, (counts.get(d) ?? 0) + 1);
-		}
-		return [...counts.entries()]
-			.sort((a, b) => a[0].localeCompare(b[0]))
-			.map(([day, count]) => ({ day, count }));
-	});
-
-	let chosenDay = $state<string | null>(null);
-	const defaultDay = $derived.by(() => {
-		if (scheduledDays.some((d) => d.day === clockDay.today)) return clockDay.today;
-		const activeRoute = allRoutes.find(
-			(r) => r.status === 'en_route' || r.status === 'dispatched' || r.status === 'planned'
-		);
-		if (activeRoute) return isoDayOf(activeRoute.planned_departure) || clockDay.today;
-		return scheduledDays[scheduledDays.length - 1]?.day ?? clockDay.today;
-	});
-	const activeDay = $derived(chosenDay ?? defaultDay);
-
-	const dayRoutes = $derived(
-		allRoutes
-			.filter((r) => isoDayOf(r.planned_departure) === activeDay)
-			.sort((a, b) => a.planned_departure.localeCompare(b.planned_departure))
-	);
+	const dayRoutes = $derived(routesQuery.current?.routes.rows ?? []);
 
 	const dayStats = $derived.by(() => {
 		let enRoute = 0;
@@ -233,7 +248,11 @@
 
 						<Cluster align="center" gap="xs">
 							{#if canRefreshEta}
-								<Button variant="outline" onclick={() => ctx.run('refresh_route_eta', {})}>
+								<Button
+									variant="outline"
+									disabled={refreshEta.pending}
+									onclick={() => refreshEta.run(ctx.run('refresh_route_eta', {}))}
+								>
 									<Icon name="lucide:timer-reset" class="size-3.5" />
 									{t('app.live.action_refresh_eta')}
 								</Button>
@@ -447,8 +466,8 @@
 			of="routes"
 			mode="create"
 			values={{
-				planned_departure: Instant.unsafe(`${activeDay}T08:00:00.000Z`),
-				planned_arrival: Instant.unsafe(`${activeDay}T09:30:00.000Z`)
+				planned_departure: zonedInstant(activeDay, '08:00'),
+				planned_arrival: zonedInstant(activeDay, '09:30')
 			}}
 			on_done={() => (createOpen = false)}
 		/>

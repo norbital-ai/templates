@@ -209,7 +209,6 @@ export default messages({
 	'app.costs.tenor': '期限（天）',
 	'app.costs.product': '产品',
 	'app.costs.supplier': '供应商',
-	'app.costs.any_supplier': '任意供应商',
 	'app.costs.rate': '利率 %',
 	'app.costs.charges': '费用',
 	'app.costs.total': '综合成本',

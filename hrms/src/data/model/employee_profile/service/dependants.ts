@@ -53,14 +53,20 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 	ctx: Pick<EffectCtx, 'act' | 'query'>,
 	employees: readonly string[]
 ) {
-	// every stint of each person: a task or loan hangs on the stint whose exit it answered
+	// every stint of each person, and the law of each company they worked for: a task or loan hangs on the stint whose
+	// exit it answered
+	const people = idsOf('employee_profile', employees);
 	const { employment: stints = [], entity: entities = [] } = yield* queryRows(ctx.query, {
 		employment: {
-			where: { employee_id: { in: idsOf('employee_profile', employees) } },
+			where: { employee_id: { in: people } },
 			fields: [...CHAIN],
 			limit: 10000
 		},
-		entity: { fields: ['id', 'settings_code'], limit: 50 }
+		entity: {
+			where: { employment: { some: { employee_id: { in: people } } } },
+			fields: ['id', 'settings_code'],
+			limit: 10000
+		}
 	});
 	if (stints.length === 0) return;
 	const mine = {

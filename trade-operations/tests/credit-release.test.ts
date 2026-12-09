@@ -1730,6 +1730,9 @@ it.live(
 			state.customers = [{ ...firstRow(state.customers), stock_out_audited: '500.00' }];
 			state.bills = state.bills.map((b) => (b.fid === '82001' ? { ...b, status: 1 } : b));
 			yield* t.pull('credit_releases');
+			// the read records the restore; the outbox writes it to Kingdee
+			expect(writes.filter((w) => w.kind === 'temp_restore')).toHaveLength(0);
+			yield* t.deliver();
 
 			expect(writes.filter((w) => w.kind === 'temp_restore')).toHaveLength(1);
 			expect(writes.find((w) => w.kind === 'temp_restore')?.args).toMatchObject({
@@ -1771,5 +1774,150 @@ it.live(
 				amount: '8000.00',
 				sync_org: '1'
 			});
+		})
+);
+
+/** Customer 101 over its limit by the 13,560 delivery: 4,800 used of `limit`. */
+const customer101 = (limit: string): MockCustomer => ({
+	customer_id: '101',
+	currency: 'CNY',
+	credit_limit: limit,
+	credit_days: 30,
+	invoices_audited: '4800.00',
+	invoices_paid: '0',
+	refunds_unsettled: '0',
+	receipts_unsettled: '0',
+	advances_unsettled: '0',
+	stock_out_audited: '0',
+	stock_out_hooked: '0',
+	invalid_terms: 0,
+	overdue_invoices: []
+});
+const unauditedDelivery = (fid: string, soFid: string | null): MockBill => ({
+	fid,
+	status: 0,
+	cancelled: false,
+	bill_no: `XOUT-${fid}`,
+	bill_on: '2026-10-15',
+	customer_id: '101',
+	oper_date: '0x0000000000000001',
+	lines: [
+		{
+			entry_id: 1,
+			item_id: '301',
+			quantity: '1000',
+			amount: '13560.00',
+			source_type: soFid === null ? null : '81',
+			source_fid: soFid,
+			settle_name: '月结30天'
+		}
+	]
+});
+
+it.live(
+	'links a blocked delivery to its sales order however many sales orders the ledger holds',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* setup();
+			yield* s.t.pull('products');
+			yield* s.t.pull('settlements');
+			const party = firstRow(
+				(yield* s.admin.query({ parties: { where: { external_code: { eq: '101' } } } })).parties
+					.rows
+			).id;
+			const product = firstRow(
+				(yield* s.admin.query({ products: { where: { external_code: { eq: '301' } } } })).products
+					.rows
+			).id;
+			const order = committed(
+				'orders',
+				yield* s.salesAs.act({
+					'orders.create': [
+						{
+							title: 'Linked delivery order',
+							direction: 'sales',
+							party,
+							owner: fixtureId('sys_user', s.seller.id),
+							currency: 'CNY',
+							payment_terms: PROBE_NET30,
+							lines: [{ product, quantity: '1000', unit_price: '13.56', tax_rate: '13' }]
+						}
+					]
+				})
+			);
+			committed(
+				'orders',
+				yield* s.salesAs.act({
+					'orders.update': [
+						{ target: yield* s.t.at('orders', order), set: { status: 'confirmed' } }
+					]
+				})
+			);
+			yield* s.t.deliver();
+			yield* s.t.pull('orders');
+			const soFid = [...s.fixture.submissions.values()].at(-1)?.remote;
+			if (!soFid) throw new Error('Expected submitted SO');
+			// 5,000 other sales orders of the ledger whose ids sort ahead of the delivery's own
+			yield* s.t.db.write({
+				text: `INSERT INTO orders (id, number, title, direction, source_order_key, status, currency, kingdee, party, owner, ledger)
+					SELECT ('00000000-0000-7000-8000-' || lpad(g::text, 12, '0'))::uuid, 'BULK-' || g, 'Bulk', 'sales', 'bulk-' || g,
+						'draft', 'CNY', jsonb_build_object('fid', (900000 + g)::text, 'reference', 'SO-BULK-' || g, 'version', '000',
+						'status', 'issued', 'closed', false, 'exchange_rate', '1'), $1::uuid, $2, $3
+					FROM generate_series(1, 5000) g`,
+				params: [party, s.seller.id, s.instance]
+			});
+			s.state.customers = [customer101('5000.00')];
+			s.state.bills = [unauditedDelivery('70020', soFid)];
+			yield* s.t.pull('credit_releases');
+			expect(firstRow((yield* s.read()).credit_releases.rows)).toMatchObject({
+				delivery_fid: '70020',
+				status: 'blocked',
+				order
+			});
+		})
+);
+
+it.live(
+	'opens a re-blocked delivery as a new release however much newer release history exists',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* setup();
+			const party = firstRow(
+				(yield* s.admin.query({ parties: { where: { external_code: { eq: '101' } } } })).parties
+					.rows
+			).id;
+			const releases = () =>
+				s.admin.query({
+					credit_releases: {
+						where: { delivery_fid: { eq: '70030' } },
+						fields: ['external_code', 'source_status'],
+						order_by: { observed_at: 'asc' }
+					}
+				});
+			// blocked, then cleared when the limit rises
+			s.state.customers = [customer101('5000.00')];
+			s.state.bills = [unauditedDelivery('70030', null)];
+			yield* s.t.pull('credit_releases');
+			s.state.customers = [customer101('50000.00')];
+			yield* s.t.pull('credit_releases');
+			expect((yield* releases()).credit_releases.rows).toMatchObject([
+				{ external_code: 'do:70030', source_status: 'cleared' }
+			]);
+			// 5,000 newer releases of other deliveries push the cleared one out of any newest-first window
+			yield* s.t.db.write({
+				text: `INSERT INTO credit_releases (id, external_code, delivery_fid, bill_number, currency, source_status, observed_at, source, party)
+					SELECT ('00000000-0000-7000-8000-' || lpad(g::text, 12, '0'))::uuid, 'do:' || (800000 + g), (800000 + g)::text,
+						'XOUT-HIST-' || g, 'CNY', 'withdrawn', '2026-12-01T00:00:00Z'::timestamptz, $1, $2::uuid
+					FROM generate_series(1, 5000) g`,
+				params: [s.instance, party]
+			});
+			// the limit falls back: the same delivery is blocked again, beside its cleared release
+			s.state.observed = '2026-10-15T04:05:00.000Z';
+			s.state.customers = [customer101('5000.00')];
+			yield* s.t.pull('credit_releases');
+			expect((yield* releases()).credit_releases.rows).toMatchObject([
+				{ external_code: 'do:70030', source_status: 'cleared' },
+				{ external_code: 'do:70030:0x0000000000000001', source_status: 'blocked' }
+			]);
 		})
 );

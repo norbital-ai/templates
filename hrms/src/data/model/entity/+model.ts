@@ -106,17 +106,21 @@ export default model('entity', {
 			const moving = changes.flatMap((change) =>
 				change.changed('settings_code') ? [change.before.id] : []
 			);
-			const used = yield* ctx.query({
-				entity_change: {
-					where: { entity_id: { in: moving } },
-					fields: ['entity_id'],
-					limit: 10000
-				},
-				employment: { where: { entity_id: { in: moving } }, fields: ['entity_id'], limit: 10000 }
-			});
-			const linked = new Set(
-				[...used.entity_change.rows, ...used.employment.rows].map((row) => row.entity_id)
-			);
+			// one change or stint of each company is enough to know it has any
+			const linked = new Set<string>();
+			if (moving.length > 0) {
+				const { entity } = yield* ctx.query({
+					entity: {
+						where: { id: { in: moving } },
+						fields: ['id'],
+						limit: 10000,
+						changes: { fields: ['id'], limit: 1 },
+						employment: { fields: ['id'], limit: 1 }
+					}
+				});
+				for (const row of entity.rows)
+					if (row.changes.length > 0 || row.employment.length > 0) linked.add(row.id);
+			}
 			const row = changes.findIndex(({ before }) => linked.has(before.id));
 			if (row >= 0)
 				return yield* ctx.refuse('errors.entity_jurisdiction_linked', {

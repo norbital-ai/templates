@@ -2645,7 +2645,7 @@
 							"where": {
 								"occurrence_key": {
 									"eq": {
-										"var": "'WORK_AUTHORISATION_RETURN:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to"
+										"var": "'WORK_PERMIT_RETURN:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to"
 									}
 								}
 							},
@@ -2669,7 +2669,7 @@
 					"condition": "// Decree 219/2025 arts.30-31: return foreign work permit within 15 days of contract termination\nif (ctx.after == null) return false;\nif (get(ctx.entry, 'terms.work_authorisation_category', null) !== 'PERMIT') return false;\nreturn get(ctx.entry, 'effective_range.to', null) != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Decree 219/2025 arts.30-31: 15-day return deadline\nconst key = 'WORK_AUTHORISATION_RETURN:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.calendar_days),\n\toccurrence_key: key\n}];"
+					"effects": "// Decree 219/2025 arts.30-31: 15-day return deadline\nconst key = 'WORK_PERMIT_RETURN:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.calendar_days),\n\toccurrence_key: key\n}];"
 				},
 				"OCCUPATIONAL_HEALTH_CHECK": {
 					"name": "Arrange the periodic health checks",
@@ -7135,7 +7135,7 @@
 							"where": {
 								"occurrence_key": {
 									"eq": {
-										"var": "'WORK_AUTHORISATION_RETURN:' + ctx.entry.id + ':' + ctx.entry.effective_range.from"
+										"var": "'WORK_AUTHORISATION_INVALIDATION_RETURN_393:' + ctx.entry.id + ':' + ctx.entry.effective_range.from"
 									}
 								}
 							},
@@ -7159,7 +7159,7 @@
 					"condition": "// Decree 393/2026, effective 5 December 2026; signed text arts31(1),32(1),33(1)-(3),34(1): trigger condition.\nconst invalidatedOn = get(ctx.entry.statutory_parameters, 'work_authorisation_invalidated_on', null);\nconst category = get(ctx.entry, 'terms.work_authorisation_category', null);\nif (category !== 'PERMIT' && category !== 'EXEMPTION_CERTIFICATE') return false;\nif (invalidatedOn == null) return false;\nif (!(invalidatedOn >= ctx.lookup.commencement)) return false;\nreturn get(ctx.entry.statutory_parameters, 'work_authorisation_invalidation_ground', null) != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Decree 393/2026, effective 5 December 2026; signed text arts31(1),32(1),33(1)-(3),34(1): obligation/deadline emission.\nconst key = 'WORK_AUTHORISATION_RETURN:' + ctx.entry.id + ':' + ctx.entry.effective_range.from;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_working_days(get(ctx.entry.statutory_parameters, 'work_authorisation_invalidated_on', null), ctx.lookup.working_days, get(ctx, 'reads.holiday', []).map((h) => h.date), [0, 6]),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Decree 393/2026, effective 5 December 2026; signed text arts31(1),32(1),33(1)-(3),34(1): obligation/deadline emission.\nconst key = 'WORK_AUTHORISATION_INVALIDATION_RETURN_393:' + ctx.entry.id + ':' + ctx.entry.effective_range.from;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_working_days(get(ctx.entry.statutory_parameters, 'work_authorisation_invalidated_on', null), ctx.lookup.working_days, get(ctx, 'reads.holiday', []).map((h) => h.date), [0, 6]),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"FOREIGN_WORKER_REPORT_393": {
 					"name": "Report the foreign-worker use",
@@ -7317,7 +7317,7 @@
 							"where": {
 								"occurrence_key": {
 									"eq": {
-										"var": "'WORK_AUTHORISATION_RETURN:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to"
+										"var": "'WORK_PERMIT_RETURN:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to"
 									}
 								}
 							},
@@ -7341,7 +7341,7 @@
 					"condition": "// Decree 219/2025/NĐ-CP arts.30(1), 31(1): Raises the task to return a work authorisation with its invalidation report on termination.\nif (ctx.after == null) return false;\nif (get(ctx.entry, 'terms.work_authorisation_category', null) !== 'PERMIT') return false;\nif (!(ctx.entry.effective_range.to >= ctx.lookup.commencement)) return false;\nconst invalidatedOn = get(ctx.entry.statutory_parameters, 'work_authorisation_invalidated_on', null);\nconst ground = get(ctx.entry.statutory_parameters, 'work_authorisation_invalidation_ground', null);\nreturn invalidatedOn == null || ground == null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Decree 219/2025/NĐ-CP arts.30(1), 31(1): Raises the task to return a work authorisation with its invalidation report on termination.\nconst key = 'WORK_AUTHORISATION_RETURN:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_working_days(ctx.entry.effective_range.to, ctx.lookup.working_days, get(ctx, 'reads.holiday', []).map((h) => h.date), [0, 6]),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Decree 219/2025/NĐ-CP arts.30(1), 31(1): Raises the task to return a work authorisation with its invalidation report on termination.\nconst key = 'WORK_PERMIT_RETURN:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_working_days(ctx.entry.effective_range.to, ctx.lookup.working_days, get(ctx, 'reads.holiday', []).map((h) => h.date), [0, 6]),\n\t\toccurrence_key: key\n\t}\n];"
 				}
 			}
 		}

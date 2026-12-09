@@ -20,8 +20,8 @@ Technical deep dive into the `norbital-construction` Fuselage workspace (`templa
 
 The workspace runs on `@norbital-ai/fuselage` (`Asia/Singapore`, `en-SG`, `SGD` default currency, bilingual `en` / `zh`, PDF conversion enabled) and splits cleanly into two runtime sides:
 
-- **Browser client (Svelte 5 + `@norbital-ai/ui` + Web Workers + WebGL):** Hosts the two apps (`operations`, `configuration`), the thin Project Hub shell (`projects/+representation.svelte`) composed from co-located tab & BIM lens components (`ProjectProgrammeTab.svelte`, `ProjectBimTab.svelte`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`, `ProjectFinanceTab.svelte`), the Linear-inspired unified Task workspace (`tasks/+representation.svelte` via intrinsic `<Split ratio="wide">` + `create_clipboard`), the always-live debounced auto-save inline-editable BOQ renderer (`bim_takeoff/+renderer.svelte`), the A4 PDF report previewer/template engine (`src/services/reports/*`), the 4D virtualized WBS timeline (`ProjectTimeline.svelte`), the catalog-only line editor (`CatalogLinesEditor.svelte`), and the modular 3D/takeoff service stack under `src/services/viewer/` (`IfcViewer.svelte`, `engine.ts`, `converter.ts`, `converter.worker.ts`, `takeoff.ts`, `takeoff.worker.ts`, `geometry-pass.ts`). Large binaries (`web-ifc@0.0.77`, `three@0.185.1`, `@thatopen/*`) load from pinned CDN URLs at runtime so the workspace release stays lightweight.
-- **Fuselage server & guest engine (Effect v4):** Owns 16 record models (including `sustainability_logs`, `report_templates`, runtime-configurable `bim_settings`, and dynamic `sop_rules`), 4 co-located custom fields, 4 syncs, 4 automations, 1 custom OAuth 2.0 integration (`autodesk_acc`), 4 seeded teams, 5 policies, and clean domain services under `src/services/commercial/` (`decimal.ts`, `lines.ts`, `analytics.ts`), `src/services/bim/` (`schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `organizer.ts`, `classifier.ts`), and `src/services/reports/` (`template-validation.ts`, `report-document.ts`, `ReportPreviewDialog.svelte`).
+- **Browser client (Svelte 5 + `@norbital-ai/ui` + Web Workers + WebGL):** Hosts the two apps (`operations`, `configuration`), the thin Project Hub shell (`projects/+representation.svelte`) composed from co-located tab & BIM lens components (`ProjectProgrammeTab.svelte`, `ProjectBimTab.svelte`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`, `ProjectFinanceTab.svelte`), the Linear-inspired unified Task workspace (`tasks/+representation.svelte` via intrinsic `<Split ratio="wide">` + `create_clipboard`), the always-live debounced auto-save inline-editable BOQ renderer (`bim_takeoff/+renderer.svelte`), the A4 PDF report previewer/template engine (`src/lib/reports/*`), the 4D virtualized WBS timeline (`ProjectTimeline.svelte`), the catalog-only line editor (`CatalogLinesEditor.svelte`), and the modular 3D/takeoff service stack under `src/lib/viewer/` (`IfcViewer.svelte`, `engine.ts`, `converter.ts`, `converter.worker.ts`, `takeoff.ts`, `takeoff.worker.ts`, `geometry-pass.ts`). Large binaries (`web-ifc@0.0.77`, `three@0.185.1`, `@thatopen/*`) load from pinned CDN URLs at runtime so the workspace release stays lightweight.
+- **Fuselage server & guest engine (Effect v4):** Owns 16 record models (including `sustainability_logs`, `report_templates`, runtime-configurable `bim_settings`, and dynamic `sop_rules`), 4 co-located custom fields, 4 syncs, 4 automations, 1 custom OAuth 2.0 integration (`autodesk_acc`), 4 seeded teams, 5 policies, and clean domain services under `src/lib/commercial/` (`decimal.ts`, `lines.ts`, `analytics.ts`), `src/lib/bim/` (`schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `classifier.ts`), and `src/lib/reports/` (`template-validation.ts`, `report-document.ts`); the browser takeoff, organizer and report preview sit beside the project model.
 
 ```text
 +----------------------------------------------------------------------------------------------+
@@ -76,12 +76,12 @@ The workspace runs on `@norbital-ai/fuselage` (`Asia/Singapore`, `en-SG`, `SGD` 
 |     contacts, project_messages, item_matrix,    [Message Filing (file_project_messages)]     |
 |     bim_settings, sop_rules, asset_mappings,    transcribe -> 30-msg windowed classifier ->  |
 |     report_templates                            batched System Agent (sys_2.task + fallback) |
-|  [Domain Services (src/services/)]                                                           |
+|  [Shared libraries (src/lib/)]                                                               |
 |   commercial/{decimal,lines,analytics}.ts       [4 Syncs]                                    |
 |   bim/{schema,config,step-parser,geometry,      |- tasks.schedule_file (.xer/.xml/.csv/.xlsx)|
 |     cleanup,pricing,compliance,remediation,     |- tasks.autodesk_schedule (30min 2-way)     |
-|     organizer,classifier}.ts; reports/*;        |- project_files.autodesk_files (1h 2-way)   |
-|   viewer/*; ui/*                                |- item_matrix.matrix (.xlsx/.csv)           |
+|     reclassify,classifier}.ts; reports/*;       |- project_files.autodesk_files (1h 2-way)   |
+|   viewer/*; SegmentedToggle.svelte              |- item_matrix.matrix (.xlsx/.csv)           |
 |  [Access Control]                                                                            |
 |   4 Teams -> 5 Policies (rate: 600/min)                                                      |
 +----------------------+-----------------------+-----------------------+-----------------------+
@@ -317,15 +317,15 @@ Each project owns **one** federated BIM model (`projects.bim_file`, up to 250 Mi
          |               bim_takeoff_views and bim_costing_error, bim_costing_dirty = true
          +--> Effect:    query cost_estimates(project_id, status != 'void') -> set status='void'
          |
-         v  BROWSER TAKEOFF (storeProjectTakeoff, src/services/viewer/takeoff.ts)
+         v  BROWSER TAKEOFF (storeProjectTakeoff, src/data/model/projects/takeoff.ts)
   Uploading on BIM -> 3D Model & Tasks (or BIM Costing) takes the file off right away;
   the tunneled 3-step BIM process parses/re-parses a stored model (Step 1), lets the QS
   review proposals, Clean BIM & compliance lints (Step 2), and generates the estimate (Step 3).
          |
          v
-  1. src/services/viewer/takeoff.worker.ts (Web Worker)
+  1. src/data/model/projects/takeoff.worker.ts (Web Worker)
      - Streams File/URL in 4 MiB slices
-     - src/services/bim/step-parser.ts zero-regex scanner skips ~95% geometry lines
+     - src/lib/bim/step-parser.ts zero-regex scanner skips ~95% geometry lines
      - Keeps 90+ ASSET_CLASSES + spatial/type/material/Pset/Qto graphs -> SI units
      - An assembly counts once, as a whole: an asset whose IfcRelAggregates parent is an
        asset (a stair's flights, a curtain wall's plates and members) is a part, kept in
@@ -336,8 +336,8 @@ Each project owns **one** federated BIM model (`projects.bim_file`, up to 250 Mi
      - Emits archetypes + [archetype, storey] buckets with every element id
          |
          v
-  2. src/services/viewer/geometry-pass.ts (web-ifc@0.0.77 + three@0.185.1, offscreen WebGL, <=250MB)
-     - Measures every element from its mesh, an assembly with all its parts (src/services/bim/geometry.ts + cleanup.ts):
+  2. src/data/model/projects/geometry-pass.ts (web-ifc@0.0.77 + three@0.185.1, offscreen WebGL, <=250MB)
+     - Measures every element from its mesh, an assembly with all its parts (src/lib/bim/geometry.ts + cleanup.ts):
          volume = solid volume; extents along the element's own axes
          length = longest extent, area = face of the two longest
          steel (IfcReinforcingBar/Mesh/Tendon or steel/rebar material):
@@ -416,7 +416,7 @@ Each project owns **one** federated BIM model (`projects.bim_file`, up to 250 Mi
      - Output { priced: cost_estimate ids }
 ```
 
-Each Item Matrix item prices on its own `quantity_basis` (volume, weight, area, length or count), so a line's quantity is only what the takeoff measured on that basis. A `derived` item prices what the model does not carry (unmodelled rebar, formwork, paint) as `ratio` units per unit of its `derived_from` item, storey by storey. **BIM → BIM Costing** shows the estimate under a compact KPI header over a bounded internal-scroll BOQ table with debounced auto-save inline editing (quantities, waste, rates, contingency), and opens an in-place tunneled 3-step **BIM process** (**1. Parse & Analyze**, **2. Review Proposals & Lints** covering `asset_mappings` QS corrections where choosing `item_id` records `source: 'qs'`, Item Matrix proposals, compliance lints via `src/services/bim/remediation.ts`, and cleaned `.ifc` download, and **3. Generate Cost Estimate**).
+Each Item Matrix item prices on its own `quantity_basis` (volume, weight, area, length or count), so a line's quantity is only what the takeoff measured on that basis. A `derived` item prices what the model does not carry (unmodelled rebar, formwork, paint) as `ratio` units per unit of its `derived_from` item, storey by storey. **BIM → BIM Costing** shows the estimate under a compact KPI header over a bounded internal-scroll BOQ table with debounced auto-save inline editing (quantities, waste, rates, contingency), and opens an in-place tunneled 3-step **BIM process** (**1. Parse & Analyze**, **2. Review Proposals & Lints** covering `asset_mappings` QS corrections where choosing `item_id` records `source: 'qs'`, Item Matrix proposals, compliance lints via `src/lib/bim/remediation.ts`, and cleaned `.ifc` download, and **3. Generate Cost Estimate**).
 
 ### Candidate Ranking Scoring (`rankCandidateMatrixRules`)
 
@@ -433,18 +433,18 @@ Active currency-matched, non-derived `bim_asset` rules in `item_matrix` are scor
 ### Configurable BIM Rules, Tunneled 3-Step BIM Costing & Dynamic Compliance
 
 - **`sop_rules` & `bim_settings` (Configuration → BIM Compliance):** One consolidated **BIM Compliance** page (`src/app/configuration/+bim_compliance.page.svelte`) with two inner tabs and zero raw JSON editing:
-  - **Compliance Rules (`sop_rules`):** Declarative statutory and company tender SOP checks (`authority`: `corenet_x | bca | scdf | pub | ura | company_sop`, `scope`: `model | element | estimate`, 21 metrics including `georef_crs` SVY21/EPSG:3414, `sgpset_coverage_pct`, `min_width_mm`, `min_height_mm`, `min_thickness_mm`, `max_riser_mm`, `min_tread_mm`, `max_slope_pct`, `required_property`, `mep_untagged_pct`, `duplicate_count`, `min_classified_pct`, and multimodal `semantic_check` using wide-aperture building/storey overviews, 4-angle+neighborhood archetype screenshots, and 3D `nearby_archetypes` clearances). Automatically evaluated during `phase: 'prepare'` and refreshed in `phase: 'cost'`, stored on `projects.bim_compliance`, and classified by `src/services/bim/remediation.ts` (`cleanup` vs `classification` vs `bim_revision`).
+  - **Compliance Rules (`sop_rules`):** Declarative statutory and company tender SOP checks (`authority`: `corenet_x | bca | scdf | pub | ura | company_sop`, `scope`: `model | element | estimate`, 21 metrics including `georef_crs` SVY21/EPSG:3414, `sgpset_coverage_pct`, `min_width_mm`, `min_height_mm`, `min_thickness_mm`, `max_riser_mm`, `min_tread_mm`, `max_slope_pct`, `required_property`, `mep_untagged_pct`, `duplicate_count`, `min_classified_pct`, and multimodal `semantic_check` using wide-aperture building/storey overviews, 4-angle+neighborhood archetype screenshots, and 3D `nearby_archetypes` clearances). Automatically evaluated during `phase: 'prepare'` and refreshed in `phase: 'cost'`, stored on `projects.bim_compliance`, and classified by `src/lib/bim/remediation.ts` (`cleanup` vs `classification` vs `bim_revision`).
   - **Takeoff & Cleanup Profile (`bim_settings`):** Opens the singleton `default` profile directly in `<RecordShell header={false}>` (zero 1-row table click-through, no duplicate heading) with edit/create section-header presets (`CORENET X Strict (SG)`, `Main Contractor Tender (±1%)`, `Early Concept Budget`), visual key-value editors for `material_densities` and `service_aliases`, tolerances, cleanup toggles, `exclude_ifc_classes`, and collapsed advanced limits.
 - **Unified BIM Workbench (`projects/ProjectBimTab.svelte`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`):**
   1. **Pre-classification card:** Before the first classification run (or without an IFC), the tab shows a single full-view upload / **Classify & Clean BIM** card.
   2. **Persistent 3D + 5 live lenses:** Once classified, ONE persistent `keep_alive` `<IfcViewer>` pairs with 5 live RHS lenses: **Classify** (click any 3D element to reclassify inline or add a new Item Matrix item & trade category; edit IFC class/service/continuity; approve/reject AI proposals; re-run; download clean `.ifc`), **Costing** (auto-updated BOQ with inline qty/rate/contingency editing and CSV export), **Tasks** (Activity ID list with hover Eye + Expand and 1-click 3D tap binding backed by classification-agnostic `bim_global_ids`), **Checks** (per-rule & smart `sop_rules` lints with 3D violation isolation and PDF export), and **Carbon** (auto-updated embodied carbon + `sustainability_logs` + PDF export).
-- **Anti-Flicker 3D Viewer (`src/services/viewer/IfcViewer.svelte`, `engine.ts`, `converter.worker.ts`):** Hides the `@thatopen/components` watermark (`world.renderer.showLogo = false`), strips `exclude_ifc_classes` (`IFCSPACE`, `IFCOPENINGELEMENT`) during fragment conversion (cache `norbital-ifc-fragments-v2`), enables `logarithmicDepthBuffer: true` + `polygonOffset` on fragment materials, tightens `camera.three.near`/`far` to model bounds, renders highlight/ghost overlays single-sided (`RenderedFaces.ONE`, `depthWrite: false` on ghost), owns proportional wheel/trackpad-pinch dollying, exposes an **Asset visibility** panel, and flushes LOD state on `controls` `rest`.
+- **Anti-Flicker 3D Viewer (`src/lib/viewer/IfcViewer.svelte`, `engine.ts`, `converter.worker.ts`):** Hides the `@thatopen/components` watermark (`world.renderer.showLogo = false`), strips `exclude_ifc_classes` (`IFCSPACE`, `IFCOPENINGELEMENT`) during fragment conversion (cache `norbital-ifc-fragments-v2`), enables `logarithmicDepthBuffer: true` + `polygonOffset` on fragment materials, tightens `camera.three.near`/`far` to model bounds, renders highlight/ghost overlays single-sided (`RenderedFaces.ONE`, `depthWrite: false` on ghost), owns proportional wheel/trackpad-pinch dollying, exposes an **Asset visibility** panel, and flushes LOD state on `controls` `rest`.
 
 ---
 
 ## 5. Client-Side 3D IFC Viewer & Two-Tier Fragment Cache
 
-`src/services/viewer/IfcViewer.svelte` (backed by `engine.ts`) embeds an interactive Three.js + `@thatopen/components` viewport inside the `keep_alive` **BIM → 3D Model & Tasks** tab. To eliminate repeated multi-second downloads and single-threaded WASM tessellation across tab switches, navigation, and page reloads, IFC-to-Fragment conversion runs in a disposable Web Worker backed by a two-tier browser cache.
+`src/lib/viewer/IfcViewer.svelte` (backed by `engine.ts`) embeds an interactive Three.js + `@thatopen/components` viewport inside the `keep_alive` **BIM → 3D Model & Tasks** tab. To eliminate repeated multi-second downloads and single-threaded WASM tessellation across tab switches, navigation, and page reloads, IFC-to-Fragment conversion runs in a disposable Web Worker backed by a two-tier browser cache.
 
 ```text
   projects.bim_file URL (/api/files/<immutable-id>)
@@ -497,7 +497,7 @@ Active currency-matched, non-derived `bim_asset` rules in `item_matrix` are scor
 
 ## 6. Catalog-Wired Pricing, 3-Way Matching & Commercial Cashflow Ledger
 
-All commercial amounts and quantities use Effect `BigDecimal` (`src/services/commercial/`) with `half-from-zero` rounding (scale 2 for money, scale 3 for quantities, scale 1 for percentages). **Free-text money lines are prohibited** across commercial records: every line item in `contracts` and `commercial_documents` and every row in `adhoc_costs` must resolve against `item_matrix` (and optionally a non-void project `cost_estimates.bim_assets` bucket).
+All commercial amounts and quantities use Effect `BigDecimal` (`src/lib/commercial/`) with `half-from-zero` rounding (scale 2 for money, scale 3 for quantities, scale 1 for percentages). **Free-text money lines are prohibited** across commercial records: every line item in `contracts` and `commercial_documents` and every row in `adhoc_costs` must resolve against `item_matrix` (and optionally a non-void project `cost_estimates.bim_assets` bucket).
 
 ```text
   +-----------------------------+          +-----------------------------------+
@@ -546,18 +546,17 @@ All commercial amounts and quantities use Effect `BigDecimal` (`src/services/com
                                 * cumulative < parent_total  -> 'partial'
 ```
 
-### Three Pure Commercial Engines (`src/services/commercial/analytics.ts`)
+### Commercial Engines (`src/lib/commercial/analytics.ts`)
 
 1. **Contract Valuation & Progress Claim RPC (`computeProjectCommercial` + `generate_payment_claim`):**
+   - Works from SQL totals over the project's whole history, never a page of rows: contract values in force summed by direction and type, task progress summed and counted, and claim/invoice totals by status.
    - Aggregates active/completed contracts into `original_contract_sum` (upstream non-VO contracts), `upstream_variations`, `revised_contract_sum = original + upstream_VOs`, `committed_downstream = downstream_base + downstream_VOs`, `projected_margin = revised - committed_downstream`, and `projected_margin_pct`.
    - Averages `progress_pct` across all non-cancelled `tasks` -> `overall_progress_pct`.
-   - Computes `gross_work_done = revised_contract_sum * overall_progress_pct%`, `raw_retention = gross_work_done * retention_rate%`, `retention_held = min(raw_retention, revised_contract_sum * retention_cap_rate%)` (when cap > 0), with retention and tax rates taken from the client contract (`clientContractOf`: the first active or completed upstream non-VO contract), and `net_cumulative_value = gross_work_done - retention_held`.
-   - Subtracts prior non-cancelled/non-disputed inflow `progress_claim` and `invoice` rows (`certified_amount` for certified/paid, `total_amount` for issued/verified) -> `net_claimable_now = max(0, net_cumulative_value - previous_valued)`.
+   - Computes `gross_work_done = revised_contract_sum * overall_progress_pct%`, `raw_retention = gross_work_done * retention_rate%`, `retention_held = min(raw_retention, revised_contract_sum * retention_cap_rate%)` (when cap > 0), with retention and tax rates taken from the client contract (the oldest active or completed upstream non-VO contract), and `net_cumulative_value = gross_work_done - retention_held`.
+   - Subtracts prior non-cancelled/non-disputed inflow `progress_claim` and `invoice` totals (`certified_amount` for certified/paid, else `total_amount`; `total_amount` for issued/verified) -> `net_claimable_now = max(0, net_cumulative_value - previous_valued)`.
    - `generate_payment_claim` (`mode: 'call'`) inserts a draft inflow `progress_claim` with `subtotal = net_claimable_now` and that contract's `tax_rate`, linked to that same client contract; without one it refuses `errors.claim_needs_main_contract`.
 
-2. **Realized & Projected Cashflow (`computeProjectCashflow`):**
-   - Excludes `cancelled` documents. Tracks non-draft outflow `purchase_order` separately as `po_committed_outflow`, skips `delivery_order` so POs/DOs never double-count billed cashflow.
-   - Negates `credit_note` amounts (`-|effective|`), buckets monthly cashflow by `paid_date ?? due_date ?? issue_date`, and tracks `received_inflow`, `pending_inflow`, `paid_outflow`, `pending_outflow`, `net_realized_cashflow`, `net_projected_cashflow`, `overdue_receivables`, and `overdue_payables` (`due_date < today`).
+2. **Finance tab cashflow:** `ProjectFinanceTab.svelte` charts monthly cashflow and projected net from `sum` aggregates of invoices, claims and credit notes (credit notes always reduce cash), bucketed by the month of `paid_date ?? due_date ?? issue_date`.
 
 3. **Catalog Cashflow & Budget Ledger (`computeCatalogCashflowBreakdown`):**
    - Reconciles every catalog code across four sources inside **Project Hub → Finance → Cashflow & Budget**:

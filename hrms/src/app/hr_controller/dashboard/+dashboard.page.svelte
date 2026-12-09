@@ -9,8 +9,7 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const scope = companyScope(ctx);
 	const company = $derived(scope.company);
-	// what waits on the controller for this company: each tab is one list, and its title counts it
-	const COUNTED = 100;
+	// what waits on the controller for this company: each tab is one list, and its title counts it (the read's total)
 	const waiting = $derived(
 		company === null
 			? null
@@ -18,17 +17,17 @@
 					payroll_run: {
 						where: { entity_id: { eq: company.id }, state: { eq: 'UNPAID' } },
 						fields: ['id'],
-						limit: COUNTED
+						limit: 1
 					},
 					obligation: {
 						where: { entity_id: { eq: company.id }, state: { eq: 'OPEN' } },
 						fields: ['id'],
-						limit: COUNTED
+						limit: 1
 					},
 					statutory_finding: {
 						where: { jurisdiction_code: { eq: company.settings_code }, status: { eq: 'PROPOSED' } },
 						fields: ['id'],
-						limit: COUNTED
+						limit: 1
 					}
 				})
 	);
@@ -47,10 +46,8 @@
 				at: format({ kind: 'instant' }, request.at, { locale: ctx.locale })
 			}))
 	);
-	const counted = (title: string, rows: readonly unknown[] | undefined) =>
-		rows === undefined
-			? title
-			: `${title} (${rows.length === COUNTED ? `${COUNTED - 1}+` : rows.length})`;
+	const counted = (title: string, count: number | undefined) =>
+		count === undefined ? title : `${title} (${count})`;
 </script>
 
 {#snippet periodCell({ value }: { value: unknown })}{periodLabel(
@@ -113,25 +110,28 @@
 			tabs={[
 				{
 					name: 'approvals',
-					title: counted(ctx.t('app.dashboard.approvals'), requests.current && approving),
+					title: counted(
+						ctx.t('app.dashboard.approvals'),
+						requests.current === undefined ? undefined : approving.length
+					),
 					icon: 'lucide:stamp',
 					body: approvals
 				},
 				{
 					name: 'runs',
-					title: counted(ctx.t('app.dashboard.runs'), waiting?.current?.payroll_run.rows),
+					title: counted(ctx.t('app.dashboard.runs'), waiting?.current?.payroll_run.total),
 					icon: 'lucide:receipt',
 					body: runs
 				},
 				{
 					name: 'duties',
-					title: counted(ctx.t('app.dashboard.duties'), waiting?.current?.obligation.rows),
+					title: counted(ctx.t('app.dashboard.duties'), waiting?.current?.obligation.total),
 					icon: 'lucide:clipboard-check',
 					body: duties
 				},
 				{
 					name: 'law',
-					title: counted(ctx.t('app.dashboard.law'), waiting?.current?.statutory_finding.rows),
+					title: counted(ctx.t('app.dashboard.law'), waiting?.current?.statutory_finding.total),
 					icon: 'lucide:scale',
 					body: law
 				}

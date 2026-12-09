@@ -9,8 +9,8 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { async_action, attach, observe, run as runEffect } from '@norbital-ai/ui/effect';
-	import { Duration, Effect, Exit, Fiber, Scope } from 'effect';
+	import { async_action, attach, fork, observe } from '@norbital-ai/ui/effect';
+	import { Duration, Effect, Exit, Fiber, Scope, Semaphore } from 'effect';
 	import { captureMeetingAudio } from './meeting-capture.js';
 	import type { RecordSection, RecordView } from '@norbital-ai/ui';
 	import {
@@ -37,8 +37,11 @@
 		clearRecordingDraft,
 		loadRecordingDraft,
 		saveRecordingDraft,
+		type DraftStoreFailed,
+		type DraftStoreUnavailable,
 		type PersistedRecording
 	} from './recording-store.js';
+	import { loadVoiceModel, VOICE_PROFILE_LIMIT, type VoiceModel } from './voice.js';
 
 	let { view, ctx }: { view: RecordView<'activities'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -114,6 +117,46 @@
 					}
 				})
 	);
+
+	/**
+	 * Read once for every recording on the page: each separated speaker with its contact's consent, and the consenting
+	 * voice profiles compared (the customer's contacts; the most recently enrolled in the workspace without one).
+	 */
+	const voicesQuery = $derived(
+		record === null
+			? null
+			: ctx.query({
+					meeting_speakers: {
+						where: { meeting: { eq: record.id }, recording: { is_null: false } },
+						fields: ['label', 'recording', 'voice_enrolled_at', 'revision'],
+						order_by: { label: 'asc' },
+						limit: 500,
+						contact: { fields: ['full_name', 'voice_consent_at'] }
+					},
+					contacts: {
+						where: {
+							voice_samples: { gt: 0 },
+							voice_consent_at: { is_null: false },
+							...(record.company ? { company_id: { eq: record.company } } : {})
+						},
+						fields: ['full_name', 'voice_embedding'],
+						order_by: { voice_enrolled_at: 'desc' },
+						limit: VOICE_PROFILE_LIMIT
+					}
+				})
+	);
+	const voicesByRecording = $derived(
+		Map.groupBy(voicesQuery?.current?.meeting_speakers.rows ?? [], (speaker) => speaker.recording)
+	);
+	const voiceProfiles = $derived(
+		(voicesQuery?.current?.contacts.rows ?? []).flatMap((p) =>
+			p.voice_embedding == null
+				? []
+				: [{ id: p.id, name: p.full_name, embedding: p.voice_embedding }]
+		)
+	);
+	/** Every consenting profile was read: only then may a voice be assigned without a person confirming it. */
+	const voiceProfilesComplete = $derived(voicesQuery?.current?.contacts.next == null);
 
 	type SpeakerRow = {
 		readonly id: Id<'meeting_speakers'>;
@@ -239,7 +282,7 @@
 	let startedAtIso = '';
 	let activeSeconds = 0;
 	let activeSession: CaptureSession | null = null;
-	let activeOperation: Promise<PersistedRecording | null> | null = null;
+	let activeCapture: Fiber.Fiber<PersistedRecording | null> | null = null;
 	let owner = $state.raw<Scope.Scope | undefined>(undefined);
 	const storageKey = $derived(record === null ? null : `activity:${record.id}`);
 	const isBusy = $derived(
@@ -248,20 +291,28 @@
 			captureState.kind === 'discarding'
 	);
 
+	/** No IndexedDB here keeps no draft; a store that refuses says why. */
+	const reportStore = <A,>(effect: Effect.Effect<A, DraftStoreUnavailable | DraftStoreFailed>) =>
+		effect.pipe(
+			Effect.catchTags({
+				DraftStoreUnavailable: () => Effect.void,
+				DraftStoreFailed: (error) =>
+					Effect.sync(() => {
+						problem = error.message;
+					})
+			})
+		);
+
 	const draftLoader = async_action((key: string) =>
-		Effect.promise(() => loadRecordingDraft(key)).pipe(
-			Effect.tap((res) =>
-				Effect.sync(() => {
-					if (storageKey !== key) return;
-					if (!res.ok) {
-						if (res.kind === 'failed') problem = res.message;
-						return;
-					}
-					if (captureState.kind === 'idle' || captureState.kind === 'draft') {
-						captureState =
-							res.value !== null ? { kind: 'draft', draft: res.value } : { kind: 'idle' };
-					}
-				})
+		reportStore(
+			loadRecordingDraft(key).pipe(
+				Effect.tap((draft) =>
+					Effect.sync(() => {
+						if (storageKey !== key) return;
+						if (captureState.kind === 'idle' || captureState.kind === 'draft')
+							captureState = draft !== null ? { kind: 'draft', draft } : { kind: 'idle' };
+					})
+				)
 			)
 		)
 	);
@@ -278,31 +329,24 @@
 		}
 	);
 
-	const autoTriggered = new Set<string>();
-	watch(
-		() =>
-			record !== null &&
-			hasTranscribed &&
-			!record.notes &&
-			notesRuns.current !== undefined &&
-			latestNotesRun === null
-				? record.id
-				: null,
-		(meetingId) => {
-			if (meetingId === null || autoTriggered.has(meetingId)) return;
-			autoTriggered.add(meetingId);
-			refreshMinutes();
-		}
-	);
-
+	/** The voice model, loaded on first use and shared by every recording on the page until it closes. */
+	let voiceModel = $state.raw<VoiceModel | undefined>(undefined);
 	const lifetime = attach(() =>
 		Effect.gen(function* () {
-			owner = yield* Scope.Scope;
+			const scope = yield* Scope.Scope;
+			owner = scope;
+			const session = yield* Effect.cachedWithTTL(
+				loadVoiceModel().pipe(Scope.provide(scope)),
+				(exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)
+			);
+			const inference = yield* Semaphore.make(1);
+			voiceModel = (use) => inference.withPermits(1)(Effect.flatMap(session, use));
 			yield* Effect.never;
 		}).pipe(
 			Effect.ensuring(
 				Effect.sync(() => {
 					owner = undefined;
+					voiceModel = undefined;
 				})
 			)
 		)
@@ -351,21 +395,10 @@
 		act.run(handle);
 	}
 
-	let persistenceQueue: Promise<unknown> = Promise.resolve();
-
-	function enqueueStorage<T>(task: () => Promise<T>): Promise<T> {
-		const next = persistenceQueue.then(task, task);
-		persistenceQueue = next.then(
-			() => undefined,
-			() => undefined
-		);
-		return next;
-	}
-
-	async function persistMeetingDraft(
-		extraSegments: readonly (readonly Blob[])[] = [],
-		session: CaptureSession | null = null
-	): Promise<PersistedRecording | null> {
+	const persistMeetingDraft = Effect.fnUntraced(function* (
+		extraSegments: readonly (readonly Blob[])[],
+		session: CaptureSession | null
+	) {
 		if (storageKey === null || session?.discarded) return null;
 		const segments = [...extraSegments, ...(activeParts.length > 0 ? [[...activeParts]] : [])];
 		if (segments.length === 0) return null;
@@ -398,13 +431,9 @@
 		} else if (captureState.kind === 'idle' || captureState.kind === 'draft') {
 			captureState = { kind: 'draft', draft };
 		}
-		const res = await enqueueStorage(async () =>
-			session?.discarded ? null : saveRecordingDraft(draft)
-		);
-		if (res === null || session?.discarded) return null;
-		if (!res.ok && res.kind === 'failed') problem = res.message;
-		return draft;
-	}
+		yield* reportStore(saveRecordingDraft(draft));
+		return session?.discarded ? null : draft;
+	});
 
 	function record_(existing: PersistedRecording | null = null): void {
 		const meeting = record;
@@ -451,7 +480,7 @@
 			chunk: (part) => {
 				if (session.discarded) return;
 				activeParts.push(part);
-				void persistMeetingDraft(priorSegments, session);
+				fork(persistMeetingDraft(priorSegments, session));
 			}
 		}).pipe(
 			Effect.ensuring(
@@ -475,31 +504,33 @@
 			if (session.discarded) return null;
 			activeMime = audio.mimeType || activeMime;
 			if (audio.parts.length > 0) activeParts = [...audio.parts];
-			return yield* Effect.promise(() => persistMeetingDraft(priorSegments, session));
-		})();
-		const tracked = Effect.gen(function* () {
-			const fiber = yield* operation.pipe(
-				Effect.catch((error) =>
-					Effect.sync(() => {
-						problem = error.message;
-						return null;
-					})
-				),
-				Effect.forkIn(scope)
-			);
-			const exit = yield* Fiber.await(fiber);
-			return Exit.isSuccess(exit) ? exit.value : null;
-		}).pipe(
+			return yield* persistMeetingDraft(priorSegments, session);
+		})().pipe(
+			Effect.catch((error) =>
+				Effect.sync(() => {
+					problem = error.message;
+					return null;
+				})
+			),
 			Effect.ensuring(
 				Effect.sync(() => {
 					if (activeSession === session) {
 						activeSession = null;
-						activeOperation = null;
+						activeCapture = null;
 					}
 				})
 			)
 		);
-		activeOperation = runEffect(tracked);
+		fork(
+			operation.pipe(
+				Effect.forkIn(scope),
+				Effect.tap((fiber) =>
+					Effect.sync(() => {
+						if (activeSession === session) activeCapture = fiber;
+					})
+				)
+			)
+		);
 	}
 
 	function pause_(): void {
@@ -511,7 +542,7 @@
 				seconds: captureState.seconds,
 				draft: captureState.draft
 			};
-			void persistMeetingDraft(activeSession?.priorSegments ?? [], activeSession);
+			fork(persistMeetingDraft(activeSession?.priorSegments ?? [], activeSession));
 		}
 	}
 
@@ -531,35 +562,44 @@
 		}
 	}
 
-	async function discard_(): Promise<void> {
-		if (captureState.kind === 'discarding' || captureState.kind === 'uploading') return;
-		const key = storageKey;
-		if (activeSession !== null) activeSession.discarded = true;
-		const pendingOperation = activeOperation;
-		const activeRecorder =
+	/** Stops the live capture as it is now; the effect answers its last stored draft once that chunk is saved. */
+	function stopCapture(): Effect.Effect<PersistedRecording | null> {
+		const recorder =
 			captureState.kind === 'recording' || captureState.kind === 'paused'
 				? captureState.recorder
 				: null;
-		captureState = { kind: 'discarding' };
-		activeParts = [];
-		try {
-			if (activeRecorder !== null && activeRecorder.state !== 'inactive') {
-				activeRecorder.stop();
-			}
-			if (pendingOperation !== null) await pendingOperation;
-			if (key !== null) {
-				const res = await enqueueStorage(() => clearRecordingDraft(key));
-				if (!res.ok && res.kind === 'failed') problem = res.message;
-			}
-		} finally {
-			captureState = { kind: 'idle' };
-			if (storageKey !== key && storageKey !== null) {
-				draftLoader.run(storageKey);
-			}
-		}
+		const pending = activeCapture;
+		return Effect.gen(function* () {
+			if (recorder !== null && recorder.state !== 'inactive') recorder.stop();
+			if (pending === null) return null;
+			const exit = yield* Fiber.await(pending);
+			return Exit.isSuccess(exit) ? exit.value : null;
+		});
 	}
 
-	async function uploadFiles(files: readonly File[]): Promise<void> {
+	function discard_(): void {
+		if (captureState.kind === 'discarding' || captureState.kind === 'uploading') return;
+		const key = storageKey;
+		if (activeSession !== null) activeSession.discarded = true;
+		const stopping = stopCapture();
+		captureState = { kind: 'discarding' };
+		activeParts = [];
+		fork(
+			Effect.gen(function* () {
+				yield* stopping;
+				if (key !== null) yield* reportStore(clearRecordingDraft(key));
+			}).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						captureState = { kind: 'idle' };
+						if (storageKey !== key && storageKey !== null) draftLoader.run(storageKey);
+					})
+				)
+			)
+		);
+	}
+
+	function uploadFiles(files: readonly File[]): void {
 		const meeting = record;
 		if (
 			meeting === null ||
@@ -570,32 +610,37 @@
 		const priorDraft = captureState.kind === 'draft' ? captureState.draft : null;
 		problem = null;
 		captureState = { kind: 'uploading', priorDraft };
-		try {
-			const outcome = await runEffect(
-				Effect.gen(function* () {
-					const rows = yield* Effect.all(
-						files.map((file) =>
-							ctx
-								.upload(file, 'meeting_recordings.audio')
-								.pipe(Effect.map((audio) => ({ meeting: meeting.id, title: file.name, audio })))
-						),
-						{ concurrency: 2 }
-					);
-					return yield* ctx.act({ 'meeting_recordings.create': rows });
-				})
-			);
-			if (outcome.kind !== 'committed') {
-				notify_outcome(ctx, outcome);
-				problem = t('meetings.failed');
+		fork(
+			Effect.forEach(
+				files,
+				(file) =>
+					ctx
+						.upload(file, 'meeting_recordings.audio')
+						.pipe(Effect.map((audio) => ({ meeting: meeting.id, title: file.name, audio }))),
+				{ concurrency: 2 }
+			).pipe(
+				Effect.flatMap((rows) => ctx.act({ 'meeting_recordings.create': rows })),
+				Effect.tap((outcome) =>
+					Effect.sync(() => {
+						if (outcome.kind === 'committed') return;
+						notify_outcome(ctx, outcome);
+						problem = t('meetings.failed');
+					})
+				),
+				Effect.ensuring(
+					Effect.sync(() => {
+						captureState =
+							priorDraft !== null ? { kind: 'draft', draft: priorDraft } : { kind: 'idle' };
+					})
+				)
+			),
+			(error) => {
+				problem = error.message;
 			}
-		} catch (error) {
-			problem = error instanceof Error ? error.message : String(error);
-		} finally {
-			captureState = priorDraft !== null ? { kind: 'draft', draft: priorDraft } : { kind: 'idle' };
-		}
+		);
 	}
 
-	async function save_(): Promise<void> {
+	function save_(): void {
 		const meeting = record;
 		const key = storageKey;
 		if (
@@ -607,71 +652,54 @@
 		)
 			return;
 		problem = null;
-		const activeRecorder =
-			captureState.kind === 'recording' || captureState.kind === 'paused'
-				? captureState.recorder
-				: null;
 		const elapsedSeconds =
 			captureState.kind === 'recording' || captureState.kind === 'paused'
 				? captureState.seconds
 				: captureState.draft.elapsedSeconds;
-		const pendingOperation = activeOperation;
 		const priorDraft = captureState.draft;
+		const stopping = stopCapture();
 		captureState = { kind: 'uploading', priorDraft };
-		let draft: PersistedRecording | null = priorDraft;
-		try {
-			if (activeRecorder !== null && activeRecorder.state !== 'inactive') {
-				activeRecorder.stop();
-			}
-			if (pendingOperation !== null) {
-				const finalized = await pendingOperation;
-				if (finalized !== null) draft = finalized;
-			}
-			draft =
-				draft ??
-				(activeParts.length > 0
-					? {
-							key,
-							startedAt: startedAtIso || new Date().toISOString(),
-							elapsedSeconds,
-							mimeType: activeMime || 'audio/webm',
-							segments: [[...activeParts]],
-							updatedAt: new Date().toISOString()
-						}
-					: null);
-			if (draft === null) {
-				captureState = { kind: 'idle' };
-				return;
-			}
-			const file = await buildRecordingFile(draft, meeting.subject || 'recording');
-			const outcome = await runEffect(
-				Effect.gen(function* () {
-					const audio = yield* ctx.upload(file, 'meeting_recordings.audio');
-					return yield* ctx.act({
-						'meeting_recordings.create': [
-							{
-								meeting: meeting.id,
-								title: file.name,
-								audio
+		fork(
+			Effect.gen(function* () {
+				const draft: PersistedRecording | null =
+					(yield* stopping) ??
+					priorDraft ??
+					(activeParts.length > 0
+						? {
+								key,
+								startedAt: startedAtIso || new Date().toISOString(),
+								elapsedSeconds,
+								mimeType: activeMime || 'audio/webm',
+								segments: [[...activeParts]],
+								updatedAt: new Date().toISOString()
 							}
-						]
-					});
-				})
-			);
-			if (outcome.kind === 'committed') {
-				const cleared = await enqueueStorage(() => clearRecordingDraft(key));
-				if (!cleared.ok && cleared.kind === 'failed') problem = cleared.message;
+						: null);
+				if (draft === null) {
+					captureState = { kind: 'idle' };
+					return;
+				}
+				captureState = { kind: 'uploading', priorDraft: draft };
+				const file = yield* buildRecordingFile(draft, meeting.subject || 'recording');
+				const audio = yield* ctx.upload(file, 'meeting_recordings.audio');
+				const outcome = yield* ctx.act({
+					'meeting_recordings.create': [{ meeting: meeting.id, title: file.name, audio }]
+				});
+				if (outcome.kind !== 'committed') {
+					notify_outcome(ctx, outcome);
+					problem = t('meetings.failed');
+					captureState = { kind: 'draft', draft };
+					return;
+				}
+				yield* reportStore(clearRecordingDraft(key));
 				activeParts = [];
 				captureState = { kind: 'idle' };
-			} else {
-				notify_outcome(ctx, outcome);
-				problem = t('meetings.failed');
-				captureState = { kind: 'draft', draft };
+			}),
+			(error) => {
+				problem = error.message;
+				const draft = captureState.kind === 'uploading' ? captureState.priorDraft : null;
+				captureState = draft !== null ? { kind: 'draft', draft } : { kind: 'idle' };
 			}
-		} catch (error) {
-			problem = error instanceof Error ? error.message : String(error);
-			captureState = draft !== null ? { kind: 'draft', draft } : { kind: 'idle' };
-		}
+		);
 	}
 
 	const fields = $derived(
@@ -721,7 +749,7 @@
 				onchange={(event) => {
 					const list = event.currentTarget.files;
 					if (list && list.length > 0) {
-						void uploadFiles(Array.from(list));
+						uploadFiles(Array.from(list));
 						event.currentTarget.value = '';
 					}
 				}}
@@ -729,10 +757,10 @@
 			<Cluster gap="sm" align="center">
 				{#if captureState.kind === 'draft'}
 					<Button disabled={isBusy} onclick={resume_}>{t('meetings.resume')}</Button>
-					<Button variant="outline" disabled={isBusy} onclick={() => void save_()}>
+					<Button variant="outline" disabled={isBusy} onclick={save_}>
 						{t('meetings.save_recording')}
 					</Button>
-					<Button variant="ghost" disabled={isBusy} onclick={() => void discard_()}>
+					<Button variant="ghost" disabled={isBusy} onclick={discard_}>
 						{t('meetings.discard')}
 					</Button>
 					<span class="text-sm tabular-nums" role="status">
@@ -749,10 +777,10 @@
 							{t('meetings.pause')}
 						</Button>
 					{/if}
-					<Button disabled={isBusy} onclick={() => void save_()}>
+					<Button disabled={isBusy} onclick={save_}>
 						{t('meetings.stop_and_save')}
 					</Button>
-					<Button variant="ghost" disabled={isBusy} onclick={() => void discard_()}>
+					<Button variant="ghost" disabled={isBusy} onclick={discard_}>
 						{t('meetings.discard')}
 					</Button>
 					<span class="text-sm tabular-nums" role="status">
@@ -846,13 +874,15 @@
 									{#if item.speakers.length > 0}
 										<Surface tone="subtle" padding="sm" radius="control">
 											<Stack gap="sm">
-												{#if record}
+												{#if voiceModel !== undefined}
 													<MeetingVoices
 														{ctx}
-														recordingId={item.id}
 														audio={item.audio}
 														segments={item.segments}
-														company={record.company ?? null}
+														speakers={voicesByRecording.get(item.id) ?? []}
+														known={voiceProfiles}
+														knownComplete={voiceProfilesComplete}
+														{voiceModel}
 														{labelMap}
 													/>
 												{/if}

@@ -43,6 +43,7 @@ export default policy({
 					'content_hash',
 					'audit_seen_at',
 					'temp_bump_status',
+					'temp_bump_restore',
 					'released_by',
 					'released_at',
 					'release_log_key',

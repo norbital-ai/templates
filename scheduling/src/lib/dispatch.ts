@@ -24,7 +24,7 @@ import {
 	type Slot
 } from './matching.js';
 
-type Reads = Pick<AutomationCtx, 'query' | 'tz' | 'now'>;
+type Reads = Pick<AutomationCtx, 'query' | 'tz' | 'now' | 'refuse'>;
 type Writes = Reads & Pick<AutomationCtx, 'act' | 'notify'>;
 
 /** Single active shared integration account of `definition`, else `null`. */
@@ -226,14 +226,25 @@ export const withDrive = (
 	known: readonly { readonly leg: string; readonly minutes: number }[]
 ): Pool => ({ ...pool, drive: new Map(known.map((d) => [d.leg, d.minutes])) });
 
-/** Load providers, appointments, time off, settings, and cached drive times across `from`..`to`. */
+/**
+ * Load providers, appointments, time off, settings, and cached drive times across `from`..`to`. A pool
+ * past its read caps refuses rather than matching against missing holds; an uncached leg falls back to
+ * an estimate.
+ */
 export const loadPool = Effect.fnUntraced(function* (
 	ctx: Reads,
 	from: string,
 	to: string,
 	spots: readonly (Point | null)[] = []
 ) {
-	const pool = poolOf(yield* ctx.query(poolRequest(from, to, ctx.tz)), from, to, ctx.tz);
+	const answer = yield* ctx.query(poolRequest(from, to, ctx.tz));
+	if (
+		answer.providers.next !== null ||
+		answer.appointments.next !== null ||
+		answer.provider_time_off.next !== null
+	)
+		return yield* ctx.refuse('errors.schedule_too_large');
+	const pool = poolOf(answer, from, to, ctx.tz);
 	const legs = lookups(pool, spots, ctx.tz);
 	return withDrive(
 		pool,
@@ -325,6 +336,7 @@ export const appointmentsToMove = (where: Where<'appointments'>) =>
 
 type AppointmentMove = {
 	readonly id: Id<'appointments'>;
+	readonly provider: Id<'providers'> | null;
 	readonly revision: number;
 	readonly number: string;
 	readonly slot: {
@@ -352,11 +364,13 @@ export const targetOf = <C extends string>(row: {
 /** WhatsApp JID derived from a phone number. */
 export const whatsapp = (phone: string): string => `${phone.replace(/\D/g, '')}@s.whatsapp.net`;
 
-/** Plan automatic reassignment of appointments away from `away`. */
+/**
+ * Plan automatic reassignment of appointments away from their current providers in one pool, so two
+ * appointments never take the same provider at the same time.
+ */
 const planReassignment = Effect.fnUntraced(function* (
 	ctx: Reads,
-	appointments: readonly AppointmentMove[],
-	away: Id<'providers'>
+	appointments: readonly AppointmentMove[]
 ) {
 	const starts = appointments.map((a) => a.slot.start).sort((a, b) => epochMs(a) - epochMs(b));
 	const first = starts.at(0);
@@ -369,8 +383,8 @@ const planReassignment = Effect.fnUntraced(function* (
 		last,
 		appointments.map((a) => a.location)
 	);
-	const providers = pool.providers.filter((p) => p.id !== away);
-	const busy = [...pool.busy];
+	const moving = new Set<string>(appointments.map((a) => a.id));
+	const busy = pool.busy.filter((b) => !moving.has(b.id));
 	const names = new Map(pool.providers.map((p) => [p.id, p.name]));
 	const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 	const notices: CreateInput<'customer_notices'>[] = [];
@@ -379,6 +393,7 @@ const planReassignment = Effect.fnUntraced(function* (
 		const slot = closedSlot(a.slot);
 		if (slot === null) continue;
 		const need = { skill: a.skill, slot, location: a.location, appointment: a.id };
+		const providers = pool.providers.filter((p) => p.id !== a.provider);
 		const best = rank(need, { ...pool, providers, busy }, ctx.tz)[0];
 		if (best === undefined) unassigned += 1;
 		else busy.push({ id: a.id, provider: best.provider, slot, location: a.location });
@@ -406,17 +421,13 @@ const planReassignment = Effect.fnUntraced(function* (
 	return { updates, notices, assigned: appointments.length - unassigned, unassigned };
 });
 
+/** Reassign every appointment away from its current provider in one act. */
 export const reassign = Effect.fnUntraced(function* (
 	ctx: Writes,
-	appointments: readonly AppointmentMove[],
-	away: Id<'providers'>
+	appointments: readonly AppointmentMove[]
 ) {
 	if (appointments.length === 0) return { assigned: 0, unassigned: 0 };
-	const { updates, notices, assigned, unassigned } = yield* planReassignment(
-		ctx,
-		appointments,
-		away
-	);
+	const { updates, notices, assigned, unassigned } = yield* planReassignment(ctx, appointments);
 	yield* ctx.act({
 		'appointments.update': updates,
 		...(notices.length > 0 ? { 'customer_notices.create': notices } : {})
@@ -434,12 +445,13 @@ export const reassign = Effect.fnUntraced(function* (
 	return { assigned, unassigned };
 });
 
-/** Prepare replacement proposals in chronological order for dispatcher approval. */
+/**
+ * Prepare replacement proposals, in chronological order and in one pool, for appointments their
+ * providers declined (`lapsed`: did not answer), for dispatcher approval.
+ */
 export const recommend = Effect.fnUntraced(function* (
 	ctx: Writes,
-	appointments: readonly AppointmentMove[],
-	away: Id<'providers'>,
-	lapsed: boolean
+	appointments: readonly (AppointmentMove & { readonly lapsed: boolean })[]
 ) {
 	const ordered = [...appointments].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start));
 	const first = ordered.at(0);
@@ -451,14 +463,14 @@ export const recommend = Effect.fnUntraced(function* (
 		last.slot.start,
 		ordered.map((a) => a.location)
 	);
-	const providers = pool.providers.filter((p) => p.id !== away);
-	const busy = pool.busy.filter((b) => !appointments.some((a) => a.id === b.id));
+	const moving = new Set<string>(ordered.map((a) => a.id));
+	const busy = pool.busy.filter((b) => !moving.has(b.id));
 	const updates = ordered.flatMap((a) => {
 		const slot = closedSlot(a.slot);
 		if (slot === null) return [];
 		const best = rank(
 			{ skill: a.skill, slot, location: a.location, appointment: a.id },
-			{ ...pool, providers, busy },
+			{ ...pool, providers: pool.providers.filter((p) => p.id !== a.provider), busy },
 			ctx.tz
 		)[0];
 		if (best !== undefined)
@@ -467,9 +479,9 @@ export const recommend = Effect.fnUntraced(function* (
 			{
 				target: targetOf(a),
 				set: {
-					...(lapsed ? { shift_check: 'no_response' as const } : {}),
+					...(a.lapsed ? { shift_check: 'no_response' as const } : {}),
 					provider: null,
-					unavailable_provider: away,
+					unavailable_provider: a.provider,
 					proposed_provider: best?.provider ?? null,
 					proposed_slot: best === undefined ? null : slot,
 					attention: best === undefined ? ('unassigned' as const) : ('awaiting_approval' as const),
@@ -482,7 +494,7 @@ export const recommend = Effect.fnUntraced(function* (
 	yield* ctx.act({ 'appointments.update': updates });
 	yield* ctx.notify({
 		title: 'Approve replacement providers',
-		description: `${appointments.length} appointment${appointments.length === 1 ? '' : 's'} need your review. Recommendations factor in travel and workload; nothing is assigned until approved.`,
+		description: `${ordered.length} appointment${ordered.length === 1 ? '' : 's'} need your review. Recommendations factor in travel and workload; nothing is assigned until approved.`,
 		to: [{ policy: 'operations' }],
 		link: { model: 'appointments', id: first.id },
 		once: `recommend-${ordered.map((a) => `${a.id}:${a.revision}`).join(',')}`

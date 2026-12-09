@@ -56,7 +56,11 @@
 	import PrintDetails from '../../../lib/ui/print-details.svelte';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
-	import { contractKind, currentTemplate, documentLocale } from '../../../lib/order-document.js';
+	import {
+		contractKind,
+		currentTemplate,
+		documentLocale
+	} from '../../../lib/order-document/order-document.js';
 	import {
 		displayUnit,
 		isKgUnit,
@@ -65,11 +69,8 @@
 	} from '../../../lib/unit-display.js';
 	import { orderCreditAssessment } from '../../../lib/credit-release.js';
 	import { evaluateSalesLineFloor } from '../../../lib/commercial.js';
-	import {
-		deliveredByLine,
-		orderDeliveries,
-		orderFulfillmentTotals
-	} from '../../../lib/order-delivery.js';
+	import { deliveredByLine, orderDeliveries, orderFulfillmentTotals } from './order-delivery.js';
+	import OrderLineBook, { type LineBook } from './order-line-book.svelte';
 
 	const DateBounds = Schema.Struct({
 		from: Schema.NullOr(Schema.String),
@@ -87,39 +88,13 @@
 	// a narrower output (logistics) carries no commercial terms
 	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
 	const recordController = use_record_controller();
-	const productUnitsRead = ctx.query({
-		products: { fields: ['unit'], limit: 10000 }
-	});
-	const productUnitById = $derived(
-		new Map<string, string | null>(
-			(productUnitsRead.current?.products.rows ?? []).map((row) => [row.id, row.unit])
-		)
-	);
-	const lineUnitOf = (row: Row): string | null => {
+	/** A line's unit: its own once stored, else the unit of the product the unsaved line names. */
+	const lineUnitOf = (book: LineBook, row: Row): string | null => {
 		const stored = row['unit'];
 		if (typeof stored === 'string' && stored.trim() !== '') return stored;
 		const productId = row['product'];
-		return typeof productId === 'string' ? (productUnitById.get(productId) ?? null) : null;
+		return typeof productId === 'string' ? (book.units.get(productId) ?? null) : null;
 	};
-	// Live pricing floor book for inline order drafting & explicit red/green floor feedback
-	const floorBookRead = $derived(
-		commercial && ctx.catalog?.pricing_floors
-			? ctx.query({
-					pricing_floors: { limit: 10000 },
-					warehouses: { fields: ['group_code'], limit: 1000 },
-					commercial_settings: {
-						where: { code: { eq: 'default' } },
-						fields: ['floor_rule'],
-						limit: 1
-					}
-				})
-			: null
-	);
-	const warehouseGroupById = $derived(
-		new Map<string, string | null>(
-			(floorBookRead?.current?.warehouses.rows ?? []).map((w) => [w.id, w.group_code])
-		)
-	);
 	const roundDisplayDecimal = (value: string | null, unit: string | null): string | null => {
 		if (value === null) return null;
 		const parsed = BigDecimal.fromString(value.trim());
@@ -147,24 +122,23 @@
 		readonly displayFloorUnit: string;
 		readonly effectiveOn: string | null;
 	};
-	function lineFloorCheck(form: FormState, row: Row): LineFloorCheck | null {
+	function lineFloorCheck(form: FormState, book: LineBook, row: Row): LineFloorCheck | null {
 		const direction = form.get('direction');
 		if (direction !== 'sales') return null;
-		const book = floorBookRead?.current;
-		if (!book) return null;
+		const floors = book.floors;
+		if (!floors) return null;
 		const childForm = form.child_forms.get(`lines:${row.id}`);
 		const productVal = childForm ? childForm.get('product') : row['product'];
 		const productId = typeof productVal === 'string' && productVal !== '' ? productVal : null;
 		if (!productId) return null;
-		const warehouseId = form.id<'warehouses'>('warehouse');
-		const groupCode = warehouseId ? (warehouseGroupById.get(warehouseId) ?? null) : null;
+		const groupCode = book.group_code;
 		const orderedOnRaw = form.get('ordered_on');
 		const ordered_on =
 			typeof orderedOnRaw === 'string' && orderedOnRaw.trim() !== '' ? orderedOnRaw : day.today;
 		const currencyRaw = form.get('currency') ?? row['currency'];
 		const orderCurrency =
 			typeof currencyRaw === 'string' && currencyRaw !== '' ? currencyRaw : null;
-		const rule = book.commercial_settings.rows[0]?.floor_rule ?? 'warn';
+		const rule = book.rule;
 		if (!groupCode || !orderCurrency) {
 			return {
 				status: 'no_warehouse',
@@ -180,7 +154,7 @@
 		}
 		const rowUnit =
 			(typeof row['unit'] === 'string' && row['unit'].trim() !== '' ? row['unit'] : null) ??
-			productUnitById.get(productId) ??
+			book.units.get(productId) ??
 			null;
 		const rawPrice = childForm ? childForm.get('unit_price') : row['unit_price'];
 		const rawDiscount = childForm ? childForm.get('discount_pct') : row['discount_pct'];
@@ -198,7 +172,7 @@
 			unitPrice: rawPrice == null ? null : String(rawPrice),
 			discountPct: rawDiscount == null ? null : String(rawDiscount),
 			taxRate: rawTax == null ? null : String(rawTax),
-			floors: book.pricing_floors.rows
+			floors
 		});
 		const floor = evaluation.status === 'missing' ? undefined : evaluation.floor;
 		const floorNet = evaluation.status === 'missing' ? null : evaluation.floorNet;
@@ -475,6 +449,17 @@
 			: null
 	);
 	const partyCreditRows = $derived(partyCreditRead?.current?.credit_snapshots.rows ?? []);
+	// a read that failed is said: no notice is shown as if its records were absent
+	const readError = $derived(
+		costScopeRead?.error ??
+			costRead?.error ??
+			purchaseCostRead?.error ??
+			linesRead?.error ??
+			deliveriesRead?.error ??
+			orderReleasesRead?.error ??
+			partyCreditRead?.error ??
+			null
+	);
 	const save = use_act(ctx);
 	const disabled = $derived(
 		Boolean(
@@ -573,7 +558,8 @@
 				.query({
 					warehouses: {
 						where: { id: { in: [before, next].flatMap((w) => (w ? [w] : [])) } },
-						fields: ['name']
+						fields: ['name'],
+						limit: 2
 					}
 				})
 				.pipe(
@@ -605,7 +591,8 @@
 				.query({
 					parties: {
 						where: { id: { in: [before, next].flatMap((p) => (p ? [p] : [])) } },
-						fields: ['address']
+						fields: ['address'],
+						limit: 2
 					},
 					contacts: {
 						where: { party: { eq: next }, primary: { eq: true } },
@@ -848,7 +835,9 @@
 	{/if}
 {/snippet}
 
-{#snippet confirmationNotices(form: FormState)}
+{#snippet confirmationNotices(form: FormState, book: LineBook)}
+	{@const failure = readError ?? book.error}
+	{#if failure}<EmptyState variant="inset" tone="danger" title={failure.message} />{/if}
 	{@const orderDirection = form.get('direction')}
 	{@const orderCurrency =
 		typeof form.get('currency') === 'string' ? String(form.get('currency')) : null}
@@ -1021,10 +1010,10 @@
 		{/if}
 	{/if}
 {/snippet}
-{#snippet lines(form: FormState)}
+{#snippet lines(form: FormState, book: LineBook)}
 	{#snippet quantityCell({ row }: { field: string; row: Row })}
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
-		{@const rowUnit = lineUnitOf(row)}
+		{@const rowUnit = lineUnitOf(book, row)}
 		{@const editable = canEditChildField(form, childForm, 'quantity')}
 		{@const error = childForm?.field_errors.get('quantity')}
 		<Stack gap="xs">
@@ -1052,13 +1041,13 @@
 		</Stack>
 	{/snippet}
 	{#snippet unitCell({ row }: { field: string; row: Row })}
-		<span>{displayUnit(lineUnitOf(row), ctx.locale) || '—'}</span>
+		<span>{displayUnit(lineUnitOf(book, row), ctx.locale) || '—'}</span>
 	{/snippet}
 	{#snippet fulfilledCell({ row }: { field: string; row: Row })}
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
 		{@const rowId = typeof row['id'] === 'string' ? row['id'] : null}
 		{@const meta = rowId ? lineMetaById.get(rowId) : undefined}
-		{@const rowUnit = lineUnitOf(row)}
+		{@const rowUnit = lineUnitOf(book, row)}
 		{@const rawAgreed = childForm ? childForm.get('quantity') : row['quantity']}
 		{@const agreedText = rawAgreed == null ? null : String(rawAgreed)}
 		{@const rawShipped =
@@ -1104,7 +1093,7 @@
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
 		{@const rowId = typeof row['id'] === 'string' ? row['id'] : null}
 		{@const meta = rowId ? lineMetaById.get(rowId) : undefined}
-		{@const rowUnit = lineUnitOf(row)}
+		{@const rowUnit = lineUnitOf(book, row)}
 		{@const rawAgreed = childForm ? childForm.get('quantity') : row['quantity']}
 		{@const agreedText = rawAgreed == null ? null : String(rawAgreed)}
 		{@const rawShipped =
@@ -1139,13 +1128,13 @@
 	{/snippet}
 	{#snippet unitPriceCell({ row }: { field: string; row: Row })}
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
-		{@const rowUnit = lineUnitOf(row)}
+		{@const rowUnit = lineUnitOf(book, row)}
 		{@const rawCurrency = row['currency'] ?? form.get('currency')}
 		{@const rowCurrency =
 			typeof rawCurrency === 'string' && rawCurrency !== '' ? rawCurrency : undefined}
 		{@const editable = canEditChildField(form, childForm, 'unit_price')}
 		{@const error = childForm?.field_errors.get('unit_price')}
-		{@const floor = lineFloorCheck(form, row)}
+		{@const floor = lineFloorCheck(form, book, row)}
 		<Stack gap="xs">
 			{#if editable}
 				<UnitPriceInput
@@ -1172,7 +1161,7 @@
 		</Stack>
 	{/snippet}
 	{#snippet floorCell({ row }: { field: string; row: Row })}
-		{@const floor = lineFloorCheck(form, row)}
+		{@const floor = lineFloorCheck(form, book, row)}
 		{#if !floor}
 			<span class="text-xs text-muted-foreground">—</span>
 		{:else if floor.status === 'no_warehouse'}
@@ -1616,10 +1605,19 @@
 					title={ctx.t('models.order_lines.label')}
 					actions={linesActions}
 				>
-					<Stack gap="md">
-						{@render confirmationNotices(form)}
-						<Bound size="viewport">{@render lines(form)}</Bound>
-					</Stack>
+					<OrderLineBook
+						{ctx}
+						{form}
+						order={id}
+						priced={commercial && Boolean(ctx.catalog?.pricing_floors)}
+					>
+						{#snippet children(book)}
+							<Stack gap="md">
+								{@render confirmationNotices(form, book)}
+								<Bound size="viewport">{@render lines(form, book)}</Bound>
+							</Stack>
+						{/snippet}
+					</OrderLineBook>
 				</Section>
 			{/snippet}
 		</Form>

@@ -65,9 +65,9 @@ Workspace defaults (`src/+workspace.ts`):
 
 ### UI Capability Detection
 
-Client pages adapt to the caller's compiled catalog without duplicating routes:
+Client pages adapt to the caller's policies and compiled catalog without duplicating routes:
 
-- `+jobs.page.svelte` and `job_assignments/+representation.svelte` check `ctx.catalog?.['suspicion_reviews'] !== undefined` to distinguish dispatchers/controllers from contractors (controlling the **New** job button, **Contractor** column, open-finding header badge, and **Suspicion logs** tab).
+- `+jobs.page.svelte` and `job_assignments/+representation.svelte` check `ctx.policies.includes('field_ops_controller')` to distinguish dispatchers/controllers from contractors (controlling the **New** job button, **Contractor** column, open-finding header badge, and **Suspicion logs** tab).
 - `src/lib/conversation.svelte` inspects `ctx.catalog?.['communication_logs']?.output === 'contractor'` and `ctx.catalog?.['photo_evidence']?.fields['source'] !== undefined` so contractors query the `contractor` output while controllers query `default` with full provenance and flags.
 - `conversation.svelte` merges `communication_logs` and `photo_evidence` chronologically, groups photo-only bursts from the same non-system sender within **2 minutes** on the same Singapore calendar day into one bubble, and uses `create_stick_to_bottom({ threshold: 24 })`.
 
@@ -138,8 +138,8 @@ Source folders under `src/data/model/` mirror logical ownership (`sites/job_assi
 | IDX sent_at : ts  |  |    photo : file<=20M |  | UQ source_key (hid)        |
 |    sender : text  |  |    source : custom   |  | UQ (job_assignment_id,     |
 |    (hidden)       |  |      photo_source    |  |     basis_hash) NND        |
-+-------------------+  |    sha256 : text(hid)|  |    basis : json(REVIEW)    |
-                       |    inspection_* (hid)|  |    suspicious : bool       |
++-------------------+  | ST inspection (hid)  |  |    basis : json(REVIEW)    |
+                       |    sha256? : text    |  |    suspicious : bool       |
                        | HNSW perceptual_emb  |  |    reason, model : text    |
                        |    vec(256, l2)      |  | IDX reviewed_at : ts       |
                        | HNSW scene_embedding |  +-------------+--------------+
@@ -302,6 +302,8 @@ Key design invariants:
                                           |
                                           | Controller runs automation:
                                           | suspicious_activity_logs_resolve
+                                          |   (policy: suspicion_resolution_automation;
+                                          |    controllers hold no update grant)
                                           |   input: { finding: rows, resolution: text }
                                           |   resolved_by = ctx.trigger.actor.id (if member)
                                           v
@@ -345,8 +347,9 @@ Key design invariants:
                                                v
   photo_evidence.create.transform:
   - Refuse if job_assignment_id == null (errors.photo_needs_assignment)
-  - Stamp uninspectedPhotoFacts():
-      sha256 = "", perceptual_embedding = [0 x 256], flags = [], matched_evidence_ids = []
+  - Born `inspection = 'pending'` (the state field's initial): no sha256, no perceptual or
+    scene embedding, flags = [], matched_evidence_ids = [] (the `inspection_facts` check holds
+    each state to exactly its facts)
   - Unique constraint on source_key guarantees redelivered attachments never duplicate
                                                |
                                                v
@@ -356,27 +359,27 @@ Key design invariants:
 
 ### 5.2 Lease-Claimed Forensic Inspection (`inspect_photo_evidence` & `inspectPendingPhotos`)
 
-Runs under `policies: ['suspicion_review_automation']` with `concurrency: { max: 1 }` and processes up to `INSPECTIONS_PER_RUN = 50` uninspected rows (`sha256 = '' AND inspection_failed_at IS NULL`) per invocation.
+Runs under `policies: ['suspicion_review_automation']` with `concurrency: { max: 1 }` and processes up to `INSPECTIONS_PER_RUN = 50` photos in `inspection` `pending` or `claimed` per invocation. A photo's inspection is a state field: `pending -> claimed -> inspected | failed` (`claimed` stamps `inspection_claimed_at`, `failed` stamps `inspection_failed_at`); only this policy holds the moves.
 
 ```text
-  Query up to 50 photos WHERE sha256 = '' AND inspection_failed_at IS NULL
-  Load parent job_assignments.site_id -> sites.location in 2 batch reads
+  Query up to 50 photos WHERE inspection IN ('pending', 'claimed'),
+  each with its job's site location (one read, nested relation layers)
         |
         v
-  For each photo:
-    +-----------------------------------------------------------------------------------+
-    | 1. OPTIMISTIC CLAIM LEASE (INSPECTION_CLAIM_LEASE = 10 min)                       |
-    |    If inspection_claimed_at > (ctx.now - 10 min) -> mark job in `held`, skip      |
-    |    Else act photo_evidence.update at read `revision`:                             |
-    |      { inspection_claimed_at: ctx.now }                                           |
-    |    On ActConflict (another run claimed first) -> mark job in `held`, skip         |
-    +-----------------------------------------+-----------------------------------------+
-                                              | claimed revision obtained
-                                              v
+  +-----------------------------------------------------------------------------------+
+  | 1. OPTIMISTIC CLAIM LEASE (INSPECTION_CLAIM_LEASE = 10 min), one act for all      |
+  |    claimed AND inspection_claimed_at > (ctx.now - 10 min) -> job in `held`, skip  |
+  |    Else at read `revision`: pending -> { inspection: 'claimed' } (stamped);       |
+  |      an abandoned claim -> { inspection_claimed_at: ctx.now }                     |
+  |    On ActConflict (another run claimed first) -> every job in `held`, stop        |
+  +-----------------------------------------+-----------------------------------------+
+                                            | claimed revisions obtained
+                                            v
+  Per claimed photo, INSPECTIONS_AT_ONCE = 8 in flight (steps 2 and 4's read):
     +-----------------------------------------------------------------------------------+
     | 2. HOST IMAGE EXTRACTION: ctx.files.image(photo.photo)                            |
     |    |-- Failure --> clip reason <= 500 chars; record in failures[]                 |
-    |    |               write { inspection_failed_at: ctx.now,                         |
+    |    |               write { inspection: 'failed',                                  |
     |    |                       inspection_failure_reason: reason } at claimed rev     |
     |    |               (durably settled: never re-inspected, never blocks review)     |
     +-----------------------------------------+-----------------------------------------+
@@ -400,7 +403,7 @@ Runs under `policies: ['suspicion_review_automation']` with `concurrency: { max:
     |    embedding = hexToBinaryEmbedding(facts.pdq)   (64 hex chars -> 256 x {0, 1})   |
     |    Query photo_evidence index `pdq` (L2, limit 50):                               |
     |      Keep hits where $distance <= sqrt(31) (~5.568, i.e. Hamming <= 31),          |
-    |                      id != photo.id, sha256 != '', job_assignment_id != own       |
+    |      id != photo.id, job_assignment_id != own (only inspected photos are indexed) |
     |    - any foreign hit with hit.sha256 == facts.sha256 --> add `exact_duplicate`    |
     |    - any foreign hit with hit.sha256 != facts.sha256 --> add `visual_duplicate`   |
     |    - matched_evidence_ids = foreign.map(h => h.id)                                |
@@ -408,17 +411,19 @@ Runs under `policies: ['suspicion_review_automation']` with `concurrency: { max:
                                               |
                                               v
     +-----------------------------------------------------------------------------------+
-    | 5. BEST-EFFORT SCENE EMBEDDING                                                    |
+    | 5. BEST-EFFORT SCENE EMBEDDING, SCENE_BATCH = 4 photos per call,                  |
+    |    SCENE_BATCHES_AT_ONCE = 4 calls in flight                                      |
     |    file = visible(ctx, photo): pass through jpeg|png|webp|gif, else host-derive   |
     |           JPEG via ctx.files.image(ref, { jpeg: { max_edge: 2048 } })             |
-    |    ctx.ai.embed([file], { model: 'scene', dimensions: 256 })                      |
-    |    (on error: log warning, set scene_embedding = null; backfilled before review)  |
+    |    ctx.ai.embed(files, { model: 'scene', dimensions: 256 })                       |
+    |    (on error: log warning, scene_embedding = null; backfilled before review)      |
     +-----------------------------------------+-----------------------------------------+
                                               |
                                               v
     +-----------------------------------------------------------------------------------+
     | 6. COMMIT FACTS AT CLAIMED REVISION & WAKE REVIEWS                                |
-    |    Write sha256, perceptual_embedding, scene_embedding, flags, matched_evidence   |
+    |    Write inspection: 'inspected', sha256, perceptual_embedding, scene_embedding,  |
+    |    flags, matched_evidence_ids (one act for the run)                              |
     |    After loop: query settled jobs with suspicion_checked_at IS NULL               |
     |    -> ctx.schedule('review_job_assignment_suspicion', { ids: waiting })           |
     +-----------------------------------------------------------------------------------+
@@ -428,7 +433,7 @@ Runs under `policies: ['suspicion_review_automation']` with `concurrency: { max:
 
 Before `review_job_assignment_suspicion` evaluates any assignment, it calls `backfillScenes(ctx)`:
 
-- Queries up to `SCENE_BACKFILL_PER_RUN = 1000` rows where `sha256 != '' AND scene_embedding IS NULL` (covers seeded photos or transient embed failures during inspection).
+- Queries up to `SCENE_BACKFILL_PER_RUN = 1000` rows where `inspection = 'inspected' AND scene_embedding IS NULL` (covers seeded photos or transient embed failures during inspection).
 - Splits into chunks of `SCENE_BATCH = 4` images and runs up to `SCENE_BATCHES_AT_ONCE = 4` concurrent uninterruptible batches (`ctx.ai.embed(files, { model: 'scene', dimensions: 256 })`).
 - **Fail-closed guarantee:** If any batch fails or returns a dimension other than `256`, the review automation immediately schedules a retry at `nextRetrySlot(ctx.now)` and throws `ReviewIncomplete` **before** stamping any assignment checked, preventing a missing scene vector from hiding cross-assignment photo reuse.
 
@@ -444,16 +449,19 @@ Before `review_job_assignment_suspicion` evaluates any assignment, it calls `bac
     +-> Step 1: inspectPendingPhotos(ctx)           [ratio 0.02]
     +-> Step 2: backfillScenes(ctx)                 [ratio 0.03]
     |           |-- failure -> schedule retry ('suspicion_retry') & FAIL ReviewIncomplete
-    +-> Step 3: uncheckedAssignments(ctx, only)     [ratio 0.05]
-    |           Filter out assignments in inspection.held (being inspected by another run)
+    +-> Step 3: keyset scan of unchecked assignments [ratio 0.05]
+    |           (2-arg ctx.query, REVIEW_BATCH = 60 per batch, tally in sys_run.progress)
+    |           Per batch: filter out assignments in inspection.held (another run is
+    |           inspecting them); withEvidence(): one aggregate read keeps those with a
+    |           photo or a message; a bare work order stays unchecked with no model call
     |
     v
-  PARALLEL FAN-OUT (concurrency = REVIEWS_AT_ONCE = 6, Effect.uninterruptible)
-  Per unchecked assignment:
+  PARALLEL FAN-OUT per batch (concurrency = REVIEWS_AT_ONCE = 6, Effect.uninterruptible)
+  Per unchecked assignment with evidence:
     +---------------------------------------------------------------------------------------+
     | A. LOAD FACTS (loadFacts)                                                             |
-    |    - Query site (name, location, house_type) + communication_logs + photo_evidence    |
-    |    - If any photo has sha256 == '' AND inspection_failed_at == null:                  |
+    |    - One read: site (name, location, house_type) + communication_logs + photo_evidence|
+    |    - If any photo's inspection is still pending or claimed:                           |
     |        fail with AwaitingInspection -> increment counts.awaiting_inspection (no stamp)|
     |    - Fetch byte sizes via ctx.files.meta (bytes = -1 on failure -> no visual slot)    |
     +-------------------------------------------+-------------------------------------------+
@@ -462,7 +470,7 @@ Before `review_job_assignment_suspicion` evaluates any assignment, it calls `bac
     +---------------------------------------------------------------------------------------+
     | B. SCENE REUSE CANDIDATE NOMINATION (sceneCandidates + nominate)                      |
     |    - Uniformly sample up to MAX_PROBES = 64 chronological photos                      |
-    |    - For each probe with scene_embedding:                                             |
+    |    - For each probe with scene_embedding (PROBES_AT_ONCE = 8 reads in flight):        |
     |        Query photo_evidence index `scene` (cosine, limit 12)                          |
     |        Keep foreign-job hits with $distance <= SCENE_MAX_COSINE (0.35)                |
     |    - nominate(): per probe, sort by distance; accept winner ONLY IF                   |
@@ -475,7 +483,7 @@ Before `review_job_assignment_suspicion` evaluates any assignment, it calls `bac
                                                 v
     +---------------------------------------------------------------------------------------+
     | C. VISUAL SAMPLE SELECTION (selectInferencePhotos)                                    |
-    |    Exclude inspection_failed_at != null and bytes === null.                             |
+    |    Exclude inspection = 'failed' and bytes === null.                                  |
     |    Budget: MAX_INFERENCE_IMAGES = 3 AND total bytes <= 4 MiB.                         |
     |    Priority order (deduplicated, then re-sorted chronologically):                     |
     |      1. preferred: own photos matched by nominated scene candidates                   |
@@ -611,7 +619,8 @@ Runs under `policies: ['field_ops_controller']` for `ids: ref<sites>[]` (`min_it
     - sites           WHERE id IN ids
     - job_assignments WHERE site_id IN ids
     - photo_evidence  WHERE job_assignment_id.site_id IN ids
-                      fields: [job_assignment_id, photo, sha256, flags, matched_evidence_ids]
+                      fields: [job_assignment_id, photo, sha256 (none if unreadable),
+                               flags, matched_evidence_ids]
         |
         v
   For each site (sanitized code = (site.name || site.id).replace(/[^a-z0-9_-]/gi, '_')):
@@ -642,6 +651,7 @@ Runs under `policies: ['field_ops_controller']` for `ids: ref<sites>[]` (`min_it
   contractors            ("Contractor")                  ------> field_ops_contractor
   [runtime sys_envoy]    (WhatsApp Envoy)                ------> field_ops_whatsapp
   [system automations]   (inspect / review)              ------> suspicion_review_automation
+  [system automation]    (resolve a finding)             ------> suspicion_resolution_automation
 
 +---------------------+------------------+----------------+----------------+------------------+
 | Resource            | field_ops_       | field_ops_     | field_ops_     | suspicion_review |
@@ -658,13 +668,15 @@ Runs under `policies: ['field_ops_controller']` for `ids: ref<sites>[]` (`min_it
 |                     | *all excl. stamp | OWN; U(6 prog  | U(status,comp, | U(checked_at     |
 |                     | +nested photo/msg| flds,OWN verd) | summary+nested)|  once verdict)   |
 | photo_evidence      | R(default) C U D | R(contractor)  | (via nested    | R(default)       |
-|                     |                  | OWN_JOB;C(2fld)| job upd only)  | U(unsettled verd)|
+|                     |                  | OWN_JOB;C(2fld,| job upd only)  | U(uninspected or |
+|                     |                  | OWN_JOB)       |                | sceneless; moves)|
 | communication_logs  | R(default) C     | R(contractor)  | C (direct &    | R(default)       |
-|                     | (append-only)    | OWN_JOB; C     |  nested upd)   | UNCHECKED_JOB    |
-| suspicion_reviews   | R(default) C     | (NO ACCESS)    | (NO ACCESS)    | R(default) C     |
-|                     | (append-only)    |                |                | UNCHECKED verd.  |
-| suspicious_activity | R(default) C U   | (NO ACCESS)    | (NO ACCESS)    | R(default) C     |
-| _logs               | (no delete)      |                |                | auto+UNCHECKED   |
+|                     | (append-only)    | OWN_JOB        |  nested upd)   | UNCHECKED_JOB    |
+| suspicion_reviews   | R(default)       | (NO ACCESS)    | (NO ACCESS)    | R(default) C     |
+|                     |                  |                |                | UNCHECKED verd.  |
+| suspicious_activity | R(default) C     | (NO ACCESS)    | (NO ACCESS)    | R(default) C     |
+| _logs               | (resolve: own    |                |                | auto+UNCHECKED   |
+|                     |  automation)     |                |                |                  |
 | sys_user            | R(default)       | (dir via host) | R(directory)   | (none)           |
 +---------------------+------------------+----------------+----------------+------------------+
 | Rate Limits         | act:   600/min   | act:   600/min | act: 60/min    | act:   600/min   |
@@ -678,14 +690,15 @@ Runs under `policies: ['field_ops_controller']` for `ids: ref<sites>[]` (`min_it
 
 1. **Named Output Firewall (`contractor` vs. `default`):**
    - `sites.contractor` hides `site_key` and filters nested `job_assignments` to `OWN` (`assignee_user_id = actor.id`), so a contractor at a shared site never sees another contractor's visits.
-   - `job_assignments.contractor` hides `external_ref`, `assignee_contact`, `source_message_id`, and `suspicion_checked_at`.
-   - `photo_evidence.contractor` exposes only `['job_assignment_id', 'photo', 'source']` — hiding `sha256`, `perceptual_embedding`, `scene_embedding`, `flags`, `matched_evidence_ids`, and `inspection_*` fields structurally at the database/API boundary.
+   - `job_assignments.contractor` hides `external_ref`, `assignee_contact`, `source_message_id`, `suspicion_checked_at` and `open_findings`.
+   - `photo_evidence.contractor` exposes only `['job_assignment_id', 'photo', 'source']` — hiding `inspection`, `sha256`, `perceptual_embedding`, `scene_embedding`, `flags`, `matched_evidence_ids`, and `inspection_*` fields structurally at the database/API boundary.
    - `communication_logs.contractor` hides `source_message_id`.
    - `suspicion_reviews` and `suspicious_activity_logs` declare only a `default` output and grant zero access to `field_ops_contractor` and `field_ops_whatsapp`.
 2. **Custom Policy Verdicts:**
-   - `field_ops_contractor` on `job_assignments.update`: verifies `before.assignee_user_id === actor.id` (`errors.job_not_yours`).
+   - `field_ops_contractor` on `job_assignments.update` and `photo_evidence.create`: verifies the job is theirs (`assignee_user_id = actor.id`, `errors.job_not_yours`); a contractor files no messages.
    - `suspicion_review_automation` on `job_assignments.update`: permits only `suspicion_checked_at` and only when `before.suspicion_checked_at === null && set.suspicion_checked_at != null` (`errors.assignment_stamped_once`).
-   - `suspicion_review_automation` on `photo_evidence.update`: refuses if `before.sha256 !== '' && before.scene_embedding !== null` (`errors.photo_already_inspected`), ensuring facts and scene embeddings are each filled at most once.
+   - `suspicion_review_automation` on `photo_evidence.update`: admits only photos in `inspection` `pending`/`claimed`, or `inspected` without a scene (`errors.photo_already_inspected`), and holds the state's moves; the model's update transform lets a pending photo only be claimed, a claimed one only be reclaimed or settled, an inspected one take only its missing scene, and a failed one nothing, so facts and scene embeddings are each filled at most once.
+   - `suspicion_resolution_automation` alone updates `suspicious_activity_logs`: `resolved_by` comes from the run's trigger, never from a typed value.
    - `suspicion_review_automation` on `suspicion_reviews.create` and `suspicious_activity_logs.create`: verifies every target assignment is still unchecked (`suspicion_checked_at IS NULL`), and on `suspicious_activity_logs.create` additionally enforces `origin === 'automation'` (`errors.review_automated_only`).
 3. **WhatsApp Envoy Turn Authority:**
    - Configured at runtime as a private `sys_envoy` holding `field_ops_whatsapp`.

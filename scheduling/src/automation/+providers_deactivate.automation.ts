@@ -16,9 +16,6 @@ export default automation({
 	run: function* ({ last_day, targets }, ctx) {
 		const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 		const notices: CreateInput<'customer_notices'>[] = [];
-		const providerUpdates: Extract<ActInput<'providers.update'>, readonly unknown[]>[number][] = [];
-		let proposed = 0;
-		let openCount = 0;
 		for (const provider of targets) {
 			if (provider.status !== 'active')
 				return yield* ctx.refuse('errors.provider_already_inactive', {
@@ -31,84 +28,78 @@ export default automation({
 				{ days: 1 }
 			)
 		);
-		const { rows: allLater } = (yield* ctx.query({
+		const leaving = new Set(targets.map((p) => p.id));
+		const { rows: later, next } = (yield* ctx.query({
 			appointments: {
 				where: {
-					provider: { in: targets.map((p) => p.id) },
+					provider: { in: [...leaving] },
 					status: { eq: 'scheduled' },
 					slot: { overlaps: { start: after, end: null } }
 				},
 				fields: ['provider', 'revision', 'number', 'slot', 'location', 'skill', 'booking'],
-				limit: Math.max(500, targets.length * 500),
+				limit: 2000,
 				booking: { fields: ['customer'] }
 			}
 		})).appointments;
-		const laterByProvider = new Map<string, (typeof allLater)[number][]>();
-		for (const a of allLater) {
-			if (a.provider === null) continue;
-			const list = laterByProvider.get(a.provider) ?? [];
-			list.push(a);
-			laterByProvider.set(a.provider, list);
-		}
-		for (const provider of targets) {
-			const later = laterByProvider.get(provider.id) ?? [];
-			const starts = later.map((a) => a.slot.start).sort((a, b) => epochMs(a) - epochMs(b));
-			const first = starts.at(0);
-			const last = starts.at(-1);
-			const pool: Pool =
-				first === undefined || last === undefined
-					? { providers: [], busy: [], off: [] }
-					: yield* loadPool(
-							ctx,
-							first,
-							last,
-							later.map((a) => a.location)
-						);
-			const others = { ...pool, providers: pool.providers.filter((p) => p.id !== provider.id) };
-			const busy = [...pool.busy];
-			const names = new Map(others.providers.map((p) => [p.id, p.name]));
-			let open = 0;
-			for (const a of later) {
-				const slot = closedSlot(a.slot);
-				if (slot === null) continue;
-				const need = { skill: a.skill, slot, location: a.location, appointment: a.id };
-				const found = proposal(need, provider.skills, { ...others, busy }, ctx.tz);
-				if (found === null) open += 1;
-				else
-					busy.push({ id: a.id, provider: found.provider, slot: found.slot, location: a.location });
-				updates.push({
-					target: targetOf(a),
-					set: {
-						provider: null,
-						proposed_provider: found?.provider ?? null,
-						proposed_slot: found?.slot ?? null,
-						shift_check: 'not_due' as const,
-						attention: 'provider_inactive' as const
-					}
-				});
-				if (found !== null && a.booking !== null) {
-					const originalWhen = formatInstant(a.slot.start, ctx.tz);
-					const proposedWhen = formatInstant(found.slot.start, ctx.tz);
-					notices.push({
-						customer: a.booking.customer,
-						appointment: a.id,
-						subject: `Proposed update for your appointment on ${originalWhen}`,
-						body: `${provider.name} is no longer available. For appointment ${a.number} we propose ${names.get(found.provider) ?? 'a replacement provider'} on ${proposedWhen}. Reply to confirm or request another time.`
-					});
+		// Every later appointment is re-proposed in this one act; none may be left behind.
+		if (next !== null) return yield* ctx.refuse('errors.schedule_too_large');
+		const starts = later.map((a) => a.slot.start).sort((a, b) => epochMs(a) - epochMs(b));
+		const first = starts.at(0);
+		const last = starts.at(-1);
+		// One pool for every leaving provider: no leaving provider stands in for another, and each
+		// proposal holds its provider for the appointments after it.
+		const pool: Pool =
+			first === undefined || last === undefined
+				? { providers: [], busy: [], off: [] }
+				: yield* loadPool(
+						ctx,
+						first,
+						last,
+						later.map((a) => a.location)
+					);
+		const others = { ...pool, providers: pool.providers.filter((p) => !leaving.has(p.id)) };
+		const busy = [...pool.busy];
+		const names = new Map(others.providers.map((p) => [p.id, p.name]));
+		const departing = new Map(targets.map((p) => [p.id, p]));
+		let open = 0;
+		for (const a of later) {
+			const provider = a.provider === null ? undefined : departing.get(a.provider);
+			const slot = closedSlot(a.slot);
+			if (provider === undefined || slot === null) continue;
+			const need = { skill: a.skill, slot, location: a.location, appointment: a.id };
+			const found = proposal(need, provider.skills, { ...others, busy }, ctx.tz);
+			if (found === null) open += 1;
+			else
+				busy.push({ id: a.id, provider: found.provider, slot: found.slot, location: a.location });
+			updates.push({
+				target: targetOf(a),
+				set: {
+					provider: null,
+					proposed_provider: found?.provider ?? null,
+					proposed_slot: found?.slot ?? null,
+					shift_check: 'not_due' as const,
+					attention: 'provider_inactive' as const
 				}
-			}
-			providerUpdates.push({
-				target: provider,
-				set: { status: 'inactive', inactive_since: last_day }
 			});
-			proposed += later.length - open;
-			openCount += open;
+			if (found !== null && a.booking !== null) {
+				const originalWhen = formatInstant(a.slot.start, ctx.tz);
+				const proposedWhen = formatInstant(found.slot.start, ctx.tz);
+				notices.push({
+					customer: a.booking.customer,
+					appointment: a.id,
+					subject: `Proposed update for your appointment on ${originalWhen}`,
+					body: `${provider.name} is no longer available. For appointment ${a.number} we propose ${names.get(found.provider) ?? 'a replacement provider'} on ${proposedWhen}. Reply to confirm or request another time.`
+				});
+			}
 		}
 		yield* ctx.act({
-			'providers.update': providerUpdates,
+			'providers.update': targets.map((provider) => ({
+				target: provider,
+				set: { status: 'inactive' as const, inactive_since: last_day }
+			})),
 			...(updates.length > 0 ? { 'appointments.update': updates } : {}),
 			...(notices.length > 0 ? { 'customer_notices.create': notices } : {})
 		});
-		return { proposed, open: openCount };
+		return { proposed: updates.length - open, open };
 	}
 });

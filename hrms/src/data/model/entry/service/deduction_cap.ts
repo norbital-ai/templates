@@ -59,7 +59,7 @@ export const capBreach = Effect.fnUntraced(function* (
 		},
 		contract_terms: {
 			where: { employment_id: { in: stints } },
-			fields: ['employment_id', 'effective_from', 'rate'],
+			fields: ['employment_id', 'effective_from', 'rate', 'clears'],
 			limit: 10000,
 			as_of: 'act'
 		},
@@ -136,7 +136,8 @@ export const capBreach = Effect.fnUntraced(function* (
 		held.contract_terms.map((row) => ({
 			employment_id: String(row.employment_id),
 			effective_from: String(row.effective_from),
-			rate: row.rate
+			rate: row.rate,
+			clears: row.clears
 		})),
 		deductions,
 		held.employment.map((row) => ({

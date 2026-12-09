@@ -1,6 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { manualAdjustments, syncLate, writesLedger } from '../service/service.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
+import { refusing } from '../../../payroll_run/service/amendments.js';
 
 export default model('ledger_entry', {
 	description:
@@ -63,7 +64,10 @@ export default model('ledger_entry', {
 			// HR's manual adjustment is the one write by hand, and only of its own shape
 			if (!ctx.policies.includes('hr_controller') && !ctx.policies.includes('entity_hr_controller'))
 				return yield* ctx.refuse('errors.ledger_entry_posting_only');
-			const { keys, onApproved } = yield* manualAdjustments(ctx.query, created.map(jsonObject));
+			const { keys, onApproved } = yield* manualAdjustments(
+				ctx.query,
+				created.map(jsonObject)
+			).pipe(refusing(ctx));
 			return {
 				sets: rows.map((row, index) => ({ ...row, ...keys[index] })),
 				on_approved: onApproved

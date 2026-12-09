@@ -64,10 +64,10 @@ bun run format                  # Format source and docs with Prettier
 4. **Dispatch and recover** from **Scheduling → Schedule** (`By provider` drag-and-drop board and
    sortable `List`), **Dispatch** (`Needs attention` queue and open `Shift checks`), and **Live
    map** (live provider GPS markers with next-stop routes). Open any scheduled appointment's
-   **Recovery** tab (`src/lib/Recovery.svelte`) to compare ranked replacements, choose another
+   **Recovery** tab (`src/data/model/bookings/appointments/Recovery.svelte`) to compare ranked replacements, choose another
    time across 14 days, or mark a provider unavailable.
 5. **Execute in the field** with **My Day**: providers confirm or decline their shift, share live
-   GPS positions automatically via `provider/+session.svelte` (throttled every 2 minutes), open
+   GPS positions automatically via `provider/+session.svelte` (on 50 m of movement, at most every 2 minutes, else every 10), open
    turn-by-turn directions, start appointments (`started_at` stamped natively), and record
    completion notes (`completed_at` stamped natively).
 

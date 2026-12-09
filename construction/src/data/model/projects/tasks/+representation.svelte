@@ -48,12 +48,9 @@
 	} from '@norbital-ai/ui';
 	import { Effect, Option, Schema } from 'effect';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
-	import { toNumber } from '../../../../services/commercial/decimal.js';
-	import SegmentedToggle from '../../../../services/ui/SegmentedToggle.svelte';
-	import type {
-		IFCSelectedElement,
-		IFCViewerMarkerGroup
-	} from '../../../../services/viewer/types.js';
+	import { toNumber } from '../../../../lib/commercial/decimal.js';
+	import SegmentedToggle from '../../../../lib/SegmentedToggle.svelte';
+	import type { IFCSelectedElement, IFCViewerMarkerGroup } from '../../../../lib/viewer/types.js';
 
 	type TaskStatus = Row<'tasks'>['status'];
 	const STATUS_ICON: Readonly<Record<TaskStatus, string>> = {
@@ -193,7 +190,7 @@
 	});
 
 	const pickerViewer = $derived(
-		bimPickerOpen && projectBimFile ? import('../../../../services/viewer/IfcViewer.svelte') : null
+		bimPickerOpen && projectBimFile ? import('../../../../lib/viewer/IfcViewer.svelte') : null
 	);
 	const pickerMarkerGroups = $derived<IFCViewerMarkerGroup[]>(
 		liveExpressIds.length > 0
@@ -258,11 +255,37 @@
 		{ value: 'bim' as const, label: t('models.tasks.fields.kind.bim'), icon: 'lucide:box' }
 	]);
 
-	const wbsFamilyQuery = $derived(
-		record && record.wbs_path?.trim()
+	const wbsPath = $derived(record?.wbs_path?.trim() ?? '');
+	const parentWbsPath = $derived.by(() => {
+		const dot = wbsPath.lastIndexOf('.');
+		return dot > 0 ? wbsPath.slice(0, dot) : null;
+	});
+	// The WBS parent and every task under this one, each read by its own path rather than picked from a page of the project.
+	const parentQuery = $derived(
+		record && parentWbsPath
 			? ctx.query({
 					tasks: {
-						where: { project_id: { eq: record.project_id } },
+						where: {
+							project_id: { eq: record.project_id },
+							wbs_path: { eq: parentWbsPath },
+							id: { ne: record.id }
+						},
+						fields: ['task_code', 'title'],
+						limit: 1
+					}
+				})
+			: null
+	);
+	const subTasksQuery = $derived(
+		record && wbsPath
+			? ctx.query({
+					tasks: {
+						where: {
+							project_id: { eq: record.project_id },
+							// `like` is a pattern: the path's own `%`, `_` and `\` match only themselves
+							wbs_path: { like: `${wbsPath.replace(/[\\%_]/g, '\\$&')}.%` },
+							id: { ne: record.id }
+						},
 						fields: [
 							'task_code',
 							'wbs_path',
@@ -273,40 +296,16 @@
 							'trade_specialty',
 							'is_milestone'
 						],
-						order_by: { wbs_path: 'asc' },
-						limit: 300
+						order_by: { wbs_path: 'asc' }
 					}
 				})
 			: null
 	);
 
-	type WbsTaskRow = NonNullable<typeof wbsFamilyQuery>['current'] extends infer A
-		? A extends { tasks: { rows: readonly (infer R)[] } }
-			? R
-			: never
-		: never;
-
-	const parentWbsPath = $derived.by(() => {
-		const path = record?.wbs_path?.trim() ?? '';
-		const dot = path.lastIndexOf('.');
-		return dot > 0 ? path.slice(0, dot) : null;
-	});
-	const parentTask = $derived<WbsTaskRow | null>(
-		parentWbsPath
-			? ((wbsFamilyQuery?.current?.tasks.rows ?? []).find(
-					(r) => r.wbs_path?.trim() === parentWbsPath && r.id !== record?.id
-				) ?? null)
-			: null
-	);
-	const subTasks = $derived.by<readonly WbsTaskRow[]>(() => {
-		const path = record?.wbs_path?.trim();
-		if (!path) return [];
-		const prefix = `${path}.`;
-		return (wbsFamilyQuery?.current?.tasks.rows ?? []).filter(
-			(r) => r.id !== record?.id && (r.wbs_path?.trim() ?? '').startsWith(prefix)
-		);
-	});
+	const parentTask = $derived(parentQuery?.current?.tasks.rows[0] ?? null);
+	const subTasks = $derived(subTasksQuery?.current?.tasks.rows ?? []);
 	const subTasksDone = $derived(subTasks.filter((r) => r.status === 'done').length);
+	const wbsError = $derived(parentQuery?.error ?? subTasksQuery?.error ?? null);
 
 	let subTasksOpen = $state(true);
 	let subtaskSheetOpen = $state(false);
@@ -545,6 +544,11 @@
 			</Center>
 		</Scroll>
 
+		{#if wbsError}
+			<Alert.Root variant="destructive">
+				<Alert.Title>{wbsError.message}</Alert.Title>
+			</Alert.Root>
+		{/if}
 		{#if record !== null && (subTasks.length > 0 || (record.wbs_path && canCreateTask))}
 			<div class="shrink-0 border-t border-border pt-3">
 				<Stack gap="xs">

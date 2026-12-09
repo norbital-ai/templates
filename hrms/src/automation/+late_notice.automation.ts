@@ -87,6 +87,11 @@ export default automation({
 		const zones = new Map(
 			allZones.map((row) => [valueText(row, 'code'), valueText(row, 'timezone')])
 		);
+		// a company keeps its own zone, else its law's
+		const zoneOf = (company: JsonObject): string | undefined =>
+			typeof company.time_zone === 'string' && company.time_zone !== ''
+				? company.time_zone
+				: zones.get(valueText(company, 'settings_code'));
 
 		// 2. Collect today-window unclocked rosters (yesterday..tomorrow covers every timezone)
 		//    and, on roster_entry write events, the written rows for immediate late clock-in checks.
@@ -252,8 +257,7 @@ export default automation({
 						? rawPolicies.filter((p) => p === 'hr_manager' || p === 'senior_management')
 						: rawPolicies;
 				const shift = isJsonObject(row.shift_definition_id) ? row.shift_definition_id : undefined;
-				const zone =
-					valueText(company, 'time_zone') || zones.get(valueText(company, 'settings_code'));
+				const zone = zoneOf(company);
 				if (minutes <= 0 || policies.length === 0 || shift === undefined || !zone) continue;
 
 				const plan = scheduled(row, { zone, shift });
@@ -386,8 +390,7 @@ export default automation({
 						const shift = isJsonObject(row.shift_definition_id)
 							? row.shift_definition_id
 							: undefined;
-						const zone =
-							valueText(company, 'time_zone') || zones.get(valueText(company, 'settings_code'));
+						const zone = zoneOf(company);
 						if (minutes <= 0 || shift === undefined || !zone) continue;
 						const plan = scheduled(row, { zone, shift });
 						if (plan.day_type !== 'WORK' || plan.spans.length === 0) continue;

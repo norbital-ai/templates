@@ -3,7 +3,7 @@
  * maturities, the cost of funds, charge estimates from fee rules, the month-end report, bank cost comparison and
  * a line's warnings. All amounts are USD (the reporting currency); every function takes the day it reports on.
  */
-import type { MessageKey } from '@norbital-ai/fuselage';
+import type { MessageKey, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import {
 	ZERO,
@@ -486,6 +486,39 @@ export function usdPerUnit(currency: string, on: string, rates: readonly FxRow[]
 	return (mine.find((r) => r.rate_date <= on) ?? mine[0])?.usd_per_unit ?? null;
 }
 
+/** Each currency's latest rate date on or before `on`, as an aggregate: `ratesRead` reads the rates it names. */
+export const rateDates = (on: PlainDate) =>
+	({
+		where: { rate_date: { lte: on } },
+		aggregate: { by: 'currency', max: ['rate_date'] }
+	}) as const;
+/**
+ * The read of the rates `usdPerUnit` values a day with: each currency's latest on or before the day `rateDates` was
+ * asked for and, with `after`, every later rate of those currencies (a window of days up to today). Null when there
+ * is none to read.
+ */
+export function ratesRead(
+	found: ReadAnswer<{ fx_rate: ReturnType<typeof rateDates> }>['fx_rate']['rows'],
+	after?: { readonly day: PlainDate; readonly currencies: readonly Uppercase<string>[] }
+) {
+	const or = [
+		...found.flatMap((r) => {
+			const day = r.max?.rate_date;
+			return day == null ? [] : [{ currency: { eq: r.key.currency }, rate_date: { eq: day } }];
+		}),
+		...(after === undefined || after.currencies.length === 0
+			? []
+			: [{ currency: { in: after.currencies }, rate_date: { gt: after.day } }])
+	];
+	return or.length === 0
+		? null
+		: ({
+				where: { or },
+				fields: ['currency', 'rate_date', 'usd_per_unit'],
+				limit: 10000
+			} as const);
+}
+
 /** Actual charges retain the conversion agreed when they were recorded. */
 export const chargesUsd = (
 	charges: readonly { readonly amount: string; readonly fx_rate_to_usd: string }[]
@@ -757,6 +790,20 @@ export function monthEndFrom<
 
 /** What a month-end read names for its lines. */
 export const MONTH_END_LINE_FIELDS = [...LINE_FIELDS, 'bank_reference', 'fx_rate_to_usd'] as const;
+/** The lines a month's report can hold: those open, and those settled but repaid after the month-end. */
+export const monthEndLines = (month: string) =>
+	({
+		or: [
+			{ status: { in: ['applied', 'active'] } },
+			{
+				status: { eq: 'settled' },
+				or: [
+					{ settlement_date: { gt: monthEnd(month) } },
+					{ settlement_date: { is_null: true }, due_date: { gt: monthEnd(month) } }
+				]
+			}
+		]
+	}) as const;
 
 // ── bank costs ────────────────────────────────────────────────────────────────────────────────
 

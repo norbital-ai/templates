@@ -107,7 +107,7 @@ export default model('vehicle_logs', {
 			}
 
 			const vehicleIds = [...new Set(changes.map((c) => c.after.vehicle_id))];
-			const needRoutes = changes.some(
+			const unattributed = changes.filter(
 				(c) => c.after.kind === 'incident' && c.after.driver_id == null
 			);
 			const needPriorFuel = changes.some(
@@ -129,24 +129,54 @@ export default model('vehicle_logs', {
 			});
 			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
 
-			const routesList = needRoutes
-				? (yield* ctx.query({
-						routes: {
-							where: { vehicle_id: { in: vehicleIds } },
-							fields: [
-								'vehicle_id',
-								'driver_id',
-								'planned_departure',
-								'planned_arrival',
-								'actual_departure',
-								'actual_arrival'
-							],
-							order_by: { planned_departure: 'desc' },
-							limit: vehicleIds.length * 20,
-							as_of: 'act'
-						}
-					})).routes.rows
-				: [];
+			// the routes that covered each unattributed incident's moment (actual times over planned ones)
+			const routesList =
+				unattributed.length > 0
+					? (yield* ctx.query({
+							routes: {
+								where: {
+									driver_id: { is_null: false },
+									or: unattributed.map(
+										({ after }) =>
+											({
+												vehicle_id: { eq: after.vehicle_id },
+												and: [
+													{
+														or: [
+															{ actual_departure: { lte: after.occurred_at } },
+															{
+																actual_departure: { is_null: true },
+																planned_departure: { lte: after.occurred_at }
+															}
+														]
+													},
+													{
+														or: [
+															{ actual_arrival: { gte: after.occurred_at } },
+															{
+																actual_arrival: { is_null: true },
+																planned_arrival: { gte: after.occurred_at }
+															}
+														]
+													}
+												]
+											}) as const
+									)
+								},
+								fields: [
+									'vehicle_id',
+									'driver_id',
+									'planned_departure',
+									'planned_arrival',
+									'actual_departure',
+									'actual_arrival'
+								],
+								order_by: { planned_departure: 'desc' },
+								limit: unattributed.length * 10,
+								as_of: 'act'
+							}
+						})).routes.rows
+					: [];
 
 			const priorFuels = needPriorFuel
 				? (yield* ctx.query({

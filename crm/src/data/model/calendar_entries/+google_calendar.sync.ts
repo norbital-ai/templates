@@ -17,6 +17,8 @@ export default sync('calendar_entries', 'google_calendar', {
 	partitions: 'calendars',
 	read: function* ({ instance, partition, items }, ctx) {
 		if (partition === null) return yield* ctx.refuse('errors.calendar_partition_missing');
+		// a quiet calendar reads nothing, so the database stays asleep
+		if (items.length === 0) return { rows: [] };
 		const calendar_id = partition;
 		const { sys_integration, calendar_entries: cancelled } = yield* ctx.query({
 			sys_integration: { where: { id: { eq: instance } }, fields: ['owner'], limit: 1 },

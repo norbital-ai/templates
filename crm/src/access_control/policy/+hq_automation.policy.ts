@@ -27,6 +27,8 @@ export default policy({
 		sys_conversation: { read: true },
 		sys_message: { read: true },
 		sys_integration: { read: true },
+		// Apollo's saved contacts, as the Apollo sync mirrors them and lead import reads them
+		apollo_contacts: { read: true, create: {}, update: {} },
 		// cold outreach: proposals from research, a cohort's launch and its Apollo progress
 		outreach_settings: { read: true, update: {} },
 		potential_projects: { crud: true },

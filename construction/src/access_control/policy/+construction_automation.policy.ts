@@ -43,6 +43,8 @@ export default policy({
 		contacts: { read: true },
 		project_messages: { read: true, create: {}, update: {} },
 		sys_user: { read: true },
+		// who holds estimating authority, for a person's start of BIM pricing
+		sys_team: { read: true },
 		sys_conversation: { read: true },
 		sys_message: { read: true },
 		sys_integration: { read: true }

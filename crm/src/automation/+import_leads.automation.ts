@@ -1,34 +1,18 @@
-import { Effect, Option, Schema } from 'effect';
-import { automation, instance_id, type Json } from '@norbital-ai/fuselage';
-import {
-	ApolloPage,
-	companyKey,
-	IngestSheets,
-	leadsFromApollo,
-	leadsFromSheet,
-	planLeads,
-	type Lead
-} from '../lib/leads.js';
-
-/** An Apollo connection's configuration: the labels whose contacts are leads (all saved contacts without one). */
-const ApolloConfiguration = Schema.Struct({
-	label_ids: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String)))
-});
-/** Apollo pages read per connection and run. */
-// ponytail: re-reads the newest pages each day and relies on dedupe; keep a cursor if a list grows past 500 a day
-const APOLLO_PAGES = 5;
+import { Option, Schema } from 'effect';
+import { automation } from '@norbital-ai/fuselage';
+import { companyKey, IngestSheets, leadsFromSheet, planLeads, type Lead } from '../lib/leads.js';
 
 /**
- * Leads into the one company table: an uploaded CSV or spreadsheet, or (without a file, and every morning) each active
- * Apollo connection's saved contacts. Every lead goes through the same plan: one company per domain and `company_key`,
- * one PIC per email; new companies are created as leads owned by the starter (or `owner`) with their PICs, and
- * researched by their create effect. A company another write stored meanwhile refuses the act (the companies
+ * Leads into the one company table: an uploaded CSV or spreadsheet (started by a person), or the Apollo contacts the
+ * Apollo sync just wrote (`apollo_contacts`). Every lead goes through the same plan: one company per domain and
+ * `company_key`, one PIC per email; new companies are created as leads owned by the starter (or `owner`) with their
+ * PICs, and researched by their create effect. A company another write stored meanwhile refuses the act (the companies
  * constraints), and the next run joins it.
  */
 export default automation({
 	description:
-		'Imports leads from a CSV upload or Apollo, deduplicated by company domain and PIC email.',
-	on: [{ cron: '0 7 * * *', rest: '7d' }],
+		'Imports leads from a CSV upload or the synced Apollo contacts, deduplicated by company domain and PIC email.',
+	on: [{ model: 'apollo_contacts', verbs: ['create', 'update'] }],
 	input: {
 		file: {
 			kind: 'file',
@@ -59,54 +43,49 @@ export default automation({
 					: undefined;
 			if (sheet === undefined) return yield* ctx.refuse('errors.leads_unreadable');
 			leads.push(...leadsFromSheet(sheet));
-		} else {
-			const accounts = (yield* ctx.query({
-				sys_integration: {
-					where: { integration: { eq: 'apollo' }, active: { eq: true } },
-					fields: ['integration', 'configuration']
+		} else if (
+			trigger.kind === 'system' &&
+			trigger.cause === 'write' &&
+			trigger.model === 'apollo_contacts'
+		) {
+			// one sync page (at most 100 contacts) per run
+			const synced = (yield* ctx.query({
+				apollo_contacts: {
+					where: { id: { in: [...trigger.records] } },
+					fields: [
+						'company',
+						'domain',
+						'website',
+						'industry',
+						'full_name',
+						'job_title',
+						'email',
+						'phone'
+					],
+					limit: trigger.records.length
 				}
-			})).sys_integration.rows;
-			for (const account of accounts) {
-				const configuration =
-					account.configuration == null
-						? {}
-						: yield* Schema.decodeUnknownEffect(ApolloConfiguration)(account.configuration).pipe(
-								Effect.catch(() => ctx.refuse('errors.apollo_configuration'))
-							);
-				const label_ids = configuration.label_ids ?? [];
-				for (let page = 1; page <= APOLLO_PAGES; page++) {
-					const body: Json = {
-						page,
-						per_page: 100,
-						sort_by_field: 'contact_updated_at',
-						sort_ascending: false,
-						...(label_ids.length > 0 ? { label_ids } : {})
-					};
-					const answer = yield* ctx
-						.request(instance_id('apollo', account), {
-							method: 'POST',
-							path: '/api/v1/contacts/search',
-							body,
-							output: { kind: 'json' }
-						})
-						.pipe(Effect.flatMap(Schema.decodeUnknownEffect(ApolloPage)));
-					leads.push(...leadsFromApollo(answer.contacts));
-					if (page >= (answer.pagination?.total_pages ?? 1)) break;
-				}
-			}
-		}
+			})).apollo_contacts.rows;
+			leads.push(...synced);
+		} else return yield* ctx.refuse('errors.leads_file_required');
 		if (leads.length === 0) return;
 		const domains = [
 			...new Set(leads.flatMap((lead) => (lead.domain === null ? [] : [lead.domain])))
 		];
 		const keys = [...new Set(leads.map((lead) => companyKey(lead.company)))];
 		const emails = [...new Set(leads.flatMap((lead) => (lead.email === null ? [] : [lead.email])))];
+		// each lead names at most one stored company (unique domain and key) and one stored PIC (unique email)
 		const stored = yield* ctx.query({
 			companies: {
 				where: { or: [{ domain: { in: domains } }, { company_key: { in: keys } }] },
-				fields: ['company_key', 'domain']
+				fields: ['company_key', 'domain'],
+				limit: domains.length + keys.length
 			},
-			contacts: { output: 'crm', where: { email_key: { in: emails } }, fields: ['email_key'] }
+			contacts: {
+				output: 'crm',
+				where: { email_key: { in: emails } },
+				fields: ['email_key'],
+				limit: Math.max(emails.length, 1)
+			}
 		});
 		const plan = planLeads(
 			leads,

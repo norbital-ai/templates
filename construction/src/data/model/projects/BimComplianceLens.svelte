@@ -18,9 +18,9 @@
 		TabStrip
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { classifyFindingResolution } from '../../../services/bim/remediation.js';
-	import type { SopRule } from '../../../services/bim/schema.js';
-	import ReportPreviewDialog from '../../../services/reports/ReportPreviewDialog.svelte';
+	import { classifyFindingResolution } from '../../../lib/bim/remediation.js';
+	import type { SopRule } from '../../../lib/bim/schema.js';
+	import ReportPreviewDialog from './ReportPreviewDialog.svelte';
 
 	let {
 		ctx,

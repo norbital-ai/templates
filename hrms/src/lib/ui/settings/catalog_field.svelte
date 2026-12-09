@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, Field, use_form, type FieldEditor } from '@norbital-ai/ui';
+	import { codeTitle } from '../../foundation.js';
 	import { idOf } from '../../reads.js';
 	import { pageLaws } from '../law.svelte.js';
 
@@ -56,10 +57,10 @@
 		(laws.on(code, day)?.rows[of] ?? [])
 			.map((row) => ({
 				value: String(row.code),
-				label: typeof row.description === 'string' ? row.description : String(row.code),
-				description: String(row.code)
+				label: codeTitle(String(row.code)),
+				...(typeof row.description === 'string' ? { description: row.description } : {})
 			}))
-			.toSorted((one, other) => one.value.localeCompare(other.value))
+			.toSorted((one, other) => one.label.localeCompare(other.label))
 	);
 </script>
 
@@ -69,7 +70,7 @@
 		id={field.id}
 		{value}
 		{options}
-		{...value === null ? {} : { display: value }}
+		{...value === null ? {} : { display: codeTitle(value) }}
 		disabled={field.disabled}
 		invalid={field.error !== undefined}
 		status={laws.loading ? 'loading' : 'idle'}

@@ -3,7 +3,9 @@
 	 * Where should an invoice go? The calculator ranks every bank by all-in cost (interest at the bank's recent rate
 	 * plus its charges from the fee rules) and flags the banks that cannot take it: no room, supplier not accepted, tenor
 	 * too long, no rate history. The comparison and the monthly rates are for negotiations. USD trade financing only.
+	 * Rates come from the lines started over the last twelve months and those still open.
 	 */
+	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
@@ -11,12 +13,14 @@
 		EmptyState,
 		Input,
 		Label,
+		Picker,
 		Table,
 		TableSkeleton,
 		Tabs,
 		format
 	} from '@norbital-ai/ui';
 	import { AppShell, Cluster, Cover, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { addMonths } from '../../lib/calculations.js';
 	import { PRODUCTS, PRODUCT_CODES, type Product } from '../../lib/products.js';
 	import {
 		FACILITY_FIELDS,
@@ -25,45 +29,87 @@
 		chargesSummary,
 		compareInvoice,
 		decodeFeeRow,
-		rateByMonth
+		rateByMonth,
+		rateDates,
+		ratesRead
 	} from '../../lib/treasury.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
 	type CostReport = 'calculator' | 'comparison' | 'rates';
 	let report = $state<CostReport>('calculator');
-	const read = ctx.query({
-		facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] } },
-		drawdown: {
-			where: { status: { in: ['earmarked', 'applied', 'active', 'settled', 'unclear'] } },
-			fields: [...LINE_FIELDS, 'charge_rate_pct', 'supplier'],
-			charges: { fields: ['amount', 'fx_rate_to_usd', 'charge_type', 'stage'] }
-		},
-		facility_fee: {
-			fields: [
-				'facility',
-				'fee_type',
-				'product',
-				'stage',
-				'method',
-				'currency',
-				'rate_pct',
-				'amount',
-				'minimum_amount',
-				'minimum_currency',
-				'include_in_estimates'
-			]
-		},
-		fx_rate: { fields: ['currency', 'rate_date', 'usd_per_unit'] },
-		sub_limit: { fields: ['facility', 'name', 'product', 'supplier', 'limit'] },
-		business_partner: {
-			fields: ['name'],
-			eligible_banks: { fields: ['bank'], bank: { fields: ['code'] } }
-		}
-	});
+	// the twelve months the charges and monthly rates cover
+	const since = $derived(addMonths(day.today, -11));
+	const read = $derived(
+		ctx.query({
+			facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] }, limit: 1000 },
+			drawdown: {
+				where: {
+					or: [
+						{ status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
+						{
+							status: { eq: 'settled' },
+							or: [
+								{ start_date: { gte: since } },
+								{ start_date: { is_null: true }, application_date: { gte: since } }
+							]
+						}
+					]
+				},
+				fields: [...LINE_FIELDS, 'charge_rate_pct', 'supplier'],
+				charges: { fields: ['amount', 'fx_rate_to_usd', 'charge_type', 'stage'] },
+				limit: 10000
+			},
+			facility_fee: {
+				fields: [
+					'facility',
+					'fee_type',
+					'product',
+					'stage',
+					'method',
+					'currency',
+					'rate_pct',
+					'amount',
+					'minimum_amount',
+					'minimum_currency',
+					'include_in_estimates'
+				],
+				limit: 1000
+			},
+			fx_rate: rateDates(since),
+			sub_limit: { fields: ['facility', 'name', 'product', 'supplier', 'limit'], limit: 1000 }
+		})
+	);
+	// the fee currencies over the window: each one's latest rate on or before it, then every later one
+	const rateRead = $derived(
+		read.current === undefined
+			? null
+			: ratesRead(read.current.fx_rate.rows, {
+					day: since,
+					currencies: [
+						...new Set(
+							read.current.facility_fee.rows.flatMap((f) =>
+								[f.currency, f.minimum_currency].flatMap((c) =>
+									c === null || c === 'USD' ? [] : [c]
+								)
+							)
+						)
+					]
+				})
+	);
+	const rated = $derived(rateRead === null ? null : ctx.query({ fx_rate: rateRead }));
+	const fxRows = $derived(rated?.current?.fx_rate.rows ?? []);
+	const failed = $derived(read.error ?? rated?.error);
+	const loading = $derived(
+		read.current === undefined || (rated !== null && rated.current === undefined)
+	);
 	const facilities = $derived(read.current?.facility.rows ?? []);
 	const facilityNames = $derived(new Map<string, string>(facilities.map((f) => [f.id, f.name])));
-	const incomplete = $derived(Object.values(read.current ?? {}).some((page) => page.next != null));
+	const incomplete = $derived(
+		[...Object.values(read.current ?? {}), rated?.current?.fx_rate].some(
+			(page) => page?.next != null
+		)
+	);
 	const lines = $derived(read.current?.drawdown.rows ?? []);
 	const banks = $derived(new Map(facilities.map((f) => [f.id, f.bank?.code ?? '—'])));
 	const fees = $derived(
@@ -76,15 +122,27 @@
 	let amount = $state('500000');
 	let tenor = $state('150');
 	let product = $state<Product>('if');
-	let supplier = $state<string | null>(null);
-	const chosen = $derived(read.current?.business_partner.rows.find((s) => s.id === supplier));
-	const eligible = $derived(
-		chosen === undefined
+	let supplier = $state<Id<'business_partner'> | null>(null);
+	const chosen = $derived(
+		supplier === null
+			? null
+			: ctx.query({
+					business_partner: {
+						where: { id: { eq: supplier } },
+						fields: [],
+						eligible_banks: { fields: ['bank'], bank: { fields: ['code'] } },
+						limit: 1
+					}
+				})
+	);
+	const eligible = $derived.by(() => {
+		const partner = chosen?.current?.business_partner.rows[0];
+		return partner === undefined
 			? null
 			: new Set(
-					chosen.eligible_banks.map((e) => e.bank?.code).filter((c): c is string => c != null)
-				)
-	);
+					partner.eligible_banks.map((e) => e.bank?.code).filter((c): c is string => c != null)
+				);
+	});
 	const NOTES = {
 		supplier: 'app.costs.note_supplier',
 		room: 'app.costs.note_room',
@@ -106,7 +164,7 @@
 					facilities,
 					lines,
 					fees,
-					read.current?.fx_rate.rows ?? [],
+					fxRows,
 					read.current?.sub_limit.rows ?? []
 				).map((q) => ({
 					...q,
@@ -121,7 +179,7 @@
 			facilities,
 			lines,
 			day.today,
-			chargesSummary(lines, banks, fees, read.current?.fx_rate.rows ?? [], day.today)
+			chargesSummary(lines, banks, fees, fxRows, day.today)
 		).map((row) => ({
 			...row,
 			facility_name: facilityNames.get(row.facility) ?? '—'
@@ -172,14 +230,10 @@
 				</Stack>
 				<Stack gap="xs">
 					<Label for="costs-supplier">{t('app.costs.supplier')}</Label>
-					<Combobox
+					<Picker
+						{ctx}
 						id="costs-supplier"
-						placeholder={t('app.costs.any_supplier')}
-						clearable
-						options={(read.current?.business_partner.rows ?? []).map((s) => ({
-							value: s.id,
-							label: s.name
-						}))}
+						of="business_partner"
 						value={supplier}
 						on_change={(v) => (supplier = v)}
 					/>
@@ -212,9 +266,9 @@
 {/snippet}
 
 {#snippet calculator()}
-	{#if read.error}
-		<EmptyState title={t('app.dashboard.error')} hint={read.error.message} />
-	{:else if read.current === undefined}
+	{#if failed !== undefined}
+		<EmptyState title={t('app.dashboard.error')} hint={failed.message} />
+	{:else if loading}
 		<div aria-busy="true"><TableSkeleton /></div>
 	{:else if incomplete}
 		<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
@@ -267,9 +321,9 @@
 {/snippet}
 
 {#snippet comparison()}
-	{#if read.error}
-		<EmptyState title={t('app.dashboard.error')} hint={read.error.message} />
-	{:else if read.current === undefined}
+	{#if failed !== undefined}
+		<EmptyState title={t('app.dashboard.error')} hint={failed.message} />
+	{:else if loading}
 		<div aria-busy="true"><TableSkeleton /></div>
 	{:else if incomplete}
 		<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
@@ -338,9 +392,9 @@
 {/snippet}
 
 {#snippet rates()}
-	{#if read.error}
-		<EmptyState title={t('app.dashboard.error')} hint={read.error.message} />
-	{:else if read.current === undefined}
+	{#if failed !== undefined}
+		<EmptyState title={t('app.dashboard.error')} hint={failed.message} />
+	{:else if loading}
 		<div aria-busy="true"><TableSkeleton /></div>
 	{:else if incomplete}
 		<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />

@@ -257,7 +257,6 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 		return results;
 
 	const isOrgPolicy = policy === kingdeeOrgCreditPolicy;
-	const uniqueFidSet = new Set(uniqueFids);
 	const releaseRows: {
 		readonly delivery_fid: string;
 		readonly approval_status: string | null;
@@ -271,7 +270,7 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 	yield* ctx.query(
 		{
 			credit_releases: {
-				where: { source: { eq: instance } },
+				where: { source: { eq: instance }, delivery_fid: { in: uniqueFids } },
 				fields: [
 					'delivery_fid',
 					'approval_status',
@@ -286,9 +285,7 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 			}
 		},
 		function* (batch) {
-			for (const row of batch) {
-				if (uniqueFidSet.has(row.delivery_fid)) releaseRows.push(row);
-			}
+			releaseRows.push(...batch);
 		}
 	);
 	const credit_releases = { rows: releaseRows };

@@ -417,13 +417,23 @@ export const applyTempCreditBump = Effect.fnUntraced(function* (
 	);
 });
 
-/** Deducts a previously applied temporary credit bump back down to the customer's baseline floor (idempotent). */
-export const restoreTempCreditBump = Effect.fnUntraced(function* (
+/** The `ICCreditObject` restore a closing temporary bump asks for, as its SQL arguments (`''` leaves a value alone). */
+export type TempCreditRestore = {
+	readonly party: string;
+	readonly floor_amount: string;
+	readonly bump_amount: string;
+	readonly floor_days: string;
+	readonly bump_days: string;
+};
+/**
+ * The restore `input` asks for: null when direct credit writes are off or it takes nothing back. The sync read decides
+ * it and records it on the closing release; `credit_releases.sync.kingdee_restore` writes it to Kingdee.
+ */
+export const tempCreditRestore = Effect.fnUntraced(function* (
 	input: RestoreTempCreditBumpInput,
-	ctx: DatabaseContext & { readonly configuration: unknown }
+	configuration: unknown
 ) {
-	const target = yield* resolveCreditWriteAccount(ctx.configuration, false);
-	if (target === null) return null;
+	if ((yield* resolveCreditWriteAccount(configuration, false)) === null) return null;
 	let floorAmountText = '';
 	let bumpAmountText = '';
 	if (input.bumpAmount != null && input.floorLimit != null) {
@@ -441,22 +451,30 @@ export const restoreTempCreditBump = Effect.fnUntraced(function* (
 		bumpDaysText = String(input.bumpDays);
 	}
 	if (bumpAmountText === '' && bumpDaysText === '') return null;
-	const party = yield* parsePartyId(input.partyCode);
+	const restore: TempCreditRestore = {
+		party: yield* parsePartyId(input.partyCode),
+		floor_amount: floorAmountText,
+		bump_amount: bumpAmountText,
+		floor_days: floorDaysText,
+		bump_days: bumpDaysText
+	};
+	return restore;
+});
+
+/** Deducts a previously applied temporary credit bump back down to the customer's baseline floor (idempotent). */
+export const restoreTempCreditBump = Effect.fnUntraced(function* (
+	restore: TempCreditRestore,
+	ctx: DatabaseContext & { readonly configuration: unknown }
+) {
+	const target = yield* resolveCreditWriteAccount(ctx.configuration, false);
+	if (target === null) return null;
 	return yield* executeCreditWrite(
 		ctx,
 		'temporary credit restore',
 		'SELECT, UPDATE',
 		restoreTempCreditBumpSql,
 		'@write_account nvarchar(73),@party varchar(20),@floor_amount varchar(40),@bump_amount varchar(40),@floor_days varchar(20),@bump_days varchar(20),@sync_org varchar(1)',
-		{
-			write_account: target.account,
-			party,
-			floor_amount: floorAmountText,
-			bump_amount: bumpAmountText,
-			floor_days: floorDaysText,
-			bump_days: bumpDaysText,
-			sync_org: target.syncOrg
-		}
+		{ write_account: target.account, ...restore, sync_org: target.syncOrg }
 	);
 });
 

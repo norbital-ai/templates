@@ -13,10 +13,12 @@
 		Combobox,
 		confirm_action,
 		Field,
+		FieldControl,
 		Form,
 		Icon,
 		label,
 		open_record,
+		Picker,
 		RecordShell,
 		Section,
 		Sheet,
@@ -101,9 +103,6 @@
 					}
 				})
 	);
-	const usersQuery = ctx.query({
-		sys_user: { fields: ['id', 'name', 'email'], order_by: { name: 'asc' }, limit: 1000 }
-	});
 	const canManageAccess = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
 			ctx.policies.includes('hr_manager') ||
@@ -116,23 +115,24 @@
 		controllerDraft ??
 			storedAssignments.flatMap((row) => (row.user_id === null ? [] : [row.user_id.id]))
 	);
+	// only the people named: the picker searches the rest
+	const named = $derived(
+		assignedUserIds.length === 0
+			? null
+			: ctx.query({
+					sys_user: {
+						where: { id: { in: [...assignedUserIds] } },
+						fields: ['id', 'name', 'email'],
+						limit: assignedUserIds.length
+					}
+				})
+	);
 	const userById = $derived(
-		new Map((usersQuery.current?.sys_user.rows ?? []).map((u) => [u.id, u] as const))
+		new Map((named?.current?.sys_user.rows ?? []).map((u) => [u.id, u] as const))
 	);
-	const availableControllers = $derived<readonly ComboboxOption[]>(
-		(usersQuery.current?.sys_user.rows ?? [])
-			.filter((u) => !assignedUserIds.includes(u.id))
-			.map((u) => ({
-				value: u.id,
-				label: u.name ?? u.email ?? String(u.id),
-				...(u.email ? { description: u.email } : {})
-			}))
-	);
-	const addController = (next: string | null) => {
-		if (!next) return;
-		const id = (usersQuery.current?.sys_user.rows ?? []).find((u) => u.id === next)?.id;
-		if (id === undefined || assignedUserIds.includes(id)) return;
-		controllerDraft = [...assignedUserIds, id];
+	const addController = (next: Id<'sys_user'> | null) => {
+		if (next === null || assignedUserIds.includes(next)) return;
+		controllerDraft = [...assignedUserIds, next];
 	};
 	const removeController = (id: Id<'sys_user'>) => {
 		controllerDraft = assignedUserIds.filter((item) => item !== id);
@@ -289,13 +289,19 @@
 								</Cluster>
 							{/if}
 							{#if view.mode !== 'view' && canManageAccess}
-								<Combobox
-									id="entity-add-hr-controller"
-									value={null}
-									placeholder={t('entity.hr_controllers_add')}
-									options={availableControllers}
-									on_change={addController}
-								/>
+								<FieldControl id="entity-add-hr-controller" label={t('entity.hr_controllers_add')}>
+									<Picker
+										{ctx}
+										of="sys_user"
+										id="entity-add-hr-controller"
+										label={['name', 'email']}
+										{...assignedUserIds.length === 0
+											? {}
+											: { where: { not: { id: { in: [...assignedUserIds] } } } }}
+										value={null}
+										on_change={addController}
+									/>
+								</FieldControl>
 							{/if}
 						</Stack>
 					</Section>

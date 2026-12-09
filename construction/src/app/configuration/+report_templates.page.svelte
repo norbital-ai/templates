@@ -1,20 +1,25 @@
 <script lang="ts">
-	import type { Row } from '@norbital-ai/fuselage';
+	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Alert, Badge, Spinner, Table, open_record } from '@norbital-ai/ui';
+	import { Alert, Badge, Spinner, Table, open_record, toast } from '@norbital-ai/ui';
+	import { fork } from '@norbital-ai/ui/effect';
 	import { AppShell, Bound, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { newestReportTemplateFirst } from '../../services/reports/report-document.js';
+	import { Effect } from 'effect';
+	import { newestReportTemplateFirst } from '../../lib/reports/report-document.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 
-	type Template = Row<'report_templates'>;
 	const kinds = ['sustainability_report', 'compliance_report'] as const;
 	const locales = ['en', 'zh'] as const;
 	type Kind = (typeof kinds)[number];
 	type Locale = (typeof locales)[number];
 
-	const read = ctx.query({ report_templates: { limit: 500 } });
+	// Every version's slot fields, never its body or files: a revision reads its source row when it opens.
+	const read = ctx.query({
+		report_templates: { fields: ['kind', 'locale', 'status', 'version', 'title'] }
+	});
+	type Template = NonNullable<typeof read.current>['report_templates']['rows'][number];
 	const newest = (rows: readonly Template[]) => [...rows].sort(newestReportTemplateFirst)[0];
 
 	const slot = (kind: Kind, locale: Locale) => {
@@ -45,23 +50,45 @@
 	);
 	type Case = (typeof cases)[number];
 
-	const revise = (kind: Kind, locale: Locale, from: Template | undefined) =>
-		open_record('report_templates', 'new', {
-			values: {
-				kind,
-				locale,
-				...(from
-					? {
-							title: from.title,
-							...(from.standard_ref ? { standard_ref: from.standard_ref } : {}),
-							body: from.body,
-							...(from.print_layout ? { print_layout: from.print_layout } : {}),
-							...(from.letterhead ? { letterhead: from.letterhead } : {}),
-							...(from.company_stamp ? { company_stamp: from.company_stamp } : {})
-						}
-					: {})
-			}
-		});
+	const revise = (kind: Kind, locale: Locale, from: Id<'report_templates'> | undefined) =>
+		fork(
+			Effect.gen(function* () {
+				const source =
+					from === undefined
+						? undefined
+						: (yield* ctx.query({
+								report_templates: {
+									where: { id: { eq: from } },
+									fields: [
+										'title',
+										'standard_ref',
+										'body',
+										'print_layout',
+										'letterhead',
+										'company_stamp'
+									],
+									limit: 1
+								}
+							})).report_templates.rows[0];
+				open_record('report_templates', 'new', {
+					values: {
+						kind,
+						locale,
+						...(source
+							? {
+									title: source.title,
+									...(source.standard_ref ? { standard_ref: source.standard_ref } : {}),
+									body: source.body,
+									...(source.print_layout ? { print_layout: source.print_layout } : {}),
+									...(source.letterhead ? { letterhead: source.letterhead } : {}),
+									...(source.company_stamp ? { company_stamp: source.company_stamp } : {})
+								}
+							: {})
+					}
+				});
+			}),
+			(error) => toast.error(error.message)
+		);
 </script>
 
 {#snippet caseName({ row }: { row: Case })}
@@ -142,7 +169,7 @@
 					run: (row) => {
 						const { current, draft } = slot(row.kind, row.locale);
 						if (draft) open_record('report_templates', draft.id);
-						else revise(row.kind, row.locale, current);
+						else revise(row.kind, row.locale, current?.id);
 					}
 				}
 			]}

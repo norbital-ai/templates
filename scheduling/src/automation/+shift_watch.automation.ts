@@ -221,22 +221,24 @@ export default automation({
 						Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
 					);
 			}
-			for (const d of dayEntries) {
-				const dayStartMs = epochMs(d.day.start);
-				const dayEndMs = epochMs(d.day.end);
-				const rows = allMove.rows.filter(
-					(a) =>
+			const moves = allMove.rows.flatMap((a) => {
+				const entry = dayEntries.find(
+					(d) =>
 						a.provider === d.provider &&
-						epochMs(a.slot.start) < dayEndMs &&
-						(a.slot.end === null || epochMs(a.slot.end) > dayStartMs)
+						epochMs(a.slot.start) < epochMs(d.day.end) &&
+						(a.slot.end === null || epochMs(a.slot.end) > epochMs(d.day.start))
 				);
-				yield* recommend(ctx, rows, d.provider, d.lapsed).pipe(
-					// Optimistic concurrency: a concurrent edit updated one of these appointments; log and let the next watch pass re-evaluate.
-					Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
-				);
-			}
+				return entry === undefined ? [] : [{ ...a, lapsed: entry.lapsed }];
+			});
+			yield* recommend(ctx, moves).pipe(
+				// Optimistic concurrency: a concurrent edit updated one of these appointments; log and let the next watch pass re-evaluate.
+				Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
+			);
 		}
 		let next = Infinity;
+		// A period neither sorts nor aggregates, so unasked appointments are scanned one week ahead of their
+		// lead; anything later wakes the run when that week has passed.
+		const edge = Instant.fromEpochMillis(nowMs + lead + 7 * 86_400_000);
 		yield* ctx.query(
 			{
 				appointments: {
@@ -247,7 +249,7 @@ export default automation({
 							{ shift_check: { in: ['asked', 'declined'] } },
 							{
 								shift_check: { eq: 'not_due' },
-								slot: { starts_within: { start: ctx.now, end: null } }
+								slot: { starts_within: { start: ctx.now, end: edge } }
 							}
 						]
 					},
@@ -264,6 +266,19 @@ export default automation({
 				}
 			}
 		);
+		const { rows: beyond } = (yield* ctx.query({
+			appointments: {
+				where: {
+					status: { eq: 'scheduled' },
+					provider: { is_null: false },
+					shift_check: { eq: 'not_due' },
+					slot: { starts_within: { start: edge, end: null } }
+				},
+				fields: ['id'],
+				limit: 1
+			}
+		})).appointments;
+		if (beyond.length > 0) next = Math.min(next, epochMs(edge) - lead);
 		if (Number.isFinite(next))
 			yield* ctx.schedule(
 				'shift_watch',

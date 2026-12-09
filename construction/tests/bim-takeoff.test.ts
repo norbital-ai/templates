@@ -7,31 +7,34 @@ import {
 	dropDuplicates,
 	fillFromGeometry,
 	mergeIdenticalArchetypes
-} from '../src/services/bim/cleanup.js';
+} from '../src/lib/bim/cleanup.js';
 import {
 	evaluateComplianceRules,
 	evaluateSemanticComplianceRules
-} from '../src/services/bim/compliance.js';
-import { resolveBimConfig } from '../src/services/bim/config.js';
+} from '../src/lib/bim/compliance.js';
+import { resolveBimConfig } from '../src/lib/bim/config.js';
 import {
 	measureElement,
 	measureMesh,
 	netAreaOf,
 	type ElementMeasure,
 	type MeshMeasure
-} from '../src/services/bim/geometry.js';
-import { buildTenderBoqCsv, cleanAndOrganizeIfcStep } from '../src/services/bim/organizer.js';
-import { classifyFindingResolution } from '../src/services/bim/remediation.js';
+} from '../src/lib/bim/geometry.js';
+import {
+	buildTenderBoqCsv,
+	cleanAndOrganizeIfcStep
+} from '../src/data/model/projects/organizer.js';
+import { classifyFindingResolution } from '../src/lib/bim/remediation.js';
 import {
 	recomputeEstimateAfterReclassify,
 	remapTaskExpressIdsFromGlobalIds,
 	resolveTappedElement,
 	suggestNewMatrixItemDefaults
-} from '../src/services/bim/reclassify.js';
+} from '../src/lib/bim/reclassify.js';
 import {
 	buildBimCostEstimateFromExtracted,
 	rankCandidateMatrixRules
-} from '../src/services/bim/pricing.js';
+} from '../src/lib/bim/pricing.js';
 import type {
 	ArchetypeDecision,
 	BimArchetype,
@@ -39,8 +42,8 @@ import type {
 	ExtractedBimModel,
 	MatrixItem,
 	SopRule
-} from '../src/services/bim/schema.js';
-import { createIfcStepStreamParser } from '../src/services/bim/step-parser.js';
+} from '../src/lib/bim/schema.js';
+import { createIfcStepStreamParser } from '../src/lib/bim/step-parser.js';
 import {
 	buildComplexCommercialTowerIfc4,
 	COMMERCIAL_TOWER_MATRIX

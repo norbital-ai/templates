@@ -5,7 +5,7 @@ Technical deep-dive into the CRM workspace (`src/+workspace.ts`: `tz: 'Asia/Sing
 ## Table of Contents
 
 1. [System Topology & Runtime Architecture](#1-system-topology--runtime-architecture)
-2. [Data Model Ownership & ER Architecture (21 Models)](#2-data-model-ownership--er-architecture-21-models)
+2. [Data Model Ownership & ER Architecture (22 Models)](#2-data-model-ownership--er-architecture-22-models)
 3. [State Machines, Commitment Gating & Record Locks](#3-state-machines-commitment-gating--record-locks)
 4. [Multi-Channel Message Intake, Fairness & System 1 Routing](#4-multi-channel-message-intake-fairness--system-1-routing)
 5. [Two-Way Google Calendar Sync & Conflict Resolution](#5-two-way-google-calendar-sync--conflict-resolution)
@@ -21,7 +21,7 @@ Technical deep-dive into the CRM workspace (`src/+workspace.ts`: `tz: 'Asia/Sing
 The workspace splits work cleanly across three runtime planes:
 
 - **Browser Plane (Svelte 5 Pages, Record Hubs & Local Media/ML):** Renders two apps (`crm` and `configuration`), manages crash-safe audio capture via `MediaRecorder` + IndexedDB (`norbital_hq_recordings`), executes biometric speaker embedding locally via `onnxruntime-web/wasm` + pinned Hugging Face CAM++ weights (never shipping large weights in the release or sending raw voiceprints to third-party servers), and renders live A4 document previews (`DocumentPaper` + `ctx.preview_pdf`).
-- **Workspace Server Plane (21 Models, 21 Automations, 2 Syncs):** Owns database integrity, transforms, post-commit effects, deduplication keys, state transitions, optimistic revision locks, and background pipelines running on the Fuselage engine (PGlite locally/tests, per-tenant PostgreSQL in production).
+- **Workspace Server Plane (22 Models, 18 Automations, 3 Syncs):** Owns database integrity, transforms, post-commit effects, deduplication keys, state transitions, optimistic revision locks, and background pipelines running on the Fuselage engine (PGlite locally/tests, per-tenant PostgreSQL in production).
 - **Host Facilities & External Providers:** Supplies sealed integration credentials, AI inference (`ctx.ai.sys_1.decide`, `ctx.ai.sys_2.infer`, `ctx.ai.sys_2.task`), web fetch/search (`ctx.web.read`, `web_search`), media & spreadsheet ingest + Pandoc/Typst PDF conversion (`ctx.convert.ingest`, `ctx.convert.document`), and messaging/notification delivery (`ctx.send`, `ctx.notify`).
 
 ```text
@@ -47,14 +47,15 @@ The workspace splits work cleanly across three runtime planes:
 +============================================================================================+
 |                       FUSELAGE WORKSPACE RUNTIME (Asia/Singapore, en/zh)                       |
 +============================================================================================+
-|  21 Models + Transforms + Post-Commit Effects  |  21 Automations (2 cron + 19 trigger/call)|
+|  22 Models + Transforms + Post-Commit Effects  |  18 Automations (trigger/schedule/call)   |
 |  - Dedupe keys (company_key, domain, uen_key,  |  - Intake: sync_messages (sys_msg create),|
-|    email/phone/telegram/slack/discord keys)    |    classify_messages (*/5 * * * *)        |
-|  - Manual-edit provenance (manual_fields,      |  - Leads:  import_leads (0 7 * * *),      |
+|    email/phone/telegram/slack/discord keys)    |    classify_messages (captures, retries)  |
+|  - Manual-edit provenance (manual_fields,      |  - Leads:  import_leads (apollo_contacts),|
 |    origin: 'manual' | 'generated')             |    research_lead, launch/sync_cohort      |
 |  - Commitment gate (signed_documents -> client)|  - Scope:  update_requirements            |
-|  - 2 Syncs: calendar_entries (read) +          |  - Audio:  transcribe_meeting,            |
-|    activities (write) <-> google_calendar      |    meeting_notes, save_voice              |
+|  - 3 Syncs: calendar_entries (read) +          |  - Audio:  transcribe_meeting,            |
+|    activities (write) <-> google_calendar,     |    meeting_notes, save_voice              |
+|    apollo_contacts (read) <- apollo            |                                           |
 |  - 1 Seeded team + 6 Policies                  |  - Cadence: remind_follow_ups (time trig) |
 +====================+===========================+=========================+=================+
                      |                           |                         |
@@ -72,7 +73,7 @@ The workspace splits work cleanly across three runtime planes:
 
 ---
 
-## 2. Data Model Ownership & ER Architecture (21 Models)
+## 2. Data Model Ownership & ER Architecture (22 Models)
 
 `src/data/model/` mirrors record ownership. Only leaf folders name models; child models sit under their parent directory. Foreign keys enforce referential integrity across four ownership branches plus standalone operational roots.
 
@@ -142,7 +143,7 @@ BRANCH 2: TEMPLATES (2 models)          BRANCH 3: OUTREACH (3 models)
   +-----------------------------+                                    +--------------------+
                                                                      | cohort_members     |
 ==================================================================   | contact, company   |
-BRANCH 4: PLANNING, OFFERING & INTAKE ROOTS (6 models)               | UK(active=true):   |
+BRANCH 4: PLANNING, OFFERING & INTAKE ROOTS (7 models)               | UK(active=true):   |
 ==================================================================   |  (contact),        |
   +-----------------------------+  +-----------------------------+   |  (company)         |
   | calendar_entries            |  | tasks                       |   | step, replied,     |
@@ -155,10 +156,11 @@ BRANCH 4: PLANNING, OFFERING & INTAKE ROOTS (6 models)               | UK(active
   +-----------------------------+  |  contact_id, meeting, owner |  | UK: scope='ws' (1)  |
   | notes (read-only seeded)    |  +-----------------------------+  +---------------------+
   +-----------------------------+  +-----------------------------+  +---------------------+
-                                   | outreach_settings           |  | products            |
-                                   | UK: scope='workspace' (1)   |  | name, category,     |
-                                   | projects_prompt, version++  |  |  fit_criteria,active|
-                                   +-----------------------------+  +---------------------+
+  +-----------------------------+  | outreach_settings           |  | products            |
+  | apollo_contacts             |  | UK: scope='workspace' (1)   |  | name, category,     |
+  | sync: apollo (R), a lead's  |  | projects_prompt, version++  |  |  fit_criteria,active|
+  |  shape -> import_leads      |  +-----------------------------+  +---------------------+
+  +-----------------------------+
 ```
 
 ### Key Computed & Constraint Invariants
@@ -260,9 +262,9 @@ Four models declare native `state` fields, backed by cross-model transactional t
 
 ## 4. Multi-Channel Message Intake, Classifier & Batched Filing
 
-Message ingestion separates **mirroring** (`sync_messages`, event-driven on `sys_message.create` with self-requeue while a backlog remains) from **classification** (`classify_messages`, queued by captured messages, qualifying activity or connection changes, and pending classification deadlines) and uses two fairness mechanisms so historical backfills never starve live client messages:
+Message ingestion separates **mirroring** (`sync_messages`: each burst of `sys_message.create` (2 s) files the messages it captured without reading history; a backlog scan runs only when a burst overflows or races, the import start widens or a connection's classifier is turned on, and re-queues itself while a backlog remains) from **classification** (`classify_messages`, queued by captured messages, qualifying activity or connection changes, and pending classification deadlines) and uses two fairness mechanisms so historical backfills never starve live client messages:
 
-1. **Binary-Search Prefix Skip (`filedThrough`):** When the oldest 50-row page is already filed, `sync_messages` binary-searches the sequence space (`low..high`) using paired `sys_message` vs `activities` count queries to jump directly past the longest contiguous filed prefix.
+1. **Binary-Search Prefix Skip (`filedThrough`, backlog scan only):** When the oldest 50-row page is already filed, `sync_messages` binary-searches the sequence space (`low..high`) using paired `sys_message` vs `activities` count queries to jump directly past the longest contiguous filed prefix.
 2. **Dual-Lane Batch Selection (`selectBatch`):** Reserves `floor((batch - 1) / 2)` slots (12 of 25) round-robin across each provider's 4 newest unfiled messages (`dated` by `source_at` + `undated` by `created_at`), then fills the remaining slots in ascending `seq` order to steadily drain backfill.
 
 ```text
@@ -281,7 +283,9 @@ Message ingestion separates **mirroring** (`sync_messages`, event-driven on `sys
                                          |
                                          v
   +-----------------------------------------------------------------------------------+
-  | sync_messages [on: sys_message.create + self-requeue, concurrency: 1]               |
+  | sync_messages [on: sys_message.create (batch 2s) + boundary changes, max: 1]      |
+  | Intake: the burst's own unfiled messages, oldest first (batch=25), no history read |
+  | Backlog (overflow, race, widened boundary, self-requeue):                         |
   | 1. Binary-search filedThrough(mid) to skip already-filed seq prefix               |
   | 2. Dual-lane selectBatch(oldest[50], recent[4/provider], batch=25):               |
   |      - up to 12 fresh slots (round-robin across providers)                        |
@@ -293,7 +297,7 @@ Message ingestion separates **mirroring** (`sync_messages`, event-driven on `sys
   |          -> ctx.convert.ingest(note, { diarize: false })                          |
   |          -> update detail=transcript, classification='pending'                    |
   |      - Else: create activity (classification='pending'), skipRacedWrite()         |
-  | 4. Schedule classify_messages immediately; self-requeue if batch full             |
+  | 4. Schedule classify_messages immediately; queue the backlog scan if more remain  |
   +--------------------------------------+--------------------------------------------+
                                          |
                                          v
@@ -339,9 +343,9 @@ Message ingestion separates **mirroring** (`sync_messages`, event-driven on `sys
   +------------------+                              +------------------+   +------------------+
 
   REPLAY TRIGGERS (bounded 50-row pages, preserving manual classifications):
-  - contacts create/update (handle or company change) -> replay_message_routes (all/owner)
-  - sys_integration update (classifier change)        -> replay_message_routes (owner)
-  - group chat with newly seen PIC                    -> replay_message_routes (thread)
+  - contacts create/update (handle or company change) -> replay_message_routes (contacts:
+                                                         model-ignored, from their handles)
+  - sys_integration update (classifier change)        -> replay_message_routes (connection)
   - projects.capture_rules update                     -> refresh_job_capture_rules (project)
   - Human reassign via `activities_file`              -> classified_by='manual' (locked)
 ```
@@ -413,7 +417,7 @@ Personal Google Calendars run bidirectionally without echo loops or silent data 
   +------------------------------------------------------------------------------------+
 
   Contact Replay: contacts create / update(email, company_id) -> replay_calendar_activities
-                  (pages all calendar_entries in 50-row batches -> sync_calendar_activities)
+                  (the entries those addresses attend, 50-row batches -> sync_calendar_activities)
 ```
 
 ---
@@ -427,7 +431,8 @@ Audio capture, server transcription, local biometric voice matching, and minutes
   ======================================================================================
   Option A: Live Microphone (`meeting-capture.ts` + `recording-store.ts`)
     getUserMedia(audio) -> MediaRecorder (32 kbps; mp4/ogg/webm, 2s chunks, max 19.5 MiB)
-      |-> every chunk persisted to IndexedDB (`norbital_hq_recordings` / `drafts`)
+      |-> every chunk persisted to IndexedDB (`norbital_hq_recordings` / `drafts`,
+      |   one connection per operation, every operation one at a time)
       |-> survives pause, reload, crash -> resume appends a new segment array
       +-> Stop & Save: `buildRecordingFile()`
             - 1 segment  -> native compressed File (.m4a / .ogg / .webm)
@@ -435,7 +440,8 @@ Audio capture, server transcription, local biometric voice matching, and minutes
   Option B: Multi-File Upload (`audio/*`, `video/*`, max 20 MiB each, concurrency 2)
       |
       v
-  ctx.upload -> `meeting_recordings.create` (transcription = 'pending')
+  ctx.upload every file first -> `meeting_recordings.create` (transcription = 'pending');
+  a new recording activity commits with its recordings in one act (`new_id('activities')`)
       |  [post-commit effect schedules `transcribe_meeting` with { recording_ids }]
       v
 
@@ -457,14 +463,16 @@ Audio capture, server transcription, local biometric voice matching, and minutes
   ======================================================================================
   Runs ONLY in browser (never on host; large weights never enter release):
     1. Lazy-load `onnxruntime-web/wasm` from jsDelivr CDN (numThreads=1)
-    2. Lazy-load 3D-Speaker CAM++ ONNX (~29.6 MB, pinned Hugging Face commit)
+    2. Lazy-load 3D-Speaker CAM++ ONNX (~29.6 MB, pinned Hugging Face commit), once per
+       meeting page and shared by its recordings
     3. Decode recording audio via OfflineAudioContext -> 16 kHz mono Float32Array
     4. Per speaker label:
          - `speakerRanges`: keep segments >= 1s, total capped at 60s
          - `fbank`: 80-bin Kaldi log-mel (25ms/400-sample frame, 10ms/160 shift,
            512-pt FFT, DC removal, 0.97 pre-emphasis, Povey window, per-bin CMVN)
          - CAM++ ONNX inference -> L2 unit-normalized 512-dim embedding vector
-    5. Compare cosine similarity vs consented company contacts (`voice_consent_at != null`):
+    5. Compare cosine similarity vs consented company contacts (`voice_consent_at != null`;
+       read once per page, the 100 most recently enrolled; past that, suggestions only):
          +-------------------------------------------------------------------------+
          | score >= 0.80 AND margin >= 0.10 (vs runner-up) AND contact unassigned  |
          |   -> AUTO-ASSIGN + ENROL via `meeting_speakers_save_voice(automatic=T)` |
@@ -503,8 +511,8 @@ Two extraction engines keep company intelligence and project Scopes of Work cont
   ======================================================================================
   PART A: LEAD IMPORT & CONSOLIDATED RESEARCH (`import_leads` -> `research_lead`)
   ======================================================================================
-  CSV/XLSX Upload (ctx.convert.ingest)       Apollo Saved Contacts (cron 07:00, rest 7d)
-  headers mapped by `leadsFromSheet()`       POST /api/v1/contacts/search (5 pages x 100)
+  CSV/XLSX Upload (ctx.convert.ingest)       apollo_contacts (`apollo` sync, every 1h:
+  headers mapped by `leadsFromSheet()`       contacts/search newest change first, cursor)
                 \                                     /
                  +-----------------+-----------------+
                                    v
@@ -518,7 +526,7 @@ Two extraction engines keep company intelligence and project Scopes of Work cont
                    OR manual "Research company" / "Research unresearched" sweep
                                    v
   +------------------------------------------------------------------------------------+
-  | research_lead [concurrency: 10; batch concurrency: 5; key: `hq:research:<id>`]     |
+  | research_lead [concurrency: 10; one keyed run per company; `hq:research:<id>`]     |
   |                                                                                    |
   | PHASE 1 -- Web Research & Enrichment (runs if researched_at==null OR person force) |
   |   1. Apollo enrich (only if connected & fields missing):                           |
@@ -546,7 +554,8 @@ Two extraction engines keep company intelligence and project Scopes of Work cont
   ======================================================================================
   PART B: JOB SOW EVIDENCE EXTRACTION & MANUAL-EDIT MERGE (`update_requirements`)
   ======================================================================================
-  Triggers (`deriveFrom` in `src/lib/derive.ts`, coalesced by key):
+  Triggers (`deriveFrom` in `src/lib/derive.ts`, 10 min after the first new evidence,
+  later evidence joining the queued run by key):
   - `activities` create/update (assigned & non-message or classification=='useful')
   - `meeting_recordings` update (segments changed)
   - `project_documents` create/update (title/body/attachment/assignment changed)
@@ -555,14 +564,13 @@ Two extraction engines keep company intelligence and project Scopes of Work cont
                                    v
   +------------------------------------------------------------------------------------+
   | update_requirements [concurrency: 4; key: `hq:update-requirements:<project>`]      |
-  | 1. Gather all useful project activities, child meeting_recordings segments,        |
-  |    project_documents, and readable attachments (application/pdf, image/*, text/*). |
+  | 1. Gather the newest 200 useful project activities, their meeting_recordings       |
+  |    segments, the newest 50 project_documents, and readable attachments.            |
   | 2. If 0 evidence rows -> clear generated items only, keep all manual items.        |
-  | 3. Guard: if JSON payload > PROMPT_MAX (48,000 chars) -> store generation_error.   |
-  | 4. TWO parallel `ctx.ai.sys_2.infer` calls (staying within step budget):           |
-  |      Call 1 (SCOPE_ANSWER): overview, definitions, implementation_scope,           |
-  |                             data_migration                                         |
-  |      Call 2 (PLAN_ANSWER) : milestones, uat_tests, fees, decisions                 |
+  | 3. Manual items first, then evidence newest first, capped at PROMPT_MAX (48,000    |
+  |    chars): only the oldest evidence is cut.                                        |
+  | 4. ONE `ctx.ai.sys_2.infer` call (JOB_ANSWER): overview, definitions,              |
+  |      implementation_scope, data_migration, milestones, uat_tests, fees, decisions  |
   |    (Retry up to 3 attempts with 1m -> 2m exponential backoff on failure)           |
   +----------------------------------------+-------------------------------------------+
                                            |

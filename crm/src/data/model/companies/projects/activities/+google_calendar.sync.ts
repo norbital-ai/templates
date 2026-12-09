@@ -18,8 +18,6 @@ const answered = <A>(request: Effect.Effect<A, FacilityFailure | Unavailable>) =
 				: Effect.fail(failure)
 		)
 	);
-const eventOf = (answer: Answer) =>
-	Schema.decodeUnknownEffect(GoogleEvent)(answer.body).pipe(Effect.option);
 const OUTPUT = { kind: 'json', optional: true } as const;
 
 /**
@@ -33,6 +31,13 @@ export default sync('activities', 'google_calendar', {
 	with: 'google_calendar',
 	policies: ['calendar_activities'],
 	write: function* (changes, ctx) {
+		// an event HQ cannot read is refused, never acknowledged without the version that guards the next write
+		const eventOf = (answer: Answer) =>
+			Schema.decodeUnknownEffect(GoogleEvent)(answer.body).pipe(
+				Effect.catch((error) =>
+					ctx.refuse('errors.calendar_event_unreadable', { values: { error: error.message } })
+				)
+			);
 		const acks = [];
 		for (const { op, row, changed, $id, $version } of changes) {
 			if (
@@ -95,9 +100,7 @@ export default sync('activities', 'google_calendar', {
 				return {
 					id: row.id,
 					$id: id,
-					...(event._tag === 'Some' && event.value.etag !== undefined
-						? { $version: event.value.etag }
-						: {})
+					...(event.etag === undefined ? {} : { $version: event.etag })
 				};
 			});
 
@@ -133,12 +136,7 @@ export default sync('activities', 'google_calendar', {
 				return yield* ctx.refuse('errors.calendar_refused', {
 					values: { status: got.status, message: got.message }
 				});
-			const current = yield* eventOf(got);
-			if (current._tag === 'None')
-				return yield* ctx.refuse('errors.calendar_refused', {
-					values: { status: got.status, message: got.message }
-				});
-			const event = current.value;
+			const event = yield* eventOf(got);
 			// an earlier attempt of this revision landed: acknowledge it
 			if (!cancel && event.extendedProperties?.private?.['norbital_revision'] === revision) {
 				acks.push(yield* acknowledged(got));

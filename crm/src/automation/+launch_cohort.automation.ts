@@ -7,7 +7,8 @@ import {
 	ApolloField,
 	ApolloSequence,
 	apolloSteps,
-	bullets
+	bullets,
+	COHORT_MEMBERS
 } from '../lib/outreach.js';
 
 /** Apollo's bulk contact endpoints take at most 100 contacts a call. */
@@ -43,6 +44,7 @@ export default automation({
 			cohort_members: {
 				where: { cohort: { eq: input.cohort } },
 				fields: ['apollo_contact_id', 'enrolled_on', 'revision'],
+				limit: COHORT_MEMBERS,
 				contact: { fields: ['full_name', 'email'] },
 				company: { fields: ['name'] }
 			},
@@ -57,20 +59,26 @@ export default automation({
 			return yield* ctx.refuse('errors.record_unavailable');
 		if (cohort.status === 'done') return yield* ctx.refuse('errors.cohort_done');
 		if (settings === undefined) return yield* ctx.refuse('errors.outreach_settings_missing');
+		if (read.cohort_members.next !== null)
+			return yield* ctx.refuse('errors.cohort_too_large', { values: { max: COHORT_MEMBERS } });
 		// a member whose PIC or company the run cannot read is left out
 		const members = read.cohort_members.rows.flatMap(({ contact, company, ...member }) =>
 			contact === null || company === null ? [] : [{ ...member, contact, company }]
 		);
 		if (members.length === 0) return yield* ctx.refuse('errors.cohort_empty');
-		const kept = (yield* ctx.query({
+		const keptRead = (yield* ctx.query({
 			potential_projects: {
 				where: {
 					company: { in: [...new Set(members.map((member) => member.company.id))] },
 					status: { eq: 'kept' }
 				},
-				fields: ['company', 'summary', 'rank', 'status']
+				fields: ['company', 'summary', 'rank', 'status'],
+				limit: 10_000
 			}
-		})).potential_projects.rows;
+		})).potential_projects;
+		if (keptRead.next !== null)
+			return yield* ctx.refuse('errors.cohort_too_large', { values: { max: COHORT_MEMBERS } });
+		const kept = keptRead.rows;
 
 		// the custom field the step bodies reference, created once; each id is stored at once, so a rerun reuses it
 		let field = settings.apollo_field_id ?? null;

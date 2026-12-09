@@ -5,14 +5,13 @@ import { expect, it } from '@effect/vitest';
 import {
 	computeCatalogCashflowBreakdown,
 	computeProjectCarbon,
-	computeProjectCashflow,
 	computeProjectCommercial
-} from '../src/services/commercial/analytics.js';
+} from '../src/lib/commercial/analytics.js';
 import {
 	computeDocumentTotals,
 	computeLinesTotals,
 	evaluateThreeWayMatch
-} from '../src/services/commercial/lines.js';
+} from '../src/lib/commercial/lines.js';
 import { fixtureId, recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -28,7 +27,7 @@ const ClaimCallOutput = Schema.Struct({
 	net_claimable: Schema.String
 });
 
-it('computes exact BigDecimal lines, 3-way match, commercial valuation, retention cap, and negative credit note cashflow', () => {
+it('computes exact BigDecimal lines, 3-way match, commercial valuation, and retention cap', () => {
 	const lines = computeLinesTotals(
 		[
 			{
@@ -87,111 +86,21 @@ it('computes exact BigDecimal lines, 3-way match, commercial valuation, retentio
 		}).match_status
 	).toBe('variance');
 
-	const terms = { retention_rate: '10', retention_cap_rate: '5', tax_rate: '9' };
 	const commercial = computeProjectCommercial({
 		contracts: [
-			{
-				direction: 'upstream',
-				contract_type: 'main_contract',
-				status: 'active',
-				contract_value: '2000000.00',
-				...terms
-			},
-			{
-				direction: 'upstream',
-				contract_type: 'variation_order',
-				status: 'active',
-				contract_value: '200000.00',
-				retention_rate: '0',
-				retention_cap_rate: '0',
-				tax_rate: '0'
-			},
-			{
-				direction: 'downstream',
-				contract_type: 'subcontract',
-				status: 'active',
-				contract_value: '1500000.00',
-				retention_rate: '0',
-				retention_cap_rate: '0',
-				tax_rate: '0'
-			}
+			{ direction: 'upstream', contract_type: 'main_contract', value: '2000000.00' },
+			{ direction: 'upstream', contract_type: 'variation_order', value: '200000.00' },
+			{ direction: 'downstream', contract_type: 'subcontract', value: '1500000.00' }
 		],
-		tasks: [
-			{ progress_pct: '80', status: 'in_progress' },
-			{ progress_pct: '80', status: 'in_progress' }
-		],
-		documents: [
-			{
-				doc_type: 'progress_claim',
-				direction: 'inflow',
-				status: 'paid',
-				total_amount: '600000.00',
-				certified_amount: '600000.00',
-				net_amount: '540000.00'
-			}
-		]
+		client: { retention_rate: '10', retention_cap_rate: '5', tax_rate: '9' },
+		progress: { total: '160', tasks: 2 },
+		claimed: { certified: ['600000.00'], pending: [] }
 	});
 	// Revised contract = 2,200,000; 80% progress = 1,760,000; 10% retention capped at 5% (110,000) -> net cumulative 1,650,000 - 600,000 = 1,050,000
 	expect(commercial.revised_contract_sum).toBe('2200000.00');
 	expect(commercial.committed_downstream).toBe('1500000.00');
 	expect(commercial.retention_held).toBe('110000.00');
 	expect(commercial.net_claimable_now).toBe('1050000.00');
-
-	const cashflow = computeProjectCashflow(
-		[
-			{
-				doc_type: 'purchase_order',
-				direction: 'outflow',
-				status: 'issued',
-				total_amount: '500000.00',
-				certified_amount: null,
-				net_amount: '500000.00',
-				issue_date: '2026-04-01',
-				due_date: '2026-05-01',
-				paid_date: null
-			},
-			{
-				doc_type: 'progress_claim',
-				direction: 'inflow',
-				status: 'paid',
-				total_amount: '400000.00',
-				certified_amount: '400000.00',
-				net_amount: '360000.00',
-				issue_date: '2026-04-10',
-				due_date: '2026-05-10',
-				paid_date: '2026-05-05'
-			},
-			{
-				doc_type: 'credit_note',
-				direction: 'inflow',
-				status: 'paid',
-				total_amount: '-10000.00',
-				certified_amount: null,
-				net_amount: '-10000.00',
-				issue_date: '2026-05-02',
-				due_date: '2026-05-15',
-				paid_date: '2026-05-06'
-			},
-			{
-				doc_type: 'invoice',
-				direction: 'outflow',
-				status: 'issued',
-				total_amount: '120000.00',
-				certified_amount: null,
-				net_amount: '120000.00',
-				issue_date: '2026-05-01',
-				due_date: '2026-06-01',
-				paid_date: null
-			}
-		],
-		'2026-06-15'
-	);
-	expect(cashflow.po_committed_outflow).toBe('500000.00');
-	// Negative credit_note reduces received_inflow (360,000 - 10,000 = 350,000), never double-negated
-	expect(cashflow.received_inflow).toBe('350000.00');
-	expect(cashflow.overdue_payables).toBe('120000.00');
-	expect(cashflow.net_realized_cashflow).toBe('350000.00');
-	expect(cashflow.net_projected_cashflow).toBe('230000.00');
 
 	const ledger = computeCatalogCashflowBreakdown({
 		bim_assets: [

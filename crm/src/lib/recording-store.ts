@@ -2,7 +2,7 @@
  * Local IndexedDB store for unfinished audio recordings so users can pause, reload, or resume without losing captured audio.
  */
 
-import { Option, Schema } from 'effect';
+import { Effect, Schema, Semaphore } from 'effect';
 
 const DB_NAME = 'norbital_hq_recordings';
 const STORE_NAME = 'drafts';
@@ -18,11 +18,23 @@ const PersistedRecordingSchema = Schema.Struct({
 	updatedAt: Schema.String
 });
 export type PersistedRecording = typeof PersistedRecordingSchema.Type;
-const decodeDraft = Schema.decodeUnknownOption(PersistedRecordingSchema);
 
-export type DraftStoreResult<T = void> =
-	| { readonly ok: true; readonly value: T }
-	| { readonly ok: false; readonly kind: 'unavailable' | 'failed'; readonly message: string };
+/** This browser keeps no IndexedDB (a private window, a server render): drafts are not kept. */
+export class DraftStoreUnavailable extends Schema.TaggedError<DraftStoreUnavailable>()(
+	'DraftStoreUnavailable',
+	{}
+) {}
+/** IndexedDB refused a read or a write, or a stored draft no longer decodes. */
+export class DraftStoreFailed extends Schema.TaggedError<DraftStoreFailed>()('DraftStoreFailed', {
+	message: Schema.String
+}) {}
+/** The recorded audio could not be turned into one file. */
+export class RecordingUnreadable extends Schema.TaggedError<RecordingUnreadable>()(
+	'RecordingUnreadable',
+	{ message: Schema.String }
+) {}
+
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 /** Canonical IndexedDB draft key shared by activity creation forms and activity timelines. */
 export function recordingDraftKey(scope: {
@@ -37,77 +49,77 @@ export function recordingDraftKey(scope: {
 			: `create:company:${scope.company ?? 'global'}`;
 }
 
-const errorMessage = (error: unknown): string =>
-	error instanceof Error ? error.message : String(error);
-
-function openDb(): Promise<IDBDatabase | null> {
-	return new Promise((resolve, reject) => {
-		if (typeof indexedDB === 'undefined') return resolve(null);
+/** One connection per operation, closed when the operation ends (interrupted mid-open, it closes once open). */
+const connection = Effect.acquireRelease(
+	Effect.callback<IDBDatabase, DraftStoreUnavailable | DraftStoreFailed>((resume) => {
+		if (typeof indexedDB === 'undefined') return resume(Effect.fail(new DraftStoreUnavailable()));
 		const req = indexedDB.open(DB_NAME, 1);
 		req.onupgradeneeded = () => {
-			if (!req.result.objectStoreNames.contains(STORE_NAME)) {
+			if (!req.result.objectStoreNames.contains(STORE_NAME))
 				req.result.createObjectStore(STORE_NAME, { keyPath: 'key' });
-			}
 		};
-		req.onsuccess = () => resolve(req.result);
-		req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
-	});
-}
-
-export async function loadRecordingDraft(
-	key: string
-): Promise<DraftStoreResult<PersistedRecording | null>> {
-	try {
-		const db = await openDb();
-		if (db === null) return { ok: false, kind: 'unavailable', message: 'IndexedDB unavailable' };
-		const raw = await new Promise<unknown>((resolve, reject) => {
-			const tx = db.transaction(STORE_NAME, 'readonly');
-			const req = tx.objectStore(STORE_NAME).get(key);
-			req.onsuccess = () => resolve(req.result);
-			req.onerror = () => reject(req.error ?? new Error('IndexedDB read failed'));
+		req.onsuccess = () => resume(Effect.succeed(req.result));
+		req.onerror = () =>
+			resume(
+				Effect.fail(
+					new DraftStoreFailed({ message: messageOf(req.error ?? 'IndexedDB open failed') })
+				)
+			);
+		return Effect.sync(() => {
+			req.onsuccess = () => req.result.close();
 		});
-		if (raw === undefined) return { ok: true, value: null };
-		const decoded = decodeDraft(raw);
-		if (Option.isNone(decoded)) {
-			return { ok: false, kind: 'failed', message: 'Saved recording draft is corrupted.' };
-		}
-		return { ok: true, value: decoded.value };
-	} catch (error) {
-		return { ok: false, kind: 'failed', message: errorMessage(error) };
-	}
-}
+	}),
+	(db) => Effect.sync(() => db.close())
+);
 
-export async function saveRecordingDraft(draft: PersistedRecording): Promise<DraftStoreResult> {
-	try {
-		const db = await openDb();
-		if (db === null) return { ok: false, kind: 'unavailable', message: 'IndexedDB unavailable' };
-		await new Promise<void>((resolve, reject) => {
-			const tx = db.transaction(STORE_NAME, 'readwrite');
-			tx.objectStore(STORE_NAME).put(draft);
-			tx.oncomplete = () => resolve();
-			tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'));
-		});
-		return { ok: true, value: undefined };
-	} catch (error) {
-		return { ok: false, kind: 'failed', message: errorMessage(error) };
-	}
-}
+/** Every draft read and write in this tab, from any form or meeting, runs one at a time in the order asked. */
+const drafts = Semaphore.makeUnsafe(1);
 
-export async function clearRecordingDraft(key: string): Promise<DraftStoreResult> {
-	try {
-		const db = await openDb();
-		if (db === null) return { ok: false, kind: 'unavailable', message: 'IndexedDB unavailable' };
-		await new Promise<void>((resolve, reject) => {
-			const tx = db.transaction(STORE_NAME, 'readwrite');
-			tx.objectStore(STORE_NAME).delete(key);
-			tx.oncomplete = () => resolve();
-			tx.onerror = () => reject(tx.error ?? new Error('IndexedDB delete failed'));
-		});
-		return { ok: true, value: undefined };
-	} catch (error) {
-		return { ok: false, kind: 'failed', message: errorMessage(error) };
-	}
-}
+/** One IndexedDB transaction over the drafts store, answering its request's result once the transaction commits. */
+const transaction = <A>(
+	mode: IDBTransactionMode,
+	request: (store: IDBObjectStore) => IDBRequest<A>
+) =>
+	drafts.withPermits(1)(
+		Effect.scoped(
+			Effect.flatMap(connection, (db) =>
+				Effect.callback<A, DraftStoreFailed>((resume) => {
+					const tx = db.transaction(STORE_NAME, mode);
+					const req = request(tx.objectStore(STORE_NAME));
+					tx.oncomplete = () => resume(Effect.succeed(req.result));
+					// a failed request aborts its transaction, so the abort reports every failure once
+					tx.onabort = () =>
+						resume(
+							Effect.fail(
+								new DraftStoreFailed({
+									message: messageOf(tx.error ?? 'IndexedDB transaction aborted')
+								})
+							)
+						);
+				})
+			)
+		)
+	);
+
+/** The draft saved under `key`, or `null` when there is none. */
+export const loadRecordingDraft = (key: string) =>
+	transaction<unknown>('readonly', (store) => store.get(key)).pipe(
+		Effect.flatMap((raw) =>
+			raw === undefined
+				? Effect.succeed(null)
+				: Schema.decodeUnknownEffect(PersistedRecordingSchema)(raw).pipe(
+						Effect.mapError(
+							() => new DraftStoreFailed({ message: 'Saved recording draft is corrupted.' })
+						)
+					)
+		)
+	);
+
+export const saveRecordingDraft = (draft: PersistedRecording) =>
+	transaction('readwrite', (store) => store.put(draft)).pipe(Effect.asVoid);
+
+export const clearRecordingDraft = (key: string) =>
+	transaction('readwrite', (store) => store.delete(key)).pipe(Effect.asVoid);
 
 function encodeWav(channels: Float32Array[], sampleRate: number): Blob {
 	const length = channels[0]?.length ?? 0;
@@ -139,49 +151,63 @@ function encodeWav(channels: Float32Array[], sampleRate: number): Blob {
 	return new Blob([buffer], { type: 'audio/wav' });
 }
 
+const unreadable = (cause: unknown) => new RecordingUnreadable({ message: messageOf(cause) });
+
 /**
  * Turns one or more recorded segments into one uploadable File. A single segment keeps its native compressed container;
  * multiple segments (when resumed across page reloads) are decoded and joined into a single mono WAV.
  */
-export async function buildRecordingFile(
+export const buildRecordingFile = Effect.fnUntraced(function* (
 	draft: Pick<PersistedRecording, 'segments' | 'mimeType'>,
 	baseName: string
-): Promise<File> {
+) {
 	const nonEmpty = draft.segments.filter((seg) => seg.length > 0);
 	const [only, ...later] = nonEmpty;
-	if (only === undefined) throw new Error('No recorded audio available');
+	if (only === undefined)
+		return yield* new RecordingUnreadable({ message: 'No recorded audio available' });
 	if (later.length === 0) {
 		const type = draft.mimeType.split(';')[0] || 'audio/webm';
 		const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
 		return new File([...only], `${baseName}.${ext}`, { type });
 	}
-	const AudioCtx = window.AudioContext;
-	const audioCtx = new AudioCtx();
-	try {
-		const decoded = await Promise.all(
-			nonEmpty.map(async (parts) => {
-				const blob = new Blob([...parts], { type: draft.mimeType || 'audio/webm' });
-				return audioCtx.decodeAudioData(await blob.arrayBuffer());
-			})
-		);
-		const targetRate = 16_000;
-		const totalSamples = decoded.reduce(
-			(sum, buf) => sum + Math.ceil((buf.length * targetRate) / buf.sampleRate),
-			0
-		);
-		const offline = new OfflineAudioContext(1, totalSamples, targetRate);
-		let offset = 0;
-		for (const buf of decoded) {
-			const src = offline.createBufferSource();
-			src.buffer = buf;
-			src.connect(offline.destination);
-			src.start(offset / targetRate);
-			offset += Math.ceil((buf.length * targetRate) / buf.sampleRate);
-		}
-		const rendered = await offline.startRendering();
-		const wav = encodeWav([rendered.getChannelData(0)], targetRate);
-		return new File([wav], `${baseName}.wav`, { type: 'audio/wav' });
-	} finally {
-		await audioCtx.close();
+	const audioCtx = yield* Effect.acquireRelease(
+		Effect.sync(() => new window.AudioContext()),
+		(opened) =>
+			Effect.tryPromise({ try: () => opened.close(), catch: unreadable }).pipe(
+				Effect.tapCause((cause) => Effect.logWarning('Recording decoder close failed', cause)),
+				Effect.ignore
+			)
+	);
+	const decoded = yield* Effect.forEach(
+		nonEmpty,
+		(parts) =>
+			Effect.tryPromise({
+				try: async () =>
+					audioCtx.decodeAudioData(
+						await new Blob([...parts], { type: draft.mimeType || 'audio/webm' }).arrayBuffer()
+					),
+				catch: unreadable
+			}),
+		{ concurrency: 'unbounded' }
+	);
+	const targetRate = 16_000;
+	const totalSamples = decoded.reduce(
+		(sum, buf) => sum + Math.ceil((buf.length * targetRate) / buf.sampleRate),
+		0
+	);
+	const offline = new OfflineAudioContext(1, totalSamples, targetRate);
+	let offset = 0;
+	for (const buf of decoded) {
+		const src = offline.createBufferSource();
+		src.buffer = buf;
+		src.connect(offline.destination);
+		src.start(offset / targetRate);
+		offset += Math.ceil((buf.length * targetRate) / buf.sampleRate);
 	}
-}
+	const rendered = yield* Effect.tryPromise({
+		try: () => offline.startRendering(),
+		catch: unreadable
+	});
+	const wav = encodeWav([rendered.getChannelData(0)], targetRate);
+	return new File([wav], `${baseName}.wav`, { type: 'audio/wav' });
+}, Effect.scoped);

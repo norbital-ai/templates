@@ -1,5 +1,5 @@
 import { present } from './test-runtime.js';
-import type { Id } from '@norbital-ai/fuselage';
+import { Instant, type Id } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { createHash } from 'node:crypto';
@@ -223,5 +223,78 @@ layer(shared())('field-operations rules', (it) => {
 				key: 'errors.finding_basis_required'
 			});
 		})
+	);
+	it.effect(
+		'a controller neither forges an AI review nor closes a finding in someone else’s name',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const { job } = yield* siteWithJob(t);
+				const controller = yield* person(t, CONTROLLER);
+				const colleague = yield* person(t, CONTROLLER);
+				const as = yield* t.as(controller);
+				const [createdFinding] = committed(
+					yield* as.act({
+						'suspicious_activity_logs.create': [{ job_assignment_id: job, reason: 'Two doors' }]
+					})
+				);
+				const finding = fixtureId('suspicious_activity_logs', createdFinding);
+				expect(
+					yield* Effect.flip(
+						as.act({
+							'suspicious_activity_logs.update': [
+								{
+									target: yield* target(t, 'suspicious_activity_logs', finding),
+									set: {
+										resolution: 'Closed for a colleague',
+										resolved_at: Instant.make('2026-09-25T10:00:00.000Z'),
+										resolved_by: fixtureId('sys_user', colleague.id)
+									}
+								}
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused' });
+				expect(
+					yield* Effect.flip(
+						as.act({
+							'suspicion_reviews.create': [
+								{
+									job_assignment_id: job,
+									basis_hash: 'forged',
+									basis: {
+										kind: 'review',
+										assignment: {
+											id: job,
+											site_id: 'site',
+											title: 'Forged',
+											nature: null,
+											scheduled_for: '2026-09-25',
+											description: '',
+											status: 'pending',
+											summary: null
+										},
+										job: {
+											id: job,
+											title: 'Forged',
+											nature: null,
+											scheduled_for: '2026-09-25',
+											description: ''
+										},
+										photos: [],
+										candidates: [],
+										communications: []
+									},
+									suspicious: false,
+									reason: 'Nothing to see',
+									model: 'default',
+									reviewed_at: Instant.make('2026-09-25T10:00:00.000Z'),
+									source_key: 'forged'
+								}
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused' });
+			})
 	);
 });

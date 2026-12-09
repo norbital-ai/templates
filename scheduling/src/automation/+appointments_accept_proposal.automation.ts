@@ -1,5 +1,5 @@
-import { automation, type ActInput, type CreateInput } from '@norbital-ai/fuselage';
-import { planRebooking } from '../lib/appointment-recovery.js';
+import { automation } from '@norbital-ai/fuselage';
+import { planRebookings, type Rebooking } from '../lib/appointment-recovery.js';
 
 export default automation({
 	description:
@@ -9,19 +9,17 @@ export default automation({
 	},
 	policies: ['operations'],
 	run: function* ({ targets }, ctx) {
-		const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
-		const notices: CreateInput<'customer_notices'>[] = [];
+		const rebookings: Rebooking[] = [];
 		for (const a of targets) {
 			if (a.status !== 'scheduled' || a.proposed_provider === null || a.proposed_slot === null)
 				return yield* ctx.refuse('errors.no_recommendation');
-			const plan = yield* planRebooking(
-				a,
-				{ start: a.proposed_slot.start, provider: a.proposed_provider },
-				ctx
-			);
-			updates.push(plan.update);
-			if (plan.notice !== null) notices.push(plan.notice);
+			rebookings.push({
+				appointment: a,
+				start: a.proposed_slot.start,
+				provider: a.proposed_provider
+			});
 		}
+		const { updates, notices } = yield* planRebookings(rebookings, ctx);
 		if (updates.length > 0)
 			yield* ctx.act({
 				'appointments.update': updates,

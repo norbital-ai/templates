@@ -27,6 +27,11 @@ import { computeMetrics, costInBase, isPosition, lineValue } from '../lib/portfo
 /** How many dated P&L entries a line keeps, and how many of the largest lines are researched in the browser. */
 const PNL_DAYS = 90;
 const RESEARCHED = 6;
+/** The most lines a book and the most subscribers a report has; a run past either refuses rather than leave some out. */
+const LINES = 200;
+const SUBSCRIBERS = 1000;
+/** Plain web reads (quotes, news feeds) in flight at once; the browser has one tab, so its pages go one at a time. */
+const READS = 4;
 /** The base currency of a workspace with no `portfolio_settings` row. */
 const DEFAULT_CURRENCY = 'USD';
 /** How the report is written: the model's instructions and the agent brief carry the same rules. */
@@ -94,9 +99,11 @@ export default automation({
 	description:
 		'Once a day: prices the book and its benchmarks, files each line’s P&L, researches the market and the largest lines in its browser, writes the day’s report with every claim cited (a section per line with cited news), and sends its record view as a PDF to every subscriber through the accounts an envoy is deployed on.',
 	input: { send: { kind: 'bool', optional: true, default: true } },
-	on: [{ cron: '0 8 * * *', rest: '7d' }],
+	// market data and the date move the report, so the cron never rests on an unchanged database
+	on: [{ cron: '0 8 * * *' }],
 	policies: ['portfolio_automation'],
 	run: function* (input, ctx) {
+		/** What the run read and found, step by step: logged once at the end. */
 		const log: string[] = [];
 		const read = (url: string, raw = false) =>
 			ctx.web.read(url, { raw }).pipe(
@@ -105,11 +112,17 @@ export default automation({
 			);
 
 		const { holding, portfolio_settings, report_subscription } = yield* ctx.query({
-			holding: { order_by: { value_base: 'desc' }, limit: 200 },
+			holding: { order_by: { value_base: 'desc' }, limit: LINES },
 			portfolio_settings: { limit: 2 },
-			report_subscription: { fields: ['user'], limit: 1000 }
+			report_subscription: { fields: ['user'], limit: SUBSCRIBERS }
 		});
 		if (portfolio_settings.rows.length > 1) return yield* ctx.refuse('errors.settings_ambiguous');
+		if (holding.next !== null)
+			return yield* ctx.refuse('errors.book_too_large', { values: { lines: String(LINES) } });
+		if (input.send !== false && report_subscription.next !== null)
+			return yield* ctx.refuse('errors.too_many_subscribers', {
+				values: { subscribers: String(SUBSCRIBERS) }
+			});
 		const settings = portfolio_settings.rows[0];
 		const base = settings?.base_currency ?? DEFAULT_CURRENCY;
 		const subscribers = input.send === false ? [] : report_subscription.rows.map((one) => one.user);
@@ -205,24 +218,29 @@ export default automation({
 		}[] = [];
 		/** Base per unit of a currency at this run; base itself is 1. */
 		const rateOf = (code: string) => (code === base ? 1 : rates.get(code));
-		for (const row of holding.rows) {
-			const ticker = row.symbol ? quoteSymbol(row.symbol) : null;
-			let quote: Quote | null = null;
-			if (ticker) {
+		/** Each tickered line's quote, a few at a time: the chart endpoint takes one symbol a request. */
+		const priced = yield* Effect.forEach(
+			holding.rows,
+			Effect.fnUntraced(function* (row: (typeof holding.rows)[number]) {
+				const ticker = row.symbol ? quoteSymbol(row.symbol) : null;
+				if (!ticker) return { row, quote: null };
 				const page = yield* read(QUOTE_URL(ticker));
 				if (Result.isFailure(page)) {
 					log.push(`quote ${ticker}: fetch failed (${page.failure.message})`);
-				} else {
-					const parsed = parseQuote(page.success.text);
-					if (Result.isFailure(parsed)) {
-						yield* Effect.logWarning(`quote ${ticker} parse failed: ${parsed.failure}`);
-						log.push(`quote ${ticker}: ${parsed.failure}`);
-					} else {
-						quote = parsed.success;
-						log.push(`quote ${ticker}: ${quote.price}`);
-					}
+					return { row, quote: null };
 				}
-			}
+				const parsed = parseQuote(page.success.text);
+				if (Result.isFailure(parsed)) {
+					yield* Effect.logWarning(`quote ${ticker} parse failed: ${parsed.failure}`);
+					log.push(`quote ${ticker}: ${parsed.failure}`);
+					return { row, quote: null };
+				}
+				log.push(`quote ${ticker}: ${parsed.success.price}`);
+				return { row, quote: parsed.success };
+			}),
+			{ concurrency: READS }
+		);
+		for (const { row, quote } of priced) {
 			const valued =
 				quote === null ? null : { price: quote.price, currency: quote.currency ?? row.currency };
 			const value = lineValue(row, valued, rateOf);
@@ -290,46 +308,60 @@ export default automation({
 		 * largest few, reads its news feed. Each line's stored sources are read too.
 		 */
 		const market = yield* search(ctx, 'stock market today', 3, log);
+		const lines = book.flatMap(({ row }) => (isPosition(row) ? [row] : []));
+		/** Every position's news: the largest ones searched in the browser, one page at a time (the run has one tab). */
 		const reads = new Map<string, Read[]>();
-		/** Every position's news: the largest ones searched in the browser, the rest from their news feed. */
-		for (const [index, { row }] of book.filter(({ row }) => isPosition(row)).entries()) {
-			const name = row.symbol ?? row.instrument;
-			const pages: Read[] =
-				index < RESEARCHED ? [...(yield* search(ctx, `${name} stock news`, 2, log))] : [];
-			if (pages.length === 0) {
+		for (const row of lines.slice(0, RESEARCHED))
+			reads.set(row.id, [
+				...(yield* search(ctx, `${row.symbol ?? row.instrument} stock news`, 2, log))
+			]);
+		/** The rest, and a line the browser found nothing on, from their news feed, a few at a time. */
+		yield* Effect.forEach(
+			lines.filter((row) => (reads.get(row.id) ?? []).length === 0),
+			Effect.fnUntraced(function* (row: (typeof lines)[number]) {
+				const name = row.symbol ?? row.instrument;
 				const feed = yield* read(NEWS_URL(`${name} stock`), true);
 				if (Result.isFailure(feed)) {
 					log.push(`news ${name}: fetch failed (${feed.failure.message})`);
-				} else {
-					const headlines = parseHeadlines(feed.success.html ?? feed.success.text);
-					log.push(`news ${name}: ${headlines.length} item(s)`);
-					pages.push(...headlines.map((one) => ({ label: one.title, url: one.url, text: '' })));
+					return;
 				}
-			}
+				const headlines = parseHeadlines(feed.success.html ?? feed.success.text);
+				log.push(`news ${name}: ${headlines.length} item(s)`);
+				reads.set(
+					row.id,
+					headlines.map((one) => ({ label: one.title, url: one.url, text: '' }))
+				);
+			}),
+			{ concurrency: READS, discard: true }
+		);
+		/** Each line's stored sources, read in the browser. */
+		for (const row of lines)
 			for (const source of row.sources ?? []) {
 				const text = yield* readPage(ctx, source.url);
 				log.push(
 					`source ${source.label}: ${Option.isSome(text) ? `${text.value.length} characters` : 'nothing readable'}`
 				);
 				if (Option.isSome(text))
-					pages.push({ label: source.label, url: source.url, text: text.value });
+					reads.set(row.id, [
+						...(reads.get(row.id) ?? []),
+						{ label: source.label, url: source.url, text: text.value }
+					]);
 			}
-			reads.set(row.id, pages);
-		}
 
-		/**
-		 * One section per material line: a line the agent read something on gets a call, kept only when every paragraph
-		 * cites what was read; an uncited answer is dropped. Every line takes its price read and its P&L for the day.
-		 */
-		const sections = [];
-		const positions = [];
-		const cited: Source[] = [];
-		const writes = [];
-		for (const { row, quote, live, value } of book) {
-			if (!isPosition(row)) {
-				if (live) writes.push({ target: row, set: live });
-				continue;
-			}
+		/** What a call on a line answers; the model is asked for it the same way in both calls below. */
+		const CALL = {
+			headline: { kind: 'text' },
+			happened: { kind: 'text' },
+			matters: { kind: 'text' },
+			call: { kind: 'enum', values: ['buy', 'sell', 'hold', 'watch'] },
+			reason: { kind: 'text' },
+			confidence: { kind: 'decimal', scale: 2, optional: true }
+		} as const;
+		const ASK =
+			'headline: a plain headline. happened: one paragraph on what happened. matters: one paragraph on why it matters for this book. reason: one or two sentences behind the call. happened, matters and reason each cite at least one source as [n].';
+		/** Each position with its cost, P&L and P&L % in base, and what was read on it. */
+		const analysed = book.flatMap(({ row, quote, live, value }) => {
+			if (!isPosition(row)) return [];
 			const cost = costInBase(row);
 			const pnl = BigDecimal.scale(
 				BigDecimal.round(BigDecimal.subtract(value, cost), {
@@ -347,53 +379,118 @@ export default automation({
 						2
 					)
 				: null;
-			const pages = reads.get(row.id) ?? [];
-			const name = row.symbol ?? row.instrument;
-			const sources = [QUOTE_SOURCE, ...pages.map(sourceOf)];
-			/** A line with news read or a quote gets a call: the quote's trading is itself a source ([1]). */
-			const callResult =
-				pages.length === 0 && quote === null
-					? null
-					: yield* ctx.ai.sys_2
-							.infer({
-								mode: 'single',
-								label: name,
-								system: `You write one short section on one holding for the owner of the book.\n${WRITING}`,
-								prompt: [
-									`Today is ${ctx.today}. The book is valued in ${base}.`,
-									`Holding: ${row.instrument} (${row.symbol ?? 'no ticker'}), ${row.asset_class}, ${row.currency}.`,
-									`Per [1]: cost ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(cost, { scale: 2, mode: 'half-from-zero' }), 2)))}, worth ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' }), 2)))}, P&L ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(pnl, { scale: 2, mode: 'half-from-zero' }), 2)))}${pnl_pct === null ? '' : ` (${BigDecimal.format(pnl_pct)}%)`}.`,
-									quote ? `Per [1], the trading: ${tradingOf(quote)}.` : '',
-									row.research_direction ? `Research direction: ${row.research_direction}.` : '',
-									'Sources:',
-									`[1] ${QUOTE_SOURCE.publisher}: ${QUOTE_SOURCE.title}`,
-									...pages.map(
-										(one, index) =>
-											`[${index + 2}] ${sourceOf(one).publisher}: ${one.label}${one.text ? ` — ${one.text.slice(0, 900)}` : ''}`
-									),
-									'headline: a plain headline. happened: one paragraph on what happened. matters: one paragraph on why it matters for this book. reason: one or two sentences behind the call. happened, matters and reason each cite at least one source as [n].'
-								]
-									.filter((part) => part.length > 0)
-									.join('\n'),
-								output: {
-									kind: 'object',
-									fields: {
-										headline: { kind: 'text' },
-										happened: { kind: 'text' },
-										matters: { kind: 'text' },
-										call: { kind: 'enum', values: ['buy', 'sell', 'hold', 'watch'] },
-										reason: { kind: 'text' },
-										confidence: { kind: 'decimal', scale: 2, optional: true }
+			return [{ row, quote, live, value, cost, pnl, pnl_pct, pages: reads.get(row.id) ?? [] }];
+		});
+		/** A line as the model reads it: what it is, its figures and its trading, per [1] (the quotes). */
+		const factsOf = ({ row, quote, value, cost, pnl, pnl_pct }: (typeof analysed)[number]) => [
+			`Holding: ${row.instrument} (${row.symbol ?? 'no ticker'}), ${row.asset_class}, ${row.currency}.`,
+			`Per [1]: cost ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(cost, { scale: 2, mode: 'half-from-zero' }), 2)))}, worth ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' }), 2)))}, P&L ${base} ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(pnl, { scale: 2, mode: 'half-from-zero' }), 2)))}${pnl_pct === null ? '' : ` (${BigDecimal.format(pnl_pct)}%)`}.`,
+			quote ? `Per [1], the trading: ${tradingOf(quote)}.` : '',
+			row.research_direction ? `Research direction: ${row.research_direction}.` : ''
+		];
+		/**
+		 * A line read in depth (a page's text) gets a call of its own. The rest, with headlines or the quote alone, share one
+		 * call answering a section per line under its key (`L1`, `L2`, …), their sources numbered across the lines.
+		 */
+		const minor = analysed.filter(
+			({ quote, pages }) =>
+				(pages.length > 0 || quote !== null) && pages.every((one) => one.text.length === 0)
+		);
+		const minorKey = new Map(minor.map(({ row }, index) => [row.id, `L${index + 1}`]));
+		const minorSources = [QUOTE_SOURCE, ...minor.flatMap(({ pages }) => pages.map(sourceOf))];
+		const minorLines: string[] = [];
+		let sourceNumber = 1;
+		for (const [index, one] of minor.entries())
+			minorLines.push(
+				`Line L${index + 1}:`,
+				...factsOf(one),
+				...one.pages.map((page) => `[${++sourceNumber}] ${sourceOf(page).publisher}: ${page.label}`)
+			);
+		const batch =
+			minor.length === 0
+				? null
+				: yield* ctx.ai.sys_2
+						.infer({
+							mode: 'single',
+							label: 'lines',
+							system: `You write one short section on each of several holdings for the owner of the book.\n${WRITING}`,
+							prompt: [
+								`Today is ${ctx.today}. The book is valued in ${base}.`,
+								`[1] ${QUOTE_SOURCE.publisher}: ${QUOTE_SOURCE.title}`,
+								...minorLines,
+								`One section per line, with its key in line. ${ASK} A section cites [1] and its own line's sources only.`
+							]
+								.filter((part) => part.length > 0)
+								.join('\n'),
+							output: {
+								kind: 'object',
+								fields: {
+									sections: {
+										kind: 'object',
+										many: true,
+										fields: { line: { kind: 'text' }, ...CALL }
 									}
 								}
-							})
-							.pipe(
-								Effect.tapCause((cause) =>
-									Effect.logWarning(`model infer failed for ${name}`, cause)
-								),
-								Effect.result
-							);
-			const call = callResult !== null && Result.isSuccess(callResult) ? callResult.success : null;
+							}
+						})
+						.pipe(
+							Effect.tapCause((cause) =>
+								Effect.logWarning('model infer failed for the lines', cause)
+							),
+							Effect.result
+						);
+
+		/**
+		 * One section per material line: a line the agent read something on gets a call, kept only when every paragraph
+		 * cites what was read; an uncited answer is dropped. Every line takes its price read and its P&L for the day.
+		 */
+		const sections = [];
+		const positions = [];
+		const cited: Source[] = [];
+		const writes = [];
+		for (const { row, live } of book)
+			if (!isPosition(row) && live) writes.push({ target: row, set: live });
+		for (const position of analysed) {
+			const { row, quote, live, value, pnl, pnl_pct, pages } = position;
+			const name = row.symbol ?? row.instrument;
+			const key = minorKey.get(row.id);
+			const sources = key === undefined ? [QUOTE_SOURCE, ...pages.map(sourceOf)] : minorSources;
+			/** A line with news read or a quote gets a call: the quote's trading is itself a source ([1]). */
+			const callResult =
+				key !== undefined
+					? batch === null
+						? null
+						: Result.map(batch, (answer) => answer.sections.find((one) => one.line === key))
+					: pages.length === 0 && quote === null
+						? null
+						: yield* ctx.ai.sys_2
+								.infer({
+									mode: 'single',
+									label: name,
+									system: `You write one short section on one holding for the owner of the book.\n${WRITING}`,
+									prompt: [
+										`Today is ${ctx.today}. The book is valued in ${base}.`,
+										...factsOf(position),
+										'Sources:',
+										`[1] ${QUOTE_SOURCE.publisher}: ${QUOTE_SOURCE.title}`,
+										...pages.map(
+											(page, index) =>
+												`[${index + 2}] ${sourceOf(page).publisher}: ${page.label}${page.text ? ` — ${page.text.slice(0, 900)}` : ''}`
+										),
+										ASK
+									]
+										.filter((part) => part.length > 0)
+										.join('\n'),
+									output: { kind: 'object', fields: CALL }
+								})
+								.pipe(
+									Effect.tapCause((cause) =>
+										Effect.logWarning(`model infer failed for ${name}`, cause)
+									),
+									Effect.result
+								);
+			const call =
+				callResult !== null && Result.isSuccess(callResult) ? (callResult.success ?? null) : null;
 			const happened = call && cite(call.happened, sources);
 			const matters = call && cite(call.matters, sources);
 			const reason = call && cite(call.reason, sources);
@@ -445,7 +542,7 @@ export default automation({
 						: Result.isFailure(callResult)
 							? `failed (${callResult.failure.message})`
 							: section
-								? callResult.success.call
+								? section.entry.call
 								: 'dropped, uncited'
 				}`
 			);
@@ -636,13 +733,13 @@ export default automation({
 			).values()
 		];
 
+		yield* Effect.log(`portfolio_agent ${ctx.today}\n${log.join('\n')}`);
 		const filed: Omit<CreateInput<'report'>, 'for_date'> = {
 			base_currency: base,
 			headline,
 			summary,
 			markets,
 			market_view: [dataLine, move?.text ?? ''].filter((part) => part.length > 0).join('\n\n'),
-			research_log: log.join('\n').slice(0, 8000),
 			net_assets: BigDecimal.format(
 				BigDecimal.scale(
 					BigDecimal.round(metrics.net_assets, { scale: 2, mode: 'half-from-zero' }),

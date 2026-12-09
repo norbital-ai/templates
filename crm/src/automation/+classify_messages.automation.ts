@@ -33,6 +33,7 @@ const READABLE = /^(application\/pdf|image\/|text\/)/;
 type Message = Pick<
 	Row<'activities'>,
 	| 'id'
+	| 'revision'
 	| 'subject'
 	| 'detail'
 	| 'attachments'
@@ -89,7 +90,7 @@ const loadContext = Effect.fnUntraced(function* (
 			: yield* ctx.query({
 					sys_message: {
 						where: { id: { in: sourceIds } },
-						fields: ['conversation', 'integration', 'seq']
+						fields: ['conversation', 'integration', 'seq', 'source_at', 'created_at']
 					}
 				});
 	const convIds = [
@@ -334,61 +335,6 @@ type ClassifierOutcome =
 	| { readonly kind: 'ok'; readonly reading: Reading }
 	| { readonly kind: 'unavailable'; readonly reason: string };
 
-const classifyActivity = Effect.fnUntraced(function* (
-	input: {
-		readonly target: Id<'activities'>;
-		readonly classification: 'pending' | 'useful' | 'ignored' | 'review';
-		readonly reason: string;
-		readonly classified_by: 'hard_filter' | 'model' | 'manual' | 'calendar';
-		readonly company: Id<'companies'> | null;
-		readonly contact_id: Id<'contacts'> | null;
-		readonly project_id: Id<'projects'> | null;
-	},
-	ctx: Pick<AutomationCtx, 'query' | 'act' | 'now' | 'refuse'>
-) {
-	const { target: targetId, ...classification } = input;
-	const target =
-		(yield* ctx.query({ activities: { where: { id: { eq: targetId } }, limit: 1 } })).activities
-			.rows[0] ?? null;
-	if (target === null) return yield* ctx.refuse('errors.record_unavailable');
-	if (target.kind !== 'message' || !['pending', 'review'].includes(target.classification ?? ''))
-		return false;
-	if (target.source_message != null) {
-		const source =
-			(yield* ctx.query({
-				sys_message: {
-					where: { id: { eq: target.source_message } },
-					fields: ['integration', 'source_at', 'created_at'],
-					limit: 1
-				}
-			})).sys_message.rows[0] ?? null;
-		const account =
-			source?.integration == null
-				? null
-				: ((yield* ctx.query({
-						sys_integration: {
-							where: { id: { eq: source.integration } },
-							fields: ['import_start'],
-							limit: 1
-						}
-					})).sys_integration.rows[0] ?? null);
-		if (source === null || account === null) return yield* ctx.refuse('errors.source_unavailable');
-		if (!(yield* messageImportAllows(account, source, ctx))) return false;
-	}
-	const outcome = yield* ctx.act({
-		'activities.update': [
-			{
-				target,
-				set: {
-					...classification,
-					classified_at: ctx.now
-				}
-			}
-		]
-	});
-	return outcome.kind === 'committed';
-});
-
 /** Routing is a pure table: the only accepted associations are supplied candidate ids. */
 function route(input: {
 	classifier: ClassifierOutcome;
@@ -460,7 +406,7 @@ export default automation({
 	description:
 		'Automatically routes channel messages to customers using each connection’s classifier and 30-message conversation window, and spawns a batched System Agent for messages requiring CRM updates.',
 	// Intake queues classification after capture. A changed import selection can also admit or exclude existing rows.
-	on: [{ model: 'sys_integration', verbs: ['update'] }],
+	on: [{ model: 'sys_integration', verbs: ['update'], changed: ['import_start'] }],
 	policies: ['hq_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
@@ -584,6 +530,7 @@ export default automation({
 				);
 		});
 		const fields = [
+			'revision',
 			'subject',
 			'detail',
 			'attachments',
@@ -634,8 +581,12 @@ export default automation({
 		const { participantHandles, contacts, companies, projects, sourceById, rawWindow } =
 			contextRows;
 		let inferenceUnavailable: string | null = null;
-		const replayedGroups = new Set<string>();
-		const actionable: ActionableMessage[] = [];
+		const routed: {
+			readonly item: Message;
+			readonly route: Route;
+			readonly conversationId: string | null;
+			readonly needsUpdate: boolean;
+		}[] = [];
 		for (const item of items.rows) {
 			const sourceRow =
 				item.source_message == null ? undefined : sourceById.get(item.source_message);
@@ -658,21 +609,6 @@ export default automation({
 			const contact =
 				matchContact(item.handle ?? '', contacts) ??
 				(groupCustomers.length === 1 ? (groupContacts[0] ?? null) : null);
-			if (
-				groupContacts.length > 0 &&
-				item.thread_key != null &&
-				!replayedGroups.has(item.thread_key)
-			) {
-				replayedGroups.add(item.thread_key);
-				yield* ctx.schedule(
-					'replay_message_routes',
-					{
-						thread: item.thread_key,
-						...(item.source_user == null ? {} : { owner: item.source_user })
-					},
-					{ key: `crm-group-history-${item.thread_key}` }
-				);
-			}
 			// 30-message raw conversation window (including previously ignored messages as contextOnly, respecting import_start)
 			const priorRaw =
 				sourceRow?.conversation == null
@@ -851,26 +787,83 @@ export default automation({
 					(contact?.company_id != null || contextRows.directoryCount <= ROUTING_LIMITS.companies) &&
 					contextRows.historyComplete
 			});
-			const { kind, ...input } = chosen;
-			const applied = yield* skipRacedWrite(classifyActivity({ target: item.id, ...input }, ctx));
-			if (applied === null) {
-				raced = true;
-			} else if (
-				applied &&
-				chosen.classification === 'useful' &&
-				chosen.company !== null &&
-				classifierOutcome.kind === 'ok' &&
-				classifierOutcome.reading.needs_update.noul > 0.5
-			) {
-				actionable.push({
-					item,
-					companyId: chosen.company,
-					projectId: chosen.project_id,
-					contactId: chosen.contact_id,
-					conversationId: sourceRow?.conversation ?? null
-				});
-			}
+			routed.push({
+				item,
+				route: chosen,
+				conversationId: sourceRow?.conversation ?? null,
+				needsUpdate:
+					classifierOutcome.kind === 'ok' && classifierOutcome.reading.needs_update.noul > 0.5
+			});
 		}
+
+		// The import selection may have moved while the batch was classified: one read of its accounts, checked in memory.
+		// A message it no longer admits keeps its state; the next run excludes it.
+		const sourceAccounts = new Map(
+			(yield* ctx.query({
+				sys_integration: {
+					where: {
+						id: {
+							in: [
+								...new Set(
+									routed.flatMap(({ item }) => {
+										const integration =
+											item.source_message == null
+												? null
+												: sourceById.get(item.source_message)?.integration;
+										return integration == null ? [] : [integration];
+									})
+								)
+							]
+						}
+					},
+					fields: ['import_start']
+				}
+			})).sys_integration.rows.map((account) => [account.id, account] as const)
+		);
+		const importable = yield* Effect.filter(
+			routed,
+			Effect.fnUntraced(function* ({ item }) {
+				if (item.source_message == null) return true;
+				const source = sourceById.get(item.source_message);
+				const account =
+					source?.integration == null ? undefined : sourceAccounts.get(source.integration);
+				return (
+					source !== undefined &&
+					account !== undefined &&
+					(yield* messageImportAllows(account, source, ctx))
+				);
+			})
+		);
+		if (importable.length < routed.length) raced = true;
+		// every route in one write: a message another write moved meanwhile (conflict) leaves the batch to the next run
+		const written =
+			importable.length === 0
+				? undefined
+				: yield* skipRacedWrite(
+						ctx.act({
+							'activities.update': importable.map(({ item, route: { kind, ...set } }) => ({
+								target: { id: item.id, revision: item.revision },
+								set: { ...set, classified_at: ctx.now }
+							}))
+						})
+					);
+		if (written === null) raced = true;
+		const actionable: ActionableMessage[] =
+			written?.kind === 'committed'
+				? importable.flatMap(({ item, route, conversationId, needsUpdate }) =>
+						needsUpdate && route.classification === 'useful' && route.company !== null
+							? [
+									{
+										item,
+										companyId: route.company,
+										projectId: route.project_id,
+										contactId: route.contact_id,
+										conversationId
+									}
+								]
+							: []
+					)
+				: [];
 
 		// Delegate ALL actionable CRM messages to ONE steerable System Agent Worker (`key: 'intake'`).
 		if (actionable.length > 0) {

@@ -1,0 +1,63 @@
+import { PlainDate } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import { expect, it as test } from '@effect/vitest';
+import { floorFor, scopedFloors } from '../src/lib/commercial.js';
+import { committed, PRODUCT, workspace } from './kit.js';
+
+// The floor book is read in SQL, not whole: per product, only the newest floor on or before each order's date.
+test.live(
+	'a scoped floor read keeps the floor each order date picks, however many floors precede it',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const as = yield* t.as(t.admin);
+			const floor = (group_code: string, currency: 'SGD' | 'USD', day: string, price: string) => ({
+				product: PRODUCT,
+				currency,
+				group_code,
+				effective_on: PlainDate.unsafe(day),
+				unit: 'kg',
+				floor_price: price,
+				tax_inclusive: false
+			});
+			committed(
+				'pricing_floors',
+				yield* as.act({
+					'pricing_floors.create': [
+						floor('WEST', 'SGD', '2026-06-01', '1'),
+						floor('WEST', 'SGD', '2026-07-01', '2'),
+						floor('WEST', 'SGD', '2026-08-01', '3'),
+						floor('WEST', 'SGD', '2026-09-01', '4'),
+						// another region and another currency on the order date never price it
+						floor('EAST', 'SGD', '2026-08-10', '9'),
+						floor('WEST', 'USD', '2026-08-10', '9')
+					]
+				})
+			);
+			const scope = (on: string) => ({
+				currency: 'SGD' as const,
+				group_code: 'WEST',
+				on: PlainDate.unsafe(on),
+				products: [PRODUCT]
+			});
+			// two orders of one region and currency, dated apart: each keeps its own floor
+			const floors = yield* scopedFloors(as, [scope('2026-08-20'), scope('2026-07-15')]);
+			expect(floors.map((row) => row.effective_on).toSorted()).toEqual([
+				'2026-07-01',
+				'2026-08-01'
+			]);
+			const order = (ordered_on: string) => ({
+				direction: 'sales' as const,
+				currency: 'SGD',
+				ordered_on
+			});
+			expect(
+				floorFor(order('2026-08-20'), 'WEST', { product: PRODUCT }, floors)?.floor_net
+			).toMatch(/^3(\.0+)?$/);
+			expect(
+				floorFor(order('2026-07-15'), 'WEST', { product: PRODUCT }, floors)?.floor_net
+			).toMatch(/^2(\.0+)?$/);
+			// before the first floor there is none
+			expect(yield* scopedFloors(as, [scope('2026-05-31')])).toEqual([]);
+		})
+);

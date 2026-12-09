@@ -2,41 +2,61 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { Badge, Field, RecordForm, type RecordView, Section } from '@norbital-ai/ui';
-	import { computeDriverScorecard } from '../../../lib/analytics.js';
+	import { computeDriverScorecard, RECENT_FUEL_LOGS } from '../../../lib/analytics.js';
 
 	let { view, ctx }: { view: RecordView<'drivers'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 
+	// Every count and distance is a SQL aggregate over the driver's whole history; efficiency is the latest fuel
+	// logs' km/L, which lives in each log's details.
 	const scoreQuery = $derived(
 		record === null
 			? null
 			: ctx.query({
 					routes: {
 						where: { driver_id: { eq: record.id } },
-						fields: ['status', 'actual_distance_km', 'planned_distance_km'],
-						limit: 300
+						aggregate: { by: ['status'], sum: ['actual_distance_km'] }
 					},
 					fleet_alerts: {
-						where: { driver_id: { eq: record.id } },
-						fields: ['alert_type', 'occurrence_count'],
-						limit: 300
+						where: { driver_id: { eq: record.id }, alert_type: { eq: 'overspeed' } },
+						aggregate: { sum: ['occurrence_count'] }
 					},
 					vehicle_logs: {
-						where: { driver_id: { eq: record.id } },
-						fields: ['kind', 'cost', 'details'],
-						limit: 300
+						where: { driver_id: { eq: record.id }, kind: { eq: 'incident' } },
+						aggregate: { count: true }
+					}
+				})
+	);
+	const fuelQuery = $derived(
+		record === null
+			? null
+			: ctx.query({
+					vehicle_logs: {
+						where: { driver_id: { eq: record.id }, kind: { eq: 'fuel' } },
+						fields: ['details'],
+						order_by: { occurred_at: 'desc' },
+						limit: RECENT_FUEL_LOGS
 					}
 				})
 	);
 
 	const scorecard = $derived.by(() => {
 		const d = scoreQuery?.current;
-		if (!d) return null;
+		const fuel = fuelQuery?.current;
+		if (!d || !fuel) return null;
 		return computeDriverScorecard({
-			routes: d.routes.rows,
-			alerts: d.fleet_alerts.rows,
-			logs: d.vehicle_logs.rows
+			completedRoutes: d.routes.rows
+				.filter((row) => row.key.status === 'completed' || row.key.status === 'arrived')
+				.reduce((n, row) => n + row.count, 0),
+			distancesKm: d.routes.rows.map((row) => row.sum?.actual_distance_km),
+			overspeedCount: Number(d.fleet_alerts.sum?.occurrence_count ?? 0),
+			incidentCount: d.vehicle_logs.count ?? 0,
+			kmPerLiter: fuel.vehicle_logs.rows.flatMap((row) =>
+				row.details?.kind === 'fuel' && row.details.km_per_liter != null
+					? [row.details.km_per_liter]
+					: []
+			)
 		});
 	});
 </script>

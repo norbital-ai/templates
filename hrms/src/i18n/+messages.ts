@@ -5,7 +5,7 @@ export default messages({
 	'models.payroll_run.syncs.export.context.authority_payment_on': 'Intended authority payment date',
 	'models.payroll_run.syncs.export.context.authority_advice_code': 'Authority advice code',
 	'models.entity.fields.code': 'Company code',
-	'models.claim_catalog_entry.fields.quantity': 'Units claimed',
+	'models.claim_catalog_entry.fields.quantity': 'Amount claimed',
 	'roster.not_scheduled': 'No work scheduled',
 	'roster.attendance_missing': 'No attendance',
 	'app.payroll.configured_description':
@@ -98,6 +98,8 @@ export default messages({
 	'app.people.profiles_title': 'Employee profile',
 	'app.people.tab_profiles': 'Employee profile',
 	'app.people.turnover_12m': '12-month average turnover',
+	'app.people.stints_cut':
+		'This company has more stints in the last twelve months than one read holds.',
 	'app.people.workforce': 'Workforce',
 	'app.people.workforce_description':
 		'Current status is derived from effective employment contracts, not a duplicated employee flag.',
@@ -119,6 +121,8 @@ export default messages({
 	'component.gross': 'Gross',
 	'component.incurred_on': 'Incurred on',
 	'component.legal_entity': 'Legal entity',
+	'component.legal_entities_cut':
+		'This workspace has more than {count} legal entities; the picker lists the first {count} by name.',
 	'component.loading': 'Loading…',
 	'component.loading_profile': 'Loading your profile',
 	'component.net': 'Net',
@@ -254,6 +258,8 @@ export default messages({
 	'component.workbook_overwritten':
 		'{count} stored day(s) were changed or removed to match the file, including any edit made in the app since the last import:',
 	'component.workbook_not_spreadsheet': '"{file}" could not be opened as a spreadsheet.',
+	'component.workbook_records_cut':
+		'Too many {models} records to check this file against. Nothing was imported.',
 	'component.workbook_save_as': 'Save it as .xlsx or .csv and try again.',
 	'face.preparing_model': 'Preparing face recognition…',
 	'face.preparing_model_percent': 'Preparing face recognition… {percent}%',

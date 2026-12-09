@@ -13,28 +13,40 @@
 		ctx: PageContext;
 	} = $props();
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
+	// the product's own order lines: its shipments are theirs, filtered in the read
+	const linesRead = $derived(
+		id && ctx.catalog?.source_sales_lines && ctx.catalog.order_lines
+			? ctx.query({
+					order_lines: { where: { product: { eq: id } }, fields: ['id'], limit: 10_000 }
+				})
+			: null
+	);
+	const lineIds = $derived(linesRead?.current?.order_lines.rows.map((row) => row.id) ?? []);
 	const sales = $derived.by(() => {
-		if (!id || !ctx.catalog?.source_sales_lines) return null;
+		if (!id || lineIds.length === 0 || !ctx.catalog?.source_sales_lines) return null;
 		const read =
 			ctx.catalog.source_sales_lines.output === 'commercial' ? commercialSalesRead : salesRead;
 		return ctx.query({
-			...read,
 			products: { ...read.products, where: { id: { eq: id } }, limit: 1 },
-			sys_user: { ...read.sys_user, limit: 1 },
 			source_sales_lines: {
 				...read.source_sales_lines,
 				where: {
 					active: { eq: true },
 					kind: { eq: 'shipment' },
-					order: { is: { lines: { some: { product: { eq: id } } } } }
+					order_line: { in: lineIds }
 				},
 				order_by: { business_on: 'desc' },
 				limit: 100
 			}
 		});
 	});
+	const salesFailure = $derived(linesRead?.error ?? sales?.error);
+	// the chart names no salesperson
 	const rows = $derived(
-		(sales?.current ? salesDetail(sales.current) : [])
+		(sales?.current
+			? salesDetail({ ...sales.current, sys_user: { rows: [], next: null, total: 0 } })
+			: []
+		)
 			.filter((row) => row.product === id)
 			.map((row) => ({
 				...row,
@@ -169,17 +181,17 @@
 						/>
 					</Bound>
 				{/each}
-				{#if sales?.error}<EmptyState
+				{#if salesFailure}<EmptyState
 						variant="inset"
 						tone="danger"
-						title={sales.error.message}
+						title={salesFailure.message}
 					/>{/if}
 				{#if floors?.error}<EmptyState
 						variant="inset"
 						tone="danger"
 						title={floors.error.message}
 					/>{/if}
-				{#if sales?.current?.source_sales_lines.next || floors?.current?.pricing_floors.next}
+				{#if linesRead?.current?.order_lines.next || sales?.current?.source_sales_lines.next || floors?.current?.pricing_floors.next}
 					<p class="text-sm text-muted-foreground">{ctx.t('reports.product.recent_prices')}</p>
 				{/if}
 				{#each floorCharts as chart (chart.unitKey)}
@@ -195,11 +207,11 @@
 						/>
 					</Bound>
 				{/each}
-				{#if (sales?.loading || floors?.loading) && rows.length === 0 && rates.length === 0}
+				{#if (linesRead?.loading || sales?.loading || floors?.loading) && rows.length === 0 && rates.length === 0}
 					<p class="text-sm text-muted-foreground" role="status">
 						{ctx.t('component.pricing_history_loading')}
 					</p>
-				{:else if !sales?.error && !floors?.error && rows.length === 0 && rates.length === 0}
+				{:else if !linesRead?.error && !sales?.error && !floors?.error && rows.length === 0 && rates.length === 0}
 					<EmptyState variant="inset" title={ctx.t('component.pricing_history_empty')} />
 				{/if}
 			{/if}

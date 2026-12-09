@@ -6,7 +6,8 @@
  * 2. Today's `roster_entry` with `shift_definition_id` -> if `WORK` (or has `planned_overtime_intervals`),
  *    allow unless on approved full-day leave; if `REST`/`OFF`/`ABS`, block as not scheduled.
  * 3. Effective `contract_terms.shift_pattern_id` on `work_date` (weekly `days` or rotating `cycle`) ->
- *    if `WORK`, allow unless on approved full-day leave or published non-makeup public holiday;
+ *    if `WORK`, allow unless on approved full-day leave or published non-makeup public holiday (one given only to
+ *    those off on the date it replaces does not hold when that date's roster, else pattern, was `WORK`);
  *    if `REST`/`OFF`/`ABS`, block as not scheduled.
  * 4. Otherwise (no roster entry and no shift pattern work day) -> block as not scheduled.
  */
@@ -175,14 +176,16 @@ const hasFullDayLeave = (leaves: readonly KioskLeaveEntryRow[], workDate: string
 const activeHolidayOnDate = (
 	holidays: readonly KioskHolidayRow[],
 	workDate: string,
-	employeeId: string
+	employeeId: string,
+	worksOn: (date: string) => boolean
 ): KioskHolidayRow | undefined => {
 	const applicable = holidays.filter(
 		(h) =>
 			h.date === workDate &&
 			h.published_at != null &&
 			h.kind !== 'MAKEUP_WORKDAY' &&
-			(h.employee_id == null || h.employee_id === employeeId)
+			(h.employee_id == null || h.employee_id === employeeId) &&
+			(h.given_to !== 'ONLY_IF_OFF_ON_REPLACED_DATE' || h.replaces == null || !worksOn(h.replaces))
 	);
 	return applicable[0];
 };
@@ -193,6 +196,8 @@ export const resolveKioskSchedule = (input: {
 	readonly employeeId: string;
 	readonly todayRoster: KioskRosterRow | null;
 	readonly yesterdayRoster: KioskRosterRow | null;
+	/** The person's roster rows on the dates today's holidays replace. */
+	readonly replacedRoster: readonly KioskRosterRow[];
 	readonly contractTerms: readonly KioskContractTerm[];
 	readonly patternsById: ReadonlyMap<string, KioskShiftPattern>;
 	readonly shiftsById: ReadonlyMap<string, KioskShiftDefinition>;
@@ -268,7 +273,22 @@ export const resolveKioskSchedule = (input: {
 				if (onFullLeave) {
 					return { _tag: 'not_scheduled', reason: 'on_leave' };
 				}
-				const holiday = activeHolidayOnDate(input.holidays, input.workDate, input.employeeId);
+				const holiday = activeHolidayOnDate(
+					input.holidays,
+					input.workDate,
+					input.employeeId,
+					(date) => {
+						// the date's plan as a run reads it: its roster shift, else its pattern's day
+						const rostered = input.replacedRoster.find(
+							(row) => row.work_date === date
+						)?.shift_definition_id;
+						const patternId = effectiveShiftPatternId(input.contractTerms, date);
+						const planned = patternId === null ? undefined : input.patternsById.get(patternId);
+						const shiftId =
+							rostered ?? (planned === undefined ? null : patternShiftIdOnDate(planned, date));
+						return shiftId !== null && input.shiftsById.get(shiftId)?.variant.day_type === 'WORK';
+					}
+				);
 				if (holiday !== undefined) {
 					return {
 						_tag: 'not_scheduled',

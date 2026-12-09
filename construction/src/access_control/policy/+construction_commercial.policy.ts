@@ -25,6 +25,8 @@ export default policy({
 				]
 			}
 		},
+		// a takeoff stored here moves the BIM tasks' element ids with it, in the same write
+		tasks: { read: true, update: { fields: ['bim_express_ids'] } },
 		contracts: { read: true, create: {}, update: { moves: 'all' } },
 		commercial_documents: { read: true, create: {}, update: { moves: 'all' } },
 		adhoc_costs: { crud: true, update: { moves: 'all' } },

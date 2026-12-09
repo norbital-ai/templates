@@ -62,16 +62,6 @@ export const cosineSimilarity = (left: readonly number[], right: readonly number
 	return Number.isFinite(denom) && denom > 1e-12 ? dot / denom : Number.NaN;
 };
 
-/** Cosine distance (`1 - cosineSimilarity`) in [0, 2]; NaN when unusable. */
-export const faceDistance = (left: readonly number[], right: readonly number[]): number => {
-	const sim = cosineSimilarity(left, right);
-	return Number.isFinite(sim) ? 1 - sim : Number.NaN;
-};
-
-/** Plain unweighted mean embedding, L2-normalized. */
-export const meanEmbedding = (vectors: ReadonlyArray<readonly number[]>): number[] =>
-	weightedMeanEmbedding(vectors.map((embedding) => ({ embedding, quality: 1 })));
-
 /** Quality-weighted mean embedding, L2-normalized (favors sharpest, best-lit frames). */
 export const weightedMeanEmbedding = (
 	items: ReadonlyArray<Readonly<{ embedding: readonly number[]; quality: number }>>

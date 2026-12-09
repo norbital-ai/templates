@@ -5,11 +5,11 @@
  *   permanently in the browser Cache API (`norbital-face-models-v1`) so subsequent kiosk or
  *   enrollment loads are instant and offline-resilient.
  * - Reports streaming download progress (`0..1`) on first fetch.
- * - Prefers WebGPU when available, falling back automatically to WASM SIMD.
+ * - Runs on the WASM SIMD backend.
  * - Runs canonical photometric normalization + ArcFace inference and L2-normalizes to 512-d.
  */
 import { env, InferenceSession, Tensor } from 'onnxruntime-web/wasm';
-import { Effect, Exit, Schema } from 'effect';
+import { Effect, Exit, Schema, Stream } from 'effect';
 import {
 	ARCFACE_EMBEDDING_DIM,
 	ARCFACE_INPUT_SIZE,
@@ -56,72 +56,98 @@ const releaseTensor = (tensor: Tensor) =>
 const releaseOutputs = (result: Awaited<ReturnType<InferenceSession['run']>>) =>
 	Effect.forEach(Object.values(result), releaseTensor, { discard: true });
 
-/** Fetch ArcFace weights from Cache API or pinned CDN with streaming download progress. */
+/** The weights the browser cache holds, if any; a cache it refuses is logged and skipped. */
+const cachedModelBytes = (url: string) =>
+	Effect.gen(function* () {
+		if (typeof caches === 'undefined') return null;
+		const cache = yield* Effect.tryPromise({
+			try: () => caches.open(ARCFACE_MODEL_CACHE),
+			catch: failed
+		});
+		const hit = yield* Effect.tryPromise({ try: () => cache.match(url), catch: failed });
+		if (hit === undefined || !hit.ok) return null;
+		return new Uint8Array(
+			yield* Effect.tryPromise({ try: () => hit.arrayBuffer(), catch: failed })
+		);
+	}).pipe(
+		Effect.catch((error) =>
+			Effect.logWarning('ArcFace model cache read skipped', error).pipe(Effect.as(null))
+		)
+	);
+
+/** Keeps the weights for the next load; a cache it refuses is logged and skipped. */
+const cacheModelBytes = (url: string, bytes: Uint8Array) =>
+	typeof caches === 'undefined'
+		? Effect.void
+		: Effect.tryPromise({ try: () => caches.open(ARCFACE_MODEL_CACHE), catch: failed }).pipe(
+				Effect.flatMap((cache) =>
+					Effect.tryPromise({
+						try: () =>
+							cache.put(
+								url,
+								new Response(bytes.slice().buffer, {
+									status: 200,
+									headers: { 'content-type': 'application/octet-stream' }
+								})
+							),
+						catch: failed
+					})
+				),
+				Effect.catch((error) => Effect.logWarning('ArcFace model cache write skipped', error))
+			);
+
+/** Downloads the weights from the pinned URL, reporting progress (`0..0.99`) while its length is known. */
+const downloadModelBytes = (url: string, onProgress?: (ratio: number) => void) =>
+	Effect.gen(function* () {
+		const response = yield* Effect.tryPromise({
+			try: (signal) => fetch(url, { signal, mode: 'cors', credentials: 'omit' }),
+			catch: failed
+		});
+		if (!response.ok) return yield* Effect.fail(failed(`ArcFace model HTTP ${response.status}`));
+		const total = Number(response.headers.get('content-length') ?? 0);
+		const body = response.body;
+		if (body === null || total <= 0)
+			return new Uint8Array(
+				yield* Effect.tryPromise({ try: () => response.arrayBuffer(), catch: failed })
+			);
+		const chunks = yield* Stream.fromReadableStream({ evaluate: () => body, onError: failed }).pipe(
+			Stream.runFold(
+				(): { readonly received: number; readonly chunks: Uint8Array[] } => ({
+					received: 0,
+					chunks: []
+				}),
+				(state, chunk: Uint8Array) => {
+					state.chunks.push(chunk);
+					const received = state.received + chunk.byteLength;
+					onProgress?.(Math.min(0.99, received / total));
+					return { received, chunks: state.chunks };
+				}
+			)
+		);
+		const bytes = new Uint8Array(chunks.received);
+		let offset = 0;
+		for (const chunk of chunks.chunks) {
+			bytes.set(chunk, offset);
+			offset += chunk.byteLength;
+		}
+		return bytes;
+	});
+
+/** ArcFace weights from the browser cache, else the pinned URL (then cached), with download progress. */
 const fetchCachedModelBytes = (
 	url: string,
 	onProgress?: (ratio: number) => void
 ): Effect.Effect<Uint8Array, ArcFaceUnavailable> =>
-	Effect.tryPromise({
-		try: async (signal) => {
-			const hasCaches = typeof caches !== 'undefined';
-			if (hasCaches) {
-				try {
-					const cache = await caches.open(ARCFACE_MODEL_CACHE);
-					const hit = await cache.match(url);
-					if (hit !== undefined && hit.ok) {
-						onProgress?.(1);
-						return new Uint8Array(await hit.arrayBuffer());
-					}
-				} catch (cacheError) {
-					console.warn('ArcFace model cache read skipped:', cacheError);
-				}
-			}
-
-			const response = await fetch(url, { signal, mode: 'cors', credentials: 'omit' });
-			if (!response.ok) throw new Error(`ArcFace model HTTP ${response.status}`);
-			const total = Number(response.headers.get('content-length') ?? 0);
-			let bytes: Uint8Array;
-			if (response.body !== null && total > 0) {
-				const reader = response.body.getReader();
-				const chunks: Uint8Array[] = [];
-				let received = 0;
-				for (;;) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					if (value !== undefined) {
-						chunks.push(value);
-						received += value.byteLength;
-						onProgress?.(Math.min(0.99, received / total));
-					}
-				}
-				bytes = new Uint8Array(received);
-				let offset = 0;
-				for (const chunk of chunks) {
-					bytes.set(chunk, offset);
-					offset += chunk.byteLength;
-				}
-			} else {
-				bytes = new Uint8Array(await response.arrayBuffer());
-			}
+	Effect.gen(function* () {
+		const cached = yield* cachedModelBytes(url);
+		if (cached !== null) {
 			onProgress?.(1);
-
-			if (hasCaches) {
-				try {
-					const cache = await caches.open(ARCFACE_MODEL_CACHE);
-					await cache.put(
-						url,
-						new Response(bytes.slice().buffer, {
-							status: 200,
-							headers: { 'content-type': 'application/octet-stream' }
-						})
-					);
-				} catch (cacheError) {
-					console.warn('ArcFace model cache write skipped:', cacheError);
-				}
-			}
-			return bytes;
-		},
-		catch: failed
+			return cached;
+		}
+		const bytes = yield* downloadModelBytes(url, onProgress);
+		onProgress?.(1);
+		yield* cacheModelBytes(url, bytes);
+		return bytes;
 	});
 
 /** Load & warm the ArcFace ResNet-50 ONNX session. */

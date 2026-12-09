@@ -4,11 +4,11 @@ import { expect, it as test, layer } from '@effect/vitest';
 
 import { averageLotCost, estimateFifoCost } from '../src/lib/lot-cost.js';
 import { quotationCostRead, quotationFifoCosts, quotationScopeRead } from '../src/lib/quotation.js';
-import { stockAvailability, stockAvailabilityRead } from '../src/lib/stock-availability.js';
+import { stockAvailability } from '../src/app/operations/warehouse/stock-availability.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { committed, draft, shared, Trade, PRODUCT } from './kit.js';
 import { businessRows } from './business-source.js';
-import { inventoryCostOf } from './reads.js';
+import { inventoryCostOf, stockOf } from './reads.js';
 layer(shared(), { excludeTestServices: true })('stock on a workspace', (it) => {
 	it.effect(
 		'floor warning compares remaining lot cost in matching units and currency, excluding tax',
@@ -190,7 +190,7 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 						]
 					}
 				]);
-				const answer = yield* as.query(stockAvailabilityRead);
+				const answer = yield* stockOf(as);
 				const rows = stockAvailability(answer, Date.parse('2026-11-22T08:10:00Z'));
 				const east = rows.find((r) => r.region === 'East Region');
 				const west = rows.find((r) => r.region === 'WEST-ONLY');

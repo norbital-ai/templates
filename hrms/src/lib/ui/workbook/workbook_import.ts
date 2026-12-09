@@ -186,7 +186,6 @@ export const runWorkbookImport = Effect.fnUntraced(function* <const A extends st
 		): ActInput<A> | Effect.Effect<ActInput<A>, WorkbookImportError>;
 		importedCount?(payload: ActInput<A>, output: ActOutput<A>): number;
 		overwritten?(output: ActOutput<A>): readonly string[];
-		warnings?(output: ActOutput<A>): readonly string[];
 		afterImport?(payload: ActInput<A>): void;
 	}
 ) {
@@ -214,8 +213,7 @@ export const runWorkbookImport = Effect.fnUntraced(function* <const A extends st
 					imported:
 						options.importedCount?.(payload, outcome.output[options.action]) ??
 						outcome.records.length,
-					overwritten: options.overwritten?.(outcome.output[options.action]) ?? [],
-					warnings: options.warnings?.(outcome.output[options.action]) ?? []
+					overwritten: options.overwritten?.(outcome.output[options.action]) ?? []
 				};
 			}),
 		...(options.afterImport == null ? {} : { afterImport: options.afterImport })

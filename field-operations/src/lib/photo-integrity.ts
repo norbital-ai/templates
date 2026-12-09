@@ -28,19 +28,6 @@ export type PhotoFlag =
 type PhotoSource = ValueOf<{ kind: 'custom'; of: 'photo_source' }>;
 /** Meta PDQ near-duplicate threshold as Hamming distance (ThreatExchange ≤ 31); L2 over 0/1 vectors is √Hamming. */
 export const VISUAL_DUPLICATE_MAX_L2 = Math.sqrt(31);
-const PDQ_DIMENSIONS = 256;
-/** The facts every photo is born with, however it is filed, until the review reads it. */
-export const uninspectedPhotoFacts = (): {
-	sha256: string;
-	perceptual_embedding: number[];
-	flags: PhotoFlag[];
-	matched_evidence_ids: string[];
-} => ({
-	sha256: '',
-	perceptual_embedding: new Array<number>(PDQ_DIMENSIONS).fill(0),
-	flags: [],
-	matched_evidence_ids: []
-});
 /** A message attachment is the same photo however often it is redelivered; an upload is its file. */
 export const photoSourceKey = (source: PhotoSource, fileId: string): string =>
 	source.kind === 'message'

@@ -60,7 +60,6 @@ export const QUALITY_MIN_EYE_OPENNESS = 0.14;
 export const QUALITY_MIN_FACE_SHARE = 0.3;
 export const QUALITY_MAX_FACE_SHARE = 0.82;
 export const QUALITY_MAX_CENTER_OFFSET = 0.32;
-export const QUALITY_MAX_ANGULAR_SPEED_DEG_PER_SEC = 42;
 export const QUALITY_MAX_ROLL_DEG = 18;
 export const QUALITY_MIN_3D_DEPTH_RATIO = 0.08;
 

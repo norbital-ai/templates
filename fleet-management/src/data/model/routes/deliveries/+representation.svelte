@@ -15,7 +15,7 @@
 		Spinner
 	} from '@norbital-ai/ui';
 	import { Effect } from 'effect';
-	import { buildPodReceiptHtml } from '../../../../lib/pod-pdf.js';
+	import { buildPodReceiptHtml } from './pod-pdf.js';
 
 	let { view, ctx }: { view: RecordView<'deliveries'>; ctx: PageContext } = $props();
 	const t = ctx.t;

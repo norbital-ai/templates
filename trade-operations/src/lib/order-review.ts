@@ -10,7 +10,7 @@ import type {
 	UpdateInput,
 	WorkspaceQuery
 } from '@norbital-ai/fuselage';
-import { floorFor, floorNetInUnit, quoteBelowFloor } from './commercial.js';
+import { floorFor, floorNetInUnit, quoteBelowFloor, scopedFloors } from './commercial.js';
 type Scope = Pick<Row<'orders'>, 'direction' | 'owner'>;
 /** The writer's member id; a system or visitor writer owns no order. */
 export const memberOf = (ctx: Pick<Clock, 'actor'>) =>
@@ -38,7 +38,11 @@ export const ordersIn = Effect.fnUntraced(function* (
 ) {
 	const unique = [...new Set(ids)];
 	const { orders } = yield* ctx.query({
-		orders: { where: { id: { in: unique } }, fields: ['direction', 'owner'] }
+		orders: {
+			where: { id: { in: unique } },
+			fields: ['direction', 'owner'],
+			limit: Math.max(1, unique.length)
+		}
 	});
 	return orders.rows.length === unique.length && orders.rows.every(scope);
 });
@@ -71,7 +75,7 @@ type FloorLine = {
 };
 /**
  * Whether the commercial settings send a write to a commercial manager because a sales line in it is below its floor,
- * or has none (`floor_rule: 'approve'`). One read for the whole batch.
+ * or has none (`floor_rule: 'approve'`). One batch of reads for the whole write.
  */
 export const floorReview = Effect.fnUntraced(function* (
 	ctx: { readonly query: WorkspaceQuery['query'] },
@@ -80,21 +84,43 @@ export const floorReview = Effect.fnUntraced(function* (
 	const sales = lines.filter((line) => line.order.direction === 'sales');
 	if (!sales.length) return false;
 	const products = [...new Set(sales.map((line) => line.product))];
+	const warehouseIds = [...new Set(sales.flatMap((line) => line.order.warehouse ?? []))];
 	const {
 		commercial_settings: settings,
 		products: catalog,
-		pricing_floors: floors,
 		warehouses
 	} = yield* ctx.query({
 		commercial_settings: { where: { code: { eq: 'default' } }, fields: ['floor_rule'], limit: 1 },
-		products: { where: { id: { in: products } }, fields: ['unit', 'unit_price', 'tax_rate'] },
-		pricing_floors: { where: { product: { in: products } } },
+		products: {
+			where: { id: { in: products } },
+			fields: ['unit', 'unit_price', 'tax_rate'],
+			limit: products.length
+		},
 		warehouses: {
-			where: { id: { in: sales.flatMap((line) => line.order.warehouse ?? []) } },
-			fields: ['group_code']
+			where: { id: { in: warehouseIds } },
+			fields: ['group_code'],
+			limit: Math.max(1, warehouseIds.length)
 		}
 	});
 	if (settings.rows[0]?.floor_rule !== 'approve') return false;
+	const groupOf = (warehouse: Id<'warehouses'> | null) =>
+		warehouses.rows.find((w) => w.id === warehouse)?.group_code;
+	const floors = yield* scopedFloors(
+		ctx,
+		sales.flatMap((line) => {
+			const group = groupOf(line.order.warehouse);
+			return group
+				? [
+						{
+							currency: line.order.currency,
+							group_code: group,
+							on: line.order.ordered_on,
+							products: [line.product]
+						}
+					]
+				: [];
+		})
+	);
 	return sales.some((line) => {
 		const product = catalog.rows.find((p) => p.id === line.product);
 		const unit_price = line.unit_price ?? product?.unit_price;
@@ -103,9 +129,9 @@ export const floorReview = Effect.fnUntraced(function* (
 		if (line.quantity == null || unit_price == null || tax_rate == null) return false;
 		const floor = floorFor(
 			line.order,
-			warehouses.rows.find((w) => w.id === line.order.warehouse)?.group_code,
+			groupOf(line.order.warehouse),
 			{ product: line.product, quantity: line.quantity, ...(lineUnit ? { unit: lineUnit } : {}) },
-			floors.rows
+			floors
 		);
 		const floor_net =
 			floor && lineUnit ? floorNetInUnit(floor, lineUnit) : (floor?.floor_net ?? null);
@@ -130,10 +156,12 @@ export const linesOrders = Effect.fnUntraced(function* (
 	ctx: { readonly query: WorkspaceQuery['query'] },
 	ids: readonly Id<'orders'>[]
 ) {
+	const unique = [...new Set(ids)];
 	const { orders } = yield* ctx.query({
 		orders: {
-			where: { id: { in: [...new Set(ids)] } },
-			fields: ['direction', 'owner', 'currency', 'ordered_on', 'tax_inclusive', 'warehouse']
+			where: { id: { in: unique } },
+			fields: ['direction', 'owner', 'currency', 'ordered_on', 'tax_inclusive', 'warehouse'],
+			limit: Math.max(1, unique.length)
 		}
 	});
 	return orders.rows;
@@ -162,11 +190,9 @@ export const lineDeletes = Effect.fnUntraced(function* (
 		readonly query: WorkspaceQuery['query'];
 	} & Pick<AutomationCtx, 'refuse'>
 ) {
+	const ids = [...new Set(lines.map((line) => line.order))];
 	const { orders } = yield* ctx.query({
-		orders: {
-			where: { id: { in: [...new Set(lines.map((line) => line.order))] } },
-			fields: ['archived']
-		}
+		orders: { where: { id: { in: ids } }, fields: ['archived'], limit: Math.max(1, ids.length) }
 	});
 	if (orders.rows.some((order) => order.archived))
 		return yield* ctx.refuse('errors.order_archived');

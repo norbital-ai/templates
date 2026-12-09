@@ -16,6 +16,11 @@ const VOICE_MATCH_MARGIN = 0.05;
 /** Automatic assignment requires a stronger match and clear separation from the next profile. */
 const VOICE_AUTO_MATCH_THRESHOLD = 0.8;
 const VOICE_AUTO_MATCH_MARGIN = 0.1;
+/**
+ * The most consenting voice profiles one comparison reads, most recently enrolled first. When more consent (a meeting
+ * without a customer compares the whole workspace), a voice is only ever suggested, never assigned automatically.
+ */
+export const VOICE_PROFILE_LIMIT = 100;
 const VOICE_RATE = 16_000;
 /** Segments shorter than this carry too little voice to embed. */
 const VOICE_MIN_SEGMENT_SECONDS = 1;
@@ -208,6 +213,13 @@ class VoiceUnavailable extends Schema.TaggedError<VoiceUnavailable>()('VoiceUnav
 	message: Schema.String
 }) {}
 const failed = (cause: unknown) => new VoiceUnavailable({ message: String(cause) });
+/**
+ * A page's one voice model, loaded on first use and shared by every recording it compares: each use runs alone on the
+ * session, which runs one inference at a time.
+ */
+export type VoiceModel = <A, E>(
+	use: (session: InferenceSession) => Effect.Effect<A, E>
+) => Effect.Effect<A, E | VoiceUnavailable>;
 
 /**
  * Loaded on first use only, by the browser straight from the model's public hosts: large models never ship in the

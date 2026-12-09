@@ -4,8 +4,6 @@
 	 * family, saved by its one Save; Contract is the person's employment over time; Documents are filed on their own tab.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Effect } from 'effect';
-	import { fork } from '@norbital-ai/ui/effect';
 	import {
 		EmptyState,
 		Form,
@@ -18,16 +16,15 @@
 		Tabs,
 		Button,
 		Sheet,
-		toast,
-		notify_outcome,
 		open_record,
+		use_act,
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack, Cluster } from '@norbital-ai/ui/layout';
-	import BalanceAdjustment from '../../../lib/ui/person/balance_adjustment.svelte';
-	import BalanceLedger from '../../../lib/ui/person/balance_ledger.svelte';
+	import BalanceAdjustment from './balance_adjustment.svelte';
+	import BalanceLedger from './balance_ledger.svelte';
 	import { jsonObject } from '../../../lib/foundation.js';
-	import BalanceOverview from '../../../lib/ui/person/balance_overview.svelte';
+	import BalanceOverview from './balance_overview.svelte';
 	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
 	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';
 	import FaceEnrollFlow from '../../../lib/ui/person/face_enroll_flow.svelte';
@@ -45,23 +42,13 @@
 		read.stints.flatMap((stint) => read.company(stint.entity_id)?.settings_code ?? [])
 	);
 	let modal = $state<'enroll' | 'adjust' | null>(null);
-	let saving = $state(false);
+	const review = use_act(ctx);
+	const saving = $derived(review.pending);
 	function status(value: 'APPROVED' | 'NONE' | 'SUSPENDED') {
-		if (record === null || saving) return;
+		if (record === null) return;
 		const target = { id: record.id, revision: record.revision };
-		saving = true;
-		fork(
-			ctx
-				.act({ 'employee_profile.update': [{ target, set: { face_enrollment_status: value } }] })
-				.pipe(
-					Effect.tap((outcome) => Effect.sync(() => notify_outcome(ctx, outcome))),
-					Effect.catch((error) =>
-						Effect.sync(() =>
-							toast.error(error instanceof Error ? error.message : ctx.t('component.error'))
-						)
-					),
-					Effect.ensuring(Effect.sync(() => (saving = false)))
-				)
+		review.run(
+			ctx.act({ 'employee_profile.update': [{ target, set: { face_enrollment_status: value } }] })
 		);
 	}
 	const read = personRead(ctx, () => record?.id ?? null);

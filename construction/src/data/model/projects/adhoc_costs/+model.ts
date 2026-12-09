@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
-import { formatTrimmed, moneyStr, toDecimal } from '../../../../services/commercial/decimal.js';
+import { formatTrimmed, moneyStr, toDecimal } from '../../../../lib/commercial/decimal.js';
 
 function computeAmount(
 	qtyLike: string | number | null | undefined,

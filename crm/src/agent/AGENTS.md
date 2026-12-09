@@ -9,6 +9,7 @@ This is the coding-agent map for this workspace. Norbius reads [`+agent.md`](./+
 ```text
 agreement_settings/
   template_documents/
+apollo_contacts/
 calendar_entries/
 cohorts/
   cohort_members/
@@ -52,7 +53,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 - An activity is routed from a source message or calendar entry by its source identity; manual notes survive a re-route.
 - Never invent a signature, a signing date or a commercial term.
 - Cold outreach is authored only here: a `sequences` row is the template `launch_cohort` pushes to Apollo; the potential-project prompt is the runtime `outreach_settings` row, never source. A lead (contact and company) holds at most one active `cohort_members` row (partial unique constraints); a cohort's `done` releases it.
-- Apollo is reached only through the `apollo` integration and its one active account; tests answer through a fake link, never a real key.
+- Apollo is reached only through the `apollo` integration and its one active account; its saved contacts arrive only through the `apollo_contacts` sync, which `import_leads` plans into leads. Tests answer through a fake link, never a real key.
 - Keep every visible string in both `src/i18n/+messages.ts` and `src/i18n/+zh.messages.ts`.
 - Keep downstream client work within the customer representation; load the `crm_acceptance` skill (`src/agent/skill/crm_acceptance/`) before changing apps or models or reporting whether a change works.
 

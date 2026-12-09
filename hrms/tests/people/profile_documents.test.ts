@@ -162,15 +162,15 @@ describe("a profile's documents", () => {
 			const kiosk = yield* query(t, device, { employee_profile: { output: 'kiosk', limit: 1 } });
 			assert.equal(kiosk.employee_profile.rows[0]?.name, 'Worker Updated');
 			assert.ok(!('documents' in (kiosk.employee_profile.rows[0] ?? {})));
-			// the kiosk enrols a face and nothing else: it cannot suspend one, and the enrolment itself passes
+			// the kiosk reads enrolled faces and writes none: whoever holds its login cannot replace a colleague's face
 			const enrol = (face_enrollment_status: 'APPROVED' | 'SUSPENDED') =>
 				profile(t).pipe(
 					Effect.andThen((target) =>
 						device.act({ 'employee_profile.update': [{ target, set: { face_enrollment_status } }] })
 					)
 				);
-			assert.equal((yield* refusal(enrol('SUSPENDED'))).key, 'errors.kiosk_face_enrollment_undo');
-			assert.equal((yield* enrol('APPROVED')).kind, 'committed');
+			for (const status of ['APPROVED', 'SUSPENDED'] as const)
+				assert.ok(['forbidden', 'not_found'].includes((yield* refusal(enrol(status))).code));
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });
@@ -213,7 +213,9 @@ describe('annual personal particulars notice', () => {
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(98) }));
+				const hr = yield* t.as(
+					t.member(['hr_controller'], { id: uuid(98), teams: ['hr_controller'] })
+				);
 				yield* hr.run('annual_particulars_notice', {}, JobResult);
 				yield* t.run_due();
 				// second run in the same year deduplicates via `once`

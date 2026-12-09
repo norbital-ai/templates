@@ -72,7 +72,10 @@ export default model('obligation', {
 				payroll_run: {
 					where: { payslips: { some: { employee_id: { in: employeeIds } } } },
 					fields: ['id', 'kind', 'period', 'state'],
-					payslips: { fields: ['employee_id', 'employment_id'] },
+					payslips: {
+						where: { employee_id: { in: employeeIds } },
+						fields: ['employee_id', 'employment_id']
+					},
 					limit: 10000
 				},
 				pay_amendment: {

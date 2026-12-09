@@ -1,14 +1,9 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { fixtureId } from './test-runtime.js';
-import {
-	agingSummary,
-	creditTotals,
-	overdueTotals,
-	type AgingOpenItem
-} from '../src/lib/reports.js';
+import { agingSummary, overdueTotals, type AgingOpenItem } from '../src/lib/reports.js';
 
-test('overdue receivables and credit exceptions total per currency, never across currencies', () => {
+test('overdue receivables total per currency, never across currencies', () => {
 	const ledger = fixtureId('sys_integration', 'kingdee');
 	const entry = (fields: Partial<AgingOpenItem>): AgingOpenItem => ({
 		kind: 'open_item',
@@ -51,29 +46,5 @@ test('overdue receivables and credit exceptions total per currency, never across
 	).toEqual([
 		{ currency: 'CNY', customers: 1, overdue: '15' },
 		{ currency: 'USD', customers: 1, overdue: '3' }
-	]);
-	expect(
-		creditTotals([
-			{ currency: 'CNY', overdue: '15', over_limit: null },
-			{ currency: 'CNY', overdue: null, over_limit: '4.5' },
-			{ currency: 'USD', overdue: '3', over_limit: '1' }
-		])
-	).toEqual([
-		{
-			currency: 'CNY',
-			customers: 2,
-			figures: [
-				{ field: 'overdue', value: '15' },
-				{ field: 'over_limit', value: '4.5' }
-			]
-		},
-		{
-			currency: 'USD',
-			customers: 1,
-			figures: [
-				{ field: 'overdue', value: '3' },
-				{ field: 'over_limit', value: '1' }
-			]
-		}
 	]);
 });

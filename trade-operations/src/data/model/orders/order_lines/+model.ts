@@ -6,7 +6,8 @@ import {
 	floorNetInUnit,
 	price,
 	numeric,
-	quoteBelowFloor
+	quoteBelowFloor,
+	scopedFloors
 } from '../../../../lib/commercial.js';
 import {
 	printValueKind,
@@ -38,30 +39,21 @@ type Pricing = {
 	readonly source_entry_id?: string | null;
 };
 /**
- * Prices every line against its draft order's currency, ledger and floor catalogue (two reads for the whole batch):
+ * Prices every line against its draft order's currency, ledger and floor catalogue (one batch of reads for the whole act):
  * the catalogue fills a missing price and tax rate, and a line keeps the product facts it was created with.
  */
 const priced = Effect.fnUntraced(function* (
 	ctx: WriteCtx<'order_lines'>,
 	lines: readonly Pricing[]
 ) {
-	const productIds = lines.map((l) => l.product);
-	const {
-		products,
-		pricing_floors: floors,
-		warehouses,
-		commercial_settings: settings
-	} = yield* ctx.query({
-		products: { where: { id: { in: productIds } } },
-		pricing_floors: { where: { product: { in: productIds } } },
-		warehouses: {},
-		commercial_settings: { where: { code: { eq: 'default' } }, fields: ['floor_rule'], limit: 1 }
-	});
-	// the Kingdee read brings lines in as Kingdee holds them
-	const refuseBelow = settings.rows[0]?.floor_rule === 'refuse' && ctx.actor.kind !== 'system';
+	const productIds = [...new Set(lines.map((l) => l.product))];
 	// an order created with its lines in the same act is read as the act leaves it
 	const ids = [...new Set(lines.map((l) => l.order))];
-	const orders = (yield* ctx.query({
+	const {
+		orders: { rows: orders },
+		products,
+		commercial_settings: settings
+	} = yield* ctx.query({
 		orders: {
 			where: { id: { in: ids } },
 			fields: [
@@ -75,9 +67,58 @@ const priced = Effect.fnUntraced(function* (
 				'ordered_on',
 				'tax_inclusive'
 			],
-			as_of: 'act'
-		}
-	})).orders.rows;
+			as_of: 'act',
+			limit: Math.max(1, ids.length)
+		},
+		products: {
+			where: { id: { in: productIds } },
+			fields: [
+				'active',
+				'source',
+				'currency',
+				'unit_price',
+				'tax_rate',
+				'unit',
+				'external_code',
+				'name',
+				'spec'
+			],
+			limit: Math.max(1, productIds.length)
+		},
+		commercial_settings: { where: { code: { eq: 'default' } }, fields: ['floor_rule'], limit: 1 }
+	});
+	// the Kingdee read brings lines in as Kingdee holds them
+	const refuseBelow = settings.rows[0]?.floor_rule === 'refuse' && ctx.actor.kind !== 'system';
+	// a sales order's lines are priced against the floors of its warehouse's region
+	const sales = orders.filter((order) => order.direction === 'sales');
+	const warehouseIds = [...new Set(sales.flatMap((order) => order.warehouse ?? []))];
+	const { warehouses } = warehouseIds.length
+		? yield* ctx.query({
+				warehouses: {
+					where: { id: { in: warehouseIds } },
+					fields: ['group_code'],
+					limit: warehouseIds.length
+				}
+			})
+		: { warehouses: { rows: [] } };
+	const groupOf = (warehouse: Id<'warehouses'> | null) =>
+		warehouses.rows.find((v) => v.id === warehouse)?.group_code;
+	const floors = yield* scopedFloors(
+		ctx,
+		sales.flatMap((order) => {
+			const group = groupOf(order.warehouse);
+			return group
+				? [
+						{
+							currency: order.currency,
+							group_code: group,
+							on: order.ordered_on,
+							products: lines.filter((l) => l.order === order.id).map((l) => l.product)
+						}
+					]
+				: [];
+		})
+	);
 	const out: (Pick<
 		StoredRow<'order_lines'>,
 		| 'source_entry_id'
@@ -170,9 +211,9 @@ const priced = Effect.fnUntraced(function* (
 		const print_values = details ? orderedPrintValues(details) : null;
 		const floor = floorFor(
 			order,
-			warehouses.rows.find((v) => v.id === order.warehouse)?.group_code,
+			groupOf(order.warehouse),
 			{ product: product.id, quantity, unit },
-			floors.rows
+			floors
 		);
 		const floor_net = floor ? floorNetInUnit(floor, unit) : null;
 		if (floor && floor_net === null) return yield* ctx.refuse('errors.unit_mismatch');

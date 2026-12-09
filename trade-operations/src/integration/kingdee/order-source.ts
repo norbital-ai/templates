@@ -3,22 +3,23 @@ import {
 	sha256_hex,
 	type Health,
 	type Id,
-	type Instant as FuselageInstant,
 	type PlainDate as FuselagePlainDate,
 	type Row,
 	type SyncCtx,
-	type Json
+	type Json,
+	type Where
 } from '@norbital-ai/fuselage';
 import { FacilityFailure, type ReadFailed } from '@norbital-ai/fuselage/errors';
 import { hash, numeric } from '../../lib/commercial.js';
-import { fallbackOrderUuid, queryIdForOrderUuid } from './order-identity.js';
+import { fallbackOrderUuid, importedOrderKey, queryIdForOrderUuid } from './order-identity.js';
 import { sourceOrderUuid } from './submission.js';
 import { requireReadAccount } from './sql.js';
 import { bills, directionsOf, type Bill, type Direction } from './bills.js';
 import {
 	kingdeeCreditAccount,
 	kingdeeCreditPolicyOf,
-	kingdeeSettlementRules
+	kingdeeSettlementRules,
+	kingdeeWriteTarget
 } from './configuration.js';
 import { evaluateDeliveriesCredit, type DeliveryCreditVerdict } from './credit-check.js';
 import { termDueOn } from './order-batch.js';
@@ -264,6 +265,9 @@ const decodePoSchema = (row: SqlRow | undefined): PoSchema => {
 	const hasCess = rawCess !== undefined && rawCess !== 0 && rawCess !== false && rawCess !== '0';
 	return { corrCol, hasCess };
 };
+/** The POOrder schema this Kingdee database has. */
+export const probePoSchema = (ctx: DatabaseContext) =>
+	nativeSql(ctx, poSchemaProbeSql).pipe(Effect.map(([row]) => decodePoSchema(row)));
 const corrColumnOf = (bill: Bill, poSchema?: PoSchema) =>
 	bill.direction === 'purchasing' && poSchema?.corrCol === 'FTplOrderID' ? 'FTplOrderID' : 'FUUID';
 const taxRateColumnOf = (bill: Bill, poSchema?: PoSchema) =>
@@ -381,9 +385,7 @@ export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 	poSchema?: PoSchema
 ) {
 	const resolvedPoSchema =
-		bill.direction === 'purchasing'
-			? (poSchema ?? decodePoSchema((yield* nativeSql(ctx, poSchemaProbeSql))[0]))
-			: defaultPoSchema;
+		bill.direction === 'purchasing' ? (poSchema ?? (yield* probePoSchema(ctx))) : defaultPoSchema;
 	if (bill.direction === 'purchasing' && resolvedPoSchema.corrCol === null) return [];
 	const anchors = new Map<string, Id<'orders'>>();
 	for (const owner of owned) {
@@ -569,102 +571,112 @@ export function pairLines<
 	}
 	return pairs;
 }
-const buildAnchors = <O extends { readonly id: Id<'orders'>; readonly source_order_key: string }>(
-	owned: readonly O[]
-) =>
-	Effect.forEach(owned, (order) =>
-		sourceOrderUuid(order.id, order.source_order_key).pipe(
-			Effect.map((uuid) => ({ order: order.id, uuid }))
-		)
+/** `values` in lists of at most 1,000: what one read's `in` takes. */
+export const inChunks = <A>(values: readonly A[]) =>
+	Array.from({ length: Math.ceil(values.length / 1000) }, (_, i) =>
+		values.slice(i * 1000, (i + 1) * 1000)
 	);
-/** Confirmed order headers (no lines) for `orders.sync.kingdee`. */
-export const ownedOrderHeaders = Effect.fnUntraced(function* (
-	direction: Direction,
+const ownedFields = [
+	'direction',
+	'write_target',
+	'source_order_key',
+	'owner',
+	'kingdee',
+	'currency',
+	'tax_inclusive',
+	'updated_at',
+	'line_count'
+] as const;
+/** A confirmed order written to Kingdee, with its anchor: the UUID its Kingdee order carries (`sourceOrderUuid`). */
+export type OwnedOrder = Omit<
+	Pick<Row<'orders'>, 'id' | (typeof ownedFields)[number]>,
+	'write_target' | 'source_order_key'
+> & {
+	readonly write_target: NonNullable<Row<'orders'>['write_target']>;
+	readonly source_order_key: string;
+	readonly party: Pick<Row<'parties'>, 'external_code'> | null;
+	readonly uuid: string;
+};
+/**
+ * The ledger's owned orders (confirmed, written to Kingdee, of `directions`) that `where` names, a keyset batch at a time
+ * so no ledger is too large; with `uuids`, only those anchored on one of them.
+ */
+export const readOwned = Effect.fnUntraced(function* (
+	ctx: Pick<OrderSourceContext, 'query'>,
 	instance: Id<'sys_integration'>,
-	ctx: Pick<OrderSourceContext, 'query'>
+	directions: readonly Direction[],
+	where: Where<'orders'>,
+	uuids?: ReadonlySet<string>
 ) {
-	const { orders } = yield* ctx.query({
-		orders: {
-			where: {
-				ledger: { eq: instance },
-				direction: { eq: direction },
-				status: { eq: 'confirmed' }
-			},
-			fields: ['write_target', 'source_order_key', 'owner', 'kingdee'],
-			party: { fields: ['external_code'] }
-		}
-	});
-	const owned = orders.rows.flatMap((order) =>
-		order.write_target && order.source_order_key
-			? [{ ...order, source_order_key: order.source_order_key }]
-			: []
-	);
-	return { owned, anchors: yield* buildAnchors(owned) };
-});
-/** Confirmed orders with projected line fields for `order_lines.sync.kingdee`. */
-export const ownedOrderLines = Effect.fnUntraced(function* (
-	direction: Direction,
-	instance: Id<'sys_integration'>,
-	ctx: Pick<OrderSourceContext, 'query'>
-) {
-	const { orders } = yield* ctx.query({
-		orders: {
-			where: {
-				ledger: { eq: instance },
-				direction: { eq: direction },
-				status: { eq: 'confirmed' }
-			},
-			fields: ['write_target', 'source_order_key', 'tax_inclusive', 'currency'],
-			lines: {
-				fields: [
-					'revision',
-					'line_key',
-					'source_entry_id',
-					'shipped_quantity',
-					'product',
-					'product_code',
-					'product_name',
-					'product_spec',
-					'unit_price',
-					'discount_pct',
-					'floor_net',
-					'floor_on'
-				]
+	const owned: OwnedOrder[] = [];
+	yield* ctx.query(
+		{
+			orders: {
+				where: {
+					...where,
+					ledger: { eq: instance },
+					direction: { in: [...directions] },
+					status: { eq: 'confirmed' },
+					write_target: { is_null: false },
+					source_order_key: { is_null: false }
+				},
+				fields: ownedFields,
+				party: { fields: ['external_code'] },
+				limit: 1000
+			}
+		},
+		function* (batch) {
+			for (const order of batch) {
+				if (!order.write_target || !order.source_order_key) continue;
+				const uuid = yield* sourceOrderUuid(order.id, order.source_order_key);
+				if (!uuids || uuids.has(uuid))
+					owned.push({
+						...order,
+						write_target: order.write_target,
+						source_order_key: order.source_order_key,
+						uuid
+					});
 			}
 		}
-	});
-	const owned = orders.rows.flatMap((order) =>
-		order.write_target && order.source_order_key
-			? [{ ...order, source_order_key: order.source_order_key }]
-			: []
 	);
-	return { owned, anchors: yield* buildAnchors(owned) };
+	return owned;
 });
-/** Minimal confirmed order headers (no party or lines) for `readOrderGraph`. */
-const ownedGraphHeaders = Effect.fnUntraced(function* (
-	direction: Direction,
+/**
+ * The owned orders anchored on `uuids` beyond those `found` holds: an imported order by the key its UUID makes, any
+ * other (whose anchor is a digest of the order) by one sweep of the ledger's owned orders, run only while a UUID
+ * remains unresolved.
+ */
+export const ownedByUuid = Effect.fnUntraced(function* (
+	ctx: Pick<OrderSourceContext, 'query' | 'configuration'>,
 	instance: Id<'sys_integration'>,
-	ctx: Pick<OrderSourceContext, 'query'>,
-	updatedAfter?: FuselageInstant
+	directions: readonly Direction[],
+	uuids: readonly string[],
+	found: readonly OwnedOrder[]
 ) {
-	const { orders } = yield* ctx.query({
-		orders: {
-			where: {
-				ledger: { eq: instance },
-				direction: { eq: direction },
-				status: { eq: 'confirmed' },
-				...(updatedAfter ? { updated_at: { gt: updatedAfter } } : {})
-			},
-			fields: ['write_target', 'source_order_key', 'updated_at', 'kingdee', 'currency']
-		}
-	});
-	const owned = orders.rows.flatMap((order) =>
-		order.write_target && order.source_order_key
-			? [{ ...order, source_order_key: order.source_order_key }]
-			: []
-	);
-	return { owned, anchors: yield* buildAnchors(owned) };
+	const known = new Set(found.map((order) => order.uuid));
+	const target = kingdeeWriteTarget(ctx.configuration);
+	const wanted = [...new Set(uuids)].filter((uuid) => !known.has(uuid));
+	const imported =
+		target && wanted.length > 0
+			? yield* readOwned(ctx, instance, directions, {
+					or: inChunks(wanted).map((chunk) => ({
+						source_order_key: {
+							in: chunk.map((uuid) => importedOrderKey(target.account, target.branch, uuid))
+						}
+					}))
+				})
+			: [];
+	for (const order of imported) known.add(order.uuid);
+	const unresolved = new Set(wanted.filter((uuid) => !known.has(uuid)));
+	return [
+		...imported,
+		...(unresolved.size > 0 ? yield* readOwned(ctx, instance, directions, {}, unresolved) : [])
+	];
 });
+/** `orders` once each, by id. */
+export const distinctOrders = <O extends { readonly id: Id<'orders'> }>(orders: readonly O[]) => [
+	...new Map(orders.map((order) => [order.id, order])).values()
+];
 /** Each owned order's live Kingdee order, its entries paired with the order's lines. */
 export const readOwnedSales = Effect.fnUntraced(function* (
 	bill: Bill,
@@ -719,17 +731,19 @@ export const readOwnedSales = Effect.fnUntraced(function* (
 		})
 	);
 });
+/** An order already holding a document: its issued transaction names the document. */
+type Pin = { readonly kind: string; readonly fid: string; readonly order: Id<'orders'> };
 export const readSalesDocuments = Effect.fnUntraced(function* (
 	bill: Bill,
 	orders: readonly OwnedSales[],
 	ctx: DatabaseContext,
 	kind: 'delivery' | 'invoice',
 	deliveries: readonly SalesDocument[] = [],
-	retained: readonly {
-		readonly kind: string;
-		readonly fid: string;
-		readonly order: Id<'orders'>;
-	}[] = [],
+	/** The orders already holding the documents read, by their FInterIDs. */
+	pinsOf: (
+		kind: 'delivery' | 'invoice',
+		fids: readonly string[]
+	) => Effect.Effect<readonly Pin[], ReadFailed> = () => Effect.succeed([]),
 	costAccount?: string,
 	review?: DocumentReview,
 	includeDraftDeliveries = false
@@ -793,6 +807,10 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 		headers.map((header) => exactId(header, 'fid')).filter((fid) => !pending.has(fid))
 	);
 	const entries = yield* selectByIds(ctx, lineProjection, issuedFids, '', costAccount);
+	const retained = yield* pinsOf(
+		kind,
+		yield* checked(() => headers.map((header) => exactId(header, 'fid')))
+	);
 	const documents = yield* checked(() => {
 		const resolvedByFid = new Map<string, SalesDocument[]>();
 		const allDocuments: SalesDocument[] = [];
@@ -1145,42 +1163,44 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 		(window.first && retry.length > 0) ||
 		ownedAfter !== null ||
 		hasMovedOrders;
-	const incrementalOnly =
-		needsOrders &&
-		window.headers.length === 0 &&
-		retry.length === 0 &&
-		ownedAfter === null &&
-		before !== '';
-	const sides = needsOrders
-		? yield* Effect.forEach(activeDirections, (direction) =>
-				ownedGraphHeaders(
-					direction,
-					instance,
-					ctx,
-					incrementalOnly ? Instant(since) : undefined
-				).pipe(Effect.map((side) => ({ bill: bills[direction], ...side })))
-			)
-		: [];
-	const anchors = sides.flatMap((side) => side.anchors);
-	const uuid = (order: Id<'orders'>) => anchors.find((anchor) => anchor.order === order)?.uuid;
-	const moved = new Set(
-		yield* checked(() =>
-			window.headers.map((row) => `${text(row, 'direction')}:${exactId(row, 'fid')}`)
-		)
+	const moved = yield* checked(() =>
+		window.headers.map((row) => ({ direction: text(row, 'direction'), fid: exactId(row, 'fid') }))
 	);
+	const movedKeys = new Set(moved.map(({ direction, fid }) => `${direction}:${fid}`));
+	const sinceMoved = window.first && latest !== before;
+	// the orders a page can touch: those a moved document names (by FInterID), those changed since the last read (every
+	// one before any read), and those held for review (by their UUID)
+	const arms = [
+		...inChunks([...new Set(moved.map(({ fid }) => fid))]).map((fids) => ({
+			kingdee_fid: { in: fids }
+		})),
+		...(sinceMoved && since !== '' ? [{ updated_at: { gt: Instant(since) } }] : [])
+	];
+	const named = !needsOrders
+		? []
+		: sinceMoved && since === ''
+			? yield* readOwned(ctx, instance, activeDirections, {})
+			: arms.length > 0
+				? yield* readOwned(ctx, instance, activeDirections, { or: arms })
+				: [];
+	const owned =
+		needsOrders && window.first && retry.length > 0
+			? distinctOrders([
+					...named,
+					...(yield* ownedByUuid(ctx, instance, activeDirections, retry, named))
+				])
+			: named;
+	const anchors = new Map(owned.map((order) => [order.id, order.uuid]));
+	const uuid = (order: Id<'orders'>) => anchors.get(order);
 	const GRAPH_BATCH = 80;
-	const allTouched = sides
-		.flatMap(({ bill, owned }) =>
-			owned
-				.filter(
-					(order) =>
-						(order.kingdee && moved.has(`${bill.direction}:${order.kingdee.fid}`)) ||
-						(window.first &&
-							((latest !== before && order.updated_at > since) ||
-								retry.includes(uuid(order.id) ?? '')))
-				)
-				.map((order) => ({ bill, order }))
+	const allTouched = owned
+		.filter(
+			(order) =>
+				(order.kingdee && movedKeys.has(`${order.direction}:${order.kingdee.fid}`)) ||
+				(window.first &&
+					((latest !== before && order.updated_at > since) || retry.includes(order.uuid)))
 		)
+		.map((order) => ({ bill: bills[order.direction], order }))
 		.sort((a, b) => (a.order.id < b.order.id ? -1 : a.order.id > b.order.id ? 1 : 0));
 	const remaining =
 		ownedAfter === null ? allTouched : allTouched.filter(({ order }) => order.id > ownedAfter);
@@ -1193,19 +1213,50 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	const affected = new Set<Id<'orders'>>();
 	if (touchedBatch.length > 0) {
 		const touchedIds = touchedBatch.map((entry) => entry.order.id);
-		const { transactions: retained, orders: touchedOrders } = yield* ctx.query({
-			transactions: {
-				where: { source: { eq: instance }, status: { eq: 'issued' } },
-				fields: ['erp_id', 'order']
-			},
+		const { orders: touchedOrders } = yield* ctx.query({
 			orders: {
 				where: { id: { in: touchedIds } },
 				fields: ['currency'],
-				lines: { fields: ['source_entry_id', 'product_code', 'product_name'] }
+				lines: { fields: ['source_entry_id', 'product_code', 'product_name'] },
+				limit: touchedIds.length
 			}
 		});
 		const linesByOrder = new Map(touchedOrders.rows.map((order) => [order.id, order.lines]));
-		for (const { bill } of sides) {
+		// the orders already holding a document this page found: a document can span orders the page did not touch
+		const pinsOf = (bill: Bill) =>
+			Effect.fnUntraced(function* (kind: 'delivery' | 'invoice', fids: readonly string[]) {
+				const prefix = bill.ids[kind];
+				const pattern = new RegExp(`^${prefix}:(\\d+)(?::|$)`);
+				const found = new Set(fids);
+				const pins: Pin[] = [];
+				yield* Effect.forEach(inChunks([...found]), (chunk) =>
+					ctx.query(
+						{
+							transactions: {
+								where: {
+									source: { eq: instance },
+									status: { eq: 'issued' },
+									or: [
+										{ erp_id: { in: chunk.map((fid) => `${prefix}:${fid}`) } },
+										...chunk.map((fid) => ({ erp_id: { like: `${prefix}:${fid}:%` } }))
+									]
+								},
+								fields: ['erp_id', 'order'],
+								limit: 1000
+							}
+						},
+						function* (batch) {
+							for (const row of batch) {
+								const fid = pattern.exec(row.erp_id)?.[1];
+								if (fid && found.has(fid)) pins.push({ kind, fid, order: row.order });
+							}
+						}
+					)
+				);
+				return pins;
+			});
+		for (const direction of activeDirections) {
+			const bill = bills[direction];
 			const touched = touchedBatch
 				.filter((entry) => entry.bill.direction === bill.direction)
 				.map((entry) => entry.order);
@@ -1229,26 +1280,13 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 				ctx,
 				window.poSchema
 			);
-			const pattern = new RegExp(`^(${bill.ids.delivery}|${bill.ids.invoice}):(\\d+)(?::|$)`);
-			const pins = retained.rows.flatMap((row) => {
-				const match = pattern.exec(row.erp_id);
-				return match?.[1] && match[2]
-					? [
-							{
-								kind: match[1] === bill.ids.delivery ? 'delivery' : 'invoice',
-								fid: match[2],
-								order: row.order
-							}
-						]
-					: [];
-			});
 			const delivery = yield* readSalesDocuments(
 				bill,
 				orders,
 				ctx,
 				'delivery',
 				[],
-				pins,
+				pinsOf(bill),
 				costAccount,
 				review,
 				includeDraftDeliveries
@@ -1259,7 +1297,7 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 				ctx,
 				'invoice',
 				delivery.documents.filter((doc) => doc.status !== 'draft'),
-				pins,
+				pinsOf(bill),
 				undefined,
 				review
 			);
@@ -1708,59 +1746,43 @@ export const readTransactions = Effect.fnUntraced(function* (
 		'credit_check',
 		'credit_check_detail'
 	] as const;
-	const { transactions: draftDeliveries } = yield* ctx.query({
-		transactions: {
-			where: { source: { eq: instance }, kind: { eq: 'delivery' }, status: { eq: 'draft' } },
-			fields: txFields
-		}
-	});
-	const affectedIds = [...graph.affected];
-	const affectedTx =
-		affectedIds.length > 0
-			? (yield* ctx.query({
-					transactions: {
-						where: { source: { eq: instance }, order: { in: affectedIds } },
-						fields: txFields
-					}
-				})).transactions.rows
-			: [];
-	const existingById = new Map<string, (typeof draftDeliveries.rows)[number]>();
-	for (const row of draftDeliveries.rows) existingById.set(row.id, row);
-	for (const row of affectedTx) existingById.set(row.id, row);
-	const existing = { rows: [...existingById.values()] };
-	const neededOrderIds = [
-		...new Set([...affectedIds, ...draftDeliveries.rows.map((row) => row.order)])
-	];
-	const orderRows: Array<{
-		readonly id: Id<'orders'>;
-		readonly kingdee: Row<'orders'>['kingdee'];
-		readonly direction: Row<'orders'>['direction'];
-	}> = [];
-	if (neededOrderIds.length > 0 && neededOrderIds.length <= 1000) {
-		const { orders: batch } = yield* ctx.query({
-			orders: {
-				where: { id: { in: neededOrderIds } },
-				fields: ['kingdee', 'direction']
+	type Transaction = Pick<Row<'transactions'>, 'id' | (typeof txFields)[number]>;
+	const draftDeliveries: Transaction[] = [];
+	yield* ctx.query(
+		{
+			transactions: {
+				where: { source: { eq: instance }, kind: { eq: 'delivery' }, status: { eq: 'draft' } },
+				fields: txFields,
+				limit: 1000
 			}
-		});
-		orderRows.push(...batch.rows);
-	} else if (neededOrderIds.length > 1000) {
-		const idSet = new Set(neededOrderIds);
+		},
+		function* (batch) {
+			draftDeliveries.push(...batch);
+		}
+	);
+	const affectedIds = [...graph.affected];
+	const existingById = new Map<string, Transaction>();
+	for (const row of draftDeliveries) existingById.set(row.id, row);
+	if (affectedIds.length > 0)
 		yield* ctx.query(
 			{
-				orders: {
-					where: { ledger: { eq: instance }, direction: { in: [...directions] } },
-					fields: ['kingdee', 'direction'],
-					limit: 500
+				transactions: {
+					where: { source: { eq: instance }, order: { in: affectedIds } },
+					fields: txFields,
+					limit: 1000
 				}
 			},
 			function* (batch) {
-				for (const row of batch) {
-					if (idSet.has(row.id)) orderRows.push(row);
-				}
+				for (const row of batch) existingById.set(row.id, row);
 			}
 		);
-	}
+	const existing = { rows: [...existingById.values()] };
+	const neededOrderIds = [...new Set([...affectedIds, ...draftDeliveries.map((row) => row.order)])];
+	const orderRows = (yield* Effect.forEach(inChunks(neededOrderIds), (ids) =>
+		ctx.query({
+			orders: { where: { id: { in: ids } }, fields: ['kingdee', 'direction'], limit: ids.length }
+		})
+	)).flatMap(({ orders: batch }) => batch.rows);
 	const orders = { rows: orderRows };
 	const known = existing.rows.map((row) => row.erp_id);
 	// an invoice is due by its order's terms from its first delivery, else when Kingdee dates it

@@ -6,6 +6,7 @@
 	import { PrintValues } from '../../../../lib/print-details.js';
 	import {
 		create_values,
+		EmptyState,
 		Field,
 		Icon,
 		format,
@@ -23,7 +24,11 @@
 	import PrintDetails from '../../../../lib/ui/print-details.svelte';
 	import UnitPriceInput from '../../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../../lib/ui/unit-quantity-input.svelte';
-	import { contractKind, currentTemplate, documentLocale } from '../../../../lib/order-document.js';
+	import {
+		contractKind,
+		currentTemplate,
+		documentLocale
+	} from '../../../../lib/order-document/order-document.js';
 	import {
 		evaluateSalesLineFloor,
 		floorFor,
@@ -47,11 +52,8 @@
 		parent ? ctx.query({ orders: { where: { id: { eq: parent } }, limit: 1 } }) : null
 	);
 	const header = $derived(order?.current?.orders.rows[0]);
-	let chosenCurrency = $state<string | undefined>(undefined);
 	let chosenProduct = $state<Id<'products'> | null>(null);
-	const currency = $derived(
-		view.mode !== 'create' ? view.record.currency : (header?.currency ?? chosenCurrency)
-	);
+	const currency = $derived(view.mode !== 'create' ? view.record.currency : header?.currency);
 	const selectedProductId = $derived(
 		view.mode !== 'create'
 			? view.record.product
@@ -86,17 +88,14 @@
 				documentLocale(header.currency)
 			)?.id
 	);
-	// the floor book a sales line is priced against, read as the order stands
-	const floorRead = $derived(
+	// the floor a sales line is priced against, read as the order stands: its region's newest on or before the order date
+	const bookRead = $derived(
 		header?.direction === 'sales' && header.currency && ctx.catalog?.pricing_floors
 			? ctx.query({
-					pricing_floors: {
-						where: { currency: { eq: header.currency }, effective_on: { lte: header.ordered_on } },
-						limit: 10000
-					},
 					warehouses: {
 						where: { id: { in: header.warehouse ? [header.warehouse] : [] } },
-						fields: ['group_code']
+						fields: ['group_code'],
+						limit: 1
 					},
 					commercial_settings: {
 						where: { code: { eq: 'default' } },
@@ -106,6 +105,34 @@
 				})
 			: null
 	);
+	const groupCode = $derived(bookRead?.current?.warehouses.rows[0]?.group_code ?? null);
+	const floorRead = $derived(
+		header && groupCode !== null && selectedProductId && bookRead
+			? ctx.query({
+					pricing_floors: {
+						where: {
+							product: { eq: selectedProductId },
+							currency: { eq: header.currency },
+							group_code: { eq: groupCode },
+							effective_on: { lte: header.ordered_on }
+						},
+						fields: ['product', 'currency', 'group_code', 'effective_on', 'unit', 'floor_net'],
+						order_by: { effective_on: 'desc' },
+						limit: 1
+					}
+				})
+			: null
+	);
+	const book = $derived.by(() => {
+		const settings = bookRead?.current;
+		if (!settings) return null;
+		const rule = settings.commercial_settings.rows[0]?.floor_rule ?? 'warn';
+		if (groupCode === null) return { rule, floors: [] };
+		const floors = floorRead?.current?.pricing_floors.rows;
+		return floors ? { rule, floors } : null;
+	});
+	// a read that failed is said, never shown as a line with no floor
+	const readError = $derived(order?.error ?? bookRead?.error ?? floorRead?.error ?? null);
 	const roundDisplay = (value: string | null, unit: string | null | undefined, abs = false) => {
 		if (value === null) return null;
 		const parsed = BigDecimal.fromString(value.trim());
@@ -116,10 +143,9 @@
 	};
 	/** The floor the line as typed meets, its signed difference, and what the floor rule does then. */
 	function floorState(form: FormState) {
-		const book = floorRead?.current;
 		const productId = form.id<'products'>('product');
 		if (!book || !header || !productId) return null;
-		const rule = book.commercial_settings.rows[0]?.floor_rule ?? 'warn';
+		const rule = book.rule;
 		const unitValue = lineUnit ?? form.get('unit');
 		const resolvedUnit = typeof unitValue === 'string' && unitValue !== '' ? unitValue : undefined;
 		const rawPrice = form.get('unit_price');
@@ -127,13 +153,13 @@
 		const rawTax = form.get('tax_rate');
 		const evaluation = evaluateSalesLineFloor({
 			order: header,
-			groupCode: book.warehouses.rows[0]?.group_code,
+			groupCode,
 			product: productId,
 			unit: resolvedUnit,
 			unitPrice: rawPrice == null ? null : String(rawPrice),
 			discountPct: rawDiscount == null ? null : String(rawDiscount),
 			taxRate: rawTax == null ? null : String(rawTax),
-			floors: book.pricing_floors.rows
+			floors: book.floors
 		});
 		const floor = evaluation.status === 'missing' ? undefined : evaluation.floor;
 		const floorNet = evaluation.status === 'missing' ? null : evaluation.floorNet;
@@ -159,13 +185,12 @@
 	const savedFloorState = $derived.by(() => {
 		if (view.mode === 'create' || header?.direction !== 'sales') return null;
 		const rec = view.record;
-		const book = floorRead?.current;
 		const liveFloor = book
 			? floorFor(
 					header,
-					book.warehouses.rows[0]?.group_code,
+					groupCode,
 					{ product: rec.product, ...(rec.unit ? { unit: rec.unit } : {}) },
-					book.pricing_floors.rows
+					book.floors
 				)
 			: undefined;
 		const liveFloorNet =
@@ -254,7 +279,6 @@
 						const productRow = products.rows[0],
 							orderHeader = orders.rows[0];
 						if (!current() || productRow === undefined || orderHeader === undefined) return;
-						chosenCurrency = orderHeader.currency;
 						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
 						if (form.get('tax_rate') === oldTax)
 							form.set('tax_rate', productRow.tax_rate?.toString() ?? null);
@@ -444,6 +468,7 @@
 		{...header?.archived ? { lock: ctx.t('component.order_archived') } : {}}
 	>
 		<Section first name="line" icon="lucide:list" title={ctx.t('section.lines')}>
+			{#if readError}<EmptyState variant="inset" tone="danger" title={readError.message} />{/if}
 			<Grid gap="md" minimum="compact">
 				<Field {ctx} name="product" editor={product} />
 				<Field {ctx} name="quantity" editor={quantityEditor} view={quantityView} />

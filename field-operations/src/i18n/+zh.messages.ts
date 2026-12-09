@@ -121,7 +121,7 @@ export default messages({
 		'沟通记录由 WhatsApp 助手收到的消息自动采集，无法在此手工创建。',
 	'component.suspicion_review_decision': '可疑判断',
 	'component.suspicion_review_read_only': '疑点审查由审查自动化生成，无法在此手工创建。',
-	'app.field_ops_controller.review_status_failed': '无法加载疑点审查状态。任务进度仍可正常查看。',
+	'app.field_ops_controller.sites_failed': '无法加载当天的工地。任务进度仍可正常查看。',
 	'app.field_ops_controller.run_suspicion_review': '可疑审查',
 	'app.field_ops_controller.suspicion_review_description':
 		'用 AI 审查所有未检查工作的证据，并记录可疑项。每 15 分钟也会自动运行。',
@@ -143,12 +143,11 @@ export default messages({
 	'component.match_distance': '相似距离',
 	'component.match_flags': '标记',
 	'component.match_photos': '匹配照片数',
-	'errors.job_not_yours': '只能更新分配给您的工作。',
+	'errors.job_not_yours': '只能更新分配给您的工作，或为其提交照片。',
 	'errors.assignment_stamped_once': '只有未审查的工作可以标记为已审查，且只标记一次。',
 	'errors.photo_already_inspected': '只检查尚待提取信息或场景的照片。',
 	'errors.photo_inspection_state_invalid':
-		'照片检查更新必须认领待检查照片、记录哈希、补填场景或记录失败。',
-	'errors.photo_inspection_failure_incomplete': '待检查照片的失败时间和失败原因必须同时填写。',
+		'照片检查完成后才有哈希和感知嵌入，检查失败后才有失败原因，之前两者皆无。',
 	'errors.review_automated_only': '审查只记录自动判断。',
 	'errors.assignment_already_judged': '只判断未审查的工作。',
 	'errors.assignment_already_reviewed': '只审查未审查的工作。',
@@ -198,6 +197,11 @@ export default messages({
 	'models.photo_evidence.fields.photo': '照片',
 	'models.photo_evidence.fields.source_key': '来源键',
 	'models.photo_evidence.fields.source': '来源',
+	'models.photo_evidence.fields.inspection': '检查状态',
+	'models.photo_evidence.fields.inspection.pending': '待检查',
+	'models.photo_evidence.fields.inspection.claimed': '检查中',
+	'models.photo_evidence.fields.inspection.inspected': '已检查',
+	'models.photo_evidence.fields.inspection.failed': '无法读取',
 	'models.photo_evidence.fields.sha256': 'SHA-256',
 	'models.photo_evidence.fields.inspection_failed_at': '检查失败时间',
 	'models.photo_evidence.fields.inspection_failure_reason': '检查失败原因',
@@ -220,5 +224,6 @@ export default messages({
 	'models.suspicious_activity_logs.fields.basis': '依据',
 	'models.suspicious_activity_logs.fields.resolution': '处理结论',
 	'models.suspicious_activity_logs.fields.resolved_at': '处理时间',
-	'component.activity_history_empty': '暂无已派工记录'
+	'component.activity_history_empty': '暂无已派工记录',
+	'component.activity_history_latest': '仅显示最近 {count} 项已派工作。'
 });

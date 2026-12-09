@@ -156,8 +156,19 @@ export function evaluateCommission(
 }
 
 /** The commission rule in force for an order's currency and day, as the order keeps it. */
+/** What `commissionRule` stamps on an order: a commission rule read projects these. */
+export const commissionRuleFields = [
+	'currency',
+	'effective_on',
+	'eligibility_expression',
+	'amount_expression',
+	'parameters',
+	'basis_unit',
+	'fixed_rate',
+	'spread_pct'
+] as const;
 export function commissionRule(
-	rules: readonly Row<'commission_rules'>[],
+	rules: readonly Pick<Row<'commission_rules'>, 'id' | (typeof commissionRuleFields)[number]>[],
 	currency: string,
 	ordered_on: string
 ) {

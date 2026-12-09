@@ -1,4 +1,4 @@
-import { DateTime, Effect, Result } from 'effect';
+import { Array as Arr, DateTime, Effect, Hash, Result } from 'effect';
 import { new_id, type EffectCtx, type Id } from '@norbital-ai/fuselage';
 import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import {
@@ -6,6 +6,7 @@ import {
 	getErrorMessage,
 	isJsonObject,
 	jsonObject,
+	stableJson,
 	type Json,
 	type JsonObject,
 	type Refusal
@@ -17,6 +18,7 @@ import {
 	apply,
 	eventsOf,
 	expired,
+	ledgerKey,
 	openedBy,
 	useBy,
 	windowOf,
@@ -72,24 +74,22 @@ const rangeFrom = (stint: JsonObject) =>
 
 /**
  * Sync: entitlements on a day, from the rows in force and the facts of each person's employment that day. For the
- * people named, or for everyone with a stint (one read); either way in batches, each a read keyed by its people, one
- * of their companies and the settle's one. A company's law and events are read once and kept for its next batches.
+ * people named, a batch of them at a time, or for everyone with a stint, a keyset scan of batches; each batch a read
+ * keyed by its people, one of their companies and the settle's one. A company's law and events are read once and kept
+ * for its next batches.
  * A row that cannot be worked out for a person raises a task naming both, and stops nobody else's. It answers with
  * `boundary`, the first day on which anyone's answer would differ: the day to sync next.
  */
 export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 	ctx: Ctx,
+	/**
+	 * The sync's run. A scan batch's write is keyed by its place in the batch, and this release's guest leaves the run
+	 * out of that key, so two runs' writes would share one: each write here is keyed under its run and what it writes.
+	 */
+	run: string,
 	employees?: readonly string[]
 ) {
-	const everyone = idsOf(
-		'employee_profile',
-		employees ??
-			uniqueIds(
-				(yield* queryRows(ctx.query, { employment: { fields: ['employee_id'], limit: 10000 } }))
-					.employment,
-				'employee_id'
-			)
-	);
+	if (employees?.length === 0) return { people: 0, boundary: undefined };
 	const companies: CompanyCache = {
 		entities: new Map(),
 		changes: new Map(),
@@ -97,18 +97,44 @@ export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 		loaded: new Set(),
 		lawTurns: new Map()
 	};
-	let people = 0;
-	let boundary: string | undefined;
-	for (let at = 0; at < everyone.length; at += SYNC_BATCH) {
-		const done = yield* syncPeople(ctx, everyone.slice(at, at + SYNC_BATCH), companies, boundary);
-		people += done.people;
-		boundary = done.boundary;
+	if (employees !== undefined) {
+		// the people named: their ids are in hand, a batch of them at a time
+		let people = 0;
+		let boundary: string | undefined;
+		for (const batch of Arr.chunksOf(idsOf('employee_profile', employees), SYNC_BATCH)) {
+			const synced = yield* syncPeople(ctx, run, batch, companies, boundary);
+			people += synced.people;
+			boundary = synced.boundary;
+		}
+		return { people, boundary };
 	}
-	return { people, boundary };
+	const initial: { readonly people: number; readonly boundary: string | null } = {
+		people: 0,
+		boundary: null
+	};
+	// everyone with a stint: a keyset scan of them
+	const done = yield* ctx.query(
+		{
+			employee_profile: { where: { employment: { some: {} } }, fields: ['id'], limit: SYNC_BATCH }
+		},
+		function* (rows, { acc }) {
+			const synced = yield* syncPeople(
+				ctx,
+				run,
+				rows.map((row) => row.id),
+				companies,
+				acc.boundary ?? undefined
+			);
+			return { people: acc.people + synced.people, boundary: synced.boundary ?? null };
+		},
+		{ initial }
+	);
+	return { people: done.people, boundary: done.boundary ?? undefined };
 });
 
 const syncPeople = Effect.fnUntraced(function* (
 	ctx: Ctx,
+	run: string,
 	employees: readonly Id<'employee_profile'>[],
 	companies: CompanyCache,
 	/** The earliest day an earlier batch found its answer would differ: nothing later is looked for. */
@@ -135,7 +161,13 @@ const syncPeople = Effect.fnUntraced(function* (
 	const opened = employees
 		.filter((id) => !has.has(id))
 		.map((employee_id) => ({ id: new_id('employee_balance'), employee_id, account: {} }));
-	if (opened.length > 0) yield* ctx.act({ 'employee_balance.create': opened });
+	// keyed under the run by what it writes: a retry that no longer needs a write takes no other write's place
+	const [first] = opened;
+	if (first !== undefined)
+		yield* ctx.act(
+			{ 'employee_balance.create': opened },
+			{ key: `${run}:ledger:open:${first.id}` }
+		);
 	// the companies those stints name: each entity and law is read once and reused across overlapping batches
 	const named = own.employment.flatMap((row) =>
 		isJsonObject(row.entity_id) ? [row.entity_id] : []
@@ -156,7 +188,7 @@ const syncPeople = Effect.fnUntraced(function* (
 						entity: {
 							where: { id: { in: missingIds } },
 							fields: ['id', 'settings_code'],
-							limit: 50
+							limit: 10000
 						},
 						entity_change: { where: { entity_id: { in: missingIds } }, limit: 10000 },
 						...law,
@@ -447,37 +479,43 @@ const syncPeople = Effect.fnUntraced(function* (
 			break;
 		}
 	}
-	yield* settle(ctx, plans);
+	yield* settle(ctx, plans, run);
 	if (failed.length > 0)
-		yield* ctx.act({ 'obligation.import': { rows: failed, on_conflict: 'keep' } });
+		yield* ctx.act(
+			{ 'obligation.import': { rows: failed, on_conflict: 'keep' } },
+			{ key: `${run}:ledger:tasks:${Hash.string(stableJson(failed))}` }
+		);
 	return { people: (read.employee_balance ?? []).length, boundary };
 });
 
 const YEARS_HELD = 3;
 /** Old periods leave the balance through dated movements; the ledger keeps them forever. */
-export const retire = Effect.fn('ledger.retire')(function* (ctx: Ctx) {
-	const { employee_balance: rows = [] } = yield* queryRows(ctx.query, {
-		employee_balance: { fields: ['account', 'revision'], limit: 1000 }
-	});
+export const retire = Effect.fn('ledger.retire')(function* (ctx: Ctx, run: string) {
 	const today = ctx.today;
-	const due = rows.flatMap((balance) => {
-		const movements = expired(accountsOf(balance.account), today, YEARS_HELD);
-		return movements.length === 0 ? [] : [{ balance, movements }];
-	});
-	if (due.length === 0) return;
-	const acts: Record<string, Json> = {
-		'ledger_entry.create': due.flatMap(({ balance, movements }) =>
-			// `REMOVE` only drops the emptied key from the balance: the ledger keeps the movement that emptied it
-			movements
-				.filter((row) => row.operation !== 'REMOVE')
-				.map((row) => jsonObject({ ...row, balance_id: balance.id }))
-		),
-		'employee_balance.update': due.map(({ balance, movements }) => ({
-			target: { id: balance.id, revision: balance.revision },
-			set: jsonObject({ account: apply(accountsOf(balance.account), movements) })
-		}))
-	};
-	yield* ctx.act(acts);
+	// every balance, a keyset batch at a time: each batch writes what of it has expired
+	yield* ctx.query(
+		{ employee_balance: { fields: ['account', 'revision'], limit: 1000 } },
+		function* (rows) {
+			const due = rows.flatMap((balance) => {
+				const movements = expired(accountsOf(balance.account), today, YEARS_HELD);
+				return movements.length === 0 ? [] : [{ balance, movements }];
+			});
+			if (due.length === 0) return;
+			const acts: Record<string, Json> = {
+				'ledger_entry.create': due.flatMap(({ balance, movements }) =>
+					// `REMOVE` only drops the emptied key from the balance: the ledger keeps the movement that emptied it
+					movements
+						.filter((row) => row.operation !== 'REMOVE')
+						.map((row) => jsonObject({ ...row, balance_id: balance.id }))
+				),
+				'employee_balance.update': due.map(({ balance, movements }) => ({
+					target: { id: balance.id, revision: balance.revision },
+					set: jsonObject({ account: apply(accountsOf(balance.account), movements) })
+				}))
+			};
+			yield* ctx.act(acts, { key: `${run}:ledger:retire:${Hash.string(stableJson(acts))}` });
+		}
+	);
 });
 
 /** The leave postings and manual adjustments of these rows in a window that has closed. */
@@ -508,9 +546,8 @@ export const syncLate = Effect.fn('ledger.syncLate')(function* (
 			limit: 1000
 		}
 	});
-	yield* ctx.schedule('ledger', {
-		employees: uniqueIds(balances, 'employee_id').map((id) => idOf('employee_profile', id))
-	});
+	const employees = uniqueIds(balances, 'employee_id').map((id) => idOf('employee_profile', id));
+	yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 });
 
 /**
@@ -533,15 +570,14 @@ export const syncLatePosted = Effect.fn('ledger.syncLatePosted')(function* (
 	});
 	const late = lateIn(ctx.today, posted);
 	if (late.length === 0) return;
-	yield* ctx.schedule('ledger', {
-		employees: idsOf(
-			'employee_profile',
-			late.flatMap((row) => {
-				const person = objectValue(row.balance_id).employee_id;
-				return typeof person === 'string' ? [person] : [];
-			})
-		)
-	});
+	const employees = idsOf(
+		'employee_profile',
+		late.flatMap((row) => {
+			const person = objectValue(row.balance_id).employee_id;
+			return typeof person === 'string' ? [person] : [];
+		})
+	);
+	yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 });
 
 /** Who writes the ledger and the balance directly: sync (`payroll_execution`). A record that posts carries its rows in its own write. */
@@ -559,13 +595,17 @@ export const raiseFailure = Effect.fn('ledger.raiseFailure')(function* (
 	const { entity } = yield* ctx.query({ entity: { fields: ['id'], limit: 1 } });
 	const first = entity.rows[0];
 	if (first === undefined) return;
+	// a second failure the same day finds the task the first raised
 	yield* ctx.act({
-		'obligation.create': [
-			{
-				entity_id: first.id,
-				title: `${title}: ${label}. ${reason}`,
-				occurrence_key: `ledger-failure:${ctx.today}:${label}`
-			}
-		]
+		'obligation.import': {
+			rows: [
+				{
+					entity_id: first.id,
+					title: `${title}: ${label}. ${reason}`,
+					occurrence_key: `ledger-failure:${ctx.today}:${label}`
+				}
+			],
+			on_conflict: 'keep'
+		}
 	});
 });

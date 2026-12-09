@@ -60,9 +60,6 @@ export default messages({
 	'models.holding.fields.insights': 'What the agent read',
 	'models.report.fields.for_date': 'Report date',
 	'models.report.fields.market_view': 'Market view',
-	'models.report.fields.research_log': 'Research log',
-	'models.report.fields.research_log.help':
-		'What the agent read on this run: each source and what came back.',
 	'models.report.fields.day_change': 'Change since the last report',
 	'models.report.fields.fx_used': 'Rates used',
 	'models.report.fields.exposure': 'Currency exposure',
@@ -121,6 +118,10 @@ export default messages({
 	'errors.already_subscribed': 'This user is already subscribed to the daily report.',
 	'errors.loan_is_owed': 'A loan line is owed: its base value must be zero or negative.',
 	'errors.report_exists': 'There is already a report for this date.',
+	'errors.book_too_large':
+		'The book has more than {lines} lines, so the report would leave some out: merge or close lines before the next run.',
+	'errors.too_many_subscribers':
+		'The report has more than {subscribers} subscribers, so some would not get it: remove subscribers before the next run.',
 	'app.portfolio.title': 'Portfolio',
 	'app.portfolio.description':
 		'The book: every holding with its research, and the daily report computed from the book and the market.',

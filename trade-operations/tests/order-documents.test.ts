@@ -5,7 +5,7 @@ import { Schema, Effect, Layer, Result } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
 import { Trade, draft, confirm, committed, shared, PRODUCT, SETTINGS, type T } from './kit.js';
 import { Convert } from '@norbital-ai/fuselage/engine';
-import { cnyInWords, printAmounts } from '../src/lib/print-amounts.js';
+import { cnyInWords, printAmounts } from '../src/lib/order-document/print-amounts.js';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import {
 	documentRead,
@@ -13,7 +13,7 @@ import {
 	renderOrderDocument,
 	renderPrintLayout,
 	validateDocumentTemplate
-} from '../src/lib/order-document.js';
+} from '../src/lib/order-document/order-document.js';
 import { documentOf } from './reads.js';
 import { snapshot } from '../src/lib/commercial.js';
 it.effect('document templates keep agreement content and escape all substituted text', () =>
@@ -234,7 +234,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			expect(printed[0]).toContain('<b>21.80</b><p>Delivery by arrangement.</p>');
 			expect(printed[0]).toContain('0.010 t · 2,180.00 · Synthetic &amp; Co');
 			expect(printed[0]).toContain('BUY &lt;42&gt;\nNorth entrance · PO-77 · Advance');
-			const saved = firstRow((yield* admin.query(documentRead(order))).orders.rows);
+			const saved = firstRow((yield* admin.query(documentRead([order]))).orders.rows);
 			if (!saved.party) throw new Error('Expected the saved print fixture');
 			const sealed = snapshot(
 				saved,

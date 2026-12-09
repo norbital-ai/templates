@@ -6,13 +6,13 @@
 	 */
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Button, EmptyState, Icon, Table, TabStrip } from '@norbital-ai/ui';
+	import { Alert, Badge, Button, EmptyState, Icon, Table, TabStrip } from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import type { BimTakeoffLine } from '../../../services/bim/schema.js';
-	import { computeProjectCarbon } from '../../../services/commercial/analytics.js';
-	import { formatCarbon, toNumber } from '../../../services/commercial/decimal.js';
-	import { BCA_CARBON_BASELINES } from '../../../services/reports/report-document.js';
-	import ReportPreviewDialog from '../../../services/reports/ReportPreviewDialog.svelte';
+	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
+	import { computeProjectCarbon } from '../../../lib/commercial/analytics.js';
+	import { formatCarbon, toNumber } from '../../../lib/commercial/decimal.js';
+	import { BCA_CARBON_BASELINES } from '../../../lib/reports/report-document.js';
+	import ReportPreviewDialog from './ReportPreviewDialog.svelte';
 
 	type SubView = 'carbon' | 'logs';
 
@@ -40,35 +40,48 @@
 	let subView = $state<SubView>('carbon');
 	let reportOpen = $state(false);
 
+	// The project's whole scope, unpaged: a project past the read cap fails loudly rather than dropping rows.
 	const dataQuery = $derived(
 		ctx.query({
 			adhoc_costs: {
-				where: { project_id: { eq: record.id } },
-				fields: ['status', 'qty'],
-				catalog_item_id: { fields: ['code'] },
-				limit: 500
-			},
-			item_matrix: {
-				where: { category: { eq: 'additional_cost' } },
-				fields: ['code', 'name', 'discipline', 'unit', 'carbon_factor'],
-				limit: 500
+				where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
+				fields: ['status', 'qty', 'catalog_item_id']
 			},
 			sustainability_logs: {
 				where: { project_id: { eq: record.id } },
-				fields: [
-					'electricity_kwh',
-					'diesel_litres',
-					'transport_tco2e',
-					'waste_generated_t',
-					'waste_diverted_t'
-				],
-				limit: 200
+				aggregate: {
+					sum: [
+						'electricity_kwh',
+						'diesel_litres',
+						'transport_tco2e',
+						'waste_generated_t',
+						'waste_diverted_t'
+					]
+				}
 			}
 		})
 	);
+	/** Only the catalogue items the project's ad-hoc costs name, for their carbon factors. */
+	const adhocItemIds = $derived([
+		...new Set((dataQuery.current?.adhoc_costs.rows ?? []).map((c) => c.catalog_item_id))
+	]);
+	const adhocItemsQuery = $derived(
+		adhocItemIds.length === 0
+			? null
+			: ctx.query({
+					item_matrix: {
+						where: { id: { in: adhocItemIds } },
+						fields: ['code', 'name', 'discipline', 'unit', 'carbon_factor']
+					}
+				})
+	);
+
+	const readError = $derived(dataQuery.error ?? adhocItemsQuery?.error ?? null);
 
 	const adhocItemById = $derived(
-		new Map((dataQuery.current?.item_matrix.rows ?? []).map((item) => [item.id, item] as const))
+		new Map(
+			(adhocItemsQuery?.current?.item_matrix.rows ?? []).map((item) => [item.id, item] as const)
+		)
 	);
 
 	const carbon = $derived(
@@ -77,7 +90,7 @@
 			adhoc_costs: (dataQuery.current?.adhoc_costs.rows ?? []).map((c) => ({
 				status: c.status,
 				qty: c.qty,
-				item: c.catalog_item_id ? (adhocItemById.get(c.catalog_item_id.id) ?? null) : null
+				item: adhocItemById.get(c.catalog_item_id) ?? null
 			}))
 		})
 	);
@@ -97,19 +110,12 @@
 	});
 
 	const siteMetrics = $derived.by(() => {
-		const logs = dataQuery.current?.sustainability_logs.rows ?? [];
-		let elec = 0;
-		let diesel = 0;
-		let haulageT = 0;
-		let wasteGen = 0;
-		let wasteDiv = 0;
-		for (const log of logs) {
-			elec += toNumber(log.electricity_kwh);
-			diesel += toNumber(log.diesel_litres);
-			haulageT += toNumber(log.transport_tco2e);
-			wasteGen += toNumber(log.waste_generated_t);
-			wasteDiv += toNumber(log.waste_diverted_t);
-		}
+		const sums = dataQuery.current?.sustainability_logs.sum;
+		const elec = toNumber(sums?.electricity_kwh);
+		const diesel = toNumber(sums?.diesel_litres);
+		const haulageT = toNumber(sums?.transport_tco2e);
+		const wasteGen = toNumber(sums?.waste_generated_t);
+		const wasteDiv = toNumber(sums?.waste_diverted_t);
 		const siteKg = elec * 0.4057 + diesel * 2.68 + haulageT * 1000;
 		const diversionPct = wasteGen > 0 ? Math.round((wasteDiv / wasteGen) * 1000) / 10 : null;
 		return { siteKg, diversionPct };
@@ -198,6 +204,11 @@
 
 <Stack gap="xs" size="fill">
 	{#if subView === 'carbon'}
+		{#if readError}
+			<Alert.Root variant="destructive">
+				<Alert.Title>{readError.message}</Alert.Title>
+			</Alert.Root>
+		{/if}
 		<Surface tone="card" padding="sm" radius="control">
 			<Grid tracks="repeat(2, minmax(0, 1fr))" gap="sm">
 				<Stack gap="none">

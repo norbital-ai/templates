@@ -7,13 +7,13 @@ import type { Ai } from '@norbital-ai/fuselage/engine';
 import {
 	buildBimCostEstimateFromExtracted,
 	rankCandidateMatrixRules
-} from '../src/services/bim/pricing.js';
-import { UNKNOWN_CATALOG_CHOICE, type ArchetypeDecision } from '../src/services/bim/schema.js';
+} from '../src/lib/bim/pricing.js';
+import { UNKNOWN_CATALOG_CHOICE, type ArchetypeDecision } from '../src/lib/bim/schema.js';
+import { createIfcStepStreamParser, extractFromParsedModel } from '../src/lib/bim/step-parser.js';
 import {
-	createIfcStepStreamParser,
-	extractFromParsedModel
-} from '../src/services/bim/step-parser.js';
-import { parseMsProjectXml, parsePrimaveraXer } from '../src/lib/schedule-parsers.js';
+	parseMsProjectXml,
+	parsePrimaveraXer
+} from '../src/data/model/projects/tasks/schedule-parsers.js';
 import { fixtureId, recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
 import sys_team from '../seed/public/sys_team.json' with { type: 'json' };
 
@@ -981,7 +981,8 @@ it.effect(
 				attachments: []
 			});
 
-			// Reactive sys_message create trigger queues sync_messages -> project_messages -> file_project_messages automatically
+			// Reactive sys_message create trigger queues sync_messages (after its 2 s batch window) -> project_messages -> file_project_messages automatically
+			t.clock.advance('2s');
 			yield* t.run_due();
 			expect(t.fakes.ai?.remaining()).toEqual({ default: 1 });
 
@@ -1038,12 +1039,14 @@ it.effect(
 				'INV-SUB-778'
 			);
 
-			// 6. A contact's new phone routes non-manual ignored messages again while preserving manual classifications
+			// 6. A contact's new phone routes again the non-manual ignored messages from that number, while preserving
+			// manual classifications and leaving every other sender's messages alone
 			const reclassifySetup = yield* admin.act({
 				'project_messages.create': [
 					{
-						transport: 'email',
+						transport: 'whatsapp',
 						direction: 'inbound',
+						handle: '6592223334@s.whatsapp.net',
 						subject: 'STP-001 RFI follow-up',
 						detail: 'Confirming L01-MAIN cable tray clearance.',
 						occurred_at: Instant.make('2026-06-15T06:00:00.000Z'),
@@ -1053,13 +1056,26 @@ it.effect(
 						extraction_status: 'none'
 					},
 					{
-						transport: 'email',
+						transport: 'whatsapp',
 						direction: 'inbound',
+						handle: '6592223334@s.whatsapp.net',
 						subject: 'STP-001 Manual archive',
 						detail: 'Manually dismissed notice.',
 						occurred_at: Instant.make('2026-06-15T06:01:00.000Z'),
 						classification: 'ignored',
 						classified_by: 'manual',
+						classified_at: Instant.unsafe(t.clock.now()),
+						extraction_status: 'none'
+					},
+					{
+						transport: 'whatsapp',
+						direction: 'inbound',
+						handle: '6597770000@s.whatsapp.net',
+						subject: 'STP-001 Lunch order',
+						detail: 'Chicken rice for six.',
+						occurred_at: Instant.make('2026-06-15T06:02:00.000Z'),
+						classification: 'ignored',
+						classified_by: 'hard_filter',
 						classified_at: Instant.unsafe(t.clock.now()),
 						extraction_status: 'none'
 					}
@@ -1069,16 +1085,19 @@ it.effect(
 			const seededMsgs = reclassifySetup.records.filter((r) => r.model === 'project_messages');
 			const autoIgnoredId = seededMsgs[0]?.id;
 			const manualIgnoredId = seededMsgs[1]?.id;
-			if (!autoIgnoredId || !manualIgnoredId) throw new Error('Missing seeded messages');
+			const otherSenderId = seededMsgs[2]?.id;
+			if (!autoIgnoredId || !manualIgnoredId || !otherSenderId)
+				throw new Error('Missing seeded messages');
 			const autoIgnoredRef = fixtureId('project_messages', autoIgnoredId);
 			const manualIgnoredRef = fixtureId('project_messages', manualIgnoredId);
+			const otherSenderRef = fixtureId('project_messages', otherSenderId);
 
 			// Drain any create effects first: neither ignored row is touched before the directory changes
 			yield* t.run_due();
 			const beforeReclassify = rowsOf(
 				yield* admin.query({
 					project_messages: {
-						where: { id: { in: [autoIgnoredRef, manualIgnoredRef] } },
+						where: { id: { in: [autoIgnoredRef, manualIgnoredRef, otherSenderRef] } },
 						fields: ['classification', 'classified_by'],
 						limit: 5
 					}
@@ -1097,7 +1116,7 @@ it.effect(
 			const afterReclassify = rowsOf(
 				yield* admin.query({
 					project_messages: {
-						where: { id: { in: [autoIgnoredRef, manualIgnoredRef] } },
+						where: { id: { in: [autoIgnoredRef, manualIgnoredRef, otherSenderRef] } },
 						fields: [
 							'classification',
 							'classified_by',
@@ -1122,6 +1141,9 @@ it.effect(
 			expect(autoRow?.['extracted_at']).not.toBeNull();
 			expect(manualRow?.['classification']).toBe('ignored');
 			expect(manualRow?.['classified_by']).toBe('manual');
+			const otherRow = afterReclassify.find((r) => r['id'] === otherSenderRef);
+			expect(otherRow?.['classification']).toBe('ignored');
+			expect(otherRow?.['classified_by']).toBe('hard_filter');
 			expect(t.fakes.ai?.remaining()).toEqual({ default: 0 });
 		}).pipe(Effect.scoped)
 );
@@ -1391,57 +1413,54 @@ it.effect(
 					? Object.fromEntries(Object.entries(value))
 					: {};
 
+			let visualCalls = 0;
+			// System 1 sees every pictured asset of a batch in one call: one question per asset id
 			const bimSys1: Ai['Service']['ask'] = (request) =>
 				Effect.sync(() => {
+					visualCalls += 1;
 					const stateObj = asRecord(request.state);
-					const assetObj = asRecord(stateObj['asset']);
-					const viewsArr = Array.isArray(stateObj['asset_views']) ? stateObj['asset_views'] : [];
-					const angles: string[] = [];
-					let imageCount = 0;
-					for (const item of viewsArr) {
-						const viewObj = asRecord(item);
-						if (typeof viewObj['angles'] === 'string') angles.push(viewObj['angles']);
-						const imgObj = asRecord(viewObj['image']);
-						if (imgObj['type'] === 'image_url') {
-							imageCount++;
+					const assets = Array.isArray(stateObj['assets']) ? stateObj['assets'] : [];
+					const answers: Record<
+						string,
+						{
+							type: 'choice';
+							choice: string;
+							confidence: number;
+							probabilities: Record<string, number>;
 						}
-					}
-					const classifyQ = request.questions['classify'];
-					const firstCriterion =
-						classifyQ?.type === 'choice' ? (Object.keys(classifyQ.criteria)[0] ?? '') : '';
-					const ifcClass = String(assetObj['ifc_class'] ?? '');
-					const opType = String(assetObj['operation_type'] ?? '');
-					const family = String(assetObj['family'] ?? '').toLowerCase();
-					recordedCalls.push({ ifcClass, imageCount, angles, firstCriterion });
+					> = {};
+					for (const item of assets) {
+						const assetObj = asRecord(item);
+						const id = String(assetObj['id'] ?? '');
+						const imgObj = asRecord(assetObj['image']);
+						const imageCount = imgObj['type'] === 'image_url' ? 1 : 0;
+						const angles = typeof assetObj['angles'] === 'string' ? [assetObj['angles']] : [];
+						const question = request.questions[id];
+						const firstCriterion =
+							question?.type === 'choice' ? (Object.keys(question.criteria)[0] ?? '') : '';
+						const ifcClass = String(assetObj['ifc_class'] ?? '');
+						const opType = String(assetObj['operation_type'] ?? '');
+						const family = String(assetObj['family'] ?? '').toLowerCase();
+						recordedCalls.push({ ifcClass, imageCount, angles, firstCriterion });
 
-					let choice: string = UNKNOWN_CATALOG_CHOICE;
-					let confidence = 0.94;
-					if (ifcClass === 'IFCWALLSTANDARDCASE') {
-						choice = 'STR-RC-WALL';
-						confidence = 0.95;
-					} else if (ifcClass === 'IFCTRANSPORTELEMENT') {
-						choice = 'MEP-LIFT-PASS';
-						confidence = 0.93;
-					} else if (ifcClass === 'IFCDOOR' && opType === 'DOUBLE_DOOR_SLIDING') {
-						choice = 'ARC-DOOR-SLIDE';
-						confidence = 0.92;
-					} else if (ifcClass === 'IFCGEOGRAPHICELEMENT' || family.includes('epdm')) {
-						choice = 'CIV-PLAY-EPDM';
-						confidence = 0.89;
-					}
-
-					return {
-						cost_usd: 0,
-						provider: 'test',
-						answers: {
-							classify: {
-								type: 'choice' as const,
-								choice,
-								confidence,
-								probabilities: {}
-							}
+						let choice: string = UNKNOWN_CATALOG_CHOICE;
+						let confidence = 0.94;
+						if (ifcClass === 'IFCWALLSTANDARDCASE') {
+							choice = 'STR-RC-WALL';
+							confidence = 0.95;
+						} else if (ifcClass === 'IFCTRANSPORTELEMENT') {
+							choice = 'MEP-LIFT-PASS';
+							confidence = 0.93;
+						} else if (ifcClass === 'IFCDOOR' && opType === 'DOUBLE_DOOR_SLIDING') {
+							choice = 'ARC-DOOR-SLIDE';
+							confidence = 0.92;
+						} else if (ifcClass === 'IFCGEOGRAPHICELEMENT' || family.includes('epdm')) {
+							choice = 'CIV-PLAY-EPDM';
+							confidence = 0.89;
 						}
-					};
+						answers[id] = { type: 'choice', choice, confidence, probabilities: {} };
+					}
+					return { cost_usd: 0, provider: 'test', answers };
 				});
 
 			const t = yield* acquireWorkspace({
@@ -1818,8 +1837,9 @@ it.effect(
 			expect(stored.kind).toBe('committed');
 			yield* t.run_due();
 
-			// Phase 1 ran automatically: one System 1 visual call per archetype (6), one remembered asset_mapping per signature (5), AND System 2 proposed ART-KINETIC!
+			// Phase 1 ran automatically: every archetype (6) classified by sight in ONE System 1 call, one remembered asset_mapping per signature (5), AND System 2 proposed ART-KINETIC!
 			expect(recordedCalls).toHaveLength(6);
+			expect(visualCalls).toBe(1);
 			for (const call of recordedCalls) {
 				expect(call.imageCount).toBe(1);
 				expect(call.angles).toEqual([
@@ -2396,6 +2416,7 @@ it.effect(
 				text: 'Pour completed 100%, slump test passed',
 				attachments: []
 			});
+			t.clock.advance('2s');
 			yield* t.run_due();
 			yield* t.settled();
 

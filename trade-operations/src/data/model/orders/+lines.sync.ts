@@ -9,7 +9,11 @@ export default sync('orders', 'lines', {
 	read: function* ({ records }, ctx) {
 		const numbers = [...new Set(records.map((record) => record.order_number))];
 		const { orders } = yield* ctx.query({
-			orders: { where: { number: { in: numbers } }, fields: ['id', 'number', 'ledger'] }
+			orders: {
+				where: { number: { in: numbers } },
+				fields: ['id', 'number', 'ledger'],
+				limit: Math.max(1, numbers.length)
+			}
 		});
 		const byNumber = new Map(orders.rows.map((order) => [order.number, order]));
 		const orderIds = orders.rows.map((order) => order.id);
@@ -19,11 +23,13 @@ export default sync('orders', 'lines', {
 				where: {
 					or: [{ external_code: { in: codes } }, { source_number: { in: codes } }]
 				},
-				fields: ['id', 'source', 'external_code', 'source_number', 'name']
+				fields: ['id', 'source', 'external_code', 'source_number', 'name'],
+				limit: 10_000
 			},
 			order_lines: {
 				where: { order: { in: orderIds } },
-				fields: ['id', 'order', 'line_key', 'product']
+				fields: ['id', 'order', 'line_key', 'product'],
+				limit: 10_000
 			}
 		});
 		const lineAt = (order: string, key: string | undefined) =>

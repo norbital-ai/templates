@@ -10,7 +10,7 @@ import { BigDecimal, Effect, Result } from 'effect';
 import type { Id, InstanceId, Row, Json } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { hash, numeric } from '../../lib/commercial.js';
-import { commissionRule } from '../../lib/commission-expressions.js';
+import { commissionRule, commissionRuleFields } from '../../lib/commission-expressions.js';
 import { kingdeeWriteTarget } from './configuration.js';
 import { columns, SourceRowInvalid, type SqlRow } from './polling.js';
 import {
@@ -23,10 +23,13 @@ import {
 	kingdeeOrder,
 	nullableText,
 	orderWindow,
-	ownedOrderHeaders,
-	ownedOrderLines,
+	distinctOrders,
+	inChunks,
+	ownedByUuid,
 	pairLines,
+	probePoSchema,
 	quietOwnedPage,
+	readOwned,
 	readSourceOrderFamilies,
 	selectByIds,
 	text,
@@ -111,13 +114,33 @@ const sameLine = (
 		)
 	) &&
 	(entry.delivery_on !== null ? entry.delivery_on === expectedDeliveryOn : !explicitDelivery);
-const sourceAttention = (
-	issues: readonly string[],
+/** An order the read holds back, and why. */
+type Waiting = { readonly order: string; readonly reason: string };
+const ORDERS_NAMED = 3;
+const REASONS_SAID = 3;
+/**
+ * What the read holds back, once per reason with its first orders: a sentence per order outgrows the connection's
+ * health line and every notice that quotes it.
+ */
+export const sourceAttention = (
+	issues: readonly Waiting[],
 	backlog: boolean
 ): CursorAttention | undefined => {
-	const all = backlog
-		? [...issues, 'More Kingdee orders are waiting than this ledger retries.']
-		: issues;
+	const reasons = [...Map.groupBy(issues, (issue) => issue.reason)];
+	const said = reasons.slice(0, REASONS_SAID).map(([reason, held]) => {
+		const named = held
+			.slice(0, ORDERS_NAMED)
+			.map((issue) => issue.order)
+			.join(', ');
+		const more = held.length > ORDERS_NAMED ? ` and ${held.length - ORDERS_NAMED} more` : '';
+		return `${reason}: ${held.length === 1 ? '1 order' : `${held.length} orders`} (${named}${more}).`;
+	});
+	const rest = reasons.length - REASONS_SAID;
+	const all = [
+		...said,
+		...(rest > 0 ? [`${rest} more reason${rest === 1 ? '' : 's'} hold other orders.`] : []),
+		...(backlog ? ['More Kingdee orders are waiting than this ledger retries.'] : [])
+	];
 	return all.length ? { code: 'orderSource', message: all.join(' ') } : undefined;
 };
 /** A header row with no lines read: what the SO's header alone says. */
@@ -188,7 +211,11 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			where: { source: { eq: instance } },
 			aggregate: { count: true }
 		},
-		user_profiles: { fields: ['user_id', 'kingdee_employee_id'] }
+		user_profiles: {
+			where: { kingdee_employee_id: { is_null: false } },
+			fields: ['user_id', 'kingdee_employee_id'],
+			limit: 10_000
+		}
 	});
 	const staged = new Map(
 		drafts.rows.flatMap((row) => {
@@ -226,21 +253,30 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const activeDirections = window.poHasUuid
 		? directions
 		: directions.filter((d) => d !== 'purchasing');
-	const sides = yield* Effect.forEach(activeDirections, (direction) =>
-		ownedOrderHeaders(direction, instance, ctx).pipe(
-			Effect.map((side) => ({ bill: bills[direction], ...side }))
-		)
-	);
+	const profiled = [...new Set(user_profiles.rows.map((profile) => profile.user_id))];
 	const { settlements, sys_user } = yield* ctx.query({
-		settlements: { where: { source: { eq: instance } }, fields: ['code'] },
-		sys_user: { where: { active: { eq: true } }, fields: ['id'] }
+		settlements: { where: { source: { eq: instance } }, fields: ['code'], limit: 10_000 },
+		sys_user: {
+			where: { active: { eq: true }, id: { in: profiled } },
+			fields: ['id'],
+			limit: Math.max(1, profiled.length)
+		}
 	});
 	// an order confirmed here keeps the commission rule and freight treatment in force, as a local confirmation does
 	const { commission_rules, commercial_settings } =
 		staged.size > 0
 			? yield* ctx.query({
-					commission_rules: { where: { active: { eq: true }, code: { eq: 'default' } } },
-					commercial_settings: { where: { code: { eq: 'default' } }, limit: 1 }
+					commission_rules: {
+						where: { active: { eq: true }, code: { eq: 'default' } },
+						fields: commissionRuleFields,
+						order_by: { effective_on: 'desc' },
+						limit: 1000
+					},
+					commercial_settings: {
+						where: { code: { eq: 'default' } },
+						fields: ['freight_treatment'],
+						limit: 1
+					}
 				})
 			: { commission_rules: { rows: [] }, commercial_settings: { rows: [] } };
 	const target = kingdeeWriteTarget(ctx.configuration);
@@ -257,6 +293,39 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	}
 	const moved = yield* Effect.forEach(realWindowHeaders, (row) => uuidOf(row));
 	const forced = window.first ? [...staged.keys(), ...retry] : [];
+	// the owned orders this page can name: every one on the initial window; else those the window holds (by FInterID,
+	// or not read back yet), the drafts Kingdee may delete, and on the first page those waiting by UUID
+	const initialSweep = window.initial && window.first;
+	const windowFids = yield* checked(() => window.headers.map((row) => exactId(row, 'fid')));
+	const named = initialSweep
+		? yield* readOwned(ctx, instance, activeDirections, {})
+		: yield* readOwned(ctx, instance, activeDirections, {
+				or: [
+					...inChunks([...new Set(windowFids)]).map((fids) => ({ kingdee_fid: { in: fids } })),
+					{ kingdee: { is_null: true } },
+					{ kingdee: { contains: { status: 'draft' } } }
+				]
+			});
+	const ownedOrders = initialSweep
+		? named
+		: distinctOrders([
+				...named,
+				...(yield* ownedByUuid(
+					ctx,
+					instance,
+					activeDirections,
+					retry.filter((uuid) => !staged.has(uuid) && !moved.includes(uuid)),
+					named
+				))
+			]);
+	const sides = activeDirections.map((direction) => {
+		const owned = ownedOrders.filter((order) => order.direction === direction);
+		return {
+			bill: bills[direction],
+			owned,
+			anchors: owned.map((order) => ({ order: order.id, uuid: order.uuid }))
+		};
+	});
 	const anchors = sides.flatMap((side) => side.anchors);
 	const deletedDraftUuids = sides.flatMap(({ bill, owned, anchors: own }) =>
 		owned
@@ -280,7 +349,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const absent = forced.filter(
 		(uuid) => !anchors.some((anchor) => anchor.uuid === uuid) && !moved.includes(uuid)
 	);
-	const issues: string[] = [];
+	const issues: Waiting[] = [];
 	const waiting: string[] = [];
 	const newlyStaged: string[] = [];
 	const rows = [];
@@ -409,41 +478,19 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			})
 		)
 	];
-	const partyRows: Array<{
-		readonly id: Id<'parties'>;
-		readonly external_code: string;
-		readonly name: string;
-		readonly kind: Row<'parties'>['kind'];
-	}> = [];
-	if (referencedPartyCodes.length > 0 && referencedPartyCodes.length <= 1000) {
-		const { parties: batch } = yield* ctx.query({
+	const partyRows = (yield* Effect.forEach(inChunks(referencedPartyCodes), (codes) =>
+		ctx.query({
 			parties: {
 				where: {
 					source: { eq: instance },
 					active: { eq: true },
-					external_code: { in: referencedPartyCodes }
+					external_code: { in: codes }
 				},
-				fields: ['external_code', 'name', 'kind']
+				fields: ['external_code', 'name', 'kind'],
+				limit: codes.length
 			}
-		});
-		partyRows.push(...batch.rows);
-	} else if (referencedPartyCodes.length > 1000) {
-		const codeSet = new Set(referencedPartyCodes);
-		yield* ctx.query(
-			{
-				parties: {
-					where: { source: { eq: instance }, active: { eq: true } },
-					fields: ['external_code', 'name', 'kind'],
-					limit: 500
-				}
-			},
-			function* (batch) {
-				for (const row of batch) {
-					if (codeSet.has(row.external_code)) partyRows.push(row);
-				}
-			}
-		);
-	}
+		})
+	)).flatMap(({ parties }) => parties.rows);
 	// a customer for an SO, a supplier for a PO
 	const counterparty = (direction: Direction, code: string) =>
 		partyRows.find(
@@ -502,15 +549,19 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			const party =
 				source.party === order.party?.external_code ? null : counterparty(direction, source.party);
 			if (party === undefined) {
-				issues.push(`${source.reference}: Kingdee party ${source.party} is not synchronized.`);
+				issues.push({
+					order: source.reference,
+					reason: `Kingdee party ${source.party} is not synchronized`
+				});
 				waiting.push(source.uuid);
 				continue;
 			}
 			const terms = settlement(source.payment_terms);
 			if (terms === undefined) {
-				issues.push(
-					`${source.reference}: Kingdee settlement ${source.payment_terms} is not synchronized.`
-				);
+				issues.push({
+					order: source.reference,
+					reason: `Kingdee settlement ${source.payment_terms} is not synchronized`
+				});
 				waiting.push(source.uuid);
 				continue;
 			}
@@ -528,17 +579,30 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	}
 	// a live order no order here holds: Kingdee created it. It arrives as a draft, and the read after confirms it.
 	const known = new Set(anchors.map((anchor) => anchor.uuid));
-	// a live row in the bill family of an order here (an amendment that archived the original) is that order's
+	const importable = !ownedMore && target && target.account === window.account ? lives : [];
+	// a live row in the bill family of an order here (an amendment that archived the original) is that order's: the
+	// orders holding the bill numbers of the rows no order holds by UUID
+	const unheld: string[] = [];
+	if (!initialSweep)
+		for (const [direction, live] of importable) {
+			const uuid = yield* uuidOf(live, direction);
+			const reference = live['reference'];
+			if (uuid && !known.has(uuid) && typeof reference === 'string' && reference.trim())
+				unheld.push(reference.trim());
+		}
+	const byReference =
+		unheld.length > 0
+			? yield* readOwned(ctx, instance, activeDirections, {
+					or: [...new Set(unheld)].map((reference) => ({ kingdee: { contains: { reference } } }))
+				})
+			: [];
+	for (const order of byReference) known.add(order.uuid);
 	const families = new Set(
-		sides.flatMap(({ bill, owned }) =>
-			owned.flatMap((order) =>
-				order.kingdee ? [`${bill.direction}:${order.kingdee.reference}`] : []
-			)
+		[...ownedOrders, ...byReference].flatMap((order) =>
+			order.kingdee ? [`${order.direction}:${order.kingdee.reference}`] : []
 		)
 	);
-	for (const [direction, live] of !ownedMore && target && target.account === window.account
-		? lives
-		: []) {
+	for (const [direction, live] of importable) {
 		const uuid = yield* uuidOf(live, direction);
 		if (
 			!uuid ||
@@ -555,7 +619,10 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		// a header Kingdee has not completed (no settlement, say) waits rather than failing the read
 		const read = yield* Effect.result(headerOnly(live, direction));
 		if (Result.isFailure(read)) {
-			issues.push(`${uuid}: Kingdee ${read.failure.column} is incomplete; import waits.`);
+			issues.push({
+				order: uuid,
+				reason: `Kingdee ${read.failure.column} is incomplete; import waits`
+			});
 			waiting.push(uuid);
 			continue;
 		}
@@ -564,9 +631,10 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		const person = owner(source.employee);
 		const terms = settlement(source.payment_terms);
 		if (!party || !person || !target || !terms) {
-			issues.push(
-				`${source.reference}: import waits for an active party, its settlement method and one employee binding.`
-			);
+			issues.push({
+				order: source.reference,
+				reason: 'Import waits for an active party, its settlement method and one employee binding'
+			});
 			waiting.push(uuid);
 			continue;
 		}
@@ -654,79 +722,95 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	const activeDirections = window.poHasUuid
 		? directions
 		: directions.filter((d) => d !== 'purchasing');
-	const sides = yield* Effect.forEach(activeDirections, (direction) =>
-		ownedOrderLines(direction, instance, ctx).pipe(
-			Effect.map((side) => ({ bill: bills[direction], ...side }))
-		)
-	);
-	const allOrderIds = sides.flatMap((side) => side.owned.map((order) => order.id));
-	const lineStatus = new Map<string, string | undefined>();
 	const { products: productCount } = yield* ctx.query({
 		products: {
 			where: { source: { eq: instance } },
 			aggregate: { count: true }
 		}
 	});
-	// a line whose own write to Kingdee is still pending keeps its local terms until it lands
-	const orderIdSet = new Set(allOrderIds);
-	if (orderIdSet.size > 0) {
-		yield* ctx.query(
-			{
-				order_lines: {
-					where: { order: { is: { ledger: { eq: instance } } } },
-					fields: ['order', 'source_entry_id'],
-					limit: 500
-				}
-			},
-			function* (batch) {
-				for (const row of batch) {
-					if (orderIdSet.has(row.order)) lineStatus.set(row.id, row.$sync?.kingdee?.status);
-				}
-			}
-		);
-	}
-	const state = (line: { readonly id: string }) => lineStatus.get(line.id);
 	// a waiting order waits on an item arriving
 	const { retry, close } = window.with(String(productCount.count ?? 0));
 	const moved = yield* Effect.forEach(window.headers, (row) => uuidOf(row));
-	const initialOwned =
-		window.initial && window.first
-			? sides.flatMap((side) => side.anchors.map((anchor) => anchor.uuid))
+	// the owned orders this page can name: every one on the initial window; else those the window holds (by FInterID,
+	// or not read back yet), and on the first page the unsettled ones and those waiting by UUID
+	const initialSweep = window.initial && window.first;
+	const windowFids = yield* checked(() => window.headers.map((row) => exactId(row, 'fid')));
+	const named = initialSweep
+		? yield* readOwned(ctx, instance, activeDirections, {})
+		: windowFids.length > 0
+			? yield* readOwned(ctx, instance, activeDirections, {
+					or: [
+						...inChunks([...new Set(windowFids)]).map((fids) => ({ kingdee_fid: { in: fids } })),
+						{ kingdee: { is_null: true } }
+					]
+				})
 			: [];
-	const unsettled = window.first
-		? sides.flatMap(({ owned, anchors }) =>
-				owned
-					.filter(
-						(order) =>
-							order.lines.length === 0 ||
-							order.lines.some(
-								(line) =>
-									!line.source_entry_id ||
-									line.shipped_quantity === null ||
-									state(line) === 'failed'
-							)
-					)
-					.flatMap((order) => anchors.find((anchor) => anchor.order === order.id)?.uuid ?? [])
-			)
-		: [];
+	// an order with no line, a line no entry is bound to, or a line whose own write Kingdee refused, is read again
+	const failed = new Set<Id<'orders'>>();
+	if (window.first && !initialSweep)
+		yield* ctx.query(
+			{
+				order_lines: {
+					where: {
+						order: { is: { ledger: { eq: instance }, direction: { in: [...activeDirections] } } }
+					},
+					fields: ['order'],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				for (const line of batch)
+					if (line.$sync?.kingdee?.status === 'failed') failed.add(line.order);
+			}
+		);
+	const unsettled =
+		window.first && !initialSweep
+			? yield* readOwned(ctx, instance, activeDirections, {
+					or: [
+						{ lines: { count: { eq: 0 } } },
+						{
+							lines: {
+								some: {
+									or: [
+										{ source_entry_id: { is_null: true } },
+										{ shipped_quantity: { is_null: true } }
+									]
+								}
+							}
+						},
+						...inChunks([...failed]).map((ids) => ({ id: { in: ids } }))
+					]
+				})
+			: [];
+	const found = distinctOrders([...named, ...unsettled]);
+	const ownedOrders =
+		window.first && !initialSweep && retry.length > 0
+			? distinctOrders([
+					...found,
+					...(yield* ownedByUuid(
+						ctx,
+						instance,
+						activeDirections,
+						retry.filter((uuid) => !moved.includes(uuid)),
+						found
+					))
+				])
+			: found;
 	const wanted = new Set([
 		...moved.flatMap((uuid) => uuid ?? []),
-		...initialOwned,
-		...unsettled,
+		...(initialSweep ? ownedOrders.map((order) => order.uuid) : []),
+		...unsettled.map((order) => order.uuid),
 		...(window.first ? retry : [])
 	]);
 	const LINES_ORDER_BATCH = 60;
 	const LINES_ESTIMATE_CAP = 400;
-	const allWantedAnchors = sides
-		.flatMap(({ bill, owned, anchors }) =>
-			anchors
-				.filter((anchor) => wanted.has(anchor.uuid))
-				.map((anchor) => ({
-					direction: bill.direction,
-					anchor,
-					lineCount: Math.max(1, owned.find((o) => o.id === anchor.order)?.lines.length ?? 1)
-				}))
-		)
+	const allWantedAnchors = ownedOrders
+		.filter((order) => wanted.has(order.uuid))
+		.map((order) => ({
+			direction: order.direction,
+			anchor: { order: order.id, uuid: order.uuid },
+			lineCount: Math.max(1, order.line_count ?? 1)
+		}))
 		.sort((a, b) =>
 			a.anchor.order < b.anchor.order ? -1 : a.anchor.order > b.anchor.order ? 1 : 0
 		);
@@ -749,112 +833,179 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	}
 	const ownedMore = anchorBatch.length < remainingAnchors.length;
 	const nextOwnedAfter = ownedMore ? anchorBatch.at(-1)?.anchor.order : undefined;
-	const issues: string[] = [];
+	const issues: Waiting[] = [];
 	const waiting: string[] = [];
 	const rows = [];
-	const products =
-		anchorBatch.length > 0
-			? (yield* ctx.query({
-					products: {
-						where: { source: { eq: instance } },
-						fields: ['external_code', 'name', 'spec', 'unit']
-					}
-				})).products
-			: { rows: [] };
-	for (const { bill, owned } of sides) {
-		const { direction } = bill;
-		const families = yield* readSourceOrderFamilies(
-			bill,
+	// the batch's lines, and where each line's own write to Kingdee stands: one still pending keeps its local terms
+	const batchIds = anchorBatch.map((entry) => entry.anchor.order);
+	const batchLines: Pick<
+		Row<'order_lines'>,
+		| 'id'
+		| 'order'
+		| 'revision'
+		| 'line_key'
+		| 'source_entry_id'
+		| 'product'
+		| 'product_code'
+		| 'product_name'
+		| 'product_spec'
+		| 'unit_price'
+		| 'discount_pct'
+		| 'floor_net'
+		| 'floor_on'
+	>[] = [];
+	const lineStatus = new Map<string, string | undefined>();
+	if (batchIds.length > 0)
+		yield* ctx.query(
+			{
+				order_lines: {
+					where: { order: { in: batchIds } },
+					fields: [
+						'order',
+						'revision',
+						'line_key',
+						'source_entry_id',
+						'product',
+						'product_code',
+						'product_name',
+						'product_spec',
+						'unit_price',
+						'discount_pct',
+						'floor_net',
+						'floor_on'
+					],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				for (const line of batch) {
+					batchLines.push(line);
+					lineStatus.set(line.id, line.$sync?.kingdee?.status);
+				}
+			}
+		);
+	const linesOf = Map.groupBy(batchLines, (line) => line.order);
+	const state = (line: { readonly id: string }) => lineStatus.get(line.id);
+	const ownedById = new Map(ownedOrders.map((order) => [order.id, order]));
+	// Kingdee's families first: their entries name the items to read
+	const sources = (yield* Effect.forEach(activeDirections, (direction) =>
+		readSourceOrderFamilies(
+			bills[direction],
 			anchorBatch.filter((entry) => entry.direction === direction).map((entry) => entry.anchor),
 			ctx,
 			window.poSchema
+		).pipe(
+			Effect.flatMap((families) =>
+				Effect.forEach(families, (family) =>
+					checked(() => ({ direction, family, source: kingdeeOrder(family, direction) }))
+				)
+			)
+		)
+	)).flat();
+	const items = [
+		...new Set(sources.flatMap(({ source }) => source.lines.map((entry) => entry.item)))
+	];
+	const productByCode = new Map(
+		(yield* Effect.forEach(inChunks(items), (codes) =>
+			ctx.query({
+				products: {
+					where: { source: { eq: instance }, external_code: { in: codes } },
+					fields: ['external_code', 'name', 'spec', 'unit'],
+					limit: codes.length
+				}
+			})
+		))
+			.flatMap(({ products }) => products.rows)
+			.map((product) => [product.external_code, product] as const)
+	);
+	for (const { direction, family, source } of sources) {
+		const owned = ownedById.get(family.order);
+		if (!owned) continue;
+		const order = { ...owned, lines: linesOf.get(owned.id) ?? [] };
+		const id = binding(direction, ctx.configuration.branchNo, source.fid, order.source_order_key);
+		const unsent = order.lines.filter((line) => state(line) === 'pending');
+		// a write Kingdee refused for good is over: its terms return, and a line it never took leaves
+		const refused = order.lines.filter((line) => state(line) === 'failed');
+		const orphans = refused.filter((line) => !line.source_entry_id);
+		// paired as the writer pairs them: a pending line Kingdee took before its reply was lost holds its entry
+		const pairs = pairLines(
+			order.lines.filter((line) => !orphans.includes(line)),
+			source.lines
 		);
-		for (const family of families) {
-			const order = owned.find((row) => row.id === family.order);
-			if (!order) continue;
-			const source = yield* checked(() => kingdeeOrder(family, direction));
-			const id = binding(direction, ctx.configuration.branchNo, source.fid, order.source_order_key);
-			const unsent = order.lines.filter((line) => state(line) === 'pending');
-			// a write Kingdee refused for good is over: its terms return, and a line it never took leaves
-			const refused = order.lines.filter((line) => state(line) === 'failed');
-			const orphans = refused.filter((line) => !line.source_entry_id);
-			// paired as the writer pairs them: a pending line Kingdee took before its reply was lost holds its entry
-			const pairs = pairLines(
-				order.lines.filter((line) => !orphans.includes(line)),
-				source.lines
-			);
-			const held = new Set(
-				[...pairs].flatMap(([entry, line]) => (unsent.includes(line) ? [entry] : []))
-			);
-			for (const line of orphans)
+		const held = new Set(
+			[...pairs].flatMap(([entry, line]) => (unsent.includes(line) ? [entry] : []))
+		);
+		for (const line of orphans)
+			rows.push({
+				$id: `${id}:refused:${line.id}`,
+				$deleted: true as const,
+				order: order.id,
+				line_key: line.line_key
+			});
+		for (const entry of source.lines) {
+			if (held.has(entry.entry)) continue;
+			const line = pairs.get(entry.entry);
+			const product = productByCode.get(entry.item);
+			const price = kingdeePrice(entry, order.tax_inclusive);
+			const changedItem = line !== undefined && line.product_code !== entry.item;
+			const productId = changedItem ? product?.id : (line?.product ?? product?.id);
+			if (!productId) {
+				issues.push({
+					order: family.reference,
+					reason: `Kingdee item ${entry.item} is not synchronized`
+				});
+				waiting.push(source.uuid);
+				continue;
+			}
+			// the local price and discount stand while they give the SO's price
+			const kept = line && BigDecimal.equals(price, effective(line));
+			// the line's own transform prices it; a sync page names every field it writes
+			rows.push({
+				$id: `${id}:${entry.entry}`,
+				// an unchanged entry has the version the id map holds: a refused line needs another to be written
+				$version:
+					line && refused.includes(line)
+						? hash({ ...entry, refused: line.revision })
+						: lineVersion(entry),
+				order: order.id,
+				line_key: line?.line_key ?? `kingdee:${entry.entry}`,
+				product: productId,
+				source_entry_id: entry.entry,
+				quantity: fitScale(entry.quantity, 3),
+				shipped_quantity: fitScale(entry.shipped_quantity, 3),
+				line_closed: entry.line_closed,
+				unit_price: kept ? line.unit_price : fitScale(price, 4),
+				discount_pct: kept ? line.discount_pct : '0',
+				tax_rate: fitScale(entry.tax_rate, 2),
+				product_code: entry.item,
+				product_name:
+					(changedItem ? product?.name : line?.product_name) ?? product?.name ?? entry.item,
+				product_spec: changedItem
+					? (product?.spec ?? null)
+					: line
+						? line.product_spec
+						: (product?.spec ?? null),
+				unit: entry.unit,
+				currency: order.currency,
+				net: fitScale(entry.net, 2),
+				tax: fitScale(entry.tax, 2),
+				total: fitScale(entry.total, 2),
+				floor_net: changedItem ? null : (line?.floor_net ?? null),
+				floor_on: changedItem ? null : (line?.floor_on ?? null)
+			});
+		}
+		for (const line of order.lines)
+			if (
+				line.source_entry_id &&
+				!unsent.includes(line) &&
+				!source.lines.some((entry) => entry.entry === line.source_entry_id)
+			)
 				rows.push({
-					$id: `${id}:refused:${line.id}`,
+					$id: `${id}:${line.source_entry_id}`,
 					$deleted: true as const,
 					order: order.id,
 					line_key: line.line_key
 				});
-			for (const entry of source.lines) {
-				if (held.has(entry.entry)) continue;
-				const line = pairs.get(entry.entry);
-				const product = products.rows.find((row) => row.external_code === entry.item);
-				const price = kingdeePrice(entry, order.tax_inclusive);
-				const changedItem = line !== undefined && line.product_code !== entry.item;
-				const productId = changedItem ? product?.id : (line?.product ?? product?.id);
-				if (!productId) {
-					issues.push(`${family.reference}: Kingdee item ${entry.item} is not synchronized.`);
-					waiting.push(source.uuid);
-					continue;
-				}
-				// the local price and discount stand while they give the SO's price
-				const kept = line && BigDecimal.equals(price, effective(line));
-				// the line's own transform prices it; a sync page names every field it writes
-				rows.push({
-					$id: `${id}:${entry.entry}`,
-					// an unchanged entry has the version the id map holds: a refused line needs another to be written
-					$version:
-						line && refused.includes(line)
-							? hash({ ...entry, refused: line.revision })
-							: lineVersion(entry),
-					order: order.id,
-					line_key: line?.line_key ?? `kingdee:${entry.entry}`,
-					product: productId,
-					source_entry_id: entry.entry,
-					quantity: fitScale(entry.quantity, 3),
-					shipped_quantity: fitScale(entry.shipped_quantity, 3),
-					line_closed: entry.line_closed,
-					unit_price: kept ? line.unit_price : fitScale(price, 4),
-					discount_pct: kept ? line.discount_pct : '0',
-					tax_rate: fitScale(entry.tax_rate, 2),
-					product_code: entry.item,
-					product_name:
-						(changedItem ? product?.name : line?.product_name) ?? product?.name ?? entry.item,
-					product_spec: changedItem
-						? (product?.spec ?? null)
-						: line
-							? line.product_spec
-							: (product?.spec ?? null),
-					unit: entry.unit,
-					currency: order.currency,
-					net: fitScale(entry.net, 2),
-					tax: fitScale(entry.tax, 2),
-					total: fitScale(entry.total, 2),
-					floor_net: changedItem ? null : (line?.floor_net ?? null),
-					floor_on: changedItem ? null : (line?.floor_on ?? null)
-				});
-			}
-			for (const line of order.lines)
-				if (
-					line.source_entry_id &&
-					!unsent.includes(line) &&
-					!source.lines.some((entry) => entry.entry === line.source_entry_id)
-				)
-					rows.push({
-						$id: `${id}:${line.source_entry_id}`,
-						$deleted: true as const,
-						order: order.id,
-						line_key: line.line_key
-					});
-		}
 	}
 	const closed = yield* close(
 		waiting,
@@ -875,249 +1026,266 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 const defer = (message: string) => new FacilityFailure({ kind: 'upstream', message });
 const refuse = (message: string) => new FacilityFailure({ kind: 'invalid', message });
 /**
- * Sends a confirmed order to its Kingdee SO or PO: creates it, or changes its lines where they differ (Kingdee keeps
- * the header). An audited SO is amended into a new version; a PO's lines change only while it is unaudited, as in
- * Kingdee. Answers the identity and its entries as written, or `null` for an order this sync does not send.
+ * A write batch's orders, read once with their lines, party and settlement method, and their owners' Kingdee bindings;
+ * the PO schema is probed at most once. `push` sends one confirmed order to its Kingdee SO or PO: creates it, or changes
+ * its lines where they differ (Kingdee keeps the header). An audited SO is amended into a new version; a PO's lines
+ * change only while it is unaudited, as in Kingdee. It answers the identity and its entries as written, or `null` for an
+ * order this sync does not send.
  */
-export const pushOrder = Effect.fnUntraced(function* (
-	id: Id<'orders'>,
-	instance: InstanceId<'kingdee'>,
+export const orderWriter = Effect.fnUntraced(function* (
+	ids: readonly Id<'orders'>[],
 	ctx: OrderSourceContext
 ) {
-	const { orders } = yield* ctx.query({
-		orders: {
-			where: { id: { eq: id } },
-			fields: [
-				'number',
-				'owner',
-				'direction',
-				'status',
-				'ledger',
-				'source_order_key',
-				'write_target',
-				'kingdee',
-				'currency',
-				'tax_inclusive',
-				'trade',
-				'ordered_on'
-			],
-			limit: 1,
-			party: { fields: ['external_code'] },
-			payment_terms: { fields: ['code'] },
-			lines: {}
-		}
-	});
-	const order = orders.rows[0];
-	if (
-		!order ||
-		// a PO is sent once the ledger's purchase documents are verified; until then it stays local
-		!directionsOf(ctx.configuration).includes(order.direction) ||
-		order.status !== 'confirmed' ||
-		order.ledger !== instance ||
-		!order.write_target ||
-		!order.source_order_key ||
-		!order.party ||
-		!order.payment_terms
-	)
-		return null;
-	const ownerProfile = (yield* ctx.query({
-		user_profiles: {
-			where: { user_id: { eq: order.owner } },
-			fields: ['kingdee_employee_id', 'kingdee_department_id', 'kingdee_biller_id'],
-			limit: 1
-		}
-	})).user_profiles.rows[0];
-	const ownerBinding =
-		ownerProfile?.kingdee_employee_id && ownerProfile.kingdee_department_id
-			? {
-					employeeId: ownerProfile.kingdee_employee_id,
-					departmentId: ownerProfile.kingdee_department_id,
-					...(ownerProfile.kingdee_biller_id ? { billerId: ownerProfile.kingdee_biller_id } : {})
+	const orders = new Map(
+		(yield* Effect.forEach(inChunks([...new Set(ids)]), (chunk) =>
+			ctx.query({
+				orders: {
+					where: { id: { in: chunk } },
+					fields: [
+						'number',
+						'owner',
+						'direction',
+						'status',
+						'ledger',
+						'source_order_key',
+						'write_target',
+						'kingdee',
+						'currency',
+						'tax_inclusive',
+						'trade',
+						'ordered_on'
+					],
+					limit: chunk.length,
+					party: { fields: ['external_code'] },
+					payment_terms: { fields: ['code'] },
+					lines: {}
 				}
-			: undefined;
-	const { direction } = order;
-	const key = order.source_order_key;
-	const identity = importedOrderIdentity(key);
-	if (
-		identity &&
-		(identity.account !== order.write_target.account ||
-			identity.branch !== encodeURIComponent(order.write_target.branch))
-	)
-		return yield* refuse(
-			`The imported ${bills[direction].label} belongs to another account or branch.`
-		);
-	const uuid = yield* sourceOrderUuid(order.id, key);
-	const observe = () =>
-		readSourceOrderFamilies(bills[direction], [{ order: order.id, uuid }], ctx).pipe(
-			Effect.flatMap(([family]) =>
-				family ? checked(() => kingdeeOrder(family, direction)) : Effect.succeed(null)
-			)
-		);
-	const sourceRefused = (cause: SourceRowInvalid) =>
-		Effect.fail(refuse(`Kingdee ${bills[direction].label} sync needs attention. ${cause.message}`));
-	const lines = [...order.lines].sort((a, b) => a.id.localeCompare(b.id));
-	const delivery = deliveryOn(order.trade);
-	const partyCode = order.party.external_code;
-	const termsCode = order.payment_terms.code;
-	const writeTarget = order.write_target;
-	const buildPayload = (
-		before: KingdeeOrder | null,
-		pairs: ReadonlyMap<string, (typeof lines)[number]>
-	): OrderPayload => {
-		const entries = new Map([...pairs].map(([entry, line]) => [line.id, entry]));
-		return {
-			order_id: order.id,
-			key,
-			reference: before?.reference ?? order.number,
-			direction,
-			...(ownerBinding ? { owner_binding: ownerBinding } : {}),
-			ordered_on: order.ordered_on,
-			currency: order.currency,
-			tax_inclusive: order.tax_inclusive,
-			party_code: partyCode,
-			payment_terms: termsCode,
-			...(delivery ? { delivery_on: delivery } : {}),
-			write_target: writeTarget,
-			lines: lines.map((line) => {
-				const entry = entries.get(line.id);
-				return {
-					id: line.id,
-					...(entry ? { source_entry_id: entry } : {}),
-					product_code: line.product_code,
-					unit: line.unit,
-					quantity: line.quantity,
-					unit_price: line.unit_price,
-					discount_pct: line.discount_pct,
-					tax_rate: line.tax_rate,
-					net: line.net,
-					tax: line.tax,
-					total: line.total
-				};
 			})
-		};
-	};
-	const bound = (so: KingdeeOrder) => {
-		const written = pairLines(lines, so.lines);
-		return {
-			$id: binding(direction, ctx.configuration.branchNo, so.fid, key),
-			lines: so.lines.map((entry) => ({ line: written.get(entry.entry)?.id, entry: entry.entry }))
-		};
-	};
-	const committed = (fid: string, payload: OrderPayload) => ({
-		$id: binding(direction, ctx.configuration.branchNo, fid, key),
-		lines: sourceEntryIds(payload).map((entry) => ({
-			line: entry.local_line_id,
-			entry: entry.entry_id
-		}))
-	});
-	const conflictToFacility = (cause: SourceOrderConflict) =>
-		Effect.fail(
-			new FacilityFailure({
-				kind: cause.reason === 'moved' ? 'upstream' : 'invalid',
-				message: cause.message
+		))
+			.flatMap(({ orders: page }) => page.rows)
+			.map((order) => [order.id, order] as const)
+	);
+	const owners = [...new Set([...orders.values()].map((order) => order.owner))];
+	const profiles = new Map(
+		(yield* Effect.forEach(inChunks(owners), (chunk) =>
+			ctx.query({
+				user_profiles: {
+					where: { user_id: { in: chunk } },
+					fields: ['user_id', 'kingdee_employee_id', 'kingdee_department_id', 'kingdee_biller_id'],
+					limit: chunk.length
+				}
 			})
-		);
-	// Brand-new unlinked orders go straight to submitOrder (its SERIALIZABLE FUUID check is idempotent);
-	// fall back to observe() only if a prior crash left a divergent Kingdee row.
-	if (!order.kingdee && !identity) {
-		const freshPayload = buildPayload(null, new Map());
-		const direct = yield* submitOrder(freshPayload, ctx).pipe(
-			Effect.catchTag('SourceRowInvalid', sourceRefused),
-			Effect.map((fid) => committed(fid, freshPayload)),
-			Effect.catchTag('SourceOrderConflict', () => Effect.succeed(null))
-		);
-		if (direct !== null) return direct;
-	}
-	const before = yield* observe();
-	const pairs = before ? pairLines(lines, before.lines) : new Map<string, (typeof lines)[number]>();
-	const payload = buildPayload(before, pairs);
-	if (!before && (identity || order.kingdee))
-		return yield* refuse(
-			`The Kingdee ${bills[direction].label} is missing; it will not be recreated.`
-		);
-	if (!before) {
-		const fid = yield* submitOrder(payload, ctx).pipe(
+		))
+			.flatMap(({ user_profiles }) => user_profiles.rows)
+			.map((profile) => [profile.user_id, profile] as const)
+	);
+	const poSchema = yield* Effect.cached(probePoSchema(ctx));
+	const push = Effect.fnUntraced(function* (id: Id<'orders'>, instance: InstanceId<'kingdee'>) {
+		const order = orders.get(id);
+		if (
+			!order ||
+			// a PO is sent once the ledger's purchase documents are verified; until then it stays local
+			!directionsOf(ctx.configuration).includes(order.direction) ||
+			order.status !== 'confirmed' ||
+			order.ledger !== instance ||
+			!order.write_target ||
+			!order.source_order_key ||
+			!order.party ||
+			!order.payment_terms
+		)
+			return null;
+		const ownerProfile = profiles.get(order.owner);
+		const ownerBinding =
+			ownerProfile?.kingdee_employee_id && ownerProfile.kingdee_department_id
+				? {
+						employeeId: ownerProfile.kingdee_employee_id,
+						departmentId: ownerProfile.kingdee_department_id,
+						...(ownerProfile.kingdee_biller_id ? { billerId: ownerProfile.kingdee_biller_id } : {})
+					}
+				: undefined;
+		const { direction } = order;
+		const key = order.source_order_key;
+		const identity = importedOrderIdentity(key);
+		if (
+			identity &&
+			(identity.account !== order.write_target.account ||
+				identity.branch !== encodeURIComponent(order.write_target.branch))
+		)
+			return yield* refuse(
+				`The imported ${bills[direction].label} belongs to another account or branch.`
+			);
+		const uuid = yield* sourceOrderUuid(order.id, key);
+		const observe = () =>
+			Effect.gen(function* () {
+				const [family] = yield* readSourceOrderFamilies(
+					bills[direction],
+					[{ order: order.id, uuid }],
+					ctx,
+					direction === 'purchasing' ? yield* poSchema : undefined
+				);
+				return family ? yield* checked(() => kingdeeOrder(family, direction)) : null;
+			});
+		const sourceRefused = (cause: SourceRowInvalid) =>
+			Effect.fail(
+				refuse(`Kingdee ${bills[direction].label} sync needs attention. ${cause.message}`)
+			);
+		const lines = [...order.lines].sort((a, b) => a.id.localeCompare(b.id));
+		const delivery = deliveryOn(order.trade);
+		const partyCode = order.party.external_code;
+		const termsCode = order.payment_terms.code;
+		const writeTarget = order.write_target;
+		const buildPayload = (
+			before: KingdeeOrder | null,
+			pairs: ReadonlyMap<string, (typeof lines)[number]>
+		): OrderPayload => {
+			const entries = new Map([...pairs].map(([entry, line]) => [line.id, entry]));
+			return {
+				order_id: order.id,
+				key,
+				reference: before?.reference ?? order.number,
+				direction,
+				...(ownerBinding ? { owner_binding: ownerBinding } : {}),
+				ordered_on: order.ordered_on,
+				currency: order.currency,
+				tax_inclusive: order.tax_inclusive,
+				party_code: partyCode,
+				payment_terms: termsCode,
+				...(delivery ? { delivery_on: delivery } : {}),
+				write_target: writeTarget,
+				lines: lines.map((line) => {
+					const entry = entries.get(line.id);
+					return {
+						id: line.id,
+						...(entry ? { source_entry_id: entry } : {}),
+						product_code: line.product_code,
+						unit: line.unit,
+						quantity: line.quantity,
+						unit_price: line.unit_price,
+						discount_pct: line.discount_pct,
+						tax_rate: line.tax_rate,
+						net: line.net,
+						tax: line.tax,
+						total: line.total
+					};
+				})
+			};
+		};
+		const bound = (so: KingdeeOrder) => {
+			const written = pairLines(lines, so.lines);
+			return {
+				$id: binding(direction, ctx.configuration.branchNo, so.fid, key),
+				lines: so.lines.map((entry) => ({ line: written.get(entry.entry)?.id, entry: entry.entry }))
+			};
+		};
+		const committed = (fid: string, payload: OrderPayload) => ({
+			$id: binding(direction, ctx.configuration.branchNo, fid, key),
+			lines: sourceEntryIds(payload).map((entry) => ({
+				line: entry.local_line_id,
+				entry: entry.entry_id
+			}))
+		});
+		const conflictToFacility = (cause: SourceOrderConflict) =>
+			Effect.fail(
+				new FacilityFailure({
+					kind: cause.reason === 'moved' ? 'upstream' : 'invalid',
+					message: cause.message
+				})
+			);
+		// Brand-new unlinked orders go straight to submitOrder (its SERIALIZABLE FUUID check is idempotent);
+		// fall back to observe() only if a prior crash left a divergent Kingdee row.
+		if (!order.kingdee && !identity) {
+			const freshPayload = buildPayload(null, new Map());
+			const direct = yield* submitOrder(freshPayload, ctx).pipe(
+				Effect.catchTag('SourceRowInvalid', sourceRefused),
+				Effect.map((fid) => committed(fid, freshPayload)),
+				Effect.catchTag('SourceOrderConflict', () => Effect.succeed(null))
+			);
+			if (direct !== null) return direct;
+		}
+		const before = yield* observe();
+		const pairs = before
+			? pairLines(lines, before.lines)
+			: new Map<string, (typeof lines)[number]>();
+		const payload = buildPayload(before, pairs);
+		if (!before && (identity || order.kingdee))
+			return yield* refuse(
+				`The Kingdee ${bills[direction].label} is missing; it will not be recreated.`
+			);
+		if (!before) {
+			const fid = yield* submitOrder(payload, ctx).pipe(
+				Effect.catchTag('SourceRowInvalid', sourceRefused),
+				Effect.catchTag('SourceOrderConflict', conflictToFacility)
+			);
+			return committed(fid, payload);
+		}
+		const expectedDeliveryOn = delivery ?? order.ordered_on;
+		const headerDiffers =
+			before.party !== order.party.external_code ||
+			before.payment_terms !== order.payment_terms.code ||
+			before.ordered_on !== order.ordered_on ||
+			(ownerBinding !== undefined &&
+				before.employee !== null &&
+				before.employee !== ownerBinding.employeeId);
+		if (before.currency !== order.currency)
+			return yield* defer(
+				`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
+			);
+		if (
+			(before.status !== 'draft' || before.closed) &&
+			(before.party !== order.party.external_code ||
+				before.payment_terms !== order.payment_terms.code ||
+				before.ordered_on !== order.ordered_on)
+		)
+			// Kingdee owns the audited/closed header: the next read brings it in
+			return yield* defer(
+				`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
+			);
+		const sameLines =
+			before.lines.length === lines.length &&
+			before.lines.every((entry) => {
+				const line = pairs.get(entry.entry);
+				return (
+					line !== undefined &&
+					sameLine(line, entry, order.tax_inclusive, expectedDeliveryOn, delivery != null)
+				);
+			});
+		const same = (before.status === 'draft' && !before.closed ? !headerDiffers : true) && sameLines;
+		// nothing to send: what was just read is what Kingdee holds
+		if (same) return bound(before);
+		if (before.status === 'void' || before.closed)
+			return yield* refuse(`The Kingdee ${bills[direction].label} is void or closed.`);
+		// an unaudited order changes its lines in place, as Kingdee's own 修改 does; an audited SO takes a 订单变更
+		if (direction === 'purchasing' && before.status !== 'draft')
+			return yield* refuse(
+				'Kingdee changes a PO’s lines only before it is audited; unaudit it there first.'
+			);
+		const amended: OrderPayload = {
+			...payload,
+			previous: {
+				audited: before.status === 'issued',
+				source_id: before.fid,
+				source_uuid: before.uuid,
+				source_version: before.version,
+				source_exchange_rate: before.exchange_rate,
+				lines: before.lines.map(({ detail: _, ...entry }) => entry)
+			}
+		};
+		const fid = yield* submitOrder(amended, ctx).pipe(
 			Effect.catchTag('SourceRowInvalid', sourceRefused),
 			Effect.catchTag('SourceOrderConflict', conflictToFacility)
 		);
-		return committed(fid, payload);
-	}
-	const expectedDeliveryOn = delivery ?? order.ordered_on;
-	const headerDiffers =
-		before.party !== order.party.external_code ||
-		before.payment_terms !== order.payment_terms.code ||
-		before.ordered_on !== order.ordered_on ||
-		(ownerBinding !== undefined &&
-			before.employee !== null &&
-			before.employee !== ownerBinding.employeeId);
-	if (before.currency !== order.currency)
-		return yield* defer(
-			`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
-		);
-	if (
-		(before.status !== 'draft' || before.closed) &&
-		(before.party !== order.party.external_code ||
-			before.payment_terms !== order.payment_terms.code ||
-			before.ordered_on !== order.ordered_on)
-	)
-		// Kingdee owns the audited/closed header: the next read brings it in
-		return yield* defer(
-			`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
-		);
-	const sameLines =
-		before.lines.length === lines.length &&
-		before.lines.every((entry) => {
-			const line = pairs.get(entry.entry);
-			return (
-				line !== undefined &&
-				sameLine(line, entry, order.tax_inclusive, expectedDeliveryOn, delivery != null)
-			);
-		});
-	const same = (before.status === 'draft' && !before.closed ? !headerDiffers : true) && sameLines;
-	// nothing to send: what was just read is what Kingdee holds
-	if (same) return bound(before);
-	if (before.status === 'void' || before.closed)
-		return yield* refuse(`The Kingdee ${bills[direction].label} is void or closed.`);
-	// an unaudited order changes its lines in place, as Kingdee's own 修改 does; an audited SO takes a 订单变更
-	if (direction === 'purchasing' && before.status !== 'draft')
-		return yield* refuse(
-			'Kingdee changes a PO’s lines only before it is audited; unaudit it there first.'
-		);
-	const amended: OrderPayload = {
-		...payload,
-		previous: {
-			audited: before.status === 'issued',
-			source_id: before.fid,
-			source_uuid: before.uuid,
-			source_version: before.version,
-			source_exchange_rate: before.exchange_rate,
-			lines: before.lines.map(({ detail: _, ...entry }) => entry)
-		}
+		return committed(fid, amended);
+	});
+	/**
+	 * A line the import created with its Kingdee entry holds what Kingdee holds: its identity is the order's Kingdee order
+	 * and that entry, with no read of Kingdee. Any other line answers `null` and is sent.
+	 */
+	const importedLineId = (line: Pick<Row<'order_lines'>, 'order' | 'source_entry_id'>) => {
+		if (!line.source_entry_id) return null;
+		const order = orders.get(line.order);
+		return order?.source_order_key && order.kingdee && importedOrderIdentity(order.source_order_key)
+			? `${binding(order.direction, ctx.configuration.branchNo, order.kingdee.fid, order.source_order_key)}:${line.source_entry_id}`
+			: null;
 	};
-	const fid = yield* submitOrder(amended, ctx).pipe(
-		Effect.catchTag('SourceRowInvalid', sourceRefused),
-		Effect.catchTag('SourceOrderConflict', conflictToFacility)
-	);
-	return committed(fid, amended);
-});
-
-/**
- * A line the import created with its Kingdee entry holds what Kingdee holds: its identity is the order's Kingdee order
- * and that entry, with no read of Kingdee. Any other line answers `null` and is sent.
- */
-export const importedLineId = Effect.fnUntraced(function* (
-	line: Pick<Row<'order_lines'>, 'order' | 'source_entry_id'>,
-	ctx: OrderSourceContext
-) {
-	if (!line.source_entry_id) return null;
-	const order = (yield* ctx.query({
-		orders: {
-			where: { id: { eq: line.order } },
-			fields: ['direction', 'source_order_key', 'kingdee'],
-			limit: 1
-		}
-	})).orders.rows[0];
-	return order?.source_order_key && order.kingdee && importedOrderIdentity(order.source_order_key)
-		? `${binding(order.direction, ctx.configuration.branchNo, order.kingdee.fid, order.source_order_key)}:${line.source_entry_id}`
-		: null;
+	return { push, importedLineId };
 });

@@ -1,10 +1,13 @@
 import { Effect, Option, Result, Schema } from 'effect';
 import { isArray } from 'effect/Array';
 import * as Predicate from 'effect/Predicate';
-import { automation, id_of, type FileRef, type Id } from '@norbital-ai/fuselage';
+import { automation, id_of, type ActInput, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { formatDecimal } from '../lib/geo.js';
 
 const TRANSPORTS = ['whatsapp', 'email'] as const;
+
+type PodUpdate = ActInput<'deliveries.update'>[number];
+type LogCreate = ActInput<'vehicle_logs.create'>[number];
 const READABLE_MIME = /^(application\/pdf|image\/|text\/)/;
 
 const EXTRACTION_OUTPUT = {
@@ -129,15 +132,31 @@ function readEmailSubject(email: unknown): string | null {
 	return Predicate.isString(subj) && subj.trim() !== '' ? subj.trim() : null;
 }
 
+const OPEN_DELIVERY = ['pending', 'en_route', 'arrived', 'partial'] as const;
+
+/** A key as written and upper-cased: plates, DO references and sequence numbers are matched case-insensitively. */
+const spellings = (keys: readonly string[]) => [
+	...new Set(keys.flatMap((k) => (k.trim() === '' ? [] : [k.trim(), k.trim().toUpperCase()])))
+];
+
+/** A sender's phone digits as `drivers.phone_key` holds them: the whole number, and its local last eight digits. */
+const phoneKeys = (sender: string | null): readonly string[] => {
+	const digits = (sender ?? '').replace(/\D/g, '');
+	return digits.length >= 6 ? [digits, digits.slice(-8)] : [];
+};
+
 /**
  * Zero-app driver & vendor intake over workspace WhatsApp and Email connections:
  * automatically files signed Delivery Order PODs onto `deliveries`, and files pre-trip DVIR
  * checks, fuel receipts, workshop invoices, and traffic summons into unified `vehicle_logs`.
+ * Each inbound message is read once, by the write that created it: one the AI ignores or
+ * nothing matches is never sent to AI again.
  */
 export default automation({
 	description:
 		'Processes inbound WhatsApp and email fleet messages to automatically file Proof of Delivery (POD) updates, DVIR defects, fuel receipts, maintenance invoices, and traffic summons.',
-	on: [{ model: 'sys_message', verbs: ['create'] }],
+	on: [{ model: 'sys_message', verbs: ['create'], where: { direction: { eq: 'inbound' } } }],
+	batch: '2s',
 	input: {
 		message_id: { kind: 'ref', to: 'sys_message', optional: true }
 	},
@@ -153,29 +172,30 @@ export default automation({
 	policies: ['fleet_automation'],
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
-		const conns = (yield* ctx.query({
-			sys_integration: {
-				where: { integration: { in: [...TRANSPORTS] }, active: { eq: true } },
-				fields: ['integration']
-			}
-		})).sys_integration.rows;
-		if (conns.length === 0) {
-			return { processed: 0, deliveries_updated: 0, logs_created: 0, failed: 0 };
+		const none = { processed: 0, deliveries_updated: 0, logs_created: 0, failed: 0 };
+		const trigger = ctx.trigger;
+		if (trigger.kind === 'system' && trigger.cause === 'write' && trigger.overflow === true) {
+			yield* Effect.logWarning(
+				'Fleet intake burst passed the trigger batch: only its first messages are filed',
+				{
+					kept: trigger.records.length
+				}
+			);
 		}
-		const connIds = conns.map((c) => c.id);
+		const ids =
+			input.message_id != null
+				? [input.message_id]
+				: trigger.kind === 'system' && trigger.cause === 'write'
+					? [...trigger.records]
+					: [];
+		if (ids.length === 0) return none;
 
-		const messages = (yield* ctx.query({
+		const landed = (yield* ctx.query({
 			sys_message: {
-				where:
-					input.message_id != null
-						? { id: { eq: input.message_id }, deleted_at: { is_null: true } }
-						: {
-								integration: { in: connIds },
-								direction: { eq: 'inbound' },
-								deleted_at: { is_null: true }
-							},
+				where: { id: { in: ids }, direction: { eq: 'inbound' }, deleted_at: { is_null: true } },
 				fields: [
 					'conversation',
+					'integration',
 					'sender',
 					'sender_name',
 					'text',
@@ -183,17 +203,37 @@ export default automation({
 					'source_at',
 					'created_at'
 				],
-				order_by: { seq: 'desc' },
-				limit: input.message_id != null ? 1 : 10
+				order_by: { seq: 'asc' },
+				limit: ids.length
 			}
 		})).sys_message.rows;
 
-		if (messages.length === 0) {
-			return { processed: 0, deliveries_updated: 0, logs_created: 0, failed: 0 };
-		}
+		// only messages on the workspace's active WhatsApp and email connections are fleet intake
+		const integrationIds = [
+			...new Set(landed.flatMap((m) => (m.integration == null ? [] : [m.integration])))
+		];
+		if (integrationIds.length === 0) return none;
+		const transports = new Set<string>(
+			(yield* ctx.query({
+				sys_integration: {
+					where: {
+						id: { in: integrationIds },
+						integration: { in: [...TRANSPORTS] },
+						active: { eq: true }
+					},
+					fields: ['integration'],
+					limit: integrationIds.length
+				}
+			})).sys_integration.rows.map((c) => c.id)
+		);
+		const messages = landed.filter((m) => m.integration != null && transports.has(m.integration));
+		if (messages.length === 0) return none;
 
 		const msgIds = messages.map((m) => m.id);
-		const [alreadyLogs, alreadyPods, fleetContext] = yield* Effect.all([
+		const senders = messages.flatMap((m) => (m.sender == null ? [] : [m.sender]));
+		const keys = [...new Set(senders.flatMap(phoneKeys))];
+		const emails = [...new Set(senders.filter((s) => s.includes('@')).map((s) => s.toLowerCase()))];
+		const [alreadyLogs, alreadyPods, senderDrivers] = yield* Effect.all([
 			ctx.query({
 				vehicle_logs: {
 					where: { source_message_id: { in: msgIds } },
@@ -209,18 +249,10 @@ export default automation({
 				}
 			}),
 			ctx.query({
-				vehicles: {
-					fields: ['registration_no', 'vehicle_name', 'driver_id'],
-					limit: 300
-				},
 				drivers: {
-					fields: ['full_name', 'phone', 'email'],
-					limit: 300
-				},
-				deliveries: {
-					where: { status: { in: ['pending', 'en_route', 'arrived', 'partial'] } },
-					fields: ['revision', 'delivery_number', 'do_reference', 'consignee_name', 'route_id'],
-					limit: 200
+					where: { or: [{ phone_key: { in: keys } }, { email: { in: emails } }] },
+					fields: ['full_name', 'phone_key', 'email'],
+					limit: Math.max(1, (keys.length + emails.length) * 2)
 				}
 			})
 		]);
@@ -233,24 +265,14 @@ export default automation({
 				.map((r) => r.source_message_id)
 				.filter((id): id is Id<'sys_message'> => id != null)
 		]);
-
-		const vehicleByPlate = new Map(
-			fleetContext.vehicles.rows.map((v) => [v.registration_no.toUpperCase(), v])
-		);
-		const vehicleByDriver = new Map<string, (typeof fleetContext.vehicles.rows)[number]>();
-		for (const v of fleetContext.vehicles.rows) {
-			if (v.driver_id != null && !vehicleByDriver.has(v.driver_id)) {
-				vehicleByDriver.set(v.driver_id, v);
-			}
-		}
-
-		const normalizePhone = (s: string | null | undefined): string =>
-			(s ?? '').replace(/[^0-9]/g, '');
-
-		let processed = 0;
-		let deliveriesUpdated = 0;
-		let logsCreated = 0;
-		let failed = 0;
+		const driverOf = (sender: string | null) => {
+			const own = new Set(phoneKeys(sender));
+			const email = sender?.toLowerCase() ?? null;
+			return senderDrivers.drivers.rows.find(
+				(d) =>
+					(d.phone_key != null && own.has(d.phone_key)) || (d.email != null && d.email === email)
+			);
+		};
 
 		const convIds = [
 			...new Set(
@@ -275,6 +297,11 @@ export default automation({
 					})).sys_conversation.rows;
 		const convById = new Map(convRows.map((row) => [row.id, row]));
 
+		let processed = 0;
+		let failed = 0;
+
+		// 1. classify each unfiled message: its own text and files only, never the fleet's directories
+		const classified = [];
 		for (const msg of messages) {
 			if (filedMessageIds.has(msg.id)) continue;
 
@@ -287,25 +314,11 @@ export default automation({
 			const bodyText = [subject, msg.text ?? ''].filter(Boolean).join('\n').trim();
 			if (bodyText === '' && attachments.length === 0) continue;
 
-			const senderDigits = normalizePhone(msg.sender);
-			const senderDriver = fleetContext.drivers.rows.find(
-				(d) =>
-					(senderDigits.length >= 6 && normalizePhone(d.phone).endsWith(senderDigits.slice(-8))) ||
-					(msg.sender != null &&
-						d.email != null &&
-						d.email.toLowerCase() === msg.sender.toLowerCase())
-			);
-
+			const senderDriver = driverOf(msg.sender);
 			const prompt = JSON.stringify({
 				sender_name: msg.sender_name,
 				sender_driver: senderDriver?.full_name ?? null,
-				text: bodyText,
-				known_plates: fleetContext.vehicles.rows.map((v) => v.registration_no),
-				open_deliveries: fleetContext.deliveries.rows.map((d) => ({
-					delivery_number: d.delivery_number,
-					do_reference: d.do_reference,
-					consignee: d.consignee_name
-				}))
+				text: bodyText
 			});
 
 			const inferred = yield* ctx.ai.sys_2
@@ -335,11 +348,68 @@ export default automation({
 			processed++;
 			const out = inferred.success;
 			if (out.category === 'ignore') continue;
+			classified.push({ msg, attachments, senderDriver, out });
+		}
+		if (classified.length === 0) {
+			return { processed, deliveries_updated: 0, logs_created: 0, failed };
+		}
 
+		// 2. the vehicles and open deliveries the messages name, in one read
+		const plates: string[] = [];
+		const numbers: string[] = [];
+		const references: string[] = [];
+		const driverIds: Id<'drivers'>[] = [];
+		for (const { out, senderDriver } of classified) {
+			if (out.category === 'pod') {
+				if (out.delivery_number != null) numbers.push(out.delivery_number);
+				if (out.do_reference != null) references.push(out.do_reference);
+			} else {
+				if (out.vehicle_plate != null) plates.push(out.vehicle_plate);
+				if (senderDriver !== undefined) driverIds.push(senderDriver.id);
+			}
+		}
+		const plateKeys = spellings(plates);
+		const numberKeys = spellings(numbers);
+		const referenceKeys = spellings(references);
+		const named = yield* ctx.query({
+			vehicles: {
+				where: {
+					or: [
+						{ registration_no: { in: plateKeys } },
+						{ driver_id: { in: [...new Set(driverIds)] } }
+					]
+				},
+				fields: ['registration_no', 'driver_id'],
+				limit: Math.max(1, plateKeys.length + driverIds.length * 4)
+			},
+			deliveries: {
+				where: {
+					status: { in: [...OPEN_DELIVERY] },
+					or: [{ delivery_number: { in: numberKeys } }, { do_reference: { in: referenceKeys } }]
+				},
+				fields: ['revision', 'delivery_number', 'do_reference'],
+				limit: Math.max(1, (numberKeys.length + referenceKeys.length) * 4)
+			}
+		});
+		const vehicleByPlate = new Map(
+			named.vehicles.rows.map((v) => [v.registration_no.trim().toUpperCase(), v])
+		);
+		const vehicleByDriver = new Map<string, (typeof named.vehicles.rows)[number]>();
+		for (const v of named.vehicles.rows) {
+			if (v.driver_id != null && !vehicleByDriver.has(v.driver_id)) {
+				vehicleByDriver.set(v.driver_id, v);
+			}
+		}
+
+		// 3. file every message in one act: the run's own key makes a retry idempotent; a delivery two messages
+		// name takes the later one
+		const podByDelivery = new Map<string, PodUpdate>();
+		const logCreates: LogCreate[] = [];
+		for (const { msg, attachments, senderDriver, out } of classified) {
 			const occurredAt = msg.source_at ?? msg.created_at;
 
 			if (out.category === 'pod') {
-				const targetDelivery = fleetContext.deliveries.rows.find(
+				const targetDelivery = named.deliveries.rows.find(
 					(d) =>
 						(out.delivery_number != null &&
 							d.delivery_number.toUpperCase() === out.delivery_number.trim().toUpperCase()) ||
@@ -349,30 +419,22 @@ export default automation({
 				);
 				if (!targetDelivery) continue;
 
-				const outcome = yield* ctx.act(
-					{
-						'deliveries.update': [
-							{
-								target: { id: targetDelivery.id, revision: targetDelivery.revision },
-								set: {
-									status: out.delivery_status,
-									...(out.recipient_name ? { recipient_name: out.recipient_name } : {}),
-									pod_signed: out.pod_signed ?? false,
-									pod_captured_at: occurredAt,
-									...(out.delivered_qty != null
-										? { delivered_qty: formatDecimal(out.delivered_qty, 2) }
-										: {}),
-									...(out.failure_reason ? { failure_reason: out.failure_reason } : {}),
-									...(attachments.length > 0 ? { pod_photos: attachments } : {}),
-									source_message_id: msg.id,
-									notes: out.summary
-								}
-							}
-						]
-					},
-					{ key: `fleet-intake:pod:${msg.id}` }
-				);
-				if (outcome.kind === 'committed') deliveriesUpdated++;
+				podByDelivery.set(targetDelivery.id, {
+					target: { id: targetDelivery.id, revision: targetDelivery.revision },
+					set: {
+						status: out.delivery_status,
+						...(out.recipient_name ? { recipient_name: out.recipient_name } : {}),
+						pod_signed: out.pod_signed ?? false,
+						pod_captured_at: occurredAt,
+						...(out.delivered_qty != null
+							? { delivered_qty: formatDecimal(out.delivered_qty, 2) }
+							: {}),
+						...(out.failure_reason ? { failure_reason: out.failure_reason } : {}),
+						...(attachments.length > 0 ? { pod_photos: attachments } : {}),
+						source_message_id: msg.id,
+						notes: out.summary
+					}
+				});
 				continue;
 			}
 
@@ -412,36 +474,37 @@ export default automation({
 										: {})
 								};
 
-			const outcome = yield* ctx.act(
+			logCreates.push({
+				kind: out.category,
+				vehicle_id: vehicle.id,
+				...(out.category !== 'incident' && senderDriver != null
+					? { driver_id: senderDriver.id }
+					: {}),
+				occurred_at: occurredAt,
+				...(out.odometer_km != null ? { odometer_km: formatDecimal(out.odometer_km, 1) } : {}),
+				summary: out.summary,
+				...(out.cost_amount != null ? { cost: formatDecimal(out.cost_amount, 2) } : {}),
+				details,
+				...(attachments.length > 0 ? { attachments } : {}),
+				source_message_id: msg.id
+			});
+		}
+
+		const podUpdates = [...podByDelivery.values()];
+		if (podUpdates.length > 0 || logCreates.length > 0) {
+			yield* ctx.act(
 				{
-					'vehicle_logs.create': [
-						{
-							kind: out.category,
-							vehicle_id: vehicle.id,
-							...(out.category !== 'incident' && senderDriver != null
-								? { driver_id: senderDriver.id }
-								: {}),
-							occurred_at: occurredAt,
-							...(out.odometer_km != null
-								? { odometer_km: formatDecimal(out.odometer_km, 1) }
-								: {}),
-							summary: out.summary,
-							...(out.cost_amount != null ? { cost: formatDecimal(out.cost_amount, 2) } : {}),
-							details,
-							...(attachments.length > 0 ? { attachments } : {}),
-							source_message_id: msg.id
-						}
-					]
+					...(podUpdates.length > 0 ? { 'deliveries.update': podUpdates } : {}),
+					...(logCreates.length > 0 ? { 'vehicle_logs.create': logCreates } : {})
 				},
-				{ key: `fleet-intake:log:${msg.id}` }
+				{ key: `fleet-intake:${ctx.trigger.id}` }
 			);
-			if (outcome.kind === 'committed') logsCreated++;
 		}
 
 		return {
 			processed,
-			deliveries_updated: deliveriesUpdated,
-			logs_created: logsCreated,
+			deliveries_updated: podUpdates.length,
+			logs_created: logCreates.length,
 			failed
 		};
 	}

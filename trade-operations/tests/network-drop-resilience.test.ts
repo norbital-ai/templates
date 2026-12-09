@@ -302,7 +302,7 @@ it.live(
 );
 
 it.live(
-	'handles overlapping sequential one-time bumps without inflating baseline and recovers cleanly from a network drop after restore commit',
+	'handles overlapping sequential one-time bumps without inflating baseline and its outbox restore recovers cleanly from a network drop after commit',
 	() =>
 		Effect.gen(function* () {
 			const fixture = kingdeeFixture();
@@ -532,26 +532,41 @@ it.live(
 			expect(state.limit).toBe(450);
 			expect(state.restoreCalls).toBe(0);
 
-			// 5) DO-2 audits AND network drops right after SQL commits restore (450 -> 100)!
+			// 5) DO-2 audits: the read records the whole wave's restore (450 -> 100) and marks both releases restored
 			state.do2Status = 1;
-			state.dropAfterNextRestoreCommit = true;
-			expect(Exit.isFailure(yield* Effect.exit(t.pull('credit_releases')))).toBe(true);
-			expect(state.limit).toBe(100);
-			expect(state.restoreCalls).toBe(1);
-
-			// 6) Reconnect retries idempotently: limit stays at exact 100 and BOTH releases mark restored!
 			yield* t.pull('credit_releases');
-			expect(state.limit).toBe(100);
-			expect(state.restoreCalls).toBe(2);
+			expect(state.restoreCalls).toBe(0);
 			const finalRows = (yield* admin.query({ credit_releases: {} })).credit_releases.rows;
 			expect(finalRows.find((r) => r.delivery_fid === '7201')).toMatchObject({
 				source_status: 'released',
 				temp_bump_status: 'restored'
 			});
-			expect(finalRows.find((r) => r.delivery_fid === '7202')).toMatchObject({
+			const closing = finalRows.find((r) => r.delivery_fid === '7202');
+			expect(closing).toMatchObject({ source_status: 'released', temp_bump_status: 'restored' });
+			if (!closing) throw new Error('Expected DO-2 to close');
+
+			// 6) The outbox writes the restore and the network drops right after SQL commits it: the write stays
+			// pending and its retry is idempotent, the limit staying at exactly 100
+			state.dropAfterNextRestoreCommit = true;
+			yield* t.deliver();
+			expect(state.limit).toBe(100);
+			expect(state.restoreCalls).toBe(1);
+			const restoring = (yield* admin.query({
+				credit_releases: { where: { id: { eq: closing.id } }, limit: 1 }
+			})).credit_releases.rows;
+			expect(firstRow(restoring).$sync?.kingdee_restore?.status).toBe('pending');
+			t.clock.advance('2min');
+			yield* t.deliver();
+			expect(state.limit).toBe(100);
+			expect(state.restoreCalls).toBe(2);
+			const restored = (yield* admin.query({
+				credit_releases: { where: { id: { eq: closing.id } }, limit: 1 }
+			})).credit_releases.rows;
+			expect(firstRow(restored)).toMatchObject({
 				source_status: 'released',
 				temp_bump_status: 'restored'
 			});
+			expect(firstRow(restored).$sync?.kingdee_restore?.status).toBe('ok');
 		})
 );
 

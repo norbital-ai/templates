@@ -15,7 +15,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import { dealView, odds, pairHistory, play, type FxDealRow } from '../../../lib/fx.js';
+	import { dealView, fxRates, odds, pairHistory, play, type FxDealRow } from '../../../lib/fx.js';
 	let { view, ctx }: { view: RecordView<'fx_proposal'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
@@ -81,18 +81,20 @@
 								'settled_amount'
 							]
 						}
-					},
-					fx_rate: {
-						fields: ['currency', 'rate_date', 'usd_per_unit'],
-						order_by: { rate_date: 'asc' },
-						limit: 10000
 					}
 				})
 	);
 	const deals = $derived<readonly (FxDealRow & { readonly notes: string | null })[]>(
 		read?.current?.fx_deal.rows ?? []
 	);
-	const rates = $derived(read?.current?.fx_rate.rows ?? []);
+	// the alternatives' currencies as one key: the rates are read again only when the set changes
+	const currencies = $derived(
+		[...new Set(deals.flatMap((d) => [d.pair.slice(0, 3), d.pair.slice(3, 6)]))].sort().join(' ')
+	);
+	const rated = $derived(
+		currencies === '' ? null : ctx.query({ fx_rate: fxRates(currencies.split(' ')) })
+	);
+	const rates = $derived(rated?.current?.fx_rate.rows ?? []);
 	let compare = $state(false);
 	const pct = (n: number | null) => (n === null ? '—' : `${(n * 100).toFixed(0)}%`);
 	const span = (all: readonly (number | null)[], f: (n: number) => string) => {

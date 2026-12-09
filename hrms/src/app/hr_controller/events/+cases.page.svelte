@@ -8,7 +8,11 @@
 	import { listedKindNames } from '../../../lib/ui/format/listed_kind_names.svelte.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import { parseCaseSheet } from '../../../data/model/entry/service/entry_workbook.js';
-	import { employmentQuery, entryImport } from '../../../lib/ui/workbook/entry_import.svelte.js';
+	import {
+		employmentQuery,
+		entryImport,
+		windowOf
+	} from '../../../lib/ui/workbook/entry_import.svelte.js';
 	let { ctx }: { ctx: PageContext } = $props();
 
 	const scope = companyScope(ctx);
@@ -31,20 +35,23 @@
 	const importCases = entryImport(ctx, scope, laws, {
 		action: 'workplace_case_catalog_entry.create',
 		label: () => t('app.cases.title'),
-		load: (companyId) =>
+		load: (companyId) => ctx.query({ employment: employmentQuery(companyId) }),
+		held: (window) =>
 			ctx.query({
 				workplace_case_catalog_entry: {
-					where: { entity_id: { eq: companyId } },
+					where: {
+						employment_id: { in: window.stints },
+						opened_on: { gte: window.from, lte: window.to }
+					},
 					fields: ['entity_id', 'employment_id', 'kind', 'opened_on'],
 					limit: 10000
-				},
-				employment: employmentQuery(companyId)
+				}
 			}),
-		build: (grids, current, party) => {
+		build: (grids, party, held) => {
 			const parsed = parseCaseSheet(grids, {
 				...party,
 				entities,
-				existing: current.workplace_case_catalog_entry.rows.map((row) => ({
+				existing: (held?.workplace_case_catalog_entry.rows ?? []).map((row) => ({
 					entity_id: row.entity_id,
 					employment_id: row.employment_id,
 					kind: row.kind,
@@ -53,6 +60,9 @@
 			});
 			return {
 				warnings: parsed.warnings,
+				window: windowOf(
+					parsed.rows.map((row) => ({ employment_id: row.employment_id, days: [row.opened_on] }))
+				),
 				rows: parsed.rows.map((row) => ({
 					entity_id: row.entity_id,
 					employment_id: row.employment_id,

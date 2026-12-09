@@ -2,7 +2,7 @@ import { automation, type ActInput, type CreateInput } from '@norbital-ai/fusela
 import { DateTime } from 'effect';
 import { settingsOf } from '../lib/dispatch.js';
 import { formatInstant } from '../lib/format.js';
-import { customerNotice } from '../lib/appointment-recovery.js';
+import { customersOf } from '../lib/appointment-recovery.js';
 
 export default automation({
 	description:
@@ -16,8 +16,13 @@ export default automation({
 		const cutoff = DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours });
 		const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 		const notices: CreateInput<'customer_notices'>[] = [];
-		for (const a of targets) {
+		for (const a of targets)
 			if (a.status !== 'scheduled') return yield* ctx.refuse('errors.cancel_not_scheduled');
+		const customers = yield* customersOf(
+			ctx,
+			targets.map((a) => a.booking)
+		);
+		for (const a of targets) {
 			updates.push({
 				target: a,
 				set: {
@@ -26,14 +31,14 @@ export default automation({
 					late_cancellation: DateTime.isLessThan(DateTime.makeUnsafe(a.slot.start), cutoff)
 				}
 			});
-			const when = formatInstant(a.slot.start, ctx.tz);
-			const notice = yield* customerNotice(
-				ctx,
-				a,
-				`Appointment ${a.number} cancelled`,
-				`Your appointment on ${when} has been cancelled.`
-			);
-			if (notice !== null) notices.push(notice);
+			const customer = customers.get(a.booking);
+			if (customer !== undefined)
+				notices.push({
+					customer,
+					appointment: a.id,
+					subject: `Appointment ${a.number} cancelled`,
+					body: `Your appointment on ${formatInstant(a.slot.start, ctx.tz)} has been cancelled.`
+				});
 		}
 		if (updates.length > 0)
 			yield* ctx.act({

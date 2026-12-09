@@ -1,7 +1,9 @@
 import { model } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 import { tap } from '../../../jurisdiction/service/registrations.js';
 import { amendmentsFor, followers, refusing } from '../../../payroll_run/service/amendments.js';
 import { stableJson } from '../../../../../lib/foundation.js';
+import { restOf } from '../../../../../lib/reads.js';
 
 const columns = ['entity_id', 'code', 'name', 'effective_range', 'variant'] as const;
 export default model('shift_definition', {
@@ -58,33 +60,48 @@ export default model('shift_definition', {
 			);
 			if (moved.length === 0) return changes.map(({ set }) => set);
 			const ids = moved.map(({ before }) => before.id);
-			// who it touches: the paid roster days that used it, and everyone on a pattern that holds it
+			// who it touches: every paid roster day that used it (a busy shift's are more than one page), and everyone on
+			// a pattern that holds it
+			const paidDays = {
+				where: { shift_definition_id: { in: ids }, payroll_run_id: { is_null: false } },
+				fields: ['employment_id', 'work_date', 'payroll_run_id'],
+				limit: 10000
+			} as const;
 			const used = yield* ctx.query({
-				roster_entry: {
-					where: { shift_definition_id: { in: ids }, payroll_run_id: { is_null: false } },
-					fields: ['employment_id', 'work_date', 'payroll_run_id'],
-					limit: 10000
-				},
+				roster_entry: paidDays,
 				shift_pattern: {
 					where: { entity_id: { in: moved.map(({ before }) => before.entity_id) } },
 					fields: ['pattern'],
 					limit: 1000
 				}
 			});
+			const days = [
+				...used.roster_entry.rows,
+				...(yield* restOf(used.roster_entry, (after) =>
+					ctx
+						.query({ roster_entry: { ...paidDays, after } })
+						.pipe(Effect.map((got) => got.roster_entry))
+				))
+			];
 			const holding = used.shift_pattern.rows
 				.filter((row) => ids.some((id) => stableJson(row.pattern).includes(id)))
 				.map((row) => row.id);
 			return {
 				sets: changes.map(({ set }) => set),
-				on_approved: yield* amendmentsFor(ctx.query, [
-					...used.roster_entry.rows.map((row) => ({
-						employment: row.employment_id,
-						from: row.work_date,
-						run: row.payroll_run_id,
-						attendance: true
-					})),
-					...(yield* followers(ctx.query, holding))
-				]).pipe(refusing(ctx))
+				on_approved: yield* followers(ctx.query, holding).pipe(
+					Effect.flatMap((following) =>
+						amendmentsFor(ctx.query, [
+							...days.map((row) => ({
+								employment: row.employment_id,
+								from: row.work_date,
+								run: row.payroll_run_id,
+								attendance: true
+							})),
+							...following
+						])
+					),
+					refusing(ctx)
+				)
 			};
 		},
 		effect: function* (changes, ctx) {

@@ -19,6 +19,7 @@ const DEFAULT_MAX_IDLE_MIN = 20;
 const PARKED_FUEL_DROP_PCT = BigDecimal.fromBigInt(12n);
 const PARKED_MAX_ODO_DELTA_KM = BigDecimal.fromBigInt(2n);
 const UNSCHEDULED_MIN_SPEED_KMH = BigDecimal.fromBigInt(10n);
+const MAX_ACTIVE_GEOFENCES = 1000;
 
 /**
  * Tracked fleet vehicles carrying live GPS telemetry snapshots, active geofence membership,
@@ -69,8 +70,6 @@ export default model('vehicles', {
 		ignition_on: { kind: 'bool', default: false },
 		odometer_km: { kind: 'decimal', scale: 1, default: 0 },
 		fuel_pct: { kind: 'decimal', scale: 1, optional: true },
-		destination_label: { kind: 'text', optional: true },
-		destination_location: { kind: 'point', optional: true },
 		last_ping_at: { kind: 'instant', optional: true },
 		idle_since: { kind: 'instant', optional: true },
 		active_geofences: { kind: 'text', many: true, default: [] },
@@ -104,24 +103,12 @@ export default model('vehicles', {
 	indexes: {
 		by_status: { on: ['status'] },
 		by_driver: { on: ['driver_id'] },
-		find: { text: ['registration_no', 'vehicle_name', 'transponder_id', 'destination_label'] }
+		find: { text: ['registration_no', 'vehicle_name', 'transponder_id'] }
 	},
 	outputs: {
 		default: {
 			fields: 'all',
 			driver_id: { fields: ['employee_code', 'full_name', 'phone'] }
-		},
-		tracking: {
-			fields: [
-				'registration_no',
-				'vehicle_name',
-				'vehicle_type',
-				'status',
-				'last_location',
-				'current_speed_kmh',
-				'heading_deg',
-				'last_ping_at'
-			]
 		}
 	},
 	create: {
@@ -133,16 +120,22 @@ export default model('vehicles', {
 			const hasLocationChange = changes.some(
 				(c) => c.changed('last_location') || c.changed('last_ping_at')
 			);
-			const activeZones = hasLocationChange
+			const zonesRead = hasLocationChange
 				? (yield* ctx.query({
 						geofences: {
 							where: { active: { eq: true } },
 							fields: ['code', 'shape', 'center', 'radius_m', 'boundary'],
-							limit: 200,
+							limit: MAX_ACTIVE_GEOFENCES,
 							as_of: 'act'
 						}
-					})).geofences.rows
-				: [];
+					})).geofences
+				: null;
+			// membership is tested against every active zone: past the cap a zone would silently never match
+			if (zonesRead !== null && zonesRead.next !== null)
+				return yield* ctx.refuse('errors.too_many_active_geofences', {
+					values: { max: MAX_ACTIVE_GEOFENCES }
+				});
+			const activeZones = zonesRead?.rows ?? [];
 
 			return changes.map((c) => {
 				const isTelemetryUpdate =
@@ -228,6 +221,15 @@ export default model('vehicles', {
 			if (telemetryChanges.length === 0) return;
 
 			const vehicleIds = [...new Set(telemetryChanges.map((c) => c.after.id))];
+			// only the zones this batch's vehicles were or now are inside: the transform already tested every active zone
+			const zoneCodes = [
+				...new Set(
+					telemetryChanges.flatMap((c) => [
+						...c.before.active_geofences,
+						...c.after.active_geofences
+					])
+				)
+			];
 			const { routes, geofences, fleet_alerts } = yield* ctx.query({
 				routes: {
 					where: {
@@ -252,7 +254,7 @@ export default model('vehicles', {
 					limit: vehicleIds.length * 4
 				},
 				geofences: {
-					where: { active: { eq: true } },
+					where: { code: { in: zoneCodes }, active: { eq: true } },
 					fields: [
 						'code',
 						'name',
@@ -265,7 +267,7 @@ export default model('vehicles', {
 						'alert_on_enter',
 						'alert_on_exit'
 					],
-					limit: 200
+					limit: Math.max(zoneCodes.length, 1)
 				},
 				fleet_alerts: {
 					where: {
@@ -279,7 +281,8 @@ export default model('vehicles', {
 						'severity',
 						'measured_speed_kmh',
 						'occurrence_count',
-						'recorded_at'
+						'recorded_at',
+						'geofence_id'
 					],
 					limit: vehicleIds.length * 20
 				}
@@ -291,9 +294,14 @@ export default model('vehicles', {
 				if (!routeByVehicle.has(r.vehicle_id)) routeByVehicle.set(r.vehicle_id, r);
 			}
 
+			// a geofence enter/exit alert is open per vehicle and zone; every other type per vehicle
+			const alertKey = (vehicle: string | null, type: string, zone: string | null): string =>
+				type === 'geofence_enter' || type === 'geofence_exit'
+					? `${vehicle}:${type}:${zone}`
+					: `${vehicle}:${type}`;
 			const openAlertsByKey = new Map<string, (typeof fleet_alerts.rows)[number]>();
 			for (const a of fleet_alerts.rows) {
-				const k = `${a.vehicle_id}:${a.alert_type}`;
+				const k = alertKey(a.vehicle_id, a.alert_type, a.geofence_id);
 				if (!openAlertsByKey.has(k)) openAlertsByKey.set(k, a);
 			}
 
@@ -424,7 +432,13 @@ export default model('vehicles', {
 					}
 
 					let waypointsUpdated = false;
-					const arrivedTime = parsePlainTime(pingAt.slice(11, 16));
+					// the waypoint's arrival as a wall-clock time in the workspace zone, not UTC
+					const pingParts = DateTime.toParts(
+						DateTime.makeZonedUnsafe(pingAt, { timeZone: ctx.tz })
+					);
+					const arrivedTime = parsePlainTime(
+						`${String(pingParts.hour).padStart(2, '0')}:${String(pingParts.minute).padStart(2, '0')}`
+					);
 					const nextWaypoints = route.waypoints?.map((wp) => {
 						if (
 							wp.status !== 'arrived' &&
@@ -508,7 +522,10 @@ export default model('vehicles', {
 				for (const code of currSet) {
 					if (prevSet.has(code)) continue;
 					const zone = zoneByCode.get(code);
-					if (zone?.alert_on_enter && !openAlertsByKey.has(`${veh.id}:geofence_enter`)) {
+					if (
+						zone?.alert_on_enter &&
+						!openAlertsByKey.has(alertKey(veh.id, 'geofence_enter', zone.id))
+					) {
 						alertsToCreate.push({
 							vehicle_id: veh.id,
 							...(veh.driver_id != null ? { driver_id: veh.driver_id } : {}),
@@ -526,7 +543,10 @@ export default model('vehicles', {
 				for (const code of prevSet) {
 					if (currSet.has(code)) continue;
 					const zone = zoneByCode.get(code);
-					if (zone?.alert_on_exit && !openAlertsByKey.has(`${veh.id}:geofence_exit`)) {
+					if (
+						zone?.alert_on_exit &&
+						!openAlertsByKey.has(alertKey(veh.id, 'geofence_exit', zone.id))
+					) {
 						alertsToCreate.push({
 							vehicle_id: veh.id,
 							...(veh.driver_id != null ? { driver_id: veh.driver_id } : {}),

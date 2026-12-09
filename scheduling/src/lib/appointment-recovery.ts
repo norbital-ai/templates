@@ -1,8 +1,16 @@
 import { DateTime, Duration, Effect } from 'effect';
-import type { ActInput, AutomationCtx, Id, Instant, Row, StartInput } from '@norbital-ai/fuselage';
+import type {
+	ActInput,
+	AutomationCtx,
+	CreateInput,
+	Id,
+	Instant,
+	Row,
+	StartInput
+} from '@norbital-ai/fuselage';
 import { dayOf, loadPool, settingsOf, targetOf } from './dispatch.js';
-import { formatInstant } from './format.js';
-import { rank, slotOf } from './matching.js';
+import { epochMs, formatInstant } from './format.js';
+import { rank, slotOf, type Slot } from './matching.js';
 
 /**
  * Verify that the member who triggered a provider shift automation owns every target appointment.
@@ -45,133 +53,173 @@ export function* declineShift(
 	})).appointments;
 	if (targetsOf.length !== targets.length)
 		return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
-	const seen = new Set<Id<'appointments'>>();
-	const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
-	for (const a of targetsOf) {
-		const day = yield* sameDay(ctx, a);
-		for (const row of day) {
-			if (seen.has(row.id)) continue;
-			seen.add(row.id);
-			updates.push({ target: targetOf(row), set: { shift_check: 'declined' as const } });
-		}
-	}
-	if (updates.length > 0) yield* ctx.act({ 'appointments.update': updates });
+	const days = yield* sameDays(ctx, targetsOf);
+	if (days.length > 0)
+		yield* ctx.act({
+			'appointments.update': days.map((row) => ({
+				target: targetOf(row),
+				set: { shift_check: 'declined' as const }
+			}))
+		});
 }
 
-export const customerNotice = Effect.fnUntraced(function* (
+/** The customer of each booking, read once for every notice a run files. */
+export const customersOf = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'query'>,
-	a: { readonly id: Id<'appointments'>; readonly booking: Id<'bookings'> },
-	subject: string,
-	body: string
+	bookings: readonly Id<'bookings'>[]
 ) {
-	const booking =
-		(yield* ctx.query({
-			bookings: { where: { id: { eq: a.booking } }, fields: ['customer'], limit: 1 }
-		})).bookings.rows[0] ?? null;
-	if (booking === null) return null;
-	return {
-		customer: booking.customer,
-		appointment: a.id,
-		subject,
-		body
-	};
+	const ids = [...new Set(bookings)];
+	if (ids.length === 0) return new Map<Id<'bookings'>, Id<'customers'>>();
+	const { rows } = (yield* ctx.query({
+		bookings: { where: { id: { in: ids } }, fields: ['customer'], limit: ids.length }
+	})).bookings;
+	return new Map(rows.map((b) => [b.id, b.customer]));
 });
 
-export const sameDay = Effect.fnUntraced(function* (
+/** Every scheduled appointment each target's provider holds on the target's local day, in one read. */
+export const sameDays = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'query' | 'tz' | 'refuse'>,
-	a: {
+	targets: readonly {
 		readonly provider: Id<'providers'> | null;
 		readonly status: string;
 		readonly slot: { readonly start: Instant };
-	}
+	}[]
 ) {
-	if (a.provider === null || a.status !== 'scheduled') return yield* ctx.refuse('errors.no_shift');
-	const { rows } = (yield* ctx.query({
+	const held: { readonly provider: Id<'providers'>; readonly start: Instant }[] = [];
+	for (const a of targets) {
+		if (a.provider === null || a.status !== 'scheduled')
+			return yield* ctx.refuse('errors.no_shift');
+		held.push({ provider: a.provider, start: a.slot.start });
+	}
+	const { rows, next } = (yield* ctx.query({
 		appointments: {
 			output: 'provider',
 			where: {
-				provider: { eq: a.provider },
 				status: { eq: 'scheduled' },
-				slot: { overlaps: dayOf(a.slot.start, ctx.tz) }
+				or: held.map((a) => ({
+					provider: { eq: a.provider },
+					slot: { overlaps: dayOf(a.start, ctx.tz) }
+				}))
 			},
 			fields: ['shift_check', 'revision'],
-			limit: 50
+			limit: 500
 		}
 	})).appointments;
+	if (next !== null) return yield* ctx.refuse('errors.schedule_too_large');
 	return rows;
 });
 
-/** Recheck availability and travel before planning a reassignment or reschedule. */
-export const planRebooking = Effect.fnUntraced(function* (
-	a: Row<'appointments'>,
-	{
-		start,
-		provider
-	}: {
-		readonly start?: Instant | undefined;
-		readonly provider?: StartInput<'appointments_rebook'>['provider'];
-	},
+/** One appointment to replan: optionally at a new start, or onto one named provider. */
+export type Rebooking = {
+	readonly appointment: Row<'appointments'>;
+	readonly start?: Instant | undefined;
+	readonly provider?: StartInput<'appointments_rebook'>['provider'];
+};
+
+/**
+ * Recheck availability and travel before reassigning or rescheduling appointments. One pool plans
+ * them all, each pick held for the next, so two appointments never take one provider at once.
+ */
+export const planRebookings = Effect.fnUntraced(function* (
+	rebookings: readonly Rebooking[],
 	ctx: Pick<AutomationCtx, 'query' | 'tz' | 'now' | 'refuse'>
 ) {
-	if (a.status !== 'scheduled') return yield* ctx.refuse('errors.rebook_not_scheduled');
-	const targetStart = start ?? a.slot.start;
-	if (DateTime.isLessThanOrEqualTo(DateTime.makeUnsafe(targetStart), DateTime.makeUnsafe(ctx.now)))
-		return yield* ctx.refuse('errors.start_in_past', { field: 'start' });
-	const sameTime = targetStart === a.slot.start;
-	const recovery =
-		(a.unavailable_provider !== null && a.provider === null) ||
-		a.attention === 'provider_inactive' ||
-		a.provider === null;
 	const { free_change_hours } = yield* settingsOf(ctx);
-	if (
-		!sameTime &&
-		!recovery &&
-		DateTime.isLessThan(
-			DateTime.makeUnsafe(a.slot.start),
-			DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours })
+	const plans: {
+		readonly rebooking: Rebooking;
+		readonly sameTime: boolean;
+		readonly slot: Slot;
+	}[] = [];
+	for (const rebooking of rebookings) {
+		const { appointment: a, start } = rebooking;
+		if (a.status !== 'scheduled') return yield* ctx.refuse('errors.rebook_not_scheduled');
+		const targetStart = start ?? a.slot.start;
+		if (
+			DateTime.isLessThanOrEqualTo(DateTime.makeUnsafe(targetStart), DateTime.makeUnsafe(ctx.now))
 		)
-	)
-		return yield* ctx.refuse('errors.customer_change_window', {
-			values: { hours: free_change_hours }
-		});
-	if (a.slot.end === null) return yield* ctx.refuse('errors.appointment_open_ended');
-	const slot = slotOf(
-		targetStart,
-		Duration.toMinutes(
-			DateTime.distance(DateTime.makeUnsafe(a.slot.start), DateTime.makeUnsafe(a.slot.end))
+			return yield* ctx.refuse('errors.start_in_past', { field: 'start' });
+		const sameTime = targetStart === a.slot.start;
+		const recovery =
+			(a.unavailable_provider !== null && a.provider === null) ||
+			a.attention === 'provider_inactive' ||
+			a.provider === null;
+		if (
+			!sameTime &&
+			!recovery &&
+			DateTime.isLessThan(
+				DateTime.makeUnsafe(a.slot.start),
+				DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours })
+			)
 		)
-	);
-	const pool = yield* loadPool(ctx, targetStart, targetStart, [a.location]);
-	const eligible = pool.providers.filter(
-		(p) =>
-			p.id !== a.unavailable_provider &&
-			(provider === undefined ? !sameTime || p.id !== a.provider : p.id === provider)
-	);
-	const best = rank(
-		{ skill: a.skill, slot, location: a.location, appointment: a.id },
-		{ ...pool, providers: eligible },
-		ctx.tz,
-		a.provider
-	)[0];
-	if (best === undefined) return yield* ctx.refuse('errors.rebook_unavailable');
-	const update: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number] = {
-		target: targetOf(a),
-		set: {
-			provider: best.provider,
-			slot,
-			attention: 'none',
-			proposed_provider: null,
-			proposed_slot: null
-		}
-	};
-	const when = formatInstant(targetStart, ctx.tz);
-	const notice = yield* customerNotice(
+			return yield* ctx.refuse('errors.customer_change_window', {
+				values: { hours: free_change_hours }
+			});
+		if (a.slot.end === null) return yield* ctx.refuse('errors.appointment_open_ended');
+		const slot = slotOf(
+			targetStart,
+			Duration.toMinutes(
+				DateTime.distance(DateTime.makeUnsafe(a.slot.start), DateTime.makeUnsafe(a.slot.end))
+			)
+		);
+		plans.push({ rebooking, sameTime, slot });
+	}
+	const starts = plans.map((p) => p.slot.start).sort((x, y) => epochMs(x) - epochMs(y));
+	const first = starts.at(0);
+	const last = starts.at(-1);
+	if (first === undefined || last === undefined) return { updates: [], notices: [] };
+	const pool = yield* loadPool(
 		ctx,
-		a,
-		sameTime
-			? `Updated provider for your appointment on ${when}`
-			: `Appointment ${a.number} rescheduled`,
-		`${best.name} is scheduled for appointment ${a.number} on ${when}. Contact us if you need another time.`
+		first,
+		last,
+		plans.map((p) => p.rebooking.appointment.location)
 	);
-	return { update, notice };
+	const customers = yield* customersOf(
+		ctx,
+		plans.map((p) => p.rebooking.appointment.booking)
+	);
+	const moving = new Set<string>(plans.map((p) => p.rebooking.appointment.id));
+	const busy = pool.busy.filter((b) => !moving.has(b.id));
+	const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
+	const notices: CreateInput<'customer_notices'>[] = [];
+	for (const {
+		rebooking: { appointment: a, provider },
+		sameTime,
+		slot
+	} of plans) {
+		const eligible = pool.providers.filter(
+			(p) =>
+				p.id !== a.unavailable_provider &&
+				(provider === undefined ? !sameTime || p.id !== a.provider : p.id === provider)
+		);
+		const best = rank(
+			{ skill: a.skill, slot, location: a.location, appointment: a.id },
+			{ ...pool, providers: eligible, busy },
+			ctx.tz,
+			a.provider
+		)[0];
+		if (best === undefined) return yield* ctx.refuse('errors.rebook_unavailable');
+		busy.push({ id: a.id, provider: best.provider, slot, location: a.location });
+		updates.push({
+			target: targetOf(a),
+			set: {
+				provider: best.provider,
+				slot,
+				attention: 'none',
+				proposed_provider: null,
+				proposed_slot: null
+			}
+		});
+		const customer = customers.get(a.booking);
+		if (customer === undefined) continue;
+		const when = formatInstant(slot.start, ctx.tz);
+		notices.push({
+			customer,
+			appointment: a.id,
+			subject: sameTime
+				? `Updated provider for your appointment on ${when}`
+				: `Appointment ${a.number} rescheduled`,
+			body: `${best.name} is scheduled for appointment ${a.number} on ${when}. Contact us if you need another time.`
+		});
+	}
+	return { updates, notices };
 });

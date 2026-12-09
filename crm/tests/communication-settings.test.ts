@@ -158,6 +158,8 @@ it.live(
 				headers: {}
 			});
 
+			// intake files each burst of captured messages once it settles (2 s)
+			t.clock.advance('2s');
 			yield* t.run_due();
 			yield* t.settled();
 

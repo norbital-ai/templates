@@ -91,6 +91,10 @@ export default messages({
 	'models.job_assignments.fields.status.completed': 'Completed',
 	'component.status': 'Status',
 	'models.job_assignments.fields.status.pending': 'Pending',
+	'models.photo_evidence.fields.inspection.pending': 'Awaiting inspection',
+	'models.photo_evidence.fields.inspection.claimed': 'Being inspected',
+	'models.photo_evidence.fields.inspection.inspected': 'Inspected',
+	'models.photo_evidence.fields.inspection.failed': 'Unreadable',
 	'models.photo_evidence.fields.flags.missing_geolocation': 'No GPS tag',
 	'models.photo_evidence.fields.flags.location_mismatch': 'GPS does not match site',
 	'models.photo_evidence.fields.flags.exact_duplicate': 'Exact photo match',
@@ -138,8 +142,8 @@ export default messages({
 	'component.suspicion_review_decision': 'Suspicious judgement',
 	'component.suspicion_review_read_only':
 		'Suspicion reviews are created by the review automation and cannot be authored here.',
-	'app.field_ops_controller.review_status_failed':
-		'Suspicion review status could not be loaded. Assignment progress remains available.',
+	'app.field_ops_controller.sites_failed':
+		'The day’s sites could not be loaded. Assignment progress remains available.',
 	'app.field_ops_controller.run_suspicion_review': 'Suspicion review',
 	'app.field_ops_controller.suspicion_review_description':
 		"Review every unchecked assignment's evidence with AI and log the suspicious ones. Also runs every 15 minutes.",
@@ -153,13 +157,11 @@ export default messages({
 	'component.match_distance': 'Similarity distance',
 	'component.match_flags': 'Flags',
 	'component.match_photos': 'Matched photos',
-	'errors.job_not_yours': 'Only the jobs assigned to you can be updated.',
+	'errors.job_not_yours': 'Only the jobs assigned to you can be updated or given photos.',
 	'errors.assignment_stamped_once': 'Only an unchecked assignment is stamped checked, once.',
 	'errors.photo_already_inspected': 'Only a photo awaiting its facts or its scene is inspected.',
 	'errors.photo_inspection_state_invalid':
-		'A photo inspection update must claim a pending photo, record its hash, backfill its scene, or record a failure.',
-	'errors.photo_inspection_failure_incomplete':
-		'Inspection failure timestamp and reason must be written together on a pending photo.',
+		'A photo carries its hash and pixel embedding once inspected, a failure reason once failed, and neither before.',
 	'errors.review_automated_only': 'The review records automated judgements only.',
 	'errors.assignment_already_judged': 'Only an unchecked assignment is judged.',
 	'errors.assignment_already_reviewed': 'Only an unchecked assignment is reviewed.',
@@ -197,5 +199,6 @@ export default messages({
 	'errors.sheet_invalid': 'The sheet could not be imported:\n{detail}',
 	'automations.job_assignments_import_work_orders.input.fields.file':
 		'Work-order sheet (CSV or xlsx)',
-	'component.activity_history_empty': 'No dispatched jobs yet'
+	'component.activity_history_empty': 'No dispatched jobs yet',
+	'component.activity_history_latest': 'Showing the latest {count} dispatched jobs.'
 });

@@ -20,7 +20,7 @@
 		buildFloorMatrixXlsx,
 		FloorMatrixError,
 		parseFloorMatrixXlsx
-	} from '../../lib/floor-matrix-xlsx.js';
+	} from './floor-matrix-xlsx.js';
 	import {
 		buildFloorMatrixExportRows,
 		monthDays,
@@ -37,7 +37,7 @@
 		warehouseRegionLabels,
 		type FloorMatrixImportIssue,
 		type PriceRow
-	} from '../../lib/price-book.js';
+	} from './price-book.js';
 	import { downloadWorkbook } from '../../lib/xlsx.js';
 
 	const settings = ctx.query({

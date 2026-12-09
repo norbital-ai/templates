@@ -765,15 +765,17 @@ class Interpreter {
 		}
 	}
 }
+/** A source's entries are kept while a guest lives; past this many a cache starts again rather than grow. */
+const CACHED_SOURCES = 10_000;
+const remember = <V>(cache: Map<string, V>, source: string, value: V): V => {
+	if (cache.size >= CACHED_SOURCES) cache.clear();
+	cache.set(source, value);
+	return value;
+};
 // a catalogue's expressions repeat for every person of a run; parsing is what the guest's CPU budget goes on
 const parsed = new Map<string, Program>();
-const parseProgram = (source: string): Program => {
-	const held = parsed.get(source);
-	if (held !== undefined) return held;
-	const program = parseSource(source);
-	parsed.set(source, program);
-	return program;
-};
+const parseProgram = (source: string): Program =>
+	parsed.get(source) ?? remember(parsed, source, parseSource(source));
 const parseSource = (source: string): Program => {
 	if (source.length > 65536) bad('An expression exceeds the 64 KiB source limit.');
 	return parse(source, {
@@ -899,8 +901,7 @@ export function contextRoots(source: string): ReadonlySet<string> {
 		for (const value of Object.values(node)) visit(value);
 	};
 	visit(parseProgram(source));
-	parsedRoots.set(source, roots);
-	return roots;
+	return remember(parsedRoots, source, roots);
 }
 const pure: Readonly<Record<string, FunctionValue>> = {
 	add_minutes: fn((a) => addMinutes(text(a[0]), numeric(a[1]))),
@@ -1147,7 +1148,7 @@ const checkOnce = (
 	if (seen !== undefined && seen.has(scope)) return;
 	checkExpression(source, phase, new Set(subtotals.keys), roots);
 	if (seen !== undefined) seen.add(scope);
-	else checked.set(source, new Set([scope]));
+	else remember(checked, source, new Set([scope]));
 };
 function evaluateExact(
 	source: string,

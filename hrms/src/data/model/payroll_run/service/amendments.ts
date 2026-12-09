@@ -2,7 +2,7 @@ import { PlainDate, type CarriedWrites, type Id, type WriteCtx } from '@norbital
 import { DateTime, Effect, Predicate } from 'effect';
 import { isJsonObject, Refusal, type JsonObject } from '../../../../lib/foundation.js';
 import { attendanceOf } from './pay_cycle.js';
-import { idOf, idsOf, objectValue, queryRows, type Reader } from '../../../../lib/reads.js';
+import { idOf, idsOf, objectValue, queryRows, restOf, type Reader } from '../../../../lib/reads.js';
 
 /**
  * No write reaches a paid period's inputs without its amendment row in the same write. A model the run reads says
@@ -95,7 +95,8 @@ const windowsOf = (payslips: readonly JsonObject[], schedules: ReadonlyMap<strin
 	});
 
 /** A run is finalized paid only once approved: a provisional PAID write still holds its people. */
-const finalized = (run: JsonObject) => run.state === 'PAID' && run.$approval == null;
+const finalized = (run: { readonly state?: unknown; readonly $approval?: unknown }) =>
+	run.state === 'PAID' && run.$approval == null;
 
 const carried = (
 	touched: readonly {
@@ -330,7 +331,8 @@ export const amendmentsFor = Effect.fn('payroll.amendmentsFor')(function* (
 			employment_id: { fields: ['effective_range'] },
 			payroll_run_id: RUN
 		},
-		pay_group: { fields: ['payment_schedule'], limit: 200 },
+		// every group's schedule, for each window's attendance cutoff: a few a company, under the runs' own cap
+		pay_group: { fields: ['payment_schedule'], limit: 10000 },
 		pay_amendment: {
 			where: { payroll_run_id: { is_null: true }, employee_id: { is: theirs } },
 			fields: ['employee_id', 'pay_group_id', 'period'],
@@ -604,19 +606,25 @@ export const refusing =
 			(error) => ctx.refuse('errors.payroll_refused', { values: { message: error.message } })
 		);
 
-/** Whether a paid run answers this filter. What paid periods were worked out on keeps its shape: a change is a new one. */
+/**
+ * Whether a paid run answers this filter. What paid periods were worked out on keeps its shape: a change is a new one.
+ * A page answers; only a page of runs still under approval asks for the next.
+ */
 export const paidUnder = Effect.fn('payroll.paidUnder')(function* (
 	read: Reader,
 	where: JsonObject
 ) {
-	const { payroll_run: runs = [] } = yield* queryRows(read, {
-		payroll_run: {
-			where: { ...where, state: { eq: 'PAID' } },
-			fields: ['run_number', 'state'],
-			limit: 100
-		}
-	});
-	return runs.some((run) => finalized(run));
+	const paid = {
+		where: { ...where, state: { eq: 'PAID' } },
+		fields: ['state'],
+		limit: 100
+	} as const;
+	const { payroll_run: first } = yield* read({ payroll_run: paid });
+	if (first.rows.some(finalized)) return true;
+	const rest = yield* restOf(first, (after) =>
+		read({ payroll_run: { ...paid, after } }).pipe(Effect.map((got) => got.payroll_run))
+	);
+	return rest.some(finalized);
 });
 
 /**

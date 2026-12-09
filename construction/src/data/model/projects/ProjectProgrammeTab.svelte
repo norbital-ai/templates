@@ -16,9 +16,9 @@
 		type RowOf
 	} from '@norbital-ai/ui';
 	import { Bound, Inline, Scroll } from '@norbital-ai/ui/layout';
-	import ProjectTimeline from '../../../lib/ProjectTimeline.svelte';
-	import { toNumber } from '../../../services/commercial/decimal.js';
-	import SegmentedToggle from '../../../services/ui/SegmentedToggle.svelte';
+	import ProjectTimeline from './ProjectTimeline.svelte';
+	import { toNumber } from '../../../lib/commercial/decimal.js';
+	import SegmentedToggle from '../../../lib/SegmentedToggle.svelte';
 
 	let {
 		ctx,

@@ -1,11 +1,16 @@
 import { orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
 import { lineDeletes } from '../../../lib/order-review.js';
 import { logisticsDocument, logisticsLine, logisticsOrder } from '../../../lib/logistics.js';
-import { commissionRule } from '../../../lib/commission-expressions.js';
+import { commissionRule, commissionRuleFields } from '../../../lib/commission-expressions.js';
 import { kingdeeWriteTarget } from '../../../integration/kingdee/configuration.js';
 import { model, type Id, type Row, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { floorFor, floorNetInUnit, quoteBelowFloor } from '../../../lib/commercial.js';
+import {
+	floorFor,
+	floorNetInUnit,
+	quoteBelowFloor,
+	scopedFloors
+} from '../../../lib/commercial.js';
 import {
 	printValueKind,
 	orderedPrintValues,
@@ -73,6 +78,25 @@ const logisticsStaff = (
 	teams: readonly Pick<Row<'sys_team'>, 'id'>[],
 	id: Id<'sys_user'>
 ) => users.some((u) => u.id === id && u.active && teams.some((team) => team.id === u.team));
+const noStaff = { sys_user: { rows: [] }, sys_team: { rows: [] } } as const;
+/** The handlers a write names and the teams holding `logistics`: read only when it names one. */
+const staffOf = (ctx: WriteCtx<'orders'>, handlers: readonly Id<'sys_user'>[]) =>
+	handlers.length
+		? ctx.query({
+				sys_user: {
+					where: { id: { in: [...new Set(handlers)] } },
+					fields: ['team', 'active'],
+					limit: handlers.length
+				},
+				sys_team: logisticsTeams
+			})
+		: Effect.succeed(noStaff);
+/** A title, note or archive change: it touches no term, line or status. */
+const metadataOnly = (set: object) =>
+	Object.keys(set).every((key) => ['title', 'notes', 'archived'].includes(key));
+// what `admitParty`, the places and the floors read of an order's party and warehouse
+const partyFields = ['active', 'kind', 'source', 'name', 'address'] as const;
+const warehouseFields = ['name', 'active', 'source', 'group_code'] as const;
 const kingdeeHeader = ['party', 'currency', 'ordered_on', 'owner', 'payment_terms'] as const;
 const unauditedEditableHeader = new Set<string>(['party', 'ordered_on', 'owner', 'payment_terms']);
 // what a line is priced against: a change re-prices a draft's lines (and a synced order's, which Kingdee then takes)
@@ -262,7 +286,9 @@ export default model('orders', {
 					exchange_rate: { kind: 'text' }
 				}
 			}
-		}
+		},
+		// the Kingdee SO's FInterID, filterable: a sync reads only the orders a Kingdee window names
+		kingdee_fid: { kind: 'text', computed: 'json_text(kingdee, "fid")' }
 	},
 	outputs: {
 		default: {
@@ -290,7 +316,8 @@ export default model('orders', {
 		search: { text: ['number', 'title', 'party_name'] },
 		by_direction_status_date: { on: ['direction', 'status', 'ordered_on'] },
 		by_party: { on: ['party'] },
-		by_owner: { on: ['owner'] }
+		by_owner: { on: ['owner'] },
+		by_ledger_kingdee_fid: { on: ['ledger', 'kingdee_fid'] }
 	},
 	create: {
 		// each line prices itself in its own `create.transform`, after this one
@@ -333,26 +360,34 @@ export default model('orders', {
 			)
 				return yield* ctx.refuse('errors.save_before_confirm');
 			const rows = changes.map(({ after }) => after);
-			const partyIds = rows.map((r) => r.party);
-			const {
-				parties,
-				warehouses,
-				contacts,
-				sys_user: handlers,
-				sys_team: teams
-			} = yield* ctx.query({
-				parties: { where: { id: { in: partyIds } } },
-				sys_user: {
-					where: { id: { in: rows.flatMap((r) => r.logistics_handler ?? []) } },
-					fields: ['team', 'active']
-				},
-				sys_team: logisticsTeams,
-				warehouses: { where: { id: { in: rows.flatMap((r) => r.warehouse ?? []) } } },
-				contacts: {
-					where: { party: { in: partyIds } },
-					fields: ['party', 'primary']
-				}
-			});
+			const partyIds = [...new Set(rows.map((r) => r.party))];
+			const warehouseIds = [...new Set(rows.flatMap((r) => r.warehouse ?? []))];
+			const [{ parties, warehouses, contacts }, { sys_user: handlers, sys_team: teams }] =
+				yield* Effect.all(
+					[
+						ctx.query({
+							parties: {
+								where: { id: { in: partyIds } },
+								fields: partyFields,
+								limit: Math.max(1, partyIds.length)
+							},
+							warehouses: {
+								where: { id: { in: warehouseIds } },
+								fields: warehouseFields,
+								limit: Math.max(1, warehouseIds.length)
+							},
+							contacts: {
+								where: { party: { in: partyIds } },
+								fields: ['party', 'primary']
+							}
+						}),
+						staffOf(
+							ctx,
+							rows.flatMap((r) => r.logistics_handler ?? [])
+						)
+					],
+					{ concurrency: 'unbounded' }
+				);
 			const out = [];
 			for (const { after: row, set } of changes) {
 				if (row.print_values && !validPrintValues(row.print_values))
@@ -437,66 +472,138 @@ export default model('orders', {
 				)
 			)
 				return yield* ctx.refuse('errors.evidence_sealed');
-			const ids = changes.map((c) => c.before.id);
+			// a title, note or archive change reads no party, warehouse or line
+			const priced = changes.filter(({ set }) => !metadataOnly(set));
+			const ids = priced.map((c) => c.before.id);
 			const partyIds = [
-				...new Set(changes.flatMap(({ before, after }) => [before.party, after.party]))
+				...new Set(priced.flatMap(({ before, after }) => [before.party, after.party]))
 			];
-			const {
-				parties,
-				order_lines: lines,
-				commercial_settings: settings,
-				commission_rules: rules,
-				warehouses,
-				contacts,
-				sys_user: handlers,
-				sys_team: teams
-			} = yield* ctx.query({
-				sys_user: {
-					where: { id: { in: changes.flatMap(({ set }) => set.logistics_handler ?? []) } },
-					fields: ['team', 'active']
-				},
-				sys_team: logisticsTeams,
-				commission_rules: { where: { active: { eq: true }, code: { eq: 'default' } } },
-				parties: { where: { id: { in: partyIds } } },
-				order_lines: { where: { order: { in: ids } } },
-				commercial_settings: { where: { code: { eq: 'default' } }, limit: 1 },
-				warehouses: {
-					where: {
-						id: {
-							in: changes.flatMap(({ before, after }) => [
-								...(before.warehouse ? [before.warehouse] : []),
-								...(after.warehouse ? [after.warehouse] : [])
-							])
-						}
-					}
-				},
-				contacts: { where: { party: { in: partyIds } }, fields: ['party', 'primary'] }
-			});
-			const productIds = [...new Set(lines.rows.map((l) => l.product))];
-			const { products, pricing_floors: floors } = yield* ctx.query({
-				products: { where: { id: { in: productIds } } },
-				pricing_floors: { where: { product: { in: productIds } } }
-			});
-			const config = settings.rows[0];
+			const warehouseIds = [
+				...new Set(
+					priced.flatMap(({ before, after }) => [
+						...(before.warehouse ? [before.warehouse] : []),
+						...(after.warehouse ? [after.warehouse] : [])
+					])
+				)
+			];
 			// a line removed through this layer meets the same rule as a direct line delete
 			const removed = changes.flatMap(({ set }) => set.lines?.delete ?? []).map(({ id }) => id);
+			// draft -> confirmed: the order goes to Kingdee (its ledger) under the rule in force
+			const confirming = changes.flatMap(({ before, after }) =>
+				before.status !== 'confirmed' && after.status !== 'draft' ? [before] : []
+			);
+			const ledgerIds = [...new Set(confirming.map((order) => order.ledger))];
+			const [
+				{
+					parties,
+					order_lines: lines,
+					commercial_settings: settings,
+					commission_rules: rules,
+					warehouses,
+					contacts,
+					sys_integration: ledgers
+				},
+				{ sys_user: handlers, sys_team: teams }
+			] = yield* Effect.all(
+				[
+					ctx.query({
+						commission_rules: {
+							where: {
+								active: { eq: true },
+								code: { eq: 'default' },
+								currency: { in: [...new Set(confirming.map((order) => order.currency))] }
+							},
+							fields: commissionRuleFields,
+							order_by: { effective_on: 'desc' },
+							limit: 1000
+						},
+						parties: {
+							where: { id: { in: partyIds } },
+							fields: partyFields,
+							limit: Math.max(1, partyIds.length)
+						},
+						order_lines: {
+							where: { or: [{ order: { in: ids } }, { id: { in: removed } }] },
+							fields: [
+								'order',
+								'revision',
+								'product',
+								'quantity',
+								'unit',
+								'unit_price',
+								'discount_pct',
+								'tax_rate'
+							]
+						},
+						commercial_settings: {
+							where: { code: { eq: 'default' } },
+							fields: ['floor_rule', 'freight_treatment'],
+							limit: 1
+						},
+						warehouses: {
+							where: { id: { in: warehouseIds } },
+							fields: warehouseFields,
+							limit: Math.max(1, warehouseIds.length)
+						},
+						contacts: { where: { party: { in: partyIds } }, fields: ['party', 'primary'] },
+						sys_integration: {
+							where: { id: { in: ledgerIds }, integration: { eq: 'kingdee' } },
+							fields: ['configuration'],
+							limit: Math.max(1, ledgerIds.length)
+						}
+					}),
+					staffOf(
+						ctx,
+						changes.flatMap(({ set }) => set.logistics_handler ?? [])
+					)
+				],
+				{ concurrency: 'unbounded' }
+			);
+			const config = settings.rows[0];
 			if (removed.length)
 				yield* lineDeletes(
-					(yield* ctx.query({ order_lines: { where: { id: { in: removed } } } })).order_lines.rows,
+					lines.rows.filter((line) => removed.includes(line.id)),
 					ctx
 				);
-			// the Kingdee ledgers a draft -> confirmed order writes to, read once for the batch
-			const syncing = changes.flatMap(({ before, after }) =>
-				before.status !== 'confirmed' && after.status !== 'draft' ? [before.ledger] : []
+			// what a confirmation checks: each line's product still active and, under `refuse`, at or above its floor
+			const confirmingLines = lines.rows.filter((line) =>
+				confirming.some((order) => order.id === line.order)
 			);
-			const ledgers = syncing.length
-				? (yield* ctx.query({
-						sys_integration: {
-							where: { id: { in: syncing }, integration: { eq: 'kingdee' } },
-							fields: ['configuration']
-						}
-					})).sys_integration.rows
-				: [];
+			const confirmingProducts = [...new Set(confirmingLines.map((line) => line.product))];
+			const [{ products }, floors] = yield* Effect.all(
+				[
+					confirmingProducts.length
+						? ctx.query({
+								products: {
+									where: { id: { in: confirmingProducts } },
+									fields: ['active'],
+									limit: confirmingProducts.length
+								}
+							})
+						: Effect.succeed({ products: { rows: [] } }),
+					config?.floor_rule === 'refuse'
+						? scopedFloors(
+								ctx,
+								confirming.flatMap((order) => {
+									const group = warehouses.rows.find((w) => w.id === order.warehouse)?.group_code;
+									return order.direction === 'sales' && group
+										? [
+												{
+													currency: order.currency,
+													group_code: group,
+													on: order.ordered_on,
+													products: confirmingLines
+														.filter((line) => line.order === order.id)
+														.map((line) => line.product)
+												}
+											]
+										: [];
+								})
+							)
+						: Effect.succeed([])
+				],
+				{ concurrency: 'unbounded' }
+			);
 			const transformed = [];
 			for (const { before: old, set: input, after } of changes) {
 				if (
@@ -525,9 +632,7 @@ export default model('orders', {
 					!logisticsStaff(handlers.rows, teams.rows, input.logistics_handler)
 				)
 					return yield* ctx.refuse('errors.logistics_handler', { field: 'logistics_handler' });
-				const metadata = Object.keys(input).every((key) =>
-					['title', 'notes', 'archived'].includes(key)
-				);
+				const metadata = metadataOnly(input);
 				if (old.archived && Object.keys(input).some((key) => key !== 'archived'))
 					return yield* ctx.refuse('errors.order_archived');
 				if (input.archived === true && !metadata) return yield* ctx.refuse('errors.order_archived');
@@ -630,7 +735,7 @@ export default model('orders', {
 					config.floor_rule === 'refuse' &&
 					old.direction === 'sales' &&
 					own.some((l) => {
-						const floor = floorFor(old, warehouse?.group_code, l, floors.rows);
+						const floor = floorFor(old, warehouse?.group_code, l, floors);
 						const floorNet = floor ? floorNetInUnit(floor, l.unit) : null;
 						return (
 							!floor ||
@@ -645,7 +750,9 @@ export default model('orders', {
 					source_order_key: old.source_order_key ?? crypto.randomUUID(),
 					party_name: admitted.name,
 					freight_treatment: config.freight_treatment,
-					write_target: kingdeeWriteTarget(ledgers.find((l) => l.id === old.ledger)?.configuration),
+					write_target: kingdeeWriteTarget(
+						ledgers.rows.find((l) => l.id === old.ledger)?.configuration
+					),
 					commission: commissionRule(rules.rows, old.currency, old.ordered_on)
 				});
 			}

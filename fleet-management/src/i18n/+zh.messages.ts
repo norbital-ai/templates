@@ -91,6 +91,8 @@ export default messages({
 
 	// 拒绝错误提示
 	'errors.polygon_min_vertices': '多边形电子围栏至少需要3个边界顶点。',
+	'errors.too_many_active_geofences':
+		'启用的电子围栏超过 {max} 个：请停用部分围栏，以便每个车辆位置都能与全部围栏比对。',
 	'errors.vehicle_log_details_kind_mismatch': '车辆日志明细类型必须与所选日志类型一致。',
 	'log_details.corrupt_payload': '已存储的明细数据格式无效，修复前无法编辑。',
 	'errors.dispatch_vehicle_maintenance': '车辆 {plate} 正处于维修状态，无法派车调度。',
@@ -128,7 +130,6 @@ export default messages({
 	'section.driver_scorecard': '安全与效率评分卡',
 
 	// 车辆与路线详情页签
-	'vehicle.destination': '目的地',
 	'vehicle.no_gps_fix': '该车辆尚未记录GPS定位器数据。',
 	'vehicle.tab_map': '实时位置',
 	'vehicle.tab_logs': '车队日志',
@@ -240,8 +241,6 @@ export default messages({
 	'models.vehicles.fields.ignition_on': '点火状态',
 	'models.vehicles.fields.odometer_km': '里程表(km)',
 	'models.vehicles.fields.fuel_pct': '剩余油量(%)',
-	'models.vehicles.fields.destination_label': '当前目的地',
-	'models.vehicles.fields.destination_location': '目的地坐标',
 	'models.vehicles.fields.last_ping_at': '最新定位时间',
 	'models.vehicles.fields.idle_since': '开始怠速时间',
 	'models.vehicles.fields.active_geofences': '所在围栏',
@@ -339,6 +338,12 @@ export default messages({
 	'models.deliveries.fields.failure_reason.other': '其他原因',
 	'models.deliveries.fields.source_message_id': '来源消息',
 	'models.deliveries.fields.notes': '备注',
+
+	'models.tracking_lookups.label': '追踪查询',
+	'models.tracking_lookups.singular': '追踪查询',
+	'models.tracking_lookups.fields.token': '追踪码',
+	'models.tracking_lookups.fields.visitor': '访客',
+	'models.tracking_lookups.fields.delivery': '配送单',
 
 	'models.vehicle_logs.label': '车队日志',
 	'models.vehicle_logs.singular': '车队日志',

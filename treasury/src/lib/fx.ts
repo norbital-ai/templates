@@ -1098,9 +1098,10 @@ export function watch(deal: FxDealRow, view: ReturnType<typeof dealView>, today:
 	return out;
 }
 
-/** The read every hedging page shares: each deal with its fixings and bank, and the official rates. */
+/** The read every hedging page shares: each deal to confirm or live, with its fixings and bank. */
 export const FX_DEAL_READ = {
 	fx_deal: {
+		where: { status: { in: ['draft', 'live'] } },
 		fields: [
 			'status',
 			'bank_reference',
@@ -1143,10 +1144,17 @@ export const FX_DEAL_READ = {
 			]
 		},
 		limit: 1000
-	},
-	fx_rate: {
-		fields: ['currency', 'rate_date', 'usd_per_unit'],
-		order_by: { rate_date: 'asc' },
-		limit: 10000
 	}
 } as const;
+const isCurrency = (code: string): code is Uppercase<string> => /^[A-Z]{3}$/.test(code);
+/**
+ * The official rates deals in these currencies are valued with, newest first: today's rates are always in it and the
+ * history behind them (gains on past fixings, the odds' 252 business days) reaches back as far as the limit allows.
+ */
+export const fxRates = (currencies: readonly string[]) =>
+	({
+		where: { currency: { in: [...new Set(currencies)].filter(isCurrency) } },
+		fields: ['currency', 'rate_date', 'usd_per_unit'],
+		order_by: { rate_date: 'desc' },
+		limit: 10000
+	}) as const;

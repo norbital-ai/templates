@@ -17,7 +17,7 @@ import {
 	toDecimal
 } from '../src/lib/geo.js';
 import { computeDriverScorecard, computeTcoSummary } from '../src/lib/analytics.js';
-import { buildPodReceiptHtml } from '../src/lib/pod-pdf.js';
+import { buildPodReceiptHtml } from '../src/data/model/routes/deliveries/pod-pdf.js';
 import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
 import sys_team from '../seed/public/sys_team.json' with { type: 'json' };
 
@@ -148,24 +148,31 @@ it('computes geometry, polygon geofences, compressed tracks, Traccar normalizati
 	});
 
 	// TCO, scorecard, and POD receipt HTML helpers
-	const tco = computeTcoSummary(
-		[
-			{ kind: 'fuel', cost: '200.00', details: { kind: 'fuel', km_per_liter: 6.5 } },
+	const tco = computeTcoSummary({
+		costByKind: [
+			{ kind: 'fuel', cost: '200.00' },
 			{ kind: 'maintenance', cost: '800.00' },
-			{ kind: 'incident', cost: '100.00' }
+			{ kind: 'incident', cost: '100.00' },
+			{ kind: 'inspection', cost: null }
 		],
-		1100
-	);
+		distanceKm: '1100.00',
+		kmPerLiter: [6, 7, 0]
+	});
 	expect(tco.totalAmount).toBe('1100.00');
+	expect(tco.maintenanceAmount).toBe('800.00');
 	expect(tco.costPerKm).toBe('1.00');
 	expect(tco.avgKmPerLiter).toBe('6.50');
 
 	const score = computeDriverScorecard({
-		routes: [{ status: 'completed', actual_distance_km: '120.00' }],
-		alerts: [{ alert_type: 'overspeed', occurrence_count: 2 }],
-		logs: [{ kind: 'incident', cost: '100.00' }]
+		completedRoutes: 1,
+		distancesKm: ['100.00', '20.00', null],
+		overspeedCount: 2,
+		incidentCount: 1,
+		kmPerLiter: []
 	});
 	expect(score.safetyScore).toBe(80);
+	expect(score.totalDistanceKm).toBe('120.0');
+	expect(score.avgKmPerLiter).toBeNull();
 
 	const html = buildPodReceiptHtml({
 		delivery_number: 'DEL-2026-001',
@@ -303,7 +310,7 @@ it.effect(
 			if (routeStart.kind !== 'committed') throw new Error('Route start failed');
 			const routeId = recordOf(routeStart.records, 'routes').id;
 
-			// Refresh vehicle revision after route.update synced destination onto vehicle
+			// Refresh vehicle revision after route.update synced its status onto the vehicle
 			const vFresh = rowsOf(
 				yield* dispatcher.query({
 					vehicles: { where: { id: { eq: vehRef.id } }, fields: ['revision'] }
@@ -531,7 +538,7 @@ it.effect(
 );
 
 it.effect(
-	'enforces dispatch compliance guardrails (maintenance, expired vehicle docs, expired/mismatched driver license), vehicle destination sync, and closed route locks',
+	'enforces dispatch compliance guardrails (maintenance, expired vehicle docs, expired/mismatched driver license), vehicle status sync, and closed route locks',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({
@@ -673,7 +680,7 @@ it.effect(
 				.pipe(Effect.flip);
 			expect(drvExpRefused._tag).toBe('ActRefused');
 
-			// 5. Valid crane driver succeeds, syncs destination, and completes with odometer delta
+			// 5. Valid crane driver succeeds, syncs the vehicle's status, and completes with odometer delta
 			const dispatched = yield* configAdmin.act({
 				'routes.update': [{ target: rCrane, set: { driver_id: drvOk, status: 'en_route' } }]
 			});
@@ -698,12 +705,11 @@ it.effect(
 				},
 				vehicles: {
 					where: { id: { eq: vehOk.id } },
-					fields: ['status', 'destination_label']
+					fields: ['status']
 				}
 			});
 			expect(rowsOf(after, 'routes')[0]?.['actual_distance_km']).toBe('28.50');
 			expect(rowsOf(after, 'vehicles')[0]?.['status']).toBe('available');
-			expect(rowsOf(after, 'vehicles')[0]?.['destination_label']).toBeNull();
 
 			// Completed route lock refuses title edit
 			const locked = yield* configAdmin
@@ -714,7 +720,7 @@ it.effect(
 );
 
 it.effect(
-	'verifies multi-stop deliveries & POD (on-site verified, off-site, unsigned, quantity mismatch, duplicate photo hash, delivered lock, alerts) and public tracking isolation',
+	'verifies multi-stop deliveries & POD (on-site verified, off-site, unsigned, quantity mismatch, duplicate photo hash, delivered lock, alerts)',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({
@@ -722,7 +728,6 @@ it.effect(
 				now: '2026-06-15T09:00:00.000Z'
 			});
 			const dispatcher = yield* t.as(t.member(['fleet_read', 'fleet_operations']));
-			const publicVisitor = yield* t.as(t.member(['fleet_tracking']));
 
 			const base = yield* dispatcher.act({
 				'vehicles.create': [
@@ -866,24 +871,6 @@ it.effect(
 			expect(dRows[1]?.['tracking_token']).toMatch(/^TRK-/);
 			expect(dRows[2]?.['pod_verification_status']).toBe('duplicate_photo');
 			expect(rowsOf(podCheck, 'fleet_alerts')).toHaveLength(2);
-
-			// Public visitor (`fleet_tracking`) reads narrow `tracking` output cleanly, refused `default` output
-			const pubRes = yield* publicVisitor.query({
-				deliveries: {
-					output: 'tracking',
-					where: { tracking_token: { eq: 'TRK-SYN-POD1' } },
-					fields: ['delivery_number', 'consignee_name', 'status', 'pod_verification_status']
-				}
-			});
-			expect(rowsOf(pubRes, 'deliveries')).toHaveLength(1);
-			expect(rowsOf(pubRes, 'deliveries')[0]?.['pod_verification_status']).toBe('verified');
-
-			const pubDenied = yield* publicVisitor
-				.query({
-					deliveries: { fields: ['consignee_phone'] }
-				})
-				.pipe(Effect.flip);
-			expect(pubDenied._tag).toBe('ReadFailed');
 		}).pipe(Effect.scoped)
 );
 
@@ -1507,12 +1494,14 @@ it.effect(
 				)
 			).toHaveLength(0);
 
-			// 1. Odometer write trigger: non-odometer update does not alert; advancing within 500km does
+			// 1. Odometer write trigger (batched hourly): non-odometer update does not alert; advancing within 500km
+			// does once the hour's batch runs
 			const noteEdit = yield* configAdmin.act({
 				'vehicles.update': [{ target: vOdo, set: { notes: 'Checked tyres' } }]
 			});
 			if (noteEdit.kind !== 'committed') throw new Error('Note edit failed');
 			vOdo = recordOf(noteEdit.records, 'vehicles');
+			t.clock.advance('1h');
 			yield* t.run_due();
 			expect(
 				rowsOf(
@@ -1527,6 +1516,7 @@ it.effect(
 				'vehicles.update': [{ target: vOdo, set: { odometer_km: '14600.0' } }]
 			});
 			if (odoAdvance.kind !== 'committed') throw new Error('Odometer update failed');
+			t.clock.advance('1h');
 			const odoDue = yield* t.run_due();
 			expect(odoDue.failed).toHaveLength(0);
 			const odoAlerts = rowsOf(

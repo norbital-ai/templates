@@ -11,8 +11,9 @@ import { Data, Effect } from 'effect';
 import { amendmentsFor, refusing, type Touched } from '../../payroll_run/service/amendments.js';
 import { reachOf } from '../../../../lib/dated.js';
 import { reconcile } from '../service/dependants.js';
-import { lawRead, lawsOf, type Law } from '../../jurisdiction/service/law.js';
+import { lawsOf, lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import { assertFactsHold } from '../employee_balance/service/service.js';
+import { ledgerKey } from '../employee_balance/service/core.js';
 import {
 	PARAMETER_FIELDS,
 	PROFILE_FIELDS,
@@ -352,6 +353,11 @@ const standing = Effect.fnUntraced(function* (
 		'employee_profile',
 		held.map((row) => row.employee_id)
 	);
+	// the companies of these stints: their law, and the pay groups their terms may name
+	const companies = idsOf(
+		'entity',
+		held.map((row) => row.entity_id)
+	);
 	const around = yield* queryRows(read, {
 		employment: {
 			where: { employee_id: { in: people } },
@@ -360,8 +366,12 @@ const standing = Effect.fnUntraced(function* (
 		},
 		employee_profile: { where: { id: { in: people } }, fields: [...PROFILE_FIELDS], limit: 10000 },
 		dependant: { where: { employee_id: { in: people } }, limit: 10000 },
-		entity: { fields: ['id', 'settings_code'], limit: 50 },
-		pay_group: { fields: ['id', 'entity_id'], limit: 200 },
+		entity: { where: { id: { in: companies } }, fields: ['id', 'settings_code'], limit: 10000 },
+		pay_group: {
+			where: { entity_id: { in: companies } },
+			fields: ['id', 'entity_id'],
+			limit: 10000
+		},
 		shift_pattern: {
 			where: {
 				id: {
@@ -390,6 +400,9 @@ const standing = Effect.fnUntraced(function* (
 		patterns: around.shift_pattern ?? []
 	};
 });
+
+/** These stints as they stand, with what the checks read of them (`standing`). */
+type Standing = Effect.Success<ReturnType<typeof standing>>;
 
 /**
  * A stint on a day as a registered rule or effect reads it: on the terms and parameters in force that day, from the
@@ -606,38 +619,55 @@ const datedCheck = Effect.fnUntraced(function* (
 				}))
 		);
 	}
-	yield* validateRegistered(read, 'employment', verb, entries, stood);
-	if (terms) {
-		const companies = new Set(checked.map(({ employment }) => String(employment.entity_id)));
-		const limits = yield* queryRows(read, {
-			...lawRead([...companies].flatMap((entity) => present(got.lawCodeOf.get(entity)))),
-			shift_definition: {
-				where: {
-					id: {
-						in: idsOf(
-							'shift_definition',
-							got.patterns.flatMap((row) => shiftIdsOf(row.pattern))
-						)
-					}
-				},
-				fields: ['id', 'code', 'variant'],
-				limit: 10000
-			}
-		});
+	// the companies' law, read once for the invocation, and the shifts their patterns schedule: terms only
+	const companies = new Set(checked.map(({ employment }) => String(employment.entity_id)));
+	const limits = lawsWith(
+		read,
+		[...companies].flatMap((entity) => present(got.lawCodeOf.get(entity))),
+		(law) =>
+			queryRows(read, {
+				...law,
+				shift_definition: {
+					where: {
+						id: {
+							in: idsOf(
+								'shift_definition',
+								got.patterns.flatMap((row) => shiftIdsOf(row.pattern))
+							)
+						}
+					},
+					fields: ['id', 'code', 'variant'],
+					limit: 10000
+				}
+			})
+	);
+	// every check reads beside the others; a registered rule refuses first, then the law's limits, then the facts
+	const [, limited, held, carried] = yield* Effect.all(
+		[
+			validateRegistered(read, 'employment', verb, entries, stood),
+			Effect.exit(terms ? limits : Effect.succeed(null)),
+			Effect.exit(assertFactsHold(read, checked)),
+			Effect.exit(amendmentsFor(read, touched))
+		],
+		{ concurrency: 'unbounded' }
+	);
+	const law = yield* limited;
+	if (law !== null) {
 		const views = checked.map(({ employment }) => employment);
-		const overlong = overlongShift(views, got.patterns, limits.shift_definition ?? []);
+		const overlong = overlongShift(views, got.patterns, law.got.shift_definition ?? []);
 		if (overlong !== null)
 			return yield* Effect.fail(keyRefusal({ key: OVERLONG, values: overlong }));
-		const laws = lawsOf(limits);
 		const refusal = assertLaw(
 			views,
-			checked.map(({ employment, on }) => laws(got.lawCodeOf.get(String(employment.entity_id)), on))
+			checked.map(({ employment, on }) =>
+				law.laws(got.lawCodeOf.get(String(employment.entity_id)), on)
+			)
 		);
 		if (refusal !== null) return yield* Effect.fail(keyRefusal({ key: refusal }));
 	}
-	yield* assertFactsHold(read, checked);
-	const carried: CarriedWrites = yield* amendmentsFor(read, touched);
-	return { carried, filled };
+	yield* held;
+	const amendments: CarriedWrites = yield* carried;
+	return { carried: amendments, filled };
 });
 
 /** A family's verb, as its model's transform answers it: refused in the check's words, else what the write carries. */
@@ -663,15 +693,19 @@ export const afterDated = Effect.fnUntraced(function* (
 	ctx: EffectCtx,
 	verb: Verb,
 	family: Family,
-	written: readonly Change[]
+	written: readonly Change[],
+	/** The stints these rows belong to, when the caller has read them as they stand. */
+	known?: Standing
 ) {
 	const changes = writtenOf(written);
 	const key = family === 'contract_terms' ? 'terms' : 'parameters';
 	const rows = changes.flatMap(({ before, after }) => [...present(before), ...present(after)]);
-	const got = yield* standing(
-		ctx.query,
-		rows.map((row) => row.employment_id)
-	);
+	const got =
+		known ??
+		(yield* standing(
+			ctx.query,
+			rows.map((row) => row.employment_id)
+		));
 	const own = new Set(rows.map((row) => String(row.id)));
 	// the ledger first: a registered effect that fails must not leave it unsynced
 	const today = ctx.today;
@@ -685,7 +719,8 @@ export const afterDated = Effect.fnUntraced(function* (
 			)
 		)
 	];
-	if (employees.length > 0) yield* ctx.schedule('ledger', { employees });
+	if (employees.length > 0)
+		yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 	yield* tap(
 		ctx,
 		verb,
@@ -845,10 +880,18 @@ const stintWrite = Effect.fnUntraced(function* (
 			}))
 		);
 	}
-	yield* validateRegistered(read, 'employment', 'update', entries);
-	yield* assertFactsHold(read, checked);
-	const carried: CarriedWrites = yield* amendmentsFor(read, touched);
-	return { carried, moved };
+	// every check reads beside the others; a registered rule refuses first, then the facts
+	const [, held, carried] = yield* Effect.all(
+		[
+			validateRegistered(read, 'employment', 'update', entries),
+			Effect.exit(assertFactsHold(read, checked)),
+			Effect.exit(amendmentsFor(read, touched))
+		],
+		{ concurrency: 'unbounded' }
+	);
+	yield* held;
+	const amendments: CarriedWrites = yield* carried;
+	return { carried: amendments, moved };
 });
 
 /**
@@ -870,7 +913,24 @@ const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonl
 			fields: [...STINT_FIELDS],
 			limit: 10000
 		},
-		entity: { fields: ['id', 'settings_code'], limit: 10000 }
+		// the law of every company the stints stood in, a deleted one's included
+		entity: {
+			where: {
+				or: [
+					{
+						id: {
+							in: idsOf(
+								'entity',
+								rows.map((row) => row.entity_id)
+							)
+						}
+					},
+					{ employment: { some: { employee_id: { in: people } } } }
+				]
+			},
+			fields: ['id', 'settings_code'],
+			limit: 10000
+		}
 	});
 	const lawCodeOf = new Map(entities.map((row) => [row.id, row.settings_code]));
 	const written = new Set(rows.map((row) => String(row.id)));
@@ -922,13 +982,12 @@ const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonl
 						];
 			})
 		);
-		yield* ctx.schedule('ledger', {
-			employees: [
-				...new Set(
-					moved.map(({ before, after }) => idOf('employee_profile', (after ?? before)?.employee_id))
-				)
-			]
-		});
+		const employees = [
+			...new Set(
+				moved.map(({ before, after }) => idOf('employee_profile', (after ?? before)?.employee_id))
+			)
+		];
+		yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 	}
 	// every write to a person's stints settles their exit tasks and loans as the stints now stand: a write that lost a
 	// race to the next one finds nothing left when it retries
@@ -1021,21 +1080,43 @@ export default model('employment', {
 			// a person keeps their number across stints; a new person takes the one their profile was given, which the
 			// database counts: two hires at once never share one
 			const people = [...new Set(rows.map((row) => row.employee_id))];
-			const existing = yield* ctx.query({
-				employment: {
-					where: { employee_id: { in: people } },
-					fields: ['employee_id', 'employee_number'],
-					limit: 10000
-				},
-				employee_profile: { where: { id: { in: people } }, fields: ['number'], limit: 10000 },
-				entity: {
-					where: { id: { in: [...new Set(rows.map((row) => row.entity_id))] } },
-					fields: ['settings_code'],
-					limit: 10000
-				},
-				jurisdiction: { fields: ['code'], limit: 1000 },
-				// which laws stand, without their megabytes
+			// the people and companies, beside the paid periods a stint over them reaches (refused only after the checks)
+			const [existing, carried] = yield* Effect.all(
+				[
+					ctx.query({
+						employment: {
+							where: { employee_id: { in: people } },
+							fields: ['employee_id', 'employee_number'],
+							limit: 10000
+						},
+						employee_profile: { where: { id: { in: people } }, fields: ['number'], limit: 10000 },
+						entity: {
+							where: { id: { in: [...new Set(rows.map((row) => row.entity_id))] } },
+							fields: ['settings_code'],
+							limit: 10000
+						}
+					}),
+					// a stint over paid periods amends them: the next run works each out again
+					Effect.exit(
+						amendmentsFor(
+							ctx.query,
+							rows.flatMap((row) =>
+								reached(undefined, jsonObject(row), () => false).map((reach) => ({
+									employee: row.employee_id,
+									...reach
+								}))
+							)
+						).pipe(refusing(ctx))
+					)
+				],
+				{ concurrency: 'unbounded' }
+			);
+			// which of the companies' laws stand, without their megabytes
+			const codes = [...new Set(existing.entity.rows.map((row) => row.settings_code))];
+			const known = yield* ctx.query({
+				jurisdiction: { where: { code: { in: codes } }, fields: ['code'], limit: 10000 },
 				jurisdiction_change: {
+					where: { jurisdiction_code: { in: codes } },
 					fields: ['jurisdiction_code', 'effective_from', 'finding_id'],
 					limit: 10000,
 					finding_id: { fields: ['status'] }
@@ -1043,8 +1124,8 @@ export default model('employment', {
 			});
 			// a hire is priced and checked under its company's law: none in force, no hire
 			const laws = lawsOf({
-				jurisdiction: existing.jurisdiction.rows.map(jsonObject),
-				jurisdiction_change: existing.jurisdiction_change.rows.map(jsonObject)
+				jurisdiction: known.jurisdiction.rows.map(jsonObject),
+				jurisdiction_change: known.jurisdiction_change.rows.map(jsonObject)
 			});
 			const lawless = rows.findIndex(
 				(row) =>
@@ -1073,25 +1154,12 @@ export default model('employment', {
 					});
 				sets.push(row.employee_number === number ? row : { ...row, employee_number: number });
 			}
-			return {
-				sets,
-				// a stint over paid periods amends them: the next run works each out again
-				on_approved: yield* amendmentsFor(
-					ctx.query,
-					rows.flatMap((row) =>
-						reached(undefined, jsonObject(row), () => false).map((reach) => ({
-							employee: row.employee_id,
-							...reach
-						}))
-					)
-				).pipe(refusing(ctx))
-			};
+			return { sets, on_approved: yield* carried };
 		},
 		effect: function* (changes, ctx) {
 			const rows = changes.map(({ after }) => after);
-			yield* ctx.schedule('ledger', {
-				employees: [...new Set(rows.map((row) => row.employee_id))]
-			});
+			const employees = [...new Set(rows.map((row) => row.employee_id))];
+			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 			// a new stint can cancel its predecessor's exit, and one created with a last day is one
 			yield* raiseExits(
 				ctx,
@@ -1186,28 +1254,32 @@ export default model('employment', {
 						: [{ before: stood, after: stands }];
 				})
 			);
-			// the rows a first day took along went straight to storage: what follows a write to them runs here
-			for (const family of ['contract_terms', 'statutory_parameters'] as const) {
-				const carried = written.flatMap(({ before, after }) => {
-					const [was, from] = [daysOf(before).from, daysOf(after).from];
-					const held = got.parts.find((parts) => parts.stint.id === after.id);
-					const rows = family === 'contract_terms' ? held?.terms : held?.parameters;
-					return was === from
-						? []
-						: (rows ?? [])
-								.filter((row) => row.effective_from === from)
-								.map((row) => ({ before: { ...row, effective_from: was }, after: row }));
-				});
-				if (carried.length > 0) yield* afterDated(ctx, 'update', family, carried);
-			}
+			// the rows a first day took along went straight to storage: what follows a write to them runs here, on the
+			// stints already read
+			yield* Effect.forEach(
+				['contract_terms', 'statutory_parameters'] as const,
+				(family) => {
+					const carried = written.flatMap(({ before, after }) => {
+						const [was, from] = [daysOf(before).from, daysOf(after).from];
+						const held = got.parts.find((parts) => parts.stint.id === after.id);
+						const rows = family === 'contract_terms' ? held?.terms : held?.parameters;
+						return was === from
+							? []
+							: (rows ?? [])
+									.filter((row) => row.effective_from === from)
+									.map((row) => ({ before: { ...row, effective_from: was }, after: row }));
+					});
+					return carried.length > 0 ? afterDated(ctx, 'update', family, carried, got) : Effect.void;
+				},
+				{ concurrency: 'unbounded', discard: true }
+			);
 			// only a write that moves a stint's days can make, move or cancel an exit
 			yield* raiseExits(
 				ctx,
 				written.filter((_, index) => changes[index]?.changed('effective_range') === true)
 			);
-			yield* ctx.schedule('ledger', {
-				employees: [...new Set(changes.map(({ after }) => after.employee_id))]
-			});
+			const employees = [...new Set(changes.map(({ after }) => after.employee_id))];
+			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 		}
 	},
 	// a stint with a payslip or an entry is never deleted: their references refuse it
@@ -1218,9 +1290,8 @@ export default model('employment', {
 				ctx,
 				changes.map(({ before }) => ({ before: jsonObject(before) }))
 			);
-			yield* ctx.schedule('ledger', {
-				employees: [...new Set(changes.map(({ before }) => before.employee_id))]
-			});
+			const employees = [...new Set(changes.map(({ before }) => before.employee_id))];
+			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 		}
 	}
 });

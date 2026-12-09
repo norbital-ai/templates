@@ -104,11 +104,11 @@ export default model('tasks', {
 			const nextByProject = new Map<string, number>();
 			if (needsCode) {
 				const projectIds = [...new Set(changes.map((c) => c.after.project_id))];
+				// every allocated-style code of these projects, unpaged: a read past the cap fails rather than reissue a code
 				const existing = (yield* ctx.query({
 					tasks: {
-						where: { project_id: { in: projectIds } },
-						fields: ['project_id', 'task_code'],
-						limit: 2000
+						where: { project_id: { in: projectIds }, task_code: { like: 'T-%' } },
+						fields: ['project_id', 'task_code']
 					}
 				})).tasks.rows;
 				for (const row of existing) {

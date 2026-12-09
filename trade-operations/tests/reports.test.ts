@@ -1,4 +1,4 @@
-import { decimalText, firstRow, fixtureId } from './test-runtime.js';
+import { decimalText, firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { PlainDate, type Cursor } from '@norbital-ai/fuselage';
 import { DateTime, Effect, Schema } from 'effect';
 import { sourceOrder, sourceTransaction, sourcePayment } from './synced-kit.js';
@@ -7,16 +7,14 @@ import { committed, workspace, draft, confirm } from './kit.js';
 import { agingOf } from './reads.js';
 import {
 	agingDetails,
-	agingRead,
 	agingSummary,
 	commissionCalculation,
-	creditExceptions,
 	creditPositionTotals,
 	creditPositions,
-	creditRead,
 	estimateAging,
 	readAgingAt,
-	readAgingReport,
+	readCreditSnapshots,
+	readAging,
 	readPayablesAgingAt,
 	readPurchaseListingAt,
 	readSalesAnalysis,
@@ -33,7 +31,6 @@ import {
 	calculateBoard,
 	completeCommissionBoard
 } from '../src/lib/monthly-commission.js';
-import { readStockAvailability, stockAvailability } from '../src/lib/stock-availability.js';
 import { businessRows } from './business-source.js';
 test.live(
 	'AR separates applied payments, unapplied deposits, overdue buckets and overpayments',
@@ -48,15 +45,18 @@ test.live(
 			yield* sourcePayment(t, parent, invoice.id, '5');
 			yield* sourcePayment(t, parent, null, '3');
 			const cutoff = PlainDate.make('2026-10-10');
-			const paged = agingRead(cutoff, [], 1);
-			const first = yield* as.query(paged);
-			expect(first.source_payments.next).not.toBeNull();
-			const full = yield* as.query(agingRead(cutoff));
-			expect(yield* readAgingReport(as, paged, first, cutoff, Effect.succeed([]))).toEqual(
-				agingDetails(full, cutoff)
-			);
+			// the read sums what each invoice was paid; a deposit no invoice applies to stands on its own
+			const answer = yield* readAging(as, cutoff);
+			expect(answer.paid.map((bucket) => bucket.key.invoice)).toEqual([invoice.id]);
+			expect(sameDecimal(firstRow(answer.paid).sum?.amount, '5')).toBe(true);
+			expect(answer.unapplied.map((payment) => payment.reference)).toHaveLength(1);
+			expect(sameDecimal(firstRow(answer.unapplied).amount, '3')).toBe(true);
+			expect(agingDetails(answer, cutoff).map((row) => row.kind)).toEqual([
+				'open_item',
+				'unapplied'
+			]);
 
-			expect(yield* agingOf(as, { as_of: PlainDate.make('2026-10-10') })).toMatchObject([
+			expect(yield* agingOf(as, { as_of: cutoff })).toMatchObject([
 				{ balance: decimalText('16.80'), bucket: '61_90', overpaid: decimalText('0') }
 			]);
 			yield* sourcePayment(t, parent, invoice.id, '20');
@@ -241,7 +241,7 @@ test.live('customer aging preserves cutoff, due boundaries and settlement scope'
 
 		const finance = yield* t.as(t.member(['finance']));
 		const read = (day: PlainDate) =>
-			finance.query(agingRead(day)).pipe(Effect.map((answer) => agingDetails(answer, day)));
+			readAging(finance, day).pipe(Effect.map((answer) => agingDetails(answer, day)));
 		const earlier = yield* read(addDays(cutoff, -1));
 		expect(earlier.find((row) => row.reference === 'INV-100')?.balance).toEqual(decimalText('70'));
 		expect(earlier.find((row) => row.reference === 'UNALLOCATED-20')).toBeUndefined();
@@ -280,56 +280,8 @@ test.live('customer aging preserves cutoff, due boundaries and settlement scope'
 	})
 );
 
-test.live(
-	'credit exceptions name the customers over limit or overdue, with the invoices behind them',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace();
-			const own = yield* draft(t);
-			yield* confirm(t, own.order);
-			const parent = yield* sourceOrder(t, own.order);
-			yield* sourceTransaction(t, own, parent, 'invoice', '4', {
-				reference: 'LATE-1',
-				due_on: '2026-09-01'
-			});
-			yield* sourceTransaction(t, own, parent, 'invoice', '4', {
-				reference: 'CURRENT-1',
-				due_on: '2026-10-31'
-			});
-			yield* businessRows(t, 'credit_snapshots', [
-				{
-					external_code: 'CR-1',
-					party_code: 'C-101',
-					currency: 'SGD',
-					credit_limit: '100',
-					credit_used: '150',
-					credit_hold: false,
-					as_of: '2026-10-10T00:00:00Z'
-				}
-			]);
-			const as = yield* t.as(t.admin);
-			const on = PlainDate.make('2026-10-10');
-			const { customers, invoices } = creditExceptions(
-				(yield* as.query(creditRead)).credit_snapshots.rows,
-				agingDetails(yield* as.query(agingRead(on)), on),
-				on
-			);
-			expect(customers).toMatchObject([
-				{
-					currency: 'SGD',
-					credit_available: decimalText('-50.00'),
-					over_limit: decimalText('50'),
-					overdue: decimalText('21.8'),
-					oldest_overdue: 39,
-					reasons: ['over_limit', 'overdue']
-				}
-			]);
-			expect(invoices.map((row) => [row.reference, row.days_overdue])).toEqual([['LATE-1', 39]]);
-		})
-);
-
 test.effect(
-	'creditExceptions honors estimated_balance from estimateAging and commission handles case-insensitive units and zero-qty custom rules',
+	'creditPositions tracks current and overdue balances and commission handles case-insensitive units and zero-qty custom rules',
 	() =>
 		Effect.gen(function* () {
 			const ledger = fixtureId('sys_integration', 'kingdee');
@@ -356,33 +308,6 @@ test.effect(
 				overpaid: '0',
 				credit: '0'
 			};
-			const raw: AgingDetail[] = [
-				openRow,
-				{
-					kind: 'unapplied',
-					contact_id: '11',
-					order: null,
-					order_number: '',
-					ledger,
-					ledger_name: 'Primary',
-					party: '101',
-					party_name: 'Paid via Unapplied',
-					reference: 'RCPT-1',
-					currency: 'CNY',
-					settled_on: PlainDate.make('2026-09-15'),
-					as_of: PlainDate.make('2026-10-10'),
-					bucket: 'unapplied',
-					balance: '0',
-					unapplied: '100.00',
-					overpaid: '0',
-					credit: '0'
-				}
-			];
-			const estimated = estimateAging(raw);
-			const cleared = creditExceptions([], estimated, PlainDate.make('2026-10-10'));
-			expect(cleared.customers).toEqual([]);
-			expect(cleared.invoices).toEqual([]);
-
 			// creditPositions includes customers with current (not yet overdue) balances alongside overdue ones,
 			// tracks not_due separately from overdue, and tags related parties.
 			const currentOnly = creditPositions(
@@ -1147,7 +1072,7 @@ test.effect(
 );
 
 test.live(
-	'readSalesAnalysis, readPurchaseListingAt, completeCommissionBoard, and readStockAvailability scope lookups, enrich POs, and paginate cleanly',
+	'readSalesAnalysis, readPurchaseListingAt and completeCommissionBoard scope lookups, enrich POs, and paginate cleanly',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace();
@@ -1262,17 +1187,7 @@ test.live(
 				purchase.order
 			);
 
-			// 3) Stock Availability paginates cleanly with limit=1 across products/warehouses/snapshots.
-			const stockAnswer = yield* readStockAvailability(as, false, 1);
-			expect(stockAnswer.products.next).toBeNull();
-			expect(stockAnswer.warehouses.next).toBeNull();
-			expect(stockAnswer.stock_snapshots.next).toBeNull();
-			expect(stockAnswer.source_stock_commitments.next).toBeNull();
-			expect(
-				Array.isArray(stockAvailability(stockAnswer, Date.parse('2026-10-20T00:00:00Z')))
-			).toBe(true);
-
-			// 4) Commission Board scopes reads by settled_on when multi-page pagination triggers.
+			// 3) Commission Board scopes reads by settled_on when multi-page pagination triggers.
 			const commSpy = spy(finance);
 			const commReq = boardRead(PlainDate.make('2026-10-01'), false, undefined, 1);
 			const commFirst = yield* commSpy.reader.query(commReq);
@@ -1283,5 +1198,48 @@ test.live(
 				PlainDate.make('2026-10-01')
 			);
 			expect(Array.isArray(commBoard)).toBe(true);
+		})
+);
+
+test.live(
+	'the credit report and the aging read every credit snapshot and related party, past one page',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const as = yield* t.as(t.admin);
+			const instance = firstRow(
+				(yield* as.query({
+					sys_integration: {
+						where: { integration: { eq: 'kingdee' } },
+						fields: ['id'],
+						limit: 1
+					}
+				})).sys_integration.rows
+			).id;
+			const party = firstRow(
+				(yield* as.query({ parties: { fields: ['id'], limit: 1 } })).parties.rows
+			).id;
+			// more snapshots than one read takes, and more related parties than one page holds, all sorting first
+			yield* t.db.write({
+				text: `INSERT INTO credit_snapshots (id, external_code, currency, credit_limit, credit_used, as_of, source, party)
+					SELECT ('00000000-0000-7000-8000-' || lpad(g::text, 12, '0'))::uuid, 'BULK-' || g, 'CNY', 100, 10,
+						'2026-10-10T00:00:00Z'::timestamptz, $1, $2::uuid
+					FROM generate_series(1, 10001) g`,
+				params: [instance, party]
+			});
+			yield* t.db.write({
+				text: `INSERT INTO parties (id, external_code, name, kind, currency, related_party, source_updated_at, source)
+					SELECT ('00000000-0000-7000-8000-' || lpad(g::text, 12, '0'))::uuid, 'REL-' || g, 'Related ' || g,
+						'customer', 'CNY', true, '2026-10-10T00:00:00Z'::timestamptz, $1
+					FROM generate_series(1, 1001) g`,
+				params: [instance]
+			});
+			const snapshots = yield* readCreditSnapshots(as);
+			expect(snapshots.length).toBeGreaterThan(10_000);
+			const aging = yield* readAgingAt(as, PlainDate.make('2026-10-10'), false, {
+				transactions: false,
+				integrations: false
+			});
+			expect(aging.relatedKeys.has(`${instance}:REL-1001`)).toBe(true);
 		})
 );

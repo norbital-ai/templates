@@ -19,7 +19,7 @@
 		toast,
 		type Value
 	} from '@norbital-ai/ui';
-	import { run } from '@norbital-ai/ui/effect';
+	import { fork } from '@norbital-ai/ui/effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Effect } from 'effect';
 	import { inForce } from '../../dated.js';
@@ -196,11 +196,11 @@
 		parametersEdit = null;
 	}
 	/** The sheet as one act map under a fresh key, or none while it is incomplete or HR declines to amend a paid period. */
-	async function prepared() {
+	const prepared = Effect.fnUntraced(function* () {
 		const target = law;
 		if (!valid || entity === null || firstDay === null || target === undefined) return null;
 		// a stint that starts in a paid period amends it: HR is asked first, as on an entry
-		if (paid.covers(firstDay, entity) && !(await run(confirm_action(PAID_QUESTION)))) return null;
+		if (paid.covers(firstDay, entity) && !(yield* confirm_action(PAID_QUESTION))) return null;
 		const told = jsonObject(parameters);
 		const next = jsonObject({
 			employee_id: person,
@@ -226,7 +226,7 @@
 			from === null || lastDay === null
 				? { 'employment.create': [next] }
 				: transferActs(
-						await ctx.query(loansRead(from.id)),
+						yield* ctx.query(loansRead(from.id)),
 						from,
 						{
 							lastDay,
@@ -236,44 +236,48 @@
 						{ entityId: entity, law: target, carry: sameLaw, settle: settleLoans }
 					);
 		return { acts, key: crypto.randomUUID() };
-	}
-	async function commit() {
+	});
+	function commit() {
 		if (writeState._tag === 'sending') return;
 		const existing = writeState._tag === 'awaiting_retry' ? writeState.request : null;
 		writeState = { _tag: 'sending', request: existing };
-		try {
-			const request = existing ?? (await prepared());
-			if (request === null) {
-				writeState = { _tag: 'idle' };
-				return;
-			}
-			writeState = { _tag: 'sending', request };
-			const outcome = await run(
-				ctx.act(request.acts, { key: request.key }).pipe(
+		fork(
+			Effect.gen(function* () {
+				const request = existing ?? (yield* prepared());
+				if (request === null) {
+					writeState = { _tag: 'idle' };
+					return;
+				}
+				writeState = { _tag: 'sending', request };
+				const outcome = yield* ctx.act(request.acts, { key: request.key }).pipe(
 					Effect.catchTags({
 						ActRefused: ({ message }) => Effect.succeed({ kind: 'refused' as const, message }),
 						ActConflict: () => Effect.succeed({ kind: 'conflict' as const }),
 						ActUnknown: () => Effect.succeed({ kind: 'unknown' as const })
 					})
+				);
+				notify_outcome(ctx, outcome);
+				// not known yet: the same write goes again under its key, and answers from its commit if it made one
+				if (outcome.kind === 'unknown' || outcome.kind === 'running') {
+					writeState = { _tag: 'awaiting_retry', request };
+					return;
+				}
+				if (outcome.kind === 'refused') {
+					writeState = { _tag: 'failed', message: outcome.message };
+					return;
+				}
+				writeState = { _tag: 'idle' };
+				if (outcome.kind !== 'conflict') onclose();
+			}).pipe(
+				Effect.catch((error) =>
+					Effect.sync(() => {
+						const message = error instanceof Error ? error.message : t('component.error');
+						writeState = { _tag: 'failed', message };
+						toast.error(message);
+					})
 				)
-			);
-			notify_outcome(ctx, outcome);
-			// not known yet: the same write goes again under its key, and answers from its commit if it made one
-			if (outcome.kind === 'unknown' || outcome.kind === 'running') {
-				writeState = { _tag: 'awaiting_retry', request };
-				return;
-			}
-			if (outcome.kind === 'refused') {
-				writeState = { _tag: 'failed', message: outcome.message };
-				return;
-			}
-			writeState = { _tag: 'idle' };
-			if (outcome.kind !== 'conflict') onclose();
-		} catch (error) {
-			const message = error instanceof Error ? error.message : t('component.error');
-			writeState = { _tag: 'failed', message };
-			toast.error(message);
-		}
+			)
+		);
 	}
 </script>
 

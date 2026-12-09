@@ -23,7 +23,7 @@
 	import { attach } from '@norbital-ai/ui/effect';
 	import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 	import { Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { DateTime, Effect, Stream } from 'effect';
+	import { DateTime, Effect, Option, Schema, Stream } from 'effect';
 	import { getContext, untrack } from 'svelte';
 	import SlotPicker from '../../../lib/SlotPicker.svelte';
 	import {
@@ -169,8 +169,14 @@
 	const from = $derived(fromOverride ?? dayClock.today);
 	let start = $state<Instant | null>(null);
 	let repeat = $state<(typeof REPEATS)[number]>('once');
-	let started = $state<string | null>(null);
-	let runError = $state<string | null>(null);
+	/** The booking run this form started: none yet, following its run, or its follow failed. */
+	type BookRun =
+		| { readonly kind: 'idle' }
+		| { readonly kind: 'running'; readonly run: string }
+		| { readonly kind: 'failed'; readonly message: string };
+	let bookRun = $state<BookRun>({ kind: 'idle' });
+	/** `bookings_book`'s declared output, decoded where the run row hands it back as JSON. */
+	const Booked = Schema.Struct({ booking: Schema.String });
 
 	const names = $derived(
 		preference.mode !== 'preferred' || preference.providers.length === 0
@@ -241,7 +247,7 @@
 	const save = use_act(ctx);
 	function book() {
 		if (!ready || customer === null || service === null || start === null) return;
-		runError = null;
+		bookRun = { kind: 'idle' };
 		save.run(
 			ctx.run('bookings_book', {
 				customer,
@@ -251,35 +257,31 @@
 				start,
 				repeat
 			}),
-			{ then: ({ output }) => (started = output.id) }
+			{ then: ({ output }) => (bookRun = { kind: 'running', run: output.id }) }
 		);
 	}
 
 	const followRun = $derived.by(() => {
-		const runId = started;
+		const runId = bookRun.kind === 'running' ? bookRun.run : null;
 		const runs = ctx.runs;
 		if (runId === null || runs === undefined) return undefined;
 		return attach(() =>
 			Stream.runForEach(runs('bookings_book', { where: { id: { eq: runId } }, limit: 1 }), (page) =>
 				Effect.sync(() => {
-					runError = null;
 					const row = page.rows[0];
 					if (row?.status !== 'succeeded') return;
-					const out = row.detail === 'full' ? row.result : undefined;
-					const rawBooking =
-						typeof out === 'object' && out !== null && !Array.isArray(out) && 'booking' in out
-							? out.booking
-							: undefined;
-					const bookingId = typeof rawBooking === 'string' ? rawBooking : null;
-					started = null;
+					const booked = Schema.decodeUnknownOption(Booked)(
+						row.detail === 'full' ? row.result : undefined
+					);
+					bookRun = { kind: 'idle' };
 					closeParent?.();
-					if (bookingId !== null) open_record('bookings', bookingId);
+					if (Option.isSome(booked)) open_record('bookings', booked.value.booking);
 				})
 			).pipe(
 				Effect.tapCause(Effect.logWarning),
 				Effect.catch((error) =>
 					Effect.sync(() => {
-						runError = error.message;
+						bookRun = { kind: 'failed', message: error.message };
 					})
 				)
 			)
@@ -302,13 +304,12 @@
 {/snippet}
 
 {#snippet createFooter()}
-	{#if runError}
+	{#if bookRun.kind === 'failed'}
 		<Alert.Root variant="destructive">
-			<Alert.Title>{runError}</Alert.Title>
+			<Alert.Title>{bookRun.message}</Alert.Title>
 		</Alert.Root>
-	{/if}
-	{#if started}
-		<RunStatus {ctx} automation="bookings_book" run={started} />
+	{:else if bookRun.kind === 'running'}
+		<RunStatus {ctx} automation="bookings_book" run={bookRun.run} />
 	{/if}
 {/snippet}
 

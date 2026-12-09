@@ -70,11 +70,15 @@ export type DatedDeduction = {
 	readonly code: string;
 	readonly amount: string | number;
 };
-/** A stint's agreed terms from a day: a monthly rate is the wage its months' deductions are capped against. */
+/**
+ * One dated row of a stint's agreed terms: a monthly rate is the wage its months' deductions are capped against. A row
+ * is a patch: a rate left empty is unchanged, and one named in `clears` is taken away.
+ */
 export type AgreedTerms = {
 	readonly employment_id: string;
 	readonly effective_from: string;
 	readonly rate?: { readonly unit: string; readonly amount: number } | null | undefined;
+	readonly clears?: readonly string[] | null | undefined;
 };
 /** An input a write proposes, by its place in the write, with the cap of the law it stands under. */
 export type ProposedDeduction = {
@@ -118,8 +122,14 @@ export const firstBreach = (
 		const end = `${nextMonth(month)}-01`;
 		const last = ends.find((row) => row.employment_id === employment_id)?.to ?? null;
 		if (last !== null && last < end) continue;
+		// the rate in force: the newest row that names it or takes it away; a row that changes another term leaves it
 		const rate = terms
-			.filter((row) => row.employment_id === employment_id && row.effective_from < end)
+			.filter(
+				(row) =>
+					row.employment_id === employment_id &&
+					row.effective_from < end &&
+					(row.rate != null || (row.clears ?? []).includes('rate'))
+			)
 			.toSorted((left, right) => right.effective_from.localeCompare(left.effective_from))[0]?.rate;
 		if (rate == null || rate.unit !== 'MONTHLY') continue;
 		const reading = capReading(head.cap, rate.amount, [

@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import type { Id } from '@norbital-ai/fuselage';
-import { idOf, idsOf, queryRows, type Reader } from '../../../../../lib/reads.js';
+import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
 import { Refusal, isJsonObject } from '../../../../../lib/foundation.js';
 import { PROFILE_FIELDS, employmentOn, partsIn } from '../../../employee_profile/service/person.js';
 import type { PayrollExportRow } from './export_format.js';
@@ -18,11 +18,16 @@ export const exportRows = Effect.fn('payroll.exportRows')(function* (
 	runId: Id<'payroll_run'>
 ) {
 	const first = yield* queryRows(read, {
-		payroll_run: { where: { id: { eq: runId } }, limit: 1 },
+		payroll_run: {
+			where: { id: { eq: runId } },
+			limit: 1,
+			entity_id: { fields: ['name', 'settings_code'] }
+		},
 		payslip: { where: { payroll_run_id: { eq: runId } }, limit: 10000 }
 	});
 	const run = (first.payroll_run ?? [])[0];
 	if (run === undefined) return [];
+	const entity = objectValue(run.entity_id);
 	const slips = first.payslip ?? [];
 	const employmentIds = idsOf(
 		'employment',
@@ -30,8 +35,12 @@ export const exportRows = Effect.fn('payroll.exportRows')(function* (
 	);
 
 	const second = yield* queryRows(read, {
-		jurisdiction: { fields: ['code', 'currency'], limit: 20 },
-		entity: { where: { id: { eq: idOf('entity', run.entity_id) } }, limit: 1 },
+		// a run is paid in the currency of its company's jurisdiction
+		jurisdiction: {
+			where: { code: { eq: text(entity.settings_code) } },
+			fields: ['currency'],
+			limit: 1
+		},
 		employment: { where: { id: { in: employmentIds } }, limit: 10000 },
 		contract_terms: { where: { employment_id: { in: employmentIds } }, limit: 10000 },
 		employee_profile: {
@@ -41,12 +50,8 @@ export const exportRows = Effect.fn('payroll.exportRows')(function* (
 		}
 	});
 	const closes = text(isJsonObject(run.salary_coverage) ? run.salary_coverage.to : undefined);
-	const entity = (second.entity ?? [])[0];
-	// a run is paid in the currency of its company's jurisdiction
-	const currency = text(
-		(second.jurisdiction ?? []).find((row) => row.code === entity?.settings_code)?.currency
-	);
-	const entityName = text(entity?.name);
+	const currency = text((second.jurisdiction ?? [])[0]?.currency);
+	const entityName = text(entity.name);
 	const stints = new Map(partsIn(second).map((parts) => [text(parts.stint.id), parts]));
 
 	const rows = slips.flatMap((slip): PayrollExportRow[] => {

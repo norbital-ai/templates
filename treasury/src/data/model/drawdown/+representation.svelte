@@ -28,6 +28,8 @@
 		headroom,
 		lineWarnings,
 		lineFigures,
+		rateDates,
+		ratesRead,
 		subLimitUsage,
 		type Stage
 	} from '../../../lib/treasury.js';
@@ -130,8 +132,12 @@
 					'include_in_estimates'
 				]
 			},
-			fx_rate: { fields: ['currency', 'rate_date', 'usd_per_unit'] },
-			supplier_bank: { fields: ['supplier'], bank: { fields: ['code'] } },
+			fx_rate: rateDates(line.start_date ?? day.today),
+			supplier_bank: {
+				where: { supplier: line.supplier === null ? { is_null: true } : { eq: line.supplier } },
+				fields: [],
+				bank: { fields: ['code'] }
+			},
 			sub_limit: { fields: ['facility', 'name', 'product', 'supplier', 'limit'] },
 			drawdown_charge: {
 				where: { drawdown: { eq: line.id } },
@@ -148,6 +154,9 @@
 		});
 	});
 	const data = $derived(context?.current);
+	// the fee currencies on the line's start: each one's latest rate on or before it
+	const rateRead = $derived(data === undefined ? null : ratesRead(data.fx_rate.rows));
+	const rated = $derived(rateRead === null ? null : ctx.query({ fx_rate: rateRead }));
 	const facility = $derived(data?.facility.rows.find((f) => f.id === record?.facility) ?? null);
 	const rounding = $derived(facility?.interest_rounding ?? 'nearest_cent');
 	const calculated = $derived(record === null ? null : lineFigures(record, facility));
@@ -166,7 +175,7 @@
 		...new Set((data?.drawdown_charge.rows ?? []).map((c) => c.stage))
 	]);
 	const estimates = $derived(
-		record === null || data === undefined
+		record === null || data === undefined || (rated !== null && rated.current === undefined)
 			? []
 			: estimateCharges(
 					record,
@@ -175,7 +184,7 @@
 						return decoded === null ? [] : [decoded];
 					}),
 					actualStages,
-					data.fx_rate.rows,
+					rated?.current?.fx_rate.rows ?? [],
 					record.start_date ?? day.today
 				)
 	);
@@ -202,9 +211,7 @@
 					eligible_banks:
 						record.supplier === null
 							? null
-							: data.supplier_bank.rows
-									.filter((s) => s.supplier === record.supplier)
-									.flatMap((s) => (s.bank == null ? [] : [s.bank.code])),
+							: data.supplier_bank.rows.flatMap((s) => (s.bank == null ? [] : [s.bank.code])),
 					sub_limits: subLimitUsage(record, data.sub_limit.rows, data.drawdown.rows),
 					today: day.today
 				})

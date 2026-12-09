@@ -1,15 +1,17 @@
 import { model, type WorkspaceQuery } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
-import { memberByContact } from '../../../../lib/dispatch.js';
+import { memberByContact, memberKeys } from '../../../../lib/dispatch.js';
 const contacted = (contact: string | null | undefined) => (contact?.trim() ?? '') !== '';
-/** The members a batch's contacts may name, in one read (none when no row names a contact). */
-// ponytail: reads every member's email and phone; filter by contact key once membership nears the read limit
+/** The members a batch's contacts may name, in one read by their keys (none when no row names a contact). */
 const membersFor = Effect.fnUntraced(function* (
 	db: WorkspaceQuery,
 	contacts: readonly (string | null | undefined)[]
 ) {
-	if (!contacts.some((contact) => contacted(contact))) return [];
-	const { sys_user } = yield* db.query({ sys_user: { fields: ['email', 'phone'] } });
+	const keys = memberKeys(contacts.filter(contacted));
+	if (keys === null) return [];
+	const { sys_user } = yield* db.query({
+		sys_user: { where: keys.where, fields: ['email', 'phone'] }
+	});
 	return sys_user.rows;
 });
 /**
@@ -22,7 +24,7 @@ const membersFor = Effect.fnUntraced(function* (
  * from; those identity keys are create-only. Naming a contractor is the dispatch. A WhatsApp report lands as one update:
  * the progress, the photos it carried and the messages that are this job's slice of the conversation (each child's own
  * create callback stamps it). `suspicion_checked_at` is the review's stamp; any other change clears it, so the review
- * judges the job again.
+ * judges the job again. A job with no photo or message stays unchecked, unjudged, until its first evidence.
  */
 export default model('job_assignments', {
 	description:
@@ -56,7 +58,13 @@ export default model('job_assignments', {
 		/** The WhatsApp message a job came from; retries of one delivery file it once. */
 		source_message_id: { kind: 'text', optional: true, hidden: true },
 		/** Written by the suspicion review only; any other change clears it. */
-		suspicion_checked_at: { kind: 'instant', optional: true, hidden: true }
+		suspicion_checked_at: { kind: 'instant', optional: true, hidden: true },
+		/** Findings nobody has resolved yet: what the dispatch board marks. */
+		open_findings: {
+			kind: 'count',
+			of: 'suspicion_logs',
+			where: { resolved_at: { is_null: true } }
+		}
 	},
 	constraints: {
 		external_ref: { unique: ['external_ref'] },
@@ -86,7 +94,13 @@ export default model('job_assignments', {
 		/** A contractor's view of the jobs they hold: the work order and its progress, never dispatch provenance. */
 		contractor: {
 			fields: {
-				exclude: ['assignee_contact', 'external_ref', 'source_message_id', 'suspicion_checked_at']
+				exclude: [
+					'assignee_contact',
+					'external_ref',
+					'source_message_id',
+					'suspicion_checked_at',
+					'open_findings'
+				]
 			}
 		}
 	},
@@ -149,15 +163,11 @@ export default model('job_assignments', {
 				};
 			});
 		},
-		// a change that cleared the review's stamp; a writer whose output omits the stamp sees it `undefined` on both
-		// sides and counts (the review sweeps only unchecked jobs), while the review's own stamp is skipped
+		// a change that leaves the job unchecked: one that cleared the review's stamp, or new evidence on a job still
+		// waiting for its first (a writer whose output omits the stamp sees it `undefined` and counts); the review's own
+		// stamp is skipped
 		effect: function* (changes, ctx) {
-			if (
-				changes.some(
-					({ before, after }) =>
-						after.suspicion_checked_at == null && before.suspicion_checked_at !== null
-				)
-			)
+			if (changes.some(({ after }) => after.suspicion_checked_at == null))
 				yield* ctx.schedule('review_job_assignment_suspicion', {}, { key: 'suspicion_review' });
 		}
 	},

@@ -43,18 +43,8 @@ export default automation({
 	policies: ['hq_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
-		const planLeads = Effect.fnUntraced(function* (companyIds: readonly Id<'companies'>[] | null) {
-			if (companyIds !== null && companyIds.length === 0) return 0;
-			const leads = (yield* ctx.query({
-				companies: {
-					where:
-						companyIds === null
-							? { stage: { eq: 'qualified' } }
-							: { id: { in: companyIds }, stage: { eq: 'qualified' } },
-					fields: ['name', 'owner', 'follow_up_days']
-				}
-			})).companies.rows;
-			if (leads.length === 0) return 0;
+		/** Plans the next follow-up of each qualified lead in a page that has none open. */
+		const planBatch = Effect.fnUntraced(function* (leads: Parameters<typeof leadFollowUps>[0]) {
 			const ids = leads.map((lead) => lead.id);
 			// two aggregates of one model: two reads (a read request names a model once)
 			const touched = (yield* ctx.query({
@@ -79,6 +69,27 @@ export default automation({
 			if (planned.length > 0) yield* ctx.act({ 'tasks.create': planned });
 			return planned.length;
 		});
+		/** Plans the qualified leads named (every one with `null`), a page of leads at a time. */
+		const planLeads = Effect.fnUntraced(function* (companyIds: readonly Id<'companies'>[] | null) {
+			if (companyIds !== null && companyIds.length === 0) return 0;
+			const initial: number = 0;
+			return yield* ctx.query(
+				{
+					companies: {
+						where:
+							companyIds === null
+								? { stage: { eq: 'qualified' } }
+								: { id: { in: companyIds }, stage: { eq: 'qualified' } },
+						fields: ['name', 'owner', 'follow_up_days'],
+						limit: 250
+					}
+				},
+				function* (leads, { acc }) {
+					return acc + (yield* planBatch(leads));
+				},
+				{ initial }
+			);
+		});
 
 		const notifyRows = Effect.fnUntraced(function* (
 			rows: readonly {
@@ -101,7 +112,7 @@ export default automation({
 				const step = stepFor(f);
 				return step === null ? [] : [{ f, step }];
 			});
-			for (const { f, step } of owed) {
+			const notices = owed.flatMap(({ f, step }) => {
 				const mail = reminderMail(step, {
 					title: f.subject,
 					due_on: f.due_on,
@@ -110,16 +121,20 @@ export default automation({
 				const readers = [f.owner, step === 'escalated' ? f.created_by : null].filter(
 					(id): id is NonNullable<typeof id> => id != null
 				);
-				if (readers.length > 0)
-					yield* ctx.notify({
-						to: [...new Set(readers)].map((user) => ({ user })),
-						via,
-						title: mail.subject,
-						description: mail.text,
-						link: { model: 'tasks', id: f.id },
-						once: `${f.id}:${step}:${f.due_on}`
-					});
-			}
+				return readers.length === 0
+					? []
+					: [
+							{
+								to: [...new Set(readers)].map((user) => ({ user })),
+								via,
+								title: mail.subject,
+								description: mail.text,
+								link: { model: 'tasks' as const, id: f.id },
+								once: `${f.id}:${step}:${f.due_on}`
+							}
+						];
+			});
+			if (notices.length > 0) yield* ctx.notify(notices);
 			if (owed.length > 0)
 				yield* ctx.act({
 					'tasks.update': owed.map(({ f, step }) => ({

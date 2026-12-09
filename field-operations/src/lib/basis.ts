@@ -9,6 +9,8 @@ const identity = { kind: 'text' } as const;
 const nullableText = { kind: 'text', optional: true } as const;
 const texts = { kind: 'text', many: true } as const;
 const photo = { kind: 'ref', to: 'photo_evidence' } as const;
+/** A photo's flags as the basis snapshot records them: the model's values, always present. */
+const flags = { kind: 'enum', many: true, values: photos.spec.fields.flags.values } as const;
 /** The stored evidence language, shared by inference reviews and findings. */
 const REVIEW_BASIS_FIELDS = {
 	assignment: {
@@ -51,8 +53,9 @@ const REVIEW_BASIS_FIELDS = {
 		fields: {
 			id: identity,
 			file_id: identity,
-			sha256: identity,
-			flags: photos.spec.fields.flags,
+			/** None when the host could not read the photo. */
+			sha256: nullableText,
+			flags,
 			matched_evidence_ids: texts,
 			created_at: nullableText
 		}
@@ -63,8 +66,8 @@ const REVIEW_BASIS_FIELDS = {
 		fields: {
 			id: photo,
 			file_id: identity,
-			sha256: identity,
-			flags: photos.spec.fields.flags,
+			sha256: nullableText,
+			flags,
 			distance: { kind: 'number' },
 			matched_photo_ids: { ...photo, many: true }
 		}

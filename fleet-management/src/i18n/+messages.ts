@@ -105,6 +105,8 @@ export default messages({
 
 	// Errors (refusals)
 	'errors.polygon_min_vertices': 'Polygon geofences require at least 3 boundary vertices.',
+	'errors.too_many_active_geofences':
+		'More than {max} active geofences: deactivate some so every vehicle position is checked against all of them.',
 	'errors.vehicle_log_details_kind_mismatch':
 		'Vehicle log details kind must match the selected log kind.',
 	'log_details.corrupt_payload':
@@ -146,7 +148,6 @@ export default messages({
 	'section.driver_scorecard': 'Safety & Efficiency Scorecard',
 
 	// Vehicle & Route Hubs
-	'vehicle.destination': 'Destination',
 	'vehicle.no_gps_fix': 'No GPS transponder fix recorded for this vehicle yet.',
 	'vehicle.tab_map': 'Live Position',
 	'vehicle.tab_logs': 'Fleet Logs',
@@ -258,8 +259,6 @@ export default messages({
 	'models.vehicles.fields.ignition_on': 'Ignition On',
 	'models.vehicles.fields.odometer_km': 'Odometer (km)',
 	'models.vehicles.fields.fuel_pct': 'Fuel (%)',
-	'models.vehicles.fields.destination_label': 'Destination',
-	'models.vehicles.fields.destination_location': 'Destination Point',
 	'models.vehicles.fields.last_ping_at': 'Last Fix',
 	'models.vehicles.fields.idle_since': 'Idle Since',
 	'models.vehicles.fields.active_geofences': 'Active Geofences',
@@ -357,6 +356,12 @@ export default messages({
 	'models.deliveries.fields.failure_reason.other': 'Other',
 	'models.deliveries.fields.source_message_id': 'Source Message',
 	'models.deliveries.fields.notes': 'Notes',
+
+	'models.tracking_lookups.label': 'Tracking Lookups',
+	'models.tracking_lookups.singular': 'Tracking Lookup',
+	'models.tracking_lookups.fields.token': 'Tracking Token',
+	'models.tracking_lookups.fields.visitor': 'Visitor',
+	'models.tracking_lookups.fields.delivery': 'Delivery',
 
 	'models.vehicle_logs.label': 'Fleet Logs',
 	'models.vehicle_logs.singular': 'Fleet Log',

@@ -22,21 +22,29 @@
 	let { ctx }: { ctx: PageContext } = $props();
 
 	const read = ctx.query({
-		report: { order_by: { for_date: 'desc' }, limit: 90 },
+		report: { order_by: { for_date: 'desc' }, limit: 1 },
 		holding: {
 			fields: ['instrument', 'symbol', 'asset_class', 'pnl_history'],
 			limit: 200
 		}
 	});
-	const rows = $derived(read.current?.report.rows ?? []);
-	const latest = $derived(rows[0]);
+	/** The trend plots three figures a report: only those cross for the last 90. */
+	const trendRead = ctx.query({
+		report: {
+			fields: ['for_date', 'net_assets', 'invested', 'cash'],
+			order_by: { for_date: 'desc' },
+			limit: 90
+		}
+	});
+	const failed = $derived(read.error ?? trendRead.error);
+	const latest = $derived(read.current?.report.rows[0]);
 	const day = new Intl.DateTimeFormat(ctx.locale, {
 		month: 'short',
 		day: 'numeric',
 		timeZone: 'UTC'
 	});
 	const trend = $derived(
-		rows
+		(trendRead.current?.report.rows ?? [])
 			.map((one) => ({
 				date: day.format(new Date(`${one.for_date}T00:00:00Z`)),
 				net_assets: Number(one.net_assets),
@@ -151,9 +159,9 @@ accumulator's mark, keeps its row) -->
 	variant="full"
 >
 	<Scroll name="dashboard" size="fill" min_height="24rem" inset>
-		{#if read.error}
-			<EmptyState title={ctx.t('component.dashboard.read_failed')} hint={String(read.error)} />
-		{:else if read.current === undefined}
+		{#if failed}
+			<EmptyState title={ctx.t('component.dashboard.read_failed')} hint={String(failed)} />
+		{:else if read.current === undefined || trendRead.current === undefined}
 			<Stack
 				gap="md"
 				role="status"

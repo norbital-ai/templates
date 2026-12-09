@@ -225,7 +225,6 @@ export default messages({
 	'app.costs.tenor': 'Tenor (days)',
 	'app.costs.product': 'Product',
 	'app.costs.supplier': 'Supplier',
-	'app.costs.any_supplier': 'Any supplier',
 	'app.costs.rate': 'Rate %',
 	'app.costs.charges': 'Charges',
 	'app.costs.total': 'All-in cost',

@@ -3,10 +3,16 @@
 	import { attach } from '@norbital-ai/ui/effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { kilometres, type Point } from '../../lib/matching.js';
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
+	/** The shortest spacing between GPS writes. */
 	const EVERY = Duration.minutes(2);
+	/** A stationary provider still reports once a window, inside the 15-minute ETA freshness. */
+	const ALIVE = Duration.minutes(10);
+	/** Movement under about 50 m is GPS jitter, not travel. */
+	const MOVED_KM = 0.05;
 	const actor = $derived(ctx.actor);
 	const me = $derived(
 		actor?.kind === 'member'
@@ -33,6 +39,7 @@
 			Effect.gen(function* () {
 				const positions = yield* Queue.unbounded<PositionEvent>();
 				let sent = 0;
+				let reported: Point | null = null;
 				let watching: number | undefined;
 				const arm = () => {
 					if (watching !== undefined) api.clearWatch(watching);
@@ -72,20 +79,21 @@
 						watching = undefined;
 						continue;
 					}
-					providerLocation.here = {
+					const here: Point = {
 						lat: event.position.coords.latitude,
 						lng: event.position.coords.longitude
 					};
+					providerLocation.here = here;
 					const revision = provider?.id === id ? provider.revision : undefined;
 					if (revision === undefined) continue;
 					const now = yield* Clock.currentTimeMillis;
-					if (now - sent < Duration.toMillis(EVERY)) continue;
+					const moved = reported === null || kilometres(reported, here) >= MOVED_KM;
+					if (now - sent < Duration.toMillis(moved ? EVERY : ALIVE)) continue;
 					sent = now;
+					reported = here;
 					yield* ctx
 						.act({
-							'providers.update': [
-								{ target: { id, revision }, set: { last_location: providerLocation.here } }
-							]
+							'providers.update': [{ target: { id, revision }, set: { last_location: here } }]
 						})
 						.pipe(
 							Effect.tapCause(Effect.logWarning),

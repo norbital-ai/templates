@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 import { guardSeal } from '../../service/entries.js';
 import { tap, validateRegistered } from '../../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
@@ -140,18 +141,26 @@ export default model('loan_catalog_entry_repayment', {
 		fields: ['entity_id', 'employment_id', 'loan_id', 'amount', 'paid_on', 'payment_reference'],
 		transform: function* (changes, ctx) {
 			const rows = changes.map((c) => c.after);
-			yield* validateRegistered(
-				ctx.query,
-				'loan_catalog_entry_repayment',
-				'create',
-				rows.map((row) => jsonObject(row))
-			).pipe(refusing(ctx));
-			const loans = yield* assertOfLoan(ctx, rows);
-			yield* assertWithinCap(ctx, rows, loans);
-			return {
-				sets: changes.map((c) => c.set),
-				on_approved: yield* amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx))
-			};
+			// every check reads beside the others; a registered rule refuses first, then the loan and the cap
+			const [, checked, carried] = yield* Effect.all(
+				[
+					validateRegistered(
+						ctx.query,
+						'loan_catalog_entry_repayment',
+						'create',
+						rows.map((row) => jsonObject(row))
+					).pipe(refusing(ctx)),
+					Effect.exit(
+						Effect.gen(function* () {
+							yield* assertWithinCap(ctx, rows, yield* assertOfLoan(ctx, rows));
+						})
+					),
+					Effect.exit(amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx)))
+				],
+				{ concurrency: 'unbounded' }
+			);
+			yield* checked;
+			return { sets: changes.map((c) => c.set), on_approved: yield* carried };
 		},
 		effect: function* (changes, ctx) {
 			yield* tap(
@@ -174,12 +183,28 @@ export default model('loan_catalog_entry_repayment', {
 		transform: function* (changes, ctx) {
 			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const proposed = changes.map((change) => jsonObject(change.after));
-			yield* validateRegistered(ctx.query, 'loan_catalog_entry_repayment', 'update', proposed).pipe(
-				refusing(ctx)
-			);
 			const after = changes.map((change) => change.after);
-			const loans = yield* assertOfLoan(ctx, after);
-			yield* assertWithinCap(ctx, after, loans);
+			// every check reads beside the others; a registered rule refuses first, then the loan and the cap
+			const [, checked, carried] = yield* Effect.all(
+				[
+					validateRegistered(ctx.query, 'loan_catalog_entry_repayment', 'update', proposed).pipe(
+						refusing(ctx)
+					),
+					Effect.exit(
+						Effect.gen(function* () {
+							yield* assertWithinCap(ctx, after, yield* assertOfLoan(ctx, after));
+						})
+					),
+					Effect.exit(
+						amendmentsFor(ctx.query, [
+							...touched(changes.map((c) => c.before)),
+							...touched(changes.map((c) => c.after))
+						]).pipe(refusing(ctx))
+					)
+				],
+				{ concurrency: 'unbounded' }
+			);
+			yield* checked;
 			return {
 				// a date that moves leaves the run that priced it: the period it joins prices it, and seals it
 				sets: changes.map((c) =>
@@ -187,10 +212,7 @@ export default model('loan_catalog_entry_repayment', {
 						? { ...c.set, payroll_run_id: null }
 						: c.set
 				),
-				on_approved: yield* amendmentsFor(ctx.query, [
-					...touched(changes.map((c) => c.before)),
-					...touched(changes.map((c) => c.after))
-				]).pipe(refusing(ctx))
+				on_approved: yield* carried
 			};
 		},
 		effect: function* (changes, ctx) {
@@ -200,13 +222,19 @@ export default model('loan_catalog_entry_repayment', {
 	delete: {
 		transform: function* (changes, ctx) {
 			const rows = changes.map((change) => change.before);
-			yield* validateRegistered(
-				ctx.query,
-				'loan_catalog_entry_repayment',
-				'delete',
-				rows.map((row) => jsonObject(row))
-			).pipe(refusing(ctx));
-			return { on_approved: yield* amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx)) };
+			const [, carried] = yield* Effect.all(
+				[
+					validateRegistered(
+						ctx.query,
+						'loan_catalog_entry_repayment',
+						'delete',
+						rows.map((row) => jsonObject(row))
+					).pipe(refusing(ctx)),
+					Effect.exit(amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx)))
+				],
+				{ concurrency: 'unbounded' }
+			);
+			return { on_approved: yield* carried };
 		}
 	}
 });

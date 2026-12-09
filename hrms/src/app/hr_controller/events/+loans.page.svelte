@@ -15,7 +15,8 @@
 	import {
 		employmentQuery,
 		entryImport,
-		plain
+		plain,
+		windowOf
 	} from '../../../lib/ui/workbook/entry_import.svelte.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const scope = companyScope(ctx);
@@ -23,29 +24,25 @@
 	const laws = pageLaws(ctx, () => (scope.company == null ? [] : [scope.company.settings_code]));
 	let creating = $state(false);
 
-	const loadHeld = (companyId: NonNullable<typeof scope.id>) =>
-		ctx.query({
-			employment: employmentQuery(companyId),
-			loan_catalog_entry: {
-				where: { entity_id: { eq: companyId } },
-				fields: ['employment_id', 'catalog_code', 'quantity', 'repayment_period'],
-				limit: 10000
-			},
-			loan_catalog_entry_repayment: {
-				where: { entity_id: { eq: companyId } },
-				fields: ['employment_id', 'loan_id', 'amount', 'paid_on'],
-				limit: 10000
-			}
-		});
-
 	const importLoans = entryImport(ctx, scope, laws, {
 		action: 'loan_catalog_entry.create',
 		label: () => ctx.t('app.loans.title'),
-		load: loadHeld,
-		build: (grids, current, party) => {
+		load: (companyId) => ctx.query({ employment: employmentQuery(companyId) }),
+		held: (window) =>
+			ctx.query({
+				loan_catalog_entry: {
+					where: {
+						employment_id: { in: window.stints },
+						repayment_period: { overlaps: { from: window.from, to: window.to } }
+					},
+					fields: ['employment_id', 'catalog_code', 'quantity', 'repayment_period'],
+					limit: 10000
+				}
+			}),
+		build: (grids, party, held) => {
 			const parsed = parseLoanSheet(grids, {
 				...party,
-				existing: current.loan_catalog_entry.rows.map((row) => ({
+				existing: (held?.loan_catalog_entry.rows ?? []).map((row) => ({
 					employment_id: row.employment_id,
 					catalog_code: row.catalog_code,
 					quantity: numberOf(row.quantity) ?? 0,
@@ -55,6 +52,12 @@
 			});
 			return {
 				warnings: parsed.warnings,
+				window: windowOf(
+					parsed.rows.map((row) => ({
+						employment_id: row.employment_id,
+						days: [row.repayment_from, row.repayment_to]
+					}))
+				),
 				rows: parsed.rows.map((row) => ({
 					entity_id: row.entity_id,
 					employment_id: row.employment_id,
@@ -72,8 +75,28 @@
 	const importRepayments = entryImport(ctx, scope, laws, {
 		action: 'loan_catalog_entry_repayment.create',
 		label: () => ctx.t('v2.repayments'),
-		load: loadHeld,
-		build: (grids, current, party) => {
+		// a repayment names its loan: the company's loans are what the sheet parses against
+		load: (companyId) =>
+			ctx.query({
+				employment: employmentQuery(companyId),
+				loan_catalog_entry: {
+					where: { entity_id: { eq: companyId } },
+					fields: ['employment_id', 'catalog_code'],
+					limit: 10000
+				}
+			}),
+		held: (window) =>
+			ctx.query({
+				loan_catalog_entry_repayment: {
+					where: {
+						employment_id: { in: window.stints },
+						paid_on: { gte: window.from, lte: window.to }
+					},
+					fields: ['employment_id', 'loan_id', 'amount', 'paid_on'],
+					limit: 10000
+				}
+			}),
+		build: (grids, party, held, current) => {
 			const parsed = parseRepaymentSheet(grids, {
 				...party,
 				loans: current.loan_catalog_entry.rows.map((row) => ({
@@ -81,7 +104,7 @@
 					employment_id: row.employment_id,
 					catalog_code: row.catalog_code
 				})),
-				existing: current.loan_catalog_entry_repayment.rows.map((row) => ({
+				existing: (held?.loan_catalog_entry_repayment.rows ?? []).map((row) => ({
 					employment_id: row.employment_id,
 					loan_id: row.loan_id,
 					amount: numberOf(row.amount) ?? 0,
@@ -90,6 +113,9 @@
 			});
 			return {
 				warnings: parsed.warnings,
+				window: windowOf(
+					parsed.rows.map((row) => ({ employment_id: row.employment_id, days: [row.paid_on] }))
+				),
 				rows: parsed.rows.map((row) => ({
 					entity_id: row.entity_id,
 					employment_id: row.employment_id,

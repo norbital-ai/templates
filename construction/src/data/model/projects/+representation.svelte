@@ -17,7 +17,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
-	import type { IFCViewerFocus } from '../../../services/viewer/types.js';
+	import type { IFCViewerFocus } from '../../../lib/viewer/types.js';
 	import ProjectBimTab from './ProjectBimTab.svelte';
 	import ProjectFinanceTab from './ProjectFinanceTab.svelte';
 	import ProjectProgrammeTab from './ProjectProgrammeTab.svelte';

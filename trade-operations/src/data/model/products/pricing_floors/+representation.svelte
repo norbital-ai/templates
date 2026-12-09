@@ -11,7 +11,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
-	import FloorWarning from '../../../../lib/ui/floor-warning.svelte';
+	import FloorWarning from './floor-warning.svelte';
 	let {
 		view,
 		ctx

@@ -1,4 +1,4 @@
-import { pushOrder, readKingdeeOrders } from '../../../integration/kingdee/orders.js';
+import { orderWriter, readKingdeeOrders } from '../../../integration/kingdee/orders.js';
 import { sync } from '@norbital-ai/fuselage';
 
 // The Kingdee SO or PO: the read mirrors its header, the write creates it or changes its lines.
@@ -10,6 +10,10 @@ export default sync('orders', 'kingdee', {
 		return yield* readKingdeeOrders(instance, cursor, ctx, local_unchanged);
 	},
 	write: function* (changes, ctx) {
+		const writer = yield* orderWriter(
+			changes.flatMap(({ op, row }) => (op === 'delete' ? [] : [row.id])),
+			ctx
+		);
 		const acks = [];
 		for (const { op, row, instance } of changes) {
 			if (op === 'delete') {
@@ -17,7 +21,7 @@ export default sync('orders', 'kingdee', {
 				continue;
 			}
 			// no `$version`: the read brings the order's own state back, which this order does not hold yet
-			const written = yield* pushOrder(row.id, instance, ctx);
+			const written = yield* writer.push(row.id, instance);
 			acks.push(written ? { id: row.id, $id: written.$id } : null);
 		}
 		return acks;

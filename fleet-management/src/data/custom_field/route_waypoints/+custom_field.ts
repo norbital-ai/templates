@@ -14,6 +14,7 @@ export default custom_field({
 		kind: 'union',
 		by: 'status',
 		many: true,
+		max_items: 100,
 		arms: {
 			pending: {
 				...BASE_WAYPOINT_FIELDS

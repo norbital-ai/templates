@@ -1,3 +1,5 @@
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { settingsConstants } from '../../../../../lib/contracts.js';
 import { BigDecimal, DateTime } from 'effect';
 import {
@@ -447,3 +449,10 @@ export const viewOf = (
 		years
 	};
 };
+
+/**
+ * The key a ledger sync of these people is scheduled under: who it syncs. A retried effect, or another write for the
+ * same people before the sync starts, queues it once; a sync of other people never takes its place.
+ */
+export const ledgerKey = (employees: Iterable<unknown>): string =>
+	`ledger:${bytesToHex(sha256(utf8ToBytes([...new Set([...employees].map(String))].toSorted().join(','))))}`;

@@ -155,48 +155,6 @@ export default model('deliveries', {
 		default: {
 			fields: 'all',
 			route_id: { fields: ['route_number', 'title', 'status', 'vehicle_id', 'driver_id'] }
-		},
-		tracking: {
-			fields: [
-				'delivery_number',
-				'tracking_token',
-				'route_id',
-				'stop_sequence',
-				'consignee_name',
-				'address',
-				'location',
-				'cargo_summary',
-				'ordered_qty',
-				'delivered_qty',
-				'status',
-				'recipient_name',
-				'pod_signed',
-				'pod_captured_at',
-				'pod_verification_status'
-			],
-			route_id: {
-				fields: [
-					'route_number',
-					'title',
-					'status',
-					'origin_name',
-					'destination_name',
-					'eta_minutes',
-					'vehicle_id'
-				],
-				vehicle_id: {
-					fields: [
-						'registration_no',
-						'vehicle_name',
-						'vehicle_type',
-						'status',
-						'last_location',
-						'current_speed_kmh',
-						'heading_deg',
-						'last_ping_at'
-					]
-				}
-			}
 		}
 	},
 	create: {

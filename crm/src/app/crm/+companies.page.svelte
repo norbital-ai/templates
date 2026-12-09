@@ -4,7 +4,7 @@
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Form, Sheet, Table, use_act } from '@norbital-ai/ui';
 	import DocumentPreviewSheet from '../../lib/DocumentPreviewSheet.svelte';
-	import { latestByKey } from '../../lib/documents.js';
+	import { LATEST_VERSIONS, latestWhere } from '../../lib/documents.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -15,14 +15,21 @@
 		| { readonly kind: 'export'; readonly company: Id<'companies'>; readonly key: string }
 	>({ kind: 'closed' });
 
-	const catalogue = ctx.query({
+	const versions = ctx.query({
 		template_documents: {
 			where: { kind: { eq: 'document' }, scope: { eq: 'company' } },
-			fields: ['title', 'key', 'version']
+			aggregate: LATEST_VERSIONS
 		}
 	});
+	const latest = $derived(latestWhere(versions.current?.template_documents.rows ?? []));
+	const catalogue = $derived(
+		latest === null
+			? null
+			: ctx.query({ template_documents: { where: latest, fields: ['title', 'key', 'version'] } })
+	);
+	const catalogueError = $derived(versions.error ?? catalogue?.error);
 	const exportTemplates = $derived(
-		catalogue.error ? [] : latestByKey(catalogue.current?.template_documents.rows ?? [])
+		catalogueError ? [] : (catalogue?.current?.template_documents.rows ?? [])
 	);
 </script>
 
@@ -31,7 +38,7 @@
 	title={t('companies.title')}
 	description={t('companies.description')}
 >
-	{#if catalogue.error}
+	{#if catalogueError}
 		<p role="alert" class="mb-2 text-sm text-destructive">{t('documents.preview_failed')}</p>
 	{/if}
 	<Table

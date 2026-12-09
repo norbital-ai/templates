@@ -1,79 +1,72 @@
 <script lang="ts">
 	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Alert,
-		Badge,
-		Button,
-		EmptyState,
-		Icon,
-		Input,
-		Label,
-		Spinner,
-		enum_text
-	} from '@norbital-ai/ui';
+	import { Alert, Badge, Button, EmptyState, Icon, Input, Label, Spinner } from '@norbital-ai/ui';
+	import { async_action } from '@norbital-ai/ui/effect';
 	import { AppShell, Cluster, Grid, Inline, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { onMount } from 'svelte';
 
 	let { ctx }: { ctx: PublicPageContext } = $props();
 	const t = (...args: Parameters<PublicPageContext['t']>) => ctx.t(...args);
-	const rawT = (key: string): string => {
-		const words: { t(k: string): string } = ctx;
-		return words.t(key);
-	};
 	const uid = $props.id();
 
-	const initialToken =
+	const initialToken = (
 		new URLSearchParams(
 			typeof window !== 'undefined' ? window.location.search : ctx.location.search
-		).get('token') ?? '';
+		).get('token') ?? ''
+	).trim();
 	let tokenInput = $state(initialToken);
-	let submittedToken = $state(initialToken.trim());
+	let submittedToken = $state(initialToken);
 
-	const trackingQuery = $derived(
+	// A visitor reads no delivery directly: it files the token as its own lookup, whose create names the one delivery
+	// that carries it, and reads that lookup back.
+	const filing = async_action((token: string) =>
+		ctx.act({ 'tracking_lookups.create': [{ token }] })
+	);
+
+	const lookupQuery = $derived(
 		submittedToken === ''
 			? null
 			: ctx.query({
-					deliveries: {
+					tracking_lookups: {
 						output: 'tracking',
-						where: { tracking_token: { eq: submittedToken } },
-						fields: [
-							'delivery_number',
-							'tracking_token',
-							'route_id',
-							'stop_sequence',
-							'consignee_name',
-							'address',
-							'cargo_summary',
-							'ordered_qty',
-							'delivered_qty',
-							'status',
-							'recipient_name',
-							'pod_signed',
-							'pod_captured_at',
-							'pod_verification_status'
-						],
-						route_id: {
+						where: { token: { eq: submittedToken } },
+						fields: ['token', 'delivery'],
+						delivery: {
 							fields: [
-								'route_number',
+								'delivery_number',
+								'consignee_name',
+								'address',
+								'cargo_summary',
+								'ordered_qty',
+								'delivered_qty',
 								'status',
-								'origin_name',
-								'destination_name',
-								'eta_minutes',
-								'vehicle_id'
+								'recipient_name',
+								'pod_captured_at',
+								'pod_verification_status',
+								'route_id'
 							],
-							vehicle_id: {
-								fields: ['registration_no', 'vehicle_type', 'status', 'last_ping_at']
+							route_id: {
+								fields: ['eta_minutes', 'vehicle_id'],
+								vehicle_id: { fields: ['registration_no'] }
 							}
 						},
+						order_by: { created_at: 'desc' },
 						limit: 1
 					}
 				})
 	);
 
-	const delivery = $derived(trackingQuery?.current?.deliveries.rows[0] ?? null);
+	const lookup = $derived(lookupQuery?.current?.tracking_lookups.rows[0] ?? null);
+	const delivery = $derived(lookup?.delivery ?? null);
+
+	onMount(() => {
+		if (initialToken !== '' && lookup === null) filing.run(initialToken);
+	});
 
 	function submitLookup(event: SubmitEvent): void {
 		event.preventDefault();
 		submittedToken = tokenInput.trim();
+		if (submittedToken !== '') filing.run(submittedToken);
 	}
 </script>
 
@@ -111,15 +104,19 @@
 					title={t('tracking.prompt_title')}
 					hint={t('tracking.prompt_hint')}
 				/>
-			{:else if trackingQuery?.loading && !trackingQuery.current}
+			{:else if filing.phase.status === 'failed'}
+				<Alert.Root variant="destructive">
+					<Alert.Title>{filing.phase.error.message}</Alert.Title>
+				</Alert.Root>
+			{:else if lookupQuery?.error}
+				<Alert.Root variant="destructive">
+					<Alert.Title>{lookupQuery.error.message}</Alert.Title>
+				</Alert.Root>
+			{:else if lookup === null}
 				<Inline gap="sm" align="center" aria-busy="true">
 					<Spinner />
 					<span class="text-sm text-muted-foreground">{t('tracking.loading')}</span>
 				</Inline>
-			{:else if trackingQuery?.error}
-				<Alert.Root variant="destructive">
-					<Alert.Title>{trackingQuery.error.message}</Alert.Title>
-				</Alert.Root>
 			{:else if delivery === null}
 				<EmptyState
 					variant="card"
@@ -133,17 +130,13 @@
 						<Cluster align="center" justify="between" gap="sm">
 							<Stack gap="xs">
 								<span class="font-mono text-xs text-muted-foreground">
-									{delivery.delivery_number} · {delivery.tracking_token}
+									{delivery.delivery_number} · {lookup.token}
 								</span>
 								<span class="text-heading">{delivery.consignee_name}</span>
 							</Stack>
 							<Cluster align="center" gap="xs">
 								<Badge variant={delivery.status === 'delivered' ? 'success' : 'info'}>
-									{enum_text(delivery.status, {
-										t: rawT,
-										model: 'deliveries',
-										field: 'status'
-									})}
+									{t(`models.deliveries.fields.status.${delivery.status}`)}
 								</Badge>
 								{#if delivery.route_id?.eta_minutes != null && delivery.status !== 'delivered'}
 									<Badge variant="outline">
@@ -194,11 +187,9 @@
 												? 'success'
 												: 'warning'}
 										>
-											{enum_text(delivery.pod_verification_status, {
-												t: rawT,
-												model: 'deliveries',
-												field: 'pod_verification_status'
-											})}
+											{t(
+												`models.deliveries.fields.pod_verification_status.${delivery.pod_verification_status}`
+											)}
 										</Badge>
 									</Stack>
 									<Stack gap="xs">

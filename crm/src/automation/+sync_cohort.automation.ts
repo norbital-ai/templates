@@ -1,6 +1,12 @@
 import { Effect, Schema } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
-import { apolloAccount, ApolloMessages, type ApolloMessage, progress } from '../lib/outreach.js';
+import {
+	apolloAccount,
+	ApolloMessages,
+	COHORT_MEMBERS,
+	type ApolloMessage,
+	progress
+} from '../lib/outreach.js';
 
 /** Pages of a sequence's messages read per run, 100 each. */
 // ponytail: 1000 messages a sync; page by `completed_at` if a cohort outgrows it
@@ -29,11 +35,14 @@ export default automation({
 			},
 			cohort_members: {
 				where: { cohort: { eq: input.cohort } },
-				fields: ['apollo_contact_id', 'step', 'replied', 'stopped', 'revision']
+				fields: ['apollo_contact_id', 'step', 'replied', 'stopped', 'revision'],
+				limit: COHORT_MEMBERS
 			}
 		});
 		const cohort = read.cohorts.rows[0];
 		if (cohort === undefined) return yield* ctx.refuse('errors.record_unavailable');
+		if (read.cohort_members.next !== null)
+			return yield* ctx.refuse('errors.cohort_too_large', { values: { max: COHORT_MEMBERS } });
 		const sequence = cohort.apollo_sequence_id ?? null;
 		if (sequence === null) return yield* ctx.refuse('errors.cohort_not_launched');
 		const search = Effect.fnUntraced(function* (filter: Readonly<Record<string, string>>) {

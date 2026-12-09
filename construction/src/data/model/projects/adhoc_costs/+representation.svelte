@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
@@ -8,8 +9,11 @@
 		RecordForm,
 		type RecordView,
 		Section,
+		toast,
 		use_record_controller
 	} from '@norbital-ai/ui';
+	import { fork } from '@norbital-ai/ui/effect';
+	import { Effect } from 'effect';
 
 	let { view, ctx }: { view: RecordView<'adhoc_costs'>; ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
@@ -20,41 +24,41 @@
 		record !== null || (view.mode === 'create' && view.values.project_id != null)
 	);
 
-	const catalogQuery = $derived(
-		ctx.query({
-			item_matrix: {
-				where: { active: { eq: true }, category: { eq: 'additional_cost' } },
-				fields: ['code', 'name', 'unit', 'currency', 'unit_rate'],
-				limit: 500
-			}
-		})
-	);
-
-	const catalogById = $derived(
-		new Map((catalogQuery.current?.item_matrix.rows ?? []).map((c) => [String(c.id), c] as const))
-	);
-
+	/** Fills the cost from the one picked catalogue item, read as it is picked (the picker searches the catalogue). */
 	function handleCatalogPick(
-		nextId: string | null,
+		nextId: Id<'item_matrix'> | null,
 		onFieldChange: (v: string | null) => void
 	): void {
 		onFieldChange(nextId);
-		if (!nextId || !liveForm) return;
-		const cat = catalogById.get(nextId);
-		if (!cat) return;
-		if (!liveForm.get('title')) liveForm.set('title', cat.name);
-		liveForm.set('unit', cat.unit);
-		liveForm.set('currency', cat.currency);
-		const currentRate = liveForm.get('unit_rate');
-		if (
-			currentRate == null ||
-			currentRate === '' ||
-			currentRate === '0' ||
-			currentRate === '0.00' ||
-			currentRate === 0
-		) {
-			liveForm.set('unit_rate', cat.unit_rate);
-		}
+		const form = liveForm;
+		const picked = nextId;
+		if (!picked || !form) return;
+		fork(
+			Effect.gen(function* () {
+				const cat = (yield* ctx.query({
+					item_matrix: {
+						where: { id: { eq: picked } },
+						fields: ['name', 'unit', 'currency', 'unit_rate'],
+						limit: 1
+					}
+				})).item_matrix.rows[0];
+				if (!cat) return;
+				if (!form.get('title')) form.set('title', cat.name);
+				form.set('unit', cat.unit);
+				form.set('currency', cat.currency);
+				const currentRate = form.get('unit_rate');
+				if (
+					currentRate == null ||
+					currentRate === '' ||
+					currentRate === '0' ||
+					currentRate === '0.00' ||
+					currentRate === 0
+				) {
+					form.set('unit_rate', cat.unit_rate);
+				}
+			}),
+			(error) => toast.error(error.message)
+		);
 	}
 </script>
 

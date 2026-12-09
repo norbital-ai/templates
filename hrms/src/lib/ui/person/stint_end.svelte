@@ -4,29 +4,25 @@
 	 */
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Button,
-		Editor,
-		FieldControl,
-		notify_outcome,
-		Sheet,
-		toast,
-		type Kind
-	} from '@norbital-ai/ui';
-	import { run } from '@norbital-ai/ui/effect';
+	import { Button, Editor, FieldControl, Sheet, type Kind } from '@norbital-ai/ui';
+	import { fork } from '@norbital-ai/ui/effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Effect } from 'effect';
 	import {
 		accountsOf,
 		latestLeft
 	} from '../../../data/model/employee_profile/employee_balance/service/core.js';
 	import type { Json } from '../../foundation.js';
+	import { paidPeriods } from '../payroll/paid_period.svelte.js';
 	import type { StintRow } from './person_read.svelte.js';
+	import { saved } from './save.js';
 	import { loansRead, outstandingOf, recoverLoans } from './stint_loans.js';
 
 	let { ctx, stint, onclose }: { ctx: PageContext; stint: StintRow; onclose: () => void } =
 		$props();
 	const t: PageContext['t'] = (key, vars) => ctx.t(key, vars);
 	const today = ctx.clock('day').today;
+	const paid = paidPeriods(ctx);
 	const EXIT_GROUNDS = [
 		'RETRENCHMENT',
 		'RETIREMENT',
@@ -46,9 +42,8 @@
 	let exitGround = $state<(typeof EXIT_GROUNDS)[number] | null>(stint.exit_ground ?? null);
 	let encashLeave = $state(stint.encash_leave !== false);
 	let note = $state(stint.reason ?? '');
-	type SubmitState =
-		{ readonly _tag: 'idle'; readonly failure: string | null } | { readonly _tag: 'saving' };
-	let submit = $state<SubmitState>({ _tag: 'idle', failure: null });
+	type SubmitState = { readonly _tag: 'idle' } | { readonly _tag: 'saving' };
+	let submit = $state<SubmitState>({ _tag: 'idle' });
 	const saving = $derived(submit._tag === 'saving');
 
 	const held = ctx.query({
@@ -80,35 +75,39 @@
 	);
 	const valid = $derived(held.current !== undefined && note.trim() !== '' && !lastDayInvalid);
 
-	async function commit() {
+	function commit() {
 		const day = lastDay;
 		if (!valid || saving || day === null) return;
 		submit = { _tag: 'saving' };
-		try {
-			const acts: Record<string, Json> = {
-				...recoverLoans(await ctx.query(loansRead(stint.id)), stint, day),
-				'employment.update': [
-					{
-						target: { id: stint.id, revision: stint.revision },
-						set: {
-							effective_range: { from: stint.effective_range.from, to: day },
-							reason: note.trim(),
-							...(finalPayDueOn === null ? {} : { final_pay_due_on: finalPayDueOn }),
-							...(exitGround === null ? {} : { exit_ground: exitGround }),
-							encash_leave: encashLeave
-						}
-					}
-				]
-			};
-			const outcome = await run(ctx.act(acts));
-			notify_outcome(ctx, outcome);
-			submit = { _tag: 'idle', failure: null };
-			if (outcome.kind === 'committed') onclose();
-		} catch (error) {
-			const message = error instanceof Error ? error.message : t('component.error');
-			submit = { _tag: 'idle', failure: message };
-			toast.error(message);
-		}
+		fork(
+			saved(
+				ctx,
+				// a last day set or moved in a paid period amends it: HR is asked first, as the contract tab asks
+				paid.covers(stint.effective_range.to, stint.entity_id) || paid.covers(day, stint.entity_id),
+				() =>
+					Effect.gen(function* () {
+						const acts: Record<string, Json> = {
+							...recoverLoans(yield* ctx.query(loansRead(stint.id)), stint, day),
+							'employment.update': [
+								{
+									target: { id: stint.id, revision: stint.revision },
+									set: {
+										effective_range: { from: stint.effective_range.from, to: day },
+										reason: note.trim(),
+										...(finalPayDueOn === null ? {} : { final_pay_due_on: finalPayDueOn }),
+										...(exitGround === null ? {} : { exit_ground: exitGround }),
+										encash_leave: encashLeave
+									}
+								}
+							]
+						};
+						return yield* ctx.act(acts);
+					})
+			).pipe(
+				Effect.tap((done) => Effect.sync(() => done && onclose())),
+				Effect.ensuring(Effect.sync(() => (submit = { _tag: 'idle' })))
+			)
+		);
 	}
 </script>
 
@@ -118,9 +117,6 @@
 	title={t('contract.terminate')}
 >
 	<Stack gap="md">
-		{#if submit._tag === 'idle' && submit.failure !== null}<p class="text-sm text-destructive">
-				{submit.failure}
-			</p>{/if}
 		<p class="text-sm text-muted-foreground">{t('contract.termination_help')}</p>
 		<Grid minimum="compact">
 			<FieldControl

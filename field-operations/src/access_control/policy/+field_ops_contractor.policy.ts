@@ -4,7 +4,8 @@ const OWN = { assignee_user_id: { eq: { var: 'actor.id' } } } as const;
 const OWN_JOB = { job_assignment_id: { is: OWN } } as const;
 /**
  * The contractor: the jobs they were assigned and nothing else. Everything is scoped through the assignment's
- * `assignee_user_id`; they read each model's `contractor` output (processing and provenance fields stay private).
+ * `assignee_user_id`; they read each model's `contractor` output (processing and provenance fields stay private) and
+ * file photos only against their own jobs.
  */
 export default policy({
 	description:
@@ -37,13 +38,14 @@ export default policy({
 		},
 		photo_evidence: {
 			outputs: { contractor: { where: OWN_JOB } },
+			// a photo is evidence for the review: filed only against a job they hold
 			create: {
-				fields: ['job_assignment_id', 'photo']
+				fields: ['job_assignment_id', 'photo'],
+				where: OWN_JOB,
+				refuse: 'errors.job_not_yours'
 			}
 		},
-		communication_logs: {
-			outputs: { contractor: { where: OWN_JOB } },
-			create: {}
-		}
+		// messages are filed by the WhatsApp envoy, never typed by a contractor
+		communication_logs: { outputs: { contractor: { where: OWN_JOB } } }
 	}
 });

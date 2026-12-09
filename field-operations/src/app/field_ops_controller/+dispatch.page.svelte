@@ -23,51 +23,21 @@
 		},
 		{ lazy: false }
 	);
-	const jobs = $derived(
+	/** The day's sites, for the map and the cards' site names: one read beside the board. */
+	const sites = $derived(
 		ctx.query({
-			job_assignments: {
-				where: { scheduled_for: { eq: date } },
-				fields: ['site_id'],
+			sites: {
+				where: { job_assignments: { some: { scheduled_for: { eq: date } } } },
+				fields: ['name', 'location'],
 				limit: 1000
 			}
 		})
 	);
-	const dayJobs = $derived(jobs.current?.job_assignments.rows ?? []);
-	const siteIds = $derived([...new Set(dayJobs.map((job) => job.site_id))]);
-	const sites = $derived(
-		siteIds.length === 0
-			? null
-			: ctx.query({
-					sites: { where: { id: { in: siteIds } }, fields: ['name', 'location'], limit: 1000 }
-				})
-	);
 	const siteName = $derived(
-		new globalThis.Map((sites?.current?.sites.rows ?? []).map((site) => [site.id, site.name]))
+		new globalThis.Map((sites.current?.sites.rows ?? []).map((site) => [site.id, site.name]))
 	);
 	const mappedSites = $derived(
-		(sites?.current?.sites.rows ?? [])
-			.filter((site) => site.location != null)
-			.map((site) => site.id)
-	);
-	/** Read once for the board: which of the day's jobs carry a finding nobody has answered. */
-	const open = $derived(
-		dayJobs.length === 0
-			? null
-			: ctx.query({
-					suspicious_activity_logs: {
-						where: {
-							resolved_at: { is_null: true },
-							job_assignment_id: { in: dayJobs.map((job) => job.id) }
-						},
-						fields: ['job_assignment_id'],
-						limit: 1000
-					}
-				})
-	);
-	const suspicious = $derived(
-		new Set(
-			(open?.current?.suspicious_activity_logs.rows ?? []).map((log) => log.job_assignment_id)
-		)
+		(sites.current?.sites.rows ?? []).filter((site) => site.location != null).map((site) => site.id)
 	);
 	let importing = $state(false);
 </script>
@@ -92,7 +62,7 @@
 {#snippet card({ row }: { row: ListRow<'job_assignments'> })}
 	<Stack gap="xs">
 		<p class="line-clamp-2 text-sm leading-snug font-medium">
-			{#if suspicious.has(row.id)}
+			{#if (row.open_findings ?? 0) > 0}
 				<span
 					role="img"
 					aria-label={t('component.suspicion_open')}
@@ -120,8 +90,8 @@
 >
 	{#snippet actions()}{@render dayPicker()}{/snippet}
 	<Stack gap="sm" size="fill">
-		{#if open?.error}<p class="text-sm text-destructive" role="alert">
-				{t('app.field_ops_controller.review_status_failed')}
+		{#if sites.error}<p class="text-sm text-destructive" role="alert">
+				{t('app.field_ops_controller.sites_failed')}
 			</p>{/if}
 		<Split
 			ratio="wide"

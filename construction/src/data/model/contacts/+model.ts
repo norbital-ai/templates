@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
-import { requeueMessages } from '../project_messages/intake.js';
+import { handlesOf, requeueMessages } from '../project_messages/intake.js';
 
 /**
  * Subcontractors (specialized by trade: roofing, flooring, MnE, structural, etc.), suppliers,
@@ -58,16 +58,19 @@ export default model('contacts', {
 	outputs: { default: 'all' },
 	create: {
 		fields: 'all',
-		effect: function* (_changes, ctx) {
-			yield* requeueMessages({}, ctx);
+		// only the messages from the new partner's own addresses can route differently now
+		effect: function* (changes, ctx) {
+			const where = handlesOf(changes.map((c) => c.after));
+			if (where !== null) yield* requeueMessages(where, ctx);
 		}
 	},
 	update: {
 		fields: 'all',
 		effect: function* (changes, ctx) {
-			if (changes.some((c) => c.changed('phone', 'email'))) {
-				yield* requeueMessages({}, ctx);
-			}
+			const where = handlesOf(
+				changes.filter((c) => c.changed('phone', 'email')).map((c) => c.after)
+			);
+			if (where !== null) yield* requeueMessages(where, ctx);
 		}
 	},
 	delete: {}

@@ -1,9 +1,9 @@
 import { automation } from '@norbital-ai/fuselage';
 import { inspectPendingPhotos } from '../lib/suspicion-review.js';
 /**
- * A filed photo is born uninspected; this fills its facts as soon as it is filed. The review of its assignment waits
+ * A filed photo is born `pending`; this fills its facts as soon as it is filed. The review of its assignment waits
  * for them (and inspects any still pending itself); a review that waited on a photo this run took is started again
- * once the photo is settled, inspected or durably failed.
+ * once the photo is settled, `inspected` or `failed`.
  */
 export default automation({
 	description:

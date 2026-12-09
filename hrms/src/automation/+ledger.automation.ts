@@ -1,6 +1,7 @@
 import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { Cause, Effect } from 'effect';
 import { getErrorMessage, isJsonObject } from '../lib/foundation.js';
+import { idsOf, queryRows } from '../lib/reads.js';
 import {
 	raiseFailure,
 	retire,
@@ -34,27 +35,62 @@ export default automation({
 	policies: ['payroll_execution'],
 	concurrency: { max: 1 },
 	retry: { attempts: ATTEMPTS, backoff: '10s' },
-	run: function* ({ employees }, ctx) {
+	run: function* (input, ctx) {
+		const { trigger } = ctx;
 		const work = Effect.gen(function* () {
-			const { boundary } = yield* syncEntitlements(ctx, employees ?? undefined);
-			if (employees != null) {
+			// a person's own dated terms or parameters taking effect: theirs alone are synced
+			const dated =
+				trigger.kind === 'system' &&
+				trigger.cause === 'time' &&
+				(trigger.model === 'contract_terms' || trigger.model === 'statutory_parameters')
+					? trigger
+					: undefined;
+			const employees =
+				dated === undefined
+					? (input.employees ?? undefined)
+					: yield* queryRows(ctx.query, {
+							employment: {
+								// ids are unique across models: each side matches only its own rows
+								where: {
+									or: [
+										{ terms: { some: { id: { in: idsOf('contract_terms', dated.records) } } } },
+										{
+											parameters: {
+												some: { id: { in: idsOf('statutory_parameters', dated.records) } }
+											}
+										}
+									]
+								},
+								fields: ['employee_id'],
+								limit: 10000
+							}
+						}).pipe(
+							Effect.map(({ employment }) =>
+								idsOf(
+									'employee_profile',
+									employment.map((row) => row.employee_id)
+								)
+							)
+						);
+			const { boundary } = yield* syncEntitlements(ctx, trigger.id, employees);
+			if (employees !== undefined) {
 				if (boundary !== undefined)
 					yield* ctx.schedule(
 						'ledger',
 						{},
-						{ at: { day: PlainDate.unsafe(boundary) }, key: 'next', conflict: 'earliest' }
+						{ at: { day: PlainDate.unsafe(boundary) }, key: 'ledger:next', conflict: 'earliest' }
 					);
 				return;
 			}
-			yield* retire(ctx);
+			yield* retire(ctx, trigger.id);
 			// the first day anyone's answer would differ, at the instant the workspace's own day turns to it: a figure
 			// lands as its day begins, and nothing wakes before it
-			if (boundary === undefined) yield* ctx.unschedule('ledger', 'next');
+			if (boundary === undefined) yield* ctx.unschedule('ledger', 'ledger:next');
 			else
 				yield* ctx.schedule(
 					'ledger',
 					{},
-					{ at: { day: PlainDate.unsafe(boundary) }, key: 'next', conflict: 'replace' }
+					{ at: { day: PlainDate.unsafe(boundary) }, key: 'ledger:next', conflict: 'replace' }
 				);
 		});
 		yield* work.pipe(

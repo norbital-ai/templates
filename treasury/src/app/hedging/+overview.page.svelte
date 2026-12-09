@@ -18,16 +18,35 @@
 	} from '@norbital-ai/ui';
 	import { AppShell, Bound, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { addDays, addMonths } from '../../lib/calculations.js';
-	import { dealView, FX_DEAL_READ, usdOn, watch, type FxSide } from '../../lib/fx.js';
+	import { dealView, FX_DEAL_READ, fxRates, usdOn, watch, type FxSide } from '../../lib/fx.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
+	const REFERENCE = ['SGD', 'MYR', 'IDR', 'JPY', 'CNY', 'EUR'];
 	const read = ctx.query(FX_DEAL_READ);
-	const rates = $derived(read.current?.fx_rate.rows ?? []);
+	// the deals' currencies and the reference ones, as one key: the rates are read again only when the set changes
+	const currencies = $derived(
+		read.current === undefined
+			? null
+			: [
+					...new Set([
+						...REFERENCE,
+						...read.current.fx_deal.rows.flatMap((d) => [d.pair.slice(0, 3), d.pair.slice(3, 6)])
+					])
+				]
+					.sort()
+					.join(' ')
+	);
+	const rated = $derived(
+		currencies === null ? null : ctx.query({ fx_rate: fxRates(currencies.split(' ')) })
+	);
+	const failed = $derived(read.error ?? rated?.error);
+	const rates = $derived(rated?.current?.fx_rate.rows ?? []);
 	const deals = $derived(
-		(read.current?.fx_deal.rows ?? [])
-			.filter((d) => d.status !== 'proposal')
-			.map((d) => ({ deal: d, view: dealView(d, rates, day.today) }))
+		(read.current?.fx_deal.rows ?? []).map((d) => ({
+			deal: d,
+			view: dealView(d, rates, day.today)
+		}))
 	);
 	const live = $derived(deals.filter((d) => d.view.state === 'live'));
 	const usd = (n: number | null) =>
@@ -150,8 +169,7 @@
 		}))
 	);
 	const reference = $derived(
-		['SGD', 'MYR', 'IDR', 'JPY', 'CNY', 'EUR']
-			.map((c) => ({ currency: c, rate: usdOn(c, day.today, rates) }))
+		REFERENCE.map((c) => ({ currency: c, rate: usdOn(c, day.today, rates) }))
 			.filter((r) => r.rate !== null)
 			.map((r) => ({ currency: r.currency, per_usd: (1 / Number(r.rate)).toFixed(4) }))
 	);
@@ -172,9 +190,9 @@
 	variant="full"
 >
 	<Scroll name="fx-overview" size="fill" inset>
-		{#if read.error}
-			<EmptyState title={t('app.dashboard.error')} hint={String(read.error)} />
-		{:else if read.current === undefined}
+		{#if failed !== undefined}
+			<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
+		{:else if read.current === undefined || rated?.current === undefined}
 			<Stack gap="lg" aria-busy="true">
 				<Grid minimum="compact">
 					{#each [0, 1, 2, 3] as i (i)}
@@ -194,6 +212,8 @@
 				</Grid>
 				<TableSkeleton />
 			</Stack>
+		{:else if read.current.fx_deal.next !== null}
+			<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
 		{:else if deals.length === 0}
 			<EmptyState title={t('fx.overview.empty')} hint={t('fx.overview.empty_hint')} />
 		{:else}

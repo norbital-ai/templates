@@ -1,11 +1,14 @@
 import { DateTime, Duration, Effect, Result } from 'effect';
 import { automation, Instant, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
-import { mergeGenerated, PLAN_ANSWER, SCOPE_ANSWER } from '../lib/extracted.js';
+import { JOB_ANSWER, mergeGenerated } from '../lib/extracted.js';
 
 /** Tries per extraction before the failure stays on the record for a person to retry. */
 const ATTEMPTS = 3;
 const BACKOFF = Duration.minutes(1);
+/** The newest evidence one extraction reads; older evidence past the prompt ceiling is left out, never refused. */
+const EVIDENCE_ACTIVITIES = 200;
+const EVIDENCE_DOCUMENTS = 50;
 /** Files the model reads alongside the text evidence: images, PDFs and text (voice notes arrive transcribed). */
 const READABLE = /^(application\/pdf|image\/|text\/)/;
 const USEFUL = { or: [{ kind: { ne: 'message' } }, { classification: { eq: 'useful' } }] } as const;
@@ -131,11 +134,14 @@ export default automation({
 			activities: {
 				where: { project_id: { eq: project }, ...USEFUL },
 				fields: ['subject', 'detail', 'notes', 'attachments', 'occurred_at'],
-				order_by: { occurred_at: 'asc' }
+				order_by: { occurred_at: 'desc' },
+				limit: EVIDENCE_ACTIVITIES
 			},
 			project_documents: {
 				where: { project_id: { eq: project } },
-				fields: ['title', 'markdown_body', 'attachment']
+				fields: ['title', 'markdown_body', 'attachment'],
+				order_by: { created_at: 'desc' },
+				limit: EVIDENCE_DOCUMENTS
 			}
 		});
 		const keepOverview = (job.manual_fields ?? []).includes('overview');
@@ -189,10 +195,9 @@ export default automation({
 						}
 					})).meeting_recordings.rows;
 		const evidence = evidenceOf(activities.rows, jobRecordings, documents.rows);
+		// newest first, the person's own items ahead of the evidence: the ceiling cuts only the oldest evidence
 		const material = JSON.stringify({
 			job: job.name,
-			activities: evidence.activities,
-			documents: evidence.documents,
 			manual: {
 				overview: keepOverview ? job.overview : null,
 				definitions: job.definitions?.filter((i) => i.origin === 'manual'),
@@ -202,48 +207,31 @@ export default automation({
 				uat_tests: job.uat_tests?.filter((i) => i.origin === 'manual'),
 				fees: job.fees?.filter((i) => i.origin === 'manual'),
 				decisions: job.decisions?.filter((i) => i.origin === 'manual')
-			}
+			},
+			documents: evidence.documents,
+			activities: evidence.activities
 		});
-		if (material.length > PROMPT_MAX) {
-			yield* ctx.act({
-				'projects.update': (yield* jobTarget(project)).map((target) => ({
-					target,
-					set: {
-						generation_error:
-							'Job evidence exceeds the extraction limit. Move unrelated activities off the job, then Re-extract.'
-					}
-				}))
-			});
-			return;
-		}
 		const system = `You extract the variable sections of the scope of work, and the decisions taken, from job evidence: messages with their attached images and documents, emails, voice notes, call and meeting transcripts, notes and uploaded documents. ${RULES}`;
-		const answers = yield* Effect.all([
-			ctx.ai.sys_2.infer({
+		const answer = yield* ctx.ai.sys_2
+			.infer({
 				mode: 'multi',
 				system,
-				prompt: `From this evidence extract: the project overview (one paragraph of what will be built, then "The system will:" and short bullets each starting with a bold phrase); definitions of the terms the scope uses (always include UAT: "User Acceptance Testing: the Client’s verification that the system meets the agreed requirements." and MSA: "Master Services Agreement governing the relationship between the parties."); the implementation scope, one item per required feature with its included services and its dependencies and limitations; and any historical data to migrate (data, included services, format).\n\n${cap(material, PROMPT_MAX)}`,
+				prompt: `From this evidence extract: the project overview (one paragraph of what will be built, then "The system will:" and short bullets each starting with a bold phrase); definitions of the terms the scope uses (always include UAT: "User Acceptance Testing: the Client’s verification that the system meets the agreed requirements." and MSA: "Master Services Agreement governing the relationship between the parties."); the implementation scope, one item per required feature with its included services and its dependencies and limitations; any historical data to migrate (data, included services, format); the timeline of milestones (timeline as stated, such as "Weeks 0–4", a due date only when the evidence gives one, the milestone and its client review); the user acceptance test cases (ref such as FT-01 for functional, ST- security, PT- performance, IT- integration; name; objective; expected result with the thresholds the evidence states); the fees the evidence quotes (item, what it includes, fee as quoted); and the decisions the customer and team took (the decision, and the date it was taken when the evidence gives one).\n\n${cap(material, PROMPT_MAX)}`,
 				files: evidence.files,
-				output: SCOPE_ANSWER
-			}),
-			ctx.ai.sys_2.infer({
-				mode: 'multi',
-				system,
-				prompt: `From this evidence extract: the timeline of milestones (timeline as stated, such as "Weeks 0–4", a due date only when the evidence gives one, the milestone and its client review); the user acceptance test cases (ref such as FT-01 for functional, ST- security, PT- performance, IT- integration; name; objective; expected result with the thresholds the evidence states); the fees the evidence quotes (item, what it includes, fee as quoted); and the decisions the customer and team took (the decision, and the date it was taken when the evidence gives one).\n\n${cap(material, PROMPT_MAX)}`,
-				files: evidence.files,
-				output: PLAN_ANSWER
+				output: JOB_ANSWER
 			})
-		]).pipe(
-			Effect.map(Result.succeed),
-			Effect.catchTags({
-				FacilityFailure: (error) => Effect.succeed(Result.fail(error.message)),
-				Unavailable: (error) => Effect.succeed(Result.fail(error.reason))
-			})
-		);
-		if (Result.isFailure(answers)) {
+			.pipe(
+				Effect.map(Result.succeed),
+				Effect.catchTags({
+					FacilityFailure: (error) => Effect.succeed(Result.fail(error.message)),
+					Unavailable: (error) => Effect.succeed(Result.fail(error.reason))
+				})
+			);
+		if (Result.isFailure(answer)) {
 			yield* ctx.act({
 				'projects.update': (yield* jobTarget(project)).map((target) => ({
 					target,
-					set: { generation_error: failureText(`Extraction failed: ${answers.failure}.`) }
+					set: { generation_error: failureText(`Extraction failed: ${answer.failure}.`) }
 				}))
 			});
 			const at = retryAt();
@@ -251,41 +239,46 @@ export default automation({
 				yield* ctx.schedule('update_requirements', { project, attempt: attempt + 1 }, { at, key });
 			return;
 		}
-		const [scope, plan] = answers.success;
+		const extracted = answer.success;
 		yield* ctx.act({
 			'projects.update': (yield* jobTarget(project)).map((target) => ({
 				target,
 				set: {
-					...(keepOverview ? {} : { overview: scope.overview.trim() || null }),
+					...(keepOverview ? {} : { overview: extracted.overview.trim() || null }),
 					definitions: mergeGenerated(
 						job.definitions,
-						scope.definitions,
+						extracted.definitions,
 						(i) => i.term,
 						evidence.cited
 					),
 					implementation_scope: mergeGenerated(
 						job.implementation_scope,
-						scope.implementation_scope,
+						extracted.implementation_scope,
 						(i) => i.feature,
 						evidence.cited
 					),
 					data_migration: mergeGenerated(
 						job.data_migration,
-						scope.data_migration,
+						extracted.data_migration,
 						(i) => i.data,
 						evidence.cited
 					),
 					milestones: mergeGenerated(
 						job.milestones,
-						plan.milestones,
+						extracted.milestones,
 						(i) => i.timeline,
 						evidence.cited
 					),
-					uat_tests: mergeGenerated(job.uat_tests, plan.uat_tests, (i) => i.ref, evidence.cited),
-					fees: mergeGenerated(job.fees, plan.fees, (i) => i.item, evidence.cited),
+					uat_tests: mergeGenerated(
+						job.uat_tests,
+						extracted.uat_tests,
+						(i) => i.ref,
+						evidence.cited
+					),
+					fees: mergeGenerated(job.fees, extracted.fees, (i) => i.item, evidence.cited),
 					decisions: mergeGenerated(
 						job.decisions,
-						plan.decisions,
+						extracted.decisions,
 						(i) => i.decision,
 						evidence.cited
 					),

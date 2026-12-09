@@ -16,12 +16,13 @@ const Answer = Schema.Struct({
 /**
  * Brings the official daily rates up to date: each of the last 15 days' weekdays without a final rate is asked for,
  * and every currency the day publishes is saved as USD per unit (crossed through SGD; per-100 quotes divided down).
- * A preliminary rate is replaced by the final one on a later run; a day with nothing published saves nothing. Runs
- * after the midday publication on weekdays, and on demand. Without a connected account it does nothing.
+ * A preliminary rate is replaced by the final one on a later run; a day with nothing published saves nothing. The days
+ * are asked for all at once. Runs after the midday publication every weekday (an idle workspace too: the rates are
+ * wall-time facts), and on demand. Without a connected account it does nothing.
  */
 export default automation({
 	description: 'Fetch the official daily exchange rates.',
-	on: [{ cron: '30 13 * * 1-5', rest: '7d' }],
+	on: [{ cron: '30 13 * * 1-5' }],
 	policies: ['fx_rates'],
 	run: function* (_input, ctx) {
 		const { sys_integration } = yield* ctx.query({
@@ -45,14 +46,23 @@ export default automation({
 		const final = new Set(fx_rate.rows.filter((r) => !r.preliminary).map((r) => r.rate_date));
 		const creates: Extract<ActInput<'fx_rate.create'>, readonly unknown[]>[number][] = [];
 		const updates: Extract<ActInput<'fx_rate.update'>, readonly unknown[]>[number][] = [];
-		for (const day of days.filter((d) => !final.has(d))) {
-			const answer = yield* ctx.request(instance_id('mas_rates', account), {
-				method: 'GET',
-				path: PATH,
-				query: { end_of_day: day },
-				output: { kind: 'json' }
-			});
-			const element = (yield* Schema.decodeUnknownEffect(Answer)(answer)).elements[0];
+		const published = yield* Effect.forEach(
+			days.filter((d) => !final.has(d)),
+			(day) =>
+				ctx
+					.request(instance_id('mas_rates', account), {
+						method: 'GET',
+						path: PATH,
+						query: { end_of_day: day },
+						output: { kind: 'json' }
+					})
+					.pipe(
+						Effect.flatMap(Schema.decodeUnknownEffect(Answer)),
+						Effect.map((answer) => ({ day, element: answer.elements[0] }))
+					),
+			{ concurrency: 'unbounded' }
+		);
+		for (const { day, element } of published) {
 			if (element === undefined) continue;
 			const sgd = new Map<Uppercase<string>, BigDecimal.BigDecimal>([['SGD', decimal('1')]]);
 			for (const [k, v] of Object.entries(element)) {

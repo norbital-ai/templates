@@ -3,6 +3,7 @@ import { RUN_STINT } from '../../../../lib/run_output.js';
 import { Effect } from 'effect';
 import { amendmentsFor, refusing } from '../../payroll_run/service/amendments.js';
 import { assertFactsHold } from '../employee_balance/service/service.js';
+import { ledgerKey } from '../employee_balance/service/core.js';
 import {
 	PARAMETER_FIELDS,
 	PROFILE_FIELDS,
@@ -138,9 +139,8 @@ export default model('dependant', {
 			};
 		},
 		effect: function* (changes, ctx) {
-			yield* ctx.schedule('ledger', {
-				employees: [...new Set(changes.map(({ after }) => after.employee_id))]
-			});
+			const employees = [...new Set(changes.map(({ after }) => after.employee_id))];
+			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 		}
 	},
 	update: {
@@ -150,48 +150,63 @@ export default model('dependant', {
 				return yield* ctx.refuse('errors.dependant_born_ahead', { field: 'born_on' });
 			return {
 				sets: changes.map(({ set }) => set),
-				on_approved: yield* Effect.gen(function* () {
-					yield* factsHold(
-						ctx.query,
-						changes.map(({ before }) => before.employee_id)
-					);
-					return yield* amendmentsFor(
-						ctx.query,
-						touched(
-							changes.map(({ before, after }) => ({
-								before: jsonObject(before),
-								after: jsonObject(after)
-							}))
+				// the facts still hold, beside the paid periods it reaches; a fact that no longer holds refuses first
+				on_approved: yield* Effect.all(
+					[
+						factsHold(
+							ctx.query,
+							changes.map(({ before }) => before.employee_id)
+						),
+						Effect.exit(
+							amendmentsFor(
+								ctx.query,
+								touched(
+									changes.map(({ before, after }) => ({
+										before: jsonObject(before),
+										after: jsonObject(after)
+									}))
+								)
+							)
 						)
-					);
-				}).pipe(refusing(ctx))
+					],
+					{ concurrency: 'unbounded' }
+				).pipe(
+					Effect.flatMap(([, carried]) => carried),
+					refusing(ctx)
+				)
 			};
 		},
 		effect: function* (changes, ctx) {
-			yield* ctx.schedule('ledger', {
-				employees: [...new Set(changes.map(({ after }) => after.employee_id))]
-			});
+			const employees = [...new Set(changes.map(({ after }) => after.employee_id))];
+			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 		}
 	},
 	delete: {
 		transform: function* (changes, ctx) {
 			return {
-				on_approved: yield* Effect.gen(function* () {
-					yield* factsHold(
-						ctx.query,
-						changes.map(({ before }) => before.employee_id)
-					);
-					return yield* amendmentsFor(
-						ctx.query,
-						touched(changes.map(({ before }) => ({ before: jsonObject(before) })))
-					);
-				}).pipe(refusing(ctx))
+				on_approved: yield* Effect.all(
+					[
+						factsHold(
+							ctx.query,
+							changes.map(({ before }) => before.employee_id)
+						),
+						Effect.exit(
+							amendmentsFor(
+								ctx.query,
+								touched(changes.map(({ before }) => ({ before: jsonObject(before) })))
+							)
+						)
+					],
+					{ concurrency: 'unbounded' }
+				).pipe(
+					Effect.flatMap(([, carried]) => carried),
+					refusing(ctx)
+				)
 			};
 		},
 		effect: function* (changes, ctx) {
-			yield* ctx.schedule('ledger', {
-				employees: [...new Set(changes.map(({ before }) => before.employee_id))]
-			});
+			const employees = [...new Set(changes.map(({ before }) => before.employee_id))];
+			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 		}
 	}
 });

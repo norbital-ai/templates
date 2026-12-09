@@ -63,7 +63,8 @@ const MOVING_SPEED_KMH = BigDecimal.fromBigInt(3n);
 const KNOTS_TO_KMH = 1.852;
 const MAX_TRACK_POINTS = 60;
 
-const roundCoord = (v: number): number => Math.round(v * 100_000) / 100_000;
+/** A coordinate rounded to 5 decimals (about 1 m): GPS jitter below that is not a new position. */
+export const roundCoord = (v: number): number => Math.round(v * 100_000) / 100_000;
 const roundTenths = (v: number): number => Math.round(v * 10) / 10;
 
 const toRadians = (deg: number): number => (deg * Math.PI) / 180;
@@ -498,7 +499,7 @@ export function normalizeTransponderPayload(
 		out.push({
 			transponder_id: transponderId,
 			recorded_at: recordedAt,
-			location: { lat, lng },
+			location: { lat: roundCoord(lat), lng: roundCoord(lng) },
 			speed_kmh: formatDecimal(speedKmh, 1),
 			heading_deg: headingRaw !== null ? formatDecimal(((headingRaw % 360) + 360) % 360, 1) : null,
 			ignition_on: ignition,

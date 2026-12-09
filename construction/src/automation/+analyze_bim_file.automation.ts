@@ -1,5 +1,5 @@
 /**
- * Repeatable 2-phase BIM costing orchestrator over `src/services/bim/*`:
+ * Repeatable 2-phase BIM costing orchestrator over `src/lib/bim/*`:
  * - Phase 1 (`prepare`, automatic on `bim_takeoff` write or explicit re-run):
  *   recall memory → classify unseen via System 1 → persist proposed cleaned BIM (`asset_mappings`) →
  *   propose missing Item Matrix entries via System 2 (held for commercial review) →
@@ -9,7 +9,7 @@
  *   refresh estimate-scoped compliance checks.
  */
 import { Effect, Schema } from 'effect';
-import { automation, type FileRef, type Id } from '@norbital-ai/fuselage';
+import { automation, teams_holding, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { cap } from '../lib/ai.js';
 import {
 	classifyWithSystem1,
@@ -17,13 +17,10 @@ import {
 	proposeUnseenItems,
 	recallAssetMappings,
 	RECALLED_LABEL
-} from '../services/bim/classifier.js';
-import {
-	evaluateComplianceRules,
-	evaluateSemanticComplianceRules
-} from '../services/bim/compliance.js';
-import { resolveBimConfig } from '../services/bim/config.js';
-import { buildBimCostEstimateFromExtracted } from '../services/bim/pricing.js';
+} from '../lib/bim/classifier.js';
+import { evaluateComplianceRules, evaluateSemanticComplianceRules } from '../lib/bim/compliance.js';
+import { resolveBimConfig } from '../lib/bim/config.js';
+import { buildBimCostEstimateFromExtracted } from '../lib/bim/pricing.js';
 import {
 	ExtractedBimModelSchema,
 	toMatrixItem,
@@ -33,14 +30,22 @@ import {
 	type ExtractedBimModel,
 	type MatrixItem,
 	type SopRule
-} from '../services/bim/schema.js';
+} from '../lib/bim/schema.js';
 
 const decodeTakeoff = Schema.decodeUnknownEffect(Schema.fromJsonString(ExtractedBimModelSchema));
 
 export default automation({
 	description:
 		"Repeatable 2-phase BIM costing pipeline. Phase 1 ('prepare', automatic when a takeoff is stored or re-run manually) proposes cleaned BIM asset mappings, proposes missing Item Matrix entries with unit rates via System 2, and runs BCA/CORENET X/company SOP compliance lints. Phase 2 ('cost') generates or regenerates the 1:1 classification and BOQ costing matrix from the reviewed cleaned BIM and Item Matrix. Both phases can be re-run whenever needed.",
-	on: [{ model: 'projects', verbs: ['create', 'update'] }],
+	// only a stored takeoff waits for pricing: the run's own project writes and other edits start nothing
+	on: [
+		{
+			model: 'projects',
+			verbs: ['create', 'update'],
+			changed: ['bim_takeoff'],
+			where: { bim_takeoff: { is_null: false } }
+		}
+	],
 	input: {
 		project_id: { kind: 'ref', to: 'projects', optional: true },
 		phase: { kind: 'enum', values: ['prepare', 'cost', 'all'], optional: true },
@@ -59,6 +64,18 @@ export default automation({
 					? ctx.trigger.records
 					: [];
 		if (ids.length === 0) return { priced: [] };
+		const writesCost = phase === 'cost' || phase === 'all';
+		// the run writes estimates as the system: a person's start prices only when they may price estimates themselves
+		if (writesCost && ctx.trigger.kind === 'person') {
+			const actor = ctx.trigger.actor;
+			const member = actor.kind === 'envoy' ? actor.linked : actor;
+			if (member?.kind !== 'member') return yield* ctx.refuse('errors.bim_cost_authority');
+			if (!member.admin) {
+				const estimators = new Set(yield* teams_holding(ctx, 'construction_commercial'));
+				if (!member.teams.some((team) => estimators.has(team)))
+					return yield* ctx.refuse('errors.bim_cost_authority');
+			}
+		}
 
 		const loaded = yield* ctx.query({
 			projects: {
@@ -81,7 +98,17 @@ export default automation({
 				where: { project_id: { in: [...ids] } },
 				fields: ['revision', 'project_id', 'status', 'contingency_pct'],
 				limit: ids.length
-			},
+			}
+		});
+		if (asked !== null && loaded.projects.rows.length === 0)
+			return yield* ctx.refuse('errors.bim_takeoff_missing', {});
+		const work = loaded.projects.rows.filter(
+			(p) => asked !== null || (p.bim_costing_dirty && p.bim_costing_error == null)
+		);
+		if (work.length === 0) return { priced: [] };
+
+		// the catalogue, rules and settings, read once a project waits for them; unpaged, so none drops out
+		const catalogue = yield* ctx.query({
 			bim_settings: {
 				fields: [
 					'code',
@@ -123,8 +150,7 @@ export default automation({
 					'clause_ref',
 					'remediation',
 					'active'
-				],
-				limit: 200
+				]
 			},
 			item_matrix: {
 				where: { active: { eq: true }, category: { eq: 'bim_asset' } },
@@ -153,22 +179,20 @@ export default automation({
 					'validity',
 					'active',
 					'notes'
-				],
-				limit: 2000
+				]
 			}
 		});
-		if (asked !== null && loaded.projects.rows.length === 0)
-			return yield* ctx.refuse('errors.bim_takeoff_missing', {});
 
 		const config = resolveBimConfig(
-			loaded.bim_settings.rows.find((r) => r.code === 'default') ?? loaded.bim_settings.rows[0]
+			catalogue.bim_settings.rows.find((r) => r.code === 'default') ??
+				catalogue.bim_settings.rows[0]
 		);
-		const activeSopRules: readonly SopRule[] = loaded.sop_rules.rows;
+		const activeSopRules: readonly SopRule[] = catalogue.sop_rules.rows;
 		const semanticRuleByCode = new Map(
 			activeSopRules.filter((r) => r.metric === 'semantic_check').map((r) => [r.code, r] as const)
 		);
 		const today = ctx.today;
-		const matrix: MatrixItem[] = loaded.item_matrix.rows
+		const matrix: MatrixItem[] = catalogue.item_matrix.rows
 			.filter(
 				(r) =>
 					r.validity == null ||
@@ -178,7 +202,7 @@ export default automation({
 				const item = toMatrixItem(r);
 				return item ? [item] : [];
 			});
-		const itemIdByCode = new Map(loaded.item_matrix.rows.map((r) => [r.code, r.id] as const));
+		const itemIdByCode = new Map(catalogue.item_matrix.rows.map((r) => [r.code, r.id] as const));
 
 		// Says why Step 1 stopped, on the project as it is now (the failure may be a write that lost a race).
 		const recordFailure = (id: Id<'projects'>, reason: string) =>
@@ -212,13 +236,10 @@ export default automation({
 				Effect.ignore
 			);
 		const priced: Id<'cost_estimates'>[] = [];
-		const writesCost = phase === 'cost' || phase === 'all';
 		const runsPrepare = phase === 'prepare' || phase === 'all';
 
-		for (const project of loaded.projects.rows) {
+		for (const project of work) {
 			const estimate = loaded.cost_estimates.rows.find((e) => e.project_id === project.id);
-			if (asked === null && (!project.bim_costing_dirty || project.bim_costing_error != null))
-				continue;
 			const estimateLocked = estimate?.status === 'baselined';
 			if (writesCost && estimateLocked && asked !== null) {
 				return yield* ctx.refuse('errors.bim_estimate_locked');

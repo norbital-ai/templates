@@ -9,6 +9,10 @@ export default messages({
 	'errors.settings_ambiguous': '请只保留一条投资组合设置：智能体无法在多条之间选择。',
 	'errors.loan_is_owed': '贷款行为负债：其基础货币价值必须为零或负数。',
 	'errors.report_exists': '该日期已有报告。',
+	'errors.book_too_large':
+		'持仓超过 {lines} 行，报告会遗漏部分持仓：请在下次运行前合并或关闭部分持仓。',
+	'errors.too_many_subscribers':
+		'订阅者超过 {subscribers} 位，部分订阅者将收不到报告：请在下次运行前移除部分订阅者。',
 	'models.holding.fields.symbol': '代码',
 	'models.holding.fields.symbol.help':
 		'带交易所后缀（"AAPL"、"0700.HK"）或彭博风格（"AAPL UW"、"700 HK"）。',
@@ -61,8 +65,6 @@ export default messages({
 	'models.holding.fields.insights': '智能体读取的内容',
 	'models.report.fields.for_date': '报告日期',
 	'models.report.fields.market_view': '市场观点',
-	'models.report.fields.research_log': '研究日志',
-	'models.report.fields.research_log.help': '智能体本次运行读取的内容：每个来源及其返回结果。',
 	'models.report.fields.day_change': '较上期报告的变动',
 	'models.report.fields.fx_used': '所用汇率',
 	'models.report.fields.exposure': '货币敞口',

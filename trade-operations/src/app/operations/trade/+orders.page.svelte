@@ -15,8 +15,9 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import { zip } from '../../../lib/xlsx.js';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
-	import OrderDocumentDialog from '../../../data/model/orders/order-document-dialog.svelte';
-	import { orderPdf } from '../../../data/model/orders/order-pdf.js';
+	import { documentRead } from '../../../lib/order-document/order-document.js';
+	import OrderDocumentDialog from './order-document-dialog.svelte';
+	import { orderPdf } from './order-pdf.js';
 
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const canCreate = (direction: 'sales' | 'purchasing') =>
@@ -50,15 +51,16 @@
 	const decodeKingdee = Schema.decodeUnknownOption(KingdeeMirror);
 	let selectedOrder = $state<Id<'orders'> | null>(null);
 	const day = ctx.clock('day');
+	// one read for every selected order, then each one's PDF
 	const downloadOrderPdfs = (orderIds: readonly Id<'orders'>[], name: string) =>
-		Effect.forEach(orderIds, (order) => orderPdf(ctx, order, true)).pipe(
-			Effect.map((files) => {
-				download_blob(
-					zip(files.map(({ document, bytes }) => ({ name: document.filename, bytes }))),
-					{ name, mime: 'application/zip' }
-				);
-			})
-		);
+		Effect.gen(function* () {
+			const answer = yield* ctx.query(documentRead(orderIds));
+			const files = yield* Effect.forEach(orderIds, (order) => orderPdf(ctx, answer, order, true));
+			download_blob(zip(files.map(({ document, bytes }) => ({ name: document.filename, bytes }))), {
+				name,
+				mime: 'application/zip'
+			});
+		});
 </script>
 
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}

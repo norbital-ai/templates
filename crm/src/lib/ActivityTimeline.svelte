@@ -192,18 +192,21 @@
 		}
 	);
 	const draftLoader = async_action((key: string) =>
-		Effect.promise(() => loadRecordingDraft(key)).pipe(
-			Effect.tap((res) =>
+		loadRecordingDraft(key).pipe(
+			Effect.tap((draft) =>
 				Effect.sync(() => {
 					if (storageKey !== key) return;
-					if (!res.ok) {
-						if (res.kind === 'failed') draftError = res.message;
-						return;
-					}
 					draftError = null;
-					pendingDraft = res.value;
+					pendingDraft = draft;
 				})
-			)
+			),
+			Effect.catchTags({
+				DraftStoreUnavailable: () => Effect.void,
+				DraftStoreFailed: (error) =>
+					Effect.sync(() => {
+						if (storageKey === key) draftError = error.message;
+					})
+			})
 		)
 	);
 	watch(
@@ -279,9 +282,17 @@
 					<Button
 						variant="ghost"
 						onclick={() => {
-							void clearRecordingDraft(storageKey).then((res) => {
-								if (!res.ok && res.kind === 'failed') draftError = res.message;
-							});
+							fork(
+								clearRecordingDraft(storageKey).pipe(
+									Effect.catchTags({
+										DraftStoreUnavailable: () => Effect.void,
+										DraftStoreFailed: (error) =>
+											Effect.sync(() => {
+												draftError = error.message;
+											})
+									})
+								)
+							);
 							pendingDraft = null;
 						}}
 					>

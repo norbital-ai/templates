@@ -73,7 +73,19 @@ export default automation({
 			)
 			.pipe(
 				Effect.as(true),
-				Effect.catchTag('ActConflict', () => Effect.succeed(false))
+				// A concurrent edit moved the appointment on: log it and check again against its new revision.
+				Effect.catchTag('ActConflict', (error) =>
+					Effect.logWarning(error).pipe(
+						Effect.andThen(
+							ctx.schedule(
+								'eta_check',
+								{ appointment },
+								{ key: `eta-${appointment}`, conflict: 'earliest' }
+							)
+						),
+						Effect.as(false)
+					)
+				)
 			);
 		if (fresh && expires <= epochMs(a.slot.start))
 			yield* ctx.schedule(

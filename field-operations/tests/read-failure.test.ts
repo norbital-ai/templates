@@ -1,12 +1,27 @@
 import { DbError } from '@norbital-ai/fuselage/engine';
 import { Effect } from 'effect';
 import { expect, it, vi } from '@effect/vitest';
-import { rows, siteWithJob, workspace } from './kit.ts';
+import { Instant } from '@norbital-ai/fuselage';
+import { committed, CONTROLLER, rows, siteWithJob, workspace } from './kit.ts';
 import { present } from './test-runtime.js';
 it.live('a failed batched facts read writes no review or finding and schedules retry', () =>
 	Effect.gen(function* () {
 		const t = yield* workspace({ now: '2026-09-25T10:07:00.000Z' });
 		const { job } = yield* siteWithJob(t);
+		// a job with evidence: a bare work order is never read for review
+		committed(
+			yield* (yield* t.as(t.member(CONTROLLER))).act({
+				'communication_logs.create': [
+					{
+						job_assignment_id: job,
+						message: 'Installed both bars',
+						sent_at: Instant.make('2026-09-25T09:00:00.000Z'),
+						sender: 'contractor',
+						source_message_id: 'read-failure-1'
+					}
+				]
+			})
+		);
 		const read = t.db.read;
 		let failures = 0;
 		const failedRead = vi.spyOn(t.db, 'read').mockImplementation((statements) => {

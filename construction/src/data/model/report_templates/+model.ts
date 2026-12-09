@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { validateReportTemplateBody } from '../../../services/reports/template-validation.js';
+import { validateReportTemplateBody } from '../../../lib/reports/template-validation.js';
 
 export default model('report_templates', {
 	icon: 'lucide:file-spreadsheet',

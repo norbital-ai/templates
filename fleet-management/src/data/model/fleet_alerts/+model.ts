@@ -48,10 +48,12 @@ export default model('fleet_alerts', {
 		summary: { kind: 'text' },
 		resolution_notes: { kind: 'text', format: 'markdown', optional: true },
 		resolved_at: { kind: 'instant', optional: true },
+		// a driver's licence alert names no vehicle
 		vehicle_id: {
 			kind: 'ref',
 			to: 'vehicles',
 			inverse: 'fleet_alerts',
+			optional: true,
 			on_delete: 'cascade'
 		},
 		driver_id: {

@@ -352,6 +352,20 @@
 		},
 		"drivers": {
 			"audit": true,
+			"computed": {
+				"phone_key": {
+					"expr": {
+						"regex_replace": [
+							{
+								"field": "phone"
+							},
+							"\\D",
+							""
+						]
+					},
+					"kind": "text"
+				}
+			},
 			"fields": {
 				"email": {
 					"format": "email",
@@ -408,6 +422,11 @@
 				{
 					"on": [
 						"status"
+					]
+				},
+				{
+					"on": [
+						"phone_key"
 					]
 				}
 			],
@@ -555,6 +574,7 @@
 					"inverse": "fleet_alerts",
 					"kind": "ref",
 					"on_delete": "cascade",
+					"optional": true,
 					"to": "vehicles"
 				}
 			},
@@ -2680,6 +2700,29 @@
 			"key": "text",
 			"record_label": "record.name"
 		},
+		"tracking_lookups": {
+			"audit": true,
+			"fields": {
+				"delivery": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"optional": true,
+					"to": "deliveries"
+				},
+				"token": {
+					"kind": "text"
+				},
+				"visitor": {
+					"default": {
+						"var": "actor.id"
+					},
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_user"
+				}
+			},
+			"record_label": "record.token"
+		},
 		"vehicle_logs": {
 			"audit": true,
 			"check": {
@@ -2930,14 +2973,6 @@
 					"kind": "decimal",
 					"scale": 1
 				},
-				"destination_label": {
-					"kind": "text",
-					"optional": true
-				},
-				"destination_location": {
-					"kind": "point",
-					"optional": true
-				},
 				"driver_id": {
 					"inverse": "vehicles",
 					"kind": "ref",
@@ -3082,8 +3117,7 @@
 				"text": [
 					"registration_no",
 					"vehicle_name",
-					"transponder_id",
-					"destination_label"
+					"transponder_id"
 				]
 			},
 			"unique": [

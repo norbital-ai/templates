@@ -8,7 +8,7 @@ import {
 	priceBookMonths,
 	priceBookRead,
 	priceBookRows
-} from '../src/lib/price-book.js';
+} from '../src/app/trade_configuration/price-book.js';
 import { PRODUCT, workspace } from './kit.js';
 import { quoteBelowFloor } from '../src/lib/commercial.js';
 import catalogue from '../src/i18n/+messages.js';

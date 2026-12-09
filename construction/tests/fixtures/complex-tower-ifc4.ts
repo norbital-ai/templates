@@ -32,9 +32,9 @@ import {
 	measureMesh,
 	type ElementMeasure,
 	type MeshMeasure
-} from '../../src/services/bim/geometry.js';
-import type { MatrixItem } from '../../src/services/bim/schema.js';
-import { divSafe, moneyStr, toDecimal } from '../../src/services/commercial/decimal.js';
+} from '../../src/lib/bim/geometry.js';
+import type { MatrixItem } from '../../src/lib/bim/schema.js';
+import { divSafe, moneyStr, toDecimal } from '../../src/lib/commercial/decimal.js';
 
 export type TowerGroundTruthItem = {
 	readonly matrix_code: string;

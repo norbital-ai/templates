@@ -18,8 +18,8 @@ const JOB_FIELDS = [
 ] as const;
 /**
  * Dispatch: full command of sites, jobs and evidence, and the review ledgers. Audit ledgers are
- * append-only: controllers read and append received messages and AI decisions and never rewrite them; a finding is
- * closed only by resolving it.
+ * append-only: controllers read the AI decisions, append received messages and their own findings, and never rewrite
+ * them; a finding is closed only by resolving it.
  */
 export default policy({
 	description:
@@ -43,10 +43,11 @@ export default policy({
 				communication_logs: { fields: ['message', 'sent_at', 'sender', 'source_message_id'] }
 			}
 		},
-		suspicious_activity_logs: { read: true, create: {}, update: {} },
+		// a finding is resolved through `suspicious_activity_logs_resolve`, which names its controller
+		suspicious_activity_logs: { read: true, create: {} },
 		photo_evidence: { crud: true },
 		communication_logs: { read: true, create: {} },
-		suspicion_reviews: { read: true, create: {} },
+		suspicion_reviews: { read: true },
 		sys_user: { read: true }
 	}
 });

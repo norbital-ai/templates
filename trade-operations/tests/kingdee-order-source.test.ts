@@ -17,7 +17,12 @@ import {
 	readTransactions,
 	type OrderSourceContext
 } from '../src/integration/kingdee/order-source.js';
-import { readKingdeeOrderLines, readKingdeeOrders } from '../src/integration/kingdee/orders.js';
+import { importedOrderKey } from '../src/integration/kingdee/order-identity.js';
+import {
+	orderWriter,
+	readKingdeeOrderLines,
+	readKingdeeOrders
+} from '../src/integration/kingdee/orders.js';
 import {
 	readPaymentSource,
 	readSalesFactSource
@@ -25,6 +30,11 @@ import {
 import { SourceUnavailable, type SqlRow } from '../src/integration/kingdee/polling.js';
 
 const key = (value: number) => String(value).padStart(20, '0');
+/** A 2-arg batched read's callback, as the engine calls it. */
+type OnBatch = (
+	rows: readonly unknown[],
+	meta: { readonly index: number; readonly last: boolean }
+) => Effect.fn.Return<void>;
 const order = fixtureId('orders', '11111111-1111-4111-8111-111111111111');
 const ownedLine = {
 	id: 'line-owned',
@@ -330,7 +340,7 @@ test.effect(
 				}),
 				'delivery',
 				[],
-				[],
+				undefined,
 				undefined,
 				undefined,
 				true
@@ -547,6 +557,8 @@ test.effect(
 				const lineId = fixtureId('order_lines', `00000000-0000-4000-9000-${hex}`);
 				return {
 					id,
+					direction: 'sales',
+					line_count: 1,
 					source_order_key: `key-${idx + 1}`,
 					write_target: {
 						account: '11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222',
@@ -590,6 +602,15 @@ test.effect(
 					(input): input is OrderSourceContext['query'] => typeof input === 'function'
 				)
 			);
+			// a batched read answers its one root's rows to the callback, as one last batch
+			const answer = (out: Record<string, unknown>, onBatch?: OnBatch) => {
+				if (!onBatch) return Effect.succeed(out);
+				const [root] = Object.values(out);
+				const rows = Predicate.isObject(root) && Array.isArray(root['rows']) ? root['rows'] : [];
+				return Effect.gen(function* () {
+					yield* onBatch(rows, { index: 0, last: true });
+				});
+			};
 			const makeCtx = (): OrderSourceContext => ({
 				configuration: {
 					baseCurrency: 'CNY',
@@ -598,7 +619,7 @@ test.effect(
 					directApproveOrders: false,
 					directWriteCreditLimit: false
 				},
-				query: decodeQuery((spec: unknown) => {
+				query: decodeQuery((spec: unknown, onBatch?: OnBatch) => {
 					crossings += 1;
 					const req = Predicate.isObject(spec) ? spec : {};
 					for (const q of Object.values(req)) {
@@ -645,6 +666,7 @@ test.effect(
 								.flatMap((o) =>
 									o.lines.map((l) => ({
 										id: l.id,
+										order: o.id,
 										source_entry_id: l.source_entry_id,
 										$sync: { kingdee: { status: 'synced' } }
 									}))
@@ -689,7 +711,7 @@ test.effect(
 								? { count: 0 }
 								: { rows: [] };
 					}
-					return Effect.succeed(out);
+					return answer(out, onBatch);
 				}),
 				request: (op: DatabaseRequest) => {
 					crossings += 1;
@@ -966,4 +988,196 @@ test.effect(
 				aggregate: { max: ['updated_at'] }
 			});
 		})
+);
+
+test.effect(
+	'a moved Kingdee header reads only the owned orders its FInterID names, and still updates the one it names',
+	() =>
+		Effect.gen(function* () {
+			const inst = Schema.decodeUnknownSync(
+				Schema.declare<InstanceId<'kingdee'>>(
+					(input): input is InstanceId<'kingdee'> => typeof input === 'string' && input.length > 0
+				)
+			)('kingdee');
+			const decodeQuery = Schema.decodeUnknownSync(
+				Schema.declare<OrderSourceContext['query']>(
+					(input): input is OrderSourceContext['query'] => typeof input === 'function'
+				)
+			);
+			const partyId = fixtureId('parties', '10000000-0000-4000-8000-000000000002');
+			const settleId = fixtureId('settlements', '20000000-0000-4000-8000-000000000002');
+			const ownedOrder = {
+				id: order,
+				direction: 'sales',
+				write_target: { account: 'a/b', branch: '0' },
+				source_order_key: 'key',
+				owner: fixtureId('sys_user', '40000000-0000-4000-8000-000000000002'),
+				kingdee: {
+					fid: '34135',
+					reference: 'SO-OWNED',
+					version: '000',
+					status: 'issued',
+					closed: false,
+					exchange_rate: '1.0000000000'
+				},
+				currency: 'CNY',
+				tax_inclusive: false,
+				updated_at: '2026-10-01T00:00:00.000Z',
+				line_count: 1,
+				party: { external_code: '110' }
+			};
+			const reads: Record<string, unknown>[] = [];
+			let upper = '0x0000000000774337';
+			const moved = { ...(yield* header()), direction: 'sales', __key: `s${key(34135)}` };
+			const ctx: OrderSourceContext = {
+				configuration: {
+					baseCurrency: 'CNY',
+					branchNo: '0',
+					maxWindowMinutes: 15,
+					directApproveOrders: false,
+					directWriteCreditLimit: false
+				},
+				query: decodeQuery((spec: unknown, onBatch?: OnBatch) => {
+					const req = Predicate.isObject(spec) ? spec : {};
+					reads.push(req);
+					const out: Record<string, unknown> = {};
+					for (const [model, q] of Object.entries(req))
+						out[model] =
+							Predicate.isObject(q) && Predicate.isObject(q['aggregate'])
+								? { count: 1 }
+								: model === 'orders' && onBatch
+									? { rows: [ownedOrder] }
+									: model === 'parties'
+										? {
+												rows: [
+													{ id: partyId, external_code: '110', name: 'Cust', kind: 'customer' }
+												]
+											}
+										: model === 'settlements'
+											? { rows: [{ id: settleId, code: 'NET30' }] }
+											: { rows: [] };
+					if (!onBatch) return Effect.succeed(out);
+					const [root] = Object.values(out);
+					const rows = Predicate.isObject(root) && Array.isArray(root['rows']) ? root['rows'] : [];
+					return Effect.gen(function* () {
+						yield* onBatch(rows, { index: 0, last: true });
+					});
+				}),
+				request: (op: DatabaseRequest) => {
+					const stmt =
+						op.op === 'call' && typeof op.arguments.stmt === 'string' ? op.arguments.stmt : '';
+					if (stmt.includes('database_guid'))
+						return Effect.succeed({
+							rows: [
+								{
+									database_guid: '11111111-1111-1111-1111-111111111111',
+									recovery_fork_guid: '22222222-2222-2222-2222-222222222222',
+									observed_at: '2026-10-10T00:00:00.000Z',
+									upper,
+									po_corr_col: '',
+									po_has_cess: 0
+								}
+							]
+						});
+					return Effect.succeed({
+						rows: stmt.includes('kingdee-order-window') ? [moved] : []
+					});
+				}
+			};
+			const seed = yield* (yield* orderWindow(ctx, null, 500, () => '', {
+				skipInitialScan: true
+			}))
+				.with('seed')
+				.close([]);
+			upper = '0x0000000000774400';
+			reads.length = 0;
+			const page = yield* readKingdeeOrders(inst, seed.cursor, ctx, false);
+			// the order the window names is still read back
+			expect(page.rows).toHaveLength(1);
+			expect(page.rows[0]).toMatchObject({ source_order_key: 'key' });
+			// every read of owned orders names them: no ledger-wide order list
+			const ownedReads = reads.flatMap((req) => {
+				const orders = req['orders'];
+				return Predicate.isObject(orders) &&
+					!Predicate.isObject(orders['aggregate']) &&
+					Predicate.isObject(orders['where']) &&
+					Predicate.isObject(orders['where']['status']) &&
+					orders['where']['status']['eq'] === 'confirmed'
+					? [orders['where']]
+					: [];
+			});
+			expect(ownedReads).toHaveLength(1);
+			expect(ownedReads[0]).toMatchObject({
+				or: expect.arrayContaining([{ kingdee_fid: { in: ['34135'] } }])
+			});
+		})
+);
+
+test.effect('a write batch reads its orders and their owners once, whatever its size', () =>
+	Effect.gen(function* () {
+		const decodeQuery = Schema.decodeUnknownSync(
+			Schema.declare<OrderSourceContext['query']>(
+				(input): input is OrderSourceContext['query'] => typeof input === 'function'
+			)
+		);
+		const sourceKey = importedOrderKey(
+			'11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222',
+			'0',
+			'33333333-3333-4333-8333-333333333333'
+		);
+		const imported = {
+			id: order,
+			number: 'TR-2026-0001',
+			owner: fixtureId('sys_user', '40000000-0000-4000-8000-000000000003'),
+			direction: 'sales',
+			status: 'confirmed',
+			ledger: 'kingdee',
+			source_order_key: sourceKey,
+			write_target: { account: 'a/b', branch: '0' },
+			kingdee: {
+				fid: '34135',
+				reference: 'SO-OWNED',
+				version: '000',
+				status: 'issued',
+				closed: false,
+				exchange_rate: '1.0000000000'
+			},
+			currency: 'CNY',
+			tax_inclusive: false,
+			trade: { kind: 'domestic' },
+			ordered_on: '2026-10-01',
+			party: { external_code: '110' },
+			payment_terms: { code: 'NET30' },
+			lines: []
+		};
+		const reads: string[] = [];
+		const ctx: OrderSourceContext = {
+			configuration: {
+				baseCurrency: 'CNY',
+				branchNo: '0',
+				maxWindowMinutes: 15,
+				directApproveOrders: false,
+				directWriteCreditLimit: false
+			},
+			query: decodeQuery((spec: unknown) => {
+				const roots = Object.keys(Predicate.isObject(spec) ? spec : {});
+				reads.push(...roots);
+				return Effect.succeed(
+					Object.fromEntries(
+						roots.map((root) => [root, { rows: root === 'orders' ? [imported] : [] }])
+					)
+				);
+			}),
+			request: () => Effect.die(new Error('loading a write batch asks Kingdee nothing'))
+		};
+		const other = fixtureId('orders', '22222222-2222-4222-8222-222222222222');
+		const writer = yield* orderWriter([order, other, order], ctx);
+		expect(reads).toEqual(['orders', 'user_profiles']);
+		// a line the import created answers its identity from the batch's orders, with no further read
+		expect(writer.importedLineId({ order, source_entry_id: '1' })).toBe(
+			`sales:0:34135:${sourceKey}:1`
+		);
+		expect(writer.importedLineId({ order: other, source_entry_id: '1' })).toBeNull();
+		expect(reads).toHaveLength(2);
+	})
 );

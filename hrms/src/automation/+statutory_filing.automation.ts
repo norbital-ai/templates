@@ -1,8 +1,8 @@
-import { automation } from '@norbital-ai/fuselage';
+import { automation, new_id } from '@norbital-ai/fuselage';
 import { Effect, Hash, Schema } from 'effect';
 import type { JsonObject } from '../lib/contracts.js';
 import { lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
-import { idsOf, objectValue, queryRows, valueText } from '../lib/reads.js';
+import { objectValue, queryRows, valueText } from '../lib/reads.js';
 import { isJsonObject, jsonObject, Refusal, stableJson, type Json } from '../lib/foundation.js';
 import {
 	FAMILIES,
@@ -246,30 +246,6 @@ export default automation({
 					: [];
 			})
 		);
-		if (live.length > active.length)
-			yield* write({
-				'statutory_source.update': live
-					.filter((row) => moved.has(row.url))
-					.map((row) => ({ target: row, set: { status: 'RETIRED' } }))
-			});
-		const created = yield* write(
-			fresh.length === 0
-				? {}
-				: {
-						'statutory_finding.create': fresh.map((row) =>
-							jsonObject({ ...row, jurisdiction_code: code, ...researchRun })
-						)
-					}
-		);
-		if (merged.length > 0) {
-			const findingTargets = targetsById(known);
-			yield* write({
-				'statutory_finding.update': merged.map(([target, source_urls]) => ({
-					target: findingTargets.get(target) ?? null,
-					set: { source_urls }
-				}))
-			});
-		}
 		const recorded = new Set([
 			...kept.map((row) => row.url),
 			...bootstrapped.map((row) => row.url)
@@ -279,13 +255,48 @@ export default automation({
 				.filter((row) => !recorded.has(row.url) && URL.canParse(row.url))
 				.map((row) => [row.url, row])
 		);
-		const opened = yield* write(
-			bootstrapped.length + proposedSources.size === 0
+		// a run mints the same ids on every attempt: what it creates is named before it is written
+		const born = fresh.map((row) => ({ ...row, id: new_id('statutory_finding') }));
+		const opened = bootstrapped.map((row) => ({ ...row, id: new_id('statutory_source') }));
+		const findingTargets = targetsById(known);
+		// what the reads decide is one write: retired pages, findings, their sources, and each active source checked
+		const written = yield* write({
+			...(live.length === 0
+				? {}
+				: {
+						'statutory_source.update': [
+							...live
+								.filter((row) => moved.has(row.url))
+								.map((row) => ({ target: targetOf(row), set: { status: 'RETIRED' } })),
+							// every active source records this check
+							...active.map((row) => ({
+								target: targetOf(row),
+								set: { status: 'ACTIVE', last_checked_on: ctx.today }
+							}))
+						]
+					}),
+			...(born.length === 0
+				? {}
+				: {
+						'statutory_finding.create': born.map((row) =>
+							jsonObject({ ...row, jurisdiction_code: code, ...researchRun })
+						)
+					}),
+			...(merged.length === 0
+				? {}
+				: {
+						'statutory_finding.update': merged.map(([target, source_urls]) => ({
+							target: findingTargets.get(target) ?? null,
+							set: { source_urls }
+						}))
+					}),
+			...(opened.length + proposedSources.size === 0
 				? {}
 				: {
 						'statutory_source.create': [
-							...bootstrapped.map(({ title, url }) =>
+							...opened.map(({ id, title, url }) =>
 								jsonObject({
+									id,
 									title,
 									url,
 									jurisdiction_code: code,
@@ -302,46 +313,31 @@ export default automation({
 								})
 							)
 						]
+					})
+		});
+		// a new row starts proposed: an official citation the law already carries needs no second review, so it is
+		// activated at the revision its creation answered
+		const revisions = new Map(written.map((row) => [String(row.id), row.revision]));
+		const activated = opened.filter((row) => row.status === 'ACTIVE');
+		yield* write(
+			activated.length === 0
+				? {}
+				: {
+						'statutory_source.update': activated.map(({ id }) => ({
+							target: { id, revision: revisions.get(id) ?? null },
+							set: { status: 'ACTIVE', last_checked_on: ctx.today }
+						}))
 					}
 		);
-		// an official citation the law already carries needs no second review; every active source records this check
-		const newlyOpened: string[] = [];
-		for (const [index, row] of bootstrapped.entries()) {
-			if (row.status !== 'ACTIVE') continue;
-			const id = opened[index]?.id;
-			if (typeof id !== 'string' || id === '')
-				return yield* Effect.fail(
-					new Refusal({ message: `${code}/${family}: created source record missing id.` })
-				);
-			newlyOpened.push(id);
-		}
-		const checked = [...active.map((row) => valueText(row, 'id')), ...newlyOpened];
-		if (checked.length > 0) {
-			const sourceTargets = targetsById(active);
-			if (newlyOpened.length > 0) {
-				const createdSources = (yield* queryRows(ctx.query, {
-					statutory_source: {
-						where: { id: { in: idsOf('statutory_source', newlyOpened) } },
-						fields: ['revision'],
-						limit: 10000
-					}
-				})).statutory_source;
-				for (const row of createdSources) sourceTargets.set(valueText(row, 'id'), targetOf(row));
-			}
-			yield* write({
-				'statutory_source.update': checked.map((target) => ({
-					target: sourceTargets.get(target) ?? null,
-					set: { status: 'ACTIVE', last_checked_on: ctx.today }
-				}))
-			});
-		}
 		// each new finding's changes: one drafting agent per family it touches, all at once
-		const ids = created.filter((row) => row.model === 'statutory_finding');
-		for (const [index, row] of fresh.entries()) {
-			const id = ids[index]?.id;
-			if (id === undefined || row.fit === 'STRUCTURAL') continue;
-			for (const touched of row.families ?? [])
-				yield* ctx.schedule('statutory_research', { code, family: touched, finding: id });
+		for (const { id, fit, families } of born) {
+			if (fit === 'STRUCTURAL') continue;
+			for (const touched of families ?? [])
+				yield* ctx.schedule(
+					'statutory_research',
+					{ code, family: touched, finding: id },
+					{ key: `statutory_research:${id}:${touched}` }
+				);
 		}
 	}
 });

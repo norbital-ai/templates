@@ -11,12 +11,11 @@
 		Form,
 		Icon,
 		Input,
-		notify_outcome,
 		Picker,
 		RecordShell,
 		Section,
 		TimeRangeInput,
-		toast,
+		use_act,
 		use_record_controller,
 		type FieldEditor,
 		type FieldView,
@@ -101,9 +100,34 @@
 	const stint = $derived(stintQuery?.current?.employment.rows[0] ?? null);
 	const entityId = $derived(stint?.entity_id?.id ?? null);
 	const employeeId = $derived(stint?.employee_id == null ? null : String(stint.employee_id));
-	const timeZone = $derived(
-		stint?.entity_id?.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+	// the company's zone, else its law's, as the kiosk and the importer place times: never the browser's
+	const lawQuery = $derived(
+		stint?.entity_id == null || stint.entity_id.time_zone != null
+			? null
+			: ctx.query({
+					jurisdiction: {
+						where: { code: { eq: stint.entity_id.settings_code } },
+						fields: ['timezone'],
+						limit: 1
+					}
+				})
 	);
+	type Zone =
+		| { readonly _tag: 'unscoped' | 'loading' | 'missing' }
+		| { readonly _tag: 'failed'; readonly message: string }
+		| { readonly _tag: 'ready'; readonly timeZone: string };
+	const zone = $derived.by((): Zone => {
+		if (employmentId === null) return { _tag: 'unscoped' };
+		const failure = stintQuery?.error ?? lawQuery?.error;
+		if (failure != null) return { _tag: 'failed', message: failure.message };
+		if (stintQuery?.current === undefined) return { _tag: 'loading' };
+		const own = stint?.entity_id?.time_zone;
+		if (own != null) return { _tag: 'ready', timeZone: own };
+		if (lawQuery === null) return { _tag: 'missing' };
+		if (lawQuery.current === undefined) return { _tag: 'loading' };
+		const law = lawQuery.current.jurisdiction.rows[0]?.timezone;
+		return law == null ? { _tag: 'missing' } : { _tag: 'ready', timeZone: law };
+	});
 	const validDate = $derived(workDate !== null ? (PlainDate.parse(workDate) ?? null) : null);
 
 	const contextQuery = $derived(
@@ -130,7 +154,10 @@
 						limit: 100
 					},
 					leave_catalog_entry: {
-						where: { employment_id: { eq: idOf('employment', employmentId) } },
+						where: {
+							employment_id: { eq: idOf('employment', employmentId) },
+							leave_catalog_entry_day: { some: { incurred_on: { eq: validDate } } }
+						},
 						fields: ['catalog_code', 'encashment'],
 						limit: 1000,
 						leave_catalog_entry_day: {
@@ -179,7 +206,7 @@
 			.filter((row) => row.employee_id == null || String(row.employee_id) === employeeId)
 			.map((row) => row.name);
 		const leave = contextQuery.current.leave_catalog_entry.rows
-			.filter((row) => row.encashment !== true && (row.leave_catalog_entry_day?.length ?? 0) > 0)
+			.filter((row) => row.encashment !== true)
 			.map((row) => {
 				const parts = [
 					...new Set((row.leave_catalog_entry_day ?? []).map((slot) => String(slot.part)))
@@ -214,7 +241,12 @@
 	 * An interval's clock times on the work date: the start on it (planned overtime's on the morning after when it
 	 * follows a night shift, as the roster workbook reads it), an end at or before the start the day after.
 	 */
-	const atClocks = (clocks: DayClocks, stored: DayClocks, forOvertime: boolean): DayClocks => {
+	const atClocks = (
+		clocks: DayClocks,
+		stored: DayClocks,
+		forOvertime: boolean,
+		timeZone: string
+	): DayClocks => {
 		const day = validDate ?? String(clock.today);
 		const variant = dayShift?.variant;
 		const startDay =
@@ -231,7 +263,7 @@
 		return intervalOn(startDay, clocks, timeZone, stored);
 	};
 
-	const defaultInterval = (forOvertime: boolean): EditableInterval => {
+	const defaultInterval = (forOvertime: boolean, timeZone: string): EditableInterval => {
 		const day = validDate ?? String(clock.today);
 		if (!isIsoDate(day)) return { start: null, end: null };
 		const variant = dayShift?.variant;
@@ -294,7 +326,7 @@
 			...(item.breaks !== undefined && item.breaks.length > 0 ? { breaks: item.breaks } : {})
 		}));
 
-	const intervalLabel = (item: EditableInterval): string => {
+	const intervalLabel = (item: EditableInterval, timeZone: string): string => {
 		const start = item.start === null ? '—' : clockStampOf(item.start, timeZone);
 		const end =
 			item.end === null ? ctx.t('roster.interval_open') : clockStampOf(item.end, timeZone);
@@ -342,9 +374,9 @@
 
 	// the day's delete as the record's permissions read it: direct, or held for approval
 	const deletion = $derived(liveForm?.capabilities?.delete);
-	let deleting = $state(false);
+	const removal = use_act(ctx);
 	function remove() {
-		if (record === null || deleting) return;
+		if (record === null || removal.pending) return;
 		const target = { id: record.id, revision: record.revision };
 		const body = [
 			ctx.t('roster.delete_day_body'),
@@ -353,26 +385,23 @@
 				? [PAID_NOTE]
 				: [])
 		].join(' ');
-		deleting = true;
 		fork(
-			Effect.gen(function* () {
-				const proceed = yield* confirm_action({
-					title: ctx.t('roster.delete_day_title'),
-					body,
-					confirm_label: ctx.t('roster.delete_day'),
-					destructive: true
-				});
-				if (!proceed) return;
-				const outcome = yield* ctx.act({ 'roster_entry.delete': [{ target }] });
-				notify_outcome(ctx, outcome);
-				if (outcome.kind === 'committed') history.back();
+			confirm_action({
+				title: ctx.t('roster.delete_day_title'),
+				body,
+				confirm_label: ctx.t('roster.delete_day'),
+				destructive: true
 			}).pipe(
-				Effect.catch((error) =>
-					Effect.sync(() =>
-						toast.error(error instanceof Error ? error.message : ctx.t('component.error'))
-					)
-				),
-				Effect.ensuring(Effect.sync(() => (deleting = false)))
+				Effect.tap((proceed) =>
+					Effect.sync(() => {
+						if (proceed)
+							removal.run(ctx.act({ 'roster_entry.delete': [{ target }] }), {
+								then: (outcome) => {
+									if (outcome.kind === 'committed') history.back();
+								}
+							});
+					})
+				)
 			)
 		);
 	}
@@ -380,7 +409,7 @@
 
 {#snippet deleteAction()}{#if record !== null && (deletion?.allowed === true || deletion?.proposal === true)}<Button
 			variant="destructive"
-			disabled={deleting}
+			disabled={removal.pending}
 			onclick={remove}
 		>
 			{ctx.t('roster.delete_day')}
@@ -399,7 +428,27 @@
 	/>
 {/snippet}
 
+{#snippet zoneUnready()}
+	<p class="text-sm text-muted-foreground" role="status">
+		{zone._tag === 'failed'
+			? zone.message
+			: zone._tag === 'missing'
+				? ctx.t('kiosk.station_unavailable')
+				: zone._tag === 'unscoped'
+					? ctx.t('roster.intervals_none')
+					: ctx.t('component.loading')}
+	</p>
+{/snippet}
+
 {#snippet intervalEditor(field: FieldEditor, forOvertime: boolean)}
+	{#if zone._tag === 'ready'}
+		{@render zonedIntervalEditor(field, forOvertime, zone.timeZone)}
+	{:else}
+		{@render zoneUnready()}
+	{/if}
+{/snippet}
+
+{#snippet zonedIntervalEditor(field: FieldEditor, forOvertime: boolean, timeZone: string)}
 	{@const items = parseIntervals(field.value)}
 	{@const allowOpenEnd = !forOvertime}
 	{@const commit = (next: readonly EditableInterval[]) =>
@@ -440,7 +489,7 @@
 												isJsonObject(next) && typeof next.start === 'string' ? next.start : null,
 											end: isJsonObject(next) && typeof next.end === 'string' ? next.end : null
 										};
-										const { start, end } = atClocks(clocks, item, forOvertime);
+										const { start, end } = atClocks(clocks, item, forOvertime, timeZone);
 										commit(items.map((row, i) => (i === index ? { ...row, start, end } : row)));
 									}}
 								/>
@@ -494,7 +543,7 @@
 			<Button
 				variant="outline"
 				disabled={field.disabled}
-				onclick={() => commit([...items, defaultInterval(forOvertime)])}
+				onclick={() => commit([...items, defaultInterval(forOvertime, timeZone)])}
 			>
 				<Icon name="lucide:plus" class="size-4" />
 				{ctx.t('roster.interval_add')}
@@ -507,10 +556,12 @@
 	{@const items = parseIntervals(field.value)}
 	{#if items.length === 0}
 		<span class="text-sm text-muted-foreground">{ctx.t('roster.intervals_none')}</span>
+	{:else if zone._tag !== 'ready'}
+		{@render zoneUnready()}
 	{:else}
 		<Stack gap="xs">
 			{#each items as item, index (index)}
-				<span class="text-sm tabular-nums">{intervalLabel(item)}</span>
+				<span class="text-sm tabular-nums">{intervalLabel(item, zone.timeZone)}</span>
 			{/each}
 		</Stack>
 	{/if}
