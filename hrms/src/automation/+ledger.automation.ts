@@ -72,7 +72,7 @@ export default automation({
 								)
 							)
 						);
-			const { boundary } = yield* syncEntitlements(ctx, trigger.id, employees);
+			const { boundary } = yield* syncEntitlements(ctx, employees);
 			if (employees !== undefined) {
 				if (boundary !== undefined)
 					yield* ctx.schedule(
@@ -82,7 +82,7 @@ export default automation({
 					);
 				return;
 			}
-			yield* retire(ctx, trigger.id);
+			yield* retire(ctx);
 			// the first day anyone's answer would differ, at the instant the workspace's own day turns to it: a figure
 			// lands as its day begins, and nothing wakes before it
 			if (boundary === undefined) yield* ctx.unschedule('ledger', 'ledger:next');

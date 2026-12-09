@@ -303,22 +303,15 @@ export default automation({
 		const expiryHorizon = PlainDate.addDays(ctx.today, EXPIRY_LEAD_DAYS);
 		const serviceHorizon = PlainDate.addDays(ctx.today, SERVICE_LEAD_DAYS);
 
-		/**
-		 * Writes one pass's offline marks and new alerts in one act, notifies dispatchers, and counts them. The act carries
-		 * this attempt's own key per pass: a sweep's batches' automatic act keys repeat from run to run, so a later sweep
-		 * would replay an earlier one's write instead of making its own.
-		 */
-		const commit = Effect.fnUntraced(function* (pass: string, checked: number, found: Found) {
+		/** Writes one pass's offline marks and new alerts in one act, notifies dispatchers, and counts them. */
+		const commit = Effect.fnUntraced(function* (checked: number, found: Found) {
 			const { vehicleUpdates, offlineAlerts, complianceAlerts, maintenanceAlerts } = found;
 			const newAlerts = [...offlineAlerts, ...complianceAlerts, ...maintenanceAlerts];
 			if (vehicleUpdates.length > 0 || newAlerts.length > 0) {
-				yield* ctx.act(
-					{
-						...(vehicleUpdates.length > 0 ? { 'vehicles.update': vehicleUpdates } : {}),
-						...(newAlerts.length > 0 ? { 'fleet_alerts.create': newAlerts } : {})
-					},
-					{ key: `${ctx.invocation_id}:${pass}` }
-				);
+				yield* ctx.act({
+					...(vehicleUpdates.length > 0 ? { 'vehicles.update': vehicleUpdates } : {}),
+					...(newAlerts.length > 0 ? { 'fleet_alerts.create': newAlerts } : {})
+				});
 			}
 
 			if (offlineAlerts.length > 0) {
@@ -402,7 +395,7 @@ export default automation({
 						a.key.driver_id === null ? [] : [a.key.driver_id]
 					)
 				);
-				return yield* commit('pass', 0, {
+				return yield* commit(0, {
 					...NONE,
 					complianceAlerts: evaluateDriverCompliance(
 						loaded.drivers.rows,
@@ -447,7 +440,7 @@ export default automation({
 						)
 					);
 					const res = yield* evaluateHeartbeats(loaded.vehicles.rows, openOffline, nowDt, ctx.now);
-					return yield* commit('pass', loaded.vehicles.rows.length, { ...NONE, ...res });
+					return yield* commit(loaded.vehicles.rows.length, { ...NONE, ...res });
 				}
 				case 'next_service_date': {
 					const loaded = yield* ctx.query({
@@ -471,7 +464,7 @@ export default automation({
 							a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
 						)
 					);
-					return yield* commit('pass', loaded.vehicles.rows.length, {
+					return yield* commit(loaded.vehicles.rows.length, {
 						...NONE,
 						maintenanceAlerts: evaluateVehicleMaintenance(
 							loaded.vehicles.rows,
@@ -512,7 +505,7 @@ export default automation({
 							a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
 						)
 					);
-					return yield* commit('pass', loaded.vehicles.rows.length, {
+					return yield* commit(loaded.vehicles.rows.length, {
 						...NONE,
 						complianceAlerts: evaluateVehicleCompliance(
 							loaded.vehicles.rows,
@@ -528,7 +521,6 @@ export default automation({
 
 		/** One sweep batch of vehicles: its open alerts read by id, so a large fleet never truncates the dedupe set. */
 		const sweepVehicles = Effect.fnUntraced(function* (
-			index: number,
 			vehicles: readonly (HeartbeatVehicle & ComplianceVehicle & MaintenanceVehicle)[]
 		) {
 			const ids = vehicles.map((v) => v.id);
@@ -554,7 +546,7 @@ export default automation({
 					)
 				);
 			const hb = yield* evaluateHeartbeats(vehicles, openOf('offline'), nowDt, ctx.now);
-			return yield* commit(`vehicles:${index}`, vehicles.length, {
+			return yield* commit(vehicles.length, {
 				...hb,
 				complianceAlerts: evaluateVehicleCompliance(
 					vehicles,
@@ -574,10 +566,7 @@ export default automation({
 		});
 
 		/** One sweep batch of drivers with their open licence alerts read by id. */
-		const sweepDrivers = Effect.fnUntraced(function* (
-			index: number,
-			drivers: readonly DriverComplianceRow[]
-		) {
+		const sweepDrivers = Effect.fnUntraced(function* (drivers: readonly DriverComplianceRow[]) {
 			const ids = drivers.map((d) => d.id);
 			const open = yield* ctx.query({
 				fleet_alerts: {
@@ -593,7 +582,7 @@ export default automation({
 			const openComplianceDrv = new Set(
 				open.fleet_alerts.rows.flatMap((a) => (a.key.driver_id === null ? [] : [a.key.driver_id]))
 			);
-			return yield* commit(`drivers:${index}`, 0, {
+			return yield* commit(0, {
 				...NONE,
 				complianceAlerts: evaluateDriverCompliance(
 					drivers,
@@ -629,7 +618,7 @@ export default automation({
 					a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
 				)
 			);
-			return yield* commit('pass', loaded.vehicles.rows.length, {
+			return yield* commit(loaded.vehicles.rows.length, {
 				...NONE,
 				maintenanceAlerts: evaluateVehicleMaintenance(
 					loaded.vehicles.rows,
@@ -663,8 +652,8 @@ export default automation({
 					limit: 250
 				}
 			},
-			function* (rows, { acc, index }) {
-				return add(acc, yield* sweepVehicles(index, rows));
+			function* (rows, { acc }) {
+				return add(acc, yield* sweepVehicles(rows));
 			},
 			{ initial: ZERO_TOTALS }
 		);
@@ -679,8 +668,8 @@ export default automation({
 					limit: 250
 				}
 			},
-			function* (rows, { acc, index }) {
-				return add(acc, yield* sweepDrivers(index, rows));
+			function* (rows, { acc }) {
+				return add(acc, yield* sweepDrivers(rows));
 			},
 			{ initial: vehicleTotals }
 		);

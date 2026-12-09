@@ -217,7 +217,11 @@ export default automation({
 						];
 			for (const each of codes)
 				for (const scope of SCOPES)
-					yield* ctx.schedule('statutory_research', { code: each, family: scope });
+					yield* ctx.schedule(
+						'statutory_research',
+						{ code: each, family: scope },
+						{ key: `statutory_research:${each}:${scope}` }
+					);
 			return;
 		}
 		const held = yield* queryRows(ctx.query, {
@@ -373,7 +377,11 @@ export default automation({
 							: Effect.fail(failure)
 					)
 				);
-			yield* ctx.schedule('statutory_filing', { code, family, finding, answer: drafted });
+			yield* ctx.schedule(
+				'statutory_filing',
+				{ code, family, finding, answer: drafted },
+				{ key: `statutory_filing:${finding}:${family}` }
+			);
 			return;
 		}
 
@@ -454,13 +462,17 @@ export default automation({
 				}
 			}
 		});
-		yield* ctx.schedule('statutory_filing', {
-			code,
-			family,
-			answer: jsonObject({
-				findings: answer.findings ?? [],
-				new_sources: answer.new_sources ?? []
-			})
-		});
+		yield* ctx.schedule(
+			'statutory_filing',
+			{
+				code,
+				family,
+				answer: jsonObject({
+					findings: answer.findings ?? [],
+					new_sources: answer.new_sources ?? []
+				})
+			},
+			{ key: `statutory_filing:${code}:${family}` }
+		);
 	}
 });

@@ -1402,6 +1402,12 @@
 						"automation",
 						"state"
 					]
+				},
+				{
+					"on": [
+						"automation",
+						"due_at"
+					]
 				}
 			],
 			"key": "text",

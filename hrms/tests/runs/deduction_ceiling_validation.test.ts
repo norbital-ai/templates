@@ -294,7 +294,7 @@ describe('monthly deduction cap validation flow', () => {
 	);
 
 	it.live(
-		'ID PP 36/2021 art.65: an instalment past 50% of the agreed wage is refused at entry, and the final wage payment is capped as well',
+		'ID PP 36/2021 art.65: an instalment past 50% of the agreed wage is refused at entry, the final wage payment included',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -317,8 +317,8 @@ describe('monthly deduction cap validation flow', () => {
 				assert.equal(entered.key, 'errors.deduction_cap_exceeded');
 				assert.match(entered.message, /6000000\.00.*50%.*5000000\.00/);
 
-				// the stint ends in August: an entry leaves its final month to the run, which art.65 still caps (no leave paid
-				// out, so the final wage payment is the agreed wage)
+				// the stint ends in August: ID's law caps the final pay too (deduction_cap.final_pay = capped), so the final
+				// month is held to the same 50% at entry as the run holds it at PAID (no leave paid out: the agreed wage)
 				const stint = yield* stintOf(t);
 				yield* (yield* t.as(t.admin)).act({
 					'employment.update': [
@@ -335,12 +335,9 @@ describe('monthly deduction cap validation flow', () => {
 						}
 					]
 				});
-				assert.equal((yield* repay('6000000', '2026-08-31')).kind, 'committed');
-				yield* t.run_due();
-				const finalRun = yield* run(t, '2026-08');
-				const blocked = yield* refusal(markPaid(t, finalRun));
-				assert.equal(blocked.key, 'errors.payroll_run_validation_failed');
-				assert.match(blocked.message, /PP 36\/2021 art\.65/);
+				const final = yield* refusal(repay('6000000', '2026-08-31'));
+				assert.equal(final.key, 'errors.deduction_cap_exceeded');
+				assert.match(final.message, /6000000\.00.*50%.*5000000\.00/);
 			}).pipe(Effect.provide(workspace({ seed: idWithLoan(), now: NOW })))
 	);
 });

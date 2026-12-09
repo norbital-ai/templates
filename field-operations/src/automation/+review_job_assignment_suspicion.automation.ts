@@ -112,7 +112,7 @@ export default automation({
 				// each review is one model call on its own evidence: REVIEWS_AT_ONCE run side by side, not one after another
 				let done = acc.assignment_count;
 				const reviewOne = (assignment: (typeof assignments)[number]) =>
-					Effect.flatMap(Effect.exit(reviewAssignment(ctx, assignment)), (exit) => {
+					Effect.flatMap(Effect.exit(reviewAssignment(ctx, ctx.trigger.id, assignment)), (exit) => {
 						Exit.match(exit, {
 							onSuccess: (status) => {
 								inferences += 1;

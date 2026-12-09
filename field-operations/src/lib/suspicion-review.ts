@@ -927,8 +927,14 @@ const visible = Effect.fnUntraced(function* (ctx: Ctx, ref: FileRef) {
 });
 type ReviewStatus =
 	'clear' | 'clear_existing' | 'suspicious' | 'suspicious_open_exists' | 'suspicious_log_exists';
+/**
+ * Reviews one assignment for run `run`. Its two acts are keyed by the run and the assignment, not by their place in
+ * the worklist batch: a batch's reviews run side by side, so the order their acts reach the engine differs between
+ * attempts, and a positional key would replay another assignment's write.
+ */
 export const reviewAssignment = Effect.fnUntraced(function* (
 	ctx: Ctx,
+	run: string,
 	{ revision, ...assignment }: ReviewFacts['assignment'] & { readonly revision: number }
 ) {
 	const loaded = yield* loadFacts(ctx, assignment);
@@ -988,9 +994,7 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 		attachedPairs.filter((_, i) => sameScene[i])
 	);
 	const job = assignment.id;
-	// a retried run with the same basis finds its review by the unique key instead of writing a second. Both of a
-	// review's acts carry this attempt's own key: they run inside the worklist's batches, whose automatic act keys repeat
-	// from run to run, so a later run's review would replay an earlier run's write instead of making its own
+	// a retried run with the same basis finds its review by the unique key instead of writing a second
 	const written = yield* Effect.result(
 		ctx.act(
 			{
@@ -1008,7 +1012,7 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 					}
 				]
 			},
-			{ key: `${ctx.invocation_id}:review:${job}` }
+			{ key: `${run}:review:${assignment.id}` }
 		)
 	);
 	if (
@@ -1073,7 +1077,7 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 				{ target: { id: job, revision }, set: { suspicion_checked_at: ctx.now } }
 			]
 		},
-		{ key: `${ctx.invocation_id}:judged:${job}` }
+		{ key: `${run}:judged:${job}` }
 	);
 	return status;
 });

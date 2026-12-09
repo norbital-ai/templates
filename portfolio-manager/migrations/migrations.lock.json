@@ -1,16 +1,18 @@
 {
-	"snapshot": "375eed73fb331423112f70ee19c1c0e4220d4314f675bfefbb7375d2c1053957",
+	"snapshot": "85fc9f79adc721e6062b45840e8289b686edfeef751ae217a42922be6398b4c7",
 	"files": {
 		"0001_initial.sql": "d201afb8d3c70778e9eb5375e4ef34e90c8fc370b14de6d77e5c4840f0e05ccb",
 		"0002_schema.sql": "0f5297de95ffdca1eb0f3c172d53f17289dfe74a4e02099e5725246a1aaf3fa9",
 		"0003_schema.sql": "baeb1866a91bef836230dc2ebe5ff5e90fe4cd3a5e5e52f697c4f4a24caa8e6d",
-		"0004_schema.sql": "9a48e9866d68b28700cbbdfff709d2e89ab04bae8a37754a07871a7d5cba22bb"
+		"0004_schema.sql": "9a48e9866d68b28700cbbdfff709d2e89ab04bae8a37754a07871a7d5cba22bb",
+		"0005_schema.sql": "6c1bef5ca855cda9dcef5ce866b3bd31e8e7b8df441eb2b765da90b14a460875"
 	},
 	"physical": {
 		"": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
 		"0001_initial.sql": "99b055000dd727e80068aad2ab5f79940ac57c452968d54f5535a92b758834ae",
 		"0002_schema.sql": "eb84590fe4319cdac506b5b40d7989515f9a948ada4459f79ea647340064173a",
 		"0003_schema.sql": "95204814858cef360eba3cb09f258df5ef0b53920a0259afc62bb92f6257de97",
-		"0004_schema.sql": "88ec9c5dfd53d8a9cc342b63fc308ae65e883f7f4f3dfbcbd891ebbcaacbc86b"
+		"0004_schema.sql": "88ec9c5dfd53d8a9cc342b63fc308ae65e883f7f4f3dfbcbd891ebbcaacbc86b",
+		"0005_schema.sql": "e112046d31ba9df235b7cb7f09277339b1bc910dbc8e7b1baf0726a289a78454"
 	}
 }

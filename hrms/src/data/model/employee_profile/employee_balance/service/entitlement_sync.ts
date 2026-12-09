@@ -82,11 +82,6 @@ const rangeFrom = (stint: JsonObject) =>
  */
 export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 	ctx: Ctx,
-	/**
-	 * The sync's run. A scan batch's write is keyed by its place in the batch, and this release's guest leaves the run
-	 * out of that key, so two runs' writes would share one: each write here is keyed under its run and what it writes.
-	 */
-	run: string,
 	employees?: readonly string[]
 ) {
 	if (employees?.length === 0) return { people: 0, boundary: undefined };
@@ -102,7 +97,7 @@ export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 		let people = 0;
 		let boundary: string | undefined;
 		for (const batch of Arr.chunksOf(idsOf('employee_profile', employees), SYNC_BATCH)) {
-			const synced = yield* syncPeople(ctx, run, batch, companies, boundary);
+			const synced = yield* syncPeople(ctx, batch, companies, boundary);
 			people += synced.people;
 			boundary = synced.boundary;
 		}
@@ -120,7 +115,6 @@ export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 		function* (rows, { acc }) {
 			const synced = yield* syncPeople(
 				ctx,
-				run,
 				rows.map((row) => row.id),
 				companies,
 				acc.boundary ?? undefined
@@ -134,7 +128,6 @@ export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 
 const syncPeople = Effect.fnUntraced(function* (
 	ctx: Ctx,
-	run: string,
 	employees: readonly Id<'employee_profile'>[],
 	companies: CompanyCache,
 	/** The earliest day an earlier batch found its answer would differ: nothing later is looked for. */
@@ -161,13 +154,11 @@ const syncPeople = Effect.fnUntraced(function* (
 	const opened = employees
 		.filter((id) => !has.has(id))
 		.map((employee_id) => ({ id: new_id('employee_balance'), employee_id, account: {} }));
-	// keyed under the run by what it writes: a retry that no longer needs a write takes no other write's place
+	// a scan batch keys its acts by their order: the two a retry may no longer need are keyed by what they write, so the
+	// settle's write keeps its place
 	const [first] = opened;
 	if (first !== undefined)
-		yield* ctx.act(
-			{ 'employee_balance.create': opened },
-			{ key: `${run}:ledger:open:${first.id}` }
-		);
+		yield* ctx.act({ 'employee_balance.create': opened }, { key: `ledger:open:${first.id}` });
 	// the companies those stints name: each entity and law is read once and reused across overlapping batches
 	const named = own.employment.flatMap((row) =>
 		isJsonObject(row.entity_id) ? [row.entity_id] : []
@@ -479,18 +470,18 @@ const syncPeople = Effect.fnUntraced(function* (
 			break;
 		}
 	}
-	yield* settle(ctx, plans, run);
+	yield* settle(ctx, plans);
 	if (failed.length > 0)
 		yield* ctx.act(
 			{ 'obligation.import': { rows: failed, on_conflict: 'keep' } },
-			{ key: `${run}:ledger:tasks:${Hash.string(stableJson(failed))}` }
+			{ key: `ledger:tasks:${day}:${Hash.string(stableJson(failed))}` }
 		);
 	return { people: (read.employee_balance ?? []).length, boundary };
 });
 
 const YEARS_HELD = 3;
 /** Old periods leave the balance through dated movements; the ledger keeps them forever. */
-export const retire = Effect.fn('ledger.retire')(function* (ctx: Ctx, run: string) {
+export const retire = Effect.fn('ledger.retire')(function* (ctx: Ctx) {
 	const today = ctx.today;
 	// every balance, a keyset batch at a time: each batch writes what of it has expired
 	yield* ctx.query(
@@ -513,7 +504,7 @@ export const retire = Effect.fn('ledger.retire')(function* (ctx: Ctx, run: strin
 					set: jsonObject({ account: apply(accountsOf(balance.account), movements) })
 				}))
 			};
-			yield* ctx.act(acts, { key: `${run}:ledger:retire:${Hash.string(stableJson(acts))}` });
+			yield* ctx.act(acts);
 		}
 	);
 });
