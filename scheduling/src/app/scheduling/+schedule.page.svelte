@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { ListRow, Row } from '@norbital-ai/fuselage';
+	import type { Id, ListRow, Row } from '@norbital-ai/fuselage';
+	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { Alert, Badge, Board, Label, StateBadge, Table, Tabs, TimeInput } from '@norbital-ai/ui';
 	import { AppShell, Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
@@ -52,27 +54,30 @@
 	]);
 
 	const where = $derived({ slot: { overlaps: span }, status: { ne: 'cancelled' as const } });
-	const booked = $derived(
-		activeTab !== 'by_provider'
+	// the bookings the cards shown so far stand for: each card adds its own as it is shown
+	const shownBookings = new SvelteSet<Id<'bookings'>>();
+	const shown = (row: ListRow<'appointments'>) => () =>
+		untrack(() => {
+			shownBookings.add(row.booking);
+		});
+	const bookings = $derived(
+		shownBookings.size === 0
 			? null
 			: ctx.query({
-					appointments: {
-						where,
-						fields: ['booking'],
-						limit: 500,
-						booking: {
-							fields: ['customer', 'service'],
-							customer: { fields: ['name'] },
-							service: { fields: ['name'] }
-						}
+					bookings: {
+						where: { id: { in: [...shownBookings] } },
+						fields: [],
+						limit: shownBookings.size,
+						customer: { fields: ['name'] },
+						service: { fields: ['name'] }
 					}
 				})
 	);
 	const forWhom = $derived(
 		new globalThis.Map(
-			(booked?.current?.appointments.rows ?? []).map((a) => [
-				a.id,
-				`${a.booking?.customer?.name ?? '—'} · ${a.booking?.service?.name ?? '—'}`
+			(bookings?.current?.bookings.rows ?? []).map((b) => [
+				b.id,
+				`${b.customer?.name ?? '—'} · ${b.service?.name ?? '—'}`
 			])
 		)
 	);
@@ -112,13 +117,13 @@
 {/snippet}
 
 {#snippet card({ row }: { row: ListRow<'appointments'> })}
-	<Stack gap="xs">
+	<Stack gap="xs" {@attach shown(row)}>
 		<Cluster gap="xs" justify="between" align="center">
 			<p class="text-sm font-medium tabular-nums">
 				{clockTime(row.slot.start)} – {row.slot.end === null ? '—' : clockTime(row.slot.end)}
 			</p>
 		</Cluster>
-		<p class="line-clamp-1 text-sm">{forWhom.get(row.id) ?? '—'}</p>
+		<p class="line-clamp-1 text-sm">{forWhom.get(row.booking) ?? '—'}</p>
 		<p class="line-clamp-1 text-meta">{row.address}</p>
 		<Cluster gap="xs">
 			{#if row.status !== 'scheduled'}
@@ -137,9 +142,9 @@
 {/snippet}
 
 {#snippet byProvider()}
-	{#if providers?.error || booked?.error}
+	{#if providers?.error || bookings?.error}
 		<Alert.Root variant="destructive">
-			<Alert.Title>{(providers?.error ?? booked?.error)?.message}</Alert.Title>
+			<Alert.Title>{(providers?.error ?? bookings?.error)?.message}</Alert.Title>
 		</Alert.Root>
 	{:else}
 		<Board

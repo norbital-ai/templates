@@ -36,6 +36,8 @@ export default policy({
 		booking_providers: { read: true },
 		appointments: { outputs: { default: {}, provider: {} }, update: { moves: 'all' } },
 		customer_notices: { read: true, create: {} },
+		// a notice's own WhatsApp message, for its status: never another conversation's
+		sys_message: { outputs: { default: { where: { customer_notices: { some: {} } } } } },
 		sys_user: { read: true },
 		sys_integration: { read: true }
 	}

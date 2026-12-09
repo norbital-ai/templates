@@ -20,7 +20,8 @@
 	]);
 
 	const deliveryFields = [
-		'whatsapp',
+		'whatsapp_message',
+		'whatsapp_error',
 		'to_address',
 		'delivery',
 		'delivery_reason',

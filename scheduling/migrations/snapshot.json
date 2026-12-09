@@ -684,9 +684,16 @@
 					"kind": "text",
 					"optional": true
 				},
-				"whatsapp": {
+				"whatsapp_error": {
 					"kind": "text",
 					"optional": true
+				},
+				"whatsapp_message": {
+					"inverse": "customer_notices",
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "sys_message"
 				}
 			},
 			"record_label": "record.subject",

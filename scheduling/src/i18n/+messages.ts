@@ -379,7 +379,8 @@ export default messages({
 	'models.customer_notices.fields.appointment': 'Appointment',
 	'models.customer_notices.fields.subject': 'Subject',
 	'models.customer_notices.fields.body': 'Message',
-	'models.customer_notices.fields.whatsapp': 'WhatsApp status',
+	'models.customer_notices.fields.whatsapp_message': 'WhatsApp message',
+	'models.customer_notices.fields.whatsapp_error': 'WhatsApp send problem',
 	'models.customer_notices.fields.to_address': 'Email recipient',
 	'models.customer_notices.fields.delivery': 'Email status',
 	'models.customer_notices.fields.delivery.queued': 'Queued',
@@ -513,7 +514,6 @@ export default messages({
 	'errors.provider.time_off': '{name} is on time off that day.',
 	'errors.provider.booked':
 		'{name} has another appointment too close to this slot once travel and buffer time are counted.',
-	'errors.no_whatsapp_account': 'No active workspace WhatsApp account is connected.',
 	'errors.schedule_too_large':
 		'Too many appointments to check at once. Change fewer appointments or a shorter period at a time.'
 });

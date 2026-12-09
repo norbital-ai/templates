@@ -116,7 +116,10 @@ ownership.
 |    starts: text[]  |     |                | FK customer (owned)     |    |
 +--------------------+     |                | FK appointment? (SETN)  |    |
                            |                |    subject, body        |    |
-                           |                |    whatsapp?, to_address|    |
+                           |                | FK whatsapp_message?    |    |
+                           |                |  (sys_message, SETN)    |    |
+                           |                |    whatsapp_error?,     |    |
+                           |                |    to_address           |    |
                            |                |    delivery (enum?),    |    |
                            |                |    sent/delivered/opened|    |
                            |                |    /replied/auto_replied|    |
@@ -701,17 +704,18 @@ WhatsApp updates and monotonic state-rank guards on email delivery reports.
   | CHANNEL 1: WhatsApp (`deliver_notices`)|          | CHANNEL 2: Email (`+mail.sync.ts`)   |
   | policy: dispatch_automation (max: 1)   |          | with: 'email', policy: notice_mail   |
   +----------------------------------------+          +--------------------------------------+
-  | 1. Query rows where whatsapp IS NULL   |          | write({ op, row }, ctx):             |
+  | 1. Query rows with no WhatsApp message |          | write({ op, row }, ctx):             |
+  |    or error yet                        |          |                                      |
   | 2. Resolve single active shared        |          |   If op==='create' && to_address!=N: |
   |    `whatsapp` account (owner IS NULL)  |          |     ctx.send({ to, subject, text,    |
   | 3. deliverNoticeRows():                |          |                thread: row.id })     |
   |    Send ONCE to <digits>@s.whatsapp.net|          |                                      |
-  |    Map result -> 'queued' | 'failed:..'|          | read({ deliveries }):                |
-  | 4. Write `whatsapp` with row.revision  |          |   Fold mailbox lifecycle events:     |
+  |    Map result -> message id | error    |          | read({ deliveries }):                |
+  | 4. Write it with row.revision          |          |   Fold mailbox lifecycle events:     |
   |    IF ActConflict (mail sync bumped    |          |     sent, deferred, delivered,       |
   |    revision concurrently):             |          |     opened, replied (excerpt<=500),  |
   |      -> Reload fresh revisions         |          |     auto_replied, bounced, failed    |
-  |      -> Retry ONLY status write        |          |   Guarded by monotonic `moves()` in  |
+  |      -> Retry ONLY the write           |          |   Guarded by monotonic `moves()` in  |
   |         (NEVER resends WhatsApp!)      |          |   BOTH sync.read & update.transform  |
   +----------------------------------------+          +--------------------------------------+
 

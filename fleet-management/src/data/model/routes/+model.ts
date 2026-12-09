@@ -230,7 +230,6 @@ export default model('routes', {
 					(after.status === 'en_route' ? (vehicle?.odometer_km ?? null) : null);
 				return {
 					...set,
-					...(after.kind === 'unscheduled_trip' ? { status: 'en_route' as const } : {}),
 					...(after.driver_id == null && vehicle?.driver_id != null
 						? { driver_id: vehicle.driver_id }
 						: {}),
@@ -238,6 +237,27 @@ export default model('routes', {
 					planned_distance_km: plannedDistance,
 					eta_minutes: eta
 				};
+			});
+		},
+		// a trip is opened for a vehicle already on the road; like any route it starts planned, and departs by its own move
+		effect: function* (changes, ctx) {
+			const opened = changes.flatMap(({ after }) =>
+				after.kind === 'unscheduled_trip' ? [after.id] : []
+			);
+			if (opened.length === 0) return;
+			const { routes } = yield* ctx.query({
+				routes: {
+					where: { id: { in: opened }, status: { eq: 'planned' } },
+					fields: ['revision'],
+					limit: opened.length
+				}
+			});
+			if (routes.rows.length === 0) return;
+			yield* ctx.act({
+				'routes.update': routes.rows.map((target) => ({
+					target,
+					set: { status: 'en_route' as const }
+				}))
 			});
 		}
 	},

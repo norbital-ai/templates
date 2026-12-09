@@ -14,7 +14,16 @@ export default model('customer_notices', {
 		appointment: { kind: 'ref', to: 'appointments', optional: true, on_delete: 'set_null' },
 		subject: { kind: 'text', max: 300 },
 		body: { kind: 'text', max: 4000 },
-		whatsapp: { kind: 'text', optional: true },
+		/** The WhatsApp message `deliver_notices` queued; its own status says how it went. */
+		whatsapp_message: {
+			kind: 'ref',
+			to: 'sys_message',
+			inverse: 'customer_notices',
+			optional: true,
+			on_delete: 'set_null'
+		},
+		/** Why WhatsApp could not queue it (no account, a refused send): the notice was not sent there. */
+		whatsapp_error: { kind: 'text', optional: true },
 		to_address: { kind: 'text', optional: true },
 		delivery: { kind: 'enum', values: DELIVERY, optional: true },
 		delivery_reason: { kind: 'text', optional: true },
@@ -30,6 +39,7 @@ export default model('customer_notices', {
 	outputs: {
 		default: {
 			fields: 'all',
+			whatsapp_message: { fields: ['status', 'sent_at', 'error'] },
 			customer: 'all',
 			appointment: {
 				fields: ['number', 'address'],

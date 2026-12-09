@@ -1,18 +1,23 @@
 import { automation } from '@norbital-ai/fuselage';
+import { Unavailable } from '@norbital-ai/fuselage/errors';
 import { Effect } from 'effect';
 import { whatsapp, whatsappAccount } from '../lib/dispatch.js';
 import { deliverNoticeRows } from '../lib/notice-delivery.js';
 
-/** Sends customer notices through the workspace WhatsApp connection and records queue admission. */
+/** Sends customer notices through the workspace WhatsApp connection and records each one's message, or why none went. */
 export default automation({
-	description: 'Sends queued customer notices on WhatsApp and records queue admission or failure.',
+	description: 'Sends queued customer notices on WhatsApp and records the message or the failure.',
 	input: { ids: { kind: 'ref', to: 'customer_notices', many: true, min_items: 1 } },
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* ({ ids }, ctx) {
 		const { rows } = (yield* ctx.query({
 			customer_notices: {
-				where: { id: { in: ids }, whatsapp: { is_null: true } },
+				where: {
+					id: { in: ids },
+					whatsapp_message: { is_null: true },
+					whatsapp_error: { is_null: true }
+				},
 				fields: ['revision', 'subject', 'body', 'customer'],
 				limit: ids.length + 1,
 				customer: { fields: ['phone'] }
@@ -23,7 +28,13 @@ export default automation({
 			rows.flatMap(({ customer, ...n }) => (customer === null ? [] : [{ ...n, customer }])),
 			(n) =>
 				account === null
-					? ctx.refuse('errors.no_whatsapp_account')
+					? // recorded on the notice as its reason, so it is words people read
+						Effect.fail(
+							new Unavailable({
+								facility: 'whatsapp',
+								reason: 'No active workspace WhatsApp account is connected.'
+							})
+						)
 					: ctx.send(account, {
 							to: whatsapp(n.customer.phone),
 							text: `${n.subject}\n\n${n.body}`,

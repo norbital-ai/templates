@@ -249,11 +249,26 @@ export default model('vehicles', {
 					])
 				)
 			];
+			// a trip opened now departed when its vehicle was last seen: how a ping handled again knows the trip it opened
+			const departures = new Map(
+				telemetryChanges.flatMap((c) => {
+					const at = c.before.last_ping_at ?? c.after.last_ping_at;
+					return at == null ? [] : [[c.after.id, at] as const];
+				})
+			);
 			const { routes, geofences, fleet_alerts } = yield* ctx.query({
 				routes: {
 					where: {
 						vehicle_id: { in: vehicleIds },
-						status: { in: ['dispatched', 'en_route'] }
+						or: [
+							{ status: { in: ['dispatched', 'en_route'] } },
+							// a trip opened and yet to depart, and the one these pings opened if they are handled again
+							{ kind: { eq: 'unscheduled_trip' }, status: { eq: 'planned' } },
+							{
+								kind: { eq: 'unscheduled_trip' },
+								planned_departure: { in: [...departures.values()] }
+							}
+						]
 					},
 					fields: [
 						'revision',
@@ -261,6 +276,7 @@ export default model('vehicles', {
 						'driver_id',
 						'kind',
 						'status',
+						'planned_departure',
 						'origin_location',
 						'destination_location',
 						'waypoints',
@@ -270,7 +286,7 @@ export default model('vehicles', {
 						'idle_minutes',
 						'max_speed_recorded_kmh'
 					],
-					limit: vehicleIds.length * 4
+					limit: vehicleIds.length * 6
 				},
 				geofences: {
 					where: { code: { in: zoneCodes }, active: { eq: true } },
@@ -288,10 +304,18 @@ export default model('vehicles', {
 					],
 					limit: Math.max(zoneCodes.length, 1)
 				},
+				// the open alerts this ping may find again: one per vehicle of each type, a zone's per vehicle and zone
 				fleet_alerts: {
 					where: {
 						vehicle_id: { in: vehicleIds },
-						status: { in: ['open', 'acknowledged'] }
+						status: { in: ['open', 'acknowledged'] },
+						or: [
+							{ alert_type: { in: ['overspeed', 'excessive_idle', 'fuel_anomaly'] } },
+							{
+								alert_type: { in: ['geofence_enter', 'geofence_exit'] },
+								geofence_id: { is: { code: { in: zoneCodes } } }
+							}
+						]
 					},
 					fields: [
 						'revision',
@@ -303,14 +327,23 @@ export default model('vehicles', {
 						'recorded_at',
 						'geofence_id'
 					],
-					limit: vehicleIds.length * 20
+					limit: vehicleIds.length * (3 + 2 * zoneCodes.length)
 				}
 			});
 
 			const zoneByCode = new Map(geofences.rows.map((z) => [z.code, z]));
 			const routeByVehicle = new Map<(typeof vehicleIds)[number], (typeof routes.rows)[number]>();
+			// the vehicles whose trip these pings opened before, and that has ended since
+			const tripEnded = new Set<(typeof vehicleIds)[number]>();
+			const epoch = (at: string | undefined) => {
+				const parsed = parseInstant(at);
+				return parsed === null ? null : DateTime.toEpochMillis(parsed);
+			};
 			for (const r of routes.rows) {
-				if (!routeByVehicle.has(r.vehicle_id)) routeByVehicle.set(r.vehicle_id, r);
+				if (r.status === 'arrived' || r.status === 'completed' || r.status === 'cancelled') {
+					if (epoch(r.planned_departure) === epoch(departures.get(r.vehicle_id)))
+						tripEnded.add(r.vehicle_id);
+				} else if (!routeByVehicle.has(r.vehicle_id)) routeByVehicle.set(r.vehicle_id, r);
 			}
 
 			// a geofence enter/exit alert is open per vehicle and zone; every other type per vehicle
@@ -477,7 +510,10 @@ export default model('vehicles', {
 					});
 
 					const shouldCloseUnscheduled =
-						route.kind === 'unscheduled_trip' && !veh.ignition_on && speedNum <= 3;
+						route.kind === 'unscheduled_trip' &&
+						route.status === 'en_route' &&
+						!veh.ignition_on &&
+						speedNum <= 3;
 
 					routeUpdates.push({
 						target: { id: route.id, revision: route.revision },
@@ -496,11 +532,13 @@ export default model('vehicles', {
 						}
 					});
 				} else if (
+					!tripEnded.has(veh.id) &&
 					BigDecimal.isGreaterThan(speedDec, UNSCHEDULED_MIN_SPEED_KMH) &&
 					c.before.last_location != null &&
 					haversineMeters(c.before.last_location, loc) >= 1500
 				) {
-					const startDt = parseInstant(c.before.last_ping_at ?? pingAt);
+					const departed = departures.get(veh.id) ?? pingAt;
+					const startDt = parseInstant(departed);
 					const plannedEnd = startDt
 						? Instant.unsafe(DateTime.formatIso(DateTime.add(startDt, { hours: 1 })))
 						: pingAt;
@@ -513,16 +551,16 @@ export default model('vehicles', {
 						origin_location: c.before.last_location,
 						destination_name: 'In Progress',
 						destination_location: loc,
-						planned_departure: c.before.last_ping_at ?? pingAt,
+						planned_departure: departed,
 						planned_arrival: plannedEnd,
-						actual_departure: c.before.last_ping_at ?? pingAt,
+						actual_departure: departed,
 						start_odometer_km: c.before.odometer_km,
 						end_odometer_km: veh.odometer_km,
 						track: [
 							{
 								lat: c.before.last_location.lat,
 								lng: c.before.last_location.lng,
-								at: c.before.last_ping_at ?? pingAt,
+								at: departed,
 								speed_kmh: BigDecimal.toNumberUnsafe(toDecimal(c.before.current_speed_kmh, ZERO))
 							},
 							{ lat: loc.lat, lng: loc.lng, at: pingAt, speed_kmh: speedNum }

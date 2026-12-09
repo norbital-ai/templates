@@ -43,7 +43,7 @@ export default policy({
 		customer_notices: {
 			read: true,
 			create: {},
-			update: { fields: ['whatsapp'] }
+			update: { fields: ['whatsapp_message', 'whatsapp_error'] }
 		},
 		sys_integration: { read: true }
 	}
