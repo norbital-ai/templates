@@ -22,7 +22,8 @@ import {
 	current,
 	decimalNumber,
 	packTerms,
-	withLead
+	withLead,
+	withSister
 } from '../kit.ts';
 
 const NOW = '2026-02-20T02:00:00.000Z';
@@ -39,6 +40,24 @@ const staff = (id: number, name: string, team: string) => ({
 // the employee team's manager decides its members' requests; HR has no step, and an HR manager may decide in its place
 const reviewers = [staff(41, 'Payroll', 'hr_controller'), staff(42, 'Chief', 'hr_manager')];
 const seed = withLead({ ...base, sys_user: [...(base.sys_user ?? []), ...reviewers] });
+// an L1 manager decides only for the company they work in: Boss (`uuid(44)`) holds a stint there, the pack's unless named
+const bossEmployed = (rows: typeof base, entity: string = ENTITY): typeof base => ({
+	...rows,
+	employee_profile: [
+		...(rows.employee_profile ?? []),
+		{ id: uuid(4400), user_id: uuid(44), name: 'Boss' }
+	],
+	employment: [
+		...(rows.employment ?? []),
+		{
+			id: uuid(4401),
+			employee_id: uuid(4400),
+			entity_id: entity,
+			employee_number: 'BOSS',
+			effective_range: { from: '2025-01-01', to: null }
+		}
+	]
+});
 const people = Effect.fnUntraced(function* (t: Kit) {
 	return {
 		me: yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] })),
@@ -172,20 +191,63 @@ describe('who may decide a request', () => {
 		}).pipe(
 			Effect.provide(
 				live(
-					withLead({
-						...base,
-						sys_user: [
-							...(base.sys_user ?? []).map((row) =>
-								row.id === uuid(3) ? { ...row, team: 'supervisor' } : row
-							),
-							...reviewers,
-							staff(43, 'Deputy', 'supervisor'),
-							staff(44, 'Boss', 'manager')
-						]
-					})
+					bossEmployed(
+						withLead({
+							...base,
+							sys_user: [
+								...(base.sys_user ?? []).map((row) =>
+									row.id === uuid(3) ? { ...row, team: 'supervisor' } : row
+								),
+								...reviewers,
+								staff(43, 'Deputy', 'supervisor'),
+								staff(44, 'Boss', 'manager')
+							]
+						})
+					)
 				)
 			)
 		)
+	);
+
+	// an L1 manager is their own company's: working elsewhere, they are passed over and senior management decides
+	it.live(
+		"an L1 manager of another company does not decide a supervisor's leave; senior management does",
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* syncAll(t);
+				const me = yield* t.as(yield* t.sign_in('worker@example.test'));
+				const boss = yield* t.as(yield* t.sign_in('boss@example.test'));
+				const exec = yield* t.as(yield* t.sign_in('exec@example.test'));
+				const asked = yield* leave(me, DAY);
+				assert.match(
+					yield* refusal(approve(boss, asked.request_id)),
+					/Only the approver may approve/
+				);
+				yield* approve(exec, asked.request_id);
+				assert.ok((yield* posted(t, 'leave_catalog_entry', asked.id)) > 0);
+			}).pipe(
+				Effect.provide(
+					live(
+						bossEmployed(
+							withSister(
+								withLead({
+									...base,
+									sys_user: [
+										...(base.sys_user ?? []).map((row) =>
+											row.id === uuid(3) ? { ...row, team: 'supervisor' } : row
+										),
+										...reviewers,
+										staff(44, 'Boss', 'manager'),
+										staff(45, 'Exec', 'senior_management')
+									]
+								})
+							),
+							uuid(900)
+						)
+					)
+				)
+			)
 	);
 
 	it.live('the manager decides once: a second approval moves and posts nothing more', () =>
@@ -742,21 +804,23 @@ describe('payroll payment approval and employee isolation', () => {
 		const first = list[0];
 		return first === undefined ? list : [...list, { ...first, ...patch }];
 	};
-	const multiSeed = withLead({
-		...base,
-		sys_user: [...(base.sys_user ?? []), ...reviewers, ...managerAndExec],
-		employee_profile: withClone(base.employee_profile, { id: otherProfId, user_id: uuid(46) }),
-		employee_balance: withClone(base.employee_balance, {
-			id: otherBalId,
-			employee_id: otherProfId
-		}),
-		employment: withClone(base.employment, { id: otherEmpId, employee_id: otherProfId }),
-		contract_terms: withClone(base.contract_terms, { id: uuid(149), employment_id: otherEmpId }),
-		statutory_parameters: withClone(base.statutory_parameters, {
-			id: uuid(150),
-			employment_id: otherEmpId
+	const multiSeed = bossEmployed(
+		withLead({
+			...base,
+			sys_user: [...(base.sys_user ?? []), ...reviewers, ...managerAndExec],
+			employee_profile: withClone(base.employee_profile, { id: otherProfId, user_id: uuid(46) }),
+			employee_balance: withClone(base.employee_balance, {
+				id: otherBalId,
+				employee_id: otherProfId
+			}),
+			employment: withClone(base.employment, { id: otherEmpId, employee_id: otherProfId }),
+			contract_terms: withClone(base.contract_terms, { id: uuid(149), employment_id: otherEmpId }),
+			statutory_parameters: withClone(base.statutory_parameters, {
+				id: uuid(150),
+				employment_id: otherEmpId
+			})
 		})
-	});
+	);
 
 	it.live(
 		'hr_controller runs payroll directly, marking PAID requires L1 manager/HR manager approval, rejection restores UNPAID, and employees see only own payslips',

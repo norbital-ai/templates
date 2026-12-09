@@ -359,8 +359,8 @@ const review = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | '
 		return yield* ctx.refuse('errors.no_approver');
 	return ctx.approve({ steps: decided, superseded_by: holding(teams, SUPERSEDERS) });
 });
-/** Teams whose members see every company: HR and the group's management. */
-const GROUP_WIDE = ['hr_manager', 'hr_controller', 'manager', 'senior_management'];
+/** Teams whose members see every company: HR and senior management. */
+const GROUP_WIDE = ['hr_manager', 'hr_controller', 'senior_management'];
 /**
  * The nearest managers above the member's teams (`sys_team.parent`) for a request about these stints, with the team
  * graph. A team that sees every company decides as a team; any other decides only through its members employed in the
@@ -400,43 +400,18 @@ const managersOf = Effect.fnUntraced(function* <M, V extends 'create' | 'update'
 	];
 	const ids = [...new Set(employmentIds.flatMap((id) => (id == null ? [] : [id])))];
 	// who of the teams that decide through their members, active, works in the stints' company today
-	const members = new Map<string, Id<'sys_user'>[]>();
-	if (bound.length > 0) {
-		const [{ employment }, { sys_user }] = yield* Effect.all(
-			[
-				ctx.query({
-					employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
-				}),
-				ctx.query({
-					sys_user: {
-						where: { team: { in: bound }, active: { eq: true } },
-						fields: ['team'],
-						limit: 10000
-					}
-				})
-			],
-			{ concurrency: 'unbounded' }
-		);
-		const teamOf = new Map(sys_user.rows.map((user) => [user.id, user.team] as const));
-		const staff = yield* ctx.query({
-			employment: {
-				where: {
-					entity_id: { in: [...new Set(employment.rows.map((row) => row.entity_id))] },
-					effective_range: { contains: ctx.today },
-					employee_id: { is: { user_id: { in: [...teamOf.keys()] } } }
-				},
-				fields: ['employee_id'],
-				limit: 10000,
-				employee_id: { fields: ['user_id'] }
-			}
-		});
-		for (const row of staff.employment.rows) {
-			const user = row.employee_id?.user_id;
-			const team = user == null ? undefined : teamOf.get(user);
-			if (user == null || team == null) continue;
-			members.set(team, [...(members.get(team) ?? []), user]);
-		}
-	}
+	const members =
+		bound.length === 0
+			? new Map<string, Id<'sys_user'>[]>()
+			: yield* membersAt(
+					ctx,
+					bound,
+					ctx
+						.query({
+							employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
+						})
+						.pipe(Effect.map(({ employment }) => employment.rows.map((row) => row.entity_id)))
+				);
 	const found = { teams: new Set<Id<'sys_team'>>(), users: new Set<Id<'sys_user'>>() };
 	for (const chain of chains)
 		for (const team of chain) {
@@ -449,17 +424,62 @@ const managersOf = Effect.fnUntraced(function* <M, V extends 'create' | 'update'
 			for (const user of here) found.users.add(user);
 			if (here.length > 0) break;
 		}
-	const teamIds = [...found.teams],
-		userIds = [...found.users];
-	const gate = Arr.isReadonlyArrayNonEmpty(teamIds)
+	return { gate: gateOf([...found.teams], [...found.users]), teams };
+});
+/**
+ * Each of these teams' active members who holds a stint in force today at one of these companies, by team. The
+ * companies' read runs beside the members' own.
+ */
+const membersAt = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | 'delete', E>(
+	ctx: PolicyCtx<M, V>,
+	teamIds: readonly Id<'sys_team'>[],
+	companies: Effect.Effect<readonly Id<'entity'>[], E>
+) {
+	const [entityIds, { sys_user }] = yield* Effect.all(
+		[
+			companies,
+			ctx.query({
+				sys_user: {
+					where: { team: { in: teamIds }, active: { eq: true } },
+					fields: ['team'],
+					limit: 10000
+				}
+			})
+		],
+		{ concurrency: 'unbounded' }
+	);
+	const teamOf = new Map(sys_user.rows.map((user) => [user.id, user.team] as const));
+	const members = new Map<string, Id<'sys_user'>[]>();
+	if (teamOf.size === 0 || entityIds.length === 0) return members;
+	const staff = yield* ctx.query({
+		employment: {
+			where: {
+				entity_id: { in: [...new Set(entityIds)] },
+				effective_range: { contains: ctx.today },
+				employee_id: { is: { user_id: { in: [...teamOf.keys()] } } }
+			},
+			fields: ['employee_id'],
+			limit: 10000,
+			employee_id: { fields: ['user_id'] }
+		}
+	});
+	for (const row of staff.employment.rows) {
+		const user = row.employee_id?.user_id;
+		const team = user == null ? undefined : teamOf.get(user);
+		if (user == null || team == null) continue;
+		members.set(team, [...(members.get(team) ?? []), user]);
+	}
+	return members;
+});
+/** One approval step's deciders: these teams and these people, or nobody. */
+const gateOf = (teamIds: readonly Id<'sys_team'>[], userIds: readonly Id<'sys_user'>[]) =>
+	Arr.isReadonlyArrayNonEmpty(teamIds)
 		? Arr.isReadonlyArrayNonEmpty(userIds)
 			? { teams: teamIds, users: userIds }
 			: { teams: teamIds }
 		: Arr.isReadonlyArrayNonEmpty(userIds)
 			? { users: userIds }
 			: null;
-	return { gate, teams };
-});
 /**
  * Leave and claim requests, whoever asks: the requester's direct manager decides, the parent team (`sys_team.parent`)
  * of the team they sit in, through its members in the requester's company (see `managersOf`); an HR manager or
@@ -479,16 +499,24 @@ export const requestReview = Effect.fnUntraced(function* <
 });
 /**
  * Schedule upload approval flow: team leaders submit schedule changes for their nearest Production Manager /
- * Supervisor in the same company, else the group's managers (superseded by HR Manager & Senior Management). Its
- * caller holds the stints to the member's own non-confidential company.
+ * Supervisor in the same company, else that company's L1 managers, else senior management (superseded by HR Manager &
+ * Senior Management). Its caller holds the stints to the member's own non-confidential company.
  */
 export const scheduleReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
 >(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[] = []) {
-	const { gate, teams } = yield* managersOf(ctx, employmentIds, ['supervisor', 'manager']);
+	const { gate, teams } = yield* managersOf(ctx, employmentIds, [
+		'supervisor',
+		'manager',
+		'senior_management'
+	]);
 	if (gate === null)
-		return yield* review(ctx, [{ name: 'Schedule approval', policies: ['manager'] }], teams);
+		return yield* review(
+			ctx,
+			[{ name: 'Schedule approval', policies: ['senior_management'] }],
+			teams
+		);
 	return ctx.approve({
 		steps: [{ name: 'Schedule approval', ...gate }],
 		superseded_by: holding(teams, SUPERSEDERS)
@@ -525,8 +553,8 @@ export const SCHEDULE_READ_GRANTS = {
 	}
 } as const;
 /**
- * Payroll payment approval flow. Confidential entities route strictly to HR Manager & Senior Management
- * (never L1 manager).
+ * Payroll payment approval flow: the HR Manager and Senior Management teams, and the L1 managers employed in the run's
+ * company today. A confidential company's run goes to HR Manager & Senior Management alone (never L1 manager).
  */
 const payrollPaymentReview = Effect.fnUntraced(function* <
 	M,
@@ -536,18 +564,21 @@ const payrollPaymentReview = Effect.fnUntraced(function* <
 		[hasConfidentialEntity(ctx, entityIds), teamGraph(ctx)],
 		{ concurrency: 'unbounded' }
 	);
-	return yield* review(
-		ctx,
-		[
-			{
-				name: 'Payroll payment approval',
-				policies: confidential
-					? ['hr_manager', 'senior_management']
-					: ['hr_manager', 'manager', 'senior_management']
-			}
-		],
-		teams
-	);
+	const l1 = confidential ? [] : holding(teams, ['manager']);
+	const members =
+		l1.length === 0
+			? new Map<string, Id<'sys_user'>[]>()
+			: yield* membersAt(
+					ctx,
+					l1,
+					Effect.succeed(entityIds.flatMap((id) => (id == null ? [] : [id])))
+				);
+	const gate = gateOf(holding(teams, SUPERSEDERS), [...members.values()].flat());
+	if (gate === null) return yield* ctx.refuse('errors.no_approver');
+	return ctx.approve({
+		steps: [{ name: 'Payroll payment approval', ...gate }],
+		superseded_by: holding(teams, SUPERSEDERS)
+	});
 });
 
 /** Whether any of these stints is the signed-in member's own. */
@@ -730,7 +761,10 @@ export const PAYROLL_STARTS = [
 	'late_notice'
 ] as const;
 
-type EntityWhere = typeof NON_CONFIDENTIAL_ENTITY | typeof ASSIGNED_NON_CONFIDENTIAL_ENTITY;
+type EntityWhere =
+	| typeof NON_CONFIDENTIAL_ENTITY
+	| typeof OWN_NON_CONFIDENTIAL_ENTITY
+	| typeof ASSIGNED_NON_CONFIDENTIAL_ENTITY;
 
 /**
  * Strictly entity-scoped read grants across every HR/payroll model, including nested `employment` relation

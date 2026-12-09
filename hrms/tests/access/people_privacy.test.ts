@@ -392,6 +392,67 @@ describe('people outside HR', () => {
 			}).pipe(Effect.provide(workspace({ seed: twoCompanies, now: NOW })))
 	);
 
+	// an L1 manager is their own company's: its people, pay and requests, and nothing of another company
+	const l1 = person(PEOPLE.length, 'L1 Manager', 'manager');
+	const twoRows: Readonly<Record<string, readonly JsonObject[]>> = twoCompanies;
+	const withL1 = {
+		...twoCompanies,
+		...Object.fromEntries(
+			Object.entries(l1.rows).map(([model, row]) => [model, [...(twoRows[model] ?? []), row]])
+		)
+	};
+	it.live(
+		"an L1 manager reads and decides for their own company alone; another company's people, pay and requests stay hidden",
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* pay(t, '2026-08');
+				yield* pay(t, '2026-08', theirs(PAY_GROUP), theirs(ENTITY));
+				const manager = yield* t.as(yield* t.sign_in(l1.email));
+				const seen = yield* query(t, manager, {
+					employee_profile: { fields: ['name'], limit: 100 },
+					employment: { fields: ['entity_id'], limit: 100 },
+					contract_terms: { fields: ['employment_id'], limit: 100 },
+					payslip: { fields: ['employee_id'], limit: 100 }
+				});
+				assert.ok(seen.employee_profile.rows.some((row) => row.id === uuid(4)));
+				assert.ok(seen.payslip.rows.length > 0, "reads its own company's payslips");
+				const text = JSON.stringify(seen);
+				assert.ok(
+					![...theirIds.values()].some((id) => text.includes(id)),
+					'reads nothing of the other company'
+				);
+				const ask = (email: string, entity: string, employment: string) =>
+					Effect.gen(function* () {
+						const asked = yield* (yield* t.as(yield* t.sign_in(email))).act({
+							'leave_catalog_entry.create': [
+								leaveCreate({
+									entity_id: idOf('entity', entity),
+									employment_id: idOf('employment', employment),
+									catalog_code: 'NPL',
+									days: wholeDays('2026-08-20')
+								})
+							]
+						});
+						assert.ok(asked.kind === 'pending_approval');
+						return asked.request_id;
+					});
+				// the supervisor's manager is the L1 team: its member in their company decides
+				const supervisor = people[2];
+				assert.ok(supervisor !== undefined);
+				yield* manager.approvals.decide(
+					yield* ask(supervisor.email, ENTITY, supervisor.employment),
+					{ decision: 'approve' }
+				);
+				// the other company's request goes past them, up to senior management
+				const other = yield* ask('other.worker@example.test', theirs(ENTITY), theirs(EMPLOYMENT));
+				assert.ok(
+					(yield* Effect.flip(manager.approvals.decide(other, { decision: 'approve' }))) !==
+						undefined
+				);
+			}).pipe(Effect.provide(workspace({ seed: withL1, now: NOW })))
+	);
+
 	it.live("a company's kiosk loads only the faces of people who work there", () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
