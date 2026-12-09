@@ -3,9 +3,20 @@
 	import { Stack } from '@norbital-ai/ui/layout';
 	import { Button, Form, RecordShell, Table, use_act, type RecordView } from '@norbital-ai/ui';
 	import { moneyKind } from '../../../lib/ui/format/money_kind.js';
+	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { exportRunOvertimeReport } from './service/exports/overtime_report_download.js';
+	import { exportSalaryListing } from './service/exports/salary_listing_download.js';
 	let { view, ctx }: { view: RecordView<'payroll_run'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const payment = use_act(ctx);
+	/** Whether the viewer may mark the run paid, directly or through its approval. */
+	const payable = $derived(
+		view.mode !== 'create' &&
+			[
+				...(view.capabilities?.moves['state'] ?? []),
+				...(view.capabilities?.proposal_moves['state'] ?? [])
+			].includes('PAID')
+	);
 	const markPaid = () => {
 		if (record === null) return;
 		payment.run(
@@ -39,10 +50,7 @@
 	const MONEY = $derived(moneyKind(paidIn?.current?.jurisdiction.rows[0]?.currency));
 </script>
 
-{#snippet actions()}{#if record?.state === 'UNPAID'}<Button
-			disabled={payment.pending}
-			onclick={markPaid}
-		>
+{#snippet actions()}{#if payable}<Button disabled={payment.pending} onclick={markPaid}>
 			{ctx.t('app.payroll.mark_paid')}
 		</Button>{/if}{/snippet}
 <RecordShell
@@ -62,7 +70,25 @@
 				of="payslip"
 				key="run-payslips"
 				where={{ payroll_run_id: { eq: record.id } }}
-				toolbar={{ new: false, delete: false, title: ctx.t('v2.payslips') }}
+				toolbar={{
+					new: false,
+					delete: false,
+					title: ctx.t('v2.payslips'),
+					actions: isHr(ctx)
+						? [
+								{
+									icon: 'lucide:file-spreadsheet',
+									name: ctx.t('app.payroll.export_listing'),
+									run: () => exportSalaryListing(ctx, [record.id])
+								},
+								{
+									icon: 'lucide:clock',
+									name: ctx.t('app.payroll.export_overtime'),
+									run: () => exportRunOvertimeReport(ctx, [record.id])
+								}
+							]
+						: []
+				}}
 				columns={[
 					'employee_id',
 					{ field: 'basic_earnings', kind: MONEY },

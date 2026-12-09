@@ -1,7 +1,7 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { confirm_action, notify_outcome, toast } from '@norbital-ai/ui';
 import { Effect } from 'effect';
-import { PAID_QUESTION } from '../payroll/paid_period.svelte.js';
+import { paidQuestion } from '../payroll/paid_period.svelte.js';
 
 /**
  * One save from a click: asks first when it reaches a paid period, shows its outcome or its failure, and answers
@@ -12,7 +12,7 @@ export const saved = (
 	reachesPaid: boolean,
 	act: () => Effect.Effect<Parameters<typeof notify_outcome>[1], unknown>
 ): Effect.Effect<boolean> =>
-	(reachesPaid ? confirm_action(PAID_QUESTION) : Effect.succeed(true)).pipe(
+	(reachesPaid ? confirm_action(paidQuestion(ctx.t)) : Effect.succeed(true)).pipe(
 		Effect.flatMap((proceed) =>
 			proceed
 				? act().pipe(

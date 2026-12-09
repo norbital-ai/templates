@@ -2,6 +2,7 @@ import { automation } from '@norbital-ai/fuselage';
 import { salesStarter } from '../lib/customer.js';
 
 export default automation({
+	mode: 'call',
 	description: 'Assigns or reassigns captured messages to their customer and job.',
 	input: {
 		activities: { kind: 'rows', of: 'activities' },

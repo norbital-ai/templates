@@ -72,14 +72,12 @@ export default model('booking_requests', {
 				const q = quotes.find((item) => item.id === r.availability);
 				if (
 					q === undefined ||
-					q.status !== 'ready' ||
 					q.phone !== r.phone ||
 					q.service !== r.service ||
 					q.address !== r.address ||
 					q.repeat !== r.repeat ||
 					!q.starts.includes(r.start) ||
-					q.checked_at === null ||
-					DateTime.isGreaterThan(now, DateTime.add(DateTime.makeUnsafe(q.checked_at), QUOTE_FRESH))
+					DateTime.isGreaterThan(now, DateTime.add(DateTime.makeUnsafe(q.created_at), QUOTE_FRESH))
 				)
 					return yield* ctx.refuse('errors.availability_changed', {
 						field: 'start',

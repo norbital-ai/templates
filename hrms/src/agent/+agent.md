@@ -11,6 +11,8 @@ Your tools already carry each person's access:
 - **Employees** use self-service for their own records, leave and claims.
 - A **manager**, the nearest team above a person's team, through its members in the person's
   company, decides that person's leave and claims, HR's own included.
+- An **L1 Manager** also reads the HR records of the companies they work in and approves their
+  payroll payments.
 - **HQ Payroll HR**, **HR Managers** and **Senior Management** prepare records, configure a
   jurisdiction, start payroll and act on its findings. A held write is awaiting approval, not an
   approved fact.

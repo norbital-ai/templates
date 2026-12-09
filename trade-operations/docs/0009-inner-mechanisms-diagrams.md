@@ -7,7 +7,7 @@ state, formula, error code, and constraint below is verified directly against `s
 | #   | Mechanism                                                | Primary source files                                                                                |
 | --- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | 1   | System topology and runtime architecture                 | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`                |
-| 2   | 26-model data ownership and ER graph                     | `src/data/model/**/+model.ts`                                                                       |
+| 2   | 27-model data ownership and ER graph                     | `src/data/model/**/+model.ts`                                                                       |
 | 3   | Order lifecycle, header ownership and cascade re-pricing | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`                    |
 | 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`              |
 | 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`          |
@@ -23,10 +23,10 @@ state, formula, error code, and constraint below is verified directly against `s
 
 ## 1. System topology and runtime architecture
 
-The workspace mounts two isolated capability surfaces (`operations` and `trade_configuration`),
-26 models, 1 event-driven automation (`source_health`), 6 workbook syncs (XLSX/CSV), and 21
-Kingdee KIS SQL Server syncs over TDS (`sqlserver`). No triggers, staging tables, or CDC jobs are
-installed in Kingdee.
+The workspace mounts two isolated capability surfaces (`operations` with 5 apps and
+`trade_configuration` — 6 apps total), 27 models, 2 automations (`source_health`,
+`kingdee_order_status`), 6 workbook syncs (XLSX/CSV), and 22 Kingdee KIS SQL Server syncs over
+TDS (`sqlserver`). No triggers, staging tables, or CDC jobs are installed in Kingdee.
 
 ```text
 +----------------------------------------------------------------------------------------------+
@@ -35,13 +35,15 @@ installed in Kingdee.
 |  +----------------------------------------------------+  +--------------------------------+  |
 |  | App group: operations  (default_child: dashboard)  |  | App: trade_configuration       |  |
 |  |                                                    |  | (configurators & admins ONLY;  |  |
-|  |  [dashboard]  Attention queue & inline drill-down  |  |  no access to orders/invoices) |  |
-|  |  [trade]      Orders (SO/PO tabs, PDF preview/zip) |  |                                |  |
-|  |  [partners]   Partners | Credit release            |  |  [templates]                   |  |
-|  |  [warehouse]  Products, stock availability, whs    |  |   6 fixed (kind, locale) slots |  |
-|  |  [analysis]   5 report tabs (XLSX exportable)      |  |  [pricing_floors]              |  |
-|  |               Sales | Purchase | AR | AP |         |  |   Monthly price book | Rules   |  |
-|  |               Commission                           |  |                                |  |
+|  |  [dashboard]  Attention queue & inline drill-down, |  |  no access to orders/invoices) |  |
+|  |               Kingdee profile                      |  |                                |  |
+|  |  [trade]      Orders (SO/PO, bulk Link to Kingdee, |  |  [templates]                   |  |
+|  |               OrderStatusBadge, PDF preview/zip)   |  |   6 fixed (kind, locale) slots |  |
+|  |  [partners]   Partners (+ Credit releases) | Credit|  |  [pricing_floors]              |  |
+|  |  [warehouse]  Products, stock availability, whs    |  |   Monthly price book & rules   |  |
+|  |  [analysis]   6 report tabs (XLSX exportable)      |  |  [commission] CEL rules        |  |
+|  |               Sales | Purchase | AR | AP |         |  |  [profiles]   Kingdee user IDs |  |
+|  |               Credit | Commission                  |  |                                |  |
 |  +-------------------------+--------------------------+  +---------------+----------------+  |
 +----------------------------|---------------------------------------------|-------------------+
                              | PageFuselage.query / ctx.run / ctx.preview_pdf  |
@@ -50,7 +52,7 @@ installed in Kingdee.
 |                            NORBITAL FUSELAGE WORKSPACE ENGINE (TENANT)                           |
 |                                                                                              |
 |  +-------------------------+  +-------------------------+  +------------------------------+  |
-|  | Policy & Approval Gate  |  | 26 Record Models + DDL  |  | Host Services & Converters   |  |
+|  | Policy & Approval Gate  |  | 27 Record Models + DDL  |  | Host Services & Converters   |  |
 |  | - 6 user policies       |  | - Transforms & effects  |  | - Native $approval holds     |  |
 |  | - 2 system policies     |  | - Computed CEL columns  |  | - History & revision ledger  |  |
 |  | - Output masking:       |  | - DB checks, uniques,   |  | - File store (20 MiB / 3 MiB)|  |
@@ -61,11 +63,12 @@ installed in Kingdee.
 |  +------------+----------------------------+-------------------------------+--------------+  |
 |  | Background Execution Layer                                                             |  |
 |  |                                                                                        |  |
-|  |  [Automation: source_health]      [6 Sheet Syncs (XLSX/CSV)]   [21 Kingdee SQL Syncs]  |  |
-|  |   on: sys_integration update       orders (sheet, lines)        4 two-way (orders,     |  |
-|  |   policy: source_health            pricing_floors (price_book)   order_lines, parties, |  |
-|  |   -> notifies active admins        commission_rules (sheet)      credit_releases) +    |  |
-|  |      once per (id, revision)       parties, warehouses (out)    17 read-only mirrors   |  |
+|  |  [2 Automations]                  [6 Sheet Syncs (XLSX/CSV)]   [22 Kingdee SQL Syncs]  |  |
+|  |   - source_health (update alert)   orders (sheet, lines)        5 write-capable        |  |
+|  |   - kingdee_order_status (RPC:     pricing_floors (price_book)   (orders, order_lines, |  |
+|  |     approve / void / close)        commission_rules (sheet)      parties, credit_      |  |
+|  |                                    parties, warehouses (out)     releases + restore) + |  |
+|  |                                                                 17 read-only mirrors   |  |
 |  +----------------------------------------------------+-----------------------------------+  |
 +-------------------------------------------------------|--------------------------------------+
                                                         | sqlserver (TDS, encrypted)
@@ -101,16 +104,17 @@ unless marked `owned` (cascade delete) or `opt` (optional reference).
                               +---------------------------+   |   / contract_stamp           |
                                                               +------------------------------+
 
- +------------------------------+                 +------------------------------------------+
- | commission_statements        |                 | credit_releases                          |
- | seq: CS-{yyyy}-{0000}        |                 | UK: (source, external_code)              |
- | UK: (owner, period,          |                 | source_status: blocked -> released |     |
- |      currency, calc_hash)    |                 |   cleared | superseded | withdrawn |     |
- | - owner -> sys_user          |                 |   bypassed                               |
- | - snapshot[] (immutable)     |                 | approval_status: none -> approved        |
- +------------------------------+                 | computed status (CEL)                    |
-                                                  | -> party, order (opt), delivery (opt)    |
-                                                  +------------------------------------------+
+ +------------------------------+  +-------------------------+  +-----------------------------+
+ | commission_statements        |  | user_profiles           |  | credit_releases             |
+ | seq: CS-{yyyy}-{0000}        |  | UK: (user_id)           |  | UK: (source, external_code) |
+ | UK: (owner, period,          |  | -> user_id (sys_user)   |  | source_status: blocked ->   |
+ |      currency, calc_hash)    |  | kingdee_{employee,dept, |  |   released|cleared|         |
+ | - owner -> sys_user          |  |   biller,customer}_id   |  |   superseded|withdrawn|     |
+ | - snapshot[] (immutable)     |  | phone, notes            |  |   bypassed                  |
+ +------------------------------+  +-------------------------+  | approval_status: none|appr. |
+                                                                | computed status (CEL)       |
+                                                                | -> party, order/deliv (opt) |
+                                                                +-----------------------------+
 
 ================================= MASTER DATA & SNAPSHOTS (ERP) ================================
 
@@ -251,7 +255,7 @@ other edits and line deletes until unarchived.
 
 ## 4. Two-way Kingdee SO/PO sync, create and audited amendment
 
-`orders/+kingdee.sync.ts` and `order_lines/+kingdee.sync.ts` run on a `1min` cadence plus immediate
+`orders/+kingdee.sync.ts` and `order_lines/+kingdee.sync.ts` run on a `10min` cadence plus immediate
 outbox pushes and immediate post-write readbacks. Every SQL batch checks `writeAccount` (`database_guid/recovery_fork_guid`), runs
 in a single-trip T-SQL `SERIALIZABLE` batch with `SET LOCK_TIMEOUT 5000`, and acquires an
 exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
@@ -338,7 +342,7 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
 
 ## 5. Kingdee polling patterns, account pinning and health
 
-The 21 Kingdee syncs use four bounded SQL patterns selected to match each table's mutability and
+The 22 Kingdee syncs use four bounded SQL patterns selected to match each table's mutability and
 size. Ten optional `<database_guid>/<recovery_fork_guid>` configuration pins prevent cross-ledger
 contamination when multiple Kingdee account sets are connected.
 
@@ -408,7 +412,8 @@ contamination when multiple Kingdee account sets are connected.
    payablesAccount | stockAvailabilityAccount | stockLotCostAccount | deliveryCostAccount |
    invoiceAnalysisAccount  (account-wide feeds enforce 1 ledger per account set)
 
-  sys_integration updated with status.health.state == 'attention'
+  sys_integration updated: connected, status.health.state == 'attention', status.failing empty
+  (a failed read or connection is Fuselage's own alert)
        |
        v (event trigger: [{ model: 'sys_integration', verbs: ['update'] }])
   Automation: source_health  (policy: source_health)
@@ -883,8 +888,9 @@ policies (`kingdee_sync` and `source_health`) execute background syncs and healt
 |                   |                    |   pricing_floors & commission_rules create/update;  |
 |                   |                    |   commercial_settings (freight_treatment,floor_rule)|
 +-------------------+--------------------+-----------------------------------------------------+
-| (System)          | (none - syncs)     | kingdee_sync: writes all 19 ERP mirrors + orders    |
-| -> kingdee_sync   |                    |   (draft->confirmed) + order_lines; on              |
+| (System)          | (none - syncs/RPC) | kingdee_sync: writes all 19 ERP mirrors + orders    |
+| -> kingdee_sync   |                    |   (draft->confirmed) + order_lines; powers the      |
+|                   |                    |   kingdee_order_status RPC (approve/void/close); on |
 |                   |                    |   credit_releases can write ONLY syncFields (cannot |
 |                   |                    |   modify approval_status/route/proposed_limit/hash).|
 +-------------------+--------------------+-----------------------------------------------------+

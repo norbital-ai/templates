@@ -1,4 +1,5 @@
 import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
+import { PRINTED } from '../../../../../lib/documents.js';
 /**
  * A file in a facility form's pack, in the order it follows the form. Attaching or replacing one reads the form's
  * attachments again; the reader names an attachment's kind and title when they are left empty.
@@ -19,7 +20,8 @@ export default model('facility_attachment', {
 			kind: 'file',
 			accept: ['application/pdf', 'image/jpeg', 'image/png'],
 			max: '10MiB'
-		}
+		},
+		printed: PRINTED
 	},
 	outputs: {
 		default: { fields: 'all', form: { fields: ['po_number'] } }
@@ -34,7 +36,7 @@ export default model('facility_attachment', {
 		}
 	},
 	update: {
-		fields: ['kind', 'title', 'file'],
+		fields: ['kind', 'title', 'file', 'printed'],
 		effect: function* (changes, ctx) {
 			yield* read(
 				changes.filter((c) => c.changed('file')).map(({ after }) => after),

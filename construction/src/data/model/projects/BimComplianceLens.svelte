@@ -12,10 +12,11 @@
 		EmptyState,
 		enum_text,
 		Icon,
+		SegmentedControl,
+		type SegmentedOption,
 		Sheet,
 		Spinner,
-		Table,
-		TabStrip
+		Table
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { classifyFindingResolution } from '../../../lib/bim/remediation.js';
@@ -60,11 +61,11 @@
 	let reportOpen = $state(false);
 	let inspectingCode = $state<string | null>(null);
 
-	const authorityOptions = $derived([
-		{ name: 'all' as const, title: t('timeline.filter_all') },
+	const authorityOptions = $derived<readonly SegmentedOption<AuthorityFilter>[]>([
+		{ value: 'all', label: t('timeline.filter_all') },
 		...[...new Set(findings.map((f) => f.authority))].sort().map((auth) => ({
-			name: auth,
-			title: enum_text(auth, { t: rawT, model: 'sop_rules', field: 'authority' })
+			value: auth,
+			label: enum_text(auth, { t: rawT, model: 'sop_rules', field: 'authority' })
 		}))
 	]);
 
@@ -94,15 +95,11 @@
 
 {#snippet authorityControl()}
 	{#if authorityOptions.length > 2}
-		<TabStrip
-			items={authorityOptions}
+		<SegmentedControl
+			options={authorityOptions}
 			value={authorityFilter}
-			on_value_change={(name) => {
-				const next = authorityOptions.find((option) => option.name === name)?.name;
-				if (next !== undefined) authorityFilter = next;
-			}}
+			on_change={(next) => (authorityFilter = next)}
 			label={t('models.sop_rules.fields.authority')}
-			level={3}
 		/>
 	{/if}
 {/snippet}

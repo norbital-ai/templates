@@ -6,7 +6,17 @@
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { ActInput, Id } from '@norbital-ai/fuselage';
-	import { Button, Combobox, format, Sheet, Tabs, toast, use_act } from '@norbital-ai/ui';
+	import {
+		Button,
+		Combobox,
+		FieldControl,
+		format,
+		open_record,
+		Sheet,
+		Tabs,
+		toast,
+		use_act
+	} from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
 	import { jsonObject } from '../../../lib/foundation.js';
@@ -185,7 +195,10 @@
 	const create = (row: ActInput<'payroll_run.create'>[number]) =>
 		creation.run(ctx.act({ 'payroll_run.create': [row] }), {
 			then: (outcome) => {
-				if (outcome.kind === 'committed') open = false;
+				if (outcome.kind !== 'committed') return;
+				open = false;
+				const created = outcome.records.find((r) => r.model === 'payroll_run');
+				if (created) open_record('payroll_run', created.id);
 			}
 		});
 	const runOnCycle = () => {
@@ -220,30 +233,37 @@
 	};
 </script>
 
-{#snippet groupPicker()}
+{#snippet groupPicker(prefix: string)}
 	{#if groups.length !== 1}
-		<Combobox
-			class="w-full"
-			options={groupOptions}
-			value={group?.id ?? null}
-			placeholder={ctx.t('app.payroll.pay_group')}
-			on_change={(next) => {
-				chosen = next;
-				cycle = null;
-			}}
-		/>
+		{@const id = `${prefix}-pay-group`}
+		<FieldControl {id} label={ctx.t('app.payroll.pay_group')}>
+			<Combobox
+				{id}
+				class="w-full"
+				options={groupOptions}
+				value={group?.id ?? null}
+				placeholder={ctx.t('app.payroll.pay_group')}
+				on_change={(next) => {
+					chosen = next;
+					cycle = null;
+				}}
+			/>
+		</FieldControl>
 	{/if}
 {/snippet}
 {#snippet onCycle()}
 	<Stack gap="sm">
-		{@render groupPicker()}
-		<Combobox
-			class="w-full"
-			options={cycles}
-			value={cycle}
-			placeholder={ctx.t('app.payroll.period')}
-			on_change={(next) => (cycle = next)}
-		/>
+		{@render groupPicker('on-cycle')}
+		<FieldControl id="payroll-run-period" label={ctx.t('app.payroll.period')}>
+			<Combobox
+				id="payroll-run-period"
+				class="w-full"
+				options={cycles}
+				value={cycle}
+				placeholder={ctx.t('app.payroll.period')}
+				on_change={(next) => (cycle = next)}
+			/>
+		</FieldControl>
 		<Button disabled={saving || cycle === null || group === undefined} onclick={runOnCycle}>
 			{ctx.t('app.payroll.create_run')}
 		</Button>
@@ -251,36 +271,45 @@
 {/snippet}
 {#snippet offCycleForm()}
 	<Stack gap="sm">
-		{@render groupPicker()}
+		{@render groupPicker('off-cycle')}
 		{#if entries.length === 0 && waiting.length === 0}
 			<p class="text-meta">{ctx.t('app.payroll.no_adhoc_items')}</p>
 		{:else}
 			{#if waiting.length > 0}
+				<FieldControl id="payroll-run-amended-carry" label={ctx.t('app.payroll.amended_carry')}>
+					<Combobox
+						id="payroll-run-amended-carry"
+						multiple
+						class="w-full"
+						options={waiting}
+						value={carried}
+						placeholder={ctx.t('app.payroll.amended_carry')}
+						on_change={(next) => (carried = [...next])}
+					/>
+				</FieldControl>
+			{/if}
+			<FieldControl id="payroll-run-adhoc-people" label={ctx.t('app.payroll.adhoc_people')}>
 				<Combobox
+					id="payroll-run-adhoc-people"
 					multiple
 					class="w-full"
-					options={waiting}
-					value={carried}
-					placeholder={ctx.t('app.payroll.amended_carry')}
-					on_change={(next) => (carried = [...next])}
+					options={people}
+					value={who}
+					placeholder={ctx.t('app.payroll.adhoc_people')}
+					on_change={(next) => (who = [...next])}
 				/>
-			{/if}
-			<Combobox
-				multiple
-				class="w-full"
-				options={people}
-				value={who}
-				placeholder={ctx.t('app.payroll.adhoc_people')}
-				on_change={(next) => (who = [...next])}
-			/>
-			<Combobox
-				multiple
-				class="w-full"
-				options={items}
-				value={what}
-				placeholder={ctx.t('app.payroll.adhoc_items')}
-				on_change={(next) => (what = [...next])}
-			/>
+			</FieldControl>
+			<FieldControl id="payroll-run-adhoc-items" label={ctx.t('app.payroll.adhoc_items')}>
+				<Combobox
+					id="payroll-run-adhoc-items"
+					multiple
+					class="w-full"
+					options={items}
+					value={what}
+					placeholder={ctx.t('app.payroll.adhoc_items')}
+					on_change={(next) => (what = [...next])}
+				/>
+			</FieldControl>
 			<Button
 				disabled={saving || (paying.length === 0 && carried.length === 0) || group === undefined}
 				onclick={runOffCycle}

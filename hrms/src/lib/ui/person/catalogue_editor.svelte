@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Combobox, use_form, type FieldEditor } from '@norbital-ai/ui';
-	import { codeTitle, isJsonObject, type JsonObject } from '../../foundation.js';
+	import { Combobox, enum_text, use_form, type FieldEditor } from '@norbital-ai/ui';
+	import { isJsonObject, type JsonObject } from '../../foundation.js';
 	import {
 		accountsOf,
 		latestLeft
@@ -82,7 +82,7 @@
 		const left = leftFor(row);
 		return {
 			value: String(row.code),
-			label: codeTitle(String(row.code)),
+			label: enum_text(String(row.code)),
 			...(typeof row.description === 'string' ? { description: row.description } : {}),
 			...(left !== null ? { suffix: ctx.t('claim.left', { amount: amount(left) }) } : {})
 		};

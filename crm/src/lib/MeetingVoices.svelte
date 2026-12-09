@@ -6,10 +6,10 @@
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { attach, fork } from '@norbital-ai/ui/effect';
-	import { Effect, Option, Scope, Stream } from 'effect';
+	import { Effect, Scope } from 'effect';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
-	import { Button, RunStatus, use_act } from '@norbital-ai/ui';
+	import { Button, use_act } from '@norbital-ai/ui';
 	import { Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		decodeRecording,
@@ -64,29 +64,7 @@
 		| { readonly status: 'ready'; readonly embeddings: Record<string, number[]> }
 		| { readonly status: 'error'; readonly message: string };
 
-	type EnrollmentState =
-		| { readonly status: 'idle' }
-		| { readonly status: 'saving'; readonly speakerId: Id<'meeting_speakers'> }
-		| {
-				readonly status: 'running';
-				readonly speakerId: Id<'meeting_speakers'>;
-				readonly runId: string;
-		  }
-		| { readonly status: 'done'; readonly runId: string }
-		| { readonly status: 'error'; readonly message: string; readonly runId: string | null };
-
 	let analysis = $state.raw<AnalysisState>({ status: 'idle' });
-	let enrollment = $state<EnrollmentState>({ status: 'idle' });
-	const enrollmentBusy = $derived(
-		enrollment.status === 'saving' || enrollment.status === 'running'
-	);
-	const voiceRun = $derived(
-		enrollment.status === 'running' || enrollment.status === 'done'
-			? enrollment.runId
-			: enrollment.status === 'error'
-				? enrollment.runId
-				: null
-	);
 	const attempted = new Set<string>();
 	const act = use_act(ctx);
 	let owner = $state.raw<Scope.Scope | undefined>(undefined);
@@ -141,74 +119,25 @@
 		id: Id<'contacts'>;
 	};
 	const save = (speaker: Speaker, contact: Profile, automatic: boolean, consent = false) => {
-		const scope = owner;
-		if (scope === undefined || analysis.status !== 'ready' || enrollmentBusy) return;
-		const voice = analysis.embeddings[speaker.label];
-		if (voice === undefined) return;
-		enrollment = { status: 'saving', speakerId: speaker.id };
+		if (analysis.status !== 'ready' || act.pending) return;
+		const embedding = analysis.embeddings[speaker.label];
+		if (embedding === undefined) return;
 		attempted.add(`${speaker.id}:${speaker.contact?.id ?? ''}`);
-		fork(
-			Effect.gen(function* () {
-				const handle = ctx.run('meeting_speakers_save_voice', {
-					meeting_speakers: [speaker.id],
-					contact: contact.id,
-					embedding: voice,
-					automatic,
-					consent
-				});
-				yield* handle;
-				enrollment = { status: 'running', speakerId: speaker.id, runId: handle.id };
-				const finished = yield* ctx
-					.runs('meeting_speakers_save_voice', { where: { id: { eq: handle.id } }, limit: 1 })
-					.pipe(
-						Stream.map((page) => page.rows[0]),
-						Stream.filter(
-							(row) => row !== undefined && row.status !== 'queued' && row.status !== 'running'
-						),
-						Stream.runHead
-					);
-				const row = Option.getOrUndefined(finished);
-				if (row?.status === 'succeeded') {
-					enrollment = { status: 'done', runId: handle.id };
-				} else {
-					const message =
-						row === undefined
-							? 'Run unavailable'
-							: row.detail === 'summary'
-								? (row.error?.code ?? row.status)
-								: (row.error?.message ?? row.error?.code ?? row.status);
-					enrollment = {
-						status: 'error',
-						message,
-						runId: handle.id
-					};
-				}
-			}).pipe(
-				Effect.catch((error) =>
-					Effect.sync(() => {
-						enrollment = {
-							status: 'error',
-							message: error.message,
-							runId: enrollment.status === 'running' ? enrollment.runId : null
-						};
-					})
-				),
-				Effect.onInterrupt(() =>
-					Effect.sync(() => {
-						if (enrollment.status === 'saving' || enrollment.status === 'running') {
-							enrollment = { status: 'idle' };
-						}
-					})
-				),
-				Effect.forkIn(scope)
-			)
+		act.run(
+			ctx.run('meeting_speakers_save_voice', {
+				meeting_speakers: [speaker.id],
+				contact: contact.id,
+				embedding,
+				automatic,
+				consent
+			})
 		);
 	};
 	const taken = $derived(new Set(rows.flatMap((s) => (s.contact == null ? [] : [s.contact.id]))));
 	watch(
-		() => ({ owner, analysis, rows, known, enrollmentBusy }),
+		() => ({ owner, analysis, rows, known, busy: act.pending }),
 		() => {
-			if (owner === undefined || analysis.status !== 'ready' || enrollmentBusy) return;
+			if (owner === undefined || analysis.status !== 'ready' || act.pending) return;
 			for (const speaker of rows) {
 				if (
 					speaker.voice_enrolled_at != null ||
@@ -245,19 +174,8 @@
 		{#if analysis.status === 'analysing'}<p class="text-meta" role="status">
 				{t('voice.analysing')}
 			</p>{/if}
-		{#if voiceRun !== null}
-			<RunStatus
-				{ctx}
-				automation="meeting_speakers_save_voice"
-				run={voiceRun}
-				title={t('voice.enrol')}
-			/>
-		{/if}
 		{#if analysis.status === 'error'}<p role="alert" class="text-sm text-destructive">
 				{t('voice.failed')}: {analysis.message}
-			</p>{/if}
-		{#if enrollment.status === 'error'}<p role="alert" class="text-sm text-destructive">
-				{t('voice.failed')}: {enrollment.message}
 			</p>{/if}
 		{#if analysis.status === 'ready'}
 			{#each rows as speaker (speaker.id)}
@@ -275,7 +193,7 @@
 						<Cluster gap="sm" align="center">
 							<span class="text-sm">{pretty}</span>
 							<Button
-								disabled={enrollmentBusy || act.pending}
+								disabled={act.pending}
 								onclick={() =>
 									act.run(
 										ctx.act({
@@ -305,7 +223,7 @@
 						{#if voice !== undefined}
 							<Button
 								variant="outline"
-								disabled={enrollmentBusy}
+								disabled={act.pending}
 								onclick={() => save(speaker, contact, false, true)}
 							>
 								{t('voice.enrol', { name })}

@@ -19,6 +19,7 @@
 >
 	<Table
 		{ctx}
+		landmark="jobs"
 		of="job_assignments"
 		key="jobs"
 		toolbar={{

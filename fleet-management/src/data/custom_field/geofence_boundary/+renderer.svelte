@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, FieldControl, Icon, Input, type UiContext } from '@norbital-ai/ui';
+	import { Button, FieldControl, Icon, Input, type Point, type UiContext } from '@norbital-ai/ui';
 	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import PointMap from '../../../lib/point-map.svelte';
 
 	type Vertex = NonNullable<CustomFieldView<'geofence_boundary'>['value']>[number];
 
@@ -20,18 +21,34 @@
 	const vertices = $derived<readonly Vertex[]>(view.value ?? []);
 	const compact = $derived(view.mode === 'show' && view.dense === true);
 
+	// the ring closes on its first corner
+	const ring = $derived(vertices.length > 2 ? [...vertices, ...vertices.slice(0, 1)] : vertices);
+	const corners = $derived(
+		vertices.map(({ lat, lng }, index) => ({
+			id: String(index),
+			lat,
+			lng,
+			badge: String(index + 1)
+		}))
+	);
+
 	function updateVertex(index: number, patch: Partial<Vertex>): void {
 		if (view.mode !== 'edit') return;
 		view.on_change(vertices.map((v, i) => (i === index ? { ...v, ...patch } : v)));
 	}
 
-	function addVertex(): void {
+	function addVertex(point: Point): void {
 		if (view.mode !== 'edit') return;
+		view.on_change([...vertices, { lat: point.lat, lng: point.lng }]);
+	}
+
+	/** A corner to type over, beside the last one. */
+	function addTyped(): void {
 		const last = vertices[vertices.length - 1];
-		view.on_change([
-			...vertices,
-			{ lat: last ? Number((last.lat + 0.002).toFixed(5)) : 1.3206, lng: last?.lng ?? 103.6368 }
-		]);
+		addVertex({
+			lat: last === undefined ? 1.3206 : Number((last.lat + 0.002).toFixed(5)),
+			lng: last?.lng ?? 103.6368
+		});
 	}
 
 	function removeVertex(index: number): void {
@@ -42,6 +59,14 @@
 
 {#if view.mode === 'edit'}
 	<Stack gap="sm">
+		<PointMap
+			{ctx}
+			key="geofence-boundary"
+			line={ring}
+			pins={corners}
+			on_place={view.disabled ? undefined : addVertex}
+		/>
+		{#if !view.disabled}<p class="text-meta">{t('boundary.place_hint')}</p>{/if}
 		{#if vertices.length === 0}
 			<p class="text-meta">{t('boundary.empty')}</p>
 		{:else}
@@ -95,7 +120,7 @@
 			{/each}
 		{/if}
 		<Inline>
-			<Button variant="outline" disabled={view.disabled} onclick={addVertex}>
+			<Button variant="outline" disabled={view.disabled} onclick={addTyped}>
 				<Icon name="lucide:plus" class="size-3.5" />
 				{t('boundary.add_vertex')}
 			</Button>
@@ -110,12 +135,6 @@
 {:else}
 	<Stack gap="xs">
 		<span class="text-meta">{t('boundary.vertex_count', { count: vertices.length })}</span>
-		<div class="flex flex-wrap gap-1.5 font-mono text-xs text-muted-foreground">
-			{#each vertices as v, idx (idx)}
-				<span class="rounded-control bg-surface-subtle px-2 py-0.5 tabular-nums">
-					{idx + 1}: {v.lat.toFixed(4)}, {v.lng.toFixed(4)}
-				</span>
-			{/each}
-		</div>
+		<PointMap {ctx} key="geofence-boundary" line={ring} pins={corners} />
 	</Stack>
 {/if}

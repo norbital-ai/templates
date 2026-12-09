@@ -8,9 +8,24 @@ import { Effect, Schema } from 'effect';
 import type { Id } from '@norbital-ai/fuselage';
 import type { Json } from '@norbital-ai/fuselage/engine';
 import { JobResult, type Caller } from '@norbital-ai/fuselage-cli/test';
-import { apolloSteps, bullets, leadValues, renderSteps } from '../src/lib/outreach.js';
+import {
+	apolloSteps,
+	bullets,
+	leadValues,
+	planCohortEnrolment,
+	renderSteps
+} from '../src/lib/outreach.js';
 import { answeringModel } from './model.js';
-import { idOf, pageOf, recordOf, runRows, targetOf, workspace } from './workspace.js';
+import {
+	idOf,
+	member,
+	nativeId,
+	pageOf,
+	recordOf,
+	runRows,
+	targetOf,
+	workspace
+} from './workspace.js';
 
 const PROMPT = 'Propose apps for this logistics lead (test prompt v1).';
 const STEPS = [
@@ -418,5 +433,97 @@ it.live('a lead is in one active cohort at a time', () =>
 			'cohort_members.create': [{ cohort: second, contact: ana }]
 		});
 		expect(joined.kind).toBe('committed');
+	}).pipe(Effect.scoped)
+);
+
+describe('adding companies to a cohort', () => {
+	it('enrols the preferred PIC and leaves out companies in a cohort or without one', () => {
+		const harbour = nativeId('companies', '019b76da-0001-7000-8000-000000000001');
+		const quay = nativeId('companies', '019b76da-0002-7000-8000-000000000002');
+		const pier = nativeId('companies', '019b76da-0003-7000-8000-000000000003');
+		const pic = (
+			id: string,
+			company_id: typeof harbour,
+			over: { readonly email?: string; readonly is_primary?: boolean }
+		) => ({
+			id: nativeId('contacts', id),
+			full_name: id,
+			email: over.email ?? null,
+			company_id,
+			is_primary: over.is_primary ?? null,
+			company_signatory: false
+		});
+		const emailed = pic('019b76da-0011-7000-8000-000000000011', harbour, {
+			email: 'sec@harbour.test'
+		});
+		const primary = pic('019b76da-0012-7000-8000-000000000012', harbour, { is_primary: true });
+		const enrolled = pic('019b76da-0013-7000-8000-000000000013', quay, { is_primary: true });
+		const companies = [{ id: harbour }, { id: quay }, { id: pier }];
+		expect(
+			planCohortEnrolment(
+				companies,
+				[emailed, primary, enrolled],
+				[{ company: quay, cohort: { name: 'Q4 Outreach' } }]
+			)
+		).toEqual([
+			{ company: { id: harbour }, lead: { kind: 'joins', contact: primary } },
+			{ company: { id: quay }, lead: { kind: 'in_cohort', cohort: 'Q4 Outreach' } },
+			{ company: { id: pier }, lead: { kind: 'no_contact' } }
+		]);
+	});
+});
+
+it.live('leads join a cohort together, never a done one, and only under the CRM policy', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace();
+		const admin = yield* t.as(t.admin);
+		const sales = yield* t.as(yield* member(t, ['sales', 'crm']));
+		const outsider = yield* t.as(yield* member(t, []));
+		const { sequence, ana, ben } = yield* setup(admin);
+		const cohort = yield* cohortOf(admin, 'Bulk batch', sequence, []);
+
+		// outsider without crm policy is refused
+		expect(
+			yield* Effect.flip(outsider.act({ 'cohort_members.create': [{ cohort, contact: ana }] }))
+		).toMatchObject({ _tag: 'ActRefused' });
+
+		// sales enrolls multiple leads in one atomic write
+		const enrolled = yield* sales.act({
+			'cohort_members.create': [
+				{ cohort, contact: ana },
+				{ cohort, contact: ben }
+			]
+		});
+		expect(enrolled.kind).toBe('committed');
+		expect(
+			pageOf(
+				yield* sales.query({
+					cohorts: { where: { id: { eq: cohort } }, fields: ['member_count'], limit: 1 }
+				}),
+				'cohorts'
+			).rows[0]
+		).toMatchObject({ member_count: 2 });
+
+		// a company in an active cohort is no longer offered to another
+		const offered = yield* sales.query({
+			contacts: {
+				where: {
+					id: { in: [ana, ben] },
+					company_id: { is: { cohort_memberships: { none: { active: { eq: true } } } } }
+				},
+				fields: ['full_name']
+			}
+		});
+		expect(pageOf(offered, 'contacts').rows).toEqual([]);
+
+		// marking a cohort done refuses enrolling new leads into it
+		yield* sales.act({
+			'cohorts.update': [{ target: yield* targetOf(t, 'cohorts', cohort), set: { status: 'done' } }]
+		});
+		const intoDone = yield* Effect.flip(
+			sales.act({ 'cohort_members.create': [{ cohort, contact: ana }] })
+		);
+		expect(intoDone).toMatchObject({ _tag: 'ActRefused', field: 'cohort' });
+		expect(intoDone.message).toContain('done');
 	}).pipe(Effect.scoped)
 );

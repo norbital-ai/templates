@@ -2,7 +2,7 @@ import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
 	description:
-		'Background system authority for GPS transponder sync & webhooks, live ETA refresh, fleet health/compliance checks, and WhatsApp/email POD & log filing.',
+		'Background system authority for route planning, GPS transponder sync & webhooks, live ETA refresh, fleet health/compliance checks, and WhatsApp/email POD & log filing.',
 	grants: {
 		vehicles: { read: true, update: {} },
 		routes: { read: true, create: {}, update: { moves: 'all' } },

@@ -1,7 +1,8 @@
 import { automation } from '@norbital-ai/fuselage';
-import { declineShift, ownAppointments } from '../lib/appointment-recovery.js';
+import { answerShift, ownAppointments } from '../lib/appointment-recovery.js';
 
 export default automation({
+	mode: 'call',
 	description:
 		'The provider reports they cannot work their scheduled appointments for the day so dispatch can propose replacements.',
 	input: {
@@ -10,6 +11,6 @@ export default automation({
 	policies: ['provider_shift'],
 	run: function* (input, ctx) {
 		yield* ownAppointments(ctx, input.targets);
-		return yield* declineShift(input, ctx);
+		yield* answerShift('declined')(input, ctx);
 	}
 });

@@ -5,31 +5,23 @@
 	import { DateTime } from 'effect';
 	import CompanyScope from '../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../lib/ui/scopes/company_scope.svelte.js';
+	import { isHr } from '../../lib/ui/scopes/hr_viewer.js';
 	import MonthBoard from './month_board.svelte';
 	let { ctx }: { ctx: PageContext } = $props();
-	const FULL_BOARD = [
-		'hr_controller',
-		'entity_hr_controller',
-		'hr_manager',
-		'senior_management',
-		'manager'
-	] as const;
 	// HR and managers choose any company they read and see its whole board; supervisors and team leaders see their own company's schedule
-	const board =
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-		FULL_BOARD.some((policy) => ctx.policies.includes(policy))
-			? { kind: 'scoped' as const, scope: companyScope(ctx) }
-			: {
-					kind: 'own' as const,
-					entities: ctx.query({
-						entity: {
-							output: 'self_service',
-							fields: ['name', 'settings_code', 'time_zone'],
-							order_by: { name: 'asc' },
-							limit: 50
-						}
-					})
-				};
+	const board = isHr(ctx)
+		? { kind: 'scoped' as const, scope: companyScope(ctx) }
+		: {
+				kind: 'own' as const,
+				entities: ctx.query({
+					entity: {
+						output: 'self_service',
+						fields: ['name', 'settings_code', 'time_zone'],
+						order_by: { name: 'asc' },
+						limit: 50
+					}
+				})
+			};
 	const company = $derived(
 		board.kind === 'scoped' ? board.scope.company : (board.entities.current?.entity.rows[0] ?? null)
 	);

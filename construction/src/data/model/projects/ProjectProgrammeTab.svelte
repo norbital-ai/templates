@@ -8,17 +8,17 @@
 		Alert,
 		Board,
 		CustomView,
-		Icon,
-		Spinner,
-		Table,
 		enum_text,
+		Icon,
 		type InsertOf,
-		type RowOf
+		type RowOf,
+		SegmentedControl,
+		Spinner,
+		Table
 	} from '@norbital-ai/ui';
 	import { Bound, Inline, Scroll } from '@norbital-ai/ui/layout';
 	import ProjectTimeline from './ProjectTimeline.svelte';
 	import { toNumber } from '../../../lib/commercial/decimal.js';
-	import SegmentedToggle from '../../../lib/SegmentedToggle.svelte';
 
 	let {
 		ctx,
@@ -76,13 +76,12 @@
 </script>
 
 {#snippet tasksViewToggle()}
-	<SegmentedToggle
+	<SegmentedControl
 		options={viewOptions}
 		value={tasksView}
-		onChange={(next) => (tasksView = next)}
-		iconOnly
+		on_change={(next) => (tasksView = next)}
+		icon_only
 		label={t('programme.view_switcher')}
-		control={{ id: 'construction:tasks-view', label: t('programme.view_switcher') }}
 	/>
 {/snippet}
 

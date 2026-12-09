@@ -85,19 +85,19 @@ What the run will do with it:
 - **Overtime taken as time off** pays nothing; the payslip posts the awarded hours to the law's hour-counted leave row.
 - **A holiday** applies by its date. Work on it pays the law's holiday row; on a rest day the law says which row. A holiday that replaces one that fell on a rest day is given only to those off on the replaced date. Whether someone was off reads their roster for that date, or their agreed week where the roster has no row. HR's procedure is in [holidays](0013-holidays.md).
 - **The roster's day type sets the overtime band**, not the weekday: a weekday rostered as a rest day and worked pays the rest-day row, and a Saturday rostered as a work day pays its planned overtime at the workday row.
-- **The law's roster rules** refuse a roster day that breaks them. Its roster warnings (daily hours, overtime caps, consecutive days, weekly rest) are worked out when the day is written and kept on the day as findings.
+- **The law's roster rules and warnings** (daily hours, overtime caps, consecutive days, weekly rest) are worked out when the day is written and kept on the day as findings; for now none refuses the day. A day outside the stint, a shift of another company or intervals that overlap are refused.
 - **Days rostered past a person's last day** are neither absences nor pay.
 
 ## 4. Leave
 
 The employee asks for two days of annual leave, 8 and 9 July.
 
-| Step                                    | The system writes                                                                                                                               | Where it shows                         |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| The employee submits the request        | A `leave_catalog_entry` with four half-day slots, held for approval. Nothing on the ledger                                                      | Self-service; the reviewer's approvals |
-| While it waits                          | The four slots are held: a second request for the same days is refused, and the days count against what is left when another request is checked | —                                      |
-| A supervisor approves, then HR approves | On the final decision, in one statement: the request is approved and `leave/ANNUAL_LEAVE/<window>/used +2` posts                                | Events → Leave; the balance            |
-| Nothing                                 | The law's effects on the entry run now, under the system identity                                                                               | Obligations                            |
+| Step                             | The system writes                                                                                                                               | Where it shows                                |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| The employee submits the request | A `leave_catalog_entry` with four half-day slots, held for approval. Nothing on the ledger                                                      | Self-service; the reviewer's approvals        |
+| While it waits                   | The four slots are held: a second request for the same days is refused, and the days count against what is left when another request is checked | —                                             |
+| Their manager approves           | On the decision, in one statement: the request is approved and `leave/ANNUAL_LEAVE/<window>/used +2` posts                                      | Events → Payroll entries → Leave; the balance |
+| Nothing                          | The law's effects on the entry run now, under the system identity                                                                               | Obligations                                   |
 
 What to expect:
 
@@ -108,12 +108,12 @@ What to expect:
 
 ## 5. Claims and ad hoc entries
 
-| HR or the employee does                                              | The system writes                                                                                                | Where it shows  |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------- |
-| The employee claims 400 of medical costs                             | A `claim_catalog_entry`, held for the same two review steps. On approval: `claim/MEDICAL_CLAIM/<year>/used +400` | Events → Claims |
-| Later the same year, claims 300                                      | The row's limit is 500 and 400 is used, so 100 posts. The entry keeps 300; the run pays the 100 that posted      | Events → Claims |
-| HR keys a bonus of 1,000 on the bonus row                            | An `adhoc_catalog_entry`. It posts to the ledger only if its row declares accounts                               | Events → Ad hoc |
-| HR keys a refund a fund decided, on the generic statutory refund row | An ad hoc entry. It posts to the account its row names; the next run pays it                                     | Events → Ad hoc |
+| HR or the employee does                                              | The system writes                                                                                                 | Where it shows                    |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| The employee claims 400 of medical costs                             | A `claim_catalog_entry`, held for their manager the same way. On approval: `claim/MEDICAL_CLAIM/<year>/used +400` | Events → Payroll entries → Claims |
+| Later the same year, claims 300                                      | The row's limit is 500 and 400 is used, so 100 posts. The entry keeps 300; the run pays the 100 that posted       | Events → Payroll entries → Claims |
+| HR keys a bonus of 1,000 on the bonus row                            | An `adhoc_catalog_entry`. It posts to the ledger only if its row declares accounts                                | Events → Payroll entries → Ad hoc |
+| HR keys a refund a fund decided, on the generic statutory refund row | An ad hoc entry. It posts to the account its row names; the next run pays it                                      | Events → Payroll entries → Ad hoc |
 
 What to expect:
 
@@ -121,15 +121,15 @@ What to expect:
 
 ## 6. Loans
 
-| HR does                                       | The system writes                                                                                                                                                        | Where it shows |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
-| Creates a loan of 1,200 repaid over 12 months | A `loan_catalog_entry` and, in the same write, twelve `loan_catalog_entry_repayment` rows of 100, one a month. The row's eligibility rule, if it has one, is checked now | Events → Loans |
+| HR does                                       | The system writes                                                                                                                                                        | Where it shows                   |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| Creates a loan of 1,200 repaid over 12 months | A `loan_catalog_entry` and, in the same write, twelve `loan_catalog_entry_repayment` rows of 100, one a month. The row's eligibility rule, if it has one, is checked now | Events → Payroll entries → Loans |
 
 What to expect:
 
 - **Loans never touch the ledger.** What is outstanding is the principal less the repayments. A loan, its principal and an instalment a run took stay editable; deleting the loan deletes its instalments and amends the periods that took one.
 - **Each run recovers the instalment dated in its attendance.** A later month's stays open. Recovery is on-cycle only.
-- **A recovery that would take net pay below zero refuses the run** and says how; reduce the instalment and run again.
+- **An instalment is held to the law's monthly deduction cap** when it is keyed and again when the run is marked paid. What a month's pay cannot cover is carried forward to the next run.
 
 ## 7. The payroll run
 
@@ -191,11 +191,11 @@ The law's run effects then raise the period's tasks: remittances, filings, paysl
 
 ## 8. Payslip, salary listing and bank file
 
-| HR does                              | The system writes                                    | Where it shows |
-| ------------------------------------ | ---------------------------------------------------- | -------------- |
-| Opens the run and reads each payslip | Nothing                                              | Payroll        |
-| Exports the salary listing           | A spreadsheet built from the run's payslips          | Payroll        |
-| Exports a bank file                  | A bank payment file in one of the template's layouts | Payroll        |
+| HR does                                       | The system writes                                         | Where it shows                                |
+| --------------------------------------------- | --------------------------------------------------------- | --------------------------------------------- |
+| Opens the run and reads each payslip          | Nothing                                                   | Payroll                                       |
+| Exports the salary listing or overtime report | A spreadsheet built from the run's payslips or attendance | Payroll runs table, or an open run's payslips |
+| Exports a bank file                           | A bank payment file in one of the template's layouts      | Payroll                                       |
 
 The salary listing is one main sheet per run, plus a shared **Line details** sheet. Every figure is a payslip's own line or total, so each can be traced. An export reads the run; it changes nothing.
 
@@ -285,14 +285,14 @@ What to expect:
 
 The employee resigns; the last day is 20 November.
 
-| HR does                                                                                        | The system writes                                                                                                                                                                           | Where it shows              |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| On the Contract tab chooses Terminate: last day, reason, exit ground, whether to pay out leave | The stint ends on 20 November. With no later stint under the same law, that is an exit                                                                                                      | People                      |
-| Nothing                                                                                        | The law's exit effects raise the exit duties, each keyed to this exit                                                                                                                       | Obligations                 |
-| Nothing                                                                                        | The sync prorates the leaving year's entitlement by the row's rule                                                                                                                          | The balance                 |
-| Confirms the loan settlement the Terminate sheet proposes                                      | A final settlement repayment of each loan's whole balance on the last day. What final pay cannot cover is carried, and the final run names it in one task for HR to recover outside payroll | Events → Loans; Obligations |
-| Keys any notice pay or severance as ad hoc entries                                             | Ad hoc entries on the law's rows                                                                                                                                                            | Events → Ad hoc             |
-| Runs November                                                                                  | The final payslip: salary for 1 to 20 November, the leave left paid out at the row's `payout`, the loan settlement, the entries. Its posting takes the days, so the balance ends at zero    | Payroll                     |
+| HR does                                                                                        | The system writes                                                                                                                                                                           | Where it shows                                |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| On the Contract tab chooses Terminate: last day, reason, exit ground, whether to pay out leave | The stint ends on 20 November. With no later stint under the same law, that is an exit                                                                                                      | People                                        |
+| Nothing                                                                                        | The law's exit effects raise the exit duties, each keyed to this exit                                                                                                                       | Obligations                                   |
+| Nothing                                                                                        | The sync prorates the leaving year's entitlement by the row's rule                                                                                                                          | The balance                                   |
+| Confirms the loan settlement the Terminate sheet proposes                                      | A final settlement repayment of each loan's whole balance on the last day. What final pay cannot cover is carried, and the final run names it in one task for HR to recover outside payroll | Events → Payroll entries → Loans; Obligations |
+| Keys any notice pay or severance as ad hoc entries                                             | Ad hoc entries on the law's rows                                                                                                                                                            | Events → Payroll entries → Ad hoc             |
+| Runs November                                                                                  | The final payslip: salary for 1 to 20 November, the leave left paid out at the row's `payout`, the loan settlement, the entries. Its posting takes the days, so the balance ends at zero    | Payroll                                       |
 
 What to expect:
 

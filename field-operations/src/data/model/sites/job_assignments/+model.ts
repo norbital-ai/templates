@@ -1,4 +1,11 @@
-import { model, type WorkspaceQuery } from '@norbital-ai/fuselage';
+import {
+	model,
+	type EffectCtx,
+	type Id,
+	type Notice,
+	type Row,
+	type WorkspaceQuery
+} from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
 import { memberByContact, memberKeys } from '../../../../lib/dispatch.js';
 const contacted = (contact: string | null | undefined) => (contact?.trim() ?? '') !== '';
@@ -13,6 +20,48 @@ const membersFor = Effect.fnUntraced(function* (
 		sys_user: { where: keys.where, fields: ['email', 'phone'] }
 	});
 	return sys_user.rows;
+});
+/**
+ * Tells each contractor the pending jobs a write has just handed them, in one notice however many they are. A job handed
+ * back to nobody, one already done and one the writer took themselves are no news.
+ */
+const notifyDispatched = Effect.fnUntraced(function* (
+	changes: readonly {
+		readonly before: Row<'job_assignments'> | null;
+		readonly after: Row<'job_assignments'>;
+	}[],
+	ctx: EffectCtx<'job_assignments'>
+) {
+	const handed = new Map<Id<'sys_user'>, Row<'job_assignments'>[]>();
+	for (const { before, after } of changes) {
+		const holder = after.assignee_user_id;
+		if (holder === null || holder === before?.assignee_user_id || after.status === 'completed')
+			continue;
+		if (ctx.actor.kind === 'member' && ctx.actor.id === holder) continue;
+		handed.set(holder, [...(handed.get(holder) ?? []), after]);
+	}
+	if (handed.size === 0) return;
+	yield* ctx.notify(
+		[...handed].flatMap(([user, jobs]): Notice[] => {
+			const [job] = jobs;
+			if (job === undefined) return [];
+			return [
+				{
+					title: jobs.length === 1 ? 'New job' : `${jobs.length} new jobs`,
+					description: jobs
+						.slice(0, 3)
+						.map(({ title, scheduled_for }) => `${title} (${scheduled_for})`)
+						.join(' · '),
+					to: [{ user }],
+					link:
+						jobs.length === 1
+							? { model: 'job_assignments', id: job.id }
+							: { path: '/app/field_ops_contractor/jobs' },
+					once: `job-dispatched:${job.id}:${job.revision}`
+				}
+			];
+		})
+	);
 });
 /**
  * The work order and its dispatch in one row: pending until completed, dispatched by linking the contractor who holds
@@ -122,8 +171,9 @@ export default model('job_assignments', {
 				};
 			});
 		},
-		effect: function* (_changes, ctx) {
+		effect: function* (changes, ctx) {
 			yield* ctx.schedule('review_job_assignment_suspicion', {}, { key: 'suspicion_review' });
+			yield* notifyDispatched(changes, ctx);
 		}
 	},
 	update: {
@@ -169,6 +219,7 @@ export default model('job_assignments', {
 		effect: function* (changes, ctx) {
 			if (changes.some(({ after }) => after.suspicion_checked_at == null))
 				yield* ctx.schedule('review_job_assignment_suspicion', {}, { key: 'suspicion_review' });
+			yield* notifyDispatched(changes, ctx);
 		}
 	},
 	delete: {}

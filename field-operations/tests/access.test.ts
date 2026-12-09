@@ -155,9 +155,47 @@ it.live('a contractor files photos on their own jobs only, and no messages', () 
 			field: 'job_assignment_id'
 		});
 		committed(yield* filePhoto(as, mine.job));
+		// multiple in-app photo uploads in one act succeed and are readable back through the contractor output
+		const secondUpload = yield* as.upload('photo_evidence.photo', {
+			name: 'after-1.jpg',
+			mime: 'image/jpeg',
+			bytes: new Uint8Array([1, 2, 3, 4])
+		});
+		const thirdUpload = yield* as.upload('photo_evidence.photo', {
+			name: 'after-2.jpg',
+			mime: 'image/jpeg',
+			bytes: new Uint8Array([5, 6, 7, 8])
+		});
+		if (secondUpload.kind !== 'committed' || thirdUpload.kind !== 'committed')
+			throw new Error('Expected photo uploads to commit');
+		committed(
+			yield* as.act({
+				'photo_evidence.create': [
+					{ job_assignment_id: mine.job, photo: secondUpload.output },
+					{ job_assignment_id: mine.job, photo: thirdUpload.output }
+				]
+			})
+		);
 		expect(
 			yield* rows(t, 'SELECT job_assignment_id FROM photo_evidence ORDER BY created_at')
-		).toEqual([{ job_assignment_id: mine.job }]);
+		).toEqual([
+			{ job_assignment_id: mine.job },
+			{ job_assignment_id: mine.job },
+			{ job_assignment_id: mine.job }
+		]);
+		const contractorPhotos = rootRows(
+			yield* as.query({
+				photo_evidence: {
+					output: 'contractor',
+					where: { job_assignment_id: { eq: mine.job } },
+					fields: ['photo', 'created_at', 'source'],
+					order_by: 'created_at'
+				}
+			}),
+			'photo_evidence'
+		);
+		expect(contractorPhotos).toHaveLength(3);
+		expect(contractorPhotos.every((p) => p['source'] != null && p['photo'] != null)).toBe(true);
 		// messages are the WhatsApp envoy's to file, on any job
 		expect(
 			yield* Effect.flip(

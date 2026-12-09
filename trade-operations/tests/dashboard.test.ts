@@ -1,6 +1,10 @@
+import { Effect } from 'effect';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
+import { confirm, draft, workspace } from './kit.js';
+import { kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId } from './test-runtime.js';
+import { failedOrders, followUpOrders } from '../src/app/operations/dashboard/kingdee-follow-up.js';
 import { agingSummary, overdueTotals, type AgingOpenItem } from '../src/lib/reports.js';
 
 test('overdue receivables total per currency, never across currencies', () => {
@@ -48,3 +52,41 @@ test('overdue receivables total per currency, never across currencies', () => {
 		{ currency: 'USD', customers: 1, overdue: '3' }
 	]);
 });
+
+test.live('Kingdee follow-up counts every failed and unaudited order, for logistics too', () =>
+	Effect.gen(function* () {
+		const fixture = kingdeeFixture();
+		const t = yield* workspace({ source: fixture.request });
+		const admin = yield* t.as(t.admin);
+		yield* kingdeeSale(t, fixture);
+		// Kingdee takes no order whose owner is bound to none of its employees
+		const { user_profiles } = yield* admin.query({
+			user_profiles: { fields: ['revision'], limit: 1 }
+		});
+		yield* admin.act({
+			'user_profiles.update': user_profiles.rows.map((target) => ({
+				target,
+				set: { kingdee_employee_id: null }
+			}))
+		});
+		yield* t.deliver();
+		yield* confirm(t, (yield* draft(t)).order);
+		yield* draft(t);
+		const manager = yield* t.as(t.member(['manager']));
+		const logistics = yield* t.as(t.member(['logistics']));
+		for (const read of [
+			manager.query({ orders: { where: followUpOrders, fields: ['number'], limit: 1 } }),
+			logistics.query({
+				orders: { output: 'logistics', where: followUpOrders, fields: ['number'], limit: 1 }
+			})
+		])
+			expect((yield* read).orders.total).toBe(2);
+		for (const read of [
+			manager.query({ orders: { where: failedOrders, fields: ['number'], limit: 1 } }),
+			logistics.query({
+				orders: { output: 'logistics', where: failedOrders, fields: ['number'], limit: 1 }
+			})
+		])
+			expect((yield* read).orders.total).toBe(1);
+	})
+);

@@ -14,6 +14,7 @@
 >
 	<Table
 		{ctx}
+		landmark="sites"
 		of="sites"
 		toolbar={{
 			title: t('app.field_ops_controller.tab_sites'),

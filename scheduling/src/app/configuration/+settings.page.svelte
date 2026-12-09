@@ -43,7 +43,7 @@
 					submit={t('app.configuration.save')}
 					on_outcome={(o) => (saved = o.kind === 'committed' ? t('app.configuration.saved') : null)}
 				>
-					<Stack gap="lg">
+					<Stack gap="lg" {@attach ctx.ui.landmarks?.anchor('rules')}>
 						<Section
 							icon="lucide:calendar-clock"
 							collapsible={false}

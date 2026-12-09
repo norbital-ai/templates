@@ -5,16 +5,16 @@ sheets, reviewing photo integrity findings, exporting site handovers, and pairin
 
 ## Workflow summary
 
-| Flow                      | Operator                         | Entry and outcome                                                                                                 |
-| ------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Prepare people            | Administrator                    | **System → Command center → People**: admit active members, assign a team, and save a mobile number for WhatsApp. |
-| File a site and job       | Controller                       | **Sites → New** or **Dispatched jobs → New**: locate the site, then create the dated assignment.                  |
-| Dispatch and progress     | Controller, then contractor      | **Dispatch schedule** and the job's **Progress** section: assign the contractor, report work, and complete it.    |
-| Import dispatch work      | Controller                       | **Dispatch schedule → Import**: validate a CSV/XLSX and file each new work order once.                            |
-| File and inspect evidence | Contractor, Envoy and controller | Photo upload or WhatsApp report, then inspect the job's **Conversation** and **Suspicion logs** tabs.             |
-| Review and resolve        | Controller                       | **Suspicion review**, then **Resolve**: inspect the evidence basis and record the controller's final conclusion.  |
-| Hand over sites           | Controller                       | **Sites → Site handover**: download the selected sites' JSON and CSV outputs from the automation run.             |
-| Configure the Envoy       | Administrator                    | **Settings → Integrations → Envoys**: create the Envoy, connect WhatsApp from its card, and inspect its messages. |
+| Flow                      | Operator                         | Entry and outcome                                                                                                                                                                                     |
+| ------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prepare people            | Administrator                    | **System → Command center → People**: admit active members, assign a team, and save a mobile number for WhatsApp.                                                                                     |
+| File a site and job       | Controller                       | **Sites → New** or **Dispatched jobs → New**: locate the site, then create the dated assignment.                                                                                                      |
+| Dispatch and progress     | Controller, then contractor      | **Dispatch schedule** and the job's **Progress** section: assign the contractor, report work, and complete it.                                                                                        |
+| Import dispatch work      | Controller                       | **Dispatch schedule → Import**: upload a CSV/XLSX to commit valid work orders and read which new-site rows it left out, in the same sheet.                                                            |
+| File and inspect evidence | Contractor, Envoy and controller | In-app **Upload photo evidence** sheet on the job record or WhatsApp report, then inspect the job's **Conversation** and **Suspicion logs** tabs.                                                     |
+| Review and resolve        | Controller                       | **Suspicion review** (on Dispatch schedule or the job's **Suspicion logs** tab), then **Resolve**: inspect evidence facts (including unreadable photos) and record the controller's final conclusion. |
+| Hand over sites           | Controller                       | **Sites → Site handover** or the site record's **Site handover** button: download JSON and CSV outputs from its run status (on the site record, its **Runs** tab).                                    |
+| Configure the Envoy       | Administrator                    | **Settings → Integrations → Envoys**: create the Envoy, connect WhatsApp from its card, and inspect its messages.                                                                                     |
 
 ## 1. Prepare people and teams
 
@@ -41,14 +41,17 @@ number**. Saving the same address/unit twice is refused.
 
 Open **Contractor Workspace → Dispatched jobs** (`/app/field_ops_contractor/jobs`) as a controller and
 choose **New** to create an assignment (using **New site by location** inline if needed). Every new job
-starts **Pending**; entering a member's email or phone links the contractor and stamps **Dispatched at**,
-while an unmatched contact warns **No contractor linked**.
+starts **Pending**; use the unified **Contractor** selector to either pick a **Workspace member**
+directly or switch to **Match by email or phone** so entering a member's email or phone links the
+contractor and stamps **Dispatched at** (an unmatched contact warns **No contractor linked**).
 
 ## 3. Dispatch the day and report progress
 
 Open **Dispatch → Dispatch schedule** (`/app/field_ops_controller/dispatch`) and select a date. The board
-groups that day's work into **Pending** and **Completed** beside a live site map. Use **Plan route** to
-order up to five stops and open turn-by-turn directions in Google Maps.
+groups that day's work into **Pending** and **Completed** linked bidirectionally with the live site map:
+click a job card to show only its site on the map, or a site pin to show only that site's jobs on the
+board. **Open** opens the focused record; click it again or choose **Show all** to clear the focus. A job
+whose site has no place on the map opens at once. Use **Plan route** to order up to five stops and open turn-by-turn directions in Google Maps.
 
 ![Planning a multi-stop site route](screenshots/route.webp)
 
@@ -56,7 +59,8 @@ order up to five stops and open turn-by-turn directions in Google Maps.
 
 ![Job scope, contractor and progress on the record](screenshots/job-record.webp)
 
-Assigned contractors open **Contractor Workspace → Dispatched jobs** to see only their own assignments,
+A contractor handed a job is told in their inbox, and the notice opens it. They open
+**Contractor Workspace → Dispatched jobs** to see only their own assignments,
 record **Value charged**, **Completion / visit summary** and **Reported location**, and mark **Status**
 as **Completed** (which stamps `completed_at` and makes the job eligible for evidence review).
 
@@ -75,17 +79,21 @@ and summary).
 On **Dispatch schedule**, choose **Import** and upload a CSV or XLSX using the
 [CSV template](../assets/job-assignments-import.template.csv) and
 [column reference](../assets/job-assignments-import.README.md). Each row requires `site`, `scheduled_for`
-(`YYYY-MM-DD`) and `title`; new sites also require `latitude` and `longitude`. The entire sheet is
-validated before writing, and re-imports skip existing `external_ref` (or `(site, scheduled_for, title)`)
-entries without creating duplicates.
+(`YYYY-MM-DD`) and `title`; new sites also need `latitude` and `longitude`. Structural sheet issues refuse
+the file before writing, and re-imports skip existing `external_ref` (or `(site, scheduled_for, title)`)
+entries without creating duplicates. The sheet follows the run; once it is done, the valid rows are filed
+and it lists any new-site rows that lacked coordinates, so you can fix those rows and import the sheet again
+(refused only when every row is unlocated).
 
 ![The native dispatch import sheet](screenshots/dispatch-import.webp)
 
 ## 6. File photos and inspect evidence
 
-Upload JPEG, PNG or HEIC evidence (up to 20 MiB) on an assignment. The photo's file, parent and
-provenance are immutable once filed. Filing automatically schedules `inspect_photo_evidence`, which
-records deterministic facts:
+On any job record (including a contractor's own assignment in **Contractor Workspace → Dispatched jobs**),
+click **Upload photo evidence** in the footer to attach one or more JPEG, PNG, or HEIC photos (up to 20 MiB
+each) in a single batch — or submit photos through WhatsApp. The photo's file, parent and provenance are
+immutable once filed. Filing automatically schedules `inspect_photo_evidence`, which records deterministic
+facts:
 
 - **Exact & perceptual duplicates:** SHA-256 (`exact_duplicate`) and 256-bit Meta PDQ perceptual hash
   vector search within Hamming distance 31 (`visual_duplicate`), plus cosine similarity on `scene`
@@ -103,20 +111,24 @@ review raises a judgement.
 
 ## 7. Review evidence and resolve findings
 
-Run **Suspicion review** on **Dispatch schedule** (also scheduled automatically after job updates).
-`review_job_assignment_suspicion` inspects pending photos, evaluates up to 3 signal-weighted photos
-(capped at 4 MiB) plus site/job facts and `communication_logs` using the workspace's `default` model,
-writes an immutable `suspicion_reviews` audit row for every verdict (including clear ones), and appends a
-`suspicious_activity_logs` row only when judged suspicious.
+Run **Suspicion review** on **Dispatch schedule** or directly inside a job's **Suspicion logs** tab
+(which runs the review for that assignment; reviews also run by themselves after a job or its evidence
+changes). `review_job_assignment_suspicion` inspects pending photos, evaluates up
+to 3 signal-weighted photos (capped at 4 MiB) plus site/job facts and `communication_logs` using the
+workspace's `default` model, writes an immutable `suspicion_reviews` audit row for every verdict
+(including clear ones), and appends a `suspicious_activity_logs` row only when judged suspicious.
 
-Controllers inspect **Evidence facts** and **Similar photos in other assignments** on the job's
-**Suspicion logs** tab, then record their conclusion and click **Resolve** (immutable once closed).
+Controllers inspect **Evidence facts** (including any **Unreadable** photo whose inspection failed, shown
+with its failure reason) and **Similar photos in other assignments** on the job's **Suspicion logs** tab,
+then record their conclusion and click **Resolve** (immutable once closed).
 
 ## 8. Hand over sites
 
-In **Sites**, select one or more rows and choose **Actions → Site handover** (`site_handover`). Each
-selected site produces a JSON bundle, a job-assignment CSV and a photo-evidence CSV downloadable from the
-banner and from **System → Command center → Queue** (`/command-center/automations`).
+In **Sites**, select one or more rows and choose **Actions → Site handover** (`site_handover`), or open a
+single site record and click **Site handover** in the footer. Each selected site produces a JSON bundle, a
+job-assignment CSV and a photo-evidence CSV, downloadable from the run status under the table, the site's
+**Runs** tab, and
+**System → Command center → Queue** (`/command-center/automations`).
 
 ![Site handover succeeded with the JSON and CSV downloads](screenshots/13-site-handover.webp)
 

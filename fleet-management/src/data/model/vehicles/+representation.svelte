@@ -19,7 +19,7 @@
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 
-	let createSheet = $state<'routes' | 'vehicle_logs' | 'fleet_alerts' | null>(null);
+	let createSheet = $state<'vehicle_logs' | 'fleet_alerts' | null>(null);
 
 	// Costs and driven distance are SQL aggregates over the whole history; efficiency is the latest fuel logs' km/L,
 	// which lives in each log's details.
@@ -242,7 +242,7 @@
 			order_by={{ planned_departure: 'desc' }}
 			toolbar={{
 				title: false,
-				new: ctx.catalog?.routes?.create ? () => (createSheet = 'routes') : false
+				new: false
 			}}
 			columns={[
 				'route_number',
@@ -301,18 +301,7 @@
 	</RecordShell>
 
 	<Sheet open={createSheet !== null} on_open_change={(open) => !open && (createSheet = null)}>
-		{#if createSheet === 'routes'}
-			<RecordShell
-				{ctx}
-				of="routes"
-				mode="create"
-				values={{
-					vehicle_id: record.id,
-					...(record.driver_id !== null ? { driver_id: record.driver_id } : {})
-				}}
-				on_done={() => (createSheet = null)}
-			/>
-		{:else if createSheet === 'vehicle_logs'}
+		{#if createSheet === 'vehicle_logs'}
 			<RecordShell
 				{ctx}
 				of="vehicle_logs"

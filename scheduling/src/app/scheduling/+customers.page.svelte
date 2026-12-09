@@ -15,6 +15,7 @@
 	<Table
 		{ctx}
 		of="customers"
+		landmark="customers"
 		order_by={{ name: 'asc' }}
 		toolbar={{ title: t('app.customers.tab_profiles') }}
 		columns={['name', 'phone', 'email', 'address']}

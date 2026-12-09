@@ -24,6 +24,7 @@
 	<Table
 		{ctx}
 		of="contacts"
+		landmark="partners"
 		key="partners:all"
 		order_by={{ company_name: 'asc' }}
 		toolbar={{
@@ -38,6 +39,7 @@
 	<Table
 		{ctx}
 		of="contacts"
+		landmark="partners"
 		key="partners:customers"
 		where={{ role: { in: ['client', 'main_contractor'] } }}
 		order_by={{ company_name: 'asc' }}
@@ -53,6 +55,7 @@
 	<Table
 		{ctx}
 		of="contacts"
+		landmark="partners"
 		key="partners:vendors"
 		where={{ role: { eq: 'supplier' } }}
 		order_by={{ company_name: 'asc' }}
@@ -68,6 +71,7 @@
 	<Table
 		{ctx}
 		of="contacts"
+		landmark="partners"
 		key="partners:subcontractors"
 		where={{ role: { eq: 'subcontractor' } }}
 		order_by={{ company_name: 'asc' }}
@@ -95,7 +99,12 @@
 				icon: 'lucide:building-2',
 				body: customers
 			},
-			{ name: 'vendors', title: t('partners.tab_vendors'), icon: 'lucide:package', body: vendors },
+			{
+				name: 'vendors',
+				title: t('partners.tab_vendors'),
+				icon: 'lucide:package',
+				body: vendors
+			},
 			{
 				name: 'subcontractors',
 				title: t('partners.tab_subcontractors'),

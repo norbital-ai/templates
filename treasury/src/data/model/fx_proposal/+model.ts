@@ -1,4 +1,5 @@
 import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
+import { PRINTED } from '../../../lib/documents.js';
 
 /**
  * A banker's hedge proposal, pasted from an email or chat or attached as a PDF or picture. Reading it turns each
@@ -26,7 +27,8 @@ export default model('fx_proposal', {
 			optional: true
 		},
 		read_status: { kind: 'enum', values: ['uploaded', 'checked', 'failed'], default: 'uploaded' },
-		read_note: { kind: 'text', optional: true }
+		read_note: { kind: 'text', optional: true },
+		printed: PRINTED
 	},
 	outputs: {
 		default: {

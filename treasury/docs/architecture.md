@@ -26,13 +26,13 @@ The workspace runs on Singapore reporting time (`Asia/Singapore`, locale `en-SG`
 |                               CLIENT SURFACES (Svelte 5 / Fuselage UI)                         |
 |                                                                                            |
 |  +------------------+  +------------------+  +------------------+  +--------------------+  |
-|  | treasury (6 pgs) |  | hedging (4 pgs)  |  | purchasing (3)   |  | configuration (3)  |  |
-|  | - dashboard      |  | - overview       |  | - partners       |  | - banks            |  |
-|  | - drawdowns      |  | - deals (2 tabs) |  | - purchase_orders|  | - facilities       |  |
-|  | - advices        |  | - fixings (3 tab)|  | - facility_forms |  | - fx_rates         |  |
-|  | - alerts         |  | - planning       |  +------------------+  +--------------------+  |
-|  | - costs (3 tabs) |  +------------------+                                                |
-|  | - month_end      |                                                                      |
+|  | treasury (4 pgs) |  | hedging (2 pgs)  |  | purchasing (2)   |  | configuration (4)  |  |
+|  | - dashboard      |  | - overview       |  | - purchase_orders|  | - banks            |  |
+|  |   (+ Attention)  |  | - book (4 tabs:  |  |   (+ CSV/XLSX)   |  | - facilities       |  |
+|  | - drawdowns      |  |   Deals/Documents|  | - facility_forms |  | - partners         |  |
+|  |   (+ Advices tab)|  |   /Proposals     |  +------------------+  | - fx_rates         |  |
+|  | - costs (3 tabs) |  |   /Fixings)      |                        |   (+ Sync now)     |  |
+|  | - month_end      |  +------------------+                        +--------------------+  |
 |  +------------------+   +---------------------------------------------------------------+  |
 |                         | 10 Custom Record Views (+representation.svelte)               |  |
 |                         | bank | facility | business_partner | drawdown | bank_document |  |
@@ -46,7 +46,7 @@ The workspace runs on Singapore reporting time (`Asia/Singapore`, locale `en-SG`
 +--------------------------------------------------------------------------------------------+
 |                   SHARED PURE DOMAIN ENGINE (src/lib/* - BigDecimal & UTC dates)           |
 |  calculations.ts | products.ts (37) | charges.ts | treasury.ts | purchasing.ts             |
-|  fx.ts (11 structs, 3k-path bootstrap) | attention.ts (6 models) | documents.ts            |
+|  fx.ts (11 structs, 3k-path bootstrap) | attention.ts (8 models) | documents.ts | reading.ts |
 +-----------------------------------------------|--------------------------------------------+
                                                 v
 +--------------------------------------------------------------------------------------------+
@@ -60,18 +60,22 @@ The workspace runs on Singapore reporting time (`Asia/Singapore`, locale `en-SG`
 |                                    +----------------------------------------------------+  |
 |                                                                                            |
 |  +-----------------------------+   +----------------------------------------------------+  |
-|  | 26 Data Models (9 Roots)    |   | 17 Automations                                     |  |
+|  | 26 Data Models (9 Roots)    |   | 16 Automations                                     |  |
 |  | - Transforms & Write Guards |   | - 6 Drawdown lifecycle ops                         |  |
 |  | - Native Locks & Transitions|   | - 5 AI doc readers (ctx.convert.ingest + sys_2)    |  |
 |  | - Post-Commit Effects       |   | - 1 PDF pack builder (ctx.convert.record + pdf-lib)|  |
 |  | - Computed & Roll-up Fields |   | - 2 Month-end close/reopen ops                     |  |
-|  +--------------+--------------+   | - 2 Cron jobs (daily_alerts 08:00, fx_rates 13:30) |  |
+|  +--------------+--------------+   | - 1 Cron job (daily_alerts 08:00)                  |  |
 |                 |                  | - 1 Advice submitter (bank_document_apply)         |  |
 |                 v                  +--------------------------+-------------------------+  |
 |  +-----------------------------+                              |                            |
-|  | 1 File Sync                 |                              |                            |
-|  | month_end_line/+sheet.sync  |                              |                            |
-|  | (XLSX / CSV export only)    |                              |                            |
+|  | 2 File Syncs, 1 Remote Sync |                              |                            |
+|  | - month_end_line/+sheet.sync|                              |                            |
+|  |   (XLSX / CSV export)       |                              |                            |
+|  | - purchase_order/+import    |                              |                            |
+|  |   (CSV / XLSX import/export)|                              |                            |
+|  | - fx_rate/+mas_rates        |                              |                            |
+|  |   (official rates, 8 hourly)|                              |                            |
 |  +-----------------------------+                              |                            |
 +---------------------------------------------------------------|----------------------------+
                                                                 v
@@ -89,6 +93,7 @@ The workspace runs on Singapore reporting time (`Asia/Singapore`, locale `en-SG`
 1. **Single calculation authority:** Every interest, accrual, utilization, headroom, charge estimate, invoice check, FX outcome, and attention calculation lives in `src/lib/`. Pages evaluate live projections reactively from `ctx.query(...)` using `ctx.clock('day')`; automations (`month_end_lock`, `daily_alerts`, `drawdown_settle`) invoke the exact same functions.
 2. **Incomplete-page guard on analytical pages:** Dashboard (`+dashboard.page.svelte`) and Costs (`+costs.page.svelte`) check whether any query page returned a non-null `next` cursor and refuse to render partial totals (`reports.incomplete`). Conversely, `month_end_lock` and `bank_document_read` explicitly paginate cursors so closing snapshots and advice matching never operate on truncated sets.
 3. **Zero client-side privilege elevation:** Business operations that cross role boundaries (such as `drawdown_earmark_po`, `bank_document_apply`, `month_end_lock`, and AI readers) run as declared automations under minimal scoped policies rather than granting broad model writes to human teams.
+4. **A refusal is read where the work is:** Allocating, cancelling, closing, earmarking, locking and unlocking are `mode: 'call'` automations: the form or button that started one hears its refusal and keeps what was typed. Recording an advice and settling stay jobs, since `bank_document_apply` schedules them; their sheet shows the run instead of closing.
 
 ---
 
@@ -143,7 +148,7 @@ All 26 models sit under 9 ownership roots in `src/data/model/`. A child model li
 ==============================================================================================
   +-------------------------------------+
   | purchase_order                      |---> supplier (opt, R) -> business_partner
-  | [U] po_number                       |
+  | [U] po_number                       |     +import.sync.ts (CSV/XLSX bulk import/export)
   | [S*] amount, quantity, invoiced_amt |     *tx: payment_date must be Tue (urgent) or Fri
   | [K*] invoice_count                  |
   +--+-------+-------+--------+---------+
@@ -266,7 +271,7 @@ Uploading a bank advice PDF never mutates a `drawdown` directly. Even when the A
   |  2. ctx.ai.sys_2.infer(output: ADVICE + doc_type, bank_code, advice_date)          |
   |     - Copies printed figures only; never calculates; strips account numbers;       |
   |       lists uncertain fields; USD charges only.                                    |
-  |  3. On failure -> read_status='failed', read_note=error (Retry button shown in UI) |
+  |  3. On failure -> read_status='failed'; the run keeps why (Read again beside it)   |
   |  4. Reference matching (only if doc.drawdown is null):                             |
   |     - Normalize [bank_reference, lc_number, bill_number] -> A-Z0-9, len >= 6       |
   |     - Paginate open drawdowns (earmarked|applied|active|unclear, 1000/page)        |
@@ -279,7 +284,7 @@ Uploading a bank advice PDF never mutates a `drawdown` directly. Even when the A
            +--------------------------------+-----------------------------+
            | (0 or >=2 matches, or 'other')                               | (Unique match +
            v                                                              |  drawdown_advice or
-  [Stays 'checked' in Bank advices UI]                                    |  settlement_advice)
+  [Stays 'checked' in Financing -> Bank advices tab]                      |  settlement_advice)
   Treasury inspects PDF side-by-side                                      v
   with live adviceChecks() arithmetic:               bank_document update effect fires
   - Days: due - start == interest_days?              key: submit:<id>:<rev>
@@ -337,9 +342,9 @@ Note that even manual clicks on **Record drawdown advice** or **Settle** from a 
 Purchasing operates along two connected tracks that keep commercial documents synchronized with financing without giving purchasers write access to Treasury records.
 
 ```text
-  TRACK A: PURCHASE ORDER & INVOICE VERIFICATION
+  TRACK A: PURCHASE ORDER, BULK IMPORT & INVOICE VERIFICATION
   ======================================================================================
-  [Purchaser creates PO + attaches PO PDF (po_document.kind='purchase_order')]
+  [Purchaser creates PO via UI, CSV/XLSX `purchase_order.import`, OR attaches PO PDF]
         |
         | po_document effect (key: read:<po>:<doc>:<rev>)
         v
@@ -383,13 +388,15 @@ Purchasing operates along two connected tracks that keep commercial documents sy
         |   planning_detail|other) and sets title from filename if blank
         | - Reads latest attachment of each fill kind (purchase_order, proforma, customer_po)
         | - Fills blank fields only (never pay_by_date); infers T/T vs LC from payment_terms
-        | - Cross-checks PO number, currency, T/T vs LC & proforma diff -> read_note
+        | - Cross-checks PO number, currency, T/T vs LC & proforma diff -> read_note,
+        |   read_status 'checked' or 'differs' ('failed' when a document cannot be read)
         | - Auto-links purchase_order by exact po_number match
         v
   facility_form.update (transform: askForLc)
         | - If facility_required == 'lc' & purchase_order linked -> po.lc_requested = true
         v
-  [Any user clicks "Download PDF pack" -> facility_form_pack (policy: facility_forms)]
+  [On record footer: "Download PDF pack" -> facility_form_pack (policy: facility_forms)]
+  (and "Read again" -> facility_form_read, for Purchasing / Treasury)
         | 1. ctx.convert.record('facility_form', id, { to: 'pdf' }) -> formatted cover sheet
         | 2. pdf-lib appends A4 sign-off page (Affirmed by / Approved by / Acknowledged)
         | 3. Appends every facility_attachment in created_at ASC order (copies PDF pages;
@@ -557,7 +564,9 @@ The hedging subsystem combines automated official exchange-rate ingestion, multi
        - refKey(bank_reference / other_refs), else
        - same bank + pair + trade_date (when one lacks a reference)
     3. If unmatched term_sheet/confirmation -> create new 'draft' fx_deal + fixings
-    4. If termination_date -> set deal.ended_on; mark doc 'filed' or 'checked'
+    4. If termination_date -> set deal.ended_on; if a notice carries the fixing_rate of
+       a date with one fx_fixing and no rate yet -> write fixing_rate;
+       mark doc 'filed' or 'checked'
 
   [fx_proposal text/file] -> fx_proposal_read
     1. documentSource() + sys_2 (FX_PROPOSAL_READ); delete prior untraded 'proposal' deals
@@ -608,7 +617,7 @@ The hedging subsystem combines automated official exchange-rate ingestion, multi
 
 ## 9. Unified Attention Engine and Daily Alert Fan-Out
 
-There is no separate alert or reminder table. Both the live **Attention** page (`+alerts.page.svelte`) and the morning cron job (`+daily_alerts.automation.ts`) evaluate the exact same query spec (`attentionRead(today)`, which narrows orders and T/T forms in SQL to those needing attention) and pure function (`attention()` in `src/lib/attention.ts`). Overlapping rules on the same record merge into one deduplicated item with multiple reason badges, sorted ascending by earliest action date.
+There is no separate alert or reminder table. Both the **Attention** tab of **Overview** (`+dashboard.page.svelte`) and the morning cron job (`+daily_alerts.automation.ts`) evaluate the exact same query spec (`attentionRead(today)`, which narrows orders, forms, and document pipelines in SQL to those needing attention) and pure function (`attention()` in `src/lib/attention.ts`). Overlapping rules on the same record merge into one item with several reasons and, where one click is enough, an `AttentionAction` (`read` a document again, `earmark` an order), sorted ascending by earliest action date.
 
 ```text
                        +-----------------------------------+
@@ -620,17 +629,17 @@ There is no separate alert or reminder table. Both the live **Attention** page (
         |                                                                   |
         v                                                                   v
   +---------------------------+                               +---------------------------+
-  | +alerts.page.svelte       |                               | +daily_alerts.automation  |
-  | Reactive ctx.query()      |                               | Cron: 0 8 * * *           |
-  | Opens target record view  |                               | Policy: treasury          |
-  +---------------------------+                               | If items.length > 0:      |
-                                                              |   ctx.notify -> treasury  |
+  | +dashboard.page.svelte    |                               | +daily_alerts.automation  |
+  | Attention tab             |                               | Cron: 0 8 * * *           |
+  | Row opens its record;     |                               | Policy: treasury          |
+  | Read again / Earmark it   |                               | If items.length > 0:      |
+  +---------------------------+                               |   ctx.notify -> treasury  |
                                                               |   once: alerts:<today>    |
                                                               +---------------------------+
 
-  6 SCANNED MODELS & 17 TRIGGER RULES (evaluated against `today`):
+  8 SCANNED MODELS & MULTI-PIPELINE RULES (evaluated against `today`):
   +------------------+---------------------------------------------------------------------+
-  | Model            | Condition -> Reason Key                                             |
+  | Model            | Condition -> Reason Key (* carries the read action)                 |
   +------------------+---------------------------------------------------------------------+
   | drawdown         | status == 'unclear'                              -> unclear         |
   | (open/earmark/   | discrepancy_note != null                         -> check           |
@@ -647,16 +656,28 @@ There is no separate alert or reminder table. Both the live **Attention** page (
   +------------------+---------------------------------------------------------------------+
   | purchase_order   | lc_requested & no linked lc / lc_number          -> lcs             |
   | (not cancelled)  | !no_financing & no non-cancelled financing link:                    |
-  |                  |   Tuesday payment_date -> to_earmark_urgent | else -> to_earmark    |
+  |                  |   Tue -> to_earmark_urgent | else -> to_earmark  [act: earmark]     |
   +------------------+---------------------------------------------------------------------+
-  | facility_form    | facility_required == 'tt' &                                         |
-  |                  |   pay_by_date in [today - 7d, today + 14d]       -> tt              |
+  | facility_form    | facility_required == 'tt' & pay_by in [-7d,+14d] -> tt              |
+  |                  | read_status == 'failed'                          -> form_failed *   |
+  |                  | read_status == 'uploaded' & attachments          -> form_pending *  |
+  |                  | read_status == 'differs' (documents disagree)    -> form_check      |
+  +------------------+---------------------------------------------------------------------+
+  | bank_document    | read_status == 'failed'                          -> advice_failed * |
+  | (!= applied)     | read_status == 'uploaded'                        -> advice_pending* |
+  |                  | read_status == 'checked' & drawdown == null      -> advice_unmatched|
+  |                  | read_status == 'checked' & drawdown != null      -> advice_review   |
   +------------------+---------------------------------------------------------------------+
   | fx_deal          | status == 'draft'                                -> fx_confirm      |
   | (draft|live)     | any fixing_date < today with worked outcome=null -> fx_rate         |
   +------------------+---------------------------------------------------------------------+
-  | fx_document      | read_status == 'failed'                          -> fx_failed       |
+  | fx_document      | read_status == 'failed'                          -> fx_failed *     |
+  | (!= filed)       | read_status == 'uploaded'                        -> fx_pending *    |
   |                  | read_status == 'checked' (unmatched)             -> fx_document     |
+  +------------------+---------------------------------------------------------------------+
+  | fx_proposal      | read_status == 'failed'                     -> fx_proposal_failed * |
+  |                  | read_status == 'uploaded'                  -> fx_proposal_pending * |
+  |                  | read_status == 'checked' & read_note != null   -> fx_proposal_check |
   +------------------+---------------------------------------------------------------------+
 ```
 
@@ -712,14 +733,16 @@ Access control is strictly declarative across 4 seeded teams (`sys_team` rows, `
   |                   |                                 | creates drawdown + po_financing   |
   +-------------------+---------------------------------+-----------------------------------+
   | purchase_orders   | purchase_order_read             | Reads PO/docs/partners/teams;     |
-  |                   |                                 | updates blank fields & lines      |
+  |                   |                                 | updates blank fields & lines, and |
+  |                   |                                 | the document's reading            |
   +-------------------+---------------------------------+-----------------------------------+
   | facility_forms    | facility_form_read,             | Reads forms/attachments/POs;      |
   |                   | facility_form_pack              | updates forms & attachment labels |
   +-------------------+---------------------------------+-----------------------------------+
   | fx_reader         | fx_document_read,               | Reads bank; updates fx_document/  |
   |                   | fx_proposal_read                | fx_proposal; creates/deletes      |
-  |                   |                                 | fx_deal & updates ended_on only   |
+  |                   |                                 | fx_deal & updates ended_on +      |
+  |                   |                                 | nested fixings.fixing_rate only   |
   +-------------------+---------------------------------+-----------------------------------+
   | fx_rates          | fx_rate mas_rates sync          | Reads, creates & updates fx_rate  |
   +-------------------+---------------------------------+-----------------------------------+
@@ -728,6 +751,6 @@ Access control is strictly declarative across 4 seeded teams (`sys_team` rows, `
 ### Enforcement Layers Working Together
 
 1. **Row-level isolation (`purchasing`):** `OWN = { created_by: { eq: { var: 'actor.id' } } }` filters `purchase_order`, `po_line`, `invoice`, `invoice_line`, `po_document`, and `po_financing` queries so buyers never see other buyers' orders. Write verdicts additionally verify `before.created_by === ctx.actor.id`, block PO edits once `invoice_count > 0`, restrict document uploads/edits to `['purchase_order', 'supporting', 'other']`, and restrict document deletions to the uploader.
-2. **Stage-level authority (`finance`):** `drawdown` create and update verdicts allow writes only on `EARMARK_FIELDS` and only when `status === 'earmarked'`; Finance can also trigger `drawdown_cancel` and `drawdown_earmark_po`, but once Treasury allocates or draws a line, Finance has read-only access.
+2. **Stage-level authority (`finance`):** `drawdown` create and update grants allow writes only on `EARMARK_FIELDS` and only while `status` is `earmarked`; Finance can also trigger `drawdown_cancel` and `drawdown_earmark_po`, but once Treasury allocates or draws a line, Finance has read-only access.
 3. **Approval-enforced mutation (`bank_advices`):** Never grant direct allow on `drawdown.update` to `bank_advices`; doing so would bypass Treasury review of AI-extracted bank advices.
 4. **Actor-checked closing figures (`month_end`):** Even an administrator cannot write closing figures or toggle `is_locked` directly because `month_end/+model.ts` checks `actor.kind === 'system'` and `actor.by.automation` against `'month_end_lock'` and `'month_end_unlock'`.

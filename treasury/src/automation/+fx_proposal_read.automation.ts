@@ -1,6 +1,6 @@
 import { automation, type ActInput } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
-import { blank, documentSource } from '../lib/documents.js';
+import { CITE, PRINTED, blank, documentSource } from '../lib/documents.js';
 import { dealFrom, FX_PROPOSAL_READ, refKey, schedule } from '../lib/fx.js';
 
 const SYSTEM = [
@@ -68,15 +68,18 @@ export default automation({
 					mode: 'multi',
 					label: 'fx proposal',
 					system: SYSTEM,
-					prompt: `Today is ${ctx.today}. Set bank_code to the bank's code from this list, or leave it empty:\n${banks}\n\n${p.text ?? ''}\n\n${source.text}`,
+					prompt: `Today is ${ctx.today}. Set bank_code to the bank's code from this list, or leave it empty:\n${banks}\n${CITE}\n\n${p.text ?? ''}\n\n${source.text}`,
 					files: source.files,
-					output: FX_PROPOSAL_READ
+					output: {
+						...FX_PROPOSAL_READ,
+						fields: { ...FX_PROPOSAL_READ.fields, printed: PRINTED }
+					}
 				});
 			}).pipe(Effect.result);
 			if (Result.isFailure(parsed)) {
 				proposalUpdates.push({
 					target: p,
-					set: { read_status: 'failed', read_note: parsed.failure.message }
+					set: { read_status: 'failed', read_note: null }
 				});
 				failures.push(parsed.failure);
 				continue;
@@ -126,6 +129,7 @@ export default automation({
 				set: {
 					title: blank(p.title, title === '' ? null : title),
 					read_status: 'checked' as const,
+					printed: parsed.success.printed ?? null,
 					read_note:
 						alternatives.length === 0
 							? 'No alternative with a currency pair was found; check the proposal.'

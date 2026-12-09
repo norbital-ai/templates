@@ -9,7 +9,7 @@ export default workspace({
 	locale: 'en-US',
 	languages: ['en', 'zh'],
 	currency: 'USD',
-	apps: ['portfolio'],
+	apps: ['portfolio', 'configuration'],
 	/** The daily report's record view is rendered to PDF and sent with its summary. */
 	convert: { to: ['pdf'] }
 });

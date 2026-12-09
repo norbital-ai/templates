@@ -65,8 +65,9 @@ export default model('deliveries', {
 			initial: 'pending',
 			states: {
 				pending: { to: ['en_route', 'arrived', 'delivered', 'partial', 'failed'] },
-				en_route: { to: ['arrived', 'delivered', 'partial', 'failed'] },
-				arrived: { to: ['delivered', 'partial', 'failed'] },
+				// back to `pending` when its route is called off before it is made
+				en_route: { to: ['arrived', 'delivered', 'partial', 'failed', 'pending'] },
+				arrived: { to: ['delivered', 'partial', 'failed', 'pending'] },
 				partial: { to: ['delivered'] },
 				failed: { to: ['pending'] },
 				delivered: { to: [] }
@@ -154,7 +155,11 @@ export default model('deliveries', {
 	outputs: {
 		default: {
 			fields: 'all',
-			route_id: { fields: ['route_number', 'title', 'status', 'vehicle_id', 'driver_id'] }
+			route_id: {
+				fields: ['route_number', 'title', 'status', 'vehicle_id', 'driver_id'],
+				vehicle_id: { fields: ['registration_no'] },
+				driver_id: { fields: ['full_name'] }
+			}
 		},
 		/** What its consignee may know, which `track_delivery` answers a token with: never a position, phone or driver. */
 		tracking: {
@@ -310,6 +315,19 @@ export default model('deliveries', {
 			}
 
 			return changes.map((c) => {
+				// back in the queue it starts over: its history keeps what the last attempt recorded
+				if (c.changed('status') && c.after.status === 'pending')
+					return {
+						...c.set,
+						delivered_qty: null,
+						recipient_name: null,
+						pod_signed: false,
+						pod_captured_at: null,
+						pod_location: null,
+						pod_distance_m: null,
+						failure_reason: null,
+						pod_verification_status: 'pending' as const
+					};
 				const podEvidenceChanged = c.changed(
 					'status',
 					'delivered_qty',
@@ -395,20 +413,20 @@ export default model('deliveries', {
 						.filter((id): id is NonNullable<typeof id> => id != null)
 				)
 			];
-			if (routeIds.length === 0) return;
+			const routesRows =
+				routeIds.length > 0
+					? (yield* ctx.query({
+							routes: {
+								where: { id: { in: routeIds } },
+								fields: ['vehicle_id', 'driver_id'],
+								limit: routeIds.length + 5
+							}
+						})).routes.rows
+					: [];
+			const routeById = new Map(routesRows.map((r) => [r.id, r]));
 
-			const { routes } = yield* ctx.query({
-				routes: {
-					where: { id: { in: routeIds } },
-					fields: ['vehicle_id', 'driver_id'],
-					limit: routeIds.length + 5
-				}
-			});
-			const routeById = new Map(routes.rows.map((r) => [r.id, r]));
-
-			const alerts = flagged.flatMap((c) => {
+			const alerts = flagged.map((c) => {
 				const route = c.after.route_id != null ? routeById.get(c.after.route_id) : undefined;
-				if (!route) return [];
 				const isCritical =
 					c.after.status === 'failed' ||
 					c.after.pod_verification_status === 'duplicate_photo' ||
@@ -417,19 +435,16 @@ export default model('deliveries', {
 					c.after.status === 'failed'
 						? `failed (${c.after.failure_reason ?? 'unspecified'})`
 						: `POD flagged: ${c.after.pod_verification_status.replaceAll('_', ' ')}`;
-				return [
-					{
-						vehicle_id: route.vehicle_id,
-						...(route.driver_id != null ? { driver_id: route.driver_id } : {}),
-						route_id: route.id,
-						delivery_id: c.after.id,
-						alert_type: 'delivery_exception' as const,
-						severity: isCritical ? ('critical' as const) : ('warning' as const),
-						recorded_at: c.after.pod_captured_at ?? ctx.now,
-						location: c.after.pod_location ?? c.after.location,
-						summary: `${c.after.delivery_number} (${c.after.consignee_name}) — ${reason}.`
-					}
-				];
+				return {
+					...(route !== undefined ? { vehicle_id: route.vehicle_id, route_id: route.id } : {}),
+					...(route?.driver_id != null ? { driver_id: route.driver_id } : {}),
+					delivery_id: c.after.id,
+					alert_type: 'delivery_exception' as const,
+					severity: isCritical ? ('critical' as const) : ('warning' as const),
+					recorded_at: c.after.pod_captured_at ?? ctx.now,
+					location: c.after.pod_location ?? c.after.location,
+					summary: `${c.after.delivery_number} (${c.after.consignee_name}) — ${reason}.`
+				};
 			});
 
 			if (alerts.length > 0) {

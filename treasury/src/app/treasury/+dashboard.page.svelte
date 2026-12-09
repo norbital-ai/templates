@@ -1,28 +1,35 @@
 <script lang="ts">
 	/**
 	 * Where the group stands: limit, used, available and earmarked across the banks, usage per bank, what falls due,
-	 * the cost of funds now, over a chosen period and month by month, and the latest month-end status.
-	 * Every figure is USD and comes from one read of the facilities and lines plus the shared treasury helpers.
+	 * the cost of funds now, over a chosen period and month by month, and the latest month-end status; every figure is
+	 * USD and comes from the shared helpers. Beside it, everything needing attention: a row opens its record, and its
+	 * button reads a document again or earmarks an order.
 	 */
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
+		Button,
 		Chart,
 		Combobox,
 		EmptyState,
+		FieldControl,
 		Icon,
-		Label,
 		Table,
 		TableSkeleton,
+		Tabs,
 		TimeInput,
 		TimeRangeInput,
 		format,
+		open_record,
+		use_act,
 		value_object,
 		type Value
 	} from '@norbital-ai/ui';
 	import { AppShell, Bound, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { attention, attentionRead, type AttentionItem } from '../../lib/attention.js';
 	import { addDays, addMonths, monthEnd, monthStart } from '../../lib/calculations.js';
+	import { readAgain } from '../../lib/reading.js';
 	import {
 		FACILITY_FIELDS,
 		LINE_FIELDS,
@@ -36,6 +43,11 @@
 	} from '../../lib/treasury.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
+	const act = use_act(ctx);
+	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
+	const mayRead = $derived(admin || ctx.policies.includes('treasury'));
+	const mayEarmark = $derived(mayRead || ctx.policies.includes('finance'));
+
 	const months = new Intl.DateTimeFormat(ctx.locale, {
 		month: 'short',
 		year: '2-digit',
@@ -50,6 +62,10 @@
 			? monthLabel(month)
 			: shortMonth.format(new Date(`${month}-01T00:00:00Z`));
 	const day = ctx.clock('day');
+	/** The morning notice opens the attention list. */
+	let tab = $state(
+		new URL(location.href).searchParams.get('tab') === 'attention' ? 'attention' : 'position'
+	);
 	let picked = $state<string | null>(null);
 	const as_of = $derived(picked ?? day.today);
 
@@ -125,24 +141,31 @@
 				order_by: { month: 'desc' },
 				limit: 1,
 				fields: ['month', 'source', 'is_locked']
-			},
-			// LCs asked for that no line opens yet
-			purchase_order: {
-				where: {
-					lc_requested: { eq: true },
-					is_cancelled: { eq: false },
-					financings: {
-						none: {
-							drawdown: {
-								is: { or: [{ product: { eq: 'lc' } }, { lc_number: { is_null: false } }] }
-							}
-						}
-					}
-				},
-				aggregate: { count: true }
 			}
 		})
 	);
+	const attentionQuery = $derived(ctx.query(attentionRead(day.today)));
+	const attentionRows = $derived(
+		attentionQuery.current === undefined
+			? []
+			: attention(attentionQuery.current, day.today).map((item) => ({
+					id: item.id,
+					model: item.model,
+					reference: item.reference,
+					date: item.date,
+					amount: item.money?.amount ?? null,
+					currency: item.money?.currency ?? null,
+					reasons: item.reasons.map((key) => t(key)).join(' · '),
+					action: item.action
+				}))
+	);
+
+	/** The row's button, for a viewer who may press it. */
+	const offered = (item: Pick<AttentionItem, 'action'>) =>
+		(item.action?.kind === 'read' && mayRead) || (item.action?.kind === 'earmark' && mayEarmark)
+			? item.action
+			: null;
+
 	const facilities = $derived(read.current?.facility.rows ?? []);
 	const incomplete = $derived(
 		[read.current?.facility, read.current?.drawdown].some((page) => page?.next != null)
@@ -181,8 +204,6 @@
 		{ title: t('app.dashboard.earmarked'), value: usd(usage.total.earmarked) },
 		{ title: t('app.dashboard.free_after_earmarks'), value: usd(usage.total.free_after_earmarks) }
 	]);
-	const highBanks = $derived(usage.banks.filter((bank) => bank.high));
-	const lcsToOpen = $derived(read.current?.purchase_order.count ?? 0);
 	// Bar widths alone are capped; the financial values remain the exact shared helper results.
 	const barPart = (amount: string, limit: string) =>
 		Number(limit) > 0 ? Math.max(0, Math.min(100, (Number(amount) / Number(limit)) * 100)) : 0;
@@ -234,13 +255,60 @@
 	</Bound>
 {/snippet}
 
-<AppShell
-	icon="lucide:layout-dashboard"
-	title={t('app.dashboard.title')}
-	description={t('app.dashboard.description')}
-	variant="full"
-	actions={asOf}
->
+{#snippet recover(item: (typeof attentionRows)[number])}
+	{@const action = offered(item)}
+	{#if action?.kind === 'read'}
+		<Button
+			variant="outline"
+			disabled={act.pending}
+			onclick={() => readAgain(ctx, act, action.document)}
+		>
+			{t('app.reading.again')}
+		</Button>
+	{:else if action?.kind === 'earmark'}
+		<Button
+			variant="outline"
+			disabled={act.pending}
+			onclick={() => act.run(ctx.run('drawdown_earmark_po', { po: action.po }))}
+		>
+			{t('app.orders.earmark')}
+		</Button>
+	{/if}
+{/snippet}
+
+{#snippet clear()}
+	<EmptyState title={t('app.attention.clear')} />
+{/snippet}
+
+{#snippet attentionTab()}
+	{#if attentionQuery.error}
+		<EmptyState title={t('app.dashboard.error')} hint={String(attentionQuery.error)} />
+	{:else if attentionQuery.current === undefined}
+		<div aria-busy="true"><TableSkeleton /></div>
+	{:else}
+		<Table
+			{ctx}
+			of={attentionRows}
+			toolbar={{ title: false, new: false }}
+			columns={[
+				{ field: 'reference', label: t('app.attention.reference') },
+				{ field: 'reasons', label: t('app.attention.reasons') },
+				{ field: 'date', label: t('app.orders.due'), kind: { kind: 'date' } },
+				{
+					field: 'amount',
+					label: t('app.line.amount'),
+					kind: { kind: 'money', currency: 'currency' },
+					align: 'end'
+				}
+			]}
+			on_open={(item) => open_record(item.model, item.id)}
+			row_trailing={recover}
+			empty={clear}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet positionTab()}
 	<Scroll name="dashboard" size="fill" min_height="24rem" inset>
 		{#if read.error}
 			<EmptyState title={t('app.dashboard.error')} hint={String(read.error)} />
@@ -274,34 +342,6 @@
 			<EmptyState title={t('app.dashboard.empty')} hint={t('app.dashboard.empty_hint')} />
 		{:else}
 			<Stack gap="md">
-				{#if highBanks.length > 0 || lcsToOpen > 0}
-					<div class="rounded-md border border-border bg-card px-4 py-3">
-						<Cluster justify="between" align="center" gap="sm">
-							<Cluster gap="sm" align="center">
-								{#each highBanks as bank (bank.bank)}
-									<Badge variant="warning">
-										{bank.bank} · {bank.used_pct?.toFixed(0)}%
-									</Badge>
-								{/each}
-								{#if lcsToOpen > 0}
-									<Badge variant="info">{lcsToOpen} {t('app.alerts.lcs')}</Badge>
-								{/if}
-								<span class="text-meta">{t('app.dashboard.alerts_hint')}</span>
-							</Cluster>
-							<Inline
-								as="a"
-								href={ctx.href('treasury', 'alerts')}
-								gap="xs"
-								align="center"
-								class="text-sm text-brand-text"
-							>
-								<span>{t('app.alerts.title')}</span>
-								<Icon name="lucide:arrow-up-right" class="size-4" />
-							</Inline>
-						</Cluster>
-					</div>
-				{/if}
-
 				<Grid minimum="panel" gap="md">
 					<section class="rounded-md border border-border bg-card p-5">
 						<Stack gap="md">
@@ -394,12 +434,12 @@
 								</Inline>
 								<Inline
 									as="a"
-									href={ctx.href('treasury', 'alerts')}
+									href={ctx.href('treasury', 'month_end')}
 									gap="xs"
 									align="center"
 									class="text-meta"
 								>
-									<span>{t('app.alerts.title')}</span>
+									<span>{t('app.month_end.title')}</span>
 									<Icon name="lucide:arrow-up-right" class="size-3.5" />
 								</Inline>
 							</Cluster>
@@ -414,8 +454,7 @@
 							</Inline>
 							<p class="text-metric">{rate(costAll?.rate ?? null)}</p>
 							<Grid minimum="compact" gap="sm">
-								<Stack gap="xs">
-									<Label for="treasury-period-preset">{t('app.dashboard.period')}</Label>
+								<FieldControl id="treasury-period-preset" label={t('app.dashboard.period')}>
 									<Combobox
 										id="treasury-period-preset"
 										options={PRESET_ORDER.map((value) => ({ value, label: presets[value].label }))}
@@ -424,9 +463,8 @@
 											period = { kind: 'preset', preset: v ?? 'month' };
 										}}
 									/>
-								</Stack>
-								<Stack gap="xs">
-									<Label for="treasury-cost-period">{t('app.dashboard.month_range')}</Label>
+								</FieldControl>
+								<FieldControl id="treasury-cost-period" label={t('app.dashboard.month_range')}>
 									<TimeRangeInput
 										{ctx}
 										id="treasury-cost-period"
@@ -438,7 +476,7 @@
 											if (decoded !== null) period = { kind: 'custom', ...decoded };
 										}}
 									/>
-								</Stack>
+								</FieldControl>
 							</Grid>
 							<p class="text-meta">
 								{t('app.dashboard.period_cost', {
@@ -524,4 +562,32 @@
 			</Stack>
 		{/if}
 	</Scroll>
+{/snippet}
+
+<AppShell
+	icon="lucide:layout-dashboard"
+	title={t('app.dashboard.title')}
+	description={t('app.dashboard.description')}
+	variant="full"
+	actions={asOf}
+>
+	<Tabs
+		landmark="attention"
+		bind:value={tab}
+		tabs={[
+			{
+				name: 'position',
+				title: t('app.dashboard.position'),
+				icon: 'lucide:landmark',
+				body: positionTab
+			},
+			{
+				name: 'attention',
+				title: t('app.alerts.title'),
+				icon: 'lucide:bell',
+				...(attentionRows.length > 0 ? { count: attentionRows.length } : {}),
+				body: attentionTab
+			}
+		]}
+	/>
 </AppShell>

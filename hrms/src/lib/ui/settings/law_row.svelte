@@ -265,13 +265,10 @@
 		enum_text,
 		format,
 		label,
-		notify_outcome,
-		toast
+		use_act
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { fork } from '@norbital-ai/ui/effect';
 	import { Cluster, Columns, Stack } from '@norbital-ai/ui/layout';
-	import { Effect } from 'effect';
 	import { LAW_DEPTH, type Law } from '../../../data/model/jurisdiction/service/law.js';
 	import type { Json, JsonObject } from '../../foundation.js';
 	import { patchOf } from '../../dated.js';
@@ -314,11 +311,11 @@
 	/** What the open fields will write: viewing, adding a change from a date, or correcting the changes that set the values. */
 	type SheetMode =
 		| { readonly _tag: 'view' }
-		| { readonly _tag: 'change'; readonly date: string | null; readonly saving: boolean }
-		| { readonly _tag: 'correction'; readonly saving: boolean };
+		| { readonly _tag: 'change'; readonly date: string | null }
+		| { readonly _tag: 'correction' };
 	let mode = $state<SheetMode>({ _tag: 'view' });
 	const always = $derived(mode._tag === 'correction');
-	const saving = $derived(mode._tag !== 'view' && mode.saving);
+	const saving = use_act(ctx);
 	/** The dates of the changes that set this row's values: where a correction is written. */
 	const setOn = $derived.by(() => {
 		if (target === null || target.code === null) return [];
@@ -344,11 +341,11 @@
 	watch(
 		() => adding,
 		(isNew) => {
-			if (isNew) mode = { _tag: 'change', date: null, saving: false };
+			if (isNew) mode = { _tag: 'change', date: null };
 		}
 	);
 	function write(patch: JsonObject) {
-		if (mode._tag === 'view' || mode.saving) return;
+		if (mode._tag === 'view' || saving.pending) return;
 		if (Object.keys(patch).length === 0) return close();
 		const writes = lawWrites(
 			chain,
@@ -357,31 +354,16 @@
 			mode._tag === 'correction' ? null : (mode.date ?? law.on)
 		);
 		if (writes.create.length === 0 && writes.update.length === 0) return close();
-		mode = { ...mode, saving: true };
-		fork(
-			ctx
-				.act({
-					'jurisdiction_change.create': writes.create,
-					'jurisdiction_change.update': writes.update
-				})
-				.pipe(
-					Effect.tap((outcome) =>
-						Effect.sync(() => {
-							notify_outcome(ctx, outcome);
-							if (outcome.kind === 'committed') close();
-						})
-					),
-					Effect.catch((error) =>
-						Effect.sync(() =>
-							toast.error(error instanceof Error ? error.message : ctx.t('component.error'))
-						)
-					),
-					Effect.ensuring(
-						Effect.sync(() => {
-							if (mode._tag !== 'view') mode = { ...mode, saving: false };
-						})
-					)
-				)
+		saving.run(
+			ctx.act({
+				'jurisdiction_change.create': writes.create,
+				'jurisdiction_change.update': writes.update
+			}),
+			{
+				then: (outcome) => {
+					if (outcome.kind === 'committed') close();
+				}
+			}
 		);
 	}
 	function submit() {
@@ -457,7 +439,7 @@
 <Sheet
 	open={target !== null}
 	on_open_change={(open) => {
-		if (!open && !saving) close();
+		if (!open && !saving.pending) close();
 	}}
 	title={target === null
 		? ''
@@ -511,22 +493,26 @@
 			</div>
 			<Cluster as="footer" gap="sm" justify="end">
 				{#if mode._tag === 'view'}
-					<Button variant="outline" onclick={() => (mode = { _tag: 'correction', saving: false })}>
+					<Button variant="outline" onclick={() => (mode = { _tag: 'correction' })}>
 						{ctx.t('law_row.correct')}
 					</Button>
-					<Button onclick={() => (mode = { _tag: 'change', date: null, saving: false })}>
+					<Button onclick={() => (mode = { _tag: 'change', date: null })}>
 						{ctx.t('law_row.add_change')}
 					</Button>
 				{:else}
 					{#if !adding}
-						<Button variant="destructive" disabled={saving} onclick={remove}>
+						<Button variant="destructive" disabled={saving.pending} onclick={remove}>
 							{ctx.t(always ? 'law_row.remove_always' : 'law_row.remove_from')}
 						</Button>
 					{/if}
-					<Button variant="outline" disabled={saving} onclick={() => (adding ? close() : stop())}>
+					<Button
+						variant="outline"
+						disabled={saving.pending}
+						onclick={() => (adding ? close() : stop())}
+					>
 						{ctx.t('component.cancel')}
 					</Button>
-					<Button disabled={!valid || saving} onclick={submit}>
+					<Button disabled={!valid || saving.pending} onclick={submit}>
 						{ctx.t(always ? 'law_row.save_correction' : 'law_row.save_change')}
 					</Button>
 				{/if}

@@ -6,7 +6,16 @@
 	 */
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Alert, Badge, Button, EmptyState, Icon, Table, TabStrip } from '@norbital-ai/ui';
+	import {
+		Alert,
+		Badge,
+		Button,
+		EmptyState,
+		Icon,
+		SegmentedControl,
+		type SegmentedOption,
+		Table
+	} from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
 	import { computeProjectCarbon } from '../../../lib/commercial/analytics.js';
@@ -144,18 +153,18 @@
 	);
 
 	type CarbonTableRow = (typeof carbonRows)[number];
+	const modeOptions = $derived<readonly SegmentedOption<SubView>[]>([
+		{ value: 'carbon', label: t('bim_bench.sub_carbon'), icon: 'lucide:leaf' },
+		{ value: 'logs', label: t('bim_bench.sub_logs'), icon: 'lucide:clipboard-list' }
+	]);
 </script>
 
 {#snippet modeControl()}
-	<TabStrip
-		items={[
-			{ name: 'carbon', title: t('bim_bench.sub_carbon'), icon: 'lucide:leaf' },
-			{ name: 'logs', title: t('bim_bench.sub_logs'), icon: 'lucide:clipboard-list' }
-		]}
+	<SegmentedControl
+		options={modeOptions}
 		value={subView}
-		on_value_change={(name) => (subView = name === 'logs' ? 'logs' : 'carbon')}
+		on_change={(next) => (subView = next)}
 		label={t('bim_bench.lens_sustainability')}
-		level={3}
 	/>
 {/snippet}
 
@@ -249,6 +258,7 @@
 		</Surface>
 
 		{#if carbonRows.length === 0}
+			{@render modeControl()}
 			<EmptyState
 				variant="card"
 				icon="file"

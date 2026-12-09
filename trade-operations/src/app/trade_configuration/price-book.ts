@@ -29,15 +29,7 @@ export const priceBookRead = (group: string, currency: CurrencyCode, month: stri
 	return {
 		pricing_floors: {
 			where: book,
-			fields: [
-				'product',
-				'effective_on',
-				'unit',
-				'floor_price',
-				'tax_inclusive',
-				'tax_rate',
-				'revision'
-			],
+			fields: ['product', 'effective_on', 'unit', 'floor_price', 'tax_inclusive', 'tax_rate'],
 			order_by: { effective_on: 'asc' },
 			limit: 10000
 		},
@@ -122,58 +114,26 @@ export const priceBookImportFloorsRead = (
 
 type Answer = ReadAnswer<ReturnType<typeof priceBookRead>>;
 
-/** A blank day's cell inherits the latest row's unit and tax terms, even in a historical month. */
-export const priceBookDefaultsRead = (
-	group: string,
-	currency: CurrencyCode,
-	product: Id<'products'>
-) =>
-	({
-		pricing_floors: {
-			where: {
-				group_code: { eq: group },
-				currency: { eq: currency },
-				product: { eq: product }
-			},
-			fields: ['unit', 'tax_inclusive', 'tax_rate'],
-			order_by: { effective_on: 'desc' },
-			limit: 1
-		}
-	}) as const;
-
-type PriceCell = {
-	readonly id: Id<'pricing_floors'>;
-	readonly revision: number;
-	readonly effective_on: string;
-	readonly floor_price: string;
+/** What a price is set under. */
+type PriceTerms = {
 	readonly unit: string;
 	readonly tax_inclusive: boolean;
 	readonly tax_rate: string;
 };
 
 export type PriceRow = {
-	key: string;
-	product: Id<'products'>;
-	code: string;
-	name: string;
-	spec: string | null;
-	brand: string | null;
-	category: string | null;
-	unit: string;
-	cells: Record<string, PriceCell>;
-	/** The newest cell in the displayed month, the metadata a new cell in this row inherits. */
-	latest: PriceCell;
+	/** One product of one month's book: what a price set in it is saved under, whichever book shows by then. */
+	readonly key: string;
+	readonly group_code: string;
+	readonly currency: CurrencyCode;
+	readonly product: Id<'products'>;
+	readonly code: string;
+	readonly name: string;
+	readonly unit: string;
+	readonly cells: Record<string, PriceTerms & { readonly floor_price: string }>;
+	/** The month's newest price. */
+	latest: PriceTerms;
 };
-
-const cellOf = (row: Answer['pricing_floors']['rows'][number]): PriceCell => ({
-	id: row.id,
-	revision: row.revision,
-	effective_on: row.effective_on,
-	floor_price: row.floor_price,
-	unit: row.unit,
-	tax_inclusive: row.tax_inclusive,
-	tax_rate: row.tax_rate
-});
 
 /** Every month in the book, newest first. */
 export const priceBookMonths = (
@@ -186,39 +146,101 @@ export const priceBookMonths = (
 		.map((row) => row.key.effective_on.slice(0, 7))
 		.sort((a, b) => b.localeCompare(a));
 
-/** The chosen month's rows, one per product, with the cells stored on their exact days. */
-export function priceBookRows(answer: Answer, month: string): readonly PriceRow[] {
-	const rows = new Map<string, PriceRow & { inMonth: boolean }>();
+/** One month's book, a row per product, with the prices stored on their exact days. */
+export function priceBookRows(
+	answer: Answer,
+	book: Pick<PriceRow, 'group_code' | 'currency'> & { readonly month: string }
+): readonly PriceRow[] {
+	const { group_code, currency, month } = book;
+	const rows = new Map<string, PriceRow>();
 	const products = new Map(answer.products.rows.map((product) => [product.id, product]));
-	for (const row of answer.pricing_floors.rows) {
-		const product = products.get(row.product);
+	// oldest first, so a row's last price is its newest
+	for (const { product: id, effective_on, ...cell } of answer.pricing_floors.rows) {
+		const product = products.get(id);
 		if (product === undefined) continue;
-		const cell = cellOf(row);
-		const key = product.id;
-		const found = rows.get(key);
-		const target = found ?? {
-			key,
-			product: product.id,
+		const row = rows.get(id) ?? {
+			key: JSON.stringify([group_code, currency, month, id]),
+			group_code,
+			currency,
+			product: id,
 			code: product.source_number || product.external_code,
 			name: product.name,
-			spec: product.spec,
-			brand: product.brand,
-			category: product.category,
 			unit: cell.unit,
 			cells: {},
-			latest: cell,
-			inMonth: false
+			latest: cell
 		};
-		if (row.effective_on.startsWith(month)) {
-			target.cells[row.effective_on] = cell;
-			target.inMonth = true;
-		}
-		if (row.effective_on > target.latest.effective_on) target.latest = cell;
-		rows.set(key, target);
+		row.cells[effective_on] = cell;
+		row.latest = cell;
+		rows.set(id, row);
 	}
-	return [...rows.values()]
-		.filter((row) => row.inMonth)
-		.sort((a, b) => a.code.localeCompare(b.code));
+	return [...rows.values()].sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** A price set on a day of a book. */
+export type PriceEdit = {
+	readonly row: PriceRow;
+	readonly day: PlainDate;
+	readonly price: string;
+};
+
+/** The terms the edited products were ever priced under, in their books, and when each was last used. */
+export const priceBookTermsRead = (edits: readonly PriceEdit[]) =>
+	({
+		pricing_floors: {
+			where: {
+				group_code: { in: [...new Set(edits.map(({ row }) => row.group_code))] },
+				currency: { in: [...new Set(edits.map(({ row }) => row.currency))] },
+				product: { in: [...new Set(edits.map(({ row }) => row.product))] }
+			},
+			aggregate: {
+				by: ['group_code', 'currency', 'product', 'unit', 'tax_inclusive', 'tax_rate'],
+				max: ['effective_on']
+			}
+		}
+	}) as const;
+
+/**
+ * The floors a batch of edits sets. A day already priced keeps its terms; a blank one takes the product's newest, even in
+ * a historical month. A price the day already has is no edit.
+ */
+export function priceBookFloors(
+	edits: readonly PriceEdit[],
+	answer: ReadAnswer<ReturnType<typeof priceBookTermsRead>>
+): readonly FloorMatrixImportRow[] {
+	const termsKey = (row: Pick<PriceRow, 'group_code' | 'currency' | 'product'>) =>
+		JSON.stringify([row.group_code, row.currency, row.product]);
+	const newest = new Map<string, (typeof answer.pricing_floors.rows)[number]>();
+	for (const bucket of answer.pricing_floors.rows) {
+		const key = termsKey(bucket.key);
+		const found = newest.get(key);
+		if (!found || (bucket.max?.effective_on ?? '') > (found.max?.effective_on ?? ''))
+			newest.set(key, bucket);
+	}
+	return edits.flatMap(({ row, day, price }) => {
+		const cell = row.cells[day];
+		if (
+			cell &&
+			BigDecimal.equals(
+				BigDecimal.fromStringUnsafe(cell.floor_price),
+				BigDecimal.fromStringUnsafe(price)
+			)
+		)
+			return [];
+		const { unit, tax_inclusive, tax_rate } = cell ?? newest.get(termsKey(row))?.key ?? row.latest;
+		const { product, group_code, currency } = row;
+		return [
+			{
+				product,
+				group_code,
+				currency,
+				effective_on: day,
+				unit,
+				floor_price: price,
+				tax_inclusive,
+				tax_rate
+			}
+		];
+	});
 }
 
 /** The day keys of one `YYYY-MM` month, in order. */

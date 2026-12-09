@@ -1,4 +1,20 @@
-import type { AutomationCtx, FileRef } from '@norbital-ai/fuselage';
+import type { AutomationCtx, FileRef, ValueOf } from '@norbital-ai/fuselage';
+
+/** Where each value a reader gave is printed: its field's name, the page and the words there. */
+export const PRINTED = {
+	kind: 'object',
+	many: true,
+	optional: true,
+	fields: {
+		field: { kind: 'text' },
+		page: { kind: 'int', optional: true },
+		text: { kind: 'text' }
+	}
+} as const;
+export type Printed = NonNullable<ValueOf<typeof PRINTED>>[number];
+/** What every reader is asked besides its values. */
+export const CITE =
+	'For every value you give, add an entry to `printed`: the name of its field, the page it is printed on, and the words there, copied.';
 
 /** A reader fills only what a person left empty. */
 export const blank = <V>(current: V | null, value: V | null | undefined) =>

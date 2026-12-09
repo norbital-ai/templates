@@ -12,6 +12,7 @@ export default automation({
 		yield* ctx.notify({
 			title: `Treasury: ${items.length} record(s) need attention`,
 			to: [{ policy: 'treasury' }],
+			link: { path: '/app/treasury/dashboard?tab=attention' },
 			once: `alerts:${ctx.today}`
 		});
 	}

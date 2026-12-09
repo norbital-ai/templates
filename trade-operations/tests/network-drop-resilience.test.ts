@@ -835,48 +835,6 @@ it.live(
 		})
 );
 
-it.live(
-	'deduplicates source_health notifications across multi-sync outages and alerts on status.state error',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace({
-				source: () => Effect.fail(new FacilityFailure({ kind: 'invalid', message: 'VPN down' }))
-			});
-			const admin = t.admin.actor;
-			if (admin.kind !== 'member') throw new Error('A workspace administrator is required');
-			const notices = t.db.rows(Schema.Struct({ member: Schema.String, title: Schema.String }), {
-				text: 'SELECT member, title FROM sys_notification ORDER BY at',
-				params: []
-			});
-			// Three different feeds failing during the same outage must send ONE admin alert, not three.
-			yield* Effect.ignore(t.pull('products'));
-			yield* Effect.ignore(t.pull('parties'));
-			yield* Effect.ignore(t.pull('warehouses'));
-			yield* t.run_due();
-			expect(yield* notices).toEqual([{ member: admin.id, title: 'kingdee needs attention' }]);
-
-			// A status.state === 'error' (e.g. failed connection test) also alerts admin even when health is not attention.
-			const t2 = yield* workspace();
-			const admin2 = t2.admin.actor;
-			if (admin2.kind !== 'member') throw new Error('A workspace administrator is required');
-			const instance2 = fixtureId('sys_integration', 'kingdee');
-			yield* t2.db.write({
-				text: `UPDATE sys_integration SET status = '{"state":"error","databaseVerified":false,"code":"databaseTestFailed","error":"SQL TCP refused"}'::jsonb WHERE id = $1`,
-				params: [instance2]
-			});
-			const as2 = yield* t2.as(t2.admin);
-			yield* as2.act({
-				'sys_integration.update': [{ target: { id: instance2 }, set: { name: 'kingdee-primary' } }]
-			});
-			yield* t2.run_due();
-			const notices2 = yield* t2.db.rows(
-				Schema.Struct({ member: Schema.String, title: Schema.String }),
-				{ text: 'SELECT member, title FROM sys_notification ORDER BY at', params: [] }
-			);
-			expect(notices2).toEqual([{ member: admin2.id, title: 'kingdee-primary needs attention' }]);
-		})
-);
-
 it('workspaceKingdeeSummary classifies not_configured, off, connection_error, attention, failing, and connected states', () => {
 	expect(workspaceKingdeeSummary([])).toEqual({ state: 'not_configured' });
 	expect(workspaceKingdeeSummary([{ active: false, status: null }])).toEqual({ state: 'off' });

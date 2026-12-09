@@ -68,6 +68,7 @@
 	description={ctx.t('app.hr_controller.entities_description')}
 >
 	<Table
+		landmark="list"
 		{ctx}
 		of="entity"
 		key="entity"

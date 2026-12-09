@@ -17,14 +17,14 @@ export const urgentPayment = (date: string | null) => date !== null && weekday(d
 const PRICE_TOLERANCE = decimal('0.005');
 const QTY_TOLERANCE = decimal('0.001');
 
-export type PoLine = {
+type PoLine = {
 	readonly id: string;
 	readonly item: string;
 	readonly quantity: string;
 	readonly amount: string;
 	readonly invoiced_quantity: string;
 };
-export type InvoiceIn = {
+type InvoiceIn = {
 	readonly invoice_number: string;
 	readonly currency: string;
 	readonly amount: string;
@@ -34,12 +34,12 @@ export type InvoiceIn = {
 		readonly amount: string;
 	}[];
 };
-export type Financing = {
+type Financing = {
 	readonly supplier: string | null;
 	readonly amount: string;
 	readonly invoiced: string;
 } | null;
-export type Finding = {
+type Finding = {
 	readonly key: MessageKey;
 	readonly values: Readonly<Record<string, string>>;
 };
@@ -106,7 +106,7 @@ export function invoiceFindings(
 	return out;
 }
 
-export type PoStatus = 'cancelled' | 'over_invoiced' | 'open' | 'partly_invoiced' | 'invoiced';
+type PoStatus = 'cancelled' | 'over_invoiced' | 'open' | 'partly_invoiced' | 'invoiced';
 /** Where a PO stands against its invoices. */
 export function poStatus(po: {
 	readonly is_cancelled: boolean;

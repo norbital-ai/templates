@@ -28,7 +28,7 @@ const Line = Schema.Struct({
 	discrepancy_note: Schema.NullOr(Schema.String),
 	converted_from: Schema.NullOr(Schema.String),
 	product: Schema.String,
-	$approval: Schema.optionalKey(Schema.Struct({ request_id: Schema.String, state: Schema.String }))
+	$approval: Schema.optionalKey(Schema.Struct({ request_id: Schema.String }))
 });
 const lines = Effect.fnUntraced(function* (t: Kit) {
 	const admin = yield* t.as(t.admin);
@@ -96,13 +96,10 @@ it.layer(
 						})).records
 					)
 				);
-				yield* finished(
-					t,
-					treasury.run(
-						'drawdown_allocate',
-						{ earmark: [earmark], facility, interest_rate_pct: '5' },
-						JobResult
-					)
+				yield* treasury.run(
+					'drawdown_allocate',
+					{ earmark: [earmark], facility, interest_rate_pct: '5' },
+					Schema.Unknown
 				);
 				yield* finished(
 					t,
@@ -192,7 +189,7 @@ it.layer(
 					})).records
 				)
 			);
-			const earmark = () => finished(t, finance.run('drawdown_earmark_po', { po }, JobResult));
+			const earmark = () => finance.run('drawdown_earmark_po', { po }, Schema.Unknown);
 			yield* earmark();
 			expect(
 				yield* finance.query({
@@ -208,9 +205,11 @@ it.layer(
 				}
 			});
 			// covered now; and a purchaser never earmarks
-			expect(Exit.isFailure(yield* Effect.exit(earmark()))).toBe(true);
+			expect(yield* Effect.flip(earmark())).toBeInstanceOf(ActRefused);
 			expect(
-				Exit.isFailure(yield* Effect.exit(purchasing.run('drawdown_earmark_po', { po }, JobResult)))
+				Exit.isFailure(
+					yield* Effect.exit(purchasing.run('drawdown_earmark_po', { po }, Schema.Unknown))
+				)
 			).toBe(true);
 		})
 	);
@@ -268,23 +267,20 @@ it.layer(
 				purchase_order: { rows: [{ financings: [{ drawdown: lc }] }] }
 			});
 
-			yield* finished(
-				t,
-				treasury.run(
-					'drawdown_close_bill',
-					{
-						bill: [lc],
-						date: PlainDate.make('2026-03-20'),
-						settlement: {
-							how: 'convert',
-							new_product: 'if',
-							new_reference: 'IF-77',
-							due_date: PlainDate.make('2026-07-18'),
-							interest_rate_pct: '5.5'
-						}
-					},
-					JobResult
-				)
+			yield* treasury.run(
+				'drawdown_close_bill',
+				{
+					bill: [lc],
+					date: PlainDate.make('2026-03-20'),
+					settlement: {
+						how: 'convert',
+						new_product: 'if',
+						new_reference: 'IF-77',
+						due_date: PlainDate.make('2026-07-18'),
+						interest_rate_pct: '5.5'
+					}
+				},
+				Schema.Unknown
 			);
 			const after = yield* lines(t);
 			const bill = after.find((l) => l.id === lc);
@@ -338,23 +334,17 @@ it.layer(
 			expect(
 				Exit.isFailure(
 					yield* Effect.exit(
-						finished(
-							t,
-							treasury.run('month_end_lock', { month: PlainDate.make('2026-01-01') }, JobResult)
-						)
+						treasury.run('month_end_lock', { month: PlainDate.make('2026-01-01') }, Schema.Unknown)
 					)
 				)
 			).toBe(true);
 			expect(
 				Exit.isFailure(
 					yield* Effect.exit(
-						finished(
-							t,
-							treasury.run(
-								'month_end_unlock',
-								{ report: [Schema.decodeUnknownSync(id_of('month_end'))(saved.id)] },
-								JobResult
-							)
+						treasury.run(
+							'month_end_unlock',
+							{ report: [Schema.decodeUnknownSync(id_of('month_end'))(saved.id)] },
+							Schema.Unknown
 						)
 					)
 				)
@@ -388,9 +378,10 @@ it.layer(
 					}
 				]
 			});
-			yield* finished(
-				t,
-				treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+			yield* treasury.run(
+				'month_end_lock',
+				{ month: PlainDate.make('2026-02-01') },
+				Schema.Unknown
 			);
 			const read = yield* treasury.query({
 				month_end: {
@@ -487,13 +478,10 @@ it.layer(
 				total_payable: '366000',
 				day_count_basis: 'actual_360'
 			});
-			yield* finished(
-				t,
-				treasury.run(
-					'month_end_unlock',
-					{ report: [Schema.decodeUnknownSync(id_of('month_end'))(month.id)] },
-					JobResult
-				)
+			yield* treasury.run(
+				'month_end_unlock',
+				{ report: [Schema.decodeUnknownSync(id_of('month_end'))(month.id)] },
+				Schema.Unknown
 			);
 			const liveCsv = yield* exported();
 			expect(Number(liveCsv['amount'])).toBe(720000);
@@ -501,9 +489,10 @@ it.layer(
 				accrued_interest_usd: '5600',
 				total_payable: '732000'
 			});
-			yield* finished(
-				t,
-				treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+			yield* treasury.run(
+				'month_end_lock',
+				{ month: PlainDate.make('2026-02-01') },
+				Schema.Unknown
 			);
 			expect(yield* exported()).toEqual(liveCsv);
 		})
@@ -571,9 +560,10 @@ it.live(
 					)
 				)
 			).toBe(true);
-			yield* finished(
-				t,
-				treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+			yield* treasury.run(
+				'month_end_lock',
+				{ month: PlainDate.make('2026-02-01') },
+				Schema.Unknown
 			);
 			const snapshot = () =>
 				treasury.query({
@@ -675,7 +665,7 @@ it.live(
 				)
 			).toBe(true);
 
-			yield* finished(t, treasury.run('month_end_unlock', { report: [report.id] }, JobResult));
+			yield* treasury.run('month_end_unlock', { report: [report.id] }, Schema.Unknown);
 			const unlocked = yield* treasury.query({
 				month_end: { where: { id: { eq: report.id } }, fields: ['revision'] }
 			});
@@ -693,9 +683,10 @@ it.live(
 				)
 			).toBe(true);
 
-			yield* finished(
-				t,
-				treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
+			yield* treasury.run(
+				'month_end_lock',
+				{ month: PlainDate.make('2026-02-01') },
+				Schema.Unknown
 			);
 			expect(yield* snapshot()).toMatchObject({
 				month_end: {
@@ -752,10 +743,7 @@ it.live('closing reads all source pages and replaces all previous snapshot pages
 				month_end: { fields: ['revision', 'bank_borrowings'] },
 				month_end_line: { aggregate: { count: true } }
 			});
-		yield* finished(
-			t,
-			treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
-		);
+		yield* treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, Schema.Unknown);
 		const frozen = yield* report();
 		expect(frozen).toMatchObject({
 			month_end: { rows: [{ bank_borrowings: '501' }] },
@@ -765,11 +753,8 @@ it.live('closing reads all source pages and replaces all previous snapshot pages
 			Schema.Struct({ month_end: rows(Schema.Struct({ id: id_of('month_end') })) })
 		)(frozen).month_end.rows[0];
 		if (target === undefined) throw new Error('Expected closed month.');
-		yield* finished(t, treasury.run('month_end_unlock', { report: [target.id] }, JobResult));
-		yield* finished(
-			t,
-			treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, JobResult)
-		);
+		yield* treasury.run('month_end_unlock', { report: [target.id] }, Schema.Unknown);
+		yield* treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, Schema.Unknown);
 		expect(yield* report()).toMatchObject({
 			month_end: { rows: [{ bank_borrowings: '501' }] },
 			month_end_line: { count: 501 }

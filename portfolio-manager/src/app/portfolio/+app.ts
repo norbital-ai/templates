@@ -6,10 +6,37 @@ export default app({
 	icon: 'lucide:briefcase',
 	banner: 'app-media/portfolio-banner.svg',
 	pages: {
-		dashboard: { title: 'app.portfolio.dashboard', icon: 'lucide:layout-dashboard' },
-		reports: { title: 'app.portfolio.reports', icon: 'lucide:newspaper' },
-		holdings: { title: 'app.portfolio.holdings', icon: 'lucide:trending-up' },
-		subscribers: { title: 'app.portfolio.subscribers', icon: 'lucide:bell' },
-		settings: { title: 'app.portfolio.settings', icon: 'lucide:settings' }
+		dashboard: {
+			title: 'app.portfolio.dashboard',
+			icon: 'lucide:layout-dashboard',
+			landmarks: {
+				latest: { label: 'app.portfolio.guide_latest', model: 'report', access: 'read' },
+				run: { label: 'app.portfolio.guide_run', model: 'holding', access: 'update' }
+			}
+		},
+		holdings: {
+			title: 'app.portfolio.holdings',
+			icon: 'lucide:trending-up',
+			landmarks: {
+				book: { label: 'app.portfolio.guide_book', model: 'holding', access: 'read' },
+				'book:actions': {
+					label: 'app.portfolio.guide_statement',
+					model: 'holding',
+					access: 'upsert'
+				}
+			}
+		},
+		reports: {
+			title: 'app.portfolio.reports',
+			icon: 'lucide:newspaper',
+			landmarks: {
+				reports: { label: 'app.portfolio.guide_reports', model: 'report', access: 'read' },
+				subscribe: {
+					label: 'app.portfolio.guide_subscribe',
+					model: 'report_subscription',
+					access: 'create'
+				}
+			}
+		}
 	}
 });

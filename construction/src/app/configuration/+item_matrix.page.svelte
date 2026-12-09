@@ -14,6 +14,7 @@
 	<Table
 		{ctx}
 		of="item_matrix"
+		landmark="items"
 		initial_filter={{ active: { eq: true } }}
 		order_by={{ code: 'asc' }}
 		page_size={100}

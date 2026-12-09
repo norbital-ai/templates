@@ -1,7 +1,7 @@
 import { automation, type ActInput } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { ADVICE } from '../lib/charges.js';
-import { documentSource } from '../lib/documents.js';
+import { CITE, PRINTED, documentSource } from '../lib/documents.js';
 
 const key = (value: string | null | undefined) =>
 	(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -77,7 +77,7 @@ export default automation({
 					label: 'advice',
 					system:
 						'You read bank drawdown and settlement advices. Classify doc_type as drawdown_advice, settlement_advice or other from the document, never guess. Copy figures exactly as printed; never calculate. bill_number is the customer-side reference the bank quotes back (printed as Your ref, Old bill ref or Invoice no.). Leave a field empty rather than guess, and list every field you are unsure of in `uncertain`. Never return account numbers. Charges are in USD; leave a charge out when its USD amount is not printed.',
-					prompt: `Read this advice. Set bank_code to the issuing bank's code from this list, or leave it empty:\n${banks}\nSet advice_date to the date the advice is issued. Its parsed text follows; use the attached page images for scanned text.\n\n${source.text}`,
+					prompt: `Read this advice. Set bank_code to the issuing bank's code from this list, or leave it empty:\n${banks}\nSet advice_date to the date the advice is issued. ${CITE} Its parsed text follows; use the attached page images for scanned text.\n\n${source.text}`,
 					files: source.files,
 					output: {
 						...ADVICE,
@@ -89,7 +89,8 @@ export default automation({
 								optional: true
 							},
 							bank_code: { kind: 'text', optional: true },
-							advice_date: { kind: 'date', optional: true }
+							advice_date: { kind: 'date', optional: true },
+							printed: PRINTED
 						}
 					}
 				});
@@ -97,12 +98,12 @@ export default automation({
 			if (Result.isFailure(parsed)) {
 				updates.push({
 					target: doc,
-					set: { read_status: 'failed', read_note: parsed.failure.message }
+					set: { read_status: 'failed', read_note: null }
 				});
 				failures.push(parsed.failure);
 				continue;
 			}
-			const { doc_type: inferredType, bank_code, advice_date, ...read } = parsed.success;
+			const { doc_type: inferredType, bank_code, advice_date, printed, ...read } = parsed.success;
 			const issuer = doc.bank ?? bank.rows.find((b) => key(b.code) === key(bank_code))?.id ?? null;
 			const refs = [read.bank_reference, read.lc_number, read.bill_number]
 				.map(key)
@@ -126,6 +127,7 @@ export default automation({
 				target: doc,
 				set: {
 					extracted: read,
+					printed: printed ?? null,
 					read_status: 'checked' as const,
 					read_note: null,
 					...(doc.doc_type === 'other' && inferredType != null ? { doc_type: inferredType } : {}),

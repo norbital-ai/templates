@@ -75,7 +75,7 @@ export default policy({
 					const own = new Set(purchase_order.rows.map((p) => p.id));
 					const away = changes.findIndex(({ after }) => !own.has(after.po));
 					if (away >= 0) return yield* ctx.refuse('errors.po_owner', { row: away });
-					// an omitted kind takes the model's default, a supporting document
+					// an omitted kind takes the model's default, a purchase order document
 					const kind = changes.findIndex(
 						({ after }) => after.kind !== undefined && !PURCHASER_KINDS.includes(after.kind)
 					);
@@ -85,6 +85,7 @@ export default policy({
 				}
 			},
 			update: {
+				fields: ['kind', 'file'],
 				verdict: function* (changes, ctx) {
 					if (ctx.actor.kind !== 'member') return yield* ctx.refuse('errors.po_owner');
 					const member = ctx.actor.id;

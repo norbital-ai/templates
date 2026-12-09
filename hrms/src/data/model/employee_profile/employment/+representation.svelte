@@ -19,7 +19,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import { PAID_QUESTION, paidPeriods } from '../../../../lib/ui/payroll/paid_period.svelte.js';
+	import { paidPeriods, paidQuestion } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 
 	let { view, ctx }: { view: RecordView<'employment'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
@@ -40,7 +40,7 @@
 			[values, before].some((row) =>
 				eventDays(row).some((day) => paid.covers(day, row['entity_id']))
 			))
-			? PAID_QUESTION
+			? paidQuestion(ctx.t)
 			: null;
 </script>
 

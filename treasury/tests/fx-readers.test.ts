@@ -52,6 +52,12 @@ it.layer(
 							kind: 'notice',
 							bank_code: 'SYN',
 							bank_reference: 'SYN FX 0001',
+							fixings: [{ fixing_date: '2026-12-15', fixing_rate: '1.3125' }]
+						}),
+						answer({
+							kind: 'notice',
+							bank_code: 'SYN',
+							bank_reference: 'SYN FX 0001',
 							termination_date: '2026-12-31'
 						}),
 						answer({
@@ -137,6 +143,32 @@ it.layer(
 					]
 				}
 			});
+			const fixingNotice = yield* upload('fixing-notice.pdf');
+			if (fixingNotice.kind !== 'committed') throw new Error('Expected the fixing notice upload.');
+			yield* treasury.act({ 'fx_document.create': [{ file: fixingNotice.output }] });
+			yield* t.run_due();
+			expect(
+				yield* treasury.query({
+					fx_deal: {
+						fields: ['ended_on'],
+						fixings: { fields: ['fixing_date', 'fixing_rate'] }
+					},
+					fx_document: { fields: ['kind', 'deal'] }
+				})
+			).toMatchObject({
+				fx_deal: {
+					rows: [
+						{
+							ended_on: null,
+							fixings: expect.arrayContaining([
+								expect.objectContaining({ fixing_date: '2026-12-15', fixing_rate: '1.3125' }),
+								expect.objectContaining({ fixing_date: '2027-01-15', fixing_rate: null })
+							])
+						}
+					]
+				},
+				fx_document: { total: 2 }
+			});
 			const notice = yield* upload('notice.pdf');
 			if (notice.kind !== 'committed') throw new Error('Expected the upload.');
 			yield* treasury.act({ 'fx_document.create': [{ file: notice.output }] });
@@ -148,7 +180,7 @@ it.layer(
 				})
 			).toMatchObject({
 				fx_deal: { rows: [{ ended_on: '2026-12-31' }] },
-				fx_document: { total: 2 }
+				fx_document: { total: 3 }
 			});
 		})
 	);

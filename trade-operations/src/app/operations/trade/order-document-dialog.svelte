@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { attach } from '@norbital-ai/ui/effect';
 	import { type Id } from '@norbital-ai/fuselage';
 	import { Checkbox, Dialog, Label, PdfPreview } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
@@ -18,41 +17,40 @@
 		ctx: PageContext;
 	} = $props();
 
-	type DialogState =
-		| { readonly status: 'loading' }
-		| {
-				readonly status: 'ready';
-				readonly title: string;
-				readonly bytes: Uint8Array;
-				readonly name: string;
-		  }
-		| { readonly status: 'error'; readonly message: string };
-
-	let dialogState = $state<DialogState>({ status: 'loading' });
-	let stampAvailable = $state(false);
+	/** What the preview last printed: its name, and whether it can carry the company stamp. */
+	let printed = $state.raw<{
+		readonly title: string;
+		readonly filename: string;
+		readonly stampable: boolean;
+	} | null>(null);
 	// sales documents are stamped unless a clean copy is asked for
 	let includeStamp = $state(true);
-	const loadPdf = attach(() => {
-		const orderId = order;
+	const pdf = $derived.by(() => {
+		const id = order;
 		const stamp = includeStamp;
 		return Effect.gen(function* () {
-			dialogState = { status: 'loading' };
-			const answer = yield* ctx.query(documentRead([orderId]));
-			const { document, bytes } = yield* orderPdf(ctx, answer, orderId, stamp);
-			stampAvailable = document.stamp != null;
-			dialogState = { status: 'ready', title: document.title, bytes, name: document.filename };
+			const { document, bytes } = yield* orderPdf(
+				ctx,
+				yield* ctx.query(documentRead([id])),
+				id,
+				stamp
+			);
+			printed = {
+				title: document.title,
+				filename: document.filename,
+				stampable: document.stamp != null
+			};
+			return bytes;
 		}).pipe(
-			Effect.catch((cause) =>
-				Effect.sync(() => {
-					dialogState = {
-						status: 'error',
+			Effect.mapError(
+				(cause) =>
+					new DocumentUnavailable({
 						message:
 							cause instanceof DocumentUnavailable &&
 							cause.message === 'errors.document_layout_unpublished'
 								? ctx.t('errors.document_layout_unpublished')
 								: ctx.t('component.document_unavailable')
-					};
-				})
+					})
 			)
 		);
 	});
@@ -66,27 +64,19 @@
 >
 	<Dialog.Content class="max-w-4xl">
 		<Dialog.Title>{ctx.t('component.preview_document')}</Dialog.Title>
-		<div {@attach loadPdf}>
-			<Stack gap="md">
-				{#if stampAvailable}
-					<Inline gap="sm" align="center">
-						<Checkbox id="include-company-stamp" bind:checked={includeStamp} />
-						<Label for="include-company-stamp">{ctx.t('component.include_company_stamp')}</Label>
-					</Inline>
-				{/if}
-				{#if dialogState.status === 'ready'}
-					<PdfPreview
-						bytes={dialogState.bytes}
-						title={dialogState.title}
-						filename={dialogState.name}
-						height="70vh"
-					/>
-				{:else if dialogState.status === 'error'}
-					<p role="alert">{dialogState.message}</p>
-				{:else}
-					<p role="status">{ctx.t('component.preparing_pdf')}</p>
-				{/if}
-			</Stack>
-		</div>
+		<Stack gap="md">
+			{#if printed?.stampable}
+				<Inline gap="sm" align="center">
+					<Checkbox id="include-company-stamp" bind:checked={includeStamp} />
+					<Label for="include-company-stamp">{ctx.t('component.include_company_stamp')}</Label>
+				</Inline>
+			{/if}
+			<PdfPreview
+				source={pdf}
+				height="70vh"
+				title={printed?.title ?? ctx.t('component.preview_document')}
+				filename={printed?.filename ?? 'document.pdf'}
+			/>
+		</Stack>
 	</Dialog.Content>
 </Dialog.Root>

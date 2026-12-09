@@ -11,7 +11,7 @@ export default policy({
 		fleet_alerts: { read: true, create: {}, update: { moves: 'all' } }
 	},
 	capabilities: {
-		automations: ['refresh_route_eta', 'check_fleet_health'],
+		automations: ['plan_routes', 'refresh_route_eta', 'check_fleet_health'],
 		syncs: ['vehicles.transponder']
 	}
 });

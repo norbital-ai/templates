@@ -211,14 +211,16 @@
 >
 	{#snippet actions()}
 		<div class="flex items-center gap-3">
-			<Editor
-				{ctx}
-				name="law_on"
-				kind={{ kind: 'date' }}
-				value={day}
-				on_change={(next) => (picked = next == null ? null : String(next))}
-			/>
-			<div class="min-w-72">
+			<div {@attach ctx.ui.landmarks?.anchor('day')}>
+				<Editor
+					{ctx}
+					name="law_on"
+					kind={{ kind: 'date' }}
+					value={day}
+					on_change={(next) => (picked = next == null ? null : String(next))}
+				/>
+			</div>
+			<div class="min-w-72" {@attach ctx.ui.landmarks?.anchor('jurisdiction')}>
 				<Combobox
 					aria-label={ctx.t('app.settings.jurisdiction')}
 					options={heads.map((row) => ({
@@ -241,6 +243,7 @@
 				footer_actions={inForce}
 			>
 				<Tabs
+					landmark="tabs"
 					tabs={[
 						{
 							name: 'general',
@@ -248,7 +251,12 @@
 							body: general,
 							keep_alive: true
 						},
-						{ name: 'lookup', title: ctx.t('app.settings.lookup'), body: lookup, keep_alive: true },
+						{
+							name: 'lookup',
+							title: ctx.t('app.settings.lookup'),
+							body: lookup,
+							keep_alive: true
+						},
 						{ name: 'overview', title: ctx.t('app.settings.overview'), body: overview },
 						{ name: 'catalog', title: ctx.t('app.settings.catalog'), body: catalog },
 						{ name: 'rules', title: ctx.t('law_family.registered_rule'), body: rules },

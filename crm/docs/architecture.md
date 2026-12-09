@@ -5,9 +5,9 @@ Technical deep-dive into the CRM workspace (`src/+workspace.ts`: `tz: 'Asia/Sing
 ## Table of Contents
 
 1. [System Topology & Runtime Architecture](#1-system-topology--runtime-architecture)
-2. [Data Model Ownership & ER Architecture (22 Models)](#2-data-model-ownership--er-architecture-22-models)
+2. [Data Model Ownership & ER Architecture (23 Models)](#2-data-model-ownership--er-architecture-23-models)
 3. [State Machines, Commitment Gating & Record Locks](#3-state-machines-commitment-gating--record-locks)
-4. [Multi-Channel Message Intake, Fairness & System 1 Routing](#4-multi-channel-message-intake-fairness--system-1-routing)
+4. [Multi-Channel Message Intake, Classifier & Batched Filing](#4-multi-channel-message-intake-classifier--batched-filing)
 5. [Two-Way Google Calendar Sync & Conflict Resolution](#5-two-way-google-calendar-sync--conflict-resolution)
 6. [Meeting Recording, Diarization, Browser CAM++ Voiceprints & Minutes](#6-meeting-recording-diarization-browser-cam-voiceprints--minutes)
 7. [Lead Ingestion, Consolidated Research & SOW Merge Engine](#7-lead-ingestion-consolidated-research--sow-merge-engine)
@@ -21,7 +21,7 @@ Technical deep-dive into the CRM workspace (`src/+workspace.ts`: `tz: 'Asia/Sing
 The workspace splits work cleanly across three runtime planes:
 
 - **Browser Plane (Svelte 5 Pages, Record Hubs & Local Media/ML):** Renders two apps (`crm` and `configuration`), manages crash-safe audio capture via `MediaRecorder` + IndexedDB (`norbital_hq_recordings`), executes biometric speaker embedding locally via `onnxruntime-web/wasm` + pinned Hugging Face CAM++ weights (never shipping large weights in the release or sending raw voiceprints to third-party servers), and renders live A4 document previews (`DocumentPaper` + `ctx.preview_pdf`).
-- **Workspace Server Plane (22 Models, 18 Automations, 3 Syncs):** Owns database integrity, transforms, post-commit effects, deduplication keys, state transitions, optimistic revision locks, and background pipelines running on the Fuselage engine (PGlite locally/tests, per-tenant PostgreSQL in production).
+- **Workspace Server Plane (23 Models, 18 Automations, 3 Syncs):** Owns database integrity, transforms, post-commit effects, deduplication keys, state transitions, optimistic revision locks, and background pipelines running on the Fuselage engine (PGlite locally/tests, per-tenant PostgreSQL in production).
 - **Host Facilities & External Providers:** Supplies sealed integration credentials, AI inference (`ctx.ai.sys_1.decide`, `ctx.ai.sys_2.infer`, `ctx.ai.sys_2.task`), web fetch/search (`ctx.web.read`, `web_search`), media & spreadsheet ingest + Pandoc/Typst PDF conversion (`ctx.convert.ingest`, `ctx.convert.document`), and messaging/notification delivery (`ctx.send`, `ctx.notify`).
 
 ```text
@@ -30,24 +30,29 @@ The workspace splits work cleanly across three runtime planes:
 +============================================================================================+
 |  App: crm (3 pages)                          |  App: configuration (3 pages)               |
 |  - dashboard   (CalendarSchedule KPIs+Cal)   |  - products    (products + offering_set.)   |
-|  - companies   (Table, Import, Cohorts,      |  - templates   (template_docs + signatory)  |
-|                 Filing logs, DocPreview)     |  - sequences   (sequences + outreach_set.)  |
-|  - tasks       (Open tasks/follow-ups queue) |  (Connections & classifier live in Fuselage's   |
-|                                              |   native /connections & Settings views)     |
-|  - companies   (Details, Contacts, Research, +---------------------------------------------+
-|                 Profile, ActivityTimeline)   |  Browser-Local Engines (no server bloat)    |
-|  - projects    (SOW tables, Capture rules,   |  - MediaRecorder 32kbps + IndexedDB drafts  |
-|                 Activities, DocumentTab)     |    (`meeting-capture`, `recording-store`)   |
-|  - activities  (MeetingActivity: Recordings, |  - onnxruntime-web/wasm (jsDelivr CDN) +    |
-|                 Minutes, Action items)       |    CAM++ ONNX (Hugging Face pinned commit)  |
-|  - cohorts / contacts / template_docs / seq  |  - DocumentPaper A4 CSS + ctx.preview_pdf   |
+|  - companies   (Companies + Cohorts tabs;    |  - templates   (template_docs + signatory)  |
+|                 Import, Add to cohort,       |  - sequences   (sequences + outreach_set.)  |
+|                 DocPreview)                  |  (Connections & classifier live in Fuselage's|
+|  - tasks       (Tasks + Messages to file)    |   native /connections & Settings views)     |
+|                                              +---------------------------------------------+
+|  - companies   (Details, Contacts, Research, |  Browser-Local Engines (no server bloat)    |
+|                 Profile; Tabs: Jobs,         |  - MediaRecorder 32kbps + IndexedDB drafts  |
+|                 Activities, Documents,       |    (`meeting-capture`, `recording-store`)   |
+|                 Potential projects, Tasks)   |  - onnxruntime-web/wasm (jsDelivr CDN) +    |
+|  - projects    (SOW tables, Capture rules;   |    CAM++ ONNX (Hugging Face pinned commit)  |
+|                 Tabs: Activities, Documents, |  - DocumentPaper A4 CSS + ctx.preview_pdf   |
+|                 Files, Issues)               |                                             |
+|  - activities  (MeetingActivity: Recordings, |                                             |
+|                 Minutes, Action items)       |                                             |
+|  - cohorts (bulk Add leads) / contacts /     |                                             |
+|    template_docs / sequences                 |                                             |
 +==============================+===============================+=============================+
                                |  PageFuselage queries / ctx.act / ctx.run / ctx.upload
                                v
 +============================================================================================+
 |                       FUSELAGE WORKSPACE RUNTIME (Asia/Singapore, en/zh)                       |
 +============================================================================================+
-|  22 Models + Transforms + Post-Commit Effects  |  18 Automations (trigger/schedule/call)   |
+|  23 Models + Transforms + Post-Commit Effects  |  18 Automations (trigger/schedule/call)   |
 |  - Dedupe keys (company_key, domain, uen_key,  |  - Intake: sync_messages (sys_msg create),|
 |    email/phone/telegram/slack/discord keys)    |    classify_messages (captures, retries)  |
 |  - Manual-edit provenance (manual_fields,      |  - Leads:  import_leads (apollo_contacts),|
@@ -73,7 +78,7 @@ The workspace splits work cleanly across three runtime planes:
 
 ---
 
-## 2. Data Model Ownership & ER Architecture (22 Models)
+## 2. Data Model Ownership & ER Architecture (23 Models)
 
 `src/data/model/` mirrors record ownership. Only leaf folders name models; child models sit under their parent directory. Foreign keys enforce referential integrity across four ownership branches plus standalone operational roots.
 
@@ -143,7 +148,7 @@ BRANCH 2: TEMPLATES (2 models)          BRANCH 3: OUTREACH (3 models)
   +-----------------------------+                                    +--------------------+
                                                                      | cohort_members     |
 ==================================================================   | contact, company   |
-BRANCH 4: PLANNING, OFFERING & INTAKE ROOTS (7 models)               | UK(active=true):   |
+BRANCH 4: PLANNING, OFFERING & INTAKE ROOTS (8 models)               | UK(active=true):   |
 ==================================================================   |  (contact),        |
   +-----------------------------+  +-----------------------------+   |  (company)         |
   | calendar_entries            |  | tasks                       |   | step, replied,     |
@@ -160,7 +165,11 @@ BRANCH 4: PLANNING, OFFERING & INTAKE ROOTS (7 models)               | UK(active
   | apollo_contacts             |  | UK: scope='workspace' (1)   |  | name, category,     |
   | sync: apollo (R), a lead's  |  | projects_prompt, version++  |  |  fit_criteria,active|
   |  shape -> import_leads      |  +-----------------------------+  +---------------------+
-  +-----------------------------+
+  +-----------------------------+  +-----------------------------+
+                                   | message_filing              |
+                                   | UK: scope='workspace' (1)   |
+                                   | filed_through (watermark)   |
+                                   +-----------------------------+
 ```
 
 ### Key Computed & Constraint Invariants
@@ -600,7 +609,7 @@ Two extraction engines keep company intelligence and project Scopes of Work cont
 
 ### Part A: Dynamic Agreement Templates, PDF Export & Signing Freeze
 
-Unsigned agreements are **never stored as rendered text**. Both the browser preview (`DocumentTab` / `DocumentPreviewSheet`) and the server email dispatcher (`send_message`) render dynamically from the latest `template_documents` version and live CRM records via shared helpers in `src/lib/documents.ts` and `src/lib/document-layout.ts`.
+Unsigned agreements are **never stored as rendered text**. Both the browser preview (`DocumentView`) and the server email dispatcher (`send_message`) render dynamically from the latest `template_documents` version and live CRM records via shared helpers in `src/lib/documents.ts` and `src/lib/document-layout.ts`.
 
 ```text
   documentRead(key, company, project) -> 1 batch query:
@@ -630,7 +639,7 @@ Unsigned agreements are **never stored as rendered text**. Both the browser prev
   | - `documentLayout()` detects C&A:   |         |    active workspace email (owner=null)|
   |   cover block & 2-col signature tbl |         | 2. Fetch provider_signature bytes     |
   | - A4 CSS (210x297mm, 25.4mm margin) |         | 3. `documentForPdf()` injects Typst   |
-  | - Download / Render PDF Preview via |         |    page/cover/2-col signature grid    |
+  | - View PDF (`PdfPreview`) via       |         |    page/cover/2-col signature grid    |
   |   `ctx.preview_pdf(documentForPdf)` |         | 4. `ctx.convert.document({to:'pdf'})` |
   +-------------------------------------+         | 5. `ctx.send(mailbox, [pdf])`         |
                                                   | 6. `ctx.notify` sender copy of PDF    |
@@ -740,10 +749,10 @@ One seeded team (`sys_team` row `sales`, name `Sales`, in `seed/public/sys_team.
                               |  reminder/reminded_at)      |               |  (writes reminder)
   calendar_entries            | R ONLY where                | Full          | calendar_import:
                               |  source_user == actor.id    |               |  R/C/U (sync only)
-  sys_integration             | R/C/U/D ONLY where          | Full (creates | hq_auto/cal_*: R
-                              |  owner == actor.id AND      |  shared ch. & |
-                              |  integration in [whatsapp,  |  Apollo)      |
-                              |  email, google_calendar]    |               |
+  personal connections        | `sales` capability:         | Full (creates | hq_auto/cal_*: R
+  (`sys_integration`)         |  personal_whatsapp,         |  shared ch. & |  `sys_integration`
+                              |  personal_email,            |  Apollo)      |
+                              |  google_calendar (own only) |               |
   agreement_settings          | R ONLY (no C/U)             | R/C/U         | hq_auto: R
   template_documents          | R + U(`drafting_instr.`     | R/C/U + run   | template_pub:
                               |  ONLY; no new version)      |  new_version  |  R/C (new version)

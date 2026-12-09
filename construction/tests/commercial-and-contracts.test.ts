@@ -12,7 +12,18 @@ import {
 	computeLinesTotals,
 	evaluateThreeWayMatch
 } from '../src/lib/commercial/lines.js';
-import { fixtureId, recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import {
+	billsRead,
+	negativeCreditsRead,
+	projectCashflow
+} from '../src/data/model/projects/cashflow.js';
+import {
+	fixtureId,
+	queryTyped,
+	recordOf,
+	rowsOf,
+	workspace as acquireWorkspace
+} from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -215,6 +226,99 @@ it('totals embodied carbon by item from model lines and live ad-hoc costs', () =
 		total: '1050',
 		uncounted: 2
 	});
+});
+
+it.effect(
+	'the cash chart and the projected figure count the same documents: issued, not disputed',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* acquireWorkspace({ root, now: '2026-06-15T06:00:00.000Z' });
+			const admin = yield* t.as(t.admin);
+			const created = yield* admin.act({
+				'projects.create': [
+					{ project_name: 'Harbour block', project_role: 'main_contractor', currency: 'SGD' }
+				]
+			});
+			if (created.kind !== 'committed') throw new Error('Project create failed');
+			const project = recordOf(created.records, 'projects').id;
+			const document = (
+				doc_type: 'invoice' | 'progress_claim' | 'credit_note' | 'purchase_order',
+				direction: 'inflow' | 'outflow',
+				subtotal: string,
+				due: string
+			) => ({
+				project_id: project,
+				doc_type,
+				direction,
+				subtotal,
+				tax_rate: '0',
+				due_date: PlainDate.unsafe(due)
+			});
+			/** Each document and the statuses it moves through after its draft. */
+			const documents = [
+				[document('progress_claim', 'inflow', '5000.00', '2026-06-30'), ['issued', 'certified']],
+				[document('invoice', 'outflow', '1000.00', '2026-06-30'), ['issued']],
+				[document('credit_note', 'outflow', '200.00', '2026-07-31'), ['issued']],
+				[document('invoice', 'outflow', '70.00', '2026-06-30'), []],
+				[document('progress_claim', 'inflow', '80.00', '2026-08-31'), []],
+				[document('invoice', 'outflow', '30.00', '2026-06-30'), ['issued', 'disputed']],
+				[document('invoice', 'outflow', '40.00', '2026-06-30'), ['cancelled']],
+				[document('purchase_order', 'outflow', '900.00', '2026-06-30'), ['issued']]
+			] as const;
+			for (const [values, statuses] of documents) {
+				const draft = yield* admin.act({ 'commercial_documents.create': [values] });
+				if (draft.kind !== 'committed') throw new Error('Document create failed');
+				let target = recordOf(draft.records, 'commercial_documents');
+				for (const status of statuses) {
+					const moved = yield* admin.act({
+						'commercial_documents.update': [{ target, set: { status } }]
+					});
+					if (moved.kind !== 'committed') throw new Error(`Move to ${status} failed`);
+					target = recordOf(moved.records, 'commercial_documents');
+				}
+			}
+			const bills = yield* queryTyped(admin, t.manifest, billsRead(project));
+			const credits = yield* queryTyped(admin, t.manifest, negativeCreditsRead(project));
+			expect(
+				projectCashflow(
+					bills.commercial_documents.rows,
+					credits.commercial_documents.rows,
+					'2026-06-15'
+				)
+			).toEqual({
+				net: '4200.00',
+				months: [
+					{ month: '2026-06', inflow: '5000.00', outflow: '1000.00' },
+					{ month: '2026-07', inflow: '0.00', outflow: '-200.00' }
+				]
+			});
+		})
+);
+
+it('bills in the catalogue ledger only what is issued and not disputed', () => {
+	const invoice = (status: 'draft' | 'issued' | 'paid' | 'disputed') => ({
+		doc_type: 'invoice' as const,
+		direction: 'outflow' as const,
+		status,
+		lines: [
+			{
+				code: 'ROOF-DECK',
+				description: 'Metal Roof Deck',
+				unit: 'm2',
+				qty: '1',
+				unit_rate: '100.00',
+				amount: '100.00'
+			}
+		]
+	});
+	const ledger = computeCatalogCashflowBreakdown({
+		bim_assets: [],
+		adhoc_costs: [],
+		contracts: [],
+		documents: [invoice('draft'), invoice('issued'), invoice('paid'), invoice('disputed')]
+	});
+	expect(ledger.total_invoiced_outflow).toBe('200.00');
+	expect(ledger.total_paid_outflow).toBe('100.00');
 });
 
 it.effect(

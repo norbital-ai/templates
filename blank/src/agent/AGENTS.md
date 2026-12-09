@@ -28,7 +28,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 ## Invariants
 
 - The starter `notes` model is read-only; do not add models the person did not ask for.
-- A new workspace starts small: one model, one page, one policy at a time.
+- A page is a person's job, never a table's list: design by the `product-ux` skill before adding a model or page, and review by `workspace-eval`.
 
 ## Read next
 

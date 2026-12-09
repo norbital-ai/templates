@@ -10,6 +10,7 @@
 		format,
 		open_record,
 		type RecordView,
+		type Row,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Grid, Stack, Surface } from '@norbital-ai/ui/layout';
@@ -17,6 +18,7 @@
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
+	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
 	let {
 		view,
 		ctx
@@ -29,7 +31,7 @@
 		view.mode !== 'create' && (view.record.kind === 'customer' || view.record.kind === 'both')
 	);
 	const creditQuery = $derived(
-		id && isCustomer
+		id && isCustomer && ctx.catalog?.credit_snapshots
 			? ctx.query({
 					credit_snapshots: {
 						where: { party: { eq: id } },
@@ -46,6 +48,8 @@
 				})
 			: null
 	);
+	// a narrower output (logistics) carries no commercial terms
+	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
 	const creditEntries = $derived<TimelineEntry[]>(
 		(creditQuery?.current?.credit_snapshots.rows ?? []).map((row, idx) => ({
 			key: row.id,
@@ -114,15 +118,39 @@
 					: false
 			}}
 		/>{/if}{/snippet}
+{#snippet orderStatusCell({ row }: { field: string; row: Row })}
+	<OrderStatusBadge {ctx} {row} />
+{/snippet}
 {#snippet orders()}{#if id}<Table
 			{ctx}
 			of="orders"
 			where={{ party: { eq: id } }}
-			columns={['number', 'status', 'ordered_on', 'total']}
+			columns={[
+				'number',
+				{ field: 'status', label: ctx.t('component.order_status'), cell: orderStatusCell },
+				'ordered_on',
+				...(commercial ? (['total'] as const) : [])
+			]}
+			toolbar={{ new: false }}
+		/>{/if}{/snippet}
+{#snippet releases()}{#if id}<Table
+			{ctx}
+			of="credit_releases"
+			where={{ party: { eq: id } }}
+			columns={[
+				'bill_number',
+				'order',
+				'source_status',
+				'approval_status',
+				...(commercial ? (['bill_amount', 'over_limit', 'overdue_days'] as const) : []),
+				'route',
+				'observed_at'
+			]}
+			order_by={{ observed_at: 'desc' }}
 			toolbar={{ new: false }}
 		/>{/if}{/snippet}
 
-{#snippet credit()}{#if id && isCustomer}
+{#snippet credit()}{#if id && isCustomer && ctx.catalog?.credit_snapshots}
 		<Section title={ctx.t('models.credit_snapshots.label')} icon="lucide:landmark">
 			<Timeline entries={creditEntries} label={ctx.t('models.credit_snapshots.label')}>
 				{#snippet empty()}
@@ -142,7 +170,16 @@
 	{...canClassify ? {} : { lock: ctx.t('component.kingdee_readonly') }}
 	tabs={[
 		{ name: 'poc', title: ctx.t('component.poc'), body: contacts },
-		{ name: 'orders', title: ctx.t('component.orders'), body: orders }
+		{ name: 'orders', title: ctx.t('component.orders'), body: orders },
+		...(isCustomer && ctx.catalog?.credit_releases
+			? [
+					{
+						name: 'credit_releases',
+						title: ctx.t('models.credit_releases.label'),
+						body: releases
+					}
+				]
+			: [])
 	]}
 >
 	<!-- Kingdee owns master fields; workspace profile and credit targets live locally and survive re-sync -->

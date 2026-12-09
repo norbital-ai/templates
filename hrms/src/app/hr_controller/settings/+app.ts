@@ -6,6 +6,19 @@ export default app({
 	icon: 'lucide:settings-2',
 	banner: 'app-media/settings-banner.webp',
 	pages: {
-		settings: { title: 'app.settings.header_title', icon: 'lucide:settings-2' }
+		settings: {
+			title: 'app.settings.header_title',
+			icon: 'lucide:settings-2',
+			landmarks: {
+				jurisdiction: {
+					scope: true,
+					label: 'guide.jurisdiction',
+					model: 'jurisdiction',
+					access: 'read'
+				},
+				day: { scope: true, label: 'guide.law_day', model: 'jurisdiction', access: 'read' },
+				tabs: { label: 'guide.law_sections', model: 'jurisdiction', access: 'read' }
+			}
+		}
 	}
 });

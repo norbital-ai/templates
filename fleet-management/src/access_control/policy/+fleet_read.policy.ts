@@ -2,8 +2,8 @@ import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
 	description:
-		'Read-only visibility across vehicles, routes, deliveries & POD, vehicle logs, fleet alerts, geofences, and drivers.',
-	capabilities: { apps: ['operations'] },
+		'Read-only visibility across vehicles, routes, deliveries & POD, vehicle logs, fleet alerts, geofences, and drivers, in both apps.',
+	capabilities: { apps: ['operations', 'configuration'] },
 	grants: {
 		vehicles: { read: true },
 		routes: { read: true },

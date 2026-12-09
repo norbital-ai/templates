@@ -7,6 +7,7 @@ import { usdPerUnit } from '../lib/treasury.js';
  * it allocates the earmark; an order that needs no financing, or is cancelled, is refused.
  */
 export default automation({
+	mode: 'call',
 	description: 'Earmark a purchase order no line covers yet, linked to it.',
 	input: { po: { kind: 'ref', to: 'purchase_order' } },
 	policies: ['po_earmarks'],

@@ -28,11 +28,12 @@
 	title={ctx.t('app.payroll.runs_title')}
 	description={ctx.t('app.payroll.configured_description')}
 >
-	{#snippet actions()}<CompanyScope {ctx} {scope} />{/snippet}
+	{#snippet actions()}<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
 	{#if scope.id == null}
 		<EmptyState title={ctx.t('app.payroll.empty_runs')} />
 	{:else}
 		<Table
+			landmark="list"
 			{ctx}
 			of="payroll_run"
 			key="payroll_run"

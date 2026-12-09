@@ -17,6 +17,7 @@
 	<Table
 		{ctx}
 		of="template_documents"
+		landmark="templates"
 		toolbar={{
 			title: false,
 			select: true,

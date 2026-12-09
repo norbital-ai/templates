@@ -7,6 +7,7 @@ import { PRODUCT_CODES } from '../lib/products.js';
  * until the advice arrives. Allocating past the line's headroom is allowed and shown as a warning on the line.
  */
 export default automation({
+	mode: 'call',
 	description: 'Allocate an earmark to a bank line, with the product and any agreed rate.',
 	input: {
 		earmark: { kind: 'rows', of: 'drawdown' },

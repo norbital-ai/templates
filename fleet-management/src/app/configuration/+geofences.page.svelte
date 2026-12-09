@@ -1,18 +1,129 @@
 <script lang="ts">
+	import type { Id, Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import {
+		Badge,
+		Button,
+		Map,
+		Table,
+		open_record,
+		type MapOverlay,
+		type MapRoute
+	} from '@norbital-ai/ui';
 	import { AppShell, Split } from '@norbital-ai/ui/layout';
-	import { Map, Table } from '@norbital-ai/ui';
+	import type { GeoPoint } from '../../lib/geo.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
-	const t = ctx.t;
+	const t: PageContext['t'] = (...args) => ctx.t(...args);
+
+	let selectedId = $state<Id<'geofences'> | null>(null);
+
+	const geofencesQuery = ctx.query({
+		geofences: {
+			fields: ['code', 'name', 'zone_type', 'shape', 'center', 'radius_m', 'boundary', 'active'],
+			order_by: { code: 'asc' },
+			limit: 1_000
+		}
+	});
+
+	const zones = $derived(geofencesQuery.current?.geofences.rows ?? []);
+	const selectedZone = $derived(
+		selectedId === null ? undefined : zones.find((z) => z.id === selectedId)
+	);
+
+	function zoneColor(zoneType: Row<'geofences'>['zone_type']): string {
+		switch (zoneType) {
+			case 'depot':
+				return '#2563eb';
+			case 'job_site':
+				return '#d97706';
+			case 'customer':
+				return '#0d9488';
+			case 'corridor':
+				return '#4f46e5';
+			case 'restricted':
+				return '#dc2626';
+		}
+	}
+
+	function circleRing(center: GeoPoint, radiusM: number, segments = 24): readonly GeoPoint[] {
+		const latRad = (center.lat * Math.PI) / 180;
+		const dLat = radiusM / 111_320;
+		const dLng = radiusM / (111_320 * Math.max(0.1, Math.cos(latRad)));
+		const pts: GeoPoint[] = [];
+		for (let i = 0; i <= segments; i++) {
+			const angle = (2 * Math.PI * i) / segments;
+			pts.push({
+				lat: center.lat + dLat * Math.sin(angle),
+				lng: center.lng + dLng * Math.cos(angle)
+			});
+		}
+		return pts;
+	}
+
+	const mapRoutes = $derived.by((): readonly MapRoute[] => {
+		const shown = selectedZone ? [selectedZone] : zones;
+		return shown.flatMap((z): MapRoute[] => {
+			const first = z.boundary?.[0];
+			const pts: readonly GeoPoint[] =
+				z.shape === 'polygon' && z.boundary != null && z.boundary.length >= 3 && first !== undefined
+					? [...z.boundary, first]
+					: circleRing(z.center, z.radius_m);
+			if (pts.length < 2) return [];
+			return [
+				{
+					id: z.id,
+					label: z.name,
+					color: zoneColor(z.zone_type),
+					dashed: !z.active,
+					points: pts
+				}
+			];
+		});
+	});
+
+	const mapOverlays = $derived.by((): readonly MapOverlay[] =>
+		selectedZone
+			? [{ lat: selectedZone.center.lat, lng: selectedZone.center.lng, text: selectedZone.name }]
+			: []
+	);
+
+	/** Focuses a zone, or clears the focus it had. */
+	function toggle(id: Id<'geofences'>): void {
+		selectedId = selectedId === id ? null : id;
+	}
+
+	function selectOnMap(id: string): void {
+		const zone = zones.find((candidate) => candidate.id === id);
+		if (zone !== undefined) toggle(zone.id);
+	}
 </script>
+
+{#snippet mapFocusControls()}
+	{#if selectedZone}
+		<Badge variant="info">{selectedZone.name}</Badge>
+		<Button variant="outline" onclick={() => open_record('geofences', selectedZone.id)}>
+			{t('geofences.open_zone')}
+		</Button>
+		<Button variant="ghost" onclick={() => (selectedId = null)}>{t('geofences.show_all')}</Button>
+	{/if}
+{/snippet}
 
 {#snippet geofenceTable()}
 	<Table
 		{ctx}
+		landmark="zones"
 		of="geofences"
 		key="config-geofences"
 		order_by={{ code: 'asc' }}
+		on_open={(row) => toggle(row.id)}
+		row_class={(row) => (selectedId === row.id ? 'bg-accent' : undefined)}
+		actions={[
+			{
+				label: t('geofences.open_zone'),
+				run: (row) => open_record('geofences', row.id)
+			}
+		]}
 		toolbar={{ title: t('app.configuration.geofences_list_title') }}
 		columns={[
 			'code',
@@ -37,7 +148,17 @@
 		badge="radius_m"
 		fields={['code', 'shape', 'speed_limit_kmh', 'active']}
 		labels="always"
-		toolbar={{ title: t('app.configuration.geofences_map_title'), new: false }}
+		plan={false}
+		lasso={false}
+		routes={mapRoutes}
+		overlays={mapOverlays}
+		on_open={selectOnMap}
+		{...selectedId !== null ? { where: { id: { eq: selectedId } } } : {}}
+		toolbar={{
+			title: t('app.configuration.geofences_map_title'),
+			new: false,
+			trailing: mapFocusControls
+		}}
 	/>
 {/snippet}
 

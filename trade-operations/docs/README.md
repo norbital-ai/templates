@@ -15,7 +15,7 @@ system diagrams.
 | 0000 | [Objective](0000-objective.md)                                 | What the workspace is for, who it serves, scope, principles and success                                |
 | 0001 | [Architecture](0001-architecture.md)                           | Applications, order/agreement lifecycle, pricing, commission, documents, access, invariants            |
 | 0002 | [Integration](0002-integration.md)                             | Kingdee boundary, read pages, network-blip safety, efficiency, hidden/local tables                     |
-| 0003 | [Source reference](0003-source-reference.md)                   | Current applications, 26 models, outputs/writes, 27 syncs, automation and integrations                 |
+| 0003 | [Source reference](0003-source-reference.md)                   | Current applications, 27 models, outputs/writes, 28 syncs, 2 automations and integrations              |
 | 0004 | [Kingdee implementation](0004-kingdee-implementation.md)       | SQL projections, account set, bindings, write path and connection operations                           |
 | 0005 | [Kingdee order lifecycle](0005-kingdee-order-lifecycle.md)     | Identities, SO/PO create and amend, read-back and connection verification                              |
 | 0006 | [Workspace capabilities](0006-workspace-capabilities.md)       | Supported workflows, ownership boundaries and acceptance checks                                        |

@@ -9,9 +9,15 @@ export default messages({
 	'app.operations.projects_description':
 		'适用于总承包商与分包商的项目管理：合同、现金流、进度计划与 BIM 估价。',
 	'app.operations.page_partners': '业务伙伴',
+	'app.operations.guide_projects': '打开项目查看进度、BIM 与财务',
+	'app.operations.guide_new_project': '新建项目',
+	'app.operations.guide_partners': '查找或新增客户、供应商与分包商',
 
 	'app.configuration.title': '系统配置',
 	'app.configuration.description': '集中管理清单矩阵、BIM 合规规则与算量清理配置。',
+	'app.configuration.guide_items': '设置估价与成本所用的单价',
+	'app.configuration.guide_rules': '启用 BIM 模型检查所依据的规则',
+	'app.configuration.guide_templates': '修订打印报告的版式',
 
 	// BIM Compliance unified Configuration tab
 	'bim_compliance.nav_title': 'BIM 合规',
@@ -158,11 +164,16 @@ export default messages({
 	'timeline.clear_filter': '显示全部任务',
 
 	// Messages
-	'updates.unfiled_title': '待归档消息',
-	'updates.unfiled_description':
-		'未能匹配到项目的 WhatsApp 与邮件消息。打开消息并选择项目后即归档并提取更新。',
+	'messages.attention_title': '待处理消息',
+	'messages.attention_description':
+		'等待手动分配项目，或语音转写 / AI 提取失败的 WhatsApp 与邮件消息。可直接分配项目或重试处理。',
 	'updates.created_title': '此消息更新的内容',
 	'messages.reextract_now': '重新提取更新',
+	'messages.retry_transcription': '重试语音转写',
+	'messages.retry_queued': '已重新加入处理队列',
+	'messages.retry_selected': '批量重试所选',
+	'messages.retry_none': '所选消息均无法重试，请先分配项目。',
+	'messages.retry_selected_desc': '重新排队处理所选消息中失败的语音转写或 AI 提取任务。',
 
 	// Commercial, Contracts, PO/DO/Invoices & Cashflow
 	'commercial.draft_claim': '生成进度款申请草稿',
@@ -178,6 +189,15 @@ export default messages({
 	'commercial.tab_adhoc': '非 BIM / 临时成本',
 	'commercial.tab_cashflow_ledger': '现金流与预算台账',
 	'commercial.tab_transactions': '交易单据（DO / 发票）',
+	'commercial.tab_documents': '商务单据',
+	'commercial.documents_description':
+		'项目下全部采购单、送货单、发票、进度请款单与贷项通知单，集中呈现三单核对状态。',
+	'commercial.filter_variance': '三单差异',
+	'commercial.filter_pending': '待处理',
+	'commercial.variance_alert_title': '有 {count} 份商务单据存在三单核对差异',
+	'commercial.variance_alert_desc':
+		'累计到货或开票金额超出关联采购单承诺金额，请在核准或付款前复核处理。',
+	'commercial.review_variances': '查看差异单据',
 	'commercial.new_do': '新增送货单 (DO)',
 	'commercial.new_invoice': '新增发票',
 	'commercial.col_code': '编码',
@@ -186,8 +206,8 @@ export default messages({
 	'commercial.col_so': '流入 · 业主合同金额',
 	'commercial.col_po': '流出 · 分包与采购承诺',
 	'commercial.col_delivered': '流出 · 已到货 (DO)',
-	'commercial.col_invoiced': '流出 · 分包已开票',
-	'commercial.col_paid': '流出 · 已付分包',
+	'commercial.col_invoiced': '流出 · 已开票或已发生',
+	'commercial.col_paid': '流出 · 已支付或已发生',
 	'commercial.col_variance': '流出 · 预算结余',
 	'commercial.col_net': '净额 · 流入减已承诺流出',
 
@@ -207,15 +227,15 @@ export default messages({
 	'priced_lines.remove_line': '删除行',
 
 	// Cashflow
-	'cashflow.net_projected': '预计现金流',
-	'cashflow.ledger_chart': '按月资金流入与流出',
+	'cashflow.net_projected': '预计现金流（已开出账单）',
+	'cashflow.ledger_chart': '已开出账单的流入与流出（按付款或到期月份）',
 	'cashflow.ledger_description':
-		'流入是向业主请款的金额；流出是支付给分包、供应商及临时成本的金额；净额为流入减流出。',
+		'流入是业主合同金额；流出是分包、供应商及临时成本的预算、承诺、到货、开票与支付金额；草稿及有争议的单据不计入；净额为流入减已承诺流出。',
 	'cashflow.side_in': '流入',
 	'cashflow.side_out': '流出',
 	'cashflow.side_net': '净额',
-	'cashflow.series_in': '流入 · 向业主请款',
-	'cashflow.series_out': '流出 · 支付分包',
+	'cashflow.series_in': '流入 · 向业主开票',
+	'cashflow.series_out': '流出 · 分包开票',
 
 	// Sections
 	'section.project': '项目',
@@ -227,6 +247,7 @@ export default messages({
 	'section.scope_and_docs': '范围说明、BIM 定位与附件',
 	'section.commercial_document': 'PO / DO / 发票 / 请款单详情',
 	'section.amounts_and_matching': '金额、保留金与三单核对',
+	'section.source': '原件',
 	'section.supporting_docs': '备注与凭证附件',
 	'section.adhoc_cost': '非 BIM / 临时成本详情',
 	'section.cost_estimate': 'BIM 造价估算详情',
@@ -283,6 +304,7 @@ export default messages({
 	'component.visibility_unhide': '显示',
 	'component.visibility_empty': '此模型暂无可切换的类别。',
 	'component.selected_element_properties': 'IFC 属性',
+	'component.nav_mode': '拖拽方式',
 	'component.nav_mode_orbit': '旋转（拖拽旋转，Shift+拖拽平移，⌘/Ctrl+点击查看构件）',
 	'component.nav_mode_pan': '平移（拖拽平移，⌘/Ctrl+点击查看构件）',
 	'component.nav_mode_inspect': '查看（点击选中构件）',
@@ -627,7 +649,6 @@ export default messages({
 	'models.contacts.fields.trade_specialty.fire_protection': '消防工程',
 	'models.contacts.fields.trade_specialty.elv_security': '弱电与安防',
 	'models.contacts.fields.trade_specialty.landscaping': '园林景观',
-	'models.contacts.fields.project_id': '默认项目',
 	'models.contacts.fields.status': '状态',
 	'models.contacts.fields.status.active': '在用',
 	'models.contacts.fields.status.inactive': '停用',
@@ -804,7 +825,6 @@ export default messages({
 	'component.show_whole_model': '显示完整模型',
 	'tasks.wbs_path_help':
 		'该工作在工作分解结构 (WBS) 中的位置：3.1.2 位于 3.1 之下，3.1 位于 3 之下。进度计划按此编码分层。',
-	'timeline.group_wbs_hint': '工作分解结构 (WBS)：工作包按分解编码分层，例如 3.1.2 位于 3.1 之下。',
 	'models.projects.fields.client_id': '客户',
 
 	// BIM Settings & Human-in-the-Loop Asset Verification
@@ -951,6 +971,7 @@ export default messages({
 	'bim_step.create_matrix_item': '创建条目',
 	'bim_step.proposal_approved': '已批准 {code}',
 	'bim_step.proposal_rejected': '已驳回 {code}',
+	'bim_step.rejected_in_workbench': '已在 BIM 工作台驳回。',
 	'bim_step.item_created': '已创建清单条目 {code}',
 
 	// 分阶段 BIM 造价向导流程
@@ -993,6 +1014,11 @@ export default messages({
 	'bim_bench.lens_compliance': '规则检查',
 	'bim_bench.lens_sustainability': '碳排',
 	'bim_bench.proposals': '提议',
+	'bim_bench.approve_selected': '批量批准所选',
+	'bim_bench.approve_selected_desc': '批量批准所有已选中的待审 AI 分类提议。',
+	'bim_bench.reject_selected': '批量驳回所选',
+	'bim_bench.reject_selected_desc': '批量驳回所有已选中的待审 AI 分类提议。',
+	'bim_bench.select_proposals_hint': '请先勾选待审提议后再批准或驳回。',
 	'bim_bench.reclassify': '重新分类',
 	'bim_bench.rerun_classify': '重新运行分类',
 	'bim_bench.rerun_lints': '重新运行规则检查',
@@ -1042,7 +1068,6 @@ export default messages({
 	'reports.open_draft_template': '打开草稿模板',
 	'reports.update_template': '更新模板',
 	'reports.export_pdf': '导出 PDF',
-	'reports.preparing_pdf': '正在生成 A4 PDF 预览…',
 	'reports.unavailable': '暂时无法生成该 PDF 报告。',
 	'reports.template_body_help': '正文需包含必填报告占位符，可选用以下变量：',
 	'reports.print_layout_help':

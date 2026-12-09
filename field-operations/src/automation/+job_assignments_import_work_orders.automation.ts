@@ -22,9 +22,24 @@ const addressOf = (row: Row) => {
 /** A job with no dispatch reference is the same job when it is the same work, day and site. */
 const sameWork = (siteId: string, day: string, title: string) =>
 	`${siteId}|${day}|${title.trim().replace(/\s+/g, ' ').toLowerCase()}`;
+/** Valid WGS84 coordinates supplied on a row, or `null` when missing or out of range. */
+const validPoint = (row: Row) => {
+	const { latitude, longitude } = row;
+	return latitude != null &&
+		longitude != null &&
+		Number.isFinite(latitude) &&
+		Number.isFinite(longitude) &&
+		latitude >= -90 &&
+		latitude <= 90 &&
+		longitude >= -180 &&
+		longitude <= 180
+		? { lat: latitude, lng: longitude }
+		: null;
+};
+
 export default automation({
 	description:
-		'Creates job assignments from a work-order sheet, matching existing sites and skipping filed rows. The complete sheet is checked before sites and jobs commit together.',
+		'Creates job assignments from a work-order sheet, matching existing sites, skipping already-filed rows, and reporting any rows for unlocated new sites without aborting valid rows.',
 	policies: ['field_ops_controller'],
 	input: {
 		/** Columns by lower-cased header: site, postal_code, unit_number, latitude, longitude, scheduled_for (YYYY-MM-DD
@@ -41,7 +56,21 @@ export default automation({
 	},
 	output: {
 		kind: 'object',
-		fields: { created: { kind: 'int' }, sites: { kind: 'int' }, skipped: { kind: 'int' } }
+		fields: {
+			created: { kind: 'int' },
+			sites: { kind: 'int' },
+			skipped: { kind: 'int' },
+			unlocated: {
+				kind: 'object',
+				many: true,
+				fields: {
+					row: { kind: 'int' },
+					title: { kind: 'text' },
+					site: { kind: 'text' },
+					scheduled_for: { kind: 'text' }
+				}
+			}
+		}
 	},
 	run: function* ({ file }, ctx) {
 		const read = yield* ctx.convert.ingest(file);
@@ -58,7 +87,7 @@ export default automation({
 				ctx.refuse('errors.sheet_invalid', { values: { detail: invalid.message } })
 			)
 		);
-		// the sheet's first problem refuses the whole import, naming its row and column
+		// structural sheet problems refuse the import before writing, naming the first faulty row and column
 		const problems: { row: number; refusal: ReturnType<typeof ctx.refuse> }[] = [];
 		/** The sheet row as a person finds it: its number, title, site and day. */
 		const where = (index: number, row: Row) => ({
@@ -98,6 +127,8 @@ export default automation({
 				refs.add(ref);
 			}
 		}
+		const [firstProblem] = problems.toSorted((a, b) => a.row - b.row);
+		if (firstProblem !== undefined) return yield* firstProblem.refusal;
 		const keys = [...new Set(rows.map((row) => siteKey(addressOf(row), unitOf(row))))];
 		const codes = [...new Set(rows.map((row) => row.site?.trim() ?? ''))];
 		const days = [...new Set(rows.map((row) => row.scheduled_for))].map((day) =>
@@ -124,6 +155,14 @@ export default automation({
 		const byKey = new Map(sites.rows.map((s) => [s.site_key, s.id] as const));
 		const siteOf = (row: Row) =>
 			byCode.get(row.site?.trim() ?? '') ?? byKey.get(siteKey(addressOf(row), unitOf(row)));
+		const freshPoints = new Map<string, { lat: number; lng: number }>();
+		for (const row of rows) {
+			const key = siteKey(addressOf(row), unitOf(row));
+			if (!freshPoints.has(key)) {
+				const point = validPoint(row);
+				if (point !== null) freshPoints.set(key, point);
+			}
+		}
 		const filed = new Set([
 			...work.rows.flatMap((job) => (job.external_ref == null ? [] : [job.external_ref])),
 			...work.rows.map((job) => sameWork(String(job.site_id), String(job.scheduled_for), job.title))
@@ -153,6 +192,12 @@ export default automation({
 				jobs: ReturnType<typeof job>[];
 			}
 		>();
+		const unlocated: {
+			row: number;
+			title: string;
+			site: string;
+			scheduled_for: string;
+		}[] = [];
 		let skipped = 0;
 		for (const [index, row] of rows.entries()) {
 			const siteId = siteOf(row);
@@ -164,43 +209,53 @@ export default automation({
 				skipped += 1;
 				continue;
 			}
-			filed.add(identity);
-			if (siteId !== undefined) onSites.push({ ...job(row), site_id: siteId });
-			else {
-				const { latitude, longitude } = row;
-				if (
-					latitude == null ||
-					longitude == null ||
-					!Number.isFinite(latitude) ||
-					!Number.isFinite(longitude) ||
-					latitude < -90 ||
-					latitude > 90 ||
-					longitude < -180 ||
-					longitude > 180
-				) {
-					problems.push({
-						row: index,
-						refusal: ctx.refuse('errors.sheet_site_unlocated', {
-							row: index,
-							field: 'latitude',
-							values: where(index, row)
-						})
-					});
-					continue;
-				}
-				// one new site per location and unit, labelled as the sheet first did
-				const site = fresh.get(key) ?? {
-					address: addressOf(row),
-					unit_number: unitOf(row),
-					location: { lat: latitude, lng: longitude },
-					jobs: []
-				};
-				site.jobs.push(job(row));
-				fresh.set(key, site);
+			if (siteId !== undefined) {
+				filed.add(identity);
+				onSites.push({ ...job(row), site_id: siteId });
+				continue;
 			}
+			const point = fresh.get(key)?.location ?? freshPoints.get(key) ?? null;
+			if (point === null) {
+				unlocated.push({
+					row: index + 1,
+					title: row.title?.trim() ?? '',
+					site: row.site.trim(),
+					scheduled_for: String(row.scheduled_for)
+				});
+				continue;
+			}
+			filed.add(identity);
+			// one new site per location and unit, labelled as the sheet first did
+			const site = fresh.get(key) ?? {
+				address: addressOf(row),
+				unit_number: unitOf(row),
+				location: point,
+				jobs: []
+			};
+			site.jobs.push(job(row));
+			fresh.set(key, site);
 		}
-		const [first] = problems.toSorted((a, b) => a.row - b.row);
-		if (first !== undefined) return yield* first.refusal;
+		const created =
+			onSites.length + [...fresh.values()].reduce((count, site) => count + site.jobs.length, 0);
+		if (created === 0 && skipped === 0 && unlocated.length > 0) {
+			const [only] = unlocated;
+			if (only !== undefined && unlocated.length === 1)
+				return yield* ctx.refuse('errors.sheet_site_unlocated', {
+					row: only.row - 1,
+					field: 'latitude',
+					values: { row: only.row, title: only.title, site: only.site, date: only.scheduled_for }
+				});
+			const detail = unlocated
+				.map(
+					(entry) => `row ${entry.row} (${entry.title} at ${entry.site} on ${entry.scheduled_for})`
+				)
+				.join('; ');
+			return yield* ctx.refuse('errors.sheet_all_sites_unlocated', {
+				row: (only?.row ?? 1) - 1,
+				field: 'latitude',
+				values: { count: unlocated.length, detail }
+			});
+		}
 		const newSites = [...fresh.values()].map((site) => ({
 			address: site.address,
 			unit_number: site.unit_number,
@@ -213,6 +268,6 @@ export default automation({
 				...(newSites.length > 0 ? { 'sites.create': newSites } : {}),
 				...(onSites.length > 0 ? { 'job_assignments.create': onSites } : {})
 			});
-		return { created: rows.length - skipped, sites: fresh.size, skipped };
+		return { created, sites: fresh.size, skipped, unlocated };
 	}
 });

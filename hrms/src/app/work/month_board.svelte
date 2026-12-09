@@ -539,6 +539,7 @@
 			{ field: 'name', label: ctx.t('roster.person') }
 		]}
 		key="roster-board"
+		landmark="roster-board"
 		model="roster_entry"
 		toolbar={{
 			new: false,

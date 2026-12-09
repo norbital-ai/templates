@@ -185,6 +185,7 @@
 	{:else}
 		{#key scope.id}
 			<Table
+				landmark="list"
 				{ctx}
 				of="employee_profile"
 				key={`people-${scope.id}`}
@@ -227,8 +228,9 @@
 	description={ctx.t('app.people.description')}
 	variant="full"
 >
-	{#snippet actions()}<CompanyScope {ctx} {scope} />{/snippet}
+	{#snippet actions()}<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
 	<Tabs
+		landmark="tabs"
 		tabs={[
 			{
 				name: 'profiles',

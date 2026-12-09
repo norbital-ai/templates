@@ -143,6 +143,7 @@
 			{ctx}
 			of={cases}
 			key="construction:report_templates"
+			landmark="templates"
 			columns={[
 				{ field: 'kind', label: t('models.report_templates.fields.kind'), cell: caseName },
 				{ field: 'locale', label: t('models.report_templates.fields.locale'), cell: localeCell },

@@ -2,6 +2,7 @@ import { automation } from '@norbital-ai/fuselage';
 import { planRebookings, type Rebooking } from '../lib/appointment-recovery.js';
 
 export default automation({
+	mode: 'call',
 	description:
 		'Approves a recommended replacement provider after rechecking live availability and travel.',
 	input: {

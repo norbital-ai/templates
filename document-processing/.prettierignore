@@ -1,0 +1,6 @@
+.norbital
+.svelte-check
+.tmp
+migrations
+node_modules
+bun.lock

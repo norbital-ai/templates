@@ -33,13 +33,18 @@
 					"kind": "text",
 					"optional": true
 				},
-				"collection_name": {
-					"kind": "text"
-				},
 				"created_at": {
 					"kind": "instant"
 				},
-				"record_id": {
+				"model": {
+					"kind": "text",
+					"was": "collection_name"
+				},
+				"record": {
+					"kind": "text",
+					"was": "record_id"
+				},
+				"requester": {
 					"kind": "text"
 				},
 				"revision": {
@@ -49,12 +54,12 @@
 				"status": {
 					"kind": "enum",
 					"values": [
-						"ONGOING",
-						"CHANGES_REQUESTED",
-						"APPROVED",
-						"REJECTED",
-						"SUPERSEDED",
-						"WITHDRAWN"
+						"Pending",
+						"ChangesRequested",
+						"Approved",
+						"Rejected",
+						"Superseded",
+						"Withdrawn"
 					]
 				},
 				"step": {
@@ -81,19 +86,19 @@
 			"key": "uuid",
 			"search": {
 				"text": [
-					"collection_name"
+					"model"
 				]
 			},
 			"unique": [
 				{
 					"fields": [
-						"collection_name",
-						"record_id"
+						"model",
+						"record"
 					],
-					"name": "one_ongoing_request",
+					"name": "one_pending_request",
 					"where": {
 						"status": {
-							"eq": "ONGOING"
+							"eq": "Pending"
 						}
 					}
 				}
@@ -412,6 +417,23 @@
 					"kind": "file",
 					"max": "10MiB"
 				},
+				"printed": {
+					"fields": {
+						"field": {
+							"kind": "text"
+						},
+						"page": {
+							"kind": "int",
+							"optional": true
+						},
+						"text": {
+							"kind": "text"
+						}
+					},
+					"kind": "object",
+					"many": true,
+					"optional": true
+				},
 				"read_note": {
 					"kind": "text",
 					"optional": true
@@ -495,6 +517,11 @@
 		"drawdown": {
 			"audit": true,
 			"check": {
+				"amount_not_negative": {
+					"amount": {
+						"gte": 0
+					}
+				},
 				"due_after_start": {
 					"or": [
 						{
@@ -619,8 +646,8 @@
 			},
 			"fields": {
 				"amount": {
-					"kind": "decimal",
-					"min": 0,
+					"currency": "currency",
+					"kind": "money",
 					"scale": 2
 				},
 				"application_date": {
@@ -781,7 +808,8 @@
 					]
 				},
 				"settled_interest": {
-					"kind": "decimal",
+					"currency": "currency",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -877,7 +905,8 @@
 			},
 			"fields": {
 				"amount": {
-					"kind": "decimal",
+					"currency": "currency",
+					"kind": "money",
 					"scale": 2
 				},
 				"charge_type": {
@@ -962,8 +991,9 @@
 					]
 				},
 				"limit": {
+					"currency": "currency",
 					"default": 0,
-					"kind": "decimal",
+					"kind": "money",
 					"scale": 2
 				},
 				"margin_pct": {
@@ -1049,6 +1079,23 @@
 						"other"
 					]
 				},
+				"printed": {
+					"fields": {
+						"field": {
+							"kind": "text"
+						},
+						"page": {
+							"kind": "int",
+							"optional": true
+						},
+						"text": {
+							"kind": "text"
+						}
+					},
+					"kind": "object",
+					"many": true,
+					"optional": true
+				},
 				"title": {
 					"kind": "text",
 					"optional": true
@@ -1109,7 +1156,8 @@
 			},
 			"fields": {
 				"amount": {
-					"kind": "decimal",
+					"currency": "currency",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -1150,7 +1198,8 @@
 					]
 				},
 				"minimum_amount": {
-					"kind": "decimal",
+					"currency": "minimum_currency",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -1225,7 +1274,8 @@
 			"audit": true,
 			"fields": {
 				"amount": {
-					"kind": "decimal",
+					"currency": "currency",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -1317,6 +1367,16 @@
 				"read_note": {
 					"kind": "text",
 					"optional": true
+				},
+				"read_status": {
+					"default": "uploaded",
+					"kind": "enum",
+					"values": [
+						"uploaded",
+						"checked",
+						"differs",
+						"failed"
+					]
 				},
 				"remarks": {
 					"kind": "text",
@@ -1622,6 +1682,11 @@
 									"fixing_date": {
 										"kind": "date"
 									},
+									"fixing_rate": {
+										"kind": "decimal",
+										"optional": true,
+										"scale": 8
+									},
 									"leveraged_notional": {
 										"kind": "decimal",
 										"optional": true,
@@ -1805,6 +1870,23 @@
 						"other"
 					]
 				},
+				"printed": {
+					"fields": {
+						"field": {
+							"kind": "text"
+						},
+						"page": {
+							"kind": "int",
+							"optional": true
+						},
+						"text": {
+							"kind": "text"
+						}
+					},
+					"kind": "object",
+					"many": true,
+					"optional": true
+				},
 				"read_note": {
 					"kind": "text",
 					"optional": true
@@ -1940,6 +2022,23 @@
 					"max": "10MiB",
 					"optional": true
 				},
+				"printed": {
+					"fields": {
+						"field": {
+							"kind": "text"
+						},
+						"page": {
+							"kind": "int",
+							"optional": true
+						},
+						"text": {
+							"kind": "text"
+						}
+					},
+					"kind": "object",
+					"many": true,
+					"optional": true
+				},
 				"read_note": {
 					"kind": "text",
 					"optional": true
@@ -1996,10 +2095,17 @@
 		},
 		"invoice": {
 			"audit": true,
+			"check": {
+				"amount_not_negative": {
+					"amount": {
+						"gte": 0
+					}
+				}
+			},
 			"fields": {
 				"amount": {
-					"kind": "decimal",
-					"min": 0,
+					"currency": "currency",
+					"kind": "money",
 					"scale": 2
 				},
 				"bank_bill_number": {
@@ -2119,12 +2225,14 @@
 			"audit": true,
 			"fields": {
 				"accrued_interest": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
 				"available": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -2134,17 +2242,20 @@
 					"scale": 2
 				},
 				"bank_borrowings": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
 				"banker_guarantee": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
 				"credit_line": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -2158,7 +2269,8 @@
 					"kind": "bool"
 				},
 				"letters_of_credit": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -2192,12 +2304,14 @@
 					]
 				},
 				"term_bills": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
 				"total_utilised": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -2248,16 +2362,19 @@
 					"optional": true
 				},
 				"accrued_interest": {
-					"kind": "decimal",
+					"currency": "currency",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
 				"amount": {
-					"kind": "decimal",
+					"currency": "currency",
+					"kind": "money",
 					"scale": 2
 				},
 				"amount_usd": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -2265,7 +2382,8 @@
 					"kind": "text"
 				},
 				"charges": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -2303,7 +2421,8 @@
 					"scale": 6
 				},
 				"interest_to_maturity": {
-					"kind": "decimal",
+					"currency": "currency",
+					"kind": "money",
 					"optional": true,
 					"scale": 2
 				},
@@ -2388,7 +2507,7 @@
 					"max": "10MiB"
 				},
 				"kind": {
-					"default": "supporting",
+					"default": "purchase_order",
 					"kind": "enum",
 					"values": [
 						"purchase_order",
@@ -2403,6 +2522,36 @@
 					"kind": "ref",
 					"on_delete": "cascade",
 					"to": "purchase_order"
+				},
+				"printed": {
+					"fields": {
+						"field": {
+							"kind": "text"
+						},
+						"page": {
+							"kind": "int",
+							"optional": true
+						},
+						"text": {
+							"kind": "text"
+						}
+					},
+					"kind": "object",
+					"many": true,
+					"optional": true
+				},
+				"read_note": {
+					"kind": "text",
+					"optional": true
+				},
+				"read_status": {
+					"default": "uploaded",
+					"kind": "enum",
+					"values": [
+						"uploaded",
+						"checked",
+						"failed"
+					]
 				}
 			},
 			"record_label": "string(record.kind)"
@@ -2539,19 +2688,6 @@
 					"name": "po_number"
 				}
 			]
-		},
-		"requestor": {
-			"fields": {
-				"approval_request_id": {
-					"kind": "ref",
-					"to": "approval_request"
-				},
-				"user_id": {
-					"kind": "text"
-				}
-			},
-			"key": "text",
-			"record_label": "record.user_id"
 		},
 		"sub_limit": {
 			"audit": true,
@@ -2815,10 +2951,6 @@
 				"plan": {
 					"kind": "json",
 					"optional": true
-				},
-				"read": {
-					"default": {},
-					"kind": "json"
 				},
 				"restart_at": {
 					"kind": "text",
@@ -3620,6 +3752,14 @@
 				},
 				"recipient": {
 					"kind": "json"
+				},
+				"source": {
+					"default": "app",
+					"kind": "enum",
+					"values": [
+						"app",
+						"workspace"
+					]
 				},
 				"title": {
 					"kind": "text"

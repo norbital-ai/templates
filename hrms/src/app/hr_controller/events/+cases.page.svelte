@@ -5,6 +5,7 @@
 	import { Table } from '@norbital-ai/ui';
 	import EventPage from '../../../lib/ui/events/event_page.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
+	import { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 	import { listedKindNames } from '../../../lib/ui/format/listed_kind_names.svelte.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import { parseCaseSheet } from '../../../data/model/entry/service/entry_workbook.js';
@@ -17,6 +18,7 @@
 
 	const scope = companyScope(ctx);
 	const laws = pageLaws(ctx, () => scope.entities.map((row) => row.settings_code));
+	const stints = stintNames(ctx, () => scope.id);
 	const t = ctx.t;
 	const caseName = listedKindNames(ctx, 'case_kinds', () =>
 		scope.entities.map((row) => row.settings_code)
@@ -79,6 +81,8 @@
 	});
 </script>
 
+{#snippet who({ value }: { value: unknown })}{stints.of(value)}{/snippet}
+
 {#snippet caseCell({
 	value
 }: {
@@ -96,6 +100,7 @@
 >
 	{#snippet children(companyId)}
 		<Table
+			landmark="list"
 			{ctx}
 			of="workplace_case_catalog_entry"
 			key={`workplace_case_catalog_entry-${companyId}`}
@@ -106,7 +111,13 @@
 				new: () => (creating = true),
 				actions: [importCases(t('import.cases'))]
 			}}
-			columns={[{ field: 'kind', cell: caseCell }, 'opened_on', 'closed_on', 'payroll_run_id']}
+			columns={[
+				{ field: 'employment_id', cell: who },
+				{ field: 'kind', cell: caseCell },
+				'opened_on',
+				'closed_on',
+				'payroll_run_id'
+			]}
 		/>
 	{/snippet}
 </EventPage>

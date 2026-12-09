@@ -20,8 +20,8 @@ export default model('facility_fee', {
 		method: { kind: 'enum', values: ['percent', 'flat'], default: 'percent' },
 		currency: { kind: 'currency', default: 'USD' },
 		rate_pct: { kind: 'decimal', scale: 6, optional: true },
-		amount: { kind: 'decimal', scale: 2, optional: true },
-		minimum_amount: { kind: 'decimal', scale: 2, optional: true },
+		amount: { kind: 'money', currency: 'currency', scale: 2, optional: true },
+		minimum_amount: { kind: 'money', currency: 'minimum_currency', scale: 2, optional: true },
 		minimum_currency: { kind: 'currency', default: 'USD' },
 		include_in_estimates: { kind: 'bool', default: true },
 		notes: { kind: 'text', optional: true }

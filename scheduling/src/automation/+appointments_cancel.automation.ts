@@ -5,6 +5,7 @@ import { formatInstant } from '../lib/format.js';
 import { customersOf } from '../lib/appointment-recovery.js';
 
 export default automation({
+	mode: 'call',
 	description:
 		'Cancels one or more scheduled appointments; cancellations inside the free-change cutoff are marked late.',
 	input: {

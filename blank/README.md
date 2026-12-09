@@ -11,7 +11,7 @@ Out of the box, the workspace includes the core Norbital shell, bilingual Englis
 - **Zero legacy clutter:** Start from a clean operational slate using your organization's own terminology, structures, and rules rather than stripping down an unrelated industry template.
 - **Faster move from spreadsheets to structured operations:** Replace ad-hoc trackers and manual email or chat handoffs with purpose-built records, screens, and workflows shaped one module at a time.
 - **Governance built in from day one:** Inherit workspace-wide user management, review queues, audit history, and bilingual labels before authoring a single custom application.
-- **Controlled, low-risk rollout:** Introduce one record type, one application, and one team boundary at a time, validating every change in preview before publishing it to staff.
+- **Controlled, low-risk rollout:** Build one job at a time — what a person works on, from intake to done — and validate every change in preview before publishing it to staff.
 
 ## Roles & Access
 
@@ -47,5 +47,5 @@ Blank ships with **no preconfigured automations or external connections**, keepi
 ## Documentation
 
 - [Documentation Index](docs/README.md) — Developer setup, verification commands, schema migration workflow, and authoring guide.
-- [Architecture & Inner Mechanisms](docs/architecture.md) — Technical architecture and ASCII diagrams covering the workspace build pipeline, runtime topology, physical data model, triggers, migrations, and extension points.
-- [Source Reference](docs/source-reference.md) — Verified inventory of workspace configuration, models, localization catalogs, toolchain versions, and local browser evidence.
+- [Designing and building on Blank](docs/architecture.md) — How to design a workspace around people's work, the order to author it in, and how to review it.
+- [Source Reference](docs/source-reference.md) — Everything Blank declares.

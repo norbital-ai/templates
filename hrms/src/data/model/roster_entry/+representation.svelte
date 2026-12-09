@@ -27,7 +27,7 @@
 	import { DateTime, Effect } from 'effect';
 	import { isIsoDate, isJsonObject, jsonObject } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
-	import { PAID_NOTE, paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import {
 		clockOf,
 		clockStampOf,
@@ -382,7 +382,7 @@
 			ctx.t('roster.delete_day_body'),
 			...(deletion?.proposal === true ? [ctx.t('roster.delete_day_held')] : []),
 			...(record.payroll_run_id != null || paid.covers(record.work_date, entityId)
-				? [PAID_NOTE]
+				? [ctx.t('paid_period.note')]
 				: [])
 		].join(' ');
 		fork(

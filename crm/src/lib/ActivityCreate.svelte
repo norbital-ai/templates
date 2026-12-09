@@ -359,9 +359,15 @@
 			recordings(form).filter((_, i) => i !== at)
 		);
 
-	/** Uploads picked files while the form is filled; Save waits for them (`track`). */
+	const blank = (value: unknown) =>
+		value == null || (typeof value === 'string' && value.trim() === '');
+
+	/** Uploads picked files while the form is filled; Save waits for them (`track`). The first names the activity. */
 	function queueFiles(form: FormState, files: readonly File[]) {
 		problem = null;
+		const [first] = files;
+		if (first !== undefined && blank(form.get('subject')))
+			form.set('subject', first.name.replace(/(?<=.)\.[^.]+$/, ''));
 		uploading += files.length;
 		for (const file of files)
 			fork(
@@ -385,8 +391,6 @@
 	/** A recording's activity names when it started and says so, unless the person has. */
 	function fillRecorded(form: FormState, startedAt: string) {
 		const at = Instant.unsafe(startedAt);
-		const blank = (value: unknown) =>
-			value == null || (typeof value === 'string' && value.trim() === '');
 		if (blank(form.get('occurred_at'))) form.set('occurred_at', at);
 		if (blank(form.get('subject')))
 			form.set(

@@ -2,15 +2,18 @@
 	/** A site: its details, the jobs still ahead of it (scheduled from today, or overdue and not done), and its history. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Button,
 		EmptyState,
 		Field,
 		Form,
+		Icon,
 		RecordShell,
 		Table,
 		Timeline,
 		enum_text,
 		format,
 		open_record,
+		use_act,
 		type RecordView,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
@@ -25,6 +28,8 @@
 	const t = ctx.t;
 	const words: { t(key: string): string } = ctx;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
+	const canHandover = ctx.policies.includes('field_ops_controller');
+	const handoverAct = use_act(ctx);
 	/** Rolls over at midnight in the workspace zone, so "upcoming" follows the day. */
 	const clock = ctx.clock('day');
 	/** The newest dispatched jobs the history shows; older ones stay in the jobs table. */
@@ -85,6 +90,18 @@
 	);
 </script>
 
+{#snippet handoverAction()}
+	{#if record !== null && canHandover}
+		<Button
+			variant="outline"
+			disabled={handoverAct.pending}
+			onclick={() => handoverAct.run(ctx.run('site_handover', { ids: [record.id] }))}
+		>
+			<Icon name="lucide:key-round" class="size-4" />{t('app.field_ops_controller.site_handover')}
+		</Button>
+	{/if}
+{/snippet}
+
 {#snippet upcoming()}
 	{#if record}<Table
 			{ctx}
@@ -139,6 +156,17 @@
 		of="sites"
 		id={record.id}
 		subtitle={['client_name', 'house_type']}
+		footer_actions={handoverAction}
+		runs={canHandover
+			? [
+					{
+						ctx,
+						automation: 'site_handover',
+						title: t('app.field_ops_controller.site_handover'),
+						where: { input: { eq: { ids: [record.id] } } }
+					}
+				]
+			: []}
 		tabs={[
 			{ name: 'upcoming', title: t('component.upcoming_jobs'), body: upcoming },
 			{ name: 'activity', title: t('component.activity_history'), body: history }

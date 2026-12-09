@@ -12,29 +12,29 @@ export default app({
 			landmarks: {
 				company: {
 					scope: true,
-					label: 'Choose the company for attendance',
+					label: 'guide.work_company',
 					model: 'entity',
 					access: 'read'
 				},
 				month: {
 					scope: true,
-					label: 'Choose the attendance month',
+					label: 'guide.work_month',
 					model: 'roster_entry',
 					access: 'read'
 				},
 				day: {
-					label: 'Record attendance in an available employee/day cell',
+					label: 'guide.work_day',
 					model: 'roster_entry',
 					access: 'create'
 				},
 				workbook: {
-					label: 'Download attendance workbook',
+					label: 'guide.work_workbook',
 					model: 'roster_entry',
 					access: 'read',
 					toolbar: 'roster-board'
 				},
 				import: {
-					label: 'Import attendance spreadsheet',
+					label: 'guide.work_import',
 					model: 'roster_entry',
 					access: 'upsert',
 					toolbar: 'roster-board'

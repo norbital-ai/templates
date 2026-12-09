@@ -7,6 +7,15 @@ export default messages({
 	'models.holding.fields.symbol': 'Ticker',
 	'models.holding.fields.symbol.help':
 		'Exchange-suffixed ("AAPL", "0700.HK") or Bloomberg-style ("AAPL UW", "700 HK").',
+	'models.holding.fields.avg_cost': 'Average cost (local)',
+	'models.holding.fields.avg_cost.help':
+		'Cost per unit in the line’s currency. Automatically calculates total cost on save.',
+	'models.holding.fields.unit_price': 'Unit price (local)',
+	'models.holding.fields.unit_price.help':
+		'Statement or current price per unit in the line’s currency. Automatically calculates statement value and unrealised P&L on save.',
+	'models.holding.fields.fx_rate': 'Statement FX rate',
+	'models.holding.fields.fx_rate.help':
+		'Base currency per 1 unit of this line’s currency (optional; live FX rates are applied when the daily agent runs).',
 	'models.holding.fields.cost_value': 'Cost (local)',
 	'models.holding.fields.market_value': 'Statement value (local)',
 	'models.holding.fields.value_base': 'Statement value (base)',
@@ -64,16 +73,23 @@ export default messages({
 	'models.report.fields.fx_used': 'Rates used',
 	'models.report.fields.exposure': 'Currency exposure',
 	'models.report.fields.positions': 'Sections',
+	'models.report.fields.warnings': 'Run warnings',
 	'models.portfolio_settings.label': 'Settings',
 	'models.portfolio_settings.singular': 'Settings',
 	'models.portfolio_settings.fields.base_currency': 'Base currency',
 	'models.portfolio_settings.fields.base_currency.help':
 		'The currency the book is valued and reported in. Without a settings row it is USD.',
+	'models.portfolio_settings.fields.report_focus': 'Report focus',
+	'models.portfolio_settings.fields.report_focus.help':
+		'Optional standing priorities or lens the daily agent applies when writing the lead and position calls.',
 	'models.report_subscription.label': 'Subscribers',
 	'models.report_subscription.singular': 'Subscriber',
 	'models.report_subscription.fields.user': 'User',
 	'component.subscribe': 'Subscribe to the daily report',
 	'component.unsubscribe': 'Unsubscribe',
+	'component.run_report': 'Run report',
+	'component.run_report_description':
+		'Price the book, research the largest lines and write today’s report.',
 	'component.report_contents': 'In today’s report',
 	'component.report_markets': 'Markets',
 	'component.report_book': 'The book at a glance',
@@ -88,6 +104,7 @@ export default messages({
 	'component.report_pnl_pct': 'P&L %',
 	'component.report_call': 'Call',
 	'component.report_locked': 'A report is what the agent saw that day; it is not edited.',
+	'component.report_download_pdf': 'Download PDF',
 	'component.report_trend': 'Net assets over the recent reports',
 	'component.report_allocation': 'Allocation, % of assets',
 	'component.report_pnl': 'P&L by line, {currency}',
@@ -109,6 +126,7 @@ export default messages({
 	'models.portfolio_settings.fields.report_channel': 'Report delivery channel',
 	'models.portfolio_settings.fields.report_channel.help':
 		'The connected envoy channel used to send the daily report PDF to subscribers. Leave blank to auto-select when exactly one channel is connected.',
+	'automations.portfolio_agent.label': 'Daily portfolio report',
 	'automations.portfolio_agent.input.fields.send': 'Send to the subscribers',
 	'errors.settings_ambiguous':
 		'Keep one portfolio settings row: the agent cannot choose between several.',
@@ -116,27 +134,42 @@ export default messages({
 	'errors.report_not_filed': 'The day’s report was not filed, so it was not sent.',
 	'errors.own_subscription': 'You can subscribe or unsubscribe only yourself.',
 	'errors.already_subscribed': 'This user is already subscribed to the daily report.',
+	'errors.duplicate_holding': 'This instrument is already in the book in this currency.',
+	'errors.holding_rate':
+		'Enter the FX rate to {base}, or both the market value and the base value.',
 	'errors.loan_is_owed': 'A loan line is owed: its base value must be zero or negative.',
 	'errors.report_exists': 'There is already a report for this date.',
 	'errors.book_too_large':
 		'The book has more than {lines} lines, so the report would leave some out: merge or close lines before the next run.',
 	'errors.too_many_subscribers':
 		'The report has more than {subscribers} subscribers, so some would not get it: remove subscribers before the next run.',
+	'app.portfolio.guide_latest': 'Open the latest report',
+	'app.portfolio.guide_run': "Value the book afresh and write today's report",
+	'app.portfolio.guide_book': 'The book: open a line to change its figures or say what to research',
+	'app.portfolio.guide_statement': 'Import a statement over the book, or export it',
+	'app.portfolio.guide_reports': 'The daily reports: open one to read or download it',
+	'app.portfolio.guide_subscribe': 'Receive the report each morning',
 	'app.portfolio.title': 'Portfolio',
 	'app.portfolio.description':
-		'The book: every holding with its research, and the daily report computed from the book and the market.',
+		'Daily book operations: overview, holdings, and cited daily reports.',
 	'app.portfolio.dashboard': 'Dashboard',
 	'app.portfolio.reports': 'Reports',
 	'app.portfolio.holdings': 'Holdings',
-	'app.portfolio.subscribers': 'Subscribers',
-	'app.portfolio.settings': 'Settings',
+	'app.configuration.guide_settings':
+		'The base currency, what the report covers and where it is sent',
+	'app.configuration.title': 'Configuration',
+	'app.configuration.description':
+		'Portfolio setup and distribution: base currency, benchmarks, report focus, delivery channel, and subscribers.',
+	'app.configuration.settings': 'Settings',
 	'component.dashboard.title': 'Dashboard',
 	'component.dashboard.description':
-		'The book as the latest report found it. The agent writes a report every morning; run it from Holdings for a fresh one.',
+		'The book as the latest report found it. Run a fresh report anytime or open any position below.',
+	'component.dashboard.open_report': 'Open report',
 	'component.dashboard.read_failed': 'The book could not be read',
 	'component.dashboard.loading': 'Loading the book',
 	'component.dashboard.no_report': 'No report yet',
-	'component.dashboard.no_report_hint': "Add the book's lines under Holdings, then run the agent.",
+	'component.dashboard.no_report_hint':
+		'Add or import holdings first, then run the report to price the book and file today’s brief.',
 	'component.dashboard.net_assets': 'Net assets',
 	'component.dashboard.since_last': '{change} since the last report',
 	'component.dashboard.invested': 'Invested',
@@ -150,6 +183,7 @@ export default messages({
 	'component.dashboard.pnl_by_position': 'P&L by position',
 	'component.dashboard.pnl_waiting': "The agent files each position's P&L when it runs.",
 	'component.dashboard.positions_calls': 'Positions and calls',
+	'component.dashboard.positions_click_hint': 'Select a position to open its holding',
 	'component.dashboard.day': 'Day',
 	'component.dashboard.value': 'Value',
 	'component.dashboard.weight': 'Weight %',
@@ -157,25 +191,33 @@ export default messages({
 	'component.dashboard.analysis': 'Analysis',
 	'component.holdings.title': 'Holdings',
 	'component.holdings.description':
-		"Every line of the book as the statement recorded it. The calculated columns come from the market at the agent's last run. Cash is a line of its own; a facility is a loan line with a negative value.",
-	'component.holdings.run_agent': 'Run the agent now',
-	'component.holdings.run_agent_description':
-		'Price the book, research the largest lines and write today’s report.',
+		'Every line of the book, added one by one or imported from a statement.',
+	'component.holding.section_position': 'Position',
+	'component.holding.section_valuation': 'Valuation',
+	'component.holding.section_valuation_hint':
+		'Enter the quantity, average cost and unit price; the totals are worked out on save. A total you enter stands.',
+	'component.holding.section_research_brief': 'What to research',
+	'component.holding.research_brief_empty': 'Direction, pages to read and files',
+	'component.holding.section_signals': 'Market now',
+	'component.holding.section_signals_hint':
+		'Calculated by the daily report from live quotes and a year of prices.',
+	'component.holding.section_ai_research': 'Research',
 	'component.reports.title': 'Reports',
 	'component.reports.description':
 		'One report per day: the lead, the markets and a section on each line with cited news.',
-	'component.settings.title': 'Settings',
+	'component.settings.title': 'Configuration',
 	'component.settings.description':
-		"The currency the book is valued and reported in, and the indices the report's markets table leads with.",
+		'How the book is valued, what the report covers and who receives it.',
+	'component.settings.tab_book': 'Book and report',
+	'component.settings.section_book': 'Book and daily report',
 	'component.subscribers.title': 'Subscribers',
 	'component.subscribers.description':
-		'Each morning, once the report is filed, the envoy sends it with its PDF to every subscriber at their own WhatsApp, Telegram, Slack or Discord. Clients subscribe themselves from Reports.',
+		'Each morning, once the report is filed, the envoy sends it with its PDF to every subscriber on WhatsApp, Telegram, Slack or Discord. Readers can also subscribe themselves from Reports.',
 	'component.subscribers.no_envoy':
 		'No envoy is deployed: subscribers get the report in their inbox only. Deploy one on a chat account under Settings → Integrations → Envoys.',
 	'component.subscribers.sent_through': 'Sent through {accounts}.',
 	'component.subscribers.delivery_channel': 'Delivery channel',
 	'component.subscribers.channel_auto': 'Auto (when 1 channel is connected)',
-	'component.subscribers.channel_saved': 'Delivery channel saved',
 	'component.subscribers.connected': 'Connected',
 	'component.subscribers.not_connected': 'Not connected',
 	'component.subscribers.auto_single': 'Automatically sending through {channel}.',
@@ -184,5 +226,12 @@ export default messages({
 	'component.subscribers.unpaired_envoy':
 		'Your envoy channel is not connected yet — pair it in Settings → Integrations → Envoys. Subscribers get the report in their inbox only until paired.',
 	'component.subscribers.multiple_envoys':
-		'{count} connected envoy channels found — choose one above so subscribers receive the daily report outside the app.'
+		'{count} connected envoy channels found — choose one so subscribers receive the daily report outside the app.',
+	'component.warnings.title': 'This report’s run left {count} warning(s).',
+	'component.warnings.fx': 'FX',
+	'component.warnings.quote': 'Quote',
+	'component.warnings.benchmark': 'Benchmark',
+	'component.warnings.research': 'Research',
+	'component.warnings.model': 'AI',
+	'component.warnings.delivery': 'Delivery'
 });

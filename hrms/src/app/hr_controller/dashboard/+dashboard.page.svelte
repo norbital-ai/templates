@@ -2,7 +2,6 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { EmptyState, Table, Tabs, format, open_record, singular } from '@norbital-ai/ui';
-	import { observe_once } from '@norbital-ai/ui/effect';
 	import { periodLabel } from '../../../lib/ui/format/period_label.js';
 	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
@@ -32,7 +31,7 @@
 				})
 	);
 	// what waits on this person's decision, whatever the company: a held leave, claim or change they may approve
-	const requests = observe_once(() => ctx.approvals.list());
+	const requests = ctx.approvals.list();
 	const approving = $derived(
 		(requests.current ?? [])
 			.filter((request) => request.moves.some((move) => move.decision === 'approve'))
@@ -42,7 +41,7 @@
 				record: request.record,
 				what: request.label ?? '',
 				kind: singular(ctx, request.model),
-				by: request.requestor.name ?? '',
+				by: request.requester.name ?? '',
 				at: format({ kind: 'instant' }, request.at, { locale: ctx.locale, zone: ctx.tz })
 			}))
 	);
@@ -55,6 +54,7 @@
 		String(value ?? '')
 	)}{/snippet}
 {#snippet approvals()}<Table
+		landmark="list"
 		{ctx}
 		of={approving}
 		key="dashboard-approvals"
@@ -68,6 +68,7 @@
 		on_open={(row) => open_record(row.model, row.record)}
 	/>{/snippet}
 {#snippet runs()}{#if company}<Table
+			landmark="list"
 			{ctx}
 			of="payroll_run"
 			key="dashboard-runs"
@@ -82,6 +83,7 @@
 			]}
 		/>{/if}{/snippet}
 {#snippet duties()}{#if company}<Table
+			landmark="list"
 			{ctx}
 			of="obligation"
 			key="dashboard-duties"
@@ -91,6 +93,7 @@
 			columns={['title', 'employee_id', 'due_on']}
 		/>{/if}{/snippet}
 {#snippet law()}{#if company}<Table
+			landmark="list"
 			{ctx}
 			of="statutory_finding"
 			key="dashboard-law"
@@ -105,8 +108,9 @@
 	icon="lucide:layout-dashboard"
 	variant="full"
 >
-	{#snippet actions()}<CompanyScope {ctx} {scope} />{/snippet}
+	{#snippet actions()}<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
 	{#if company === null}<EmptyState title={ctx.t('app.events.empty_scope')} />{:else}<Tabs
+			landmark="tabs"
 			tabs={[
 				{
 					name: 'approvals',

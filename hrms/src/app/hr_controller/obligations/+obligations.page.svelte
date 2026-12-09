@@ -14,8 +14,9 @@
 	description={ctx.t('app.obligations.description')}
 	icon="lucide:clipboard-check"
 >
-	{#snippet actions()}<CompanyScope {ctx} {scope} />{/snippet}
+	{#snippet actions()}<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
 	{#if scope.id === null}<EmptyState title={ctx.t('app.events.empty_scope')} />{:else}<Table
+			landmark="list"
 			{ctx}
 			of="obligation"
 			key="obligations"

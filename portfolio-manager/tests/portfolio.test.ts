@@ -2,7 +2,9 @@ import { Effect, Layer, Predicate, Schema } from 'effect';
 import { JobResult, TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { Render, WebRead, type Provider } from '@norbital-ai/fuselage/engine';
-import { ActRefused } from '@norbital-ai/fuselage/errors';
+import { ActRefused, ReadFailed } from '@norbital-ai/fuselage/errors';
+import portfolioManagePolicy from '../src/access_control/policy/+portfolio_manage.policy.ts';
+import portfolioReadPolicy from '../src/access_control/policy/+portfolio_read.policy.ts';
 
 const root = new URL('..', import.meta.url).pathname;
 
@@ -173,6 +175,349 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 			expect(twice).toMatchObject({ _tag: 'ActRefused', key: 'errors.report_exists' });
 		})
 	);
+
+	it.effect(
+		'a viewer reads dashboard, holdings, reports and base currency cleanly without accessing configuration or full settings',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const owner = yield* t.as(t.member(['portfolio_manage']));
+				const viewer = yield* t.as(t.member(['portfolio_read']));
+
+				expect(portfolioReadPolicy.capabilities?.apps).toEqual(['portfolio']);
+				expect(portfolioManagePolicy.capabilities?.apps).toEqual(['portfolio', 'configuration']);
+
+				yield* settled(
+					yield* owner.act({
+						'portfolio_settings.create': [
+							{
+								base_currency: 'SGD',
+								report_focus: 'Highlight cash yield and FX hedges'
+							}
+						]
+					})
+				);
+
+				// Narrow currency output succeeds for portfolio_read (used by Holdings page)
+				expect(
+					yield* viewer.query({
+						portfolio_settings: { output: 'currency', fields: ['base_currency'], limit: 1 },
+						holding: { fields: ['instrument', 'symbol', 'value_base'], limit: 10 },
+						report: { fields: ['for_date', 'headline'], limit: 5 }
+					})
+				).toMatchObject({
+					portfolio_settings: { rows: [{ base_currency: 'SGD' }] }
+				});
+
+				// Default output (benchmarks, report_focus, report_channel) stays refused for portfolio_read
+				const denied = yield* Effect.flip(
+					viewer.query({
+						portfolio_settings: { fields: ['base_currency', 'report_focus'], limit: 1 }
+					})
+				);
+				expect(denied).toBeInstanceOf(ReadFailed);
+			})
+	);
+
+	it.effect(
+		'auto-derives cost_value, market_value, value_base and unrealised_pl on holding create and update',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const owner = yield* t.as(t.member(['portfolio_manage']));
+
+				// A line in the base currency (SGD, set above), from its unit figures alone
+				const created = yield* owner.act({
+					'holding.create': [
+						{
+							instrument: 'Lion City Bank',
+							symbol: 'LCB.SI',
+							asset_class: 'equity',
+							currency: 'SGD',
+							quantity: '200',
+							avg_cost: '150',
+							unit_price: '185'
+						}
+					]
+				});
+				expect(created.kind).toBe('committed');
+
+				expect(
+					yield* owner.query({
+						holding: { where: { symbol: { eq: 'LCB.SI' } }, limit: 1 }
+					})
+				).toMatchObject({
+					holding: {
+						rows: [
+							{
+								cost_value: decimal(30000),
+								market_value: decimal(37000),
+								value_base: decimal(37000),
+								unrealised_pl: decimal(7000)
+							}
+						]
+					}
+				});
+
+				// Foreign HKD equity with statement FX rate
+				yield* settled(
+					yield* owner.act({
+						'holding.create': [
+							{
+								instrument: 'Tencent Holdings',
+								symbol: '0700.HK',
+								asset_class: 'equity',
+								currency: 'HKD',
+								quantity: '100',
+								avg_cost: '300',
+								unit_price: '400',
+								fx_rate: '0.128'
+							}
+						]
+					})
+				);
+				expect(
+					yield* owner.query({
+						holding: { where: { symbol: { eq: '0700.HK' } }, limit: 1 }
+					})
+				).toMatchObject({
+					holding: {
+						rows: [
+							{
+								cost_value: decimal(30000),
+								market_value: decimal(40000),
+								value_base: decimal(5120),
+								unrealised_pl: decimal(10000)
+							}
+						]
+					}
+				});
+
+				// A foreign line's base value is never guessed: it needs the rate, or both values
+				const unrated = yield* Effect.flip(
+					owner.act({
+						'holding.create': [
+							{ instrument: 'Keyence Corp', currency: 'JPY', quantity: '10', unit_price: '60000' }
+						]
+					})
+				);
+				expect(unrated).toMatchObject({ _tag: 'ActRefused', key: 'errors.holding_rate' });
+
+				// Updating quantity recomputes totals automatically
+				const [bank] = yield* t.db.rows(
+					Schema.Struct({ id: id_of('holding'), revision: Schema.Int }),
+					{
+						text: `SELECT id, revision FROM holding WHERE symbol = 'LCB.SI'`,
+						params: []
+					}
+				);
+				if (bank === undefined) return yield* Effect.die(new Error('missing line'));
+				yield* settled(
+					yield* owner.act({
+						'holding.update': [{ target: bank, set: { quantity: '250' } }]
+					})
+				);
+				expect(
+					yield* owner.query({
+						holding: { where: { symbol: { eq: 'LCB.SI' } }, limit: 1 }
+					})
+				).toMatchObject({
+					holding: {
+						rows: [
+							{
+								cost_value: decimal(37500),
+								market_value: decimal(46250),
+								value_base: decimal(46250),
+								unrealised_pl: decimal(8750)
+							}
+						]
+					}
+				});
+
+				// Cash and loan creates submitting RecordForm's default market_value: '0' alongside value_base
+				// derive market_value from value_base when in the book's base currency (SGD from settings above).
+				yield* settled(
+					yield* owner.act({
+						'holding.create': [
+							{
+								instrument: 'Operating Cash Account',
+								asset_class: 'cash',
+								currency: 'SGD',
+								market_value: '0',
+								value_base: '25000'
+							},
+							{
+								instrument: 'Margin Loan Facility',
+								asset_class: 'loan',
+								currency: 'SGD',
+								market_value: '0',
+								value_base: '-7500'
+							}
+						]
+					})
+				);
+				expect(
+					yield* owner.query({
+						holding: {
+							where: {
+								instrument: { in: ['Operating Cash Account', 'Margin Loan Facility'] }
+							},
+							order_by: { instrument: 'asc' },
+							limit: 2
+						}
+					})
+				).toMatchObject({
+					holding: {
+						rows: [
+							{
+								instrument: 'Margin Loan Facility',
+								market_value: decimal(-7500),
+								value_base: decimal(-7500)
+							},
+							{
+								instrument: 'Operating Cash Account',
+								market_value: decimal(25000),
+								value_base: decimal(25000)
+							}
+						]
+					}
+				});
+			})
+	);
+
+	it.effect(
+		'bulk CSV statement import rejects bad rows atomically, upserts existing positions by ticker and derives totals',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const owner = yield* t.as(t.member(['portfolio_manage']));
+				const FileImportOutput = Schema.Struct({
+					applied: Schema.Boolean,
+					findings: Schema.Array(
+						Schema.Struct({
+							at: Schema.Number,
+							field: Schema.optionalKey(Schema.String),
+							message: Schema.String,
+							severity: Schema.Literals(['warn', 'refuse'])
+						})
+					)
+				});
+
+				// 1. Positive loan row is refused atomically without writing anything
+				const badCsv = [
+					'instrument,symbol,asset_class,currency,quantity,avg_cost,unit_price,market_value',
+					'Bad Facility,,loan,USD,1,,,500'
+				].join('\n');
+				const badUpload = yield* owner.upload('holding.$import.statement', {
+					name: 'bad-statement.csv',
+					mime: 'text/csv',
+					bytes: new TextEncoder().encode(badCsv)
+				});
+				if (badUpload.kind !== 'committed')
+					return yield* Effect.die(new Error('bad upload failed'));
+				const badSync = yield* owner.sync_control('holding', 'statement', {
+					mode: 'import',
+					file: badUpload.output.id
+				});
+				if (badSync.kind !== 'committed') return yield* Effect.die(new Error('bad sync failed'));
+				yield* t.run_due();
+				const [badRun] = yield* t.db.rows(Schema.Struct({ output: FileImportOutput }), {
+					text: 'SELECT output FROM sys_run WHERE id = $1',
+					params: [badSync.output.id]
+				});
+				expect(badRun?.output.applied).toBe(false);
+				expect(badRun?.output.findings[0]?.field).toBe('market_value');
+
+				// 2. Valid CSV upserts seeded ACME UW (matching by ticker) and creates new MSFT with auto-derived totals
+				const goodCsv = [
+					'instrument,symbol,asset_class,currency,quantity,avg_cost,unit_price,fx_rate',
+					'Acme Robotics,ACME UW,equity,USD,150,100,130,',
+					'Microsoft Corp,MSFT,equity,USD,50,380,420,1.3',
+					'Global Bond Index Fund,,,USD,600,,,'
+				].join('\n');
+				const goodUpload = yield* owner.upload('holding.$import.statement', {
+					name: 'statement.csv',
+					mime: 'text/csv',
+					bytes: new TextEncoder().encode(goodCsv)
+				});
+				if (goodUpload.kind !== 'committed')
+					return yield* Effect.die(new Error('good upload failed'));
+				const goodSync = yield* owner.sync_control('holding', 'statement', {
+					mode: 'import',
+					file: goodUpload.output.id
+				});
+				expect(goodSync.kind).toBe('committed');
+				yield* t.run_due();
+
+				const acmeRows = yield* t.db.rows(
+					Schema.Struct({
+						instrument: Schema.String,
+						quantity: Schema.String,
+						cost_value: Schema.NullOr(Schema.String),
+						market_value: Schema.String,
+						value_base: Schema.String,
+						unrealised_pl: Schema.NullOr(Schema.String)
+					}),
+					{
+						text: `SELECT instrument, quantity::text, cost_value::text, market_value::text, value_base::text, unrealised_pl::text FROM holding WHERE symbol = 'ACME UW'`,
+						params: []
+					}
+				);
+				expect(acmeRows).toHaveLength(1);
+				expect(acmeRows[0]).toMatchObject({
+					instrument: 'Acme Robotics Inc',
+					quantity: decimal(150),
+					cost_value: decimal(15000),
+					market_value: decimal(19500),
+					value_base: decimal(19500),
+					unrealised_pl: decimal(4500)
+				});
+
+				expect(
+					yield* owner.query({
+						holding: { where: { symbol: { eq: 'MSFT' } }, limit: 1 }
+					})
+				).toMatchObject({
+					holding: {
+						rows: [
+							{
+								instrument: 'Microsoft Corp',
+								cost_value: decimal(19000),
+								market_value: decimal(21000),
+								value_base: decimal(27300),
+								unrealised_pl: decimal(2000)
+							}
+						]
+					}
+				});
+
+				// an empty cell leaves what the line holds
+				expect(
+					yield* owner.query({
+						holding: { where: { instrument: { eq: 'Global Bond Index Fund' } }, limit: 1 }
+					})
+				).toMatchObject({
+					holding: {
+						rows: [
+							{
+								asset_class: 'fund',
+								quantity: decimal(600),
+								market_value: decimal(5100),
+								value_base: decimal(5100)
+							}
+						]
+					}
+				});
+
+				// 3. Export statement succeeds cleanly
+				const exported = yield* owner.sync_control('holding', 'statement', {
+					mode: 'export',
+					to: 'csv'
+				});
+				expect(exported.kind).toBe('committed');
+				expect((yield* t.run_due()).failed).toEqual([]);
+			})
+	);
 });
 
 it.layer(
@@ -262,6 +607,26 @@ it.layer(
 					holding: { where: { symbol: { eq: 'ACME UW' } }, fields: ['pnl_history'] }
 				})
 			).toMatchObject({ holding: { rows: [{ pnl_history: [{ date: '2026-11-02' }] }] } });
+		})
+	);
+
+	it.effect('a viewer downloads a report: the record view its subscribers are sent, printed', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const viewer = yield* t.as(t.member(['portfolio_read']));
+			const id = yield* t.db.value(id_of('report'), { text: 'SELECT id FROM report', params: [] });
+			const started = yield* viewer.run('report_pdf', { report: [id] }, JobResult);
+			if (started.kind !== 'committed') return yield* Effect.die(new Error(started.kind));
+			expect((yield* t.run_due()).failed).toEqual([]);
+			expect(rendered.at(-1)).toContain(`?record=report/${id}&print`);
+			expect(
+				yield* t.db.value(Schema.Unknown, {
+					text: 'SELECT output FROM sys_run WHERE id = $1',
+					params: [started.output.id]
+				})
+			).toMatchObject({
+				files: [{ name: 'portfolio-report-2026-11-02.pdf', mime: 'application/pdf' }]
+			});
 		})
 	);
 
@@ -470,11 +835,42 @@ it.layer(
 					})
 				);
 
-				// 1. Neither channel is paired yet → inbox only, no queued outbound messages.
+				// 1. Neither channel is paired yet → inbox only, no queued outbound messages, and structured warnings recorded.
+				yield* settled(
+					yield* owner.act({
+						'portfolio_settings.create': [
+							{
+								base_currency: 'USD',
+								benchmarks: [{ name: 'S&P 500', symbol: '^GSPC' }]
+							}
+						]
+					})
+				);
 				yield* owner.run('portfolio_agent', {}, JobResult);
 				expect((yield* t.run_due()).failed).toEqual([]);
 				yield* t.syncs.deliver();
 				expect(t.fakes.links.sent).toEqual([]);
+				const [firstReport] = yield* t.db.rows(
+					Schema.Struct({
+						warnings: Schema.NullOr(
+							Schema.Array(
+								Schema.Struct({
+									category: Schema.String,
+									subject: Schema.String,
+									message: Schema.String
+								})
+							)
+						)
+					}),
+					{
+						text: `SELECT warnings FROM report WHERE for_date = '2026-11-02'`,
+						params: []
+					}
+				);
+				const warningCategories = (firstReport?.warnings ?? []).map((w) => w.category);
+				expect(warningCategories).toEqual(
+					expect.arrayContaining(['fx', 'quote', 'benchmark', 'delivery'])
+				);
 
 				// 2. Pair BOTH channels → ambiguous without report_channel → inbox only, no duplicate sends.
 				yield* t.integrations.pair(waA.id, { key: 'a1' });
@@ -491,9 +887,19 @@ it.layer(
 				expect(t.fakes.links.sent).toEqual([]);
 
 				// 3. Pick WA B explicitly in portfolio_settings.report_channel → sends ONLY via WA B.
+				const [existingSettings] = yield* t.db.rows(
+					Schema.Struct({ id: id_of('portfolio_settings'), revision: Schema.Int }),
+					{
+						text: `SELECT id, revision FROM portfolio_settings LIMIT 1`,
+						params: []
+					}
+				);
+				if (existingSettings === undefined) return yield* Effect.die(new Error('missing settings'));
 				yield* settled(
 					yield* owner.act({
-						'portfolio_settings.create': [{ base_currency: 'USD', report_channel: waB.id }]
+						'portfolio_settings.update': [
+							{ target: existingSettings, set: { report_channel: waB.id } }
+						]
 					})
 				);
 				t.clock.set('2026-11-04T12:00:00.000Z');

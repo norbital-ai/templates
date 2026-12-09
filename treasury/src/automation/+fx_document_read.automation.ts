@@ -1,6 +1,6 @@
 import { automation, new_id, type ActInput, type Id } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
-import { documentSource } from '../lib/documents.js';
+import { CITE, PRINTED, documentSource } from '../lib/documents.js';
 import { dealFrom, FX_READ, refKey } from '../lib/fx.js';
 
 const SYSTEM = [
@@ -11,7 +11,7 @@ const SYSTEM = [
 	'target is in quote currency per unit of base: 100 pips is 0.0100 on USD/SGD and 1.00 on USD/JPY; leveraged_notional is an amount, so a leverage of 2x on 300k is 600000.',
 	'knock_out_type is continuous when the knock-out can trigger at any time, at_expiry when only on a fixing date.',
 	'firm is false for a fixing that happens only if a condition is met; copy that condition word for word.',
-	'termination_date is the date an early-termination notice takes effect. Notices and letters usually have no fixings.',
+	'termination_date is the date an early-termination notice takes effect. For a fixing notice, include each fixing_date and its printed fixing_rate in fixings; other notices and letters usually have no fixings.',
 	'Never return account, card or customer numbers. List every field you are unsure of in `uncertain`.'
 ].join(' ');
 
@@ -19,7 +19,8 @@ const SYSTEM = [
  * Reads uploaded hedge documents, scheduled for each upload; without `document` (the seed's first admission) every
  * document still waiting. A document is kept with the deal of the same bank and reference (letters and digits
  * only), else the same bank, pair and trade date when one of the two has no reference. An unmatched term sheet or
- * confirmation becomes a deal to confirm; a termination notice sets its deal's end date if none is set.
+ * confirmation becomes a deal to confirm; a termination notice sets its deal's end date if none is set, and a fixing
+ * notice the bank's rate on a fixing that has none.
  */
 export default automation({
 	description: 'Read FX hedge documents and keep each with its deal.',
@@ -47,23 +48,24 @@ export default automation({
 					mode: 'multi',
 					label: 'fx document',
 					system: SYSTEM,
-					prompt: `Read this document. Set bank_code to the issuing bank's code from this list, or leave it empty:\n${banks}\nIts parsed text follows; use the attached page images for scanned text.\n\n${source.text}`,
+					prompt: `Read this document. Set bank_code to the issuing bank's code from this list, or leave it empty:\n${banks}\n${CITE} Its parsed text follows; use the attached page images for scanned text.\n\n${source.text}`,
 					files: source.files,
-					output: FX_READ
+					output: { ...FX_READ, fields: { ...FX_READ.fields, printed: PRINTED } }
 				});
 			}).pipe(Effect.result);
 			if (Result.isFailure(parsed)) {
 				docUpdates.push({
 					target: doc,
-					set: { read_status: 'failed', read_note: parsed.failure.message }
+					set: { read_status: 'failed', read_note: null }
 				});
 				failures.push(parsed.failure);
 				continue;
 			}
-			const read = parsed.success;
+			const { printed, ...read } = parsed.success;
 			readings.push({
 				doc,
 				read,
+				printed,
 				bankId:
 					doc.bank ?? bank.rows.find((b) => refKey(b.code) === refKey(read.bank_code))?.id ?? null,
 				refs: [read.bank_reference, ...(read.other_references ?? [])]
@@ -144,35 +146,12 @@ export default automation({
 				null
 			);
 		});
-		// the deals a termination notice may end: matched, still to confirm or live, of the reading's bank
-		const toEnd = readings.flatMap((r, i) => {
-			const id = matches[i];
-			return r.read.termination_date == null || id == null ? [] : [id];
-		});
-		const endable =
-			toEnd.length === 0
-				? []
-				: (yield* ctx.query({
-						fx_deal: {
-							where: { id: { in: toEnd }, status: { in: ['draft', 'live'] } },
-							fields: ['revision', 'bank', 'ended_on'],
-							limit: toEnd.length
-						}
-					})).fx_deal.rows;
-		const endedDealIds = new Set<string>();
-		readings.forEach((r, i) => {
+		for (const [i, r] of readings.entries()) {
 			const matched = matches[i] ?? null;
 			const kind = r.doc.kind === 'other' ? (r.read.kind ?? 'other') : r.doc.kind;
 			const trade = kind === 'term_sheet' || kind === 'confirmation';
 			const fresh = matched === null && trade && r.pair !== null ? new_id('fx_deal') : null;
-			const ending = endable.find(
-				(d) =>
-					d.id === matched &&
-					(r.bankId === null || d.bank === r.bankId) &&
-					d.ended_on === null &&
-					!endedDealIds.has(d.id)
-			);
-			if (fresh !== null && r.pair !== null) {
+			if (fresh !== null && r.pair !== null)
 				dealCreates.push({
 					id: fresh,
 					bank: r.bankId,
@@ -181,11 +160,6 @@ export default automation({
 					...r.terms,
 					fixings: r.fixings
 				});
-			}
-			if (ending !== undefined && r.read.termination_date != null) {
-				endedDealIds.add(ending.id);
-				dealUpdates.push({ target: ending, set: { ended_on: r.read.termination_date } });
-			}
 			docUpdates.push({
 				target: r.doc,
 				set: {
@@ -196,12 +170,51 @@ export default automation({
 					trade_date: r.read.trade_date ?? null,
 					signed: r.read.signed ?? null,
 					extracted: r.read,
+					printed: r.printed ?? null,
 					read_status:
 						matched !== null || fresh !== null ? ('filed' as const) : ('checked' as const),
 					read_note: null
 				}
 			});
-		});
+		}
+		// what a notice changes on its deal, still to confirm or live and of the notice's bank: when it ended, and the
+		// bank's rate on a fixing date that has one fixing and no rate yet
+		const notified = [...new Set(matches.filter((id) => id !== null))];
+		const deals =
+			notified.length === 0
+				? []
+				: (yield* ctx.query({
+						fx_deal: {
+							where: { id: { in: notified }, status: { in: ['draft', 'live'] } },
+							fields: ['revision', 'bank', 'ended_on'],
+							fixings: { fields: ['revision', 'fixing_date', 'fixing_rate'] },
+							limit: notified.length
+						}
+					})).fx_deal.rows;
+		for (const deal of deals) {
+			const notices = readings.filter(
+				(r, i) => matches[i] === deal.id && (r.bankId === null || r.bankId === deal.bank)
+			);
+			const ended_on =
+				deal.ended_on ??
+				notices.find((r) => r.read.termination_date != null)?.read.termination_date ??
+				null;
+			const printed = notices.flatMap((r) => r.fixings);
+			const fixings = deal.fixings.flatMap((target) => {
+				const alone = deal.fixings.filter((f) => f.fixing_date === target.fixing_date).length === 1;
+				const fixing_rate = printed.find(
+					(f) => f.fixing_date === target.fixing_date && f.fixing_rate !== null
+				)?.fixing_rate;
+				return alone && target.fixing_rate === null && fixing_rate != null
+					? [{ target, set: { fixing_rate } }]
+					: [];
+			});
+			if (ended_on === deal.ended_on && fixings.length === 0) continue;
+			dealUpdates.push({
+				target: deal,
+				set: { ended_on, ...(fixings.length === 0 ? {} : { fixings: { update: fixings } }) }
+			});
+		}
 		if (dealCreates.length > 0 || dealUpdates.length > 0 || docUpdates.length > 0) {
 			yield* ctx.act({
 				...(dealCreates.length > 0 ? { 'fx_deal.create': dealCreates } : {}),

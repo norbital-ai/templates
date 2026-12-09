@@ -12,7 +12,7 @@ export default model('invoice', {
 		invoice_number: { kind: 'text', max: 60 },
 		invoice_date: { kind: 'date' },
 		currency: { kind: 'currency', default: 'USD' },
-		amount: { kind: 'decimal', scale: 2, min: 0 },
+		amount: { kind: 'money', currency: 'currency', scale: 2 },
 		bank_bill_number: { kind: 'text', optional: true },
 		drawdown: {
 			kind: 'ref',
@@ -24,6 +24,10 @@ export default model('invoice', {
 		notes: { kind: 'text', optional: true }
 	},
 	constraints: {
+		amount_not_negative: {
+			check: { amount: { gte: 0 } },
+			message: 'errors.amount_negative'
+		},
 		invoice_per_po: { unique: ['po', 'invoice_number'] }
 	},
 	outputs: {

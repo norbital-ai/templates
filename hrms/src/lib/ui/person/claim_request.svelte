@@ -18,7 +18,6 @@
 		onclose: () => void;
 	} = $props();
 	const clock = ctx.clock('day');
-	let chosen = $state<Id<'employment'> | null>(fixedEmployment);
 </script>
 
 {#snippet catalog(field: FieldEditor)}<CatalogueEditor {ctx} {field} />{/snippet}
@@ -29,7 +28,7 @@
 			of="claim_catalog_entry"
 			mode="create"
 			values={{
-				...(chosen === null ? {} : { employment_id: chosen }),
+				...(fixedEmployment === null ? {} : { employment_id: fixedEmployment }),
 				entity_id: companyId,
 				incurred_on: clock.today
 			}}
@@ -44,12 +43,10 @@
 										of="employment"
 										id={field.id}
 										where={{ entity_id: { eq: companyId } }}
-										value={chosen}
+										value={typeof field.value === 'string' ? field.value : null}
 										disabled={field.disabled}
-										on_change={(value) => {
-											chosen = value;
-											field.on_change(value);
-										}}
+										invalid={field.error !== undefined}
+										on_change={(value) => field.on_change(value)}
 									/>
 								{/snippet}
 							</Field>{/if}

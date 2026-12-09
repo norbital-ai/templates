@@ -1,11 +1,11 @@
 <script lang="ts">
 	/**
-	 * Interactive appointment slot picker: horizontal day strip showing open slot counts, followed by
+	 * Interactive appointment slot picker: the days with their open slot counts, followed by
 	 * selectable start times grouped into morning, afternoon, and evening with end-time preview.
 	 */
 	import { DateTime } from 'effect';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
-	import { Bound, Grid, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Bound, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { formatCalendarDate, formatInstant } from './format.js';
 
 	type Day = {
@@ -106,10 +106,8 @@
 <Stack gap="lg">
 	<Stack gap="sm">
 		<p class="text-label">{month}</p>
-		<Scroll
-			name="slot-days"
-			axis="x"
-			layout="inline"
+		<Grid
+			tracks="repeat(auto-fill, minmax(4.5rem, 1fr))"
 			gap="xs"
 			{...dayGroup.root_attrs()}
 			aria-label={month}
@@ -117,40 +115,38 @@
 			{#each days as d (d.day)}
 				{@const open = d.starts.length}
 				{@const selected = d.day === day}
-				<span class="shrink-0">
-					<Bound
-						as="button"
-						{...dayGroup.item_attrs(d.day)}
-						{@attach dayGroup.item(d.day)}
-						pad="sm"
-						disabled={open === 0}
-						aria-label={formatCalendarDate(
-							d.day,
-							{ weekday: 'long', day: 'numeric', month: 'long' },
-							locale
-						)}
-						class={[
-							'rounded-control border text-center transition-colors disabled:cursor-not-allowed disabled:border-dashed disabled:bg-transparent disabled:text-content-tertiary',
-							selected
-								? 'border-brand bg-brand text-brand-foreground'
-								: 'border-border-control bg-surface-card text-content-primary hover:bg-surface-hover'
-						]}
-					>
-						<Stack as="span" gap="none" align="center">
-							<span class="text-xs">
-								{formatCalendarDate(d.day, { weekday: 'short' }, locale)}
-							</span>
-							<span class="text-base font-medium tabular-nums">
-								{formatCalendarDate(d.day, { day: 'numeric' }, locale)}
-							</span>
-							<span class="text-xs tabular-nums">
-								{open === 0 ? '—' : t('app.portal.starts_count', { count: open })}
-							</span>
-						</Stack>
-					</Bound>
-				</span>
+				<Bound
+					as="button"
+					{...dayGroup.item_attrs(d.day)}
+					{@attach dayGroup.item(d.day)}
+					pad="sm"
+					disabled={open === 0}
+					aria-label={formatCalendarDate(
+						d.day,
+						{ weekday: 'long', day: 'numeric', month: 'long' },
+						locale
+					)}
+					class={[
+						'rounded-control border text-center transition-colors disabled:cursor-not-allowed disabled:border-dashed disabled:bg-transparent disabled:text-content-tertiary',
+						selected
+							? 'border-brand bg-brand text-brand-foreground'
+							: 'border-border-control bg-surface-card text-content-primary hover:bg-surface-hover'
+					]}
+				>
+					<Stack as="span" gap="none" align="center">
+						<span class="text-xs">
+							{formatCalendarDate(d.day, { weekday: 'short' }, locale)}
+						</span>
+						<span class="text-base font-medium tabular-nums">
+							{formatCalendarDate(d.day, { day: 'numeric' }, locale)}
+						</span>
+						<span class="text-xs tabular-nums">
+							{open === 0 ? '—' : t('app.portal.starts_count', { count: open })}
+						</span>
+					</Stack>
+				</Bound>
 			{/each}
-		</Scroll>
+		</Grid>
 	</Stack>
 
 	{#if day !== ''}

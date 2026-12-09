@@ -42,7 +42,7 @@
 	let createOpen = $state(false);
 
 	const whereClause = $derived.by(() => {
-		if (about.model === 'projects') return { about: { projects: { eq: about.id } } };
+		if (about.model === 'projects') return { project_id: { eq: about.id } };
 		if (about.model === 'tasks') return { about: { tasks: { eq: about.id } } };
 		if (about.model === 'contracts') return { about: { contracts: { eq: about.id } } };
 		return { about: { contacts: { eq: about.id } } };

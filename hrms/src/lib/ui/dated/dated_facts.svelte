@@ -29,6 +29,7 @@
 	import { onDestroy, type Snippet } from 'svelte';
 	import type { Fact } from '../../dated_facts.js';
 	import { jsonObject, type Json } from '../../foundation.js';
+	import { mayWrite } from '../scopes/may_write.js';
 
 	type Relation = { targets: readonly string[] };
 	/** Something else dated on the same line of time (the day a stint began, its last day, a life event). */
@@ -91,9 +92,11 @@
 	} = $props();
 	const t: PageContext['t'] = (key, vars) => ctx.t(key, vars);
 	const clock = ctx.clock('day');
-	// the enclosing form while it only shows the record: the facts are read, not edited
+	// the enclosing form while it only shows the record, or a viewer who may not write the facts: read, not edited
 	const form = use_form();
-	const viewing = $derived(form?.mode === 'view');
+	const viewing = $derived(
+		form?.mode === 'view' || !(mayWrite(ctx, of, 'create') || mayWrite(ctx, of, 'update'))
+	);
 	const day = (value: string) => format({ kind: 'date' }, value, { locale: ctx.locale });
 	const stored = (value: Value) => jsonObject({ value }).value ?? null;
 	const labelOf = (name: string) => names.find((option) => option.value === name)?.label ?? name;

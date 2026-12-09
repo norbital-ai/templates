@@ -450,7 +450,7 @@ describe('a withdrawal', () => {
 				assert.equal(held.leave_catalog_entry_day.rows.length, 0);
 				assert.deepEqual(
 					held.approval_request.rows.map((row) => row.status),
-					['WITHDRAWN']
+					['Withdrawn']
 				);
 				assert.equal(yield* posted(t, 'leave_catalog_entry', asked.id), 0);
 				// withdrawn, it takes no decision, and nothing of it stands in the way of the same day
@@ -481,7 +481,7 @@ describe('a withdrawal', () => {
 			assert.equal(leave_catalog_entry.rows.length, 1);
 			assert.deepEqual(
 				approval_request.rows.map((row) => row.status),
-				['ONGOING']
+				['Pending']
 			);
 			// the way out the refusal leaves a reviewer: reject it, with a reason
 			yield* lead.approvals.decide(asked.request_id, {

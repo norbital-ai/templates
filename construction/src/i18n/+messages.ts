@@ -9,10 +9,16 @@ export default messages({
 	'app.operations.projects_description':
 		'Manage main-contractor and subcontractor contracts, cashflow, schedules, and BIM.',
 	'app.operations.page_partners': 'Business Partners',
+	'app.operations.guide_projects': 'Open a project for its programme, BIM and finance',
+	'app.operations.guide_new_project': 'Start a new project',
+	'app.operations.guide_partners': 'Find or add a client, vendor or subcontractor',
 
 	'app.configuration.title': 'Configuration',
 	'app.configuration.description':
 		'Manage item matrix, BIM compliance rules, and takeoff settings.',
+	'app.configuration.guide_items': 'Set the rates every estimate and cost line is priced from',
+	'app.configuration.guide_rules': 'Switch on the rules BIM models are checked against',
+	'app.configuration.guide_templates': 'Revise the layout of a printed report',
 
 	// BIM Compliance unified Configuration tab
 	'bim_compliance.nav_title': 'BIM Compliance',
@@ -164,11 +170,17 @@ export default messages({
 	'timeline.clear_filter': 'Show all tasks',
 
 	// Messages
-	'updates.unfiled_title': 'Messages to file',
-	'updates.unfiled_description':
-		'WhatsApp and email messages no project could be found for. Open one and choose its project; it is then filed and its updates extracted.',
+	'messages.attention_title': 'Messages needing attention',
+	'messages.attention_description':
+		'WhatsApp and email messages awaiting manual project assignment, or whose voice transcription or AI extraction failed. Assign a project or retry directly.',
 	'updates.created_title': 'What this message updated',
 	'messages.reextract_now': 'Re-extract updates',
+	'messages.retry_transcription': 'Retry transcription',
+	'messages.retry_queued': 'Message queued for retry',
+	'messages.retry_selected': 'Retry selected',
+	'messages.retry_none': 'None of the selected messages can be retried. Assign a project first.',
+	'messages.retry_selected_desc':
+		'Re-queue failed voice transcriptions and AI extractions on the selected messages.',
 
 	// Commercial, Contracts, PO/DO/Invoices & Cashflow
 	'commercial.draft_claim': 'Draft progress claim',
@@ -185,6 +197,15 @@ export default messages({
 	'commercial.tab_adhoc': 'Ad-hoc Costs',
 	'commercial.tab_cashflow_ledger': 'Cashflow & Budget',
 	'commercial.tab_transactions': 'Transactions (DO / Invoices)',
+	'commercial.tab_documents': 'Commercial Documents',
+	'commercial.documents_description':
+		'All POs, Delivery Orders, Invoices, Progress Claims, and Credit Notes across this project with 3-way match status.',
+	'commercial.filter_variance': '3-way variances',
+	'commercial.filter_pending': 'Pending',
+	'commercial.variance_alert_title': '{count} commercial document(s) have a 3-way match variance',
+	'commercial.variance_alert_desc':
+		'Cumulative deliveries or invoices exceed their parent PO commitment. Review and resolve before certification or payment.',
+	'commercial.review_variances': 'Review variances',
 	'commercial.new_do': 'New Delivery Order (DO)',
 	'commercial.new_invoice': 'New Invoice',
 	'commercial.col_code': 'Code',
@@ -193,8 +214,8 @@ export default messages({
 	'commercial.col_so': 'In · Client contract value',
 	'commercial.col_po': 'Out · Committed to subcontractors',
 	'commercial.col_delivered': 'Out · Delivered (DO)',
-	'commercial.col_invoiced': 'Out · Billed by subcontractors',
-	'commercial.col_paid': 'Out · Paid to subcontractors',
+	'commercial.col_invoiced': 'Out · Billed or incurred',
+	'commercial.col_paid': 'Out · Paid or incurred',
 	'commercial.col_variance': 'Out · Budget left',
 	'commercial.col_net': 'Net · In less committed out',
 
@@ -214,15 +235,15 @@ export default messages({
 	'priced_lines.remove_line': 'Remove line',
 
 	// Cashflow
-	'cashflow.net_projected': 'Projected cashflow',
-	'cashflow.ledger_chart': 'Money in and money out by month',
+	'cashflow.net_projected': 'Projected cashflow (issued bills)',
+	'cashflow.ledger_chart': 'Issued bills in and out, by month paid or due',
 	'cashflow.ledger_description':
-		'In is what you claim from the client. Out is what you pay subcontractors, suppliers and ad-hoc costs. Net is in less out.',
+		'In is the client contract value. Out is what subcontractors, suppliers and ad-hoc costs take: budgeted, committed, delivered, billed and paid. Drafts and disputed documents do not count. Net is in less committed out.',
 	'cashflow.side_in': 'In',
 	'cashflow.side_out': 'Out',
 	'cashflow.side_net': 'Net',
-	'cashflow.series_in': 'In · Claimed from client',
-	'cashflow.series_out': 'Out · Paid to subcontractors',
+	'cashflow.series_in': 'In · Billed to client',
+	'cashflow.series_out': 'Out · Billed by subcontractors',
 
 	// Sections
 	'section.project': 'Project',
@@ -234,6 +255,7 @@ export default messages({
 	'section.scope_and_docs': 'Scope, BIM pin & attachments',
 	'section.commercial_document': 'PO / DO / Invoice / Claim details',
 	'section.amounts_and_matching': 'Amounts, retention & 3-way matching',
+	'section.source': 'Source',
 	'section.supporting_docs': 'Notes & supporting attachments',
 	'section.adhoc_cost': 'Ad-hoc cost details',
 	'section.cost_estimate': 'BIM cost estimate details',
@@ -290,6 +312,7 @@ export default messages({
 	'component.visibility_unhide': 'Show',
 	'component.visibility_empty': 'No categories available for this model.',
 	'component.selected_element_properties': 'IFC properties',
+	'component.nav_mode': 'What dragging does',
 	'component.nav_mode_orbit': 'Orbit (drag to rotate, Shift+drag to pan, ⌘/Ctrl+click to inspect)',
 	'component.nav_mode_pan': 'Pan (drag to move, ⌘/Ctrl+click to inspect)',
 	'component.nav_mode_inspect': 'Inspect (click element to select)',
@@ -488,7 +511,6 @@ export default messages({
 	// Models — Contacts
 	'models.contacts.label': 'Business Partners',
 	'models.contacts.singular': 'Business Partner',
-	'models.contacts.fields.project_id': 'Default Project',
 	'models.contacts.fields.email_key': 'Normalized Email',
 	'models.contacts.fields.phone_key': 'Normalized Phone',
 	'models.contacts.fields.role.subcontractor': 'Subcontractor',
@@ -671,8 +693,6 @@ export default messages({
 	'component.show_whole_model': 'Show whole model',
 	'tasks.wbs_path_help':
 		'Where this work sits in the work breakdown structure (WBS): 3.1.2 sits under 3.1, which sits under 3. The programme nests work by this code.',
-	'timeline.group_wbs_hint':
-		'Work breakdown structure (WBS): work packages nested by their breakdown code, so 3.1.2 sits under 3.1.',
 	'models.projects.fields.client_id': 'Client',
 	'models.projects.fields.project_manager': 'Project Manager',
 	'models.tasks.fields.task_code': 'Activity ID',
@@ -824,6 +844,7 @@ export default messages({
 	'bim_step.create_matrix_item': 'Create item',
 	'bim_step.proposal_approved': 'Approved {code}',
 	'bim_step.proposal_rejected': 'Rejected {code}',
+	'bim_step.rejected_in_workbench': 'Rejected in the BIM workbench.',
 	'bim_step.item_created': 'Created Item Matrix entry {code}',
 
 	// Phased tunneled BIM Costing workflow
@@ -866,6 +887,11 @@ export default messages({
 	'bim_bench.lens_compliance': 'Checks',
 	'bim_bench.lens_sustainability': 'Carbon',
 	'bim_bench.proposals': 'Proposals',
+	'bim_bench.approve_selected': 'Approve selected',
+	'bim_bench.approve_selected_desc': 'Approve all selected pending AI classification proposals.',
+	'bim_bench.reject_selected': 'Reject selected',
+	'bim_bench.reject_selected_desc': 'Reject all selected pending AI classification proposals.',
+	'bim_bench.select_proposals_hint': 'Select pending proposals to approve or reject.',
 	'bim_bench.reclassify': 'Reclassify',
 	'bim_bench.rerun_classify': 'Re-run classification',
 	'bim_bench.rerun_lints': 'Re-run rule checks',
@@ -916,7 +942,6 @@ export default messages({
 	'reports.open_draft_template': 'Open draft template',
 	'reports.update_template': 'Update template',
 	'reports.export_pdf': 'Export PDF',
-	'reports.preparing_pdf': 'Generating A4 PDF preview…',
 	'reports.unavailable': 'Unable to prepare this PDF report right now.',
 	'reports.template_body_help': 'Include the required report placeholder and optional variables:',
 	'reports.print_layout_help':

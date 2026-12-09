@@ -9,10 +9,12 @@
 		Input,
 		Table,
 		TimeInput,
+		type Point,
 		type UiContext
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { parsePlainTime } from '../../../lib/geo.js';
+	import PointMap from '../../../lib/point-map.svelte';
 	import WaypointStatus from './waypoint-status.svelte';
 
 	type WaypointRow = NonNullable<CustomFieldView<'route_waypoints'>['value']>[number];
@@ -140,12 +142,9 @@
 		view.on_change(next);
 	}
 
-	function addStop(): void {
+	function addStop({ lat, lng }: Point): void {
 		if (view.mode !== 'edit') return;
-		view.on_change([
-			...stops,
-			{ name: '', lat: 1.3521, lng: 103.8198, status: 'pending' as const }
-		]);
+		view.on_change([...stops, { name: '', lat, lng, status: 'pending' as const }]);
 	}
 
 	function removeStop(index: number): void {
@@ -162,6 +161,20 @@
 
 {#if view.mode === 'edit'}
 	<Stack gap="sm">
+		<PointMap
+			{ctx}
+			key="route-waypoints"
+			line={stops}
+			pins={stops.map(({ name, lat, lng }, index) => ({
+				id: String(index),
+				lat,
+				lng,
+				badge: String(index + 1),
+				...(name === '' ? {} : { label: name })
+			}))}
+			on_place={view.disabled ? undefined : addStop}
+		/>
+		{#if !view.disabled}<p class="text-meta">{t('waypoints.place_hint')}</p>{/if}
 		{#if stops.length === 0}
 			<p class="text-meta">{t('waypoints.empty')}</p>
 		{:else}
@@ -258,7 +271,11 @@
 			{/each}
 		{/if}
 		<Inline>
-			<Button variant="outline" disabled={view.disabled} onclick={addStop}>
+			<Button
+				variant="outline"
+				disabled={view.disabled}
+				onclick={() => addStop({ lat: 1.3521, lng: 103.8198 })}
+			>
 				<Icon name="lucide:plus" class="size-3.5" />
 				{t('waypoints.add')}
 			</Button>

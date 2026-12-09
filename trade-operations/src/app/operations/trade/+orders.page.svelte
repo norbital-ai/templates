@@ -3,7 +3,7 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Effect, Schema } from 'effect';
 	import {
-		Badge,
+		Dialog,
 		download_blob,
 		open_record,
 		sum_money,
@@ -14,8 +14,15 @@
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import { zip } from '../../../lib/xlsx.js';
+	import {
+		kingdeeIntegrationRead,
+		workspaceKingdeeSummary
+	} from '../../../integration/kingdee/connection-status.js';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
+	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
 	import { documentRead } from '../../../lib/order-document/order-document.js';
+	import { isMessageKey } from '../../../lib/message-key.js';
+	import { linkDrafts } from './link-orders.js';
 	import OrderDocumentDialog from './order-document-dialog.svelte';
 	import { orderPdf } from './order-pdf.js';
 
@@ -44,13 +51,63 @@
 			)
 		)
 	);
-	const KingdeeMirror = Schema.Struct({
-		status: Schema.Literals(['draft', 'issued', 'void']),
-		closed: Schema.Boolean
-	});
-	const decodeKingdee = Schema.decodeUnknownOption(KingdeeMirror);
+	const kingdeeRead = $derived(
+		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
+	);
+	const kingdeeInstances = $derived(kingdeeRead?.current?.sys_integration.rows ?? null);
+	const kingdeeSummary = $derived(
+		kingdeeInstances === null ? null : workspaceKingdeeSummary(kingdeeInstances)
+	);
+	const kingdeeBlocked = $derived(
+		kingdeeSummary?.state === 'not_configured'
+			? ctx.t('component.kingdee_not_configured_sync')
+			: kingdeeSummary?.state === 'off'
+				? ctx.t('component.kingdee_off_sync')
+				: kingdeeSummary?.state === 'connection_error'
+					? (kingdeeSummary.detail ?? ctx.t('component.kingdee_connection_error_sync'))
+					: null
+	);
+	const canSync = $derived(
+		Boolean(ctx.catalog?.orders?.update && ctx.catalog?.orders?.fields?.total)
+	);
 	let selectedOrder = $state<Id<'orders'> | null>(null);
 	const day = ctx.clock('day');
+	class NoDrafts extends Schema.TaggedError<NoDrafts>()('NoDrafts', { message: Schema.String }) {}
+	type Unlinked = { readonly id: Id<'orders'>; readonly number: string; readonly reason: string };
+	let unlinked = $state.raw<{
+		readonly total: number;
+		readonly orders: readonly Unlinked[];
+	} | null>(null);
+	// the drafts in the selection go to Kingdee in one act; the ones that cannot are listed with why
+	const linkSelected = (ids: readonly Id<'orders'>[]) =>
+		Effect.gen(function* () {
+			const { orders: drafts } = yield* ctx.query({
+				orders: {
+					where: { id: { in: [...ids] }, status: { eq: 'draft' }, archived: { eq: false } },
+					fields: ['revision', 'number'],
+					limit: ids.length
+				}
+			});
+			if (drafts.rows.length === 0)
+				return yield* new NoDrafts({ message: ctx.t('component.sync_no_drafts_selected') });
+			const outcome = yield* linkDrafts(drafts.rows, (some) =>
+				ctx.act({
+					'orders.update': some.map((target) => ({ target, set: { status: 'confirmed' } }))
+				})
+			);
+			if (outcome.unlinked.length === 0) return outcome.linked;
+			unlinked = {
+				total: drafts.rows.length,
+				orders: outcome.unlinked.map(({ draft, failure }) => ({
+					id: draft.id,
+					number: draft.number,
+					reason:
+						failure._tag === 'ActRefused' && failure.key !== undefined && isMessageKey(failure.key)
+							? ctx.t(failure.key, failure.values)
+							: failure.message
+				}))
+			};
+		});
 	// one read for every selected order, then each one's PDF
 	const downloadOrderPdfs = (orderIds: readonly Id<'orders'>[], name: string) =>
 		Effect.gen(function* () {
@@ -64,31 +121,13 @@
 </script>
 
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
-	{#if row['status'] === 'draft'}
-		<Badge variant="outline">{ctx.t('models.orders.fields.status.draft')}</Badge>
-	{:else}
-		{@const mirror = decodeKingdee(row['kingdee'])}
-		{#if mirror._tag === 'Some'}
-			{@const so = mirror.value}
-			{@const badge = so.closed
-				? { label: ctx.t('component.kingdee_status_closed'), variant: 'outline' as const }
-				: so.status === 'issued'
-					? { label: ctx.t('component.confirmation_confirmed'), variant: 'success' as const }
-					: so.status === 'void'
-						? { label: ctx.t('component.kingdee_status_void'), variant: 'destructive' as const }
-						: { label: ctx.t('component.contract_pending'), variant: 'warning' as const }}
-			<Badge variant={badge.variant}>{badge.label}</Badge>
-		{:else if ctx.catalog?.orders?.fields?.kingdee}
-			<Badge variant="warning">{ctx.t('component.contract_pending')}</Badge>
-		{:else}
-			<Badge variant="success">{ctx.t('models.orders.fields.status.confirmed')}</Badge>
-		{/if}
-	{/if}
+	<OrderStatusBadge {ctx} {row} />
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	<Table
 		{ctx}
 		of="orders"
+		landmark="orders"
 		where={{ direction: { eq: direction } }}
 		initial_filter={{ active: { eq: true } }}
 		columns={[
@@ -113,26 +152,42 @@
 				direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'
 			),
 			new: canCreate(direction) ? () => newOrder(direction) : false,
-			actions:
-				ctx.catalog?.document_templates && ctx.catalog?.orders?.fields?.total
+			actions: [
+				...(canSync
+					? [
+							{
+								icon: 'lucide:refresh-cw',
+								landmark: 'link',
+								name: ctx.t('component.sync_kingdee'),
+								description: ctx.t('component.sync_kingdee_bulk_hint'),
+								requires_selection: true as const,
+								disabled: () => kingdeeBlocked,
+								run: linkSelected
+							}
+						]
+					: []),
+				...(ctx.catalog?.document_templates && ctx.catalog?.orders?.fields?.total
 					? [
 							{
 								icon: 'lucide:eye',
 								name: ctx.t('component.preview_document'),
-								requires_selection: true,
-								disabled: (ids) => (ids.length === 1 ? null : ctx.t('component.select_one_order')),
-								run: (ids) => {
+								requires_selection: true as const,
+								disabled: (ids: readonly Id<'orders'>[]) =>
+									ids.length === 1 ? null : ctx.t('component.select_one_order'),
+								run: (ids: readonly Id<'orders'>[]) => {
 									selectedOrder = ids[0] ?? null;
 								}
 							},
 							{
 								icon: 'lucide:file-down',
 								name: ctx.t('component.download_pdfs'),
-								requires_selection: true,
-								run: (ids) => downloadOrderPdfs(ids, `${direction}-orders-${day.today}.zip`)
+								requires_selection: true as const,
+								run: (ids: readonly Id<'orders'>[]) =>
+									downloadOrderPdfs(ids, `${direction}-orders-${day.today}.zip`)
 							}
 						]
-					: []
+					: [])
+			]
 		}}
 	/>
 {/snippet}
@@ -145,7 +200,7 @@
 	variant={showPurchase ? 'full' : 'page'}
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} />
+		<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
 	{/snippet}
 	<Stack size="fill" gap="sm">
 		{#if showPurchase}
@@ -162,4 +217,35 @@
 </AppShell>
 {#if selectedOrder}
 	<OrderDocumentDialog {ctx} order={selectedOrder} on_close={() => (selectedOrder = null)} />
+{/if}
+{#if unlinked}
+	<Dialog.Root
+		open
+		on_open_change={(open) => {
+			if (!open) unlinked = null;
+		}}
+	>
+		<Dialog.Content class="max-w-2xl">
+			<Dialog.Title>
+				{ctx.t('component.orders_not_linked', {
+					count: unlinked.orders.length,
+					total: unlinked.total
+				})}
+			</Dialog.Title>
+			<Dialog.Description>{ctx.t('component.not_linked_hint')}</Dialog.Description>
+			<Table
+				{ctx}
+				of={unlinked.orders}
+				embedded
+				columns={[
+					{ field: 'number', label: ctx.t('models.orders.fields.number') },
+					{ field: 'reason', label: ctx.t('component.not_linked_reason') }
+				]}
+				on_open={(order) => {
+					unlinked = null;
+					open_record('orders', order.id);
+				}}
+			/>
+		</Dialog.Content>
+	</Dialog.Root>
 {/if}

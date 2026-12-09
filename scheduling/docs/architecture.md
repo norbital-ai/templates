@@ -26,10 +26,11 @@ derived directly from `src/`.
 ## 1. System Topology & Runtime Architecture
 
 The workspace declares four apps (`scheduling`, `configuration`, `provider`, `portal`), 13 models,
-18 automations, one bidirectional mail sync (`customer_notices/+mail.sync.ts`), and one custom
+20 automations, one bidirectional mail sync (`customer_notices/+mail.sync.ts`), and one custom
 HTTP integration (`google_routes`) alongside built-in `whatsapp`, `email`, and `ctx.geo.search`.
 
-Pure scheduling logic in `src/lib/matching.ts` and `src/lib/slots.ts` is shared across both
+Pure scheduling logic in `src/lib/matching.ts` (and page-local slot wrappers in
+`bookings/+representation.svelte` and `bookings/appointments/Recovery.svelte`) is shared across both
 browser pages (live slot previews in the desk booking composer and appointment recovery pane via
 `src/lib/pool.svelte.ts`) and server-side automations/transforms. Client previews never trust
 themselves to commit directly: every write re-evaluates live state server-side inside
@@ -39,13 +40,12 @@ themselves to commit directly: every write re-evaluates live state server-side i
 +--------------------------------------------------------------------------------------------+
 |                                 CLIENT APPS (Svelte 5 Pages)                               |
 +------------------------+-----------------------+---------------------+---------------------+
-|  scheduling (6 pages)  | configuration (2 pgs) |  provider (1 page)  |  portal (2 pages)   |
-|  - schedule (Board/Tbl)| - services            |  - today            |  - book (3-step)    |
-|  - bookings (All/Reqs) | - settings (singleton)|  + +session.svelte  |  - appointments     |
-|  - dispatch (Attn/Shft)| (Connections live in  |    (GPS watch Fiber,|  (public visitor -> |
-|  - live (Split Map/Tbl)|  Settings -> Integr.) |     2m throttle)    |   PhoneVerify auth) |
-|  - customers, providers|                       |                     |                     |
-|  + 7 RecordHub views   |                       |                     |                     |
+|  scheduling (3 pages)  | configuration (3 pgs) |  provider (1 page)  |  portal (2 pages)   |
+|  - schedule (Board/Tbl | - services            |  - today            |  - book (3-step)    |
+|    + Live Map + Attn)  | - providers           |  + +session.svelte  |  - appointments     |
+|  - bookings (All/Reqs) | - settings (singleton)|    (GPS watch Fiber,|  (public visitor -> |
+|  - customers           | (Connections live in  |     2m/10m throttle)|   PhoneVerify auth) |
+|  + 7 RecordHub views   |  Settings -> Integr.) |                     |                     |
 |  + Recovery.svelte     |                       |                     |                     |
 |  + livePool() client   |                       |                     |                     |
 +-----------+------------+-----------+-----------+----------+----------+----------+----------+
@@ -60,14 +60,14 @@ themselves to commit directly: every write re-evaluates live state server-side i
 +------------------------------------+------------------------------------+------------------+
                                      |                                    |
          +---------------------------v------------------+    +------------v-------------+
-         |     WRITE TRANSFORMS, LOCKS & EFFECTS        |    |  18 AUTOMATIONS + 1 SYNC |
+         |     WRITE TRANSFORMS, LOCKS & EFFECTS        |    |  20 AUTOMATIONS + 1 SYNC |
          |  - appointments: verifyAssignments (as_of)   |    |  Events and deadlines:   |
          |  - booking_requests: 15m quote validation    |--->|   publish_openings       |
          |  - services/providers: normalizeSkill()      |    |   check_drives           |
          |  - providers: stamp last_location_at         |    |   shift_watch            |
          |  - customer_notices: email stamp + monotonic |    |   eta_watch              |
          |  - Native locks & no_overlap PG constraints  |    |  Scheduled (4) + Manual  |
-         +---------------------------+------------------+    |  (10) + mail sync (1)    |
+         +---------------------------+------------------+    |  (12) + mail sync (1)    |
                                      |                       +------------+-------------+
                                      v                                    |
          +----------------------------------------------+                 |
@@ -141,7 +141,7 @@ ownership.
                                       v *                      v *
              +--------------------------------+    +-------------------------------------+
              |       booking_providers        |    |            appointments             |
-             |      (was: booking_helpers)    |    |            (was: visits)            |
+             |                                |    |                                     |
              |--------------------------------|    |-------------------------------------|
              | UQ (booking, provider)         |    | SEQ number ('AP-{yyyy}-{00000}')    |
              | FK booking (owned)             |    | FK booking (owned)                  |
@@ -177,7 +177,7 @@ ownership.
                                   v *
                 +-----------------------------------+
                 |        provider_time_off          |
-                |      (was: helper_time_off)       |
+                |                                   |
                 |-----------------------------------|
                 | FK provider (owned)               |
                 |    period (period<date>)          |
@@ -192,15 +192,15 @@ STANDALONE OPERATIONAL MODELS (Top-Level, Non-Owned):
 | phone, address, location?       |   | SEQ number ('RQ-{yyyy}-{0000}')   |
 | FK service -> services          |<--| FK availability? -> avail_reqs    |
 | FK provider? -> providers       |   | FK service -> services (active=T) |
-| preference, repeat, starts[]    |   | FK booking? -> bookings (SETN)    |
-| estimated, checked_at?, problem?|   | name, phone, email?, address      |
-| status: pending->ready|failed   |   | start, repeat, notes?, outcome?   |
-| LOCK settled (ready, failed)    |   | status: received->booked|follow_up|
+| repeat, starts[]                |   | FK booking? -> bookings (SETN)    |
+| (a quote: never updated)        |   | name, phone, email?, address      |
+|                                 |   | start, repeat, notes?, outcome?   |
+|                                 |   | status: received->booked|follow_up|
 +---------------------------------+   |         follow_up->booked|closed  |
                                       | LOCK settled (booked, closed)     |
 +---------------------------------+   +-----------------------------------+
 |      scheduling_settings        |   +-----------------------------------+
-|    (was: dispatch_settings)     |   |            drive_times            |
+|                                 |   |            drive_times            |
 |---------------------------------|   |-----------------------------------|
 | UQ name (default 'Scheduling')  |   | UQ leg ('lat,lng>lat,lng' ~1km)   |
 | slot_interval_minutes (15..60)  |   |    minutes (int >= 0)             |
@@ -271,21 +271,21 @@ provider reassignments.
   +--------+  LOCK 'cancelled' +-----------+   +--------+ <--------------------- +----------+
               (except: ['appointments'])                   (ops direct update)
 
-[4] availability_requests.status             [5] booking_requests.status
-========================================     ========================================
-  +---------+     +--------+                   +----------+       +--------+
-  | pending | --> | ready  | LOCK 'settled'    | received | ----> | booked | LOCK 'settled'
-  +----+----+     +--------+                   +----+-----+       +--------+
-       |                                            |                 ^
-       v          +--------+                        v                 | (ops manual)
-       +--------> | failed | LOCK 'settled'    +-----------+          |
-                  +--------+                   | follow_up | ---------+
-                                               +-----+-----+
-                                                     | (ops manual)
-                                                     v
-                                               +-----------+
-                                               |  closed   | LOCK 'settled'
-                                               +-----------+
+[4] booking_requests.status
+========================================
+  +----------+       +--------+
+  | received | ----> | booked | LOCK 'settled'
+  +----+-----+       +--------+
+       |                 ^
+       v                 | (ops manual)
+  +-----------+          |
+  | follow_up | ---------+
+  +-----+-----+
+        | (ops manual)
+        v
+  +-----------+
+  |  closed   | LOCK 'settled'
+  +-----------+
 ```
 
 ---
@@ -459,29 +459,28 @@ transactions so unauthenticated visitors can never enumerate provider schedules 
        |--> PhoneVerify OTP challenge (signup: via ['phone'], party: customers.phone)
        v
   [Phase 2: Verified Availability Quote]  (policy: customer, actor.phone bound)
-  Customer submits service + address + location? + preference + provider? + repeat
-       |--> availability_requests.create (verdict refuses if phone != actor.phone)
-       |--> effect schedules `prepare_availability` (key: prepare-availability:<ids>)
+  Customer submits service + address + location? + provider? + repeat
+       |
        v
-  [prepare_availability]  (policy: dispatch_automation)
-       |--> Resolves coordinates: request.location ?? saved customer.location ?? ctx.geo.search
+  [portal_quote]  (mode: 'call'; policy: dispatch_automation; answers in the request)
+       |--> Phone is the starter's own verified number (ctx.trigger), never an input
+       |--> Resolves coordinates: input.location ?? saved customer.location ?? ctx.geo.search
        |--> Loads pool across booking_horizon_days + BOOKING_AHEAD recurrence tail
        |--> Deduplicates up to 24 unique provider home & busy points
        |--> Calls learnLegs() -> google_routes (TRAFFIC_UNAWARE) to/from destination
        |    Persists new legs to `drive_times` (ignores ActConflict/ActRefused)
        |--> Sets estimated = true if location == null OR any leg uncached OR points > 24
        |--> Computes availableSlots() verifying full recurring horizon for every start
-       +--> Updates availability_requests: status = 'ready' (starts[], checked_at) | 'failed'
+       +--> availability_requests.create (the quote) and answers { quote, starts, estimated }
        v
   [Phase 3: Quote-Bound Booking Submission]
   Customer picks start slot -> booking_requests.create
        |--> policy verdict: phone === actor.phone
        |--> model transform (as_of: 'act'):
        |      * start > ctx.now                             (else errors.start_in_past)
-       |      * quote.status === 'ready'
        |      * quote.(phone, service, address, repeat) match request
        |      * start in quote.starts
-       |      * now <= quote.checked_at + 15m (QUOTE_FRESH) (else errors.availability_changed)
+       |      * now <= quote.created_at + 15m (QUOTE_FRESH) (else errors.availability_changed)
        |--> effect schedules `portal_intake` (key: portal-intake:<ids>)
        v
   [portal_intake]  (policy: dispatch_automation)
@@ -625,7 +624,7 @@ deactivation).
     Re-arm guard: Schedule.spaced('5 seconds') + document 'visibilitychange' listener
        |
        +--> Updates reactive `providerLocation.here` immediately (gates My Day buttons)
-       +--> Throttled every 2 min (`EVERY = Duration.minutes(2)`):
+       +--> Throttled every 2 min on >= 50 m movement (`EVERY`), or every 10 min stationary (`ALIVE`):
               ctx.act({ 'providers.update': [{ target, set: { last_location } }] })
               --> providers.update.transform stamps `last_location_at = ctx.now`
                                          |
@@ -676,6 +675,12 @@ deactivation).
   - Clears `provider = null`, sets `proposed_provider`, `proposed_slot`, `shift_check = 'not_due'`,
     `attention = 'provider_inactive'`, and creates customer proposal notices for every matched
     appointment.
+- **Shift & Portal Follow-Up Recovery (`scheduling/+schedule.page.svelte` & `+bookings.page.svelte`):**
+  - `appointments_mark_shift_confirmed` records a provider's confirmation for all their scheduled
+    stops that local day, so the check does not lapse into time off.
+  - `booking_requests_convert` books `follow_up` portal requests at their requested time, leaving
+    the ones nobody can take with the reason; `bookings_book` with a `request` books another time
+    and settles it in the same act; a dismissed request is a plain `status = 'closed'` update.
 
 ---
 
@@ -749,7 +754,7 @@ receive explicitly declared named outputs on each model.
 | Team: operations  | operations         | Apps: scheduling,      | read:  600/min           |
 |                   |                    |   configuration,       | act:   600/min           |
 |                   |                    |   provider             | agent: 100/h             |
-|                   |                    | Autos: 10 manual autos |                          |
+|                   |                    | Autos: 12 manual autos |                          |
 +-------------------+--------------------+------------------------+--------------------------+
 | Team: providers   | provider           | Apps: provider         | read:  600/min           |
 |                   |                    | Autos: confirm_shift,  | act:   120/min           |
@@ -788,7 +793,7 @@ DATA ISOLATION & VERDICT ENFORCEMENT MATRIX:
 | appointments          | default+prov  | provider (R,own;   | customer (R,self)| -          |
 |                       | (RU,all moves)| U:status/shift/    |                  |            |
 |                       |               | notes***)          |                  |            |
-| availability_requests | -             | -                  | customer (CR****)| -          |
+| availability_requests | default (R)   | -                  | customer (R****) | -          |
 | booking_requests      | default (RU)  | -                  | customer (CR****)| -          |
 | sys_user / sys_integ  | default (R)   | -                  | -                | -          |
 +-----------------------+---------------+--------------------+------------------+------------+
@@ -797,8 +802,8 @@ DATA ISOLATION & VERDICT ENFORCEMENT MATRIX:
   ***  appointments.update moves: scheduled->in_progress, in_progress->completed; verdict
        (errors.own_appointments) verifies before.provider.user === actor.id. Shift automations
        (provider_shift) enforce starter ownership via ownAppointments(ctx.trigger).
-  **** availability_requests / booking_requests create verdicts (errors.other_number):
-       require after.phone === actor.phone; reads filter { phone: { eq: actor.phone } }.
+  **** booking_requests create verdict (errors.other_number): requires after.phone ===
+       actor.phone; both models' reads filter { phone: { eq: actor.phone } }.
 ```
 
 Notice also that `operations` does **not** hold direct `create` permission on `appointments` or

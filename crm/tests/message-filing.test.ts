@@ -1,7 +1,7 @@
 import { expect, layer } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { skipRacedWrite } from '../src/lib/message-import.js';
 import { member, nativeId, recordOf, required, targetOf, pageOf } from './workspace.js';
 
@@ -112,6 +112,90 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/` }), { excludeTestServices:
 					yield* drainClassification;
 					expect(yield* row(unclear)).toMatchObject({ classified_at: t.clock.now() });
 					expect(yield* row(laterId)).toMatchObject({ classified_at: laterAttempt });
+				})
+		);
+
+		it.effect(
+			'files unfiled review messages directly via activities_file and enforces sales & customer integrity',
+			() =>
+				Effect.gen(function* () {
+					const t = yield* TestWorkspace;
+					const admin = yield* t.as(t.admin);
+					const sales = yield* t.as(yield* member(t, ['sales', 'crm']));
+					const outsider = yield* t.as(yield* member(t, ['crm']));
+					const created = yield* admin.act({
+						'activities.create': [
+							{
+								kind: 'message',
+								classification: 'review',
+								subject: 'Ambiguous WhatsApp note',
+								handle: '6599990001@s.whatsapp.net',
+								detail: 'Which project should this invoice go under?',
+								reason: 'No matching PIC on file.',
+								source_seq: 901
+							},
+							{
+								kind: 'message',
+								classification: 'review',
+								subject: 'Second unfiled WhatsApp note',
+								handle: '6599990001@s.whatsapp.net',
+								detail: 'Following up on the earlier message.',
+								reason: 'No matching PIC on file.',
+								source_seq: 902
+							}
+						]
+					});
+					if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
+					const first = recordOf(created.records, 'activities', 0).id;
+					const second = recordOf(created.records, 'activities', 1).id;
+
+					// non-sales member cannot run activities_file
+					expect(
+						yield* Effect.flip(
+							outsider.run(
+								'activities_file',
+								{ activities: [first], company: single, project: portal },
+								Schema.Unknown
+							)
+						)
+					).toMatchObject({ _tag: 'ActRefused' });
+
+					// a job of another customer is refused
+					expect(
+						yield* Effect.flip(
+							sales.run(
+								'activities_file',
+								{ activities: [first], company: single, project: website },
+								Schema.Unknown
+							)
+						)
+					).toMatchObject({ _tag: 'ActRefused', key: 'errors.project_not_customer' });
+
+					// sales files both under their customer, job and PIC
+					yield* sales.run(
+						'activities_file',
+						{ activities: [first, second], company: single, project: portal, contact: casey },
+						Schema.Unknown
+					);
+					const filedRows = pageOf(
+						yield* sales.query({
+							activities: {
+								where: { id: { in: [first, second] } },
+								fields: ['classification', 'classified_by', 'company', 'project_id', 'contact_id']
+							}
+						}),
+						'activities'
+					).rows;
+					expect(filedRows).toHaveLength(2);
+					for (const row of filedRows) {
+						expect(row).toMatchObject({
+							classification: 'useful',
+							classified_by: 'manual',
+							company: single,
+							project_id: portal,
+							contact_id: casey
+						});
+					}
 				})
 		);
 

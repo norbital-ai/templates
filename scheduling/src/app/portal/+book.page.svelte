@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { DateTime } from 'effect';
+	import { DateTime, Effect } from 'effect';
 	import {
 		Alert,
 		Badge,
@@ -7,10 +7,10 @@
 		Combobox,
 		download_blob,
 		EmptyState,
+		FieldControl,
 		format,
 		Icon,
 		Input,
-		Label,
 		PhoneVerify,
 		PointInput,
 		Section,
@@ -20,7 +20,8 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
-	import { Instant, type Id } from '@norbital-ai/fuselage';
+	import { async_action } from '@norbital-ai/ui/effect';
+	import { Instant, type Id, type StartInput } from '@norbital-ai/fuselage';
 	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		AppShell,
@@ -111,7 +112,10 @@
 		| { readonly _tag: 'details' }
 		| {
 				readonly _tag: 'time';
-				readonly availability: Id<'availability_requests'>;
+				readonly quote: Id<'availability_requests'>;
+				readonly starts: readonly string[];
+				/** Some travel is estimated; the booking checks it again. */
+				readonly estimated: boolean;
 				readonly start: string | null;
 		  }
 		| { readonly _tag: 'done'; readonly request: Id<'booking_requests'> };
@@ -135,21 +139,9 @@
 		addressOverride = next ?? '';
 	}
 
-	const quote = $derived(
-		wizard._tag !== 'time'
-			? null
-			: ctx.query({
-					availability_requests: {
-						output: 'customer',
-						where: { id: { eq: wizard.availability } },
-						limit: 1
-					}
-				})
-	);
-	const quoted = $derived(quote?.current?.availability_requests.rows[0]);
 	const days = $derived.by(() => {
 		const by = new Map<string, string[]>();
-		for (const s of quoted?.starts ?? []) {
+		for (const s of wizard._tag === 'time' ? wizard.starts : []) {
 			const day = DateTime.formatIsoDate(DateTime.makeZonedUnsafe(s, { timeZone: zone }));
 			by.set(day, [...(by.get(day) ?? []), s]);
 		}
@@ -267,36 +259,25 @@
 	);
 	const save = use_act(ctx);
 
+	/** The open times for what the customer chose, as the server works them out. */
+	const quoting = async_action((input: StartInput<'portal_quote'>) =>
+		ctx.run('portal_quote', input).pipe(
+			Effect.tap((quote) =>
+				Effect.sync(() => {
+					wizard = { _tag: 'time', ...quote, start: null };
+				})
+			)
+		)
+	);
 	function chooseTime() {
-		const phone = me?.phone;
-		const selectedService = service;
-		if (!ready || phone == null || selectedService === null) return;
-		const choice = providerChoice;
-		save.run(
-			ctx.act({
-				'availability_requests.create': [
-					{
-						phone,
-						service: selectedService,
-						address: address.trim(),
-						...(location === null ? {} : { location }),
-						preference: choice.kind,
-						repeat,
-						...(choice.kind === 'preferred' ? { provider: choice.provider } : {})
-					}
-				]
-			}),
-			{
-				then: (outcome) => {
-					const record =
-						outcome.kind === 'committed'
-							? outcome.records.find((r) => r.model === 'availability_requests')
-							: undefined;
-					if (record === undefined) return;
-					wizard = { _tag: 'time', availability: record.id, start: null };
-				}
-			}
-		);
+		if (!ready || service === null) return;
+		quoting.run({
+			service,
+			address: address.trim(),
+			location,
+			provider: providerChoice.kind === 'preferred' ? providerChoice.provider : null,
+			repeat
+		});
 	}
 
 	function confirm() {
@@ -304,19 +285,13 @@
 		const phone = me?.phone;
 		const selectedService = service;
 		const selectedStart = wizard.start === null ? undefined : Instant.parse(wizard.start);
-		const selectedAvailability = wizard.availability;
-		if (
-			phone == null ||
-			selectedService === null ||
-			selectedStart === undefined ||
-			quoted?.status !== 'ready'
-		)
-			return;
+		const availability = wizard.quote;
+		if (phone == null || selectedService === null || selectedStart === undefined) return;
 		save.run(
 			ctx.act({
 				'booking_requests.create': [
 					{
-						availability: selectedAvailability,
+						availability,
 						name: name.trim(),
 						phone,
 						address: address.trim(),
@@ -361,7 +336,7 @@
 							{#each STEPS as s, i (s)}
 								<li
 									aria-current={wizard._tag === s ? 'step' : undefined}
-									class={wizard._tag === s ? 'text-label' : 'text-muted-foreground'}
+									class={wizard._tag === s ? 'font-medium' : 'text-muted-foreground'}
 								>
 									{i + 1}. {t(`app.portal.step_${s}`)}
 								</li>
@@ -463,9 +438,17 @@
 					{:else}
 						<Stack gap="lg">
 							<p class="text-sm text-muted-foreground">{me.phone} · {t('app.portal.verified')}</p>
-							<Grid minimum="card" gap="md">
-								<Stack gap="sm">
-									<Label for={`${uid}-service`}>{t('app.portal.service')}</Label>
+							<Grid minimum="compact" gap="md">
+								<FieldControl
+									id={`${uid}-service`}
+									label={t('app.portal.service')}
+									required
+									{...chosen
+										? {
+												help: `${chosen.description ? `${chosen.description} · ` : ''}${t('app.booking.duration', { minutes: chosen.duration_minutes })}`
+											}
+										: {}}
+								>
 									<Combobox
 										id={`${uid}-service`}
 										value={service}
@@ -479,17 +462,8 @@
 											service = value;
 										}}
 									/>
-									{#if chosen}
-										<p class="text-caption">
-											{chosen.description ? `${chosen.description} · ` : ''}{t(
-												'app.booking.duration',
-												{ minutes: chosen.duration_minutes }
-											)}
-										</p>
-									{/if}
-								</Stack>
-								<Stack gap="sm">
-									<Label for={`${uid}-repeat`}>{t('app.portal.repeat')}</Label>
+								</FieldControl>
+								<FieldControl id={`${uid}-repeat`} label={t('app.portal.repeat')}>
 									<Combobox
 										id={`${uid}-repeat`}
 										value={repeat}
@@ -501,11 +475,10 @@
 											if (value !== null) repeat = value;
 										}}
 									/>
-								</Stack>
+								</FieldControl>
 							</Grid>
 
-							<Stack gap="sm">
-								<Label for={`${uid}-address`}>{t('app.portal.address')}</Label>
+							<FieldControl id={`${uid}-address`} label={t('app.portal.address')} required wide>
 								<PointInput
 									{ctx}
 									id={`${uid}-address`}
@@ -518,11 +491,10 @@
 										});
 									}}
 								/>
-							</Stack>
+							</FieldControl>
 
-							<Grid minimum="card" gap="md">
-								<Stack gap="sm">
-									<Label for={`${uid}-name`}>{t('app.portal.name')}</Label>
+							<Grid minimum="compact" gap="md">
+								<FieldControl id={`${uid}-name`} label={t('app.portal.name')} required>
 									<Input
 										id={`${uid}-name`}
 										autocomplete="name"
@@ -531,9 +503,8 @@
 											nameOverride = e.currentTarget.value;
 										}}
 									/>
-								</Stack>
-								<Stack gap="sm">
-									<Label for={`${uid}-provider`}>{t('app.booking.provider')}</Label>
+								</FieldControl>
+								<FieldControl id={`${uid}-provider`} label={t('app.booking.provider')}>
 									<Combobox
 										id={`${uid}-provider`}
 										value={providerChoice.kind === 'preferred' ? providerChoice.provider : null}
@@ -548,13 +519,13 @@
 												value === null ? { kind: 'any' } : { kind: 'preferred', provider: value };
 										}}
 									/>
-									{#if mismatch}
-										<Alert.Root variant="destructive">
-											<Alert.Title>{t('app.booking.skill_mismatch')}</Alert.Title>
-										</Alert.Root>
-									{/if}
-								</Stack>
+								</FieldControl>
 							</Grid>
+							{#if mismatch}
+								<Alert.Root variant="destructive">
+									<Alert.Title>{t('app.booking.skill_mismatch')}</Alert.Title>
+								</Alert.Root>
+							{/if}
 
 							<Section
 								icon="lucide:notebook-pen"
@@ -571,36 +542,28 @@
 								/>
 							</Section>
 
+							{#if quoting.phase.status === 'failed'}
+								<Alert.Root variant="destructive">
+									<Alert.Title>{quoting.phase.error.message}</Alert.Title>
+								</Alert.Root>
+							{/if}
 							<Button
 								variant="brand"
 								size="lg"
 								class="w-full"
-								disabled={!ready || save.pending}
+								disabled={!ready || quoting.phase.status === 'running'}
 								onclick={chooseTime}
 							>
-								{#if save.pending}<Spinner class="size-4" />{/if}{t('app.portal.choose_time')}
+								{#if quoting.phase.status === 'running'}<Spinner class="size-4" />{/if}{t(
+									'app.portal.choose_time'
+								)}
 							</Button>
 						</Stack>
 					{/if}
 				{:else if wizard._tag === 'time'}
 					<Stack gap="lg">
 						<p class="text-sm text-muted-foreground">{chosen?.name} · {address}</p>
-						{#if quote?.error}
-							<Alert.Root variant="destructive">
-								<Alert.Title>{quote.error.message}</Alert.Title>
-							</Alert.Root>
-						{:else if quoted == null || quoted.status === 'pending'}
-							<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
-								<Inline gap="sm" align="center">
-									<Spinner />
-									<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
-								</Inline>
-							</Surface>
-						{:else if quoted.status === 'failed'}
-							<Alert.Root variant="destructive">
-								<Alert.Title>{quoted.problem}</Alert.Title>
-							</Alert.Root>
-						{:else if days.length === 0}
+						{#if days.length === 0}
 							<EmptyState variant="inset" title={t('app.portal.no_times')} />
 						{:else}
 							<SlotPicker
@@ -615,7 +578,7 @@
 								{t}
 							/>
 						{/if}
-						{#if quoted?.estimated}
+						{#if wizard.estimated}
 							<p class="text-caption">{t('app.booking.travel_estimated')}</p>
 						{/if}
 						<Stack gap="sm">
@@ -623,7 +586,7 @@
 								variant="brand"
 								size="lg"
 								class="w-full"
-								disabled={wizard.start === null || save.pending || quoted?.status !== 'ready'}
+								disabled={wizard.start === null || save.pending}
 								onclick={confirm}
 							>
 								{#if save.pending}<Spinner class="size-4" />{/if}{t('app.portal.confirm')}

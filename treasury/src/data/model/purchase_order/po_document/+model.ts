@@ -1,4 +1,5 @@
 import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
+import { PRINTED } from '../../../../lib/documents.js';
 /**
  * A file on a purchase order: the PO itself, the purchaser's supporting documents for an LC, the LC the bank issues,
  * or the supplier's commercial invoice. The file keeps its own name. Filing or replacing the PO itself reads it into
@@ -13,13 +14,17 @@ export default model('po_document', {
 		kind: {
 			kind: 'enum',
 			values: ['purchase_order', 'supporting', 'issued_lc', 'commercial_invoice', 'other'],
-			default: 'supporting'
+			default: 'purchase_order'
 		},
 		file: {
 			kind: 'file',
 			accept: ['application/pdf', 'image/jpeg', 'image/png'],
 			max: '10MiB'
-		}
+		},
+		/** Where the reading of the PO itself stands; a file of another kind is only kept. */
+		read_status: { kind: 'enum', values: ['uploaded', 'checked', 'failed'], default: 'uploaded' },
+		read_note: { kind: 'text', optional: true },
+		printed: PRINTED
 	},
 	outputs: {
 		default: { fields: 'all', po: { fields: ['po_number'] } }
@@ -34,7 +39,14 @@ export default model('po_document', {
 		}
 	},
 	update: {
-		fields: ['kind', 'file'],
+		fields: ['kind', 'file', 'read_status', 'read_note', 'printed'],
+		transform: function* (changes) {
+			return changes.map((c) =>
+				c.changed('file') || c.changed('kind')
+					? { ...c.set, read_status: 'uploaded' as const, read_note: null, printed: null }
+					: c.set
+			);
+		},
 		effect: function* (changes, ctx) {
 			yield* read(
 				changes.filter((c) => c.changed('file') || c.changed('kind')).map(({ after }) => after),

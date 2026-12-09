@@ -44,7 +44,7 @@
 					{
 						name: 'source',
 						icon: 'lucide:link',
-						title: t('crm.accounts.mine'),
+						title: t('activities.source_details'),
 						fields: ['transport', 'source_user', 'handle', 'classification', 'reason'],
 						default_open: false
 					}

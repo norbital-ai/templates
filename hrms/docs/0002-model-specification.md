@@ -15,6 +15,7 @@ src/data/model/
       statutory_parameters/
   entity/
     entity_change/
+    entity_hr_controller/
     holiday/
     pay_group/
     shift_pattern/
@@ -40,7 +41,7 @@ src/data/model/
     work_event/
 ```
 
-The automations are `ledger`, `registered_effects`, `statutory_research`, `statutory_filing`, `late_notice` and `invitation_profile`. A retired concept gets no compatibility model, alias or JSON bag.
+The automations are in [the architecture](0001-hrms-calculation-architecture.md#8-automations). A retired concept gets no compatibility model, alias or JSON bag.
 
 Custom fields live beside models:
 
@@ -175,7 +176,7 @@ three layers:
 
 ## 5. Registrations
 
-`registered_rule` — a row of the law, keyed by `code`: `description`, `target_collection`, `events` (`create`, `update`, `delete`), `reads`, `condition`, `validate`, `order`, `lookup`, `references`. A model with registry callbacks reads the rules of the law in force for its collection and event; a false condition skips the rule, a false validation refuses the write.
+`registered_rule` — a row of the law, keyed by `code`: `description`, `target_collection`, `events` (`create`, `update`, `delete`), `reads`, `condition`, `validate`, `order`, `lookup`, `references`. A model with registry callbacks reads the rules of the law in force for its collection and event; a false condition skips the rule; a false validation refuses the write, though for now most only warn ([the architecture](0001-hrms-calculation-architecture.md#7-rules-effects-and-tasks)).
 
 `registered_effect` — a row of the law, keyed by `code`: `lookup`, `name`, `description`, `references`, `source_collection`, `events` (`create`, `update`, `delete`, `exit`), `reads`, `condition`, `target_collection`, `target_action`, `effects`. After a commit the source model's `tap` reads the effects of the law in force; the expression returns the records its `target_action` writes. A leave or claim entry's effects run in the `registered_effects` automation instead, under `payroll_execution`, once the entry is not pending. No effect targets the ledger or the balance: every seeded effect raises an `obligation`.
 
@@ -191,6 +192,7 @@ The employment and the company a rule or effect reads are in [the architecture](
 ## 6. Employer, employee and calendar
 
 - `entity` — one company: `code`, `name`, `settings_code` (its jurisdiction code), `representative_name`, `registered_address`, `time_zone`, `bank` (custom field), `source_reference`, `late_notice_minutes` and `late_notice_policies` (a clock-in that many minutes past a rostered shift's start notifies the holders of those policies, once per day; empty sends none). No statutory fact is a field here: a registration date is a parameter its law declares, on its changes. These fields carry no date: an edit is a correction in place. `settings_code` is fixed once the company has a change or a stint.
+- `entity_hr_controller` — one assignment: the `user_id` who holds the `entity_hr_controller` policy for the company `entity_id`. Unique per company and user; a confidential company takes none.
 - `pay_group` — one payroll of a company: `entity_id`, `name`, `payment_schedule` (frequency, pay days, cutoff). A group with a paid run keeps what moves pay in its schedule; a new schedule is a new group. `contract_terms.pay_group_id` names a person's group, by date, and `payroll_run.pay_group_id` the group a run pays; the run reads the schedule and cutoff here, not from the company or the law.
 - `entity_change` — one dated change to a company: `entity_id`, `effective_from`, and any of `pay_methods` (the better-than-law methods of [section 0](0001-hrms-calculation-architecture.md#company-methods), each floored at the statute), `statutory_parameters` (the fields the law's `entity_statutory_parameters` declares) and `clears` (the names of those fields, of pay methods as `pay_methods.<method>`, or of statutory parameters, taken away from this date). One change per company and date. A field left empty is unchanged; a field a change sets is replaced whole, except `pay_methods` and `statutory_parameters`, read key by key: a change holds only the methods and parameters it changes, and a method no change has set stands as the law's. The company on a day is the fold of its changes dated on or before it (`companyOn` in `src/data/model/entity/service/company.ts`): a field no change has set holds its default (no pay methods), and formulas read `statutory_parameters` as `statutory_parameters`. A run prices on the company as it stands on the last day of its salary period. A change may be created, edited, moved or deleted. Its write checks the folded company against the law's registered rules on its date and at every later change date, carries the amendment rows of the paid periods it reaches and schedules the ledger sync: at once for a change in force today, else on its date.
 - `employee_profile` — `name`, contact, `cumulative_service` (default false: count every stint, rehires included), `source_reference`, `documents` (no payroll reads them), the fixed particulars `date_of_birth`, `identity_number`, `gender` (`MALE`, `FEMALE`), `birth_city` and `bank` (custom field), a unique `user_id` (empty until the person accepts an invitation), optional invitation link, face enrolment (`face_embedding`, `face_photo`, `face_enrollment_status`, `face_consent_at`, `face_enrolled_at`). Every field is plain: an edit is a correction in place. A corrected `date_of_birth`, `gender` or `cumulative_service` carries the amendment rows of every paid period of the person and schedules the ledger sync. The other fields reach no paid period.

@@ -24,7 +24,7 @@ export default model('cohorts', {
 		},
 		launched_at: { kind: 'instant', optional: true },
 		done_at: { kind: 'instant', optional: true },
-		apollo_sequence_id: { kind: 'text', optional: true },
+		apollo_sequence_id: { kind: 'text', optional: true, hidden: true },
 		synced_at: { kind: 'instant', optional: true },
 		member_count: { kind: 'count', of: 'members' },
 		replied_count: { kind: 'count', of: 'members', where: { replied: { eq: true } } },

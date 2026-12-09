@@ -1,5 +1,5 @@
 import { BigDecimal } from 'effect';
-import { model } from '@norbital-ai/fuselage';
+import { model, type ActInput } from '@norbital-ai/fuselage';
 import {
 	computeRouteDistanceKm,
 	computeTrackDistanceKm,
@@ -360,6 +360,39 @@ export default model('routes', {
 				}
 			}
 
+			// a route's stops set out with it, and go back to the unrouted queue when it is called off
+			const movedIds = changes.flatMap(({ after, changed }) =>
+				changed('status') &&
+				(after.status === 'dispatched' ||
+					after.status === 'en_route' ||
+					after.status === 'cancelled')
+					? [after.id]
+					: []
+			);
+			const statusById = new Map(changes.map(({ after }) => [after.id, after.status]));
+			const stops =
+				movedIds.length === 0
+					? []
+					: (yield* ctx.query({
+							deliveries: {
+								where: {
+									route_id: { in: movedIds },
+									status: { in: ['pending', 'en_route', 'arrived'] }
+								},
+								fields: ['revision', 'route_id', 'status'],
+								limit: 10_000,
+								as_of: 'act'
+							}
+						})).deliveries.rows;
+			const stopUpdates = stops.flatMap((stop): ActInput<'deliveries.update'>[number][] => {
+				const { id, revision, route_id, status } = stop;
+				if (route_id === null) return [];
+				const target = { id, revision };
+				if (statusById.get(route_id) === 'cancelled')
+					return [{ target, set: { route_id: null, status: 'pending' as const } }];
+				return status === 'pending' ? [{ target, set: { status: 'en_route' as const } }] : [];
+			});
+
 			const vehicleUpdates = new Map<
 				(typeof vehicleIds)[number],
 				{
@@ -484,12 +517,12 @@ export default model('routes', {
 				};
 			});
 
-			const vehicleUpdateList = [...vehicleUpdates.values()];
-			if (vehicleUpdateList.length === 0) return sets;
+			if (vehicleUpdates.size === 0 && stopUpdates.length === 0) return sets;
 			return {
 				sets,
 				with: {
-					vehicles: { update: vehicleUpdateList }
+					vehicles: { update: [...vehicleUpdates.values()] },
+					deliveries: { update: stopUpdates }
 				}
 			};
 		}
@@ -509,16 +542,25 @@ export default model('routes', {
 						.map((c) => c.before.vehicle_id)
 				)
 			];
-			if (activeVehicleIds.length === 0) return;
-
-			const { vehicles } = yield* ctx.query({
+			const { vehicles, deliveries } = yield* ctx.query({
 				vehicles: {
 					where: { id: { in: activeVehicleIds }, status: { ne: 'maintenance' } },
 					fields: ['revision'],
-					limit: activeVehicleIds.length,
+					limit: Math.max(1, activeVehicleIds.length),
+					as_of: 'act'
+				},
+				deliveries: {
+					where: {
+						route_id: { in: changes.map((c) => c.before.id) },
+						status: { in: ['en_route', 'arrived'] }
+					},
+					fields: [],
+					limit: 1,
 					as_of: 'act'
 				}
 			});
+			// deleting would leave these on the road with no route; calling the route off returns them to the queue
+			if (deliveries.rows.length > 0) return yield* ctx.refuse('errors.route_stops_under_way');
 			if (vehicles.rows.length === 0) return;
 
 			return {

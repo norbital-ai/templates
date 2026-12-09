@@ -51,7 +51,8 @@ const FIXING_READ = {
 		firm: { kind: 'bool', optional: true },
 		condition: { kind: 'text', optional: true },
 		condition_side: { kind: 'enum', values: ['above', 'below'], optional: true },
-		condition_level: { kind: 'decimal', scale: 8, optional: true }
+		condition_level: { kind: 'decimal', scale: 8, optional: true },
+		fixing_rate: { kind: 'decimal', scale: 8, optional: true }
 	}
 } as const;
 /** A deal's terms as a term sheet, confirmation or banker's proposal prints them. */
@@ -154,7 +155,7 @@ export type FxFixingFacts = {
 	readonly outcome: FxOutcome | null;
 	readonly settled_amount: string | null;
 };
-export type FxRateRow = {
+type FxRateRow = {
 	readonly currency: string;
 	readonly rate_date: string;
 	readonly usd_per_unit: string;
@@ -391,7 +392,7 @@ function fixingAt(
 	return { outcome: 'exercised', amount: share, added: left, ends: true };
 }
 
-export type FxFixingResult = {
+type FxFixingResult = {
 	readonly id: string;
 	readonly outcome: FxOutcome | null;
 	/** True when the deal's terms decided it, false when a person chose it. */
@@ -665,7 +666,7 @@ function position(
 
 // ── proposal schedules ────────────────────────────────────────────────────────────────────────
 
-export type Frequency = 'weekly' | 'fortnightly' | 'monthly' | 'quarterly';
+type Frequency = 'weekly' | 'fortnightly' | 'monthly' | 'quarterly';
 const at = (date: string) => DateTime.makeUnsafe(`${date}T00:00:00Z`);
 const iso = (d: DateTime.DateTime): PlainDate => PlainDate.unsafe(DateTime.formatIsoDateUtc(d));
 /** Dates from `first` (else one step after today) every step, to `last`, else `count` (12 if none), never past 60. */
@@ -738,8 +739,8 @@ export type Odds = {
 	readonly bad: number | null;
 	readonly p_convert: number | null;
 };
-export type OddsReason = 'no_fixings' | 'no_side' | 'no_business_days' | 'insufficient_history';
-export type OddsResult =
+type OddsReason = 'no_fixings' | 'no_side' | 'no_business_days' | 'insufficient_history';
+type OddsResult =
 	| { readonly ok: true; readonly odds: Odds[] }
 	| { readonly ok: false; readonly reason: OddsReason };
 
@@ -1011,7 +1012,8 @@ export function dealFrom(read: TermsRead) {
 				firm: f.firm ?? true,
 				condition: f.condition ?? null,
 				condition_side: f.condition_side ?? null,
-				condition_level: f.condition_level ?? null
+				condition_level: f.condition_level ?? null,
+				fixing_rate: f.fixing_rate ?? null
 			}))
 	};
 }

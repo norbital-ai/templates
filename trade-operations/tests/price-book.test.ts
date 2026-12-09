@@ -4,10 +4,11 @@ import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
 import {
 	priceBookCatalogRead,
-	priceBookDefaultsRead,
+	priceBookFloors,
 	priceBookMonths,
 	priceBookRead,
-	priceBookRows
+	priceBookRows,
+	priceBookTermsRead
 } from '../src/app/trade_configuration/price-book.js';
 import { PRODUCT, workspace } from './kit.js';
 import { quoteBelowFloor } from '../src/lib/commercial.js';
@@ -86,10 +87,11 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 		]);
 		expect((yield* floors()).pricing_floors.rows).toEqual(rows);
 
-		const book = priceBookRows(
-			yield* actor.query(priceBookRead('WEST', 'SGD', '2026-10')),
-			'2026-10'
-		);
+		const book = priceBookRows(yield* actor.query(priceBookRead('WEST', 'SGD', '2026-10')), {
+			group_code: 'WEST',
+			currency: 'SGD',
+			month: '2026-10'
+		});
 		expect(book).toHaveLength(1);
 		expect(book[0]?.code).toBe('RESIN-A');
 		expect(book[0]?.cells['2026-10-01']?.floor_price).toBe('12');
@@ -115,9 +117,33 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 		expect(
 			(yield* actor.query(priceBookRead('WEST', 'SGD', '2026-11'))).pricing_floors.rows
 		).toMatchObject([{ effective_on: '2026-11-01', floor_price: '15' }]);
+		// a batch set in October's book: a priced day keeps its terms, a blank one takes November's newer ones
+		const october = book[0];
+		if (!october) throw new Error('The October book is empty');
+		const edits = [
+			{ row: october, day: PlainDate.make('2026-10-01'), price: '12.00' },
+			{ row: october, day: PlainDate.make('2026-10-02'), price: '13' }
+		];
+		const terms = yield* actor.query(priceBookTermsRead(edits));
+		expect(priceBookFloors(edits, terms)).toEqual([
+			{
+				product: PRODUCT,
+				group_code: 'WEST',
+				currency: 'SGD',
+				effective_on: '2026-10-02',
+				unit: product.unit,
+				floor_price: '13',
+				tax_inclusive: false,
+				tax_rate: '0'
+			}
+		]);
+		const repriced = [{ row: october, day: PlainDate.make('2026-10-01'), price: '14' }];
+		yield* actor.act({
+			'pricing_floors.import': { rows: priceBookFloors(repriced, terms), on_conflict: 'update' }
+		});
 		expect(
-			(yield* actor.query(priceBookDefaultsRead('WEST', 'SGD', PRODUCT))).pricing_floors.rows
-		).toMatchObject([{ unit: product.unit, tax_inclusive: false, tax_rate: '0' }]);
+			(yield* actor.query(priceBookRead('WEST', 'SGD', '2026-10'))).pricing_floors.rows
+		).toMatchObject([{ floor_price: '14', tax_inclusive: true, tax_rate: '9' }]);
 		const catalog = yield* actor.query(priceBookCatalogRead);
 		expect(priceBookMonths(catalog, 'WEST', 'SGD')).toEqual(['2026-11', '2026-10']);
 		expect(priceBookMonths(catalog, 'WEST', 'USD')).toEqual([]);

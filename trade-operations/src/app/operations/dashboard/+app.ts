@@ -4,5 +4,15 @@ export default app({
 	description: 'app.dashboard.description',
 	icon: 'lucide:layout-dashboard',
 	banner: 'app-media/dashboard-resin-banner.webp',
-	pages: { dashboard: { title: 'component.dashboard', icon: 'lucide:layout-dashboard' } }
+	pages: {
+		dashboard: {
+			title: 'component.dashboard',
+			icon: 'lucide:layout-dashboard',
+			landmarks: {
+				queue: { label: 'app.dashboard.guide_queue', model: 'orders', access: 'read' },
+				worklist: { label: 'app.dashboard.guide_worklist', model: 'orders', access: 'read' },
+				profile: { label: 'app.dashboard.guide_profile', model: 'user_profiles', access: 'read' }
+			}
+		}
+	}
 });

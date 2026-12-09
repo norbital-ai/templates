@@ -15,7 +15,7 @@ export default policy({
 		providers: { read: true },
 		provider_time_off: { read: true, create: {} },
 		customers: { read: true, create: {} },
-		availability_requests: { read: true, update: { moves: 'all' } },
+		availability_requests: { read: true, create: {} },
 		booking_requests: {
 			read: true,
 			update: {

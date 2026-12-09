@@ -6,7 +6,29 @@ export default app({
 	banner: 'app-media/configuration-resin-banner.webp',
 	pages: {
 		templates: { title: 'section.documents', icon: 'lucide:file-text' },
-		pricing_floors: { title: 'section.pricing', icon: 'lucide:chart-no-axes-combined' },
+		pricing_floors: {
+			title: 'section.pricing',
+			icon: 'lucide:chart-no-axes-combined',
+			landmarks: {
+				scope: {
+					scope: true,
+					label: 'app.trade_configuration.guide_scope',
+					model: 'pricing_floors',
+					access: 'read'
+				},
+				book: {
+					label: 'app.trade_configuration.guide_book',
+					model: 'pricing_floors',
+					access: 'upsert'
+				},
+				upload: {
+					label: 'app.trade_configuration.guide_upload',
+					model: 'pricing_floors',
+					access: 'create',
+					toolbar: 'monthly_price_book'
+				}
+			}
+		},
 		commission: { title: 'section.commission', icon: 'lucide:percent' },
 		profiles: { title: 'section.profiles', icon: 'lucide:id-card' }
 	}

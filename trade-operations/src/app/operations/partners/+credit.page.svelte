@@ -56,6 +56,7 @@
 				{ctx}
 				layout="grid"
 				of="credit_releases"
+				landmark="releases"
 				columns={releaseColumns}
 				toolbar={{
 					title: ctx.t('component.credit_exceptions'),

@@ -28,31 +28,29 @@ The workspace runs on `@norbital-ai/fuselage` (`Asia/Singapore`, `en-SG`, `SGD` 
 |                                     BROWSER CLIENT                                           |
 |                                                                                              |
 |  [Operations App]                         [Configuration App]                                |
-|   |- Projects -> Project Hub (5 tabs)      |- Item Matrix (+matrix.sync.ts XLSX/CSV)         |
+|   |- Projects -> Project Hub (6 tabs)      |- Item Matrix (+matrix.sync.ts XLSX/CSV)         |
 |   |   |- Record (Project, Sustain./Comp.,  |- BIM Compliance (Compliance Rules +             |
 |   |   |   Site)                            |   Takeoff & Cleanup Profile)                    |
 |   |   |- Programme & Tasks (Timeline |     |- Report Templates (EN/ZH HTML layouts for       |
 |   |   |   Table | Board icon toggle)       |   Sustainability & Compliance A4 PDF reports)   |
 |   |   |   (task: Record | Activity)        |   (Personal WA/Email & classifier rules live    |
-|   |   |- BIM [keep_alive] (2 sub-tabs)     |   in Fuselage's /connections; shared WA/Email/ACC   |
-|   |   |   |- 3D Model & Tasks (IFC upload, |   in Settings -> Integrations -> Connections)   |
-|   |   |   |   IfcViewer w/ proportional zoom & Asset Visibility + BIM tasks table)           |
-|   |   |   |- BIM Costing (compact KPI header + debounced auto-save BOQ table +               |
-|   |   |       tunneled 3-step BIM process: Parse -> Review Proposals & Lints -> Generate)    |
-|   |   |- Finance                                                                             |
-|   |   |   |- Overview (KPI strip + net-amount chart)                                         |
+|   |   |- BIM [keep_alive] (1 3D Viewer +   |   in Fuselage's /connections; shared WA/Email/  |
+|   |   |   5 RHS lenses w/ SegmentedControl)|   ACC in Settings -> Integrations -> Connections)|
+|   |   |   |- Classify (bulk approve/reject proposals, tap-to-reclassify, clean .ifc)         |
+|   |   |   |- Costing (live debounced auto-save BOQ, discipline toggle, CSV export)           |
+|   |   |   |- Tasks (Activity ID list + 1-click 3D tap binding on bim_global_ids)             |
+|   |   |   |- Checks (authority toggle, sop_rules lints + 3D isolation + PDF export)          |
+|   |   |   |- Carbon (Carbon | Site logs toggle, sustainability_logs + PDF export)            |
+|   |   |- Finance (6 sub-tabs)                                                                |
+|   |   |   |- Overview (3-way variance alert, KPI strip + net-amount chart)                   |
 |   |   |   |- Cashflow & Budget ledger                                                        |
 |   |   |   |- Client contracts / Subcontracts & supply -> nested VOs, Transactions & Activity |
+|   |   |   |- Commercial Documents (project-wide PO/DO/Invoice/Claim/CN + 3-way variance view)|
 |   |   |   |- Ad-hoc Costs (catalog-backed)                                                   |
-|   |   |- Sustainability (3 sub-tabs + PDF export)                                            |
-|   |   |   |- Overview (WLC carbon KPIs, typology baseline, site emissions, chart + PDF)      |
-|   |   |   |- Carbon by item (computeProjectCarbon + stage/EPD/recycled %)                    |
-|   |   |   |- Site logs (sustainability_logs energy/diesel/transport/water/waste ledger)      |
-|   |   |- Compliance (2 sub-tabs + PDF export)                                                |
-|   |   |   |- Overview & BIM Lints (statutory KPIs, authority-filtered lints + 3D + PDF)      |
-|   |   |   |- Audits & IMS Register (compliance_records CONQUAS/CORENET X/ISO register)       |
 |   |   |- Documents (project_files register)                                                  |
-|   |- Projects page: Messages to file tab (only while review messages lack a project)         |
+|   |   |- Activity (polymorphic project/task/contract timeline)                               |
+|   |- Projects page: Messages needing attention tab (unrouted + failed transcription/extract, |
+|   |   with a bulk Retry selected)                                                            |
 |   |- Business Partners (All | Customers | Vendors | Subcontractors; each has Activity tab)   |
 |                                                                                              |
 |  [Browser Workers & Cache]                                                                   |
@@ -66,12 +64,12 @@ The workspace runs on `@norbital-ai/fuselage` (`Asia/Singapore`, `en-SG`, `SGD` 
 +----------------------------------------------------------------------------------------------+
 |                              FUSELAGE SERVER / GUEST ENGINE (Effect v4)                          |
 |                                                                                              |
-|  [17 Models + Write Transforms/Effects]        [4 Automations (construction_automation)]     |
-|   projects (root) -> 8 owned children:          |- sync_messages (sys_message create)        |
+|  [16 Models + Write Transforms/Effects]        [4 Automations (construction_automation)]     |
+|   projects (root) -> 7 owned children:          |- sync_messages (sys_message create)        |
 |     cost_estimates (1:1), contracts,            |- file_project_messages (project_messages   |
 |     commercial_documents, adhoc_costs,          |   effect + sys_integration update replay)  |
-|     tasks, project_files, sustainability_logs,  |- analyze_bim_file (projects write/manual)  |
-|     compliance_records                          |- generate_payment_claim (mode: 'call' RPC) |
+|     tasks, project_files, sustainability_logs   |- analyze_bim_file (projects write/manual)  |
+|                                                 |- generate_payment_claim (mode: 'call' RPC) |
 |   Top-level (8): activities (polymorphic about),                                             |
 |     contacts, project_messages, item_matrix,    [Message Filing (file_project_messages)]     |
 |     bim_settings, sop_rules, asset_mappings,    transcribe -> 30-msg windowed classifier ->  |
@@ -81,7 +79,7 @@ The workspace runs on `@norbital-ai/fuselage` (`Asia/Singapore`, `en-SG`, `SGD` 
 |   bim/{schema,config,step-parser,geometry,      |- tasks.schedule_file (.xer/.xml/.csv/.xlsx)|
 |     cleanup,pricing,compliance,remediation,     |- tasks.autodesk_schedule (30min 2-way)     |
 |     reclassify,classifier}.ts; reports/*;       |- project_files.autodesk_files (1h 2-way)   |
-|   viewer/*; SegmentedToggle.svelte              |- item_matrix.matrix (.xlsx/.csv)           |
+|   viewer/*; BesideSource.svelte                 |- item_matrix.matrix (.xlsx/.csv)           |
 |  [Access Control]                                                                            |
 |   4 Teams -> 5 Policies (rate: 600/min)                                                      |
 +----------------------+-----------------------+-----------------------+-----------------------+
@@ -102,7 +100,7 @@ The workspace runs on `@norbital-ai/fuselage` (`Asia/Singapore`, `en-SG`, `SGD` 
 
 ## 2. Data Model & Ownership ER Diagram
 
-All 17 models live under `src/data/model/`. `projects` is the primary aggregate root with 8 owned children (`owned: true`, cascade delete: `cost_estimates`, `contracts`, `commercial_documents`, `adhoc_costs`, `tasks`, `project_files`, `sustainability_logs`, `compliance_records`), and top-level `activities` attaches polymorphically (`about`: `projects | tasks | contracts | contacts`, `on_delete: 'cascade'`) with an auto-derived `project_id` roll-up so a project's **Activity** tab surfaces activity across the project, its tasks, and its contracts. Top-level `report_templates` holds versioned EN/ZH HTML print layouts (`draft -> published`, locked on publish) for Sustainability and Compliance PDF reports. A task's `description` is Markdown edited in a borderless, full-height, auto-focused Linear-style `RichMarkdownEditor` (`images: 'attachments'`, floating bubble menu + `/` slash commands, no static toolbar). Cross-entity operational references use `on_delete: 'set_null'`, except `adhoc_costs.catalog_item_id -> item_matrix`, which uses `on_delete: 'restrict'` so catalog items backing recorded project costs cannot be deleted. `asset_mappings` remembers what each unique BIM asset is priced as across takeoffs and projects; `cost_estimates.asset_signatures` names the rows an estimate priced.
+All 16 models live under `src/data/model/`. `projects` is the primary aggregate root with 7 owned children (`owned: true`, cascade delete: `cost_estimates`, `contracts`, `commercial_documents`, `adhoc_costs`, `tasks`, `project_files`, `sustainability_logs`), and top-level `activities` attaches polymorphically (`about`: `projects | tasks | contracts | contacts`, `on_delete: 'cascade'`) with an auto-derived `project_id` roll-up so a project's **Activity** tab surfaces activity across the project, its tasks, and its contracts . Top-level `report_templates` holds versioned EN/ZH HTML print layouts (`draft -> published`, locked on publish) for Sustainability and Compliance PDF reports. A task's `description` is Markdown edited in a borderless, full-height, auto-focused Linear-style `RichMarkdownEditor` (`images: 'attachments'`, floating bubble menu + `/` slash commands, no static toolbar). Cross-entity operational references use `on_delete: 'set_null'`, except `adhoc_costs.catalog_item_id -> item_matrix`, which uses `on_delete: 'restrict'` so catalog items backing recorded project costs cannot be deleted. `asset_mappings` remembers what each unique BIM asset is priced as across takeoffs and projects; `cost_estimates.asset_signatures` names the rows an estimate priced.
 
 ```text
                        +-------------------------------------------+
@@ -437,7 +435,7 @@ Active currency-matched, non-derived `bim_asset` rules in `item_matrix` are scor
   - **Takeoff & Cleanup Profile (`bim_settings`):** Opens the singleton `default` profile directly in `<RecordShell header={false}>` (zero 1-row table click-through, no duplicate heading) with edit/create section-header presets (`CORENET X Strict (SG)`, `Main Contractor Tender (±1%)`, `Early Concept Budget`), visual key-value editors for `material_densities` and `service_aliases`, tolerances, cleanup toggles, `exclude_ifc_classes`, and collapsed advanced limits.
 - **Unified BIM Workbench (`projects/ProjectBimTab.svelte`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`):**
   1. **Pre-classification card:** Before the first classification run (or without an IFC), the tab shows a single full-view upload / **Classify & Clean BIM** card.
-  2. **Persistent 3D + 5 live lenses:** Once classified, ONE persistent `keep_alive` `<IfcViewer>` pairs with 5 live RHS lenses: **Classify** (click any 3D element to reclassify inline or add a new Item Matrix item & trade category; edit IFC class/service/continuity; approve/reject AI proposals; re-run; download clean `.ifc`), **Costing** (auto-updated BOQ with inline qty/rate/contingency editing and CSV export), **Tasks** (Activity ID list with hover Eye + Expand and 1-click 3D tap binding backed by classification-agnostic `bim_global_ids`), **Checks** (per-rule & smart `sop_rules` lints with 3D violation isolation and PDF export), and **Carbon** (auto-updated embodied carbon + `sustainability_logs` + PDF export).
+  2. **Persistent 3D + 5 live lenses:** Once classified, ONE persistent `keep_alive` `<IfcViewer>` pairs with 5 live RHS lenses, each with at most one `<SegmentedControl>` for its filter or mode: **Classify** (`BimClassifyLens.svelte`: click any 3D element to reclassify inline or add a new Item Matrix item & trade category via `FieldControl` forms; edit IFC class/service/continuity; single-row or multi-select bulk **Approve selected** / **Reject selected** for pending AI proposals via `ctx.approvals.decide`; re-run; download clean `.ifc`), **Costing** (`BimCostingLens.svelte`: auto-updated BOQ with discipline filter, inline qty/rate/contingency editing, and CSV export), **Tasks** (Activity ID list with hover Eye + Expand and 1-click 3D tap binding backed by classification-agnostic `bim_global_ids`), **Checks** (`BimComplianceLens.svelte`: authority-filtered per-rule & smart `sop_rules` lints with 3D violation isolation and PDF export), and **Carbon** (`BimSustainabilityLens.svelte`: Carbon / Site logs toggle, auto-updated embodied carbon + `sustainability_logs` + PDF export).
 - **Anti-Flicker 3D Viewer (`src/lib/viewer/IfcViewer.svelte`, `engine.ts`, `converter.worker.ts`):** Hides the `@thatopen/components` watermark (`world.renderer.showLogo = false`), strips `exclude_ifc_classes` (`IFCSPACE`, `IFCOPENINGELEMENT`) during fragment conversion (cache `norbital-ifc-fragments-v2`), enables `logarithmicDepthBuffer: true` + `polygonOffset` on fragment materials, tightens `camera.three.near`/`far` to model bounds, renders highlight/ghost overlays single-sided (`RenderedFaces.ONE`, `depthWrite: false` on ghost), owns proportional wheel/trackpad-pinch dollying, exposes an **Asset visibility** panel, and flushes LOD state on `controls` `rest`.
 
 ---
@@ -556,15 +554,15 @@ All commercial amounts and quantities use Effect `BigDecimal` (`src/lib/commerci
    - Subtracts prior non-cancelled/non-disputed inflow `progress_claim` and `invoice` totals (`certified_amount` for certified/paid, else `total_amount`; `total_amount` for issued/verified) -> `net_claimable_now = max(0, net_cumulative_value - previous_valued)`.
    - `generate_payment_claim` (`mode: 'call'`) inserts a draft inflow `progress_claim` with `subtotal = net_claimable_now` and that contract's `tax_rate`, linked to that same client contract; without one it refuses `errors.claim_needs_main_contract`.
 
-2. **Finance tab cashflow:** `ProjectFinanceTab.svelte` charts monthly cashflow and projected net from `sum` aggregates of invoices, claims and credit notes (credit notes always reduce cash), bucketed by the month of `paid_date ?? due_date ?? issue_date`.
+2. **Finance tab cashflow & project-wide 3-way variance view:** `ProjectFinanceTab.svelte` charts the bills in and out by month, and shows their net as the projected cashflow, from `sum` aggregates of invoices, claims and credit notes (credit notes always reduce cash), bucketed by the month of `paid_date ?? due_date ?? issue_date` (`cashflow.ts`). The chart and the figure read the same documents: issued or later and not disputed (`STANDING`), never a draft. It also aggregates non-cancelled `commercial_documents` with `match_status === 'variance'`: when variances exist, **Finance → Overview** shows a warning alert with a **Review variances** shortcut jumping straight into the **Commercial Documents** sub-tab filtered to **3-way variances** (`All` | `3-way variances` | `Pending` via `SegmentedControl`) across all project POs, DOs, Invoices, Claims, and Credit Notes; a row opens its document.
 
 3. **Catalog Cashflow & Budget Ledger (`computeCatalogCashflowBreakdown`):**
    - Reconciles every catalog code across four sources inside **Project Hub → Finance → Cashflow & Budget**:
      - `estimated_budget`: Matched non-void `cost_estimates.bim_assets` + non-cancelled `adhoc_costs`.
      - `so_value`: Active/completed upstream contract lines.
      - `po_committed`: Active/completed downstream contract lines + `approved` `adhoc_costs`.
-     - `delivered_value`: Non-cancelled `delivery_order` lines.
-     - `invoiced_outflow`: Non-cancelled outflow `invoice` / negated `credit_note` lines + `incurred` `adhoc_costs`.
+     - `delivered_value`: `STANDING` `delivery_order` lines.
+     - `invoiced_outflow`: `STANDING` outflow `invoice` / negated `credit_note` lines + `incurred` `adhoc_costs`.
      - `paid_outflow`: `paid` outflow `invoice` / negated `credit_note` lines + `incurred` `adhoc_costs`.
      - `budget_variance`: `estimated_budget - po_committed`.
      - `net`: `so_value - po_committed`.
@@ -625,13 +623,20 @@ Unstructured WhatsApp messages, voice notes, site photos, and emails are mirrore
   |       * commercial_documents.create (draft PO/DO/Invoice/Claim/Credit Note)        |
   |       * project_messages.update (extraction_status='extracted'|'none', summary)    |
   |   - Refused write: keeps the routing, extraction_status = 'failed' with the reason |
+  |   - Still pending an hour on (time trigger on project_messages.updated_at):        |
+  |     extraction stopped, so extraction_status = 'failed'                            |
   +------------------------------------------------------------------------------------+
 
   Filed again (project_messages.update effect -> file_project_messages) when a write
   sets classification, extraction_status or transcription back to 'pending', or changes
   project_id:
-   - Message record "Re-extract updates" action.
+   - Projects -> "Messages needing attention" tab (unrouted review messages plus failed
+     transcription/extraction, ignored ones aside): bulk "Retry selected".
+   - Message record header action: "Retry transcription" or "Re-extract updates".
+   Both hear an unheard voice note again, then route the message, or extract it for the
+   project it is filed to (project_messages/attention.ts).
    - Manual project assignment -> useful (classified_by 'manual'), extraction queued.
+     Any classification a person sets is 'manual': neither replay below touches it.
    - contacts.create, or contacts.update changing phone/email -> requeueMessages:
      up to 100 newest non-manual 'review'|'ignored' messages -> 'pending'.
    - sys_integration.update -> file_project_messages replays that connection's

@@ -24,7 +24,7 @@ import {
 } from './calculations.js';
 import { PRODUCTS, type Bucket, type Product } from './products.js';
 
-export type Status = 'earmarked' | 'applied' | 'active' | 'settled' | 'cancelled' | 'unclear';
+type Status = 'earmarked' | 'applied' | 'active' | 'settled' | 'cancelled' | 'unclear';
 export type Stage = 'drawdown' | 'settlement';
 
 export type FacilityRow = {
@@ -72,7 +72,7 @@ export type FeeRow =
 			readonly minimum_amount: string | null;
 			readonly minimum_currency: string;
 	  });
-export type RawFeeRow = FeeRowBase & {
+type RawFeeRow = FeeRowBase & {
 	readonly method: 'percent' | 'flat';
 	readonly rate_pct: string | null;
 	readonly amount: string | null;
@@ -101,7 +101,7 @@ export function decodeFeeRow(row: RawFeeRow): FeeRow | null {
 		minimum_currency: row.minimum_currency
 	};
 }
-export type FxRow = {
+type FxRow = {
 	readonly currency: string;
 	readonly rate_date: string;
 	readonly usd_per_unit: string;
@@ -234,7 +234,7 @@ export function simpleRate(lines: readonly LineRow[]) {
 
 // ── usage ─────────────────────────────────────────────────────────────────────────────────────
 
-export type Usage = {
+type Usage = {
 	readonly bank: string;
 	readonly limit: string;
 	readonly used: string;
@@ -604,7 +604,7 @@ export function estimateCharges(
 
 // ── month-end ─────────────────────────────────────────────────────────────────────────────────
 
-export type MonthEndLine<Line extends string = string, DateT extends string = string> = {
+type MonthEndLine<Line extends string = string, DateT extends string = string> = {
 	readonly drawdown: Line;
 	readonly bank_code: string;
 	readonly product: Product;
@@ -851,7 +851,14 @@ export function rateByMonth(
 }
 
 /** Why a bank's estimate for an invoice is not eligible or complete. */
-export type CompareNote = 'supplier' | 'room' | 'tenor' | 'rate' | 'fx';
+type CompareNote = 'supplier' | 'room' | 'tenor' | 'rate' | 'fx';
+export const QUOTE_NOTES = {
+	supplier: 'app.costs.note_supplier',
+	room: 'app.costs.note_room',
+	tenor: 'app.costs.note_tenor',
+	rate: 'app.costs.note_rate',
+	fx: 'app.costs.note_fx'
+} as const satisfies Record<CompareNote, MessageKey>;
 
 /**
  * For one invoice (amount, tenor, product, supplier), each bank's estimated interest and charges, cheapest eligible
@@ -1176,7 +1183,7 @@ export function monthEndExportRow<DateT extends string = string>(l: {
 
 // ── a line's warnings ─────────────────────────────────────────────────────────────────────────
 
-export type Warning = {
+type Warning = {
 	readonly key: MessageKey;
 	readonly values: Readonly<Record<string, string | number>>;
 };
@@ -1275,7 +1282,7 @@ export function lineWarnings(
 
 // ── bank advices ──────────────────────────────────────────────────────────────────────────────
 
-export type Advice = {
+type Advice = {
 	readonly doc_type: 'drawdown_advice' | 'settlement_advice' | 'other';
 	readonly principal: string | null;
 	readonly interest_rate_pct: string | null;

@@ -68,12 +68,13 @@
 			}))
 		]
 	});
-	/** A contractor's output omits a photo's provenance: select it only where it is readable. */
+	/** A contractor's output omits forensic flags; query their named output explicitly. */
 	const locale = ctx.locale;
-	const provenance = ctx.catalog?.['photo_evidence']?.fields['source'] !== undefined;
+	const photoContractor = ctx.catalog?.['photo_evidence']?.output === 'contractor';
 	const traced = $derived(
-		provenance
-			? ctx.query({
+		photoContractor
+			? null
+			: ctx.query({
 					photo_evidence: {
 						where: { job_assignment_id: { eq: job } },
 						fields: ['photo', 'created_at', 'source', 'flags'],
@@ -81,26 +82,28 @@
 						limit: 250
 					}
 				})
-			: null
 	);
 	const untraced = $derived(
-		provenance
-			? null
-			: ctx.query({
+		photoContractor
+			? ctx.query({
 					photo_evidence: {
 						output: 'contractor',
 						where: { job_assignment_id: { eq: job } },
-						fields: ['photo', 'created_at'],
+						fields: ['photo', 'created_at', 'source'],
 						order_by: 'created_at',
 						limit: 250
 					}
 				})
+			: null
 	);
 	/** Only the members this conversation's senders name; a contractor reads them by id, by name only. */
 	const senders = $derived(
 		memberKeys([
 			...logs.rows.map((m) => m.sender),
 			...(traced?.current?.photo_evidence.rows ?? []).flatMap((row) =>
+				row.source.kind === 'message' ? [row.source.sender_id] : []
+			),
+			...(untraced?.current?.photo_evidence.rows ?? []).flatMap((row) =>
 				row.source.kind === 'message' ? [row.source.sender_id] : []
 			)
 		])
@@ -141,7 +144,7 @@
 			})),
 			...(untraced?.current?.photo_evidence.rows ?? []).map((row) => ({
 				row,
-				source: null,
+				source: row.source,
 				flags: []
 			}))
 		].flatMap(({ row, source, flags }) => {

@@ -105,11 +105,20 @@ export default automation({
 	run: function* (input, ctx) {
 		/** What the run read and found, step by step: logged once at the end. */
 		const log: string[] = [];
+		/** What it could not do, for the book's owner: kept on the report. */
+		const warnings: NonNullable<CreateInput<'report'>['warnings']>[number][] = [];
+		const warn = (
+			category: (typeof warnings)[number]['category'],
+			subject: string,
+			message: string
+		) => warnings.push({ category, subject, message });
 		const read = (url: string, raw = false) =>
 			ctx.web.read(url, { raw }).pipe(
 				Effect.tapCause((cause) => Effect.logWarning(`web.read failed for ${url}`, cause)),
 				Effect.result
 			);
+
+		yield* ctx.progress({ text: 'Reading book and settings', ratio: 0.05 });
 
 		const { holding, portfolio_settings, report_subscription } = yield* ctx.query({
 			holding: { order_by: { value_base: 'desc' }, limit: LINES },
@@ -125,6 +134,7 @@ export default automation({
 			});
 		const settings = portfolio_settings.rows[0];
 		const base = settings?.base_currency ?? DEFAULT_CURRENCY;
+		const reportFocus = settings?.report_focus?.trim() ?? '';
 		const subscribers = input.send === false ? [] : report_subscription.rows.map((one) => one.user);
 		if (holding.rows.length === 0) return;
 		/**
@@ -173,28 +183,35 @@ export default automation({
 				deliveryLog = `${subscribers.length} subscriber(s) sent through ${selected.name} (${selected.integration})`;
 			} else {
 				deliveryLog = `${subscribers.length} subscriber(s) notified in the app only: selected delivery channel${selected ? ` ${selected.name}` : ''} is not connected`;
+				if (subscribers.length > 0)
+					warn('delivery', selected?.name ?? 'Delivery channel', deliveryLog);
 			}
 		} else if (connectedChannels.length === 1 && soleConnected !== undefined) {
 			via.push(soleConnected.instanceId);
 			deliveryLog = `${subscribers.length} subscriber(s) sent through ${soleConnected.name} (${soleConnected.integration})`;
 		} else if (connectedChannels.length > 1) {
-			deliveryLog = `${subscribers.length} subscriber(s) notified in the app only: ${connectedChannels.length} connected envoy channels found — choose one in Subscribers`;
+			deliveryLog = `${subscribers.length} subscriber(s) notified in the app only: ${connectedChannels.length} connected envoy channels found — choose one in Configuration`;
+			if (subscribers.length > 0) warn('delivery', 'Delivery channel', deliveryLog);
 		} else if (envoyChatChannels.length > 0) {
 			deliveryLog = `${subscribers.length} subscriber(s) notified in the app only: envoy channel is not connected yet`;
+			if (subscribers.length > 0) warn('delivery', 'Delivery channel', deliveryLog);
 		} else {
 			deliveryLog = `${subscribers.length} subscriber(s) notified in the app only: no envoy is deployed on a chat account`;
 		}
 		if (subscribers.length > 0) log.push(deliveryLog);
 
+		yield* ctx.progress({ text: 'Fetching FX rates and quotes', ratio: 0.2 });
 		const ratesPage = yield* read(RATES_URL(base));
 		let rates: ReadonlyMap<string, number> = new Map();
 		if (Result.isFailure(ratesPage)) {
 			log.push(`rates ${base}: fetch failed (${ratesPage.failure.message})`);
+			warn('fx', base, `FX rates fetch failed: ${ratesPage.failure.message}`);
 		} else {
 			const parsedRates = parseRates(ratesPage.success.text, base);
 			if (Result.isFailure(parsedRates)) {
 				yield* Effect.logWarning(`rates ${base} parse failed: ${parsedRates.failure}`);
 				log.push(`rates ${base}: ${parsedRates.failure}`);
+				warn('fx', base, `FX rates unavailable: ${parsedRates.failure}`);
 			} else {
 				rates = parsedRates.success;
 				log.push(`rates ${base}: ${rates.size} currencies`);
@@ -227,12 +244,14 @@ export default automation({
 				const page = yield* read(QUOTE_URL(ticker));
 				if (Result.isFailure(page)) {
 					log.push(`quote ${ticker}: fetch failed (${page.failure.message})`);
+					warn('quote', ticker, `Quote fetch failed: ${page.failure.message}`);
 					return { row, quote: null };
 				}
 				const parsed = parseQuote(page.success.text);
 				if (Result.isFailure(parsed)) {
 					yield* Effect.logWarning(`quote ${ticker} parse failed: ${parsed.failure}`);
 					log.push(`quote ${ticker}: ${parsed.failure}`);
+					warn('quote', ticker, `Quote unavailable: ${parsed.failure}`);
 					return { row, quote: null };
 				}
 				log.push(`quote ${ticker}: ${parsed.success.price}`);
@@ -243,6 +262,13 @@ export default automation({
 		for (const { row, quote } of priced) {
 			const valued =
 				quote === null ? null : { price: quote.price, currency: quote.currency ?? row.currency };
+			if (quote !== null && valued !== null && rateOf(valued.currency) === undefined) {
+				warn(
+					'fx',
+					valued.currency,
+					`No ${valued.currency}/${base} FX rate available to revalue ${row.symbol ?? row.instrument}; statement rate kept.`
+				);
+			}
 			const value = lineValue(row, valued, rateOf);
 			/** A quote counts once its currency has a rate: then the line is priced at it. */
 			const live: Live | null =
@@ -303,6 +329,7 @@ export default automation({
 			}))
 		);
 
+		yield* ctx.progress({ text: 'Researching market and positions', ratio: 0.45 });
 		/**
 		 * The market, searched in the browser; then each position (below): a line the browser finds nothing on, or past the
 		 * largest few, reads its news feed. Each line's stored sources are read too.
@@ -323,6 +350,7 @@ export default automation({
 				const feed = yield* read(NEWS_URL(`${name} stock`), true);
 				if (Result.isFailure(feed)) {
 					log.push(`news ${name}: fetch failed (${feed.failure.message})`);
+					warn('research', name, `News feed fetch failed: ${feed.failure.message}`);
 					return;
 				}
 				const headlines = parseHeadlines(feed.success.html ?? feed.success.text);
@@ -346,7 +374,11 @@ export default automation({
 						...(reads.get(row.id) ?? []),
 						{ label: source.label, url: source.url, text: text.value }
 					]);
+				else
+					warn('research', source.label, `Stored source ${source.url} returned no readable text.`);
 			}
+
+		yield* ctx.progress({ text: 'Writing position calls and report', ratio: 0.7 });
 
 		/** What a call on a line answers; the model is asked for it the same way in both calls below. */
 		const CALL = {
@@ -416,6 +448,7 @@ export default automation({
 							system: `You write one short section on each of several holdings for the owner of the book.\n${WRITING}`,
 							prompt: [
 								`Today is ${ctx.today}. The book is valued in ${base}.`,
+								reportFocus ? `Standing report focus: ${reportFocus}` : '',
 								`[1] ${QUOTE_SOURCE.publisher}: ${QUOTE_SOURCE.title}`,
 								...minorLines,
 								`One section per line, with its key in line. ${ASK} A section cites [1] and its own line's sources only.`
@@ -439,6 +472,9 @@ export default automation({
 							),
 							Effect.result
 						);
+		if (batch !== null && Result.isFailure(batch)) {
+			warn('model', 'Position analysis', `Model analysis failed: ${batch.failure.message}`);
+		}
 
 		/**
 		 * One section per material line: a line the agent read something on gets a call, kept only when every paragraph
@@ -470,6 +506,7 @@ export default automation({
 									system: `You write one short section on one holding for the owner of the book.\n${WRITING}`,
 									prompt: [
 										`Today is ${ctx.today}. The book is valued in ${base}.`,
+										reportFocus ? `Standing report focus: ${reportFocus}` : '',
 										...factsOf(position),
 										'Sources:',
 										`[1] ${QUOTE_SOURCE.publisher}: ${QUOTE_SOURCE.title}`,
@@ -535,6 +572,9 @@ export default automation({
 						}
 					: null;
 			positions.push(section ? section.entry : line);
+			if (key === undefined && callResult !== null && Result.isFailure(callResult)) {
+				warn('model', name, `Model analysis failed: ${callResult.failure.message}`);
+			}
 			log.push(
 				`model ${name}: ${
 					callResult === null
@@ -611,12 +651,18 @@ export default automation({
 			const page = yield* read(QUOTE_URL(one.symbol));
 			if (Result.isFailure(page)) {
 				log.push(`benchmark ${one.symbol}: fetch failed (${page.failure.message})`);
+				warn(
+					'benchmark',
+					one.name ?? one.symbol,
+					`Benchmark fetch failed: ${page.failure.message}`
+				);
 				continue;
 			}
 			const parsed = parseQuote(page.success.text);
 			if (Result.isFailure(parsed)) {
 				yield* Effect.logWarning(`benchmark ${one.symbol} parse failed: ${parsed.failure}`);
 				log.push(`benchmark ${one.symbol}: ${parsed.failure}`);
+				warn('benchmark', one.name ?? one.symbol, `Benchmark quote unavailable: ${parsed.failure}`);
 				continue;
 			}
 			log.push(`benchmark ${one.symbol}: ${parsed.success.price}`);
@@ -689,6 +735,7 @@ export default automation({
 				system: `You write the lead and the market paragraph of a daily portfolio report for the owner of the book.\n${WRITING}`,
 				prompt: [
 					`Today is ${ctx.today}. Per [1] and [2]: ${totals}; invested ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.invested, { scale: 2, mode: 'half-from-zero' }), 2)))}, cash ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.cash, { scale: 2, mode: 'half-from-zero' }), 2)))}, owed ${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(BigDecimal.toNumberUnsafe(BigDecimal.scale(BigDecimal.round(metrics.liabilities, { scale: 2, mode: 'half-from-zero' }), 2)))}.`,
+					reportFocus ? `Standing report focus: ${reportFocus}` : '',
 					`Per [1]: ${markets.map((one) => `${one.instrument} ${one.change_pct === null ? 'no change read' : `${one.change_pct}% on the day`}${one.change_1m_pct === null ? '' : `, ${one.change_1m_pct}% on the month`}${one.trend === null ? '' : `, trend ${one.trend}`}${one.pressure === null ? '' : `, ${one.pressure} pressure`}`).join('; ')}.`,
 					'Sections in this report:',
 					sections.map((one) => `- ${one.symbol ?? one.instrument}: ${one.headline}`).join('\n') ||
@@ -699,13 +746,18 @@ export default automation({
 					'Sources:',
 					numbered(leadSources),
 					'lead: one sentence, the single most important thing for this book today. market: one short paragraph explaining the move. Both cite at least one source as [n].'
-				].join('\n'),
+				]
+					.filter((part) => part.length > 0)
+					.join('\n'),
 				output: { kind: 'object', fields: { lead: { kind: 'text' }, market: { kind: 'text' } } }
 			})
 			.pipe(
 				Effect.tapCause((cause) => Effect.logWarning('model lead infer failed', cause)),
 				Effect.result
 			);
+		if (Result.isFailure(viewResult)) {
+			warn('model', 'Report lead', `Lead generation failed: ${viewResult.failure.message}`);
+		}
 		const view = Result.isSuccess(viewResult) ? viewResult.success : null;
 		const lead = view && cite(view.lead, leadSources);
 		const move = view && cite(view.market, leadSources);
@@ -807,8 +859,10 @@ export default automation({
 					)
 				})),
 			positions,
-			sources
+			sources,
+			warnings
 		};
+		yield* ctx.progress({ text: 'Filing daily report', ratio: 0.85 });
 		const answer = existing
 			? yield* ctx.act({ 'report.update': [{ target: existing, set: filed }] })
 			: yield* ctx.act({ 'report.create': [{ for_date: ctx.today, ...filed }] });
@@ -822,6 +876,7 @@ export default automation({
 		 * an envoy is deployed on to their own handle there (WhatsApp at their phone, Telegram, Slack or Discord).
 		 */
 		if (subscribers.length > 0) {
+			yield* ctx.progress({ text: 'Delivering report to subscribers', ratio: 0.95 });
 			const pdf = yield* ctx.convert.record('report', written.id, {
 				to: 'pdf',
 				name: `portfolio-report-${ctx.today}.pdf`

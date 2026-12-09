@@ -16,6 +16,7 @@ import { CONVERTIBLE, PRODUCT_CODES } from '../lib/products.js';
  * advice's charges at drawdown.
  */
 export default automation({
+	mode: 'call',
 	description: 'Close an LC, import bill or DA bill: paid in cash, or converted into financing.',
 	input: {
 		bill: { kind: 'rows', of: 'drawdown' },

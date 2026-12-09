@@ -4,16 +4,12 @@ import { observe_once } from '@norbital-ai/ui/effect';
 
 type FormConfirm = NonNullable<FormProps['confirm']>;
 
-/** What a correction of a paid period does, in the words the save asks with. */
-export const PAID_NOTE =
-	'The paid payslip does not change. The next payroll run works that period out again and carries the difference.';
-
-/** The question a save reaching a paid period asks first. */
-export const PAID_QUESTION = {
-	title: 'This period is already paid',
-	body: PAID_NOTE,
-	confirm_label: 'Save correction'
-};
+/** The question a save reaching a paid period asks first: what the correction does to the pay. */
+export const paidQuestion = (t: PageContext['t']) => ({
+	title: t('paid_period.title'),
+	body: t('paid_period.note'),
+	confirm_label: t('paid_period.confirm')
+});
 
 /** A reference as its id: a record holds the row it points at, a form its id. */
 const keyOf = (value: unknown): string =>
@@ -23,7 +19,7 @@ const keyOf = (value: unknown): string =>
  * The periods on-cycle runs have paid, for a form that may date a record in one. `confirm` asks before such a save:
  * the record is corrected where it stands, and the answer says what happens to the pay.
  */
-export const paidPeriods = (ctx: Pick<PageContext, 'query'>) => {
+export const paidPeriods = (ctx: Pick<PageContext, 'query' | 't'>) => {
 	// one read as the form opens, which a save's click finds loaded: the question cannot wait for one
 	const runs = observe_once(() =>
 		ctx.query({
@@ -57,7 +53,7 @@ export const paidPeriods = (ctx: Pick<PageContext, 'query'>) => {
 			const entity = company === undefined ? undefined : (values[company] ?? before[company]);
 			return priced() ||
 				dates.some((name) => covers(values[name], entity) || covers(before[name], entity))
-				? PAID_QUESTION
+				? paidQuestion(ctx.t)
 				: null;
 		};
 	return { covers, confirm };

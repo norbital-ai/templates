@@ -113,7 +113,11 @@ export default model('contacts', {
 		find: { text: ['full_name', 'email', 'phone', 'company_id'] }
 	},
 	outputs: {
-		default: { fields: 'all', company_id: { fields: ['name', 'uen'] } },
+		default: {
+			fields: 'all',
+			// a company's memberships tell whether its leads may still join a cohort
+			company_id: { fields: ['name', 'uen'], cohort_memberships: { fields: ['active'] } }
+		},
 		// the contact without its voice profile, which is biometric and read only under the Sales policy
 		crm: {
 			fields: { exclude: VOICE_FIELDS },

@@ -6,7 +6,7 @@
 		Badge,
 		Button,
 		EmptyState,
-		Label,
+		FieldControl,
 		Sheet,
 		Spinner,
 		StateBadge,
@@ -372,14 +372,20 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<Label for={`${uid}-date`} class="sr-only">{t('app.provider.date')}</Label>
-		<TimeInput
-			{ctx}
+		<FieldControl
 			id={`${uid}-date`}
-			value={selectedDay}
-			on_change={(day: string | null) =>
-				(dayOverride = day === null ? null : (PlainDate.parse(day) ?? null))}
-		/>
+			label={t('app.provider.date')}
+			dense
+			{@attach ctx.ui.landmarks?.anchor('day')}
+		>
+			<TimeInput
+				{ctx}
+				id={`${uid}-date`}
+				value={selectedDay}
+				on_change={(day: string | null) =>
+					(dayOverride = day === null ? null : (PlainDate.parse(day) ?? null))}
+			/>
+		</FieldControl>
 	{/snippet}
 
 	<Scroll name="today" size="fill" inset>
@@ -417,7 +423,12 @@
 							<p class="text-sm font-medium">{t('app.provider.declined')}</p>
 						</Surface>
 					{:else if asked && askedActive && canUpdateAppointment}
-						<Surface tone="subtle" padding="md" radius="control">
+						<Surface
+							tone="subtle"
+							padding="md"
+							radius="control"
+							{@attach ctx.ui.landmarks?.anchor('shift')}
+						>
 							<Stack gap="sm">
 								<p class="text-heading">
 									{t(
@@ -452,7 +463,7 @@
 						</Surface>
 					{/if}
 
-					<Stack gap="md">
+					<Stack gap="md" {@attach ctx.ui.landmarks?.anchor('route')}>
 						<Cluster justify="between" align="center">
 							<h2 class="text-heading">{t('app.provider.route_title')}</h2>
 							{#if routeUrl}
@@ -504,8 +515,7 @@
 			<p class="text-sm text-muted-foreground">
 				{completing.appointment.booking?.customer?.name ?? ''} · {completing.appointment.address}
 			</p>
-			<Stack gap="xs">
-				<Label for={`${uid}-notes`}>{t('app.provider.notes')}</Label>
+			<FieldControl id={`${uid}-notes`} label={t('app.provider.notes')} wide>
 				<Textarea
 					id={`${uid}-notes`}
 					rows={4}
@@ -515,7 +525,7 @@
 					}}
 					placeholder={t('app.provider.notes_hint')}
 				/>
-			</Stack>
+			</FieldControl>
 			<Button
 				variant="brand"
 				size="lg"

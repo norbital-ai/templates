@@ -1,25 +1,73 @@
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { workspace } from './kit.js';
+import { workspace, type T } from './kit.js';
+import { fixtureId } from './test-runtime.js';
 
-it.live('a ledger turning to attention notifies the workspace administrator only, once', () =>
+const Notice = Schema.Struct({
+	member: Schema.String,
+	title: Schema.String,
+	body: Schema.NullOr(Schema.String)
+});
+const notices = (t: T) =>
+	t.db.rows(Notice, {
+		text: 'SELECT member, title, body FROM sys_notification ORDER BY at',
+		params: []
+	});
+
+it.live(
+	'a read that succeeds but reports attention tells the workspace administrator only, once',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const admin = t.admin.actor;
+			if (admin.kind !== 'member') throw new Error('A workspace administrator is required');
+			t.member([], { teams: ['configurators'], email: 'configuration@test.example' });
+			const ledger = fixtureId('sys_integration', 'kingdee');
+			/** The ledger's status as Fuselage writes it after a read, and the update that carries it. */
+			const reports = Effect.fnUntraced(function* (status: string, name: string) {
+				yield* t.db.write({
+					text: 'UPDATE sys_integration SET status = $1::jsonb WHERE id = $2',
+					params: [status, ledger]
+				});
+				yield* (yield* t.as(t.admin)).act({
+					'sys_integration.update': [{ target: { id: ledger }, set: { name } }]
+				});
+				yield* t.run_due();
+			});
+			yield* reports(
+				'{"state":"connected","health":{"state":"attention","code":"windowLag"},"failing":{}}',
+				'Head office'
+			);
+			const told = [
+				{
+					member: admin.id,
+					title: 'Head office needs attention',
+					body: 'An accounting source window is taking longer than the configured limit.'
+				}
+			];
+			expect(yield* notices(t)).toEqual(told);
+
+			// Fuselage tells administrators of a failed read and a failed connection itself
+			const failing = '"failing":{"products.sync.kingdee":"2026-10-10T00:00:00Z"}';
+			yield* reports(
+				`{"state":"connected","health":{"state":"attention","message":"Login failed."},${failing}}`,
+				'Branch A'
+			);
+			yield* reports('{"state":"error","error":"SQL TCP refused"}', 'Branch B');
+			expect(yield* notices(t)).toEqual(told);
+		})
+);
+
+it.live('a failed read is left to Fuselage', () =>
 	Effect.gen(function* () {
 		const t = yield* workspace({
 			source: () => Effect.fail(new FacilityFailure({ kind: 'invalid', message: 'Login failed.' }))
 		});
-		const admin = t.admin.actor;
-		if (admin.kind !== 'member') throw new Error('A workspace administrator is required');
-		t.member([], { teams: ['configurators'], email: 'configuration@test.example' });
-		const notices = t.db.rows(Schema.Struct({ member: Schema.String, title: Schema.String }), {
-			text: 'SELECT member, title FROM sys_notification ORDER BY at',
-			params: []
-		});
-		// the read's failure moves the connection's health; that update, not a sweep, queues the notice
-		for (const _ of [1, 2]) {
-			yield* Effect.ignore(t.pull('products'));
-			yield* t.run_due();
-		}
-		expect(yield* notices).toEqual([{ member: admin.id, title: 'kingdee needs attention' }]);
+		yield* Effect.ignore(t.pull('products'));
+		yield* t.run_due();
+		expect((yield* notices(t)).filter(({ title }) => title.includes('needs attention'))).toEqual(
+			[]
+		);
 	})
 );

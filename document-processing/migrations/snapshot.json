@@ -1,0 +1,2425 @@
+{
+	"currency": "SGD",
+	"tables": {
+		"approval_request": {
+			"fields": {
+				"action": {
+					"kind": "enum",
+					"values": [
+						"create",
+						"update",
+						"delete"
+					]
+				},
+				"approver_teams": {
+					"kind": "json",
+					"shape": {
+						"kind": "text",
+						"many": true
+					}
+				},
+				"approver_users": {
+					"kind": "json",
+					"shape": {
+						"kind": "text",
+						"many": true
+					}
+				},
+				"closed_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"closed_by": {
+					"kind": "text",
+					"optional": true
+				},
+				"created_at": {
+					"kind": "instant"
+				},
+				"model": {
+					"kind": "text",
+					"was": "collection_name"
+				},
+				"record": {
+					"kind": "text",
+					"was": "record_id"
+				},
+				"requester": {
+					"kind": "text"
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"status": {
+					"kind": "enum",
+					"values": [
+						"Pending",
+						"ChangesRequested",
+						"Approved",
+						"Rejected",
+						"Superseded",
+						"Withdrawn"
+					]
+				},
+				"step": {
+					"kind": "int"
+				},
+				"step_names": {
+					"kind": "json",
+					"shape": {
+						"kind": "text",
+						"many": true
+					}
+				},
+				"steps": {
+					"kind": "int"
+				},
+				"superseder_teams": {
+					"kind": "json",
+					"shape": {
+						"kind": "text",
+						"many": true
+					}
+				}
+			},
+			"key": "uuid",
+			"search": {
+				"text": [
+					"model"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"model",
+						"record"
+					],
+					"name": "one_pending_request",
+					"where": {
+						"status": {
+							"eq": "Pending"
+						}
+					}
+				}
+			]
+		},
+		"document_types": {
+			"audit": true,
+			"computed": {
+				"title": {
+					"expr": {
+						"concat": [
+							{
+								"field": "name"
+							},
+							" v",
+							{
+								"text": {
+									"field": "version"
+								}
+							}
+						]
+					},
+					"kind": "text"
+				}
+			},
+			"fields": {
+				"guidance": {
+					"kind": "text",
+					"optional": true
+				},
+				"key": {
+					"kind": "text"
+				},
+				"lookups": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"attribute": {
+								"kind": "text",
+								"optional": true
+							},
+							"code": {
+								"kind": "text"
+							},
+							"compare": {
+								"kind": "enum",
+								"values": [
+									"listed",
+									"equal_to",
+									"at_most",
+									"at_least",
+									"within_percent"
+								]
+							},
+							"name": {
+								"kind": "text"
+							},
+							"percent": {
+								"kind": "number",
+								"optional": true
+							},
+							"severity": {
+								"kind": "enum",
+								"values": [
+									"error",
+									"warning"
+								]
+							},
+							"table": {
+								"kind": "text"
+							},
+							"value": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"name": {
+					"kind": "text"
+				},
+				"named_by": {
+					"kind": "text",
+					"many": true,
+					"optional": true
+				},
+				"rules": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"formula": {
+								"format": "cel",
+								"kind": "text"
+							},
+							"name": {
+								"kind": "text"
+							},
+							"severity": {
+								"kind": "enum",
+								"values": [
+									"error",
+									"warning"
+								]
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"sections": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"fields": {
+								"fields": {
+									"choices": {
+										"kind": "text",
+										"many": true,
+										"optional": true
+									},
+									"hint": {
+										"kind": "text",
+										"optional": true
+									},
+									"key": {
+										"kind": "text",
+										"optional": true
+									},
+									"required": {
+										"kind": "bool",
+										"optional": true
+									},
+									"title": {
+										"kind": "text"
+									},
+									"type": {
+										"kind": "enum",
+										"values": [
+											"text",
+											"number",
+											"date",
+											"choice",
+											"yes_no"
+										]
+									},
+									"unit": {
+										"kind": "text",
+										"optional": true
+									}
+								},
+								"kind": "object",
+								"many": true
+							},
+							"key": {
+								"kind": "text",
+								"optional": true
+							},
+							"repeats": {
+								"kind": "bool",
+								"optional": true
+							},
+							"title": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"semantic_checks": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"name": {
+								"kind": "text"
+							},
+							"question": {
+								"kind": "text"
+							},
+							"severity": {
+								"kind": "enum",
+								"values": [
+									"error",
+									"warning"
+								]
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"status": {
+					"initial": "draft",
+					"kind": "state",
+					"states": {
+						"draft": {
+							"to": [
+								"published"
+							]
+						},
+						"published": {}
+					}
+				},
+				"version": {
+					"kind": "int",
+					"min": 1
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"status"
+					]
+				}
+			],
+			"locks": {
+				"published": {
+					"where": {
+						"status": {
+							"eq": "published"
+						}
+					}
+				}
+			},
+			"record_label": "record.title",
+			"search": {
+				"text": [
+					"key",
+					"name"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"key",
+						"version"
+					],
+					"name": "key_version"
+				}
+			]
+		},
+		"documents": {
+			"audit": true,
+			"fields": {
+				"checks": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"code": {
+								"kind": "text",
+								"optional": true
+							},
+							"detail": {
+								"kind": "text",
+								"optional": true
+							},
+							"kind": {
+								"kind": "enum",
+								"values": [
+									"required",
+									"rule",
+									"lookup",
+									"semantic",
+									"page"
+								]
+							},
+							"name": {
+								"kind": "text"
+							},
+							"path": {
+								"kind": "text",
+								"optional": true
+							},
+							"problem": {
+								"kind": "enum",
+								"optional": true,
+								"values": [
+									"no_value",
+									"broken",
+									"no_code",
+									"not_listed",
+									"no_reference",
+									"not_a_number",
+									"different",
+									"too_high",
+									"too_low",
+									"too_far",
+									"not_answered",
+									"no_evidence",
+									"unreadable"
+								]
+							},
+							"read": {
+								"kind": "text",
+								"optional": true
+							},
+							"reference": {
+								"kind": "text",
+								"optional": true
+							},
+							"status": {
+								"kind": "enum",
+								"values": [
+									"pass",
+									"warn",
+									"fail"
+								]
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"corrections": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"path": {
+								"kind": "text"
+							},
+							"value": {
+								"kind": "json",
+								"optional": true
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"doc_no": {
+					"kind": "seq",
+					"pattern": "DOC-{yyyy}-{0000}"
+				},
+				"document_type_id": {
+					"inverse": "documents",
+					"kind": "ref",
+					"to": "document_types"
+				},
+				"extracted": {
+					"kind": "json",
+					"optional": true
+				},
+				"issues": {
+					"default": 0,
+					"kind": "int",
+					"min": 0
+				},
+				"places": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"box": {
+								"fields": {
+									"h": {
+										"kind": "number"
+									},
+									"w": {
+										"kind": "number"
+									},
+									"x": {
+										"kind": "number"
+									},
+									"y": {
+										"kind": "number"
+									}
+								},
+								"kind": "object",
+								"optional": true
+							},
+							"by": {
+								"kind": "enum",
+								"values": [
+									"reader",
+									"person"
+								]
+							},
+							"file": {
+								"kind": "text"
+							},
+							"page": {
+								"kind": "int",
+								"min": 1
+							},
+							"path": {
+								"kind": "text"
+							},
+							"quote": {
+								"kind": "text",
+								"optional": true
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"read_error": {
+					"kind": "text",
+					"optional": true
+				},
+				"review_note": {
+					"kind": "text",
+					"optional": true
+				},
+				"reviewed_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"reviewed_by": {
+					"kind": "ref",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"status": {
+					"initial": "reading",
+					"kind": "state",
+					"states": {
+						"approved": {
+							"to": [
+								"needs_review"
+							]
+						},
+						"failed": {
+							"to": [
+								"reading",
+								"needs_review"
+							]
+						},
+						"needs_review": {
+							"to": [
+								"reading",
+								"approved",
+								"rejected"
+							]
+						},
+						"reading": {
+							"to": [
+								"needs_review",
+								"failed"
+							]
+						},
+						"rejected": {
+							"to": [
+								"needs_review"
+							]
+						}
+					}
+				},
+				"title": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"status"
+					]
+				},
+				{
+					"on": [
+						"document_type_id"
+					]
+				}
+			],
+			"locks": {
+				"approved": {
+					"except": [
+						"status",
+						"review_note",
+						"reviewed_by",
+						"reviewed_at"
+					],
+					"where": {
+						"status": {
+							"eq": "approved"
+						}
+					}
+				}
+			},
+			"record_label": "record.title == null ? record.doc_no : record.title",
+			"search": {
+				"text": [
+					"doc_no",
+					"title"
+				]
+			}
+		},
+		"lookup_entries": {
+			"audit": true,
+			"fields": {
+				"attributes": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"kind": "record",
+						"of": {
+							"kind": "json"
+						}
+					}
+				},
+				"code": {
+					"kind": "text"
+				},
+				"label": {
+					"kind": "text"
+				},
+				"table_id": {
+					"inverse": "entries",
+					"kind": "ref",
+					"owned": true,
+					"to": "lookup_tables"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"code"
+					]
+				}
+			],
+			"record_label": "record.code + ' · ' + record.label",
+			"search": {
+				"text": [
+					"code",
+					"label"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"table_id",
+						"code"
+					],
+					"import_key": true,
+					"name": "table_code"
+				}
+			]
+		},
+		"lookup_tables": {
+			"audit": true,
+			"fields": {
+				"description": {
+					"kind": "text",
+					"optional": true
+				},
+				"key": {
+					"kind": "text"
+				},
+				"name": {
+					"kind": "text"
+				}
+			},
+			"record_label": "record.name",
+			"search": {
+				"text": [
+					"key",
+					"name",
+					"description"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"key"
+					],
+					"import_key": true,
+					"name": "key"
+				}
+			]
+		},
+		"source_files": {
+			"audit": true,
+			"fields": {
+				"document_id": {
+					"inverse": "sources",
+					"kind": "ref",
+					"owned": true,
+					"to": "documents"
+				},
+				"file": {
+					"accept": [
+						"application/pdf",
+						"image/jpeg",
+						"image/png",
+						"text/plain",
+						"text/csv",
+						"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+						"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+					],
+					"kind": "file",
+					"max": "20MiB"
+				},
+				"title": {
+					"kind": "text"
+				}
+			},
+			"record_label": "record.title"
+		},
+		"sys_api_key": {
+			"fields": {
+				"created_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				},
+				"created_by": {
+					"kind": "ref",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"hash": {
+					"kind": "text"
+				},
+				"last_used_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"name": {
+					"kind": "text"
+				},
+				"prefix": {
+					"kind": "text"
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"revoked_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"team": {
+					"kind": "ref",
+					"on_delete": "restrict",
+					"optional": true,
+					"to": "sys_team"
+				}
+			},
+			"key": "text",
+			"record_label": "record.name",
+			"unique": [
+				{
+					"fields": [
+						"prefix"
+					],
+					"name": "prefix"
+				}
+			]
+		},
+		"sys_challenge": {
+			"fields": {
+				"address_mac": {
+					"kind": "text"
+				},
+				"attempts": {
+					"default": 0,
+					"kind": "int"
+				},
+				"code_mac": {
+					"kind": "text"
+				},
+				"expires_at": {
+					"kind": "instant"
+				}
+			},
+			"key": [
+				"address_mac"
+			],
+			"record_label": "record.address_mac"
+		},
+		"sys_config": {
+			"fields": {
+				"key": {
+					"kind": "text"
+				},
+				"value": {
+					"kind": "text"
+				}
+			},
+			"key": [
+				"key"
+			],
+			"record_label": "record.key"
+		},
+		"sys_conversation": {
+			"fields": {
+				"archived_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"created_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				},
+				"envoy": {
+					"kind": "text",
+					"optional": true
+				},
+				"inputs": {
+					"default": [],
+					"kind": "json"
+				},
+				"integration": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"optional": true,
+					"to": "sys_integration"
+				},
+				"kind": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"dm",
+						"group",
+						"email",
+						"task"
+					]
+				},
+				"lease_until": {
+					"kind": "instant",
+					"optional": true
+				},
+				"model": {
+					"default": "default",
+					"kind": "text"
+				},
+				"outputs": {
+					"default": [],
+					"kind": "json"
+				},
+				"owner": {
+					"kind": "text",
+					"optional": true
+				},
+				"parent": {
+					"kind": "text",
+					"optional": true
+				},
+				"participants": {
+					"kind": "json",
+					"optional": true
+				},
+				"plan": {
+					"kind": "json",
+					"optional": true
+				},
+				"restart_at": {
+					"kind": "text",
+					"optional": true
+				},
+				"restart_from": {
+					"kind": "text",
+					"optional": true
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"run": {
+					"kind": "text",
+					"optional": true
+				},
+				"status": {
+					"default": "idle",
+					"kind": "enum",
+					"values": [
+						"idle",
+						"running",
+						"stopped"
+					]
+				},
+				"thread": {
+					"kind": "text",
+					"optional": true
+				},
+				"title": {
+					"kind": "text",
+					"optional": true
+				},
+				"updated_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				}
+			},
+			"key": "text",
+			"record_label": "record.title"
+		},
+		"sys_envoy": {
+			"check": {
+				"triage_coherence": {
+					"or": [
+						{
+							"triage": {
+								"eq": true
+							}
+						},
+						{
+							"triage_scope": {
+								"eq": "all"
+							}
+						}
+					]
+				}
+			},
+			"fields": {
+				"active": {
+					"default": true,
+					"kind": "bool"
+				},
+				"audience": {
+					"default": "private",
+					"kind": "enum",
+					"values": [
+						"private",
+						"public"
+					]
+				},
+				"created_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				},
+				"delegation": {
+					"default": "disabled",
+					"kind": "enum",
+					"values": [
+						"enabled",
+						"disabled"
+					]
+				},
+				"dm": {
+					"default": "union",
+					"kind": "enum",
+					"values": [
+						"union",
+						"envoy"
+					]
+				},
+				"group_messages": {
+					"default": "mention_or_reply",
+					"kind": "enum",
+					"values": [
+						"disabled",
+						"mention_or_reply",
+						"all"
+					]
+				},
+				"name": {
+					"kind": "text"
+				},
+				"policies": {
+					"default": [],
+					"format": "policy",
+					"kind": "text",
+					"many": true
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"task": {
+					"default": "",
+					"format": "markdown",
+					"kind": "text"
+				},
+				"triage": {
+					"default": false,
+					"kind": "bool"
+				},
+				"triage_scope": {
+					"default": "all",
+					"hidden": true,
+					"kind": "enum",
+					"values": [
+						"dm",
+						"group",
+						"all"
+					]
+				}
+			},
+			"key": "uuid",
+			"record_label": "record.name"
+		},
+		"sys_envoy_channel": {
+			"fields": {
+				"active": {
+					"default": true,
+					"kind": "bool"
+				},
+				"envoy": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_envoy"
+				},
+				"group_messages": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"disabled",
+						"mention_or_reply",
+						"all"
+					]
+				},
+				"integration": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_integration"
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"scope": {
+					"kind": "json",
+					"optional": true
+				}
+			},
+			"key": "uuid",
+			"record_label": "record.id",
+			"unique": [
+				{
+					"fields": [
+						"envoy",
+						"integration"
+					],
+					"name": "one_per_envoy_channel"
+				}
+			]
+		},
+		"sys_file": {
+			"fields": {
+				"created_at": {
+					"kind": "instant"
+				},
+				"created_by": {
+					"kind": "text",
+					"optional": true
+				},
+				"field": {
+					"kind": "text"
+				},
+				"key": {
+					"kind": "text"
+				},
+				"mime": {
+					"kind": "text"
+				},
+				"name": {
+					"kind": "text"
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"sha256": {
+					"kind": "text"
+				},
+				"size": {
+					"kind": "int"
+				},
+				"updated_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"updated_by": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"key": "text",
+			"record_label": "record.name"
+		},
+		"sys_inbox": {
+			"fields": {
+				"body": {
+					"kind": "json",
+					"optional": true
+				},
+				"consumed_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"delivery": {
+					"kind": "text"
+				},
+				"headers": {
+					"kind": "json",
+					"optional": true
+				},
+				"instance": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_integration"
+				},
+				"received_at": {
+					"kind": "instant"
+				},
+				"sync": {
+					"kind": "text"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"sync",
+						"instance",
+						"received_at"
+					],
+					"where": {
+						"consumed_at": {
+							"is_null": true
+						}
+					}
+				}
+			],
+			"key": "uuid",
+			"record_label": "record.delivery",
+			"unique": [
+				{
+					"fields": [
+						"sync",
+						"instance",
+						"delivery"
+					],
+					"name": "one_inbound_delivery"
+				}
+			]
+		},
+		"sys_integration": {
+			"fields": {
+				"active": {
+					"default": true,
+					"kind": "bool"
+				},
+				"classifier": {
+					"kind": "json",
+					"optional": true
+				},
+				"configuration": {
+					"default": {},
+					"kind": "json"
+				},
+				"epoch": {
+					"kind": "text",
+					"optional": true
+				},
+				"import_start": {
+					"kind": "json",
+					"optional": true
+				},
+				"integration": {
+					"kind": "text"
+				},
+				"listen": {
+					"kind": "json",
+					"optional": true
+				},
+				"name": {
+					"kind": "text"
+				},
+				"owner": {
+					"kind": "ref",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"status": {
+					"kind": "json",
+					"optional": true
+				},
+				"updated_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				}
+			},
+			"key": "text",
+			"record_label": "record.name",
+			"unique": [
+				{
+					"fields": [
+						"owner",
+						"integration"
+					],
+					"name": "one_per_member",
+					"where": {
+						"owner": {
+							"is_null": false
+						}
+					}
+				}
+			]
+		},
+		"sys_invitation": {
+			"check": {
+				"addressed": {
+					"or": [
+						{
+							"email": {
+								"is_null": false
+							}
+						},
+						{
+							"phone": {
+								"is_null": false
+							}
+						}
+					]
+				},
+				"exclusive_outcome": {
+					"or": [
+						{
+							"accepted_at": {
+								"is_null": true
+							}
+						},
+						{
+							"revoked_at": {
+								"is_null": true
+							}
+						}
+					]
+				}
+			},
+			"fields": {
+				"accepted_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"email": {
+					"kind": "text",
+					"optional": true
+				},
+				"expires_at": {
+					"kind": "instant"
+				},
+				"external": {
+					"default": false,
+					"kind": "bool"
+				},
+				"invited_by": {
+					"kind": "ref",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"party": {
+					"kind": "json",
+					"optional": true
+				},
+				"phone": {
+					"kind": "text",
+					"optional": true
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"revoked_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"team": {
+					"kind": "ref",
+					"on_delete": "restrict",
+					"optional": true,
+					"to": "sys_team"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						{
+							"lower": "email"
+						}
+					]
+				},
+				{
+					"on": [
+						"phone"
+					]
+				}
+			],
+			"key": "text",
+			"record_label": "record.email"
+		},
+		"sys_message": {
+			"check": {
+				"delivery_status_outbound": {
+					"or": [
+						{
+							"status": {
+								"is_null": true
+							}
+						},
+						{
+							"direction": {
+								"eq": "outbound"
+							}
+						}
+					]
+				},
+				"directed_integration": {
+					"or": [
+						{
+							"direction": {
+								"is_null": true
+							}
+						},
+						{
+							"integration": {
+								"is_null": false
+							}
+						}
+					]
+				},
+				"origin_directed": {
+					"or": [
+						{
+							"origin": {
+								"is_null": true
+							}
+						},
+						{
+							"direction": {
+								"is_null": false
+							}
+						}
+					]
+				}
+			},
+			"fields": {
+				"about": {
+					"kind": "json",
+					"optional": true
+				},
+				"addressed": {
+					"kind": "bool",
+					"optional": true
+				},
+				"as": {
+					"kind": "json",
+					"optional": true
+				},
+				"attempts": {
+					"default": 0,
+					"kind": "int"
+				},
+				"author": {
+					"kind": "text",
+					"optional": true
+				},
+				"claimed_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"content": {
+					"kind": "json",
+					"optional": true
+				},
+				"conversation": {
+					"kind": "text",
+					"optional": true
+				},
+				"copied_from": {
+					"kind": "text",
+					"optional": true
+				},
+				"created_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				},
+				"deleted_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"delivered_turn": {
+					"kind": "text",
+					"optional": true
+				},
+				"delivery": {
+					"default": [],
+					"kind": "json"
+				},
+				"direction": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"inbound",
+						"outbound"
+					]
+				},
+				"edited_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"email": {
+					"kind": "json",
+					"optional": true
+				},
+				"epoch": {
+					"kind": "text",
+					"optional": true
+				},
+				"error": {
+					"kind": "text",
+					"optional": true
+				},
+				"integration": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"optional": true,
+					"to": "sys_integration"
+				},
+				"invocation": {
+					"kind": "text",
+					"optional": true
+				},
+				"message": {
+					"kind": "json",
+					"optional": true
+				},
+				"meta": {
+					"kind": "json",
+					"optional": true
+				},
+				"mode": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"agent",
+						"plan",
+						"compact"
+					]
+				},
+				"next_attempt_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"origin": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"live",
+						"sync"
+					]
+				},
+				"presume_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"preview": {
+					"kind": "text",
+					"optional": true
+				},
+				"provider_id": {
+					"kind": "text",
+					"optional": true
+				},
+				"read_by": {
+					"kind": "text",
+					"optional": true
+				},
+				"refused": {
+					"kind": "text",
+					"optional": true
+				},
+				"reply_to": {
+					"kind": "text",
+					"optional": true
+				},
+				"role": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"user",
+						"assistant",
+						"system",
+						"tool"
+					]
+				},
+				"sender": {
+					"kind": "text",
+					"optional": true
+				},
+				"sender_name": {
+					"kind": "text",
+					"optional": true
+				},
+				"sent_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"seq": {
+					"kind": "int"
+				},
+				"source_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"state": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"pending",
+						"queued",
+						"scheduled",
+						"consumed",
+						"cancelled",
+						"confirm",
+						"approved",
+						"streaming",
+						"running",
+						"job"
+					]
+				},
+				"status": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"queued",
+						"sending",
+						"sent",
+						"uncertain",
+						"deferred",
+						"delivered",
+						"read",
+						"opened",
+						"replied",
+						"bounced",
+						"failed",
+						"complained",
+						"skipped"
+					]
+				},
+				"supersedes": {
+					"kind": "text",
+					"optional": true
+				},
+				"text": {
+					"kind": "text",
+					"optional": true
+				},
+				"thread": {
+					"kind": "text",
+					"optional": true
+				},
+				"turn": {
+					"kind": "text",
+					"optional": true
+				},
+				"version": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"identity": "seq",
+			"indexes": [
+				{
+					"on": [
+						"conversation",
+						"seq"
+					]
+				},
+				{
+					"on": [
+						"integration",
+						"provider_id"
+					]
+				},
+				{
+					"on": [
+						"conversation"
+					],
+					"where": {
+						"state": {
+							"eq": "queued"
+						}
+					}
+				},
+				{
+					"on": [
+						"conversation"
+					],
+					"where": {
+						"state": {
+							"eq": "pending"
+						}
+					}
+				},
+				{
+					"on": [
+						"seq"
+					],
+					"where": {
+						"status": {
+							"in": [
+								"queued",
+								"sending"
+							]
+						}
+					}
+				}
+			],
+			"key": "text",
+			"record_label": "record.preview"
+		},
+		"sys_notification": {
+			"fields": {
+				"at": {
+					"kind": "instant"
+				},
+				"attachments": {
+					"default": [],
+					"kind": "json"
+				},
+				"body": {
+					"kind": "text",
+					"optional": true
+				},
+				"link": {
+					"kind": "json",
+					"optional": true
+				},
+				"member": {
+					"kind": "text",
+					"optional": true
+				},
+				"once": {
+					"kind": "text",
+					"optional": true
+				},
+				"read_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"recipient": {
+					"kind": "json"
+				},
+				"source": {
+					"default": "app",
+					"kind": "enum",
+					"values": [
+						"app",
+						"workspace"
+					]
+				},
+				"title": {
+					"kind": "text"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"member",
+						"at"
+					],
+					"where": {
+						"member": {
+							"is_null": false
+						}
+					}
+				}
+			],
+			"key": "text",
+			"record_label": "record.title",
+			"unique": [
+				{
+					"fields": [
+						"once"
+					],
+					"name": "once"
+				}
+			]
+		},
+		"sys_outbox": {
+			"fields": {
+				"acked_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"at": {
+					"kind": "instant"
+				},
+				"attempts": {
+					"default": 0,
+					"kind": "int"
+				},
+				"changed": {
+					"default": [],
+					"kind": "json",
+					"shape": {
+						"kind": "text",
+						"many": true
+					}
+				},
+				"claimed_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"delivery_op": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"create",
+						"update",
+						"delete"
+					]
+				},
+				"epoch": {
+					"kind": "text",
+					"optional": true
+				},
+				"error": {
+					"kind": "json",
+					"optional": true
+				},
+				"image": {
+					"kind": "json",
+					"optional": true
+				},
+				"instance": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_integration"
+				},
+				"key": {
+					"kind": "text"
+				},
+				"model": {
+					"kind": "text"
+				},
+				"next_attempt_at": {
+					"kind": "instant"
+				},
+				"op": {
+					"kind": "enum",
+					"values": [
+						"create",
+						"update",
+						"delete"
+					]
+				},
+				"preserve_local": {
+					"default": false,
+					"kind": "bool"
+				},
+				"record": {
+					"kind": "text"
+				},
+				"record_revision": {
+					"kind": "int"
+				},
+				"result": {
+					"kind": "json",
+					"optional": true
+				},
+				"seq": {
+					"kind": "int"
+				},
+				"status": {
+					"default": "queued",
+					"kind": "enum",
+					"values": [
+						"queued",
+						"sending",
+						"acked",
+						"failed",
+						"dead",
+						"skipped"
+					]
+				},
+				"sync": {
+					"kind": "text"
+				},
+				"writer": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "sys_user"
+				}
+			},
+			"identity": "seq",
+			"indexes": [
+				{
+					"on": [
+						"next_attempt_at"
+					],
+					"where": {
+						"status": {
+							"eq": "queued"
+						}
+					}
+				},
+				{
+					"on": [
+						"sync",
+						"record",
+						"seq"
+					],
+					"where": {
+						"status": {
+							"in": [
+								"queued",
+								"sending"
+							]
+						}
+					}
+				},
+				{
+					"on": [
+						"sync"
+					],
+					"where": {
+						"status": {
+							"eq": "dead"
+						}
+					}
+				},
+				{
+					"on": [
+						"sync",
+						"instance",
+						"record",
+						"record_revision"
+					]
+				}
+			],
+			"key": "uuid",
+			"record_label": "record.key",
+			"unique": [
+				{
+					"fields": [
+						"key"
+					],
+					"name": "key"
+				},
+				{
+					"fields": [
+						"sync",
+						"instance",
+						"record"
+					],
+					"name": "coalesce",
+					"where": {
+						"attempts": {
+							"eq": 0
+						},
+						"status": {
+							"eq": "queued"
+						}
+					}
+				}
+			]
+		},
+		"sys_run": {
+			"fields": {
+				"actor": {
+					"kind": "text",
+					"optional": true
+				},
+				"attempts": {
+					"default": 0,
+					"kind": "int"
+				},
+				"automation": {
+					"kind": "text"
+				},
+				"cause": {
+					"kind": "enum",
+					"values": [
+						"cron",
+						"effect",
+						"write",
+						"time",
+						"schedule",
+						"start",
+						"retry",
+						"handoff",
+						"continue",
+						"provider",
+						"platform",
+						"manual",
+						"direct"
+					]
+				},
+				"depth": {
+					"kind": "int"
+				},
+				"due_at": {
+					"kind": "instant"
+				},
+				"error": {
+					"kind": "json",
+					"optional": true
+				},
+				"finished_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"input": {
+					"kind": "json"
+				},
+				"key": {
+					"kind": "text",
+					"optional": true
+				},
+				"leases": {
+					"default": 0,
+					"kind": "int"
+				},
+				"output": {
+					"kind": "json",
+					"optional": true
+				},
+				"progress": {
+					"kind": "json",
+					"optional": true
+				},
+				"results": {
+					"default": [],
+					"kind": "json"
+				},
+				"run_key": {
+					"kind": "text",
+					"optional": true
+				},
+				"started_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"starter": {
+					"kind": "json",
+					"optional": true
+				},
+				"state": {
+					"default": "queued",
+					"kind": "enum",
+					"values": [
+						"queued",
+						"running",
+						"succeeded",
+						"failed",
+						"stopped",
+						"skipped"
+					]
+				},
+				"trigger": {
+					"kind": "json",
+					"optional": true
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"due_at"
+					],
+					"where": {
+						"state": {
+							"eq": "queued"
+						}
+					}
+				},
+				{
+					"on": [
+						"automation",
+						"state"
+					]
+				},
+				{
+					"on": [
+						"automation",
+						"due_at"
+					]
+				}
+			],
+			"key": "text",
+			"record_label": "record.automation",
+			"unique": [
+				{
+					"fields": [
+						"key"
+					],
+					"name": "key"
+				}
+			]
+		},
+		"sys_session": {
+			"fields": {
+				"agent": {
+					"kind": "text",
+					"optional": true
+				},
+				"created_at": {
+					"kind": "instant"
+				},
+				"expires_at": {
+					"kind": "instant"
+				},
+				"impersonated_by": {
+					"kind": "ref",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"refreshed_at": {
+					"kind": "instant"
+				},
+				"token_hash": {
+					"kind": "text"
+				},
+				"user": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_user"
+				},
+				"via": {
+					"kind": "enum",
+					"values": [
+						"code",
+						"invitation",
+						"signup",
+						"host",
+						"anonymous"
+					]
+				}
+			},
+			"key": "text",
+			"record_label": "record.via",
+			"unique": [
+				{
+					"fields": [
+						"token_hash"
+					],
+					"name": "token_hash"
+				}
+			]
+		},
+		"sys_sync": {
+			"fields": {
+				"cursor": {
+					"kind": "json",
+					"optional": true
+				},
+				"cycle": {
+					"default": 0,
+					"kind": "int"
+				},
+				"digest": {
+					"kind": "text"
+				},
+				"health": {
+					"kind": "json",
+					"optional": true
+				},
+				"instance": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_integration"
+				},
+				"last_change_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"last_hint_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"last_read_at": {
+					"kind": "instant",
+					"optional": true
+				},
+				"partition": {
+					"default": "",
+					"kind": "text"
+				},
+				"phase": {
+					"default": "read",
+					"kind": "enum",
+					"values": [
+						"read",
+						"reconcile"
+					]
+				},
+				"started_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				},
+				"sync": {
+					"kind": "text"
+				},
+				"version": {
+					"default": 0,
+					"kind": "int"
+				}
+			},
+			"key": "uuid",
+			"record_label": "record.sync",
+			"unique": [
+				{
+					"fields": [
+						"sync",
+						"instance",
+						"partition"
+					],
+					"name": "one_partition"
+				}
+			]
+		},
+		"sys_sync_row": {
+			"fields": {
+				"acked_revision": {
+					"kind": "int",
+					"optional": true
+				},
+				"cycle": {
+					"kind": "int"
+				},
+				"instance": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_integration"
+				},
+				"partition": {
+					"default": "",
+					"kind": "text"
+				},
+				"record": {
+					"kind": "text"
+				},
+				"remote_id": {
+					"kind": "text",
+					"optional": true
+				},
+				"remote_version": {
+					"kind": "text",
+					"optional": true
+				},
+				"sync": {
+					"kind": "text"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"sync",
+						"instance",
+						"partition",
+						"cycle"
+					]
+				}
+			],
+			"key": "uuid",
+			"record_label": "record.remote_id",
+			"unique": [
+				{
+					"fields": [
+						"sync",
+						"instance",
+						"remote_id"
+					],
+					"name": "one_remote_id",
+					"where": {
+						"remote_id": {
+							"is_null": false
+						}
+					}
+				},
+				{
+					"fields": [
+						"sync",
+						"instance",
+						"record"
+					],
+					"name": "one_record"
+				}
+			]
+		},
+		"sys_team": {
+			"fields": {
+				"created_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				},
+				"name": {
+					"kind": "text"
+				},
+				"parent": {
+					"kind": "ref",
+					"on_delete": "restrict",
+					"optional": true,
+					"to": "sys_team"
+				},
+				"policies": {
+					"default": [],
+					"format": "policy",
+					"kind": "text",
+					"many": true
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				}
+			},
+			"key": "text",
+			"record_label": "record.name"
+		},
+		"sys_user": {
+			"check": {
+				"admin_staff": {
+					"or": [
+						{
+							"admin": {
+								"eq": false
+							}
+						},
+						{
+							"kind": {
+								"eq": "staff"
+							}
+						}
+					]
+				}
+			},
+			"computed": {
+				"party_id": {
+					"expr": {
+						"json_text": [
+							{
+								"field": "party"
+							},
+							"id"
+						]
+					},
+					"kind": "text"
+				},
+				"phone_key": {
+					"expr": {
+						"regex_replace": [
+							{
+								"field": "phone"
+							},
+							"\\D",
+							""
+						]
+					},
+					"kind": "text"
+				}
+			},
+			"fields": {
+				"active": {
+					"default": true,
+					"kind": "bool"
+				},
+				"admin": {
+					"default": false,
+					"kind": "bool"
+				},
+				"created_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				},
+				"discord": {
+					"kind": "text",
+					"optional": true
+				},
+				"email": {
+					"format": "email",
+					"kind": "text",
+					"optional": true
+				},
+				"kind": {
+					"default": "staff",
+					"kind": "enum",
+					"values": [
+						"staff",
+						"external",
+						"anonymous"
+					]
+				},
+				"last_seen": {
+					"kind": "instant",
+					"optional": true
+				},
+				"name": {
+					"kind": "text"
+				},
+				"party": {
+					"kind": "json",
+					"optional": true
+				},
+				"phone": {
+					"kind": "text",
+					"optional": true
+				},
+				"preferences": {
+					"default": {},
+					"kind": "json",
+					"shape": {
+						"fields": {
+							"appearance": {
+								"kind": "enum",
+								"optional": true,
+								"values": [
+									"light",
+									"dark",
+									"system"
+								]
+							},
+							"locale": {
+								"kind": "text",
+								"max": 35,
+								"optional": true
+							},
+							"sounds": {
+								"kind": "bool",
+								"optional": true
+							}
+						},
+						"kind": "object"
+					}
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"signup": {
+					"default": false,
+					"kind": "bool"
+				},
+				"slack": {
+					"kind": "text",
+					"optional": true
+				},
+				"team": {
+					"kind": "ref",
+					"on_delete": "restrict",
+					"optional": true,
+					"to": "sys_team"
+				},
+				"telegram": {
+					"kind": "text",
+					"optional": true
+				},
+				"time_zone": {
+					"format": "zone",
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						{
+							"lower": "email"
+						}
+					],
+					"unique": true
+				},
+				{
+					"on": [
+						"phone_key"
+					],
+					"unique": true
+				}
+			],
+			"key": "text",
+			"record_label": "record.name",
+			"search": {
+				"text": [
+					"name",
+					"email"
+				]
+			}
+		},
+		"sys_workspace": {
+			"check": {
+				"singleton": {
+					"id": {
+						"eq": "00000000-0000-0000-0000-000000000001"
+					}
+				}
+			},
+			"fields": {
+				"name": {
+					"kind": "text",
+					"max": 120,
+					"optional": true
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				}
+			},
+			"key": "text",
+			"record_label": "record.name"
+		}
+	},
+	"tz": "Asia/Singapore"
+}

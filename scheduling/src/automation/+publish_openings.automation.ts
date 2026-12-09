@@ -35,7 +35,7 @@ const nextRefresh = (
 /**
  * Publishes anonymous portal openings for every active service across `booking_horizon_days`.
  * Destination is unknown here, so travel uses the fallback allowance; exact travel is rechecked
- * per customer in `prepare_availability` and `portal_intake`.
+ * per customer in `portal_quote` and `portal_intake`.
  */
 export default automation({
 	description:

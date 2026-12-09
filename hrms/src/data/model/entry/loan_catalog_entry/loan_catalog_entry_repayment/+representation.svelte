@@ -22,6 +22,6 @@
 			? { values: view.mode === 'create' ? view.values : {} }
 			: { id: record.id, record }}
 		fields={['amount', 'paid_on', 'payment_reference']}
-		confirm={paid.confirm(() => record?.payroll_run_id != null, ['paid_on'])}
+		confirm={paid.confirm(() => record?.payroll_run_id != null, ['paid_on'], 'entity_id')}
 	/>
 </RecordShell>

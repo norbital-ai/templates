@@ -9,6 +9,7 @@
 		Badge,
 		Button,
 		Timeline,
+		enum_text,
 		format,
 		open_record,
 		type TimelineEntry
@@ -16,13 +17,7 @@
 	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { inForce, leaves, type Change } from '../../../lib/dated.js';
 	import { LAW_DEPTH, LAW_ROWS } from '../../../data/model/jurisdiction/service/law.js';
-	import {
-		codeTitle,
-		isJsonObject,
-		stableJson,
-		type Json,
-		type JsonObject
-	} from '../../../lib/foundation.js';
+	import { isJsonObject, stableJson, type Json, type JsonObject } from '../../../lib/foundation.js';
 	import { changeOf, standingChanges, type LawChange } from '../../../lib/ui/settings/law_save.js';
 
 	let { ctx, chain, today }: { ctx: PageContext; chain: readonly LawChange[]; today: string } =
@@ -30,7 +25,7 @@
 
 	const familyLabel = (family: string): string => {
 		const rows = LAW_ROWS.find((name) => name === family);
-		return rows === undefined ? codeTitle(family) : ctx.t(`law_family.${rows}`);
+		return rows === undefined ? enum_text(family) : ctx.t(`law_family.${rows}`);
 	};
 
 	/** Walks a folded law state along a `/`-separated leaf path; returns `undefined` when absent. */

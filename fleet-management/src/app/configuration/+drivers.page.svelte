@@ -13,6 +13,7 @@
 >
 	<Table
 		{ctx}
+		landmark="drivers"
 		of="drivers"
 		order_by={{ employee_code: 'asc' }}
 		toolbar={{ title: false }}

@@ -1,0 +1,17 @@
+[
+	{
+		"id": "processing",
+		"name": "Document processing",
+		"policies": ["document_processing"]
+	},
+	{
+		"id": "reviewers",
+		"name": "Document reviewers",
+		"policies": ["document_processing", "document_review"]
+	},
+	{
+		"id": "configuration",
+		"name": "Document configuration",
+		"policies": ["configuration"]
+	}
+]

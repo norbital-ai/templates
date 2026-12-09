@@ -3,7 +3,9 @@ import { Schema, Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import { direct } from './synced-kit.js';
 import { commissionRule, WEST } from './commission-kit.js';
-import { Trade, shared, draft, confirm } from './kit.js';
+import type { Id } from '@norbital-ai/fuselage';
+import { linkDrafts } from '../src/app/operations/trade/link-orders.js';
+import { Trade, shared, draft, confirm, committed, CUSTOMER, NET30 } from './kit.js';
 import { commissionOf, documentOf, quotationOf } from './reads.js';
 const rejects = (effect: Effect.Effect<unknown, unknown>, message?: string) =>
 	Effect.tryPromise({
@@ -124,6 +126,67 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				})).sys_user.rows;
 				expect(logisticsUsers.map((u) => u.id)).toEqual([salesUserId]);
 			})
+	);
+	test.effect('linking a selection links the ready drafts and names each other one with why', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const sales = t.member(['sales']);
+			const owner = fixtureId('sys_user', sales.id);
+			const as = yield* t.as(sales);
+			const select = Effect.fnUntraced(function* (ids: readonly Id<'orders'>[]) {
+				return (yield* as.query({
+					orders: {
+						where: { id: { in: ids } },
+						fields: ['revision', 'status'],
+						limit: ids.length
+					}
+				})).orders.rows;
+			});
+			const link = (drafts: Effect.Success<ReturnType<typeof select>>) =>
+				linkDrafts(drafts, (some) =>
+					as.act({
+						'orders.update': some.map((target) => ({
+							target,
+							set: { status: 'confirmed' as const }
+						}))
+					})
+				);
+			const ready = [
+				(yield* draft(t, 'sales', owner)).order,
+				(yield* draft(t, 'sales', owner)).order
+			];
+			const empty = committed(
+				'orders',
+				yield* as.act({
+					'orders.create': [
+						{
+							title: 'No lines yet',
+							direction: 'sales',
+							party: CUSTOMER,
+							currency: 'SGD',
+							payment_terms: NET30
+						}
+					]
+				})
+			);
+			const selected = yield* select([...ready, empty]);
+			expect((yield* link(selected)).unlinked).toMatchObject([
+				{ draft: { id: empty }, failure: { _tag: 'ActRefused', key: 'errors.lines_required' } }
+			]);
+			const after = yield* select([...ready, empty]);
+			expect(new Map(after.map((row) => [row.id, row.status]))).toEqual(
+				new Map([...ready.map((id) => [id, 'confirmed'] as const), [empty, 'draft'] as const])
+			);
+			// a selection that is all ready goes as one act
+			const more = [
+				(yield* draft(t, 'sales', owner)).order,
+				(yield* draft(t, 'sales', owner)).order
+			];
+			const all = yield* link(yield* select(more));
+			expect(all.unlinked).toEqual([]);
+			expect(all.linked).toMatchObject({ kind: 'committed' });
+			expect((yield* select(more)).map((row) => row.status)).toEqual(['confirmed', 'confirmed']);
+		})
 	);
 });
 class TestIoFailed extends Schema.TaggedError<TestIoFailed>()('TestIoFailed', {

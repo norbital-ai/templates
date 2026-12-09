@@ -112,7 +112,7 @@
 				? { values: target.view.mode === 'create' ? target.view.values : {} }
 				: { id: rec.id, record: rec }}
 			validate={validateDeduction}
-			confirm={paid.confirm(() => rec?.payroll_run_id != null, ['incurred_on'])}
+			confirm={paid.confirm(() => rec?.payroll_run_id != null, ['incurred_on'], 'entity_id')}
 		>
 			{#snippet children()}{@render fields('adhoc_catalog')}{/snippet}
 		</Form>
@@ -135,7 +135,7 @@
 			{...rec === null
 				? { values: target.view.mode === 'create' ? target.view.values : {} }
 				: { id: rec.id, record: rec }}
-			confirm={paid.confirm(() => rec?.payroll_run_id != null, ['incurred_on'])}
+			confirm={paid.confirm(() => rec?.payroll_run_id != null, ['incurred_on'], 'entity_id')}
 		>
 			{#snippet children()}{@render fields('claim_catalog')}{/snippet}
 		</Form>

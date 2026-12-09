@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * One advice: uploading asks only for the PDF; the reader fills its type, bank, date, line and figures (edit any
-	 * the PDF shows differently, then Save). Beside them, the workspace's own arithmetic and native approval controls.
+	 * One advice: uploading asks only for the PDF; the reader fills its type, bank, date, line and figures beside it
+	 * (edit any the PDF shows differently, then Save), with the workspace's own arithmetic and native approval controls.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -9,15 +9,15 @@
 		Button,
 		Form,
 		Icon,
-		PdfPreview,
 		RecordShell,
 		RunsFor,
-		Spinner,
 		use_act,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
+	import { Inline, Stack } from '@norbital-ai/ui/layout';
+	import SourceDocument from '../../../../lib/SourceDocument.svelte';
+	import { readAgain } from '../../../../lib/reading.js';
 	import { adviceChecks } from '../../../../lib/treasury.js';
 	let { view, ctx }: { view: RecordView<'bank_document'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -88,17 +88,7 @@
 	const subject = $derived(record?.id ?? null);
 	const runWhere = $derived(subject === null ? {} : { input: { eq: { advice: [subject] } } });
 	const act = use_act(ctx);
-	const retry = () => {
-		if (record === null) return;
-		act.run(
-			ctx.act({
-				'bank_document.update': [
-					{ target: record, set: { read_status: 'uploaded', read_note: null } }
-				]
-			}),
-			{ saved: t('app.advices.reading_started') }
-		);
-	};
+	const mayRead = $derived(view.mode !== 'create' && view.capabilities?.update.allowed === true);
 </script>
 
 {#snippet arithmetic()}
@@ -118,9 +108,15 @@
 {/snippet}
 
 {#snippet next()}
-	{#if record !== null && view.mode !== 'create' && view.capabilities?.update.allowed && record.read_status === 'failed'}
-		<Button variant="ghost" disabled={act.pending} onclick={retry}>
-			{t('app.advices.reread')}
+	{#if record !== null && mayRead && (record.read_status === 'uploaded' || record.read_status === 'checked')}
+		{@const doc = record}
+		<Button
+			variant="outline"
+			disabled={act.pending}
+			onclick={() => readAgain(ctx, act, { ...doc, model: 'bank_document' })}
+		>
+			<Icon name="lucide:refresh-cw" class="size-4" />
+			{t('app.reading.again')}
 		</Button>
 	{/if}
 {/snippet}
@@ -152,59 +148,46 @@
 	>
 		{#snippet children(shown)}
 			{#if shown.mode !== 'create'}
-				<Split
-					ratio="half"
-					collapse="switch"
-					collapse_at="compact"
-					size="fill"
-					gap="md"
-					switch_labels={[t('app.advices.original'), t('app.advices.figures')]}
+				<SourceDocument
+					{ctx}
+					model="bank_document"
+					title={t('app.advices.figures')}
+					sources={[
+						{
+							id: shown.record.id,
+							name: shown.record.file.name,
+							body: shown.record.file,
+							printed: shown.record.printed
+						}
+					]}
+					reading={shown.record.read_status}
+					again={mayRead ? { ...shown.record, model: 'bank_document' } : null}
 				>
-					{#snippet start()}
-						<PdfPreview
-							url={ctx.file_url(shown.record.file)}
-							title={t('app.advices.original')}
-							filename={shown.record.file.name}
-							height="100%"
-						/>
-					{/snippet}
-					{#snippet end()}
-						<Scroll name={t('app.advices.figures')} size="fill">
-							<Stack gap="md">
-								{#if shown.record.read_status === 'uploaded'}
-									<Alert.Root variant="default">
-										<Alert.Description class="flex items-center gap-2">
-											<Spinner class="size-3.5 shrink-0" />
-											<span>{t('app.advices.reading_started')}</span>
-										</Alert.Description>
-									</Alert.Root>
-								{/if}
-								<Form
-									{ctx}
-									of="bank_document"
-									id={shown.record.id}
-									record={shown.record}
-									mode={shown.mode === 'view' ? 'view' : 'update'}
-									fields={[
-										'doc_type',
-										'bank',
-										'drawdown',
-										'file',
-										'extracted',
-										'advice_reference',
-										'advice_date',
-										'read_status',
-										'read_note'
-									]}
-									{sections}
-								/>
-								{@render arithmetic()}
-								<RunsFor {ctx} automation="bank_document_read" limit={20} where={runWhere} />
-								<RunsFor {ctx} automation="bank_document_apply" limit={20} where={runWhere} />
-							</Stack>
-						</Scroll>
-					{/snippet}
-				</Split>
+					<Form
+						{ctx}
+						of="bank_document"
+						id={shown.record.id}
+						record={shown.record}
+						mode={shown.mode === 'view' ? 'view' : 'update'}
+						fields={[
+							'doc_type',
+							'bank',
+							'drawdown',
+							'file',
+							'extracted',
+							'advice_reference',
+							'advice_date',
+							'read_status',
+							'read_note'
+						]}
+						{sections}
+					/>
+					{@render arithmetic()}
+					{#if ctx.actor?.kind === 'member' && ctx.actor.admin}
+						<RunsFor {ctx} automation="bank_document_read" limit={20} where={runWhere} />
+					{/if}
+					<RunsFor {ctx} automation="bank_document_apply" limit={20} where={runWhere} />
+				</SourceDocument>
 			{/if}
 		{/snippet}
 	</RecordShell>

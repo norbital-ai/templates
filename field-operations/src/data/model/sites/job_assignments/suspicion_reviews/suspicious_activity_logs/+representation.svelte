@@ -74,8 +74,7 @@
 				icon="lucide:list-checks"
 				name="basis"
 				title={t('component.suspicion_basis')}
-				default_open={false}
-				size="fill"
+				default_open={true}
 				summary={record.basis?.kind === 'human_judgement'
 					? record.basis.reason
 					: (record.basis?.job.title ?? t('component.not_recorded'))}

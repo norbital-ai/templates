@@ -72,7 +72,7 @@ export default policy({
 		po_line: { read: true },
 		invoice: { read: true },
 		invoice_line: { read: true },
-		po_document: { crud: true },
+		po_document: { crud: true, update: { fields: ['kind', 'file'] } },
 		po_financing: { read: true },
 		facility_form: { read: true },
 		facility_attachment: { read: true }

@@ -1,0 +1,43 @@
+{
+	"name": "@template/document-processing",
+	"description": "Reads documents into checked data, beside the pages they came from.",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "fuselage build",
+		"dev": "fuselage dev",
+		"test": "fuselage test",
+		"format": "prettier --write ."
+	},
+	"dependencies": {
+		"@norbital-ai/fuselage": "0.0.29",
+		"@norbital-ai/ui": "0.0.23",
+		"effect": "4.1.7",
+		"svelte": "5.59.2",
+		"vite": "8.4.0"
+	},
+	"devDependencies": {
+		"@types/node": "26.6.11",
+		"happy-dom": "21.0.4",
+		"prettier": "3.10.1",
+		"prettier-plugin-svelte": "4.2.0",
+		"vitest": "5.1.2",
+		"@effect/vitest": "4.1.7",
+		"@sveltejs/vite-plugin-svelte": "7.3.2",
+		"@typescript/native": "npm:typescript@7.0.2",
+		"svelte2tsx": "0.7.63",
+		"typescript": "6.0.3",
+		"@norbital-ai/fuselage-cli": "0.0.29"
+	},
+	"trustedDependencies": [
+		"esbuild",
+		"msgpackr-extract"
+	],
+	"overrides": {
+		"effect": "4.1.7",
+		"@effect/platform-node": "4.1.7",
+		"@effect/platform-node-shared": "4.1.7",
+		"@effect/vitest": "4.1.7"
+	}
+}

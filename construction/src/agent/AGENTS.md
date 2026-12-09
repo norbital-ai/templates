@@ -15,7 +15,7 @@ Generic contractor workspace (`norbital-construction`) for both main contractors
     - `sustainability_logs/` (`owned: true`) — periodic construction site energy, diesel, A4 haulage, water/NEWater, and C&D waste ledger supporting EN 15978 A4–A5, BCA Green Mark Whole Life Carbon, ISO 14064-1 Scope 1 & 2, and SGX / GRI 302–306 reporting
   - `report_templates/` (Configuration) — versioned `draft → published` (locked on publish) HTML print layouts, declarations, letterheads, and stamps for Sustainability and Compliance PDF reports (`en` / `zh`)
   - `activities/` — polymorphic operational activity log (`about` ref → `projects`, `tasks`, `contracts`, `contacts`, `on_delete: 'cascade'`; auto-derived `project_id` roll-up; simple `title`, plain-text `description`, `occurred_at`, optional `attachments`, `author`, `source_message_id`) rendered via shared `src/lib/ActivityTimeline.svelte` on every target record's **Activity** tab
-  - `project_messages/` — WhatsApp & email messages filed on arrival by the model's effects (`intake.ts`: transcribe, route, extract)
+  - `project_messages/` — WhatsApp & email messages filed on arrival by the model's effects (`intake.ts`: transcribe, route, extract; `attention.ts`: which need a person, and what files one again)
   - `item_matrix/` (Configuration) — BIM asset & ad-hoc cost items with `unit_rate`, `carbon_factor` (kgCO2e per unit), `system_services`, `min_size_mm`/`max_size_mm`, `insulated`, `topology_mode`, and `derived` items, with `+matrix.sync.ts`
   - `bim_settings/` (Configuration) — runtime-configurable BIM takeoff tolerances, visual presets/editors, automatic cleanup flags, excluded IFC classes, nominal size bands, material densities, service keyword aliases, extra property keys, and AI thresholds
   - `sop_rules/` (Configuration) — dynamic, configurable BCA / SCDF / PUB / URA / CORENET X & company tender SOP compliance rules evaluated automatically against uploaded IFC models and cost estimates
@@ -29,9 +29,9 @@ Generic contractor workspace (`norbital-construction`) for both main contractors
   - `src/lib/bim/` — `schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `classifier.ts` (zero hardcoded business/SOP/regional trade tables; driven by `bim_settings`, `sop_rules`, and `item_matrix`).
   - `src/lib/reports/` — `template-validation.ts`, `report-document.ts` (customizable HTML template engine for BCA Green Mark Sustainability & CORENET X / BCA / SCDF / PUB / SOP Compliance reports).
   - `src/lib/viewer/` — `types.ts`, `runtime.d.ts`, `engine.ts`, `IfcViewer.svelte`, `converter.ts`, `converter.worker.ts`.
-  - `ActivityTimeline.svelte`, `CatalogLinesEditor.svelte`, `SegmentedToggle.svelte`, `trades.ts`, `zones.ts`, `dates.ts`, `conversations.ts`, `message-import.ts`, `classifier.ts`, `ai.ts`.
+  - `ActivityTimeline.svelte`, `CatalogLinesEditor.svelte`, `BesideSource.svelte`, `trades.ts`, `zones.ts`, `dates.ts`, `conversations.ts`, `message-import.ts`, `classifier.ts`, `ai.ts`.
 - **Co-located project hub tabs & BIM workbench lenses (`src/data/model/projects/`):** `ProjectProgrammeTab.svelte`, `ProjectTimeline.svelte`, `ProjectBimTab.svelte`, `takeoff.ts` + `takeoff.worker.ts` + `geometry-pass.ts` (browser takeoff), `organizer.ts`, `download.ts`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`, `ReportPreviewDialog.svelte` (A4 PDF report previewer), `ProjectFinanceTab.svelte`; `tasks/schedule-parsers.ts` beside the schedule-file sync; `src/data/custom_field/bim_pin/record-editor.svelte` beside its renderer.
 
 ## Verification gates
 
-From `templates/construction`, run `fuselage check`, `fuselage build`, `fuselage test`, and `fuselage seed --bank=../../seed_bank`. From the realm root, run `bun run privacy` before pushing.
+From this directory, run `fuselage check`, `fuselage build` and `fuselage test`.

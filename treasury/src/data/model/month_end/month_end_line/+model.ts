@@ -21,9 +21,9 @@ export default model('month_end_line', {
 		reference: { kind: 'text', optional: true },
 		supplier: { kind: 'text', optional: true },
 		currency: { kind: 'currency', default: 'USD' },
-		amount: { kind: 'decimal', scale: 2 },
+		amount: { kind: 'money', currency: 'currency', scale: 2 },
 		fx_rate_to_usd: { kind: 'decimal', scale: 12, default: 1 },
-		amount_usd: { kind: 'decimal', scale: 2, optional: true },
+		amount_usd: { kind: 'money', currency: 'USD', scale: 2, optional: true },
 		interest_rate_pct: { kind: 'decimal', scale: 6, optional: true },
 		day_count_basis: {
 			kind: 'enum',
@@ -34,9 +34,9 @@ export default model('month_end_line', {
 		due_date: { kind: 'date', optional: true },
 		tenor_days: { kind: 'int', optional: true },
 		accrued_days: { kind: 'int', optional: true },
-		accrued_interest: { kind: 'decimal', scale: 2, optional: true },
-		interest_to_maturity: { kind: 'decimal', scale: 2, optional: true },
-		charges: { kind: 'decimal', scale: 2, optional: true }
+		accrued_interest: { kind: 'money', currency: 'currency', scale: 2, optional: true },
+		interest_to_maturity: { kind: 'money', currency: 'currency', scale: 2, optional: true },
+		charges: { kind: 'money', currency: 'USD', scale: 2, optional: true }
 	},
 	outputs: {
 		default: { fields: 'all', month_end: { fields: ['month'] } }

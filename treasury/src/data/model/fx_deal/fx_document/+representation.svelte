@@ -5,18 +5,16 @@
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Alert,
 		Button,
 		Form,
-		Image,
-		PdfPreview,
+		Icon,
 		RecordShell,
-		Spinner,
 		use_act,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Scroll, Split, Stack } from '@norbital-ai/ui/layout';
+	import SourceDocument from '../../../../lib/SourceDocument.svelte';
+	import { readAgain } from '../../../../lib/reading.js';
 	let { view, ctx }: { view: RecordView<'fx_document'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode === 'create' ? null : view.record);
@@ -38,22 +36,19 @@
 		}
 	];
 	const act = use_act(ctx);
-	const retry = () => {
-		if (record === null) return;
-		act.run(
-			ctx.act({
-				'fx_document.update': [
-					{ target: record, set: { read_status: 'uploaded', read_note: null } }
-				]
-			})
-		);
-	};
+	const mayRead = $derived(view.mode !== 'create' && view.capabilities?.update.allowed === true);
 </script>
 
 {#snippet next()}
-	{#if record?.read_status === 'failed' && view.mode !== 'create' && view.capabilities?.update.allowed}
-		<Button variant="ghost" disabled={act.pending} onclick={retry}>
-			{t('app.advices.reread')}
+	{#if record !== null && mayRead && (record.read_status === 'uploaded' || record.read_status === 'checked')}
+		{@const doc = record}
+		<Button
+			variant="outline"
+			disabled={act.pending}
+			onclick={() => readAgain(ctx, act, { ...doc, model: 'fx_document' })}
+		>
+			<Icon name="lucide:refresh-cw" class="size-4" />
+			{t('app.reading.again')}
 		</Button>
 	{/if}
 {/snippet}
@@ -79,69 +74,42 @@
 	>
 		{#snippet children(shown)}
 			{#if shown.mode !== 'create'}
-				<Split
-					ratio="half"
-					collapse="switch"
-					collapse_at="compact"
-					size="fill"
-					gap="md"
-					switch_labels={[t('app.advices.original'), t('fx.reading')]}
+				<SourceDocument
+					{ctx}
+					model="fx_document"
+					title={t('fx.reading')}
+					sources={[
+						{
+							id: shown.record.id,
+							name: shown.record.file.name,
+							body: shown.record.file,
+							printed: shown.record.printed
+						}
+					]}
+					reading={shown.record.read_status}
+					again={mayRead ? { ...shown.record, model: 'fx_document' } : null}
 				>
-					{#snippet start()}
-						{#if shown.record.file.mime.startsWith('image/')}
-							<Scroll name={t('app.advices.original')} size="fill">
-								<Image
-									src={ctx.file_url(shown.record.file)}
-									alt={shown.record.file.name}
-									class="w-full rounded-md border border-border bg-card"
-									image_class="h-auto w-full object-contain"
-								/>
-							</Scroll>
-						{:else}
-							<PdfPreview
-								url={ctx.file_url(shown.record.file)}
-								title={t('app.advices.original')}
-								filename={shown.record.file.name}
-								height="100%"
-							/>
-						{/if}
-					{/snippet}
-					{#snippet end()}
-						<Scroll name={t('fx.reading')} size="fill">
-							<Stack gap="md">
-								{#if shown.record.read_status === 'uploaded'}
-									<Alert.Root variant="default">
-										<Alert.Description class="flex items-center gap-2">
-											<Spinner class="size-3.5 shrink-0" /><span>
-												{t('app.advices.reading_started')}
-											</span>
-										</Alert.Description>
-									</Alert.Root>
-								{/if}
-								<Form
-									{ctx}
-									of="fx_document"
-									id={shown.record.id}
-									record={shown.record}
-									mode={shown.mode === 'view' ? 'view' : 'update'}
-									fields={[
-										'kind',
-										'bank',
-										'deal',
-										'bank_reference',
-										'trade_date',
-										'signed',
-										'file',
-										'read_status',
-										'read_note',
-										'extracted'
-									]}
-									{sections}
-								/>
-							</Stack>
-						</Scroll>
-					{/snippet}
-				</Split>
+					<Form
+						{ctx}
+						of="fx_document"
+						id={shown.record.id}
+						record={shown.record}
+						mode={shown.mode === 'view' ? 'view' : 'update'}
+						fields={[
+							'kind',
+							'bank',
+							'deal',
+							'bank_reference',
+							'trade_date',
+							'signed',
+							'file',
+							'read_status',
+							'read_note',
+							'extracted'
+						]}
+						{sections}
+					/>
+				</SourceDocument>
 			{/if}
 		{/snippet}
 	</RecordShell>

@@ -10,7 +10,7 @@ CRM is a sales and client-delivery workspace that keeps leads, active clients, m
 
 ### Messages and calendars file themselves
 
-Your team keeps using WhatsApp, email and Google Calendar. Messages, voice notes, images and attachments from personal and shared accounts (Email, WhatsApp, Telegram, Slack and Discord) are matched to the right company and project into one shared timeline. Voice notes are transcribed automatically. Personal Google Calendar appointments sync two ways with the workspace and link straight to active client projects.
+Your team keeps using WhatsApp, email and Google Calendar. Messages, voice notes, images and attachments from personal and shared accounts (Email, WhatsApp, Telegram, Slack and Discord) are matched to the right company and job into one shared timeline; anything flagged for review waits under **Tasks → Messages**, to be filed one by one or in bulk with **File to job**. Voice notes are transcribed automatically. Personal Google Calendar appointments sync two ways with the workspace and link straight to active client jobs.
 
 ### Meetings become notes, tasks and scope
 
@@ -21,7 +21,7 @@ Record a discovery call right in the browser or upload audio and video files. Th
 
 ### Lead research and outreach
 
-Import leads from Excel, CSV or Apollo without creating duplicate companies. Every new lead is researched once against its website and public web sources with clickable citations, matched against your product catalogue with suggested project ideas, and given an initial follow-up task. Qualified leads follow an automatic reminder cadence, and prospects can be grouped into **Outreach Cohorts** to launch campaigns in Apollo and track replies and meetings booked.
+Import leads from Excel, CSV or Apollo without creating duplicate companies. Every new lead is researched once against its website and public web sources with clickable citations, matched against your product catalogue with suggested **Potential projects** you can rank, keep or discard, and given an initial follow-up task. Qualified leads follow an automatic reminder cadence, and prospects join an outreach **cohort** in bulk with **Add to cohort**, to launch campaigns in Apollo and track replies and meetings booked.
 
 ### Agreements and client handoff
 
@@ -32,14 +32,23 @@ Draft agreements from your approved company templates, preview or export formatt
 
 ## The apps
 
-| App                 | What it is for                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| **Dashboard**       | Live counts of clients, leads, open and overdue tasks, alongside a calendar combining Google Calendar and task dates.                 |
-| **Leads & Clients** | Every company from lead to client, with contacts, cited web research, projects, scopes of work, meetings, files and outreach cohorts. |
-| **Tasks**           | Open sales follow-ups and meeting action items with owners, due dates, links to clients and projects, and reminders.                  |
-| **Products**        | Your catalogue of products and services, plus the seller focus used to evaluate lead fit during research.                             |
-| **Templates**       | Reusable agreement, outreach email and research templates, A4 PDF previews and company signatory details.                             |
-| **Sequences**       | Multi-step email and call outreach sequences with live contact previews and Apollo campaign settings.                                 |
+Two apps organize daily sales and delivery (**CRM**) and runtime setup (**Configuration**):
+
+### CRM
+
+| Page                | What it is for                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Dashboard**       | Live counts of clients, leads, open and overdue tasks, alongside a calendar combining Google Calendar and task dates.                                                                                                                                                                                                                                                                                                           |
+| **Leads & Clients** | Two tabs. **Companies**: the full directory, with lead import, bulk **Add to cohort** and document export. **Cohorts**: outreach batches with their replies and meetings. Each company holds details, contacts, cited web research, profile, and five tabs: **Jobs** (each job with SOW tables, **Activities**, **Documents**, **Files** and **Issues**), **Activities**, **Documents**, **Potential projects**, and **Tasks**. |
+| **Tasks**           | Two tabs. **Tasks**: open sales follow-ups and meeting action items with owners, due dates, links to clients and jobs, and reminders. **Messages**: captured messages waiting to be filed to a job.                                                                                                                                                                                                                             |
+
+### Configuration
+
+| Page          | What it is for                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Products**  | Your catalogue of products and services, plus the **Seller & research focus** used to evaluate lead fit during research. |
+| **Templates** | Reusable agreement, outreach email and research templates, A4 PDF previews and **Company signatory** legal details.      |
+| **Sequences** | Multi-step email and call outreach sequences with live contact previews and Apollo **Outreach** campaign settings.       |
 
 ## Who can do what
 

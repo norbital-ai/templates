@@ -3,6 +3,18 @@ import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { Convert } from '@norbital-ai/fuselage/engine';
 import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
+const Filed = Schema.Struct({
+	po_document: Schema.Struct({
+		rows: Schema.Array(
+			Schema.Struct({
+				id: id_of('po_document'),
+				revision: Schema.Number,
+				read_status: Schema.String,
+				read_note: Schema.NullOr(Schema.String)
+			})
+		)
+	})
+});
 const pages: (number | undefined)[] = [];
 const answer = (value: object) => ({
 	content: JSON.stringify(value),
@@ -52,7 +64,8 @@ it.layer(
 								currency: 'USD',
 								principal: '100000',
 								interest_amount: '416.67',
-								uncertain: []
+								uncertain: [],
+								printed: [{ field: 'principal', page: 1, text: 'Principal USD 100,000.00' }]
 							}),
 							tool_calls: [],
 							finish: 'stop',
@@ -83,7 +96,8 @@ it.layer(
 							vendor: 'Synthetic Supplier',
 							currency: 'EUR',
 							total_amount: '5000',
-							payment_terms: 'Irrevocable L/C at sight'
+							payment_terms: 'Irrevocable L/C at sight',
+							printed: [{ field: 'total_amount', page: 2, text: 'Total EUR 5,000.00' }]
 						}),
 						answer({
 							po_number: 'PO-SYN-003',
@@ -93,7 +107,8 @@ it.layer(
 							salesperson: 'A requester',
 							ship_to_country: 'Vietnam',
 							remarks: 'Ship in two lots',
-							items: [{ item: 'Synthetic resin', quantity: '2000', amount: '3400' }]
+							items: [{ item: 'Synthetic resin', quantity: '2000', amount: '3400' }],
+							printed: [{ field: 'po_number', page: 1, text: 'PO No. PO-SYN-003' }]
 						})
 					]
 				}
@@ -126,7 +141,7 @@ it.layer(
 				const read = yield* treasury.query({
 					bank_document: {
 						where: { id: { eq: id } },
-						fields: ['read_status', 'extracted', 'doc_type', 'bank', 'advice_date']
+						fields: ['read_status', 'extracted', 'printed', 'doc_type', 'bank', 'advice_date']
 					},
 					drawdown: { aggregate: { count: true } }
 				});
@@ -138,7 +153,8 @@ it.layer(
 								doc_type: 'settlement_advice',
 								bank: bank?.id,
 								advice_date: '2026-11-18',
-								extracted: { bank_reference: 'SYNTHETIC-001', principal: '100000' }
+								extracted: { bank_reference: 'SYNTHETIC-001', principal: '100000' },
+								printed: [{ field: 'principal', page: 1, text: 'Principal USD 100,000.00' }]
 							}
 						]
 					},
@@ -212,6 +228,7 @@ it.layer(
 							'customer_po_number',
 							'purpose',
 							'purchase_order',
+							'read_status',
 							'read_note'
 						]
 					}
@@ -230,6 +247,7 @@ it.layer(
 								customer_po_number: 'BUYER-123',
 								purpose: 'For Synthetic Buyer PO BUYER-123',
 								purchase_order: po.id,
+								read_status: 'differs',
 								read_note: expect.stringContaining('proforma total differs')
 							}
 						]
@@ -264,10 +282,12 @@ it.layer(
 							'amount',
 							'facility_required',
 							'vendor',
-							'pay_by_date'
+							'pay_by_date',
+							'read_status'
 						],
 						attachments: { fields: ['kind', 'title'] }
-					}
+					},
+					facility_attachment: { where: { form: { eq: id } }, fields: ['printed'] }
 				});
 				expect(read).toMatchObject({
 					facility_form: {
@@ -279,9 +299,13 @@ it.layer(
 								facility_required: 'lc',
 								vendor: 'Synthetic Supplier',
 								pay_by_date: null,
+								read_status: 'checked',
 								attachments: [{ kind: 'purchase_order', title: 'Supplier PO PO-SYN-002.pdf' }]
 							}
 						]
+					},
+					facility_attachment: {
+						rows: [{ printed: [{ field: 'total_amount', page: 2, text: 'Total EUR 5,000.00' }] }]
 					}
 				});
 			})
@@ -305,15 +329,18 @@ it.layer(
 				});
 				if (upload.kind !== 'committed') throw new Error('Expected the PO upload.');
 				const order = (yield* purchaser.act({
-					'purchase_order.create': [
-						{ documents: [{ kind: 'purchase_order', file: upload.output }] }
-					]
+					'purchase_order.create': [{ documents: [{ file: upload.output }] }]
 				})).records[0];
 				if (order === undefined) throw new Error('Expected the purchase order.');
 				yield* t.run_due();
+				const po = Schema.decodeUnknownSync(id_of('purchase_order'))(order.id);
 				const read = yield* purchaser.query({
+					po_document: {
+						where: { po: { eq: po } },
+						fields: ['kind', 'read_status', 'printed']
+					},
 					purchase_order: {
-						where: { id: { eq: Schema.decodeUnknownSync(id_of('purchase_order'))(order.id) } },
+						where: { id: { eq: po } },
 						fields: [
 							'po_number',
 							'po_date',
@@ -340,8 +367,95 @@ it.layer(
 								lines: [{ item: 'Synthetic resin', quantity: '2000', amount: '3400' }]
 							}
 						]
+					},
+					po_document: {
+						rows: [
+							{
+								kind: 'purchase_order',
+								read_status: 'checked',
+								printed: [{ field: 'po_number', page: 1, text: 'PO No. PO-SYN-003' }]
+							}
+						]
 					}
 				});
+			})
+	);
+	it.effect('a facility form whose attachment cannot be read says so', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const purchaser = yield* t.as(t.member(['purchasing']));
+			const upload = yield* purchaser.upload('facility_attachment.file', {
+				name: 'unreadable.pdf',
+				mime: 'application/pdf',
+				bytes: new TextEncoder().encode('%PDF-1.7 synthetic unreadable')
+			});
+			if (upload.kind !== 'committed') throw new Error('Expected the attachment upload.');
+			const form = (yield* purchaser.act({
+				'facility_form.create': [{ attachments: [{ file: upload.output }] }]
+			})).records[0];
+			if (form === undefined) throw new Error('Expected the facility form.');
+			const id = Schema.decodeUnknownSync(id_of('facility_form'))(form.id);
+			const read = () =>
+				purchaser.query({
+					facility_form: {
+						where: { id: { eq: id } },
+						fields: ['read_status', 'read_note'],
+						limit: 1
+					}
+				});
+			expect(yield* read()).toMatchObject({
+				facility_form: { rows: [{ read_status: 'uploaded', read_note: null }] }
+			});
+			// the cassette is spent, so the reader fails
+			expect((yield* t.run_due()).failed).toHaveLength(1);
+			expect(yield* read()).toMatchObject({
+				facility_form: { rows: [{ read_status: 'failed', read_note: null }] }
+			});
+		})
+	);
+	it.effect(
+		'a purchase order whose document cannot be read says so, and is read again once replaced',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const purchaser = yield* t.as(t.member(['purchasing']));
+				const file = Effect.fnUntraced(function* (name: string) {
+					const upload = yield* purchaser.upload('po_document.file', {
+						name,
+						mime: 'application/pdf',
+						bytes: new TextEncoder().encode(`%PDF-1.7 synthetic ${name}`)
+					});
+					if (upload.kind !== 'committed')
+						return yield* Effect.die(new Error('Expected the PO upload.'));
+					return upload.output;
+				});
+				const order = (yield* purchaser.act({
+					'purchase_order.create': [{ documents: [{ file: yield* file('unreadable.pdf') }] }]
+				})).records[0];
+				if (order === undefined) throw new Error('Expected the purchase order.');
+				const po = Schema.decodeUnknownSync(id_of('purchase_order'))(order.id);
+				const read = () =>
+					purchaser
+						.query({
+							po_document: {
+								where: { po: { eq: po } },
+								fields: ['revision', 'read_status', 'read_note'],
+								limit: 1
+							}
+						})
+						.pipe(
+							Effect.map((found) => Schema.decodeUnknownSync(Filed)(found).po_document.rows[0])
+						);
+				expect(yield* read()).toMatchObject({ read_status: 'uploaded', read_note: null });
+				// the cassette is spent, so the reader fails
+				expect((yield* t.run_due()).failed).toHaveLength(1);
+				const failed = yield* read();
+				expect(failed).toMatchObject({ read_status: 'failed', read_note: null });
+				if (failed === undefined) throw new Error('Expected the document.');
+				yield* purchaser.act({
+					'po_document.update': [{ target: failed, set: { file: yield* file('clearer.pdf') } }]
+				});
+				expect(yield* read()).toMatchObject({ read_status: 'uploaded', read_note: null });
 			})
 	);
 });

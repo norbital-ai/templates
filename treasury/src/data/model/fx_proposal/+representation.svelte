@@ -1,24 +1,36 @@
 <script lang="ts">
 	/**
-	 * A banker's proposal: pasted text or its file, then its alternatives side by side at today's official rate —
-	 * strike against today, knock-out distance, target, fixings left, the largest amount on one fixing, how likely a
-	 * knock-out, the target or a payment is, the bad case, and every open fixing at spot ±2/4/6%. Open an alternative
-	 * to weigh it alone or mark it traded.
+	 * A banker's proposal: its file or pasted text beside the alternatives read from it, then those compared at today's
+	 * official rate — strike against today, knock-out distance, target, fixings left, the largest amount on one fixing,
+	 * how likely a knock-out, the target or a payment is, the bad case, and every open fixing at spot ±2/4/6%. Open an
+	 * alternative to weigh it alone or mark it traded.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
+		Form,
+		Icon,
 		RecordShell,
 		Table,
 		open_record,
+		use_act,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import SourceDocument from '../../../lib/SourceDocument.svelte';
 	import { dealView, fxRates, odds, pairHistory, play, type FxDealRow } from '../../../lib/fx.js';
+	import { readAgain } from '../../../lib/reading.js';
 	let { view, ctx }: { view: RecordView<'fx_proposal'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
+	const upload: readonly RecordSection[] = [
+		{
+			name: 'proposal',
+			icon: 'lucide:lightbulb',
+			title: t('fx.proposal'),
+			fields: ['title', 'bank', 'text', 'file']
+		}
+	];
 	const sections: readonly RecordSection[] = [
 		{
 			name: 'proposal',
@@ -35,6 +47,8 @@
 		}
 	];
 	const record = $derived(view.mode === 'create' ? null : view.record);
+	const act = use_act(ctx);
+	const mayRead = $derived(view.mode !== 'create' && view.capabilities?.update.allowed === true);
 	const read = $derived.by(() =>
 		record === null
 			? null
@@ -95,7 +109,6 @@
 		currencies === '' ? null : ctx.query({ fx_rate: fxRates(currencies.split(' ')) })
 	);
 	const rates = $derived(rated?.current?.fx_rate.rows ?? []);
-	let compare = $state(false);
 	const pct = (n: number | null) => (n === null ? '—' : `${(n * 100).toFixed(0)}%`);
 	const span = (all: readonly (number | null)[], f: (n: number) => string) => {
 		const xs = all.filter((x): x is number => x !== null);
@@ -103,9 +116,8 @@
 		const [lo, hi] = [Math.min(...xs), Math.max(...xs)];
 		return lo === hi ? f(lo) : `${f(lo)} – ${f(hi)}`;
 	};
-	const columns = $derived.by(() => {
-		if (!compare) return [];
-		return deals.map((d) => {
+	const columns = $derived(
+		deals.map((d) => {
 			const v = dealView(d, rates, day.today);
 			const o =
 				v.spot === null
@@ -178,8 +190,8 @@
 					})
 				)
 			};
-		});
-	});
+		})
+	);
 	const LABELS = [
 		['structure', t('fx.compare.structure')],
 		['side', t('fx.compare.side')],
@@ -240,31 +252,39 @@
 {/snippet}
 
 {#snippet comparison()}
-	<Stack gap="md">
-		{#if !compare}
-			<Button variant="outline" onclick={() => (compare = true)}>{t('fx.compare')}</Button>
-		{:else}
-			<Table
-				{ctx}
-				of={comparisonRows}
-				key="fx-proposal-comparison"
-				controlled
-				embedded
-				toolbar={false}
-				columns={[
-					{ field: 'metric', label: '', kind: { kind: 'text' } },
-					...columns.map((c) => ({ field: c.id, label: c.name, kind: { kind: 'text' as const } }))
-				]}
-			/>
-		{/if}
-	</Stack>
+	<Table
+		{ctx}
+		of={comparisonRows}
+		key="fx-proposal-comparison"
+		controlled
+		embedded
+		toolbar={false}
+		columns={[
+			{ field: 'metric', label: '', kind: { kind: 'text' } },
+			...columns.map((c) => ({ field: c.id, label: c.name, kind: { kind: 'text' as const } }))
+		]}
+	/>
+{/snippet}
+
+{#snippet next()}
+	{#if record !== null && mayRead && record.read_status !== 'failed'}
+		{@const proposal = record}
+		<Button
+			variant="outline"
+			disabled={act.pending}
+			onclick={() => readAgain(ctx, act, { ...proposal, model: 'fx_proposal' })}
+		>
+			<Icon name="lucide:refresh-cw" class="size-4" />
+			{t('app.reading.again')}
+		</Button>
+	{/if}
 {/snippet}
 
 {#if record === null}
 	<RecordShell
 		{ctx}
 		of="fx_proposal"
-		{sections}
+		sections={upload}
 		mode="create"
 		values={view.mode === 'create' ? view.values : {}}
 		fields={['bank', 'text', 'file']}
@@ -274,16 +294,13 @@
 	<RecordShell
 		{ctx}
 		of="fx_proposal"
-		{sections}
 		id={record.id}
 		subtitle={['bank', 'read_status']}
+		footer_actions={next}
+		{...record.read_status !== 'checked' || record.read_note === null
+			? {}
+			: { hint: record.read_note }}
 		tabs={[
-			{
-				name: 'alternatives',
-				title: t('fx.alternatives'),
-				icon: 'lucide:git-compare',
-				body: alternatives
-			},
 			{
 				name: 'compare',
 				title: t('fx.compare'),
@@ -291,5 +308,39 @@
 				body: comparison
 			}
 		]}
-	/>
+	>
+		{#snippet children(shown)}
+			{#if shown.mode !== 'create'}
+				{@const body = shown.record.file ?? shown.record.text}
+				<SourceDocument
+					{ctx}
+					model="fx_deal"
+					title={t('fx.alternatives')}
+					sources={body === null
+						? []
+						: [
+								{
+									id: shown.record.id,
+									name: shown.record.file?.name ?? t('fx.proposal'),
+									body,
+									printed: shown.record.printed
+								}
+							]}
+					reading={shown.record.read_status}
+					again={mayRead ? { ...shown.record, model: 'fx_proposal' } : null}
+				>
+					{#if deals.length > 0}{@render alternatives()}{/if}
+					<Form
+						{ctx}
+						of="fx_proposal"
+						id={shown.record.id}
+						record={shown.record}
+						mode={shown.mode === 'view' ? 'view' : 'update'}
+						fields={['title', 'bank', 'text', 'file', 'read_status', 'read_note']}
+						{sections}
+					/>
+				</SourceDocument>
+			{/if}
+		{/snippet}
+	</RecordShell>
 {/if}

@@ -33,6 +33,7 @@ export function pageDeductionCap(
 		target.entity !== undefined
 			? ctx.query({
 					entity: {
+						output: 'self_service',
 						where: { id: { eq: idOf('entity', target.entity) } },
 						fields: ['settings_code'],
 						limit: 1

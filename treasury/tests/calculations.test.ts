@@ -639,8 +639,10 @@ it('combines overlapping attention conditions into one record', () => {
 			facility: { rows: [], next: null, total: 0 },
 			purchase_order: { rows: [], next: null, total: 0 },
 			facility_form: { rows: [], next: null, total: 0 },
+			bank_document: { rows: [], next: null, total: 0 },
 			fx_deal: { rows: [], next: null, total: 0 },
 			fx_document: { rows: [], next: null, total: 0 },
+			fx_proposal: { rows: [], next: null, total: 0 },
 			drawdown: {
 				rows: [
 					{
@@ -677,6 +679,155 @@ it('combines overlapping attention conditions into one record', () => {
 		'app.alerts.bills',
 		'app.alerts.lc_expiry'
 	]);
+});
+
+it('monitors failed, pending and review states across bank_document, facility_form, fx_proposal and fx_document', () => {
+	const adviceId = Schema.decodeUnknownSync(id_of('bank_document'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883a1'
+	);
+	const unmatchedAdviceId = Schema.decodeUnknownSync(id_of('bank_document'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883a2'
+	);
+	const formFailedId = Schema.decodeUnknownSync(id_of('facility_form'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883a3'
+	);
+	const formMismatchId = Schema.decodeUnknownSync(id_of('facility_form'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883a4'
+	);
+	const proposalFailedId = Schema.decodeUnknownSync(id_of('fx_proposal'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883a5'
+	);
+	const fxDocPendingId = Schema.decodeUnknownSync(id_of('fx_document'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883a6'
+	);
+	const attId = Schema.decodeUnknownSync(id_of('facility_attachment'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883a7'
+	);
+	const items = attention(
+		{
+			facility: { rows: [], next: null, total: 0 },
+			drawdown: { rows: [], next: null, total: 0 },
+			purchase_order: { rows: [], next: null, total: 0 },
+			fx_deal: { rows: [], next: null, total: 0 },
+			bank_document: {
+				rows: [
+					{
+						id: adviceId,
+						revision: 2,
+						advice_reference: 'ADV-FAIL-1',
+						doc_type: 'drawdown_advice',
+						advice_date: PlainDate.make('2026-03-09'),
+						drawdown: null,
+						read_status: 'failed'
+					},
+					{
+						id: unmatchedAdviceId,
+						revision: 3,
+						advice_reference: 'ADV-UNMATCHED',
+						doc_type: 'settlement_advice',
+						advice_date: PlainDate.make('2026-03-10'),
+						drawdown: null,
+						read_status: 'checked'
+					}
+				],
+				next: null,
+				total: 2
+			},
+			facility_form: {
+				rows: [
+					{
+						id: formFailedId,
+						po_number: 'PO-FORM-FAIL',
+						currency: 'USD',
+						amount: '15000.00',
+						pay_by_date: PlainDate.make('2026-03-12'),
+						facility_required: 'tt',
+						read_status: 'failed',
+						attachments: [{ id: attId }]
+					},
+					{
+						id: formMismatchId,
+						po_number: 'PO-FORM-DIFF',
+						currency: 'USD',
+						amount: '20000.00',
+						pay_by_date: null,
+						facility_required: 'lc',
+						read_status: 'differs',
+						attachments: [{ id: attId }]
+					}
+				],
+				next: null,
+				total: 2
+			},
+			fx_document: {
+				rows: [
+					{
+						id: fxDocPendingId,
+						revision: 1,
+						kind: 'confirmation',
+						bank_reference: 'FX-PEND-1',
+						trade_date: PlainDate.make('2026-03-08'),
+						read_status: 'uploaded'
+					}
+				],
+				next: null,
+				total: 1
+			},
+			fx_proposal: {
+				rows: [
+					{
+						id: proposalFailedId,
+						revision: 4,
+						title: 'DBS USDSGD TRF',
+						read_status: 'failed'
+					}
+				],
+				next: null,
+				total: 1
+			}
+		},
+		'2026-03-10'
+	);
+
+	expect(items.find((i) => i.id === adviceId)).toMatchObject({
+		model: 'bank_document',
+		reasons: ['app.alerts.advice_failed'],
+		action: {
+			kind: 'read',
+			document: { model: 'bank_document', id: adviceId, revision: 2, read_status: 'failed' }
+		}
+	});
+	expect(items.find((i) => i.id === unmatchedAdviceId)).toMatchObject({
+		model: 'bank_document',
+		reasons: ['app.alerts.advice_unmatched'],
+		action: null
+	});
+	expect(items.find((i) => i.id === formFailedId)).toMatchObject({
+		model: 'facility_form',
+		reasons: ['app.alerts.tt', 'app.alerts.form_failed'],
+		action: { kind: 'read', document: { model: 'facility_form', id: formFailedId } }
+	});
+	expect(items.find((i) => i.id === formMismatchId)).toMatchObject({
+		model: 'facility_form',
+		reasons: ['app.alerts.form_check'],
+		action: null
+	});
+	expect(items.find((i) => i.id === fxDocPendingId)).toMatchObject({
+		model: 'fx_document',
+		reasons: ['app.alerts.fx_pending'],
+		action: {
+			kind: 'read',
+			document: { model: 'fx_document', id: fxDocPendingId, revision: 1, read_status: 'uploaded' }
+		}
+	});
+	expect(items.find((i) => i.id === proposalFailedId)).toMatchObject({
+		model: 'fx_proposal',
+		reasons: ['app.alerts.fx_proposal_failed'],
+		action: {
+			kind: 'read',
+			document: { model: 'fx_proposal', id: proposalFailedId, revision: 4, read_status: 'failed' }
+		}
+	});
 });
 
 describe('facility sublimits', () => {

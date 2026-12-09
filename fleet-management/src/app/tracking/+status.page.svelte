@@ -1,6 +1,15 @@
 <script lang="ts">
 	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
-	import { Alert, Badge, Button, EmptyState, Icon, Input, Label, Spinner } from '@norbital-ai/ui';
+	import {
+		Alert,
+		Badge,
+		Button,
+		EmptyState,
+		FieldControl,
+		Icon,
+		Input,
+		Spinner
+	} from '@norbital-ai/ui';
 	import { async_action } from '@norbital-ai/ui/effect';
 	import { AppShell, Cluster, Grid, Inline, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { onMount } from 'svelte';
@@ -50,8 +59,7 @@
 		<Stack gap="md" class="mx-auto max-w-3xl">
 			<Surface tone="card" padding="md" radius="control">
 				<form onsubmit={submitLookup}>
-					<Stack gap="sm">
-						<Label for={`${uid}-token`}>{t('tracking.token_label')}</Label>
+					<FieldControl id={`${uid}-token`} label={t('tracking.token_label')}>
 						<Inline gap="sm" align="center">
 							<Input
 								id={`${uid}-token`}
@@ -64,7 +72,7 @@
 								{t('tracking.lookup_button')}
 							</Button>
 						</Inline>
-					</Stack>
+					</FieldControl>
 				</form>
 			</Surface>
 

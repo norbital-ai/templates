@@ -13,6 +13,7 @@
 		Tabs,
 		use_act
 	} from '@norbital-ai/ui';
+	import { refile } from './attention.js';
 
 	let { view, ctx }: { view: RecordView<'project_messages'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode !== 'create' ? view.record : null);
@@ -39,6 +40,7 @@
 		)
 	);
 	const extract = use_act(ctx);
+	const again = $derived(record && refile(record));
 
 	const rawT = (key: string): string => {
 		const words: { t(k: string): string } = ctx;
@@ -122,7 +124,7 @@
 {/snippet}
 
 {#snippet headerActions()}
-	{#if canExtract && record && record.project_id != null}
+	{#if canExtract && record && again}
 		<Button
 			variant="outline"
 			disabled={extract.pending}
@@ -130,16 +132,16 @@
 				extract.run(
 					ctx.act({
 						'project_messages.update': [
-							{
-								target: { id: record.id, revision: record.revision },
-								set: { extraction_status: 'pending' }
-							}
+							{ target: { id: record.id, revision: record.revision }, set: again }
 						]
-					})
+					}),
+					{ saved: ctx.t('messages.retry_queued') }
 				)}
 		>
 			<Icon name="lucide:wand-sparkles" class="size-3.5" />
-			{ctx.t('messages.reextract_now')}
+			{ctx.t(
+				record.project_id === null ? 'messages.retry_transcription' : 'messages.reextract_now'
+			)}
 		</Button>
 	{/if}
 {/snippet}
@@ -168,7 +170,7 @@
 		icon="lucide:paperclip"
 		name="media"
 		title={ctx.t('section.attachments_and_voice')}
-		default_open={false}
+		default_open={(record?.attachments?.length ?? 0) > 0 || record?.recording != null}
 		{...transcriptionLabel ? { summary: transcriptionLabel } : {}}
 	>
 		<Grid minimum="compact">

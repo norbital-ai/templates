@@ -43,11 +43,20 @@ export default messages({
 		"You dispatch this workspace, so every contractor's assignments are listed here — not only your own.",
 	'app.field_ops_contractor.scope_own': 'Assignments dispatched to you.',
 	'app.field_ops_contractor.dispatched_jobs': 'Dispatched jobs',
+	'app.field_ops_contractor.guide_jobs': 'Your jobs: open one to send photos and mark it done',
 	'app.field_ops_controller.title': 'Dispatch',
 	'app.field_ops_controller.header_title': 'Dispatch control',
 	'app.field_ops_controller.header_description':
 		'Coordinate scheduled work, sites, contractors, and field evidence.',
 	'app.field_ops_controller.tab_dispatch': 'Dispatch schedule',
+	'app.field_ops_controller.guide_day': 'Choose the day whose jobs to see',
+	'app.field_ops_controller.guide_board':
+		'That day’s jobs by progress: open one to hand it to a contractor',
+	'app.field_ops_controller.guide_job': 'Add a job for that day',
+	'app.field_ops_controller.guide_map':
+		'Where that day’s jobs are: pick a site to see only its jobs',
+	'app.field_ops_controller.guide_import': 'Add a whole sheet of work orders at once',
+	'app.field_ops_controller.guide_sites': 'Every site: add one, or open one for its jobs',
 	'app.field_ops_controller.tab_sites': 'Sites',
 	'app.field_ops_controller.today': 'Today',
 	'app.field_ops_controller.select_dispatch_date': 'Select dispatch date',
@@ -59,7 +68,6 @@ export default messages({
 	'component.job_assignment': 'Job assignment',
 	'component.site': 'Site',
 	'component.contractor': 'Contractor',
-	'component.contractor_contact': 'Contractor email or phone',
 	'component.no_contractor': 'No contractor linked',
 	'component.client_tenant': 'Client / tenant',
 	'component.site_type': 'Site type',
@@ -113,7 +121,7 @@ export default messages({
 	'component.evidence_facts_description':
 		'Neutral observations available to the reviewer. These facts do not by themselves make an assignment suspicious.',
 	'component.evidence_facts_empty':
-		'No matching-photo or missing-metadata facts are recorded for this assignment.',
+		'No flagged or unreadable photos are recorded for this assignment.',
 	'component.similar_photos_other_assignments': 'Similar photos in other assignments',
 	'component.similar_photos_other_assignments_description':
 		'The exact cross-assignment photo comparisons supplied to the review agent. A lower distance means the images are more visually alike.',
@@ -146,7 +154,7 @@ export default messages({
 		'The day’s sites could not be loaded. Assignment progress remains available.',
 	'app.field_ops_controller.run_suspicion_review': 'Suspicion review',
 	'app.field_ops_controller.suspicion_review_description':
-		"Review every unchecked assignment's evidence with AI and log the suspicious ones. Also runs every 15 minutes.",
+		"Review every unchecked job's evidence with AI and log what looks suspicious. Runs by itself whenever a job or its evidence changes.",
 	'app.field_ops_controller.import_assignments': 'Import',
 	'app.field_ops_controller.site_handover': 'Site handover',
 	'component.conversation_to_latest': 'Latest',
@@ -194,11 +202,38 @@ export default messages({
 		'The sheet could not be imported: row {row} ({title} at {site} on {date}): external_ref {ref} is repeated.',
 	'errors.sheet_site_unlocated':
 		'The sheet could not be imported: row {row} ({title} at {site} on {date}): a new site needs latitude (-90 to 90) and longitude (-180 to 180).',
+	'errors.sheet_all_sites_unlocated':
+		'The sheet could not be imported: all {count} rows reference unlocated new sites ({detail}). Add latitude (-90 to 90) and longitude (-180 to 180) or file those sites first.',
 	'errors.sheet_unreadable': 'The file could not be read as a spreadsheet or CSV.',
 	'errors.sheet_size': 'The sheet needs 1 to 5,000 rows under its header.',
 	'errors.sheet_invalid': 'The sheet could not be imported:\n{detail}',
 	'automations.job_assignments_import_work_orders.input.fields.file':
 		'Work-order sheet (CSV or xlsx)',
+	'app.field_ops_controller.import_left_out':
+		'The last import left out {count} row(s): a new site needs latitude and longitude. Add them and import the sheet again; the rows already filed are skipped.',
+	'app.field_ops_controller.import_left_out_row': 'Row {row}: {title} at {site} ({date})',
+	'app.field_ops_controller.focus_open': 'Open',
+	'app.field_ops_controller.focus_show_all': 'Show all',
+	'component.cancel': 'Cancel',
+	'component.upload_photo_evidence': 'Upload photo evidence',
+	'component.upload_photo_evidence_description':
+		'Attach one or more site photos (JPEG, PNG, or HEIC, up to 20 MB each). Photos are inspected automatically once uploaded.',
+	'component.uploading_photos': 'Uploading…',
+	'component.upload_photos_count': 'Upload {count} photos',
+	'component.photos_uploaded': 'Uploaded {count} photos',
+	'component.assign_mode_member': 'Pick a workspace member instead',
+	'component.assign_mode_contact': 'Match by email or phone instead',
+	'component.contractor_contact_placeholder': 'Email address or phone number',
+	'component.contractor_contact_unmatched_hint':
+		'No workspace member matches this contact yet — pick a member or update the email/phone.',
 	'component.activity_history_empty': 'No dispatched jobs yet',
-	'component.activity_history_latest': 'Showing the latest {count} dispatched jobs.'
+	'component.activity_history_latest': 'Showing the latest {count} dispatched jobs.',
+	'component.photo_no_flags': 'No integrity flags',
+	'component.photo_matched_duplicates': 'Matched duplicate evidence',
+	'component.photo_filed_at': 'Filed',
+	'component.photo_details': 'Provenance & job',
+	'component.photo_location_check': 'Location check',
+	'component.photo_location_ok': 'GPS matches site',
+	'component.photo_inspection_running': 'Inspecting image integrity in the background…',
+	'models.photo_evidence.fields.inspection_failed_at': 'Inspection failed at'
 });

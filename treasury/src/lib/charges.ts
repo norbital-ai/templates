@@ -15,7 +15,7 @@ export const CHARGE_TYPES = [
 	'penalty',
 	'other'
 ] as const;
-export type ChargeType = (typeof CHARGE_TYPES)[number];
+type ChargeType = (typeof CHARGE_TYPES)[number];
 
 /** Extracted advice facts, submitted with the original PDF for native Treasury approval. */
 export const ADVICE = {

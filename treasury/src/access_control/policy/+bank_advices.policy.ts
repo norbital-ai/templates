@@ -29,6 +29,7 @@ export default policy({
 			update: {
 				fields: [
 					'extracted',
+					'printed',
 					'read_status',
 					'read_note',
 					'advice_reference',

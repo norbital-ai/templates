@@ -55,7 +55,8 @@ Long forms use native `RecordShell sections` in create, edit and read modes. Gro
 
 ## Surfaces
 
-- Apps: `treasury`, `hedging`, `purchasing`, `configuration`
+- Apps: `treasury` (`dashboard`, `drawdowns`, `costs`, `month_end`), `hedging` (`overview`, `book`), `purchasing` (`purchase_orders`, `facility_forms`), `configuration` (`banks`, `facilities`, `partners`, `fx_rates`)
+- Syncs: files `month_end_line.sheet` (month-end export) and `purchase_order.import` (orders in and out), remote `fx_rate.mas_rates` (official rates)
 - Kiosks: none
 - Automations: `bank_document_apply`, `bank_document_read`, `daily_alerts`, `drawdown_allocate`, `drawdown_cancel`, `drawdown_close_bill`, `drawdown_record_advice`, `drawdown_settle`, `drawdown_earmark_po`, `facility_form_read`, `facility_form_pack`, `fx_document_read`, `fx_proposal_read`, `month_end_lock`, `month_end_unlock`, `purchase_order_read`
 - Policies: `bank_advices`, `facility_forms`, `finance`, `fx_rates`, `fx_reader`, `month_end_closing`, `po_earmarks`, `purchase_orders`, `purchasing`, `treasury`, `viewer`
@@ -81,4 +82,4 @@ Long forms use native `RecordShell sections` in create, edit and read modes. Gro
 - [`+agent.md`](./+agent.md) — the workspace brief Norbius loads.
 - `README.md` and `docs/` — operator walkthrough and design detail.
 
-Every titled form section uses a meaningful native section icon. Preserve the overview’s grouped total facilities, horizontal bank usage, funding-cost period, maturity, due-date and Attention hierarchy. Reuse the existing financial helpers. The Attention page and daily notification share `src/lib/attention.ts`; change their rules together there, never duplicate a reminder model. Use `read` on `sys_workspace` / `sys_user` and `act` for personal display names and administrator workspace display names, not source edits.
+Every titled form section uses a meaningful native section icon. Preserve the overview’s grouped total facilities, horizontal bank usage, funding-cost period, maturity, due-date and actionable Attention hierarchy. Reuse the existing financial helpers. The Overview's Attention tab and the daily notification share `src/lib/attention.ts`; change their rules together there, never duplicate a reminder model. A document's reading is its `read_status`; pages send one back to its reader through `src/lib/reading.ts`. Use `read` on `sys_workspace` / `sys_user` and `act` for personal display names and administrator workspace display names, not source edits.

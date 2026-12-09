@@ -1,8 +1,6 @@
-import { JobResult } from '@norbital-ai/fuselage-cli/test';
-import { runAutomation } from '@norbital-ai/fuselage-cli/test';
 import { expect, it } from '@effect/vitest';
 import { workspace, member, required, recordOf, pageOf, targetOf, nativeId } from './workspace.js';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { personalAccount } from './personal-fixture.js';
 it.live('reconsiders captured job messages after rule edits but preserves manual filing', () =>
 	Effect.gen(function* () {
@@ -67,9 +65,10 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 				}
 			]
 		});
-		yield* runAutomation(
-			t,
-			admin.run('activities_file', { activities: [secondId], company, project }, JobResult)
+		yield* admin.run(
+			'activities_file',
+			{ activities: [secondId], company, project },
+			Schema.Unknown
 		);
 		const before = yield* targetOf(t, 'activities', firstId);
 		yield* admin.act({

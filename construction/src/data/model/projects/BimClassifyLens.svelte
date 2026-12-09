@@ -12,21 +12,24 @@
 		Badge,
 		Button,
 		Combobox,
+		type ComboboxOption,
 		EmptyState,
 		enum_text,
+		FieldControl,
 		Icon,
 		Image,
 		Input,
 		open_record,
 		Picker,
+		SegmentedControl,
+		type SegmentedOption,
 		Sheet,
 		Spinner,
 		Table,
-		TabStrip,
-		use_act,
-		type ComboboxOption
+		use_act
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Effect } from 'effect';
 	import type { AssetMappingRef } from '../../../lib/bim/reclassify.js';
 	import type {
 		BimTakeoffLine,
@@ -104,6 +107,7 @@
 	} = $props();
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const uid = $props.id();
 	const rawT = (key: string): string => {
 		const words: { t(k: string): string } = ctx;
 		return words.t(key);
@@ -308,13 +312,13 @@
 		}
 	]);
 
-	const filterOptions = $derived([
-		{ name: 'all' as const, title: t('timeline.filter_all'), count: allRows.length },
+	const filterOptions = $derived<readonly SegmentedOption<FilterMode>[]>([
+		{ value: 'all', label: t('timeline.filter_all'), count: allRows.length },
 		...(unmatchedCount > 0
 			? [
 					{
-						name: 'unmatched' as const,
-						title: t('bim_costing.status_unmatched'),
+						value: 'unmatched' as const,
+						label: t('bim_costing.status_unmatched'),
 						count: unmatchedCount
 					}
 				]
@@ -322,32 +326,49 @@
 		...(proposalCount > 0
 			? [
 					{
-						name: 'proposals' as const,
-						title: t('bim_bench.proposals'),
+						value: 'proposals' as const,
+						label: t('bim_bench.proposals'),
 						count: proposalCount
 					}
 				]
 			: [])
 	]);
 
-	function decideProposal(item: ClassifyRowItem, decision: 'approve' | 'reject'): void {
-		const reqId = item.mapping?.$approval?.request_id;
-		if (!reqId) return;
-		decider.run(
-			ctx.approvals.decide(
-				reqId,
-				decision === 'approve'
-					? { decision: 'approve' }
-					: { decision: 'reject', reason: 'Rejected in BIM workbench' }
-			),
-			{
-				saved:
-					decision === 'approve'
-						? t('bim_step.proposal_approved', { code: item.matrix_code ?? item.label })
-						: t('bim_step.proposal_rejected', { code: item.matrix_code ?? item.label }),
-				then: onProposalDecided
-			}
+	const requestOf = (item: ClassifyRowItem) =>
+		item.status === 'proposal' ? item.mapping?.$approval?.request_id : undefined;
+	const decide = (
+		request: NonNullable<ReturnType<typeof requestOf>>,
+		decision: 'approve' | 'reject'
+	) =>
+		ctx.approvals.decide(
+			request,
+			decision === 'approve'
+				? { decision }
+				: { decision, reason: t('bim_step.rejected_in_workbench') }
 		);
+	/** The requests holding the selected proposals. */
+	const requestsIn = (selected: readonly string[]) => [
+		...new Set(
+			allRows.flatMap((item) => (selected.includes(item.id) ? (requestOf(item) ?? []) : []))
+		)
+	];
+	const noProposals = (selected: readonly string[]) =>
+		requestsIn(selected).length === 0 ? t('bim_bench.select_proposals_hint') : null;
+	const decideSelected = (selected: readonly string[], decision: 'approve' | 'reject') =>
+		Effect.forEach(requestsIn(selected), (request) => decide(request, decision), {
+			discard: true
+		}).pipe(Effect.ensuring(Effect.sync(onProposalDecided)));
+
+	function decideProposal(item: ClassifyRowItem, decision: 'approve' | 'reject'): void {
+		const request = requestOf(item);
+		if (!request) return;
+		decider.run(decide(request, decision), {
+			saved:
+				decision === 'approve'
+					? t('bim_step.proposal_approved', { code: item.matrix_code ?? item.label })
+					: t('bim_step.proposal_rejected', { code: item.matrix_code ?? item.label }),
+			then: onProposalDecided
+		});
 	}
 
 	function saveEdit(): void {
@@ -367,15 +388,11 @@
 
 {#snippet filterControl()}
 	{#if filterOptions.length > 1}
-		<TabStrip
-			items={filterOptions}
+		<SegmentedControl
+			options={filterOptions}
 			value={filter}
-			on_value_change={(name) => {
-				const next = filterOptions.find((option) => option.name === name)?.name;
-				if (next !== undefined) filter = next;
-			}}
+			on_change={(next) => (filter = next)}
 			label={t('bim_bench.lens_classify')}
-			level={3}
 		/>
 	{/if}
 {/snippet}
@@ -593,10 +610,29 @@
 				toolbar={{
 					title: false,
 					description: false,
-					actions: false,
+					actions: canEdit
+						? [
+								{
+									icon: 'lucide:check',
+									name: t('bim_bench.approve_selected'),
+									description: t('bim_bench.approve_selected_desc'),
+									requires_selection: true,
+									disabled: noProposals,
+									run: (selected) => decideSelected(selected, 'approve')
+								},
+								{
+									icon: 'lucide:x',
+									name: t('bim_bench.reject_selected'),
+									description: t('bim_bench.reject_selected_desc'),
+									requires_selection: true,
+									disabled: noProposals,
+									run: (selected) => decideSelected(selected, 'reject')
+								}
+							]
+						: false,
 					filter: false,
 					trailing: trailingTools,
-					select: false,
+					select: canEdit,
 					export: false,
 					new: false
 				}}
@@ -644,7 +680,9 @@
 
 				<Stack gap="xs">
 					<Cluster align="center" justify="between" gap="xs">
-						<span class="text-overline">{t('models.item_matrix.singular')}</span>
+						<label for={`${uid}-item-matrix`} class="text-label">
+							{t('models.item_matrix.singular')}
+						</label>
 						{#if canCreateItem}
 							<Button
 								variant="ghost"
@@ -662,6 +700,7 @@
 					</Cluster>
 					<Picker
 						{ctx}
+						id={`${uid}-item-matrix`}
 						of="item_matrix"
 						where={{
 							category: { eq: 'bim_asset' },
@@ -676,40 +715,43 @@
 
 				{#if item.mapping}
 					<Grid minimum="compact" gap="sm">
-						<Stack gap="xs">
-							<span class="text-overline">{t('models.asset_mappings.fields.ifc_class')}</span>
+						<FieldControl
+							id={`${uid}-ifc-class`}
+							label={t('models.asset_mappings.fields.ifc_class')}
+						>
 							<Input
+								id={`${uid}-ifc-class`}
 								value={draft.ifcClass}
 								oninput={(e) => patchEditDraft({ ifcClass: e.currentTarget.value })}
 								disabled={!canEdit || item.status === 'proposal'}
-								aria-label={t('models.asset_mappings.fields.ifc_class')}
 								class="font-mono text-xs"
 							/>
-						</Stack>
-						<Stack gap="xs">
-							<span class="text-overline">{t('models.asset_mappings.fields.continuity')}</span>
+						</FieldControl>
+						<FieldControl
+							id={`${uid}-continuity`}
+							label={t('models.asset_mappings.fields.continuity')}
+						>
 							<Combobox
+								id={`${uid}-continuity`}
 								options={continuityOptions}
 								value={draft.continuity}
 								searchable={false}
 								disabled={!canEdit || item.status === 'proposal'}
-								aria-label={t('models.asset_mappings.fields.continuity')}
 								on_change={(next) => {
 									if (next) patchEditDraft({ continuity: next });
 								}}
 							/>
-						</Stack>
-						<Stack gap="xs">
-							<span class="text-overline">{t('models.asset_mappings.fields.service')}</span>
+						</FieldControl>
+						<FieldControl id={`${uid}-service`} label={t('models.asset_mappings.fields.service')}>
 							<Input
+								id={`${uid}-service`}
 								value={draft.service}
 								oninput={(e) => patchEditDraft({ service: e.currentTarget.value })}
 								disabled={!canEdit || item.status === 'proposal'}
 								placeholder={t('bim_review.service_placeholder')}
-								aria-label={t('models.asset_mappings.fields.service')}
 								class="font-mono text-xs"
 							/>
-						</Stack>
+						</FieldControl>
 					</Grid>
 				{/if}
 

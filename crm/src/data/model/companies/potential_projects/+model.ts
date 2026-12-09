@@ -15,7 +15,7 @@ export default model('potential_projects', {
 		summary: { kind: 'text' },
 		rank: { kind: 'int', min: 1, default: 1 },
 		status: { kind: 'enum', values: ['proposed', 'kept', 'discarded'], default: 'proposed' },
-		prompt_version: { kind: 'int', min: 1, optional: true }
+		prompt_version: { kind: 'int', min: 1, optional: true, hidden: true }
 	},
 	indexes: { by_company: { on: ['company', 'rank'] } },
 	outputs: { default: { fields: 'all', company: { fields: ['name'] } } },

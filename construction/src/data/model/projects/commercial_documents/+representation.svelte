@@ -17,6 +17,7 @@
 		use_record_controller
 	} from '@norbital-ai/ui';
 	import { Option, Result, Schema } from 'effect';
+	import BesideSource from '../../../../lib/BesideSource.svelte';
 	import CatalogLinesEditor from '../../../../lib/CatalogLinesEditor.svelte';
 	import { decodePricedLines } from '../../../../lib/commercial/lines.js';
 
@@ -191,7 +192,7 @@
 		icon="lucide:paperclip"
 		name="supporting"
 		title={t('section.supporting_docs')}
-		default_open={false}
+		default_open={(record?.attachments?.length ?? 0) > 0}
 	>
 		<Grid minimum="compact">
 			{#if record?.source_message_id != null}
@@ -248,25 +249,29 @@
 	{/if}
 {/snippet}
 
-{#if record && record.doc_type === 'purchase_order'}
+{#if record}
 	<RecordShell
 		{ctx}
 		of="commercial_documents"
 		mode={view.mode}
 		id={record.id}
 		subtitle={['doc_type', 'direction', 'status']}
-		tabs={[
-			{
-				name: 'linked',
-				title: t('commercial.tab_transactions'),
-				icon: 'lucide:receipt',
-				body: linkedTransactionsTab
-			}
-		]}
+		tabs={record.doc_type === 'purchase_order'
+			? [
+					{
+						name: 'linked',
+						title: t('commercial.tab_transactions'),
+						icon: 'lucide:receipt',
+						body: linkedTransactionsTab
+					}
+				]
+			: []}
 	>
-		<Form {ctx} of="commercial_documents" mode={view.mode} id={record.id} {record} size="content">
-			{@render docSections()}
-		</Form>
+		<BesideSource {ctx} files={record.attachments ?? []} label={t('section.commercial_document')}>
+			<Form {ctx} of="commercial_documents" mode={view.mode} id={record.id} {record}>
+				{@render docSections()}
+			</Form>
+		</BesideSource>
 	</RecordShell>
 {:else}
 	<RecordForm {ctx} {view} subtitle={['doc_type', 'direction', 'status']}>

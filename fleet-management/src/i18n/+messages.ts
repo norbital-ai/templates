@@ -3,37 +3,44 @@ import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	// Apps & Pages (descriptions <= 90 chars ending in a period)
 	'app.operations.title': 'Fleet Operations',
-	'app.operations.description':
-		'Live GPS map, vehicles, compliance-gated dispatch, POD deliveries, logs, and alerts.',
-	'app.operations.page_live': 'Live Map',
-	'app.operations.live_description':
-		'Real-time GPS positions, vehicle telemetry, route trajectories, and live alerts.',
-	'app.operations.page_vehicles': 'Vehicles',
-	'app.operations.vehicles_description':
-		'Fleet register with live snapshots, odometer, service schedules, and compliance.',
-	'app.operations.page_routes': 'Dispatch & Routes',
-	'app.operations.routes_description':
-		'Daily dispatch schedule, compressed trip tracks, and compliance-gated routes.',
-	'app.operations.page_deliveries': 'Deliveries & POD',
-	'app.operations.deliveries_description':
-		'Multi-stop delivery orders, GPS-verified Proof of Delivery, and tracking tokens.',
-	'app.operations.page_logs': 'Fleet Logs',
-	'app.operations.logs_description':
-		'Unified DVIR inspections, maintenance work orders, fuel receipts, and incidents.',
-	'app.operations.page_alerts': 'Alerts',
-	'app.operations.alerts_description':
-		'Deduplicated overspeed, geofence, idle, compliance, fuel, DVIR, and POD alerts.',
+	'app.operations.description': 'Plan delivery routes, dispatch them and follow the fleet live.',
+	'app.operations.page_board': 'Dispatch Board',
+	'app.operations.guide_mode': 'Live follows the fleet; Plan builds its next routes',
+	'app.operations.guide_map': 'Every vehicle where it is now: pick one to see its route',
+	'app.operations.guide_stop': 'Add a delivery stop; it waits here until it is planned',
+	'app.operations.guide_live':
+		'Routes, deliveries and alerts under way: pick one to find it on the map',
+	'app.operations.guide_plan':
+		'Plans the waiting stops into the shortest routes for your free vehicles',
+	'app.operations.guide_paste': 'Paste a list of addresses to queue their stops',
+	'app.operations.board_description':
+		'Plan stops into routes, then follow vehicles, deliveries and alerts live.',
 
 	'app.configuration.title': 'Configuration',
-	'app.configuration.description': 'Isolated fleet settings for geofences and drivers.',
+	'app.configuration.description': 'Fleet register, drivers, geofences, and vehicle logs.',
+	'app.configuration.page_vehicles': 'Vehicles',
+	'app.configuration.guide_vehicles':
+		'Every vehicle: add one, or open one for its driver, papers and servicing',
+	'app.configuration.guide_drivers':
+		'Every driver: add one, or open one for their licence and score',
+	'app.configuration.guide_zones': 'The zones that raise alerts: add one, then draw it on the map',
+	'app.configuration.guide_logs':
+		'Checks, fuel, servicing and incidents, filed here or from drivers’ messages',
+	'app.configuration.vehicles_description':
+		'Fleet register with live snapshots, odometer, service schedules, and compliance.',
 	'app.configuration.page_geofences': 'Geofences',
 	'app.configuration.geofences_description':
 		'Circle and polygon zones with speed limits, idle thresholds, and boundary alerts.',
 	'app.configuration.geofences_list_title': 'Configured Zones',
 	'app.configuration.geofences_map_title': 'Geofence Map',
+	'geofences.show_all': 'Show all',
+	'geofences.open_zone': 'Open zone',
 	'app.configuration.page_drivers': 'Drivers',
 	'app.configuration.drivers_description':
 		'Driver profiles, license classes, expiry tracking, and safety scorecards.',
+	'app.configuration.page_logs': 'Fleet Logs',
+	'app.configuration.logs_description':
+		'Unified DVIR inspections, maintenance work orders, fuel receipts, and incidents.',
 
 	'app.tracking.title': 'Delivery Tracking',
 	'app.tracking.description': 'Public customer tracking for live delivery ETA and POD proof.',
@@ -41,35 +48,60 @@ export default messages({
 	'app.tracking.status_description':
 		'Enter a tracking token to view live shipment status, ETA, and POD confirmation.',
 
-	// Live Map & Daily Dispatch
-	'app.live.map_title': 'Live Fleet Map',
-	'app.live.alerts_title': 'Live Alerts',
-	'app.live.no_active_alerts': 'All clear — no open or acknowledged fleet alerts.',
-	'app.live.routes_load_error': 'Unable to load active route overlays.',
+	// Dispatch Board
 	'app.live.overlay_eta': 'ETA {minutes} min',
-	'app.live.action_refresh_eta': 'Refresh live ETAs',
-	'app.live.action_refresh_eta_desc':
-		'Recalculate ETAs for all dispatched and en-route vehicles and flag delayed routes.',
-	'app.live.action_check_health': 'Run fleet health check',
-	'app.live.action_check_health_desc':
-		'Detect stale GPS transponders, upcoming compliance expiries, and service due.',
-	'dispatch.tab_daily': 'Day-to-Day Schedule',
-	'dispatch.tab_all': 'All Routes',
-	'dispatch.prev_day': 'Previous day',
-	'dispatch.next_day': 'Next day',
-	'dispatch.today': 'Today',
-	'dispatch.jump_today': 'Jump to today',
-	'dispatch.new_dispatch': 'New dispatch',
-	'dispatch.loading': 'Loading daily dispatch schedule…',
-	'dispatch.empty_day_title': 'No dispatches scheduled for this day',
-	'dispatch.empty_day_hint':
-		'No vehicle trips are scheduled on {day}. Switch days or create a new dispatch.',
-	'dispatch.stat_total': 'Dispatches',
-	'dispatch.stat_active': 'Dispatched / En route',
-	'dispatch.stat_planned': 'Planned',
-	'dispatch.stat_completed': 'Arrived / Completed',
-	'dispatch.stat_distance': 'Planned distance',
-	'dispatch.stops_count': '{count} stop(s)',
+	'board.load_error': 'Unable to load the dispatch board.',
+	'board.mode_label': 'Board mode',
+	'board.mode_live': 'Live',
+	'board.mode_plan': 'Plan',
+	'board.switch_map': 'Map',
+	'board.switch_live': 'Routes & alerts',
+	'board.switch_plan': 'Stops & drafts',
+	'board.map_live_title': 'Live Fleet Map',
+	'board.map_plan_title': 'Click the map to add a stop',
+	'board.open': 'Open',
+	'board.show_all': 'Show all',
+	'board.refresh_eta': 'Refresh ETAs',
+	'board.refresh_eta_desc': 'Work out when each vehicle on the road arrives.',
+	'board.check_health': 'Check fleet health',
+	'board.check_health_desc': 'Look for silent transponders, expiring papers and services due.',
+	'board.tab_routes': 'Routes',
+	'board.tab_deliveries': 'Deliveries',
+	'board.tab_alerts': 'Alerts',
+	'board.no_routes_title': 'No routes yet',
+	'board.no_routes_hint': 'Switch to Plan to add stops and plan their routes.',
+	'board.stops_progress': '{done}/{total} delivered',
+	'board.acknowledge': 'Acknowledge',
+	'board.resolve': 'Resolve',
+	'board.requeue_stop': 'Re-queue failed stop',
+	'board.requeue_none': 'Only a failed delivery goes back to the queue.',
+	'board.requeued_note': 'Delivery returned to the unrouted queue.',
+	'board.tab_queue': 'Stops',
+	'board.queue_title': 'Unrouted Stops',
+	'board.queue_desc': 'Stops waiting for a route. Click the map to add one.',
+	'board.paste': 'Paste a list',
+	'board.paste_desc': 'Add many stops at once, one a line.',
+	'board.paste_label': 'Stops, one a line',
+	'board.paste_help':
+		'"Consignee | Address | Qty | DO | lat, lng", or the same columns copied from a sheet; "Consignee, Address, lat, lng"; or an address alone. An address without coordinates is looked up on the map.',
+	'board.paste_example':
+		'Acme Depot | 10 Marina Boulevard | 4 | DO-201\nHarbour Logistics, 20 Tuas Avenue, 1.3206, 103.6368\n15 Orchard Road',
+	'board.paste_add': 'Add {count} stop(s)',
+	'board.paste_locating': 'Looking up addresses ({done}/{total})…',
+	'board.paste_unplaced':
+		'{count} line(s) could not be placed: add coordinates or correct the address.',
+	'board.stops_added': 'Added {count} stop(s)',
+	'board.tab_drafts': 'Draft Routes',
+	'board.drafts_title': 'Draft Routes',
+	'board.departure_help': 'When the planned routes leave. Empty leaves now.',
+	'board.plan_queue': 'Plan {count} stop(s)',
+	'board.replan': 'Re-plan drafts',
+	'board.routes_planned': 'Routes planned',
+	'board.plan_summary': '{routes} route(s), {stops} stop(s), {min} to {max} minutes each.',
+	'board.plan_left': '{count} more stop(s) wait for a free vehicle.',
+	'board.dispatch': 'Dispatch',
+	'board.dispatch_all': 'Dispatch all',
+	'board.dispatched': 'Dispatched {count} route(s)',
 
 	// Public Tracking Page
 	'tracking.token_label': 'Tracking Token',
@@ -86,8 +118,8 @@ export default messages({
 
 	// POD & Fleet Logs UI
 	'pod.gps_distance': '{meters} m from drop-off',
-	'pod.download_receipt': 'Download POD PDF',
-	'pod.pdf_error': 'Unable to generate POD receipt PDF.',
+	'pod.evidence_pane': 'POD Evidence',
+	'pod.receipt': 'POD receipt',
 	'logs.filter_label': 'Filter fleet logs by kind',
 	'logs.filter_all': 'All Logs',
 
@@ -111,6 +143,13 @@ export default messages({
 		'Vehicle log details kind must match the selected log kind.',
 	'log_details.corrupt_payload':
 		'Stored details payload is invalid and cannot be edited until corrected.',
+	'errors.plan_too_many_stops':
+		'A re-plan takes at most {max} stops: dispatch some of the drafts first.',
+	'errors.plan_no_drivers':
+		'No vehicle is free with a qualified driver: dispatch or delete its draft, or check its papers and their licence.',
+	'errors.route_stops_under_way':
+		'This route still has stops under way: cancel it first, so they return to the queue.',
+	'errors.plan_no_stops': 'No unrouted stops to plan.',
 	'errors.dispatch_vehicle_maintenance':
 		'Cannot dispatch {plate} while vehicle status is maintenance.',
 	'errors.dispatch_vehicle_expired':
@@ -157,6 +196,7 @@ export default messages({
 
 	// Custom Field Renderers
 	'waypoints.empty': 'No intermediate stops',
+	'waypoints.place_hint': 'Click the map to add a stop, or type its coordinates.',
 	'waypoints.compact_summary': '{arrived}/{total} stops arrived',
 	'waypoints.stop_index': 'Stop {index}',
 	'waypoints.add': 'Add waypoint',
@@ -173,6 +213,7 @@ export default messages({
 	'waypoints.status.skipped': 'Skipped',
 
 	'boundary.empty': 'No polygon vertices defined',
+	'boundary.place_hint': 'Click the map to add a corner, or type its coordinates.',
 	'boundary.vertex_lat': 'Vertex {index} Lat',
 	'boundary.vertex_lng': 'Vertex {index} Lng',
 	'boundary.add_vertex': 'Add vertex',
@@ -183,8 +224,8 @@ export default messages({
 	'track.points_badge': '{count} simplified pts',
 	'track.distance_badge': '{distance} km track',
 	'track.peak_badge': 'Peak {speed} km/h',
-	'track.col_time': 'Recorded',
-	'track.col_speed': 'Speed',
+	'track.start': 'Start',
+	'track.end': 'End',
 
 	'log_details.inspection_result': 'Inspection Verdict',
 	'log_details.result_pass': 'Pass',
@@ -356,6 +397,16 @@ export default messages({
 	'models.deliveries.fields.failure_reason.other': 'Other',
 	'models.deliveries.fields.source_message_id': 'Source Message',
 	'models.deliveries.fields.notes': 'Notes',
+	'models.deliveries.syncs.stops_csv.label': 'Bulk Delivery Stops (CSV / XLSX)',
+	'models.deliveries.syncs.stops_csv.schema.fields.consignee_name': 'Consignee',
+	'models.deliveries.syncs.stops_csv.schema.fields.address': 'Delivery Address',
+	'models.deliveries.syncs.stops_csv.schema.fields.lat': 'Latitude',
+	'models.deliveries.syncs.stops_csv.schema.fields.lng': 'Longitude',
+	'models.deliveries.syncs.stops_csv.schema.fields.consignee_phone': 'Phone',
+	'models.deliveries.syncs.stops_csv.schema.fields.do_reference': 'DO Reference',
+	'models.deliveries.syncs.stops_csv.schema.fields.cargo_summary': 'Cargo Summary',
+	'models.deliveries.syncs.stops_csv.schema.fields.ordered_qty': 'Ordered Qty',
+	'models.deliveries.syncs.stops_csv.schema.fields.notes': 'Notes',
 
 	'models.vehicle_logs.label': 'Fleet Logs',
 	'models.vehicle_logs.singular': 'Fleet Log',
@@ -403,6 +454,7 @@ export default messages({
 	'models.fleet_alerts.fields.alert_type.maintenance_due': 'Maintenance Due',
 	'models.fleet_alerts.fields.alert_type.fuel_anomaly': 'Fuel Anomaly',
 	'models.fleet_alerts.fields.alert_type.safety_defect': 'Safety Defect (DVIR)',
+	'models.fleet_alerts.fields.alert_type.message_intake': 'Message Intake',
 	'models.fleet_alerts.fields.severity': 'Severity',
 	'models.fleet_alerts.fields.severity.info': 'Info',
 	'models.fleet_alerts.fields.severity.warning': 'Warning',

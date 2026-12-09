@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * A person: one screen with a vertical rail. Profile holds the plain fields, the statutory parameters and the
-	 * family, saved by its one Save; Contract is the person's employment over time; Documents are filed on their own tab.
+	 * A person: one screen with a vertical rail. Profile holds the plain fields, documents, statutory parameters and the
+	 * family, saved by its one Save; Contract is the person's employment over time; Entries and Cases show their activity.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -16,6 +16,8 @@
 		Tabs,
 		Button,
 		Sheet,
+		enum_text,
+		label,
 		open_record,
 		use_act,
 		type RecordView
@@ -33,6 +35,9 @@
 	import { personRead } from '../../../lib/ui/person/person_read.svelte.js';
 	import ProfileContract from './profile_contract.svelte';
 	import ProfileFamily from './profile_family.svelte';
+	import { LEAVE_SPAN, leaveDatesOf } from '../../../lib/ui/leave_dates.js';
+	import { CODE_KIND } from '../../../lib/ui/format/code_kind.js';
+	import SealedBadge from '../../../lib/ui/payroll/sealed_badge.svelte';
 	import { listedKindNames } from '../../../lib/ui/format/listed_kind_names.svelte.js';
 
 	let { view, ctx }: { view: RecordView<'employee_profile'>; ctx: PageContext } = $props();
@@ -65,7 +70,7 @@
 				})
 	);
 	const held = $derived(balance?.current?.employee_balance.rows[0]);
-	/** The fields the Profile tab's own form edits: the documents are filed on their own tab. */
+	/** The fields the Profile tab's own form edits, including filed documents. */
 	const PLAIN = [
 		'name',
 		'email',
@@ -78,10 +83,16 @@
 		'birth_city',
 		'bank',
 		'cumulative_service',
-		'dock_undertime'
+		'dock_undertime',
+		'documents'
 	] as const;
 	const stintIds = $derived(read.stints.map((stint) => stint.id));
-	const entityIds = $derived([...new Set(read.stints.map((stint) => stint.entity_id))]);
+	const leave = $derived(
+		ctx.query({
+			leave_catalog_entry: { where: { employment_id: { in: stintIds } }, ...LEAVE_SPAN }
+		})
+	);
+	const leaveDates = $derived(leaveDatesOf(ctx, leave.current?.leave_catalog_entry.rows ?? []));
 </script>
 
 {#snippet general()}
@@ -133,6 +144,13 @@
 							/>{/each}
 					</Grid>
 				</Section>
+				<Section
+					name="person_documents"
+					icon="lucide:folder-open"
+					title={t('person.section_documents')}
+				>
+					<Field {ctx} name="documents" />
+				</Section>
 				{#if record}
 					<Section
 						name="person_statutory"
@@ -155,39 +173,119 @@
 			person={record.id}
 			{read}
 		/>{/if}{/snippet}
-{#snippet documentsTab()}{#if record}<Form
-			{ctx}
-			of="employee_profile"
-			mode="update"
-			id={record.id}
-			{record}
-			fields={['documents']}
-		/>{/if}{/snippet}
-{#snippet loansTab()}{#if record}{#if stintIds.length === 0}<EmptyState
-				title={t('models.loan_catalog_entry.label')}
-			/>{:else}<Table
-				{ctx}
-				of="loan_catalog_entry"
-				key="person-loans"
-				where={{ employment_id: { in: stintIds } }}
-				toolbar={{ new: false, title: t('models.loan_catalog_entry.label') }}
-				columns={['catalog_code', 'quantity', 'repayment_period']}
+{#snippet sealCell({ value }: { value: unknown })}<SealedBadge
+		sealed={value != null}
+		{ctx}
+	/>{/snippet}
+{#snippet leaveDatesCell({ row }: { row: { readonly id: string } })}{leaveDates.get(row.id) ??
+		''}{/snippet}
+{#snippet leaveEntriesTab()}
+	<Table
+		{ctx}
+		of="leave_catalog_entry"
+		key="person-leave"
+		where={{ employment_id: { in: stintIds } }}
+		order_by={{ created_at: 'desc' }}
+		toolbar={{ new: false, title: t('app.leave.title') }}
+		columns={[
+			{ field: 'catalog_code', kind: CODE_KIND },
+			{ field: 'id', label: t('leave.dates'), cell: leaveDatesCell },
+			'payroll_run_id'
+		]}
+	/>
+{/snippet}
+{#snippet claimEntriesTab()}
+	<Table
+		{ctx}
+		of="claim_catalog_entry"
+		key="person-claims"
+		where={{ employment_id: { in: stintIds } }}
+		order_by={{ incurred_on: 'desc' }}
+		toolbar={{ new: false, title: t('app.claims.title') }}
+		columns={[
+			{ field: 'catalog_code', kind: CODE_KIND },
+			'quantity',
+			'incurred_on',
+			{ field: 'payroll_run_id', cell: sealCell }
+		]}
+	/>
+{/snippet}
+{#snippet adhocEntriesTab()}
+	<Table
+		{ctx}
+		of="adhoc_catalog_entry"
+		key="person-adhoc"
+		where={{ employment_id: { in: stintIds } }}
+		order_by={{ incurred_on: 'desc' }}
+		toolbar={{ new: false, title: t('app.adhoc.title') }}
+		columns={[
+			{ field: 'catalog_code', kind: CODE_KIND },
+			'description',
+			'quantity',
+			'incurred_on',
+			{ field: 'payroll_run_id', cell: sealCell }
+		]}
+	/>
+{/snippet}
+{#snippet loanEntriesTab()}
+	<Table
+		{ctx}
+		of="loan_catalog_entry"
+		key="person-loans"
+		where={{ employment_id: { in: stintIds } }}
+		toolbar={{ new: false, title: t('models.loan_catalog_entry.label') }}
+		columns={[
+			{ field: 'catalog_code', kind: CODE_KIND },
+			'quantity',
+			'repayment_period',
+			{ field: 'payroll_run_id', cell: sealCell }
+		]}
+	/>
+{/snippet}
+{#snippet entriesTab()}{#if record}{#if stintIds.length === 0}<EmptyState
+				title={t('person.tab_entries')}
+			/>{:else}<Tabs
+				tabs={[
+					{
+						name: 'leave',
+						title: t('app.leave.title'),
+						icon: 'lucide:calendar-check-2',
+						body: leaveEntriesTab
+					},
+					{
+						name: 'claims',
+						title: t('app.claims.title'),
+						icon: 'lucide:receipt-text',
+						body: claimEntriesTab
+					},
+					{
+						name: 'adhoc',
+						title: t('app.adhoc.title'),
+						icon: 'lucide:hand-coins',
+						body: adhocEntriesTab
+					},
+					{
+						name: 'loans',
+						title: t('app.loans.title'),
+						icon: 'lucide:landmark',
+						body: loanEntriesTab
+					}
+				]}
 			/>{/if}{/if}{/snippet}
 {#snippet caseCell({ value }: { value: string | undefined })}<span>
 		{caseName(value ?? '')}
 	</span>{/snippet}
-{#snippet casesTab()}{#if record}{#if entityIds.length === 0}<EmptyState
+{#snippet casesTab()}{#if record}{#if stintIds.length === 0}<EmptyState
 				title={t('app.cases.title')}
 			/>{:else}<Table
 				{ctx}
 				of="workplace_case_catalog_entry"
 				key="person-workplace-cases"
-				where={{ entity_id: { in: entityIds } }}
+				where={{ employment_id: { in: stintIds } }}
 				order_by={{ opened_on: 'desc' }}
 				toolbar={{
 					new: false,
-					title: t('app.cases.title'),
-					description: t('v2.cases_entity_scope')
+					title: t('app.cases.title')
 				}}
 				columns={[{ field: 'kind', cell: caseCell }, 'entity_id', 'opened_on', 'closed_on']}
 			/>{/if}{/if}{/snippet}
@@ -226,7 +324,7 @@
 					<span class="text-sm">
 						{faceStatus === 'NONE'
 							? ctx.t('face.empty_title')
-							: `${ctx.t('v2.face_status')}: ${faceStatus}`}
+							: `${ctx.t('v2.face_status')}: ${label(ctx, 'employee_profile', `face_enrollment_status.${faceStatus}`, enum_text(faceStatus))}`}
 					</span>
 				</Cluster>
 				<Cluster gap="xs">
@@ -282,23 +380,22 @@
 					body: contractTab
 				},
 				{
-					name: 'documents',
-					title: t('person.section_documents'),
-					icon: 'lucide:folder-open',
-					body: documentsTab
+					name: 'entries',
+					title: t('person.tab_entries'),
+					icon: 'lucide:list-checks',
+					body: entriesTab
 				},
-				{
-					name: 'loans',
-					title: ctx.t('models.loan_catalog_entry.label'),
-					icon: 'lucide:banknote',
-					body: loansTab
-				},
-				{
-					name: 'cases',
-					title: ctx.t('app.cases.title'),
-					icon: 'lucide:briefcase-medical',
-					body: casesTab
-				},
+				// HR's own records: an employee's catalogue does not hold them
+				...(ctx.ui.kinds.catalog?.workplace_case_catalog_entry === undefined
+					? []
+					: [
+							{
+								name: 'cases',
+								title: ctx.t('app.cases.title'),
+								icon: 'lucide:briefcase-medical',
+								body: casesTab
+							}
+						]),
 				{ name: 'finances', title: ctx.t('v2.balances'), icon: 'lucide:scale', body: finances }
 			]}
 		/>{/if}

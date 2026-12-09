@@ -6,14 +6,14 @@ Technical documentation for `@template/blank` (`norbital-blank`), a minimal Norb
 
 ## Document Index
 
-| Document                                            | Purpose                                                                                                                                                                                                                                                                                |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Architecture & Inner Mechanisms](architecture.md)  | Deep technical architecture with pure-ASCII diagrams covering the Fuselage build pipeline, filesystem discovery & extension points, physical ER schema, database trigger/audit/search pipelines, migration replay verification, access/approval mechanics, and localization/seed flow. |
-| [Source Reference](source-reference.md)             | Exact inventory of every authored file in `src/`, `seed/`, `migrations/`, `package.json`, `norbital.template.json`, physical schema tables, and local browser evidence.                                                                                                                |
-| [Template Overview (English)](../README.md)         | Non-technical business overview, roles & access summary, starter modules, and scope boundaries.                                                                                                                                                                                        |
-| [Template Overview (中文)](../README.zh.md)         | Simplified Chinese business overview mirroring `README.md`.                                                                                                                                                                                                                            |
-| [Workspace Assistant Brief](../src/agent/+agent.md) | Prompt brief loaded by Norbius inside this workspace.                                                                                                                                                                                                                                  |
-| [Coding-Agent Source Map](../src/agent/AGENTS.md)   | Source layout rules, gates, and invariants for coding agents editing this template.                                                                                                                                                                                                    |
+| Document                                            | Purpose                                                                                          |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [Designing and building on Blank](architecture.md)  | How to design a workspace around people's work, the order to author it in, and how to review it. |
+| [Source reference](source-reference.md)             | Everything Blank declares.                                                                       |
+| [Template Overview (English)](../README.md)         | Non-technical business overview, roles & access summary, starter modules, and scope boundaries.  |
+| [Template Overview (中文)](../README.zh.md)         | Simplified Chinese business overview mirroring `README.md`.                                      |
+| [Workspace Assistant Brief](../src/agent/+agent.md) | Prompt brief loaded by Norbius inside this workspace.                                            |
+| [Coding-Agent Source Map](../src/agent/AGENTS.md)   | Source layout rules, gates, and invariants for coding agents editing this template.              |
 
 ## Developer Quickstart
 
@@ -43,7 +43,6 @@ Notes on package isolation:
 ### Migrations (`migrations/`)
 
 - `fuselage build` compiles the workspace declaration manifest (including platform system tables and authored models) into the next editable SQL migration under `migrations/` and verifies replay against a scratch database.
-- [`migrations/`](../migrations/) currently tracks one initial migration (`0001_initial.sql`) alongside `snapshot.json`, `migrations.lock.json`, and `physical.json`.
 - Always commit the SQL files, `snapshot.json`, `migrations.lock.json`, and `physical.json` together. `fuselage check` replays every migration prefix and verifies the physical schema hash at each step against `migrations.lock.json`.
 - Use `was` on renamed models or fields to preserve data and history lineage across migrations.
 
@@ -66,4 +65,4 @@ Follow the standard Fuselage filesystem conventions as you build out the workspa
 - **Integrations:** `src/integration/<name>/+integration.ts` (with optional `+integration.svelte`). Built-in communication channels require no custom integration declaration; all pairing and credentials are managed under **Settings → Integrations** in the host's sealed store.
 - **Localization:** `src/i18n/+messages.ts` (default language) and `src/i18n/+<lang>.messages.ts` (e.g. `+zh.messages.ts`).
 
-Start small — add one model, one page, and one policy at a time, running `bunx fuselage check` after each step (or authoring drafts interactively with Norbius in Foundry and previewing before publishing). For the full `@norbital-ai/fuselage` declaration contract, see the [Norbital OSS repository](https://github.com/norbital-ai/oss/tree/main/packages/fuselage).
+Start from the person's work, never from a table ([Designing and building on Blank](architecture.md)), and prove each step with `bunx fuselage check`, or author drafts with Norbius in Foundry and preview them before publishing. For the full `@norbital-ai/fuselage` declaration contract, see the [Norbital OSS repository](https://github.com/norbital-ai/oss/tree/main/packages/fuselage).

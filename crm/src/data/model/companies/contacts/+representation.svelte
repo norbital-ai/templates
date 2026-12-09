@@ -23,6 +23,8 @@
 				'email',
 				'phone',
 				'telegram',
+				'slack',
+				'discord',
 				'is_primary',
 				'company_signatory',
 				'notes'
@@ -34,19 +36,6 @@
 			title: t('lead.research'),
 			fields: ['seniority', 'angle'],
 			default_open: false
-		},
-		{
-			name: 'matching',
-			icon: 'lucide:search-check',
-			title: t('section.matching'),
-			hint: t('section.matching_hint'),
-			fields: ['email_key', 'phone_key', 'telegram_key'],
-			default_open: false,
-			summary: (r) =>
-				[r.email_key, r.phone_key, r.telegram_key]
-					.map((v) => String(v ?? ''))
-					.filter(Boolean)
-					.join(' · ') || t('summary.not_set')
 		}
 	];
 	const act = use_act(ctx);
@@ -107,14 +96,13 @@
 			'email',
 			'phone',
 			'telegram',
+			'slack',
+			'discord',
 			'is_primary',
 			'company_signatory',
 			'notes',
 			'seniority',
-			'angle',
-			'email_key',
-			'phone_key',
-			'telegram_key'
+			'angle'
 		]}
 		{sections}
 		actions={voice}

@@ -1,0 +1,42 @@
+[
+	{
+		"id": "019c0007-0001-7000-8000-000000000001",
+		"document_id": "019c0006-0001-7000-8000-000000000001",
+		"title": "purchase-order.pdf",
+		"file": {
+			"asset": "purchase-order.pdf"
+		}
+	},
+	{
+		"id": "019c0007-0001-7000-8000-000000000002",
+		"document_id": "019c0006-0001-7000-8000-000000000001",
+		"title": "delivery-order.png",
+		"file": {
+			"asset": "delivery-order.png"
+		}
+	},
+	{
+		"id": "019c0007-0001-7000-8000-000000000003",
+		"document_id": "019c0006-0001-7000-8000-000000000001",
+		"title": "invoice.pdf",
+		"file": {
+			"asset": "invoice.pdf"
+		}
+	},
+	{
+		"id": "019c0007-0001-7000-8000-000000000004",
+		"document_id": "019c0006-0001-7000-8000-000000000002",
+		"title": "matching-set.pdf",
+		"file": {
+			"asset": "matching-set.pdf"
+		}
+	},
+	{
+		"id": "019c0007-0001-7000-8000-000000000005",
+		"document_id": "019c0006-0001-7000-8000-000000000003",
+		"title": "soil-report.pdf",
+		"file": {
+			"asset": "soil-report.pdf"
+		}
+	}
+]

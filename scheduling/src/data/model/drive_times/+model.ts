@@ -2,7 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 
 /**
  * Cached Google Routes drive times between ~1 km squares (`lib/matching.ts` `legOf`). Populated
- * automatically by `check_drives` and `prepare_availability`; missing legs fall back to Haversine.
+ * automatically by `check_drives` and `portal_quote`; missing legs fall back to Haversine.
  */
 export default model('drive_times', {
 	description: 'Cached Google Routes drive minutes between ~1 km grid cells for scheduling.',

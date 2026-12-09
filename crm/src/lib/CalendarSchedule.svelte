@@ -309,7 +309,7 @@
 				</p>{:else if incomplete}<p role="status" class="text-meta">
 					{t('reports.incomplete')}
 				</p>{/if}
-			<Bound size="viewport">
+			<Bound size="viewport" {@attach ctx.ui.landmarks?.anchor('calendar')}>
 				<EventCalendar
 					{ctx}
 					{events}

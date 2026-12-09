@@ -99,11 +99,13 @@ layer(
 			);
 			expect(timeOff.provider_time_off.rows).toMatchObject([{ reason: 'unavailable' }]);
 
-			const accept = yield* runAutomation(
-				t,
-				(yield* desk(t)).run('appointments_accept_proposal', { targets: [CHECKED] }, JobResult)
+			yield* (yield* desk(t)).run(
+				'appointments_accept_proposal',
+				{ targets: [CHECKED] },
+				Schema.Unknown
 			);
-			expect(accept.state).toBe('succeeded');
+			// the new provider is asked to confirm in turn
+			yield* t.run_due();
 			expect(yield* appointmentRow(t, CHECKED)).toMatchObject({
 				provider: CHARLIE,
 				proposed_provider: null,
@@ -150,10 +152,7 @@ layer(
 				// Denied: Alpha cannot confirm Charlie's appointment
 				expect(
 					yield* Effect.flip(
-						runAutomation(
-							t,
-							alpha.run('appointments_confirm_shift', { targets: [DRIVEN] }, JobResult)
-						)
+						alpha.run('appointments_confirm_shift', { targets: [DRIVEN] }, Schema.Unknown)
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				expect(yield* appointmentRow(t, CHECKED)).toEqual(beforeDenied);
@@ -186,12 +185,7 @@ layer(
 				).toMatchObject({ _tag: 'ActRefused' });
 
 				// Admitted: Charlie confirms their day and completes their own appointment with native stamps
-				expect(
-					(yield* runAutomation(
-						t,
-						charlie.run('appointments_confirm_shift', { targets: [DRIVEN] }, JobResult)
-					)).state
-				).toBe('succeeded');
+				yield* charlie.run('appointments_confirm_shift', { targets: [DRIVEN] }, Schema.Unknown);
 				expect(yield* appointmentRow(t, CHECKED)).toMatchObject({ shift_check: 'confirmed' });
 
 				const drivenBefore = yield* appointmentRow(t, DRIVEN);
@@ -283,8 +277,7 @@ layer(
 					return page.bookings.rows.length;
 				});
 				const beforeCount = yield* countBookings();
-				const failedRecurring = yield* runAutomation(
-					t,
+				const refused = yield* Effect.flip(
 					ops.run(
 						'bookings_book',
 						{
@@ -296,42 +289,35 @@ layer(
 							repeat: 'weekly',
 							appointments: 2
 						},
-						JobResult
+						Schema.Unknown
 					)
 				);
-				expect(failedRecurring.state).toBe('failed');
+				expect(refused).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.no_provider_for_occurrence',
+					values: { occurrence: 2 }
+				});
 				expect(yield* countBookings()).toBe(beforeCount);
 
 				// Book 2-week recurring with `any` (week 1 -> Alpha/Charlie, week 2 -> Charlie)
-				const okRecurring = yield* runAutomation(
-					t,
-					ops.run(
-						'bookings_book',
-						{
-							customer: CUSTOMER,
-							service: SERVICE,
-							preference: 'any',
-							start: Instant.make('2026-10-01T10:00:00.000Z'),
-							repeat: 'weekly',
-							appointments: 2
-						},
-						JobResult
-					)
-				);
-				expect(okRecurring.state).toBe('succeeded');
-				const out = yield* Schema.decodeUnknownEffect(
+				const out = yield* ops.run(
+					'bookings_book',
+					{
+						customer: CUSTOMER,
+						service: SERVICE,
+						preference: 'any',
+						start: Instant.make('2026-10-01T10:00:00.000Z'),
+						repeat: 'weekly',
+						appointments: 2
+					},
 					Schema.Struct({ booking: Schema.String, assigned: Schema.Int, unassigned: Schema.Int })
-				)(okRecurring.output);
+				);
 				expect(out.assigned).toBe(2);
 				expect(out.unassigned).toBe(0);
 				const bookingId = fixtureId('bookings', out.booking);
 
 				// Cancel the booking and verify both appointments move to cancelled
-				const cancelled = yield* runAutomation(
-					t,
-					ops.run('bookings_cancel', { targets: [bookingId] }, JobResult)
-				);
-				expect(cancelled.state).toBe('succeeded');
+				yield* ops.run('bookings_cancel', { targets: [bookingId] }, Schema.Unknown);
 				const appts = yield* Schema.decodeUnknownEffect(AppointmentPage)(
 					yield* admin.query({ appointments: { where: { booking: { eq: bookingId } }, limit: 10 } })
 				);
@@ -349,16 +335,18 @@ layer(
 				const admin = yield* t.as(t.admin);
 
 				// CHECKED starts at 2026-09-29T10:00Z (2h from now < 24h free_change_hours) with attention = none
-				const blocked = yield* runAutomation(
-					t,
+				const blocked = yield* Effect.flip(
 					ops.run(
 						'appointments_rebook',
 						{ targets: [CHECKED], start: Instant.make('2026-10-02T10:00:00.000Z') },
-						JobResult
+						Schema.Unknown
 					)
 				);
-				expect(blocked.state).toBe('failed');
-				expect(blocked.error?.message).toContain('24 hours');
+				expect(blocked).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.customer_change_window',
+					values: { hours: 24 }
+				});
 
 				// Put CHECKED into recovery (attention = unassigned) -> rebook now succeeds
 				const cur = yield* appointmentRow(t, CHECKED);
@@ -372,19 +360,15 @@ layer(
 						]
 					})
 				);
-				const allowed = yield* runAutomation(
-					t,
-					ops.run(
-						'appointments_rebook',
-						{
-							targets: [CHECKED],
-							start: Instant.make('2026-10-02T10:00:00.000Z'),
-							provider: CHARLIE
-						},
-						JobResult
-					)
+				yield* ops.run(
+					'appointments_rebook',
+					{
+						targets: [CHECKED],
+						start: Instant.make('2026-10-02T10:00:00.000Z'),
+						provider: CHARLIE
+					},
+					Schema.Unknown
 				);
-				expect(allowed.state).toBe('succeeded');
 				expect(yield* appointmentRow(t, CHECKED)).toMatchObject({
 					provider: CHARLIE,
 					attention: 'none'
@@ -560,7 +544,7 @@ layer(
 				expect(c2Read.appointments.rows).toHaveLength(0);
 				expect(
 					yield* Effect.flip(
-						customerTwo.run('appointments_cancel', { targets: [CHECKED] }, JobResult)
+						customerTwo.run('appointments_cancel', { targets: [CHECKED] }, Schema.Unknown)
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 
@@ -597,44 +581,29 @@ layer(
 					)
 				).toMatchObject({ _tag: 'ActRefused', field: 'phone' });
 
-				// Prepare a live quote via prepare_availability, then fill all providers on that day before submitting -> follow_up
-				const quoteCreate = yield* customer.act({
-					'availability_requests.create': [
-						{
-							phone,
-							address,
-							location: { lat: 40.7128, lng: -74.006 },
-							service: SERVICE,
-							preference: 'any',
-							repeat: 'once'
-						}
-					]
-				});
-				committed(quoteCreate);
-				yield* t.run_due();
-				const liveQuoteId = fixtureId(
-					'availability_requests',
-					present(quoteCreate.records.find((r) => r.model === 'availability_requests')).id
+				// A live quote, then fill all providers on that day before submitting -> follow_up
+				const liveQuote = yield* customer.run(
+					'portal_quote',
+					{ address, location: { lat: 40.7128, lng: -74.006 }, service: SERVICE, repeat: 'once' },
+					Schema.Struct({ quote: Schema.String, starts: Schema.Array(Schema.String) })
 				);
-				const liveQuote = present(
-					(yield* Schema.decodeUnknownEffect(
-						Schema.Struct({
-							availability_requests: Schema.Struct({
-								rows: Schema.Array(
-									Schema.Struct({
-										status: Schema.String,
-										starts: Schema.Array(Schema.String)
-									})
-								)
-							})
-						})
-					)(
-						yield* admin.query({
-							availability_requests: { where: { id: { eq: liveQuoteId } }, limit: 1 }
-						})
-					)).availability_requests.rows[0]
+				const liveQuoteId = fixtureId('availability_requests', liveQuote.quote);
+				// the customer's own number is on it: no one else's call can write one for them
+				const kept = yield* Schema.decodeUnknownEffect(
+					Schema.Struct({ availability_requests: Rows })
+				)(
+					yield* admin.query({
+						availability_requests: { where: { id: { eq: liveQuoteId } }, limit: 1 }
+					})
 				);
-				expect(liveQuote.status).toBe('ready');
+				expect(kept.availability_requests.rows).toMatchObject([
+					{ phone, starts: liveQuote.starts }
+				]);
+				expect(
+					yield* Effect.flip(
+						ops.run('portal_quote', { address, service: SERVICE, repeat: 'once' }, Schema.Unknown)
+					)
+				).toMatchObject({ _tag: 'ActRefused' });
 				expect(liveQuote.starts.length).toBeGreaterThan(0);
 
 				// Valid bound request against seeded QUOTE succeeds automatically
@@ -761,28 +730,18 @@ layer(
 					'appointments',
 					present(soonBooking.records.find((r) => r.model === 'appointments')).id
 				);
-				expect(
-					(yield* runAutomation(
-						t,
-						ops.run('appointments_cancel', { targets: [soonApptId] }, JobResult)
-					)).state
-				).toBe('succeeded');
+				yield* ops.run('appointments_cancel', { targets: [soonApptId] }, Schema.Unknown);
 				expect(yield* appointmentRow(t, soonApptId)).toMatchObject({
 					status: 'cancelled',
 					late_cancellation: true
 				});
 
 				// Deactivating an active provider sets status = inactive and rejects a second deactivation
-				expect(
-					(yield* runAutomation(
-						t,
-						ops.run(
-							'providers_deactivate',
-							{ targets: [ALPHA], last_day: PlainDate.make('2026-09-29') },
-							JobResult
-						)
-					)).state
-				).toBe('succeeded');
+				yield* ops.run(
+					'providers_deactivate',
+					{ targets: [ALPHA], last_day: PlainDate.make('2026-09-29') },
+					Schema.Unknown
+				);
 				const alphaRow = yield* Schema.decodeUnknownEffect(
 					Schema.Struct({
 						providers: Schema.Struct({
@@ -799,16 +758,19 @@ layer(
 					status: 'inactive',
 					inactive_since: '2026-09-29'
 				});
-				const secondDeactivate = yield* runAutomation(
-					t,
-					ops.run(
-						'providers_deactivate',
-						{ targets: [ALPHA], last_day: PlainDate.make('2026-09-29') },
-						JobResult
+				expect(
+					yield* Effect.flip(
+						ops.run(
+							'providers_deactivate',
+							{ targets: [ALPHA], last_day: PlainDate.make('2026-09-29') },
+							Schema.Unknown
+						)
 					)
-				);
-				expect(secondDeactivate.state).toBe('failed');
-				expect(secondDeactivate.error?.message).toBe('Fixture Provider Alpha is already inactive.');
+				).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.provider_already_inactive',
+					values: { name: 'Fixture Provider Alpha' }
+				});
 			})
 	);
 });

@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { withTotals } from './valuation.ts';
 
 /**
  * One line of the book: a security, a cash balance or a facility. The research on the line lives
@@ -22,6 +23,10 @@ export default model('holding', {
 		},
 		currency: { kind: 'currency' },
 		quantity: { kind: 'decimal', scale: 4, default: 1 },
+		/** What a unit cost and is worth on the statement, in the line's currency, and base per unit of that currency; the totals below are worked out from them (`valuation.ts`). */
+		avg_cost: { kind: 'decimal', scale: 4, optional: true },
+		unit_price: { kind: 'decimal', scale: 4, optional: true },
+		fx_rate: { kind: 'decimal', scale: 6, optional: true },
 		cost_value: { kind: 'decimal', scale: 2, optional: true },
 		market_value: { kind: 'decimal', scale: 2, default: 0 },
 		value_base: { kind: 'decimal', scale: 2 },
@@ -99,6 +104,12 @@ export default model('holding', {
 		}
 	},
 	constraints: {
+		/** A statement updates the line it names (`+statement.sync.ts`). */
+		holding_key: {
+			unique: ['instrument', 'currency'],
+			import_key: true,
+			message: 'errors.duplicate_holding'
+		},
 		/** A facility is owed: its base value is never positive, so the metrics add up without a model of its own. */
 		loan_is_owed: {
 			check: { or: [{ asset_class: { ne: 'loan' } }, { value_base: { lte: '0' } }] },
@@ -109,7 +120,21 @@ export default model('holding', {
 		find: { text: ['instrument', 'symbol', 'detail', 'research_direction', 'research_summary'] }
 	},
 	outputs: { default: 'all' },
-	create: { fields: 'all' },
-	update: { fields: 'all' },
+	create: {
+		fields: 'all',
+		filled: { fields: ['value_base'] },
+		transform: function* (changes, ctx) {
+			return yield* withTotals(
+				changes.map(({ set, after }) => ({ before: null, set, after })),
+				ctx
+			);
+		}
+	},
+	update: {
+		fields: 'all',
+		transform: function* (changes, ctx) {
+			return yield* withTotals(changes, ctx);
+		}
+	},
 	delete: {}
 });

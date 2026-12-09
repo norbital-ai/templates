@@ -4,16 +4,19 @@
 	// currency. The outer page stays fixed while only the active drill-down table scrolls internally.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Button,
 		EmptyState,
+		Icon,
 		Show,
 		Table,
 		open_record,
 		singular,
 		sum_money,
-		type Kind
+		type Kind,
+		type Row
 	} from '@norbital-ai/ui';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
-	import { AppShell, Bound, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { agingSummary, estimateAging, overdueTotals, readAgingAt } from '../../../lib/reports.js';
 	import {
@@ -21,10 +24,43 @@
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
+	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
+	import { failedOrders, followUpOrders } from './kingdee-follow-up.js';
 	import Tile from './tile.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
+	const me = $derived(
+		ctx.actor?.kind === 'member' && ctx.catalog?.user_profiles ? ctx.actor.id : null
+	);
+	const mine = $derived(
+		me
+			? ctx.query({
+					user_profiles: {
+						where: { user_id: { eq: me } },
+						fields: ['kingdee_employee_id', 'kingdee_department_id'],
+						limit: 1
+					},
+					sys_user: { where: { id: { eq: me } }, fields: ['name'], limit: 1 }
+				})
+			: null
+	);
+	const myProfile = $derived(mine?.current?.user_profiles.rows[0]);
+	// Kingdee takes an order only from an owner bound to its employee and department
+	const unbound = $derived(
+		Boolean(
+			mine?.current &&
+			!(myProfile?.kingdee_employee_id && myProfile.kingdee_department_id) &&
+			ctx.policies.some((policy) => ['sales', 'procurement', 'manager'].includes(policy))
+		)
+	);
+	function openMyProfile() {
+		if (myProfile) open_record('user_profiles', myProfile.id);
+		else
+			open_record('user_profiles', 'new', {
+				values: { user_id: me, name: mine?.current?.sys_user.rows[0]?.name ?? '' }
+			});
+	}
 	const kingdeeRead = $derived(
 		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
 	);
@@ -49,23 +85,15 @@
 	const drafts = $derived(
 		commercial ? ctx.query({ orders: { where: draft, fields: ['number'], limit: 1 } }) : null
 	);
-	// synced orders to follow up in Kingdee: the latest change failed to sync, or Kingdee has yet to audit it (or read it back)
-	const synced = { status: { eq: 'confirmed' }, archived: { eq: false } } as const;
-	const syncFailed = { $sync: { kingdee: { status: { eq: 'failed' } } } } as const;
-	const followUpWhere = {
-		...synced,
-		or: [
-			{ kingdee: { is_null: true } },
-			{ kingdee: { contains: { status: 'draft', closed: false } } },
-			syncFailed
-		]
-	} as const;
+	const output = $derived(orders?.output === 'logistics' ? { output: 'logistics' as const } : {});
 	const followUp = $derived(
-		orders ? ctx.query({ orders: { where: followUpWhere, fields: ['number'], limit: 1 } }) : null
+		orders
+			? ctx.query({ orders: { ...output, where: followUpOrders, fields: ['number'], limit: 1 } })
+			: null
 	);
 	const failed = $derived(
 		orders
-			? ctx.query({ orders: { where: { ...synced, ...syncFailed }, fields: ['number'], limit: 1 } })
+			? ctx.query({ orders: { ...output, where: failedOrders, fields: ['number'], limit: 1 } })
 			: null
 	);
 	const kingdeeCounts = $derived(
@@ -89,7 +117,7 @@
 				record: request.record,
 				what: request.label ?? '',
 				kind: singular(ctx, request.model),
-				by: request.requestor.name ?? '',
+				by: request.requester.name ?? '',
 				at: request.at,
 				mine: request.mine
 			}))
@@ -161,11 +189,19 @@
 		'title',
 		'party',
 		'direction',
-		'status',
+		{
+			field: 'status',
+			label: ctx.t('component.order_status'),
+			cell: orderStatusCell
+		},
 		...(orders?.fields?.total ? (['total'] as const) : []),
 		'owner'
 	] as const);
 </script>
+
+{#snippet orderStatusCell({ row }: { field: string; row: Row })}
+	<OrderStatusBadge {ctx} {row} />
+{/snippet}
 
 {#snippet count(value: number | undefined, failure: unknown)}
 	{#if failure}<span class="text-meta">{ctx.t('dashboard.unavailable')}</span>
@@ -217,7 +253,7 @@
 			{ctx}
 			of="orders"
 			key={`dashboard_${opened}`}
-			where={opened === 'drafts' ? draft : followUpWhere}
+			where={opened === 'drafts' ? draft : followUpOrders}
 			columns={orderColumns}
 			selection_matrix_aggregation={{
 				...(orders?.fields?.total ? { total: sum_money(ctx.t('models.orders.fields.total')) } : {})
@@ -234,7 +270,24 @@
 	variant="page"
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
+		<Inline align="center" gap="xs">
+			{#if me}
+				<Button
+					variant="outline"
+					disabled={!mine?.current}
+					{...unbound ? { hint: ctx.t('component.kingdee_profile_unbound_hint') } : {}}
+					onclick={openMyProfile}
+					{@attach ctx.ui.landmarks?.anchor('profile')}
+				>
+					<Icon name="lucide:id-card" />
+					{ctx.t('component.kingdee_profile')}
+					{#if unbound}
+						<span class="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
+					{/if}
+				</Button>
+			{/if}
+			<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
+		</Inline>
 	{/snippet}
 	{#if !Object.values(shown).some(Boolean)}<EmptyState title={ctx.t('dashboard.access')} />
 	{:else}
@@ -244,6 +297,7 @@
 				gap="sm"
 				class="flex-none"
 				onkeydown={viewToggle.root_attrs().onkeydown}
+				{@attach ctx.ui.landmarks?.anchor('queue')}
 			>
 				{#if shown.drafts}
 					<Tile
@@ -338,7 +392,13 @@
 					</Tile>
 				{/if}
 			</Grid>
-			{#if opened}<Bound size="fill" min_height="12rem">{@render table()}</Bound>{/if}
+			{#if opened}<Bound
+					size="fill"
+					min_height="12rem"
+					{@attach ctx.ui.landmarks?.anchor('worklist')}
+				>
+					{@render table()}
+				</Bound>{/if}
 		</Stack>
 	{/if}
 </AppShell>

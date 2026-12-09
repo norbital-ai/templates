@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, DateTime, Effect, Schema } from 'effect';
-	import type { Id, MessageKey } from '@norbital-ai/fuselage';
+	import type { Id } from '@norbital-ai/fuselage';
 	import { fork } from '@norbital-ai/ui/effect';
-	import catalogue from '../../../i18n/+messages.js';
+	import { isMessageKey } from '../../../lib/message-key.js';
 	import { orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
 	import { PrintValues } from '../../../lib/print-details.js';
 	import {
@@ -544,7 +544,6 @@
 		)
 			form.set('trade', { ...trade, [field]: next });
 	};
-	const isMessageKey = (key: string): key is MessageKey => Object.hasOwn(catalogue, key);
 	const translated = (tCtx: Pick<PageContext, 't'>, key: string) =>
 		isMessageKey(key) ? tCtx.t(key) : key;
 	const printValuesOf = (raw: Value): PrintValues | null =>
@@ -1442,8 +1441,14 @@
 	{/if}
 {/snippet}
 {#if view.mode === 'create' && choice === null}
-	<RecordShell {ctx} of="orders" mode="create" values={{ ...preset, ...view.values }}>
-		<Form {ctx} of="orders" mode="create" readonly values={{ ...preset, ...view.values }}>
+	<RecordShell
+		{ctx}
+		of="orders"
+		mode="create"
+		values={{ ...preset, ...view.values }}
+		create={false}
+	>
+		<Form {ctx} of="orders" mode="create" values={{ ...preset, ...view.values }}>
 			{#snippet children(form)}
 				<Stack gap="lg">
 					<p class="text-sm text-muted-foreground">{ctx.t('component.choose_order_type')}</p>

@@ -46,6 +46,7 @@
 	<Table
 		{ctx}
 		of="sop_rules"
+		landmark="rules"
 		key="config:sop-rules"
 		order_by={{ code: 'asc' }}
 		page_size={50}

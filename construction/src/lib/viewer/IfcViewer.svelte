@@ -1,13 +1,21 @@
 <script lang="ts">
 	import { Effect } from 'effect';
-	import { Badge, Button, Icon, Spinner, Surface, cn } from '@norbital-ai/ui';
+	import {
+		Badge,
+		Button,
+		cn,
+		Icon,
+		SegmentedControl,
+		type SegmentedOption,
+		Spinner,
+		Surface
+	} from '@norbital-ai/ui';
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { Bound, Grid, Imposter, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import {
 		create_disclosure,
 		create_slider,
 		create_switch,
-		create_toggle_group,
 		watch
 	} from '@norbital-ai/ui/behaviors';
 	import {
@@ -503,15 +511,15 @@
 		}
 	]);
 
-	const navModeGroup = create_toggle_group({
-		items: () => ['orbit', 'pan', 'inspect'],
-		mode: 'single',
-		value: () => [navMode],
-		on_change: (values) => {
-			const next = values[0];
-			navMode = next === 'orbit' || next === 'pan' || next === 'inspect' ? next : 'orbit';
+	const navModes: readonly SegmentedOption<NavMode>[] = $derived([
+		{ value: 'orbit', label: t('component.nav_mode_orbit'), icon: 'lucide:orbit' },
+		{ value: 'pan', label: t('component.nav_mode_pan'), icon: 'lucide:hand' },
+		{
+			value: 'inspect',
+			label: t('component.nav_mode_inspect'),
+			icon: 'lucide:mouse-pointer-click'
 		}
-	});
+	]);
 	const propertiesDisclosure = create_disclosure({
 		open: () => propertiesOpen,
 		on_open_change: (n) => (propertiesOpen = n)
@@ -597,82 +605,76 @@
 
 	<Imposter placement="top-end" offset="sm" class="pointer-events-none">
 		<Stack align="end" gap="xs" class="pointer-events-auto">
-			<div
-				class="flex items-center gap-1 rounded-control border border-border bg-popover/90 p-0.5 backdrop-blur-xs"
-			>
-				<div class="flex items-center gap-0.5" {...navModeGroup.root_attrs()}>
-					{#each [['orbit', 'lucide:orbit', t('component.nav_mode_orbit')], ['pan', 'lucide:hand', t('component.nav_mode_pan')], ['inspect', 'lucide:mouse-pointer-click', t('component.nav_mode_inspect')]] as const as [mode, icon, hint] (mode)}
-						<Button
-							{...navModeGroup.item_attrs(mode)}
-							{@attach navModeGroup.item(mode)}
-							size="icon"
-							variant={navMode === mode ? 'secondary' : 'ghost'}
-							class="size-7"
-							{hint}
-						>
-							<Icon name={icon} class="size-3.5" />
-						</Button>
-					{/each}
+			<Inline gap="xs" align="center">
+				<SegmentedControl
+					options={navModes}
+					value={navMode}
+					on_change={(next) => (navMode = next)}
+					label={t('component.nav_mode')}
+					icon_only
+				/>
+				<div
+					class="flex items-center gap-1 rounded-control border border-border bg-popover/90 p-0.5 backdrop-blur-xs"
+				>
+					<Button
+						size="icon"
+						variant="ghost"
+						class="size-7"
+						hint={t('component.zoom_in')}
+						onclick={() => zoomBy(1)}
+					>
+						<Icon name="lucide:zoom-in" class="size-3.5" />
+					</Button>
+					<Button
+						size="icon"
+						variant="ghost"
+						class="size-7"
+						hint={t('component.zoom_out')}
+						onclick={() => zoomBy(-1)}
+					>
+						<Icon name="lucide:zoom-out" class="size-3.5" />
+					</Button>
+					<Button
+						size="icon"
+						variant="ghost"
+						class="size-7"
+						hint={t('component.reset_camera_view')}
+						onclick={() => framePreset('iso')}
+					>
+						<Icon name="lucide:maximize-2" class="size-3.5" />
+					</Button>
+					<span class="h-4 w-px bg-border" aria-hidden="true"></span>
+					<Button
+						{...visibilityDisclosure.trigger_attrs()}
+						size="icon"
+						variant={activePanel === 'visibility' || visibilityActive ? 'secondary' : 'ghost'}
+						class="size-7"
+						hint={t('component.visibility_panel')}
+					>
+						<Icon name={visibilityActive ? 'lucide:eye-off' : 'lucide:eye'} class="size-3.5" />
+					</Button>
+					<Button
+						{...sectionDisclosure.trigger_attrs()}
+						size="icon"
+						variant={activePanel === 'section' || sectionActive ? 'secondary' : 'ghost'}
+						class="size-7"
+						hint={t('component.axis_section_scrubbers')}
+					>
+						<Icon name="lucide:sliders-horizontal" class="size-3.5" />
+					</Button>
+					<Button
+						{...lockSwitch.attrs()}
+						size="icon"
+						variant={interactionLocked ? 'secondary' : 'ghost'}
+						class="size-7"
+						hint={interactionLocked
+							? t('component.unlock_model_navigation')
+							: t('component.lock_model_navigation')}
+					>
+						<Icon name={interactionLocked ? 'lucide:lock' : 'lucide:unlock'} class="size-3.5" />
+					</Button>
 				</div>
-				<span class="h-4 w-px bg-border" aria-hidden="true"></span>
-				<Button
-					size="icon"
-					variant="ghost"
-					class="size-7"
-					hint={t('component.zoom_in')}
-					onclick={() => zoomBy(1)}
-				>
-					<Icon name="lucide:zoom-in" class="size-3.5" />
-				</Button>
-				<Button
-					size="icon"
-					variant="ghost"
-					class="size-7"
-					hint={t('component.zoom_out')}
-					onclick={() => zoomBy(-1)}
-				>
-					<Icon name="lucide:zoom-out" class="size-3.5" />
-				</Button>
-				<Button
-					size="icon"
-					variant="ghost"
-					class="size-7"
-					hint={t('component.reset_camera_view')}
-					onclick={() => framePreset('iso')}
-				>
-					<Icon name="lucide:maximize-2" class="size-3.5" />
-				</Button>
-				<span class="h-4 w-px bg-border" aria-hidden="true"></span>
-				<Button
-					{...visibilityDisclosure.trigger_attrs()}
-					size="icon"
-					variant={activePanel === 'visibility' || visibilityActive ? 'secondary' : 'ghost'}
-					class="size-7"
-					hint={t('component.visibility_panel')}
-				>
-					<Icon name={visibilityActive ? 'lucide:eye-off' : 'lucide:eye'} class="size-3.5" />
-				</Button>
-				<Button
-					{...sectionDisclosure.trigger_attrs()}
-					size="icon"
-					variant={activePanel === 'section' || sectionActive ? 'secondary' : 'ghost'}
-					class="size-7"
-					hint={t('component.axis_section_scrubbers')}
-				>
-					<Icon name="lucide:sliders-horizontal" class="size-3.5" />
-				</Button>
-				<Button
-					{...lockSwitch.attrs()}
-					size="icon"
-					variant={interactionLocked ? 'secondary' : 'ghost'}
-					class="size-7"
-					hint={interactionLocked
-						? t('component.unlock_model_navigation')
-						: t('component.lock_model_navigation')}
-				>
-					<Icon name={interactionLocked ? 'lucide:lock' : 'lucide:unlock'} class="size-3.5" />
-				</Button>
-			</div>
+			</Inline>
 
 			{#if modelBounds}
 				<div

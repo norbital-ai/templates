@@ -1,26 +1,23 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { run } from '@norbital-ai/ui/effect';
 	import { Column, Grid, Inline } from '@norbital-ai/ui/layout';
 	import {
-		Alert,
-		Badge,
 		Button,
-		download_blob,
+		Dialog,
 		Field,
 		Icon,
+		PdfPreview,
 		RecordForm,
 		type RecordView,
-		Section,
-		Spinner
+		Section
 	} from '@norbital-ai/ui';
-	import { Effect } from 'effect';
+	import BesideEvidence from '../../../../lib/beside-evidence.svelte';
 	import { buildPodReceiptHtml } from './pod-pdf.js';
 
 	let { view, ctx }: { view: RecordView<'deliveries'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	const hideRoute = $derived(view.mode === 'create' && view.values.route_id != null);
+	const onRoute = $derived(view.mode === 'create' && view.values.route_id != null);
 
 	const routeMeta = $derived(
 		record?.route_id == null
@@ -36,133 +33,130 @@
 				})
 	);
 
-	let printState = $state<
-		| { readonly status: 'idle' }
-		| { readonly status: 'printing' }
-		| { readonly status: 'error'; readonly message: string }
-	>({ status: 'idle' });
-
-	function downloadPodPdf(): void {
-		if (!record) return;
-		printState = { status: 'printing' };
+	/** The receipt as a PDF, once the route it went out on is known. */
+	const receipt = $derived.by(() => {
+		if (record === null || (routeMeta !== null && routeMeta.current === undefined)) return null;
 		const route = routeMeta?.current?.routes.rows[0];
-		const target = record;
-		const html = buildPodReceiptHtml({
-			delivery_number: target.delivery_number,
-			do_reference: target.do_reference,
-			tracking_token: target.tracking_token,
-			consignee_name: target.consignee_name,
-			consignee_phone: target.consignee_phone,
-			address: target.address,
-			cargo_summary: target.cargo_summary,
-			ordered_qty: target.ordered_qty,
-			delivered_qty: target.delivered_qty,
-			status: target.status,
-			recipient_name: target.recipient_name,
-			pod_signed: target.pod_signed,
-			pod_captured_at: target.pod_captured_at,
-			pod_distance_m: target.pod_distance_m,
-			pod_verification_status: target.pod_verification_status,
-			route_number: route?.route_number ?? null,
-			vehicle_reg: route?.vehicle_id?.registration_no ?? null,
-			driver_name: route?.driver_id?.full_name ?? null,
-			notes: target.notes
-		});
-		run(
-			ctx.preview_pdf({ html }, { page: 'A4' }).pipe(
-				Effect.tap((bytes) =>
-					Effect.sync(() => {
-						download_blob(bytes, {
-							name: `${target.delivery_number}-POD.pdf`,
-							mime: 'application/pdf'
-						});
-						printState = { status: 'idle' };
-					})
-				),
-				Effect.catch((err) =>
-					Effect.sync(() => {
-						printState = {
-							status: 'error',
-							message: err instanceof Error ? err.message : t('pod.pdf_error')
-						};
-					})
-				),
-				Effect.onInterrupt(() =>
-					Effect.sync(() => {
-						printState = { status: 'idle' };
-					})
-				)
-			)
+		return ctx.preview_pdf(
+			{
+				html: buildPodReceiptHtml({
+					delivery_number: record.delivery_number,
+					do_reference: record.do_reference,
+					tracking_token: record.tracking_token,
+					consignee_name: record.consignee_name,
+					consignee_phone: record.consignee_phone,
+					address: record.address,
+					cargo_summary: record.cargo_summary,
+					ordered_qty: record.ordered_qty,
+					delivered_qty: record.delivered_qty,
+					status: record.status,
+					recipient_name: record.recipient_name,
+					pod_signed: record.pod_signed,
+					pod_captured_at: record.pod_captured_at,
+					pod_distance_m: record.pod_distance_m,
+					pod_verification_status: record.pod_verification_status,
+					route_number: route?.route_number ?? null,
+					vehicle_reg: route?.vehicle_id?.registration_no ?? null,
+					driver_name: route?.driver_id?.full_name ?? null,
+					notes: record.notes
+				})
+			},
+			{ page: 'A4' }
 		);
-	}
+	});
+	let showingReceipt = $state(false);
+
+	/** A stop that has been made, or tried, opens on its proof. */
+	const tried = $derived(
+		record !== null &&
+			(['delivered', 'partial', 'failed'].includes(record.status) ||
+				(record.pod_photos?.length ?? 0) > 0)
+	);
 </script>
 
-<RecordForm {ctx} {view} subtitle={['consignee_name', 'status', 'pod_verification_status']}>
-	<Section icon="lucide:package" first name="stop" title={t('section.delivery_stop')}>
+{#snippet stopSection()}
+	<Section icon="lucide:package" first={!tried} name="stop" title={t('section.delivery_stop')}>
 		<Grid minimum="compact">
-			{#if !hideRoute}
-				<Field {ctx} name="route_id" />
-			{/if}
-			<Field {ctx} name="stop_sequence" />
-			<Field {ctx} name="do_reference" />
 			<Field {ctx} name="consignee_name" />
 			<Field {ctx} name="consignee_phone" />
+			<Field {ctx} name="do_reference" />
+			<Field {ctx} name="ordered_qty" />
+			<!-- the planner routes a stop and sets its place on the route -->
+			{#if record !== null}
+				<Field {ctx} name="route_id" />
+			{/if}
+			{#if record?.route_id != null || onRoute}
+				<Field {ctx} name="stop_sequence" />
+			{/if}
 			{#if record !== null}
 				<Field {ctx} name="status" />
 				<Field {ctx} name="tracking_token" readonly />
 			{/if}
-			<Field {ctx} name="ordered_qty" />
-			<Field {ctx} name="delivered_qty" />
 			<Column span="all"><Field {ctx} name="address" /></Column>
+			<!-- on a new stop, picking the point fills the address in -->
+			<Column span="all">
+				<Field {ctx} name="location" {...record === null ? { address: 'address' } : {}} />
+			</Column>
 			<Column span="all"><Field {ctx} name="cargo_summary" /></Column>
-			<Column span="all"><Field {ctx} name="location" /></Column>
-		</Grid>
-	</Section>
-	<Section icon="lucide:stamp" name="pod" title={t('section.delivery_pod')}>
-		{#if record !== null}
-			<Inline align="center" justify="between" gap="sm" class="mb-3">
-				<Inline align="center" gap="xs">
-					<Badge variant={record.pod_verification_status === 'verified' ? 'success' : 'warning'}>
-						{t(
-							`models.deliveries.fields.pod_verification_status.${record.pod_verification_status}`
-						)}
-					</Badge>
-					{#if record.pod_distance_m != null}
-						<span class="text-meta tabular-nums">
-							{t('pod.gps_distance', { meters: record.pod_distance_m })}
-						</span>
-					{/if}
-				</Inline>
-				<Button
-					variant="outline"
-					disabled={printState.status === 'printing'}
-					onclick={downloadPodPdf}
-				>
-					{#if printState.status === 'printing'}
-						<Spinner />
-					{:else}
-						<Icon name="lucide:printer" class="size-3.5" />
-					{/if}
-					{t('pod.download_receipt')}
-				</Button>
-			</Inline>
-			{#if printState.status === 'error'}
-				<Alert.Root variant="destructive" class="mb-3">
-					<Alert.Title>{printState.message}</Alert.Title>
-				</Alert.Root>
-			{/if}
-		{/if}
-		<Grid minimum="compact">
-			<Field {ctx} name="recipient_name" />
-			<Field {ctx} name="pod_signed" />
-			<Field {ctx} name="pod_captured_at" />
-			{#if record !== null}
-				<Field {ctx} name="pod_verification_status" />
-			{/if}
-			<Field {ctx} name="failure_reason" />
-			<Column span="all"><Field {ctx} name="pod_location" /></Column>
-			<Column span="all"><Field {ctx} name="pod_photos" /></Column>
 			<Column span="all"><Field {ctx} name="notes" /></Column>
 		</Grid>
 	</Section>
+{/snippet}
+
+{#snippet podSection()}
+	{#if record !== null}
+		<Section icon="lucide:stamp" first={tried} name="pod" title={t('section.delivery_pod')}>
+			<Grid minimum="compact">
+				<Field {ctx} name="pod_verification_status" />
+				<Field {ctx} name="delivered_qty" />
+				<Field {ctx} name="recipient_name" />
+				<Field {ctx} name="pod_signed" />
+				<Field {ctx} name="pod_captured_at" />
+				<Field {ctx} name="failure_reason" />
+				<Column span="all"><Field {ctx} name="pod_photos" /></Column>
+				<Column span="all"><Field {ctx} name="pod_location" /></Column>
+			</Grid>
+			<Inline align="center" justify="end" gap="sm">
+				{#if record.pod_distance_m != null}
+					<span class="text-meta tabular-nums">
+						{t('pod.gps_distance', { meters: record.pod_distance_m })}
+					</span>
+				{/if}
+				<Button variant="outline" onclick={() => (showingReceipt = true)}>
+					<Icon name="lucide:receipt-text" class="size-3.5" />
+					{t('pod.receipt')}
+				</Button>
+			</Inline>
+		</Section>
+	{/if}
+{/snippet}
+
+<RecordForm {ctx} {view} subtitle={['consignee_name', 'status', 'pod_verification_status']}>
+	<BesideEvidence
+		{ctx}
+		files={record?.pod_photos ?? []}
+		labels={[t('section.delivery_pod'), t('pod.evidence_pane')]}
+	>
+		{#if tried}
+			{@render podSection()}
+			{@render stopSection()}
+		{:else}
+			{@render stopSection()}
+			{@render podSection()}
+		{/if}
+	</BesideEvidence>
 </RecordForm>
+
+{#if record !== null}
+	<Dialog.Root bind:open={showingReceipt}>
+		<Dialog.Content class="max-w-3xl">
+			<Dialog.Header><Dialog.Title>{t('pod.receipt')}</Dialog.Title></Dialog.Header>
+			<PdfPreview
+				source={receipt}
+				title={t('pod.receipt')}
+				filename={`${record.delivery_number}-POD.pdf`}
+				height="70vh"
+			/>
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}

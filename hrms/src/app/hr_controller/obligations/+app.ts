@@ -6,6 +6,14 @@ export default app({
 	icon: 'lucide:clipboard-check',
 	banner: 'app-media/entities-banner.webp',
 	pages: {
-		obligations: { title: 'app.obligations.title', icon: 'lucide:clipboard-check' }
+		obligations: {
+			title: 'app.obligations.title',
+			icon: 'lucide:clipboard-check',
+			landmarks: {
+				company: { scope: true, label: 'guide.company', model: 'entity', access: 'read' },
+				list: { label: 'guide.tasks', model: 'obligation', access: 'read' },
+				'list:new': { label: 'guide.new_task', model: 'obligation', access: 'create' }
+			}
+		}
 	}
 });

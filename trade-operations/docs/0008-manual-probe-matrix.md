@@ -170,8 +170,8 @@ connection per connection string while it is used, so a request opens a session 
 | K24 | Repeat K18–K20 on both WAN profiles. After the correction is visible, poll the same 1,040 transaction rows again.                   | PASS    | 2026-11-11 | All ledger and receipt keys reconciled in **30.27 s at 20 Mbps** and **13.54 s at 50 Mbps** after reconnect. The unchanged transaction poll preserved the same database cursor and ledger. It made **14 calls and sent 312 kB over TLS**, down from **28 calls and 624 kB** for a full two-page sweep. The unchanged poll took **7.21 s** and **2.73 s**, respectively. |
 
 Those WAN timings measure work after the run starts on the pooled SQL fixture. A temporary
-outage adds up to one usual poll interval for reads. Order and master feeds poll every minute,
-transaction and receipt feeds every five minutes, and receivables aging hourly. Outbound retries
+outage adds up to one usual poll interval for reads. Order, master and transaction feeds poll every ten minutes,
+payment and receipt feeds every five minutes, and receivables aging hourly. Outbound retries
 are normally due in 54–66 seconds. Queueing and SQL processing add to those intervals.
 
 Repeat over the configured network with a restored account, representative order diversity and concurrent usage.

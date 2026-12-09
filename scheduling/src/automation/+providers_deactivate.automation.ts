@@ -5,6 +5,7 @@ import { epochMs, formatInstant, toInstant } from '../lib/format.js';
 import { closedSlot, proposal, type Pool } from '../lib/matching.js';
 
 export default automation({
+	mode: 'call',
 	description:
 		'Marks a provider inactive after their last working day and proposes closest-skill replacement providers for each later scheduled appointment.',
 	input: {

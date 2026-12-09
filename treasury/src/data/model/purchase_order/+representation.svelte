@@ -1,22 +1,25 @@
 <script lang="ts">
 	/**
 	 * A purchase order: started from its PO PDF (filed first, it fills the rest), then its fields, items and invoices
-	 * (the generated form), where it stands against its invoices, every difference an invoice shows against it, and the
+	 * beside its documents, where it stands against its invoices, every difference an invoice shows against it, and the
 	 * lines that pay it. Treasury links a line here.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Button,
+		ChildGrid,
 		Form,
 		RecordShell,
-		RunStatus,
 		Table,
+		open_record,
 		use_act,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
+	import SourceDocument from '../../../lib/SourceDocument.svelte';
+	import UploadStart from '../../../lib/UploadStart.svelte';
 	import { invoiceFindings, poStatus } from '../../../lib/purchasing.js';
 	let { view, ctx }: { view: RecordView<'purchase_order'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -31,34 +34,10 @@
 			name: 'items',
 			icon: 'lucide:package',
 			title: t('app.sections.items'),
-			fields: [
-				'ship_to_country',
-				'payment_date',
-				'lc_requested',
-				'no_financing',
-				'is_cancelled',
-				'lines'
-			]
-		},
-		{
-			name: 'evidence',
-			icon: 'lucide:paperclip',
-			title: t('app.sections.evidence'),
-			fields: ['documents', 'invoices'],
-			default_open: false
+			fields: ['ship_to_country', 'payment_date', 'lc_requested', 'no_financing', 'is_cancelled']
 		}
 	];
 
-	/** Creating starts with the PO PDF; the reader fills the order from it. */
-	const upload: readonly RecordSection[] = [
-		{
-			name: 'evidence',
-			icon: 'lucide:paperclip',
-			title: t('app.sections.evidence'),
-			fields: ['documents']
-		},
-		...sections.filter((s) => s.name !== 'evidence')
-	];
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const read = $derived.by(() => {
 		const id = record?.id;
@@ -82,6 +61,21 @@
 		});
 	});
 	const po = $derived(read?.current?.purchase_order.rows[0]);
+	const filed = $derived(
+		record === null
+			? null
+			: ctx.query({
+					po_document: {
+						where: { po: { eq: record.id } },
+						fields: ['kind', 'file', 'read_status', 'printed'],
+						order_by: { created_at: 'desc' },
+						limit: 50
+					}
+				})
+	);
+	const documents = $derived(filed?.current?.po_document.rows ?? []);
+	/** The PO itself: the newest one filed is what the order was read from. */
+	const source = $derived(documents.find((one) => one.kind === 'purchase_order'));
 	const status = $derived(po === undefined ? null : poStatus(po));
 	const findings = $derived(
 		po === undefined
@@ -108,12 +102,8 @@
 			po.financings.every((f) => f.drawdown?.status === 'cancelled')
 	);
 	const act = use_act(ctx);
-	let run = $state<string | null>(null);
 	const earmark = () => {
-		if (record === null) return;
-		const handle = ctx.run('drawdown_earmark_po', { po: record.id });
-		run = handle.id;
-		act.run(handle);
+		if (record !== null) act.run(ctx.run('drawdown_earmark_po', { po: record.id }));
 	};
 	const financings = $derived(
 		(po?.financings ?? []).map((f) => ({
@@ -130,7 +120,6 @@
 	{#if uncovered}<Button variant="outline" disabled={act.pending} onclick={earmark}>
 			{t('app.orders.earmark')}
 		</Button>{/if}
-	{#if run}<RunStatus {ctx} automation="drawdown_earmark_po" {run} />{/if}
 {/snippet}
 
 {#snippet checks()}
@@ -176,20 +165,46 @@
 	</Stack>
 {/snippet}
 
+{#snippet filing()}
+	{#if record !== null}
+		{@const order = record.id}
+		<Table
+			{ctx}
+			of="po_document"
+			where={{ po: { eq: order } }}
+			order_by={{ created_at: 'desc' }}
+			columns={['kind', 'file', 'created_at']}
+			toolbar={{
+				title: false,
+				new: () => open_record('po_document', 'new', { values: { po: order } })
+			}}
+		/>
+	{/if}
+{/snippet}
+
 {#if record === null}
-	<RecordShell
+	<UploadStart
 		{ctx}
 		of="purchase_order"
-		sections={upload}
-		mode="create"
+		field="po_document.file"
+		many={false}
+		hint={t('app.orders.upload_hint')}
 		values={view.mode === 'create' ? view.values : {}}
-		footer={t('app.orders.upload_hint')}
+		{sections}
+		create={(start, files, opened) =>
+			start.run(
+				ctx.act({
+					'purchase_order.create': [
+						{ documents: files.map((file) => ({ kind: 'purchase_order', file })) }
+					]
+				}),
+				{ then: opened }
+			)}
 	/>
 {:else}
 	<RecordShell
 		{ctx}
 		of="purchase_order"
-		{sections}
 		id={record.id}
 		subtitle={['supplier', 'payment_date']}
 		footer_actions={next}
@@ -201,7 +216,44 @@
 				icon: 'lucide:landmark',
 				body: paid,
 				keep_alive: true
+			},
+			{
+				name: 'documents',
+				title: t('app.sections.evidence'),
+				icon: 'lucide:paperclip',
+				body: filing
 			}
 		]}
-	/>
+	>
+		{#snippet children(shown)}
+			{#if shown.mode !== 'create'}
+				<SourceDocument
+					{ctx}
+					model="purchase_order"
+					title={t('app.sections.order')}
+					sources={documents.map((one) => ({
+						id: one.id,
+						name: one.file.name,
+						body: one.file,
+						printed: one.printed
+					}))}
+					reading={source?.read_status ?? null}
+					again={view.mode !== 'create' && view.capabilities?.update.allowed === true
+						? { model: 'purchase_order', id: shown.record.id }
+						: null}
+				>
+					<Form
+						{ctx}
+						of="purchase_order"
+						id={shown.record.id}
+						record={shown.record}
+						mode={shown.mode === 'view' ? 'view' : 'update'}
+						{sections}
+					/>
+					<ChildGrid {ctx} of="purchase_order" id={shown.record.id} relation="lines" />
+					<ChildGrid {ctx} of="purchase_order" id={shown.record.id} relation="invoices" />
+				</SourceDocument>
+			{/if}
+		{/snippet}
+	</RecordShell>
 {/if}

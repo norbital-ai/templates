@@ -1,5 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { ADVICE } from '../../../../lib/charges.js';
+import { PRINTED } from '../../../../lib/documents.js';
 
 /**
  * A bank advice or other document: the drawdown advice, the settlement advice, or anything else kept with a line.
@@ -34,6 +35,7 @@ export default model('bank_document', {
 		advice_date: { kind: 'date', optional: true },
 		file: { kind: 'file', accept: ['application/pdf'], max: '10MiB' },
 		extracted: { kind: 'json', shape: ADVICE, optional: true },
+		printed: PRINTED,
 		read_status: {
 			kind: 'enum',
 			values: ['uploaded', 'checked', 'applied', 'failed'],
@@ -76,7 +78,7 @@ export default model('bank_document', {
 		}
 	},
 	create: {
-		fields: { exclude: ['extracted', 'read_status', 'read_note'] },
+		fields: { exclude: ['extracted', 'printed', 'read_status', 'read_note'] },
 		effect: function* (changes, ctx) {
 			for (const { after } of changes)
 				yield* ctx.schedule(
@@ -92,7 +94,13 @@ export default model('bank_document', {
 			return changes.map((change) =>
 				change.changed('file') ||
 				(change.changed('read_status') && change.after.read_status === 'uploaded')
-					? { ...change.set, extracted: null, read_status: 'uploaded' as const, read_note: null }
+					? {
+							...change.set,
+							extracted: null,
+							printed: null,
+							read_status: 'uploaded' as const,
+							read_note: null
+						}
 					: change.set
 			);
 		},

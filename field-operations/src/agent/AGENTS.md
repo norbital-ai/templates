@@ -32,9 +32,10 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 ## Invariants
 
 - A site is its address. File one site per address, and a job under that site.
-- A photo belongs to exactly one job assignment; its file and parent never change.
-- Linking a contractor dispatches the job; an unmatched contact leaves the job unassigned.
-- Suspicion findings are explanations of mechanical evidence, not an agent verdict.
+- A photo belongs to exactly one job assignment; its file and parent never change. Both contractors (on their own jobs) and controllers can upload photo evidence in-app from a job record's footer sheet.
+- Linking a contractor (directly via `assignee_user_id` or resolved from `assignee_contact` in the unified contractor picker) dispatches the job; an unmatched contact leaves the job unassigned.
+- Bulk work-order import (`job_assignments_import_work_orders`) commits valid rows and returns structured `unlocated` rows when some new sites lack coordinates; it refuses only when structural errors exist or every row is unlocated.
+- Suspicion findings are explanations of mechanical evidence, not an agent verdict. `suspicion-panel.svelte` surfaces both flagged photos and `inspection: 'failed'` unreadable photos (with their refusal reason) and starts a review of its job. The dispatch board and its map share one focus.
 
 ## Read next
 

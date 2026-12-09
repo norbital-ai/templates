@@ -14,6 +14,7 @@ export default policy({
 	capabilities: {
 		apps: ['treasury', 'hedging', 'purchasing', 'configuration'],
 		automations: [
+			'facility_form_read',
 			'facility_form_pack',
 			'purchase_order_read',
 			'drawdown_allocate',
@@ -55,7 +56,7 @@ export default policy({
 		po_line: { read: true },
 		invoice: { read: true },
 		invoice_line: { read: true },
-		po_document: { crud: true },
+		po_document: { crud: true, update: { fields: ['kind', 'file'] } },
 		po_financing: { read: true, create: {}, delete: {} },
 		facility_form: { read: true },
 		facility_attachment: { read: true }

@@ -1,0 +1,49 @@
+[
+	{
+		"id": "019c0002-0001-7000-8000-000000000001",
+		"table_id": "019c0001-0001-7000-8000-000000000001",
+		"code": "SUP-100",
+		"label": "Sample Supplies Co.",
+		"attributes": {
+			"currency": "SGD"
+		}
+	},
+	{
+		"id": "019c0002-0001-7000-8000-000000000002",
+		"table_id": "019c0001-0001-7000-8000-000000000002",
+		"code": "BOLT-12",
+		"label": "Hex bolt M12, box of 100",
+		"attributes": {
+			"max_price": 120
+		}
+	},
+	{
+		"id": "019c0002-0001-7000-8000-000000000003",
+		"table_id": "019c0001-0001-7000-8000-000000000002",
+		"code": "NUT-12",
+		"label": "Hex nut M12, box of 100",
+		"attributes": {
+			"max_price": 60
+		}
+	},
+	{
+		"id": "019c0002-0001-7000-8000-000000000004",
+		"table_id": "019c0001-0001-7000-8000-000000000003",
+		"code": "CLAY-STIFF",
+		"label": "Stiff clay",
+		"attributes": {
+			"min_n": 15,
+			"max_n": 30
+		}
+	},
+	{
+		"id": "019c0002-0001-7000-8000-000000000005",
+		"table_id": "019c0001-0001-7000-8000-000000000003",
+		"code": "SAND-DENSE",
+		"label": "Dense sand",
+		"attributes": {
+			"min_n": 30,
+			"max_n": 60
+		}
+	}
+]

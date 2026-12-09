@@ -77,12 +77,16 @@ const derived = Effect.fnUntraced(function* (
 				return yield* ctx.refuse('errors.source_outside_import', { field: 'source_message', row });
 			}
 		}
+		const byHand =
+			member !== null && before !== undefined && input.classified_by === undefined ? before : null;
 		const manualFiled =
-			member !== null &&
-			before !== undefined &&
-			input.classified_by === undefined &&
-			input.project_id != null &&
-			input.project_id !== before.project_id;
+			byHand !== null && input.project_id != null && input.project_id !== byHand.project_id;
+		// a person's own answer stands: no classifier or directory change routes the message again
+		const manualAnswer =
+			byHand !== null &&
+			input.classification !== undefined &&
+			input.classification !== 'pending' &&
+			input.classification !== byHand.classification;
 		result.push({
 			...(account?.owner != null ? { source_user: account.owner } : {}),
 			...(source == null
@@ -99,7 +103,9 @@ const derived = Effect.fnUntraced(function* (
 						reason: input.reason ?? 'Project assigned manually.',
 						extraction_status: 'pending' as const
 					}
-				: {})
+				: manualAnswer
+					? { classified_by: 'manual' as const, classified_at: ctx.now }
+					: {})
 		});
 	}
 	return result;

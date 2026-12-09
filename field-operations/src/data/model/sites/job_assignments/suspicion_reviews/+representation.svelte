@@ -25,7 +25,7 @@
 			? ctx.t('component.suspicion_open')
 			: ctx.t('component.suspicion_review_decision')}
 	>
-		<!-- the decision and why stay open; the judged evidence and the model fold away -->
+		<!-- the decision and the judged evidence stay open together -->
 		<Form {ctx} of="suspicion_reviews" mode="update" id={record.id} {record} readonly>
 			{#snippet children()}
 				<Section
@@ -46,7 +46,7 @@
 					icon="lucide:list-checks"
 					name="basis"
 					title={ctx.t('component.section_basis')}
-					default_open={false}
+					default_open={true}
 					summary={record.model}
 				>
 					<Grid minimum="compact">

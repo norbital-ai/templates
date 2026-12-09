@@ -1,10 +1,23 @@
 import { automation } from '@norbital-ai/fuselage';
-import { fileMessages, requeueMessages } from '../data/model/project_messages/intake.js';
+import {
+	failStalled,
+	fileMessages,
+	requeueMessages
+} from '../data/model/project_messages/intake.js';
 
 export default automation({
 	description:
-		'Classifies and files pending WhatsApp/email project messages using each connection’s classifier settings and 30-message conversation window, and replays previously routed messages when a connection’s classifier changes.',
-	on: [{ model: 'sys_integration', verbs: ['update'], changed: ['classifier'] }],
+		'Classifies and files pending WhatsApp/email project messages using each connection’s classifier settings and 30-message conversation window, replays previously routed messages when a connection’s classifier changes, and fails an extraction that stopped.',
+	on: [
+		{ model: 'sys_integration', verbs: ['update'], changed: ['classifier'] },
+		// an hour on and still not extracted: whatever was extracting it stopped
+		{
+			model: 'project_messages',
+			at: 'updated_at',
+			offset: '1h',
+			where: { classification: { eq: 'useful' }, extraction_status: { eq: 'pending' } }
+		}
+	],
 	input: {
 		ids: { kind: 'ref', to: 'project_messages', many: true, optional: true }
 	},
@@ -31,6 +44,8 @@ export default automation({
 				yield* requeueMessages({ source_key: { in: changed.map((c) => c.id) } }, ctx);
 			}
 		}
+		if (ctx.trigger?.kind === 'system' && ctx.trigger.cause === 'time')
+			yield* failStalled(ctx.trigger.records, ctx);
 		if (input.ids != null && input.ids.length > 0) {
 			yield* fileMessages(input.ids, ctx);
 		}

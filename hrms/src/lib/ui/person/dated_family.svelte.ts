@@ -6,7 +6,7 @@ import { TERM_FIELDS } from '../../../data/model/employee_profile/service/person
 import { jsonObject } from '../../foundation.js';
 import { declaredParameters } from '../dated/parameter_facts.js';
 import { pageLaws } from '../law.svelte.js';
-import { PAID_QUESTION, paidPeriods } from '../payroll/paid_period.svelte.js';
+import { paidPeriods, paidQuestion } from '../payroll/paid_period.svelte.js';
 import { categoryValues } from './contract_categories.js';
 import type { PersonRead, StintRow } from './person_read.svelte.js';
 
@@ -101,7 +101,7 @@ export function datedFamily(
 			written().some(({ stint, writes }) =>
 				writes.dates.some((day) => paid.covers(day, stint.entity_id))
 			)
-				? PAID_QUESTION
+				? paidQuestion(ctx.t)
 				: null,
 		reset: () => (drafts = {})
 	};

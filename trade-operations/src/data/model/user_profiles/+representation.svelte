@@ -1,6 +1,13 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
+	import {
+		Field,
+		RecordForm,
+		Section,
+		create_values,
+		type InsertOf,
+		type RecordView
+	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
 
 	let {
@@ -10,12 +17,18 @@
 		view: RecordView<'user_profiles'>;
 		ctx: PageContext;
 	} = $props();
+	// a create opened for a member (their own profile) keeps that member
+	const preset = create_values<InsertOf<'user_profiles'>>();
 </script>
 
 <RecordForm {ctx} {view}>
 	<Section first name="profile" icon="lucide:id-card" title={ctx.t('section.profile')}>
 		<Grid gap="md" minimum="compact">
-			<Field {ctx} name="user_id" readonly={view.mode !== 'create'} />
+			<Field
+				{ctx}
+				name="user_id"
+				readonly={view.mode !== 'create' || preset.user_id !== undefined}
+			/>
 			<Field {ctx} name="name" />
 			<Field {ctx} name="phone" />
 			<Field {ctx} name="notes" wide />

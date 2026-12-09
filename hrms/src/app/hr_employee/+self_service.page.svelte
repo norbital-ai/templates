@@ -1,16 +1,17 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { LEAVE_SPAN, leaveDatesOf } from '../../lib/ui/leave_dates.js';
+	import { CODE_KIND } from '../../lib/ui/format/code_kind.js';
 	import { moneyKind } from '../../lib/ui/format/money_kind.js';
 	import type { Id, Row } from '@norbital-ai/fuselage';
-	import { AppShell, Bound, Cluster, Columns, Cover, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Cluster, Cover, Grid, Stack } from '@norbital-ai/ui/layout';
 	import {
 		Button,
 		Combobox,
-		DescriptionHint,
 		Field,
+		FieldControl,
 		Form,
 		Icon,
-		Label,
 		RecordShell,
 		Section,
 		Sheet,
@@ -99,6 +100,8 @@
 					}
 				}
 	);
+	const leaveRead = $derived(ctx.query({ leave_catalog_entry: { where: mine, ...LEAVE_SPAN } }));
+	const leaveDates = $derived(leaveDatesOf(ctx, leaveRead.current?.leave_catalog_entry.rows ?? []));
 	const MONEY = $derived(moneyKind(currency));
 	const PROFILE_FIELDS = [
 		'name',
@@ -124,13 +127,16 @@
 			...(currency == null ? {} : { currency })
 		})}{:else}—{/if}{/snippet}
 
+{#snippet leaveDatesCell({ row }: { row: { readonly id: string } })}{leaveDates.get(row.id) ??
+		''}{/snippet}
+
 {#snippet gate()}
 	{#if employee.error || stints?.error}
 		<p role="alert" class="text-sm text-destructive">
 			{employee.error?.message ?? stints?.error?.message}
 		</p>
 	{:else if noEmployment}
-		<Stack gap="none" class="rounded-md border bg-card p-4">
+		<Stack gap="none" class="rounded-md border bg-card p-4" data-tour-prerequisite>
 			<p class="text-sm font-medium">{ctx.t('app.hr_employee.no_active_employment')}</p>
 			<p class="text-sm text-muted-foreground">
 				{ctx.t('app.hr_employee.no_active_employment_description')}
@@ -148,26 +154,22 @@
 						{employmentLabel(employment)}
 					</p>{/if}
 			</Stack>
-			<Stack gap="xs">
-				<div class="flex items-center gap-1">
-					<Label>
-						{needsChoice
-							? ctx.t('app.hr_employee.working_as')
-							: ctx.t('app.hr_employee.switch_employment')}
-					</Label><DescriptionHint text={ctx.t('app.hr_employee.choose_employment_description')} />
-				</div>
-				<div class="w-64">
-					<Combobox
-						options={choices}
-						aria-label={needsChoice
-							? ctx.t('app.hr_employee.working_as')
-							: ctx.t('app.hr_employee.switch_employment')}
-						value={employmentId}
-						placeholder={ctx.t('app.hr_employee.choose_employment')}
-						on_change={(id) => id != null && (chosen = id)}
-					/>
-				</div>
-			</Stack>
+			<FieldControl
+				id="self-service-employment"
+				class="w-64"
+				label={needsChoice
+					? ctx.t('app.hr_employee.working_as')
+					: ctx.t('app.hr_employee.switch_employment')}
+				help={ctx.t('app.hr_employee.choose_employment_description')}
+			>
+				<Combobox
+					id="self-service-employment"
+					options={choices}
+					value={employmentId}
+					placeholder={ctx.t('app.hr_employee.choose_employment')}
+					on_change={(id) => id != null && (chosen = id)}
+				/>
+			</FieldControl>
 		</Cluster>
 	{/if}
 {/snippet}
@@ -183,7 +185,7 @@
 				></div>
 			{:else if me != null}
 				{#if employment != null && company != null}<WorkCalendar {ctx} {employment} {company} />
-				{:else}<Stack gap="none" class="rounded-md border bg-card p-4">
+				{:else}<Stack gap="none" class="rounded-md border bg-card p-4" data-tour-prerequisite>
 						<p class="text-sm font-medium">{ctx.t('app.hr_employee.calendar_unavailable')}</p>
 						<p class="text-sm text-muted-foreground">
 							{ctx.t('app.hr_employee.calendar_unavailable_hint')}
@@ -206,24 +208,24 @@
 								title={ctx.t('person.section_contact')}
 								first
 							>
-								<Columns count={2}>
+								<Grid minimum="compact">
 									{#each ['name', 'email', 'phone', 'location', 'address'] as name (name)}<Field
 											{ctx}
 											{name}
 										/>{/each}
-								</Columns>
+								</Grid>
 							</Section>
 							<Section
 								name="self_particulars"
 								icon="lucide:id-card"
 								title={ctx.t('person.section_particulars')}
 							>
-								<Columns count={2}>
+								<Grid minimum="compact">
 									{#each ['date_of_birth', 'identity_number', 'gender', 'birth_city', 'bank'] as name (name)}<Field
 											{ctx}
 											{name}
 										/>{/each}
-								</Columns>
+								</Grid>
 							</Section>
 							<Section
 								name="self_documents"
@@ -267,7 +269,10 @@
 			}}
 			where={mine}
 			order_by={{ created_at: 'desc' }}
-			columns={[{ field: 'catalog_code', label: ctx.t('component.catalogue_leave') }]}
+			columns={[
+				{ field: 'catalog_code', kind: CODE_KIND },
+				{ field: 'id', label: ctx.t('leave.dates'), cell: leaveDatesCell }
+			]}
 		/>
 	</Cover>
 {/snippet}
@@ -293,7 +298,7 @@
 			where={mine}
 			order_by={{ incurred_on: 'desc' }}
 			columns={[
-				{ field: 'catalog_code', label: ctx.t('component.catalogue_claim') },
+				{ field: 'catalog_code', kind: CODE_KIND },
 				{ field: 'quantity', label: ctx.t('component.amount'), cell: amountCell },
 				{ field: 'incurred_on', label: ctx.t('component.incurred_on') }
 			]}
@@ -314,7 +319,11 @@
 			}}
 			where={mine}
 			order_by={{ created_at: 'desc' }}
-			columns={['catalog_code', { field: 'quantity', cell: amountCell }, 'repayment_period']}
+			columns={[
+				{ field: 'catalog_code', kind: CODE_KIND },
+				{ field: 'quantity', cell: amountCell },
+				'repayment_period'
+			]}
 		/>
 	</Cover>
 {/snippet}
@@ -373,6 +382,7 @@
 				<Button
 					variant="secondary"
 					disabled={(me.face_enrollment_status ?? 'NONE') === 'SUSPENDED'}
+					{@attach ctx.ui.landmarks?.anchor('face')}
 					onclick={() => (activeModal = 'enroll')}
 				>
 					<Icon name="lucide:scan-face" class="size-3.5" />
@@ -384,6 +394,7 @@
 		{/if}
 	{/snippet}
 	<Tabs
+		landmark="tabs"
 		tabs={[
 			{
 				name: 'home',

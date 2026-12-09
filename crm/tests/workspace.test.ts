@@ -3,7 +3,7 @@ import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
 import { PlainDate, type ModelName } from '@norbital-ai/fuselage';
 import type { Kit, NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
-import { workspace, wireAct, recordOf, nativeId, previewAs, pageOf } from './workspace.js';
+import { workspace, wireAct, recordOf, nativeId, previewAs, pageOf, member } from './workspace.js';
 const committedId = <const C extends ModelName>(o: NativeActAnswer, model: C) => {
 	if (o.kind !== 'committed') throw new Error(JSON.stringify(o));
 	return recordOf(o.records, model).id;
@@ -132,5 +132,62 @@ it.live('notes are read-only', () =>
 				_tag: 'ActRefused'
 			}
 		);
+	}).pipe(Effect.scoped)
+);
+
+it.live('sales members manage company-hub jobs, potential projects, tasks, and job issues', () =>
+	Effect.gen(function* () {
+		const { t, company, contact, project } = yield* fixture();
+		const sales = yield* t.as(yield* member(t, ['sales', 'crm']));
+		const created = yield* sales.act({
+			'potential_projects.create': [
+				{ company, summary: 'Automated customs manifest intake', rank: 1, status: 'kept' }
+			],
+			'issues.create': [
+				{
+					title: 'Barcode scanner drops offline scans',
+					severity: 'high',
+					status: 'open',
+					project_id: project,
+					owner_id: contact
+				}
+			],
+			'tasks.create': [
+				{
+					subject: 'Confirm UAT dates',
+					kind: 'task',
+					due_on: PlainDate.make('2026-10-12'),
+					project_id: project
+				}
+			]
+		});
+		if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
+		const issueId = recordOf(created.records, 'issues').id;
+		const taskId = recordOf(created.records, 'tasks').id;
+		const potentialId = recordOf(created.records, 'potential_projects').id;
+		const queried = yield* sales.query({
+			issues: {
+				where: { id: { eq: issueId } },
+				fields: ['company', 'project_id', 'severity'],
+				limit: 1
+			},
+			tasks: { where: { id: { eq: taskId } }, fields: ['company', 'project_id'], limit: 1 },
+			potential_projects: {
+				where: { id: { eq: potentialId } },
+				fields: ['company', 'summary', 'status'],
+				limit: 1
+			}
+		});
+		expect(pageOf(queried, 'issues').rows[0]).toMatchObject({
+			company,
+			project_id: project,
+			severity: 'high'
+		});
+		expect(pageOf(queried, 'tasks').rows[0]).toMatchObject({ company, project_id: project });
+		expect(pageOf(queried, 'potential_projects').rows[0]).toMatchObject({
+			company,
+			summary: 'Automated customs manifest intake',
+			status: 'kept'
+		});
 	}).pipe(Effect.scoped)
 );

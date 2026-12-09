@@ -26,13 +26,13 @@ services/
 
 ## Surfaces
 
-- Apps: `scheduling`, `configuration`, `provider`, `portal`
+- Apps: `scheduling` (`schedule`, `bookings`, `customers`), `configuration` (`services`, `providers`, `settings`), `provider` (`today`), `portal` (`book`, `appointments`)
 - Kiosks: none
 - Automations: `appointments_accept_proposal`, `appointments_cancel`, `appointments_confirm_shift`,
-  `appointments_decline_shift`, `appointments_rebook`, `appointments_recommend`,
-  `appointments_report_unavailable`, `bookings_book`, `bookings_cancel`, `check_drives`,
-  `deliver_notices`, `eta_check`, `eta_watch`, `portal_intake`, `prepare_availability`,
-  `providers_deactivate`, `publish_openings`, `shift_watch`
+  `appointments_decline_shift`, `appointments_mark_shift_confirmed`, `appointments_rebook`,
+  `appointments_recommend`, `appointments_report_unavailable`, `booking_requests_convert`,
+  `bookings_book`, `bookings_cancel`, `check_drives`, `deliver_notices`, `eta_check`, `eta_watch`,
+  `portal_intake`, `portal_quote`, `providers_deactivate`, `publish_openings`, `shift_watch`
 - Policies: `customer`, `dispatch_automation`, `notice_mail`, `operations`, `portal_visitor`,
   `provider`, `provider_shift`
 - Custom fields: none

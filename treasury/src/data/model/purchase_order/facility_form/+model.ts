@@ -30,7 +30,7 @@ export default model('facility_form', {
 		vendor: { kind: 'text', optional: true },
 		facility_required: { kind: 'enum', values: ['tt', 'lc'], optional: true },
 		currency: { kind: 'currency', optional: true },
-		amount: { kind: 'decimal', scale: 2, optional: true },
+		amount: { kind: 'money', currency: 'currency', scale: 2, optional: true },
 		latest_shipment_date: { kind: 'date', optional: true },
 		partial_shipment: { kind: 'bool', default: false },
 		transhipment: { kind: 'bool', default: false },
@@ -46,6 +46,12 @@ export default model('facility_form', {
 		product_description: { kind: 'text', optional: true },
 		pay_by_date: { kind: 'date', optional: true },
 		remarks: { kind: 'text', optional: true },
+		/** Where its attachments stand: not read yet, read, read with a difference to settle, or unreadable. */
+		read_status: {
+			kind: 'enum',
+			values: ['uploaded', 'checked', 'differs', 'failed'],
+			default: 'uploaded'
+		},
 		read_note: { kind: 'text', optional: true }
 	},
 	indexes: { by_po: { text: ['po_number', 'vendor', 'customer_po_number'] } },
@@ -57,7 +63,7 @@ export default model('facility_form', {
 		}
 	},
 	create: {
-		fields: { exclude: ['read_note'] },
+		fields: { exclude: ['read_status', 'read_note'] },
 		attachments: { fields: ['kind', 'title', 'file'] },
 		transform: function* (changes, ctx) {
 			return { sets: changes.map((c) => c.set), with: yield* askForLc(changes, ctx) };

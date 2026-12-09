@@ -4,6 +4,7 @@
 	import {
 		DescriptionHint,
 		EventCalendar,
+		enum_text,
 		type CalendarEvent,
 		type CalendarView
 	} from '@norbital-ai/ui';
@@ -237,7 +238,7 @@
 							title:
 								work.plan.day_type === 'WORK'
 									? ctx.t('app.hr_employee.calendar_work')
-									: work.plan.day_type,
+									: enum_text(work.plan.day_type),
 							start: first == null ? stamp(date) : local(first.start, work.zone),
 							end:
 								last == null
@@ -269,21 +270,22 @@
 					title: string,
 					days: readonly { date: string; part: string }[]
 				) => {
-					for (const [index, day] of days.entries()) {
-						if (day.date < from || day.date > to) continue;
+					// a whole day is one entry; a half says which
+					for (const [date, parts] of Map.groupBy(days, (day) => day.date)) {
+						if (date < from || date > to) continue;
 						events.push({
-							id: `leave:${id}:${index}`,
-							title: `${title} · ${day.part}`,
-							start: stamp(day.date),
+							id: `leave:${id}:${date}`,
+							title: parts.length === 1 ? `${title} · ${parts[0]?.part}` : title,
+							start: stamp(date),
 							end: stamp(
-								DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(day.date), { days: 1 }))
+								DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(date), { days: 1 }))
 							),
 							all_day: true,
 							color: 'var(--chart-3)'
 						});
 					}
 				};
-				for (const row of leave) addLeave(row.id, row.catalog_code, row.days);
+				for (const row of leave) addLeave(row.id, enum_text(row.catalog_code), row.days);
 				return events;
 			},
 			catch: getErrorMessage
@@ -317,7 +319,7 @@
 	);
 </script>
 
-<Cover gap="sm" size="fill">
+<Cover gap="sm" size="fill" {@attach ctx.ui.landmarks?.anchor('calendar')}>
 	{#if error || presentation.error}<p role="alert" class="text-sm text-destructive">
 			{error ?? presentation.error}
 		</p>

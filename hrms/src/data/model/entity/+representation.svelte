@@ -34,7 +34,7 @@
 	import DatedFacts from '../../../lib/ui/dated/dated_facts.svelte';
 	import { declaredParameters } from '../../../lib/ui/dated/parameter_facts.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
-	import { paidPeriods, PAID_QUESTION } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import { paidPeriods, paidQuestion } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import { scheduleSummary } from '../../../lib/ui/payroll/schedule_summary.js';
 
 	let { view, ctx }: { view: RecordView<'entity'>; ctx: PageContext } = $props();
@@ -57,7 +57,7 @@
 			if (drafts.length === 0) return;
 			if (
 				drafts.some((row) => paid.covers(row.date, row.entity_id)) &&
-				!(yield* confirm_action(PAID_QUESTION))
+				!(yield* confirm_action(paidQuestion(ctx.t)))
 			)
 				return;
 			const at = Instant.fromEpochMillis(yield* Clock.currentTimeMillis);
@@ -211,11 +211,15 @@
 	<Form
 		{ctx}
 		of="entity"
-		mode={view.mode === 'create' ? 'create' : 'update'}
+		mode={view.mode}
 		{...record === null
 			? { values: view.mode === 'create' ? view.values : {} }
 			: { id: record.id, record }}
 		{acts}
+		on_reset={() => {
+			draft = null;
+			controllerDraft = null;
+		}}
 		on_outcome={(outcome) => {
 			if (outcome.kind !== 'committed') return;
 			draft = null;
@@ -225,7 +229,10 @@
 			if (created) open_record('entity', created.id);
 		}}
 	>
-		{#snippet children()}<Stack gap="md">
+		{#snippet children(form)}
+			{@const canEdit =
+				view.mode !== 'view' && form.mode !== 'view' && !form.spec.readonly && canManageAccess}
+			<Stack gap="md">
 				{#if isConfidential}
 					<Cluster gap="xs">
 						<Badge variant="destructive">{t('entity.confidential_badge')}</Badge>
@@ -274,7 +281,7 @@
 													? ` · ${displayEmail}`
 													: ''}
 											</span>
-											{#if view.mode !== 'view' && canManageAccess}
+											{#if canEdit}
 												<Button
 													variant="ghost"
 													size="icon"
@@ -288,7 +295,7 @@
 									{/each}
 								</Cluster>
 							{/if}
-							{#if view.mode !== 'view' && canManageAccess}
+							{#if canEdit}
 								<FieldControl id="entity-add-hr-controller" label={t('entity.hr_controllers_add')}>
 									<Picker
 										{ctx}

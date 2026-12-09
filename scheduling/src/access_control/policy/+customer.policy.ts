@@ -21,7 +21,7 @@ const OTHER_NUMBER = 'errors.other_number';
 export default policy({
 	description:
 		'A customer: book on the portal and view their own bookings, appointments, and notices.',
-	capabilities: { apps: ['portal'] },
+	capabilities: { apps: ['portal'], automations: ['portal_quote'] },
 	grants: {
 		customers: {
 			outputs: { customer: { where: { id: ME } } }
@@ -59,14 +59,8 @@ export default policy({
 		providers: {
 			outputs: { customer: { where: { status: { eq: 'active' } } } }
 		},
+		// a booking request names the quote it takes a start from
 		availability_requests: {
-			create: {
-				fields: ['phone', 'address', 'location', 'service', 'preference', 'provider', 'repeat'],
-				verdict: function* (changes, ctx) {
-					const row = notMine(changes, ctx.actor);
-					return row < 0 ? ctx.allow() : yield* ctx.refuse(OTHER_NUMBER, { row, field: 'phone' });
-				}
-			},
 			outputs: { customer: { where: MY_NUMBER } }
 		},
 		customer_notices: {

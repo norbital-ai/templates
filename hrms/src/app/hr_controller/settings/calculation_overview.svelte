@@ -257,8 +257,8 @@
 							{#if (producers.get(node.code) ?? []).length === 0 && (statutories.get(node.code) ?? []).length === 0}
 								<p class="px-1 text-xs text-muted-foreground">
 									{node.code === 'BASIC'
-										? 'Contract salary is the checkpoint value.'
-										: 'No catalogue posts here.'}
+										? ctx.t('overview.contract_salary')
+										: ctx.t('overview.no_lines')}
 								</p>
 							{/if}
 						</div>

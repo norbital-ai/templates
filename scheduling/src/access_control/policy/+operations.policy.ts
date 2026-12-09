@@ -13,10 +13,12 @@ export default policy({
 			'appointments_cancel',
 			'appointments_confirm_shift',
 			'appointments_decline_shift',
+			'appointments_mark_shift_confirmed',
 			'appointments_accept_proposal',
 			'appointments_recommend',
 			'appointments_rebook',
-			'appointments_report_unavailable'
+			'appointments_report_unavailable',
+			'booking_requests_convert'
 		]
 	},
 	grants: {
@@ -31,6 +33,7 @@ export default policy({
 			update: { moves: 'all' }
 		},
 		provider_time_off: { crud: true },
+		availability_requests: { read: true },
 		booking_requests: { read: true, update: { moves: 'all' } },
 		bookings: { read: true, create: {}, update: { moves: 'all' } },
 		booking_providers: { read: true },

@@ -121,11 +121,11 @@ const priorBeforeApproval = <M extends Dated>(ctx: WriteCtx<M>, model: M, ids: r
 		const { approval_request: reqs } = yield* ctx.query({
 			approval_request: {
 				where: {
-					collection_name: { eq: collectionName },
-					record_id: { in: [...ids] },
-					status: { eq: 'ONGOING' }
+					model: { eq: collectionName },
+					record: { in: [...ids] },
+					status: { eq: 'Pending' }
 				},
-				fields: ['record_id', 'created_at'],
+				fields: ['record', 'created_at'],
 				limit: 10000
 			}
 		});
@@ -134,7 +134,7 @@ const priorBeforeApproval = <M extends Dated>(ctx: WriteCtx<M>, model: M, ids: r
 			.filter(Number.isFinite);
 		if (times.length === 0) return out;
 		const beforeAt = new Date(Math.min(...times) - 1).toISOString();
-		const heldIds = reqs.rows.map((row) => String(row.record_id));
+		const heldIds = reqs.rows.map((row) => String(row.record));
 		if (model === 'claim_catalog_entry') {
 			const { claim_catalog_entry: found } = yield* ctx.query({
 				claim_catalog_entry: {

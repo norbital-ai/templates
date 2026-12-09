@@ -6,8 +6,29 @@ export default app({
 	icon: 'lucide:file-text',
 	banner: 'app-media/purchasing.webp',
 	pages: {
-		partners: { title: 'app.purchasing.partners', icon: 'lucide:contact-round' },
-		purchase_orders: { title: 'app.purchasing.purchase_orders', icon: 'lucide:file-text' },
-		facility_forms: { title: 'app.purchasing.facility_forms', icon: 'lucide:file-signature' }
+		purchase_orders: {
+			title: 'app.purchasing.purchase_orders',
+			icon: 'lucide:file-text',
+			landmarks: {
+				orders: { label: 'app.purchasing.guide_orders', model: 'purchase_order', access: 'read' },
+				'orders:new': {
+					label: 'app.purchasing.guide_order_new',
+					model: 'purchase_order',
+					access: 'create'
+				}
+			}
+		},
+		facility_forms: {
+			title: 'app.purchasing.facility_forms',
+			icon: 'lucide:file-signature',
+			landmarks: {
+				forms: { label: 'app.purchasing.guide_forms', model: 'facility_form', access: 'read' },
+				'forms:new': {
+					label: 'app.purchasing.guide_form_new',
+					model: 'facility_form',
+					access: 'create'
+				}
+			}
+		}
 	}
 });

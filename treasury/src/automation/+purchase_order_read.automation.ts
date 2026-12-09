@@ -1,6 +1,6 @@
-import { automation, teams_holding, type Id } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
-import { blank, documentSource } from '../lib/documents.js';
+import { automation, teams_holding, type ActInput, type Id } from '@norbital-ai/fuselage';
+import { Effect, Result } from 'effect';
+import { CITE, PRINTED, blank, documentSource } from '../lib/documents.js';
 
 const key = (value: string | null | undefined) =>
 	(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -24,7 +24,8 @@ const READ = {
 				quantity: { kind: 'decimal', scale: 3 },
 				amount: { kind: 'decimal', scale: 2 }
 			}
-		}
+		},
+		printed: PRINTED
 	}
 } as const;
 
@@ -32,7 +33,8 @@ const READ = {
  * Fills a purchase order from its newest PO document, scheduled when one is filed or replaced: number, date, the
  * supplier (matched to the list by name or alias), salesperson (who requested it), ship-to country, the remarks word
  * for word into notes and, while the order has no items yet, its currency and item lines. Only empty fields are
- * filled; a number another order already has is left for the purchaser. It never picks the bank or ticks Pay by LC.
+ * filled; a number another order already has is left for the purchaser. The document keeps where each value is printed,
+ * or why it could not be read. It never picks the bank or ticks Pay by LC.
  * Started by hand, it reads only orders its starter may change: Treasury, Finance and administrators any, a purchaser
  * their own until its first invoice is recorded.
  */
@@ -60,7 +62,7 @@ export default automation({
 			},
 			po_document: {
 				where: { po: { in: po }, kind: { eq: 'purchase_order' } },
-				fields: ['po', 'file'],
+				fields: ['revision', 'po', 'file', 'read_status'],
 				order_by: { created_at: 'desc' }
 			}
 		});
@@ -84,22 +86,57 @@ export default automation({
 			}
 		}
 		const readings = [];
-		for (const order of purchase_order.rows) {
+		const read_documents: Extract<ActInput<'po_document.update'>, readonly unknown[]>[number][] =
+			[];
+		const failures = [];
+		const newest = purchase_order.rows.flatMap((order) => {
 			const document = po_document.rows.find((d) => d.po === order.id);
-			if (document === undefined) continue;
-			const source = yield* documentSource(document.file, 'purchase_order_read', ctx);
-			const read = yield* ctx.ai.sys_2.infer({
-				mode: 'multi',
-				label: 'purchase order',
-				system:
-					'You read a purchase order the company raised on a supplier. Copy what is printed; never guess or calculate, and never return bank account numbers.',
-				prompt: `Extract the PO number, PO date, the supplier the order is raised on, the currency, the person it is requested by (salesperson), the ship-to country, the remarks word for word, and every item line with its quantity in kg and its amount. Use the attached page images for scanned text.\n\n${source.text}`,
-				files: source.files,
-				output: READ
+			return document === undefined ? [] : [{ order, document }];
+		});
+		const failed = newest.filter(({ document }) => document.read_status === 'failed');
+		// one being read again says so
+		const waiting =
+			failed.length === 0
+				? []
+				: (yield* ctx.act({
+						'po_document.update': failed.map(({ document }) => ({
+							target: document,
+							set: { read_status: 'uploaded' as const }
+						}))
+					})).records;
+		for (const { order, document } of newest) {
+			const target = {
+				id: document.id,
+				revision: waiting.find((one) => one.id === document.id)?.revision ?? document.revision
+			};
+			const parsed = yield* Effect.gen(function* () {
+				const source = yield* documentSource(document.file, 'purchase_order_read', ctx);
+				return yield* ctx.ai.sys_2.infer({
+					mode: 'multi',
+					label: 'purchase order',
+					system:
+						'You read a purchase order the company raised on a supplier. Copy what is printed; never guess or calculate, and never return bank account numbers.',
+					prompt: `Extract the PO number, PO date, the supplier the order is raised on, the currency, the person it is requested by (salesperson), the ship-to country, the remarks word for word, and every item line with its quantity in kg and its amount. ${CITE} Use the attached page images for scanned text.\n\n${source.text}`,
+					files: source.files,
+					output: READ
+				});
+			}).pipe(Effect.result);
+			if (Result.isFailure(parsed)) {
+				read_documents.push({
+					target,
+					set: { read_status: 'failed', read_note: null }
+				});
+				failures.push(parsed.failure);
+				continue;
+			}
+			const { printed, ...read } = parsed.success;
+			read_documents.push({
+				target,
+				set: { read_status: 'checked', read_note: null, printed: printed ?? null }
 			});
 			readings.push({ order, read });
 		}
-		if (readings.length === 0) return;
+		if (read_documents.length === 0) return;
 		// the supplier list matched by name or alias in one keyset scan: the first partner holding each wanted key
 		const wanted = new Set(
 			readings.flatMap(({ order, read }) =>
@@ -158,6 +195,10 @@ export default automation({
 				}
 			};
 		});
-		yield* ctx.act({ 'purchase_order.update': updates });
+		yield* ctx.act({
+			'po_document.update': read_documents,
+			...(updates.length === 0 ? {} : { 'purchase_order.update': updates })
+		});
+		if (failures[0] !== undefined) return yield* Effect.fail(failures[0]);
 	}
 });

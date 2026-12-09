@@ -7,6 +7,7 @@
 		Button,
 		Combobox,
 		confirm_action,
+		enum_text,
 		Field,
 		FieldControl,
 		Icon,
@@ -43,7 +44,8 @@
 		termsChange
 	} from '../../../data/model/employee_profile/service/person.js';
 	import { pageLaws } from '../law.svelte.js';
-	import { PAID_NOTE, paidPeriods } from '../payroll/paid_period.svelte.js';
+	import { isHr } from '../scopes/hr_viewer.js';
+	import { paidPeriods, paidQuestion } from '../payroll/paid_period.svelte.js';
 
 	let {
 		ctx,
@@ -88,30 +90,29 @@
 			: ctx.query({
 					leave_catalog_entry: {
 						where: { id: { eq: entry } },
-						fields: ['revision', 'catalog_code'],
-						limit: 1
-					},
-					leave_catalog_entry_day: {
-						where: { leave_entry_id: { eq: entry } },
-						fields: ['id', 'revision', 'incurred_on', 'part', 'payroll_run_id'],
-						order_by: { incurred_on: 'asc' },
-						limit: 10000
+						fields: ['catalog_code'],
+						limit: 1,
+						leave_catalog_entry_day: {
+							fields: ['id', 'revision', 'incurred_on', 'part', 'payroll_run_id'],
+							order_by: { incurred_on: 'asc' },
+							limit: 10000
+						}
 					}
 				})
+	);
+	const capturedDays = $derived(
+		captures?.current?.leave_catalog_entry.rows[0]?.leave_catalog_entry_day ?? []
 	);
 	let pickedMonth = $state<string | null>(null);
 	const at = $derived(
 		DateTime.startOf(
-			DateTime.makeUnsafe(
-				pickedMonth ??
-					String(captures?.current?.leave_catalog_entry_day.rows[0]?.incurred_on ?? clock.today)
-			),
+			DateTime.makeUnsafe(pickedMonth ?? String(capturedDays[0]?.incurred_on ?? clock.today)),
 			'month'
 		)
 	);
 	const sealed = $derived(
 		new Set(
-			(captures?.current?.leave_catalog_entry_day.rows ?? [])
+			capturedDays
 				.filter((row) => row.payroll_run_id != null)
 				.map((row) => `${String(row.incurred_on)}:${row.part}`)
 		)
@@ -119,7 +120,7 @@
 	const sessions = $derived.by(() => {
 		const operations = form.children.leave_catalog_entry_day ?? [];
 		const deleted = new Set(operations.flatMap((op) => (op.action === 'delete' ? [op.id] : [])));
-		const stored = (captures?.current?.leave_catalog_entry_day.rows ?? [])
+		const stored = capturedDays
 			.filter((row) => !deleted.has(row.id))
 			.map((row) => ({ date: String(row.incurred_on), part: row.part }));
 		return [
@@ -134,7 +135,7 @@
 		];
 	});
 	const putDays = (days: readonly { date: string; part: 'AM' | 'PM' }[]) => {
-		const existing = captures?.current?.leave_catalog_entry_day.rows ?? [];
+		const existing = capturedDays;
 		form.queue_children('leave_catalog_entry_day', [
 			...existing
 				.filter(
@@ -279,9 +280,7 @@
 					)
 				};
 	});
-	const recordDays = $derived(
-		entry == null ? 0 : (captures?.current?.leave_catalog_entry_day.rows.length ?? 0) / 2
-	);
+	const recordDays = $derived(entry == null ? 0 : capturedDays.length / 2);
 	const availableFor = (row: JsonObject) => {
 		const lookup = jsonObject(row.lookup ?? {});
 		if (unlimited(lookup)) return Infinity;
@@ -306,7 +305,7 @@
 		);
 		if (catalogCode == null || rows.some((row) => row.code === catalogCode)) return rows;
 		// a filed entry keeps its own leave type, even one the law has since dropped: its row on the entry's first day
-		const first = captures?.current?.leave_catalog_entry_day.rows[0]?.incurred_on;
+		const first = capturedDays[0]?.incurred_on;
 		const own =
 			first == null
 				? undefined
@@ -318,8 +317,11 @@
 			.filter((row) => availableFor(row) > 0)
 			.map((row) => ({
 				value: String(row.code),
-				label: String(row.code),
-				suffix: isNoCap(row) ? '' : `${availableFor(row)} d`
+				label: enum_text(String(row.code)),
+				...(typeof row.description === 'string' ? { description: row.description } : {}),
+				...(isNoCap(row)
+					? {}
+					: { suffix: ctx.t('component.days_left', { count: availableFor(row) }) })
 			}))
 	);
 	const monthStart = $derived(DateTime.formatIsoDateUtc(at));
@@ -365,11 +367,18 @@
 				where: { entity_id: { eq: entityId } },
 				fields: ['variant'],
 				limit: 10000
-			},
-			// the employer a leave row's rule reads, for a leave year judged by its rule
-			entity: { where: { id: { eq: entityId } }, fields: ['id', 'settings_code'], limit: 1 },
-			entity_change: { where: { entity_id: { eq: entityId } }, limit: 10000 }
+			}
 		})
+	);
+	// the employer a leave row's rule reads, for a leave year judged by its rule: only HR reads it, so an employee's
+	// balance is judged by the write alone
+	const employer = $derived(
+		isHr(ctx)
+			? ctx.query({
+					entity: { where: { id: { eq: entityId } }, fields: ['id', 'settings_code'], limit: 1 },
+					entity_change: { where: { entity_id: { eq: entityId } }, limit: 10000 }
+				})
+			: null
 	);
 	// the person's roster a month either side of the one shown, as the server reads it
 	const rostered = $derived(
@@ -419,6 +428,7 @@
 		if (found === undefined || planRows.current === undefined || holidayRows.current === undefined)
 			return null;
 		if (posted !== null && posted.current === undefined) return null;
+		if (employer !== null && employer.current === undefined) return null;
 		const rows = (list: readonly object[]) => list.map(jsonObject);
 		return knownOf(
 			{
@@ -434,8 +444,8 @@
 				shift_pattern: rows(planRows.current.shift_pattern.rows),
 				shift_definition: rows(planRows.current.shift_definition.rows),
 				roster_entry: rows(rostered?.current?.roster_entry.rows ?? []),
-				entity: rows(planRows.current.entity.rows),
-				entity_change: rows(planRows.current.entity_change.rows)
+				entity: rows(employer?.current?.entity.rows ?? []),
+				entity_change: rows(employer?.current?.entity_change.rows ?? [])
 			},
 			rows(found.leave_catalog_entry.rows),
 			found.leave_catalog_entry.rows.flatMap((row) => rows(row.leave_catalog_entry_day ?? [])),
@@ -452,11 +462,7 @@
 		if (known === null || chosen === null || catalog === null || sessions.length === 0)
 			return undefined;
 		const stored = replaced[0];
-		const filed = new Set(
-			(captures?.current?.leave_catalog_entry_day.rows ?? []).map(
-				(row) => `${String(row.incurred_on)}:${row.part}`
-			)
-		);
+		const filed = new Set(capturedDays.map((row) => `${String(row.incurred_on)}:${row.part}`));
 		const proposed = (days: typeof sessions) =>
 			jsonObject({
 				...(stored ?? { entity_id: entityId, employment_id: chosen }),
@@ -467,19 +473,23 @@
 		return (
 			leaveOff(known, [
 				proposed(sessions.filter((row) => !filed.has(`${row.date}:${row.part}`)))
-			]) ?? leaveShort(known, [proposed(sessions)], String(today), replaced)
+			]) ??
+			(employer === null
+				? undefined
+				: leaveShort(known, [proposed(sessions)], String(today), replaced))
 		);
 	});
 	// an entry's days may run across the person's stints: any of them answers for its dates
-	const employed = (date: string) =>
-		(stints?.current?.employment.rows ?? []).some(
+	const stintOn = (date: string) =>
+		(stints?.current?.employment.rows ?? []).find(
 			({ effective_range: range }) =>
 				String(range.from) <= date && (range.to == null || date <= String(range.to))
 		);
 	const chosenCatalog = $derived(catalogRows.find((row) => row.code === catalog) ?? null);
 	// a row counted in calendar days takes every day; any other falls only on a day the person works
 	const calendar = $derived(jsonObject(chosenCatalog?.lookup ?? {}).unit === 'CALENDAR_DAY');
-	const blocked = (date: string) => !employed(date) || (!calendar && off(date) !== undefined);
+	const blocked = (date: string) =>
+		stintOn(date) === undefined || (!calendar && off(date) !== undefined);
 	// a half-day a payroll run paid: it may still be removed, and the next run carries the difference
 	const isSealed = (date: string, part: 'AM' | 'PM') => sealed.has(`${date}:${part}`);
 	const selected = (date: string, part: 'AM' | 'PM') =>
@@ -497,7 +507,7 @@
 	onDestroy(
 		form.confirm_submit(() => {
 			// a half-day a run paid that goes, or any half-day dated in a paid period, is a correction: the save asks first
-			const existing = captures?.current?.leave_catalog_entry_day.rows ?? [];
+			const existing = capturedDays;
 			const kept = new Set(sessions.map((session) => `${session.date}:${session.part}`));
 			const corrects =
 				existing.some(
@@ -505,18 +515,12 @@
 				) ||
 				sessions.some(
 					(session) =>
-						paid.covers(session.date) &&
+						paid.covers(session.date, stintOn(session.date)?.entity_id) &&
 						!existing.some(
 							(row) => String(row.incurred_on) === session.date && row.part === session.part
 						)
 				);
-			return corrects
-				? confirm_action({
-						title: 'This period is already paid',
-						body: PAID_NOTE,
-						confirm_label: 'Save correction'
-					})
-				: Effect.succeed(true);
+			return corrects ? confirm_action(paidQuestion(ctx.t)) : Effect.succeed(true);
 		})
 	);
 	const ui = ui_text();
@@ -579,23 +583,17 @@
 			</FieldControl>
 		{/if}
 		<Column span={showPerson ? 1 : 'all'}>
-			<FieldControl id="leave-entry-catalog" label={ctx.t('component.catalog')}>
-				<div class="relative min-w-0 flex-1">
-					<Combobox
-						id="leave-entry-catalog"
-						options={catalogOptions}
-						value={catalog}
-						placeholder={ctx.t('component.select_leave_type')}
-						aria-label={ctx.t('component.leave_type')}
-						disabled={!editable}
-						on_change={(value) => form.set('catalog_code', value)}
-					/>
-					{#if chosenCatalog !== null && !isNoCap(chosenCatalog)}<span
-							class="pointer-events-none absolute top-1/2 right-9 -translate-y-1/2 rounded-full bg-muted px-2 py-0.5 text-micro font-medium tabular-nums text-muted-foreground"
-						>
-							{ctx.t('component.days_left', { count: availableDays })}
-						</span>{/if}
-				</div>
+			<FieldControl id="leave-entry-catalog" label={ctx.t('component.leave_type')}>
+				<Combobox
+					id="leave-entry-catalog"
+					options={catalogOptions}
+					value={catalog}
+					{...catalog === null ? {} : { display: enum_text(catalog) }}
+					placeholder={ctx.t('component.select_leave_type')}
+					aria-label={ctx.t('component.leave_type')}
+					disabled={!editable}
+					on_change={(value) => form.set('catalog_code', value)}
+				/>
 			</FieldControl>
 		</Column>
 	</Grid>
@@ -652,7 +650,7 @@
 									? 'border-foreground bg-foreground font-medium text-background'
 									: 'border-border text-muted-foreground hover:border-foreground hover:bg-muted'}"
 								title={entry != null && isSealed(date, part)
-									? 'A payroll run paid this half-day. Removing it is carried by the next run.'
+									? ctx.t('component.half_day_paid')
 									: undefined}
 							>
 								{part}
@@ -670,8 +668,8 @@
 		>
 			{(editable ? problem : undefined) ??
 				(editable && Number.isFinite(availableDays)
-					? `${selectedDays} of ${availableDays} day(s) selected`
-					: `${selectedDays} day(s)`)}
+					? ctx.t('component.days_selected', { count: selectedDays, available: availableDays })
+					: ctx.t('component.days_counted', { count: selectedDays }))}
 		</span>
 	</Cluster>
 	<Field {ctx} name="evidence_file" />

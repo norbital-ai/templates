@@ -6,7 +6,6 @@
 		EmptyState,
 		FieldControl,
 		format,
-		RunStatus,
 		Spinner,
 		TimeInput,
 		use_act
@@ -230,35 +229,22 @@
 	);
 
 	const save = use_act(ctx);
-	let started = $state<{ id: string; automation: string } | null>(null);
-	const follow = (then?: () => void) => ({
-		then: ({
-			output
-		}: {
-			readonly output: { readonly id: string; readonly automation: string };
-		}) => {
-			started = { id: output.id, automation: output.automation };
-			then?.();
-		}
-	});
 
 	function approve() {
 		if (!canUpdate || start === null || best === undefined) return;
 		save.run(
-			ctx.run('appointments_rebook', { targets: [appointment], start, provider: best.provider }),
-			follow()
+			ctx.run('appointments_rebook', { targets: [appointment], start, provider: best.provider })
 		);
 	}
 	const refresh = () => {
 		if (!canUpdate) return;
-		save.run(
-			ctx.run('appointments_recommend', { targets: [appointment] }),
-			follow(() => (chosen = null))
-		);
+		save.run(ctx.run('appointments_recommend', { targets: [appointment] }), {
+			then: () => (chosen = null)
+		});
 	};
 	const reportUnavailable = () => {
 		if (!canUpdate) return;
-		save.run(ctx.run('appointments_report_unavailable', { targets: [appointment] }), follow());
+		save.run(ctx.run('appointments_report_unavailable', { targets: [appointment] }));
 	};
 </script>
 
@@ -408,10 +394,6 @@
 			</Cluster>
 
 			<p class="text-caption">{t('app.recovery.scope')}</p>
-		{/if}
-
-		{#if started}
-			<RunStatus {ctx} automation={started.automation} run={started.id} />
 		{/if}
 	{/if}
 </Stack>

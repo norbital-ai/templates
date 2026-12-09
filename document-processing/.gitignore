@@ -1,0 +1,8 @@
+node_modules/
+
+# Generated workspace state, never committed.
+.norbital/
+
+.svelte-check/
+.tmp/
+.vite/

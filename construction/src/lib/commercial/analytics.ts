@@ -48,6 +48,15 @@ export type CommercialSummary = {
 
 const IN_FORCE = new Set<ContractStatus>(['active', 'completed']);
 
+/** A commercial document that counts: issued or later, and not in dispute. A draft is nobody's money yet. */
+export const STANDING = [
+	'issued',
+	'verified',
+	'certified',
+	'paid'
+] as const satisfies readonly DocumentStatus[];
+const standing = new Set<DocumentStatus>(STANDING);
+
 /**
  * A project's commercial position from its SQL totals, never a page of rows: contract values in force by direction
  * and type, the client contract's retention and tax terms, task progress summed over the tasks not cancelled, and the
@@ -268,7 +277,7 @@ export function computeCatalogCashflowBreakdown(input: {
 	}
 
 	for (const doc of input.documents) {
-		if (doc.status === 'cancelled') continue;
+		if (!standing.has(doc.status)) continue;
 		for (const line of doc.lines ?? []) {
 			if (!line.code) continue;
 			const acc = ensure(line.code, line.description, line.source ?? 'bim_asset', line.unit);

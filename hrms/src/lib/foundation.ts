@@ -170,11 +170,6 @@ export const isoDateMillis = (value: string): number | undefined => {
 	return ms;
 };
 export const isIsoDate = (value: string): boolean => isoDateMillis(value) !== undefined;
-/** A code or key as people read it: `MEDICAL_CLAIM` → "Medical claim". */
-export const codeTitle = (code: string): string => {
-	const words = code.toLowerCase().replaceAll('_', ' ');
-	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-};
 export const monthEndOf = (ym: string): PlainDate => {
 	const last = daysInCalendarMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)));
 	return PlainDate.unsafe(`${ym}-${String(last).padStart(2, '0')}`);

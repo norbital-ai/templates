@@ -1,0 +1,20 @@
+[
+	{
+		"id": "019c0001-0001-7000-8000-000000000001",
+		"key": "approved_suppliers",
+		"name": "Approved suppliers",
+		"description": "Suppliers we may buy from, and the currency agreed with each."
+	},
+	{
+		"id": "019c0001-0001-7000-8000-000000000002",
+		"key": "price_list",
+		"name": "Price list",
+		"description": "The most we pay for each item."
+	},
+	{
+		"id": "019c0001-0001-7000-8000-000000000003",
+		"key": "soil_classes",
+		"name": "Soil classes",
+		"description": "The blow counts expected in each class of soil."
+	}
+]

@@ -24,15 +24,18 @@ Workspace defaults (`src/+workspace.ts`):
 | Dispatch App (field_ops_controller)   | Contractor App              | Conversational Layer  |
 | - +dispatch.page.svelte               | (field_ops_contractor)      | - Norbius (+agent.md) |
 |   * Date-scoped Board (pending|done)  | - +jobs.page.svelte         |   uses signed-in      |
-|   * Live Site Map + Route Planner     |   * Role-scoped Table       |   member authority    |
-|   * Import Sheet & Suspicion Review   |   * Keyword + /semantic     | - WhatsApp Channel    |
-| - +sites.page.svelte                  |     search (1536-dim)       |   sys_integration ->  |
-|   * Sites Table + Site Handover act   |                             |   sys_envoy holding   |
-|                                       |                             |   field_ops_whatsapp  |
+|   * Linked Board <-> Map Focus        |   * Role-scoped Table       |   member authority    |
+|   * Live Site Map + Route Planner     |   * Keyword + /semantic     | - WhatsApp Channel    |
+|   * Work-order Import Sheet           |     search (1536-dim)       |   sys_integration ->  |
+|   * Suspicion Review                  |                             |   sys_envoy holding   |
+| - +sites.page.svelte                  |                             |   field_ops_whatsapp  |
+|   * Sites Table + Site Handover       |                             |                       |
+|     action                            |                             |                       |
 +---------------------------------------+-----------------------------+-----------------------+
 | Record Hubs (+representation.svelte) & Shared UI (src/lib/*.svelte)                         |
-| - sites: Form + Upcoming Jobs tab + Activity History Timeline                               |
-| - job_assignments: Scope/Progress/Completion/Location + Conversation + SuspicionPanel       |
+| - sites: Form + single-site Handover + Upcoming Jobs + Activity History + Runs              |
+| - job_assignments: Scope/Progress (unified member/contact picker)/Completion/Location       |
+|   + multi-photo Upload Sheet + Conversation + SuspicionPanel (failed photos + RunStatus)    |
 | - photo_evidence: Upload form + photo_source custom renderer (+renderer.svelte)             |
 | - communication_logs (read-only) | suspicion_reviews (EvidenceBasis)                        |
 | - suspicious_activity_logs: EvidenceBasis + Resolve Sheet (suspicious_activity_logs_resolve)|
@@ -67,8 +70,12 @@ Workspace defaults (`src/+workspace.ts`):
 
 Client pages adapt to the caller's policies and compiled catalog without duplicating routes:
 
-- `+jobs.page.svelte` and `job_assignments/+representation.svelte` check `ctx.policies.includes('field_ops_controller')` to distinguish dispatchers/controllers from contractors (controlling the **New** job button, **Contractor** column, open-finding header badge, and **Suspicion logs** tab).
-- `src/lib/conversation.svelte` inspects `ctx.catalog?.['communication_logs']?.output === 'contractor'` and `ctx.catalog?.['photo_evidence']?.fields['source'] !== undefined` so contractors query the `contractor` output while controllers query `default` with full provenance and flags.
+- `+jobs.page.svelte` and `job_assignments/+representation.svelte` check `ctx.policies.includes('field_ops_controller')` to distinguish dispatchers/controllers from contractors (controlling the **New** job button, **Contractor** column, open-finding header badge, and **Suspicion logs** tab). Both contractors (on their own jobs) and controllers get the **Upload photo evidence** footer sheet whenever `ctx.catalog?.['photo_evidence']` grants `create` (`allow` or `conditional`), batching multi-file `FileInput` uploads into one `photo_evidence.create` act.
+- `job_assignments/+representation.svelte` presents a unified **Contractor** field toggling between **Workspace member** (`Picker` on `sys_user`, writing `assignee_user_id` and clearing `assignee_contact`) and **Match by email or phone** (`Input` writing `assignee_contact` and clearing `assignee_user_id`, defaulting to contact mode when an existing record holds an unmatched `assignee_contact`).
+- `+dispatch.page.svelte` links the **Board** and **Map** by one focus: a board card focuses its job and shows only its site on the map; a map pin focuses its site and shows only that site's jobs on the board. **Open** opens the focused record; clicking it again, **Show all**, or another day clears the focus. A job whose site is not on the map opens at once.
+- The actions menus run `review_job_assignment_suspicion` and `site_handover` and follow the run under their toolbar; a site's handovers are on its record's **Runs** tab, and `suspicion-panel.svelte` follows the review it starts for its job.
+- `src/lib/conversation.svelte` inspects `ctx.catalog?.['communication_logs']?.output === 'contractor'` and `ctx.catalog?.['photo_evidence']?.output === 'contractor'` so contractors query their named `contractor` output (with `source` provenance preserved and forensic flags omitted) while controllers query `default` with full provenance and flags.
+- `src/lib/suspicion-panel.svelte` queries `or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]` so unreadable photos (`inspection === 'failed'`) appear alongside flagged photos with a destructive **Unreadable** badge and their `inspection_failure_reason`.
 - `conversation.svelte` merges `communication_logs` and `photo_evidence` chronologically, groups photo-only bursts from the same non-system sender within **2 minutes** on the same Singapore calendar day into one bubble, and uses `create_stick_to_bottom({ threshold: 24 })`.
 
 ---
@@ -435,7 +442,7 @@ Before `review_job_assignment_suspicion` evaluates any assignment, it calls `bac
 
 - Queries up to `SCENE_BACKFILL_PER_RUN = 1000` rows where `inspection = 'inspected' AND scene_embedding IS NULL` (covers seeded photos or transient embed failures during inspection).
 - Splits into chunks of `SCENE_BATCH = 4` images and runs up to `SCENE_BATCHES_AT_ONCE = 4` concurrent uninterruptible batches (`ctx.ai.embed(files, { model: 'scene', dimensions: 256 })`).
-- **Fail-closed guarantee:** If any batch fails or returns a dimension other than `256`, the review automation immediately schedules a retry at `nextRetrySlot(ctx.now)` and throws `ReviewIncomplete` **before** stamping any assignment checked, preventing a missing scene vector from hiding cross-assignment photo reuse.
+- **Fail-closed guarantee:** If any batch fails or returns a dimension other than `256`, the review automation immediately schedules a retry at `nextRetrySlot(ctx.now)` and returns cleanly with `failure_count` and `failures[]` (so staged retry timers commit atomically) **before** stamping any assignment checked, preventing a missing scene vector from hiding cross-assignment photo reuse.
 
 ---
 
@@ -448,7 +455,7 @@ Before `review_job_assignment_suspicion` evaluates any assignment, it calls `bac
     |
     +-> Step 1: inspectPendingPhotos(ctx)           [ratio 0.02]
     +-> Step 2: backfillScenes(ctx)                 [ratio 0.03]
-    |           |-- failure -> schedule retry ('suspicion_retry') & FAIL ReviewIncomplete
+    |           |-- failure -> schedule retry ('suspicion_retry') & return failures[] early
     +-> Step 3: keyset scan of unchecked assignments [ratio 0.05]
     |           (2-arg ctx.query, REVIEW_BATCH = 60 per batch, tally in sys_run.progress)
     |           Per batch: filter out assignments in inspection.held (another run is
@@ -547,17 +554,18 @@ Before `review_job_assignment_suspicion` evaluates any assignment, it calls `bac
       ctx.schedule('review_job_assignment_suspicion', {},
                    { at: nextRetrySlot(ctx.now), key: 'suspicion_retry' })
       where nextRetrySlot = next even UTC hour (00:00, 02:00, ..., 22:00 UTC)
-    If failures.length > 0:
-      FAIL with ReviewIncomplete naming failure count and first assignment failure
+    Return { assignment_count, inference_count, failure_count: failures.length,
+             counts, ...(failures.length > 0 ? { failures } : {}) }
+    (Returning cleanly preserves staged retry schedules atomically.)
 ```
 
 ---
 
 ## 7. Work-Order Import & Site Handover Export Pipelines
 
-### 7.1 Whole-Sheet Work-Order Import (`job_assignments_import_work_orders`)
+### 7.1 Resilient Work-Order Import (`job_assignments_import_work_orders`)
 
-Runs under `policies: ['field_ops_controller']`. Accepts CSV, XLS, or XLSX files up to **5 MiB** and **1 to 5,000 data rows**.
+Runs under `policies: ['field_ops_controller']`. Accepts CSV, XLS, or XLSX files up to **5 MiB** and **1 to 5,000 data rows**. Structural sheet errors refuse the whole sheet before writing; missing coordinates on some new-site rows are reported in `unlocated[]` while valid rows commit.
 
 ```text
   Upload file (CSV / XLS / XLSX <= 5 MiB)
@@ -578,24 +586,32 @@ Runs under `policies: ['field_ops_controller']`. Accepts CSV, XLS, or XLSX files
     - Any decode error --> REFUSE errors.sheet_invalid (lists every faulty row/column)
         |
         v
-  Whole-Sheet Semantic Validation & Deduplication:
+  Structural Sheet Validation (before writing):
     - Check non-empty title, non-empty address/siteKey, no duplicate external_ref in sheet
+    - If ANY structural problem recorded --> sort by row index and REFUSE first problem (0 rows written)
+        |
+        v
+  Site Matching, Deduplication & Coordinate Partitioning:
     - Single batch ctx.query:
         * sites WHERE site_key IN keys OR site_code IN codes
-        * job_assignments WHERE site_id IN matched sites OR external_ref IN refs
+        * job_assignments WHERE (site_id IN matched sites AND scheduled_for IN days)
+                            OR external_ref IN refs
+    - Pre-collect first valid WGS84 point per new site_key across the sheet
     - For each row:
         * Match site: byCode(row.site) ?? byKey(siteKey(addressOf(row), unitOf(row)))
           (explicit unit_number overrides embedded /#[0-9]+-[0-9A-Z]+/i; postal_code folded in)
         * Identity key = external_ref || sameWork(siteId | "new:"+key, day, normalizedTitle)
         * If identity already in `filed` set --> increment `skipped`, continue
-        * Add identity to `filed` (deduplicates identical rows within the same sheet)
-        * If existing site: queue in `onSites`
-        * If new site: require finite latitude in [-90, 90] & longitude in [-180, 180]
-          (else record errors.sheet_site_unlocated) and group jobs under `fresh.get(key)`
-    - If ANY problem recorded --> sort by row index and REFUSE first problem (0 rows written!)
+        * If existing site: add identity to `filed`, queue in `onSites`
+        * If new site: look up finite latitude in [-90, 90] & longitude in [-180, 180]
+          - Missing/invalid -> append { row, title, site, scheduled_for } to `unlocated`
+          - Valid -> add identity to `filed`, group job under `fresh.get(key)`
+    - If created === 0 && skipped === 0 && unlocated.length > 0:
+        * 1 row  -> REFUSE errors.sheet_site_unlocated
+        * N rows -> REFUSE errors.sheet_all_sites_unlocated
         |
         v
-  Single Atomic ctx.act:
+  Single Atomic ctx.act (when newSites.length > 0 || onSites.length > 0):
     {
       'sites.create': newSites (each carrying nested `job_assignments`),
       'job_assignments.create': onSites
@@ -604,7 +620,9 @@ Runs under `policies: ['field_ops_controller']`. Accepts CSV, XLS, or XLSX files
      and job_assignments.create.effect [schedules suspicion review])
         |
         v
-  Return { created, sites: fresh.size, skipped }
+  Return { created, sites: fresh.size, skipped, unlocated }
+  (import-work-orders.svelte, in the board's Import sheet, follows the run and lists the
+   unlocated rows of the latest import.)
 ```
 
 ### 7.2 Site Handover Export (`site_handover`)

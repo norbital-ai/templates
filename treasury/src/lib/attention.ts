@@ -1,12 +1,13 @@
-import type { MessageKey, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
+import type { Id, MessageKey, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
 import { addDays } from './calculations.js';
 import { FX_DEAL_READ, workOut } from './fx.js';
 import { urgentPayment } from './purchasing.js';
+import type { ReadDocument } from './reading.js';
 import { FACILITY_FIELDS, LINE_FIELDS, lineFigures, utilisation } from './treasury.js';
 
 /**
- * The page and morning notification share their facts and rules. The orders and forms read are only those needing
- * attention on `today`: an LC asked for that no line opens, an order no live line pays, a T/T due within the window.
+ * The overview's Attention tab and the morning notification share their facts and rules. The reads are narrowed to
+ * what needs attention on `today`; documents are there until they are read and filed.
  */
 export const attentionRead = (today: PlainDate) =>
 	({
@@ -59,10 +60,28 @@ export const attentionRead = (today: PlainDate) =>
 		},
 		facility_form: {
 			where: {
-				facility_required: { eq: 'tt' },
-				pay_by_date: { gte: addDays(today, -7), lte: addDays(today, 14) }
+				or: [
+					{
+						facility_required: { eq: 'tt' },
+						pay_by_date: { gte: addDays(today, -7), lte: addDays(today, 14) }
+					},
+					{ read_status: { in: ['differs', 'failed'] } },
+					{ read_status: { eq: 'uploaded' }, attachments: { some: {} } }
+				]
 			},
-			fields: ['po_number', 'currency', 'amount', 'pay_by_date']
+			fields: [
+				'po_number',
+				'currency',
+				'amount',
+				'pay_by_date',
+				'facility_required',
+				'read_status'
+			],
+			attachments: { fields: [] }
+		},
+		bank_document: {
+			where: { read_status: { in: ['uploaded', 'checked', 'failed'] } },
+			fields: ['revision', 'advice_reference', 'doc_type', 'advice_date', 'drawdown', 'read_status']
 		},
 		fx_deal: {
 			where: { status: { in: ['draft', 'live'] } },
@@ -71,19 +90,41 @@ export const attentionRead = (today: PlainDate) =>
 			limit: 1000
 		},
 		fx_document: {
-			where: { read_status: { in: ['checked', 'failed'] } },
-			fields: ['kind', 'bank_reference', 'trade_date', 'read_status']
+			where: { read_status: { in: ['uploaded', 'checked', 'failed'] } },
+			fields: ['revision', 'kind', 'bank_reference', 'trade_date', 'read_status']
+		},
+		fx_proposal: {
+			where: {
+				or: [
+					{ read_status: { in: ['uploaded', 'failed'] } },
+					{ read_status: { eq: 'checked' }, read_note: { is_null: false } }
+				]
+			},
+			fields: ['revision', 'title', 'read_status']
 		}
 	}) as const;
+
+/** What one click does about an item: its document is read again, or its order earmarked. */
+type AttentionAction =
+	| { readonly kind: 'read'; readonly document: ReadDocument }
+	| { readonly kind: 'earmark'; readonly po: Id<'purchase_order'> };
 
 export type AttentionItem = {
 	readonly id: string;
 	readonly model:
-		'drawdown' | 'facility' | 'purchase_order' | 'facility_form' | 'fx_deal' | 'fx_document';
+		| 'drawdown'
+		| 'facility'
+		| 'purchase_order'
+		| 'facility_form'
+		| 'bank_document'
+		| 'fx_deal'
+		| 'fx_document'
+		| 'fx_proposal';
 	readonly reference: string;
 	readonly date: string | null;
 	readonly money: { readonly amount: string; readonly currency: string } | null;
 	readonly reasons: readonly MessageKey[];
+	readonly action: AttentionAction | null;
 };
 
 /** One item per record; overlapping conditions become reasons on that item. */
@@ -128,7 +169,8 @@ export function attention(
 				reference: line.bank_reference ?? line.product.toUpperCase(),
 				date: line.due_date ?? line.expected_draw_date,
 				money: { amount: line.amount, currency: line.currency },
-				reasons
+				reasons,
+				action: null
 			});
 	}
 	const high = new Set(
@@ -149,7 +191,8 @@ export function attention(
 				reference: facility.name,
 				date: facility.review_date,
 				money: null,
-				reasons
+				reasons,
+				action: null
 			});
 	}
 	for (const po of data.purchase_order.rows) {
@@ -157,7 +200,8 @@ export function attention(
 		const lines = po.financings.flatMap((f) => (f.drawdown === null ? [] : [f.drawdown]));
 		if (po.lc_requested && !lines.some((d) => d.product === 'lc' || d.lc_number != null))
 			reasons.push('app.alerts.lcs');
-		if (!po.no_financing && lines.every((d) => d.status === 'cancelled'))
+		const needsEarmark = !po.no_financing && lines.every((d) => d.status === 'cancelled');
+		if (needsEarmark)
 			reasons.push(
 				urgentPayment(po.payment_date) ? 'app.alerts.to_earmark_urgent' : 'app.alerts.to_earmark'
 			);
@@ -168,10 +212,23 @@ export function attention(
 				reference: po.po_number ?? '—',
 				date: po.payment_date ?? po.po_date,
 				money: po.amount === null ? null : { amount: po.amount, currency: po.currency },
-				reasons
+				reasons,
+				action: needsEarmark ? { kind: 'earmark', po: po.id } : null
 			});
 	}
-	for (const form of data.facility_form.rows)
+	for (const form of data.facility_form.rows) {
+		const reasons: MessageKey[] = [];
+		if (
+			form.facility_required === 'tt' &&
+			form.pay_by_date !== null &&
+			form.pay_by_date >= addDays(today, -7) &&
+			form.pay_by_date <= addDays(today, 14)
+		)
+			reasons.push('app.alerts.tt');
+		const waiting = form.read_status === 'uploaded' && form.attachments.length > 0;
+		if (form.read_status === 'failed') reasons.push('app.alerts.form_failed');
+		if (waiting) reasons.push('app.alerts.form_pending');
+		if (form.read_status === 'differs') reasons.push('app.alerts.form_check');
 		items.push({
 			id: form.id,
 			model: 'facility_form',
@@ -181,7 +238,33 @@ export function attention(
 				form.amount === null || form.currency === null
 					? null
 					: { amount: form.amount, currency: form.currency },
-			reasons: ['app.alerts.tt']
+			reasons,
+			action:
+				waiting || form.read_status === 'failed'
+					? { kind: 'read', document: { model: 'facility_form', id: form.id } }
+					: null
+		});
+	}
+	for (const doc of data.bank_document.rows)
+		items.push({
+			id: doc.id,
+			model: 'bank_document',
+			reference: doc.advice_reference ?? doc.doc_type,
+			date: doc.advice_date,
+			money: null,
+			reasons: [
+				doc.read_status === 'failed'
+					? 'app.alerts.advice_failed'
+					: doc.read_status === 'uploaded'
+						? 'app.alerts.advice_pending'
+						: doc.drawdown === null
+							? 'app.alerts.advice_unmatched'
+							: 'app.alerts.advice_review'
+			],
+			action:
+				doc.read_status === 'checked'
+					? null
+					: { kind: 'read', document: { ...doc, model: 'bank_document' } }
 		});
 	for (const deal of data.fx_deal.rows) {
 		const reasons: MessageKey[] = [];
@@ -203,7 +286,8 @@ export function attention(
 					deal.notional === null
 						? null
 						: { amount: deal.notional, currency: deal.notional_currency ?? deal.pair.slice(0, 3) },
-				reasons
+				reasons,
+				action: null
 			});
 	}
 	for (const doc of data.fx_document.rows)
@@ -213,7 +297,36 @@ export function attention(
 			reference: doc.bank_reference ?? doc.kind,
 			date: doc.trade_date,
 			money: null,
-			reasons: [doc.read_status === 'failed' ? 'app.alerts.fx_failed' : 'app.alerts.fx_document']
+			reasons: [
+				doc.read_status === 'failed'
+					? 'app.alerts.fx_failed'
+					: doc.read_status === 'uploaded'
+						? 'app.alerts.fx_pending'
+						: 'app.alerts.fx_document'
+			],
+			action:
+				doc.read_status === 'checked'
+					? null
+					: { kind: 'read', document: { ...doc, model: 'fx_document' } }
+		});
+	for (const proposal of data.fx_proposal.rows)
+		items.push({
+			id: proposal.id,
+			model: 'fx_proposal',
+			reference: proposal.title ?? '—',
+			date: null,
+			money: null,
+			reasons: [
+				proposal.read_status === 'failed'
+					? 'app.alerts.fx_proposal_failed'
+					: proposal.read_status === 'uploaded'
+						? 'app.alerts.fx_proposal_pending'
+						: 'app.alerts.fx_proposal_check'
+			],
+			action:
+				proposal.read_status === 'checked'
+					? null
+					: { kind: 'read', document: { ...proposal, model: 'fx_proposal' } }
 		});
 	return items.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'));
 }

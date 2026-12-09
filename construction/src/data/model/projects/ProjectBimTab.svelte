@@ -21,6 +21,7 @@
 		download_blob,
 		EmptyState,
 		enum_text,
+		FieldControl,
 		Icon,
 		Input,
 		open_record,
@@ -195,6 +196,7 @@
 	} = $props();
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const uid = $props.id();
 	const rawT = (key: string): string => {
 		const words: { t(k: string): string } = ctx;
 		return words.t(key);
@@ -1714,6 +1716,7 @@
 					</Inline>
 
 					<TabStrip
+						level={2}
 						items={lensOptions}
 						value={activeLens}
 						on_value_change={(name) => {
@@ -1810,114 +1813,121 @@
 					</Surface>
 				{/if}
 				<Grid minimum="compact" gap="sm">
-					<Stack gap="xs">
-						<span class="text-overline">{t('models.item_matrix.fields.code')}</span>
+					<FieldControl id={`${uid}-add-code`} label={t('models.item_matrix.fields.code')} required>
 						<Input
+							id={`${uid}-add-code`}
 							value={draft.code}
 							oninput={(e) => patchAddItemDraft({ code: e.currentTarget.value })}
 							disabled={submitting}
 							placeholder={t('models.item_matrix.fields.code')}
-							aria-label={t('models.item_matrix.fields.code')}
 							class="font-mono text-xs"
 						/>
-					</Stack>
-					<Stack gap="xs">
-						<span class="text-overline">{t('models.item_matrix.fields.name')}</span>
+					</FieldControl>
+					<FieldControl id={`${uid}-add-name`} label={t('models.item_matrix.fields.name')} required>
 						<Input
+							id={`${uid}-add-name`}
 							value={draft.name}
 							oninput={(e) => patchAddItemDraft({ name: e.currentTarget.value })}
 							disabled={submitting}
-							aria-label={t('models.item_matrix.fields.name')}
 							class="text-xs"
 						/>
-					</Stack>
-					<Stack gap="xs">
-						<span class="text-overline">{t('models.item_matrix.fields.discipline')}</span>
+					</FieldControl>
+					<FieldControl
+						id={`${uid}-add-discipline`}
+						label={t('models.item_matrix.fields.discipline')}
+					>
 						<Combobox
+							id={`${uid}-add-discipline`}
 							options={disciplineOptions}
 							value={draft.discipline}
 							disabled={submitting}
 							searchable={false}
-							aria-label={t('models.item_matrix.fields.discipline')}
 							on_change={(next) => {
 								if (next) patchAddItemDraft({ discipline: next });
 							}}
 						/>
-					</Stack>
-					<Stack gap="xs">
-						<span class="text-overline">{t('models.item_matrix.fields.trade_specialty')}</span>
+					</FieldControl>
+					<FieldControl
+						id={`${uid}-add-trade`}
+						label={t('models.item_matrix.fields.trade_specialty')}
+					>
 						<Combobox
+							id={`${uid}-add-trade`}
 							options={tradeOptions}
 							value={draft.trade}
 							disabled={submitting}
 							searchable={true}
-							aria-label={t('models.item_matrix.fields.trade_specialty')}
 							on_change={(next) => {
 								if (next) patchAddItemDraft({ trade: next });
 							}}
 						/>
-					</Stack>
-					<Stack gap="xs">
-						<span class="text-overline">{t('models.item_matrix.fields.unit')}</span>
+					</FieldControl>
+					<FieldControl id={`${uid}-add-unit`} label={t('models.item_matrix.fields.unit')}>
 						<Combobox
+							id={`${uid}-add-unit`}
 							options={unitOptions}
 							value={draft.unit}
 							disabled={submitting}
 							searchable={false}
-							aria-label={t('models.item_matrix.fields.unit')}
 							on_change={(next) => {
 								if (next) patchAddItemDraft({ unit: next, basis: basisForUnit(next) });
 							}}
 						/>
-					</Stack>
-					<Stack gap="xs">
-						<span class="text-overline">{t('models.item_matrix.fields.quantity_basis')}</span>
+					</FieldControl>
+					<FieldControl
+						id={`${uid}-add-basis`}
+						label={t('models.item_matrix.fields.quantity_basis')}
+					>
 						<Combobox
+							id={`${uid}-add-basis`}
 							options={basisOptions}
 							value={draft.basis}
 							disabled={submitting}
 							searchable={false}
-							aria-label={t('models.item_matrix.fields.quantity_basis')}
 							on_change={(next) => {
 								if (next) patchAddItemDraft({ basis: next });
 							}}
 						/>
-					</Stack>
-					<Stack gap="xs">
-						<span class="text-overline">
-							{`${t('models.item_matrix.fields.unit_rate')} (${record.currency})`}
-						</span>
+					</FieldControl>
+					<FieldControl
+						id={`${uid}-add-rate`}
+						label={`${t('models.item_matrix.fields.unit_rate')} (${record.currency})`}
+					>
 						<Input
+							id={`${uid}-add-rate`}
 							value={draft.rate}
 							oninput={(e) => patchAddItemDraft({ rate: e.currentTarget.value })}
 							disabled={submitting}
 							type="number"
-							aria-label={t('models.item_matrix.fields.unit_rate')}
 							class="text-right font-mono text-xs tabular-nums"
 						/>
-					</Stack>
-					<Stack gap="xs">
-						<span class="text-overline">{t('models.item_matrix.fields.waste_factor_pct')}</span>
+					</FieldControl>
+					<FieldControl
+						id={`${uid}-add-waste`}
+						label={t('models.item_matrix.fields.waste_factor_pct')}
+					>
 						<Input
+							id={`${uid}-add-waste`}
 							value={draft.waste}
 							oninput={(e) => patchAddItemDraft({ waste: e.currentTarget.value })}
 							disabled={submitting}
 							type="number"
-							aria-label={t('models.item_matrix.fields.waste_factor_pct')}
 							class="text-right font-mono text-xs tabular-nums"
 						/>
-					</Stack>
-					<Stack gap="xs">
-						<span class="text-overline">{t('models.item_matrix.fields.carbon_factor')}</span>
+					</FieldControl>
+					<FieldControl
+						id={`${uid}-add-carbon`}
+						label={t('models.item_matrix.fields.carbon_factor')}
+					>
 						<Input
+							id={`${uid}-add-carbon`}
 							value={draft.carbon}
 							oninput={(e) => patchAddItemDraft({ carbon: e.currentTarget.value })}
 							disabled={submitting}
 							type="number"
-							aria-label={t('models.item_matrix.fields.carbon_factor')}
 							class="text-right font-mono text-xs tabular-nums"
 						/>
-					</Stack>
+					</FieldControl>
 				</Grid>
 
 				<Cluster justify="end" gap="xs">

@@ -4,7 +4,6 @@
 		Alert,
 		EmptyState,
 		RecordShell,
-		Sheet,
 		Spinner,
 		Table,
 		Timeline,
@@ -15,19 +14,12 @@
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Inline, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { setContext } from 'svelte';
-
-	const BOOKING_DONE = Symbol.for('scheduling.booking_done');
 
 	let { view, ctx }: { view: RecordView<'customers'>; ctx: PageContext } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const canCreateBooking = $derived(ctx.catalog?.bookings?.create !== undefined);
-	let addingBooking = $state(false);
-	setContext(BOOKING_DONE, () => {
-		addingBooking = false;
-	});
 
 	const theirs = $derived(
 		record === null ? null : { booking: { is: { customer: { eq: record.id } } } }
@@ -192,7 +184,9 @@
 			key="customer-bookings"
 			toolbar={{
 				title: t('app.customers.bookings'),
-				new: canCreateBooking ? () => (addingBooking = true) : false
+				new: canCreateBooking
+					? () => open_record('bookings', 'new', { values: { customer: record.id } })
+					: false
 			}}
 			where={{ customer: { eq: record.id } }}
 			order_by={{ number: 'desc' }}
@@ -254,24 +248,4 @@
 			{ name: 'notices', title: t('app.customers.notices'), icon: 'lucide:mail', body: notices }
 		]}
 	/>
-
-	<Sheet
-		open={addingBooking}
-		on_open_change={(open) => {
-			addingBooking = open;
-		}}
-		title={t('models.bookings.singular')}
-	>
-		{#if addingBooking}
-			<RecordShell
-				{ctx}
-				of="bookings"
-				mode="create"
-				values={{ customer: record.id }}
-				on_done={() => {
-					addingBooking = false;
-				}}
-			/>
-		{/if}
-	</Sheet>
 {/if}

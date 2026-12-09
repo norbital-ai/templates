@@ -46,7 +46,13 @@ export function personRead(
 						}
 					},
 					dependant: { where: { employee_id: { eq: id } }, limit: 1000 },
-					entity: { fields: ['name', 'settings_code'], order_by: { name: 'asc' }, limit: 1000 },
+					// a company as everyone may read it: an employee opens their own profile too
+					entity: {
+						output: 'self_service',
+						fields: ['name', 'settings_code'],
+						order_by: { name: 'asc' },
+						limit: 1000
+					},
 					// what a term names by reference, for its name
 					pay_group: { fields: ['name'], limit: 1000 },
 					shift_pattern: { fields: ['name'], limit: 1000 }

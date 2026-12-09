@@ -186,21 +186,6 @@
 	);
 </script>
 
-{#snippet moneyCell({
-	row,
-	value
-}: {
-	row: { readonly currency: string | null };
-	value: string | null | undefined;
-})}
-	{value == null
-		? '—'
-		: format({ kind: 'money' }, value, {
-				locale: ctx.locale,
-				...(row.currency ? { currency: row.currency } : {})
-			})}
-{/snippet}
-
 {#snippet productCell({ value }: { value: Product | null | undefined })}
 	{#if value}
 		<Badge variant="outline">{t(`models.month_end_line.fields.product.${value}`)}</Badge>
@@ -216,6 +201,7 @@
 		gap="xs"
 		align="center"
 		class="rounded-md border border-border bg-card px-2.5 py-1.5 text-meta"
+		{@attach ctx.ui.landmarks?.anchor('month')}
 	>
 		<span>{t('app.month_end.month')}</span>
 		<TimeInput
@@ -258,6 +244,7 @@
 					variant="brand"
 					disabled={act.pending}
 					onclick={() => act.run(ctx.run('month_end_lock', { month }))}
+					{@attach ctx.ui.landmarks?.anchor('lock')}
 				>
 					<Icon name="lucide:lock" class="size-4" />
 					{t('app.month_end.lock')}
@@ -327,13 +314,8 @@
 						'product',
 						'reference',
 						'supplier',
-						{
-							field: 'amount',
-							kind: { kind: 'money', currency: 'currency' },
-							align: 'end',
-							cell: moneyCell
-						},
-						{ field: 'amount_usd', kind: { kind: 'money', currency: 'USD' }, align: 'end' },
+						'amount',
+						'amount_usd',
 						{
 							field: 'interest_rate_pct',
 							kind: { kind: 'decimal', scale: 2 },
@@ -341,19 +323,9 @@
 						},
 						'due_date',
 						{ field: 'accrued_days', align: 'end' },
-						{
-							field: 'accrued_interest',
-							kind: { kind: 'money', currency: 'currency' },
-							align: 'end',
-							cell: moneyCell
-						},
-						{
-							field: 'interest_to_maturity',
-							kind: { kind: 'money', currency: 'currency' },
-							align: 'end',
-							cell: moneyCell
-						},
-						{ field: 'charges', kind: { kind: 'money', currency: 'USD' }, align: 'end' }
+						'accrued_interest',
+						'interest_to_maturity',
+						'charges'
 					]}
 					toolbar={{ title: t('app.month_end.lines'), actions, context: { month }, new: false }}
 				/>

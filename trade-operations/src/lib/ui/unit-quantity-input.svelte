@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { format, Input, watch_pre, type Value } from '@norbital-ai/ui';
+	import { format, Input, type Value } from '@norbital-ai/ui';
+	import { watch_pre } from '@norbital-ai/ui/behaviors';
 	import { displayUnit, isKgUnit, qtyToDisplay, qtyToStorage } from '../unit-display.js';
 
 	type CommonProps = {

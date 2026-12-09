@@ -42,6 +42,7 @@
 		type RecordView,
 		RichMarkdownEditor,
 		Section,
+		SegmentedControl,
 		Sheet,
 		Spinner,
 		use_record_controller
@@ -49,7 +50,6 @@
 	import { Effect, Option, Schema } from 'effect';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 	import { toNumber } from '../../../../lib/commercial/decimal.js';
-	import SegmentedToggle from '../../../../lib/SegmentedToggle.svelte';
 	import type { IFCSelectedElement, IFCViewerMarkerGroup } from '../../../../lib/viewer/types.js';
 
 	type TaskStatus = Row<'tasks'>['status'];
@@ -656,12 +656,11 @@
 									{enum_text(taskKind, { t: rawT, model: 'tasks', field: 'kind' })}
 								</Badge>
 							{:else}
-								<SegmentedToggle
+								<SegmentedControl
 									options={kindOptions}
 									value={taskKind}
-									onChange={setTaskKind}
+									on_change={setTaskKind}
 									label={t('tasks.prop_type')}
-									control={{ id: 'construction:task-kind', label: t('tasks.prop_type') }}
 								/>
 							{/if}
 						</FieldControl>
@@ -849,7 +848,8 @@
 {#snippet twoPaneBody()}
 	<Split
 		ratio="wide"
-		collapse="stack"
+		collapse="switch"
+		switch_labels={[t('models.tasks.fields.description'), t('section.task_properties')]}
 		gap="lg"
 		size="fill"
 		start={mainCanvas}
@@ -943,7 +943,8 @@
 					<Split
 						size="fill"
 						ratio="wide"
-						collapse="stack"
+						collapse="switch"
+						switch_labels={[t('tasks.bim_picker_title'), t('tasks.bim_groups_title')]}
 						gap="md"
 						start={bimPickerViewer}
 						end={bimPickerGroups}

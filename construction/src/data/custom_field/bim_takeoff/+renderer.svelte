@@ -6,12 +6,19 @@
 	 */
 	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Button, Icon, Input, Table, type UiContext } from '@norbital-ai/ui';
+	import {
+		Badge,
+		Button,
+		Icon,
+		Input,
+		SegmentedControl,
+		Table,
+		type UiContext
+	} from '@norbital-ai/ui';
 	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
 	import { divSafe, formatTrimmed, moneyStr, toDecimal } from '../../../lib/commercial/decimal.js';
 	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
-	import SegmentedToggle from '../../../lib/SegmentedToggle.svelte';
 
 	let {
 		view,
@@ -202,15 +209,11 @@
 </script>
 
 {#snippet disciplineControls()}
-	<SegmentedToggle
+	<SegmentedControl
 		options={disciplineOptions}
 		value={disciplineFilter}
-		onChange={(next) => (disciplineFilter = next)}
+		on_change={(next) => (disciplineFilter = next)}
 		label={t('models.item_matrix.fields.discipline')}
-		control={{
-			id: 'construction:bim-boq-discipline',
-			label: t('models.item_matrix.fields.discipline')
-		}}
 	/>
 {/snippet}
 

@@ -10,19 +10,19 @@ Construction Operations is a project workspace for main contractors and subcontr
 
 ### Site updates file themselves
 
-Your team keeps using WhatsApp and email. Messages, photos, voice notes and attachments from connected accounts are matched to the right project and turned into task updates, activity notes, and draft variation orders, invoices and other documents. Voice notes are transcribed. A message that fits no project waits under **Messages to file** for someone to place it.
+Your team keeps using WhatsApp and email. Messages, photos, voice notes and attachments from connected accounts are matched to the right project and turned into task updates, activity notes, and draft variation orders, invoices and other documents. Voice notes are transcribed. Messages that fit no project—or whose voice transcription or AI extraction failed—wait under **Messages needing attention**, where your team assigns a project, retries several at once, or ignores them.
 
 ### Tenders priced from the model
 
 Upload an IFC model and every element is counted, repeated elements are grouped into unique items, and each item is classified the way an estimator would. Your **Item Matrix** (your rate card) then prices the quantities with waste and contingency, and works out the embodied carbon. Fixed and smart rules check the model, and the compliance and carbon results export as PDF reports.
 
 - When a quantity surveyor corrects how an item is priced, later takeoffs and projects remember it.
-- Items your rate card does not cover come back as proposed new rates, and they price nothing until your commercial team approves them.
+- Items your rate card does not cover come back as proposed new rates, and they price nothing until your commercial team approves them (individually or via bulk approve/reject in the BIM Classify workbench).
 - Uploading a revised model voids the old estimate until the new model is priced.
 
 ### Contracts and cashflow stay current
 
-Client contracts, subcontracts, variation orders, purchase orders, delivery orders and invoices sit on each project. An invoice emailed as a PDF is read and drafted against the right contract, with its retention and net amount worked out. Purchase orders, delivery orders and invoices are matched so billing differences show before you pay, and a progress claim is drafted in one click. The project's **Finance** tab shows money in, money out, projected cashflow and margin.
+Client contracts, subcontracts, variation orders, purchase orders, delivery orders and invoices sit on each project. An invoice emailed as a PDF is read and drafted against the right contract, with its retention and net amount worked out. Purchase orders, delivery orders and invoices are matched so billing differences show before you pay—with a project-wide **Commercial Documents** view and **Overview** variance alert surfacing every 3-way match exception without opening contracts one by one—and a progress claim is drafted in one click. The project's **Finance** tab shows money in, money out, projected cashflow and margin.
 
 Signed contracts, issued invoices, certified claims and approved estimates are locked against later edits.
 
@@ -32,13 +32,13 @@ Plan the work as a breakdown of tasks and view it as a timeline, table or board.
 
 ## The apps
 
-| App                   | What it is for                                                                                                    |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **Projects**          | Every project, each with its Record, Programme & Tasks, BIM, Finance and Documents tabs.                          |
-| **Business Partners** | Clients, vendors and subcontractors across 16 trades, with their contacts, payment terms, contracts and invoices. |
-| **Item Matrix**       | Your rates, carbon factors and waste factors, with Excel and CSV import.                                          |
-| **BIM Compliance**    | The rules models are checked against (CORENET X, BCA, SCDF, PUB, URA and your own tender rules).                  |
-| **Report Templates**  | The English and Chinese letterheads, declarations and stamps on your PDF reports.                                 |
+| App                   | What it is for                                                                                                                                                                                           |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Projects**          | Every project, each with its Record, Programme & Tasks, BIM, Finance (including project-wide Commercial Documents & 3-way variances), Documents, and Activity tabs, plus **Messages needing attention**. |
+| **Business Partners** | Clients, vendors and subcontractors across 16 trades, with their contacts, payment terms, contracts and invoices.                                                                                        |
+| **Item Matrix**       | Your rates, carbon factors and waste factors, with Excel and CSV import.                                                                                                                                 |
+| **BIM Compliance**    | The rules models are checked against (CORENET X, BCA, SCDF, PUB, URA and your own tender rules).                                                                                                         |
+| **Report Templates**  | The English and Chinese letterheads, declarations and stamps on your PDF reports.                                                                                                                        |
 
 ## Who can do what
 

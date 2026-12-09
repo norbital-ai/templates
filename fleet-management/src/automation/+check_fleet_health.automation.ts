@@ -1,5 +1,13 @@
 import { BigDecimal, DateTime, Duration, Effect, Option } from 'effect';
-import { automation, PlainDate, type Id, type Instant, type Point } from '@norbital-ai/fuselage';
+import {
+	automation,
+	new_id,
+	PlainDate,
+	type Id,
+	type Instant,
+	type NoticeLink,
+	type Point
+} from '@norbital-ai/fuselage';
 import { serviceKmDue, toDecimal } from '../lib/geo.js';
 
 const OFFLINE_THRESHOLD = Duration.minutes(30);
@@ -303,9 +311,21 @@ export default automation({
 		const expiryHorizon = PlainDate.addDays(ctx.today, EXPIRY_LEAD_DAYS);
 		const serviceHorizon = PlainDate.addDays(ctx.today, SERVICE_LEAD_DAYS);
 
+		const identified = (alert: FleetAlertCreate) => ({ id: new_id('fleet_alerts'), ...alert });
+		/** What a notice opens: its one alert, or the board that lists them all. */
+		const linkOf = (alerts: readonly ReturnType<typeof identified>[]): NoticeLink => {
+			const [only, ...others] = alerts;
+			return only !== undefined && others.length === 0
+				? { model: 'fleet_alerts', id: only.id }
+				: { path: '/app/operations/board' };
+		};
+
 		/** Writes one pass's offline marks and new alerts in one act, notifies dispatchers, and counts them. */
 		const commit = Effect.fnUntraced(function* (checked: number, found: Found) {
-			const { vehicleUpdates, offlineAlerts, complianceAlerts, maintenanceAlerts } = found;
+			const { vehicleUpdates } = found;
+			const offlineAlerts = found.offlineAlerts.map(identified);
+			const complianceAlerts = found.complianceAlerts.map(identified);
+			const maintenanceAlerts = found.maintenanceAlerts.map(identified);
 			const newAlerts = [...offlineAlerts, ...complianceAlerts, ...maintenanceAlerts];
 			if (vehicleUpdates.length > 0 || newAlerts.length > 0) {
 				yield* ctx.act({
@@ -326,6 +346,7 @@ export default automation({
 						.map((a) => a.summary)
 						.join(' · '),
 					to: [{ policy: 'fleet_operations' }],
+					link: linkOf(offlineAlerts),
 					once: `fleet-offline:${ctx.today}:${vehicleKey}`
 				});
 			}
@@ -343,6 +364,7 @@ export default automation({
 						.map((a) => a.summary)
 						.join(' · '),
 					to: [{ policy: 'fleet_operations' }],
+					link: linkOf(dueItems),
 					once: `fleet-compliance:${ctx.today}:${itemKey}`
 				});
 			}

@@ -47,17 +47,24 @@ export default model('cohort_members', {
 		fields: ['cohort', 'contact', 'company'],
 		filled: { fields: ['company'] },
 		transform: function* (changes, ctx) {
-			// the lead's company is its PIC's
-			const contacts = (yield* ctx.query({
+			// the lead's company is its PIC's, and a finished cohort accepts no new members
+			const { cohorts, contacts } = yield* ctx.query({
+				cohorts: {
+					where: { id: { in: [...new Set(changes.map(({ set }) => set.cohort))] } },
+					fields: ['status']
+				},
 				contacts: {
 					output: 'crm',
-					where: { id: { in: changes.map(({ set }) => set.contact) } },
+					where: { id: { in: [...new Set(changes.map(({ set }) => set.contact))] } },
 					fields: ['company_id']
 				}
-			})).contacts.rows;
+			});
 			const sets = [];
 			for (const [row, { set }] of changes.entries()) {
-				const company = contacts.find((contact) => contact.id === set.contact)?.company_id;
+				const cohort = cohorts.rows.find((one) => one.id === set.cohort);
+				if (cohort?.status === 'done')
+					return yield* ctx.refuse('errors.cohort_done', { row, field: 'cohort' });
+				const company = contacts.rows.find((contact) => contact.id === set.contact)?.company_id;
 				if (company == null)
 					return yield* ctx.refuse('errors.member_needs_company', { row, field: 'contact' });
 				if (set.company != null && set.company !== company)

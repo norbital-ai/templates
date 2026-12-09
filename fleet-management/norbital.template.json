@@ -3,16 +3,16 @@
 	"key": "norbital-fleet-management",
 	"name": "Fleet Management",
 	"industry": "Logistics & Fleet",
-	"description": "Real-time GPS transponder tracking, live vehicle map with live alerts, day-to-day route schedule and ETAs, geofence boundaries, and overspeed or offline alerting with isolated configuration.",
+	"description": "Delivery stops planned into routes and followed live on one dispatch board: GPS tracking, proof of delivery, geofences, vehicle compliance and maintenance, and public delivery tracking.",
 	"visibility": "public",
 	"counts": {
 		"models": 7,
 		"apps": 3,
-		"automations": 4
+		"automations": 5
 	},
 	"capabilities": ["data_modeling", "gps_geospatial", "third_party_saas", "scheduled_automations"],
 	"tags": ["Fleet", "GPS", "Telemetry", "Routing", "Logistics"],
 	"name_zh": "车队管理",
-	"description_zh": "实时 GPS 应答器定位追踪、集成实时告警的在线车辆地图、按日路线调度与预计到达时间（ETA）、电子围栏以及超速/离线告警，配置独立隔离。",
+	"description_zh": "在一个调度看板上把停靠点规划成路线并实时跟进：GPS 追踪、电子签收、电子围栏、车辆合规与保养，以及公开的配送追踪。",
 	"tags_zh": ["车队", "GPS", "遥测", "路线", "物流"]
 }

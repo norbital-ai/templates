@@ -1,0 +1,54 @@
+[
+	{
+		"id": "019c0005-0001-7000-8000-00000000000a",
+		"key": "claim",
+		"name": "Claim",
+		"version": 1,
+		"status": "published",
+		"named_by": ["claim.number"],
+		"sections": [
+			{
+				"key": "claim",
+				"title": "Claim",
+				"fields": [
+					{ "key": "number", "title": "Claim number", "type": "text", "required": true },
+					{ "key": "total", "title": "Total", "type": "number", "required": true },
+					{ "key": "limit", "title": "Limit", "type": "number" }
+				]
+			},
+			{
+				"key": "items",
+				"title": "Items",
+				"repeats": true,
+				"fields": [
+					{ "key": "code", "title": "Code", "type": "text" },
+					{ "key": "price", "title": "Price", "type": "number" }
+				]
+			}
+		],
+		"rules": [
+			{ "name": "Within the limit", "formula": "claim.total <= claim.limit", "severity": "error" }
+		],
+		"lookups": [
+			{
+				"name": "Within the agreed price",
+				"value": "items[].price",
+				"table": "prices",
+				"code": "items[].code",
+				"compare": "at_most",
+				"attribute": "most",
+				"severity": "error"
+			}
+		],
+		"semantic_checks": [
+			{ "name": "Signed", "question": "Is the claim signed?", "severity": "warning" }
+		]
+	},
+	{
+		"id": "019c0005-0001-7000-8000-00000000000b",
+		"key": "unfinished",
+		"name": "Unfinished",
+		"version": 1,
+		"status": "draft"
+	}
+]

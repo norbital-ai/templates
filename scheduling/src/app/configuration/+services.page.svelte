@@ -15,6 +15,7 @@
 	<Table
 		{ctx}
 		of="services"
+		landmark="services"
 		order_by={{ name: 'asc' }}
 		toolbar={{ title: t('app.configuration.tab_services') }}
 		columns={['name', 'category', 'skill', 'duration_minutes', 'price', 'active']}

@@ -114,6 +114,20 @@ export default model('report', {
 				url: { kind: 'text', format: 'url' },
 				at: { kind: 'instant' }
 			}
+		},
+		/** Structured warnings recorded when FX rates, quotes, benchmarks, research, LLM calls or delivery partially failed. */
+		warnings: {
+			kind: 'object',
+			many: true,
+			optional: true,
+			fields: {
+				category: {
+					kind: 'enum',
+					values: ['fx', 'quote', 'benchmark', 'research', 'model', 'delivery']
+				},
+				subject: { kind: 'text' },
+				message: { kind: 'text' }
+			}
 		}
 	},
 	constraints: { one_per_day: { unique: ['for_date'], message: 'errors.report_exists' } },

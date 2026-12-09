@@ -6,12 +6,14 @@
 		Button,
 		EmptyState,
 		Icon,
+		SegmentedControl,
+		type SegmentedOption,
 		Surface,
 		enum_text,
 		open_record,
 		virtual_list
 	} from '@norbital-ai/ui';
-	import { create_slider, create_toggle_group } from '@norbital-ai/ui/behaviors';
+	import { create_slider } from '@norbital-ai/ui/behaviors';
 	import { Scroll } from '@norbital-ai/ui/layout';
 	import { DateTime, Option } from 'effect';
 	import { toNumber, type DecimalLike } from '../../../lib/commercial/decimal.js';
@@ -512,89 +514,26 @@
 				? 'bg-tone-destructive-text'
 				: 'bg-primary';
 
-	const groupOptions: readonly {
-		readonly id: GroupMode;
-		readonly label: () => string;
-		readonly hint?: () => string;
-	}[] = [
-		{ id: 'wbs', label: () => t('timeline.group_wbs'), hint: () => t('timeline.group_wbs_hint') },
-		{ id: 'subcontractor', label: () => t('timeline.group_subcontractor') },
-		{ id: 'trade', label: () => t('timeline.group_trade') },
-		{ id: 'zone', label: () => t('timeline.group_zone') }
-	];
+	const groupOptions: readonly SegmentedOption<GroupMode>[] = $derived([
+		{ value: 'wbs', label: t('timeline.group_wbs') },
+		{ value: 'subcontractor', label: t('timeline.group_subcontractor') },
+		{ value: 'trade', label: t('timeline.group_trade') },
+		{ value: 'zone', label: t('timeline.group_zone') }
+	]);
 
-	const filterOptions: readonly {
-		readonly id: QuickFilter;
-		readonly label: () => string;
-		readonly count: () => number | null;
-		readonly tone?: 'destructive' | 'warning';
-	}[] = [
-		{ id: 'all', label: () => t('timeline.filter_all'), count: () => tasks.length },
-		{
-			id: 'blocked',
-			label: () => t('timeline.filter_blocked'),
-			count: () => filterCounts.blocked,
-			tone: 'destructive'
-		},
-		{
-			id: 'behind',
-			label: () => t('timeline.filter_behind'),
-			count: () => filterCounts.behind,
-			tone: 'warning'
-		},
-		{
-			id: 'updated',
-			label: () => t('timeline.filter_updated'),
-			count: () => filterCounts.updated
-		},
-		{
-			id: 'milestones',
-			label: () => t('timeline.filter_milestones'),
-			count: () => filterCounts.milestones
-		}
-	];
-
-	const visibleFilterOptions = $derived(
-		filterOptions.filter((opt) => {
-			const count = opt.count();
-			return opt.id === 'all' || (count !== null && count > 0) || quickFilter === opt.id;
-		})
-	);
-
-	const groupToggle = create_toggle_group({
-		items: () => groupOptions.map((opt) => opt.id),
-		mode: 'single',
-		value: () => [groupMode],
-		on_change: (values) => {
-			const next = values[0];
-			if (next === 'wbs' || next === 'subcontractor' || next === 'trade' || next === 'zone') {
-				groupMode = next;
-				collapsed = {};
-			}
-		},
-		label: t('timeline.group_by')
-	});
-
-	const filterToggle = create_toggle_group({
-		items: () => visibleFilterOptions.map((opt) => opt.id),
-		mode: 'single',
-		value: () => [quickFilter],
-		on_change: (values) => {
-			const next = values[0];
-			if (
-				next === 'all' ||
-				next === 'blocked' ||
-				next === 'behind' ||
-				next === 'updated' ||
-				next === 'milestones'
-			) {
-				quickFilter = next;
-			} else {
-				quickFilter = 'all';
-			}
-		},
-		label: t('timeline.quick_filter')
-	});
+	const filterOptions = $derived<readonly SegmentedOption<QuickFilter>[]>([
+		{ value: 'all', label: t('timeline.filter_all'), count: tasks.length },
+		...(
+			[
+				{ value: 'blocked', label: t('timeline.filter_blocked'), icon: 'lucide:octagon-x' },
+				{ value: 'behind', label: t('timeline.filter_behind'), icon: 'lucide:clock-alert' },
+				{ value: 'updated', label: t('timeline.filter_updated') },
+				{ value: 'milestones', label: t('timeline.filter_milestones') }
+			] as const
+		)
+			.map((option) => ({ ...option, count: filterCounts[option.value] }))
+			.filter((option) => option.count > 0 || quickFilter === option.value)
+	]);
 </script>
 
 {#if tasks.length === 0}
@@ -610,50 +549,23 @@
 		<div class="flex flex-col gap-1 border-b border-border bg-muted/20 px-2.5 py-1.5">
 			<div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
 				<div class="flex flex-wrap items-center gap-1.5">
-					<!-- Group-by segmented pill -->
-					<div
-						class="inline-flex items-center rounded-control border border-border bg-background p-0.5"
-						{...groupToggle.root_attrs()}
-					>
-						{#each groupOptions as opt (opt.id)}
-							<button
-								{...groupToggle.item_attrs(opt.id)}
-								{@attach groupToggle.item(opt.id)}
-								title={opt.hint?.()}
-								class="rounded-inset px-2 py-0.5 text-micro font-medium transition-colors {groupMode ===
-								opt.id
-									? 'bg-secondary text-foreground'
-									: 'text-muted-foreground hover:text-foreground'}"
-							>
-								{opt.label()}
-							</button>
-						{/each}
-					</div>
-
-					<!-- Instant filter pills -->
-					<div class="inline-flex flex-wrap items-center gap-1" {...filterToggle.root_attrs()}>
-						{#each visibleFilterOptions as opt (opt.id)}
-							{@const count = opt.count()}
-							<button
-								{...filterToggle.item_attrs(opt.id)}
-								{@attach filterToggle.item(opt.id)}
-								class="inline-flex items-center gap-1 rounded-control border px-1.5 py-0.5 text-micro tabular-nums transition-colors {quickFilter ===
-								opt.id
-									? 'border-primary/60 bg-primary/10 font-medium text-foreground'
-									: 'border-transparent text-muted-foreground hover:border-border hover:bg-background hover:text-foreground'}"
-							>
-								{#if opt.tone === 'destructive' && count && count > 0}
-									<span class="size-1.5 rounded-full bg-destructive"></span>
-								{:else if opt.tone === 'warning' && count && count > 0}
-									<span class="size-1.5 rounded-full bg-warning"></span>
-								{/if}
-								<span>{opt.label()}</span>
-								{#if count !== null}
-									<span class="text-tiny text-muted-foreground">{count}</span>
-								{/if}
-							</button>
-						{/each}
-					</div>
+					<SegmentedControl
+						options={groupOptions}
+						value={groupMode}
+						on_change={(next) => {
+							groupMode = next;
+							collapsed = {};
+						}}
+						label={t('timeline.group_by')}
+					/>
+					{#if filterOptions.length > 1}
+						<SegmentedControl
+							options={filterOptions}
+							value={quickFilter}
+							on_change={(next) => (quickFilter = next)}
+							label={t('timeline.quick_filter')}
+						/>
+					{/if}
 				</div>
 
 				<div class="flex items-center gap-1.5 text-micro tabular-nums text-muted-foreground">

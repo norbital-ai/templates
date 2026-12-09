@@ -1,8 +1,7 @@
-import { runAutomation } from '@norbital-ai/fuselage-cli/test';
 import { personalAccount } from './personal-fixture.js';
 import { expect, it, layer } from '@effect/vitest';
 import { member, recordAt, recordOf, sharedWorkspace, pageOf } from './workspace.js';
-import { DateTime, Effect } from 'effect';
+import { DateTime, Effect, Schema } from 'effect';
 import { Instant } from '@norbital-ai/fuselage';
 import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { scriptedDecision } from './model.js';
@@ -111,14 +110,10 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 			const target = recordOf(created.records, 'activities', 0).id;
 			expect(
-				yield* runAutomation(
-					t,
-					admin.run('activities_file', { activities: [target], company, project }, JobResult)
+				yield* Effect.flip(
+					admin.run('activities_file', { activities: [target], company, project }, Schema.Unknown)
 				)
-			).toMatchObject({
-				state: 'failed',
-				error: { code: 'refused' }
-			});
+			).toMatchObject({ _tag: 'ActRefused' });
 			expect(
 				pageOf(yield* admin.query({ activities: { where: { id: { eq: target } } } }), 'activities')
 					.rows

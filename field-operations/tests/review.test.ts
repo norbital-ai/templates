@@ -13,7 +13,16 @@ import { Ai, Files, Port, type Json } from '@norbital-ai/fuselage/engine';
 import { Unavailable } from '@norbital-ai/fuselage/errors';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Instant, type Id } from '@norbital-ai/fuselage';
-import { committed, CONTROLLER, rows, shared, siteWithJob, target, type T } from './kit.ts';
+import {
+	committed,
+	CONTROLLER,
+	rootRows,
+	rows,
+	shared,
+	siteWithJob,
+	target,
+	type T
+} from './kit.ts';
 import { fixtureId } from './test-runtime.js';
 const JPEG = readFileSync('tests/fixtures/photo-evidence.jpg');
 /** Bytes the host's image decoder cannot read. */
@@ -149,6 +158,26 @@ layer(scripted)('suspicion review', (it) => {
 				expect(present(failure).inspection_failed_at).not.toBeNull();
 				expect(String(present(failure).inspection_failure_reason)).toContain('JPEG, PNG and HEIC');
 				expect(calls.unreadable_reads).toBe(1);
+				// the suspicion panel's evidence query surfaces both flagged photos and failed/unreadable photos
+				const controller = yield* t.as(t.member(CONTROLLER));
+				const evidenceRows = rootRows(
+					yield* controller.query({
+						photo_evidence: {
+							where: {
+								job_assignment_id: { eq: job },
+								or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]
+							},
+							fields: ['photo', 'flags', 'inspection', 'inspection_failure_reason'],
+							limit: 250
+						}
+					}),
+					'photo_evidence'
+				);
+				expect(evidenceRows.map((row) => row.id).sort()).toEqual([photo, failed].sort());
+				expect(evidenceRows.find((row) => row.id === failed)).toMatchObject({
+					inspection: 'failed',
+					inspection_failure_reason: expect.stringContaining('JPEG, PNG and HEIC')
+				});
 				expect(yield* checkedAt(t, job)).not.toBeNull();
 				const logs = () =>
 					rows(

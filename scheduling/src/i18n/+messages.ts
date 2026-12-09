@@ -4,18 +4,30 @@ export default messages({
 	// ── Apps & pages ──
 	'app.scheduling.title': 'Scheduling',
 	'app.scheduling.description':
-		'Appointments by provider, bookings, dispatch alerts, live map, customers, and providers.',
+		'Daily schedule, live map, exception recovery, bookings, and customers.',
 	'app.scheduling.tab_schedule': 'Schedule',
 	'app.scheduling.tab_bookings': 'Bookings',
-	'app.scheduling.tab_dispatch': 'Dispatch',
-	'app.scheduling.tab_live': 'Live map',
 	'app.scheduling.tab_customers': 'Customers',
-	'app.scheduling.tab_providers': 'Providers',
+	'app.scheduling.guide_day': 'The day shown',
+	'app.scheduling.guide_board': 'Drag an appointment to another provider to reassign it',
+	'app.scheduling.guide_new_booking': 'Book an appointment for a customer',
+	'app.scheduling.guide_bookings': 'Every booking; open one for its appointments',
+	'app.scheduling.guide_customers': 'Open a customer for their bookings and notices',
+	'app.scheduling.guide_new_customer': 'Add a customer',
+	'app.scheduling.guide_views':
+		'The day by provider or as a list, who is on the road, and what needs a decision',
 
 	'app.configuration.title': 'Configuration',
-	'app.configuration.description': 'Service catalog and scheduling rules.',
+	'app.configuration.description': 'Service catalog, providers, and scheduling rules.',
 	'app.configuration.tab_services': 'Services',
+	'app.configuration.tab_providers': 'Providers',
 	'app.configuration.tab_settings': 'Scheduling rules',
+	'app.configuration.guide_services': 'What customers can book',
+	'app.configuration.guide_new_service': 'Add a service',
+	'app.configuration.guide_new_provider': 'Add a provider',
+	'app.configuration.guide_providers': 'Who does the work: skills, hours and time off',
+	'app.configuration.guide_rules':
+		'Booking window, travel buffers, and the checks before each visit',
 	'app.configuration.services_title': 'Services',
 	'app.configuration.services_description':
 		'Bookable services, required skills, durations, and pricing.',
@@ -32,6 +44,9 @@ export default messages({
 	'app.provider.description':
 		'Assigned daily route, shift check-ins, live GPS sharing, and job completion.',
 	'app.provider.tab_today': 'Today',
+	'app.provider.guide_day': 'The day shown',
+	'app.provider.guide_shift': 'Confirm the day, or report that you cannot work it',
+	'app.provider.guide_route': 'Your stops in order: directions, then start and complete each one',
 	'app.provider.today_title': 'Today',
 	'app.provider.today_description':
 		'Your scheduled appointments, travel estimates, and shift check-in.',
@@ -118,27 +133,37 @@ export default messages({
 	'app.portal.appointments_completed': 'Completed',
 	'app.portal.appointments_messages': 'Messages',
 
-	// ── Schedule, dispatch, customers, providers pages ──
+	// ── Schedule, bookings, customers, providers pages ──
 	'app.schedule.board_title': 'Schedule',
 	'app.schedule.board_description':
-		'Drag appointments between providers to reassign; skills, hours, and travel are checked.',
+		'The day by provider, who is on the road, and what needs a decision.',
 	'app.schedule.date': 'Schedule date',
+	'app.schedule.live_map': 'Live map',
+	'app.schedule.new_booking': 'New booking',
 	'app.schedule.by_provider': 'By provider',
 	'app.schedule.list': 'List',
 	'app.schedule.unassigned': 'Unassigned',
 	'app.schedule.auto_reassign': 'Recommend replacement',
+	'app.schedule.auto_reassign_description':
+		'Rank who could take the selected appointments; nothing changes until approved.',
 	'app.schedule.accept_proposal': 'Approve replacement',
+	'app.schedule.accept_proposal_description':
+		'Assign the proposed provider on each selected appointment and tell the customer.',
 	'app.schedule.cancel_appointment': 'Cancel appointment',
+	'app.schedule.cancel_appointment_description':
+		'Cancel the selected appointments and tell their customers.',
 	'app.schedule.cancel_appointment_confirm':
-		'Cancel this appointment? Cancellations inside the free-change window are marked late.',
+		'Cancel and tell the customer? Cancellations inside the free-change window are marked late.',
 	'app.schedule.bookings_title': 'Bookings',
 	'app.schedule.bookings_description':
 		'Active bookings and portal requests requiring scheduling follow-up.',
 	'app.schedule.all_bookings': 'All bookings',
 	'app.schedule.portal_requests': 'Portal requests',
 	'app.schedule.cancel_booking': 'Cancel booking',
+	'app.schedule.cancel_booking_description':
+		'Cancel the selected bookings with every upcoming appointment.',
 	'app.schedule.cancel_booking_confirm':
-		'Cancel this booking and all upcoming scheduled appointments?',
+		'Cancel with every upcoming appointment, and tell the customer?',
 	'app.schedule.step_where': 'Customer and service',
 	'app.schedule.step_preference': 'Provider assignment',
 	'app.schedule.no_preference': 'Auto-assign best match',
@@ -147,19 +172,25 @@ export default messages({
 	'app.schedule.step_repeat': 'Recurrence',
 	'app.schedule.not_free': 'No qualified provider is free in this date window.',
 	'app.schedule.book': 'Create booking',
-	'app.schedule.dispatch_title': 'Dispatch alerts',
-	'app.schedule.dispatch_description':
-		'Appointments needing attention and pending pre-shift confirmations.',
 	'app.schedule.needs_attention': 'Needs attention',
 	'app.schedule.open_shift_checks': 'Shift checks',
 	'app.schedule.all_clear': 'All clear: no appointments need attention right now.',
 	'app.schedule.no_open_shift_checks': 'No pending shift confirmations.',
-	'app.schedule.live_title': 'Live map',
-	'app.schedule.live_description':
-		'Active appointments and live provider GPS positions with next-stop routes.',
+	'app.schedule.mark_shift_confirmed': 'Mark confirmed',
+	'app.schedule.mark_shift_confirmed_description':
+		'Record that the provider confirmed their day, so the check does not lapse.',
+	'app.schedule.convert_request': 'Book requested time',
+	'app.schedule.convert_request_description':
+		'Book each selected request at the time asked for, where a provider is now free.',
+	'app.schedule.book_alternate_time': 'Book another time',
+	'app.schedule.dismiss_request': 'Dismiss request',
+	'app.schedule.dismiss_request_description': 'Close the selected requests without booking.',
+	'app.schedule.dismiss_request_confirm': 'Close without booking? The customer is not told.',
 	'app.schedule.under_way': 'Active and starting soon',
 	'app.schedule.provider_positions': 'Provider positions',
 	'app.schedule.nothing_under_way': 'No appointments in progress or starting within four hours.',
+	'app.schedule.open': 'Open',
+	'app.schedule.show_all': 'Show all',
 
 	'app.customers.title': 'Customers',
 	'app.customers.description':
@@ -209,6 +240,8 @@ export default messages({
 	'app.recovery.refresh': 'Refresh recommendation',
 	'app.recovery.other_time': 'Choose another time',
 	'app.recovery.report_absence': 'Mark provider unavailable',
+	'app.recovery.report_absence_description':
+		'Log the provider off for that day and propose replacements for all their appointments.',
 	'app.recovery.scope': 'Rebooking updates only this appointment and notifies the customer.',
 	'app.recovery.before_start': 'Starts in {time}',
 	'app.recovery.overdue': 'Started {time} ago',
@@ -304,9 +337,6 @@ export default messages({
 	'models.availability_requests.fields.phone': 'Phone',
 	'models.availability_requests.fields.address': 'Address',
 	'models.availability_requests.fields.service': 'Service',
-	'models.availability_requests.fields.preference': 'Preference',
-	'models.availability_requests.fields.preference.any': 'Any provider',
-	'models.availability_requests.fields.preference.preferred': 'Preferred provider',
 	'models.availability_requests.fields.provider': 'Provider',
 	'models.availability_requests.fields.repeat': 'Recurrence',
 	'models.availability_requests.fields.repeat.once': 'Once',
@@ -314,13 +344,6 @@ export default messages({
 	'models.availability_requests.fields.repeat.fortnightly': 'Fortnightly',
 	'models.availability_requests.fields.repeat.monthly': 'Monthly',
 	'models.availability_requests.fields.location': 'Location',
-	'models.availability_requests.fields.estimated': 'Estimated travel',
-	'models.availability_requests.fields.checked_at': 'Checked at',
-	'models.availability_requests.fields.problem': 'Problem',
-	'models.availability_requests.fields.status': 'Status',
-	'models.availability_requests.fields.status.pending': 'Pending',
-	'models.availability_requests.fields.status.ready': 'Ready',
-	'models.availability_requests.fields.status.failed': 'Failed',
 
 	'models.booking_providers.label': 'Preferred providers',
 	'models.booking_providers.singular': 'Preferred provider',
@@ -514,6 +537,7 @@ export default messages({
 	'errors.provider.time_off': '{name} is on time off that day.',
 	'errors.provider.booked':
 		'{name} has another appointment too close to this slot once travel and buffer time are counted.',
+	'errors.request_not_follow_up': 'Only portal requests waiting for follow-up can be booked here.',
 	'errors.schedule_too_large':
 		'Too many appointments to check at once. Change fewer appointments or a shorter period at a time.'
 });

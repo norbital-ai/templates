@@ -33,7 +33,7 @@ const ids = <T>(values: readonly (T | null | undefined)[]) => [
 /**
  * What every activity write derives, created or updated: its customer from the job or contact, the source message's
  * account and thread, a member's own calendar for a new meeting and one more calendar revision for each of their
- * edits to a synced meeting, manual filing and reminders. Two reads for the whole batch.
+ * edits to a synced meeting, and manual filing. Two reads for the whole batch.
  */
 const derived = Effect.fnUntraced(function* (
 	entries: readonly Entry[],
@@ -347,7 +347,7 @@ export default model('activities', {
 		by_thread: { on: ['source_key', 'thread_key', 'occurred_at'] },
 		find: { text: ['subject', 'detail', 'handle', 'company', 'project_id'] }
 	},
-	// the layers timelines, reminders, replies and meeting notes read with an activity
+	// the layers timelines, replies and meeting notes read with an activity
 	outputs: {
 		default: {
 			fields: 'all',

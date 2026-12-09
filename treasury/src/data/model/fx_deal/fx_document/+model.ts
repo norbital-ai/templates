@@ -1,4 +1,5 @@
 import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
+import { PRINTED } from '../../../../lib/documents.js';
 import { FX_READ } from '../../../../lib/fx.js';
 
 /**
@@ -37,6 +38,7 @@ export default model('fx_document', {
 		/** Signed or stamped by the company. */
 		signed: { kind: 'bool', optional: true },
 		extracted: { kind: 'json', shape: FX_READ, optional: true },
+		printed: PRINTED,
 		read_status: {
 			kind: 'enum',
 			values: ['uploaded', 'checked', 'filed', 'failed'],

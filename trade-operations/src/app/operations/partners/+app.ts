@@ -6,6 +6,16 @@ export default app({
 	banner: 'app-media/partners-resin-banner.webp',
 	pages: {
 		parties: { title: 'component.partners', icon: 'lucide:building-2' },
-		credit: { title: 'component.credit_exceptions', icon: 'lucide:shield-alert' }
+		credit: {
+			title: 'component.credit_exceptions',
+			icon: 'lucide:shield-alert',
+			landmarks: {
+				releases: {
+					label: 'app.partners.guide_releases',
+					model: 'credit_releases',
+					access: 'read'
+				}
+			}
+		}
 	}
 });

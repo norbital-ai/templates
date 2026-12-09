@@ -109,7 +109,7 @@
 		windows(COUNTED)
 			.map(({ measures, ...line }) => ({
 				...line,
-				item: line.code,
+				item: enum_text(line.code),
 				about: known.about.get(`${line.family}/${line.code}`) ?? '',
 				window: windowName(line.period),
 				entitled: measures.entitled ?? measures.limit ?? 0,
@@ -229,7 +229,7 @@
 				: [
 						{
 							id: code,
-							item: code,
+							item: enum_text(code),
 							about: typeof row.description === 'string' ? row.description : '',
 							reason
 						}

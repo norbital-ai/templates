@@ -18,6 +18,7 @@
 	} from '@norbital-ai/ui';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import type { IFCViewerFocus } from '../../../lib/viewer/types.js';
+	import ActivityTimeline from '../../../lib/ActivityTimeline.svelte';
 	import ProjectBimTab from './ProjectBimTab.svelte';
 	import ProjectFinanceTab from './ProjectFinanceTab.svelte';
 	import ProjectProgrammeTab from './ProjectProgrammeTab.svelte';
@@ -178,6 +179,12 @@
 	{/if}
 {/snippet}
 
+{#snippet activityTab()}
+	{#if id}
+		<ActivityTimeline {ctx} about={{ model: 'projects', id }} />
+	{/if}
+{/snippet}
+
 {#if record}
 	<RecordShell
 		{ctx}
@@ -210,6 +217,12 @@
 				title: t('project_files.register_title'),
 				icon: 'lucide:file-text',
 				body: documentsTab
+			},
+			{
+				name: 'activity',
+				title: t('tasks.tab_activity'),
+				icon: 'lucide:activity',
+				body: activityTab
 			}
 		]}
 	>

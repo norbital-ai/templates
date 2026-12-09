@@ -1,0 +1,24 @@
+{
+	"schema_version": 1,
+	"key": "norbital-document-processing",
+	"name": "Document Processing",
+	"name_zh": "文档处理",
+	"industry": "General",
+	"description": "Reads any kind of document into checked data: say what to read and what to check, add the files, and review each value beside the page it came from. Formulas and lookup tables check what was read, AI answers questions with evidence from the page, and people correct, approve and export.",
+	"description_zh": "把任何类型的文档读成经过检查的数据：设定要读取和检查的内容，添加文件，然后对照原页逐项审核。公式和对照表检查读取结果，AI 依据页面回答问题，由人更正、批准并导出。",
+	"visibility": "public",
+	"counts": {
+		"models": 5,
+		"apps": 2,
+		"automations": 2
+	},
+	"capabilities": [
+		"data_modeling",
+		"document_intelligence",
+		"ai_classification",
+		"complex_business_logic",
+		"channel_integrations"
+	],
+	"tags": ["Documents", "Data Extraction", "Three-way Match", "Review", "Export"],
+	"tags_zh": ["文档", "数据提取", "三单匹配", "审核", "导出"]
+}

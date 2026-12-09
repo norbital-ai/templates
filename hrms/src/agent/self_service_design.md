@@ -29,7 +29,7 @@ Use native Geist Sans; reserve Geist Mono for appropriate technical data. Keep t
 
 ## Layout
 
-Use the full AppShell with its native banner/title and profile/face actions. Home is a bounded, inset Stack containing employment context and the real work calendar. Leave, Claim, Loan, Documents and Payslips are separate tabs. This composition is for self-service, not a mandate for unrelated apps.
+Use the full AppShell with its native banner/title and profile/face actions. Home is a bounded, inset Stack containing employment context and the real work calendar. Leave, Claim, Loan, My payslips and My profile (with the person's documents) are separate tabs. This composition is for self-service, not a mandate for unrelated apps.
 
 Use Cover/Table for record views and native Sheet/Form for requests. Preserve compact named spacing and full-height content. Multiple active employments expose a labeled native picker; no active employment shows an honest gate. The first viewport retains the native title/profile/tabs and the calendar when employment is selected. Narrow horizontal tab strips move overflow into the native More menu, retaining the active state; do not introduce a separate mobile navigation design.
 

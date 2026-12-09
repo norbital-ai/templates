@@ -12,7 +12,7 @@ export default model('facility', {
 		bank: { kind: 'ref', to: 'bank', inverse: 'facilities' },
 		name: { kind: 'text' },
 		currency: { kind: 'currency', default: 'USD' },
-		limit: { kind: 'decimal', scale: 2, default: 0 },
+		limit: { kind: 'money', currency: 'currency', scale: 2, default: 0 },
 		status: { kind: 'enum', values: ['active', 'expired'], default: 'active' },
 		margin_pct: { kind: 'decimal', scale: 6, optional: true },
 		pricing_basis: { kind: 'text', optional: true },

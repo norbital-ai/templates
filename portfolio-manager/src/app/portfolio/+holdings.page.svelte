@@ -1,11 +1,18 @@
 <script lang="ts">
-	/** Every line of the book; open one to set its research direction and read what the agent found. */
+	/**
+	 * Every line of the book; open one to change its figures, set its research direction and read what the agent found.
+	 * The actions menu imports a statement over the book and runs the report.
+	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { EmptyState, Table, TableSkeleton } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	let { ctx }: { ctx: PageContext } = $props();
+
+	const mayManage = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
+	);
 	const settings = ctx.query({
-		portfolio_settings: { fields: ['base_currency'], limit: 1 }
+		portfolio_settings: { output: 'currency', fields: ['base_currency'], limit: 1 }
 	});
 	const baseCurrency = $derived(
 		settings.current === undefined
@@ -26,6 +33,7 @@
 	{:else}
 		<Table
 			{ctx}
+			landmark="book"
 			of="holding"
 			order_by={{ value_base: 'desc' }}
 			columns={[
@@ -47,16 +55,19 @@
 				'research_at'
 			]}
 			toolbar={{
-				title: ctx.t('component.holdings.title'),
-				new: true,
-				actions: [
-					{
-						icon: 'lucide:sparkles',
-						name: ctx.t('component.holdings.run_agent'),
-						description: ctx.t('component.holdings.run_agent_description'),
-						run: () => ctx.run('portfolio_agent', {})
-					}
-				]
+				title: false,
+				...(mayManage
+					? {
+							actions: [
+								{
+									icon: 'lucide:sparkles',
+									name: ctx.t('component.run_report'),
+									description: ctx.t('component.run_report_description'),
+									run: () => ctx.run('portfolio_agent', {})
+								}
+							]
+						}
+					: {})
 			}}
 		/>
 	{/if}

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { AppShell } from '@norbital-ai/ui/layout';
-	import { EmptyState, RecordShell, Sheet, Table } from '@norbital-ai/ui';
+	import { Table } from '@norbital-ai/ui';
+	import EventPage from '../../../lib/ui/events/event_page.svelte';
+	import { CODE_KIND } from '../../../lib/ui/format/code_kind.js';
 	import { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
-	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const scope = companyScope(ctx);
@@ -13,26 +13,29 @@
 
 {#snippet who({ value }: { value: unknown })}{stints.of(value)}{/snippet}
 
-<AppShell
+<EventPage
+	{ctx}
+	{scope}
 	title={ctx.t('app.work_events.title')}
 	description={ctx.t('app.work_events.description')}
 	icon="lucide:cloud-sun"
+	createOf="work_event"
+	bind:creating
 >
-	{#snippet actions()}<CompanyScope {ctx} {scope} />{/snippet}
-	{#if scope.id === null}
-		<EmptyState title={ctx.t('app.events.empty_scope')} />
-	{:else}
+	{#snippet children(companyId)}
 		<Table
+			landmark="list"
 			{ctx}
 			of="work_event"
-			key={`work_events-${scope.id}`}
-			where={{ entity_id: { eq: scope.id } }}
+			key={`work_events-${companyId}`}
+			where={{ entity_id: { eq: companyId } }}
+			order_by={{ from: 'desc' }}
 			toolbar={{
 				new: () => (creating = true),
 				title: ctx.t('app.work_events.records')
 			}}
 			columns={[
-				'catalog_code',
+				{ field: 'catalog_code', kind: CODE_KIND },
 				{ field: 'employment_id', cell: who },
 				'from',
 				'to',
@@ -40,20 +43,5 @@
 				'description'
 			]}
 		/>
-	{/if}
-</AppShell>
-{#if creating && scope.id !== null}
-	<Sheet
-		open
-		on_open_change={(open) => !open && (creating = false)}
-		title={ctx.t('app.work_events.title')}
-	>
-		<RecordShell
-			{ctx}
-			of="work_event"
-			mode="create"
-			values={{ entity_id: scope.id }}
-			on_done={() => (creating = false)}
-		/>
-	</Sheet>
-{/if}
+	{/snippet}
+</EventPage>

@@ -1,9 +1,29 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { PlainDate, type ListRow } from '@norbital-ai/fuselage';
+	import { PlainDate, type Id, type ListRow } from '@norbital-ai/fuselage';
 	import { AppShell, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
-	import { Board, Button, EmptyState, Form, Icon, Map, Sheet, TimeInput } from '@norbital-ai/ui';
+	import {
+		Badge,
+		Board,
+		Button,
+		EmptyState,
+		Icon,
+		Map,
+		open_record,
+		Sheet,
+		TimeInput
+	} from '@norbital-ai/ui';
+	import ImportWorkOrders from './import-work-orders.svelte';
+
+	/** The job or site in focus, on the board and the map. */
+	type Focus = {
+		readonly model: 'job_assignments' | 'sites';
+		readonly id: string;
+		readonly site: Id<'sites'>;
+		readonly label: string;
+	};
+
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	/** Today in the workspace zone, rolling over at midnight. */
@@ -23,27 +43,61 @@
 		},
 		{ lazy: false }
 	);
-	/** The day's sites, for the map and the cards' site names: one read beside the board. */
-	const sites = $derived(
+
+	let focus = $state<Focus | null>(null);
+	watch(
+		() => date,
+		() => {
+			focus = null;
+		}
+	);
+	/** Focuses a job or site, or clears the focus it had. */
+	const toggle = (next: Focus) => {
+		focus = focus?.id === next.id ? null : next;
+	};
+
+	/** The day's sites, for the map and the cards' site names, and which site each of its jobs is at. */
+	const dayRead = $derived(
 		ctx.query({
 			sites: {
 				where: { job_assignments: { some: { scheduled_for: { eq: date } } } },
 				fields: ['name', 'location'],
 				limit: 1000
+			},
+			job_assignments: {
+				where: { scheduled_for: { eq: date } },
+				fields: ['site_id', 'title', 'nature'],
+				limit: 1000
 			}
 		})
 	);
-	const siteName = $derived(
-		new globalThis.Map((sites.current?.sites.rows ?? []).map((site) => [site.id, site.name]))
-	);
-	const mappedSites = $derived(
-		(sites.current?.sites.rows ?? []).filter((site) => site.location != null).map((site) => site.id)
-	);
+	const sites = $derived(dayRead.current?.sites.rows ?? []);
+	const siteName = $derived(new globalThis.Map(sites.map((site) => [site.id, site.name])));
+	const mappedSites = $derived(sites.filter((site) => site.location != null).map(({ id }) => id));
+
+	/** A job whose site is on the map focuses it; any other opens. */
+	function selectJob(id: string): void {
+		const job = dayRead.current?.job_assignments.rows.find((row) => row.id === id);
+		if (job === undefined || !mappedSites.includes(job.site_id)) open_record('job_assignments', id);
+		else
+			toggle({
+				model: 'job_assignments',
+				id,
+				site: job.site_id,
+				label: job.nature ?? job.title
+			});
+	}
+
+	function selectSite(id: string): void {
+		const site = sites.find((row) => row.id === id);
+		if (site !== undefined) toggle({ model: 'sites', id, site: site.id, label: site.name });
+	}
+
 	let importing = $state(false);
 </script>
 
 {#snippet dayPicker()}
-	<Cluster gap="xs" align="center">
+	<Cluster gap="xs" align="center" {@attach ctx.ui.landmarks?.anchor('day')}>
 		<label class="sr-only" for="dispatch-day">
 			{t('app.field_ops_controller.select_dispatch_date')}
 		</label>
@@ -59,8 +113,20 @@
 	</Cluster>
 {/snippet}
 
+{#snippet focusControls()}
+	{#if focus !== null}
+		<Badge variant="info" class="max-w-44 truncate">{focus.label}</Badge>
+		<Button variant="outline" onclick={() => focus !== null && open_record(focus.model, focus.id)}>
+			{t('app.field_ops_controller.focus_open')}
+		</Button>
+		<Button variant="ghost" onclick={() => (focus = null)}>
+			{t('app.field_ops_controller.focus_show_all')}
+		</Button>
+	{/if}
+{/snippet}
+
 {#snippet card({ row }: { row: ListRow<'job_assignments'> })}
-	<Stack gap="xs">
+	<Stack gap="xs" class={focus?.id === row.id ? 'rounded-control ring-2 ring-brand' : undefined}>
 		<p class="line-clamp-2 text-sm leading-snug font-medium">
 			{#if (row.open_findings ?? 0) > 0}
 				<span
@@ -90,7 +156,7 @@
 >
 	{#snippet actions()}{@render dayPicker()}{/snippet}
 	<Stack gap="sm" size="fill">
-		{#if sites.error}<p class="text-sm text-destructive" role="alert">
+		{#if dayRead.error}<p class="text-sm text-destructive" role="alert">
 				{t('app.field_ops_controller.sites_failed')}
 			</p>{/if}
 		<Split
@@ -103,13 +169,19 @@
 			{#snippet start()}
 				<Board
 					{ctx}
+					landmark="board"
 					of="job_assignments"
 					by="status"
 					key="dispatch"
 					columns={2}
-					where={{ scheduled_for: { eq: date } }}
+					where={{
+						scheduled_for: { eq: date },
+						...(focus?.model === 'sites' ? { site_id: { eq: focus.site } } : {})
+					}}
 					order_by={{ dispatched_at: 'asc' }}
+					on_open={selectJob}
 					toolbar={{
+						...(focus?.model === 'sites' ? { trailing: focusControls } : {}),
 						actions: [
 							{
 								icon: 'lucide:shield-alert',
@@ -119,6 +191,7 @@
 							},
 							{
 								icon: 'lucide:upload',
+								landmark: 'import',
 								name: t('app.field_ops_controller.import_assignments'),
 								run: () => {
 									importing = true;
@@ -134,11 +207,13 @@
 				{#if mappedSites.length > 0}
 					<Map
 						{ctx}
+						landmark="map"
 						of="sites"
 						at="location"
 						label="name"
-						where={{ id: { in: mappedSites } }}
-						toolbar={{ new: false }}
+						where={{ id: { in: focus === null ? mappedSites : [focus.site] } }}
+						on_open={selectSite}
+						toolbar={{ new: false, trailing: focusControls }}
 					/>
 				{:else}
 					<EmptyState variant="inset" title={t('app.field_ops_controller.map_empty', { date })} />
@@ -153,7 +228,5 @@
 	on_open_change={(shown) => (importing = shown)}
 	title={t('app.field_ops_controller.import_assignments')}
 >
-	{#if importing}
-		<Form {ctx} of={{ automation: 'job_assignments_import_work_orders' }} fields={['file']} />
-	{/if}
+	{#if importing}<ImportWorkOrders {ctx} />{/if}
 </Sheet>

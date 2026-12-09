@@ -4,7 +4,7 @@
  */
 import { expect, layer } from '@effect/vitest';
 import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
-import { JobResult, TestWorkspace, runAutomation, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { fixtureId, present } from './test-runtime.js';
 
@@ -83,11 +83,7 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 			const ops = yield* t.as(t.member(['operations']));
 			const first = yield* book(t, '2026-09-30T10:00:00.000Z', '2026-09-30T11:00:00.000Z', null);
 			const second = yield* book(t, '2026-09-30T10:00:00.000Z', '2026-09-30T11:00:00.000Z', null);
-			const run = yield* runAutomation(
-				t,
-				ops.run('appointments_recommend', { targets: [first, second] }, JobResult)
-			);
-			expect(run.state).toBe('succeeded');
+			yield* ops.run('appointments_recommend', { targets: [first, second] }, Schema.Unknown);
 			const proposed = [
 				(yield* appointmentRow(t, first)).proposed_provider,
 				(yield* appointmentRow(t, second)).proposed_provider
@@ -112,15 +108,11 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 				'2026-10-01T11:00:00.000Z',
 				CHARLIE
 			);
-			const run = yield* runAutomation(
-				t,
-				ops.run(
-					'providers_deactivate',
-					{ targets: [ALPHA, CHARLIE], last_day: PlainDate.make('2026-09-29') },
-					JobResult
-				)
+			yield* ops.run(
+				'providers_deactivate',
+				{ targets: [ALPHA, CHARLIE], last_day: PlainDate.make('2026-09-29') },
+				Schema.Unknown
 			);
-			expect(run.state).toBe('succeeded');
 			// With both leaving, no active provider remains to stand in for either.
 			for (const id of [alphas, charlies])
 				expect(yield* appointmentRow(t, id)).toMatchObject({

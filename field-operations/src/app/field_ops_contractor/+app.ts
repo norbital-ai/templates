@@ -4,5 +4,17 @@ export default app({
 	description: 'app.field_ops_contractor.header_description',
 	icon: 'lucide:hard-hat',
 	banner: 'app-media/field_ops_contractor-banner.webp',
-	pages: { jobs: { title: 'app.field_ops_contractor.dispatched_jobs', icon: 'lucide:hard-hat' } }
+	pages: {
+		jobs: {
+			title: 'app.field_ops_contractor.dispatched_jobs',
+			icon: 'lucide:hard-hat',
+			landmarks: {
+				jobs: {
+					label: 'app.field_ops_contractor.guide_jobs',
+					model: 'job_assignments',
+					access: 'read'
+				}
+			}
+		}
+	}
 });

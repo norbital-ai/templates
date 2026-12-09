@@ -6,7 +6,10 @@ export default policy({
 		bank: { read: true },
 		fx_document: { read: true, update: {} },
 		fx_proposal: { read: true, update: {} },
-		fx_deal: { crud: true, update: { fields: ['ended_on'] } },
+		fx_deal: {
+			crud: true,
+			update: { fields: ['ended_on'], fixings: { fields: ['fixing_rate'] } }
+		},
 		fx_fixing: { read: true }
 	}
 });

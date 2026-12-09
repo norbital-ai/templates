@@ -14,6 +14,7 @@
 	<Table
 		{ctx}
 		of="products"
+		landmark="products"
 		toolbar={{
 			title: false,
 			actions: [

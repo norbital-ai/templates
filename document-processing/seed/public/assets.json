@@ -1,0 +1,32 @@
+[
+	{
+		"path": "purchase-order.pdf",
+		"sha256": "fe4700a6f33a840bb396c12b92231afe61ac190c02f4602b4865eea2aa76b7e7",
+		"bytes": 56369,
+		"content_type": "application/pdf"
+	},
+	{
+		"path": "delivery-order.png",
+		"sha256": "d30d9f27200cea44dce807b52f278f44013b065603688e44637f847d1ba46d60",
+		"bytes": 74303,
+		"content_type": "image/png"
+	},
+	{
+		"path": "invoice.pdf",
+		"sha256": "b616882166e094649fb1abfe6b5579ac6168f49258f0ecd141418466980ba3e7",
+		"bytes": 59137,
+		"content_type": "application/pdf"
+	},
+	{
+		"path": "matching-set.pdf",
+		"sha256": "1e99e65fbfa030003361e5f2ffb2bb14e9557683c06ac51619e13e283d65f876",
+		"bytes": 78406,
+		"content_type": "application/pdf"
+	},
+	{
+		"path": "soil-report.pdf",
+		"sha256": "6cf550cbdc8efe27231f72c1463bf3b0afe4dd8b9faeb611b730968a14a227e9",
+		"bytes": 69213,
+		"content_type": "application/pdf"
+	}
+]

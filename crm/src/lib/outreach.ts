@@ -4,7 +4,7 @@
  * (https://docs.apollo.io/reference). Browser-safe: the sequence preview renders with the same helpers.
  */
 import { Effect, Option, Schema } from 'effect';
-import { instance_id, type AutomationCtx } from '@norbital-ai/fuselage';
+import { instance_id, type AutomationCtx, type Id, type Row } from '@norbital-ai/fuselage';
 import { render, type Values } from './documents.js';
 
 /** A sequence's steps: days after enrolment, the channel, and the text with its variables. */
@@ -237,3 +237,34 @@ export const progress = (messages: readonly ApolloMessage[], unsubscribed: Reado
 		});
 	return by;
 };
+
+type Lead = Pick<
+	Row<'contacts'>,
+	'id' | 'full_name' | 'email' | 'company_id' | 'is_primary' | 'company_signatory'
+>;
+/** Which PIC a cohort writes to first: the primary, then one with an email address, then the signatory. */
+const preference = (contact: Lead) =>
+	(contact.is_primary === true ? 4 : 0) +
+	(contact.email === null || contact.email.trim() === '' ? 0 : 2) +
+	(contact.company_signatory ? 1 : 0);
+
+/** What adding each company to a cohort does: its preferred PIC joins, unless it is in an active cohort or has none. */
+export const planCohortEnrolment = <C extends Pick<Row<'companies'>, 'id'>>(
+	companies: readonly C[],
+	contacts: readonly Lead[],
+	memberships: readonly {
+		readonly company: Id<'companies'>;
+		readonly cohort: { readonly name: string } | null;
+	}[]
+) =>
+	companies.map((company) => {
+		const held = memberships.find((membership) => membership.company === company.id);
+		if (held !== undefined)
+			return { company, lead: { kind: 'in_cohort' as const, cohort: held.cohort?.name ?? '—' } };
+		const [contact] = contacts
+			.filter((one) => one.company_id === company.id)
+			.sort((a, b) => preference(b) - preference(a));
+		return contact === undefined
+			? { company, lead: { kind: 'no_contact' as const } }
+			: { company, lead: { kind: 'joins' as const, contact } };
+	});

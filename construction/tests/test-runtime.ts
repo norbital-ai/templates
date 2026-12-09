@@ -80,6 +80,11 @@ export function queryTyped<const R extends ReadRequestBase>(
 	};
 	const row = (model: string, node: unknown): Schema.Top => {
 		const layer = Predicate.isObject(node) ? node : {};
+		if (layer['aggregate'] !== undefined)
+			return Schema.Struct({
+				key: Schema.Record(Schema.String, Schema.Json),
+				sum: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json))
+			});
 		const named = Array.isArray(layer['fields']) ? new Set(layer['fields'].map(String)) : undefined;
 		const columns: Record<string, Schema.Top> = { id: Schema.String };
 		const own: [string, Schema.Top][] = [

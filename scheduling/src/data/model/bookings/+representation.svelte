@@ -10,21 +10,21 @@
 		Icon,
 		Picker,
 		RecordShell,
-		RunStatus,
 		Section,
 		Spinner,
 		Table,
 		TimeInput,
+		create_values,
 		open_record,
+		type InsertOf,
 		type RecordSection,
 		type RecordView,
 		use_act
 	} from '@norbital-ai/ui';
-	import { attach } from '@norbital-ai/ui/effect';
 	import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 	import { Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { DateTime, Effect, Option, Schema, Stream } from 'effect';
-	import { getContext, untrack } from 'svelte';
+	import { DateTime } from 'effect';
+	import { getContext } from 'svelte';
 	import SlotPicker from '../../../lib/SlotPicker.svelte';
 	import {
 		availableSlots,
@@ -37,7 +37,8 @@
 	} from '../../../lib/matching.js';
 	import { livePool } from '../../../lib/pool.svelte.js';
 
-	const BOOKING_DONE = Symbol.for('scheduling.booking_done');
+	/** The follow-up portal request this booking answers, carried by the Bookings page. */
+	const BOOKING_REQUEST = Symbol.for('scheduling.booking_request');
 
 	let { view, ctx }: { view: RecordView<'bookings'>; ctx: PageContext } = $props();
 	const uid = $props.id();
@@ -46,7 +47,9 @@
 	const dayClock = $derived(ctx.clock('day'));
 	const minuteClock = $derived(ctx.clock('minute'));
 	const canCreate = $derived(ctx.catalog?.bookings?.create !== undefined);
-	const closeParent = getContext<(() => void) | undefined>(BOOKING_DONE);
+	const request = getContext<Id<'booking_requests'> | undefined>(BOOKING_REQUEST);
+	/** What the opener already knows: the customer it stands on, or the request it answers. */
+	const given: Partial<InsertOf<'bookings'>> = create_values<InsertOf<'bookings'>>();
 
 	const repeatWord = (value: (typeof REPEATS)[number]) =>
 		ctx.t(`models.bookings.fields.repeat.${value}`);
@@ -158,26 +161,13 @@
 		);
 	}
 
-	let customer = $state<Id<'customers'> | null>(
-		untrack(() => (view.mode === 'create' ? (view.values.customer ?? null) : null))
-	);
-	let service = $state<Id<'services'> | null>(
-		untrack(() => (view.mode === 'create' ? (view.values.service ?? null) : null))
-	);
+	let customer = $state<Id<'customers'> | null>(given.customer ?? null);
+	let service = $state<Id<'services'> | null>(given.service ?? null);
 	let preference = $state<ProviderPreference>({ mode: 'any' });
 	let fromOverride = $state<PlainDate | null>(null);
 	const from = $derived(fromOverride ?? dayClock.today);
 	let start = $state<Instant | null>(null);
-	let repeat = $state<(typeof REPEATS)[number]>('once');
-	/** The booking run this form started: none yet, following its run, or its follow failed. */
-	type BookRun =
-		| { readonly kind: 'idle' }
-		| { readonly kind: 'running'; readonly run: string }
-		| { readonly kind: 'failed'; readonly message: string };
-	let bookRun = $state<BookRun>({ kind: 'idle' });
-	/** `bookings_book`'s declared output, decoded where the run row hands it back as JSON. */
-	const Booked = Schema.Struct({ booking: Schema.String });
-
+	let repeat = $state<(typeof REPEATS)[number]>(given.repeat ?? 'once');
 	const names = $derived(
 		preference.mode !== 'preferred' || preference.providers.length === 0
 			? null
@@ -195,7 +185,7 @@
 			: ctx.query({
 					customers: {
 						where: { id: { eq: customer } },
-						fields: ['location'],
+						fields: ['name', 'location'],
 						limit: 1
 					},
 					services: {
@@ -206,6 +196,12 @@
 				})
 	);
 	const target = $derived(chosen?.current?.customers.rows[0] ?? null);
+	/** Where the service happens: the request's own address, else the customer's. */
+	const site = $derived(
+		target === null
+			? null
+			: { location: given.address === undefined ? target.location : (given.location ?? null) }
+	);
 	const chosenService = $derived(chosen?.current?.services.rows[0] ?? null);
 	const horizon = $derived(bookingWindow({ from, days: 7, repeat }, zone));
 	const pool = livePool(
@@ -213,7 +209,7 @@
 		() =>
 			chosen?.current !== undefined &&
 			(preference.mode === 'any' || preference.providers.length > 0)
-				? { from: horizon.from, to: horizon.to, spots: [target?.location ?? null] }
+				? { from: horizon.from, to: horizon.to, spots: [site?.location ?? null] }
 				: null,
 		() => zone
 	);
@@ -221,7 +217,7 @@
 		pool.current === undefined || chosen?.current === undefined
 			? undefined
 			: bookingSlots(
-					target,
+					site,
 					chosenService,
 					{ preference, repeat },
 					horizon.days,
@@ -247,7 +243,6 @@
 	const save = use_act(ctx);
 	function book() {
 		if (!ready || customer === null || service === null || start === null) return;
-		bookRun = { kind: 'idle' };
 		save.run(
 			ctx.run('bookings_book', {
 				customer,
@@ -255,38 +250,15 @@
 				preference: preference.mode,
 				...(preference.mode === 'preferred' ? { providers: [...preference.providers] } : {}),
 				start,
-				repeat
+				repeat,
+				...(given.address === undefined ? {} : { address: given.address }),
+				...(given.location == null ? {} : { location: given.location }),
+				...(given.notes == null ? {} : { notes: given.notes }),
+				...(request === undefined ? {} : { request })
 			}),
-			{ then: ({ output }) => (bookRun = { kind: 'running', run: output.id }) }
+			{ then: ({ booking }) => open_record('bookings', booking) }
 		);
 	}
-
-	const followRun = $derived.by(() => {
-		const runId = bookRun.kind === 'running' ? bookRun.run : null;
-		const runs = ctx.runs;
-		if (runId === null || runs === undefined) return undefined;
-		return attach(() =>
-			Stream.runForEach(runs('bookings_book', { where: { id: { eq: runId } }, limit: 1 }), (page) =>
-				Effect.sync(() => {
-					const row = page.rows[0];
-					if (row?.status !== 'succeeded') return;
-					const booked = Schema.decodeUnknownOption(Booked)(
-						row.detail === 'full' ? row.result : undefined
-					);
-					bookRun = { kind: 'idle' };
-					closeParent?.();
-					if (Option.isSome(booked)) open_record('bookings', booked.value.booking);
-				})
-			).pipe(
-				Effect.tapCause(Effect.logWarning),
-				Effect.catch((error) =>
-					Effect.sync(() => {
-						bookRun = { kind: 'failed', message: error.message };
-					})
-				)
-			)
-		);
-	});
 </script>
 
 {#snippet appointmentsTab()}
@@ -303,30 +275,18 @@
 	{/if}
 {/snippet}
 
-{#snippet createFooter()}
-	{#if bookRun.kind === 'failed'}
-		<Alert.Root variant="destructive">
-			<Alert.Title>{bookRun.message}</Alert.Title>
-		</Alert.Root>
-	{:else if bookRun.kind === 'running'}
-		<RunStatus {ctx} automation="bookings_book" run={bookRun.run} />
-	{/if}
-{/snippet}
-
-{#snippet createActions()}
-	<Button variant="brand" disabled={!ready || save.pending} onclick={book}>
-		{#if save.pending}<Spinner class="size-4" />{/if}{t('app.schedule.book')}
-	</Button>
-{/snippet}
-
 {#if view.mode === 'create'}
-	<span hidden {@attach followRun}></span>
 	<RecordShell
 		{ctx}
 		of="bookings"
 		mode="create"
-		footer={createFooter}
-		footer_actions={createActions}
+		{...given.customer === undefined || target === null ? {} : { subtitle: target.name }}
+		create={{
+			label: t('app.schedule.book'),
+			disabled: !ready,
+			pending: save.pending,
+			run: book
+		}}
 	>
 		<Stack gap="lg">
 			<Section
@@ -337,7 +297,7 @@
 				title={t('app.schedule.step_where')}
 			>
 				<Grid minimum="compact">
-					{#if view.values.customer == null}
+					{#if given.customer === undefined}
 						<FieldControl id={`${uid}-customer`} label={t('component.customer')}>
 							<Picker
 								{ctx}

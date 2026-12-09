@@ -3,17 +3,37 @@
 	import type { Id, ListRow, Row } from '@norbital-ai/fuselage';
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { Alert, Badge, Board, Label, StateBadge, Table, Tabs, TimeInput } from '@norbital-ai/ui';
-	import { AppShell, Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
+	import {
+		Alert,
+		Badge,
+		Board,
+		Button,
+		EmptyState,
+		FieldControl,
+		Icon,
+		Map,
+		StateBadge,
+		Table,
+		Tabs,
+		TimeInput,
+		open_record,
+		type MapPin,
+		type MapRoute
+	} from '@norbital-ai/ui';
+	import { AppShell, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
-	import { formatInstant, toInstant } from '../../lib/format.js';
+	import Countdown from '../../lib/Countdown.svelte';
+	import { epochMs, formatInstant, toInstant } from '../../lib/format.js';
+	import { onRow, onSelection, type RowAct } from '../../lib/row-actions.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const uid = $props.id();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
-	const clock = $derived(ctx.clock('day'));
+	const dayClock = $derived(ctx.clock('day'));
+	const minuteClock = $derived(ctx.clock('minute'));
 	const canUpdate = $derived(ctx.catalog?.appointments?.update !== undefined);
+	const canCreateBooking = $derived(ctx.catalog?.bookings?.create !== undefined);
 
 	type Appointment = Row<'appointments'>;
 	const word = (
@@ -22,38 +42,68 @@
 			| `shift_check.${Appointment['shift_check']}`
 			| `attention.${Appointment['attention']}`
 	) => ctx.t(`models.appointments.fields.${key}`);
+	const clockTime = (iso: string) =>
+		formatInstant(iso, zone, { hour: 'numeric', minute: '2-digit' }, ctx.locale);
 
-	let activeTab = $state('by_provider');
-	let dayOverride = $state<string | null>(null);
-	const day = $derived(dayOverride ?? clock.today);
-
-	const span = $derived({
-		start: toInstant(DateTime.makeZonedUnsafe(day, { timeZone: zone, adjustForTimeZone: true })),
-		end: toInstant(
-			DateTime.add(DateTime.makeZonedUnsafe(day, { timeZone: zone, adjustForTimeZone: true }), {
-				days: 1
-			})
-		)
+	// ── What dispatch does to the selected appointments ──
+	const recommend = $derived<RowAct<'appointments'>>({
+		icon: 'lucide:sparkles',
+		name: t('app.schedule.auto_reassign'),
+		description: t('app.schedule.auto_reassign_description'),
+		run: (targets) => ctx.run('appointments_recommend', { targets })
 	});
+	const accept = $derived<RowAct<'appointments'>>({
+		icon: 'lucide:check',
+		name: t('app.schedule.accept_proposal'),
+		description: t('app.schedule.accept_proposal_description'),
+		run: (targets) => ctx.run('appointments_accept_proposal', { targets })
+	});
+	const unavailable = $derived<RowAct<'appointments'>>({
+		icon: 'lucide:user-x',
+		name: t('app.recovery.report_absence'),
+		description: t('app.recovery.report_absence_description'),
+		run: (targets) => ctx.run('appointments_report_unavailable', { targets })
+	});
+	const cancel = $derived<RowAct<'appointments'>>({
+		icon: 'lucide:x-circle',
+		name: t('app.schedule.cancel_appointment'),
+		description: t('app.schedule.cancel_appointment_description'),
+		confirm: t('app.schedule.cancel_appointment_confirm'),
+		run: (targets) => ctx.run('appointments_cancel', { targets })
+	});
+	const confirmShift = $derived<RowAct<'appointments'>>({
+		icon: 'lucide:check-circle-2',
+		name: t('app.schedule.mark_shift_confirmed'),
+		description: t('app.schedule.mark_shift_confirmed_description'),
+		run: (targets) => ctx.run('appointments_mark_shift_confirmed', { targets })
+	});
+	const recovery = $derived(canUpdate ? [recommend, accept, unavailable, cancel] : []);
+	const shiftRecovery = $derived(canUpdate ? [confirmShift, unavailable] : []);
+
+	// ── Schedule: one day by provider, or as a list ──
+	let dayOverride = $state<string | null>(null);
+	const day = $derived(dayOverride ?? dayClock.today);
+	const span = $derived.by(() => {
+		const start = DateTime.makeZonedUnsafe(day, { timeZone: zone, adjustForTimeZone: true });
+		return { start: toInstant(start), end: toInstant(DateTime.add(start, { days: 1 })) };
+	});
+	const where = $derived({ slot: { overlaps: span }, status: { ne: 'cancelled' as const } });
 
 	const providers = $derived(
-		activeTab !== 'by_provider'
-			? null
-			: ctx.query({
-					providers: {
-						where: { status: { eq: 'active' } },
-						fields: ['name'],
-						order_by: { name: 'asc' },
-						limit: 200
-					}
-				})
+		ctx.query({
+			providers: {
+				where: { status: { eq: 'active' } },
+				fields: ['name'],
+				order_by: { name: 'asc' },
+				limit: 200
+			}
+		})
 	);
 	const lanes = $derived([
 		{ value: null, label: t('app.schedule.unassigned') },
-		...(providers?.current?.providers.rows ?? []).map((p) => ({ value: p.id, label: p.name }))
+		...(providers.current?.providers.rows ?? []).map((p) => ({ value: p.id, label: p.name }))
 	]);
 
-	const where = $derived({ slot: { overlaps: span }, status: { ne: 'cancelled' as const } });
 	// the bookings the cards shown so far stand for: each card adds its own as it is shown
 	const shownBookings = new SvelteSet<Id<'bookings'>>();
 	const shown = (row: ListRow<'appointments'>) => () =>
@@ -82,47 +132,139 @@
 		)
 	);
 
-	const clockTime = (iso: string) =>
-		formatInstant(iso, zone, { hour: 'numeric', minute: '2-digit' }, ctx.locale);
-
-	const rowActions = $derived(
-		canUpdate
-			? [
-					{
-						run: (row: ListRow<'appointments'>) =>
-							ctx.run('appointments_recommend', { targets: [row.id] }),
-						label: t('app.schedule.auto_reassign')
-					},
-					{
-						run: (row: ListRow<'appointments'>) =>
-							ctx.run('appointments_cancel', { targets: [row.id] }),
-						label: t('app.schedule.cancel_appointment'),
-						confirm: t('app.schedule.cancel_appointment_confirm')
-					}
-				]
-			: []
+	// ── Live map: the appointments under way or starting soon, beside their providers on the map ──
+	const soon = $derived(
+		toInstant(DateTime.add(DateTime.makeUnsafe(minuteClock.now), { hours: 4 }))
 	);
+	const underWay = $derived({
+		or: [
+			{ status: { eq: 'in_progress' as const } },
+			{
+				status: { eq: 'scheduled' as const },
+				slot: { overlaps: { start: minuteClock.now, end: soon } }
+			}
+		]
+	});
+	const live = $derived(
+		ctx.query({
+			appointments: {
+				where: underWay,
+				fields: ['number', 'slot', 'status', 'address', 'location', 'attention'],
+				limit: 500,
+				provider: { fields: ['name', 'last_location'] },
+				booking: { fields: [], customer: { fields: ['name'] } }
+			}
+		})
+	);
+
+	/** What the list and the map both show: one appointment, one provider's, or everything (`null`). */
+	type Focus =
+		| { readonly kind: 'appointment'; readonly id: Id<'appointments'> }
+		| { readonly kind: 'provider'; readonly id: Id<'providers'> };
+	let focus = $state<Focus | null>(null);
+	const toggle = (next: Focus) => {
+		focus = focus?.kind === next.kind && focus.id === next.id ? null : next;
+	};
+	const focusedOn = (id: Id<'appointments'>, provider: Id<'providers'> | null) =>
+		focus !== null && focus.id === (focus.kind === 'appointment' ? id : provider);
+
+	const stops = $derived(
+		(live.current?.appointments.rows ?? [])
+			.filter((a) => focus === null || focusedOn(a.id, a.provider?.id ?? null))
+			.sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
+	);
+	const onMap = $derived([...new Set(stops.flatMap((a) => a.provider?.id ?? []))]);
+	const positions = $derived({
+		status: { eq: 'active' as const },
+		last_location: { is_null: false as const },
+		...(focus === null || onMap.length === 0 ? {} : { id: { in: onMap } })
+	});
+	const pins = $derived(
+		stops.flatMap((a): MapPin[] =>
+			a.location === null
+				? []
+				: [
+						{
+							id: a.id,
+							lat: a.location.lat,
+							lng: a.location.lng,
+							label: `${a.number} · ${a.booking?.customer?.name ?? a.address}`,
+							badge: clockTime(a.slot.start),
+							color:
+								a.attention !== 'none'
+									? 'var(--warning)'
+									: a.status === 'in_progress'
+										? 'var(--brand)'
+										: 'var(--muted-foreground)',
+							on_click: () => toggle({ kind: 'appointment', id: a.id })
+						}
+					]
+		)
+	);
+	// each provider's line: from where they are through their stops in order
+	const routes = $derived(
+		onMap.flatMap((id): MapRoute[] => {
+			const theirs = stops.filter((a) => a.provider?.id === id);
+			const points = [
+				theirs[0]?.provider?.last_location ?? null,
+				...theirs.map((a) => a.location)
+			].filter((point) => point !== null);
+			return points.length < 2 ? [] : [{ id, points }];
+		})
+	);
+	const openProvider = (id: string) => {
+		const under = onMap.find((provider) => provider === id);
+		if (under === undefined) open_record('providers', id);
+		else toggle({ kind: 'provider', id: under });
+	};
+
+	// ── What dispatch has to settle ──
+	const attention = { status: { eq: 'scheduled' as const }, attention: { ne: 'none' as const } };
+	const unanswered = {
+		status: { eq: 'scheduled' as const },
+		shift_check: { eq: 'asked' as const }
+	};
+	const attentionRead = ctx.query({
+		appointments: { where: attention, aggregate: { count: true } }
+	});
+	const unansweredRead = ctx.query({
+		appointments: { where: unanswered, aggregate: { count: true } }
+	});
+	const counted = (count: number | undefined) =>
+		count === undefined || count === 0 ? {} : { count };
 </script>
 
-{#snippet dayPicker()}
-	<Inline gap="sm" align="center">
-		<Label for={`${uid}-day`} class="sr-only">{t('app.schedule.date')}</Label>
+{#snippet dayAndNew()}
+	<FieldControl
+		id={`${uid}-day`}
+		label={t('app.schedule.date')}
+		dense
+		{@attach ctx.ui.landmarks?.anchor('day')}
+	>
 		<TimeInput
 			id={`${uid}-day`}
 			{ctx}
 			value={day}
-			on_change={(next: string | null) => (dayOverride = next ?? clock.today)}
+			on_change={(next: string | null) => (dayOverride = next ?? dayClock.today)}
 		/>
-	</Inline>
+	</FieldControl>
+	{#if canCreateBooking}
+		<Button
+			variant="brand"
+			onclick={() => open_record('bookings', 'new')}
+			{@attach ctx.ui.landmarks?.anchor('new_booking')}
+		>
+			<Icon name="lucide:plus" />
+			{t('app.schedule.new_booking')}
+		</Button>
+	{/if}
 {/snippet}
 
 {#snippet card({ row }: { row: ListRow<'appointments'> })}
 	<Stack gap="xs" {@attach shown(row)}>
-		<Cluster gap="xs" justify="between" align="center">
-			<p class="text-sm font-medium tabular-nums">
-				{clockTime(row.slot.start)} – {row.slot.end === null ? '—' : clockTime(row.slot.end)}
-			</p>
-		</Cluster>
+		<p class="text-sm font-medium tabular-nums">
+			{clockTime(row.slot.start)} – {row.slot.end === null ? '—' : clockTime(row.slot.end)}
+		</p>
 		<p class="line-clamp-1 text-sm">{forWhom.get(row.booking) ?? '—'}</p>
 		<p class="line-clamp-1 text-meta">{row.address}</p>
 		<Cluster gap="xs">
@@ -142,13 +284,14 @@
 {/snippet}
 
 {#snippet byProvider()}
-	{#if providers?.error || bookings?.error}
+	{#if providers.error || bookings?.error}
 		<Alert.Root variant="destructive">
-			<Alert.Title>{(providers?.error ?? bookings?.error)?.message}</Alert.Title>
+			<Alert.Title>{(providers.error ?? bookings?.error)?.message}</Alert.Title>
 		</Alert.Root>
 	{:else}
 		<Board
 			{ctx}
+			landmark="board"
 			of="appointments"
 			key="by-provider"
 			by="provider"
@@ -156,7 +299,12 @@
 			{where}
 			{card}
 			order_by={{ number: 'asc' }}
-			toolbar={{ title: t('app.schedule.by_provider'), new: false }}
+			toolbar={{
+				title: t('app.schedule.by_provider'),
+				new: false,
+				trailing: dayAndNew,
+				actions: onSelection(recovery)
+			}}
 		/>
 	{/if}
 {/snippet}
@@ -168,9 +316,148 @@
 		key="list"
 		{where}
 		order_by={{ number: 'asc' }}
-		toolbar={{ title: t('app.schedule.list'), new: false }}
+		toolbar={{
+			title: t('app.schedule.list'),
+			new: false,
+			trailing: dayAndNew,
+			actions: onSelection(recovery)
+		}}
 		columns={['number', 'slot', 'provider', 'address', 'status', 'shift_check', 'eta_minutes']}
-		actions={rowActions}
+		actions={onRow(recovery)}
+	/>
+{/snippet}
+
+{#snippet showAll()}
+	{#if focus !== null}
+		<Button variant="outline" onclick={() => (focus = null)}>
+			<Icon name="lucide:x" />
+			{t('app.schedule.show_all')}
+		</Button>
+	{/if}
+{/snippet}
+
+{#snippet quiet()}
+	<EmptyState variant="inset" title={t('app.schedule.nothing_under_way')} />
+{/snippet}
+
+{#snippet liveList()}
+	<Table
+		{ctx}
+		empty={quiet}
+		of="appointments"
+		key="live"
+		toolbar={{ title: t('app.schedule.under_way'), new: false, select: false }}
+		where={underWay}
+		order_by={{ number: 'asc' }}
+		columns={['number', 'provider', 'slot', 'status', 'eta_minutes', 'attention']}
+		row_class={(row) =>
+			focusedOn(row.id, row.provider) ? 'bg-accent/40 [&>td]:bg-accent' : undefined}
+		on_open={(row) => toggle({ kind: 'appointment', id: row.id })}
+		actions={[{ label: t('app.schedule.open'), run: (row) => open_record('appointments', row.id) }]}
+	/>
+{/snippet}
+
+{#snippet liveMap()}
+	<Stack size="fill" gap="sm">
+		{#if live.error}
+			<Alert.Root variant="destructive">
+				<Alert.Title>{live.error.message}</Alert.Title>
+			</Alert.Root>
+		{/if}
+		<Map
+			{ctx}
+			of="providers"
+			at="last_location"
+			label="name"
+			labels="always"
+			plan={false}
+			lasso={false}
+			draggable={false}
+			{routes}
+			{pins}
+			on_open={openProvider}
+			where={positions}
+			toolbar={{ title: t('app.schedule.provider_positions'), new: false, trailing: showAll }}
+		/>
+	</Stack>
+{/snippet}
+
+{#snippet liveView()}
+	<Split
+		size="fill"
+		ratio="half"
+		collapse="switch"
+		start={liveList}
+		end={liveMap}
+		switch_labels={[t('app.schedule.under_way'), t('app.schedule.provider_positions')]}
+	/>
+{/snippet}
+
+{#snippet noAttention()}
+	<EmptyState variant="inset" title={t('app.schedule.all_clear')} />
+{/snippet}
+{#snippet noShifts()}
+	<EmptyState variant="inset" title={t('app.schedule.no_open_shift_checks')} />
+{/snippet}
+
+{#snippet timerCell({ row }: { row: ListRow<'appointments'> })}
+	<Stack gap="xs">
+		<span>
+			{formatInstant(
+				row.slot.start,
+				zone,
+				{ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' },
+				ctx.locale
+			)}
+		</span>
+		<Countdown {ctx} start={row.slot.start} />
+	</Stack>
+{/snippet}
+
+{#snippet attentionList()}
+	<Table
+		{ctx}
+		empty={noAttention}
+		of="appointments"
+		key="attention"
+		toolbar={{
+			title: t('app.schedule.needs_attention'),
+			new: false,
+			actions: onSelection(recovery)
+		}}
+		where={attention}
+		order_by={{ number: 'asc' }}
+		columns={[
+			'number',
+			'attention',
+			'provider',
+			'proposed_provider',
+			{ field: 'slot', label: t('models.appointments.fields.slot'), cell: timerCell }
+		]}
+		actions={onRow(recovery)}
+	/>
+{/snippet}
+
+{#snippet shiftList()}
+	<Table
+		{ctx}
+		empty={noShifts}
+		of="appointments"
+		key="shifts"
+		toolbar={{
+			title: t('app.schedule.open_shift_checks'),
+			new: false,
+			actions: onSelection(shiftRecovery)
+		}}
+		where={unanswered}
+		order_by={{ number: 'asc' }}
+		columns={[
+			'number',
+			{ field: 'slot', label: t('models.appointments.fields.slot'), cell: timerCell },
+			'provider',
+			'shift_asked_at'
+		]}
+		actions={onRow(shiftRecovery)}
 	/>
 {/snippet}
 
@@ -180,10 +467,8 @@
 	description={t('app.schedule.board_description')}
 	variant="full"
 >
-	{#snippet actions()}{@render dayPicker()}{/snippet}
 	<Tabs
-		value={activeTab}
-		on_value_change={(next) => (activeTab = next)}
+		landmark="views"
 		tabs={[
 			{
 				name: 'by_provider',
@@ -191,7 +476,27 @@
 				icon: 'lucide:kanban',
 				body: byProvider
 			},
-			{ name: 'list', title: t('app.schedule.list'), icon: 'lucide:list', body: list }
+			{ name: 'list', title: t('app.schedule.list'), icon: 'lucide:list', body: list },
+			{
+				name: 'live',
+				title: t('app.schedule.live_map'),
+				icon: 'lucide:map-pinned',
+				body: liveView
+			},
+			{
+				name: 'attention',
+				title: t('app.schedule.needs_attention'),
+				icon: 'lucide:siren',
+				body: attentionList,
+				...counted(attentionRead.current?.appointments.count)
+			},
+			{
+				name: 'shifts',
+				title: t('app.schedule.open_shift_checks'),
+				icon: 'lucide:user-check',
+				body: shiftList,
+				...counted(unansweredRead.current?.appointments.count)
+			}
 		]}
 	/>
 </AppShell>

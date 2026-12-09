@@ -46,7 +46,11 @@ function formatBoundedMessage(title: string, items: readonly string[]): string {
 }
 
 type TranscriptionPatch =
-	| { readonly detail: string; readonly transcription: 'done' }
+	| {
+			readonly detail: string;
+			readonly transcription: 'done';
+			readonly transcription_error: null;
+	  }
 	| {
 			readonly detail: string;
 			readonly transcription: 'unavailable' | 'failed';
@@ -387,7 +391,8 @@ export const fileMessages = Effect.fnUntraced(function* (
 						),
 						Effect.map((segments): TranscriptionPatch => ({
 							detail: segments.map((s) => s.text.trim()).join(' '),
-							transcription: 'done'
+							transcription: 'done',
+							transcription_error: null
 						})),
 						Effect.catchTags({
 							Unavailable: (error) =>
@@ -989,6 +994,34 @@ export const fileMessages = Effect.fnUntraced(function* (
 		for (const rec of committed.records)
 			if (rec.model === 'tasks' && taskRevision.has(rec.id)) taskRevision.set(rec.id, rec.revision);
 	}
+});
+
+/** Fails the extractions among `ids` still pending, which stopped before they ended: their messages then need attention. */
+export const failStalled = Effect.fnUntraced(function* (
+	ids: readonly Id<'project_messages'>[],
+	ctx: Pick<Ctx, 'query' | 'act'>
+) {
+	const { project_messages: stalled } = yield* ctx.query({
+		project_messages: {
+			where: {
+				id: { in: [...ids] },
+				classification: { eq: 'useful' },
+				extraction_status: { eq: 'pending' }
+			},
+			fields: ['revision'],
+			limit: Math.max(1, ids.length)
+		}
+	});
+	if (stalled.rows.length === 0) return;
+	yield* ctx.act({
+		'project_messages.update': stalled.rows.map((target) => ({
+			target,
+			set: {
+				extraction_status: 'failed' as const,
+				extraction_summary: 'Extraction stopped before it finished.'
+			}
+		}))
+	});
 });
 
 /** The messages whose handle holds one of these contacts' addresses or numbers; `null` when they hold none. */

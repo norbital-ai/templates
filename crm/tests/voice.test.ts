@@ -1,6 +1,5 @@
-import { runAutomation } from '@norbital-ai/fuselage-cli/test';
-import { Context, Effect, Layer } from 'effect';
-import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
+import { Context, Effect, Layer, Schema } from 'effect';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { describe, expect, it } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
 import {
@@ -132,13 +131,10 @@ it.live(
 			const recognised = nativeId('meeting_speakers', '019b76da-d2f8-7000-9036-0e4d142f2986');
 			const voice = Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0));
 			const save = (target: typeof speaker, over: { consent?: true; automatic?: true } = {}) =>
-				runAutomation(
-					t,
-					sales.run(
-						'meeting_speakers_save_voice',
-						{ meeting_speakers: [target], contact, embedding: voice, ...over },
-						JobResult
-					)
+				sales.run(
+					'meeting_speakers_save_voice',
+					{ meeting_speakers: [target], contact, embedding: voice, ...over },
+					Schema.Unknown
 				);
 			const profile = sales
 				.query({ contacts: { where: { id: { eq: contact } }, limit: 1 } })
@@ -148,7 +144,10 @@ it.live(
 					.query({ meeting_speakers: { where: { id: { eq: id } }, limit: 1 } })
 					.pipe(Effect.map((answer) => pageOf(answer, 'meeting_speakers').rows[0] ?? null));
 
-			expect(yield* save(speaker)).toMatchObject({ state: 'failed', error: { code: 'refused' } });
+			expect(yield* Effect.flip(save(speaker))).toMatchObject({
+				_tag: 'ActRefused',
+				key: 'errors.voice_consent'
+			});
 			expect(yield* profile).toMatchObject({ voice_samples: 0, voice_consent_at: null });
 			yield* save(speaker, { consent: true });
 			expect(yield* profile).toMatchObject({
@@ -193,13 +192,10 @@ it.live(
 			const unassigned = nativeId('meeting_speakers', '019b76da-d2f8-7000-9036-0e4d142f2986');
 			const voice = Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0));
 			const save = (target: typeof speaker, over: { consent?: true; automatic?: true }) =>
-				runAutomation(
-					t,
-					sales.run(
-						'meeting_speakers_save_voice',
-						{ meeting_speakers: [target], contact, embedding: voice, ...over },
-						JobResult
-					)
+				sales.run(
+					'meeting_speakers_save_voice',
+					{ meeting_speakers: [target], contact, embedding: voice, ...over },
+					Schema.Unknown
 				);
 			yield* save(speaker, { consent: true });
 			const others = Array.from({ length: VOICE_PROFILE_LIMIT }, (_, i) => i);
@@ -220,9 +216,9 @@ it.live(
 			});
 			expect(consented.kind).toBe('committed');
 
-			expect(yield* save(unassigned, { automatic: true })).toMatchObject({
-				state: 'failed',
-				error: { code: 'refused' }
+			expect(yield* Effect.flip(save(unassigned, { automatic: true }))).toMatchObject({
+				_tag: 'ActRefused',
+				key: 'errors.voice_confirm'
 			});
 			const row = pageOf(
 				yield* sales.query({ meeting_speakers: { where: { id: { eq: unassigned } }, limit: 1 } }),

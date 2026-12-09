@@ -4,26 +4,11 @@
 	 * fill the form as they land; check it, add the pay-by date, and print it with its attachments for signature.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Table, format } from '@norbital-ai/ui';
+	import { Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 </script>
-
-{#snippet moneyCell({
-	row,
-	value
-}: {
-	row: { readonly currency: string | null };
-	value: string | null | undefined;
-})}
-	{value == null
-		? '—'
-		: format({ kind: 'money' }, value, {
-				locale: ctx.locale,
-				...(row.currency ? { currency: row.currency } : {})
-			})}
-{/snippet}
 
 <AppShell
 	icon="lucide:file-signature"
@@ -32,18 +17,14 @@
 >
 	<Table
 		{ctx}
+		landmark="forms"
 		of="facility_form"
 		order_by={{ created_at: 'desc' }}
 		columns={[
 			'po_number',
 			'vendor',
 			'facility_required',
-			{
-				field: 'amount',
-				kind: { kind: 'money', currency: 'currency' },
-				align: 'end',
-				cell: moneyCell
-			},
+			'amount',
 			'pay_by_date',
 			'purchase_order'
 		]}

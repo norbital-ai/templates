@@ -1,0 +1,683 @@
+[
+	{
+		"id": "019c0006-0001-7000-8000-000000000001",
+		"doc_no": "DOC-2026-0001",
+		"title": "INV-2001 · PO-1001",
+		"status": "needs_review",
+		"document_type_id": "019c0005-0001-7000-8000-000000000001",
+		"extracted": {
+			"order": {
+				"number": "PO-1001",
+				"supplier": "SUP-100",
+				"total": 1150
+			},
+			"delivery": {
+				"number": "DO-1501",
+				"date": "2026-03-09",
+				"quantity": 10
+			},
+			"invoice": {
+				"number": "INV-2001",
+				"supplier": "SUP-100",
+				"currency": "SGD",
+				"quantity": 10,
+				"total": 1350
+			},
+			"lines": [
+				{
+					"item": "BOLT-12",
+					"quantity": 10,
+					"price": 135
+				}
+			]
+		},
+		"places": [
+			{
+				"path": "order.number",
+				"file": "019c0007-0001-7000-8000-000000000001",
+				"page": 1,
+				"quote": "PO-1001",
+				"by": "reader"
+			},
+			{
+				"path": "order.supplier",
+				"file": "019c0007-0001-7000-8000-000000000001",
+				"page": 1,
+				"quote": "SUP-100",
+				"by": "reader"
+			},
+			{
+				"path": "order.total",
+				"file": "019c0007-0001-7000-8000-000000000001",
+				"page": 1,
+				"quote": "Total SGD 1150.00",
+				"by": "reader"
+			},
+			{
+				"path": "delivery.number",
+				"file": "019c0007-0001-7000-8000-000000000002",
+				"page": 1,
+				"quote": "DO-1501",
+				"box": {
+					"x": 0.2846,
+					"y": 0.1368,
+					"w": 0.0633,
+					"h": 0.0134
+				},
+				"by": "reader"
+			},
+			{
+				"path": "delivery.date",
+				"file": "019c0007-0001-7000-8000-000000000002",
+				"page": 1,
+				"quote": "9 March 2026",
+				"box": {
+					"x": 0.2846,
+					"y": 0.1811,
+					"w": 0.1019,
+					"h": 0.0134
+				},
+				"by": "reader"
+			},
+			{
+				"path": "delivery.quantity",
+				"file": "019c0007-0001-7000-8000-000000000002",
+				"page": 1,
+				"quote": "10",
+				"box": {
+					"x": 0.8947,
+					"y": 0.2628,
+					"w": 0.0171,
+					"h": 0.0134
+				},
+				"by": "reader"
+			},
+			{
+				"path": "check:The delivery is signed for",
+				"file": "019c0007-0001-7000-8000-000000000002",
+				"page": 1,
+				"quote": "RECEIVED 9 MAR 2026 J. Doe",
+				"box": {
+					"x": 0.0806,
+					"y": 0.3833,
+					"w": 0.2321,
+					"h": 0.0862
+				},
+				"by": "reader"
+			},
+			{
+				"path": "invoice.number",
+				"file": "019c0007-0001-7000-8000-000000000003",
+				"page": 1,
+				"quote": "INV-2001",
+				"by": "reader"
+			},
+			{
+				"path": "invoice.supplier",
+				"file": "019c0007-0001-7000-8000-000000000003",
+				"page": 1,
+				"quote": "SUP-100",
+				"by": "reader"
+			},
+			{
+				"path": "invoice.currency",
+				"file": "019c0007-0001-7000-8000-000000000003",
+				"page": 1,
+				"quote": "SGD",
+				"by": "reader"
+			},
+			{
+				"path": "invoice.quantity",
+				"file": "019c0007-0001-7000-8000-000000000003",
+				"page": 1,
+				"quote": "box of 100 10",
+				"by": "reader"
+			},
+			{
+				"path": "invoice.total",
+				"file": "019c0007-0001-7000-8000-000000000003",
+				"page": 1,
+				"quote": "Invoice total SGD 1350.00",
+				"by": "reader"
+			},
+			{
+				"path": "lines[0].item",
+				"file": "019c0007-0001-7000-8000-000000000003",
+				"page": 1,
+				"quote": "BOLT-12",
+				"by": "reader"
+			},
+			{
+				"path": "lines[0].quantity",
+				"file": "019c0007-0001-7000-8000-000000000003",
+				"page": 1,
+				"quote": "box of 100 10",
+				"by": "reader"
+			},
+			{
+				"path": "lines[0].price",
+				"file": "019c0007-0001-7000-8000-000000000003",
+				"page": 1,
+				"quote": "135.00",
+				"by": "reader"
+			}
+		],
+		"checks": [
+			{
+				"kind": "rule",
+				"name": "The invoice is within the purchase order",
+				"status": "fail",
+				"problem": "broken"
+			},
+			{
+				"kind": "rule",
+				"name": "No more is invoiced than was delivered",
+				"status": "pass"
+			},
+			{
+				"kind": "rule",
+				"name": "One supplier throughout",
+				"status": "pass"
+			},
+			{
+				"kind": "lookup",
+				"name": "The supplier is approved",
+				"status": "pass",
+				"path": "invoice.supplier",
+				"code": "SUP-100"
+			},
+			{
+				"kind": "lookup",
+				"name": "The currency agreed with the supplier",
+				"status": "pass",
+				"path": "invoice.currency",
+				"code": "SUP-100",
+				"read": "SGD",
+				"reference": "SGD"
+			},
+			{
+				"kind": "lookup",
+				"name": "Prices are within the price list",
+				"status": "fail",
+				"path": "lines[0].price",
+				"problem": "too_high",
+				"code": "BOLT-12",
+				"read": "135",
+				"reference": "120"
+			},
+			{
+				"kind": "semantic",
+				"name": "The delivery is signed for",
+				"status": "pass",
+				"detail": "The delivery order is stamped and signed on 9 March 2026."
+			}
+		],
+		"issues": 2
+	},
+	{
+		"id": "019c0006-0001-7000-8000-000000000002",
+		"doc_no": "DOC-2026-0002",
+		"title": "INV-2002 · PO-1002",
+		"status": "needs_review",
+		"document_type_id": "019c0005-0001-7000-8000-000000000001",
+		"extracted": {
+			"order": {
+				"number": "PO-1002",
+				"supplier": "SUP-100",
+				"total": 2300
+			},
+			"delivery": {
+				"number": "DO-1502",
+				"date": "2026-03-09",
+				"quantity": 20
+			},
+			"invoice": {
+				"number": "INV-2002",
+				"supplier": "SUP-100",
+				"currency": "SGD",
+				"quantity": 20,
+				"total": 2300
+			},
+			"lines": [
+				{
+					"item": "BOLT-12",
+					"quantity": 20,
+					"price": 115
+				}
+			]
+		},
+		"places": [
+			{
+				"path": "order.number",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 1,
+				"quote": "PO-1002",
+				"by": "reader"
+			},
+			{
+				"path": "order.supplier",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 1,
+				"quote": "SUP-100",
+				"by": "reader"
+			},
+			{
+				"path": "order.total",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 1,
+				"quote": "Total SGD 2300.00",
+				"by": "reader"
+			},
+			{
+				"path": "delivery.number",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 2,
+				"quote": "DO-1502",
+				"by": "reader"
+			},
+			{
+				"path": "delivery.date",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 2,
+				"quote": "9 March 2026",
+				"by": "reader"
+			},
+			{
+				"path": "delivery.quantity",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 2,
+				"quote": "box of 100 20",
+				"by": "reader"
+			},
+			{
+				"path": "check:The delivery is signed for",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 2,
+				"quote": "RECEIVED",
+				"by": "reader"
+			},
+			{
+				"path": "invoice.number",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 3,
+				"quote": "INV-2002",
+				"by": "reader"
+			},
+			{
+				"path": "invoice.supplier",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 3,
+				"quote": "SUP-100",
+				"by": "reader"
+			},
+			{
+				"path": "invoice.currency",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 3,
+				"quote": "SGD",
+				"by": "reader"
+			},
+			{
+				"path": "invoice.quantity",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 3,
+				"quote": "box of 100 20",
+				"by": "reader"
+			},
+			{
+				"path": "invoice.total",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 3,
+				"quote": "Invoice total SGD 2300.00",
+				"by": "reader"
+			},
+			{
+				"path": "lines[0].item",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 3,
+				"quote": "BOLT-12",
+				"by": "reader"
+			},
+			{
+				"path": "lines[0].quantity",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 3,
+				"quote": "box of 100 20",
+				"by": "reader"
+			},
+			{
+				"path": "lines[0].price",
+				"file": "019c0007-0001-7000-8000-000000000004",
+				"page": 3,
+				"quote": "115.00",
+				"by": "reader"
+			}
+		],
+		"checks": [
+			{
+				"kind": "rule",
+				"name": "The invoice is within the purchase order",
+				"status": "pass"
+			},
+			{
+				"kind": "rule",
+				"name": "No more is invoiced than was delivered",
+				"status": "pass"
+			},
+			{
+				"kind": "rule",
+				"name": "One supplier throughout",
+				"status": "pass"
+			},
+			{
+				"kind": "lookup",
+				"name": "The supplier is approved",
+				"status": "pass",
+				"path": "invoice.supplier",
+				"code": "SUP-100"
+			},
+			{
+				"kind": "lookup",
+				"name": "The currency agreed with the supplier",
+				"status": "pass",
+				"path": "invoice.currency",
+				"code": "SUP-100",
+				"read": "SGD",
+				"reference": "SGD"
+			},
+			{
+				"kind": "lookup",
+				"name": "Prices are within the price list",
+				"status": "pass",
+				"path": "lines[0].price",
+				"code": "BOLT-12",
+				"read": "115",
+				"reference": "120"
+			},
+			{
+				"kind": "semantic",
+				"name": "The delivery is signed for",
+				"status": "pass",
+				"detail": "The delivery order is stamped and signed on 9 March 2026."
+			}
+		],
+		"issues": 0
+	},
+	{
+		"id": "019c0006-0001-7000-8000-000000000003",
+		"doc_no": "DOC-2026-0003",
+		"title": "SI-2026-07 · SITE-01",
+		"status": "needs_review",
+		"document_type_id": "019c0005-0001-7000-8000-000000000002",
+		"extracted": {
+			"site": {
+				"code": "SITE-01",
+				"report": "SI-2026-07",
+				"laboratory": "Example Ground Laboratory",
+				"water_level": 4.2
+			},
+			"readings": [
+				{
+					"borehole": "BH-1",
+					"class": "CLAY-STIFF",
+					"depth": 6,
+					"blows": 18
+				},
+				{
+					"borehole": "BH-1",
+					"class": "CLAY-STIFF",
+					"depth": 10,
+					"blows": 11
+				},
+				{
+					"borehole": "BH-2",
+					"class": "SAND-DENSE",
+					"depth": 14,
+					"blows": 42
+				},
+				{
+					"borehole": "BH-2",
+					"class": "SAND-DENSE",
+					"depth": 20,
+					"blows": 55
+				}
+			]
+		},
+		"places": [
+			{
+				"path": "site.code",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 1,
+				"quote": "SITE-01",
+				"by": "reader"
+			},
+			{
+				"path": "site.report",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 1,
+				"quote": "SI-2026-07",
+				"by": "reader"
+			},
+			{
+				"path": "site.laboratory",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 1,
+				"quote": "Example Ground Laboratory",
+				"by": "reader"
+			},
+			{
+				"path": "site.water_level",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 1,
+				"quote": "4.2 m",
+				"by": "reader"
+			},
+			{
+				"path": "check:Someone signs for the results",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 1,
+				"quote": "A. Sample, laboratory manager",
+				"by": "reader"
+			},
+			{
+				"path": "readings[0].borehole",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-1 Stiff clay CLAY-STIFF 6 18",
+				"by": "reader"
+			},
+			{
+				"path": "readings[0].class",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-1 Stiff clay CLAY-STIFF 6 18",
+				"by": "reader"
+			},
+			{
+				"path": "readings[0].depth",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-1 Stiff clay CLAY-STIFF 6 18",
+				"by": "reader"
+			},
+			{
+				"path": "readings[0].blows",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-1 Stiff clay CLAY-STIFF 6 18",
+				"by": "reader"
+			},
+			{
+				"path": "readings[1].borehole",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-1 Stiff clay CLAY-STIFF 10 11",
+				"by": "reader"
+			},
+			{
+				"path": "readings[1].class",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-1 Stiff clay CLAY-STIFF 10 11",
+				"by": "reader"
+			},
+			{
+				"path": "readings[1].depth",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-1 Stiff clay CLAY-STIFF 10 11",
+				"by": "reader"
+			},
+			{
+				"path": "readings[1].blows",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-1 Stiff clay CLAY-STIFF 10 11",
+				"by": "reader"
+			},
+			{
+				"path": "readings[2].borehole",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-2 Dense sand SAND-DENSE 14 42",
+				"by": "reader"
+			},
+			{
+				"path": "readings[2].class",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-2 Dense sand SAND-DENSE 14 42",
+				"by": "reader"
+			},
+			{
+				"path": "readings[2].depth",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-2 Dense sand SAND-DENSE 14 42",
+				"by": "reader"
+			},
+			{
+				"path": "readings[2].blows",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-2 Dense sand SAND-DENSE 14 42",
+				"by": "reader"
+			},
+			{
+				"path": "readings[3].borehole",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-2 Dense sand SAND-DENSE 20 55",
+				"by": "reader"
+			},
+			{
+				"path": "readings[3].class",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-2 Dense sand SAND-DENSE 20 55",
+				"by": "reader"
+			},
+			{
+				"path": "readings[3].depth",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-2 Dense sand SAND-DENSE 20 55",
+				"by": "reader"
+			},
+			{
+				"path": "readings[3].blows",
+				"file": "019c0007-0001-7000-8000-000000000005",
+				"page": 2,
+				"quote": "BH-2 Dense sand SAND-DENSE 20 55",
+				"by": "reader"
+			}
+		],
+		"checks": [
+			{
+				"kind": "rule",
+				"name": "Tests reach below the water level",
+				"status": "pass"
+			},
+			{
+				"kind": "lookup",
+				"name": "Blow count is high enough for the soil",
+				"status": "pass",
+				"path": "readings[0].blows",
+				"code": "CLAY-STIFF",
+				"read": "18",
+				"reference": "15"
+			},
+			{
+				"kind": "lookup",
+				"name": "Blow count is high enough for the soil",
+				"status": "fail",
+				"path": "readings[1].blows",
+				"problem": "too_low",
+				"code": "CLAY-STIFF",
+				"read": "11",
+				"reference": "15"
+			},
+			{
+				"kind": "lookup",
+				"name": "Blow count is high enough for the soil",
+				"status": "pass",
+				"path": "readings[2].blows",
+				"code": "SAND-DENSE",
+				"read": "42",
+				"reference": "30"
+			},
+			{
+				"kind": "lookup",
+				"name": "Blow count is high enough for the soil",
+				"status": "pass",
+				"path": "readings[3].blows",
+				"code": "SAND-DENSE",
+				"read": "55",
+				"reference": "30"
+			},
+			{
+				"kind": "lookup",
+				"name": "Blow count is low enough for the soil",
+				"status": "pass",
+				"path": "readings[0].blows",
+				"code": "CLAY-STIFF",
+				"read": "18",
+				"reference": "30"
+			},
+			{
+				"kind": "lookup",
+				"name": "Blow count is low enough for the soil",
+				"status": "pass",
+				"path": "readings[1].blows",
+				"code": "CLAY-STIFF",
+				"read": "11",
+				"reference": "30"
+			},
+			{
+				"kind": "lookup",
+				"name": "Blow count is low enough for the soil",
+				"status": "pass",
+				"path": "readings[2].blows",
+				"code": "SAND-DENSE",
+				"read": "42",
+				"reference": "60"
+			},
+			{
+				"kind": "lookup",
+				"name": "Blow count is low enough for the soil",
+				"status": "pass",
+				"path": "readings[3].blows",
+				"code": "SAND-DENSE",
+				"read": "55",
+				"reference": "60"
+			},
+			{
+				"kind": "semantic",
+				"name": "Someone signs for the results",
+				"status": "pass",
+				"detail": "The laboratory manager signs on page 1."
+			}
+		],
+		"issues": 1
+	}
+]

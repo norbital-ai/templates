@@ -238,7 +238,7 @@ A figure moves with the passing of days by rules no one can list ahead: a month 
                           and looks ahead again (next: 2026-07-05)
 ```
 
-The workspace's time zone is UTC (`src/+workspace.ts`), so "today" and the wake turn at UTC midnight: 08:00 in Singapore, Malaysia, the Philippines, China and Taiwan, 07:00 in Indonesia, Thailand and Vietnam, 09:00 in Japan. The wake is one timer for the workspace: the earliest day across everyone. A sync for one person can bring it earlier, never later; a sync for everyone sets it afresh. No daily job runs, nothing polls, and a day on which nothing moves costs nothing.
+The workspace keeps Singapore time (`src/+workspace.ts`), so "today" and the wake turn at midnight in Singapore, which is also midnight in Malaysia, the Philippines, China and Taiwan, 23:00 the evening before in western Indonesia, Thailand and Vietnam, and 01:00 in Japan. The wake is one timer for the workspace: the earliest day across everyone. A sync for one person can bring it earlier, never later; a sync for everyone sets it afresh. No daily job runs, nothing polls, and a day on which nothing moves costs nothing.
 
 ### 4.3 One sync, step by step
 
@@ -390,7 +390,7 @@ The tests that hold it, all under `tests/ledger/`:
 
 ## 9. What is not exact yet
 
-- **A day turns at UTC midnight.** Until 08:00 in Singapore (07:00 in Jakarta, 09:00 in Tokyo) the balance and the leave check still read the day before: a figure that moves on a person's anniversary moves that morning, not at their midnight.
+- **A day turns at midnight in Singapore.** In Jakarta, Bangkok and Ho Chi Minh City the balance and the leave check read the next day from 23:00, and in Tokyo the day before until 01:00: a figure that moves on a person's anniversary moves within an hour of their own midnight.
 - **Seconds after a save.** A fact's sync runs in the background just after the write; until it has, the balance shows the old figure, and a request is judged against it.
 - **A sync that keeps failing.** The balance stays as last posted and a task says so.
 - **Days booked ahead count as used at once**, so a first year earned by the month can show less than nothing left until the booked days are earned (the example in section 5). No day is taken before it is earned.

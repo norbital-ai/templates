@@ -6,6 +6,14 @@ export default app({
 	icon: 'lucide:layout-dashboard',
 	banner: 'app-media/entities-banner.webp',
 	pages: {
-		dashboard: { title: 'app.dashboard.title', icon: 'lucide:layout-dashboard' }
+		dashboard: {
+			title: 'app.dashboard.title',
+			icon: 'lucide:layout-dashboard',
+			landmarks: {
+				company: { scope: true, label: 'guide.company', model: 'entity', access: 'read' },
+				tabs: { label: 'guide.waiting', model: 'payroll_run', access: 'read' },
+				list: { label: 'guide.waiting_list', model: 'payroll_run', access: 'read' }
+			}
+		}
 	}
 });

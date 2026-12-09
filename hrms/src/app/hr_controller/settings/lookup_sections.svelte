@@ -41,9 +41,14 @@
 	 * own collapsed section.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { CodeEditor, Section, StructuredData, type FieldEditor } from '@norbital-ai/ui';
+	import {
+		CodeEditor,
+		Section,
+		StructuredData,
+		enum_text,
+		type FieldEditor
+	} from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import { codeTitle } from '../../../lib/foundation.js';
 
 	type Value = FieldEditor['value'];
 	let {
@@ -116,14 +121,14 @@
 					/>{/if}
 				{#each code as [key, text] (key)}
 					<Stack gap="xs">
-						<span class="text-sm text-muted-foreground">{codeTitle(key)}</span>
+						<span class="text-sm text-muted-foreground">{enum_text(key)}</span>
 						<CodeEditor
 							language="javascript"
 							wrap
 							readonly={on_change === undefined}
 							min_height="2.25rem"
 							value={String(text)}
-							aria-label={codeTitle(key)}
+							aria-label={enum_text(key)}
 							on_change={(next) => replacing([key], { [key]: next })}
 						/>
 					</Stack>
@@ -135,7 +140,7 @@
 		<Section
 			name="lookup_{key}"
 			icon="lucide:table-2"
-			title={codeTitle(key)}
+			title={enum_text(key)}
 			summary={size(table)}
 			default_open={false}
 		>

@@ -18,6 +18,7 @@
 	} from '@norbital-ai/ui';
 	import { Option, Result, Schema } from 'effect';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
+	import BesideSource from '../../../../lib/BesideSource.svelte';
 	import CatalogLinesEditor from '../../../../lib/CatalogLinesEditor.svelte';
 	import { decodePricedLines } from '../../../../lib/commercial/lines.js';
 
@@ -143,7 +144,7 @@
 		icon="lucide:file-text"
 		name="scope"
 		title={t('section.scope_and_docs')}
-		default_open={false}
+		default_open={(record?.attachments?.length ?? 0) > 0}
 	>
 		<Grid minimum="compact">
 			{#if record?.source_message_id != null}
@@ -283,9 +284,11 @@
 			}
 		]}
 	>
-		<Form {ctx} of="contracts" mode={view.mode} id={record.id} {record} size="content">
-			{@render contractSections()}
-		</Form>
+		<BesideSource {ctx} files={record.attachments ?? []} label={t('section.contract')}>
+			<Form {ctx} of="contracts" mode={view.mode} id={record.id} {record}>
+				{@render contractSections()}
+			</Form>
+		</BesideSource>
 	</RecordShell>
 {:else}
 	<RecordForm {ctx} {view} subtitle={['direction', 'contract_type', 'trade_specialty', 'status']}>

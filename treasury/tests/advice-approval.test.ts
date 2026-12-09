@@ -12,7 +12,7 @@ const extracted = (reference: string) => ({
 	uncertain: []
 });
 const Approval = Schema.optionalKey(
-	Schema.Struct({ request_id: Schema.String, state: Schema.String })
+	Schema.Struct({ request_id: Schema.String, status: Schema.String })
 );
 const LinePage = Schema.Struct({
 	drawdown: Schema.Struct({
@@ -129,7 +129,7 @@ it.layer(
 						);
 				const held = yield* readLine();
 				const evidence = yield* readDocument();
-				expect(held).toMatchObject({ status: 'settled', $approval: { state: 'Pending' } });
+				expect(held).toMatchObject({ status: 'settled', $approval: { status: 'Pending' } });
 				if (held?.$approval === undefined || evidence === undefined)
 					throw new Error('Missing native approval.');
 				expect(evidence).toMatchObject({

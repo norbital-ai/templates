@@ -94,13 +94,18 @@
 					"kind": "text",
 					"optional": true
 				},
-				"collection_name": {
-					"kind": "text"
-				},
 				"created_at": {
 					"kind": "instant"
 				},
-				"record_id": {
+				"model": {
+					"kind": "text",
+					"was": "collection_name"
+				},
+				"record": {
+					"kind": "text",
+					"was": "record_id"
+				},
+				"requester": {
 					"kind": "text"
 				},
 				"revision": {
@@ -110,12 +115,12 @@
 				"status": {
 					"kind": "enum",
 					"values": [
-						"ONGOING",
-						"CHANGES_REQUESTED",
-						"APPROVED",
-						"REJECTED",
-						"SUPERSEDED",
-						"WITHDRAWN"
+						"Pending",
+						"ChangesRequested",
+						"Approved",
+						"Rejected",
+						"Superseded",
+						"Withdrawn"
 					]
 				},
 				"step": {
@@ -142,19 +147,19 @@
 			"key": "uuid",
 			"search": {
 				"text": [
-					"collection_name"
+					"model"
 				]
 			},
 			"unique": [
 				{
 					"fields": [
-						"collection_name",
-						"record_id"
+						"model",
+						"record"
 					],
-					"name": "one_ongoing_request",
+					"name": "one_pending_request",
 					"where": {
 						"status": {
-							"eq": "ONGOING"
+							"eq": "Pending"
 						}
 					}
 				}
@@ -1944,19 +1949,6 @@
 				}
 			]
 		},
-		"requestor": {
-			"fields": {
-				"approval_request_id": {
-					"kind": "ref",
-					"to": "approval_request"
-				},
-				"user_id": {
-					"kind": "text"
-				}
-			},
-			"key": "text",
-			"record_label": "record.user_id"
-		},
 		"roster_entry": {
 			"audit": true,
 			"fields": {
@@ -2644,10 +2636,6 @@
 				"plan": {
 					"kind": "json",
 					"optional": true
-				},
-				"read": {
-					"default": {},
-					"kind": "json"
 				},
 				"restart_at": {
 					"kind": "text",
@@ -3449,6 +3437,14 @@
 				},
 				"recipient": {
 					"kind": "json"
+				},
+				"source": {
+					"default": "app",
+					"kind": "enum",
+					"values": [
+						"app",
+						"workspace"
+					]
 				},
 				"title": {
 					"kind": "text"

@@ -1,9 +1,11 @@
 <script lang="ts">
 	/**
-	 * A cohort: its sequence, status, Apollo sequence and counts; Launch pushes the sequence to Apollo and enrols the
-	 * members, Sync brings their progress back (Norbius asks before either). Members are added while it is a draft or
-	 * after launch (Launch again enrols the new ones); a lead in another active cohort is refused.
+	 * A cohort: its sequence, status and progress counts; Launch pushes the sequence to Apollo and enrols the
+	 * members, Sync brings their progress back (Norbius asks before either). Members are added in bulk while
+	 * it is a draft or after launch (Launch again enrols the new ones); a lead in another active cohort is refused.
 	 */
+	import { Effect } from 'effect';
+	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { RecordView } from '@norbital-ai/ui';
 	import { Button, RecordShell, RunStatus, Sheet, Table, use_act } from '@norbital-ai/ui';
@@ -13,7 +15,6 @@
 		'name',
 		'sequence',
 		'status',
-		'apollo_sequence_id',
 		'launched_at',
 		'synced_at',
 		'member_count',
@@ -78,7 +79,7 @@
 		of="cohorts"
 		mode="create"
 		values={view.mode === 'create' ? view.values : {}}
-		fields={['name', 'sequence', 'apollo_sequence_id']}
+		fields={['name', 'sequence']}
 	/>
 {:else}
 	<RecordShell
@@ -92,7 +93,7 @@
 				icon: 'lucide:users-round',
 				title: t('models.cohorts.singular'),
 				hint: t('cohorts.apollo_hint'),
-				fields: ['name', 'sequence', 'status', 'apollo_sequence_id', 'launched_at', 'synced_at']
+				fields: ['name', 'sequence', 'status', 'launched_at', 'synced_at']
 			},
 			{
 				name: 'counts',
@@ -118,16 +119,38 @@
 	on_open_change={(open) => {
 		if (!open) adding = false;
 	}}
-	title={t('cohorts.add_member')}
+	title={t('cohorts.add_members')}
 >
 	{#if record && adding}
-		<RecordShell
+		<!-- the PICs of companies no active cohort holds -->
+		<Table
 			{ctx}
-			of="cohort_members"
-			mode="create"
-			values={{ cohort: record.id }}
-			fields={['contact']}
-			on_done={() => (adding = false)}
+			of="contacts"
+			key="cohort-candidates"
+			where={{ company_id: { is: { cohort_memberships: { none: { active: { eq: true } } } } } }}
+			order_by={{ full_name: 'asc' }}
+			columns={['full_name', 'job_title', 'company_id', 'email']}
+			toolbar={{
+				title: false,
+				new: false,
+				actions: [
+					{
+						icon: 'lucide:user-round-plus',
+						name: t('cohorts.add_members'),
+						description: t('cohorts.add_members_hint'),
+						requires_selection: true as const,
+						run: (contacts: readonly Id<'contacts'>[]) =>
+							ctx
+								.act({
+									'cohort_members.create': contacts.map((contact) => ({
+										cohort: record.id,
+										contact
+									}))
+								})
+								.pipe(Effect.tap(() => Effect.sync(() => (adding = false))))
+					}
+				]
+			}}
 		/>
 	{/if}
 </Sheet>

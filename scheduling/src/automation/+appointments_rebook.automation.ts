@@ -2,6 +2,7 @@ import { automation } from '@norbital-ai/fuselage';
 import { planRebookings } from '../lib/appointment-recovery.js';
 
 export default automation({
+	mode: 'call',
 	description:
 		'Reassigns or reschedules an appointment to a feasible start and provider; recovery flows can bypass the customer change cutoff.',
 	input: {

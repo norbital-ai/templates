@@ -28,6 +28,7 @@
 >
 	<Table
 		{ctx}
+		landmark="orders"
 		of="purchase_order"
 		initial_filter={{ is_cancelled: { eq: false } }}
 		order_by={{ po_date: 'desc' }}
@@ -45,8 +46,7 @@
 			{
 				field: 'invoiced_amount',
 				kind: { kind: 'money', currency: 'currency' },
-				align: 'end',
-				cell: moneyCell
+				align: 'end'
 			},
 			'payment_date',
 			'lc_requested',

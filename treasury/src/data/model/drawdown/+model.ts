@@ -57,7 +57,7 @@ export default model('drawdown', {
 		bill_number: { kind: 'text', optional: true },
 		terms_days: { kind: 'int', min: 0, optional: true },
 		currency: { kind: 'currency', default: 'USD' },
-		amount: { kind: 'decimal', scale: 2, min: 0 },
+		amount: { kind: 'money', currency: 'currency', scale: 2 },
 		fx_rate_to_usd: { kind: 'decimal', scale: 12, default: 1 },
 		amount_usd: { kind: 'decimal', scale: 2, computed: 'round(amount * fx_rate_to_usd, 2)' },
 		invoiced_amount: { kind: 'sum', of: 'invoices.amount' },
@@ -77,7 +77,7 @@ export default model('drawdown', {
 		earliest_invoice_date: { kind: 'date', optional: true },
 		purpose: { kind: 'text', optional: true },
 		settlement_date: { kind: 'date', optional: true },
-		settled_interest: { kind: 'decimal', scale: 2, optional: true },
+		settled_interest: { kind: 'money', currency: 'currency', scale: 2, optional: true },
 		settled_by: { kind: 'enum', values: ['repaid', 'cash', 'converted'], optional: true },
 		converted_from: {
 			kind: 'ref',
@@ -90,6 +90,10 @@ export default model('drawdown', {
 		notes: { kind: 'text', optional: true }
 	},
 	constraints: {
+		amount_not_negative: {
+			check: { amount: { gte: 0 } },
+			message: 'errors.amount_negative'
+		},
 		due_after_start: {
 			check: {
 				or: [

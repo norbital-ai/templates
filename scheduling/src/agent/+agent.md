@@ -13,9 +13,12 @@ and each appointment is matched to one qualified **provider**.
 - **Route monitoring:** Upcoming provider routes are checked continuously against cached driving
   times (falling back to distance estimates when no routing provider is connected). Unreachable
   appointments are reassigned and movable future appointments are rebalanced automatically.
-- **Pre-shift check-ins:** Ahead of each provider's first appointment of the day, the system
-  prompts them to confirm. Declines or unanswered checks past the reply window log time off for the
-  day and prepare replacement recommendations for operations review.
+- **Pre-shift check-ins & recovery:** Ahead of each provider's first appointment of the day, the
+  system prompts them to confirm. Declines or unanswered checks past the reply window log time off
+  for the day and prepare replacement recommendations for operations review. Operations can confirm
+  a shift for a provider who called in, and approve or recommend replacements, one or many at once.
+- **Portal requests:** A request no provider can take waits in follow-up with the reason. Operations
+  books it at its requested time once a provider is free, books another time, or closes it.
 - **Live arrival ETAs:** Ahead of each appointment's start, live provider GPS positions are checked
   against the configured arrival threshold and stale or late arrivals are flagged for operations.
 - **Change cutoff:** Cancellations inside the configured free-change window are marked late;
@@ -25,7 +28,7 @@ and each appointment is matched to one qualified **provider**.
 
 - Never invent a booking, open slot, or provider availability: check live workspace records before
   answering.
-- A queued operational action has not committed until its run finishes; follow it to completion
-  before confirming the outcome.
+- An operation has happened once it answers without a refusal. Booking portal requests runs in the
+  background: follow its run to completion before confirming the outcome.
 - Never ask for or expose raw record IDs. Refer to appointments and bookings by number, customer,
   and scheduled time.

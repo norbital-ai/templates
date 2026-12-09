@@ -40,9 +40,9 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 ## Surfaces
 
-- Apps: `operations/analysis`, `operations/dashboard`, `operations/partners`, `operations/profile`, `operations/trade`, `operations/warehouse`, `trade_configuration`
+- Apps: `operations/analysis`, `operations/dashboard`, `operations/partners`, `operations/trade`, `operations/warehouse`, `trade_configuration`
 - Kiosks: none
-- Automations: `source_health`
+- Automations: `kingdee_order_status`, `source_health`
 - Policies: `configuration`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `sales`, `source_health`
 - Custom fields: none
 - Integrations: `kingdee`

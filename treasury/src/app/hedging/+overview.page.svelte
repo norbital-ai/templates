@@ -218,7 +218,7 @@
 			<EmptyState title={t('fx.overview.empty')} hint={t('fx.overview.empty_hint')} />
 		{:else}
 			<Stack gap="lg">
-				<Grid minimum="compact">
+				<Grid minimum="compact" {@attach ctx.ui.landmarks?.anchor('position')}>
 					{#each tiles as tile (tile.title)}
 						<div class="rounded-md border border-border bg-card p-4">
 							<Stack gap="xs">

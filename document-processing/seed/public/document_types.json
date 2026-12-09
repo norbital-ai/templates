@@ -1,0 +1,283 @@
+[
+	{
+		"id": "019c0005-0001-7000-8000-000000000001",
+		"key": "three_way_match",
+		"name": "Three-way match",
+		"version": 1,
+		"status": "published",
+		"guidance": "The files are a purchase order, a delivery order and an invoice for the same purchase, in one file or several.",
+		"named_by": ["invoice.number", "order.number"],
+		"sections": [
+			{
+				"key": "order",
+				"title": "Purchase order",
+				"fields": [
+					{
+						"key": "number",
+						"title": "Order number",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "supplier",
+						"title": "Supplier code",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "total",
+						"title": "Order total",
+						"type": "number",
+						"required": true,
+						"unit": "SGD"
+					}
+				]
+			},
+			{
+				"key": "delivery",
+				"title": "Delivery order",
+				"fields": [
+					{
+						"key": "number",
+						"title": "Delivery number",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "date",
+						"title": "Delivered on",
+						"type": "date"
+					},
+					{
+						"key": "quantity",
+						"title": "Quantity delivered",
+						"type": "number",
+						"required": true
+					}
+				]
+			},
+			{
+				"key": "invoice",
+				"title": "Invoice",
+				"fields": [
+					{
+						"key": "number",
+						"title": "Invoice number",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "supplier",
+						"title": "Supplier code",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "currency",
+						"title": "Currency",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "quantity",
+						"title": "Quantity invoiced",
+						"type": "number",
+						"required": true
+					},
+					{
+						"key": "total",
+						"title": "Invoice total",
+						"type": "number",
+						"required": true,
+						"unit": "SGD"
+					}
+				]
+			},
+			{
+				"key": "lines",
+				"title": "Invoice lines",
+				"repeats": true,
+				"fields": [
+					{
+						"key": "item",
+						"title": "Item",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "quantity",
+						"title": "Quantity",
+						"type": "number",
+						"required": true
+					},
+					{
+						"key": "price",
+						"title": "Price",
+						"type": "number",
+						"required": true,
+						"unit": "SGD"
+					}
+				]
+			}
+		],
+		"rules": [
+			{
+				"name": "The invoice is within the purchase order",
+				"formula": "invoice.total <= order.total",
+				"severity": "error"
+			},
+			{
+				"name": "No more is invoiced than was delivered",
+				"formula": "invoice.quantity <= delivery.quantity",
+				"severity": "error"
+			},
+			{
+				"name": "One supplier throughout",
+				"formula": "invoice.supplier == order.supplier",
+				"severity": "error"
+			}
+		],
+		"lookups": [
+			{
+				"name": "The supplier is approved",
+				"value": "invoice.supplier",
+				"table": "approved_suppliers",
+				"code": "invoice.supplier",
+				"compare": "listed",
+				"severity": "error"
+			},
+			{
+				"name": "The currency agreed with the supplier",
+				"value": "invoice.currency",
+				"table": "approved_suppliers",
+				"code": "invoice.supplier",
+				"compare": "equal_to",
+				"attribute": "currency",
+				"severity": "error"
+			},
+			{
+				"name": "Prices are within the price list",
+				"value": "lines[].price",
+				"table": "price_list",
+				"code": "lines[].item",
+				"compare": "at_most",
+				"attribute": "max_price",
+				"severity": "error"
+			}
+		],
+		"semantic_checks": [
+			{
+				"name": "The delivery is signed for",
+				"question": "Does the delivery order carry a signature or stamp from whoever received the goods?",
+				"severity": "warning"
+			}
+		]
+	},
+	{
+		"id": "019c0005-0001-7000-8000-000000000002",
+		"key": "soil_investigation",
+		"name": "Soil investigation report",
+		"version": 1,
+		"status": "published",
+		"guidance": "Every row of the test results is one reading.",
+		"named_by": ["site.report", "site.code"],
+		"sections": [
+			{
+				"key": "site",
+				"title": "Site",
+				"fields": [
+					{
+						"key": "code",
+						"title": "Site",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "report",
+						"title": "Report number",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "laboratory",
+						"title": "Laboratory",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "water_level",
+						"title": "Water level",
+						"type": "number",
+						"unit": "m"
+					}
+				]
+			},
+			{
+				"key": "readings",
+				"title": "Test results",
+				"repeats": true,
+				"fields": [
+					{
+						"key": "borehole",
+						"title": "Borehole",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "class",
+						"title": "Soil class",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "depth",
+						"title": "Depth",
+						"type": "number",
+						"required": true,
+						"unit": "m"
+					},
+					{
+						"key": "blows",
+						"title": "Blow count",
+						"type": "number",
+						"required": true
+					}
+				]
+			}
+		],
+		"rules": [
+			{
+				"name": "Tests reach below the water level",
+				"formula": "readings.exists(r, r.depth > site.water_level)",
+				"severity": "warning"
+			}
+		],
+		"lookups": [
+			{
+				"name": "Blow count is high enough for the soil",
+				"value": "readings[].blows",
+				"table": "soil_classes",
+				"code": "readings[].class",
+				"compare": "at_least",
+				"attribute": "min_n",
+				"severity": "error"
+			},
+			{
+				"name": "Blow count is low enough for the soil",
+				"value": "readings[].blows",
+				"table": "soil_classes",
+				"code": "readings[].class",
+				"compare": "at_most",
+				"attribute": "max_n",
+				"severity": "error"
+			}
+		],
+		"semantic_checks": [
+			{
+				"name": "Someone signs for the results",
+				"question": "Does a named person sign the report for the laboratory?",
+				"severity": "error"
+			}
+		]
+	}
+]

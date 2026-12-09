@@ -16,6 +16,7 @@ import {
 } from '../lib/treasury.js';
 /** Calculate every source page and freeze its detail and totals in one native write. */
 export default automation({
+	mode: 'call',
 	description: 'Close a month with a calculated, frozen snapshot.',
 	input: { month: { kind: 'date' } },
 	policies: ['month_end_closing'],

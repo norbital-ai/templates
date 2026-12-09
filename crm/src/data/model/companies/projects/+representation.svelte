@@ -28,7 +28,7 @@
 	import DocumentTab from '../../../../lib/DocumentTab.svelte';
 	let { view, ctx }: { view: RecordView<'projects'>; ctx: PageContext } = $props();
 	const t = ctx.t;
-	let creating = $state(false);
+	let creating = $state<'document' | 'issue' | null>(null);
 	const sowFields = [
 		'overview',
 		'definitions',
@@ -321,9 +321,20 @@
 			{ctx}
 			of="project_documents"
 			key="job-documents"
-			toolbar={{ new: () => (creating = true) }}
+			toolbar={{ new: () => (creating = 'document') }}
 			where={{ project_id: { eq: record.id } }}
 			columns={['title', 'kind', 'received_on']}
+		/>{/if}
+{/snippet}
+{#snippet issues()}
+	{#if record}<Table
+			{ctx}
+			of="issues"
+			key="job-issues"
+			toolbar={{ title: false, new: () => (creating = 'issue') }}
+			where={{ project_id: { eq: record.id } }}
+			order_by={{ raised_on: 'desc' }}
+			columns={['title', 'severity', 'status', 'owner_id', 'raised_on', 'resolved_on']}
 		/>{/if}
 {/snippet}
 {#if record === null}
@@ -362,6 +373,12 @@
 				title: t('crm.section.documents'),
 				icon: 'lucide:file-text',
 				body: documents
+			},
+			{
+				name: 'issues',
+				title: t('models.issues.label'),
+				icon: 'lucide:circle-alert',
+				body: issues
 			}
 		]}
 		children={body}
@@ -369,20 +386,37 @@
 {/if}
 
 <Sheet
-	open={creating}
+	open={creating !== null}
 	on_open_change={(open) => {
-		if (!open) creating = false;
+		if (!open) creating = null;
 	}}
-	title={t('crm.section.documents')}
+	title={creating === 'issue' ? t('jobs.new_issue') : t('crm.section.documents')}
 >
-	{#if record?.company_id && creating}
+	{#if record?.company_id && creating === 'document'}
 		<RecordShell
 			{ctx}
 			of="project_documents"
 			mode="create"
 			values={{ company: record.company_id, project_id: record.id }}
 			fields={['title', 'kind', 'attachment', 'markdown_body', 'received_on']}
-			on_done={() => (creating = false)}
+			on_done={() => (creating = null)}
+		/>
+	{:else if record?.company_id && creating === 'issue'}
+		<RecordShell
+			{ctx}
+			of="issues"
+			mode="create"
+			values={{ company: record.company_id, project_id: record.id }}
+			fields={[
+				'title',
+				'severity',
+				'status',
+				'owner_id',
+				'raised_on',
+				'resolved_on',
+				'description'
+			]}
+			on_done={() => (creating = null)}
 		/>
 	{/if}
 </Sheet>

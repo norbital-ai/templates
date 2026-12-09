@@ -39,29 +39,27 @@ export const ownAppointments = Effect.fnUntraced(function* (
 		return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
 });
 
-/** Mark a provider's scheduled appointments on the affected day(s) as declined so recovery runs. */
-export function* declineShift(
-	{ targets }: { readonly targets: readonly Id<'appointments'>[] },
-	ctx: Pick<AutomationCtx, 'query' | 'act' | 'tz' | 'refuse'>
-) {
-	const { rows: targetsOf } = (yield* ctx.query({
-		appointments: {
-			output: 'provider',
-			where: { id: { in: targets } },
-			limit: targets.length + 1
-		}
-	})).appointments;
-	if (targetsOf.length !== targets.length)
-		return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
-	const days = yield* sameDays(ctx, targetsOf);
-	if (days.length > 0)
-		yield* ctx.act({
-			'appointments.update': days.map((row) => ({
-				target: targetOf(row),
-				set: { shift_check: 'declined' as const }
-			}))
-		});
-}
+/** Records one answer to the day's shift check on every scheduled appointment of the targets' providers. */
+export const answerShift = (shift_check: 'confirmed' | 'declined') =>
+	function* (
+		{ targets }: { readonly targets: readonly Id<'appointments'>[] },
+		ctx: Pick<AutomationCtx, 'query' | 'act' | 'tz' | 'refuse'>
+	) {
+		const { rows } = (yield* ctx.query({
+			appointments: {
+				output: 'provider',
+				where: { id: { in: targets } },
+				limit: targets.length + 1
+			}
+		})).appointments;
+		if (rows.length !== targets.length)
+			return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
+		const day = yield* sameDays(ctx, rows);
+		if (day.length > 0)
+			yield* ctx.act({
+				'appointments.update': day.map((row) => ({ target: targetOf(row), set: { shift_check } }))
+			});
+	};
 
 /** The customer of each booking, read once for every notice a run files. */
 export const customersOf = Effect.fnUntraced(function* (
@@ -77,7 +75,7 @@ export const customersOf = Effect.fnUntraced(function* (
 });
 
 /** Every scheduled appointment each target's provider holds on the target's local day, in one read. */
-export const sameDays = Effect.fnUntraced(function* (
+const sameDays = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'query' | 'tz' | 'refuse'>,
 	targets: readonly {
 		readonly provider: Id<'providers'> | null;

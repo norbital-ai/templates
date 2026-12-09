@@ -17,6 +17,7 @@
 	<Table
 		{ctx}
 		of="sequences"
+		landmark="sequences"
 		toolbar={{
 			title: false,
 			actions: [

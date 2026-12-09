@@ -1,21 +1,25 @@
 <script lang="ts">
 	/**
-	 * A job's review evidence for a controller: the integrity facts of its photos, the photos from other assignments
-	 * the review showed the model beside its own (from the reviews' stored bases), and its findings, each open one
-	 * closed by writing what was concluded. Embedded in a review's own evidence, `findings` leaves the findings out.
+	 * A job's review evidence for a controller: the integrity facts of its photos (including unreadable photos whose
+	 * inspection failed), the photos from other assignments the review showed the model beside its own (from the
+	 * reviews' stored bases), and its findings, each open one closed by writing what was concluded. Embedded in a
+	 * review's own evidence, `findings` leaves the findings and manual review controls out.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import {
 		Alert,
 		Badge,
+		Button,
 		EmptyState,
 		enum_text,
 		Form,
 		format,
 		Icon,
 		Image,
-		Surface
+		RunStatus,
+		Surface,
+		use_act
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { reviewCandidatesFrom } from './suspicion-evidence.js';
@@ -32,12 +36,22 @@
 		findings?: boolean;
 	} = $props();
 	const t = ctx.t;
-	/** The job's flagged photos, filtered by the read. */
+	const reviewAct = use_act(ctx);
+	let reviewRun = $state<string | null>(null);
+	function runReview(): void {
+		const handle = ctx.run('review_job_assignment_suspicion', { assignment_id: job });
+		reviewRun = handle.id;
+		reviewAct.run(handle);
+	}
+	/** The job's flagged photos plus any unreadable photos whose inspection failed. */
 	const photos = $derived(
 		ctx.query({
 			photo_evidence: {
-				where: { job_assignment_id: { eq: job }, flags: { ne: [] } },
-				fields: ['photo', 'flags'],
+				where: {
+					job_assignment_id: { eq: job },
+					or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]
+				},
+				fields: ['photo', 'flags', 'inspection', 'inspection_failure_reason'],
 				limit: 250
 			}
 		})
@@ -99,9 +113,25 @@
 </script>
 
 <Stack gap="md">
-	{#if findings}<p class="text-tiny text-muted-foreground">
-			{t('component.suspicion_logs_description')}
-		</p>{/if}
+	{#if findings}
+		<Inline justify="between" align="center" gap="sm">
+			<p class="min-w-0 text-tiny text-muted-foreground">
+				{t('component.suspicion_logs_description')}
+			</p>
+			<Button variant="outline" class="shrink-0" disabled={reviewAct.pending} onclick={runReview}>
+				<Icon name="lucide:shield-alert" class="size-3.5" />
+				{t('app.field_ops_controller.run_suspicion_review')}
+			</Button>
+		</Inline>
+		{#if reviewRun !== null}
+			<RunStatus
+				{ctx}
+				automation="review_job_assignment_suspicion"
+				run={reviewRun}
+				title={t('app.field_ops_controller.run_suspicion_review')}
+			/>
+		{/if}
+	{/if}
 	<Grid minimum="compact" gap="md">
 		<Surface
 			as="section"
@@ -135,6 +165,11 @@
 							<span class="min-w-0">
 								<span class="block truncate text-tiny font-medium">{photo.photo.name}</span>
 								<Cluster gap="xs">
+									{#if photo.inspection === 'failed'}
+										<Badge variant="destructive">
+											{t('models.photo_evidence.fields.inspection.failed')}
+										</Badge>
+									{/if}
 									{#each photo.flags as flag (flag)}
 										<Badge variant="outline">
 											{enum_text(flag, {
@@ -145,6 +180,11 @@
 										</Badge>
 									{/each}
 								</Cluster>
+								{#if photo.inspection === 'failed' && photo.inspection_failure_reason}
+									<span class="block pt-0.5 text-micro text-destructive break-words">
+										{photo.inspection_failure_reason}
+									</span>
+								{/if}
 							</span>
 						</Inline>
 					{/each}

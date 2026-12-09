@@ -7,6 +7,8 @@
 	import {
 		Combobox,
 		CustomView,
+		DateMatrix,
+		type DateMatrixChange,
 		InputGroup,
 		notify_outcome,
 		open_record,
@@ -14,8 +16,7 @@
 		TimeInput,
 		use_act
 	} from '@norbital-ai/ui';
-	import { create_inline_edit } from '@norbital-ai/ui/behaviors';
-	import { AppShell, Cluster, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Cluster, Stack } from '@norbital-ai/ui/layout';
 	import {
 		buildFloorMatrixXlsx,
 		FloorMatrixError,
@@ -26,16 +27,18 @@
 		monthDays,
 		planFloorMatrixImport,
 		priceBookCatalogRead,
-		priceBookDefaultsRead,
 		priceBookExportMonthRead,
 		priceBookExportPriorRead,
+		priceBookFloors,
 		priceBookImportFloorsRead,
 		priceBookImportProductsRead,
 		priceBookMonths,
 		priceBookRead,
 		priceBookRows,
+		priceBookTermsRead,
 		warehouseRegionLabels,
 		type FloorMatrixImportIssue,
+		type PriceEdit,
 		type PriceRow
 	} from './price-book.js';
 	import { downloadWorkbook } from '../../lib/xlsx.js';
@@ -129,105 +132,51 @@
 		group !== null && currency !== null ? ctx.query(priceBookRead(group, currency, month)) : null
 	);
 	const days = $derived(monthDays(month));
-	const rows = $derived(book?.current ? priceBookRows(book.current, month) : []);
+	const weekday = $derived(
+		new Intl.DateTimeFormat(ctx.locale, { weekday: 'narrow', timeZone: 'UTC' })
+	);
+	const rows = $derived(
+		book?.current && group !== null && currency !== null
+			? priceBookRows(book.current, { group_code: group, currency, month })
+			: []
+	);
 
 	const save = use_act(ctx);
-	type BookOperation = 'idle' | 'reading_defaults' | 'uploading';
 	type BookFeedback = { readonly kind: 'error' | 'notice'; readonly message: string };
-	let operation = $state<BookOperation>('idle');
+	let uploading = $state(false);
 	let feedbackMessage = $state<BookFeedback | null>(null);
-	const busy = $derived(operation !== 'idle' || save.pending);
 	let fileInput = $state<HTMLInputElement | null>(null);
-	const keyOf = (row: PriceRow, day: string) => `${row.key}|${day}`;
 	const rowByKey = $derived(new Map(rows.map((row) => [row.key, row])));
-	function parseCellId(id: string): { readonly row: PriceRow; readonly day: PlainDate } | null {
-		const sep = id.lastIndexOf('|');
-		if (sep < 0) return null;
-		const row = rowByKey.get(id.slice(0, sep));
-		const day = PlainDate.parse(id.slice(sep + 1));
-		return row !== undefined && day !== undefined ? { row, day } : null;
-	}
-	function commitPrice(row: PriceRow, day: PlainDate, raw: string) {
-		const value = raw.trim();
-		if (value === '') return;
-		if (group === null || currency === null) return;
-		const existing = row.cells[day];
-		if (
-			!/^\d+(\.\d+)?$/.test(value) ||
-			!BigDecimal.isPositive(BigDecimal.fromStringUnsafe(value))
-		) {
-			feedbackMessage = { kind: 'error', message: ctx.t('component.price_floor_positive') };
-			return;
-		}
-		if (
-			existing &&
-			BigDecimal.equals(
-				BigDecimal.fromStringUnsafe(existing.floor_price),
-				BigDecimal.fromStringUnsafe(value)
-			)
-		)
-			return;
-		feedbackMessage = null;
-		const scope = { group, currency };
-		// The day's floor is one keyed upsert; only a blank cell needs the latest row's metadata.
-		const write = (defaults: Pick<PriceRow['latest'], 'unit' | 'tax_inclusive' | 'tax_rate'>) =>
-			save.run(
-				ctx.act({
-					'pricing_floors.import': {
-						rows: [
-							{
-								product: row.product,
-								group_code: scope.group,
-								currency: scope.currency,
-								effective_on: day,
-								unit: defaults.unit,
-								floor_price: value,
-								tax_inclusive: defaults.tax_inclusive,
-								tax_rate: defaults.tax_rate
-							}
-						],
-						on_conflict: 'update'
-					}
-				})
+	const priceAt = (key: string, day: string) => {
+		const cell = rowByKey.get(key)?.cells[day];
+		return cell ? BigDecimal.format(BigDecimal.fromStringUnsafe(cell.floor_price)) : '';
+	};
+	const priceProblem = (key: string, day: string, raw: string) =>
+		(raw === '' && priceAt(key, day) === '') ||
+		(/^\d+(\.\d+)?$/.test(raw) && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(raw)))
+			? null
+			: ctx.t('component.price_floor_positive');
+	// every row shown so far: a price set in one book is saved while another shows
+	const shownRows = new Map<string, PriceRow>();
+	const matrixRows = (shown: readonly PriceRow[]) =>
+		shown.map((row) => {
+			shownRows.set(row.key, row);
+			return { id: row.key, label: row.name, sublabel: `${row.code} · ${row.unit}` };
+		});
+	const savePrices = (changes: readonly DateMatrixChange[]) =>
+		Effect.gen(function* () {
+			const edits = changes.flatMap(({ row: key, column, value }): readonly PriceEdit[] => {
+				const row = shownRows.get(key);
+				const day = PlainDate.parse(column);
+				return row && day ? [{ row, day, price: value }] : [];
+			});
+			const floors = priceBookFloors(edits, yield* ctx.query(priceBookTermsRead(edits)));
+			if (floors.length === 0) return;
+			notify_outcome(
+				ctx,
+				yield* ctx.act({ 'pricing_floors.import': { rows: floors, on_conflict: 'update' } })
 			);
-		if (existing) write(existing);
-		else {
-			operation = 'reading_defaults';
-			fork(
-				ctx.query(priceBookDefaultsRead(scope.group, scope.currency, row.product)).pipe(
-					Effect.tap((answer) =>
-						Effect.sync(() => write(answer.pricing_floors.rows[0] ?? row.latest))
-					),
-					Effect.ensuring(
-						Effect.sync(() => {
-							operation = 'idle';
-						})
-					)
-				),
-				(cause) => {
-					feedbackMessage = { kind: 'error', message: cause.message };
-				}
-			);
-		}
-	}
-	const cellEdit = create_inline_edit({
-		disabled: () => busy,
-		value: (id) => {
-			const parsed = parseCellId(id);
-			const cell = parsed?.row.cells[parsed.day];
-			return cell ? BigDecimal.format(BigDecimal.fromStringUnsafe(cell.floor_price)) : '';
-		},
-		commit: (id, text) => {
-			const parsed = parseCellId(id);
-			if (parsed !== null) commitPrice(parsed.row, parsed.day, text);
-		},
-		on_tab: (id, direction) => {
-			const parsed = parseCellId(id);
-			if (parsed === null) return;
-			const nextDay = days[days.indexOf(parsed.day) + direction];
-			if (nextDay !== undefined) cellEdit.begin(keyOf(parsed.row, nextDay), 'imperative');
-		}
-	});
+		});
 	function create() {
 		open_record('pricing_floors', 'new', {
 			values: {
@@ -269,9 +218,9 @@
 		if (!(input instanceof HTMLInputElement)) return;
 		const file = input.files?.[0];
 		input.value = '';
-		if (!file || busy) return;
+		if (!file || uploading) return;
 		feedbackMessage = null;
-		operation = 'uploading';
+		uploading = true;
 		const targetCurrency = activeCurrency;
 		const targetMonth = month;
 		const warehouses = catalog.current?.warehouses.rows ?? [];
@@ -356,7 +305,7 @@
 				),
 				Effect.ensuring(
 					Effect.sync(() => {
-						operation = 'idle';
+						uploading = false;
 					})
 				)
 			)
@@ -373,7 +322,7 @@
 />
 
 {#snippet bookScope()}
-	<Cluster gap="sm" align="center">
+	<Cluster gap="sm" align="center" {@attach ctx.ui.landmarks?.anchor('scope')}>
 		<InputGroup label={ctx.t('component.price_book_region')} for="price-book-group">
 			<Combobox
 				id="price-book-group"
@@ -432,22 +381,19 @@
 {/snippet}
 
 {#snippet bookState()}
-	<Stack gap="sm">
-		{@render feedback()}
-		{#if catalog.error || book?.error}
-			<p role="alert" class="text-sm text-destructive">
-				{catalog.error?.message ?? book?.error?.message}
-			</p>
-		{:else if catalog.loading || book?.loading}
-			<div aria-busy="true" aria-label={ctx.t('component.price_book_loading')}>
-				<TableSkeleton />
-			</div>
-		{:else}
-			<p class="p-10 text-center text-sm text-muted-foreground">
-				{ctx.t('component.price_book_empty')}
-			</p>
-		{/if}
-	</Stack>
+	{#if catalog.error || book?.error}
+		<p role="alert" class="text-sm text-destructive">
+			{catalog.error?.message ?? book?.error?.message}
+		</p>
+	{:else if catalog.loading || book?.loading}
+		<div aria-busy="true" aria-label={ctx.t('component.price_book_loading')}>
+			<TableSkeleton />
+		</div>
+	{:else}
+		<p class="p-10 text-center text-sm text-muted-foreground">
+			{ctx.t('component.price_book_empty')}
+		</p>
+	{/if}
 {/snippet}
 
 {#snippet priceBook()}
@@ -455,12 +401,13 @@
 		{ctx}
 		model="pricing_floors"
 		key="monthly_price_book"
+		landmark="monthly_price_book"
 		of={rows}
 		fields={[
 			{ field: 'name', label: ctx.t('models.pricing_floors.fields.product') },
 			{ field: 'code', label: ctx.t('models.products.fields.external_code') }
 		]}
-		empty={rows.length === 0 ? bookState : false}
+		empty={false}
 		toolbar={{
 			title: false,
 			description: ctx.t('component.price_book_help'),
@@ -475,8 +422,9 @@
 					? [
 							{
 								icon: 'lucide:upload',
+								landmark: 'upload',
 								name: ctx.t('component.price_book_upload_xlsx'),
-								disabled: () => (busy ? ctx.t('component.price_book_uploading') : null),
+								disabled: () => (uploading ? ctx.t('component.price_book_uploading') : null),
 								run: () => {
 									fileInput?.click();
 								}
@@ -490,100 +438,32 @@
 		{#snippet children(shown)}
 			<Stack gap="sm" size="fill">
 				{@render feedback()}
-				<Scroll
-					name="price-book"
-					axis="both"
+				{#if rows.length === 0}{@render bookState()}{/if}
+				<!-- kept while a book loads or a search finds none: it holds the prices not yet saved -->
+				<Stack
 					size="fill"
-					class="rounded-control border border-border"
+					gap="none"
+					hidden={rows.length === 0}
+					{@attach ctx.ui.landmarks?.anchor('book')}
 				>
-					<table class="w-max min-w-full border-separate border-spacing-0 text-sm">
-						<thead>
-							<tr>
-								<th
-									class="bg-card sticky top-0 left-0 z-30 min-w-56 border-b border-border px-3 py-2 text-left font-medium"
-								>
-									{ctx.t('models.pricing_floors.fields.product')}
-								</th>
-								<th
-									class="bg-card sticky top-0 z-20 border-b border-border px-2 py-2 text-left font-medium whitespace-nowrap"
-								>
-									{ctx.t('models.pricing_floors.fields.unit')}
-								</th>
-								{#each days as day (day)}
-									<th
-										class={[
-											'bg-card sticky top-0 z-20 w-24 border-b border-border px-1.5 py-1 text-right font-medium whitespace-nowrap',
-											day === today && 'text-foreground'
-										]}
-									>
-										<span class="block text-tiny text-muted-foreground">
-											{new Intl.DateTimeFormat(ctx.locale, {
-												weekday: 'narrow',
-												timeZone: 'UTC'
-											}).format(new Date(day))}
-										</span>
-										{Number(day.slice(-2))}
-									</th>
-								{/each}
-							</tr>
-						</thead>
-						<tbody>
-							{#each shown as row (row.key)}
-								<tr>
-									<td
-										class="bg-card sticky left-0 z-10 min-w-56 border-b border-border px-3 py-1.5"
-									>
-										<span class="block truncate font-medium">{row.name}</span>
-										<span class="text-meta block truncate">{row.code}</span>
-									</td>
-									<td class="border-b border-border px-2 py-1.5 text-muted-foreground">
-										{row.unit}
-									</td>
-									{#each days as day (day)}
-										{@const key = keyOf(row, day)}
-										{@const cell = row.cells[day]}
-										<td
-											class={[
-												'border-b border-border p-0 text-right',
-												day === today && 'bg-surface-muted'
-											]}
-										>
-											{#if cellEdit.is_editing(key)}
-												<input
-													class="h-8 w-24 rounded-none border-0 bg-transparent px-1.5 text-right text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
-													{@attach cellEdit.input}
-													{...cellEdit.input_attrs()}
-													aria-label={`${row.name} ${day}`}
-												/>
-											{:else}
-												<button
-													type="button"
-													class="group/cell hover:bg-muted flex h-8 w-full items-center justify-end px-1.5 tabular-nums"
-													aria-label={`${row.name} ${day}`}
-													disabled={busy}
-													onclick={() => {
-														feedbackMessage = null;
-														cellEdit.begin(key, 'imperative');
-													}}
-												>
-													{#if cell}
-														{BigDecimal.format(BigDecimal.fromStringUnsafe(cell.floor_price))}
-													{:else}
-														<span
-															class="text-muted-foreground opacity-0 group-hover/cell:opacity-100"
-														>
-															+
-														</span>
-													{/if}
-												</button>
-											{/if}
-										</td>
-									{/each}
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</Scroll>
+					<DateMatrix
+						rows={matrixRows(shown)}
+						columns={days.map((day) => ({
+							id: day,
+							label: String(Number(day.slice(-2))),
+							sublabel: weekday.format(new Date(day)),
+							weekend: new Date(day).getUTCDay() % 6 === 0,
+							today: day === today
+						}))}
+						value={priceAt}
+						validate={priceProblem}
+						grant={ctx.catalog?.pricing_floors?.create && ctx.catalog.pricing_floors.update
+							? 'allow'
+							: 'denied'}
+						on_save={savePrices}
+						numeric
+					/>
+				</Stack>
 			</Stack>
 		{/snippet}
 	</CustomView>

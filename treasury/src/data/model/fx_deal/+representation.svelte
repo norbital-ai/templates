@@ -164,9 +164,8 @@
 						.join(' · ')
 				}))
 	);
-	let showOdds = $state(false);
 	const likely = $derived.by(() => {
-		if (!showOdds || deal === null || v === null || v.spot === null) return null;
+		if (deal === null || v === null || v.spot === null) return null;
 		const history = pairHistory(deal.pair, rows);
 		const plain = odds(
 			deal,
@@ -326,9 +325,7 @@
 
 {#snippet chances()}
 	<Stack gap="md">
-		{#if !showOdds}
-			<Button variant="outline" onclick={() => (showOdds = true)}>{t('fx.work_out_odds')}</Button>
-		{:else if likely === null}
+		{#if likely === null}
 			<p class="text-meta">{t('fx.no_rate')}</p>
 		{:else if !likely.plain.ok}
 			<p class="text-meta">{t(`fx.odds.${likely.plain.reason}`)}</p>

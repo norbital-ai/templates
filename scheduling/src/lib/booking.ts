@@ -1,6 +1,13 @@
-import { DateTime, Effect } from 'effect';
-import type { ActInput, AutomationCtx, Id, StartInput } from '@norbital-ai/fuselage';
-import { loadPool } from './dispatch.js';
+import { DateTime, Effect, Result } from 'effect';
+import {
+	new_id,
+	type ActInput,
+	type AutomationCtx,
+	type Id,
+	type Row,
+	type StartInput
+} from '@norbital-ai/fuselage';
+import { loadPool, targetOf } from './dispatch.js';
 import { formatInstant } from './format.js';
 import { BOOKING_AHEAD, normalizeSkill, occurrences, planBooking } from './matching.js';
 
@@ -129,4 +136,109 @@ export const bookService = Effect.fnUntraced(function* (
 		assigned: appointments.length,
 		unassigned: 0
 	};
+});
+
+/** Why a portal request was not booked, in words the desk reads: a refusal carries only its message key. */
+const UNBOOKED: { readonly [key: string]: string } = {
+	'errors.no_provider_for_occurrence': 'No qualified provider is free at the requested time.',
+	'errors.start_in_past': 'The requested time has passed.',
+	'errors.customer_service_required': 'The service is no longer offered.',
+	'errors.provider_unavailable': 'The preferred provider is no longer active.',
+	'errors.provider_lacks_skill': 'The preferred provider no longer offers this service.',
+	'errors.schedule_too_large': 'Too many appointments around the requested time to check at once.'
+};
+
+/**
+ * Books portal requests at the time each asks for, filing a customer record for a phone number not yet
+ * known. Answers the ones no provider could take, each with the reason and its customer.
+ */
+export const bookRequests = Effect.fnUntraced(function* (
+	requests: readonly Row<'booking_requests'>[],
+	ctx: Pick<AutomationCtx, 'query' | 'act' | 'geo' | 'now' | 'tz' | 'refuse'>
+) {
+	const phones = [...new Set(requests.map((r) => r.phone))];
+	const quoteIds = [...new Set(requests.flatMap((r) => r.availability ?? []))];
+	const read = yield* ctx.query({
+		customers: {
+			where: { phone: { in: phones } },
+			fields: ['phone', 'address', 'location'],
+			limit: phones.length + 1
+		},
+		availability_requests: {
+			where: { id: { in: quoteIds } },
+			fields: ['provider', 'location'],
+			limit: quoteIds.length + 1
+		}
+	});
+	const known = new Map(read.customers.rows.map((c) => [c.phone, c]));
+	const quotes = new Map(read.availability_requests.rows.map((q) => [q.id, q]));
+	const unknown = new Map(
+		requests.flatMap((r) => (known.has(r.phone) ? [] : [[r.phone, r] as const]))
+	);
+	const filed = yield* Effect.forEach(unknown.values(), (r) =>
+		ctx.geo.search(r.address).pipe(
+			Effect.catch((failure) => Effect.logWarning(failure).pipe(Effect.as([]))),
+			Effect.map((hits) => ({
+				id: new_id('customers'),
+				name: r.name,
+				phone: r.phone,
+				email: r.email,
+				address: r.address,
+				location: hits[0]?.point ?? null
+			}))
+		)
+	);
+	if (filed.length > 0)
+		yield* ctx.act(
+			{ 'customers.create': filed },
+			{
+				key: `intake-customers:${filed
+					.map((c) => c.phone)
+					.sort()
+					.join(',')}`
+			}
+		);
+	const customers = new Map([...known.values(), ...filed].map((c) => [c.phone, c]));
+	const unbooked: {
+		readonly request: Row<'booking_requests'>;
+		readonly customer: Id<'customers'>;
+		readonly reason: string;
+	}[] = [];
+	// in order: each booking holds its provider for the requests after it
+	for (const request of requests) {
+		const customer = customers.get(request.phone);
+		if (customer === undefined) return yield* ctx.refuse('errors.customer_not_created');
+		const quote = request.availability === null ? undefined : quotes.get(request.availability);
+		const preferred = quote?.provider == null ? [] : [quote.provider];
+		const location =
+			quote?.location ?? (customer.address === request.address ? customer.location : null);
+		const booking = new_id('bookings');
+		const booked = yield* Effect.result(
+			bookService(
+				{
+					customer: customer.id,
+					service: request.service,
+					preference: preferred.length > 0 ? 'preferred' : 'any',
+					...(preferred.length === 0 ? {} : { providers: preferred }),
+					address: request.address,
+					...(location === null ? {} : { location }),
+					start: request.start,
+					repeat: request.repeat,
+					...(request.notes === null ? {} : { notes: request.notes })
+				},
+				ctx,
+				{
+					id: booking,
+					request: [
+						{ target: targetOf(request), set: { status: 'booked', booking, outcome: null } }
+					]
+				}
+			)
+		);
+		if (Result.isFailure(booked)) {
+			const { message } = booked.failure;
+			unbooked.push({ request, customer: customer.id, reason: UNBOOKED[message] ?? message });
+		}
+	}
+	return { unbooked };
 });

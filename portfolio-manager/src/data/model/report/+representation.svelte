@@ -3,13 +3,31 @@
 	 * The day's report as a client reads it, top to bottom, in Markdown: the date and the lead, what is in it, the book at
 	 * a glance (net assets over the recent reports, allocation, the P&L of each line in the report), the markets as a
 	 * plain table with its data line and the move, then one section per line with cited news. Every claim links its
-	 * source. The PDF the agent sends is this view, rendered: the charts carry axes and legends, so they read on paper.
+	 * source. The PDF, sent or downloaded, is this view printed: the charts carry axes and legends, so they read on paper.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Chart, ReadonlyMarkdown, RecordShell, format, type RecordView } from '@norbital-ai/ui';
+	import {
+		Alert,
+		Badge,
+		Button,
+		Chart,
+		Icon,
+		ReadonlyMarkdown,
+		RecordShell,
+		RunStatus,
+		format,
+		use_act,
+		type RecordView
+	} from '@norbital-ai/ui';
+	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	let { ctx, view }: { ctx: PageContext; view: RecordView<'report'> } = $props();
 	type ReportRecord = Extract<RecordView<'report'>, { mode: 'view' | 'edit' }>['record'];
 	const t = ctx.t;
+	const act = use_act(ctx);
+	/** What the run could not do is its owner's to act on; a client's view, and the PDF, leave it out. */
+	const mayManage = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
+	);
 
 	const past = $derived(
 		view.mode === 'create'
@@ -120,12 +138,78 @@
 					].join(' | ')} |`
 			)
 		].join('\n');
+
+	/** The report below its lead, in order: each part a heading and its Markdown. */
+	const partsOf = (report: ReportRecord) => [
+		{ title: t('component.report_contents'), body: report.summary },
+		...((report.exposure ?? []).length > 0
+			? [
+					{
+						title: t('component.report_currencies'),
+						body: currencyTable(report.base_currency, report.exposure ?? [], report.fx_used ?? [])
+					}
+				]
+			: []),
+		{
+			title: t('component.report_markets'),
+			body: [
+				...((report.markets ?? []).length > 0 ? [marketTable(report.markets ?? [])] : []),
+				report.market_view ?? ''
+			].join('\n\n')
+		},
+		...((report.positions ?? []).length > 0
+			? [
+					{
+						title: t('component.report_positions'),
+						body: positionTable(report.base_currency, report.positions ?? [])
+					}
+				]
+			: []),
+		...(report.positions ?? []).flatMap((item) =>
+			item.analysis && item.call && item.headline
+				? [
+						{
+							title: item.headline,
+							over: `${item.symbol ?? item.instrument} · ${item.call}`,
+							body: item.analysis
+						}
+					]
+				: []
+		)
+	];
+	let pdf = $state<string | null>(null);
+	/** The PDF its subscribers were sent: this view, printed by the host. */
+	const download = (id: ReportRecord['id']) => {
+		const handle = ctx.run('report_pdf', { report: [id] });
+		pdf = handle.id;
+		act.run(handle);
+	};
 </script>
+
+{#snippet part(one: ReturnType<typeof partsOf>[number] | undefined)}
+	{#if one !== undefined}
+		<section class="flex flex-col gap-1">
+			{#if 'over' in one}<p class="text-overline">{one.over}</p>{/if}
+			<h2 class="text-heading">{one.title}</h2>
+			<ReadonlyMarkdown value={one.body} />
+		</section>
+	{/if}
+{/snippet}
 
 {#if view.mode === 'create'}
 	<RecordShell {ctx} of="report" mode="create" values={view.values} />
 {:else}
 	{@const report = view.record}
+	{@const [contents, ...rest] = partsOf(report)}
+	{#snippet reportActions()}
+		<Button variant="outline" disabled={act.pending} onclick={() => download(report.id)}>
+			<Icon name="lucide:file-down" class="size-4" />
+			<span>{t('component.report_download_pdf')}</span>
+		</Button>
+		{#if pdf !== null}
+			<RunStatus {ctx} automation="report_pdf" run={pdf} download />
+		{/if}
+	{/snippet}
 	<!-- read-only for everyone, admins too: a report is what the agent saw that day -->
 	<RecordShell
 		{ctx}
@@ -133,13 +217,39 @@
 		mode={view.mode}
 		id={report.id}
 		lock={t('component.report_locked')}
+		actions={reportActions}
 	>
 		<article class="flex max-w-4xl flex-col gap-6">
+			{#if mayManage && (report.warnings ?? []).length > 0}
+				<Alert.Root variant="warning">
+					<Alert.Description>
+						<Stack gap="sm">
+							<Inline justify="between" align="center" gap="sm">
+								<span>
+									{t('component.warnings.title', { count: (report.warnings ?? []).length })}
+								</span>
+								<Button
+									variant="outline"
+									disabled={act.pending}
+									onclick={() => act.run(ctx.run('portfolio_agent', {}))}
+								>
+									{t('component.run_report')}
+								</Button>
+							</Inline>
+							<ul class="flex flex-col gap-1">
+								{#each report.warnings ?? [] as warning, index (index)}
+									<li>
+										<Badge variant="outline">{t(`component.warnings.${warning.category}`)}</Badge>
+										{warning.subject}: {warning.message}
+									</li>
+								{/each}
+							</ul>
+						</Stack>
+					</Alert.Description>
+				</Alert.Root>
+			{/if}
 			<ReadonlyMarkdown value={`**${report.headline}**`} />
-			<section>
-				<h2 class="text-heading">{t('component.report_contents')}</h2>
-				<ReadonlyMarkdown value={report.summary} />
-			</section>
+			{@render part(contents)}
 			<section class="flex flex-col gap-4">
 				<h2 class="text-heading">{t('component.report_book')}</h2>
 				{#if past?.error}
@@ -185,37 +295,8 @@
 					/>
 				{/if}
 			</section>
-			{#if (report.exposure ?? []).length > 0}
-				<section>
-					<h2 class="text-heading">{t('component.report_currencies')}</h2>
-					<ReadonlyMarkdown
-						value={currencyTable(report.base_currency, report.exposure ?? [], report.fx_used ?? [])}
-					/>
-				</section>
-			{/if}
-			<section>
-				<h2 class="text-heading">{t('component.report_markets')}</h2>
-				{#if (report.markets ?? []).length > 0}<ReadonlyMarkdown
-						value={marketTable(report.markets ?? [])}
-					/>{/if}
-				{#if report.market_view}<ReadonlyMarkdown value={report.market_view} />{/if}
-			</section>
-			{#if (report.positions ?? []).length > 0}
-				<section>
-					<h2 class="text-heading">{t('component.report_positions')}</h2>
-					<ReadonlyMarkdown value={positionTable(report.base_currency, report.positions ?? [])} />
-				</section>
-			{/if}
-			{#each report.positions ?? [] as item (item.instrument)}
-				{#if item.analysis && item.call && item.headline}
-					<section class="flex flex-col gap-1">
-						<p class="text-overline">
-							{item.symbol ?? item.instrument} · {item.call}
-						</p>
-						<h2 class="text-heading">{item.headline}</h2>
-						<ReadonlyMarkdown value={item.analysis} />
-					</section>
-				{/if}
+			{#each rest as one, index (index)}
+				{@render part(one)}
 			{/each}
 		</article>
 	</RecordShell>

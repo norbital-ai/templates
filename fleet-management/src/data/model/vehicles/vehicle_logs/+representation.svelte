@@ -1,24 +1,23 @@
 <script lang="ts">
 	import { input_schema, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Column, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Column, Grid, Inline } from '@norbital-ai/ui/layout';
 	import {
 		Alert,
-		Button,
 		Checkbox,
 		Field,
 		FieldControl,
 		type FieldEditor,
-		Icon,
 		Input,
 		Label,
 		RecordForm,
 		type RecordView,
 		Section,
+		SegmentedControl,
 		use_record_controller
 	} from '@norbital-ai/ui';
-	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { Result, Schema } from 'effect';
+	import BesideEvidence from '../../../../lib/beside-evidence.svelte';
 	import { VEHICLE_LOG_DETAILS } from '../../../custom_field/vehicle_log_details/shape.js';
 
 	type LogKind = 'inspection' | 'maintenance' | 'fuel' | 'incident';
@@ -70,25 +69,30 @@
 		return 'inspection';
 	});
 
-	const kindGroup = create_toggle_group({
-		items: () => kindOptions.map((o) => o.value),
-		mode: 'single',
-		value: () => [activeKind],
-		on_change: (values) => {
-			const next = values[0];
-			if (
-				(next === 'inspection' ||
-					next === 'maintenance' ||
-					next === 'fuel' ||
-					next === 'incident') &&
-				liveForm &&
-				next !== activeKind
-			) {
-				liveForm.set('kind', next);
-				liveForm.set('details', null);
-			}
-		}
-	});
+	/** Another kind of log has other details. */
+	function setKind(next: LogKind): void {
+		liveForm?.set('kind', next);
+		liveForm?.set('details', null);
+	}
+
+	const RESULTS = [
+		{ value: 'pass', label: t('log_details.result_pass') },
+		{ value: 'minor_defect', label: t('log_details.result_minor') },
+		{ value: 'critical_defect', label: t('log_details.result_critical') }
+	] as const;
+	const SERVICES = [
+		{ value: 'preventive', label: t('log_details.service_preventive') },
+		{ value: 'corrective', label: t('log_details.service_corrective') },
+		{ value: 'tyre', label: t('log_details.service_tyre') },
+		{ value: 'body', label: t('log_details.service_body') },
+		{ value: 'statutory_inspection', label: t('log_details.service_statutory') }
+	] as const;
+	const INCIDENTS = [
+		{ value: 'traffic_summons', label: t('log_details.incident_summons') },
+		{ value: 'accident', label: t('log_details.incident_accident') },
+		{ value: 'breakdown', label: t('log_details.incident_breakdown') },
+		{ value: 'cargo_damage', label: t('log_details.incident_cargo') }
+	] as const;
 
 	function readDetails(val: unknown): DecodedDetails {
 		if (val == null) return { status: 'empty' };
@@ -107,23 +111,13 @@
 </script>
 
 {#snippet kindSwitcher(field: FieldEditor)}
-	<div
-		class="inline-flex flex-wrap items-center gap-0.5 rounded-control border border-border bg-muted/40 p-0.5"
-		{...kindGroup.root_attrs()}
-		aria-label={t('models.vehicle_logs.fields.kind')}
-	>
-		{#each kindOptions as opt (opt.value)}
-			<Button
-				{...kindGroup.item_attrs(opt.value)}
-				{@attach kindGroup.item(opt.value)}
-				disabled={field.disabled}
-				variant={activeKind === opt.value ? 'secondary' : 'ghost'}
-			>
-				<Icon name={opt.icon} class="size-3.5" />
-				{opt.label}
-			</Button>
-		{/each}
-	</div>
+	<SegmentedControl
+		label={t('models.vehicle_logs.fields.kind')}
+		options={kindOptions}
+		value={activeKind}
+		on_change={setKind}
+		disabled={field.disabled}
+	/>
 {/snippet}
 
 {#snippet detailsEditor(field: FieldEditor)}
@@ -138,20 +132,15 @@
 			decoded.status === 'ok' && decoded.value.kind === 'inspection' ? decoded.value : null}
 		<Grid minimum="compact" gap="sm">
 			<FieldControl id={`${uid}-result`} label={t('log_details.inspection_result')}>
-				<Inline gap="xs">
-					{#each ['pass', 'minor_defect', 'critical_defect'] as const as res (res)}
-						<Button
-							variant={(d?.inspection_result ?? 'pass') === res ? 'secondary' : 'outline'}
-							disabled={field.disabled}
-							onclick={() =>
-								writeDetails(field, { ...(d ?? { kind: 'inspection' }), inspection_result: res })}
-						>
-							{t(
-								`log_details.result_${res === 'critical_defect' ? 'critical' : res === 'minor_defect' ? 'minor' : 'pass'}`
-							)}
-						</Button>
-					{/each}
-				</Inline>
+				<SegmentedControl
+					id={`${uid}-result`}
+					label={t('log_details.inspection_result')}
+					options={RESULTS}
+					value={d?.inspection_result ?? undefined}
+					on_change={(next) =>
+						writeDetails(field, { ...(d ?? { kind: 'inspection' }), inspection_result: next })}
+					disabled={field.disabled}
+				/>
 			</FieldControl>
 			<Inline gap="md" align="center">
 				<Inline gap="xs" align="center">
@@ -216,28 +205,15 @@
 		<Grid minimum="compact" gap="sm">
 			<Column span="all">
 				<FieldControl id={`${uid}-service-type`} label={t('log_details.service_type_label')}>
-					<Inline gap="xs">
-						{#each ['preventive', 'corrective', 'tyre', 'body', 'statutory_inspection'] as const as st (st)}
-							<Button
-								variant={(d?.service_type ?? 'preventive') === st ? 'secondary' : 'outline'}
-								disabled={field.disabled}
-								onclick={() =>
-									writeDetails(field, { ...(d ?? { kind: 'maintenance' }), service_type: st })}
-							>
-								{t(
-									st === 'preventive'
-										? 'log_details.service_preventive'
-										: st === 'corrective'
-											? 'log_details.service_corrective'
-											: st === 'tyre'
-												? 'log_details.service_tyre'
-												: st === 'body'
-													? 'log_details.service_body'
-													: 'log_details.service_statutory'
-								)}
-							</Button>
-						{/each}
-					</Inline>
+					<SegmentedControl
+						id={`${uid}-service-type`}
+						label={t('log_details.service_type_label')}
+						options={SERVICES}
+						value={d?.service_type ?? undefined}
+						on_change={(next) =>
+							writeDetails(field, { ...(d ?? { kind: 'maintenance' }), service_type: next })}
+						disabled={field.disabled}
+					/>
 				</FieldControl>
 			</Column>
 			<FieldControl id={`${uid}-vendor`} label={t('log_details.vendor_name')}>
@@ -272,7 +248,12 @@
 					value={d?.next_service_km != null ? String(d.next_service_km) : ''}
 					disabled={field.disabled}
 					oninput={(e) => {
-						const n = Number(e.currentTarget.value.trim());
+						const raw = e.currentTarget.value.trim();
+						if (raw === '') {
+							writeDetails(field, { ...(d ?? { kind: 'maintenance' }), next_service_km: null });
+							return;
+						}
+						const n = Number(raw);
 						if (Number.isFinite(n) && n >= 0) {
 							writeDetails(field, { ...(d ?? { kind: 'maintenance' }), next_service_km: n });
 						}
@@ -292,7 +273,12 @@
 					value={d?.fuel_liters != null ? String(d.fuel_liters) : ''}
 					disabled={field.disabled}
 					oninput={(e) => {
-						const n = Number(e.currentTarget.value.trim());
+						const raw = e.currentTarget.value.trim();
+						if (raw === '') {
+							writeDetails(field, { ...(d ?? { kind: 'fuel' }), fuel_liters: null });
+							return;
+						}
+						const n = Number(raw);
 						if (Number.isFinite(n) && n >= 0) {
 							writeDetails(field, { ...(d ?? { kind: 'fuel' }), fuel_liters: n });
 						}
@@ -326,26 +312,15 @@
 		<Grid minimum="compact" gap="sm">
 			<Column span="all">
 				<FieldControl id={`${uid}-incident-type`} label={t('log_details.incident_type_label')}>
-					<Inline gap="xs">
-						{#each ['traffic_summons', 'accident', 'breakdown', 'cargo_damage'] as const as it (it)}
-							<Button
-								variant={(d?.incident_type ?? 'traffic_summons') === it ? 'secondary' : 'outline'}
-								disabled={field.disabled}
-								onclick={() =>
-									writeDetails(field, { ...(d ?? { kind: 'incident' }), incident_type: it })}
-							>
-								{t(
-									it === 'traffic_summons'
-										? 'log_details.incident_summons'
-										: it === 'accident'
-											? 'log_details.incident_accident'
-											: it === 'breakdown'
-												? 'log_details.incident_breakdown'
-												: 'log_details.incident_cargo'
-								)}
-							</Button>
-						{/each}
-					</Inline>
+					<SegmentedControl
+						id={`${uid}-incident-type`}
+						label={t('log_details.incident_type_label')}
+						options={INCIDENTS}
+						value={d?.incident_type ?? undefined}
+						on_change={(next) =>
+							writeDetails(field, { ...(d ?? { kind: 'incident' }), incident_type: next })}
+						disabled={field.disabled}
+					/>
 				</FieldControl>
 			</Column>
 			<FieldControl id={`${uid}-ref`} label={t('log_details.reference_no')}>
@@ -380,7 +355,12 @@
 					value={d?.demerit_points != null ? String(d.demerit_points) : ''}
 					disabled={field.disabled}
 					oninput={(e) => {
-						const n = Number(e.currentTarget.value.trim());
+						const raw = e.currentTarget.value.trim();
+						if (raw === '') {
+							writeDetails(field, { ...(d ?? { kind: 'incident' }), demerit_points: null });
+							return;
+						}
+						const n = Number(raw);
 						if (Number.isFinite(n) && n >= 0) {
 							writeDetails(field, {
 								...(d ?? { kind: 'incident' }),
@@ -395,40 +375,51 @@
 {/snippet}
 
 <RecordForm {ctx} {view} subtitle={['kind', 'vehicle_id', 'status']}>
-	<Section icon="lucide:clipboard-list" first name="log_core" title={t('section.vehicle_log_core')}>
-		<Grid minimum="compact">
-			<Column span="all">
-				<Field {ctx} name="kind" editor={kindSwitcher} />
-			</Column>
-			{#if !hideVehicle}
-				<Field {ctx} name="vehicle_id" />
-			{/if}
-			<Field {ctx} name="driver_id" />
-			<Field {ctx} name="occurred_at" />
-			<Field {ctx} name="odometer_km" />
-			{#if record !== null}
-				<Field {ctx} name="status" />
-			{/if}
-			{#if activeKind !== 'inspection'}
-				<Field {ctx} name="cost" />
-			{/if}
-			<Column span="all"><Field {ctx} name="summary" /></Column>
-		</Grid>
-	</Section>
-	<Section
-		icon="lucide:sliders-horizontal"
-		name="log_details"
-		title={t('section.vehicle_log_details')}
+	<BesideEvidence
+		{ctx}
+		files={record?.attachments ?? []}
+		labels={[t('section.vehicle_log_core'), t('models.vehicle_logs.fields.attachments')]}
 	>
-		<Grid minimum="compact">
-			<Column span="all">
-				<Field {ctx} name="details" editor={detailsEditor} />
-			</Column>
-			{#if activeKind === 'fuel' || activeKind === 'incident'}
-				<Column span="all"><Field {ctx} name="location" /></Column>
-			{/if}
-			<Column span="all"><Field {ctx} name="attachments" /></Column>
-			<Column span="all"><Field {ctx} name="notes" /></Column>
-		</Grid>
-	</Section>
+		<Section
+			icon="lucide:clipboard-list"
+			first
+			name="log_core"
+			title={t('section.vehicle_log_core')}
+		>
+			<Grid minimum="compact">
+				<Column span="all">
+					<Field {ctx} name="kind" editor={kindSwitcher} />
+				</Column>
+				{#if !hideVehicle}
+					<Field {ctx} name="vehicle_id" />
+				{/if}
+				<Field {ctx} name="driver_id" />
+				<Field {ctx} name="occurred_at" />
+				<Field {ctx} name="odometer_km" />
+				{#if record !== null}
+					<Field {ctx} name="status" />
+				{/if}
+				{#if activeKind !== 'inspection'}
+					<Field {ctx} name="cost" />
+				{/if}
+				<Column span="all"><Field {ctx} name="summary" /></Column>
+			</Grid>
+		</Section>
+		<Section
+			icon="lucide:sliders-horizontal"
+			name="log_details"
+			title={t('section.vehicle_log_details')}
+		>
+			<Grid minimum="compact">
+				<Column span="all">
+					<Field {ctx} name="details" editor={detailsEditor} />
+				</Column>
+				<Column span="all"><Field {ctx} name="attachments" /></Column>
+				<Column span="all"><Field {ctx} name="notes" /></Column>
+				{#if activeKind === 'fuel' || activeKind === 'incident'}
+					<Column span="all"><Field {ctx} name="location" /></Column>
+				{/if}
+			</Grid>
+		</Section>
+	</BesideEvidence>
 </RecordForm>

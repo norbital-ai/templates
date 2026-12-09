@@ -1,7 +1,13 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Combobox, Field, use_form, type FieldEditor } from '@norbital-ai/ui';
-	import { codeTitle } from '../../foundation.js';
+	import {
+		Combobox,
+		Field,
+		enum_text,
+		use_form,
+		type FieldEditor,
+		type FieldView
+	} from '@norbital-ai/ui';
 	import { idOf } from '../../reads.js';
 	import { pageLaws } from '../law.svelte.js';
 
@@ -30,6 +36,7 @@
 		typeof entity === 'string'
 			? ctx.query({
 					entity: {
+						output: 'self_service',
 						where: { id: { eq: idOf('entity', entity) } },
 						fields: ['settings_code'],
 						limit: 1
@@ -57,7 +64,7 @@
 		(laws.on(code, day)?.rows[of] ?? [])
 			.map((row) => ({
 				value: String(row.code),
-				label: codeTitle(String(row.code)),
+				label: enum_text(String(row.code)),
 				...(typeof row.description === 'string' ? { description: row.description } : {})
 			}))
 			.toSorted((one, other) => one.label.localeCompare(other.label))
@@ -70,7 +77,7 @@
 		id={field.id}
 		{value}
 		{options}
-		{...value === null ? {} : { display: codeTitle(value) }}
+		{...value === null ? {} : { display: enum_text(value) }}
 		disabled={field.disabled}
 		invalid={field.error !== undefined}
 		status={laws.loading ? 'loading' : 'idle'}
@@ -78,4 +85,8 @@
 	/>
 {/snippet}
 
-<Field {ctx} name="catalog_code" editor={picker} />
+{#snippet shown(field: FieldView)}{field.value == null
+		? '—'
+		: enum_text(String(field.value))}{/snippet}
+
+<Field {ctx} name="catalog_code" editor={picker} view={shown} />

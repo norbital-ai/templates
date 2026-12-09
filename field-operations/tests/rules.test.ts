@@ -1,5 +1,5 @@
 import { present } from './test-runtime.js';
-import { Instant, type Id } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type Id, type UpdateInput } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { createHash } from 'node:crypto';
@@ -119,6 +119,7 @@ layer(shared())('field-operations rules', (it) => {
 					return present((yield* rows(t, `SELECT * FROM job_assignments WHERE id = $1`, [job]))[0]);
 				});
 				const bob = yield* person(t, CONTRACTOR, '+6581234567');
+				const alice = yield* person(t, CONTRACTOR, '+6587654321');
 				// a local number names the member stored with +65
 				committed(
 					yield* as.act({
@@ -133,6 +134,24 @@ layer(shared())('field-operations rules', (it) => {
 				expect(yield* read()).toMatchObject({ status: 'pending', assignee_user_id: bob.id });
 				const dispatched = (yield* read()).dispatched_at;
 				expect(dispatched).not.toBeNull();
+				// switching directly to another workspace member clears stale assignee_contact cleanly
+				committed(
+					yield* as.act({
+						'job_assignments.update': [
+							{
+								target: yield* target(t, 'job_assignments', job),
+								set: {
+									assignee_user_id: fixtureId('sys_user', alice.id),
+									assignee_contact: null
+								}
+							}
+						]
+					})
+				);
+				expect(yield* read()).toMatchObject({
+					assignee_user_id: alice.id,
+					assignee_contact: null
+				});
 				committed(
 					yield* as.act({
 						'job_assignments.update': [
@@ -155,6 +174,70 @@ layer(shared())('field-operations rules', (it) => {
 					suspicion_checked_at: null
 				});
 			})
+	);
+	it.effect('a contractor hears once of the jobs they are handed, and of nothing else', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const ann = yield* person(t, CONTRACTOR, '+6591234567');
+			const ben = yield* person(t, CONTRACTOR);
+			const controller = yield* person(t, CONTROLLER);
+			const as = yield* t.as(controller);
+			/** The notices that reached `member`, oldest first. */
+			const heard = Effect.fnUntraced(function* (member: string) {
+				yield* t.run_due();
+				return (yield* rows(
+					t,
+					`SELECT title, body, link FROM sys_notification WHERE member = $1 ORDER BY at, title`,
+					[member]
+				)).map(({ title, body, link }) => ({ title, body, link }));
+			});
+			// work filed under a new site: two jobs of one write are one notice
+			committed(
+				yield* as.act({
+					'sites.create': [
+						{
+							location: { lat: 1.34, lng: 103.77 },
+							address: '9 Notice Road, Singapore 100099',
+							job_assignments: ['First fitting', 'Second fitting'].map((title) => ({
+								title,
+								scheduled_for: PlainDate.make('2026-09-25'),
+								description: 'Grab bars',
+								assignee_contact: '9123 4567'
+							}))
+						}
+					]
+				})
+			);
+			expect(yield* heard(ann.id)).toMatchObject([
+				{ title: '2 new jobs', link: { path: '/app/field_ops_contractor/jobs' } }
+			]);
+			const { job } = yield* siteWithJob(t, { title: 'Ramp check' });
+			const change = Effect.fnUntraced(function* (set: UpdateInput<'job_assignments'>) {
+				committed(
+					yield* as.act({
+						'job_assignments.update': [{ target: yield* target(t, 'job_assignments', job), set }]
+					})
+				);
+			});
+			yield* change({ assignee_user_id: fixtureId('sys_user', ben.id) });
+			const handed = {
+				title: 'New job',
+				body: 'Ramp check (2026-09-25)',
+				link: { model: 'job_assignments', id: job }
+			};
+			expect(yield* heard(ben.id)).toMatchObject([handed]);
+			// a later change, taking it back, and the controller's own jobs are no news
+			yield* change({ summary: 'Bring the long bars' });
+			yield* change({ assignee_user_id: null });
+			yield* change({ assignee_user_id: fixtureId('sys_user', controller.id) });
+			expect(yield* heard(ben.id)).toHaveLength(1);
+			expect(yield* heard(controller.id)).toEqual([]);
+			// handed over again it is a new job again; finished work never is
+			yield* change({ assignee_user_id: fixtureId('sys_user', ben.id) });
+			expect(yield* heard(ben.id)).toMatchObject([handed, handed]);
+			yield* change({ status: 'completed', assignee_user_id: fixtureId('sys_user', ann.id) });
+			expect(yield* heard(ann.id)).toHaveLength(1);
+		})
 	);
 	it.effect('a human finding composes its basis and is resolved once', () =>
 		Effect.gen(function* () {

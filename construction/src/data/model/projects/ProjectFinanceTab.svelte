@@ -1,14 +1,29 @@
 <script lang="ts">
 	/**
 	 * Project Hub → Finance tab: Overview KPIs & cashflow chart, Catalog Cashflow Ledger,
-	 * Client Contracts, Subcontracts, and Ad-hoc Costs.
+	 * Client Contracts, Subcontracts, Commercial Documents, and Ad-hoc Costs.
 	 */
-	import type { Row } from '@norbital-ai/fuselage';
+	import type { Row, Where } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Alert, Badge, Chart, Show, Spinner, Surface, Table, Tabs } from '@norbital-ai/ui';
-	import { Bound, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import {
+		Alert,
+		Badge,
+		Button,
+		Chart,
+		Icon,
+		label,
+		SegmentedControl,
+		type SegmentedOption,
+		Show,
+		Spinner,
+		sum_money,
+		Surface,
+		Table,
+		Tabs
+	} from '@norbital-ai/ui';
+	import { Bound, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
-	import { computeCatalogCashflowBreakdown } from '../../../lib/commercial/analytics.js';
+	import { computeCatalogCashflowBreakdown, STANDING } from '../../../lib/commercial/analytics.js';
 	import {
 		clampPct,
 		divSafe,
@@ -19,6 +34,7 @@
 		toNumber,
 		ZERO
 	} from '../../../lib/commercial/decimal.js';
+	import { billsRead, negativeCreditsRead, projectCashflow } from './cashflow.js';
 
 	let {
 		ctx,
@@ -40,26 +56,11 @@
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const money = { kind: 'money', currency: 'currency' } as const;
 
-	const IN_FORCE = ['active', 'completed'] as const;
-	/** The cash documents: purchase and delivery orders commit or deliver, they never move cash. */
-	const CASH_DOCS = ['invoice', 'progress_claim', 'credit_note'] as const;
-	const CASH_BUCKETS = [
-		'doc_type',
-		'direction',
-		'status',
-		{ month: 'paid_date' },
-		{ month: 'due_date' },
-		{ month: 'issue_date' }
-	] as const;
-	/** Issued and later documents count towards projected cashflow; drafts and disputes only chart. */
-	const PROJECTED = new Set<Row<'commercial_documents'>['status']>([
-		'issued',
-		'verified',
-		'certified',
-		'paid'
-	]);
-	const TWO = BigDecimal.fromBigInt(2n);
+	type DocFilter = 'all' | 'variance' | 'pending';
+	let activeTab = $state('overview');
+	let docFilter = $state<DocFilter>('all');
 
+	const IN_FORCE = ['active', 'completed'] as const;
 	// Every figure is a SQL aggregate over the project's whole history, never a page of rows.
 	const kpiQuery = $derived(
 		ctx.query({
@@ -71,30 +72,49 @@
 				where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
 				aggregate: { avg: ['progress_pct'] }
 			},
-			commercial_documents: {
-				where: {
-					project_id: { eq: record.id },
-					status: { ne: 'cancelled' },
-					doc_type: { in: [...CASH_DOCS] }
-				},
-				aggregate: { by: [...CASH_BUCKETS], sum: ['net_amount'] }
-			}
+			...billsRead(record.id)
 		})
 	);
-	/** Credit notes stored as negative amounts, bucketed alike: a credit note always reduces cash (−|amount|). */
-	const negativeCreditQuery = $derived(
+	const negativeCreditQuery = $derived(ctx.query(negativeCreditsRead(record.id)));
+	/** Project-wide 3-way match variance count so exceptions surface without opening each contract. */
+	const varianceCountQuery = $derived(
 		ctx.query({
 			commercial_documents: {
 				where: {
 					project_id: { eq: record.id },
-					status: { ne: 'cancelled' },
-					doc_type: { eq: 'credit_note' },
-					net_amount: { lt: 0 }
+					match_status: { eq: 'variance' },
+					status: { ne: 'cancelled' }
 				},
-				aggregate: { by: [...CASH_BUCKETS], sum: ['net_amount'] }
+				aggregate: { count: true }
 			}
 		})
 	);
+	const varianceCount = $derived(varianceCountQuery.current?.commercial_documents.count ?? 0);
+	const docFilterOptions = $derived<readonly SegmentedOption<DocFilter>[]>([
+		{ value: 'all', label: t('timeline.filter_all') },
+		{
+			value: 'variance',
+			label: t('commercial.filter_variance'),
+			...(varianceCount > 0 ? { count: varianceCount } : {})
+		},
+		{ value: 'pending', label: t('commercial.filter_pending') }
+	]);
+	const documentsWhere = $derived.by((): Where<'commercial_documents'> => {
+		if (docFilter === 'variance') {
+			return {
+				project_id: { eq: record.id },
+				match_status: { eq: 'variance' },
+				status: { ne: 'cancelled' }
+			};
+		}
+		if (docFilter === 'pending') {
+			return {
+				project_id: { eq: record.id },
+				status: { in: ['draft', 'issued', 'disputed'] }
+			};
+		}
+		return { project_id: { eq: record.id } };
+	});
 	// The catalog ledger reads priced lines (JSON), which no aggregate can sum: every row in scope, unpaged, so a
 	// project past the read cap fails loudly rather than dropping documents.
 	const ledgerQuery = $derived(
@@ -104,7 +124,7 @@
 				fields: ['direction', 'status', 'lines']
 			},
 			commercial_documents: {
-				where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
+				where: { project_id: { eq: record.id }, status: { in: STANDING } },
 				fields: ['doc_type', 'direction', 'status', 'lines']
 			},
 			adhoc_costs: {
@@ -132,54 +152,22 @@
 			? BigDecimal.multiply(divSafe(BigDecimal.subtract(revised, downstream), revised), HUNDRED)
 			: ZERO;
 
-		type CashKey = (typeof kpi.commercial_documents.rows)[number]['key'];
-		const keyOf = (k: CashKey) =>
-			[k.doc_type, k.direction, k.status, k.paid_date, k.due_date, k.issue_date].join('|');
-		const negativeByKey = new Map(
-			negative.commercial_documents.rows.map(
-				(b) => [keyOf(b.key), toDecimal(b.sum?.net_amount)] as const
-			)
+		const cash = projectCashflow(
+			kpi.commercial_documents.rows,
+			negative.commercial_documents.rows,
+			today
 		);
-		const months = new Map<
-			string,
-			{ inflow: BigDecimal.BigDecimal; outflow: BigDecimal.BigDecimal }
-		>();
-		let projected = ZERO;
-		for (const b of kpi.commercial_documents.rows) {
-			const net = toDecimal(b.sum?.net_amount);
-			// Σ −|x| = −Σx + 2·Σ(x < 0)
-			const signed =
-				b.key.doc_type === 'credit_note'
-					? BigDecimal.sum(
-							BigDecimal.negate(net),
-							BigDecimal.multiply(TWO, negativeByKey.get(keyOf(b.key)) ?? ZERO)
-						)
-					: net;
-			const month = (b.key.paid_date ?? b.key.due_date ?? b.key.issue_date ?? today).slice(0, 7);
-			const bucket = months.get(month) ?? { inflow: ZERO, outflow: ZERO };
-			if (b.key.direction === 'inflow') bucket.inflow = BigDecimal.sum(bucket.inflow, signed);
-			else bucket.outflow = BigDecimal.sum(bucket.outflow, signed);
-			months.set(month, bucket);
-			if (PROJECTED.has(b.key.status)) {
-				projected =
-					b.key.direction === 'inflow'
-						? BigDecimal.sum(projected, signed)
-						: BigDecimal.subtract(projected, signed);
-			}
-		}
 		return {
 			revised_contract_sum: moneyStr(revised),
 			committed_downstream: moneyStr(downstream),
 			projected_margin_pct: formatTrimmed(marginPct, 1),
 			overall_progress_pct: formatTrimmed(clampPct(toDecimal(kpi.tasks.avg?.progress_pct)), 1),
-			net_projected_cashflow: moneyStr(projected),
-			months: [...months.entries()]
-				.sort(([a], [b]) => a.localeCompare(b))
-				.map(([month, b]) => ({
-					month,
-					[t('cashflow.series_in')]: toNumber(moneyStr(b.inflow)),
-					[t('cashflow.series_out')]: toNumber(moneyStr(b.outflow))
-				}))
+			net_projected_cashflow: cash.net,
+			months: cash.months.map(({ month, inflow, outflow }) => ({
+				month,
+				[t('cashflow.series_in')]: toNumber(inflow),
+				[t('cashflow.series_out')]: toNumber(outflow)
+			}))
 		};
 	});
 	const overviewError = $derived(kpiQuery.error ?? negativeCreditQuery.error);
@@ -223,101 +211,127 @@
 
 {#snippet financeOverviewTab()}
 	<Scroll name={t('finance.overview')} size="fill" inset>
-		<Surface tone="card" padding="md" radius="control">
-			<Stack gap="md" divided>
-				{#if overviewError}
-					<Alert.Root variant="destructive">
-						<Alert.Title>{overviewError.message}</Alert.Title>
-					</Alert.Root>
-				{:else if overview === null}
-					<Inline gap="sm" align="center" aria-busy="true">
-						<Spinner />
-						<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
-					</Inline>
-				{:else if hasAnyKpi}
-					<Grid minimum="compact" gap="md">
-						{#if toNumber(overview.revised_contract_sum) !== 0}
-							<Stack gap="xs">
-								<Inline gap="xs" align="center" class="min-h-5">
-									<Badge variant="success">{t('cashflow.side_in')}</Badge>
-									<span class="text-meta">{t('commercial.revised_contract_sum')}</span>
-								</Inline>
-								<span class="text-metric text-foreground">
-									<Show
-										{ctx}
-										kind={money}
-										value={overview.revised_contract_sum}
-										row={{ currency: record.currency }}
-									/>
-								</span>
-							</Stack>
-						{/if}
-						{#if toNumber(overview.committed_downstream) !== 0}
-							<Stack gap="xs">
-								<Inline gap="xs" align="center" class="min-h-5">
-									<Badge variant="warning">{t('cashflow.side_out')}</Badge>
-									<span class="text-meta">{t('commercial.committed_subcon')}</span>
-								</Inline>
-								<span class="text-metric text-foreground">
-									<Show
-										{ctx}
-										kind={money}
-										value={overview.committed_downstream}
-										row={{ currency: record.currency }}
-									/>
-								</span>
-							</Stack>
-						{/if}
-						{#if toNumber(overview.net_projected_cashflow) !== 0}
-							<Stack gap="xs">
-								<Inline gap="xs" align="center" class="min-h-5">
-									<Badge variant="outline">{t('cashflow.side_net')}</Badge>
-									<span class="text-meta">{t('cashflow.net_projected')}</span>
-								</Inline>
-								<span class="text-metric text-foreground">
-									<Show
-										{ctx}
-										kind={money}
-										value={overview.net_projected_cashflow}
-										row={{ currency: record.currency }}
-									/>
-								</span>
-							</Stack>
-						{/if}
-						{#if toNumber(overview.projected_margin_pct) !== 0}
-							<Stack gap="xs">
-								<Inline gap="xs" align="center" class="min-h-5">
-									<Badge variant="outline">{t('cashflow.side_net')}</Badge>
-									<span class="text-meta">{t('commercial.projected_margin')}</span>
-								</Inline>
-								<span class="text-metric text-foreground">
-									{t('commercial.margin_pct_value', { pct: overview.projected_margin_pct })}
-								</span>
-							</Stack>
-						{/if}
-						{#if toNumber(overview.overall_progress_pct) !== 0}
-							<Stack gap="xs">
-								<Inline gap="xs" align="center" class="min-h-5">
-									<span class="text-meta">{t('commercial.overall_progress')}</span>
-								</Inline>
-								<span class="text-metric text-foreground">{overview.overall_progress_pct}%</span>
-							</Stack>
-						{/if}
-					</Grid>
-				{/if}
+		<Stack gap="md">
+			{#if varianceCount > 0}
+				<Alert.Root variant="warning">
+					<Cluster align="center" justify="between" gap="sm">
+						<Stack gap="none" class="min-w-0">
+							<Alert.Title>
+								{t('commercial.variance_alert_title', { count: varianceCount })}
+							</Alert.Title>
+							<Alert.Description>
+								{t('commercial.variance_alert_desc')}
+							</Alert.Description>
+						</Stack>
+						<Button
+							variant="outline"
+							onclick={() => {
+								docFilter = 'variance';
+								activeTab = 'documents';
+							}}
+						>
+							<Icon name="lucide:alert-triangle" class="size-3.5" />
+							{t('commercial.review_variances')}
+						</Button>
+					</Cluster>
+				</Alert.Root>
+			{/if}
+			<Surface tone="card" padding="md" radius="control">
+				<Stack gap="md" divided>
+					{#if overviewError}
+						<Alert.Root variant="destructive">
+							<Alert.Title>{overviewError.message}</Alert.Title>
+						</Alert.Root>
+					{:else if overview === null}
+						<Inline gap="sm" align="center" aria-busy="true">
+							<Spinner />
+							<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
+						</Inline>
+					{:else if hasAnyKpi}
+						<Grid minimum="compact" gap="md">
+							{#if toNumber(overview.revised_contract_sum) !== 0}
+								<Stack gap="xs">
+									<Inline gap="xs" align="center" class="min-h-5">
+										<Badge variant="success">{t('cashflow.side_in')}</Badge>
+										<span class="text-meta">{t('commercial.revised_contract_sum')}</span>
+									</Inline>
+									<span class="text-metric text-foreground">
+										<Show
+											{ctx}
+											kind={money}
+											value={overview.revised_contract_sum}
+											row={{ currency: record.currency }}
+										/>
+									</span>
+								</Stack>
+							{/if}
+							{#if toNumber(overview.committed_downstream) !== 0}
+								<Stack gap="xs">
+									<Inline gap="xs" align="center" class="min-h-5">
+										<Badge variant="warning">{t('cashflow.side_out')}</Badge>
+										<span class="text-meta">{t('commercial.committed_subcon')}</span>
+									</Inline>
+									<span class="text-metric text-foreground">
+										<Show
+											{ctx}
+											kind={money}
+											value={overview.committed_downstream}
+											row={{ currency: record.currency }}
+										/>
+									</span>
+								</Stack>
+							{/if}
+							{#if toNumber(overview.net_projected_cashflow) !== 0}
+								<Stack gap="xs">
+									<Inline gap="xs" align="center" class="min-h-5">
+										<Badge variant="outline">{t('cashflow.side_net')}</Badge>
+										<span class="text-meta">{t('cashflow.net_projected')}</span>
+									</Inline>
+									<span class="text-metric text-foreground">
+										<Show
+											{ctx}
+											kind={money}
+											value={overview.net_projected_cashflow}
+											row={{ currency: record.currency }}
+										/>
+									</span>
+								</Stack>
+							{/if}
+							{#if toNumber(overview.projected_margin_pct) !== 0}
+								<Stack gap="xs">
+									<Inline gap="xs" align="center" class="min-h-5">
+										<Badge variant="outline">{t('cashflow.side_net')}</Badge>
+										<span class="text-meta">{t('commercial.projected_margin')}</span>
+									</Inline>
+									<span class="text-metric text-foreground">
+										{t('commercial.margin_pct_value', { pct: overview.projected_margin_pct })}
+									</span>
+								</Stack>
+							{/if}
+							{#if toNumber(overview.overall_progress_pct) !== 0}
+								<Stack gap="xs">
+									<Inline gap="xs" align="center" class="min-h-5">
+										<span class="text-meta">{t('commercial.overall_progress')}</span>
+									</Inline>
+									<span class="text-metric text-foreground">{overview.overall_progress_pct}%</span>
+								</Stack>
+							{/if}
+						</Grid>
+					{/if}
 
-				<Bound height="18rem">
-					<Chart
-						{ctx}
-						of={overview?.months ?? []}
-						x="month"
-						y={[t('cashflow.series_in'), t('cashflow.series_out')]}
-						kind="bar"
-						title={t('cashflow.ledger_chart')}
-					/>
-				</Bound>
-			</Stack>
-		</Surface>
+					<Bound height="18rem">
+						<Chart
+							{ctx}
+							of={overview?.months ?? []}
+							x="month"
+							y={[t('cashflow.series_in'), t('cashflow.series_out')]}
+							kind="bar"
+							title={t('cashflow.ledger_chart')}
+						/>
+					</Bound>
+				</Stack>
+			</Surface>
+		</Stack>
 	</Scroll>
 {/snippet}
 
@@ -340,6 +354,16 @@
 			{ctx}
 			of={catalogLedgerRows}
 			key={`project:cashflow-ledger:${record.id}`}
+			selection_matrix_aggregation={{
+				so_value: sum_money(t('commercial.col_so')),
+				estimated_budget: sum_money(t('commercial.col_budget')),
+				po_committed: sum_money(t('commercial.col_po')),
+				delivered_value: sum_money(t('commercial.col_delivered')),
+				invoiced_outflow: sum_money(t('commercial.col_invoiced')),
+				paid_outflow: sum_money(t('commercial.col_paid')),
+				budget_variance: sum_money(t('commercial.col_variance')),
+				net: sum_money(t('commercial.col_net'))
+			}}
 			toolbar={{
 				title: t('commercial.tab_cashflow_ledger'),
 				description: t('cashflow.ledger_description'),
@@ -384,6 +408,9 @@
 		{ctx}
 		of="contracts"
 		key={`project:so:${record.id}`}
+		selection_matrix_aggregation={{
+			contract_value: sum_money(label(ctx, 'contracts', 'contract_value'))
+		}}
 		where={{
 			project_id: { eq: record.id },
 			direction: { eq: 'upstream' },
@@ -424,6 +451,9 @@
 		{ctx}
 		of="contracts"
 		key={`project:po:${record.id}`}
+		selection_matrix_aggregation={{
+			contract_value: sum_money(label(ctx, 'contracts', 'contract_value'))
+		}}
 		where={{
 			project_id: { eq: record.id },
 			direction: { eq: 'downstream' },
@@ -449,11 +479,52 @@
 	/>
 {/snippet}
 
+{#snippet docFilterControl()}
+	<SegmentedControl
+		options={docFilterOptions}
+		value={docFilter}
+		on_change={(next) => (docFilter = next)}
+		label={t('commercial.tab_documents')}
+	/>
+{/snippet}
+
+{#snippet commercialDocumentsTab()}
+	<Table
+		{ctx}
+		of="commercial_documents"
+		key={`project:commercial-docs:${record.id}:${docFilter}`}
+		selection_matrix_aggregation={{
+			total_amount: sum_money(label(ctx, 'commercial_documents', 'total_amount'))
+		}}
+		where={documentsWhere}
+		order_by={{ issue_date: 'desc' }}
+		toolbar={{
+			title: t('commercial.tab_documents'),
+			description: t('commercial.documents_description'),
+			controls: docFilterControl,
+			new: false
+		}}
+		columns={[
+			'document_number',
+			'doc_type',
+			'contract_id',
+			'contact_id',
+			'external_reference',
+			'status',
+			'match_status',
+			'match_notes',
+			'total_amount',
+			'due_date'
+		]}
+	/>
+{/snippet}
+
 {#snippet adhocCostsTab()}
 	<Table
 		{ctx}
 		of="adhoc_costs"
 		key={`project:adhoc:${record.id}`}
+		selection_matrix_aggregation={{ amount: sum_money(label(ctx, 'adhoc_costs', 'amount')) }}
 		where={{ project_id: { eq: record.id } }}
 		order_by={{ updated_at: 'desc' }}
 		toolbar={{
@@ -477,6 +548,7 @@
 
 <Tabs
 	level={2}
+	bind:value={activeTab}
 	tabs={[
 		{
 			name: 'overview',
@@ -501,6 +573,13 @@
 			title: t('commercial.tab_po'),
 			icon: 'lucide:arrow-up-right',
 			body: purchaseOrdersTab
+		},
+		{
+			name: 'documents',
+			title: t('commercial.tab_documents'),
+			icon: 'lucide:file-check-2',
+			...(varianceCount > 0 ? { count: varianceCount } : {}),
+			body: commercialDocumentsTab
 		},
 		{
 			name: 'adhoc',

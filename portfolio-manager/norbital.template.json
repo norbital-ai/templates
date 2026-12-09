@@ -7,8 +7,8 @@
 	"visibility": "public",
 	"counts": {
 		"models": 4,
-		"apps": 1,
-		"automations": 1
+		"apps": 2,
+		"automations": 2
 	},
 	"capabilities": [
 		"data_modeling",

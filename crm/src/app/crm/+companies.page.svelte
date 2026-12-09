@@ -1,19 +1,23 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { AppShell } from '@norbital-ai/ui/layout';
-	import { Form, Sheet, Table, use_act } from '@norbital-ai/ui';
-	import DocumentPreviewSheet from '../../lib/DocumentPreviewSheet.svelte';
+	import { AppShell, Scroll } from '@norbital-ai/ui/layout';
+	import { Alert, Form, Sheet, Table, Tabs } from '@norbital-ai/ui';
+	import DocumentView from '../../lib/DocumentView.svelte';
+	import CohortEnrolSheet from './CohortEnrolSheet.svelte';
 	import { LATEST_VERSIONS, latestWhere } from '../../lib/documents.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
-	const act = use_act(ctx);
-	let activeSheet = $state<
+	let sheet = $state<
 		| { readonly kind: 'closed' }
-		| { readonly kind: 'panel'; readonly panel: 'import' | 'cohorts' | 'logs' }
+		| { readonly kind: 'import' }
 		| { readonly kind: 'export'; readonly company: Id<'companies'>; readonly key: string }
+		| { readonly kind: 'enrol'; readonly companies: readonly Id<'companies'>[] }
 	>({ kind: 'closed' });
+	const close = () => {
+		sheet = { kind: 'closed' };
+	};
 
 	const versions = ctx.query({
 		template_documents: {
@@ -33,17 +37,16 @@
 	);
 </script>
 
-<AppShell
-	icon="lucide:building-2"
-	title={t('companies.title')}
-	description={t('companies.description')}
->
+{#snippet companies()}
 	{#if catalogueError}
-		<p role="alert" class="mb-2 text-sm text-destructive">{t('documents.preview_failed')}</p>
+		<Alert.Root variant="destructive">
+			<Alert.Title>{t('documents.preview_failed')}</Alert.Title>
+		</Alert.Root>
 	{/if}
 	<Table
 		{ctx}
 		of="companies"
+		landmark="companies"
 		order_by={{ name: 'asc' }}
 		columns={['name', 'stage', 'owner', 'domain', 'cohort_memberships', 'follow_up_days']}
 		toolbar={{
@@ -52,29 +55,22 @@
 				{
 					icon: 'lucide:sparkles',
 					name: t('lead.research_sweep'),
+					run: (ids: readonly Id<'companies'>[]) =>
+						ctx.run('research_lead', ids.length > 0 ? { companies: ids } : {})
+				},
+				{
+					icon: 'lucide:user-round-plus',
+					name: t('cohorts.add_to_cohort'),
+					requires_selection: true as const,
 					run: (ids: readonly Id<'companies'>[]) => {
-						act.run(ctx.run('research_lead', ids.length > 0 ? { companies: [...ids] } : {}));
+						sheet = { kind: 'enrol', companies: ids };
 					}
 				},
 				{
 					icon: 'lucide:upload',
 					name: t('leads.import'),
 					run: () => {
-						activeSheet = { kind: 'panel', panel: 'import' };
-					}
-				},
-				{
-					icon: 'lucide:users-round',
-					name: t('cohorts.title'),
-					run: () => {
-						activeSheet = { kind: 'panel', panel: 'cohorts' };
-					}
-				},
-				{
-					icon: 'lucide:list-filter',
-					name: t('configuration.logs'),
-					run: () => {
-						activeSheet = { kind: 'panel', panel: 'logs' };
+						sheet = { kind: 'import' };
 					}
 				},
 				...exportTemplates.map((template) => ({
@@ -86,60 +82,59 @@
 					run: (ids: readonly Id<'companies'>[]) => {
 						const company = ids[0];
 						if (company === undefined) return;
-						activeSheet = { kind: 'export', company, key: template.key };
+						sheet = { kind: 'export', company, key: template.key };
 					}
 				}))
 			]
 		}}
 	/>
+{/snippet}
+
+{#snippet cohorts()}
+	<Table
+		{ctx}
+		of="cohorts"
+		order_by={{ created_at: 'desc' }}
+		columns={['name', 'sequence', 'status', 'member_count', 'replied_count', 'meeting_count']}
+		toolbar={{ title: false }}
+	/>
+{/snippet}
+
+<AppShell
+	icon="lucide:building-2"
+	title={t('companies.title')}
+	description={t('companies.description')}
+	variant="full"
+>
+	<Tabs
+		tabs={[
+			{
+				name: 'companies',
+				title: t('models.companies.label'),
+				icon: 'lucide:building-2',
+				body: companies
+			},
+			{ name: 'cohorts', title: t('cohorts.title'), icon: 'lucide:users-round', body: cohorts }
+		]}
+	/>
 </AppShell>
 
-{#if activeSheet.kind === 'export'}
-	<DocumentPreviewSheet
-		{ctx}
-		company={activeSheet.company}
-		templateKey={activeSheet.key}
-		open={true}
-		on_open_change={(open) => {
-			if (!open) activeSheet = { kind: 'closed' };
-		}}
-	/>
-{/if}
-
-<Sheet
-	open={activeSheet.kind === 'panel'}
-	on_open_change={(open) => {
-		if (!open) activeSheet = { kind: 'closed' };
-	}}
-	title={t(
-		activeSheet.kind === 'panel' && activeSheet.panel === 'cohorts'
-			? 'cohorts.title'
-			: activeSheet.kind === 'panel' && activeSheet.panel === 'logs'
-				? 'configuration.logs'
-				: 'leads.import'
-	)}
->
-	{#if activeSheet.kind === 'panel' && activeSheet.panel === 'import'}
+{#if sheet.kind === 'export'}
+	{@const { company, key } = sheet}
+	<Sheet
+		open
+		on_open_change={(open) => !open && close()}
+		title={exportTemplates.find((template) => template.key === key)?.title ??
+			t('customer.documents')}
+	>
+		<Scroll name="document" size="fill" inset>
+			<DocumentView {ctx} {company} templateKey={key} />
+		</Scroll>
+	</Sheet>
+{:else if sheet.kind === 'enrol'}
+	<CohortEnrolSheet {ctx} companies={sheet.companies} on_close={close} />
+{:else if sheet.kind === 'import'}
+	<Sheet open on_open_change={(open) => !open && close()} title={t('leads.import')}>
 		<Form {ctx} of={{ automation: 'import_leads' }} fields={['file', 'owner']} />
-	{:else if activeSheet.kind === 'panel' && activeSheet.panel === 'cohorts'}
-		<Table
-			{ctx}
-			of="cohorts"
-			order_by={{ created_at: 'desc' }}
-			columns={['name', 'sequence', 'status', 'member_count', 'replied_count', 'meeting_count']}
-			toolbar={{ title: false }}
-		/>
-	{:else if activeSheet.kind === 'panel' && activeSheet.panel === 'logs'}
-		<Table
-			{ctx}
-			of="activities"
-			toolbar={{ title: false, new: false }}
-			where={{
-				kind: { eq: 'message' },
-				...(ctx.actor?.kind === 'member' ? { source_user: { eq: ctx.actor.id } } : {})
-			}}
-			order_by={{ occurred_at: 'desc' }}
-			columns={['subject', 'transport', 'company', 'occurred_at', 'classification', 'reason']}
-		/>
-	{/if}
-</Sheet>
+	</Sheet>
+{/if}

@@ -3,6 +3,7 @@ import { enrol, recognise, VOICE_PROFILE_LIMIT } from '../lib/voice.js';
 import { salesStarter } from '../lib/customer.js';
 
 export default automation({
+	mode: 'call',
 	description: 'Saves a tagged speaker to a consenting contact’s voice profile once per meeting.',
 	input: {
 		meeting_speakers: { kind: 'rows', of: 'meeting_speakers' },

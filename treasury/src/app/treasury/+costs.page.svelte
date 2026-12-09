@@ -2,18 +2,23 @@
 	/**
 	 * Where should an invoice go? The calculator ranks every bank by all-in cost (interest at the bank's recent rate
 	 * plus its charges from the fee rules) and flags the banks that cannot take it: no room, supplier not accepted, tenor
-	 * too long, no rate history. The comparison and the monthly rates are for negotiations. USD trade financing only.
-	 * Rates come from the lines started over the last twelve months and those still open.
+	 * too long, no rate history. Choosing a bank, here or in the comparison, opens its allocation: an earmark waiting for
+	 * a bank, or a new one for the invoice. The comparison and the monthly rates are for negotiations. USD trade
+	 * financing only. Rates come from the lines started over the last twelve months and those still open.
 	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
+		Button,
 		Combobox,
 		EmptyState,
+		FieldControl,
+		Form,
 		Input,
-		Label,
 		Picker,
+		SegmentedControl,
+		Sheet,
 		Table,
 		TableSkeleton,
 		Tabs,
@@ -25,6 +30,7 @@
 	import {
 		FACILITY_FIELDS,
 		LINE_FIELDS,
+		QUOTE_NOTES,
 		bankSummary,
 		chargesSummary,
 		compareInvoice,
@@ -36,8 +42,12 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
-	type CostReport = 'calculator' | 'comparison' | 'rates';
-	let report = $state<CostReport>('calculator');
+	/** Treasury puts an earmark on a bank's line; Finance plans one and leaves the bank to Treasury. */
+	const mayAllocate = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('treasury')
+	);
+	const mayEarmark = $derived(mayAllocate || ctx.policies.includes('finance'));
+
 	// the twelve months the charges and monthly rates cover
 	const since = $derived(addMonths(day.today, -11));
 	const read = $derived(
@@ -143,13 +153,6 @@
 					partner.eligible_banks.map((e) => e.bank?.code).filter((c): c is string => c != null)
 				);
 	});
-	const NOTES = {
-		supplier: 'app.costs.note_supplier',
-		room: 'app.costs.note_room',
-		tenor: 'app.costs.note_tenor',
-		rate: 'app.costs.note_rate',
-		fx: 'app.costs.note_fx'
-	} as const;
 	const quotes = $derived(
 		Number(amount) > 0 && Number(tenor) > 0
 			? compareInvoice(
@@ -169,7 +172,7 @@
 				).map((q) => ({
 					...q,
 					facility_name: facilityNames.get(q.facility) ?? '—',
-					notes: q.notes.map((n) => t(NOTES[n])).join(' · ')
+					notes: q.notes.map((n) => t(QUOTE_NOTES[n])).join(' · ')
 				}))
 			: []
 	);
@@ -196,6 +199,24 @@
 		value === null
 			? '—'
 			: format({ kind: 'money' }, value, { locale: ctx.locale, currency: 'USD' });
+
+	/** The bank chosen for the invoice, and what its allocation sheet shows. */
+	let chosenBank = $state<{
+		readonly facility: (typeof facilities)[number];
+		readonly all_in_pct: string | null;
+	} | null>(null);
+	let sheet = $state<'allocate' | 'earmark'>('allocate');
+	let earmark = $state<Id<'drawdown'> | null>(null);
+	const choose = (row: { readonly facility: string; readonly all_in_pct: string | null }) => {
+		const facility = facilities.find((f) => f.id === row.facility);
+		if (facility === undefined) return;
+		chosenBank = { facility, all_in_pct: row.all_in_pct };
+		earmark = null;
+		sheet = mayAllocate ? 'allocate' : 'earmark';
+	};
+	const done = (outcome: { kind: string }) => {
+		if (outcome.kind === 'committed') chosenBank = null;
+	};
 </script>
 
 {#snippet eligibilityCell({ value }: { value: boolean | undefined })}
@@ -206,18 +227,18 @@
 
 {#snippet calculatorTop()}
 	<Stack gap="sm">
-		<div class="rounded-md border border-border bg-card p-4">
+		<div
+			class="rounded-md border border-border bg-card p-4"
+			{@attach ctx.ui.landmarks?.anchor('invoice')}
+		>
 			<Grid minimum="compact" gap="sm">
-				<Stack gap="xs">
-					<Label for="costs-amount">{t('app.costs.amount')}</Label>
+				<FieldControl id="costs-amount" label={t('app.costs.amount')}>
 					<Input id="costs-amount" type="number" bind:value={amount} />
-				</Stack>
-				<Stack gap="xs">
-					<Label for="costs-tenor">{t('app.costs.tenor')}</Label>
+				</FieldControl>
+				<FieldControl id="costs-tenor" label={t('app.costs.tenor')}>
 					<Input id="costs-tenor" type="number" bind:value={tenor} />
-				</Stack>
-				<Stack gap="xs">
-					<Label for="costs-product">{t('app.costs.product')}</Label>
+				</FieldControl>
+				<FieldControl id="costs-product" label={t('app.costs.product')}>
 					<Combobox
 						id="costs-product"
 						options={PRODUCT_CODES.filter((p) => PRODUCTS[p].trade).map((p) => ({
@@ -227,9 +248,8 @@
 						value={product}
 						on_change={(v) => (product = v ?? 'if')}
 					/>
-				</Stack>
-				<Stack gap="xs">
-					<Label for="costs-supplier">{t('app.costs.supplier')}</Label>
+				</FieldControl>
+				<FieldControl id="costs-supplier" label={t('app.costs.supplier')}>
 					<Picker
 						{ctx}
 						id="costs-supplier"
@@ -237,28 +257,42 @@
 						value={supplier}
 						on_change={(v) => (supplier = v)}
 					/>
-				</Stack>
+				</FieldControl>
 			</Grid>
 		</div>
 		{#if quotes.length > 0}
 			<Cluster
 				gap="sm"
 				align="center"
+				justify="between"
 				class="rounded-md border border-border bg-card px-4 py-2.5 text-sm"
 			>
 				{#if best}
-					<Badge variant="success">{t('app.costs.eligible')}</Badge>
-					<span class="tabular-nums">
-						{t('app.costs.best_option', {
-							bank: best.bank,
-							facility: best.facility_name,
-							rate: best.all_in_pct === null ? '—' : Number(best.all_in_pct).toFixed(2),
-							total: usd(best.total)
-						})}
-					</span>
+					<p>
+						<Badge variant="success">{t('app.costs.eligible')}</Badge>
+						<span class="tabular-nums">
+							{t('app.costs.best_option', {
+								bank: best.bank,
+								facility: best.facility_name,
+								rate: best.all_in_pct === null ? '—' : Number(best.all_in_pct).toFixed(2),
+								total: usd(best.total)
+							})}
+						</span>
+					</p>
+					{#if mayEarmark}
+						<Button
+							variant="brand"
+							onclick={() => choose(best)}
+							{@attach ctx.ui.landmarks?.anchor('allocate')}
+						>
+							{t('app.costs.allocate_earmark')}
+						</Button>
+					{/if}
 				{:else}
-					<Badge variant="warning">{t('app.costs.ineligible')}</Badge>
-					<span class="text-muted-foreground">{t('app.costs.no_eligible')}</span>
+					<p>
+						<Badge variant="warning">{t('app.costs.ineligible')}</Badge>
+						<span class="text-muted-foreground">{t('app.costs.no_eligible')}</span>
+					</p>
 				{/if}
 			</Cluster>
 		{/if}
@@ -315,6 +349,7 @@
 					},
 					{ field: 'notes', label: t('app.costs.notes') }
 				]}
+				{...mayEarmark ? { on_open: choose } : {}}
 			/>
 		</Cover>
 	{/if}
@@ -387,6 +422,7 @@
 					align: 'end'
 				}
 			]}
+			{...mayEarmark ? { on_open: choose } : {}}
 		/>
 	{/if}
 {/snippet}
@@ -425,14 +461,88 @@
 	variant="full"
 >
 	<Tabs
-		value={report}
-		on_value_change={(value) => {
-			if (value === 'calculator' || value === 'comparison' || value === 'rates') report = value;
-		}}
 		tabs={[
 			{ name: 'calculator', title: t('app.costs.calculator'), body: calculator },
 			{ name: 'comparison', title: t('app.costs.comparison'), body: comparison },
 			{ name: 'rates', title: t('app.costs.by_month'), body: rates }
 		]}
 	/>
+	<Sheet
+		open={chosenBank !== null}
+		on_open_change={(open) => !open && (chosenBank = null)}
+		title={chosenBank === null
+			? ''
+			: `${chosenBank.facility.bank?.code ?? '—'} · ${chosenBank.facility.name}`}
+	>
+		{#if chosenBank !== null}
+			{@const facility = chosenBank.facility}
+			<Stack gap="md">
+				{#if chosenBank.all_in_pct !== null}
+					<p class="text-meta tabular-nums">
+						{t('app.costs.all_in')}: {Number(chosenBank.all_in_pct).toFixed(2)}%
+					</p>
+				{/if}
+				{#if mayAllocate}
+					<SegmentedControl
+						label={t('app.costs.allocate_earmark')}
+						options={[
+							{ value: 'allocate', label: t('app.costs.allocate_existing') },
+							{ value: 'earmark', label: t('app.costs.create_earmark') }
+						]}
+						value={sheet}
+						on_change={(value) => (sheet = value)}
+					/>
+				{/if}
+				{#if sheet === 'allocate'}
+					<FieldControl id="costs-earmark" label={t('app.costs.earmark')}>
+						<Picker
+							{ctx}
+							id="costs-earmark"
+							of="drawdown"
+							where={{ status: { eq: 'earmarked' } }}
+							value={earmark}
+							on_change={(id) => (earmark = id)}
+						/>
+					</FieldControl>
+					{#if earmark !== null}
+						<Form
+							{ctx}
+							of={{ automation: 'drawdown_allocate' }}
+							values={{ earmark: [earmark], facility: facility.id, product }}
+							fields={['interest_rate_pct', 'charge_rate_pct']}
+							submit={t('app.line.allocate')}
+							on_outcome={done}
+						/>
+					{/if}
+				{:else}
+					<Form
+						{ctx}
+						of="drawdown"
+						mode="create"
+						values={{
+							status: 'earmarked',
+							product,
+							...(Number(amount) > 0 ? { amount: String(Number(amount)) } : {}),
+							...(supplier === null ? {} : { supplier }),
+							...(mayAllocate
+								? { facility: facility.id }
+								: { notes: `${facility.bank?.code ?? '—'} · ${facility.name}` })
+						}}
+						fields={[
+							...(mayAllocate ? (['facility'] as const) : []),
+							'supplier',
+							'product',
+							'currency',
+							'amount',
+							'expected_draw_date',
+							'purpose',
+							'notes'
+						]}
+						submit={t('app.costs.create_earmark')}
+						on_outcome={done}
+					/>
+				{/if}
+			</Stack>
+		{/if}
+	</Sheet>
 </AppShell>

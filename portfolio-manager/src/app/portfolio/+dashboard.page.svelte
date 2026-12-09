@@ -2,23 +2,50 @@
 	/**
 	 * The book at its latest report: net assets and what they are made of, net assets over the reports, allocation by
 	 * class and by currency (with the rate each was valued at), each position's P&L as the agent last filed it, and the calls.
+	 * A position opens its holding. Its owner runs the report afresh and sees how much of the last run went wrong.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Alert,
 		Badge,
+		Button,
 		Chart,
 		EmptyState,
 		Icon,
 		ReadonlyMarkdown,
+		RunStatus,
 		Table,
 		TableSkeleton,
 		format,
+		open_record,
+		use_act,
 		type BadgeVariant,
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { AppShell, Bound, Columns, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import {
+		AppShell,
+		Bound,
+		Columns,
+		Grid,
+		Inline,
+		Scroll,
+		Stack,
+		Surface
+	} from '@norbital-ai/ui/layout';
 	let { ctx }: { ctx: PageContext } = $props();
+
+	const mayManage = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
+	);
+	const act = use_act(ctx);
+	/** The run started here, shown until the page closes. */
+	let run = $state<string | null>(null);
+	const runReport = () => {
+		const handle = ctx.run('portfolio_agent', {});
+		run = handle.id;
+		act.run(handle);
+	};
 
 	const read = ctx.query({ report: { order_by: { for_date: 'desc' }, limit: 1 } });
 	/** The trend plots three figures a report: only those cross for the last 90. */
@@ -31,6 +58,31 @@
 	});
 	const failed = $derived(read.error ?? trendRead.error);
 	const latest = $derived(read.current?.report.rows[0]);
+	/** The holdings the report's positions name, read only to open them; one renamed since is found by its ticker. */
+	const names = $derived((latest?.positions ?? []).map((one) => one.instrument));
+	const tickers = $derived((latest?.positions ?? []).flatMap((one) => one.symbol ?? []));
+	const held = $derived(
+		names.length === 0
+			? null
+			: ctx.query({
+					holding: {
+						where: { or: [{ instrument: { in: names } }, { symbol: { in: tickers } }] },
+						fields: ['instrument', 'symbol'],
+						limit: 2 * names.length
+					}
+				})
+	);
+	const openPosition = (position: {
+		readonly instrument: string;
+		readonly symbol?: string | null;
+	}) => {
+		const rows = held?.current?.holding.rows ?? [];
+		const holding =
+			rows.find((row) => row.instrument === position.instrument) ??
+			rows.find((row) => row.symbol !== null && row.symbol === position.symbol);
+		if (holding !== undefined) open_record('holding', holding.id);
+	};
+
 	const day = new Intl.DateTimeFormat(ctx.locale, {
 		month: 'short',
 		day: 'numeric',
@@ -80,6 +132,39 @@
 	];
 	const color = (index: number) => COLORS[index % COLORS.length];
 </script>
+
+{#snippet runCard()}
+	{#if run !== null}
+		<Surface tone="card" padding="md" radius="control">
+			<RunStatus {ctx} automation="portfolio_agent" {run} />
+		</Surface>
+	{/if}
+{/snippet}
+{#snippet dashboardActions()}
+	<Inline gap="xs" align="center">
+		{#if latest}
+			<Button
+				variant="outline"
+				onclick={() => open_record('report', latest.id)}
+				{@attach ctx.ui.landmarks?.anchor('latest')}
+			>
+				<Icon name="lucide:newspaper" class="size-4" />
+				<span>{ctx.t('component.dashboard.open_report')}</span>
+			</Button>
+		{/if}
+		{#if mayManage}
+			<Button
+				variant="brand"
+				disabled={act.pending}
+				onclick={runReport}
+				{@attach ctx.ui.landmarks?.anchor('run')}
+			>
+				<Icon name="lucide:sparkles" class="size-4" />
+				<span>{ctx.t('component.run_report')}</span>
+			</Button>
+		{/if}
+	</Inline>
+{/snippet}
 
 <!-- parts of total assets: a stacked bar of the positive ones, then each with its value and share (a negative one, an
 accumulator's mark, keeps its row) -->
@@ -144,6 +229,7 @@ accumulator's mark, keeps its row) -->
 	description={ctx.t('component.dashboard.description')}
 	icon="lucide:layout-dashboard"
 	variant="full"
+	actions={dashboardActions}
 >
 	<Scroll name="dashboard" size="fill" min_height="24rem" inset>
 		{#if failed}
@@ -166,12 +252,23 @@ accumulator's mark, keeps its row) -->
 				<TableSkeleton />
 			</Stack>
 		{:else if !latest}
-			<EmptyState
-				title={ctx.t('component.dashboard.no_report')}
-				hint={ctx.t('component.dashboard.no_report_hint')}
-			/>
+			<Stack gap="md">
+				{@render runCard()}
+				<EmptyState
+					title={ctx.t('component.dashboard.no_report')}
+					hint={ctx.t('component.dashboard.no_report_hint')}
+				/>
+			</Stack>
 		{:else}
 			<Stack gap="md">
+				{@render runCard()}
+				{#if mayManage && (latest.warnings ?? []).length > 0}
+					<Alert.Root variant="warning">
+						<Alert.Description>
+							{ctx.t('component.warnings.title', { count: (latest.warnings ?? []).length })}
+						</Alert.Description>
+					</Alert.Root>
+				{/if}
 				<Grid minimum="panel" gap="md">
 					<Stack
 						as="section"
@@ -276,12 +373,16 @@ accumulator's mark, keeps its row) -->
 					gap="md"
 					class="rounded-md border border-border bg-card p-5 text-card-foreground"
 				>
-					<h2 class="text-label">{ctx.t('component.dashboard.positions_calls')}</h2>
+					<Inline justify="between" align="center" gap="sm">
+						<h2 class="text-label">{ctx.t('component.dashboard.positions_calls')}</h2>
+						<span class="text-meta">{ctx.t('component.dashboard.positions_click_hint')}</span>
+					</Inline>
 					<Table
 						{ctx}
 						of={latest.positions ?? []}
 						embedded
 						controlled
+						on_open={openPosition}
 						columns={[
 							{ field: 'instrument', label: ctx.t('component.report_instrument') },
 							{ field: 'call', label: ctx.t('component.report_call'), cell: callBadge },

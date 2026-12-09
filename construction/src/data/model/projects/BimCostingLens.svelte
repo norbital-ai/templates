@@ -13,9 +13,10 @@
 		EmptyState,
 		Icon,
 		Input,
+		SegmentedControl,
+		type SegmentedOption,
 		Show,
-		Table,
-		TabStrip
+		Table
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
@@ -101,11 +102,11 @@
 		}
 	}
 
-	const disciplineOptions = $derived([
-		{ name: 'all' as const, title: shortDisciplineLabel('all') },
+	const disciplineOptions = $derived<readonly SegmentedOption<DisciplineFilter>[]>([
+		{ value: 'all', label: shortDisciplineLabel('all') },
 		...[...new Set(lines.map((r) => r.discipline))].sort().map((disc) => ({
-			name: disc,
-			title: shortDisciplineLabel(disc)
+			value: disc,
+			label: shortDisciplineLabel(disc)
 		}))
 	]);
 
@@ -198,15 +199,11 @@
 
 {#snippet disciplineControl()}
 	{#if disciplineOptions.length > 2}
-		<TabStrip
-			items={disciplineOptions}
+		<SegmentedControl
+			options={disciplineOptions}
 			value={disciplineFilter}
-			on_value_change={(name) => {
-				const next = disciplineOptions.find((option) => option.name === name)?.name;
-				if (next !== undefined) disciplineFilter = next;
-			}}
+			on_change={(next) => (disciplineFilter = next)}
 			label={t('models.item_matrix.fields.discipline')}
-			level={3}
 		/>
 	{/if}
 {/snippet}

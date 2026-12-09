@@ -18,6 +18,8 @@ export default model('portfolio_settings', {
 			key: 'symbol',
 			fields: { name: { kind: 'text', optional: true }, symbol: { kind: 'text' } }
 		},
+		/** Optional standing guidance for the daily portfolio agent's report focus and priorities. */
+		report_focus: { kind: 'text', optional: true },
 		/** Optional explicit envoy channel used to deliver the daily report PDF to subscribers. */
 		report_channel: {
 			kind: 'ref',
@@ -26,7 +28,10 @@ export default model('portfolio_settings', {
 			on_delete: 'set_null'
 		}
 	},
-	outputs: { default: 'all' },
+	outputs: {
+		default: 'all',
+		currency: { fields: ['base_currency'] }
+	},
 	create: { fields: 'all' },
 	update: { fields: 'all' },
 	delete: {}

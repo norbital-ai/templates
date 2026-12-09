@@ -24,11 +24,12 @@
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import type { DatedEntry } from '../../../lib/ui/dated/dated_facts.svelte';
-	import { PAID_QUESTION, paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import { paidPeriods, paidQuestion } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
 	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';
 	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
 	import type { PersonRead, StintRow } from '../../../lib/ui/person/person_read.svelte.js';
+	import { mayWrite } from '../../../lib/ui/scopes/may_write.js';
 	import { saved } from '../../../lib/ui/person/save.js';
 	import StintEnd from '../../../lib/ui/person/stint_end.svelte';
 	import StintEventsEditor from '../../../lib/ui/person/stint_events_editor.svelte';
@@ -46,6 +47,10 @@
 	const kinds = $derived(ctx.ui.kinds.catalog?.employment?.fields ?? {});
 	let starting = $state<{ from: StintRow | null } | null>(null);
 	let ending = $state<StintRow | null>(null);
+	// what the viewer may do here: an employee opens their own contract only to read it
+	const mayHire = $derived(mayWrite(ctx, 'employment', 'create'));
+	const mayMove = $derived(mayWrite(ctx, 'employment', 'update'));
+	const mayDelete = $derived(mayWrite(ctx, 'employment', 'delete'));
 	const open = (stint: StintRow) => (stint.effective_range.to ?? clock.today) >= clock.today;
 	/** Someone with a stint that has not ended is hired already. */
 	const employed = $derived(read.stints.some(open));
@@ -110,7 +115,7 @@
 			];
 			return days.some((day) => day !== null && paid.covers(day, stint.entity_id));
 		})
-			? PAID_QUESTION
+			? paidQuestion(ctx.t)
 			: null);
 
 	type MoveState =
@@ -217,10 +222,12 @@
 
 {#snippet stintActions(stint: StintRow)}
 	{#if open(stint)}
-		<Button variant="outline" onclick={() => (starting = { from: stint })}>
-			{t('contract.transfer')}
-		</Button>
-		<Button variant="outline" onclick={() => (ending = stint)}>{t('contract.terminate')}</Button>
+		{#if mayHire}<Button variant="outline" onclick={() => (starting = { from: stint })}>
+				{t('contract.transfer')}
+			</Button>{/if}
+		{#if mayMove}<Button variant="outline" onclick={() => (ending = stint)}>
+				{t('contract.terminate')}
+			</Button>{/if}
 	{/if}
 {/snippet}
 
@@ -235,24 +242,24 @@
 			</Grid>
 			{#if !change.viewing}
 				<Cluster gap="xs" justify="end">
-					<Button
-						variant="outline"
-						onclick={() => {
-							moveState = { _tag: 'editing', stint, firstDay: stint.effective_range.from };
-						}}
-					>
-						{t('person.move_first_day')}
-					</Button>
-					<DeleteButton
-						{ctx}
-						label={t('person.delete_stint')}
-						title={t('person.delete_stint_title')}
-						body={t('person.delete_stint_body')}
-						act={() =>
-							ctx.act({
-								'employment.delete': [{ target: { id: stint.id, revision: stint.revision } }]
-							})}
-					/>
+					{#if mayMove}<Button
+							variant="outline"
+							onclick={() => {
+								moveState = { _tag: 'editing', stint, firstDay: stint.effective_range.from };
+							}}
+						>
+							{t('person.move_first_day')}
+						</Button>{/if}
+					{#if mayDelete}<DeleteButton
+							{ctx}
+							label={t('person.delete_stint')}
+							title={t('person.delete_stint_title')}
+							body={t('person.delete_stint_body')}
+							act={() =>
+								ctx.act({
+									'employment.delete': [{ target: { id: stint.id, revision: stint.revision } }]
+								})}
+						/>{/if}
 				</Cluster>
 			{/if}
 		</Stack>
@@ -307,9 +314,9 @@
 			{#if !read.loading && !employed}
 				<Cluster gap="sm" align="center" justify="between">
 					<span class="text-meta">{t('person.not_employed_today')}</span>
-					<Button variant="outline" onclick={() => (starting = { from: null })}>
-						{read.stints.length > 0 ? t('person.rehire') : t('person.hire')}
-					</Button>
+					{#if mayHire}<Button variant="outline" onclick={() => (starting = { from: null })}>
+							{read.stints.length > 0 ? t('person.rehire') : t('person.hire')}
+						</Button>{/if}
 				</Cluster>
 			{/if}
 			{#if read.loading || read.stints.length > 0}

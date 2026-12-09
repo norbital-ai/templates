@@ -181,7 +181,7 @@ layer(shared({ ports: SheetConvert }))('work-order sheet import', (it) => {
 				expect(yield* completedRun(t, run)).toMatchObject({
 					state: 'succeeded',
 					error: null,
-					output: { created: 5, sites: 4, skipped: 0 }
+					output: { created: 5, sites: 4, skipped: 0, unlocated: [] }
 				});
 				expect([yield* count('sites'), yield* count('job_assignments')]).toEqual([
 					sites + 4,
@@ -209,7 +209,7 @@ layer(shared({ ports: SheetConvert }))('work-order sheet import', (it) => {
 				expect(yield* completedRun(t, repeated)).toMatchObject({
 					state: 'succeeded',
 					error: null,
-					output: { created: 0, skipped: 5 }
+					output: { created: 0, skipped: 5, unlocated: [] }
 				});
 				const additional = yield* importSheet(
 					as,
@@ -230,7 +230,7 @@ layer(shared({ ports: SheetConvert }))('work-order sheet import', (it) => {
 			})
 	);
 	it.effect(
-		'refuses a sheet with a new site lacking valid coordinates before writing any row',
+		'imports valid rows and reports unlocated new-site rows instead of aborting the whole batch',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -240,27 +240,77 @@ layer(shared({ ports: SheetConvert }))('work-order sheet import', (it) => {
 					csv(
 						'site,scheduled_for,title,latitude,longitude\n' +
 							'10 First Road,2026-10-01,Valid work,1.3,103.8\n' +
+							'10 First Road,2026-10-02,Follow-up at same fresh site,,\n' +
 							'20 Second Road,2026-10-01,Missing location,,\n' +
 							'30 Third Road,2026-10-01,Out of range,91,181\n' +
 							'40 Fourth Road,2026-10-01,Incomplete location,1.3,'
 					)
 				);
-				const refused = yield* completedRun(t, started);
-				expect(refused).toMatchObject({
-					state: 'failed',
-					error: {
-						code: 'refused',
-						message:
-							'The sheet could not be imported: row 2 (Missing location at 20 Second Road on 2026-10-01): a new site needs latitude (-90 to 90) and longitude (-180 to 180).'
+				const done = yield* completedRun(t, started);
+				expect(done).toMatchObject({
+					state: 'succeeded',
+					error: null,
+					output: {
+						created: 2,
+						sites: 1,
+						skipped: 0,
+						unlocated: [
+							{
+								row: 3,
+								title: 'Missing location',
+								site: '20 Second Road',
+								scheduled_for: '2026-10-01'
+							},
+							{
+								row: 4,
+								title: 'Out of range',
+								site: '30 Third Road',
+								scheduled_for: '2026-10-01'
+							},
+							{
+								row: 5,
+								title: 'Incomplete location',
+								site: '40 Fourth Road',
+								scheduled_for: '2026-10-01'
+							}
+						]
 					}
 				});
 				expect(
 					yield* rows(
 						t,
-						`SELECT count(*)::int AS n FROM job_assignments WHERE title = 'Valid work'`
+						`SELECT title FROM job_assignments WHERE title IN ('Valid work', 'Follow-up at same fresh site', 'Missing location') ORDER BY title`
 					)
-				).toEqual([{ n: 0 }]);
+				).toEqual([{ title: 'Follow-up at same fresh site' }, { title: 'Valid work' }]);
 			})
+	);
+	it.effect('refuses cleanly when every row references an unlocated new site', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const as = yield* t.as(t.member(CONTROLLER));
+			const started = yield* importSheet(
+				as,
+				csv(
+					'site,scheduled_for,title,latitude,longitude\n' +
+						'20 Unlocated Road,2026-10-01,Missing one,,\n' +
+						'30 Unlocated Road,2026-10-01,Missing two,95,200'
+				)
+			);
+			const refused = yield* completedRun(t, started);
+			expect(refused).toMatchObject({
+				state: 'failed',
+				error: {
+					code: 'refused',
+					message: expect.stringContaining('all 2 rows reference unlocated new sites')
+				}
+			});
+			expect(
+				yield* rows(
+					t,
+					`SELECT count(*)::int AS n FROM job_assignments WHERE title IN ('Missing one', 'Missing two')`
+				)
+			).toEqual([{ n: 0 }]);
+		})
 	);
 	it.effect(
 		"links each row's contractor by its email or phone, fresh nested work included, and files the rest without one",
@@ -321,7 +371,7 @@ layer(shared({ ports: SheetConvert }))('work-order sheet import', (it) => {
 				});
 				expect(yield* completedRun(t, started)).toMatchObject({
 					state: 'succeeded',
-					output: { created: 3, sites: 1, skipped: 0 }
+					output: { created: 3, sites: 1, skipped: 0, unlocated: [] }
 				});
 				expect(
 					yield* rows(
