@@ -7,13 +7,15 @@ const Share = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
  * A jurisdiction's cap on what a month's deductions take from wages (`law.deduction_cap`): no more than `share` of them,
  * or `raised.share` in a month that repays one of `raised.codes` (an approved housing loan). A code in `exempt_codes`
  * never counts: a statutory withholding, a deduction the statute leaves out, the proration that sets the month's wages,
- * a recovery carried in from an exempt final month. The run reads the same field when it is marked paid; an entry is
- * checked against the wages its contract agrees.
+ * a recovery carried in from an exempt final month. `final_pay` says whether a stint's final month is held to the cap
+ * too (`capped`) or left to the exit settlement (`exempt`, when absent), as the jurisdiction's statute says. The run
+ * reads the same field when it is marked paid; an entry is checked against the wages its contract agrees.
  */
 export const DeductionCap = Schema.Struct({
 	share: Share,
 	exempt_codes: Schema.Array(Schema.String),
-	raised: Schema.optional(Schema.Struct({ share: Share, codes: Schema.Array(Schema.String) }))
+	raised: Schema.optional(Schema.Struct({ share: Share, codes: Schema.Array(Schema.String) })),
+	final_pay: Schema.optional(Schema.Literals(['capped', 'exempt']))
 });
 export type DeductionCap = typeof DeductionCap.Type;
 export const decodeDeductionCap = Schema.decodeUnknownOption(DeductionCap);
@@ -100,8 +102,9 @@ export type StintEnd = { readonly employment_id: string; readonly to: string | n
  * The first proposed input that takes its stint's month past the cap: the month's other deductions (`stored`, without
  * the proposed ones) and every proposed one, against the cap's share of the monthly wage the terms in force agree. A
  * stint paid by the day or the hour agrees no month and is left to the run, which meets the cap on what it pays; a
- * stint's final month is its final pay, which the statute leaves out (the run's rule does too), so an exit settlement
- * may take more. The server and the forms both decide with this, on rows they have read.
+ * stint's final month is its final pay, held to the cap only where the law's `final_pay` is `capped` (the run's rule
+ * reads the same field), so elsewhere an exit settlement may take more. The server and the forms both decide with this,
+ * on rows they have read.
  */
 export const firstBreach = (
 	proposed: readonly ProposedDeduction[],
@@ -121,7 +124,7 @@ export const firstBreach = (
 		const month = monthOf(head.input.on);
 		const end = `${nextMonth(month)}-01`;
 		const last = ends.find((row) => row.employment_id === employment_id)?.to ?? null;
-		if (last !== null && last < end) continue;
+		if (head.cap.final_pay !== 'capped' && last !== null && last < end) continue;
 		// the rate in force: the newest row that names it or takes it away; a row that changes another term leaves it
 		const rate = terms
 			.filter(

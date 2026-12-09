@@ -111,6 +111,18 @@ describe('the deduction cap, on rows already read', () => {
 			'2026-08'
 		);
 	});
+
+	it('holds the final month to the cap where the law caps the final pay', () => {
+		const leaving: readonly StintEnd[] = [{ employment_id: 'e', to: '2026-09-30' }];
+		const capped = [
+			{ index: 0, cap: { ...cap, final_pay: 'capped' as const }, input: input('LOAN', 2500) }
+		];
+		assert.equal(breachOf(capped, monthly, [], leaving)?.month, '2026-09');
+		const exempt = [
+			{ index: 0, cap: { ...cap, final_pay: 'exempt' as const }, input: input('LOAN', 2500) }
+		];
+		assert.equal(breachOf(exempt, monthly, [], leaving), undefined);
+	});
 });
 
 describe('an instalment past the cap', () => {
