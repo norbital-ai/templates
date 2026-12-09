@@ -84,8 +84,9 @@ export type StationRosterRow = Readonly<{
 }>;
 
 /**
- * What a kiosk keeps loaded, live, for its legal employer: its zone and shift catalogue, every stint and its terms,
- * and yesterday's and today's roster, holidays and leave. A punch reads nothing more: it is one write.
+ * What a punch is planned from: the station's zone and shift catalogue, loaded with the kiosk, and the identified
+ * person's stints at its legal employer with their terms, yesterday's and today's roster, holidays and leave, read
+ * when they are identified. The punch itself is one write.
  */
 export type Station = Readonly<{
 	timeZone: string;
@@ -102,9 +103,9 @@ export type Station = Readonly<{
 export const stationDay = (timeZone: string, nowMs: number): string =>
 	DateTime.formatIsoDate(DateTime.makeZonedUnsafe(nowMs, { timeZone }));
 
-/** The station's catalogue: what changes rarely, read once and kept live. */
-export const stationCatalogue = (ctx: Pick<PageContext, 'query'>, entity: Id<'entity'>) =>
-	ctx.query({
+/** The station's catalogue read: the employer's zone and shift catalogue, what changes rarely. */
+export const stationCatalogueRead = (entity: Id<'entity'>) =>
+	({
 		entity: {
 			output: 'kiosk',
 			where: { id: { eq: entity } },
@@ -112,12 +113,6 @@ export const stationCatalogue = (ctx: Pick<PageContext, 'query'>, entity: Id<'en
 			limit: 1
 		},
 		jurisdiction: { output: 'kiosk', fields: ['code', 'timezone'], limit: 200 },
-		employment: {
-			output: 'kiosk',
-			where: { entity_id: { eq: entity } },
-			fields: ['employee_id', 'employee_number', 'effective_range'],
-			limit: 10000
-		},
 		shift_pattern: {
 			output: 'kiosk',
 			where: { entity_id: { eq: entity } },
@@ -130,43 +125,40 @@ export const stationCatalogue = (ctx: Pick<PageContext, 'query'>, entity: Id<'en
 			fields: ['code', 'name', 'effective_range', 'variant'],
 			limit: 500
 		}
-	});
+	}) as const;
+/** The station's catalogue, read once and kept live. */
+export const stationCatalogue = (ctx: Pick<PageContext, 'query'>, entity: Id<'entity'>) =>
+	ctx.query(stationCatalogueRead(entity));
 
 type CatalogueAnswer = NonNullable<ReturnType<typeof stationCatalogue>['current']>;
 
-/** The stints that can punch on `day`: in force on it or the day before (an overnight shift's clock-out). */
-export const stationStints = (catalogue: CatalogueAnswer, day: string): Id<'employment'>[] => {
-	const yesterday = String(addDays(day, -1));
-	return catalogue.employment.rows
-		.filter(
-			(row) =>
-				String(row.effective_range.from) <= day &&
-				(row.effective_range.to == null || String(row.effective_range.to) >= yesterday)
-		)
-		.map((row) => row.id);
-};
-
-/** The station's day for those stints: their terms, yesterday's and today's roster, holidays and leave, kept live. */
-export const stationAttendance = (
-	ctx: Pick<PageContext, 'query'>,
+/** One person's stints at the station's legal employer. */
+export const personStintsRead = (entity: Id<'entity'>, employee: Id<'employee_profile'>) =>
+	({
+		employment: {
+			output: 'kiosk',
+			where: { entity_id: { eq: entity }, employee_id: { eq: employee } },
+			fields: ['employee_id', 'employee_number', 'effective_range'],
+			limit: 100
+		}
+	}) as const;
+/** Those stints' day: their terms, yesterday's and today's roster, the employer's holidays and their leave. */
+export const stintsDayRead = (
 	entity: Id<'entity'>,
-	day: string,
-	stints: readonly Id<'employment'>[]
+	stints: readonly Id<'employment'>[],
+	day: string
 ) => {
 	const days = [addDays(day, -1), PlainDate.unsafe(day)];
-	return ctx.query({
+	return {
 		contract_terms: {
 			output: 'kiosk',
 			where: { employment_id: { in: stints } },
 			fields: ['employment_id', 'effective_from', 'shift_pattern_id', 'clears'],
-			limit: 10000
+			limit: 1000
 		},
 		roster_entry: {
 			output: 'kiosk',
-			where: {
-				employment_id: { in: stints },
-				work_date: { in: days }
-			},
+			where: { employment_id: { in: stints }, work_date: { in: days } },
 			fields: [
 				'employment_id',
 				'work_date',
@@ -175,7 +167,7 @@ export const stationAttendance = (
 				'actual_worked_intervals',
 				'revision'
 			],
-			limit: 20000
+			limit: 1000
 		},
 		holiday: {
 			output: 'kiosk',
@@ -186,17 +178,29 @@ export const stationAttendance = (
 		leave_catalog_entry: {
 			output: 'kiosk',
 			where: {
-				entity_id: { eq: entity },
+				employment_id: { in: stints },
 				leave_catalog_entry_day: { some: { incurred_on: { in: days } } }
 			},
 			fields: ['employment_id', 'encashment'],
 			leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },
-			limit: 10000
+			limit: 1000
 		}
-	});
+	} as const;
 };
+const personStints = (
+	ctx: Pick<PageContext, 'query'>,
+	entity: Id<'entity'>,
+	employee: Id<'employee_profile'>
+) => ctx.query(personStintsRead(entity, employee));
+const stintsDay = (
+	ctx: Pick<PageContext, 'query'>,
+	entity: Id<'entity'>,
+	stints: readonly Id<'employment'>[],
+	day: string
+) => ctx.query(stintsDayRead(entity, stints, day));
 
-type AttendanceAnswer = NonNullable<ReturnType<typeof stationAttendance>['current']>;
+type StintsAnswer = NonNullable<ReturnType<typeof personStints>['current']>;
+type DayAnswer = NonNullable<ReturnType<typeof stintsDay>['current']>;
 
 /** The station's zone: the employer's own, else its law's. Null while either is missing. */
 export const stationZone = (catalogue: CatalogueAnswer): string | null => {
@@ -209,13 +213,14 @@ export const stationZone = (catalogue: CatalogueAnswer): string | null => {
 	);
 };
 
-export const stationOf = (
+const stationOf = (
 	timeZone: string,
 	catalogue: CatalogueAnswer,
-	attendance: AttendanceAnswer
+	stints: StintsAnswer,
+	attendance: DayAnswer
 ): Station => ({
 	timeZone,
-	employments: catalogue.employment.rows.map((row) => ({
+	employments: stints.employment.rows.map((row) => ({
 		id: row.id,
 		employee_id: row.employee_id,
 		employee_number: row.employee_number,
@@ -284,6 +289,25 @@ export const stationOf = (
 			part: d.part
 		}))
 	}))
+});
+
+/** The station as a punch for `employee` plans it now: the loaded catalogue and their day, read at that moment. */
+export const stationFor = Effect.fnUntraced(function* (
+	ctx: Pick<PageContext, 'query'>,
+	entity: Id<'entity'>,
+	timeZone: string,
+	catalogue: CatalogueAnswer,
+	employee: Id<'employee_profile'>
+) {
+	const nowMs = yield* Clock.currentTimeMillis;
+	const stints = yield* personStints(ctx, entity, employee);
+	const day = yield* stintsDay(
+		ctx,
+		entity,
+		stints.employment.rows.map((row) => row.id),
+		stationDay(timeZone, nowMs)
+	);
+	return stationOf(timeZone, catalogue, stints, day);
 });
 
 /** The one write a punch makes, or why it makes none. */

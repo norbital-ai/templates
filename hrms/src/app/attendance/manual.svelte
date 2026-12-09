@@ -11,20 +11,20 @@
 	import { DescriptionHint, Button, Icon, Input } from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { punchTime, punchWork, rangeCovers, type PunchResult, type Station } from './punch.js';
+	import { punchTime, punchWork, rangeCovers, type PunchResult, type stationFor } from './punch.js';
 	import { getErrorMessage } from '../../lib/foundation.js';
 
 	let {
 		ctx,
 		companyId,
-		station,
+		stationOf,
 		ondone,
 		onworkingchange
 	}: {
 		ctx: PageContext;
 		companyId: Id<'entity'> | null;
-		/** The kiosk's loaded day the punch is planned from; null while it loads. */
-		station: Station | null;
+		/** The station as a punch for a person plans it, their day read then; null while the kiosk loads. */
+		stationOf: ((employee: Id<'employee_profile'>) => ReturnType<typeof stationFor>) | null;
 		ondone: () => void;
 		onworkingchange: (value: boolean) => void;
 	} = $props();
@@ -139,11 +139,16 @@
 		})
 	);
 	const recordPunch = (employmentId: Id<'employment'>) => {
-		if (submission.status === 'working' || submit === null || station === null) return;
+		const plan = stationOf;
+		const employee = chosen?.id;
+		if (submission.status === 'working' || submit === null || plan === null || employee == null)
+			return;
 		submission = { status: 'working' };
 		onworkingchange(true);
 		submit(
-			punchWork(ctx, station, employmentId, 'MANUAL').pipe(
+			Effect.flatMap(plan(employee), (station) =>
+				punchWork(ctx, station, employmentId, 'MANUAL')
+			).pipe(
 				Effect.tap((outcome) => Effect.sync(() => acceptPunch(outcome))),
 				Effect.catch((failure) => Effect.sync(() => failPunch(failure))),
 				Effect.asVoid,
@@ -261,7 +266,7 @@
 									<p class="mt-1 font-mono text-meta">{employment.employee_number}</p>
 								</div>
 								<Button
-									disabled={submission.status === 'working' || station === null}
+									disabled={submission.status === 'working' || stationOf === null}
 									onclick={() => recordPunch(employment.id)}
 								>
 									<Icon name="lucide:clock" class="size-4" />

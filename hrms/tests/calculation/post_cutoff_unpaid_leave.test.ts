@@ -23,7 +23,8 @@ import {
 	syncAll,
 	uuid,
 	wholeDays,
-	workspace
+	workspace,
+	withLead
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -951,21 +952,8 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
-			const staff = (id: number, name: string, team: string) => ({
-				id: uuid(id),
-				name,
-				email: `${name.toLowerCase()}@example.test`,
-				kind: 'staff',
-				team
-			});
-			const seed = {
-				...base,
-				sys_user: [
-					...(base.sys_user ?? []),
-					// the employee team's manager
-					staff(40, 'Lead', 'production_manager')
-				]
-			};
+			// the employee team's manager
+			const seed = withLead(base);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));

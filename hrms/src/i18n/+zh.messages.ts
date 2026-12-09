@@ -1045,7 +1045,7 @@ export default messages({
 	'errors.employee_own_leave_update': '只能更新自己的休假申请。',
 	'errors.no_approver': '没有团队可以审批此申请。请管理员检查团队设置。',
 	'errors.no_manager':
-		'没有经理可以审批此申请：你的团队没有上级团队。请管理员在设置中指定，或请人事代为录入。',
+		'你所在公司没有经理可以审批此申请：上级团队中没有该公司的成员。请管理员在设置中指定上级团队，或请人事代为录入。',
 	'errors.roster_day_priced': '薪资运行已为这一天计薪，请联系人事更正。',
 	'errors.kiosk_face_enrollment_undo': '考勤机负责录入或刷新人脸；绝不撤销批准。',
 	'models.payroll_run.syncs.ocbc_fast.schema.fields.line': '记录',

@@ -20,7 +20,8 @@ import {
 	wholeDays,
 	workspace,
 	storedQuery,
-	packTerms
+	packTerms,
+	withLead
 } from '../kit.ts';
 
 const base = pack('MY', 'Asia/Kuala_Lumpur', packTerms(5000), {}, [], []);
@@ -51,21 +52,8 @@ const notice: JsonObject = {
 	occurrence_key: 'LEAVE_NOTICE:' + ctx.entry.id
 }];`
 };
-const staff = (id: number, name: string, team: string) => ({
-	id: uuid(id),
-	name,
-	email: `${name.toLowerCase()}@example.test`,
-	kind: 'staff',
-	team
-});
-const seed = {
-	...lawWith(base, { registered_effect: { LEAVE_NOTICE: notice } }),
-	sys_user: [
-		...(base.sys_user ?? []),
-		// the employee team's manager
-		staff(40, 'Lead', 'production_manager')
-	]
-};
+// the employee team's manager
+const seed = withLead(lawWith(base, { registered_effect: { LEAVE_NOTICE: notice } }));
 const live = workspace({ seed, now: '2026-03-20T02:00:00.000Z' });
 type Caller = Effect.Success<ReturnType<Kit['as']>>;
 const ask = (by: Caller, date: string) =>

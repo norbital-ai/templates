@@ -611,6 +611,13 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 										email: 'exec@example.com',
 										team: 'employee',
 										admin: false
+									},
+									{
+										id: EXEC_MANAGER_ID,
+										name: 'Confidential Manager',
+										email: 'exec.manager@example.com',
+										team: 'production_manager',
+										admin: false
 									}
 								],
 								entity: [
@@ -649,6 +656,13 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 										name: 'Confidential Executive',
 										date_of_birth: '1980-01-15',
 										gender: 'MALE'
+									},
+									{
+										id: idOf('employee_profile', uuid(227)),
+										user_id: EXEC_MANAGER_ID,
+										name: 'Confidential Manager',
+										date_of_birth: '1975-03-03',
+										gender: 'FEMALE'
 									}
 								],
 								employment: [
@@ -658,6 +672,14 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 										employee_id: EXEC_PERSON,
 										entity_id: ENTITY_CONF,
 										employee_number: 'CONF-0001',
+										effective_range: { from: '2026-01-01', to: null }
+									},
+									// the exec's direct manager works in the same company
+									{
+										id: idOf('employment', uuid(228)),
+										employee_id: idOf('employee_profile', uuid(227)),
+										entity_id: ENTITY_CONF,
+										employee_number: 'CONF-0002',
 										effective_range: { from: '2026-01-01', to: null }
 									}
 								],

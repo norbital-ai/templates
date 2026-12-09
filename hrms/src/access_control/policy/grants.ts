@@ -341,79 +341,129 @@ const holding = (teams: readonly TeamRow[], policies: readonly string[]) =>
 		.map((team) => team.id);
 /**
  * A flow whose approvers are the teams holding each step's policies when the request opens; an HR manager or senior
- * management may decide in any step's place. When `preferDirectParent` is set on a step, walks the requester's
- * `sys_team.parent` chain upward and narrows approval to the nearest ancestor team(s) holding the step's policies
- * (falling back to all teams holding those policies if the team has no matching ancestor). A step nobody can decide
- * refuses the write.
+ * management may decide in any step's place. A step nobody can decide refuses the write.
  */
 const review = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | 'delete'>(
 	ctx: PolicyCtx<M, V>,
-	steps: Arr.NonEmptyReadonlyArray<{
-		readonly name: string;
-		readonly policies: readonly string[];
-		readonly preferDirectParent?: boolean;
-	}>
+	steps: Arr.NonEmptyReadonlyArray<{ readonly name: string; readonly policies: readonly string[] }>
 ) {
 	const teams = yield* teamGraph(ctx);
-	const byId = new Map(teams.map((team) => [team.id, team] as const));
-	const directParentsHolding = (policies: readonly string[]): readonly Id<'sys_team'>[] => {
-		if (ctx.actor.kind !== 'member' || ctx.actor.teams.length === 0) return [];
-		const found: Id<'sys_team'>[] = [];
-		const seenFound = new Set<string>();
-		for (const startId of ctx.actor.teams) {
-			const visited = new Set<string>([startId]);
-			let cur = byId.get(startId)?.parent ?? null;
-			while (cur !== null && !visited.has(cur)) {
-				visited.add(cur);
-				const ancestor = byId.get(cur);
-				if (ancestor === undefined) break;
-				if (ancestor.policies.some((policy) => policies.includes(policy))) {
-					if (!seenFound.has(ancestor.id)) {
-						seenFound.add(ancestor.id);
-						found.push(ancestor.id);
-					}
-					break;
-				}
-				cur = ancestor.parent ?? null;
-			}
-		}
-		return found;
-	};
 	const decided = steps.flatMap((step) => {
-		const direct = step.preferDirectParent ? directParentsHolding(step.policies) : [];
-		const approvers = direct.length > 0 ? direct : holding(teams, step.policies);
+		const approvers = holding(teams, step.policies);
 		return Arr.isReadonlyArrayNonEmpty(approvers) ? [{ name: step.name, teams: approvers }] : [];
 	});
 	if (!Arr.isReadonlyArrayNonEmpty(decided) || decided.length !== steps.length)
 		return yield* ctx.refuse('errors.no_approver');
 	return ctx.approve({ steps: decided, superseded_by: holding(teams, SUPERSEDERS) });
 });
+/** Teams whose members see every company: HR and the group's management. */
+const GROUP_WIDE = ['hr_manager', 'hr_controller', 'manager', 'senior_management'];
 /**
- * Leave and claim requests, whoever asks: the requester's direct manager decides, the members of the parent team
- * (`sys_team.parent`) of the team they sit in, whatever that team's policies; an HR manager or senior management may
- * decide in its place. A requester whose team has no parent has no manager, and the request is refused. A
- * confidential company's request goes the same way: its manager reads the records it holds, and no one else.
+ * The nearest managers above the member's teams (`sys_team.parent`) for a request about these stints, with the team
+ * graph. A team that sees every company decides as a team; any other decides only through its members employed in the
+ * stints' company, and with none there the walk goes on up. With `policies`, an ancestor holding none is passed over.
+ */
+const managersOf = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | 'delete'>(
+	ctx: PolicyCtx<M, V>,
+	employmentIds: readonly (Id<'employment'> | null | undefined)[],
+	policies?: readonly string[]
+) {
+	const teams = yield* teamGraph(ctx);
+	const byId = new Map(teams.map((team) => [team.id, team] as const));
+	const wide = (team: TeamRow) => team.policies.some((policy) => GROUP_WIDE.includes(policy));
+	const asked = (team: TeamRow) =>
+		policies === undefined || team.policies.some((policy) => policies.includes(policy));
+	// each of the member's teams, its ancestors up to the first that sees every company
+	const chains = (ctx.actor.kind === 'member' ? ctx.actor.teams : []).map((start) => {
+		const chain: TeamRow[] = [];
+		const seen = new Set<string>([start]);
+		let at = byId.get(start)?.parent ?? null;
+		while (at !== null && !seen.has(at)) {
+			seen.add(at);
+			const team = byId.get(at);
+			if (team === undefined) break;
+			chain.push(team);
+			if (wide(team) && asked(team)) break;
+			at = team.parent;
+		}
+		return chain;
+	});
+	const bound = [
+		...new Set(
+			chains.flatMap((chain) =>
+				chain.filter((team) => !wide(team) && asked(team)).map((team) => team.id)
+			)
+		)
+	];
+	const ids = [...new Set(employmentIds.flatMap((id) => (id == null ? [] : [id])))];
+	const [{ employment }, { sys_user }] = yield* Effect.all([
+		ctx.query({ employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 } }),
+		ctx.query({ sys_user: { where: { team: { in: bound } }, fields: ['team'], limit: 10000 } })
+	]);
+	const teamOf = new Map(sys_user.rows.map((user) => [user.id, user.team] as const));
+	// who of those teams works in the stints' company
+	const staff = yield* ctx.query({
+		employment: {
+			where: {
+				entity_id: { in: [...new Set(employment.rows.map((row) => row.entity_id))] },
+				employee_id: { is: { user_id: { in: [...teamOf.keys()] } } }
+			},
+			fields: ['employee_id'],
+			limit: 10000,
+			employee_id: { fields: ['user_id'] }
+		}
+	});
+	const members = new Map<string, Id<'sys_user'>[]>();
+	for (const row of staff.employment.rows) {
+		const user = row.employee_id?.user_id;
+		const team = user == null ? undefined : teamOf.get(user);
+		if (user == null || team == null) continue;
+		members.set(team, [...(members.get(team) ?? []), user]);
+	}
+	const found = { teams: new Set<Id<'sys_team'>>(), users: new Set<Id<'sys_user'>>() };
+	for (const chain of chains)
+		for (const team of chain) {
+			if (!asked(team)) continue;
+			if (wide(team)) {
+				found.teams.add(team.id);
+				break;
+			}
+			const here = members.get(team.id) ?? [];
+			for (const user of here) found.users.add(user);
+			if (here.length > 0) break;
+		}
+	const teamIds = [...found.teams],
+		userIds = [...found.users];
+	const gate = Arr.isReadonlyArrayNonEmpty(teamIds)
+		? Arr.isReadonlyArrayNonEmpty(userIds)
+			? { teams: teamIds, users: userIds }
+			: { teams: teamIds }
+		: Arr.isReadonlyArrayNonEmpty(userIds)
+			? { users: userIds }
+			: null;
+	return { gate, teams };
+});
+/**
+ * Leave and claim requests, whoever asks: the requester's direct manager decides, the parent team (`sys_team.parent`)
+ * of the team they sit in, through its members in the requester's company (see `managersOf`); an HR manager or
+ * senior management may decide in its place. With no manager the request is refused. A confidential company's
+ * request goes the same way: its manager reads the records it holds, and no one else.
  */
 export const requestReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
->(ctx: PolicyCtx<M, V>) {
-	const teams = yield* teamGraph(ctx);
-	const own = new Set<string>(ctx.actor.kind === 'member' ? ctx.actor.teams : []);
-	const managers = [
-		...new Set(
-			teams.flatMap((team) => (own.has(team.id) && team.parent !== null ? [team.parent] : []))
-		)
-	];
-	if (!Arr.isReadonlyArrayNonEmpty(managers)) return yield* ctx.refuse('errors.no_manager');
+>(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[]) {
+	const { gate, teams } = yield* managersOf(ctx, employmentIds);
+	if (gate === null) return yield* ctx.refuse('errors.no_manager');
 	return ctx.approve({
-		steps: [{ name: 'Manager review', teams: managers }],
+		steps: [{ name: 'Manager review', ...gate }],
 		superseded_by: holding(teams, SUPERSEDERS)
 	});
 });
 /**
- * Schedule upload approval flow: team leaders submit schedule changes for Production Manager / Supervisor approval
- * (superseded by HR Manager & Senior Management). Confidential entities route strictly to HR Manager & Senior Management.
+ * Schedule upload approval flow: team leaders submit schedule changes for their nearest Production Manager /
+ * Supervisor in the same company, else the group's managers (superseded by HR Manager & Senior Management).
+ * Confidential entities route strictly to HR Manager & Senior Management.
  */
 export const scheduleReview = Effect.fnUntraced(function* <
 	M,
@@ -424,9 +474,13 @@ export const scheduleReview = Effect.fnUntraced(function* <
 			{ name: 'HR Manager review', policies: ['hr_manager', 'senior_management'] }
 		]);
 	}
-	return yield* review(ctx, [
-		{ name: 'Schedule approval', policies: ['supervisor', 'manager'], preferDirectParent: true }
-	]);
+	const { gate, teams } = yield* managersOf(ctx, employmentIds, ['supervisor', 'manager']);
+	if (gate === null)
+		return yield* review(ctx, [{ name: 'Schedule approval', policies: ['manager'] }]);
+	return ctx.approve({
+		steps: [{ name: 'Schedule approval', ...gate }],
+		superseded_by: holding(teams, SUPERSEDERS)
+	});
 });
 /**
  * Narrow read-only scheduling grants scoped strictly to the signed-in member's own non-confidential legal entity.
@@ -507,7 +561,9 @@ const keyedUnlessOwn = <M>(scope: ScopeMode | null) => {
 	) {
 		if (scope !== null && !(yield* ownsScopedEmployments(ctx, scope, scoped)))
 			return yield* ctx.refuse('errors.entity_not_assigned');
-		return (yield* ownsAnyEmployment(ctx, touched)) ? yield* requestReview(ctx) : ctx.allow();
+		return (yield* ownsAnyEmployment(ctx, touched))
+			? yield* requestReview(ctx, touched)
+			: ctx.allow();
 	});
 	return {
 		create: {

@@ -527,6 +527,37 @@ export const withSecond = (seed: Seed, rostered = false): Seed => {
 			: {})
 	};
 };
+/**
+ * The employee team's manager, Lead (`uuid(40)`, on Production Manager), with a stint in the pack's company: a manager
+ * decides only for staff of a company they work in. The stint has no terms, so no run pays it.
+ */
+export const withLead = (seed: Seed): Seed => ({
+	...seed,
+	sys_user: [
+		...(seed.sys_user ?? []),
+		{
+			id: uuid(40),
+			name: 'Lead',
+			email: 'lead@example.test',
+			kind: 'staff',
+			team: 'production_manager'
+		}
+	],
+	employee_profile: [
+		...(seed.employee_profile ?? []),
+		{ id: uuid(4000), user_id: uuid(40), name: 'Lead' }
+	],
+	employment: [
+		...(seed.employment ?? []),
+		{
+			id: uuid(4001),
+			employee_id: uuid(4000),
+			entity_id: ENTITY,
+			employee_number: 'LEAD',
+			effective_range: { from: '2025-01-01', to: null }
+		}
+	]
+});
 /** A sister company `uuid(900)`, its dated values `uuid(902)` and its own payroll `uuid(908)`, each like the pack's. */
 export const withSister = (seed: Seed): Seed => ({
 	...seed,

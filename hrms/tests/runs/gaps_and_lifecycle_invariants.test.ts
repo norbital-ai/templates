@@ -15,6 +15,8 @@ import { pay, run, slip } from '../amendment_kit.ts';
 import { verify } from '../integrity_oracle.ts';
 import {
 	ENTITY,
+	PAY_GROUP,
+	agreedTerms,
 	current,
 	keyOf,
 	leaveCreate,
@@ -49,7 +51,46 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 	const base = pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000, 'MANUAL_LABOUR'), {}, [], []);
 	const hierarchySeed: Seed = {
 		...base,
-		employee_profile: (base.employee_profile ?? []).map((row) => ({ ...row, user_id: ME_USER })),
+		// Lead A works in the same company: a direct manager decides only for their own company's staff
+		employee_profile: [
+			...(base.employee_profile ?? []).map((row) => ({ ...row, user_id: ME_USER })),
+			{ id: uuid(811), user_id: LEAD_A_USER, name: 'Direct Lead A', gender: 'FEMALE' }
+		],
+		employee_balance: [
+			...(base.employee_balance ?? []),
+			{ id: uuid(815), employee_id: uuid(811), account: {} }
+		],
+		employment: [
+			...(base.employment ?? []),
+			{
+				id: uuid(812),
+				employee_id: uuid(811),
+				entity_id: ENTITY,
+				employee_number: 'LA1',
+				effective_range: { from: '2025-01-01', to: null },
+				service_started_on: '2025-01-01'
+			}
+		],
+		contract_terms: [
+			...(base.contract_terms ?? []),
+			{
+				id: uuid(813),
+				employment_id: uuid(812),
+				effective_from: '2025-01-01',
+				engagement: 'EMPLOYEE',
+				pay_group_id: PAY_GROUP,
+				...agreedTerms(5000, 'NON_MANUAL')
+			}
+		],
+		statutory_parameters: [
+			...(base.statutory_parameters ?? []),
+			{
+				id: uuid(814),
+				employment_id: uuid(812),
+				effective_from: '2025-01-01',
+				parameters: { marital_status: 'SINGLE', residency_status: 'CITIZEN' }
+			}
+		],
 		sys_team: [
 			{ id: TEAM_LEAD_A, name: 'Line A Supervisor', policies: ['employee', 'supervisor'] },
 			{ id: TEAM_LEAD_B, name: 'Line B Supervisor', policies: ['employee', 'supervisor'] },
@@ -127,7 +168,7 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 
 				// Pay April (deducts 2d NPL = -200)
 				yield* pay(t, '2026-04');
-				const aprBefore = yield* slip(t, '2026-04');
+				const aprBefore = yield* slip(t, '2026-04', EMPLOYEE);
 				assert.equal(
 					aprBefore.breakdown.checkpoints.find((c) => c.code === 'PAID_BASIC')?.value,
 					2800
@@ -160,7 +201,7 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 
 				// Paid April stands unchanged; May carries the exact +200 NPL refund!
 				yield* pay(t, '2026-05');
-				const may = yield* slip(t, '2026-05');
+				const may = yield* slip(t, '2026-05', EMPLOYEE);
 				const nplRefund = may.breakdown.lines
 					.filter((l) => l.period === '2026-04' && l.code === 'NPL' && l.party === 'EMPLOYEE')
 					.reduce((s, l) => s + (l.direction === 'ADD' ? l.amount : -l.amount), 0);

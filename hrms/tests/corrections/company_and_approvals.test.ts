@@ -18,7 +18,8 @@ import {
 	wholeDays,
 	workspace,
 	storedQuery,
-	withSecond
+	withSecond,
+	withLead
 } from '../kit.ts';
 
 const NOW = '2026-03-20T02:00:00.000Z';
@@ -352,24 +353,8 @@ describe('what the company corrects', () => {
 });
 
 describe('a change that waits for approval', () => {
-	const staff = (id: number, name: string, team: string) => ({
-		id: uuid(id),
-		name,
-		email: `${name.toLowerCase()}@example.test`,
-		kind: 'staff',
-		team
-	});
-	const seed = (): Seed => {
-		const packed = base();
-		return {
-			...packed,
-			sys_user: [
-				...(packed.sys_user ?? []),
-				// the employee team's manager
-				staff(40, 'Lead', 'production_manager')
-			]
-		};
-	};
+	// the employee team's manager
+	const seed = (): Seed => withLead(base());
 	const claimed = (t: Kit, quantity: number) =>
 		t
 			.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }))

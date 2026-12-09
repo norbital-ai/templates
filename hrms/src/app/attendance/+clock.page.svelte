@@ -11,8 +11,8 @@
 	 *    screen, the live clock and one action. Face recognition loads (with its real download progress) and the
 	 *    camera warms up as the kiosk opens; nothing is analysed until "Record attendance".
 	 * 3. Capture, in the same card: live frames are matched against the enrolled faces already loaded on the device and
-	 *    settle on the first clear, live match; the punch is planned from the station's loaded roster day (roster entry
-	 *    or shift pattern, overnight clock-out, holidays and full-day leave) and written once.
+	 *    settle on the first clear, live match; only then is that person's day read (roster entry or shift pattern,
+	 *    overnight clock-out, holidays and full-day leave), and the punch planned from it is written once.
 	 */
 	import type Human from '@vladmandic/human';
 	import type { Id } from '@norbital-ai/fuselage';
@@ -35,11 +35,9 @@
 		punchTime,
 		punchWork,
 		rangeCovers,
-		stationAttendance,
 		stationCatalogue,
 		stationDay,
-		stationOf,
-		stationStints,
+		stationFor,
 		stationZone,
 		type BlockedPunch,
 		type CommittedPunch,
@@ -210,7 +208,8 @@
 		}
 	});
 
-	// Everything a punch reads, loaded once and kept live: the enrolled faces, and the station's catalogue and day.
+	// Loaded once and kept live: the enrolled faces to match against, and the station's zone and shift catalogue.
+	// A person's own day is read only when they are identified.
 	const enrolled = $derived(
 		companyId === null
 			? null
@@ -228,22 +227,13 @@
 	);
 	const catalogue = $derived(companyId === null ? null : stationCatalogue(ctx, companyId));
 	const zone = $derived(catalogue?.current === undefined ? null : stationZone(catalogue.current));
-	const workDate = $derived(zone === null ? null : stationDay(zone, now.getTime()));
-	const stints = $derived(
-		catalogue?.current === undefined || workDate === null
+	/** The station as a punch for `employee` plans it; null while the catalogue loads. */
+	const stationOf = $derived.by(() => {
+		const loaded = catalogue?.current;
+		return companyId === null || zone === null || loaded === undefined
 			? null
-			: stationStints(catalogue.current, workDate)
-	);
-	const attendance = $derived(
-		companyId === null || workDate === null || stints === null
-			? null
-			: stationAttendance(ctx, companyId, workDate, stints)
-	);
-	const station = $derived(
-		zone === null || catalogue?.current === undefined || attendance?.current === undefined
-			? null
-			: stationOf(zone, catalogue.current, attendance.current)
-	);
+			: (employee: Id<'employee_profile'>) => stationFor(ctx, companyId, zone, loaded, employee);
+	});
 
 	const readiness = $derived.by((): Readiness => {
 		if (engine._tag === 'failed') return { _tag: 'failed', message: engine.message };
@@ -252,12 +242,12 @@
 				_tag: 'failed',
 				message: ctx.t('kiosk.engine_unavailable_detail', { models: engine.models.join(', ') })
 			};
-		const loadError = enrolled?.error ?? catalogue?.error ?? attendance?.error;
+		const loadError = enrolled?.error ?? catalogue?.error;
 		if (loadError != null) return { _tag: 'failed', message: loadError.message };
 		if (catalogue?.current !== undefined && zone === null)
 			return { _tag: 'failed', message: ctx.t('kiosk.station_unavailable') };
 		if (engine._tag === 'warming') return { _tag: 'loading', progress: engine.progress };
-		if (gallery === null || station === null) return { _tag: 'loading', progress: 1 };
+		if (gallery === null || stationOf === null) return { _tag: 'loading', progress: 1 };
 		return { _tag: 'ready' };
 	});
 
@@ -548,11 +538,11 @@
 
 	const scanAttendanceFrame = Effect.fnUntraced(function* () {
 		const known = gallery;
-		const here = station;
+		const plan = stationOf;
 		if (
 			screen !== 'capture' ||
 			known === null ||
-			here === null ||
+			plan === null ||
 			capturePhase._tag !== 'scanning' ||
 			handles.human === null ||
 			handles.arcFace === null ||
@@ -664,10 +654,11 @@
 				scheduleReturnToLanding(2000);
 				return;
 			}
+			// identified: read their day now, and only theirs
+			const here = yield* plan(matched.id);
+			if (handles.disposed || activeSession !== handles.scanSession) return;
 			const day = stationDay(here.timeZone, nowMs);
-			const stint = here.employments.find(
-				(row) => row.employee_id === matched.id && rangeCovers(row.effective_range, day)
-			);
+			const stint = here.employments.find((row) => rangeCovers(row.effective_range, day));
 			if (stint === undefined) {
 				rejectCapture(
 					{
@@ -687,7 +678,7 @@
 				employeeNumber: stint.employee_number
 			};
 			capturePhase = CapturePhase.working({ candidate });
-			// planned from the loaded day and written once; success is the write's acceptance
+			// planned from their day and written once; success is the write's acceptance
 			const punch = yield* punchWork(ctx, here, candidate.employmentId, 'FACE');
 			if (handles.disposed || activeSession !== handles.scanSession) return;
 			acceptPunch(candidate, punch);
@@ -1362,7 +1353,7 @@
 							<ManualTab
 								{ctx}
 								{companyId}
-								{station}
+								{stationOf}
 								ondone={returnToLanding}
 								onworkingchange={(value) => {
 									manualWorking = value;

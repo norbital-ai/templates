@@ -4,7 +4,7 @@ import { Instant, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.js';
-import { pack, packTerms, query, refusal, storedQuery, uuid, workspace } from '../kit.js';
+import { ENTITY, pack, packTerms, query, refusal, storedQuery, uuid, workspace } from '../kit.js';
 import {
 	ARCFACE_DST_112,
 	applySimilarityTransform,
@@ -29,7 +29,14 @@ import {
 	settleKioskHold,
 	type KioskHold
 } from '../../src/app/attendance/hold.js';
-import { planPunch, type Station, type StationEmployment } from '../../src/app/attendance/punch.js';
+import {
+	personStintsRead,
+	planPunch,
+	stationCatalogueRead,
+	stintsDayRead,
+	type Station,
+	type StationEmployment
+} from '../../src/app/attendance/punch.js';
 import {
 	resolveKioskSchedule,
 	type KioskShiftDefinition,
@@ -779,6 +786,22 @@ describe('live workspace policies for self-help enrollment and kiosk schedule re
 				expect(got.employee_profile.rows[0]?.face_templates).toMatchObject({
 					model: ARCFACE_MODEL_ID
 				});
+
+				// the kiosk's own reads, as the clock page makes them: its catalogue at boot, a person's day once identified
+				const station = yield* query(t, kiosk, stationCatalogueRead(ENTITY));
+				expect(station.entity.rows.length).toBe(1);
+				const stints = yield* query(t, kiosk, personStintsRead(ENTITY, PROFILE));
+				expect(stints.employment.rows.length).toBe(1);
+				const day = yield* query(
+					t,
+					kiosk,
+					stintsDayRead(
+						ENTITY,
+						stints.employment.rows.map((row) => row.id),
+						'2026-12-08'
+					)
+				);
+				expect(day.contract_terms.rows.length).toBe(1);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

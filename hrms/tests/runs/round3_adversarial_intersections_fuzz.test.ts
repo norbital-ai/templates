@@ -25,7 +25,8 @@ import {
 	syncAll,
 	uuid,
 	wholeDays,
-	workspace
+	workspace,
+	withLead
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -289,19 +290,8 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 		() =>
 			Effect.gen(function* () {
 				const raw = baseSeed();
-				const seed = {
-					...raw,
-					sys_user: [
-						...(raw.sys_user ?? []),
-						{
-							id: uuid(40),
-							name: 'Lead',
-							email: 'lead@example.test',
-							kind: 'staff',
-							team: 'production_manager'
-						}
-					]
-				};
+				// the employee team's manager
+				const seed = withLead(raw);
 				yield* Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					yield* syncAll(t);

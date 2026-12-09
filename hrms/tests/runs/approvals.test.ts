@@ -6,6 +6,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
+import type { JsonObject } from '../../src/lib/contracts.ts';
 import { isJsonObject, jsonObject } from '../../src/lib/foundation.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { run } from '../amendment_kit.ts';
@@ -20,7 +21,8 @@ import {
 	storedQuery,
 	current,
 	decimalNumber,
-	packTerms
+	packTerms,
+	withLead
 } from '../kit.ts';
 
 const NOW = '2026-02-20T02:00:00.000Z';
@@ -35,12 +37,8 @@ const staff = (id: number, name: string, team: string) => ({
 	team
 });
 // the employee team's manager decides its members' requests; HR has no step, and an HR manager may decide in its place
-const reviewers = [
-	staff(40, 'Lead', 'production_manager'),
-	staff(41, 'Payroll', 'hr_controller'),
-	staff(42, 'Chief', 'hr_manager')
-];
-const seed = { ...base, sys_user: [...(base.sys_user ?? []), ...reviewers] };
+const reviewers = [staff(41, 'Payroll', 'hr_controller'), staff(42, 'Chief', 'hr_manager')];
+const seed = withLead({ ...base, sys_user: [...(base.sys_user ?? []), ...reviewers] });
 const people = Effect.fnUntraced(function* (t: Kit) {
 	return {
 		me: yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] })),
@@ -148,7 +146,7 @@ describe('who may decide a request', () => {
 				assert.ok((yield* posted(t, 'claim_catalog_entry', asked.id)) > 0);
 			}).pipe(
 				Effect.provide(
-					live({ ...seed, sys_user: [...seed.sys_user, staff(44, 'Boss', 'manager')] })
+					live({ ...seed, sys_user: [...(seed.sys_user ?? []), staff(44, 'Boss', 'manager')] })
 				)
 			)
 	);
@@ -173,17 +171,19 @@ describe('who may decide a request', () => {
 			assert.ok((yield* posted(t, 'leave_catalog_entry', asked.id)) > 0);
 		}).pipe(
 			Effect.provide(
-				live({
-					...base,
-					sys_user: [
-						...(base.sys_user ?? []).map((row) =>
-							row.id === uuid(3) ? { ...row, team: 'supervisor' } : row
-						),
-						...reviewers,
-						staff(43, 'Deputy', 'supervisor'),
-						staff(44, 'Boss', 'manager')
-					]
-				})
+				live(
+					withLead({
+						...base,
+						sys_user: [
+							...(base.sys_user ?? []).map((row) =>
+								row.id === uuid(3) ? { ...row, team: 'supervisor' } : row
+							),
+							...reviewers,
+							staff(43, 'Deputy', 'supervisor'),
+							staff(44, 'Boss', 'manager')
+						]
+					})
+				)
 			)
 		)
 	);
@@ -277,15 +277,17 @@ describe('an HR person asks like anyone', () => {
 				assert.equal(keyed.kind, 'committed');
 			}).pipe(
 				Effect.provide(
-					live({
-						...base,
-						sys_user: [
-							...(base.sys_user ?? []).map((row) =>
-								row.id === uuid(3) ? { ...row, team: 'hr_controller' } : row
-							),
-							...reviewers
-						]
-					})
+					live(
+						withLead({
+							...base,
+							sys_user: [
+								...(base.sys_user ?? []).map((row) =>
+									row.id === uuid(3) ? { ...row, team: 'hr_controller' } : row
+								),
+								...reviewers
+							]
+						})
+					)
 				)
 			)
 	);
@@ -308,7 +310,7 @@ describe('an HR person asks like anyone', () => {
 						]
 					})
 				),
-				/You have no manager to decide this request/
+				/You have no manager in your company to decide this request/
 			);
 		}).pipe(Effect.provide(live()))
 	);
@@ -735,17 +737,14 @@ describe('payroll payment approval and employee isolation', () => {
 	const otherProfId = uuid(146);
 	const otherBalId = uuid(147);
 	const otherEmpId = uuid(148);
-	const withClone = (
-		rows: readonly Record<string, unknown>[] | undefined,
-		patch: Record<string, unknown>
-	) => {
+	const withClone = (rows: readonly JsonObject[] | undefined, patch: JsonObject) => {
 		const list = rows ?? [];
 		const first = list[0];
 		return first === undefined ? list : [...list, { ...first, ...patch }];
 	};
-	const multiSeed = {
-		...seed,
-		sys_user: [...seed.sys_user, ...managerAndExec],
+	const multiSeed = withLead({
+		...base,
+		sys_user: [...(base.sys_user ?? []), ...reviewers, ...managerAndExec],
 		employee_profile: withClone(base.employee_profile, { id: otherProfId, user_id: uuid(46) }),
 		employee_balance: withClone(base.employee_balance, {
 			id: otherBalId,
@@ -757,7 +756,7 @@ describe('payroll payment approval and employee isolation', () => {
 			id: uuid(150),
 			employment_id: otherEmpId
 		})
-	};
+	});
 
 	it.live(
 		'hr_controller runs payroll directly, marking PAID requires L1 manager/HR manager approval, rejection restores UNPAID, and employees see only own payslips',
