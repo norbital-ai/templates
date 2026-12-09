@@ -28,11 +28,11 @@
 	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
 	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';
 	import FaceEnrollFlow from '../../../lib/ui/person/face_enroll_flow.svelte';
-	import ProfileAvatar from '../../../lib/ui/person/profile_avatar.svelte';
-	import { profilePhoto } from '../../../lib/ui/person/profile_photo.js';
+	import ProfileAvatar from './profile_avatar.svelte';
+	import { profilePhoto } from './profile_photo.js';
 	import { personRead } from '../../../lib/ui/person/person_read.svelte.js';
-	import ProfileContract from '../../../lib/ui/person/profile_contract.svelte';
-	import ProfileFamily from '../../../lib/ui/person/profile_family.svelte';
+	import ProfileContract from './profile_contract.svelte';
+	import ProfileFamily from './profile_family.svelte';
 	import { listedKindNames } from '../../../lib/ui/format/listed_kind_names.svelte.js';
 
 	let { view, ctx }: { view: RecordView<'employee_profile'>; ctx: PageContext } = $props();

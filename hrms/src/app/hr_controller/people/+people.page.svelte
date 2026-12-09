@@ -12,8 +12,8 @@
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	import { BigDecimal, DateTime } from 'effect';
 	import { importDataRequest } from '../../../lib/ui/workbook/data_request_import.js';
-	import ProfileAvatar from '../../../lib/ui/person/profile_avatar.svelte';
-	import { profilePhoto } from '../../../lib/ui/person/profile_photo.js';
+	import ProfileAvatar from '../../../data/model/employee_profile/profile_avatar.svelte';
+	import { profilePhoto } from '../../../data/model/employee_profile/profile_photo.js';
 	let { ctx }: { ctx: PageContext } = $props();
 
 	const clock = ctx.clock('day');

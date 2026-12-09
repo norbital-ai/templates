@@ -33,11 +33,12 @@ The live threshold is 0.8. This is a starting operating point, not a measured
 camera-specific false-accept rate. The upstream real and spoof samples are
 inputs for integration edge case tests, not proof against all phones, replays, or cameras.
 
-## Shipped files
+## Where it loads from
 
-Only `minifasnet.onnx` ships in the release (served at `/assets/models/`). The browser fetches the large
-dependencies itself from pinned immutable URLs and caches them locally: Human's detector + 468-pt 3D FaceMesh
-models from `@vladmandic/human@3.3.6/models` (`KIOSK_MODEL_BASE`), InsightFace ArcFace ResNet-50 (`w600k_r50`)
-from `huggingface.co/immich-app/buffalo_l/resolve/d09715916a0778919a770c343533641e250b8699/recognition/model.onnx`
-(`ARCFACE_MODEL_URL`, cached in Browser Cache API `norbital-face-models-v1`), and onnxruntime's wasm from the
-installed `onnxruntime-web`.
+No model ships in a release. The browser fetches each from a pinned immutable URL: `minifasnet.onnx` from jsDelivr at
+commit `914350d79f4f7c579fc817e4cd882c62171bf063` of the public templates repository, whose bytes are the export
+above (`ANTI_SPOOF_MODEL_URL`), Human's detector + 468-pt 3D FaceMesh models from `@vladmandic/human@3.3.6/models`
+(`KIOSK_MODEL_BASE`), InsightFace ArcFace ResNet-50 (`w600k_r50`) from
+`huggingface.co/immich-app/buffalo_l/resolve/d09715916a0778919a770c343533641e250b8699/recognition/model.onnx`
+(`ARCFACE_MODEL_URL`, cached in Browser Cache API `norbital-face-models-v1`), and onnxruntime's wasm from jsDelivr at
+the installed `onnxruntime-web` version.

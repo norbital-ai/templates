@@ -125,11 +125,15 @@ describe('amendment read scoping', () => {
 					'work_event',
 					'shift_definition',
 					'shift_pattern',
-					'holiday',
 					'dependant',
 					'employee_balance'
 				])
 					assert.equal(reused in spanReq, false, `${reused} is reused from own run`);
+				// the run's own read holds only its own month's holidays; the span reads those of the days worked out again
+				assert.deepEqual(objectValue(objectValue(spanReq.holiday).where).date, {
+					gte: '2026-01-01',
+					lte: '2026-12-31'
+				});
 				// entry window stops at the end of 2026 rather than spanning all of 2027
 				const rosterWhere = objectValue(objectValue(spanReq.roster_entry).where);
 				const rosterClauses = Array.isArray(rosterWhere.or) ? rosterWhere.or.map(objectValue) : [];

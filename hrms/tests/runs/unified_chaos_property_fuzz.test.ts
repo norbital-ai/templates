@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
@@ -25,10 +25,13 @@ import {
 	syncAll,
 	uuid,
 	wholeDays,
+	withSecond,
 	workspace
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
+/** The second person's stint (`withSecond`): the clean-slate oracle. */
+const ORACLE = idOf('employment', uuid(906));
 type Seed = ReturnType<typeof pack>;
 
 const must = <T>(value: T | undefined, label = 'value'): T => {
@@ -249,15 +252,8 @@ describe('R7 & R8 edge-case regressions', () => {
 });
 
 describe('unified cross-feature stateful property fuzzer (all verbs vs clean-slate oracle)', () => {
-	const totalPaidNet = (t: Kit) =>
-		storedQuery(t, { payslip: { limit: 100 } }).pipe(
-			Effect.map(
-				({ payslip }) =>
-					Math.round(payslip.rows.reduce((s, r) => s + Number(r.net_pay), 0) * 100) / 100
-			)
-		);
-
 	for (const seedNum of [901, 902, 903]) {
+		// the oracle is a second person on the same terms, in the same runs, whose records were right from the start
 		it.live(
 			`UF-${seedNum}: chaotic 4-month mix of ON_CYCLE, early OFF_CYCLE, draft delete/rerun, claims, adhoc, leave child updates, roster ABS/OT, and late raise conserves net vs clean-slate oracle`,
 			() =>
@@ -266,15 +262,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 					const pick = <T>(arr: readonly T[]): T =>
 						must(arr[Math.floor(rand() * arr.length)], 'pick');
 
-					// Generate a deterministic final world across Feb–May 2026 (cutoff = 20th)
-					const windows = [
-						['2026-02', '2026-01-21', '2026-02-20', '2026-02-20T02:00:00.000Z'] as const,
-						['2026-03', '2026-02-21', '2026-03-20', '2026-03-20T02:00:00.000Z'] as const,
-						['2026-04', '2026-03-21', '2026-04-20', '2026-04-20T02:00:00.000Z'] as const,
-						['2026-05', '2026-04-21', '2026-05-20', '2026-05-20T02:00:00.000Z'] as const
-					];
-
-					// Final truth items (chosen randomly per seed, applied chaotically in run 1 and cleanly in oracle)
+					// Final truth items (chosen randomly per seed, applied chaotically to one person and cleanly to the oracle)
 					const marWeekdays = dates('2026-03').filter(
 						(d) => !weekend(d) && Number(d.slice(8, 10)) <= 18
 					);
@@ -290,15 +278,14 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 					const extraMarBonus = 150 + Math.floor(rand() * 3) * 50; // 150..250 (paid late!)
 					const raiseAmt = 3000 + (1 + Math.floor(rand() * 4)) * 200; // 3200..3800 eff 1 Mar signed 1 Apr
 
-					const base = () =>
-						withCutoff(
-							pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000, 'MANUAL_LABOUR'), {}, [], []),
-							21
-						);
-
-					const makeRoster = (from: string, to: string, absentSet: ReadonlySet<string>) => {
+					const roster = (
+						employment_id: typeof EMPLOYMENT,
+						from: string,
+						to: string,
+						absentSet: ReadonlySet<string>
+					) => {
 						const out: {
-							employment_id: ReturnType<typeof idOf<'employment'>>;
+							employment_id: typeof EMPLOYMENT;
 							work_date: PlainDate;
 							shift_definition_id: ReturnType<typeof idOf<'shift_definition'>>;
 							actual_worked_intervals: { start: Instant; end: Instant }[];
@@ -311,7 +298,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 							const iso = cur.toISOString().slice(0, 10);
 							const wknd = weekend(iso);
 							out.push({
-								employment_id: EMPLOYMENT,
+								employment_id,
 								work_date: PlainDate.unsafe(iso),
 								shift_definition_id: idOf('shift_definition', wknd ? REST : WORK),
 								actual_worked_intervals: wknd || absentSet.has(iso) ? [] : shiftSpan(iso)
@@ -319,45 +306,69 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 						}
 						return out;
 					};
+					const claim = (employment_id: typeof EMPLOYMENT, quantity: number) => ({
+						entity_id: ENTITY,
+						employment_id,
+						catalog_code: 'MEDICAL_CLAIM',
+						quantity: String(quantity),
+						incurred_on: PlainDate.make('2026-02-10')
+					});
+					const bonus = (
+						employment_id: typeof EMPLOYMENT,
+						quantity: number,
+						description: string,
+						day: string
+					) => ({
+						entity_id: ENTITY,
+						employment_id,
+						catalog_code: 'BONUS',
+						description,
+						quantity: String(quantity),
+						incurred_on: PlainDate.unsafe(day)
+					});
+					const npl = (employment_id: typeof EMPLOYMENT, day: string) =>
+						leaveCreate({
+							entity_id: ENTITY,
+							employment_id,
+							catalog_code: 'NPL',
+							days: wholeDays(day)
+						});
+					const raise = (employment_id: typeof EMPLOYMENT) => ({
+						employment_id,
+						effective_from: PlainDate.make('2026-03-01'),
+						signed_on: PlainDate.make('2026-04-01'),
+						rate: { unit: 'MONTHLY' as const, amount: raiseAmt }
+					});
 
-					// ── RUN 1: CHAOTIC REAL-WORLD TIMELINE ──
-					const chaotic = yield* Effect.gen(function* () {
+					yield* Effect.gen(function* () {
 						const t = yield* TestWorkspace;
 						yield* syncAll(t);
 						const admin = yield* t.as(t.admin);
 
-						// Feb: clean roster + initial wrong claim (50) + pay Feb
+						// Feb: clean rosters; the wrong claim (50) for one, the final one for the oracle + pay Feb
 						yield* admin.act({
-							'roster_entry.create': makeRoster('2026-01-21', '2026-02-20', new Set()),
-							'claim_catalog_entry.create': [
-								{
-									entity_id: ENTITY,
-									employment_id: EMPLOYMENT,
-									catalog_code: 'MEDICAL_CLAIM',
-									quantity: '50',
-									incurred_on: PlainDate.make('2026-02-10')
-								}
-							]
+							'roster_entry.create': [
+								...roster(EMPLOYMENT, '2026-01-21', '2026-02-20', new Set()),
+								...roster(ORACLE, '2026-01-21', '2026-02-20', new Set())
+							],
+							'claim_catalog_entry.create': [claim(EMPLOYMENT, 50), claim(ORACLE, finalClaimAmt)]
 						});
 						yield* t.run_due();
 						yield* pay(t, '2026-02');
 
 						// Mar (clock = 20 Mar, BEFORE Mar pay_date 25 Mar):
-						// File NPL on initialNplDate (will later be moved to finalNplDate!), roster initially worked on absDate
+						// File NPL on initialNplDate (will later be moved to finalNplDate!), roster initially worked on absDate;
+						// the oracle's March is final: absent on absDate, both bonuses keyed
 						t.clock.set('2026-03-20T02:00:00.000Z');
 						yield* admin.act({
-							'roster_entry.create': makeRoster(
-								'2026-02-21',
-								'2026-03-20',
-								new Set([initialNplDate])
-							),
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									entity_id: ENTITY,
-									employment_id: EMPLOYMENT,
-									catalog_code: 'NPL',
-									days: wholeDays(initialNplDate)
-								})
+							'roster_entry.create': [
+								...roster(EMPLOYMENT, '2026-02-21', '2026-03-20', new Set([initialNplDate])),
+								...roster(ORACLE, '2026-02-21', '2026-03-20', new Set([absDate]))
+							],
+							'leave_catalog_entry.create': [npl(EMPLOYMENT, initialNplDate)],
+							'adhoc_catalog_entry.create': [
+								bonus(ORACLE, finalBonusAmt, 'Late March bonus', '2026-03-10'),
+								bonus(ORACLE, extraMarBonus, 'Second March bonus', '2026-03-11')
 							]
 						});
 						yield* t.run_due();
@@ -378,14 +389,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 						// Still on 20 Mar (pay_date 20 Mar < 25 Mar!): amend March by adding finalBonusAmt -> carry via early OFF_CYCLE!
 						yield* admin.act({
 							'adhoc_catalog_entry.create': [
-								{
-									entity_id: ENTITY,
-									employment_id: EMPLOYMENT,
-									catalog_code: 'BONUS',
-									description: 'Late March bonus',
-									quantity: String(finalBonusAmt),
-									incurred_on: PlainDate.make('2026-03-10')
-								}
+								bonus(EMPLOYMENT, finalBonusAmt, 'Late March bonus', '2026-03-10')
 							]
 						});
 						yield* t.run_due();
@@ -417,8 +421,9 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 
 						// Direct tamper attempt: try clearing payroll_run_id on sealed bonus -> MUST be refused!
 						const sealedBonus = must(
-							(yield* storedQuery(t, { adhoc_catalog_entry: { limit: 5 } })).adhoc_catalog_entry
-								.rows[0],
+							(yield* storedQuery(t, {
+								adhoc_catalog_entry: { where: { employment_id: { eq: EMPLOYMENT } }, limit: 5 }
+							})).adhoc_catalog_entry.rows[0],
 							'sealedBonus'
 						);
 						assert.ok(
@@ -436,15 +441,18 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 						// 2. Add second March bonus (extraMarBonus) -> double-amend March!
 						// 3. Move March NPL from initialNplDate -> finalNplDate via nested child update AND restore initialNplDate punch, remove absDate punch!
 						// 4. Add backdated 1 Mar raise signed 1 Apr!
+						// the oracle's April is final: NPL on finalNplDate and the same raise
 						t.clock.set('2026-04-20T02:00:00.000Z');
-						const [claimRow] = (yield* storedQuery(t, { claim_catalog_entry: { limit: 5 } }))
+						const mine = { where: { employment_id: { eq: EMPLOYMENT } }, limit: 5 } as const;
+						const [claimRow] = (yield* storedQuery(t, { claim_catalog_entry: mine }))
 							.claim_catalog_entry.rows;
-						const [leaveRow] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } }))
+						const [leaveRow] = (yield* storedQuery(t, { leave_catalog_entry: mine }))
 							.leave_catalog_entry.rows;
 						const leaveSlots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 10 } }))
 							.leave_catalog_entry_day.rows;
-						const marRosters = (yield* storedQuery(t, { roster_entry: { limit: 100 } }))
-							.roster_entry.rows;
+						const marRosters = (yield* storedQuery(t, {
+							roster_entry: { where: { employment_id: { eq: EMPLOYMENT } }, limit: 100 }
+						})).roster_entry.rows;
 						const initRoster = must(
 							marRosters.find((r) => String(r.work_date) === initialNplDate),
 							'initRoster'
@@ -460,14 +468,7 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 								{ target: claimRow, set: { quantity: String(finalClaimAmt) } }
 							],
 							'adhoc_catalog_entry.create': [
-								{
-									entity_id: ENTITY,
-									employment_id: EMPLOYMENT,
-									catalog_code: 'BONUS',
-									description: 'Second March bonus',
-									quantity: String(extraMarBonus),
-									incurred_on: PlainDate.make('2026-03-11')
-								}
+								bonus(EMPLOYMENT, extraMarBonus, 'Second March bonus', '2026-03-11')
 							]
 						});
 						yield* admin.act({
@@ -490,23 +491,23 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 								{ target: initRoster, set: { actual_worked_intervals: shiftSpan(initialNplDate) } },
 								{ target: absRoster, set: { actual_worked_intervals: [] } }
 							],
-							'contract_terms.create': [
-								{
-									employment_id: EMPLOYMENT,
-									effective_from: PlainDate.make('2026-03-01'),
-									signed_on: PlainDate.make('2026-04-01'),
-									rate: { unit: 'MONTHLY', amount: raiseAmt }
-								}
-							],
-							'roster_entry.create': makeRoster('2026-03-21', '2026-04-20', new Set([finalNplDate]))
+							'contract_terms.create': [raise(EMPLOYMENT), raise(ORACLE)],
+							'leave_catalog_entry.create': [npl(ORACLE, finalNplDate)],
+							'roster_entry.create': [
+								...roster(EMPLOYMENT, '2026-03-21', '2026-04-20', new Set([finalNplDate])),
+								...roster(ORACLE, '2026-03-21', '2026-04-20', new Set([finalNplDate]))
+							]
 						});
 						yield* t.run_due();
 						yield* pay(t, '2026-04');
 
-						// May: clean roster + pay May
+						// May: clean rosters + pay May
 						t.clock.set('2026-05-20T02:00:00.000Z');
 						yield* admin.act({
-							'roster_entry.create': makeRoster('2026-04-21', '2026-05-20', new Set())
+							'roster_entry.create': [
+								...roster(EMPLOYMENT, '2026-04-21', '2026-05-20', new Set()),
+								...roster(ORACLE, '2026-04-21', '2026-05-20', new Set())
+							]
 						});
 						yield* t.run_due();
 						yield* pay(t, '2026-05');
@@ -515,109 +516,35 @@ describe('unified cross-feature stateful property fuzzer (all verbs vs clean-sla
 							f.invariant.startsWith('H')
 						);
 						assert.deepEqual(hard, [], `Hard oracle findings on seed ${seedNum}`);
-						// Verify no payslip has negative net
-						const allSlips = (yield* storedQuery(t, { payslip: { limit: 50 } })).payslip.rows;
-						for (const s of allSlips) {
+						const { payslip } = yield* storedQuery(t, { payslip: { limit: 50 } });
+						for (const s of payslip.rows) {
 							assert.ok(Number(s.net_pay) >= 0);
 							Schema.decodeUnknownSync(PayslipBreakdown)(s.breakdown);
 						}
-						return yield* totalPaidNet(t);
-					}).pipe(Effect.provide(workspace({ seed: base(), now: '2026-02-20T02:00:00.000Z' })));
-
-					// ── RUN 2: CLEAN-SLATE ORACLE (NEVER WRONG!) ──
-					const oracle = yield* Effect.gen(function* () {
-						const t = yield* TestWorkspace;
-						yield* syncAll(t);
-						const admin = yield* t.as(t.admin);
-
-						// Feb: final claim directly
-						yield* admin.act({
-							'roster_entry.create': makeRoster('2026-01-21', '2026-02-20', new Set()),
-							'claim_catalog_entry.create': [
-								{
-									entity_id: ENTITY,
-									employment_id: EMPLOYMENT,
-									catalog_code: 'MEDICAL_CLAIM',
-									quantity: String(finalClaimAmt),
-									incurred_on: PlainDate.make('2026-02-10')
-								}
-							]
-						});
-						yield* t.run_due();
-						yield* pay(t, '2026-02');
-
-						// Mar: final ABS + both bonuses directly
-						t.clock.set('2026-03-20T02:00:00.000Z');
-						yield* admin.act({
-							'roster_entry.create': makeRoster('2026-02-21', '2026-03-20', new Set([absDate])),
-							'adhoc_catalog_entry.create': [
-								{
-									entity_id: ENTITY,
-									employment_id: EMPLOYMENT,
-									catalog_code: 'BONUS',
-									description: 'Late March bonus',
-									quantity: String(finalBonusAmt),
-									incurred_on: PlainDate.make('2026-03-10')
-								},
-								{
-									entity_id: ENTITY,
-									employment_id: EMPLOYMENT,
-									catalog_code: 'BONUS',
-									description: 'Second March bonus',
-									quantity: String(extraMarBonus),
-									incurred_on: PlainDate.make('2026-03-11')
-								}
-							]
-						});
-						yield* t.run_due();
-						yield* pay(t, '2026-03');
-
-						// Apr: final NPL + 1 Mar raise signed 1 Apr
-						t.clock.set('2026-04-20T02:00:00.000Z');
-						yield* admin.act({
-							'roster_entry.create': makeRoster(
-								'2026-03-21',
-								'2026-04-20',
-								new Set([finalNplDate])
-							),
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									entity_id: ENTITY,
-									employment_id: EMPLOYMENT,
-									catalog_code: 'NPL',
-									days: wholeDays(finalNplDate)
-								})
-							],
-							'contract_terms.create': [
-								{
-									employment_id: EMPLOYMENT,
-									effective_from: PlainDate.make('2026-03-01'),
-									signed_on: PlainDate.make('2026-04-01'),
-									rate: { unit: 'MONTHLY', amount: raiseAmt }
-								}
-							]
-						});
-						yield* t.run_due();
-						yield* pay(t, '2026-04');
-
-						// May
-						t.clock.set('2026-05-20T02:00:00.000Z');
-						yield* admin.act({
-							'roster_entry.create': makeRoster('2026-04-21', '2026-05-20', new Set())
-						});
-						yield* t.run_due();
-						yield* pay(t, '2026-05');
-
-						return yield* totalPaidNet(t);
-					}).pipe(Effect.provide(workspace({ seed: base(), now: '2026-02-20T02:00:00.000Z' })));
-
-					// Cumulative net across Feb–May MUST conserve vs clean-slate oracle (allow <= RM2 for EPF/SOCSO/EIS table bracket rounding on assessed=PAID schemes)
-					assert.ok(
-						Math.abs(chaotic - oracle) <= 5,
-						`UF-${seedNum} net drift > RM5: chaotic=${chaotic}, oracle=${oracle}`
+						const paid = (employment: typeof EMPLOYMENT) =>
+							payslip.rows
+								.filter((slip) => slip.employment_id === employment)
+								.reduce((sum, slip) => sum + Number(slip.net_pay), 0);
+						const [chaotic, oracle] = [paid(EMPLOYMENT), paid(ORACLE)];
+						assert.ok(oracle > 0, 'the oracle is paid');
+						// Cumulative net across Feb–May MUST conserve vs clean-slate oracle (allow <= RM5 for EPF/SOCSO/EIS table bracket rounding on assessed=PAID schemes)
+						assert.ok(
+							Math.abs(chaotic - oracle) <= 5,
+							`UF-${seedNum} net drift > RM5: chaotic=${chaotic}, oracle=${oracle}`
+						);
+					}).pipe(
+						Effect.provide(
+							workspace({
+								seed: withSecond(
+									withCutoff(
+										pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000, 'MANUAL_LABOUR'), {}, [], []),
+										21
+									)
+								),
+								now: '2026-02-20T02:00:00.000Z'
+							})
+						)
 					);
-					// Suppress unused warning on windows
-					assert.equal(windows.length, 4);
 				})
 		);
 	}

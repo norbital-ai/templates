@@ -26,10 +26,13 @@ import {
 	uuid,
 	wholeDays,
 	workspace,
-	withLead
+	withLead,
+	withSecond
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
+/** The second person's stint (`withSecond`). */
+const ORACLE = idOf('employment', uuid(906));
 
 const must = <T>(value: T | undefined, label: string): T => {
 	assert.ok(value !== undefined, `Expected ${label}`);
@@ -97,110 +100,71 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 	it.live(
 		'R10: cross-cutoff adhoc ping-pong (Mar -> Apr -> Mar -> edit after May carry in Jun) conserves net vs clean-slate oracle',
 		() =>
+			// the oracle is a second person on the same terms, in the same runs, whose bonus was right from the start
 			Effect.gen(function* () {
-				const chaotic = yield* Effect.gen(function* () {
-					const t = yield* TestWorkspace;
-					yield* syncAll(t);
-					const admin = yield* t.as(t.admin);
-
-					// Mar: create BONUS 500 on 2026-03-10 -> pay Mar (seals to Mar)
-					yield* admin.act({
-						'adhoc_catalog_entry.create': [
-							{
-								entity_id: ENTITY,
-								employment_id: EMPLOYMENT,
-								catalog_code: 'BONUS',
-								description: 'Ping-pong bonus',
-								quantity: '500',
-								incurred_on: PlainDate.make('2026-03-10')
-							}
-						]
+				const t = yield* TestWorkspace;
+				yield* syncAll(t);
+				const admin = yield* t.as(t.admin);
+				const bonus = (employment_id: typeof EMPLOYMENT, quantity: string) => ({
+					entity_id: ENTITY,
+					employment_id,
+					catalog_code: 'BONUS',
+					description: 'Ping-pong bonus',
+					quantity,
+					incurred_on: PlainDate.make('2026-03-10')
+				});
+				const moveBonus = (set: { readonly incurred_on?: PlainDate; readonly quantity?: string }) =>
+					Effect.gen(function* () {
+						const target = must(
+							(yield* storedQuery(t, {
+								adhoc_catalog_entry: { where: { employment_id: { eq: EMPLOYMENT } }, limit: 5 }
+							})).adhoc_catalog_entry.rows[0],
+							'the ping-pong bonus'
+						);
+						yield* admin.act({ 'adhoc_catalog_entry.update': [{ target, set }] });
+						yield* t.run_due();
 					});
-					yield* t.run_due();
-					yield* payOnCycle(t, '2026-03');
 
-					// Apr: move BONUS from Mar -> Apr (2026-04-10) -> pay Apr (claws back Mar, pays & seals in Apr)
-					t.clock.set('2026-04-20T02:00:00.000Z');
-					let bonus = must(
-						(yield* storedQuery(t, { adhoc_catalog_entry: { limit: 5 } })).adhoc_catalog_entry
-							.rows[0],
-						'bonus in Apr'
-					);
-					yield* admin.act({
-						'adhoc_catalog_entry.update': [
-							{ target: bonus, set: { incurred_on: PlainDate.make('2026-04-10') } }
-						]
-					});
-					yield* t.run_due();
-					yield* payOnCycle(t, '2026-04');
+				// Mar: bonus of 500 on 2026-03-10 -> pay Mar (seals to Mar)
+				yield* admin.act({
+					'adhoc_catalog_entry.create': [bonus(EMPLOYMENT, '500'), bonus(ORACLE, '800')]
+				});
+				yield* t.run_due();
+				yield* payOnCycle(t, '2026-03');
 
-					// May: move BONUS BACK from Apr -> Mar (2026-03-10) -> pay May (replays Mar +500, Apr -500, must NOT double-pay in May!)
-					t.clock.set('2026-05-20T02:00:00.000Z');
-					bonus = must(
-						(yield* storedQuery(t, { adhoc_catalog_entry: { limit: 5 } })).adhoc_catalog_entry
-							.rows[0],
-						'bonus in May'
-					);
-					yield* admin.act({
-						'adhoc_catalog_entry.update': [
-							{ target: bonus, set: { incurred_on: PlainDate.make('2026-03-10') } }
-						]
-					});
-					yield* t.run_due();
-					yield* payOnCycle(t, '2026-05');
+				// Apr: move it from Mar -> Apr (2026-04-10) -> pay Apr (claws back Mar, pays & seals in Apr)
+				t.clock.set('2026-04-20T02:00:00.000Z');
+				yield* moveBonus({ incurred_on: PlainDate.make('2026-04-10') });
+				yield* payOnCycle(t, '2026-04');
 
-					// Jun: edit BONUS amount 500 -> 800 while still on 2026-03-10 (sealed by May carrier!) -> pay Jun
-					t.clock.set('2026-06-20T02:00:00.000Z');
-					bonus = must(
-						(yield* storedQuery(t, { adhoc_catalog_entry: { limit: 5 } })).adhoc_catalog_entry
-							.rows[0],
-						'bonus in Jun'
-					);
-					yield* admin.act({
-						'adhoc_catalog_entry.update': [{ target: bonus, set: { quantity: '800' } }]
-					});
-					yield* t.run_due();
-					yield* payOnCycle(t, '2026-06');
+				// May: move it BACK from Apr -> Mar (2026-03-10) -> pay May (replays Mar +500, Apr -500, must NOT double-pay in May!)
+				t.clock.set('2026-05-20T02:00:00.000Z');
+				yield* moveBonus({ incurred_on: PlainDate.make('2026-03-10') });
+				yield* payOnCycle(t, '2026-05');
 
-					const hard = (yield* verify(storedReader(t), '2026-06-30')).filter((f) =>
-						f.invariant.startsWith('H')
-					);
-					assert.deepEqual(hard, [], 'Hard oracle findings on R10 ping-pong');
-					return yield* totalPaidNet(t);
-				}).pipe(Effect.provide(workspace({ seed: baseSeed(), now: '2026-03-20T02:00:00.000Z' })));
+				// Jun: edit it 500 -> 800 while still on 2026-03-10 (sealed by May carrier!) -> pay Jun
+				t.clock.set('2026-06-20T02:00:00.000Z');
+				yield* moveBonus({ quantity: '800' });
+				yield* payOnCycle(t, '2026-06');
 
-				const oracle = yield* Effect.gen(function* () {
-					const t = yield* TestWorkspace;
-					yield* syncAll(t);
-					const admin = yield* t.as(t.admin);
-					yield* admin.act({
-						'adhoc_catalog_entry.create': [
-							{
-								entity_id: ENTITY,
-								employment_id: EMPLOYMENT,
-								catalog_code: 'BONUS',
-								description: 'Ping-pong bonus',
-								quantity: '800',
-								incurred_on: PlainDate.make('2026-03-10')
-							}
-						]
-					});
-					yield* t.run_due();
-					yield* payOnCycle(t, '2026-03');
-					t.clock.set('2026-04-20T02:00:00.000Z');
-					yield* payOnCycle(t, '2026-04');
-					t.clock.set('2026-05-20T02:00:00.000Z');
-					yield* payOnCycle(t, '2026-05');
-					t.clock.set('2026-06-20T02:00:00.000Z');
-					yield* payOnCycle(t, '2026-06');
-					return yield* totalPaidNet(t);
-				}).pipe(Effect.provide(workspace({ seed: baseSeed(), now: '2026-03-20T02:00:00.000Z' })));
-
+				const hard = (yield* verify(storedReader(t), '2026-06-30')).filter((f) =>
+					f.invariant.startsWith('H')
+				);
+				assert.deepEqual(hard, [], 'Hard oracle findings on R10 ping-pong');
+				const { payslip } = yield* storedQuery(t, { payslip: { limit: 50 } });
+				const paid = (employment: string) =>
+					payslip.rows
+						.filter((slip) => slip.employment_id === employment)
+						.reduce((sum, slip) => sum + Number(slip.net_pay), 0);
+				const [chaotic, oracle] = [paid(EMPLOYMENT), paid(ORACLE)];
+				assert.ok(oracle > 0, 'the oracle is paid');
 				assert.ok(
 					Math.abs(chaotic - oracle) <= 5,
 					`R10 ping-pong net drift > RM5: chaotic=${chaotic}, oracle=${oracle}`
 				);
-			})
+			}).pipe(
+				Effect.provide(workspace({ seed: withSecond(baseSeed()), now: '2026-03-20T02:00:00.000Z' }))
+			)
 	);
 
 	it.live(

@@ -11,7 +11,7 @@
 	import {
 		parseEntityHolidaySheets,
 		skipHeldHolidays
-	} from '../../../lib/ui/workbook/holiday_workbook.js';
+	} from '../../../data/model/entity/service/holiday_workbook.js';
 	import {
 		runWorkbookImport,
 		workbookImportError,

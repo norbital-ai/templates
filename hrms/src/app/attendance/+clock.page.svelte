@@ -68,7 +68,7 @@
 	import { type loadAntiSpoof, scoreAntiSpoof } from './anti_spoof.js';
 	import { kioskHoldProgress, observeKioskHold, settleKioskHold, type KioskHold } from './hold.js';
 	import { getErrorMessage } from '../../lib/foundation.js';
-	import { nameInitials } from '../../lib/ui/person/profile_photo.js';
+	import { nameInitials } from '../../data/model/employee_profile/profile_photo.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 

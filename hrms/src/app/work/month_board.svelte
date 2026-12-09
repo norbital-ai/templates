@@ -21,7 +21,7 @@
 	import { idOf } from '../../lib/reads.js';
 	import { employmentOn, segmentsOf } from '../../data/model/employee_profile/service/person.js';
 	import { exportMonthOvertimeReport } from '../../data/model/payroll_run/service/exports/overtime_report_download.js';
-	import { downloadRosterWorkbook, runRosterImport } from '../../lib/ui/workbook/roster_import.js';
+	import { downloadRosterWorkbook, runRosterImport } from './roster_import.js';
 	import DayCell from './day_cell.svelte';
 	import {
 		briefDayLabel,

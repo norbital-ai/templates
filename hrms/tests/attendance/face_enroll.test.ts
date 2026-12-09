@@ -25,7 +25,7 @@ import {
 	type EnrollmentEvent,
 	type FrameObservation
 } from '../../src/lib/ui/person/guided_capture.js';
-import { profilePhoto } from '../../src/lib/ui/person/profile_photo.js';
+import { profilePhoto } from '../../src/data/model/employee_profile/profile_photo.js';
 import { idOf } from '../../src/lib/reads.js';
 import { pack, packTerms, storedQuery, uuid, workspace } from '../kit.js';
 

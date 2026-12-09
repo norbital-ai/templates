@@ -272,6 +272,18 @@ const ownsScopedBalances = Effect.fn('policy.ownsScopedBalances')(function* (
 	});
 });
 
+/** The companies a scope writes in, as a filter: never a confidential one, and an assigned controller's, only theirs. */
+const scopeWhere = (ctx: VerdictQuery, mode: ScopeMode) =>
+	mode === 'non_confidential'
+		? NON_CONFIDENTIAL_ENTITY
+		: ctx.actor.kind === 'member'
+			? {
+					...NON_CONFIDENTIAL_ENTITY,
+					hr_controllers: { some: { user_id: { eq: ctx.actor.id } } }
+				}
+			: null;
+
+// what a company holds is read from the company, so its scope and the rows named are one read
 const ownsScopedPayGroups = Effect.fn('policy.ownsScopedPayGroups')(function* (
 	ctx: VerdictQuery,
 	mode: ScopeMode,
@@ -280,15 +292,17 @@ const ownsScopedPayGroups = Effect.fn('policy.ownsScopedPayGroups')(function* (
 	if (values.some((v) => v == null)) return false;
 	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
 	if (ids.length === 0) return true;
-	const got = yield* ctx.query({
-		pay_group: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
+	const scope = scopeWhere(ctx, mode);
+	if (scope === null) return false;
+	const { entity } = yield* ctx.query({
+		entity: {
+			where: { ...scope, pay_groups: { some: { id: { in: ids } } } },
+			fields: ['id'],
+			limit: 10000,
+			pay_groups: { where: { id: { in: ids } }, fields: ['id'], limit: 10000 }
+		}
 	});
-	if (got.pay_group.next !== null || got.pay_group.rows.length !== ids.length) return false;
-	return yield* ownsScopedEntities(
-		ctx,
-		mode,
-		got.pay_group.rows.map((row) => row.entity_id)
-	);
+	return entity.rows.flatMap((row) => row.pay_groups).length === ids.length;
 });
 
 const ownsScopedLeaves = Effect.fn('policy.ownsScopedLeaves')(function* (
@@ -299,20 +313,25 @@ const ownsScopedLeaves = Effect.fn('policy.ownsScopedLeaves')(function* (
 	if (values.some((v) => v == null)) return false;
 	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
 	if (ids.length === 0) return true;
-	const got = yield* ctx.query({
-		leave_catalog_entry: {
-			where: { id: { in: ids } },
-			fields: ['employment_id'],
+	const scope = scopeWhere(ctx, mode);
+	if (scope === null) return false;
+	const named = { leave_catalog_entry: { some: { id: { in: ids } } } };
+	const { entity } = yield* ctx.query({
+		entity: {
+			where: { ...scope, employment: { some: named } },
+			fields: ['id'],
 			limit: 10000,
-			employment_id: { fields: ['entity_id'] }
+			employment: {
+				where: named,
+				fields: ['id'],
+				limit: 10000,
+				leave_catalog_entry: { where: { id: { in: ids } }, fields: ['id'], limit: 10000 }
+			}
 		}
 	});
-	if (got.leave_catalog_entry.next !== null || got.leave_catalog_entry.rows.length !== ids.length)
-		return false;
-	return yield* ownsScopedEntities(
-		ctx,
-		mode,
-		got.leave_catalog_entry.rows.map((row) => row.employment_id?.entity_id)
+	return (
+		entity.rows.flatMap((row) => row.employment.flatMap((stint) => stint.leave_catalog_entry))
+			.length === ids.length
 	);
 });
 
@@ -342,23 +361,6 @@ const holding = (teams: readonly TeamRow[], policies: readonly string[]) =>
 	teams
 		.filter((team) => team.policies.some((policy) => policies.includes(policy)))
 		.map((team) => team.id);
-/**
- * A flow whose approvers are the teams holding each step's policies when the request opens; an HR manager or senior
- * management may decide in any step's place. A step nobody can decide refuses the write.
- */
-const review = Effect.fnUntraced(function* <M, V extends 'create' | 'update' | 'delete'>(
-	ctx: PolicyCtx<M, V>,
-	steps: Arr.NonEmptyReadonlyArray<{ readonly name: string; readonly policies: readonly string[] }>,
-	teams: readonly TeamRow[]
-) {
-	const decided = steps.flatMap((step) => {
-		const approvers = holding(teams, step.policies);
-		return Arr.isReadonlyArrayNonEmpty(approvers) ? [{ name: step.name, teams: approvers }] : [];
-	});
-	if (!Arr.isReadonlyArrayNonEmpty(decided) || decided.length !== steps.length)
-		return yield* ctx.refuse('errors.no_approver');
-	return ctx.approve({ steps: decided, superseded_by: holding(teams, SUPERSEDERS) });
-});
 /** Teams whose members see every company: HR and senior management. */
 const GROUP_WIDE = ['hr_manager', 'hr_controller', 'senior_management'];
 /**
@@ -511,14 +513,13 @@ export const scheduleReview = Effect.fnUntraced(function* <
 		'manager',
 		'senior_management'
 	]);
-	if (gate === null)
-		return yield* review(
-			ctx,
-			[{ name: 'Schedule approval', policies: ['senior_management'] }],
-			teams
-		);
 	return ctx.approve({
-		steps: [{ name: 'Schedule approval', ...gate }],
+		steps: [
+			{
+				name: 'Schedule approval',
+				...(gate ?? { policy: 'senior_management', no_approver: 'errors.no_approver' })
+			}
+		],
 		superseded_by: holding(teams, SUPERSEDERS)
 	});
 });

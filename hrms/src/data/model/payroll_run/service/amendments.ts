@@ -1,6 +1,6 @@
 import { PlainDate, type CarriedWrites, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 import { DateTime, Effect, Predicate } from 'effect';
-import { isJsonObject, Refusal, type JsonObject } from '../../../../lib/foundation.js';
+import { isJsonObject, Refusal, stableJson, type JsonObject } from '../../../../lib/foundation.js';
 import { attendanceOf } from './pay_cycle.js';
 import { idOf, idsOf, objectValue, queryRows, restOf, type Reader } from '../../../../lib/reads.js';
 
@@ -448,6 +448,48 @@ export const followers = Effect.fn('payroll.followers')(function* (
 		to: null,
 		attendance: true
 	}));
+});
+
+/**
+ * What an edit of these shifts' hours touches: every paid roster day on one (a busy shift's are more than one page), and
+ * everyone on a pattern that holds it.
+ */
+export const shiftUsers = Effect.fn('payroll.shiftUsers')(function* (
+	read: Reader,
+	shifts: readonly { readonly id: Id<'shift_definition'>; readonly entity_id: Id<'entity'> }[]
+) {
+	const ids = shifts.map(({ id }) => id);
+	const paidDays = {
+		where: { shift_definition_id: { in: ids }, payroll_run_id: { is_null: false } },
+		fields: ['employment_id', 'work_date', 'payroll_run_id'],
+		limit: 10000
+	} as const;
+	const used = yield* read({
+		roster_entry: paidDays,
+		shift_pattern: {
+			where: { entity_id: { in: shifts.map(({ entity_id }) => entity_id) } },
+			fields: ['pattern'],
+			limit: 1000
+		}
+	});
+	const days = [
+		...used.roster_entry.rows,
+		...(yield* restOf(used.roster_entry, (after) =>
+			read({ roster_entry: { ...paidDays, after } }).pipe(Effect.map((got) => got.roster_entry))
+		))
+	];
+	const holding = used.shift_pattern.rows
+		.filter((row) => ids.some((id) => stableJson(row.pattern).includes(id)))
+		.map((row) => row.id);
+	return [
+		...days.map((row): Touched => ({
+			employment: row.employment_id,
+			from: row.work_date,
+			run: row.payroll_run_id,
+			attendance: true
+		})),
+		...(yield* followers(read, holding))
+	];
 });
 
 /** A company's days: everyone it paid for them, or the one person named. */

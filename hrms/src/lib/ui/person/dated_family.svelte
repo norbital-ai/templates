@@ -9,7 +9,7 @@
 	import { Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
 	import type { Fact } from '../../dated_facts.js';
-	import DatedFacts, { type DatedEntry } from '../components/dated_facts.svelte';
+	import DatedFacts, { type DatedEntry } from '../dated/dated_facts.svelte';
 	import AllowanceTermsEditor from './allowance_terms_editor.svelte';
 	import type { DatedFamily } from './dated_family.svelte.js';
 	import type { PersonRead, StintRow } from './person_read.svelte.js';

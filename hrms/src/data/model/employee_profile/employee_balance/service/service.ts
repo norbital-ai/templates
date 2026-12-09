@@ -7,7 +7,14 @@
  * - `guards.ts` (leave/claim/facts validation guards)
  * - `entitlement_sync.ts` (entitlement sync, late-posting carry sync & retirement)
  */
-export { carry, manualAdjustments, settle, undone, type Plan } from './ledger_store.js';
+export {
+	carry,
+	exitsReached,
+	manualAdjustments,
+	settle,
+	undone,
+	type Plan
+} from './ledger_store.js';
 export {
 	adhocWanted,
 	carriedFor,

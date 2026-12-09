@@ -24,7 +24,7 @@ Read [section 0 of the architecture](../../docs/0001-hrms-calculation-architectu
   - `src/data/model/employee_profile/employee_balance/service/` (the single ledger service: `core.ts`, `entitlement.ts`, `ledger_store.ts`, `posting_plans.ts`, `entry_postings.ts`, `guards.ts`, `entitlement_sync.ts`, `service.ts`)
   - `src/data/model/jurisdiction/service/` (the law on a day `law.ts`, `configuration.ts`, `params/` with shared combinators in `shared.ts`, `expressions.ts`, `registrations.ts`/`registration_context.ts`, `rule_reads.ts`, `programs.ts`, `taps.ts`)
   - `src/data/model/employee_profile/service/` (`person.ts` employment on a day; `dependants.ts` exit tasks and loan handling)
-  - `src/data/model/entity/service/` (`company.ts` company on a day; `holiday_kind.ts`)
+  - `src/data/model/entity/service/` (`company.ts` company on a day; `holiday_kind.ts`; `holiday_workbook.ts`)
   - `src/data/model/roster_entry/service/` (`attendance.ts` incl. shared `buildWorkDays`, `time_evidence.ts`, `roster_warnings.ts`, `roster_workbook.ts`)
   - `src/data/model/entry/service/` (`entries.ts`, `entry_workbook.ts`) and `src/data/model/entry/loan_catalog_entry/service/` (`loan_schedule.ts`)
   - `src/data/model/statutory_finding/service/` (`research.ts`)

@@ -31,8 +31,8 @@
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { factWrites, factsOf, type Fact } from '../../../lib/dated_facts.js';
 	import { jsonObject, type Json } from '../../../lib/foundation.js';
-	import DatedFacts from '../../../lib/ui/components/dated_facts.svelte';
-	import { declaredParameters } from '../../../lib/ui/components/parameter_facts.js';
+	import DatedFacts from '../../../lib/ui/dated/dated_facts.svelte';
+	import { declaredParameters } from '../../../lib/ui/dated/parameter_facts.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import { paidPeriods, PAID_QUESTION } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import { scheduleSummary } from '../../../lib/ui/payroll/schedule_summary.js';

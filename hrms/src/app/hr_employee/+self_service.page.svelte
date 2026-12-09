@@ -25,8 +25,8 @@
 	import WorkCalendar from './work_calendar.svelte';
 	import { pageLaws } from '../../lib/ui/law.svelte.js';
 	import FaceEnrollFlow from '../../lib/ui/person/face_enroll_flow.svelte';
-	import ProfileAvatar from '../../lib/ui/person/profile_avatar.svelte';
-	import { profilePhoto } from '../../lib/ui/person/profile_photo.js';
+	import ProfileAvatar from '../../data/model/employee_profile/profile_avatar.svelte';
+	import { profilePhoto } from '../../data/model/employee_profile/profile_photo.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	// the shell's chrome in the page's locale, with the native virtual-label search described in employee terms
 	set_ui_text({ ...ui_text_for(ctx.locale), searchFields: ctx.t('v2.search_records_hint') });

@@ -23,16 +23,16 @@
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
-	import type { DatedEntry } from '../components/dated_facts.svelte';
-	import { PAID_QUESTION, paidPeriods } from '../payroll/paid_period.svelte.js';
-	import DatedFamily from './dated_family.svelte';
-	import { datedFamily } from './dated_family.svelte.js';
-	import DeleteButton from './delete_button.svelte';
-	import type { PersonRead, StintRow } from './person_read.svelte.js';
-	import { saved } from './save.js';
-	import StintEnd from './stint_end.svelte';
-	import StintEventsEditor from './stint_events_editor.svelte';
-	import StintStart from './stint_start.svelte';
+	import type { DatedEntry } from '../../../lib/ui/dated/dated_facts.svelte';
+	import { PAID_QUESTION, paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
+	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';
+	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
+	import type { PersonRead, StintRow } from '../../../lib/ui/person/person_read.svelte.js';
+	import { saved } from '../../../lib/ui/person/save.js';
+	import StintEnd from '../../../lib/ui/person/stint_end.svelte';
+	import StintEventsEditor from '../../../lib/ui/person/stint_events_editor.svelte';
+	import StintStart from '../../../lib/ui/person/stint_start.svelte';
 
 	let {
 		ctx,

@@ -1,7 +1,7 @@
 import { InferenceSession, Tensor } from 'onnxruntime-web/wasm';
 import { Effect, Exit, Schema } from 'effect';
 import { configureOrtWasm } from './arcface.js';
-import { KIOSK_ASSET_BASE } from './config.js';
+import { ANTI_SPOOF_MODEL_URL } from './config.js';
 import type { FrameSize } from './silhouette.js';
 
 /** MiniVision's inclusive, edge-shifted crop. Keep context around the face for screen/print cues. */
@@ -63,18 +63,12 @@ const infer = (session: InferenceSession, input: Record<string, Tensor>) =>
 		catch: failed
 	});
 export const loadAntiSpoof = Effect.fnUntraced(function* () {
-	const model = yield* Effect.try({
-		try: () => {
-			configureOrtWasm();
-			return new URL(`${KIOSK_ASSET_BASE}/models/minifasnet.onnx`, location.origin).href;
-		},
-		catch: failed
-	});
+	yield* Effect.try({ try: configureOrtWasm, catch: failed });
 	return yield* Effect.acquireUseRelease(
 		Effect.interruptible(
 			Effect.tryPromise({
 				try: (signal) =>
-					InferenceSession.create(model, {
+					InferenceSession.create(ANTI_SPOOF_MODEL_URL, {
 						executionProviders: ['wasm'],
 						graphOptimizationLevel: 'all'
 					}).then((session) => (signal.aborted ? session.release().then(() => session) : session)),

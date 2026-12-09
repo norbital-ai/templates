@@ -1,7 +1,8 @@
 import { model } from '@norbital-ai/fuselage';
-import { manualAdjustments, syncLate, writesLedger } from '../service/service.js';
-import { jsonObject } from '../../../../../lib/foundation.js';
-import { refusing } from '../../../payroll_run/service/amendments.js';
+import { Effect } from 'effect';
+import { exitsReached, manualAdjustments, syncLate, writesLedger } from '../service/service.js';
+import { jsonObject, type JsonObject } from '../../../../../lib/foundation.js';
+import { amendmentsFor, refusing } from '../../../payroll_run/service/amendments.js';
 
 export default model('ledger_entry', {
 	description:
@@ -58,19 +59,23 @@ export default model('ledger_entry', {
 		],
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
-			if (writesLedger(ctx)) return rows;
 			// a manual row's source names its own id, which the created row (not the set) carries
-			const created = changes.map(({ after }) => after);
+			const created = changes.map(({ after }) => jsonObject(after));
+			/** The amendment rows of the paid periods these movements reach: an exit's last payslip settled its leave. */
+			const amended = (movements: readonly JsonObject[]) =>
+				exitsReached(ctx.query, movements, ctx.today).pipe(
+					Effect.flatMap((touched) => amendmentsFor(ctx.query, touched)),
+					refusing(ctx)
+				);
+			if (writesLedger(ctx)) return { sets: rows, on_approved: yield* amended(created) };
 			// HR's manual adjustment is the one write by hand, and only of its own shape
 			if (!ctx.policies.includes('hr_controller') && !ctx.policies.includes('entity_hr_controller'))
 				return yield* ctx.refuse('errors.ledger_entry_posting_only');
-			const { keys, onApproved } = yield* manualAdjustments(
-				ctx.query,
-				created.map(jsonObject)
-			).pipe(refusing(ctx));
+			const { keys, onApproved } = yield* manualAdjustments(ctx.query, created).pipe(refusing(ctx));
+			const adjusted = created.map((row, index) => ({ ...row, ...keys[index] }));
 			return {
 				sets: rows.map((row, index) => ({ ...row, ...keys[index] })),
-				on_approved: onApproved
+				on_approved: { ...onApproved, ...(yield* amended(adjusted)) }
 			};
 		},
 		effect: function* (changes, ctx) {

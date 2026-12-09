@@ -90,7 +90,8 @@ const takeLeave = (t: Kit, dates: readonly string[]) =>
 		yield* t.run_due();
 	});
 
-const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
+/** HR keys the exit: what it queues is the caller's to run. */
+const keyExit = (t: Kit, hiredOn: string, exitDate: string) =>
 	Effect.gen(function* () {
 		const target = yield* current(t, 'employment', STINT);
 		yield* (yield* t.as(t.admin)).act({
@@ -107,8 +108,9 @@ const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
 				}
 			]
 		});
-		yield* t.run_due();
 	});
+const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
+	keyExit(t, hiredOn, exitDate).pipe(Effect.andThen(t.run_due()));
 
 describe('upfront full-year annual leave and early-exit recovery', () => {
 	it.live(
@@ -339,5 +341,96 @@ describe('an exit keyed after its last day', () => {
 					yield* ledgerWhole(t);
 				}).pipe(Effect.provide(newcomer()));
 			})
+	);
+});
+
+/** The open amendment rows: a person's paid periods waiting for a run to work out again. */
+const waiting = (t: Kit) =>
+	amendments(t).pipe(
+		Effect.map((rows) => rows.filter((row) => row.payroll_run_id === null).map((row) => row.period))
+	);
+/** The off-cycle run of a period, marked paid. */
+const paidOffCycle = (t: Kit, period: string) =>
+	Effect.gen(function* () {
+		yield* carriedOffCycle(t, period);
+		const { payroll_run } = yield* storedQuery(t, {
+			payroll_run: { where: { kind: { eq: 'OFF_CYCLE' } }, limit: 10 }
+		});
+		const target = payroll_run.rows.find((row) => row.state === 'UNPAID');
+		assert.ok(target !== undefined);
+		yield* (yield* t.as(t.admin)).act({
+			'payroll_run.update': [{ target, set: { state: 'PAID' } }]
+		});
+	});
+
+// The leave a paid exit settled is the balance's newest window on the last day. A sync or HR's hand that moves it after
+// that payslip is paid leaves the period an amendment row, as any write that reaches a paid period does.
+describe('leave an exit settled that moves after its payslip is paid', () => {
+	it.live(
+		'prorated by the sync only after a run carried the exit: the period waits again, and what no run can take is one task',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* syncAll(t);
+				yield* takeLeave(t, FEBRUARY);
+				yield* pay(t, '2026-04');
+				t.clock.set('2026-05-06T02:00:00.000Z');
+				yield* t.run_due();
+				// HR keys the exit and has an off-cycle run carry April at once, before the sync has prorated the year: it
+				// settles the year's unprorated 8 days, and pays out the 2 left
+				yield* keyExit(t, '2026-01-01', LAST_DAY);
+				yield* paidOffCycle(t, '2026-05');
+				assert.deepEqual(yield* waiting(t), []);
+				yield* t.run_due();
+				assert.deepEqual([yield* entitled(t), yield* remaining(t)], [3, -5]);
+				assert.deepEqual(yield* waiting(t), ['2026-04']);
+				// no on-cycle run pays them any more: the next off-cycle run takes the 5 days back, and one task names the rest
+				yield* paidOffCycle(t, '2026-06');
+				yield* t.run_due();
+				assert.equal(yield* remaining(t), 0);
+				assert.deepEqual(yield* waiting(t), []);
+				const { obligation } = yield* storedQuery(t, { obligation: { limit: 500 } });
+				assert.equal(
+					obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')).length,
+					1
+				);
+				yield* ledgerWhole(t);
+			}).pipe(Effect.provide(newcomer()))
+	);
+
+	it.live('adjusted by HR by hand: the period waits, and the next run pays the day', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* syncAll(t);
+			yield* takeLeave(t, FEBRUARY);
+			yield* resignOn(t, '2026-01-01', LAST_DAY);
+			yield* pay(t, '2026-04');
+			assert.equal(yield* remaining(t), 0);
+			const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 1 } });
+			const [balance] = employee_balance.rows;
+			assert.ok(balance !== undefined);
+			yield* (yield* t.as(t.member(['hr_controller']))).act({
+				'ledger_entry.create': [
+					{
+						balance_id: balance.id,
+						operation: 'ADD',
+						account: 'leave',
+						code: LEAVE,
+						measure: 'entitled',
+						amount: '1',
+						unit: 'DAY',
+						effective_on: PlainDate.make('2026-04-20'),
+						note: 'a day worked on a rest day'
+					}
+				]
+			});
+			yield* t.run_due();
+			assert.deepEqual(yield* waiting(t), ['2026-04']);
+			yield* paidOffCycle(t, '2026-05');
+			yield* t.run_due();
+			assert.equal(yield* remaining(t), 0);
+			assert.ok(Number((yield* slip(t, '2026-05')).net) > 0);
+			yield* ledgerWhole(t);
+		}).pipe(Effect.provide(newcomer()))
 	);
 });

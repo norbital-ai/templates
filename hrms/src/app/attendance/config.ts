@@ -2,16 +2,20 @@
  * Kiosk & biometric constants.
  *
  * Large ML weights never ship inside workspace releases: Human's detector/mesh weights come from
- * jsDelivr at the pinned `@vladmandic/human` version, and ArcFace ResNet-50 (`w600k_r50`) comes
- * from Hugging Face at an immutable commit SHA and is cached permanently in the browser Cache API.
- * Only MiniFASNet (~3.5 MB) ships under `/assets/models/`.
+ * jsDelivr at the pinned `@vladmandic/human` version, MiniFASNet from jsDelivr at a commit of the
+ * public templates repository, and ArcFace ResNet-50 (`w600k_r50`) from Hugging Face at an immutable
+ * commit SHA, cached permanently in the browser Cache API.
  */
 
-/** The workspace's own kiosk assets (narration clips, the anti-spoof export), under its workspace base. */
+/** The workspace's own kiosk assets (narration clips), under its workspace base. */
 export const KIOSK_ASSET_BASE = `${typeof document === 'undefined' ? '' : (document.querySelector('meta[name="fuselage-base"]')?.getAttribute('content') ?? '')}/assets`;
 
 /** Human detector + 468-point 3D FaceMesh models (jsDelivr, pinned to package.json version). */
 export const KIOSK_MODEL_BASE = 'https://cdn.jsdelivr.net/npm/@vladmandic/human@3.3.6/models/';
+
+/** MiniFASNet anti-spoof ensemble (`assets/models/SOURCE.md`): jsDelivr's immutable copy at a commit of the public templates repository. */
+export const ANTI_SPOOF_MODEL_URL =
+	'https://cdn.jsdelivr.net/gh/norbital-ai/templates@914350d79f4f7c579fc817e4cd882c62171bf063/hrms/assets/models/minifasnet.onnx';
 
 /** InsightFace buffalo_l ArcFace ResNet-50 (w600k_r50, 512-d L2-normalized), pinned immutable commit. */
 export const ARCFACE_MODEL_ID = 'arcface-w600k-r50-v1';

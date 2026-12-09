@@ -4,7 +4,7 @@ import { DateTime } from 'effect';
 import { factWrites, factsOf, type Fact } from '../../dated_facts.js';
 import { TERM_FIELDS } from '../../../data/model/employee_profile/service/person.js';
 import { jsonObject } from '../../foundation.js';
-import { declaredParameters } from '../components/parameter_facts.js';
+import { declaredParameters } from '../dated/parameter_facts.js';
 import { pageLaws } from '../law.svelte.js';
 import { PAID_QUESTION, paidPeriods } from '../payroll/paid_period.svelte.js';
 import { categoryValues } from './contract_categories.js';

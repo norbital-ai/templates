@@ -1,5 +1,6 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import type { FormProps } from '@norbital-ai/ui';
+import { observe_once } from '@norbital-ai/ui/effect';
 
 type FormConfirm = NonNullable<FormProps['confirm']>;
 
@@ -23,15 +24,16 @@ const keyOf = (value: unknown): string =>
  * the record is corrected where it stands, and the answer says what happens to the pay.
  */
 export const paidPeriods = (ctx: Pick<PageContext, 'query'>) => {
-	const runs = ctx.query({
-		payroll_run: {
-			where: { state: { eq: 'PAID' }, kind: { eq: 'ON_CYCLE' } },
-			fields: ['salary_coverage', 'entity_id'],
-			limit: 1000
-		}
-	});
-	// a save asks from a click, outside any reactive read: this keeps the periods loaded for it
-	$effect(() => void runs.current);
+	// one read as the form opens, which a save's click finds loaded: the question cannot wait for one
+	const runs = observe_once(() =>
+		ctx.query({
+			payroll_run: {
+				where: { state: { eq: 'PAID' }, kind: { eq: 'ON_CYCLE' } },
+				fields: ['salary_coverage', 'entity_id'],
+				limit: 1000
+			}
+		})
+	);
 	// a form holds a date as its own value, a record as text: both read as the day
 	const covers = (date: unknown, entity?: unknown): boolean => {
 		const day = date == null ? '' : String(date).slice(0, 10);

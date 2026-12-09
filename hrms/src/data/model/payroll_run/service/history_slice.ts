@@ -220,9 +220,10 @@ const scopedOr = <W>(branches: readonly W[]): W | { readonly or: readonly W[] } 
  * Everything paid periods need to be worked out again, for these people, in one request; claims on a limited row read
  * what they posted in a second, since their ids come from the first.
  *
- * Company-wide tables (`work_event`, `shift_definition`, `shift_pattern`, `holiday`) and already-loaded person tables
+ * Company-wide tables (`work_event`, `shift_definition`, `shift_pattern`) and already-loaded person tables
  * (`dependant`, `employee_balance`) are reused from the run's own read (`own`), and dated tables are scoped per bucket
- * so one far-back amendment neither scans un-recalculated years nor widens the read for other amended people.
+ * so one far-back amendment neither scans un-recalculated years nor widens the read for other amended people. The
+ * company's holidays are read over every bucket's days: the run's own read holds only its own window's.
  */
 export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 	read: Reader,
@@ -271,10 +272,29 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 		],
 		limit: 10000
 	} as const;
+	// bucket windows open on the first of a month, as the days a period projects do
+	const opens = entryBuckets.map(({ window }) => window.from).toSorted()[0] ?? '9999-12-31';
+	const closes =
+		entryBuckets
+			.map(({ window }) => window.to)
+			.toSorted()
+			.at(-1) ?? '0001-01-01';
 	const data = yield* queryRows(
 		read,
 		{
 			employment: { where: { employee_id: { in: who } }, limit: 10000 },
+			holiday: {
+				where: {
+					entity_id: {
+						in: idsOf(
+							'entity',
+							(own.entity ?? []).map((row) => row.id)
+						)
+					},
+					date: { gte: PlainDate.unsafe(opens), lte: PlainDate.unsafe(closes) }
+				},
+				limit: 10000
+			},
 			contract_terms: { where: theirs, limit: 10000 },
 			statutory_parameters: { where: theirs, limit: 10000 },
 			...(missingIds.length === 0
@@ -411,7 +431,6 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 		work_event: own.work_event ?? [],
 		shift_definition: own.shift_definition ?? [],
 		shift_pattern: own.shift_pattern ?? [],
-		holiday: own.holiday ?? [],
 		employee_balance: [...ownBalances, ...(data.employee_balance ?? [])],
 		law_settings: own.law_settings ?? [],
 		claim_catalog: own.claim_catalog ?? [],

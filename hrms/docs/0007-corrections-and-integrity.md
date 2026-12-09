@@ -67,6 +67,7 @@ What follows:
 | Publishes or corrects a holiday or a work event, or writes, edits, moves or deletes a company change, in paid time | Every person and paid period it reaches                                                                                                                                                             |
 | Writes, corrects, moves or deletes a change of law, or confirms or rejects its finding, in paid time               | Every person and paid period the change reaches: from its date to the next change that sets the same value                                                                                          |
 | Corrects a person's date of birth or gender, or how their service counts (`cumulative_service`)                    | Every period that person was paid for                                                                                                                                                               |
+| The entitlement sync or a manual adjustment moves leave an exit's paid last payslip settled                        | That person, the period of their last day                                                                                                                                                           |
 | The run defers a recovery                                                                                          | That person, the run's own period                                                                                                                                                                   |
 | Anything in a period not yet paid; a raise from next month                                                         | None                                                                                                                                                                                                |
 
@@ -215,7 +216,7 @@ HR's manual balance row is immutable. A mistake in one is a second row the other
 
 An exit's tasks name its stint and last day in their `occurrence_key`: `…:<employment id>:exit:<last day>`. A moved last day is another fact, so its key changes.
 
-The leave is not a dependant: the last payslip settles it ([section 0](0001-hrms-calculation-architecture.md#exits)). Changing `encash_leave`, moving the last day or cancelling the exit after that run is paid amends the period, and the next run's posting moves the days back. Under an unpaid run nothing moves; delete the run first.
+The leave is not a dependant: the last payslip settles it ([section 0](0001-hrms-calculation-architecture.md#exits)). Changing `encash_leave`, moving the last day or cancelling the exit after that run is paid amends the period, and the next run's posting moves the days back. Under an unpaid run nothing moves; delete the run first. A sync or a manual adjustment that moves that leave after the run is paid amends the period the same way (`exitsReached` in `employee_balance/service/ledger_store.ts`).
 
 The rest follows in the same write. The stint's effect, for every exit raised, moved or cancelled, runs the routine in `src/data/model/employee_profile/service/dependants.ts`: a cancelled exit's loan back on its instalments, then the exit's tasks. It is safe to repeat; it schedules `ledger` for the people's entitlements.
 

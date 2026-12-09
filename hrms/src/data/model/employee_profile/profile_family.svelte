@@ -3,7 +3,7 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Form, RecordShell, Sheet, Table } from '@norbital-ai/ui';
-	import { paidPeriods } from '../payroll/paid_period.svelte.js';
+	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
 
 	let { ctx, person }: { ctx: PageContext; person: Id<'employee_profile'> } = $props();
 	const t: PageContext['t'] = (key, vars) => ctx.t(key, vars);

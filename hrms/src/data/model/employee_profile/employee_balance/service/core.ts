@@ -343,16 +343,24 @@ export const leftOn = (
 /** What is left in a code's newest window, where a page or an exit has no date of its own to ask about. */
 export const latestLeft = (accounts: Accounts, account: string, code: string): number =>
 	latestWindow(accounts, account, code)?.left ?? 0;
-/** A code's newest window and what is left in it; under one law (`scope`) where a person has worked under several. */
+/**
+ * A code's newest window and what is left in it; under one law (`scope`) where a person has worked under several, and
+ * of those open by a day (`by`).
+ */
 export const latestWindow = (
 	accounts: Accounts,
 	account: string,
 	code: string,
-	scope?: string
+	scope?: string,
+	by?: string
 ): { readonly period: string; readonly left: number } | undefined => {
 	const periods = accounts[account]?.[code] ?? {};
 	const newest = Object.keys(periods)
-		.filter((key) => scope === undefined || key.startsWith(`${scope}.`))
+		.filter(
+			(key) =>
+				(scope === undefined || key.startsWith(`${scope}.`)) &&
+				(by === undefined || key.slice(-10) <= by)
+		)
 		.toSorted((left, right) => left.slice(-10).localeCompare(right.slice(-10)))
 		.at(-1);
 	return newest === undefined ? undefined : { period: newest, left: leftIn(periods[newest]) };

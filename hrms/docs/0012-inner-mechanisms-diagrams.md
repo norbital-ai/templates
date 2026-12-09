@@ -23,7 +23,7 @@ Visual reference for every runtime, data, calculation, ledger, attendance, compl
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **10 apps**, **30 models**, **3 custom fields**, **8 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6` and `onnxruntime-web` WASM) load from pinned CDNs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) and the workspace anti-spoof model (`minifasnet.onnx`) stay in `assets/`.
+The workspace comprises **10 apps**, **30 models**, **3 custom fields**, **8 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` server storage, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
@@ -722,7 +722,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
           |
           +--> One face passing the quality gates? (else a hint: move_closer / no_face / ...)
           v
-  [MiniFASNet Anti-Spoof (onnxruntime-web WASM; assets/models/minifasnet.onnx)]
+  [MiniFASNet Anti-Spoof (onnxruntime-web WASM; jsDelivr at a pinned commit)]
   Dual edge-shifted BGR crops (scales 2.7x and 4.0x, 80x80 float32) -> real-class probability
           |
           v
@@ -1015,14 +1015,15 @@ Teams are `sys_team` rows an administrator edits; these are the seeded ones. A f
   * `+metro_bank.sync.ts` -> Fixed-width `.txt`:
       PAY | bank_code(4) | acct(18) | cents(12) | ACCT_NAME(30) | emp#(12)
 
-  CLIENT-SIDE WORKBOOK IMPORTS (src/lib/ui/workbook/)
-  ---------------------------------------------------
-  * Data Request (`data_request_import.ts`):
+  CLIENT-SIDE WORKBOOK IMPORTS (shared steps: src/lib/ui/workbook/)
+  ------------------------------------------------------------------
+  * Data Request (`src/lib/ui/workbook/data_request_import.ts`):
       Entities -> Pay Groups -> Entity Changes -> Profiles -> Stints / Terms / Params
       (one atomic act map in dependency order; a re-upload skips rows already committed).
-  * Holidays (`holiday_workbook.ts`):
+  * Holidays (`src/data/model/entity/service/holiday_workbook.ts`):
       Multi-entity sheets; skips held dates; lands unpublished.
-  * Roster (`roster_import.ts`) & Entries (`entry_import.svelte.ts`):
+  * Roster (`src/app/work/roster_import.ts`) & Entries
+    (`src/lib/ui/workbook/entry_import.svelte.ts`):
       Work board, Leave, Claims, Ad Hoc, Loans, Repayments, Cases.
 ```
 

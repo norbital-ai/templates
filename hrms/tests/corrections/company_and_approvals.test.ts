@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { Effect } from 'effect';
-import { idOf } from '../../src/lib/reads.ts';
+import { Effect, Predicate } from 'effect';
+import { shiftUsers } from '../../src/data/model/payroll_run/service/amendments.ts';
+import { idOf, type Reader } from '../../src/lib/reads.ts';
 import { amendments, carriedFor, dropped, pay, rostered, run } from '../amendment_kit.ts';
 import {
 	ENTITY,
@@ -18,6 +19,7 @@ import {
 	wholeDays,
 	workspace,
 	storedQuery,
+	storedReader,
 	withSecond,
 	withLead
 } from '../kit.ts';
@@ -297,6 +299,41 @@ describe('what the company corrects', () => {
 			});
 			assert.ok(pay_amendment.rows.some((row) => row.period === '2026-02'));
 		}).pipe(Effect.provide(workspace({ seed: base(), now: NOW })))
+	);
+
+	it.live('a busy shift’s paid days are read to the last page: an edit reaches every one', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* pay(t, '2026-02');
+			const stored = storedReader(t);
+			let pages = 0;
+			// the write's own read of them, at five roster days a page
+			const paged: Reader = (request) => {
+				if (
+					Predicate.hasProperty(request, 'roster_entry') &&
+					Predicate.isObject(request.roster_entry)
+				) {
+					Reflect.set(request.roster_entry, 'limit', 5);
+					pages += 1;
+				}
+				return stored(request);
+			};
+			const touched = yield* shiftUsers(paged, [
+				{ id: idOf('shift_definition', WORK), entity_id: ENTITY }
+			]);
+			const { roster_entry } = yield* storedQuery(t, {
+				roster_entry: {
+					where: {
+						payroll_run_id: { is_null: false },
+						shift_definition_id: { eq: idOf('shift_definition', WORK) }
+					},
+					limit: 100
+				}
+			});
+			const days = roster_entry.rows.map((row) => String(row.work_date)).toSorted();
+			assert.ok(days.length > 10 && pages > 2, `${days.length} days on ${pages} pages`);
+			assert.deepEqual(touched.map((row) => row.from).toSorted(), days);
+		}).pipe(Effect.provide(workspace({ seed: twoPeople(), now: NOW })))
 	);
 
 	it.live(

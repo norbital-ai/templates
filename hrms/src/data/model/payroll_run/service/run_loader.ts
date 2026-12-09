@@ -166,6 +166,8 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 	const dueTo = PlainDate.unsafe(pays === undefined ? closes : '0001-01-01');
 	const dueFrom = PlainDate.unsafe(pays === undefined ? attendance.from : '9999-12-31');
 	const closesDate = PlainDate.unsafe(closes);
+	// a day is priced by the holidays dated on it: the days projected run from the first of the month the window opens in
+	const calendar = { gte: PlainDate.unsafe(`${opens.slice(0, 7)}-01`), lte: closesDate };
 	const opensDate = PlainDate.unsafe(opens);
 	const leaveFromDate = PlainDate.unsafe(leaveFrom);
 	const attendanceFromDate = PlainDate.unsafe(attendance.from);
@@ -232,11 +234,11 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 			read,
 			{
 				...law,
-				// ponytail: the company's whole history of these; bound them to the run's window if a company outgrows the limit
+				// the company's whole list: a law's rule reads the events a person has had, and a shift or pattern has no date
 				work_event: { where: own, limit: 10000 },
 				shift_definition: { where: own, limit: 10000 },
 				shift_pattern: { where: own, limit: 10000 },
-				holiday: { where: own, limit: 10000 },
+				holiday: { where: { ...own, date: calendar }, limit: 10000 },
 				pay_group: {
 					where: { id: { eq: idOf('pay_group', run.pay_group_id) } },
 					fields: ['payment_schedule'],

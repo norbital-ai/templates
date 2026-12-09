@@ -2,8 +2,8 @@ import { Effect } from 'effect';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { monthEndOf } from '../../foundation.js';
-import { downloadWorkbook } from '../../../data/model/payroll_run/service/exports/xlsx_sheet.js';
+import { monthEndOf } from '../../lib/foundation.js';
+import { downloadWorkbook } from '../../data/model/payroll_run/service/exports/xlsx_sheet.js';
 import {
 	planRosterUpload,
 	rosterMonth,
@@ -12,12 +12,12 @@ import {
 	type RosterEmployee,
 	type RosterShift,
 	type RosterStored
-} from '../../../data/model/roster_entry/service/roster_workbook.js';
+} from '../../data/model/roster_entry/service/roster_workbook.js';
 import {
 	WorkbookImportError,
 	runWorkbookImportSteps,
 	workbookImportError
-} from './workbook_import.js';
+} from '../../lib/ui/workbook/workbook_import.js';
 
 /**
  * Reads one roster workbook for the scoped entity and writes what it changes as one atomic import: a refusal lists every

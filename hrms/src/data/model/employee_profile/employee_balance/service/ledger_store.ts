@@ -6,12 +6,13 @@ import {
 	type EffectCtx,
 	type Id
 } from '@norbital-ai/fuselage';
-import { Refusal, isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
+import { Refusal, addDays, isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
 import { idOf, idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
 import {
 	accountsOf,
 	apply,
 	diff,
+	latestWindow,
 	measureOf,
 	periodOf,
 	eventsOf,
@@ -30,10 +31,12 @@ import {
 	TERM_FIELDS,
 	chainOf,
 	employmentOn,
+	isExit,
 	partsIn,
 	startsOf
 } from '../../service/person.js';
 import { lawsAt } from '../../../jurisdiction/service/law.js';
+import type { Touched } from '../../../payroll_run/service/amendments.js';
 
 export const LEAVE = 'leave_catalog_entry';
 
@@ -415,4 +418,68 @@ export const manualAdjustments = Effect.fn('ledger.manualAdjustments')(function*
 		}
 	} satisfies CarriedWrites;
 	return { keys, onApproved };
+});
+
+/**
+ * The paid periods these movements reach, as a write says what it touches. An exit's last payslip settles the newest
+ * window of each leave row with a payout, as its last day leaves it: sync's answer or HR's adjustment that moves that
+ * window later leaves the period an amendment row in the same write, as any write that reaches a paid period does.
+ * `soft`: a run not paid yet has settled nothing. Retention only empties windows no run reads any more.
+ */
+export const exitsReached = Effect.fn('ledger.exitsReached')(function* (
+	read: Reader,
+	rows: readonly JsonObject[],
+	today: string
+) {
+	const moved = rows.filter(
+		(row) => row.account === 'leave' && !String(row.source).startsWith('retention:')
+	);
+	if (moved.length === 0) return [];
+	const { employee_balance: balances, entity: companies } = yield* queryRows(read, {
+		employee_balance: {
+			output: 'run',
+			where: { id: { in: idsOf('employee_balance', uniqueIds(moved, 'balance_id')) } },
+			fields: ['account'],
+			limit: 10000,
+			employee_id: {
+				fields: ['id'],
+				employment: { fields: ['employee_id', 'entity_id', 'effective_range'], limit: 10000 }
+			}
+		},
+		entity: { fields: ['settings_code'], limit: 10000 }
+	});
+	const lineage = new Map(companies.map((row) => [String(row.id), String(row.settings_code)]));
+	// a run is made once its cycle has begun: none is paid for a day more than a month ahead
+	const within = addDays(today, 31);
+	const left = balances.flatMap((balance) => {
+		const { employment } = objectValue(balance.employee_id);
+		const chain = (Array.isArray(employment) ? employment : []).filter(isJsonObject);
+		return chain.flatMap((stint) => {
+			const { to } = objectValue(stint.effective_range);
+			return typeof to === 'string' && to <= within && isExit(stint, chain, lineage)
+				? [{ balance, stint, last: to, code: lineage.get(String(stint.entity_id)) }]
+				: [];
+		});
+	});
+	if (left.length === 0) return [];
+	const laws = yield* lawsAt(
+		read,
+		left.map(({ code }) => code)
+	);
+	const moves = Map.groupBy(moved, (row) => String(row.balance_id));
+	return left.flatMap(({ balance, stint, last, code }): Touched[] => {
+		const own = (moves.get(String(balance.id)) ?? []).map((row) => ({
+			...movementOf(row),
+			source: String(row.source)
+		}));
+		const accounts = apply(accountsOf(balance.account), own);
+		const settles = (laws(code, last)?.rows.leave_catalog ?? []).some((row) => {
+			if (typeof row.payout !== 'string' || row.payout.trim() === '') return false;
+			const window = latestWindow(accounts, 'leave', String(row.code), code, last)?.period;
+			return own.some((move) => move.code === row.code && move.period === window);
+		});
+		return settles
+			? [{ employee: String(stint.employee_id), from: last, to: last, soft: true }]
+			: [];
+	});
 });

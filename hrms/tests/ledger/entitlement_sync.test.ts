@@ -450,6 +450,45 @@ describe('the events that call it', () => {
 		}
 	);
 
+	it.live(
+		'a pass that fails for good raises one task that says why, however often it is tried',
+		() => {
+			const base = seedOf('2023-01-01');
+			// a movement in no window the ledger knows: reading it back fails the whole pass, not one row of it
+			const seed = {
+				...base,
+				ledger_entry: [
+					{
+						id: uuid(700),
+						balance_id: uuid(5),
+						operation: 'ADD',
+						account: 'leave',
+						code: 'ANNUAL_LEAVE',
+						period: 'no window',
+						measure: 'entitled',
+						amount: '1',
+						unit: 'DAY',
+						effective_on: '2026-01-01',
+						source: 'manual:broken'
+					}
+				]
+			};
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* compute(t);
+				yield* compute(t);
+				const tasks = (yield* storedQuery(t, {
+					obligation: { limit: 100 }
+				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('ledger-failure:'));
+				assert.deepEqual(
+					tasks.map((row) => row.title),
+					['Ledger sync failed: entitlement sync. no window: malformed balance period.']
+				);
+				assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), 0, 'nothing of the pass was written');
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}
+	);
+
 	it.live('1 January opens a new key, and the old window stays', () => {
 		// the one 1 January inside the law the template holds is 2026's
 		const seed = seedOf('2023-01-01');

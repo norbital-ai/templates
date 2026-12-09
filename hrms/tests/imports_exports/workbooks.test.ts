@@ -24,7 +24,7 @@ import {
 import {
 	parseEntityHolidaySheets,
 	skipHeldHolidays
-} from '../../src/lib/ui/workbook/holiday_workbook.ts';
+} from '../../src/data/model/entity/service/holiday_workbook.ts';
 
 const entity = idOf('entity', '11111111-1111-4111-8111-111111111111');
 const employee = idOf('employment', '22222222-2222-4222-8222-222222222222');

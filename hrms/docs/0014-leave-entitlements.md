@@ -258,6 +258,7 @@ The workspace's time zone is UTC (`src/+workspace.ts`), so "today" and the wake 
      |     an event of a kind the law does not list -> a task
      +-- for each source: owed - already posted -> ADD or DEDUCT rows;
      |   ledger and balance in one write, guarded by the balance's revision
+     |   leave a paid last payslip settled moves -> that period's amendment row
      +-- everyone: old periods leave the balance (the ledger keeps them)
      +-- arm the wake at the day found ahead
      |
