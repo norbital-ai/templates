@@ -11,6 +11,7 @@
 	 * - Tunnel (`Steps`): full re-parse / re-run + bulk AI proposal & Clean BIM review.
 	 */
 	import { new_id, type Id, type Row } from '@norbital-ai/fuselage';
+	import { ReadFailed } from '@norbital-ai/fuselage/errors';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
@@ -22,7 +23,6 @@
 		enum_text,
 		Icon,
 		Input,
-		notify_outcome,
 		open_record,
 		Picker,
 		RunStatus,
@@ -36,7 +36,7 @@
 		type InsertOf
 	} from '@norbital-ai/ui';
 	import { use_debounce, watch } from '@norbital-ai/ui/behaviors';
-	import { async_action, fork } from '@norbital-ai/ui/effect';
+	import { async_action } from '@norbital-ai/ui/effect';
 	import {
 		Bound,
 		Center,
@@ -406,6 +406,7 @@
 	let pipeline = $state<PipelineState>({ status: 'idle' });
 	const bimWriter = use_act(ctx);
 	const analyzer = use_act(ctx);
+	const takeoffWriter = use_act(ctx);
 	const estimateSync = use_act(ctx);
 	const ifcCleaner = async_action(
 		(input: {
@@ -1039,16 +1040,9 @@
 	}
 
 	function startAnalyzeRun(phase: 'all' | 'prepare' | 'cost' = 'all') {
-		if (
-			pipeline.status === 'uploading' ||
-			pipeline.status === 'streaming' ||
-			analyzer.pending ||
-			!projectBimFile
-		) {
-			return;
-		}
+		if (takeoffWriter.pending || analyzer.pending || !projectBimFile) return;
 		if (record.bim_takeoff == null) {
-			fork(takeOff(record.id, ctx.file_url(projectBimFile)));
+			runTakeoff(takeOff(record.id, ctx.file_url(projectBimFile)));
 			return;
 		}
 		const baselineAt = record.bim_summary?.analyzed_at ?? null;
@@ -1065,66 +1059,67 @@
 		);
 	}
 
-	const takeOff = (projectId: Id<'projects'>, source: File | string) => {
-		pipeline = { status: 'streaming', notice: null };
-		return storeProjectTakeoff(ctx, projectId, source, (progress) => {
-			pipeline = { status: 'streaming', notice: takeoffProgressText(t, progress) };
+	/** Streams a model into the project's takeoff; a model the stream cannot get through is a failed read. */
+	const takeOff = (projectId: Id<'projects'>, source: File | string) =>
+		Effect.suspend(() => {
+			pipeline = { status: 'streaming', notice: null };
+			return storeProjectTakeoff(ctx, projectId, source, (progress) => {
+				pipeline = { status: 'streaming', notice: takeoffProgressText(t, progress) };
+			});
 		}).pipe(
-			Effect.match({
-				onFailure: (error) => {
-					const message = 'message' in error ? error.message : String(error);
-					pipeline = { status: 'failed', error: message };
-				},
-				onSuccess: (res) => {
-					pipeline = {
-						status: 'idle',
-						notice: t('bim_costing.streaming_done', {
-							assets: res.extracted.total_asset_count,
-							archetypes: res.extracted.archetypes.length,
-							visuals: res.visualCapturedCount,
-							duplicates: res.duplicates,
-							ms: res.durationMs
-						})
-					};
-				}
-			})
+			Effect.catchTag('BimStreamError', (error) =>
+				Effect.fail(new ReadFailed({ code: 'bim_takeoff', message: error.message }))
+			)
 		);
-	};
+
+	type Takeoff = ReturnType<typeof takeOff>;
+	/** A takeoff, whole: from the stored model, or with the new model's upload and write ahead of it. */
+	function runTakeoff(
+		chain: Effect.Effect<
+			Effect.Success<Takeoff> | { readonly kind: 'pending_approval' | 'running' },
+			Effect.Error<Takeoff>
+		>
+	) {
+		takeoffWriter.run(chain, {
+			then: (done) => {
+				pipeline =
+					'kind' in done
+						? { status: 'idle' }
+						: {
+								status: 'idle',
+								notice: t('bim_costing.streaming_done', {
+									assets: done.extracted.total_asset_count,
+									archetypes: done.extracted.archetypes.length,
+									visuals: done.visualCapturedCount,
+									duplicates: done.duplicates,
+									ms: done.durationMs
+								})
+							};
+			},
+			catch: (error) => {
+				pipeline = { status: 'failed', error: error.message };
+			}
+		});
+	}
 
 	function handleUploadProjectBim(event: Event) {
 		const target = event.currentTarget;
 		if (!(target instanceof HTMLInputElement)) return;
 		const file = target.files?.[0];
 		target.value = '';
-		if (!file || pipeline.status === 'uploading' || pipeline.status === 'streaming') return;
+		if (!file || takeoffWriter.pending) return;
 		pipeline = { status: 'uploading' };
 		const projectId = record.id;
 		const revision = record.revision;
-		fork(
-			ctx.upload(file, 'projects.bim_file').pipe(
-				Effect.flatMap((fileRef) =>
-					ctx.act({
-						'projects.update': [{ target: { id: projectId, revision }, set: { bim_file: fileRef } }]
-					})
-				),
-				Effect.match({
-					onFailure: (error) => {
-						const message = 'message' in error ? error.message : String(error);
-						pipeline = { status: 'failed', error: message };
-						toast.error(message);
-						return false;
-					},
-					onSuccess: (res) => {
-						if (res.kind !== 'committed') {
-							pipeline = { status: 'idle' };
-							notify_outcome(ctx, res);
-							return false;
-						}
-						return true;
-					}
-				}),
-				Effect.flatMap((stored) => (stored ? takeOff(projectId, file) : Effect.void))
-			)
+		runTakeoff(
+			Effect.gen(function* () {
+				const bim_file = yield* ctx.upload(file, 'projects.bim_file');
+				const stored = yield* ctx.act({
+					'projects.update': [{ target: { id: projectId, revision }, set: { bim_file } }]
+				});
+				// a model held for approval is taken off once it is the project's
+				return stored.kind === 'committed' ? yield* takeOff(projectId, file) : stored;
+			})
 		);
 	}
 

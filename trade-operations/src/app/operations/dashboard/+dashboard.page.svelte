@@ -49,56 +49,33 @@
 	const drafts = $derived(
 		commercial ? ctx.query({ orders: { where: draft, fields: ['number'], limit: 1 } }) : null
 	);
-	// synced orders Kingdee has yet to audit (or read back), and the latest changes whose sync failed
+	// synced orders to follow up in Kingdee: the latest change failed to sync, or Kingdee has yet to audit it (or read it back)
 	const synced = { status: { eq: 'confirmed' }, archived: { eq: false } } as const;
-	const awaitingWhere = {
+	const syncFailed = { $sync: { kingdee: { status: { eq: 'failed' } } } } as const;
+	const followUpWhere = {
 		...synced,
 		or: [
 			{ kingdee: { is_null: true } },
-			{ kingdee: { contains: { status: 'draft', closed: false } } }
+			{ kingdee: { contains: { status: 'draft', closed: false } } },
+			syncFailed
 		]
 	} as const;
-	const awaiting = $derived(
-		orders ? ctx.query({ orders: { where: awaitingWhere, fields: ['number'], limit: 1 } }) : null
-	);
-	// ponytail: `$sync` is not filterable, so only the 200 latest-changed synced orders are checked for a failed sync
-	const recent = $derived(
-		orders
-			? ctx.query({
-					orders: {
-						where: synced,
-						fields: ['number'],
-						order_by: { updated_at: 'desc' },
-						limit: 200
-					}
-				})
-			: null
+	const followUp = $derived(
+		orders ? ctx.query({ orders: { where: followUpWhere, fields: ['number'], limit: 1 } }) : null
 	);
 	const failed = $derived(
-		recent?.current?.orders.rows.flatMap((row) =>
-			row.$sync?.kingdee?.status === 'failed' ? [row.id] : []
-		) ?? []
-	);
-	// the failed ones Kingdee has yet to audit are counted once, as failed
-	const failedAwaiting = $derived(
-		orders && failed.length > 0
-			? ctx.query({
-					orders: {
-						where: { ...awaitingWhere, id: { in: failed } },
-						fields: ['number'],
-						limit: 1
-					}
-				})
+		orders
+			? ctx.query({ orders: { where: { ...synced, ...syncFailed }, fields: ['number'], limit: 1 } })
 			: null
 	);
-	const pending = $derived(
-		awaiting?.current && (failedAwaiting === null || failedAwaiting.current)
-			? awaiting.current.orders.total - (failedAwaiting?.current?.orders.total ?? 0)
+	const kingdeeCounts = $derived(
+		followUp?.current && failed?.current
+			? { all: followUp.current.orders.total, failed: failed.current.orders.total }
 			: undefined
 	);
 
 	// the open requests on orders, order lines, credit releases, and credit limit changes the viewer may decide or asked for
-	const requests = observe_once(() => ctx.approvals.list());
+	const requests = ctx.approvals.list();
 	const approvals = $derived(
 		requests.current
 			?.filter(
@@ -240,11 +217,7 @@
 			{ctx}
 			of="orders"
 			key={`dashboard_${opened}`}
-			where={opened === 'drafts'
-				? draft
-				: failed.length > 0
-					? { or: [awaitingWhere, { id: { in: failed.slice(0, 500) } }] }
-					: awaitingWhere}
+			where={opened === 'drafts' ? draft : followUpWhere}
 			columns={orderColumns}
 			selection_matrix_aggregation={{
 				...(orders?.fields?.total ? { total: sum_money(ctx.t('models.orders.fields.total')) } : {})
@@ -310,10 +283,7 @@
 						icon="lucide:refresh-cw"
 						selected={opened === 'kingdee'}
 					>
-						{@render count(
-							pending !== undefined && recent?.current ? failed.length + pending : undefined,
-							awaiting?.error ?? failedAwaiting?.error ?? recent?.error
-						)}
+						{@render count(kingdeeCounts?.all, followUp?.error ?? failed?.error)}
 						{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
 							<span
 								class={kingdeeSummary.state === 'connection_error'
@@ -330,8 +300,11 @@
 							</span>
 						{/if}
 						{@render meta([
-							[ctx.t('dashboard.kingdee_failed'), failed.length],
-							[ctx.t('component.contract_pending'), pending ?? 0]
+							[ctx.t('dashboard.kingdee_failed'), kingdeeCounts?.failed ?? 0],
+							[
+								ctx.t('component.contract_pending'),
+								kingdeeCounts ? kingdeeCounts.all - kingdeeCounts.failed : 0
+							]
 						])}
 					</Tile>
 				{/if}

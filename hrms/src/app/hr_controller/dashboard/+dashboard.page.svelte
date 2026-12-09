@@ -43,7 +43,7 @@
 				what: request.label ?? '',
 				kind: singular(ctx, request.model),
 				by: request.requestor.name ?? '',
-				at: format({ kind: 'instant' }, request.at, { locale: ctx.locale })
+				at: format({ kind: 'instant' }, request.at, { locale: ctx.locale, zone: ctx.tz })
 			}))
 	);
 	const counted = (title: string, count: number | undefined) =>

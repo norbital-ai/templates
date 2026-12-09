@@ -31,6 +31,7 @@ export default workspace({
 	convert: { to: ['pdf'] },
 	limits: {
 		fleet_read: { act: '300/min', read: '600/min', agent: '60/h' },
-		fleet_tracking: { read: '120/min' }
+		// a token is a guess away from someone's delivery: each address may ask this often
+		fleet_tracking: { act: { rate: '120/h', per: 'ip' } }
 	}
 });

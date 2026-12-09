@@ -2706,29 +2706,6 @@
 			"key": "text",
 			"record_label": "record.name"
 		},
-		"tracking_lookups": {
-			"audit": true,
-			"fields": {
-				"delivery": {
-					"kind": "ref",
-					"on_delete": "cascade",
-					"optional": true,
-					"to": "deliveries"
-				},
-				"token": {
-					"kind": "text"
-				},
-				"visitor": {
-					"default": {
-						"var": "actor.id"
-					},
-					"kind": "ref",
-					"on_delete": "cascade",
-					"to": "sys_user"
-				}
-			},
-			"record_label": "record.token"
-		},
 		"vehicle_logs": {
 			"audit": true,
 			"check": {

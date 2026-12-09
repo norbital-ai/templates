@@ -3,10 +3,11 @@ import { AUTOMATION_LIMITS, MEMBER_LIMITS } from './access_control/policy/grants
 
 /**
  * Multi-country HR and payroll. Money is stated in each row's own currency (a jurisdiction settings version names
- * it), so the workspace sets no default currency. Timezone and locale belong to the client; the server stores UTC.
+ * it), so the workspace sets no default currency. The workspace keeps head office time (Singapore): what its pages show
+ * and what "today" is. A company's own days and clock times follow its `time_zone`.
  */
 export default workspace({
-	tz: 'UTC',
+	tz: 'Asia/Singapore',
 	locale: 'en',
 	languages: ['en', 'zh'],
 	// statutory drift researches on the strong class; the host maps each class to a model

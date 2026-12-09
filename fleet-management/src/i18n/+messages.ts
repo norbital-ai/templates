@@ -357,12 +357,6 @@ export default messages({
 	'models.deliveries.fields.source_message_id': 'Source Message',
 	'models.deliveries.fields.notes': 'Notes',
 
-	'models.tracking_lookups.label': 'Tracking Lookups',
-	'models.tracking_lookups.singular': 'Tracking Lookup',
-	'models.tracking_lookups.fields.token': 'Tracking Token',
-	'models.tracking_lookups.fields.visitor': 'Visitor',
-	'models.tracking_lookups.fields.delivery': 'Delivery',
-
 	'models.vehicle_logs.label': 'Fleet Logs',
 	'models.vehicle_logs.singular': 'Fleet Log',
 	'models.vehicle_logs.fields.log_number': 'Log No.',

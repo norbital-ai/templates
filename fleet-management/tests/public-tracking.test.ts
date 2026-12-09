@@ -1,17 +1,19 @@
-// Public tracking used to grant anonymous visitors every delivery's `tracking` output (and every route and vehicle):
+// Public tracking once granted anonymous visitors every delivery's `tracking` output (and every route and vehicle):
 // anyone could list all deliveries, their tokens, consignees, addresses and live vehicle positions, and the token
-// filter lived only in the page. A visitor now holds no read on those models; it files a token as its own lookup, whose
-// create names the one delivery carrying that token, and reads back only its own lookups.
-import { Effect } from 'effect';
+// filter lived only in the page. A visitor now holds no read at all: it asks `track_delivery` about one token.
+import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
-import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { recordOf, workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
+/** Whatever the call answers, nothing left out. */
+const Answer = Schema.Struct({ delivery: Schema.Json });
+
 it.effect(
-	'an anonymous visitor lists no delivery, route or vehicle; a token lookup projects only its own delivery to its own filer',
+	'an anonymous visitor reads and writes nothing; a token answers only the delivery it names, within a rate',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({ root, now: '2026-06-15T09:00:00.000Z' });
@@ -82,50 +84,89 @@ it.effect(
 				.pipe(Effect.flip);
 			expect(listVehicles._tag).toBe('ReadFailed');
 
-			// Two holders of the public policy: each owns only the lookups it filed.
-			const holder = yield* t.as(t.member(['fleet_tracking']));
-			const stranger = yield* t.as(t.member(['fleet_tracking']));
-			const filed = yield* holder.act({
-				'tracking_lookups.create': [{ token: ' TRK-SYN-ALPHA ' }, { token: 'TRK-SYN-NONE' }]
-			});
-			expect(filed.kind).toBe('committed');
+			// nor does it start anything but the one call, or write
+			const refresh = yield* anonymous.run('refresh_route_eta', {}, Schema.Json).pipe(Effect.flip);
+			expect(refresh._tag).toBe('ActRefused');
+			const edit = yield* anonymous
+				.act({
+					'deliveries.update': [
+						{ target: recordOf(deliveries.records, 'deliveries'), set: { notes: 'Seen' } }
+					]
+				})
+				.pipe(Effect.flip);
+			expect(edit._tag).toBe('ActRefused');
 
-			const mine = rowsOf(
-				yield* holder.query({
-					tracking_lookups: {
-						output: 'tracking',
-						fields: ['token', 'delivery'],
-						delivery: {
-							fields: ['delivery_number', 'consignee_name', 'address', 'status', 'route_id'],
-							route_id: {
-								fields: ['eta_minutes', 'vehicle_id'],
-								vehicle_id: { fields: ['registration_no'] }
-							}
-						},
-						order_by: { token: 'asc' }
-					}
-				}),
-				'tracking_lookups'
-			);
-			expect(mine).toHaveLength(2);
-			expect(mine[0]).toMatchObject({
-				token: 'TRK-SYN-ALPHA',
+			// The token's own delivery, as its page shows it and no more: no phone, position, driver or other stop.
+			const alpha = yield* anonymous.run('track_delivery', { token: ' TRK-SYN-ALPHA ' }, Answer);
+			expect(alpha).toEqual({
 				delivery: {
+					delivery_number: expect.stringMatching(/^DEL-/),
 					consignee_name: 'Alpha Stop Co',
 					address: '1 Synthetic Quay',
+					cargo_summary: null,
+					ordered_qty: '1',
+					delivered_qty: null,
 					status: 'pending',
-					route_id: { vehicle_id: { registration_no: 'SYN-TRK-01' } }
+					eta_minutes: expect.any(Number),
+					vehicle: 'SYN-TRK-01',
+					pod: null
 				}
 			});
-			expect(mine[1]).toMatchObject({ token: 'TRK-SYN-NONE', delivery: null });
-			// Only the token's own delivery is projected; the other stop and the consignee's phone never appear.
-			expect(JSON.stringify(mine)).not.toContain('Bravo Stop Co');
-			expect(JSON.stringify(mine)).not.toContain('+65 9999 0101');
 
-			const theirs = rowsOf(
-				yield* stranger.query({ tracking_lookups: { output: 'tracking', fields: ['token'] } }),
-				'tracking_lookups'
-			);
-			expect(theirs).toHaveLength(0);
+			// A wrong, partial or blank token all answer alike: not found.
+			for (const token of ['TRK-SYN-NONE', 'TRK-SYN', 'trk-syn-alpha', '%', ' '])
+				expect(yield* anonymous.run('track_delivery', { token }, Answer), token).toEqual({
+					delivery: null
+				});
+
+			// Once delivered, the arrival estimate gives way to the proof.
+			const proven = yield* dispatcher.act({
+				'deliveries.update': [
+					{
+						target: recordOf(deliveries.records, 'deliveries'),
+						set: {
+							status: 'delivered',
+							recipient_name: 'A. Receiver',
+							pod_signed: true,
+							pod_location: { lat: 1.2756, lng: 103.8618 }
+						}
+					}
+				]
+			});
+			expect(proven.kind).toBe('committed');
+			const delivered = yield* anonymous.run('track_delivery', { token: 'TRK-SYN-ALPHA' }, Answer);
+			expect(delivered).toMatchObject({
+				delivery: {
+					status: 'delivered',
+					eta_minutes: null,
+					pod: {
+						captured_at: '2026-06-15T09:00:00.000Z',
+						recipient_name: 'A. Receiver',
+						verification: 'verified'
+					}
+				}
+			});
+
+			// Guessing tokens runs out: 120 an hour from one address, whatever it opens as.
+			const guess = (n: number) =>
+				Effect.forEach(Array.from({ length: n }), () =>
+					t.visitor('tracking', { ip: '203.0.113.9' }).pipe(
+						Effect.flatMap((guesser) =>
+							guesser.run('track_delivery', { token: 'TRK-SYN-NONE' }, Answer)
+						),
+						Effect.match({ onSuccess: () => 'answered', onFailure: (error) => error._tag })
+					)
+				);
+			const guesses: string[] = [];
+			for (let minute = 0; minute < 4; minute++) {
+				guesses.push(...(yield* guess(30)));
+				t.clock.advance('1min');
+			}
+			expect(guesses.filter((outcome) => outcome === 'answered')).toHaveLength(120);
+			expect(yield* guess(1)).toEqual(['ActRefused']);
+			const elsewhere = yield* t.visitor('tracking', { ip: '203.0.113.10' });
+			expect(yield* elsewhere.run('track_delivery', { token: 'TRK-SYN-NONE' }, Answer)).toEqual({
+				delivery: null
+			});
 		}).pipe(Effect.scoped)
 );

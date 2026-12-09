@@ -1,16 +1,12 @@
 import { policy } from '@norbital-ai/fuselage';
 
 /**
- * Public customer delivery tracking visitors: they file the token they hold as a lookup and read back only their own
- * lookups, each projecting the one delivery it matched. No grant on deliveries, routes or vehicles, so nothing lists them.
+ * Public customer delivery tracking visitors: they ask `track_delivery` about the token they hold, and nothing else. No
+ * grant, so they read and list nothing.
  */
 export default policy({
 	description:
-		'Public customer delivery tracking: look up a delivery by its tracking token and read only your own lookups.',
-	grants: {
-		tracking_lookups: {
-			create: {},
-			outputs: { tracking: { where: { visitor: { eq: { var: 'actor.id' } } } } }
-		}
-	}
+		'Public customer delivery tracking: look up the one delivery a tracking token names.',
+	grants: {},
+	capabilities: { automations: ['track_delivery'] }
 });

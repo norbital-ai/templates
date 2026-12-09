@@ -17,58 +17,29 @@
 	let tokenInput = $state(initialToken);
 	let submittedToken = $state(initialToken);
 
-	// A visitor reads no delivery directly: it files the token as its own lookup, whose create names the one delivery
-	// that carries it, and reads that lookup back.
-	const filing = async_action((token: string) =>
-		ctx.act({ 'tracking_lookups.create': [{ token }] })
+	/** The delivery the submitted token names, as the server answers it: a visitor reads nothing itself. */
+	const lookup = async_action((token: string) => ctx.run('track_delivery', { token }));
+	const delivery = $derived(
+		lookup.phase.status === 'succeeded' ? lookup.phase.value.delivery : undefined
 	);
-
-	const lookupQuery = $derived(
-		submittedToken === ''
-			? null
-			: ctx.query({
-					tracking_lookups: {
-						output: 'tracking',
-						where: { token: { eq: submittedToken } },
-						fields: ['token', 'delivery'],
-						delivery: {
-							fields: [
-								'delivery_number',
-								'consignee_name',
-								'address',
-								'cargo_summary',
-								'ordered_qty',
-								'delivered_qty',
-								'status',
-								'recipient_name',
-								'pod_captured_at',
-								'pod_verification_status',
-								'route_id'
-							],
-							route_id: {
-								fields: ['eta_minutes', 'vehicle_id'],
-								vehicle_id: { fields: ['registration_no'] }
-							}
-						},
-						order_by: { created_at: 'desc' },
-						limit: 1
-					}
-				})
-	);
-
-	const lookup = $derived(lookupQuery?.current?.tracking_lookups.rows[0] ?? null);
-	const delivery = $derived(lookup?.delivery ?? null);
 
 	onMount(() => {
-		if (initialToken !== '' && lookup === null) filing.run(initialToken);
+		if (initialToken !== '') lookup.run(initialToken);
 	});
 
 	function submitLookup(event: SubmitEvent): void {
 		event.preventDefault();
 		submittedToken = tokenInput.trim();
-		if (submittedToken !== '') filing.run(submittedToken);
+		if (submittedToken !== '') lookup.run(submittedToken);
+	}
+
+	/** Back on the page, the visitor sees where the delivery stands now. */
+	function refreshOnReturn(): void {
+		if (document.visibilityState === 'visible' && delivery != null) lookup.run(submittedToken);
 	}
 </script>
+
+<svelte:document onvisibilitychange={refreshOnReturn} />
 
 <AppShell
 	icon="lucide:package-search"
@@ -104,15 +75,11 @@
 					title={t('tracking.prompt_title')}
 					hint={t('tracking.prompt_hint')}
 				/>
-			{:else if filing.phase.status === 'failed'}
+			{:else if lookup.phase.status === 'failed'}
 				<Alert.Root variant="destructive">
-					<Alert.Title>{filing.phase.error.message}</Alert.Title>
+					<Alert.Title>{lookup.phase.error.message}</Alert.Title>
 				</Alert.Root>
-			{:else if lookupQuery?.error}
-				<Alert.Root variant="destructive">
-					<Alert.Title>{lookupQuery.error.message}</Alert.Title>
-				</Alert.Root>
-			{:else if lookup === null}
+			{:else if delivery === undefined}
 				<Inline gap="sm" align="center" aria-busy="true">
 					<Spinner />
 					<span class="text-sm text-muted-foreground">{t('tracking.loading')}</span>
@@ -130,7 +97,7 @@
 						<Cluster align="center" justify="between" gap="sm">
 							<Stack gap="xs">
 								<span class="font-mono text-xs text-muted-foreground">
-									{delivery.delivery_number} · {lookup.token}
+									{delivery.delivery_number} · {submittedToken}
 								</span>
 								<span class="text-heading">{delivery.consignee_name}</span>
 							</Stack>
@@ -138,9 +105,9 @@
 								<Badge variant={delivery.status === 'delivered' ? 'success' : 'info'}>
 									{t(`models.deliveries.fields.status.${delivery.status}`)}
 								</Badge>
-								{#if delivery.route_id?.eta_minutes != null && delivery.status !== 'delivered'}
+								{#if delivery.eta_minutes != null}
 									<Badge variant="outline">
-										{t('app.live.overlay_eta', { minutes: delivery.route_id.eta_minutes })}
+										{t('app.live.overlay_eta', { minutes: delivery.eta_minutes })}
 									</Badge>
 								{/if}
 							</Cluster>
@@ -161,40 +128,36 @@
 									{delivery.delivered_qty ?? '0.00'} / {delivery.ordered_qty}
 								</span>
 							</Stack>
-							{#if delivery.route_id?.vehicle_id}
+							{#if delivery.vehicle != null}
 								<Stack gap="xs">
 									<span class="text-meta">{t('tracking.carrier_vehicle')}</span>
-									<span class="text-label">
-										{delivery.route_id.vehicle_id.registration_no}
-									</span>
+									<span class="text-label">{delivery.vehicle}</span>
 								</Stack>
 							{/if}
 						</Grid>
 
-						{#if delivery.pod_captured_at != null}
+						{#if delivery.pod != null}
 							<Surface tone="subtle" padding="sm" radius="control">
 								<Grid minimum="card" gap="sm">
 									<Stack gap="xs">
 										<span class="text-meta">{t('models.deliveries.fields.recipient_name')}</span>
-										<span class="text-label">{delivery.recipient_name ?? '—'}</span>
+										<span class="text-label">{delivery.pod.recipient_name ?? '—'}</span>
 									</Stack>
 									<Stack gap="xs">
 										<span class="text-meta">
 											{t('models.deliveries.fields.pod_verification_status')}
 										</span>
 										<Badge
-											variant={delivery.pod_verification_status === 'verified'
-												? 'success'
-												: 'warning'}
+											variant={delivery.pod.verification === 'verified' ? 'success' : 'warning'}
 										>
 											{t(
-												`models.deliveries.fields.pod_verification_status.${delivery.pod_verification_status}`
+												`models.deliveries.fields.pod_verification_status.${delivery.pod.verification}`
 											)}
 										</Badge>
 									</Stack>
 									<Stack gap="xs">
 										<span class="text-meta">{t('models.deliveries.fields.pod_captured_at')}</span>
-										<span class="font-mono text-xs tabular-nums">{delivery.pod_captured_at}</span>
+										<span class="font-mono text-xs tabular-nums">{delivery.pod.captured_at}</span>
 									</Stack>
 								</Grid>
 							</Surface>

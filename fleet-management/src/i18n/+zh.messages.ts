@@ -339,12 +339,6 @@ export default messages({
 	'models.deliveries.fields.source_message_id': '来源消息',
 	'models.deliveries.fields.notes': '备注',
 
-	'models.tracking_lookups.label': '追踪查询',
-	'models.tracking_lookups.singular': '追踪查询',
-	'models.tracking_lookups.fields.token': '追踪码',
-	'models.tracking_lookups.fields.visitor': '访客',
-	'models.tracking_lookups.fields.delivery': '配送单',
-
 	'models.vehicle_logs.label': '车队日志',
 	'models.vehicle_logs.singular': '车队日志',
 	'models.vehicle_logs.fields.log_number': '日志编号',

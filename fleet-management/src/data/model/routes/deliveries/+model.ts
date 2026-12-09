@@ -155,6 +155,27 @@ export default model('deliveries', {
 		default: {
 			fields: 'all',
 			route_id: { fields: ['route_number', 'title', 'status', 'vehicle_id', 'driver_id'] }
+		},
+		/** What its consignee may know, which `track_delivery` answers a token with: never a position, phone or driver. */
+		tracking: {
+			fields: [
+				'tracking_token',
+				'delivery_number',
+				'consignee_name',
+				'address',
+				'cargo_summary',
+				'ordered_qty',
+				'delivered_qty',
+				'status',
+				'recipient_name',
+				'pod_captured_at',
+				'pod_verification_status',
+				'route_id'
+			],
+			route_id: {
+				fields: ['eta_minutes', 'vehicle_id'],
+				vehicle_id: { fields: ['registration_no'] }
+			}
 		}
 	},
 	create: {

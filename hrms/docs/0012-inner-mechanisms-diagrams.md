@@ -79,7 +79,7 @@ The workspace comprises **10 apps**, **30 models**, **3 custom fields**, **8 aut
 | 3. late_notice         (batch + schedule)      |   +-------------------------------------------+
 | 4. annual_particulars  (entity-zone Jan 1)     |
 | 5. contract_renewal    (-60d 09:00 timers)     |   +-------------------------------------------+
-| 6. statutory_research  (Sat 03:00 UTC + HR)  |   |   EXTERNAL SOURCES (Research Policy Only) |
+| 6. statutory_research  (Sat 03:00 SGT + HR)  |   |   EXTERNAL SOURCES (Research Policy Only) |
 | 7. statutory_filing    (serialized max: 1)   |   |   web_search + cited pages (ctx.web.read) |
 | 8. invitation_profile  (sys_user writes)     |   |   gov/tax/social-security authorities     |
 +----------------------------------------------+   +-------------------------------------------+
@@ -828,7 +828,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 ```text
   PART 2: AUTOMATED STATUTORY RESEARCH & HUMAN-VERIFIED FILING PIPELINE
   =====================================================================
-  Trigger: Cron Sat 03:00 UTC (`0 3 * * 6`) OR HR manual click in Settings -> Change log
+  Trigger: Cron Sat 03:00 SGT (`0 3 * * 6`) OR HR manual click in Settings -> Change log
           |
           v
   [1] `statutory_research` (fan-out dispatcher; policy: `configuration_execution`, max: 16,
