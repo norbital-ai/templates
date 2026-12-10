@@ -219,14 +219,15 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			return uuid && row.source_order_key ? [[uuid, row.source_order_key] as const] : [];
 		})
 	);
-	// what a waiting order waits on: an employee binding, or a party or settlement method arriving
+	// what a waiting order waits on: an employee binding or a default one, or a party or settlement method arriving
 	const { retry, close } = window.with(
 		hash([
 			user_profiles.rows
 				.map((p): readonly [string, string] => [p.user_id, p.kingdee_employee_id ?? ''])
 				.sort(([a], [b]) => a.localeCompare(b)),
 			partyCount.count ?? 0,
-			settlementCount.count ?? 0
+			settlementCount.count ?? 0,
+			ctx.configuration.defaultEmployeeId ?? null
 		])
 	);
 	if (
@@ -624,7 +625,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		}
 		const source = read.success;
 		const party = counterparty(direction, source.party);
-		const person = owner(source.employee);
+		const person =
+			owner(source.employee) ?? owner(ctx.configuration.defaultEmployeeId?.trim() || null);
 		const terms = settlement(source.payment_terms);
 		if (!party || !person || !target || !terms) {
 			issues.push({

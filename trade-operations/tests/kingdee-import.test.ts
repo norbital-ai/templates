@@ -155,6 +155,36 @@ it.live('a Kingdee-created SO missing its settlement waits instead of failing th
 );
 
 it.live(
+	'an SO whose salesperson has no profile here waits, then goes to the default one once set',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* sourceSale();
+			s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) =>
+				row.fid === s.fid ? { ...row, employee_id: '799' } : row
+			);
+			yield* s.pull;
+			expect((yield* s.read()).orders.rows).toHaveLength(0);
+			const [connection] = (yield* s.as.query({ sys_integration: { limit: 1 } })).sys_integration
+				.rows;
+			if (!connection) throw new Error('Kingdee connection required');
+			yield* s.as.act({
+				'sys_integration.update': [
+					{
+						target: { id: connection.id },
+						set: { configuration: { ...s.fixture.configuration(), defaultEmployeeId: '701' } }
+					}
+				]
+			});
+			yield* s.pull;
+			const [own] = (yield* s.as.query({ orders: { where: { id: { eq: s.original.order } } } }))
+				.orders.rows;
+			expect((yield* s.read()).orders.rows).toMatchObject([
+				{ status: 'confirmed', owner: own?.owner }
+			]);
+		})
+);
+
+it.live(
 	'an imported SO line waits for its item to be synchronized, then arrives without duplicates',
 	() =>
 		Effect.gen(function* () {

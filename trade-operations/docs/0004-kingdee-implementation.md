@@ -371,7 +371,8 @@ value it replaced. A write Kingdee refused for good (`failed`: the SO is void or
 quantity is below what shipped) ends there: the next read returns the line to the SO's terms and
 removes a line the SO never took. What Trade Operations can already tell, it refuses as it is saved: a change to an
 order Kingdee voided or closed, and a quantity or a removal below what shipped. A customer or salesperson changed on the SO moves the order to
-that customer and to the one user bound to that employee. An SO removed outright from Kingdee's SQL is not recreated by a later write. A synced order refuses a local change to Kingdee's header (customer,
+that customer and to the one user bound to that employee; a new one whose employee no profile here names goes to the
+user bound to the connection's `defaultEmployeeId`, or waits while that is unset. An SO removed outright from Kingdee's SQL is not recreated by a later write. A synced order refuses a local change to Kingdee's header (customer,
 currency, date, owner, settlement; `errors.kingdee_header`); Kingdee's header changes arrive by
 read, and a line write that meets a header the read has not brought in yet waits for it.
 

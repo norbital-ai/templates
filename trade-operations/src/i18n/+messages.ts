@@ -1036,6 +1036,8 @@ export default messages({
 	'component.floor_select_warehouse': 'Select warehouse to check floor',
 	'integrations.kingdee.configuration.fields.approverId':
 		'Kingdee approver user ID (direct approve)',
+	'integrations.kingdee.configuration.fields.defaultEmployeeId':
+		'Kingdee employee ID for orders whose salesperson has no profile here',
 	'integrations.kingdee.configuration.fields.directApproveOrders':
 		'Directly approve synced sales orders in Kingdee (FStatus=1)',
 	'integrations.kingdee.configuration.fields.directWriteCreditLimit':

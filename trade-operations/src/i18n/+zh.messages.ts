@@ -1029,6 +1029,8 @@ export default messages({
 	'component.floor_status_missing': '无底价',
 	'component.floor_select_warehouse': '请选择仓库以校验底价',
 	'integrations.kingdee.configuration.fields.approverId': '金蝶审核人内码（直接审核）',
+	'integrations.kingdee.configuration.fields.defaultEmployeeId':
+		'默认业务员内码（业务员在此无档案的订单）',
 	'integrations.kingdee.configuration.fields.directApproveOrders':
 		'同步销售订单时在金蝶直接审核（FStatus=1）',
 	'integrations.kingdee.configuration.fields.directWriteCreditLimit':

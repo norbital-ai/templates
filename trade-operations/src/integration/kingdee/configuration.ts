@@ -55,6 +55,8 @@ export const kingdeeConfiguration = {
 	creditPolicy: { kind: 'enum', values: [...kingdeeCreditPolicies], optional: true },
 	billerId: { kind: 'text', optional: true },
 	approverId: { kind: 'text', optional: true },
+	/** Whose profile owns an order Kingdee gives to someone with no profile here; unset, such an order waits. */
+	defaultEmployeeId: { kind: 'text', optional: true },
 	directApproveOrders: { kind: 'bool', default: false },
 	directWriteCreditLimit: { kind: 'bool', default: false },
 	packagingId: { kind: 'text', optional: true },
