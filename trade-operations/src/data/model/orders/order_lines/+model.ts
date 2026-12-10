@@ -15,7 +15,7 @@ import {
 	validPrintValues
 } from '../../../../lib/print-details.js';
 const cells = ['quantity', 'unit_price', 'discount_pct', 'tax_rate'] as const;
-// what `priced` derives; the Kingdee read names them, the transform overwrites them
+// what `priced` derives, from the Kingdee read's own amounts where it brings the line in
 const derived = [
 	'product_code',
 	'product_name',
@@ -37,7 +37,18 @@ type Pricing = {
 	};
 	readonly before: StoredRow<'order_lines'> | null;
 	readonly source_entry_id?: string | null;
+	/** Kingdee's amounts for a line its read brings in: they stand, whatever price they were computed from. */
+	readonly held?: Amounts | undefined;
 };
+type Amounts = Pick<StoredRow<'order_lines'>, 'net' | 'tax' | 'total'>;
+/** The amounts of a line the Kingdee read writes, which binds it to its entry. */
+const heldBy = (
+	ctx: WriteCtx<'order_lines'>,
+	{ source_entry_id, net, tax, total }: Partial<Amounts> & { readonly source_entry_id?: string | null }
+): Amounts | undefined =>
+	ctx.actor.kind === 'system' && source_entry_id && net != null && tax != null && total != null
+		? { net, tax, total }
+		: undefined;
 /**
  * Prices every line against its draft order's currency, ledger and floor catalogue (one batch of reads for the whole act):
  * the catalogue fills a missing price and tax rate, and a line keeps the product facts it was created with.
@@ -143,7 +154,8 @@ const priced = Effect.fnUntraced(function* (
 		product: productId,
 		cells: input,
 		before: old,
-		source_entry_id: requestedEntry
+		source_entry_id: requestedEntry,
+		held
 	} of lines) {
 		const order = orders.find((o) => o.id === orderId);
 		const product = products.rows.find((p) => p.id === productId);
@@ -227,6 +239,12 @@ const priced = Effect.fnUntraced(function* (
 				field: 'unit_price'
 			});
 		const amounts = price(order, { quantity, unit_price, discount_pct, tax_rate });
+		const money = (amount: BigDecimal.BigDecimal) =>
+			new Intl.NumberFormat('en', {
+				useGrouping: false,
+				minimumFractionDigits: amount.scale,
+				maximumFractionDigits: amount.scale
+			}).format(numeric(BigDecimal.format(amount)));
 		out.push({
 			source_entry_id,
 			quantity,
@@ -241,21 +259,11 @@ const priced = Effect.fnUntraced(function* (
 			product_spec: changedProduct ? product.spec : old ? old.product_spec : product.spec,
 			unit,
 			currency: amounts.currency,
-			net: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: amounts.net.scale,
-				maximumFractionDigits: amounts.net.scale
-			}).format(numeric(BigDecimal.format(amounts.net))),
-			tax: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: amounts.tax.scale,
-				maximumFractionDigits: amounts.tax.scale
-			}).format(numeric(BigDecimal.format(amounts.tax))),
-			total: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: amounts.total.scale,
-				maximumFractionDigits: amounts.total.scale
-			}).format(numeric(BigDecimal.format(amounts.total))),
+			...(held ?? {
+				net: money(amounts.net),
+				tax: money(amounts.tax),
+				total: money(amounts.total)
+			}),
 			floor_net,
 			floor_on: floor?.effective_on ?? null
 		});
@@ -388,6 +396,7 @@ export default model('order_lines', {
 					product: row.product,
 					cells: row,
 					before: null,
+					held: heldBy(ctx, row),
 					...(row.source_entry_id !== undefined ? { source_entry_id: row.source_entry_id } : {})
 				}))
 			);
@@ -424,6 +433,7 @@ export default model('order_lines', {
 					product: set.product ?? before.product,
 					cells: set,
 					before,
+					held: heldBy(ctx, set),
 					...(set.source_entry_id !== undefined ? { source_entry_id: set.source_entry_id } : {})
 				}))
 			);

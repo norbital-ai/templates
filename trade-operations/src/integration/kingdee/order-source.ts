@@ -358,6 +358,7 @@ const familyColumns = (
  ${textId('head.FEmpID')} AS employee_id,${textId(`head.${bill.party}`)} AS party_id,party.FName AS party_name,
  CONVERT(varchar(10),head.FDate,23) AS ordered_on,settlement.FNumber AS settlement,
  CONVERT(varchar(100),CAST(head.FExchangeRate AS decimal(28,10))) AS exchange_rate,
+ CASE WHEN EXISTS(SELECT 1 FROM dbo.${bill.order}Entry priced WHERE priced.FBrNO=head.FBrNo AND priced.FInterID=head.FInterID AND priced.${bill.price.inclusive}<>ROUND(priced.${bill.price.inclusive},4)) THEN 0 ELSE 1 END AS tax_inclusive,
  CONVERT(varchar(18),CONVERT(binary(8),head.FOperDate),1) AS rowversion
 FROM dbo.${bill.order} head
  LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=head.FCurrencyID
@@ -516,6 +517,8 @@ export const kingdeeOrder = (
 		status: sourceStatus(header),
 		closed: header['closed'] != null && flag(header, 'closed'),
 		exchange_rate: columns(header).decimalText('exchange_rate'),
+		// Kingdee's clerks enter the price with its tax: without it only where that price is the one it computed
+		tax_inclusive: flag(header, 'tax_inclusive'),
 		currency: isoCurrency(header),
 		party: exactId(header, 'party_id'),
 		employee: header['employee_id'] == null ? null : exactId(header, 'employee_id'),
@@ -1414,7 +1417,7 @@ SELECT n.value('@d','varchar(20)') AS direction,
  LEFT(n.value('@d','varchar(20)'),1)+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),n.value('@f','int')),20) AS __key,
  CONVERT(varchar(30),n.value('@f','int')) AS fid,@branch AS branch,NULL AS uuid,NULL AS reference,NULL AS currency,
  '000' AS version,1 AS cancelled,0 AS archive,0 AS closed,'0' AS checker,NULL AS checked_on,NULL AS employee_id,
- NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS rowversion
+ NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS tax_inclusive,NULL AS rowversion
 FROM @ids.nodes('/ids/r') AS watched(n)
 WHERE (n.value('@d','varchar(20)')='sales' AND NOT EXISTS (SELECT 1 FROM dbo.SEOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int') AND h.FChangeMark=0))
  OR (n.value('@d','varchar(20)')='purchasing' AND NOT EXISTS (SELECT 1 FROM dbo.POOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int')))`;
@@ -1563,6 +1566,11 @@ export const orderWindow = Effect.fnUntraced(function* (
 	const more = page.length > size;
 	const first = after === '';
 	const kept = previous?.waiting ?? [];
+	// the orders this page's headers name; a document's header names none, so a page of those may have read any it holds
+	const read = headers.flatMap((header) =>
+		typeof header['uuid'] === 'string' ? [header['uuid'].toLowerCase()] : []
+	);
+	const orderPage = headers.length === 0 || read.length > 0;
 	return {
 		account: `${observed.database}/${observed.fork}`.toLowerCase(),
 		poHasUuid: observed.poHasUuid,
@@ -1601,15 +1609,17 @@ export const orderWindow = Effect.fnUntraced(function* (
 					attention?: CursorAttention | ((backlog: boolean) => CursorAttention | undefined),
 					staged?: readonly string[]
 				) {
-					const next = [...new Set([...kept.filter((uuid) => !retry.includes(uuid)), ...waiting])];
+					const held = kept.filter((uuid) => !retry.includes(uuid) && !read.includes(uuid));
+					const next = [...new Set([...held, ...waiting])];
 					const nextStaged = staged ? [...new Set(staged)].slice(0, WAITING) : [];
 					const backlog = next.length > WAITING;
 					const fresh = typeof attention === 'function' ? attention(backlog) : attention;
+					// the orders this page did not read keep what was said of them
+					const heldAttention = held.length > 0 && orderPage ? previous?.attention : undefined;
 					const resolved =
-						fresh ??
-						(next.length > 0 && retry.length === 0 && headers.length === 0
-							? previous?.attention
-							: undefined);
+						fresh && held.length > 0
+							? { ...fresh, message: `${fresh.message} ${held.length} more still wait.` }
+							: (fresh ?? heldAttention);
 					const health: Health | undefined = resolved
 						? { state: 'attention', code: resolved.code, message: resolved.message }
 						: undefined;

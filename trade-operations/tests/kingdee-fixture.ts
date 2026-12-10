@@ -333,6 +333,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							party_name: 'Kingdee supplier',
 							ordered_on: (header.FDate ?? '2026-10-10').slice(0, 10),
 							exchange_rate: header.FExchangeRate ?? '1',
+							tax_inclusive: 0,
 							settlement: 'PROBE-NET30',
 							rowversion: '0x0000000000000001'
 						});
@@ -541,6 +542,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							party_name: 'Kingdee customer',
 							ordered_on: (header.FDate ?? '2026-10-10').slice(0, 10),
 							exchange_rate: header.FExchangeRate ?? '1',
+							tax_inclusive: 0,
 							settlement: 'PROBE-NET30',
 							changed_at: null,
 							changed_by: null,
@@ -618,7 +620,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 						]
 					};
 				}
-				const table = /FROM dbo\.([A-Za-z0-9_]+)\s/.exec(statement)?.[1];
+				// the table the rows come from, not the one a header's price basis is judged by
+				const table = /FROM dbo\.([A-Za-z0-9_]+)\s(?!priced)/.exec(statement)?.[1];
 				if (table && tables[table]) {
 					const ids = new Set(
 						[...string(args.ids, 'native IDs').matchAll(/<id>(.*?)<\/id>/g)].map(

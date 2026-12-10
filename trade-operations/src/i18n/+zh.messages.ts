@@ -136,6 +136,7 @@ export default messages({
 	'component.kingdee_badge_off': '金蝶 · 未连接',
 	'component.kingdee_badge_healthy': '金蝶 · 正常',
 	'component.kingdee_badge_unhealthy': '金蝶 · 连接异常',
+	'component.kingdee_badge_attention': '金蝶 · 待处理',
 	'component.preview_document': '预览文档',
 	'component.include_company_stamp': '加盖公司印章',
 	'component.select_one_order': '请选择一个订单。',

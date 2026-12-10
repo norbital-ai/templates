@@ -6,7 +6,7 @@ import {
 	importedOrderKey,
 	queryIdForOrderUuid
 } from './order-identity.js';
-import { BigDecimal, Effect, Result } from 'effect';
+import { BigDecimal, Effect, Result, Schema } from 'effect';
 import type { Id, InstanceId, Row, Json } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { hash, numeric } from '../../lib/commercial.js';
@@ -93,27 +93,23 @@ const fitScale = (value: BigDecimal.BigDecimal | string, maxScale: number) => {
 };
 const kingdeePrice = (line: KingdeeLine, inclusive: boolean) =>
 	BigDecimal.fromStringUnsafe(inclusive ? line.inclusive : line.exclusive);
-const sameLine = (
-	line: Terms,
-	entry: KingdeeLine,
-	inclusive: boolean,
-	expectedDeliveryOn: string,
-	explicitDelivery: boolean
-) =>
+const priceOf = (value: BigDecimal.BigDecimal) => BigDecimal.round(value, { scale: 4 });
+/** Kingdee's entry says what the line says. */
+const sameLine = (line: Terms, entry: KingdeeLine, inclusive: boolean) =>
 	entry.item === line.product_code &&
 	entry.unit === line.unit &&
 	BigDecimal.equals(
 		BigDecimal.fromStringUnsafe(entry.quantity),
 		BigDecimal.fromStringUnsafe(line.quantity)
 	) &&
-	BigDecimal.equals(kingdeePrice(entry, inclusive), effective(line)) &&
+	// the line keeps four decimals of the price Kingdee computes; the amounts below are exact
+	BigDecimal.equals(priceOf(kingdeePrice(entry, inclusive)), priceOf(effective(line))) &&
 	(['tax_rate', 'net', 'tax', 'total'] as const).every((field) =>
 		BigDecimal.equals(
 			BigDecimal.fromStringUnsafe(entry[field]),
 			BigDecimal.fromStringUnsafe(line[field])
 		)
-	) &&
-	(entry.delivery_on !== null ? entry.delivery_on === expectedDeliveryOn : !explicitDelivery);
+	);
 /** An order the read holds back, and why. */
 type Waiting = { readonly order: string; readonly reason: string };
 const ORDERS_NAMED = 3;
@@ -651,7 +647,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			owner: person,
 			ledger: instance,
 			write_target: target,
-			tax_inclusive: false,
+			tax_inclusive: source.tax_inclusive,
 			...header(source, terms),
 			...(staged.has(uuid)
 				? {
@@ -1023,47 +1019,55 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	};
 });
 
-const defer = (message: string) => new FacilityFailure({ kind: 'upstream', message });
+/** One order waits on Kingdee or its next read: sent again, while the rest of its batch goes. */
+class OrderWaits extends Schema.TaggedError<OrderWaits>()('OrderWaits', { message: Schema.String }) {}
+const defer = (message: string) => new OrderWaits({ message });
 const refuse = (message: string) => new FacilityFailure({ kind: 'invalid', message });
 /**
  * A write batch's orders, read once with their lines, party and settlement method, and their owners' Kingdee bindings;
- * the PO schema is probed at most once. `push` sends one confirmed order to its Kingdee SO or PO: creates it, or changes
+ * the PO schema is probed at most once. `send` sends one confirmed order to its Kingdee SO or PO: creates it, or changes
  * its lines where they differ (Kingdee keeps the header). An audited SO is amended into a new version; a PO's lines
- * change only while it is unaudited, as in Kingdee. It answers the identity and its entries as written, or `null` for an
- * order this sync does not send.
+ * change only while it is unaudited, as in Kingdee. It answers the identity and its entries as written, `failed` for an
+ * order Kingdee refused or that waits, or `null` for one this sync does not send.
  */
 export const orderWriter = Effect.fnUntraced(function* (
 	ids: readonly Id<'orders'>[],
-	ctx: OrderSourceContext
+	ctx: OrderSourceContext,
+	/** The Kingdee entries of the lines deleted here, by order. */
+	removed: ReadonlyMap<Id<'orders'>, ReadonlySet<string>> = new Map()
 ) {
+	// a line carries where its own write stands, which only a root read answers
+	const batch = yield* Effect.forEach(inChunks([...new Set(ids)]), (chunk) =>
+		ctx.query({
+			orders: {
+				where: { id: { in: chunk } },
+				fields: [
+					'number',
+					'owner',
+					'direction',
+					'status',
+					'ledger',
+					'source_order_key',
+					'write_target',
+					'kingdee',
+					'currency',
+					'tax_inclusive',
+					'trade',
+					'ordered_on'
+				],
+				limit: chunk.length,
+				party: { fields: ['external_code'] },
+				payment_terms: { fields: ['code'] }
+			},
+			order_lines: { where: { order: { in: chunk } }, limit: 10_000 }
+		})
+	);
 	const orders = new Map(
-		(yield* Effect.forEach(inChunks([...new Set(ids)]), (chunk) =>
-			ctx.query({
-				orders: {
-					where: { id: { in: chunk } },
-					fields: [
-						'number',
-						'owner',
-						'direction',
-						'status',
-						'ledger',
-						'source_order_key',
-						'write_target',
-						'kingdee',
-						'currency',
-						'tax_inclusive',
-						'trade',
-						'ordered_on'
-					],
-					limit: chunk.length,
-					party: { fields: ['external_code'] },
-					payment_terms: { fields: ['code'] },
-					lines: {}
-				}
-			})
-		))
-			.flatMap(({ orders: page }) => page.rows)
-			.map((order) => [order.id, order] as const)
+		batch.flatMap((page) => page.orders.rows).map((order) => [order.id, order] as const)
+	);
+	const linesOf = Map.groupBy(
+		batch.flatMap((page) => page.order_lines.rows),
+		(line) => line.order
 	);
 	const owners = [...new Set([...orders.values()].map((order) => order.owner))];
 	const profiles = new Map(
@@ -1129,16 +1133,59 @@ export const orderWriter = Effect.fnUntraced(function* (
 			Effect.fail(
 				refuse(`Kingdee ${bills[direction].label} sync needs attention. ${cause.message}`)
 			);
-		const lines = [...order.lines].sort((a, b) => a.id.localeCompare(b.id));
+		const ordered = linesOf.get(order.id) ?? [];
+		const status = (line: (typeof ordered)[number]) => line.$sync?.kingdee?.status;
+		// a new line Kingdee refused for good is over, and pairs with nothing
+		const lines = ordered
+			.filter((line) => line.source_entry_id || status(line) !== 'failed')
+			.sort((a, b) => a.id.localeCompare(b.id));
+		/** A line edited or added here and not yet taken by Kingdee; every other line is Kingdee's. */
+		const unsent = (line: (typeof lines)[number]) =>
+			status(line) === 'pending' || !line.source_entry_id;
 		const delivery = deliveryOn(order.trade);
 		const partyCode = order.party.external_code;
 		const termsCode = order.payment_terms.code;
 		const writeTarget = order.write_target;
+		const ownLine = (line: (typeof lines)[number], entry?: KingdeeLine): OrderPayload['lines'][number] => ({
+			id: line.id,
+			...(entry ? { source_entry_id: entry.entry } : {}),
+			product_code: line.product_code,
+			unit: line.unit,
+			quantity: line.quantity,
+			unit_price: line.unit_price,
+			discount_pct: line.discount_pct,
+			tax_rate: line.tax_rate,
+			net: line.net,
+			tax: line.tax,
+			total: line.total,
+			...(!delivery && entry?.delivery_on ? { delivery_on: entry.delivery_on } : {})
+		});
+		/** A line as Kingdee holds it. */
+		const heldLine = (entry: KingdeeLine, id: string): OrderPayload['lines'][number] => ({
+			id,
+			source_entry_id: entry.entry,
+			product_code: entry.item,
+			unit: entry.unit,
+			quantity: entry.quantity,
+			unit_price: order.tax_inclusive ? entry.inclusive : entry.exclusive,
+			discount_pct: '0',
+			tax_rate: entry.tax_rate,
+			net: entry.net,
+			tax: entry.tax,
+			total: entry.total,
+			held: { exclusive: entry.exclusive, inclusive: entry.inclusive },
+			...(!delivery && entry.delivery_on ? { delivery_on: entry.delivery_on } : {})
+		});
+		/**
+		 * The whole order to send: Kingdee's as just read, with the lines edited, added and deleted here over it. An edit in
+		 * Kingdee no read has brought in yet stands.
+		 */
 		const buildPayload = (
 			before: KingdeeOrder | null,
 			pairs: ReadonlyMap<string, (typeof lines)[number]>
 		): OrderPayload => {
-			const entries = new Map([...pairs].map(([entry, line]) => [line.id, entry]));
+			const paired = new Set([...pairs.values()]);
+			const gone = removed.get(order.id);
 			return {
 				order_id: order.id,
 				key,
@@ -1152,22 +1199,18 @@ export const orderWriter = Effect.fnUntraced(function* (
 				payment_terms: termsCode,
 				...(delivery ? { delivery_on: delivery } : {}),
 				write_target: writeTarget,
-				lines: lines.map((line) => {
-					const entry = entries.get(line.id);
-					return {
-						id: line.id,
-						...(entry ? { source_entry_id: entry } : {}),
-						product_code: line.product_code,
-						unit: line.unit,
-						quantity: line.quantity,
-						unit_price: line.unit_price,
-						discount_pct: line.discount_pct,
-						tax_rate: line.tax_rate,
-						net: line.net,
-						tax: line.tax,
-						total: line.total
-					};
-				})
+				lines: [
+					...(before?.lines ?? []).flatMap((entry) => {
+						if (gone?.has(entry.entry)) return [];
+						const line = pairs.get(entry.entry);
+						return line && unsent(line) && !sameLine(line, entry, order.tax_inclusive)
+							? [ownLine(line, entry)]
+							: [heldLine(entry, line?.id ?? `kingdee:${entry.entry}`)];
+					}),
+					...lines
+						.filter((line) => !paired.has(line) && (before === null || unsent(line)))
+						.map((line) => ownLine(line))
+				]
 			};
 		};
 		const bound = (so: KingdeeOrder) => {
@@ -1185,12 +1228,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 			}))
 		});
 		const conflictToFacility = (cause: SourceOrderConflict) =>
-			Effect.fail(
-				new FacilityFailure({
-					kind: cause.reason === 'moved' ? 'upstream' : 'invalid',
-					message: cause.message
-				})
-			);
+			Effect.fail(cause.reason === 'moved' ? defer(cause.message) : refuse(cause.message));
 		// Brand-new unlinked orders go straight to submitOrder (its SERIALIZABLE FUUID check is idempotent);
 		// fall back to observe() only if a prior crash left a divergent Kingdee row.
 		if (!order.kingdee && !identity) {
@@ -1218,7 +1256,6 @@ export const orderWriter = Effect.fnUntraced(function* (
 			);
 			return committed(fid, payload);
 		}
-		const expectedDeliveryOn = delivery ?? order.ordered_on;
 		const headerDiffers =
 			before.party !== order.party.external_code ||
 			before.payment_terms !== order.payment_terms.code ||
@@ -1241,14 +1278,9 @@ export const orderWriter = Effect.fnUntraced(function* (
 				`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
 			);
 		const sameLines =
-			before.lines.length === lines.length &&
-			before.lines.every((entry) => {
-				const line = pairs.get(entry.entry);
-				return (
-					line !== undefined &&
-					sameLine(line, entry, order.tax_inclusive, expectedDeliveryOn, delivery != null)
-				);
-			});
+			payload.lines.length === before.lines.length &&
+			payload.lines.every((line) => line.held) &&
+			(!delivery || before.lines.every((entry) => entry.delivery_on === delivery));
 		const same = (before.status === 'draft' && !before.closed ? !headerDiffers : true) && sameLines;
 		// nothing to send: what was just read is what Kingdee holds
 		if (same) return bound(before);
@@ -1287,5 +1319,18 @@ export const orderWriter = Effect.fnUntraced(function* (
 			? `${binding(order.direction, ctx.configuration.branchNo, order.kingdee.fid, order.source_order_key)}:${line.source_entry_id}`
 			: null;
 	};
-	return { push, importedLineId };
+	/** `push`, with what stops this order alone as its answer: what stops every order (the link) still fails the write. */
+	const send = (id: Id<'orders'>, instance: InstanceId<'kingdee'>) => {
+		const stopped = (kind: 'invalid' | 'upstream', message: string) =>
+			Effect.succeed({ failed: { kind, message } } as const);
+		return push(id, instance).pipe(
+			Effect.catchTags({
+				OrderWaits: ({ message }) => stopped('upstream', message),
+				SourceRowInvalid: ({ message }) => stopped('invalid', message),
+				FacilityFailure: (failure) =>
+					failure.kind === 'invalid' ? stopped('invalid', failure.message) : Effect.fail(failure)
+			})
+		);
+	};
+	return { send, importedLineId };
 });

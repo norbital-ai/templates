@@ -175,7 +175,7 @@ it.live('a Kingdee PO edit racing ours makes ours read again and land on top of 
 				if (
 					race &&
 					op.op === 'call' &&
-					String(op.arguments.stmt).includes('DELETE FROM dbo.POOrderEntry')
+					String(op.arguments.stmt).includes('DELETE actual FROM dbo.POOrderEntry')
 				) {
 					race = false;
 					// another Kingdee user saves the PO between our read and our write
@@ -311,6 +311,7 @@ const kingdeeCreatedPurchase = Effect.fnUntraced(function* (
 		party_name: 'Kingdee supplier',
 		ordered_on: '2026-10-12',
 		exchange_rate: '1',
+		tax_inclusive: 0,
 		settlement: 'PROBE-NET30',
 		rowversion: '0x0000000000000001'
 	});

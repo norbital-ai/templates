@@ -190,7 +190,7 @@
 		'party',
 		'direction',
 		{
-			field: 'status',
+			field: orders?.fields?.kingdee ? 'kingdee' : 'status',
 			label: ctx.t('component.order_status'),
 			cell: orderStatusCell
 		},

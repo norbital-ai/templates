@@ -127,7 +127,7 @@
 			where={{ party: { eq: id } }}
 			columns={[
 				'number',
-				{ field: 'status', label: ctx.t('component.order_status'), cell: orderStatusCell },
+				{ field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'status', label: ctx.t('component.order_status'), cell: orderStatusCell },
 				'ordered_on',
 				...(commercial ? (['total'] as const) : [])
 			]}

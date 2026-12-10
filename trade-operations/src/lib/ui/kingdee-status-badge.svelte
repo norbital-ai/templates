@@ -30,6 +30,9 @@
 			(summary.state === 'connection_error' ||
 				(summary.state === 'connected' && summary.health.status === 'failing'))
 	);
+	const needsReview = $derived(
+		summary?.state === 'connected' && summary.health.status === 'attention'
+	);
 	const variant = $derived<BadgeVariant>(
 		ownQuery?.error
 			? 'destructive'
@@ -37,7 +40,9 @@
 				? 'outline'
 				: unhealthy
 					? 'destructive'
-					: 'success'
+					: needsReview
+						? 'warning'
+						: 'success'
 	);
 	const label = $derived(
 		ownQuery?.error
@@ -50,7 +55,9 @@
 						? ctx.t('component.kingdee_badge_off')
 						: unhealthy
 							? ctx.t('component.kingdee_badge_unhealthy')
-							: ctx.t('component.kingdee_badge_healthy')
+							: needsReview
+								? ctx.t('component.kingdee_badge_attention')
+								: ctx.t('component.kingdee_badge_healthy')
 	);
 </script>
 

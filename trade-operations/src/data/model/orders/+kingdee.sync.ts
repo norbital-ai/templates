@@ -5,7 +5,7 @@ import { sync } from '@norbital-ai/fuselage';
 export default sync('orders', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '10min',
+	every: '5min',
 	read: function* ({ cursor, instance, local_unchanged }, ctx) {
 		return yield* readKingdeeOrders(instance, cursor, ctx, local_unchanged);
 	},
@@ -21,8 +21,14 @@ export default sync('orders', 'kingdee', {
 				continue;
 			}
 			// no `$version`: the read brings the order's own state back, which this order does not hold yet
-			const written = yield* writer.push(row.id, instance);
-			acks.push(written ? { id: row.id, $id: written.$id } : null);
+			const sent = yield* writer.send(row.id, instance);
+			acks.push(
+				sent === null
+					? null
+					: 'failed' in sent
+						? { id: row.id, failed: sent.failed }
+						: { id: row.id, $id: sent.$id }
+			);
 		}
 		return acks;
 	}

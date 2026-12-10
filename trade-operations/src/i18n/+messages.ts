@@ -236,6 +236,7 @@ export default messages({
 	'component.kingdee_badge_off': 'Kingdee · Disconnected',
 	'component.kingdee_badge_healthy': 'Kingdee · Healthy',
 	'component.kingdee_badge_unhealthy': 'Kingdee · Unhealthy',
+	'component.kingdee_badge_attention': 'Kingdee · Needs review',
 	'component.preview_document': 'Preview document',
 	'component.include_company_stamp': 'Include company stamp',
 	'component.select_one_order': 'Select one order.',

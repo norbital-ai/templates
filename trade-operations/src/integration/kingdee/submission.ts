@@ -250,7 +250,7 @@ type PoSqlOptions = { readonly corr: 'FUUID' | 'FTplOrderID'; readonly kis: bool
 /**
  * Only static template-authored SQL reaches this existing RPC; business values are bound XML/scalars. It creates the
  * SO or PO once by its correlation column (`FUUID`, or `FTplOrderID` on KIS `POOrder` without `FUUID`), or replaces its
- * lines while it is unaudited and open, as KIS's own 修改 does, against the entries last read.
+ * changed lines while it is unaudited and open, as KIS's own 修改 does, against the entries last read.
  */
 const orderSql = (direction: Direction, directApprove = false, po?: PoSqlOptions) => {
 	const bill = bills[direction];
@@ -273,7 +273,11 @@ const orderSql = (direction: Direction, directApprove = false, po?: PoSqlOptions
 			? immutableKisPurchaseItems
 			: Object.keys(itemTypes);
 	const lineCount = `(SELECT COUNT(*) FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @lines)`;
-	const lineDiffers = `EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND ${immutableItems.map((name) => `actual.${q(name)}=expected.${q(name)}`).join(' AND ')}${sales ? ` AND ((expected.FEntrySelfS0172='' AND (actual.FEntrySelfS0172 IS NULL OR CONVERT(nvarchar(100),actual.FEntrySelfS0172) IN ('','0'))) OR (expected.FEntrySelfS0172<>'' AND ${sameText('actual.FEntrySelfS0172', 'expected.FEntrySelfS0172')}))` : ''}))`;
+	// a line already there keeps what only Kingdee holds of it: its remark, packaging and pack size
+	const written = immutableItems
+		.filter((name) => name !== 'FEntryID')
+		.concat('FAuxStockAwaitQty' in itemTypes ? ['FAuxStockAwaitQty'] : []);
+	const lineDiffers = `EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND ${immutableItems.map((name) => `actual.${q(name)}=expected.${q(name)}`).join(' AND ')}))`;
 	const editableHeaderDiffers = `EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND (CONVERT(date,actual.FDate)<>CONVERT(date,expected.FDate) OR actual.${bill.party}<>expected.${bill.party} OR actual.FEmpID<>expected.FEmpID OR actual.FDeptID<>expected.FDeptID OR actual.FSettleID<>expected.FSettleID))`;
 	const corrMatch = `(${corrCol}=${corrExpr} OR (@prev_fid IS NOT NULL AND FInterID=@prev_fid AND (${corrCol} IS NULL OR LTRIM(RTRIM(CONVERT(varchar(36),${corrCol})))='')))`;
 	return `SET XACT_ABORT ON;
@@ -318,8 +322,9 @@ IF ${lineCount} OR ${lineDiffers} BEGIN
  DECLARE @read TABLE (FEntryID int NOT NULL,FItemID int NOT NULL,FQty decimal(28,10) NOT NULL,FAmount decimal(28,10) NOT NULL);
  INSERT INTO @read SELECT item.value('(@FEntryID)[1]','int'),item.value('(@FItemID)[1]','int'),item.value('(@FQty)[1]','decimal(28,10)'),item.value('(@FAmount)[1]','decimal(28,10)') FROM @basis.nodes('/order/items/item') AS source(item);
  IF (SELECT COUNT(*) FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @read) OR EXISTS(SELECT 1 FROM @read expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND actual.FEntryID=expected.FEntryID AND actual.FItemID=expected.FItemID AND actual.FQty=expected.FQty AND actual.FAmount=expected.FAmount)) ${moved}
- DELETE FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote;
- INSERT INTO dbo.${bill.order}Entry (FInterID,FBrNO,${columns(itemTypes)}) SELECT @remote,@branch,${columns(itemTypes)} FROM @lines;
+ DELETE actual FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND NOT EXISTS(SELECT 1 FROM @lines target WHERE target.FEntryID=actual.FEntryID);
+ UPDATE actual SET ${written.map((name) => `${q(name)}=target.${q(name)}`).join(',')} FROM dbo.${bill.order}Entry actual JOIN @lines target ON target.FEntryID=actual.FEntryID WHERE actual.FBrNO=@branch AND actual.FInterID=@remote;
+ INSERT INTO dbo.${bill.order}Entry (FInterID,FBrNO,${columns(itemTypes)}) SELECT @remote,@branch,${columns(itemTypes)} FROM @lines target WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND actual.FEntryID=target.FEntryID);
 END;
 IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND (actual.${corrCol}=${corrExpr} OR (@prev_fid=@remote AND (actual.${corrCol} IS NULL OR LTRIM(RTRIM(CONVERT(varchar(36),actual.${corrCol})))=''))) AND ${immutableHeader
 		.map((name) => {
@@ -392,7 +397,10 @@ export const submitOrder = Effect.fnUntraced(function* (
 				departmentId: sourceInteger(owner.departmentId, 'kingdee_department_id')
 			};
 			const denomination = currencies[payload.currency];
-			const rule = rules[payload.payment_terms];
+			// an amendment leaves the header, and the due date a rule would set on it, as Kingdee has it
+			const rule =
+				rules[payload.payment_terms] ??
+				(payload.previous?.audited ? { creditDays: 0, fromMonthEnd: false } : undefined);
 			const billerId = owner.billerId
 				? sourceInteger(owner.billerId, 'kingdee_biller_id')
 				: sourceInteger(config.billerId, 'billerId');

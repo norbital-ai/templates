@@ -15,6 +15,10 @@ type OrderLine = {
 	readonly net: string;
 	readonly tax: string;
 	readonly total: string;
+	/** What Kingdee holds for a line this write leaves as it is: sent back unchanged. */
+	readonly held?: { readonly exclusive: string; readonly inclusive: string };
+	/** The line's own delivery date, where the order names none. */
+	readonly delivery_on?: string;
 };
 export type OrderPayload = {
 	readonly order_id: string;
@@ -452,6 +456,8 @@ export function sourceOrderBatch(
 	const rows = payload.lines.map((line, index) => {
 		const item = bindings.items[index];
 		if (item === undefined) return invalid('lines', 'Source item mapping is missing');
+		if (line.delivery_on !== undefined) PlainDate(line.delivery_on);
+		const deliveredOn = line.delivery_on ? `${line.delivery_on}T00:00:00` : delivery;
 		const quantity = BigDecimal.fromStringUnsafe(line.quantity);
 		const discount = BigDecimal.fromStringUnsafe(line.discount_pct);
 		const taxRate = BigDecimal.fromStringUnsafe(line.tax_rate);
@@ -465,14 +471,20 @@ export function sourceOrderBatch(
 			BigDecimal.isGreaterThan(taxRate, hundred)
 		)
 			return invalid('lines', 'Invalid source quantity, discount or tax rate');
-		const actual = price(
+		const priced = price(
 			{ currency: currency(payload.currency), tax_inclusive: payload.tax_inclusive },
 			line
 		);
+		const actual = {
+			net: BigDecimal.fromStringUnsafe(line.net),
+			tax: BigDecimal.fromStringUnsafe(line.tax),
+			total: BigDecimal.fromStringUnsafe(line.total)
+		};
 		if (
-			!BigDecimal.equals(actual.net, BigDecimal.fromStringUnsafe(line.net)) ||
-			!BigDecimal.equals(actual.tax, BigDecimal.fromStringUnsafe(line.tax)) ||
-			!BigDecimal.equals(actual.total, BigDecimal.fromStringUnsafe(line.total))
+			!line.held &&
+			(!BigDecimal.equals(actual.net, priced.net) ||
+				!BigDecimal.equals(actual.tax, priced.tax) ||
+				!BigDecimal.equals(actual.total, priced.total))
 		)
 			return invalid('lines', 'The line amounts do not match its quantity, price and tax');
 		const discounted = BigDecimal.scale(
@@ -492,13 +504,17 @@ export function sourceOrderBatch(
 			BigDecimal.fromBigInt(1n),
 			BigDecimal.scale(BigDecimal.round(BigDecimal.divideUnsafe(taxRate, hundred), { scale: 6 }), 6)
 		);
-		const exclusive = payload.tax_inclusive
+		const exclusive = line.held
+			? BigDecimal.fromStringUnsafe(line.held.exclusive)
+			: payload.tax_inclusive
 			? BigDecimal.scale(
 					BigDecimal.round(BigDecimal.divideUnsafe(discounted, factor), { scale: 8 }),
 					8
 				)
 			: discounted;
-		const inclusive = payload.tax_inclusive
+		const inclusive = line.held
+			? BigDecimal.fromStringUnsafe(line.held.inclusive)
+			: payload.tax_inclusive
 			? discounted
 			: BigDecimal.scale(
 					BigDecimal.round(BigDecimal.multiply(discounted, factor), { scale: 8 }),
@@ -592,8 +608,8 @@ export function sourceOrderBatch(
 				minimumFractionDigits: actual.tax.scale,
 				maximumFractionDigits: actual.tax.scale
 			}).format(numeric(BigDecimal.format(actual.tax))),
-			FDate: delivery,
-			FAdviceConsignDate: delivery,
+			FDate: deliveredOn,
+			FAdviceConsignDate: deliveredOn,
 			FNote: '',
 			FICPrcPly_FName: '',
 			FTplExtendKey1: '',
@@ -623,7 +639,7 @@ export function sourceOrderBatch(
 						FAmount: entry.FAmount,
 						FTaxAmount: entry.FTaxAmt,
 						FAllAmount: entry.FAllAmount,
-						FDate: delivery,
+						FDate: deliveredOn,
 						FMrpAutoClosed: '1',
 						FPlanMode: '14036',
 						FMTONo: ''
@@ -639,7 +655,7 @@ export function sourceOrderBatch(
 						FAmount: entry.FAmount,
 						FTaxAmount: entry.FTaxAmt,
 						FAllAmount: entry.FAllAmount,
-						FDate: delivery
+						FDate: deliveredOn
 					};
 	});
 	return { header: values, items: rows };

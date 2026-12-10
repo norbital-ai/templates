@@ -63,6 +63,7 @@ const header = Effect.fnUntraced(function* (changes: SqlRow = {}) {
 		ordered_on: '2026-10-01',
 		settlement: 'NET30',
 		exchange_rate: '1.0000000000',
+		tax_inclusive: 0,
 		...changes
 	};
 });
@@ -1172,12 +1173,12 @@ test.effect('a write batch reads its orders and their owners once, whatever its 
 		};
 		const other = fixtureId('orders', '22222222-2222-4222-8222-222222222222');
 		const writer = yield* orderWriter([order, other, order], ctx);
-		expect(reads).toEqual(['orders', 'user_profiles']);
+		expect(reads).toEqual(['orders', 'order_lines', 'user_profiles']);
 		// a line the import created answers its identity from the batch's orders, with no further read
 		expect(writer.importedLineId({ order, source_entry_id: '1' })).toBe(
 			`sales:0:34135:${sourceKey}:1`
 		);
 		expect(writer.importedLineId({ order: other, source_entry_id: '1' })).toBeNull();
-		expect(reads).toHaveLength(2);
+		expect(reads).toHaveLength(3);
 	})
 );

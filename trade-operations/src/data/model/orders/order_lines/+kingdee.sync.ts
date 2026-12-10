@@ -1,25 +1,29 @@
-import { sync } from '@norbital-ai/fuselage';
+import { type Id, sync } from '@norbital-ai/fuselage';
+import type { Effect } from 'effect';
 import { orderWriter, readKingdeeOrderLines } from '../../../../integration/kingdee/orders.js';
 
 // The Kingdee SO's or PO's lines: the read mirrors each entry, a write sends the whole order.
 export default sync('order_lines', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '10min',
+	every: '5min',
 	read: function* ({ cursor, instance, local_unchanged }, ctx) {
 		return yield* readKingdeeOrderLines(instance, cursor, ctx, local_unchanged);
 	},
 	write: function* (changes, ctx) {
+		const removed = new Map<Id<'orders'>, Set<string>>();
+		for (const { op, row } of changes)
+			if (op === 'delete' && row.source_entry_id)
+				removed.set(row.order, (removed.get(row.order) ?? new Set()).add(row.source_entry_id));
 		const writer = yield* orderWriter(
 			changes.map(({ row }) => row.order),
-			ctx
+			ctx,
+			removed
 		);
-		const pushed = new Map<
+		// an order's lines go once, together
+		const orders = new Map<
 			string,
-			{
-				readonly $id: string;
-				readonly lines: readonly { readonly line: string | undefined; readonly entry: string }[];
-			} | null
+			Effect.Success<ReturnType<(typeof writer)['send']>>
 		>();
 		const acks = [];
 		for (const { op, row, instance } of changes) {
@@ -31,15 +35,19 @@ export default sync('order_lines', 'kingdee', {
 				}
 			}
 			const key = `${instance}:${row.order}`;
-			const written = pushed.has(key)
-				? (pushed.get(key) ?? null)
-				: yield* writer.push(row.order, instance);
-			if (!pushed.has(key)) pushed.set(key, written);
-			const entry = written?.lines.find((line) => line.line === row.id);
+			const known = orders.get(key);
+			const sent = known === undefined ? yield* writer.send(row.order, instance) : known;
+			orders.set(key, sent);
+			const entry =
+				sent !== null && 'lines' in sent
+					? sent.lines.find((line) => line.line === row.id)
+					: undefined;
 			acks.push(
-				op === 'delete' || !written || !entry
-					? null
-					: { id: row.id, $id: `${written.$id}:${entry.entry}` }
+				sent !== null && 'failed' in sent
+					? { id: row.id, failed: sent.failed }
+					: op === 'delete' || sent === null || !entry
+						? null
+						: { id: row.id, $id: `${sent.$id}:${entry.entry}` }
 			);
 		}
 		return acks;

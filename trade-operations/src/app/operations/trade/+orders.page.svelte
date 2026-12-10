@@ -135,7 +135,7 @@
 			'title',
 			'party',
 			{
-				field: 'status',
+				field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'status',
 				label: ctx.t('component.order_status'),
 				cell: orderStatusCell
 			},

@@ -2,8 +2,8 @@ import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import { sourceOrderSql } from '../src/integration/kingdee/submission.js';
-import { bindKingdeeOwner, committed, workspace, PROBE_NET30, PROBE_NET60 } from './kit.js';
-import { kingdeeCatalogue, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
+import { bindKingdeeOwner, committed, confirm, workspace, PROBE_NET30, PROBE_NET60 } from './kit.js';
+import { kingdeeCatalogue, kingdeeDraft, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId, sameDecimal } from './test-runtime.js';
 import { PlainDate, type SqlRow } from '../src/integration/kingdee/polling.js';
 
@@ -91,6 +91,76 @@ it.live('a Kingdee change to the SO lines updates, adds and removes the order li
 		setEntries(entries().filter((row) => row.entry_id === '2'));
 		yield* pull;
 		expect((yield* read()).order_lines.rows.map((row) => row.source_entry_id)).toEqual(['2']);
+	})
+);
+
+it.live('a local edit leaves what Kingdee changed on the order meanwhile', () =>
+	Effect.gen(function* () {
+		const { t, as, sale, pull, read, entries, setEntries } = yield* syncedSale();
+		committed(
+			'order_lines',
+			yield* as.act({
+				'order_lines.create': [
+					{ order: sale.order, product: sale.product, quantity: '4', unit_price: '2', tax_rate: '13' }
+				]
+			})
+		);
+		yield* t.deliver();
+		yield* pull;
+		const [first, second] = entries();
+		if (!first || !second) throw new Error('Two SO entries required');
+		// before the next read, Kingdee reprices the second line and adds a third
+		const third = {
+			...second,
+			__key: '00000000000000099999',
+			detail_id: '99999',
+			entry_id: '3',
+			quantity: '7.0000000000',
+			net_amount: '14.00',
+			tax_amount: '1.82',
+			gross_amount: '15.82'
+		};
+		const repriced = {
+			...second,
+			unit_price: '3.0000000000',
+			unit_price_inclusive: '3.3900000000',
+			net_amount: '12.00',
+			tax_amount: '1.56',
+			gross_amount: '13.56'
+		};
+		setEntries([first, repriced, third]);
+		// someone here edits the first
+		committed(
+			'order_lines',
+			yield* as.act({
+				'order_lines.update': [
+					{ target: yield* t.at('order_lines', sale.line), set: { quantity: '12' } }
+				]
+			})
+		);
+		yield* t.deliver();
+		const held = entries().map((row) => [
+			row.entry_id,
+			Number(row.quantity),
+			Number(row.gross_amount)
+		]);
+		expect(held.sort()).toEqual([
+			['1', 12, 27.12],
+			['2', 4, 13.56],
+			['3', 7, 15.82]
+		]);
+		yield* pull;
+		expect(
+			(yield* read()).order_lines.rows.map((row) => Number(row.total)).sort((a, b) => a - b)
+		).toEqual([13.56, 15.82, 27.12]);
+		// a line deleted here leaves Kingdee's order, and no other does
+		const lines = (yield* read()).order_lines.rows;
+		const gone = lines.find((row) => row.source_entry_id === '2');
+		if (!gone) throw new Error('The second line is required');
+		setEntries([...entries(), { ...third, __key: '00000000000000099998', detail_id: '99998', entry_id: '4' }]);
+		yield* as.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', gone.id) }] });
+		yield* t.deliver();
+		expect(entries().map((row) => row.entry_id).sort()).toEqual(['1', '3', '4']);
 	})
 );
 
@@ -640,6 +710,44 @@ it.live(
 		})
 );
 
+it.live('an order Kingdee cannot take leaves the others of its batch', () =>
+	Effect.gen(function* () {
+		const fixture = kingdeeFixture();
+		const t = yield* workspace({ source: fixture.request });
+		const as = yield* t.as(t.admin);
+		const good = yield* kingdeeDraft(t, fixture);
+		const bad = yield* kingdeeDraft(t, fixture);
+		const { settlementRules, ...configuration } = fixture.configuration();
+		const { 'PROBE-NET60': _, ...rules } = JSON.parse(settlementRules);
+		yield* as.act({
+			'sys_integration.update': [
+				{
+					target: { id: fixtureId('sys_integration', 'kingdee') },
+					set: { configuration: { ...configuration, settlementRules: JSON.stringify(rules) } }
+				}
+			]
+		});
+		committed(
+			'orders',
+			yield* as.act({
+				'orders.update': [
+					{ target: yield* t.at('orders', bad.order), set: { payment_terms: PROBE_NET60 } }
+				]
+			})
+		);
+		// both go in one write
+		yield* confirm(t, bad.order);
+		yield* confirm(t, good.order);
+		yield* t.deliver();
+		const { orders } = yield* as.query({
+			orders: { where: { id: { in: [good.order, bad.order] } }, fields: ['number'] }
+		});
+		const status = (id: string) => orders.rows.find((row) => row.id === id)?.$sync?.kingdee?.status;
+		expect([status(good.order), status(bad.order)]).toEqual(['ok', 'failed']);
+		expect(fixture.submissions.size).toBe(1);
+	})
+);
+
 it.live('an SO deleted in Kingdee is never recreated by a later change', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
@@ -915,7 +1023,8 @@ it.live(
 				party_name: 'Kingdee Customer',
 				ordered_on: '2026-10-12',
 				settlement: 'PROBE-NET30',
-				exchange_rate: '1.0000000000'
+				exchange_rate: '1.0000000000',
+				tax_inclusive: 1
 			});
 			(fixture.tables.SEOrderEntry ??= []).push({
 				__key: '7700001'.padStart(20, '0'),
@@ -932,6 +1041,22 @@ it.live(
 				tax_amount: '2.08',
 				gross_amount: '18.08',
 				delivery_on: '2026-10-20'
+			}, {
+				// priced with its tax, as Kingdee's clerks do: the price without it has no four-decimal form
+				__key: '7700002'.padStart(20, '0'),
+				fid,
+				detail_id: '7700002',
+				entry_id: '2',
+				item_id: '301',
+				unit: 'kg',
+				quantity: '28000.0000000000',
+				unit_price: '9.3805309700',
+				unit_price_inclusive: '10.6000000000',
+				tax_rate: '13',
+				net_amount: '262654.87',
+				tax_amount: '34145.13',
+				gross_amount: '296800.00',
+				delivery_on: '2026-10-25'
 			});
 
 			// Poll 1 stages draft and requests follow-up; Poll 2 promotes to confirmed even with quiet window (zero stall!)
@@ -947,21 +1072,35 @@ it.live(
 			if (!order) throw new Error('Expected imported FUUID=NULL order');
 			expect(order).toMatchObject({
 				status: 'confirmed',
+				tax_inclusive: true,
 				kingdee: { fid: '77000', reference: 'KIS-NO-UUID', status: 'draft', closed: false }
 			});
+			expect(sameDecimal(order.total, '296818.08')).toBe(true);
 			const lines = (yield* as.query({
 				order_lines: { where: { order: { eq: order.id } } }
 			})).order_lines.rows;
-			expect(lines).toHaveLength(1);
-			expect(sameDecimal(lines[0]?.quantity ?? null, '8')).toBe(true);
+			expect(lines).toHaveLength(2);
+			const line = lines.find((row) => row.source_entry_id === '1');
+			expect(sameDecimal(line?.quantity ?? null, '8')).toBe(true);
 
 			// Push a local quantity edit back to the FUUID=NULL SO cleanly
-			const lineId = lines[0]?.id;
+			const lineId = line?.id;
 			if (!lineId) throw new Error('Expected imported order line');
 			yield* setQuantity(t, lineId, '12');
 			yield* t.deliver();
 			expect(pushedWrites).toHaveLength(1);
 			expect(String(pushedWrites[0]?.args.previous_document ?? '')).toContain('fid="77000"');
+			// each line keeps the delivery date Kingdee gave it, and the line left alone its own price
+			const [edited, untouched] = [
+				...String(pushedWrites[0]?.args.document ?? '').matchAll(/<item [^>]*>/g)
+			]
+				.map(([item]) => item)
+				.sort();
+			expect(edited).toContain('FDate="2026-10-20T00:00:00"');
+			expect(untouched).toContain('FDate="2026-10-25T00:00:00"');
+			expect(untouched).toContain('FTaxPrice="10.6000000000"');
+			expect(untouched).toContain('FPrice="9.3805309700"');
+			expect(untouched).toContain('FAllAmount="296800.00"');
 			expect(
 				sameDecimal(
 					String(fixture.tables.SEOrderEntry?.find((row) => row.fid === '77000')?.quantity),

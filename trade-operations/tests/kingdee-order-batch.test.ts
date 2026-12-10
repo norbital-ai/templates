@@ -298,8 +298,8 @@ it.effect('a PO is written on its own columns through the PO statement, against 
 		expect(purchaseOrderSql).toContain("FTableName='POOrder'");
 		// an order's lines are replaced only while it is unaudited and still holds the entries last read
 		expect(purchaseOrderSql).toContain('ISNULL(FCheckerID,0)<>0');
-		expect(purchaseOrderSql).toContain('DELETE FROM dbo.POOrderEntry');
-		expect(sourceOrderSql).toContain('DELETE FROM dbo.SEOrderEntry');
+		expect(purchaseOrderSql).toContain('DELETE actual FROM dbo.POOrderEntry');
+		expect(sourceOrderSql).toContain('DELETE actual FROM dbo.SEOrderEntry');
 		expect(sourceOrderSql).not.toContain('POOrder');
 	})
 );
