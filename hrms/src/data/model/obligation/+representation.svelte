@@ -189,7 +189,7 @@
 				</Grid>
 			{:else}
 				{@const explained = employeeName !== null || guidance !== null || references !== null}
-				<Stack gap="lg">
+				<Stack gap="md">
 					{#if explained}
 						<Section
 							name="obligation_guidance"
