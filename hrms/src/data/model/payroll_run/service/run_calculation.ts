@@ -594,9 +594,9 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 			return count;
 		})();
 		// the slots this run prices for this employee: open ones in its attendance window, plus approved unpaid-leave
-		// slots already on record through salary period end `to` (sealed to this run so the next run skips them; on a
-		// paid-period replay, post-cutoff slots stay only if this period originally sealed them, unless full-unpaid),
-		// deferring prior-window unpaid slots on non-exit full-unpaid runs, and picking up deferred slots on working months
+		// slots through salary period end `to`: a no-pay day counts in the month it was taken, keyed late or not (sealed
+		// to this run, or to the one that carries this period's replay, so no other run prices them), deferring
+		// prior-window unpaid slots on non-exit full-unpaid runs, and picking up deferred slots on working months
 		const slotsDue = (row: JsonObject) => {
 			const unpaidCatalog = isUnpaidLeaveCatalog(String(row.catalog_code));
 			const leaveStart =
@@ -627,10 +627,7 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 						(row.encashment === true ||
 							(typeof child.incurred_on === 'string' &&
 								child.incurred_on >= leaveStart &&
-								child.incurred_on <= leaveEnd &&
-								(child.incurred_on <= lastAttended ||
-									fullPeriodUnpaid ||
-									child.sealedByOwn !== false)))
+								child.incurred_on <= leaveEnd))
 				);
 		};
 		const dueSlotsByLeave = new Map(leave.map((row) => [row, slotsDue(row)] as const));

@@ -506,8 +506,8 @@ Paid payslips are immutable forever. Every correction happens in place on the so
       |      + apply carried postings already computed by THIS run for periods < P        |
       | b) `sliceOf(span, law(P.payDate), P)` unseals entries belonging to P:             |
       |      * Drops any leave slot already in `claimedLeaveDays` (via `leftOut`)         |
-      |      * Sets `sealedByOwn = (payroll_run_id == P.id && !released)` so post-cutoff  |
-      |        unpaid leave stays in P only if P's own run sealed it (unless full-unpaid) |
+      |      * Takes post-cutoff unpaid leave of P's month, keyed late or not: a no-pay   |
+      |        day counts in the month it was taken                                      |
       |      * Keeps deferred prior-month slots sealed by P (`payroll_run_id == P.id &&   |
       |        incurred_on < P.from`) so May replays never drop deferred Mar slots        |
       | c) If `back_pay` enabled: `backPay(P)` computes `earnedOn(earlier, P.payDate)`    |
@@ -556,12 +556,13 @@ Paid payslips are immutable forever. Every correction happens in place on the so
     Apr fresh run : slotsDue pulls 21..30 Apr (capped at leaver lastDay) -> seals to Apr
     May fresh run : sees 21..30 Apr already sealed -> SKIPS (0 double-deduction)
     Later early return (delete 28..30 Apr):
-      amends Apr -> Apr replay sees sealedByOwn=true on remaining 21..27 Apr -> May refunds 28..30
+      amends Apr -> Apr replay keeps the remaining 21..27 Apr -> May refunds 28..30
 
-  CASE B: WALK-IN POST-CUTOFF NPL (22..25 Apr keyed AFTER Apr PAID; Apr stays partial)
-    Apr replay    : sealedByOwn=false & !fullUnpaid -> IGNORES 22..25 Apr (never stolen!)
-    May fresh run : sees unsealed 22..25 Apr inside 21 Apr..20 May -> deducts ONCE, seals to May
-    Later Apr edit (bonus/raise): Apr replays with sealedByOwn=false -> 22..25 Apr stays in May
+  CASE B: LATE POST-CUTOFF NPL (22..25 Apr keyed AFTER Apr PAID)
+    The write     : amends Apr -> a no-pay day counts in the month it was taken
+    May fresh run : Apr replays first & claims 22..25 Apr -> May carries them ONCE as Apr's (NPL,
+                    CPF/EPF, SDL), seals them to May, and prices none of them in its own pay
+    Later Apr or May edit: Apr still replays first (`expandCarried`) -> 22..25 Apr stays Apr's
 
   CASE C: FULL-MONTH COMPLETION + CARRIER-RUN REPLAY (1..21 Apr + post-PAID 22..30 Apr)
     1. Apr pays partial (1..21 Apr deducted; 22..30 Apr not yet entered).

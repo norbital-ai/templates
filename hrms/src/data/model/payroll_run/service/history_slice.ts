@@ -529,9 +529,7 @@ export const sliceOf = (
 	const opened = (layer: string, row: JsonObject): JsonObject => ({
 		...row,
 		payroll_run_id: null,
-		sealed: row.payroll_run_id != null && !released.has(`${layer}/${String(row.id)}`),
-		sealedByOwn:
-			String(row.payroll_run_id) === period.id && !released.has(`${layer}/${String(row.id)}`)
+		sealed: row.payroll_run_id != null && !released.has(`${layer}/${String(row.id)}`)
 	});
 	const contracts: JsonObject[] = [];
 	const profiles: JsonObject[] = [];

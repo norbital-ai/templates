@@ -1,12 +1,12 @@
-// Regression tests for Singapore WORKING_DAYS cross-cutoff unpaid-leave divisor (MOM EA s.20A):
-// a prior-month walk-in unpaid-leave day carried across a mid-month cutoff must be divided by
-// the working days of the calendar month the leave occurred in (e.g. Oct /22), not the run month (Nov /21).
+// A no-pay day counts in the month it was taken, however late it is keyed (CPF Board: wages of a calendar month are less
+// the no-pay leave taken in that month): its divisor is that month's working days (MOM EA s.20A, e.g. Oct /22, not
+// Nov /21), and its CPF and SDL are that month's. The next run carries the difference.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { carriedFor, ownLines, pay, slip } from '../amendment_kit.ts';
+import { carriedFor, monthTotals, ownLines, pay, slip } from '../amendment_kit.ts';
 import { verify } from '../integrity_oracle.ts';
 import {
 	ENTITY,
@@ -67,17 +67,17 @@ const assertCleanOracle = (t: Kit, today: string) =>
 		assert.deepEqual(hard, []);
 	});
 
-const sgSeed = (salary: number, exitOn?: string): Seed => {
+const sgSeed = (salary: number, exitOn?: string, status = 'FOREIGNER'): Seed => {
 	const base = withCutoff(
 		pack(
 			'SG',
 			'Asia/Singapore',
 			{
 				...packTerms(salary),
-				residency_status: 'FOREIGNER',
-				work_authorisation_category: 'EMPLOYMENT_PASS'
+				residency_status: status,
+				...(status === 'FOREIGNER' ? { work_authorisation_category: 'EMPLOYMENT_PASS' } : {})
 			},
-			{ nationality: 'MY' },
+			{ nationality: status === 'FOREIGNER' ? 'MY' : 'SG' },
 			[],
 			[]
 		),
@@ -86,31 +86,34 @@ const sgSeed = (salary: number, exitOn?: string): Seed => {
 	return exitOn === undefined ? base : withExit(base, exitOn, false);
 };
 
-describe('Singapore WORKING_DAYS cross-cutoff unpaid-leave divisor (MOM EA s.20A)', () => {
+describe('Singapore no-pay leave past the attendance cutoff', () => {
 	it.live(
-		'prices prior-month walk-in NPL at its own calendar month working days (Oct /22 + Nov /21 = 372.30)',
+		'counts a late October no-pay day in October: its divisor, its SDL, and a line tagged October',
 		() => {
 			const seed = sgSeed(4000, '2026-11-18');
 			return Effect.gen(function* () {
 				// Oct 2026 has 22 Mon-Fri working days; Nov 2026 has 21 Mon-Fri working days.
 				// S$4,000/mo leaver exiting 18 Nov (13 worked / 8 unworked -> basic 2,476.19):
-				// 23 Oct walk-in keyed after Oct paid (1/22 * 4000 = 181.82) + 6 Nov (1/21 * 4000 = 190.48) = 372.30.
+				// 23 Oct keyed after Oct is paid (1/22 * 4000 = 181.82, October's) and 6 Nov (1/21 * 4000 = 190.48).
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-10');
 
-				// Walk-in 23 Oct keyed after October is PAID, plus 6 Nov in November
+				// 23 Oct keyed after October is PAID, plus 6 Nov in November
 				yield* fileLeave(t, wholeDays('2026-10-23'));
 				yield* fileLeave(t, wholeDays('2026-11-06'));
 
 				yield* pay(t, '2026-11');
-				const own = yield* ownLines(t, '2026-11');
-				// 1/22 * 4000 = 181.82 + 1/21 * 4000 = 190.48 -> -372.30 (NOT 2/21 * 4000 = -380.95)
-				assert.equal(own['NPL/EMPLOYEE'], -372.3);
+				assert.equal((yield* ownLines(t, '2026-11'))['NPL/EMPLOYEE'], -190.48);
+				// October's SDL: 0.25% of 4,000 paid, 0.25% of 3,818.18 due
+				assert.deepEqual(yield* carriedFor(t, '2026-11', '2026-10'), {
+					'NPL/EMPLOYEE': -181.82,
+					'SDL_EMPLOYER/EMPLOYER': -0.45
+				});
 				const nov = yield* slip(t, '2026-11');
-				// Prorated basic 4000 - (8/21)*4000 = 2476.19; net = 2476.19 - 372.30 = 2103.89
+				// Prorated basic 4000 - (8/21)*4000 = 2476.19; net = 2476.19 - 190.48 - 181.82 = 2103.89
 				assert.equal(nov.net, 2103.89);
 				const sdl = nov.breakdown.statutory.find((row) => row.code === 'SDL');
-				assert.equal(sdl?.employer, 5.26); // round(0.0025 * 2103.89) = 5.26
+				assert.equal(sdl?.employer, 5.71); // November's own: 0.25% of 2,285.71
 
 				yield* assertCleanOracle(t, '2026-11-30');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-11-25T02:00:00.000Z' })));
@@ -118,7 +121,7 @@ describe('Singapore WORKING_DAYS cross-cutoff unpaid-leave divisor (MOM EA s.20A
 	);
 
 	it.live(
-		'prices Feb (20 workdays) walk-in half-day carried into Mar (22 workdays) at Feb /20 and amends cleanly on delete',
+		'prices a late February half-day at Feb /20, carries it in March and refunds it as February when deleted',
 		() => {
 			const seed = sgSeed(4000);
 			return Effect.gen(function* () {
@@ -127,15 +130,15 @@ describe('Singapore WORKING_DAYS cross-cutoff unpaid-leave divisor (MOM EA s.20A
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-02');
 
-				// Walk-in 0.5d on 24 Feb keyed after Feb is PAID + 0.5d on 4 Mar
+				// 0.5d on 24 Feb keyed after Feb is PAID + 0.5d on 4 Mar
 				yield* fileLeave(t, [{ date: '2026-02-24', part: 'AM' }]);
 				yield* fileLeave(t, [{ date: '2026-03-04', part: 'PM' }]);
 
 				yield* pay(t, '2026-03');
-				const own = yield* ownLines(t, '2026-03');
-				assert.equal(own['NPL/EMPLOYEE'], -190.91); // -(100.00 Feb 0.5/20 + 90.91 Mar 0.5/22)
+				assert.equal((yield* ownLines(t, '2026-03'))['NPL/EMPLOYEE'], -90.91); // Mar 0.5/22
+				assert.equal((yield* carriedFor(t, '2026-03', '2026-02'))['NPL/EMPLOYEE'], -100); // Feb 0.5/20
 
-				// Delete the 24 Feb walk-in entry after March is PAID -> April refunds exact +100.00
+				// Delete the 24 Feb entry after March is PAID -> April refunds exact +100.00
 				const found = yield* storedQuery(t, {
 					leave_catalog_entry: {
 						where: { employment_id: { eq: EMPLOYMENT } },
@@ -157,10 +160,32 @@ describe('Singapore WORKING_DAYS cross-cutoff unpaid-leave divisor (MOM EA s.20A
 				yield* t.run_due();
 
 				yield* pay(t, '2026-04');
-				const carried = yield* carriedFor(t, '2026-04', '2026-03');
-				assert.equal(carried['NPL/EMPLOYEE'], 100);
+				assert.equal((yield* carriedFor(t, '2026-04', '2026-02'))['NPL/EMPLOYEE'], 100);
+				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-03'), {});
 				yield* assertCleanOracle(t, '2026-04-30');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-04-25T02:00:00.000Z' })));
 		}
 	);
+
+	it.live('leaves every month with the wages, CPF and SDL the same day on record would', () => {
+		const months = (keyed: 'on record' | 'late') =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				if (keyed === 'on record') yield* fileLeave(t, wholeDays('2026-10-23'));
+				yield* pay(t, '2026-10');
+				if (keyed === 'late') yield* fileLeave(t, wholeDays('2026-10-23'));
+				yield* pay(t, '2026-11');
+				yield* assertCleanOracle(t, '2026-11-30');
+				return yield* monthTotals(t);
+			}).pipe(
+				Effect.provide(
+					workspace({ seed: sgSeed(4000, undefined, 'CITIZEN'), now: '2026-11-25T02:00:00.000Z' })
+				)
+			);
+		return Effect.gen(function* () {
+			const onRecord = yield* months('on record');
+			assert.notEqual(Object.keys(onRecord).filter((key) => key.includes('CPF')).length, 0);
+			assert.deepEqual(yield* months('late'), onRecord);
+		});
+	});
 });

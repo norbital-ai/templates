@@ -9,7 +9,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { pay, run } from '../amendment_kit.ts';
+import { carriedFor, ownLines, pay, run } from '../amendment_kit.ts';
 import { ENTITY, leaveCreate, pack, storedQuery, uuid, workspace, packTerms } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -134,7 +134,7 @@ describe('a no-pay day', () => {
 		})
 	);
 
-	it.live('after a late cutoff, a day past it belongs to the next month’s run', () => {
+	it.live('after a late cutoff, a day past it keyed late is still its own month’s', () => {
 		const base = malaysia();
 		const seed: Seed = {
 			...base,
@@ -148,7 +148,8 @@ describe('a no-pay day', () => {
 			yield* pay(t, '2026-06');
 			yield* entry(t, whole('2026-06-29'));
 			yield* run(t, '2026-07');
-			assert.ok(((yield* paid(t, '2026-07'))['NPL'] ?? 0) < 0);
+			assert.ok(((yield* carriedFor(t, '2026-07', '2026-06'))['NPL/EMPLOYEE'] ?? 0) < 0);
+			assert.equal((yield* ownLines(t, '2026-07'))['NPL/EMPLOYEE'], undefined);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-07-20T02:00:00.000Z' })));
 	});
 
@@ -186,7 +187,10 @@ describe('a no-pay day', () => {
 				yield* pay(t, '2026-06');
 				yield* entry(t, DAYS.flatMap(whole));
 				yield* run(t, '2026-07');
-				return (yield* paid(t, '2026-07'))['NPL'] ?? 0;
+				return [
+					(yield* carriedFor(t, '2026-07', '2026-06'))['NPL/EMPLOYEE'],
+					(yield* ownLines(t, '2026-07'))['NPL/EMPLOYEE']
+				];
 			}).pipe(
 				Effect.provide(workspace({ seed: cutoff(21), now })),
 				Effect.flatMap((late) =>
@@ -198,7 +202,7 @@ describe('a no-pay day', () => {
 						yield* run(t, '2026-07');
 						const [june, july] = [yield* paid(t, '2026-06'), yield* paid(t, '2026-07')];
 						assert.ok((june['NPL'] ?? 0) < 0 && (july['NPL'] ?? 0) < 0);
-						assert.equal(late, Number(((june['NPL'] ?? 0) + (july['NPL'] ?? 0)).toFixed(2)));
+						assert.deepEqual(late, [june['NPL'], july['NPL']]);
 					}).pipe(Effect.provide(workspace({ seed: cutoff(1), now })))
 				)
 			);

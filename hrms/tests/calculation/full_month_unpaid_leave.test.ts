@@ -165,8 +165,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 			const fullMay = weekdays('2026-05', MAY_HOLIDAYS);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* pay(t, '2026-04');
-				// Apr 23–30 NPL + full May NPL
+				// the system's first run is May: Apr 23–30 has no April run of its own to count in
 				yield* fileLeave(t, 'NPL', [...aprTail, ...fullMay]);
 				const mayRun = yield* pay(t, '2026-05');
 				const maySlip = yield* slip(t, '2026-05');
@@ -221,7 +220,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 			const fullMar = weekdays('2026-03');
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* pay(t, '2026-01');
+				// the system's first run is February: Jan 21–31 has no January run of its own to count in
 				yield* fileLeave(t, 'NPL', [...janTail, ...fullFeb, ...fullMar]);
 				yield* pay(t, '2026-02');
 				yield* pay(t, '2026-03');
@@ -313,7 +312,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 			const mayTail = weekdays('2026-05').filter((date) => date >= '2026-05-21');
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* pay(t, '2026-04');
+				// the system's first run is May: Apr 21–30 has no April run of its own to count in
 				yield* fileLeave(t, 'NPL', [...aprTail, ...mayFirst]);
 				yield* pay(t, '2026-05');
 				// Originally May was partial (deducted Apr 21–30 + May 1–20)
