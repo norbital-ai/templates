@@ -1390,7 +1390,6 @@ export default messages({
 	'obligation.what_to_do': '操作指引',
 	'obligation.details': '任务详情',
 	'obligation.done': '标记为完成',
-	'obligation.done_description': '将所选的未结任务标记为今天完成。',
 	'obligation.done_confirm': '标记为完成？',
 	'obligation.done_final': '完成后的任务会锁定，不能重新打开。',
 	'obligation.legal_basis': '法律依据',

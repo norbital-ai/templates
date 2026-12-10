@@ -183,7 +183,7 @@ In June, the joining month, `PRORATED` was 1,500.00: 15 of 30 calendar days from
 | The amendment rows it took  | `payroll_run_id` on each `pay_amendment` row it carried; one new row where a recovery is carried forward                             |
 | Ledger rows                 | Each checkpoint as `pay/…/total`, each scheme as `statutory/…/paid`, for the year and where named the month                          |
 
-The law's run effects then raise the period's tasks: remittances, filings, payslip issue. See Obligations. HR marks a task as done on its own screen, or several at once from the list; a done task is dated that day and locked.
+The law's run effects then raise the period's tasks: remittances, filings, payslip issue. See Obligations. HR marks a task as done on its own screen, or several at once with Edit on the list; a done task is dated that day unless HR gives another, and locked.
 
 **The run refuses**, and writes nothing, when: no law is in force on its pay date; a later cycle of the group has already run; or the group already ran this period. What waits for approval does not stop it: it pays the approved figure. A loan recovery past someone's pay is carried forward, never refused ("Recovery carried forward").
 

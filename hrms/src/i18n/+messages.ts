@@ -1247,7 +1247,6 @@ export default messages({
 	'obligation.what_to_do': 'What to do',
 	'obligation.details': 'Details',
 	'obligation.done': 'Mark as done',
-	'obligation.done_description': 'Marks the selected open tasks as done today.',
 	'obligation.done_confirm': 'Mark as done?',
 	'obligation.done_final': 'A done task is locked and can’t be reopened.',
 	'obligation.legal_basis': 'Legal basis',

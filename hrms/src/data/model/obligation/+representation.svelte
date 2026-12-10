@@ -8,6 +8,7 @@
 		Picker,
 		RecordShell,
 		Section,
+		confirm_action,
 		open_record,
 		use_act,
 		use_record_controller,
@@ -23,7 +24,6 @@
 	import { idOf } from '../../../lib/reads.js';
 	import { lawChain } from '../../../lib/ui/settings/law_save.js';
 	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
-	import { confirmDone, doneAct } from './service/done.js';
 	import TaxFormSection from './tax_form.svelte';
 	import { formOf } from './service/tax_forms.js';
 
@@ -122,9 +122,15 @@
 	);
 	const finish = () =>
 		fork(
-			confirmDone(ctx).pipe(
+			confirm_action({
+				title: ctx.t('obligation.done_confirm'),
+				body: ctx.t('obligation.done_final'),
+				confirm_label: ctx.t('obligation.done')
+			}).pipe(
 				Effect.map((agreed) => {
-					if (agreed && record !== null) done.run(doneAct(ctx, [record], clock.today));
+					if (!agreed || record === null) return;
+					const target = { id: record.id, revision: record.revision };
+					done.run(ctx.act({ 'obligation.update': [{ target, set: { state: 'FULFILLED' } }] }));
 				})
 			)
 		);

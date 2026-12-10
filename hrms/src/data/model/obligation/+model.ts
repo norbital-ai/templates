@@ -51,6 +51,12 @@ export default model('obligation', {
 	update: {
 		fields: ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'],
 		transform: function* (changes, ctx) {
+			// a task done with no day given was done today
+			const sets = changes.map(({ set, before, after }) =>
+				before.state !== 'FULFILLED' && after.state === 'FULFILLED' && after.fulfilled_on == null
+					? { ...set, fulfilled_on: ctx.today }
+					: set
+			);
 			const fulfilling = changes
 				.map((change, index) => ({ change, index }))
 				.filter(
@@ -59,7 +65,7 @@ export default model('obligation', {
 						change.after.state === 'FULFILLED' &&
 						change.before.occurrence_key.startsWith('recovery:')
 				);
-			if (fulfilling.length === 0) return changes.map(({ set }) => set);
+			if (fulfilling.length === 0) return sets;
 			const employeeIds = [
 				...new Set(
 					fulfilling.flatMap(({ change }) =>
@@ -67,7 +73,7 @@ export default model('obligation', {
 					)
 				)
 			];
-			if (employeeIds.length === 0) return changes.map(({ set }) => set);
+			if (employeeIds.length === 0) return sets;
 			const { payroll_run, pay_amendment } = yield* ctx.query({
 				payroll_run: {
 					where: { payslips: { some: { employee_id: { in: employeeIds } } } },
@@ -130,7 +136,7 @@ export default model('obligation', {
 						values: { period }
 					});
 			}
-			return changes.map(({ set }) => set);
+			return sets;
 		},
 		effect: function* (changes, ctx) {
 			const edited = changes.filter((change) => change.changed('state', 'fulfilled_on'));
