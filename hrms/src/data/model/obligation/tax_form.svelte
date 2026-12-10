@@ -79,7 +79,7 @@
 				{#each gaps as item (item.key)}
 					<p class="text-sm leading-relaxed text-foreground">
 						{ctx.t(item.key)}{#if item.names.length > 0}<span class="text-muted-foreground">
-								({item.names.length}) {item.names.join(', ')}
+								{`: ${item.names.join(', ')}`}
 							</span>{/if}
 					</p>
 				{/each}
