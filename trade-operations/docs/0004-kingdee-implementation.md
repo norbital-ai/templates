@@ -206,6 +206,8 @@ Discovery returns only distinct document IDs. The reader then verifies headers a
 complete lines of issued documents. A header missing after discovery fails that observation.
 An invoice may merge multiple deliveries of the same order line/lot; its local items aggregate
 quantity and net amount while financial facts retain exact upstream lineage.
+A credit note that names the invoice it reverses rather than a delivery (how a month-end estimate is
+taken back once the real invoice is issued) is read through that invoice, onto the same delivery lines.
 
 Financial reads discover distinct settlement IDs before loading the complete allocations, use verified invoice-to-receipt settlement links, read only the invoice side of each link (KIS stores every link twice, invoice→receipt and its mirror), take each entry's own `FCheckAmount` (an invoice's entries add up to what KIS calls settled, whether several receipts or a credit note settled it), and preserve missing facts as
 inactive. Ambiguous allocations, unsupported reversals and unverified currency interpretations

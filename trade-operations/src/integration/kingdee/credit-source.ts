@@ -14,6 +14,8 @@ import {
 } from './configuration.js';
 import { readChangedSnapshot } from './changed-snapshot.js';
 import {
+	orgCreditLimit,
+	orgCreditManaged,
 	populateExposureSql,
 	populateOverdueSummarySql,
 	READ_CREDIT_ENABLED_SQL
@@ -61,17 +63,16 @@ SELECT @fingerprint AS fingerprint,
  CASE WHEN DATALENGTH(@data)<=1000000 AND @fingerprint<>@prior THEN @data END AS entries,
  CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at;`;
 
-// KIS customer-master credit (t_Organization.FIsCreditMgr + FCreditLimit, overlaid by any ICCreditObject direct write)
+// KIS customer-master credit (t_Organization.FIsCreditMgr + FCreditLimit, with ICCreditObject's credit days)
 // with AR + unhooked sales-out exposure + overdue AR.
-const orgCreditCustomers =
-	"SELECT DISTINCT o.FItemID FROM dbo.t_Organization o WHERE o.FDeleted=0 AND ((o.FIsCreditMgr<>0 AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>'') OR EXISTS (SELECT 1 FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID))";
+const orgCreditCustomers = `SELECT DISTINCT o.FItemID FROM dbo.t_Organization o WHERE ${orgCreditManaged}`;
 const orgCreditSnapshot = `${requireReadAccount}
 ${populateExposureSql(orgCreditCustomers)}
 ${populateOverdueSummarySql(orgCreditCustomers)}
 DECLARE @data nvarchar(max) = (/* kingdee-org-credit */
  SELECT JSON_QUERY(COALESCE((SELECT TOP (2001) CONVERT(varchar(20),o.FItemID) AS customer_id,
   'CNY' AS currency,
-  COALESCE(CONVERT(varchar(100),ic.FAmount),REPLACE(LTRIM(RTRIM(o.FCreditLimit)),',','')) AS credit_limit,
+  ${orgCreditLimit} AS credit_limit,
   ISNULL(ic.FCreditDays,0) AS credit_days,
   CONVERT(varchar(100),ISNULL(x.invoices_audited,0)) AS invoices_audited,
   CONVERT(varchar(100),ISNULL(x.invoices_paid,0)) AS invoices_paid,
@@ -83,11 +84,10 @@ DECLARE @data nvarchar(max) = (/* kingdee-org-credit */
   v.oldest_days,
   ISNULL(v.invalid_terms,0) AS invalid_terms
  FROM dbo.t_Organization o
- OUTER APPLY (SELECT TOP (1) c.FAmount, c.FCreditDays FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID) ic
+ OUTER APPLY (SELECT TOP (1) c.FCreditDays FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID) ic
  LEFT JOIN @exp x ON x.customer_id=o.FItemID
  LEFT JOIN @ovSummary v ON v.customer_id=o.FItemID
- WHERE o.FDeleted=0
-  AND ((o.FIsCreditMgr<>0 AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>'') OR ic.FAmount IS NOT NULL)
+ WHERE ${orgCreditManaged}
  ORDER BY o.FItemID FOR JSON PATH, INCLUDE_NULL_VALUES),'[]')) AS customers
  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 SET @data=COALESCE(@data,N'[]');

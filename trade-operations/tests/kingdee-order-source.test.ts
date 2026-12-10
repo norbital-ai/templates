@@ -458,6 +458,49 @@ test.effect(
 						call.arguments.stmt.includes('line.FAllAmount')
 				)
 			).toBe(true);
+			// a month-end estimate, billed and then reversed by a credit note that names it rather than its delivery
+			const credited = fixture({
+				ICSaleEntry: [
+					invoiceLine,
+					{
+						...invoiceLine,
+						__key: key(7002),
+						fid: '2002',
+						detail_id: '7002',
+						source_type: '80',
+						source_fid: '2001',
+						quantity: '-100',
+						net_amount: '-200.0000',
+						gross_amount: '-226.0000'
+					}
+				],
+				ICSale: [
+					invoiceHeader,
+					{ ...invoiceHeader, __key: key(2002), fid: '2002', reference: 'CREDIT-1', rob: -1 }
+				]
+			});
+			const { documents: withCredit } = yield* readSalesDocuments(
+				bills.sales,
+				sales,
+				credited,
+				'invoice',
+				deliveries
+			);
+			const credit = withCredit.find((doc) => doc.reference === 'CREDIT-1');
+			expect(credit?.owner.order).toBe(order);
+			expect(sameDecimal(credit?.total, '-226')).toBe(true);
+			expect(credit?.lines[0]).toMatchObject({
+				localLine: { id: 'line-owned' },
+				upstream: { kind: 'delivery', fid: '64599', entryId: '1' },
+				lotNumber: 'LOT-1'
+			});
+			expect(
+				credited.calls.some(
+					(call) =>
+						call.op === 'call' &&
+						String(call.arguments.stmt).includes('red.FSourceTranType IN (80)')
+				)
+			).toBe(true);
 			const foreignCurrency = fixture({
 				ICSaleEntry: [invoiceLine],
 				ICSale: [{ ...invoiceHeader, currency: 'USD' }]

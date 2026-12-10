@@ -6,6 +6,7 @@ import {
 	kingdeeOrgCreditPolicy,
 	kingdeeWriteTarget
 } from './configuration.js';
+import { orgCreditLimit, orgCreditManaged } from './credit-sql.js';
 import { sourceInteger } from './order-batch.js';
 import {
 	columns,
@@ -32,6 +33,11 @@ IF HAS_PERMS_BY_NAME('dbo.ICCreditObject','OBJECT','SELECT')<>1${insertCheck}
 BEGIN
  SELECT 'denied' AS status, 'Msg 229: ${perms} permission was denied on dbo.ICCreditObject' AS detail, '' AS customer_id, '' AS credit_limit, '0' AS credit_days;
  RETURN;
+END;
+IF @sync_org='1' AND HAS_PERMS_BY_NAME('dbo.t_Organization','OBJECT','UPDATE')<>1
+BEGIN
+ SELECT 'denied' AS status, 'Msg 229: UPDATE permission was denied on dbo.t_Organization' AS detail, '' AS customer_id, '' AS credit_limit, '0' AS credit_days;
+ RETURN;
 END;`;
 };
 
@@ -41,9 +47,15 @@ IF @currency_id IS NULL SET @currency_id = 1;
 IF NOT EXISTS (SELECT 1 FROM dbo.t_Organization WHERE FItemID=@cust AND FDeleted=0)
  BEGIN RAISERROR('Kingdee customer does not exist or is deleted',16,1); RETURN; END;`;
 
+/** Starts a write from the customer card's limit, which Kingdee enforces and its users edit. */
+const adoptOrgCreditLimitSql = `IF @sync_org='1'
+ UPDATE c SET FAmount=CONVERT(decimal(28,4),o.card_limit)
+ FROM dbo.ICCreditObject c
+ JOIN (SELECT o.FItemID,${orgCreditLimit} AS card_limit FROM dbo.t_Organization o WHERE o.FItemID=@cust AND ${orgCreditManaged}) o ON o.FItemID=c.FItemID
+ WHERE o.card_limit NOT LIKE '%[^0-9.]%' AND o.card_limit NOT LIKE '%.%.%' AND o.card_limit LIKE '%[0-9]%';`;
+
 const syncOrgCreditLimitSql = (guardExpr: string) => `IF @sync_org = '1' AND (${guardExpr})
  AND COL_LENGTH('dbo.t_Organization','FCreditLimit') IS NOT NULL
- AND HAS_PERMS_BY_NAME('dbo.t_Organization','OBJECT','UPDATE')=1
 BEGIN
  DECLARE @final_amt decimal(28,4) = NULL;
  DECLARE @readAmtSql nvarchar(max);
@@ -56,9 +68,9 @@ BEGIN
  BEGIN
   DECLARE @orgSql nvarchar(max);
   IF COL_LENGTH('dbo.t_Organization','FIsCreditMgr') IS NOT NULL
-   SET @orgSql = N'UPDATE dbo.t_Organization SET FCreditLimit = CONVERT(varchar(100), @final_amt), FIsCreditMgr = 1 WHERE FItemID = @cust AND FDeleted = 0;';
+   SET @orgSql = N'UPDATE dbo.t_Organization SET FCreditLimit = CONVERT(varchar(100), CONVERT(decimal(28,2), @final_amt)), FIsCreditMgr = 1 WHERE FItemID = @cust AND FDeleted = 0;';
   ELSE
-   SET @orgSql = N'UPDATE dbo.t_Organization SET FCreditLimit = CONVERT(varchar(100), @final_amt) WHERE FItemID = @cust AND FDeleted = 0;';
+   SET @orgSql = N'UPDATE dbo.t_Organization SET FCreditLimit = CONVERT(varchar(100), CONVERT(decimal(28,2), @final_amt)) WHERE FItemID = @cust AND FDeleted = 0;';
   EXEC sys.sp_executesql @orgSql, N'@cust int,@final_amt decimal(28,4)', @cust=@cust, @final_amt=@final_amt;
  END;
 END;`;
@@ -88,6 +100,7 @@ DECLARE @cust int = CAST(@party AS int);
 DECLARE @amt decimal(28,4) = CASE WHEN @amount = '' THEN NULL ELSE CAST(@amount AS decimal(28,4)) END;
 DECLARE @days int = CASE WHEN @credit_days = '' THEN NULL ELSE CAST(@credit_days AS int) END;
 ${creditCustomerLookupSql}
+${adoptOrgCreditLimitSql}
 DECLARE @sql nvarchar(max);
 IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
  SET @sql = N'
@@ -128,6 +141,7 @@ DECLARE @cust int = CAST(@party AS int);
 DECLARE @target_amt decimal(28,4) = CASE WHEN @amount = '' THEN NULL ELSE CAST(@amount AS decimal(28,4)) END;
 DECLARE @target_days int = CASE WHEN @credit_days = '' THEN NULL ELSE CAST(@credit_days AS int) END;
 ${creditCustomerLookupSql}
+${adoptOrgCreditLimitSql}
 DECLARE @sql nvarchar(max);
 IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
  SET @sql = N'
@@ -169,6 +183,7 @@ DECLARE @floor_amt decimal(28,4) = CASE WHEN @floor_amount = '' THEN NULL ELSE C
 DECLARE @bump_amt decimal(28,4) = CASE WHEN @bump_amount = '' THEN NULL ELSE CAST(@bump_amount AS decimal(28,4)) END;
 DECLARE @floor_d int = CASE WHEN @floor_days = '' THEN NULL ELSE CAST(@floor_days AS int) END;
 DECLARE @bump_d int = CASE WHEN @bump_days = '' THEN NULL ELSE CAST(@bump_days AS int) END;
+${adoptOrgCreditLimitSql}
 DECLARE @sql nvarchar(max);
 IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
  SET @sql = N'
@@ -260,6 +275,9 @@ const parsePartyId = (partyCode: string) =>
 		catch: (cause) => invalid(cause instanceof SourceRowInvalid ? cause.message : String(cause))
 	});
 
+const syncOrgOf = (creditPolicy: string | null | undefined) =>
+	kingdeeCreditPolicyOf(creditPolicy) === kingdeeOrgCreditPolicy ? '1' : '0';
+
 const resolveCreditWriteAccount = Effect.fnUntraced(function* (
 	configuration: unknown,
 	failWhenUnpinned: boolean
@@ -277,9 +295,12 @@ const resolveCreditWriteAccount = Effect.fnUntraced(function* (
 	}
 	return {
 		account: target.account,
-		syncOrg: kingdeeCreditPolicyOf(config.creditPolicy) === kingdeeOrgCreditPolicy ? '1' : '0'
+		syncOrg: syncOrgOf(config.creditPolicy)
 	};
 });
+
+const creditGrants =
+	'Ask DBA to run: GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject TO <write_login>; GRANT UPDATE ON dbo.t_Organization TO <write_login>;';
 
 const decodeCreditDays = (raw: string) =>
 	Schema.decodeUnknownSync(Schema.Int)(Schema.decodeUnknownSync(Schema.NumberFromString)(raw));
@@ -296,7 +317,7 @@ const parseCreditWriteRow = Effect.fnUntraced(function* (rows: readonly SqlRow[]
 	});
 	if (header.status === 'denied')
 		return yield* invalid(
-			`Kingdee SQL login lacks permission on dbo.ICCreditObject (${header.detail}). Ask DBA to run: GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject TO <write_login>;`
+			`Kingdee SQL login lacks permission to write credit limits (${header.detail}). ${creditGrants}`
 		);
 	return yield* Effect.try({
 		try: () => {
@@ -343,10 +364,11 @@ const executeCreditWrite = Effect.fnUntraced(function* (
 	return yield* parseCreditWriteRow(rows);
 });
 
-/** Verifies `dbo.ICCreditObject` exists and is writable by the configured SQL login during connection test. */
+/** Verifies the configured SQL login may write credit limits, on the customer card too when `creditPolicy` reads it. */
 export const testCreditLimitWrite = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
-	account: string
+	account: string,
+	creditPolicy?: string | null
 ) {
 	const rows = yield* query(ctx, {
 		op: 'call',
@@ -354,8 +376,9 @@ export const testCreditLimitWrite = Effect.fnUntraced(function* (
 		max_rows: 1,
 		arguments: {
 			stmt: testCreditLimitWriteSql,
-			params: '@write_account nvarchar(73)',
-			write_account: account
+			params: '@write_account nvarchar(73),@sync_org varchar(1)',
+			write_account: account,
+			sync_org: syncOrgOf(creditPolicy)
 		}
 	});
 	const row = rows[0];
@@ -373,7 +396,7 @@ export const testCreditLimitWrite = Effect.fnUntraced(function* (
 	});
 	if (parsed.status === 'denied')
 		return yield* new SourceUnavailable({
-			reason: `Direct credit limit writes require dbo.ICCreditObject permission (${parsed.detail}). Ask DBA to run: GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject TO <write_login>;`
+			reason: `Direct credit limit writes require more permission (${parsed.detail}). ${creditGrants}`
 		});
 });
 

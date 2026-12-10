@@ -379,6 +379,8 @@ it.live(
 						"REPLACE(LTRIM(RTRIM(o.FCreditLimit)),',','')"
 					);
 					expect(String(op.arguments.stmt)).not.toContain("NOT LIKE '%[^0-9.]%'");
+					// the customer card's limit is the one Kingdee enforces, whatever an earlier write left elsewhere
+					expect(String(op.arguments.stmt)).not.toContain('ic.FAmount');
 					const entries = JSON.stringify({ customers: state.rows });
 					const fingerprint = createHash('sha256').update(entries).digest('hex').toUpperCase();
 					const changed = fingerprint !== op.arguments.prior;
@@ -514,8 +516,10 @@ it.live(
 			});
 			expect(writes[0]?.stmt).toContain("COL_LENGTH('dbo.t_Organization','FCreditLimit')");
 			expect(writes[0]?.stmt).toContain(
-				"HAS_PERMS_BY_NAME('dbo.t_Organization','OBJECT','UPDATE')=1"
+				"HAS_PERMS_BY_NAME('dbo.t_Organization','OBJECT','UPDATE')<>1"
 			);
+			// the write starts from the card's own limit, so a change made in Kingdee is never undone by an old one
+			expect(writes[0]?.stmt).toContain('UPDATE c SET FAmount=CONVERT(decimal(28,4),o.card_limit)');
 
 			// Under kis-sales-out-v1, sync_org stays '0'
 			yield* as.act({

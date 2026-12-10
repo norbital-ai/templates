@@ -13,7 +13,12 @@ import {
 	kingdeeCreditPolicyOf,
 	kingdeeOrgCreditPolicy
 } from './configuration.js';
-import { populateExposureSql, populateOverdueItemsSql } from './credit-sql.js';
+import {
+	orgCreditLimit,
+	orgCreditManaged,
+	populateExposureSql,
+	populateOverdueItemsSql
+} from './credit-sql.js';
 import { checked } from './order-source.js';
 import { columns, Instant, query, SourceRowInvalid, type DatabaseContext } from './polling.js';
 import { requireReadAccount } from './sql.js';
@@ -147,7 +152,7 @@ SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
   JSON_QUERY(COALESCE((
    SELECT CONVERT(varchar(20),o.FItemID) AS customer_id,
     'CNY' AS currency,
-    COALESCE(CONVERT(varchar(100),ic.FAmount),REPLACE(LTRIM(RTRIM(o.FCreditLimit)),',','')) AS credit_limit,
+    ${orgCreditLimit} AS credit_limit,
     ISNULL(ic.FCreditDays,0) AS credit_days,
     CONVERT(varchar(100),ISNULL(x.invoices_audited,0)) AS invoices_audited,
     CONVERT(varchar(100),ISNULL(x.invoices_paid,0)) AS invoices_paid,
@@ -166,11 +171,10 @@ SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
      FOR JSON PATH, INCLUDE_NULL_VALUES
     ),'[]')) AS overdue_invoices
    FROM dbo.t_Organization o
-   OUTER APPLY (SELECT TOP (1) c.FAmount, c.FCreditDays FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID) ic
+   OUTER APPLY (SELECT TOP (1) c.FCreditDays FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID) ic
    LEFT JOIN @exp x ON x.customer_id=o.FItemID
    WHERE o.FItemID IN (${deliveryCreditCustomers})
-    AND o.FDeleted=0
-    AND ((o.FIsCreditMgr<>0 AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>'') OR ic.FAmount IS NOT NULL)
+    AND ${orgCreditManaged}
    FOR JSON PATH, INCLUDE_NULL_VALUES
   ),'[]')) AS customers,
   JSON_QUERY('[]') AS logs

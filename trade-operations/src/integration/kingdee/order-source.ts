@@ -311,20 +311,23 @@ SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
 FROM dbo.${bill.invoice}Entry line LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
 WHERE line.FInterID IN ${ids}`
 });
-const documentIds = (bill: Bill, kind: 'delivery' | 'invoice', directFromOrder = false) => `
+/** The document types a red document names when it reverses one: a return its delivery, a credit note its invoice. */
+const reversible = (bill: Bill, kind: 'delivery' | 'invoice'): readonly string[] =>
+	kind === 'delivery' ? [String(bill.movement)] : bill.invoiceTypes.blue;
+const documentIds = (bill: Bill, kind: 'delivery' | 'invoice', directFromOrder = false) => {
+	const lines = kind === 'delivery' ? 'ICStockBillEntry' : `${bill.invoice}Entry`;
+	const source = kind === 'delivery' || directFromOrder ? bill.type : bill.movement;
+	return `
 SELECT DISTINCT line.FInterID AS fid
-FROM dbo.${kind === 'delivery' ? 'ICStockBillEntry' : `${bill.invoice}Entry`} line
-WHERE line.FSourceTranType=${kind === 'delivery' || directFromOrder ? bill.type : bill.movement} AND line.FSourceInterId IN ${ids}
-${
-	kind === 'delivery'
-		? `UNION
+FROM dbo.${lines} line
+WHERE line.FSourceTranType=${source} AND line.FSourceInterId IN ${ids}
+UNION
 SELECT red.FInterID AS fid
-FROM dbo.ICStockBillEntry red
-JOIN dbo.ICStockBillEntry original ON original.FInterID=red.FSourceInterId
+FROM dbo.${lines} red
+JOIN dbo.${lines} original ON original.FInterID=red.FSourceInterId
  AND original.FEntryID=red.FSourceEntryID
-WHERE red.FSourceTranType=${bill.movement} AND original.FSourceTranType=${bill.type} AND original.FSourceInterId IN ${ids}`
-		: ''
-}`;
+WHERE red.FSourceTranType IN (${reversible(bill, kind).join(',')}) AND original.FSourceTranType=${source} AND original.FSourceInterId IN ${ids}`;
+};
 const documentHeaderProjection = (
 	bill: Bill,
 	kind: 'delivery' | 'invoice',
@@ -756,6 +759,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 			: invoiceLineProjection(bill);
 	const sourceType = kind === 'delivery' ? bill.type : bill.movement;
 	const movement = String(bill.movement);
+	const reverses = new Set(reversible(bill, kind));
 	const headers =
 		kind === 'delivery'
 			? yield* selectByIds(
@@ -849,7 +853,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 			if (pinned?.size) issue(fid, 'FCheckDate', pinned);
 		}
 		const issued = headers.filter((header) => !pending.has(exactId(header, 'fid')));
-		// Delivery reversals can refer to an original delivery regardless of their physical ID order.
+		// A reversal can refer to its original document regardless of their physical ID order.
 		issued.sort((a, b) => Number(b['rob']) - Number(a['rob']));
 		for (const header of issued) {
 			const fid = exactId(header, 'fid');
@@ -861,15 +865,14 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 				for (const entry of rows) {
 					const sourceType = String(entry['source_type']);
 					const sourceFid = String(entry['source_fid']);
-					if ((kind === 'delivery' || kind === 'invoice') && sourceType === String(bill.type))
+					if (sourceType === String(bill.type))
 						for (const order of byOrderFid.get(sourceFid) ?? []) affected.add(order.order);
-					if (sourceType === movement) {
-						const parents =
-							kind === 'delivery' ? resolvedByFid.get(sourceFid) : byFid.get(sourceFid);
-						for (const parent of parents ?? []) affected.add(parent.owner.order);
-						if (kind === 'delivery')
-							for (const order of related.get(sourceFid) ?? []) affected.add(order);
-					}
+					if (reverses.has(sourceType)) {
+						for (const parent of resolvedByFid.get(sourceFid) ?? [])
+							affected.add(parent.owner.order);
+						for (const order of related.get(sourceFid) ?? []) affected.add(order);
+					} else if (sourceType === movement)
+						for (const parent of byFid.get(sourceFid) ?? []) affected.add(parent.owner.order);
 				}
 				related.set(fid, affected);
 			}
@@ -903,15 +906,15 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						hasForeign = true;
 						continue;
 					}
-					const linkedReturn = kind === 'delivery' && red && lineType === movement;
+					const reversal = red && reverses.has(lineType);
 					const directOrderInvoice = kind === 'invoice' && lineType === String(bill.type);
-					if (lineType !== String(sourceType) && !linkedReturn && !directOrderInvoice)
+					if (lineType !== String(sourceType) && !reversal && !directOrderInvoice)
 						return invalid(
 							'FSourceTranType',
 							'Owned document contains a line without verified order lineage'
 						);
 					const sourceEntry = exactId(entry, 'source_entry');
-					const direct = (kind === 'delivery' && !linkedReturn) || directOrderInvoice;
+					const direct = (kind === 'delivery' && !reversal) || directOrderInvoice;
 					let order: OwnedSales | undefined;
 					let source: SalesLine | undefined;
 					if (direct) {
@@ -938,7 +941,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						const matches = order?.lines.filter((line) => line.entryId === sourceEntry) ?? [];
 						source = matches.length === 1 ? matches[0] : undefined;
 					} else {
-						const parentPool = (linkedReturn ? resolvedByFid : byFid).get(sourceFid);
+						const parentPool = (reversal ? resolvedByFid : byFid).get(sourceFid);
 						if (!parentPool || parentPool.length === 0) {
 							// Valid Kingdee delivery line belonging to an external or out-of-batch order on a consolidated invoice/return.
 							hasForeign = true;
@@ -971,7 +974,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						text(entry, 'unit') !== source.unit ||
 						BigDecimal.isZero(quantity) ||
 						(!red && BigDecimal.isNegative(quantity)) ||
-						(linkedReturn &&
+						(reversal &&
 							(!BigDecimal.isPositive(source.quantity) ||
 								BigDecimal.isGreaterThan(BigDecimal.abs(quantity), source.quantity))) ||
 						!BigDecimal.equals(
@@ -1014,11 +1017,15 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						grossAmount,
 						...(costAccount ? { costAmount: costAmount === null ? null : signed(costAmount) } : {}),
 						localLine: source.localLine,
-						upstream: {
-							kind: direct ? 'order' : 'delivery',
-							fid: sourceFid,
-							entryId: sourceEntry
-						}
+						// a credit note bills what its invoice billed
+						upstream:
+							kind === 'invoice' && reversal
+								? source.upstream
+								: {
+										kind: direct ? 'order' : 'delivery',
+										fid: sourceFid,
+										entryId: sourceEntry
+									}
 					};
 					const bucket = groups.get(order.order);
 					if (bucket) bucket.lines.push(line);
@@ -1451,27 +1458,32 @@ const documentWindow = (directions: readonly Direction[]) => `/* kingdee-documen
 SELECT moved.direction,LEFT(moved.direction,1)+${padded('moved.fid')} AS __key,${textId('moved.fid')} AS fid FROM (
 ${directions
 	.map((direction) => {
-		const { type, movement, invoice, settlement } = bills[direction];
+		const { type, movement, invoice, invoiceTypes, settlement } = bills[direction];
+		// an invoice's lines lead to their order, a credit note's through the invoice lines it reverses
+		const billed = (moved: string, invoiceId: string, where: string) =>
+			[
+				`JOIN dbo.${invoice}Entry line ON line.FInterID=${invoiceId}`,
+				`JOIN dbo.${invoice}Entry red ON red.FInterID=${invoiceId} AND red.FSourceTranType IN (${invoiceTypes.blue.join(',')})
+ JOIN dbo.${invoice}Entry line ON line.FInterID=red.FSourceInterId AND line.FEntryID=red.FSourceEntryID`
+			]
+				.map(
+					(
+						lines
+					) => ` UNION SELECT '${direction}',delivery.FSourceInterId FROM dbo.${moved} ${lines}
+ JOIN dbo.ICStockBillEntry delivery ON delivery.FInterID=line.FSourceInterId
+ WHERE line.FSourceTranType=${movement} AND delivery.FSourceTranType=${type} AND ${where}
+ UNION SELECT '${direction}',line.FSourceInterId FROM dbo.${moved} ${lines}
+ WHERE line.FSourceTranType=${type} AND ${where}`
+				)
+				.join('\n');
 		return ` SELECT '${direction}' AS direction,line.FSourceInterId AS fid FROM dbo.ICStockBill head JOIN dbo.ICStockBillEntry line ON line.FInterID=head.FInterID
  WHERE head.FTranType=${movement} AND line.FSourceTranType=${type} AND ${within('head.FOperDate')}
  UNION SELECT '${direction}',original.FSourceInterId FROM dbo.ICStockBill head
  JOIN dbo.ICStockBillEntry red ON red.FInterID=head.FInterID AND red.FSourceTranType=${movement}
  JOIN dbo.ICStockBillEntry original ON original.FInterID=red.FSourceInterId AND original.FEntryID=red.FSourceEntryID
  WHERE head.FTranType=${movement} AND original.FSourceTranType=${type} AND ${within('head.FOperDate')}
- UNION SELECT '${direction}',delivery.FSourceInterId FROM dbo.${invoice} head
- JOIN dbo.${invoice}Entry line ON line.FInterID=head.FInterID AND line.FSourceTranType=${movement}
- JOIN dbo.ICStockBillEntry delivery ON delivery.FInterID=line.FSourceInterId
- WHERE delivery.FSourceTranType=${type} AND ${within('head.FOperDate')}
- UNION SELECT '${direction}',line.FSourceInterId FROM dbo.${invoice} head
- JOIN dbo.${invoice}Entry line ON line.FInterID=head.FInterID AND line.FSourceTranType=${type}
- WHERE ${within('head.FOperDate')}
- UNION SELECT '${direction}',delivery.FSourceInterId FROM dbo.t_RP_Contact contact
- JOIN dbo.${invoice}Entry line ON line.FInterID=contact.FInvoiceID AND line.FSourceTranType=${movement}
- JOIN dbo.ICStockBillEntry delivery ON delivery.FInterID=line.FSourceInterId
- WHERE contact.FRP=${settlement.rp} AND contact.FType=${settlement.type} AND delivery.FSourceTranType=${type} AND ${within('contact.FModifyTime')}
- UNION SELECT '${direction}',line.FSourceInterId FROM dbo.t_RP_Contact contact
- JOIN dbo.${invoice}Entry line ON line.FInterID=contact.FInvoiceID AND line.FSourceTranType=${type}
- WHERE contact.FRP=${settlement.rp} AND contact.FType=${settlement.type} AND ${within('contact.FModifyTime')}`;
+${billed(`${invoice} head`, 'head.FInterID', within('head.FOperDate'))}
+${billed('t_RP_Contact contact', 'contact.FInvoiceID', `contact.FRP=${settlement.rp} AND contact.FType=${settlement.type} AND ${within('contact.FModifyTime')}`)}`;
 	})
 	.join('\n UNION\n')}
  UNION SELECT n.value('@d','varchar(20)'),n.value('@o','int') FROM @ids.nodes('/ids/r') AS watched(n)

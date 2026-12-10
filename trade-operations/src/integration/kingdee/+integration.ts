@@ -80,7 +80,7 @@ export default integration('kingdee', {
 					reason:
 						'Direct credit limit writes require CNY baseCurrency and a verified writeAccount pin'
 				});
-			yield* testCreditLimitWrite(ctx, account);
+			yield* testCreditLimitWrite(ctx, account, ctx.configuration.creditPolicy);
 		}
 		if (ctx.configuration.invoiceAnalysisAccount?.trim()) {
 			const account = kingdeeInvoiceAnalysisAccount(ctx.configuration);

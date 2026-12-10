@@ -9,6 +9,14 @@
  *   clean 10-table fallback without SQL Server compile-time column binding errors (`Msg 207`).
  */
 
+/**
+ * Customer-card credit: Kingdee blocks a delivery by the limit on the customer's card, so that is the limit, whatever
+ * `ICCreditObject` still holds of an earlier write.
+ */
+export const orgCreditManaged =
+	"o.FDeleted=0 AND o.FIsCreditMgr<>0 AND LTRIM(RTRIM(ISNULL(o.FCreditLimit,'')))<>''";
+export const orgCreditLimit = "REPLACE(LTRIM(RTRIM(o.FCreditLimit)),',','')";
+
 const sqlLiteral = (sql: string) => `N'${sql.replaceAll("'", "''")}'`;
 
 const FULL_KIS_EXPOSURE_GUARD =
