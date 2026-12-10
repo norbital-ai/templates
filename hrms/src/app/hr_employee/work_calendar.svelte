@@ -124,13 +124,13 @@
 		company.time_zone ?? data.current?.jurisdiction.rows[0]?.timezone ?? null
 	);
 	const stamp = (date: string) => new Date(`${date}T00:00:00`);
-	// EventCalendar draws Dates in the viewer's zone and takes none: a zone's wall time as the viewer's
+	// EventCalendar draws an instant in the workspace's zone: the company's wall time as the workspace's
 	const local = (instant: number | string, zone: string): Date =>
 		DateTime.toDateUtc(
 			DateTime.makeZonedUnsafe(
 				DateTime.toParts(DateTime.makeZonedUnsafe(instant, { timeZone: zone })),
 				{
-					timeZone: DateTime.zoneMakeLocal(),
+					timeZone: ctx.tz,
 					adjustForTimeZone: true
 				}
 			)
