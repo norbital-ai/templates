@@ -420,7 +420,7 @@ contamination when multiple Kingdee account sets are connected.
        |
        +--> Query active admin sys_user rows
        +--> ctx.notify({ to: admins, title: '<ledger> needs attention',
-                         once: '<sys_integration.id>:<revision>' })
+                         once: '<sys_integration.id>:<day>:<message>' })
 ```
 
 ---

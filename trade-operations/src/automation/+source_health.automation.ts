@@ -28,7 +28,7 @@ export default automation({
 		const { sys_integration, sys_user } = yield* ctx.query({
 			sys_integration: {
 				where: { id: { in: [...ctx.trigger.records] }, integration: { eq: 'kingdee' } },
-				fields: ['name', 'status', 'revision']
+				fields: ['name', 'status']
 			},
 			sys_user: { where: { admin: { eq: true }, active: { eq: true } }, fields: ['id'] }
 		});
@@ -42,7 +42,8 @@ export default automation({
 					to,
 					title: `${row.name} needs attention`,
 					description: message ?? (code == null ? undefined : reasons[code]) ?? 'Check its status.',
-					once: `${row.id}:attention:rev:${row.revision}`
+					// the status moves with every read: one notice a day of one thing
+					once: `${row.id}:attention:${ctx.today}:${message ?? code ?? ''}`
 				}
 			];
 		});

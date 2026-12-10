@@ -419,7 +419,7 @@ export const submitOrder = Effect.fnUntraced(function* (
 			if (rule === undefined)
 				return invalid(
 					'payment_terms',
-					'The source settlement code needs an explicit credit-day rule'
+					'These payment terms have no credit-day rule. Add one under Settings, Integrations, Kingdee.'
 				);
 			if (
 				payload.lines.length === 0 ||

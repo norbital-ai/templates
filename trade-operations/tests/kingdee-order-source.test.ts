@@ -797,6 +797,9 @@ test.effect(
 				expect(graph).not.toBeNull();
 				if (graph === null) break;
 				totalAffected += graph.affected.size;
+				// an order the first page holds for review still waits when the last page is read
+				const [heldOrder] = graph.affected;
+				if (graphPages === 0 && heldOrder) graph.held.add(heldOrder);
 				const page: { readonly cursor: Json; readonly more: boolean } = yield* graph.page([]);
 				expect(crossings).toBeLessThanOrEqual(40);
 				const decoded = Schema.decodeUnknownSync(CursorToken)(page.cursor);
@@ -813,6 +816,7 @@ test.effect(
 				token: '2026-10-10T00:00:00.000Z|cost:abc'
 			});
 			expect(graphCursor).not.toHaveProperty('ownedAfter');
+			expect(graphCursor).toHaveProperty('waiting', [expect.any(String)]);
 		})
 );
 

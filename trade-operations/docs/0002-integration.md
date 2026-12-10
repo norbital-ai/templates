@@ -222,7 +222,7 @@ or after an explicit operator request. A refresh of the browser never resets a c
 - **No per-row reads inside sync bodies.** A sync read is one request per page. Taxonomies, mappings and prior
   local rows are read up front, not inside the row loop.
 - **Kingdee is the only poll.** Pages follow the workspace over one live stream of changes. A health change
-  commits a `sys_integration` update, which `source_health` listens to (deduped per instance revision); nothing
+  commits a `sys_integration` update, which `source_health` listens to (one notice a day of one thing); nothing
   sweeps. A paused or unpaired ledger simply waits.
 - **A quiet poll leaves the workspace asleep — even with waiting orders.** The engine keeps each feed's instances,
   cursor and the workspace's write count in memory. When nothing was written here since a feed's last read, its first
@@ -257,8 +257,8 @@ or after an explicit operator request. A refresh of the browser never resets a c
 | SO removed outright from SQL  | KIS deleted an unaudited order; the order stays as last read                     | No write recreates the SO; the refused write names it                                                                                        |
 | Stale cursor/account          | The verified account or source identity changed                                  | Review the snapshot before resetting; do not guess                                                                                           |
 
-Fuselage tells workspace administrators of a failed read or connection; `source_health` tells them, once per instance
-revision, of an `attention` a read reports while it succeeds. The record's status is the source of truth; a notification is a prompt, not a second state.
+Fuselage tells workspace administrators of a failed read or connection; `source_health` tells them, once a
+day, of an `attention` a read reports while it succeeds. The record's status is the source of truth; a notification is a prompt, not a second state.
 
 ## 8. Adding a feed
 

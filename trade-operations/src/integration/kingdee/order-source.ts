@@ -1316,7 +1316,13 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 				nextOwnedAfter === undefined
 					? undefined
 					: { after: nextOwnedAfter, holdToken: `${before}|${localToken}` },
-				reviewAttention(review)
+				reviewAttention(review),
+				undefined,
+				retry.filter(
+					(waiting) =>
+						owned.some((order) => order.uuid === waiting) &&
+						!touchedBatch.some(({ order }) => order.uuid === waiting)
+				)
 			);
 			return {
 				rows,
@@ -1597,9 +1603,13 @@ export const orderWindow = Effect.fnUntraced(function* (
 					drafts?: readonly string[],
 					ownedPage?: { readonly after: string; readonly holdToken?: string },
 					attention?: CursorAttention | ((backlog: boolean) => CursorAttention | undefined),
-					staged?: readonly string[]
+					staged?: readonly string[],
+					/** The retried orders this page of a sweep did not get to: they wait on. */
+					unread: readonly string[] = []
 				) {
-					const held = kept.filter((uuid) => !retry.includes(uuid) && !read.includes(uuid));
+					const held = kept.filter(
+						(uuid) => (!retry.includes(uuid) || unread.includes(uuid)) && !read.includes(uuid)
+					);
 					const next = [...new Set([...held, ...waiting])];
 					const nextStaged = staged ? [...new Set(staged)].slice(0, WAITING) : [];
 					const backlog = next.length > WAITING;

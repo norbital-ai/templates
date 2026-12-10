@@ -679,7 +679,12 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			? undefined
 			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) },
 		(backlog) => sourceAttention(issues, backlog),
-		newlyStaged
+		newlyStaged,
+		retry.filter(
+			(uuid) =>
+				anchors.some((anchor) => anchor.uuid === uuid) &&
+				!anchorBatch.some(({ anchor }) => anchor.uuid === uuid)
+		)
 	);
 	return {
 		rows,
@@ -1009,7 +1014,13 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		nextOwnedAfter === undefined
 			? undefined
 			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) },
-		(backlog) => sourceAttention(issues, backlog)
+		(backlog) => sourceAttention(issues, backlog),
+		undefined,
+		retry.filter(
+			(uuid) =>
+				ownedOrders.some((order) => order.uuid === uuid) &&
+				!anchorBatch.some(({ anchor }) => anchor.uuid === uuid)
+		)
 	);
 	return {
 		rows,
@@ -1131,10 +1142,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				);
 				return family ? yield* checked(() => kingdeeOrder(family, direction)) : null;
 			});
-		const sourceRefused = (cause: SourceRowInvalid) =>
-			Effect.fail(
-				refuse(`Kingdee ${bills[direction].label} sync needs attention. ${cause.message}`)
-			);
+		const sourceRefused = (cause: SourceRowInvalid) => Effect.fail(refuse(cause.reason));
 		const ordered = linesOf.get(order.id) ?? [];
 		const status = (line: (typeof ordered)[number]) => line.$sync?.kingdee?.status;
 		// a new line Kingdee refused for good is over, and pairs with nothing
@@ -1326,8 +1334,12 @@ export const orderWriter = Effect.fnUntraced(function* (
 	};
 	/** `push`, with what stops this order alone as its answer: what stops every order (the link) still fails the write. */
 	const send = (id: Id<'orders'>, instance: InstanceId<'kingdee'>) => {
+		// the person whose change it was reads this: it says which order
+		const named = orders.get(id)?.number;
 		const stopped = (kind: 'invalid' | 'upstream', message: string) =>
-			Effect.succeed({ failed: { kind, message } } as const);
+			Effect.succeed({
+				failed: { kind, message: named === undefined ? message : `${named}: ${message}` }
+			} as const);
 		return push(id, instance).pipe(
 			Effect.catchTags({
 				OrderWaits: ({ message }) => stopped('upstream', message),
