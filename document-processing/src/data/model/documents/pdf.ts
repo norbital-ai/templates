@@ -2,6 +2,7 @@
 import type { Json } from '@norbital-ai/fuselage';
 import { Effect, Schema, Stream } from 'effect';
 import * as Predicate from 'effect/Predicate';
+import type { Place } from '../../../lib/reading.js';
 import type { Box } from './places.js';
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build';
@@ -195,3 +196,14 @@ export function boxOf(words: readonly Word[], quote: string, value: Json = null)
 	const bottom = Math.max(...held.map(({ word }) => word.box.y + word.box.h));
 	return { x: left, y: top, w: right - left, h: bottom - top };
 }
+
+/**
+ * Where a place is on its page: as a person marked it, else where the page's own words hold its quote, else, on a page
+ * with no such words (a scan), as the reader saw it.
+ */
+export const placed = (
+	{ by, box, quote }: Pick<Place, 'by' | 'box' | 'quote'>,
+	words: readonly Word[],
+	value?: Json
+): Box | null =>
+	(by === 'person' ? box : undefined) ?? (quote ? boxOf(words, quote, value) : null) ?? box ?? null;

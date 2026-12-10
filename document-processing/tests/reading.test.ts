@@ -3,7 +3,7 @@ import { Schema } from 'effect';
 import { id_of } from '@norbital-ai/fuselage';
 import type { DocumentType } from '../src/lib/document-type.js';
 import { answerSchema, keptPlaces, prompt, reading, type ReadFile } from '../src/lib/reading.js';
-import { boxOf } from '../src/data/model/documents/pdf.js';
+import { boxOf, placed } from '../src/data/model/documents/pdf.js';
 
 const fileId = Schema.decodeUnknownSync(id_of('source_files'));
 const [first, second] = [
@@ -158,5 +158,21 @@ describe('places', () => {
 			x: expect.closeTo(0.5375),
 			w: expect.closeTo(0.0625)
 		});
+	});
+	it('are where the page says, before where the reader saw them, and after where a person put them', () => {
+		const words = [
+			{
+				text: 'INV-9120',
+				box: { x: 0.1, y: 0.2, w: 0.1, h: 0.02 },
+				edges: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => n / 8)
+			}
+		];
+		const seen = { x: 0.1, y: 0.16, w: 0.3, h: 0.02 };
+		const read = { by: 'reader', quote: 'INV-9120', box: seen } as const;
+		expect(placed(read, words)).toMatchObject({ x: expect.closeTo(0.1), y: expect.closeTo(0.2) });
+		// a scan has no words of its own
+		expect(placed(read, [])).toEqual(seen);
+		expect(placed({ ...read, by: 'person' }, words)).toEqual(seen);
+		expect(placed({ by: 'reader', quote: 'nowhere' }, words)).toBeNull();
 	});
 });

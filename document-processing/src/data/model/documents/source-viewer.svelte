@@ -12,7 +12,7 @@ its value and the other way round; while `marking`, a drag draws the box.
 	import { Center, Inline } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
 	import type { Place } from '../../../lib/reading.js';
-	import { boxOf, drawPage, pdfStream } from './pdf.js';
+	import { placed, drawPage, pdfStream } from './pdf.js';
 	import { boxBetween, type Box } from './places.js';
 	import TextSource from './text-source.svelte';
 
@@ -91,10 +91,10 @@ its value and the other way round; while `marking`, a drag draws the box.
 	);
 	const boxes = $derived(
 		places.flatMap((one) => {
-			if (one.file !== source?.id || one.page !== page) return [];
-			const box =
-				one.box ??
-				(one.quote && words.current ? boxOf(words.current, one.quote, values.get(one.path)) : null);
+			// a PDF's words say where they are: until they do, nothing is boxed
+			if (one.file !== source?.id || one.page !== page || (kind === 'pdf' && words.loading))
+				return [];
+			const box = placed(one, words.current ?? [], values.get(one.path));
 			return box === null ? [] : [{ path: one.path, quote: one.quote, box }];
 		})
 	);
