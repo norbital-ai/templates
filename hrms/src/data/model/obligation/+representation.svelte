@@ -19,6 +19,9 @@
 	import { jsonObject } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
 	import { lawChain } from '../../../lib/ui/settings/law_save.js';
+	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import TaxFormSection from './tax_form.svelte';
+	import { formOf, isPersonal } from './service/tax_forms.js';
 
 	let { view, ctx }: { view: RecordView<'obligation'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
@@ -103,6 +106,26 @@
 			? matchedEffect.references
 			: null
 	);
+	const form = $derived(isHr(ctx) ? formOf(matchedEffect) : null);
+	// a form about one person is found by the task's person, or by the stint it names
+	const stintRead = $derived(
+		record === null ||
+			record.employment_id === null ||
+			record.employee_id !== null ||
+			form === null ||
+			!isPersonal(form)
+			? null
+			: ctx.query({
+					employment: {
+						where: { id: { eq: record.employment_id } },
+						fields: ['employee_id'],
+						limit: 1
+					}
+				})
+	);
+	const formFor = $derived(
+		record?.employee_id ?? stintRead?.current?.employment.rows[0]?.employee_id ?? null
+	);
 	const REFERENCES_KIND: Kind = { kind: 'custom', of: 'references' };
 </script>
 
@@ -185,6 +208,16 @@
 					{/if}
 				</Stack>
 			</Section>
+		{/if}
+		{#if record !== null && law !== undefined && form !== null && record.due_on !== null && (!isPersonal(form) || formFor !== null)}
+			<TaxFormSection
+				{ctx}
+				{form}
+				{law}
+				entity={record.entity_id}
+				due_on={record.due_on}
+				employee={isPersonal(form) ? formFor : null}
+			/>
 		{/if}
 		<Form
 			{ctx}

@@ -3489,7 +3489,45 @@
 					"name": "Form IR8A / AIS annual return",
 					"lookup": {
 						"title": "Submit annual employment income return (AIS / Form IR8A) to IRAS",
-						"offset_months": 2
+						"offset_months": 2,
+						"form": "IR8A",
+						"year_of": "PERIOD",
+						"boxes": {
+							"salary": [
+								"employment",
+								"roster_entry",
+								"overtime_catalog",
+								"leave_catalog_entry",
+								"PT_ANNUAL_HOURLY_AW",
+								"PT_ANNUAL_HOURLY_OW",
+								"PRIOR_WAGE_CASH_REPAYMENT"
+							],
+							"bonus": ["bonus", "AWS"],
+							"director_fees": ["DIRECTOR_GENERAL_MEETING_FEE"],
+							"allowances": ["allowance_catalog"],
+							"commission": ["COMMISSION", "COMMISSION_ADDITIONAL"],
+							"lump_sum": ["SALARY_IN_LIEU_OF_NOTICE"],
+							"loss_of_office": ["RETRENCHMENT_BENEFIT", "EMPLOYMENT_ASSISTANCE_PAYMENT"],
+							"cpf": ["CPF", "CPF_MISSED_SHARE_RECOVERY"],
+							"donations": ["CDAC", "ECF", "SINDA", "COMMUNITY_CHEST"],
+							"mosque_fund": ["MBMF"],
+							"left_out": [
+								"claim_catalog_entry",
+								"loan_catalog_entry_repayment",
+								"statutory_contribution_catalog",
+								"DAMAGE_RECOVERY",
+								"APPROVED_DAMAGE_RECOVERY",
+								"ACCOMMODATION_RECOVERY",
+								"AMENITIES_RECOVERY",
+								"COOPERATIVE_DUES",
+								"NOTICE_BREACH_COMPENSATION_RECOVERY",
+								"FOOD_ABSENCE_COST",
+								"CONSENT_EMPLOYEE_BENEFIT",
+								"NR_PUBLIC_ENTERTAINER_FEE",
+								"STATUTORY_REFUND",
+								"STATUTORY_ADJUSTMENT"
+							]
+						}
 					},
 					"references": [
 						{

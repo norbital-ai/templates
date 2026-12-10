@@ -181,10 +181,18 @@ export const checkLaw = (law: Law, seen: Set<string> = new Set()): void => {
 		}
 };
 
-/** What payroll never prices from: a row's citations and wording, and the two statutory parameter declarations. */
+/**
+ * What payroll never prices from: a row's citations and wording, the two statutory parameter declarations, and the
+ * rules and effects registered on a write, which run when it is made and never again.
+ */
 const priced = (path: string): boolean => {
 	const [family, , field] = path.split('/');
-	if (family === 'employee_statutory_parameters' || family === 'entity_statutory_parameters')
+	if (
+		family === 'employee_statutory_parameters' ||
+		family === 'entity_statutory_parameters' ||
+		family === 'registered_rule' ||
+		family === 'registered_effect'
+	)
 		return false;
 	return !(
 		LAW_ROWS.some((rows) => rows === family) &&

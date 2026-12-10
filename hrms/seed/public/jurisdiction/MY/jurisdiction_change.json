@@ -2005,13 +2005,78 @@
 					"condition": "// Income Tax Act 1967 (Act 53) s.83(1A): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '01';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1967 (Act 53) s.83(1A): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:EA_FORM:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (String(Number(r.salary_coverage.from.slice(0, 4)) - 1)) + ': Issue annual Form EA statements to all employees',\n\tdue_on: month_end(add_months(r.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];"
+					"effects": "// Income Tax Act 1967 (Act 53) s.83(1A): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:EA_FORM:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (String(Number(r.salary_coverage.from.slice(0, 4)) - 1)) + ': Issue annual Form EA statements to all employees',\n\tdue_on: month_end(add_months(r.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];",
+					"lookup": {
+						"form": "EA",
+						"year_of": "PAY_DATE",
+						"boxes": {
+							"B1a": [
+								"employment",
+								"roster_entry",
+								"overtime_catalog",
+								"leave_catalog_entry",
+								"INCENTIVE_OT",
+								"TASK_MONTHLY_WAGE",
+								"PIECE_HOLIDAY_WORK",
+								"PIECE_HOLIDAY_OVERTIME"
+							],
+							"B1b": ["BONUS", "COMMISSION_MONTHLY", "COMMISSION_IRREGULAR"],
+							"B1c": ["allowance_catalog"],
+							"B6": ["TERMINATION_BENEFIT", "LAYOFF_BENEFIT", "NOTICE_IN_LIEU"],
+							"D1": ["PCB"],
+							"D2": ["CP38_INSTALMENT"],
+							"D3": ["ZAKAT"],
+							"E1": ["EPF", "EPF_PR", "EPF_NON_CITIZEN"],
+							"E2": ["SOCSO", "EIS", "SKBBK"],
+							"F": [
+								"MEAL_ALLOWANCE",
+								"PARKING_ALLOWANCE",
+								"CHILDCARE_ALLOWANCE",
+								"TRAVEL_OFFICIAL",
+								"EXCELLENCE_AWARD",
+								"LONG_SERVICE_AWARD"
+							],
+							"left_out": [
+								"claim_catalog_entry",
+								"loan_catalog_entry_repayment",
+								"NOTICE_INDEMNITY",
+								"ACCOMMODATION_RENT",
+								"PAYEE_PAYMENT",
+								"STATUTORY_REFUND",
+								"STATUTORY_ADJUSTMENT"
+							]
+						},
+						"earlier_years": {
+							"B1a": "B2",
+							"B1b": "B2",
+							"B1c": "B2"
+						},
+						"limits": [
+							{
+								"items": ["CHILDCARE_ALLOWANCE"],
+								"up_to": 3000,
+								"above": "B1c"
+							},
+							{
+								"items": ["TRAVEL_OFFICIAL"],
+								"up_to": 6000,
+								"above": "B1c"
+							},
+							{
+								"items": ["EXCELLENCE_AWARD", "LONG_SERVICE_AWARD"],
+								"up_to": 2000,
+								"above": "B1c"
+							}
+						]
+					}
 				},
 				"FORM_E_CP8D": {
 					"description": "Submit the employer annual tax return (Form E) together with employee remuneration list (CP8D) via LHDN e-Filing / MyTax by 31 March.",
 					"name": "FORM_E_CP8D",
 					"lookup": {
-						"offset_months": 2
+						"offset_months": 2,
+						"form": "CP8D",
+						"retirement_age": 60
 					},
 					"references": [
 						{
@@ -2200,7 +2265,8 @@
 					"description": "Notify LHDN of a new employee (CP22) within thirty days of the contract start.",
 					"name": "CP22_NEW_EMPLOYEE",
 					"lookup": {
-						"offset_days": 30
+						"offset_days": 30,
+						"form": "CP22"
 					},
 					"references": [
 						{
@@ -2315,7 +2381,8 @@
 					"description": "Complete and document: CP21 notice thirty days before an employee's recorded departure from Malaysia.",
 					"name": "CP21_LEAVING_MALAYSIA",
 					"lookup": {
-						"advance_notice_days": 30
+						"advance_notice_days": 30,
+						"form": "CP21"
 					},
 					"references": [
 						{
@@ -2350,7 +2417,7 @@
 					"condition": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nif (r.kind !== 'OVERSEAS_DEPARTURE_NOTICE') return false;\nif (get(r, 'closed_on', null) != null) return false;\nreturn get(r, 'scheduled_on', null) != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nconst key = 'MY:CP21_LEAVING_MALAYSIA:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify LHDN before an employee leaves Malaysia (CP21)',\n\tdue_on: add_days(get(r, 'scheduled_on', r.opened_on), -ctx.lookup.advance_notice_days),\n\toccurrence_key: key\n}];"
+					"effects": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nconst key = 'MY:CP21_LEAVING_MALAYSIA:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployment_id: r.employment_id,\n\ttitle: 'Notify LHDN before an employee leaves Malaysia (CP21)',\n\tdue_on: add_days(get(r, 'scheduled_on', r.opened_on), -ctx.lookup.advance_notice_days),\n\toccurrence_key: key\n}];"
 				},
 				"TERMINATION_BENEFITS_FINAL_WAGES": {
 					"description": "Pay final wages on termination by the contract's final-pay date or three days after the exit.",
@@ -4378,6 +4445,28 @@
 						"format": "date",
 						"title": "SOCSO and EIS registered on",
 						"description": "The actual date the employer registered with PERKESO; the single registration covers SOCSO and EIS. A missing date means not yet recorded, not unregistered."
+					},
+					"lhdn_employer_number": {
+						"type": "string",
+						"minLength": 1,
+						"title": "Employer tax number (LHDN E number)",
+						"description": "The employer's LHDN file number, digits only, as printed on Form EA and used to name the CP8D file."
+					},
+					"tax_officer_name": {
+						"type": "string",
+						"minLength": 1,
+						"title": "Tax form officer",
+						"description": "The person named on Form EA for the employer."
+					},
+					"tax_officer_designation": {
+						"type": "string",
+						"minLength": 1,
+						"title": "Tax form officer's designation"
+					},
+					"telephone": {
+						"type": "string",
+						"minLength": 1,
+						"title": "Employer's telephone"
 					}
 				}
 			},

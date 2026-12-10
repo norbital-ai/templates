@@ -1,3 +1,5 @@
+import { ASSET_BASE } from '../../lib/ui/asset_base.js';
+
 /**
  * Kiosk & biometric constants.
  *
@@ -6,9 +8,6 @@
  * public templates repository, and ArcFace ResNet-50 (`w600k_r50`) from Hugging Face at an immutable
  * commit SHA, cached permanently in the browser Cache API.
  */
-
-/** The workspace's own kiosk assets (narration clips), under its workspace base. */
-export const KIOSK_ASSET_BASE = `${typeof document === 'undefined' ? '' : (document.querySelector('meta[name="fuselage-base"]')?.getAttribute('content') ?? '')}/assets`;
 
 /** Human detector + 468-point 3D FaceMesh models (jsDelivr, pinned to package.json version). */
 export const KIOSK_MODEL_BASE = 'https://cdn.jsdelivr.net/npm/@vladmandic/human@3.3.6/models/';
@@ -26,7 +25,7 @@ export const ARCFACE_EMBEDDING_DIM = 512;
 export const ARCFACE_INPUT_SIZE = 112;
 
 /** The narration clips: `assets/kiosk-voice/<language>/<key>.mp3`. */
-export const KIOSK_VOICE_BASE = `${KIOSK_ASSET_BASE}/kiosk-voice/`;
+export const KIOSK_VOICE_BASE = `${ASSET_BASE}/kiosk-voice/`;
 
 /** Human model keys required for 3D face tracking, canonical 5-pt alignment, and pose estimation. */
 export const KIOSK_REQUIRED_MODELS: readonly string[] = ['blazeface', 'facemesh'];

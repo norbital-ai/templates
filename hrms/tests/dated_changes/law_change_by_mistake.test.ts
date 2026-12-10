@@ -220,6 +220,21 @@ describe('a law change keyed by mistake', () => {
 				)
 		);
 
+	it.live('of a duty after a run was paid amends nobody: a run never prices from a duty', () =>
+		scenario((t) =>
+			Effect.gen(function* () {
+				yield* keyed(t);
+				yield* pay(t, '2027-02');
+				const duty = String(lawAt(CODE, FROM).rows.registered_effect[0]?.code);
+				yield* edited(t, {
+					...rated(MISTAKEN),
+					registered_effect: { [duty]: { lookup: { boxes: { A: ['BASIC'] } } } }
+				});
+				assert.deepEqual(yield* amendments(t), []);
+			})
+		)
+	);
+
 	it.live(
 		'dated a month early and moved after that month was paid: the month is amended, and the change holds from its real date',
 		() =>

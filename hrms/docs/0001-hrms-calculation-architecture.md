@@ -541,6 +541,8 @@ src/data/model/
     amendments.ts           write-time pay_amendment capture; RUN_INPUTS rule table
     pay_cycle.ts            cycles, pay dates, attendance cutoffs
     exports/                salary listing, overtime report, bank files, shared xlsx_sheet.ts
+  obligation/
+    service/                tax forms: the year's figures by box, and each form's layout
   employee_profile/
     service/
       person.ts             employment on a day: dated fold, exits, service starts

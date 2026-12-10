@@ -1252,5 +1252,35 @@ export default messages({
 	'obligation.guidance.recovery':
 		'An earlier-period payroll correction left an amount owed after the employee’s final payslip ended at zero. Recover the balance outside payroll (for example by demand letter), attach proof, and mark this task Completed so no future run attempts recovery again.',
 	'obligation.guidance.sync_failure':
-		'An entitlement or ledger rule could not evaluate for this record. Check the employee’s contract terms, statutory parameters, or the law rule under Settings, then save again to re-sync.'
+		'An entitlement or ledger rule could not evaluate for this record. Check the employee’s contract terms, statutory parameters, or the law rule under Settings, then save again to re-sync.',
+	'obligation.tax.form.IR8A': 'IR8A file for IRAS',
+	'obligation.tax.form.EA': 'Form EA for each employee',
+	'obligation.tax.form.CP8D': 'CP8D file for LHDN',
+	'obligation.tax.form.CP21': 'CP21 answers',
+	'obligation.tax.form.CP22': 'CP22 answers',
+	'obligation.tax.yearly': 'Filled in from {year}’s paid payslips.',
+	'obligation.tax.personal':
+		'LHDN takes this form only online. The sheet has the answers HRMS holds, in the form’s order.',
+	'obligation.tax.download': 'Download',
+	'obligation.tax.workings': 'Download workings',
+	'obligation.tax.still_needed': 'Check before filing',
+	'obligation.tax.no_boxes':
+		'This country’s rules do not say which pay goes in which box of the form. Add the boxes to the form’s duty under Settings.',
+	'obligation.tax.unplaced':
+		'These pay items have no box on the form: {items}. Add each to a box of the form’s duty under Settings.',
+	'obligation.tax.nobody': 'Nobody has a paid payslip for {year} here.',
+	'obligation.tax.gap.id_singapore': 'No NRIC or FIN',
+	'obligation.tax.gap.id_malaysia': 'No identity card or passport number',
+	'obligation.tax.gap.born': 'No date of birth',
+	'obligation.tax.gap.gender': 'No gender',
+	'obligation.tax.gap.bonus':
+		'Paid a bonus: where it was not contractual, add the day it was paid (column Q)',
+	'obligation.tax.gap.cleared': 'Left out, as IRAS cleared them on leaving',
+	'obligation.tax.gap.tin': 'Tax was deducted but there is no tax number',
+	'obligation.tax.gap.marital': 'No marital status, so filed as single',
+	'obligation.tax.gap.ends': 'No retirement, contract or work pass date',
+	'obligation.tax.gap.employer_number':
+		'Add the company’s LHDN employer number (E number) to its statutory parameters.',
+	'obligation.tax.gap.officer':
+		'Add who signs the tax forms, and the company’s telephone, to its statutory parameters.'
 });

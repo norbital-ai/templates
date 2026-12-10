@@ -1395,5 +1395,31 @@ export default messages({
 	'obligation.guidance.recovery':
 		'前期薪资更正导致该已离职员工仍有应退余额（末期工资条净发已为零）。请在线下追回（如发出催款函）、上传凭证，并将本任务标记为已完成，以免后续批次重复追回。',
 	'obligation.guidance.sync_failure':
-		'系统在同步该记录的假期额度或台账规则时失败。请检查员工合同条款、法定参数或“设置”中的法规规则，更正后重新保存以触发同步。'
+		'系统在同步该记录的假期额度或台账规则时失败。请检查员工合同条款、法定参数或“设置”中的法规规则，更正后重新保存以触发同步。',
+	'obligation.tax.form.IR8A': 'IR8A 申报文件（IRAS）',
+	'obligation.tax.form.EA': '每位员工的 EA 表格',
+	'obligation.tax.form.CP8D': 'CP8D 申报文件（LHDN）',
+	'obligation.tax.form.CP21': 'CP21 填报内容',
+	'obligation.tax.form.CP22': 'CP22 填报内容',
+	'obligation.tax.yearly': '根据 {year} 年已发放的工资单填写。',
+	'obligation.tax.personal': 'LHDN 仅接受网上申报。此表按表格顺序列出系统已有的内容。',
+	'obligation.tax.download': '下载',
+	'obligation.tax.workings': '下载计算明细',
+	'obligation.tax.still_needed': '申报前请核对',
+	'obligation.tax.no_boxes':
+		'该国家或地区的规则未说明各薪资项目应填入表格的哪一栏。请在“设置”中为该任务补充。',
+	'obligation.tax.unplaced':
+		'以下薪资项目未对应表格的任何一栏：{items}。请在“设置”中为该任务补充。',
+	'obligation.tax.nobody': '{year} 年没有已发放的工资单。',
+	'obligation.tax.gap.id_singapore': '没有 NRIC 或 FIN',
+	'obligation.tax.gap.id_malaysia': '没有身份证或护照号码',
+	'obligation.tax.gap.born': '没有出生日期',
+	'obligation.tax.gap.gender': '没有性别',
+	'obligation.tax.gap.bonus': '已发放奖金：如非合同约定，请填写发放日期（Q 列）',
+	'obligation.tax.gap.cleared': '离职时已由 IRAS 清税，不再申报',
+	'obligation.tax.gap.tin': '已扣税但没有税号',
+	'obligation.tax.gap.marital': '没有婚姻状况，按单身申报',
+	'obligation.tax.gap.ends': '没有退休、合同或工作准证到期日',
+	'obligation.tax.gap.employer_number': '请在公司的法定参数中填写 LHDN 雇主号码（E 号码）。',
+	'obligation.tax.gap.officer': '请在公司的法定参数中填写税表负责人及公司电话。'
 });
