@@ -4,7 +4,7 @@
 	import { CODE_KIND } from '../../lib/ui/format/code_kind.js';
 	import { moneyKind } from '../../lib/ui/format/money_kind.js';
 	import type { Id, Row } from '@norbital-ai/fuselage';
-	import { AppShell, Bound, Cluster, Cover, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Cluster, Cover, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		Button,
 		Combobox,
@@ -363,22 +363,23 @@
 				gap="md"
 				align="center"
 				justify="end"
-				class="text-right"
 				aria-label={ctx.t('app.hr_employee.my_profile')}
 			>
-				<ProfileAvatar {ctx} name={me.name} photo={profilePhoto(me)} size="md" />
-				<Stack gap="none" class="min-w-0">
-					<span class="text-sm font-medium">{me.name}</span>
-					{#if employment}<span class="text-xs text-muted-foreground">
-							{employment.employee_number} · {format(
-								{ kind: 'period', of: 'date' },
-								employment.effective_range,
-								{
-									locale: ctx.locale
-								}
-							)}
-						</span>{/if}
-				</Stack>
+				<Inline gap="sm">
+					<ProfileAvatar {ctx} name={me.name} photo={profilePhoto(me)} size="md" />
+					<Stack gap="none" class="min-w-0 flex-1">
+						<span class="text-sm font-medium">{me.name}</span>
+						{#if employment}<span class="text-xs text-muted-foreground">
+								{employment.employee_number} · {format(
+									{ kind: 'period', of: 'date' },
+									employment.effective_range,
+									{
+										locale: ctx.locale
+									}
+								)}
+							</span>{/if}
+					</Stack>
+				</Inline>
 				<Button
 					variant="secondary"
 					disabled={(me.face_enrollment_status ?? 'NONE') === 'SUSPENDED'}

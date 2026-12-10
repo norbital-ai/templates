@@ -28,6 +28,7 @@
 	import { isIsoDate, isJsonObject, jsonObject } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import {
 		clockOf,
 		clockStampOf,
@@ -55,6 +56,9 @@
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const paid = paidPeriods(ctx);
 	const clock = ctx.clock('day');
+	// a team leader or supervisor reads the crew through the schedule outputs, as the Work board does
+	const schedule =
+		!isHr(ctx) && (ctx.policies.includes('team_leader') || ctx.policies.includes('supervisor'));
 
 	const lockedEmployment = $derived(
 		record !== null || (view.mode === 'create' && view.values.employment_id != null)
@@ -89,24 +93,35 @@
 			? null
 			: ctx.query({
 					employment: {
+						...(schedule ? { output: 'schedule' as const } : {}),
 						where: { id: { eq: idOf('employment', employmentId) } },
-						fields: ['id', 'entity_id', 'employee_id', 'employee_number', 'effective_range'],
+						fields: ['entity_id', 'employee_number', 'effective_range'],
 						limit: 1,
-						entity_id: { fields: ['time_zone', 'settings_code'] },
+						employee_id: { fields: ['name'] },
 						terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'], limit: 10000 }
+					},
+					// in the same read, so the stint's company is at hand with it
+					entity: {
+						...(schedule ? { output: 'self_service' as const } : {}),
+						fields: ['time_zone', 'settings_code'],
+						limit: 10000
 					}
 				})
 	);
 	const stint = $derived(stintQuery?.current?.employment.rows[0] ?? null);
-	const entityId = $derived(stint?.entity_id?.id ?? null);
-	const employeeId = $derived(stint?.employee_id == null ? null : String(stint.employee_id));
+	const entityId = $derived(stint?.entity_id ?? null);
+	const employeeId = $derived(stint?.employee_id?.id ?? null);
+	const company = $derived(
+		stintQuery?.current?.entity.rows.find((row) => row.id === entityId) ?? null
+	);
 	// the company's zone, else its law's, as the kiosk and the importer place times: never the browser's
 	const lawQuery = $derived(
-		stint?.entity_id == null || stint.entity_id.time_zone != null
+		company === null || company.time_zone != null
 			? null
 			: ctx.query({
 					jurisdiction: {
-						where: { code: { eq: stint.entity_id.settings_code } },
+						...(schedule ? { output: 'kiosk' as const } : {}),
+						where: { code: { eq: company.settings_code } },
 						fields: ['timezone'],
 						limit: 1
 					}
@@ -121,7 +136,7 @@
 		const failure = stintQuery?.error ?? lawQuery?.error;
 		if (failure != null) return { _tag: 'failed', message: failure.message };
 		if (stintQuery?.current === undefined) return { _tag: 'loading' };
-		const own = stint?.entity_id?.time_zone;
+		const own = company?.time_zone;
 		if (own != null) return { _tag: 'ready', timeZone: own };
 		if (lawQuery === null) return { _tag: 'missing' };
 		if (lawQuery.current === undefined) return { _tag: 'loading' };
@@ -135,16 +150,19 @@
 			? null
 			: ctx.query({
 					shift_definition: {
+						...(schedule ? { output: 'kiosk' as const } : {}),
 						where: { entity_id: { eq: entityId } },
 						fields: ['code', 'variant'],
 						limit: 10000
 					},
 					shift_pattern: {
+						...(schedule ? { output: 'kiosk' as const } : {}),
 						where: { entity_id: { eq: entityId } },
 						fields: ['pattern', 'effective_range'],
 						limit: 10000
 					},
 					holiday: {
+						...(schedule ? { output: 'kiosk' as const } : {}),
 						where: {
 							entity_id: { eq: entityId },
 							published_at: { is_null: false },
@@ -154,6 +172,7 @@
 						limit: 100
 					},
 					leave_catalog_entry: {
+						...(schedule ? { output: 'kiosk' as const } : {}),
 						where: {
 							employment_id: { eq: idOf('employment', employmentId) },
 							leave_catalog_entry_day: { some: { incurred_on: { eq: validDate } } }
@@ -415,6 +434,13 @@
 			{ctx.t('roster.delete_day')}
 		</Button>{/if}{/snippet}
 
+<!-- the crew member the day is for, to a viewer who may not open their employment -->
+{#snippet crewMember()}
+	<span class="text-sm">
+		{stint === null ? '—' : `${stint.employee_number} · ${stint.employee_id?.name ?? '—'}`}
+	</span>
+{/snippet}
+
 {#snippet shiftEditor(field: FieldEditor)}
 	<Picker
 		{ctx}
@@ -639,7 +665,12 @@
 				{/if}
 
 				<Grid minimum="compact">
-					<Field {ctx} name="employment_id" disabled={lockedEmployment} />
+					<Field
+						{ctx}
+						name="employment_id"
+						disabled={lockedEmployment}
+						{...schedule && lockedEmployment ? { editor: crewMember, view: crewMember } : {}}
+					/>
 					<Field {ctx} name="work_date" disabled={lockedDate} />
 					<Field {ctx} name="shift_definition_id" editor={shiftEditor} />
 					<Field {ctx} name="overtime_as_time_off" />

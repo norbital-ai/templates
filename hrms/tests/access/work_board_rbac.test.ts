@@ -390,6 +390,45 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 	);
 
 	it.live(
+		'the day sheet of a team leader and of a supervisor names the crew member and finds the company’s time zone',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				for (const member of [
+					t.member(['employee', 'team_leader'], { id: USER_LEADER, teams: ['team_leader'] }),
+					t.member(['employee', 'supervisor'], { id: USER_APPROVER, teams: ['production_manager'] })
+				]) {
+					const caller = yield* t.as(member);
+					// the reads of `roster_entry/+representation.svelte` for a viewer who is not HR
+					const { employment, entity } = yield* query(t, caller, {
+						employment: {
+							output: 'schedule',
+							where: { id: { eq: EMP_WORKER } },
+							fields: ['entity_id', 'employee_number', 'effective_range'],
+							limit: 1,
+							employee_id: { fields: ['name'] },
+							terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'], limit: 10 }
+						},
+						entity: { output: 'self_service', fields: ['time_zone', 'settings_code'], limit: 10 }
+					});
+					const stint = employment.rows[0];
+					assert.ok(stint?.employee_id?.name);
+					const company = entity.rows.find((row) => row.id === stint.entity_id);
+					assert.ok(company);
+					const { jurisdiction } = yield* query(t, caller, {
+						jurisdiction: {
+							output: 'kiosk',
+							where: { code: { eq: company.settings_code } },
+							fields: ['timezone'],
+							limit: 1
+						}
+					});
+					assert.equal(company.time_zone ?? jurisdiction.rows[0]?.timezone, 'Asia/Kuala_Lumpur');
+				}
+			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
+	);
+
+	it.live(
 		'team_leader schedule upload is held for Production Manager (supervisor) approval; cross-company & actual punches are refused',
 		() =>
 			Effect.gen(function* () {

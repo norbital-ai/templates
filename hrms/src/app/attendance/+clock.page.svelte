@@ -801,12 +801,7 @@
 {/snippet}
 
 {#snippet setupHeader()}
-	<Cluster
-		as="header"
-		justify="between"
-		gap="md"
-		class="min-h-16 border-b bg-card px-4 py-3 sm:px-6"
-	>
+	<Cluster as="header" justify="between" gap="md" class="min-h-16 px-4 py-3">
 		<Inline gap="sm">
 			<img
 				src={norbitalLogo}
@@ -830,7 +825,7 @@
 {#snippet stationBar()}
 	<Cluster as="header" justify="between" gap="md" class="min-h-14 px-4 py-2.5">
 		{#if screen === 'capture'}
-			<Button variant="ghost" onclick={returnToLanding}>
+			<Button variant="ghost" class="h-11" onclick={returnToLanding}>
 				<Icon name="lucide:arrow-left" class="size-4" />
 				{ctx.t('kiosk.back_to_start')}
 			</Button>
@@ -842,6 +837,7 @@
 				{...voiceSwitch.attrs()}
 				variant="ghost"
 				size="icon"
+				class="size-11"
 				aria-label={voiceEnabled ? ctx.t('kiosk.voice_off') : ctx.t('kiosk.voice_on')}
 			>
 				<Icon name={voiceEnabled ? 'lucide:volume-2' : 'lucide:volume-x'} class="size-4" />
@@ -849,6 +845,7 @@
 			<Button
 				variant="ghost"
 				size="icon"
+				class="size-11"
 				onclick={openSetup}
 				aria-label={ctx.t('kiosk.station_settings')}
 			>
@@ -859,14 +856,9 @@
 {/snippet}
 
 {#snippet captureHeader()}
-	<Cluster
-		as="header"
-		justify="between"
-		gap="md"
-		class="min-h-14 border-b bg-card px-4 py-2.5 sm:px-6"
-	>
+	<Cluster as="header" justify="between" gap="md" class="min-h-14 px-4 py-2.5">
 		<Inline gap="sm">
-			<Button variant="ghost" onclick={returnToLanding}>
+			<Button variant="ghost" class="h-11" onclick={returnToLanding}>
 				<Icon name="lucide:arrow-left" class="size-4" />
 				{ctx.t('kiosk.back_to_start')}
 			</Button>
@@ -901,7 +893,7 @@
 				<span>{companyInitials}</span>
 			</Frame>
 		{/if}
-		<Stack gap="none" class="min-w-0">
+		<Stack gap="none" class="min-w-0 flex-1">
 			<p class="text-overline">{ctx.t('kiosk.title')}</p>
 			<p class="truncate text-base font-medium text-foreground">{companyDisplayName}</p>
 		</Stack>
@@ -1027,7 +1019,7 @@
 
 									<Button
 										size="lg"
-										class="w-full"
+										class="h-11 w-full"
 										disabled={setupEntityId === null || !companyById.has(setupEntityId)}
 										onclick={launchKiosk}
 									>
@@ -1094,7 +1086,7 @@
 												{/if}
 											</Stack>
 											{#if manualEnabled}
-												<Button variant="ghost" class="w-full" onclick={openManual}>
+												<Button variant="ghost" class="h-11 w-full" onclick={openManual}>
 													<Icon name="lucide:keyboard" class="size-4" />
 													{ctx.t('kiosk.manual_entry')}
 												</Button>
@@ -1109,17 +1101,18 @@
 										</Frame>
 										<Stack gap="xs" align="center">
 											<h1 class="text-heading">{ctx.t('kiosk.camera_unavailable')}</h1>
-											<p class="text-sm break-words text-muted-foreground">
-												{capturePhase.message || ctx.t('kiosk.camera_help')}
+											<p class="text-sm text-muted-foreground">{ctx.t('kiosk.camera_help')}</p>
+											<p class="text-xs break-words text-muted-foreground">
+												{capturePhase.message}
 											</p>
 										</Stack>
 										<Stack gap="sm" class="w-full">
-											<Button class="w-full" onclick={retryCapture}>
+											<Button class="h-11 w-full" onclick={retryCapture}>
 												<Icon name="lucide:refresh-cw" class="size-4" />
 												{ctx.t('kiosk.retry')}
 											</Button>
-											<Button variant="ghost" class="w-full" onclick={returnToLanding}>
-												{ctx.t('kiosk.done')}
+											<Button variant="ghost" class="h-11 w-full" onclick={returnToLanding}>
+												{ctx.t('kiosk.back_to_start')}
 											</Button>
 										</Stack>
 									{:else}
@@ -1233,7 +1226,7 @@
 													{/if}
 												</div>
 											</Stack>
-											<Button class="w-full" onclick={returnToLanding}>
+											<Button class="h-11 w-full" onclick={returnToLanding}>
 												{ctx.t('kiosk.done')}
 											</Button>
 										{:else if capturePhase._tag === 'blocked'}
@@ -1247,7 +1240,7 @@
 											>
 												<Inline align="start" gap="sm" role="status" aria-live="polite">
 													<Icon name={b.icon} class="mt-0.5 size-5 shrink-0" />
-													<Stack gap="xs" class="min-w-0">
+													<Stack gap="xs" class="min-w-0 flex-1">
 														<p class="text-sm font-medium">{b.title}</p>
 														<p class="truncate text-xs">
 															{c.employeeName} · <span class="font-mono">{c.employeeNumber}</span>
@@ -1256,7 +1249,7 @@
 													</Stack>
 												</Inline>
 											</Surface>
-											<Button variant="secondary" class="w-full" onclick={returnToLanding}>
+											<Button variant="secondary" class="h-11 w-full" onclick={returnToLanding}>
 												{ctx.t('kiosk.done')}
 											</Button>
 										{:else if capturePhase._tag === 'unknown' || capturePhase._tag === 'rejected'}
@@ -1284,11 +1277,11 @@
 												</div>
 											</Inline>
 											<Inline gap="sm" class="w-full">
-												<Button variant="secondary" class="flex-1" onclick={retryCapture}>
+												<Button variant="secondary" class="h-11 flex-1" onclick={retryCapture}>
 													<Icon name="lucide:refresh-cw" class="size-4" />
 													{ctx.t('kiosk.retry')}
 												</Button>
-												<Button variant="ghost" class="flex-1" onclick={returnToLanding}>
+												<Button variant="ghost" class="h-11 flex-1" onclick={returnToLanding}>
 													{ctx.t('kiosk.done')}
 												</Button>
 											</Inline>
@@ -1340,7 +1333,7 @@
 					gap="none"
 					class="bg-background text-foreground"
 				>
-					<Scroll name={ctx.t('kiosk.manual_entry')} size="fill" inset class="bg-muted/40">
+					<Scroll name={ctx.t('kiosk.manual_entry')} size="fill" inset>
 						{#key companyId}
 							<ManualTab {ctx} {companyId} {stationOf} ondone={returnToLanding} />
 						{/key}

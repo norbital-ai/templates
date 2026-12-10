@@ -41,7 +41,7 @@
 			<p class="text-sm font-medium text-destructive">{ctx.t('face.model_failed')}</p>
 			<p class="text-xs break-words text-muted-foreground">{status.message}</p>
 		</Stack>
-		<Button variant="secondary" class="w-full" onclick={onretry}>
+		<Button variant="secondary" class="h-11 w-full" onclick={onretry}>
 			<Icon name="lucide:refresh-cw" class="size-4" />
 			{ctx.t('kiosk.retry')}
 		</Button>

@@ -282,7 +282,8 @@ export default messages({
 	'person.photo': 'Photo',
 	'face.cancel': 'Cancel',
 	'face.close': 'Close',
-	'face.engine_unavailable': 'Face engine unavailable: {models} did not load.',
+	'face.engine_unavailable':
+		'{models} did not load. Check the internet connection, then try again.',
 	'face.empty_title': 'No face enrolled',
 	'face.enroll': 'Enroll face',
 	'face.enrolling': 'Enrolling…',
@@ -317,7 +318,7 @@ export default messages({
 	'kiosk.brand_norbital': 'Norbital',
 	'kiosk.brand_norbius': 'Norbius',
 	'kiosk.camera': 'Attendance camera',
-	'kiosk.camera_help': 'Use HTTPS and allow camera access, then try again.',
+	'kiosk.camera_help': 'Allow this page to use the camera, then try again.',
 	'kiosk.camera_unavailable': 'Camera unavailable',
 	'kiosk.choose_entity_before_punch':
 		'Choose the legal entity for this attendance record before scanning or entering a punch.',
@@ -325,7 +326,7 @@ export default messages({
 		'The selected entity does not resolve to one active employment contract. Ask HR to review the contracts.',
 	'kiosk.employee_number': 'Employee number',
 	'kiosk.engine_unavailable_detail':
-		'Face models did not load: {models}. Face scanning is off; use Manual entry, or reload the kiosk once the release has been checked.',
+		'{models} did not load. Check the internet connection and try again, or use Manual entry.',
 	'kiosk.entity': 'Entity',
 	'kiosk.entity_unknown': 'Unknown entity',
 	'kiosk.identity_confirmed': 'Hello, {name}',
@@ -364,7 +365,7 @@ export default messages({
 	'kiosk.unknown_person': 'Identity unknown',
 	'kiosk.voice_off': 'Turn voice guidance off',
 	'kiosk.voice_on': 'Turn voice guidance on',
-	'kiosk.waiting_for_face_hint': 'Center one live face inside the guide.',
+	'kiosk.waiting_for_face_hint': 'Place your face inside the circle.',
 	'kiosk.setup_title': 'Kiosk setup',
 	'kiosk.setup_heading': 'Configure attendance kiosk',
 	'kiosk.setup_description':
@@ -393,15 +394,13 @@ export default messages({
 	'kiosk.source_shift_pattern': 'Shift pattern',
 	'kiosk.not_scheduled_title': 'Not scheduled today',
 	'kiosk.not_scheduled_detail':
-		'You are not supposed to appear for work today (no roster entry or shift pattern for today).',
-	'kiosk.not_scheduled_rest':
-		'You are not supposed to appear for work today (scheduled rest or off day).',
-	'kiosk.not_scheduled_rest_named': 'You are not supposed to appear for work today ({shift}).',
-	'kiosk.not_scheduled_holiday': 'You are not supposed to appear for work today (public holiday).',
+		'You are not scheduled to work today (no roster entry or shift pattern).',
+	'kiosk.not_scheduled_rest': 'You are not scheduled to work today (rest or off day).',
+	'kiosk.not_scheduled_rest_named': 'You are not scheduled to work today ({shift}).',
+	'kiosk.not_scheduled_holiday': 'You are not scheduled to work today (public holiday).',
 	'kiosk.not_scheduled_holiday_named':
-		'You are not supposed to appear for work today (public holiday: {name}).',
-	'kiosk.not_scheduled_leave':
-		'You are not supposed to appear for work today (approved full-day leave).',
+		'You are not scheduled to work today (public holiday: {name}).',
+	'kiosk.not_scheduled_leave': 'You are not scheduled to work today (approved full-day leave).',
 	'kiosk.ambiguous_hint':
 		'Face match was too close to confirm reliably. Please retry in clearer lighting or use manual entry.',
 	'app.hr_employee.calendar_attendance': 'Attendance recorded',
@@ -552,7 +551,7 @@ export default messages({
 	'models.employee_profile.fields.number': 'Default employee number',
 	'models.employee_profile.fields.documents': 'Documents',
 	'models.employee_profile.fields.face_photo': 'Face photo',
-	'models.employee_profile.fields.face_enrollment_status': 'Face enrolment',
+	'models.employee_profile.fields.face_enrollment_status': 'Face enrollment',
 	'models.employee_profile.fields.face_enrollment_status.NONE': 'None',
 	'models.employee_profile.fields.face_enrollment_status.PENDING': 'Pending',
 	'models.employee_profile.fields.face_enrollment_status.APPROVED': 'Approved',

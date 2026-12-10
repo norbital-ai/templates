@@ -162,7 +162,7 @@
 <div {@attach ownPunches} class="contents">
 	<Center measure="full" class="max-w-3xl py-6">
 		<Stack as="section" gap="lg" class="rounded-md border bg-card p-5 sm:p-7">
-			<Inline as="header" align="start" gap="md" class="border-b pb-5">
+			<Inline as="header" gap="md" class="border-b pb-5">
 				<Frame ratio="square" class="size-11 rounded-lg bg-muted">
 					<Icon name="lucide:keyboard" class="size-5" />
 				</Frame>
@@ -262,6 +262,7 @@
 									<p class="mt-1 font-mono text-meta">{employment.employee_number}</p>
 								</div>
 								<Button
+									class="h-11"
 									disabled={submission.status === 'working' || stationOf === null}
 									onclick={() => recordPunch(employment.id)}
 								>
@@ -292,7 +293,7 @@
 			{/if}
 
 			<Inline as="footer" justify="end" class="border-t pt-5">
-				<Button variant="ghost" onclick={ondone}>
+				<Button variant="ghost" class="h-11" onclick={ondone}>
 					<Icon name="lucide:arrow-left" class="size-4" />
 					{ctx.t('kiosk.back_to_clock')}
 				</Button>

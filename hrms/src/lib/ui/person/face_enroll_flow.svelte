@@ -535,7 +535,9 @@
 						/>
 					{:else}
 						<p
-							class="text-sm font-medium {warning ? 'text-tone-warning-text' : 'text-foreground'}"
+							class="text-sm font-medium text-balance {warning
+								? 'text-tone-warning-text'
+								: 'text-foreground'}"
 							role="status"
 							aria-live="polite"
 							data-capture-hint={hint ?? ''}
@@ -551,7 +553,7 @@
 				</Stack>
 
 				<Cluster justify="end" class="w-full border-t pt-4">
-					<Button variant="ghost" onclick={onclose}>{ctx.t('face.cancel')}</Button>
+					<Button variant="ghost" class="h-11" onclick={onclose}>{ctx.t('face.cancel')}</Button>
 				</Cluster>
 			{:else if enrollment._tag === 'saving' || enrollment._tag === 'done'}
 				{@const done = enrollment._tag === 'done'}
@@ -589,11 +591,11 @@
 					{/if}
 				</Stack>
 				<Cluster justify="between" gap="sm" class="w-full border-t pt-4">
-					<Button variant="ghost" disabled={!done} onclick={restart}>
+					<Button variant="ghost" class="h-11" disabled={!done} onclick={restart}>
 						<Icon name="lucide:rotate-ccw" class="size-4" />
 						{ctx.t('face.recapture')}
 					</Button>
-					<Button disabled={!done} onclick={onclose}>{ctx.t('face.close')}</Button>
+					<Button class="h-11" disabled={!done} onclick={onclose}>{ctx.t('face.close')}</Button>
 				</Cluster>
 			{:else}
 				<Frame ratio="square" class="size-14 rounded-full bg-destructive/10 text-destructive">
@@ -612,19 +614,22 @@
 								? ctx.t('kiosk.camera_unavailable')
 								: ctx.t('face.save_failed')}
 						</h2>
-						<p class="text-sm break-words text-muted-foreground">{enrollment.reason.message}</p>
+						{#if enrollment.reason.kind === 'camera'}
+							<p class="text-sm text-muted-foreground">{ctx.t('kiosk.camera_help')}</p>
+						{/if}
+						<p class="text-xs break-words text-muted-foreground">{enrollment.reason.message}</p>
 					</Stack>
 				{/if}
 				<Cluster justify="between" gap="sm" class="w-full border-t pt-4">
 					{#if enrollment.reason.kind === 'engine'}
 						<span></span>
 					{:else}
-						<Button variant="secondary" onclick={restart}>
+						<Button variant="secondary" class="h-11" onclick={restart}>
 							<Icon name="lucide:rotate-ccw" class="size-4" />
 							{ctx.t('face.recapture')}
 						</Button>
 					{/if}
-					<Button variant="ghost" onclick={onclose}>{ctx.t('face.cancel')}</Button>
+					<Button variant="ghost" class="h-11" onclick={onclose}>{ctx.t('face.cancel')}</Button>
 				</Cluster>
 			{/if}
 		</Stack>
