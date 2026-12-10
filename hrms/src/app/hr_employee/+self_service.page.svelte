@@ -19,6 +19,7 @@
 		Tabs,
 		set_ui_text,
 		ui_text_for,
+		use_act,
 		format
 	} from '@norbital-ai/ui';
 	import ClaimRequest from '../../lib/ui/person/claim_request.svelte';
@@ -38,7 +39,13 @@
 		// what the page shows of the viewer and what enrolment targets; the profile tab's shell reads the rest
 		employee_profile: {
 			where: { user_id: { eq: { var: 'actor.id' } } },
-			fields: ['revision', 'name', 'face_photo', 'face_enrollment_status'],
+			fields: [
+				'revision',
+				'name',
+				'face_photo',
+				'face_enrollment_status',
+				'particulars_confirmed_on'
+			],
 			limit: 1
 		},
 		entity: {
@@ -48,6 +55,11 @@
 		}
 	});
 	const me = $derived(employee.current?.employee_profile.rows[0] ?? null);
+	const year = $derived(today.slice(0, 4));
+	const unconfirmed = $derived(
+		me != null && me.particulars_confirmed_on?.slice(0, 4) !== year ? me : null
+	);
+	const confirming = use_act(ctx);
 	const entityById = $derived(
 		new Map((employee.current?.entity.rows ?? []).map((row) => [row.id, row]))
 	);
@@ -174,6 +186,37 @@
 	{/if}
 {/snippet}
 
+{#snippet confirmation()}
+	{#if unconfirmed != null}
+		{@const { id, revision } = unconfirmed}
+		<Bound inset>
+			<Cluster class="rounded-md border bg-card p-4" gap="md" align="center" justify="between">
+				<Stack gap="none">
+					<p class="text-sm font-medium">
+						{ctx.t('app.hr_employee.confirm_details_title', { year })}
+					</p>
+					<p class="text-sm text-muted-foreground">
+						{ctx.t('app.hr_employee.confirm_details_description')}
+					</p>
+				</Stack>
+				<Button
+					disabled={confirming.pending}
+					onclick={() =>
+						confirming.run(
+							ctx.act({
+								'employee_profile.update': [
+									{ target: { id, revision }, set: { particulars_confirmed_on: today } }
+								]
+							})
+						)}
+				>
+					{ctx.t('app.hr_employee.confirm_details')}
+				</Button>
+			</Cluster>
+		</Bound>
+	{/if}
+{/snippet}
+
 {#snippet home()}
 	<Bound size="fill" inset>
 		<Stack gap="md" size="fill">
@@ -226,6 +269,13 @@
 											{name}
 										/>{/each}
 								</Grid>
+								{#if me.particulars_confirmed_on != null}<p class="text-xs text-muted-foreground">
+										{ctx.t('person.particulars_confirmed', {
+											date: format({ kind: 'date' }, me.particulars_confirmed_on, {
+												locale: ctx.locale
+											})
+										})}
+									</p>{/if}
 							</Section>
 							<Section
 								name="self_documents"
@@ -233,6 +283,16 @@
 								title={ctx.t('person.section_documents')}
 							>
 								<Field {ctx} name="documents" />
+							</Section>
+							<Section name="self_family" icon="lucide:users" title={ctx.t('person.tab_family')}>
+								<Table
+									{ctx}
+									of="dependant"
+									key="my-family"
+									where={{ employee_id: { eq: me.id } }}
+									toolbar={{ title: false, new: false, actions: false, export: false }}
+									columns={['name', 'relation', 'born_on', 'expected_on', 'has_income']}
+								/>
 							</Section>
 						</Stack>
 					{/snippet}
@@ -394,32 +454,34 @@
 			</Cluster>
 		{/if}
 	{/snippet}
-	<Tabs
-		landmark="tabs"
-		tabs={[
-			{
-				name: 'home',
-				title: ctx.t('app.hr_employee.tab_home'),
-				icon: 'lucide:user-round',
-				body: home
-			},
-			{ name: 'leave', title: ctx.t('family.leave'), icon: 'lucide:calendar-check', body: leave },
-			{ name: 'claim', title: ctx.t('family.claim'), icon: 'lucide:receipt-text', body: claims },
-			{ name: 'loan', title: ctx.t('family.loan'), icon: 'lucide:landmark', body: loans },
-			{
-				name: 'payslip',
-				title: ctx.t('app.hr_employee.tab_payslips'),
-				icon: 'lucide:badge-dollar-sign',
-				body: payslips
-			},
-			{
-				name: 'documents',
-				title: ctx.t('app.hr_employee.my_profile'),
-				icon: 'lucide:id-card',
-				body: documents
-			}
-		]}
-	/>
+	<Cover gap="none" size="fill" {...unconfirmed == null ? {} : { top: confirmation }}>
+		<Tabs
+			landmark="tabs"
+			tabs={[
+				{
+					name: 'home',
+					title: ctx.t('app.hr_employee.tab_home'),
+					icon: 'lucide:user-round',
+					body: home
+				},
+				{ name: 'leave', title: ctx.t('family.leave'), icon: 'lucide:calendar-check', body: leave },
+				{ name: 'claim', title: ctx.t('family.claim'), icon: 'lucide:receipt-text', body: claims },
+				{ name: 'loan', title: ctx.t('family.loan'), icon: 'lucide:landmark', body: loans },
+				{
+					name: 'payslip',
+					title: ctx.t('app.hr_employee.tab_payslips'),
+					icon: 'lucide:badge-dollar-sign',
+					body: payslips
+				},
+				{
+					name: 'documents',
+					title: ctx.t('app.hr_employee.my_profile'),
+					icon: 'lucide:id-card',
+					body: documents
+				}
+			]}
+		/>
+	</Cover>
 	{#if activeModal === 'enroll' && me}<Sheet
 			open
 			on_open_change={(open) => !open && (activeModal = null)}

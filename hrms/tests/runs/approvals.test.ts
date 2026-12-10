@@ -9,7 +9,7 @@ import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/paysl
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { isJsonObject, jsonObject } from '../../src/lib/foundation.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { run } from '../amendment_kit.ts';
+import { amendments, carriedFor, cents, dropped, pay, run } from '../amendment_kit.ts';
 import {
 	ENTITY,
 	leaveCreate,
@@ -661,19 +661,17 @@ describe('a request and the balance', () => {
 });
 
 describe('a request and the payroll run', () => {
-	it.live('still waiting, holds the run that would pay it; decided, the run pays it once', () =>
+	it.live('still waiting, is not in the run; approved, the run pays it once', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const { me, lead } = yield* people(t);
 			// the year's claim limit is on the balance before anyone claims
 			yield* syncAll(t);
 			const asked = yield* claim(me, 80);
-			// the run would seal a record under review: it is refused whole, and names who must decide
-			assert.match(yield* refusal(run(t, '2026-02')), /Under approval/);
-			assert.equal(
-				(yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows.length,
-				0
-			);
+			// the run pays what is approved, and this is not
+			const early = yield* run(t, '2026-02');
+			assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 0);
+			yield* dropped(t, early);
 			yield* approve(lead, asked.request_id);
 			yield* run(t, '2026-02');
 			const [febRun] = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
@@ -688,25 +686,18 @@ describe('a request and the payroll run', () => {
 		}).pipe(Effect.provide(live(seed, '2026-03-28T02:00:00.000Z')))
 	);
 
-	it.live('still waiting on the manager, holds HR’s run too', () =>
+	it.live('still waiting on the manager, is in no run of HR’s either', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const { me, payroll } = yield* people(t);
 			yield* syncAll(t);
 			const asked = yield* claim(me, 80);
 			// the run is not a decision: HR running payroll neither pays the claim nor joins its request
-			assert.match(
-				yield* refusal(
-					payroll.act({
-						'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-					})
-				),
-				/Under approval/
-			);
-			assert.equal(
-				(yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows.length,
-				0
-			);
+			yield* payroll.act({
+				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
+			});
+			yield* t.run_due();
+			assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 0);
 			assert.equal(yield* posted(t, 'claim_catalog_entry', asked.id), 0);
 		}).pipe(Effect.provide(live(seed, '2026-03-28T02:00:00.000Z')))
 	);
@@ -746,12 +737,128 @@ describe('a request and the payroll run', () => {
 			// the year's claim limit is on the balance before anyone claims
 			yield* syncAll(t);
 			const asked = yield* claim(me, 80);
-			assert.match(yield* refusal(run(t, '2026-02')), /Under approval/);
+			yield* pay(t, '2026-02');
 			yield* lead.approvals.decide(asked.request_id, { decision: 'reject', reason: 'Not covered' });
-			yield* run(t, '2026-02');
 			assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 0);
 			assert.equal((yield* claims(t)).length, 0);
 		}).pipe(Effect.provide(live()))
+	);
+
+	// an approved, unpaid entry its owner changes: until the change is decided, every run pays the approved entry
+	const openPeriods = (t: Kit) =>
+		amendments(t).pipe(
+			Effect.map((rows) => rows.flatMap((row) => (row.payroll_run_id === null ? [row.period] : [])))
+		);
+	const slotsOf = (t: Kit) =>
+		storedQuery(t, { leave_catalog_entry_day: { limit: 10 } }).pipe(
+			Effect.map((got) => got.leave_catalog_entry_day.rows)
+		);
+	for (const [change, days] of [
+		['lengthened', 3],
+		['cut', 0.5]
+	] as const)
+		for (const decision of ['approve', 'reject'] as const)
+			it.live(
+				`no-pay leave being ${change} is paid as approved; ${decision === 'approve' ? 'approved, the next run carries the difference' : 'rejected, the next run changes nothing'}`,
+				() =>
+					Effect.gen(function* () {
+						const t = yield* TestWorkspace;
+						const { me, lead } = yield* people(t);
+						yield* syncAll(t);
+						const asked = yield* me.act({
+							'leave_catalog_entry.create': [
+								leaveCreate({
+									entity_id: ENTITY,
+									employment_id: STINT,
+									catalog_code: 'NPL',
+									days: wholeDays(DAY)
+								})
+							]
+						});
+						assert.ok(asked.kind === 'pending_approval');
+						yield* approve(lead, asked.request_id);
+						yield* t.run_due();
+						const before = yield* run(t, '2026-02');
+						const day = yield* paidOn(t, '2026-02', 'NPL');
+						assert.ok(day > 0);
+						yield* dropped(t, before);
+
+						const [entry] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } }))
+							.leave_catalog_entry.rows;
+						const [morning, afternoon] = yield* slotsOf(t);
+						assert.ok(entry !== undefined && morning !== undefined && afternoon !== undefined);
+						const held = yield* me.act({
+							'leave_catalog_entry.update': [
+								{
+									target: entry,
+									set: {
+										leave_catalog_entry_day:
+											change === 'cut'
+												? { delete: [morning] }
+												: {
+														delete: [morning, afternoon],
+														create: wholeDays('2026-02-11', '2026-02-12', '2026-02-13').map(
+															({ date, part }) => ({ incurred_on: PlainDate.unsafe(date), part })
+														)
+													}
+									}
+								}
+							]
+						});
+						assert.ok(held.kind === 'pending_approval');
+						yield* pay(t, '2026-02');
+						assert.equal(yield* paidOn(t, '2026-02', 'NPL'), day, 'the approved day, no other');
+						// a run cannot seal what a request holds: its period is worked out again until one can
+						assert.deepEqual(yield* openPeriods(t), ['2026-02']);
+						yield* pay(t, '2026-03');
+						assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
+						assert.equal(yield* paidOn(t, '2026-03', 'NPL'), 0);
+						assert.deepEqual(yield* openPeriods(t), ['2026-02']);
+
+						yield* lead.approvals.decide(held.request_id, {
+							decision,
+							...(decision === 'reject' ? { reason: 'Keep it' } : {})
+						});
+						yield* t.run_due();
+						const april = yield* pay(t, '2026-04');
+						const carried = yield* carriedFor(t, '2026-04', '2026-02');
+						assert.equal(
+							carried['NPL/EMPLOYEE'] ?? 0,
+							decision === 'reject' ? 0 : cents(day * (1 - days))
+						);
+						assert.deepEqual(yield* openPeriods(t), []);
+						assert.ok((yield* slotsOf(t)).every((slot) => slot.payroll_run_id === april.id));
+						yield* run(t, '2026-05');
+						assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-02'), {});
+						assert.equal(yield* paidOn(t, '2026-05', 'NPL'), 0);
+					}).pipe(Effect.provide(live()))
+			);
+
+	it.live(
+		'an approved claim being raised is paid as approved, and the rise once it is approved',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const { me, lead } = yield* people(t);
+				yield* syncAll(t);
+				const asked = yield* claim(me, 80);
+				yield* approve(lead, asked.request_id);
+				yield* t.run_due();
+				const held = yield* me.act({
+					'claim_catalog_entry.update': [
+						{ target: yield* current(t, 'claim_catalog_entry', asked.id), set: { quantity: '120' } }
+					]
+				});
+				assert.ok(held.kind === 'pending_approval');
+				yield* pay(t, '2026-02');
+				assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 80);
+				yield* approve(lead, held.request_id);
+				yield* t.run_due();
+				yield* pay(t, '2026-03');
+				assert.equal(yield* paidOn(t, '2026-03', 'MEDICAL_CLAIM'), 40);
+				yield* run(t, '2026-04');
+				assert.equal(yield* paidOn(t, '2026-04', 'MEDICAL_CLAIM'), 0);
+			}).pipe(Effect.provide(live()))
 	);
 
 	it.live('approved after its month is paid, is carried by the next run and by no other', () =>

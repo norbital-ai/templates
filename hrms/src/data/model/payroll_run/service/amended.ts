@@ -65,6 +65,12 @@ export interface Amended {
 	readonly taken: readonly string[];
 	/** People whose recovery outran their pay: the run leaves a row for its own period. */
 	readonly deferred: readonly string[];
+	/** Person-periods priced on a row a request holds, which the run could not seal: each keeps an open row. */
+	readonly inFlight: readonly {
+		readonly employee: string;
+		readonly pay_group: string;
+		readonly period: string;
+	}[];
 	/** Amended person-periods left for the next run. */
 	readonly waiting: number;
 }
@@ -93,6 +99,12 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 	}
 ) {
 	const offCycle = own.frame.pays !== undefined;
+	const inFlightIn = (run: JsonObject, employees: Iterable<string>) =>
+		[...employees].map((employee) => ({
+			employee,
+			pay_group: String(run.pay_group_id),
+			period: String(run.period)
+		}));
 	const settings = (own.data.law_settings ?? [])[0];
 	const roundMoney = (value: number) => round(settings ?? {}, value);
 	// off-cycle, a payslip below zero is refused: only an on-cycle run carries the rest
@@ -116,6 +128,7 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 				attaches: { ...result.attaches },
 				taken: [],
 				deferred: short.map((slip) => slip.employee_id),
+				inFlight: inFlightIn(own.row, result.inFlight),
 				waiting: 0
 			};
 		});
@@ -1087,6 +1100,7 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 	const carriedPay = new Map<string, Record<string, number>>();
 	const kinds = new Map<string, string>();
 	const claimedLeaveDays = new Set<string>();
+	const inFlight: Amended['inFlight'][number][] = [];
 	const turns = unique([...again.values()].flat()).toSorted((a, b) =>
 		a.order.localeCompare(b.order)
 	);
@@ -1097,6 +1111,7 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 			leftOut: claimedLeaveDays
 		});
 		attach(result.attaches);
+		inFlight.push(...inFlightIn(period.run, result.inFlight));
 		for (const id of result.pricedLeaveDays) {
 			claimedLeaveDays.add(id);
 			leftOut.add(id);
@@ -1326,6 +1341,7 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 		...(paidMonth.size === 0 ? {} : { carried: carriedPay })
 	});
 	attach(result.attaches);
+	inFlight.push(...inFlightIn(own.row, result.inFlight));
 	// an off-cycle run may pay someone nothing of its own: their payslip holds what it carries, and nothing else
 	const bare = !offCycle
 		? []
@@ -1425,7 +1441,7 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 		payslips,
 		attaches: Object.fromEntries([...attachSets].map(([layer, ids]) => [layer, [...ids]])),
 		// a row is taken only when its person is on this run's payslips and its period was worked out: nobody else
-		// carries it, and one this run could not reach waits on
+		// carries it, and one this run could not reach waits on, as does one whose period still holds a row in flight
 		taken: open
 			.filter(
 				(row) =>
@@ -1434,10 +1450,17 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 					(againKeys
 						.get(String(row.employee_id))
 						?.has(`${String(row.pay_group_id)}/${String(row.period)}`) ??
-						false)
+						false) &&
+					!inFlight.some(
+						(held) =>
+							held.employee === String(row.employee_id) &&
+							held.pay_group === String(row.pay_group_id) &&
+							held.period === String(row.period)
+					)
 			)
 			.map((row) => String(row.id)),
 		deferred,
+		inFlight,
 		waiting
 	} satisfies Amended;
 });

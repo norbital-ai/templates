@@ -463,9 +463,8 @@ describe('a change that waits for approval', () => {
 		}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
 	});
 
-	// a run cannot be made over a request it would pay, so no decision ever comes under an unpaid run that waits for it
 	it.live(
-		'a request dated in a paid period stops the next run until it is decided, then is carried',
+		'a request dated in a paid period is in no run until it is approved, then is carried',
 		() => {
 			const from = seed();
 			return Effect.gen(function* () {
@@ -473,10 +472,9 @@ describe('a change that waits for approval', () => {
 				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
 				yield* pay(t, '2026-02');
 				const request = yield* claimed(t, 50);
-				assert.match(
-					String(yield* Effect.flip(run(t, '2026-03'))),
-					/Under approval: an entry this run would pay still waits for its decision\. Decide it, then run\./
-				);
+				const early = yield* run(t, '2026-03');
+				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
+				yield* dropped(t, early);
 				yield* lead.approvals.decide(request, { decision: 'approve' });
 				yield* t.run_due();
 				yield* run(t, '2026-03');
@@ -488,7 +486,7 @@ describe('a change that waits for approval', () => {
 	);
 
 	it.live(
-		'a period worked out again that holds a record still under approval stops the run',
+		'a period worked out again pays what is approved: a record still under approval is not in it',
 		() => {
 			const from = seed();
 			return Effect.gen(function* () {
@@ -498,14 +496,15 @@ describe('a change that waits for approval', () => {
 				// February is amended by HR's own correction, and an employee's claim in it still waits
 				yield* overtimeKeyed(t, DAY);
 				const request = yield* claimed(t, 50);
-				assert.match(
-					String(yield* Effect.flip(run(t, '2026-03'))),
-					/Under approval: an entry this run would pay still waits for its decision\. Decide it, then run\./
-				);
+				const early = yield* run(t, '2026-03');
+				const carried = yield* carriedFor(t, '2026-03', '2026-02');
+				assert.ok((carried['OVERTIME/EMPLOYEE'] ?? 0) > 0);
+				assert.equal(carried['MEDICAL_CLAIM/EMPLOYEE'], undefined);
+				yield* dropped(t, early);
 				yield* lead.approvals.decide(request, { decision: 'reject', reason: 'No receipt' });
 				yield* t.run_due();
 				yield* run(t, '2026-03');
-				assert.ok(((yield* carriedFor(t, '2026-03', '2026-02'))['OVERTIME/EMPLOYEE'] ?? 0) > 0);
+				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), carried);
 			}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
 		}
 	);

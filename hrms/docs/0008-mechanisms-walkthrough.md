@@ -185,7 +185,7 @@ In June, the joining month, `PRORATED` was 1,500.00: 15 of 30 calendar days from
 
 The law's run effects then raise the period's tasks: remittances, filings, payslip issue. See Obligations.
 
-**The run refuses**, and writes nothing, when: no law is in force on its pay date; a later cycle of the group has already run; the group already ran this period; or an entry it would pay, or one in a period it works out again, still waits for approval. A loan recovery past someone's pay is carried forward, never refused ("Recovery carried forward").
+**The run refuses**, and writes nothing, when: no law is in force on its pay date; a later cycle of the group has already run; or the group already ran this period. What waits for approval does not stop it: it pays the approved figure. A loan recovery past someone's pay is carried forward, never refused ("Recovery carried forward").
 
 **Off-cycle.** An off-cycle run is for what cannot wait: a bonus or severance. HR names the ad hoc entries it pays. Only their people get a payslip, and it pays no salary. Only rows marked `off_cycle_eligible` may be named; a recurring item is refused. Statutory schemes still apply, on the month's total, so the month owes the same as if the entry had gone on-cycle. A leaver's off-cycle run goes on the period of their last day, for their own pay group. An off-cycle run carries earlier periods only when HR names them; it never takes money back. It refuses an entry or amended period another run already took.
 

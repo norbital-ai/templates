@@ -215,7 +215,8 @@
 					'name',
 					'email',
 					'phone',
-					'face_enrollment_status'
+					'face_enrollment_status',
+					'particulars_confirmed_on'
 				]}
 			/>
 		{/key}

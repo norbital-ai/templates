@@ -12,6 +12,7 @@ const profileColumns = [
 	'birth_city',
 	'bank',
 	'documents',
+	'particulars_confirmed_on',
 	'face_embedding',
 	'face_templates',
 	'face_photo',

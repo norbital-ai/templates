@@ -21,6 +21,7 @@ import { employmentOn, partsIn, termsBy } from '../../employee_profile/service/p
 import { covers, type CalculatedPayslip, type RunData, type RunFrame } from './run_loader.js';
 
 export {
+	APPROVED,
 	claimsAsPosted,
 	lawData,
 	loadRun,
@@ -115,8 +116,10 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 	});
 	const fullUnpaid = new Set<string>();
 	const pricedLeaveDays = new Set<string>();
+	/** People priced on a row a request holds: the run cannot seal it, so this period is worked out again. */
+	const inFlight = new Set<string>();
 	if (covering.length === 0)
-		return { payslips: [], attaches: sealed(), fullUnpaid, pricedLeaveDays };
+		return { payslips: [], attaches: sealed(), fullUnpaid, pricedLeaveDays, inFlight };
 	// one payslip a person: the stint as it stands at the period's end, paid by the group that holds it then
 	const contracts = [
 		...new Map(
@@ -145,7 +148,8 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 		pays?.has(String(row.id)) ??
 		(typeof date === 'string' &&
 			date <= untilOf(row) &&
-			(date >= start || row.payroll_run_id == null) &&
+			// one a request holds cannot be sealed, so paid late it would be paid again: it waits for its decision
+			(date >= start || (row.payroll_run_id == null && row.$approval == null)) &&
 			// a paid period this run works out again prices its own late rows
 			frame.leftOut?.has(String(row.id)) !== true);
 	const employeeIdSet = new Set(contracts.map((row) => String(row.employee_id)));
@@ -166,29 +170,6 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 			?.find((contract) => covers(contract.effective_range, date, date));
 	const employed = (row: JsonObject): boolean =>
 		versionOn(employeeOf.get(String(row.employment_id)), String(row.work_date)) !== undefined;
-	// a roster day this run would pay that waits for its decision is not the roster yet: the run neither prices it nor
-	// passes over it. A day past its cutoff is the next run's.
-	if (pays === undefined) {
-		const numbers = new Map(
-			(data.employment ?? []).map((row) => [String(row.id), String(row.employee_number)])
-		);
-		const held = (data.roster_entry ?? []).filter(
-			(row) =>
-				row.$approval != null &&
-				employeeIdSet.has(employeeOf.get(String(row.employment_id)) ?? '') &&
-				due(row, row.work_date) &&
-				employed(row)
-		);
-		if (held.length > 0)
-			return yield* Effect.fail(
-				new Refusal({
-					message: `Under approval: roster days this run would pay still wait for their decision (${held
-						.map((row) => `${numbers.get(String(row.employment_id))} ${String(row.work_date)}`)
-						.toSorted()
-						.join(', ')}). Decide them, then run.`
-				})
-			);
-	}
 	// a roster day is priced under the stretch in force on its date, whatever stint it was keyed under
 	const owners = new WeakMap<JsonObject, string>();
 	const ownerOf = (row: JsonObject): string => {
@@ -604,9 +585,6 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 					? from
 					: !fullPeriodUnpaid &&
 						  unpaidCatalog &&
-						  // a request still waiting for its decision is no deferred slot: dated in a paid month, it neither
-						  // stops this run nor is priced by it
-						  row.$approval == null &&
 						  frame.deferredSince !== undefined &&
 						  frame.deferredSince < start
 						? frame.deferredSince
@@ -616,7 +594,7 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 				pays === undefined &&
 				unpaidCatalog &&
 				coverageEnd > lastAttended &&
-				(fullPeriodUnpaid || (lastAttended >= from && row.$approval == null));
+				(fullPeriodUnpaid || lastAttended >= from);
 			const leaveEnd = postCutoffUnpaid ? coverageEnd : lastAttended;
 			return (Array.isArray(row.leave_catalog_entry_day) ? row.leave_catalog_entry_day : [])
 				.filter(isJsonObject)
@@ -624,10 +602,12 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 					(child) =>
 						child.payroll_run_id == null &&
 						frame.leftOut?.has(String(child.id)) !== true &&
-						(row.encashment === true ||
-							(typeof child.incurred_on === 'string' &&
+						// a cash-out's dates are placeholders: one a request holds waits for its decision
+						(row.encashment === true
+							? row.$approval == null
+							: typeof child.incurred_on === 'string' &&
 								child.incurred_on >= leaveStart &&
-								child.incurred_on <= leaveEnd))
+								child.incurred_on <= leaveEnd)
 				);
 		};
 		const dueSlotsByLeave = new Map(leave.map((row) => [row, slotsDue(row)] as const));
@@ -827,14 +807,8 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 					})
 				);
 		}
-		// a run is not a decision: what waits for approval is not paid, whoever runs it
-		if (
-			[
-				...leave.filter((row) => (dueSlotsByLeave.get(row)?.length ?? 0) > 0),
-				...claims,
-				...adhoc
-			].some((row) => row.$approval != null)
-		)
+		// HR named an off-cycle run's entries: one that waits for approval is decided first
+		if (pays !== undefined && [...claims, ...adhoc].some((row) => row.$approval != null))
 			return yield* Effect.fail(
 				new Refusal({
 					message:
@@ -842,17 +816,22 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 				})
 			);
 		// what this payslip priced is sealed by its run, and nothing else. A paid period worked out again seals only
-		// what no run had sealed (`sealed`): a row its own run priced keeps that seal
+		// what no run had sealed (`sealed`): a row its own run priced keeps that seal. A row a request holds is changed only
+		// by its request: it is priced as approved and left unsealed, for the run that works this period out again
+		const seals = (row: JsonObject) => {
+			if (row.$approval != null) inFlight.add(employeeId);
+			return row.$approval == null;
+		};
 		for (const row of leave) {
 			const dueSlots = dueSlotsByLeave.get(row) ?? [];
 			for (const slot of dueSlots) pricedLeaveDays.add(String(slot.id));
 			const slots = dueSlots.filter(open);
-			if (slots.length === 0) continue;
+			if (slots.length === 0 || !seals(row)) continue;
 			if (row.payroll_run_id == null && open(row)) sealing.leave.add(String(row.id));
 			for (const slot of slots) sealing.leave_day.add(String(slot.id));
 		}
-		for (const row of claims.filter(open)) sealing.claim.add(String(row.id));
-		for (const row of adhoc.filter(open)) sealing.adhoc.add(String(row.id));
+		for (const row of claims.filter(open)) if (seals(row)) sealing.claim.add(String(row.id));
+		for (const row of adhoc.filter(open)) if (seals(row)) sealing.adhoc.add(String(row.id));
 		for (const row of repayments.filter(open)) sealing.repayment.add(String(row.id));
 		if (pays !== undefined) continue;
 		for (const row of ownRows(data.workplace_case_catalog_entry, own))
@@ -862,8 +841,13 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 			)
 				sealing.case.add(String(row.id));
 		for (const row of workRowsByEmp.get(employeeId) ?? [])
-			if (own.has(String(row.employment_id)) && row.payroll_run_id == null && open(row))
+			if (
+				own.has(String(row.employment_id)) &&
+				row.payroll_run_id == null &&
+				open(row) &&
+				seals(row)
+			)
 				sealing.roster_entry.add(String(row.id));
 	}
-	return { payslips: paid, attaches: sealed(), fullUnpaid, pricedLeaveDays };
+	return { payslips: paid, attaches: sealed(), fullUnpaid, pricedLeaveDays, inFlight };
 });

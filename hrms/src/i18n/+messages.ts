@@ -24,6 +24,10 @@ export default messages({
 		'Your requests, time, loans, and payslips will be scoped to this employment.',
 	'app.hr_employee.company_fallback': 'Company',
 	'app.hr_employee.employment_affiliation': ' · Employee {number}',
+	'app.hr_employee.confirm_details': 'Confirm my details',
+	'app.hr_employee.confirm_details_title': 'Confirm your details for {year}',
+	'app.hr_employee.confirm_details_description':
+		'First check your particulars, bank account, documents and family in My profile.',
 	'app.hr_employee.my_claims_title': 'My claims',
 	'app.hr_employee.my_leave_title': 'My leave',
 	'app.hr_employee.my_loans_title': 'My loans',
@@ -136,6 +140,7 @@ export default messages({
 	'person.section_contact': 'Identity and contact',
 	'person.section_particulars': 'Particulars',
 	'person.section_documents': 'Documents',
+	'person.particulars_confirmed': 'Details confirmed on {date}',
 	'person.hire': 'Hire',
 	'person.rehire': 'Rehire',
 	'person.joined': 'Joined',
@@ -550,6 +555,7 @@ export default messages({
 	'models.employee_profile.singular': 'Employment profile',
 	'models.employee_profile.fields.number': 'Default employee number',
 	'models.employee_profile.fields.documents': 'Documents',
+	'models.employee_profile.fields.particulars_confirmed_on': 'Details confirmed on',
 	'models.employee_profile.fields.face_photo': 'Face photo',
 	'models.employee_profile.fields.face_enrollment_status': 'Face enrollment',
 	'models.employee_profile.fields.face_enrollment_status.NONE': 'None',
@@ -1019,6 +1025,9 @@ export default messages({
 	'errors.employment_service_after_start':
 		'Service begins on or before the stint starts; it never starts after the stint that records it.',
 	'errors.employee_own_profile_documents': 'Update particulars and documents on your own profile.',
+	'errors.particulars_confirmed_by_another':
+		'Only the person can confirm their own details, in Employee Self-Service.',
+	'errors.particulars_confirmed_other_day': 'Details are confirmed on the day: use today’s date.',
 	'errors.employee_own_claim_submit': 'Submit a claim for your own employment.',
 	'errors.employee_own_claim_update': 'Update your own claim.',
 	'errors.employee_own_leave_request': 'Request leave on your own employment.',

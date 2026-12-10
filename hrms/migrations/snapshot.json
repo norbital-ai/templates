@@ -648,6 +648,10 @@
 					"kind": "seq",
 					"pattern": "HR-{0000}"
 				},
+				"particulars_confirmed_on": {
+					"kind": "date",
+					"optional": true
+				},
 				"phone": {
 					"format": "phone",
 					"kind": "text",

@@ -66,6 +66,8 @@ export default model('employee_profile', {
 		gender: { kind: 'enum', values: ['MALE', 'FEMALE'], optional: true },
 		birth_city: { kind: 'text', optional: true },
 		bank: { kind: 'custom', of: 'bank', optional: true },
+		/** The last day the person confirmed these details; only they set it, on that day. */
+		particulars_confirmed_on: { kind: 'date', optional: true },
 		name: {
 			kind: 'text'
 		},
@@ -199,8 +201,28 @@ export default model('employee_profile', {
 		}
 	},
 	update: {
-		fields: columns,
+		fields: [...columns, 'particulars_confirmed_on'],
 		transform: function* (changes, ctx) {
+			const another = changes.findIndex(
+				(change) =>
+					change.changed('particulars_confirmed_on') &&
+					(ctx.actor.kind !== 'member' || change.before.user_id !== ctx.actor.id)
+			);
+			if (another >= 0)
+				return yield* ctx.refuse('errors.particulars_confirmed_by_another', {
+					row: another,
+					field: 'particulars_confirmed_on'
+				});
+			const otherDay = changes.findIndex(
+				(change) =>
+					change.changed('particulars_confirmed_on') &&
+					change.after.particulars_confirmed_on !== ctx.today
+			);
+			if (otherDay >= 0)
+				return yield* ctx.refuse('errors.particulars_confirmed_other_day', {
+					row: otherDay,
+					field: 'particulars_confirmed_on'
+				});
 			// a particular a formula reads, and how service counts, were always so: every paid period of the person was
 			// worked out on them
 			const counted = changes.filter((change) => change.changed(...PRICED));

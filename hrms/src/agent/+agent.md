@@ -65,8 +65,8 @@ next payroll run works the period out again and carries the difference.
   balance directly.
 - A payroll run and its payslips: the run owns coverage and the seals on what it priced; a payslip
   stores totals and the breakdown as calculated, and is never rewritten. There is one on-cycle run
-  per pay group and period. A run refuses an entry still waiting for approval. A paid run cannot be
-  deleted.
+  per pay group and period. A run pays what is approved: an edit still waiting for approval is not
+  in it. A paid run cannot be deleted.
 - A pay amendment is one paid period of one person to work out again. A correction leaves it; nobody
   keys one. While an unpaid run holds the person, a write that reaches them is refused: the run is
   deleted first.

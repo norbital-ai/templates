@@ -14,6 +14,7 @@ import { idsOf, objectValue, queryRows, restOf, type Reader } from '../../../../
 import { type Law } from '../../jurisdiction/service/law.js';
 import { type BackPayLine } from './rates.js';
 import {
+	APPROVED,
 	claimsAsPosted,
 	lawData,
 	withStints,
@@ -254,6 +255,7 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 	}));
 	// every roster day of the periods worked out again: for many people, more than one page
 	const roster = {
+		...APPROVED,
 		where: scopedOr(
 			entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
 				employment_id: { is: { employee_id: { in: bucketWho } } },
@@ -313,6 +315,7 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 				}
 			},
 			leave_catalog_entry: {
+				...APPROVED,
 				where: scopedOr(
 					entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
 						employment_id: { is: { employee_id: { in: bucketWho } } },
@@ -329,6 +332,7 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 			},
 			// what is dated in each bucket's span, and what a run of the span priced whatever its date
 			claim_catalog_entry: {
+				...APPROVED,
 				where: scopedOr(
 					entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
 						employment_id: { is: { employee_id: { in: bucketWho } } },
@@ -338,6 +342,7 @@ export const loadSpan = Effect.fn('payroll.loadSpan')(function* (
 				limit: 10000
 			},
 			adhoc_catalog_entry: {
+				...APPROVED,
 				where: scopedOr(
 					entryScope.map(({ who: bucketWho, dated, paidBy }) => ({
 						employment_id: { is: { employee_id: { in: bucketWho } } },

@@ -17,6 +17,7 @@
 		Button,
 		Sheet,
 		enum_text,
+		format,
 		label,
 		open_record,
 		use_act,
@@ -143,6 +144,13 @@
 								{name}
 							/>{/each}
 					</Grid>
+					{#if record?.particulars_confirmed_on != null}<p class="text-xs text-muted-foreground">
+							{t('person.particulars_confirmed', {
+								date: format({ kind: 'date' }, record.particulars_confirmed_on, {
+									locale: ctx.locale
+								})
+							})}
+						</p>{/if}
 				</Section>
 				<Section
 					name="person_documents"

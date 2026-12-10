@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { JobResult, TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import {
@@ -175,17 +175,28 @@ describe("a profile's documents", () => {
 	);
 });
 
-describe('annual personal particulars notice', () => {
+describe('the yearly confirmation of personal details', () => {
 	const ANNUAL_NOW = '2026-01-01T09:00:00.000Z';
 	const teamSeed = {
 		...seed,
 		sys_user: [
 			...(seed.sys_user ?? []),
 			{ id: uuid(60), name: 'Active Two', email: 'active2@example.test', kind: 'staff' },
-			{ id: uuid(61), name: 'Former', email: 'former@example.test', kind: 'staff' }
+			{ id: uuid(61), name: 'Former', email: 'former@example.test', kind: 'staff' },
+			{ id: uuid(67), name: 'Confirmed', email: 'confirmed@example.test', kind: 'staff' }
 		],
 		employee_profile: [
-			...(seed.employee_profile ?? []),
+			// confirmed last year: this year's is still to come
+			...(seed.employee_profile ?? []).map((row) => ({
+				...row,
+				particulars_confirmed_on: '2025-12-31'
+			})),
+			{
+				id: uuid(68),
+				user_id: uuid(67),
+				name: 'Confirmed',
+				particulars_confirmed_on: '2026-01-01'
+			},
 			{ id: uuid(62), user_id: uuid(60), name: 'Active Two' },
 			{ id: uuid(63), user_id: uuid(61), name: 'Former' },
 			{ id: uuid(64), name: 'Unlinked' }
@@ -200,6 +211,12 @@ describe('annual personal particulars notice', () => {
 			})),
 			...(seed.employment ?? []).map((row) => ({
 				...row,
+				id: uuid(69),
+				employee_id: uuid(68),
+				employee_number: 'W-CON'
+			})),
+			...(seed.employment ?? []).map((row) => ({
+				...row,
 				id: uuid(66),
 				employee_id: uuid(63),
 				employee_number: 'W-EX',
@@ -208,8 +225,25 @@ describe('annual personal particulars notice', () => {
 		]
 	};
 
+	const reminders = (t: Kit) =>
+		t.db
+			.read([
+				{
+					text: "SELECT member, title FROM sys_notification WHERE title LIKE 'Confirm your personal details%' ORDER BY title, member",
+					params: []
+				}
+			])
+			.pipe(
+				Effect.map(([got]) =>
+					(got?.rows ?? []).map((row) => ({
+						member: String(row['member']),
+						title: String(row['title'])
+					}))
+				)
+			);
+
 	it.live(
-		'notifies every active linked user once per year and skips exited or unlinked profiles',
+		'is asked of every active linked user who has not confirmed this year, once a day, and of no exited or unlinked profile',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -218,22 +252,59 @@ describe('annual personal particulars notice', () => {
 				);
 				yield* hr.run('annual_particulars_notice', {}, JobResult);
 				yield* t.run_due();
-				// second run in the same year deduplicates via `once`
+				// a second run on the same day deduplicates via `once`
 				yield* hr.run('annual_particulars_notice', {}, JobResult);
 				yield* t.run_due();
-				const [got] = yield* t.db.read([
-					{
-						text: "SELECT member, title FROM sys_notification WHERE title LIKE 'Annual personal particulars review%' ORDER BY member",
-						params: []
-					}
-				]);
-				const rows = (got?.rows ?? []).map((row) => ({
-					member: String(row['member']),
-					title: String(row['title'])
-				}));
+				const rows = yield* reminders(t);
 				assert.deepEqual(rows.map((r) => r.member).toSorted(), [uuid(3), uuid(60)].toSorted());
-				assert.ok(rows.every((r) => r.title === 'Annual personal particulars review (2026)'));
+				assert.ok(rows.every((r) => r.title === 'Confirm your personal details for 2026'));
 			}).pipe(Effect.provide(workspace({ seed: teamSeed, now: ANNUAL_NOW })))
+	);
+
+	it.live(
+		'is asked every Monday until the person confirms, themselves and on the day, then again from 1 January',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+				const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(98) }));
+				const remindedBy = (instant: string) =>
+					Effect.sync(() => t.clock.set(instant)).pipe(
+						Effect.andThen(t.run_due()),
+						Effect.andThen(reminders(t)),
+						Effect.map((rows) => rows.map(({ title }) => title))
+					);
+				const confirm = (who: Caller, day: string) =>
+					profile(t).pipe(
+						Effect.andThen((target) =>
+							who.act({
+								'employee_profile.update': [
+									{ target, set: { particulars_confirmed_on: PlainDate.unsafe(day) } }
+								]
+							})
+						)
+					);
+				const THIS_YEAR = 'Confirm your personal details for 2026';
+				// Mondays, 09:00 in the company's zone (UTC+8)
+				assert.deepEqual(yield* remindedBy('2026-01-05T01:00:00.000Z'), [THIS_YEAR]);
+				assert.deepEqual(yield* remindedBy('2026-01-12T01:00:00.000Z'), [THIS_YEAR, THIS_YEAR]);
+				assert.equal(
+					(yield* refusal(confirm(hr, '2026-01-12'))).key,
+					'errors.particulars_confirmed_by_another'
+				);
+				for (const day of ['2026-01-11', '2026-01-13'])
+					assert.equal(
+						(yield* refusal(confirm(me, day))).key,
+						'errors.particulars_confirmed_other_day'
+					);
+				yield* confirm(me, '2026-01-12');
+				assert.deepEqual(yield* remindedBy('2026-01-19T01:00:00.000Z'), [THIS_YEAR, THIS_YEAR]);
+				assert.deepEqual(yield* remindedBy('2027-01-01T01:00:00.000Z'), [
+					THIS_YEAR,
+					THIS_YEAR,
+					'Confirm your personal details for 2027'
+				]);
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-01-04T02:00:00.000Z' })))
 	);
 });
 

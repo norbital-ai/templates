@@ -77,7 +77,7 @@ The workspace comprises **10 apps**, **31 models**, **3 custom fields**, **9 aut
 | 1. ledger              (timers + schedule)   |   | +metro_bank.sync.ts -> Metrobank (.txt)   |
 | 2. registered_effects  (leave/claim/profile) |   | +ocbc_fast.sync.ts  -> OCBC FAST (.txt)   |
 | 3. late_notice         (batch + schedule)    |   +-------------------------------------------+
-| 4. annual_particulars  (entity-zone Jan 1)   |
+| 4. annual_particulars  (Jan 1 + Mon, by zone)|
 | 5. contract_renewal    (-60d 09:00 timers)   |   +-------------------------------------------+
 | 6. payroll_run_cleanup (deleted draft runs)  |   |   EXTERNAL SOURCES (Research Policy Only) |
 | 7. statutory_research  (Sat 03:00 SGT + HR)  |   |   web_search + cited pages (ctx.web.read) |
@@ -298,11 +298,13 @@ Creating a `payroll_run` calculates every payslip, validates every guard, seals 
                                                                       |
                                                                       v
   [4] CALCULATION & CROSS-PERIOD RECALCULATION (amendedRun -> calculateRun -> calculatePayroll)
-      * Refuses if any priced leave/claim/adhoc entry has `$approval != null`
+      * Prices every record as approved (`as_of: 'approved'`): one with `$approval != null` as it stood before its
+        request, unsealed; an OFF_CYCLE run refuses a named entry with `$approval != null`
       * Refuses OFF_CYCLE if non-`off_cycle_eligible` adhoc or claim was named, if active
         employee's carry takes back net < 0, or if employee moved company mid-period
       * Produces: payslips[], attaches{leave,leave_day,claim,adhoc,repayment,case,roster},
-        taken[] (carried amendment ids), deferred[] (net<0 active staff), leaving[] (exits)
+        taken[] (carried amendment ids), deferred[] (net<0 active staff), inFlight[] (periods priced on
+        a held record: their amendment row stays open), leaving[] (exits)
           |
           v
   [5] PARALLEL REVISION READ + LEDGER PLAN (Effect.all unbounded)
@@ -941,7 +943,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   |  PROVISIONAL HOLD (`$approval != null`):                                            |
   |   * Ledger NOT posted yet; pay_amendment NOT written yet; effects NOT fired yet     |
   |   * Pending leave days still count in `leaveShort()` balance guard to block double- |
-  |     booking; any payroll_run covering the entry REFUSES until decided               |
+  |     booking; a payroll_run covering the entry prices it as it stood before          |
   |   * Past PAID-period leave edits remain allowed: on approval they amend the closed  |
   |     period and carry the delta onto the next run                                    |
   +-----------------------------------------+-------------------------------------------+

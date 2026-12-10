@@ -1,5 +1,5 @@
 // What an automation reaches, as its starter or its company has it: a company with no zone of its own is alerted in
-// its law's zone, and a particulars review started by an HR controller of one company reaches that company's people
+// its law's zone, and a yearly confirmation asked for by an HR controller of one company reaches that company's people
 // alone. The ZZ and MY packs are fixtures, never the subject.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -68,7 +68,7 @@ describe('a missing clock-in', () => {
 	);
 });
 
-describe('the annual particulars review started by hand', () => {
+describe('the yearly confirmation of details asked for by hand', () => {
 	const SISTER = uuid(900);
 	const EHR = uuid(70);
 	const base = withSister(withSecond(pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(8000), {}, [], [])));
@@ -94,8 +94,8 @@ describe('the annual particulars review started by hand', () => {
 		],
 		entity_hr_controller: [{ id: uuid(71), entity_id: ENTITY, user_id: EHR }]
 	};
-	const reviewed = (t: Kit) =>
-		told(t, 'Annual personal particulars review%').pipe(
+	const reminded = (t: Kit) =>
+		told(t, 'Confirm your personal details%').pipe(
 			Effect.map((rows) => rows.map((row) => row.member).toSorted())
 		);
 
@@ -108,10 +108,10 @@ describe('the annual particulars review started by hand', () => {
 			yield* ehr.run('annual_particulars_notice', {}, JobResult);
 			assert.deepEqual((yield* t.run_due()).failed, []);
 			// the sister company's person is not the starter's to notify
-			assert.deepEqual(yield* reviewed(t), [uuid(3)]);
+			assert.deepEqual(yield* reminded(t), [uuid(3)]);
 			yield* (yield* t.as(t.admin)).run('annual_particulars_notice', {}, JobResult);
 			assert.deepEqual((yield* t.run_due()).failed, []);
-			assert.deepEqual(yield* reviewed(t), [uuid(3), uuid(903)].toSorted());
+			assert.deepEqual(yield* reminded(t), [uuid(3), uuid(903)].toSorted());
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-03-10T02:00:00.000Z' })))
 	);
 });

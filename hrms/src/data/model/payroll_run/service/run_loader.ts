@@ -72,6 +72,12 @@ export interface RunFrame {
 	readonly deferredSince?: string;
 }
 
+/**
+ * A run pays what is approved: a row waiting for approval is read as it stood before its request, and one its request
+ * created is not read.
+ */
+export const APPROVED = { as_of: 'approved' } as const;
+
 const refOf = (value: unknown) => String(isJsonObject(value) ? value.id : value);
 
 /**
@@ -213,8 +219,11 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 			{ roster_entry: { some: { work_date: window } } }
 		]
 	};
+	// an off-cycle run reads the entries HR named as they stand, and refuses one that waits for approval
+	const approved = pays === undefined ? APPROVED : {};
 	// the pay group's roster days in the window: a large workforce's month is more than one page
 	const roster = {
+		...approved,
 		output: 'run',
 		where: { employment_id: { is: paid }, work_date: window },
 		fields: [
@@ -284,6 +293,7 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 				},
 				// a leave with a slot in this window, an unsealed deferred slot from a prior run, or one still pending
 				leave_catalog_entry: {
+					...approved,
 					where: {
 						...own,
 						or: [
@@ -309,8 +319,8 @@ export const loadRun = Effect.fn('payroll.loadRun')(function* (
 						limit: 10000
 					}
 				},
-				claim_catalog_entry: { where: unpaid('claim_catalog_entry'), limit: 10000 },
-				adhoc_catalog_entry: { where: unpaid('adhoc_catalog_entry'), limit: 10000 },
+				claim_catalog_entry: { ...approved, where: unpaid('claim_catalog_entry'), limit: 10000 },
+				adhoc_catalog_entry: { ...approved, where: unpaid('adhoc_catalog_entry'), limit: 10000 },
 				loan_catalog_entry_repayment: { where: repaid, limit: 10000 },
 				workplace_case_catalog_entry: {
 					where: { ...own, ...unsealed },

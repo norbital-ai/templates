@@ -130,11 +130,14 @@ Three things are held for approval: a person's own claim or leave request, HR's 
 | The request is rejected                                       | No row was ever written. Nothing to undo                                                                                       |
 | The period is paid between the request and the decision       | The decision sees it paid and writes the row                                                                                   |
 | The request is dated under an unpaid run                      | Refused at once: the run holds the person                                                                                      |
+| A run covers a record under approval                          | The run pays the record as approved: as it stood before the request, or not at all if the request created it                   |
 | The decision comes while an unpaid run holds the person       | The decision is refused and the request stays pending. Decide it after the run is paid or deleted                              |
-| A period worked out again holds a record still under approval | The run refuses, as it does for its own period. Decide it, then run                                                            |
+| A period worked out again holds a record still under approval | The same: it is worked out on the record as approved                                                                           |
 | An employee dates a request in a paid period                  | The manager's approval confirms the paid-period warning; HR sees the difference in the next run before marking it paid         |
 
 One open row serves a person and period however many edits, which is why the row is written at approval: a rejected request then has nothing to take back.
+
+A run reads its roster days, leave, claims and ad hoc entries `as_of: 'approved'`. A record under approval is changed only by its request, so the run prices it and cannot seal it: it leaves the period's amendment row open, and the next run works the period out again, finds the same or the decided figure, and seals it. Two such entries wait for their decision instead, since pricing them unsealed could pay them twice: one paid late, and a leave cash-out. An off-cycle run refuses an entry under approval: HR named it.
 
 ## 7. What it guarantees
 

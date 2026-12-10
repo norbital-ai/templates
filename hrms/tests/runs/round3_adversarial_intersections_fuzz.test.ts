@@ -1,7 +1,7 @@
 // Round 3 adversarial red-team & intersection fuzz tests:
 // R10: Cross-cutoff dated-entry ping-pong (Mar -> Apr -> Mar -> edit after carry in Jun) vs clean-slate oracle
 // R11: Loan chaos (post-cutoff instalment delete/catalog edit, repayment date move & amount edit, exit -> cancel exit -> re-exit)
-// R12: Approval-flow intersection on employee past-leave move (pending blocks run, reject preserves seal, approve amends paid period)
+// R12: Approval-flow intersection on employee past-leave move (pending is not in the run, reject preserves seal, approve amends paid period)
 // R13: Company-wide late-published holiday / entity_change / shift edit vs unpaid OFF_CYCLE > 62d away & paid recalculation
 // R14: All amending entry models return clean code:'refused' (never code:'internal') on holding/locked refusals
 // R15: Unpaid OFF_CYCLE blocks next ON_CYCLE / OFF_CYCLE carrier creation and out-of-order PAID (found by Lean 4 proof)
@@ -250,7 +250,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 	);
 
 	it.live(
-		'R12: approval-flow past-leave move — pending blocks run, reject preserves March seal, approve amends March & deducts April',
+		'R12: approval-flow past-leave move — pending is not in the run, reject preserves March seal, approve amends March & deducts April',
 		() =>
 			Effect.gen(function* () {
 				const raw = baseSeed();
@@ -310,11 +310,22 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 						'Employee past-leave move must require approval'
 					);
 
-					// While pending: running April payroll MUST be refused!
-					const blocked = yield* Effect.flip(
-						admin.act({ 'payroll_run.create': [{ entity_id: ENTITY, period: '2026-04' }] })
+					// While pending: April pays what is approved, the day still in March and paid there
+					yield* admin.act({ 'payroll_run.create': [{ entity_id: ENTITY, period: '2026-04' }] });
+					yield* t.run_due();
+					const meanwhile = yield* storedQuery(t, {
+						payroll_run: { where: { period: { eq: '2026-04' } }, limit: 5 },
+						payslip: { where: { period: { eq: '2026-04' } }, fields: ['breakdown'], limit: 5 }
+					});
+					assert.ok(meanwhile.payslip.rows.length > 0);
+					assert.ok(
+						!JSON.stringify(meanwhile.payslip.rows).includes('"NPL"'),
+						'April must not price a leave day whose move still waits'
 					);
-					assert.ok(blocked !== undefined, 'Pending past-leave edit must block payroll_run.create');
+					yield* admin.act({
+						'payroll_run.delete': meanwhile.payroll_run.rows.map((target) => ({ target }))
+					});
+					yield* t.run_due();
 
 					// Lead rejects -> March slots MUST stay on 2026-03-10 and remain sealed to marRun, 0 pay_amendments!
 					yield* lead.approvals.decide(req1.request_id, {

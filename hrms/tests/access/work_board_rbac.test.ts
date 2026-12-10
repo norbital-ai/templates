@@ -13,7 +13,7 @@ import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { dropped, pay, run, slip } from '../amendment_kit.ts';
+import { amendments, dropped, pay, run, slip } from '../amendment_kit.ts';
 import {
 	ENTITY,
 	PAY_GROUP,
@@ -662,7 +662,7 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 	);
 
 	it.live(
-		'a roster change waiting for approval stops the payroll run; a rejected one leaves the approved day in force',
+		'a roster change waiting for approval is not in the payroll run, which prices the approved day; rejected, it leaves that day in force',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -709,13 +709,17 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 					['2026-08-03 change', '2026-08-04 delete']
 				);
 
-				// the run neither prices the provisional days nor passes over them: it names them
-				assert.match(
-					String(yield* Effect.flip(run(t, '2026-08'))),
-					/Under approval: roster days this run would pay still wait for their decision \(W1 2026-08-03, W1 2026-08-04\)\. Decide them, then run\./
+				// the run prices both days as approved. It cannot seal a day a request holds, so its period stays open
+				const during = yield* run(t, '2026-08');
+				assert.equal((yield* slip(t, '2026-08', PROF_WORKER)).net, approved.net);
+				assert.equal((yield* dayOn(PRICED_DAY))?.payroll_run_id, null);
+				assert.equal((yield* dayOn(LOOSE_DAY))?.payroll_run_id, null);
+				const open = (yield* amendments(t)).filter((row) => row.payroll_run_id === null);
+				assert.deepEqual(
+					open.map((row) => [row.employee_id, row.period]),
+					[[PROF_WORKER, '2026-08']]
 				);
-				const { payroll_run } = yield* storedQuery(t, { payroll_run: { limit: 10 } });
-				assert.deepEqual(payroll_run.rows, [], 'no run was made');
+				yield* dropped(t, during);
 
 				// rejected, both days stand as approved, and the run prices them as before
 				yield* approver.approvals.decide(changed.request_id, {
@@ -737,7 +741,7 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 	);
 
 	it.live(
-		"a held upload of the next cycle's days leaves the run alone; a held day the run would pay stops it",
+		"a held upload is in no run: not the next cycle's days, and not a day this run would pay",
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -771,13 +775,12 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 					PRICED_DAY,
 					LOOSE_DAY
 				]);
+				const before = yield* slip(t, '2026-08', PROF_WORKER);
 				yield* dropped(t, august);
 
 				assert.equal(yield* held(['2026-08-10']), 'pending_approval');
-				assert.match(
-					String(yield* Effect.flip(run(t, '2026-08'))),
-					/Under approval: roster days this run would pay still wait for their decision \(W1 2026-08-10\)\. Decide them, then run\./
-				);
+				yield* run(t, '2026-08');
+				assert.deepEqual(yield* slip(t, '2026-08', PROF_WORKER), before);
 			}).pipe(
 				Effect.provide(
 					workspace({

@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/fuselage';
+import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { Refusal } from '../lib/foundation.js';
 import { idOf, idsOf, queryRows } from '../lib/reads.js';
@@ -7,14 +7,18 @@ import { idOf, idsOf, queryRows } from '../lib/reads.js';
 const EVERY_COMPANY = ['hr_manager', 'senior_management'];
 
 /**
- * Annual reminder to every active user linked to an employee profile to review and update their personal particulars
- * and documents in Employee Self-Service. Runs on 1 January each year in each company's zone; a person who starts it
- * by hand reaches only the companies they hold. Deduplicated once per year per profile.
+ * Reminds every active user linked to an employee profile who has not confirmed their details this calendar year
+ * (`employee_profile.particulars_confirmed_on`) to check and confirm them in Employee Self-Service. Runs on 1 January
+ * and every Monday in each company's zone, so a person hears weekly until they confirm, then not until the next
+ * 1 January; a person who starts it by hand reaches only the companies they hold. Once per day per profile.
  */
 export default automation({
 	description:
-		'Notify active HRMS users once per year to review and update their personal particulars and documents: on 1 January everyone, or by hand the companies the starter holds.',
-	on: [{ cron: '0 9 1 1 *', zone: { model: 'entity', field: 'time_zone' } }],
+		'Remind active HRMS users who have not confirmed their personal details this year to check and confirm them: on 1 January and every Monday everyone, or by hand the companies the starter holds.',
+	on: [
+		{ cron: '0 9 1 1 *', zone: { model: 'entity', field: 'time_zone' } },
+		{ cron: '0 9 * * 1', zone: { model: 'entity', field: 'time_zone' } }
+	],
 	policies: ['payroll_execution'],
 	run: function* (_, ctx) {
 		const year = ctx.today.slice(0, 4);
@@ -97,9 +101,19 @@ export default automation({
 				employee_profile: {
 					where: {
 						user_id: { is_null: false },
-						or: [
-							{ employment: { some: stint } },
-							...(stintless ? [{ employment: { none: {} } }] : [])
+						and: [
+							{
+								or: [
+									{ employment: { some: stint } },
+									...(stintless ? [{ employment: { none: {} } }] : [])
+								]
+							},
+							{
+								or: [
+									{ particulars_confirmed_on: { is_null: true } },
+									{ particulars_confirmed_on: { lt: PlainDate.unsafe(`${year}-01-01`) } }
+								]
+							}
 						]
 					},
 					fields: ['id', 'user_id'],
@@ -112,12 +126,12 @@ export default automation({
 						? []
 						: [
 								{
-									title: `Annual personal particulars review (${year})`,
+									title: `Confirm your personal details for ${year}`,
 									description:
-										'Please review and update your personal particulars and documents in Employee Self-Service.',
+										'Check your particulars, bank account, documents and family in Employee Self-Service. Tax relief depends on your family: whether your spouse works, and your children. Correct what is wrong, tell HR what has changed in your family, then press Confirm my details.',
 									to: [{ user: idOf('sys_user', row.user_id) }],
-									link: { model: 'employee_profile' as const, id: row.id },
-									once: `annual-particulars:${year}:${row.id}`
+									link: { path: '/app/hr_employee/self_service', label: 'Check my details' },
+									once: `annual-particulars:${ctx.today}:${row.id}`
 								}
 							]
 				);

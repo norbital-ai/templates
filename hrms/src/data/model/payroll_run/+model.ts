@@ -371,19 +371,34 @@ export default model('payroll_run', {
 						// a stint ends the employment only at an exit, with its last stretch: one that runs on, or ends later, is
 						// paid by a later run. Someone no later run pays owes what could not be taken: HR recovers it.
 						const coveredTo = row.salary_coverage.to;
-						const leaving = result.deferred.filter(
-							(employee) =>
-								![
-									...new Map(
-										(data.employment ?? [])
-											.filter((contract) => String(contract.employee_id) === employee)
-											.map((contract) => [String(contract.id), contract])
-									).values()
-								].some((contract) => {
-									const to = jsonObject(contract.effective_range).to;
-									return contract.exit !== true || to == null || String(to) > coveredTo;
-								})
-						);
+						const leaves = (employee: string) =>
+							![
+								...new Map(
+									(data.employment ?? [])
+										.filter((contract) => String(contract.employee_id) === employee)
+										.map((contract) => [String(contract.id), contract])
+								).values()
+							].some((contract) => {
+								const to = jsonObject(contract.effective_range).to;
+								return contract.exit !== true || to == null || String(to) > coveredTo;
+							});
+						const leaving = result.deferred.filter(leaves);
+						// the periods the next run works out again: this run's own where a recovery outran the pay, and each one
+						// priced on a row a request holds. Nobody's last payslip waits for a next run.
+						const again = [
+							...new Map(
+								[
+									...result.deferred.map((employee) => ({
+										employee,
+										pay_group: String(row.pay_group_id),
+										period: row.period
+									})),
+									...result.inFlight
+								]
+									.filter(({ employee }) => !leaves(employee))
+									.map((held) => [`${held.employee}/${held.pay_group}/${held.period}`, held])
+							).values()
+						];
 						// an off-cycle run seals what it pays: an entry with no payslip here would never be paid
 						const paid = new Set(result.payslips.map((slip) => slip.employment_id));
 						if (
@@ -402,7 +417,7 @@ export default model('payroll_run', {
 							if (result.payslips.some((slip) => slip.net_pay < 0))
 								return yield* ctx.refuse('errors.payroll_run_below_zero');
 						}
-						return { id, row, frame, data, result, leaving };
+						return { id, row, frame, data, result, leaving, again };
 					}).pipe(Effect.exit),
 				{ concurrency: 'unbounded' }
 			).pipe(Effect.flatMap((exits) => Effect.all(exits)));
@@ -644,7 +659,7 @@ export default model('payroll_run', {
 				const own = new Set(wanted);
 				return rows.filter((row) => own.has(row.id)).map(({ id, revision }) => ({ id, revision }));
 			};
-			for (const [index, { id, row, frame, result, leaving, payslips }] of made.entries()) {
+			for (const [index, { id, row, frame, result, leaving, again, payslips }] of made.entries()) {
 				// ON_CYCLE blocks on any unpaid/provisional-PAID OFF_CYCLE run for its employees (even across groups/companies);
 				// an OFF_CYCLE amendment carrier blocks on ANY unpaid/provisional-PAID run for its employees across groups/companies.
 				const isCarrier = frame.carries !== undefined && frame.carries.size > 0;
@@ -721,26 +736,23 @@ export default model('payroll_run', {
 						occurrence_key
 					});
 				}
-				// a recovery that outran the pay of someone still employed is taken by the next run: this run's own period is
-				// amended.
 				// a run made again after it was deleted finds the row its first making left: one open row a person and period
 				deferred.push(
-					...result.deferred
+					...again
 						.filter(
-							(employee) =>
-								!leaving.includes(employee) &&
+							({ employee, pay_group, period }) =>
 								!amendments.some(
 									(held) =>
 										held.payroll_run_id == null &&
 										held.employee_id === employee &&
-										held.pay_group_id === row.pay_group_id &&
-										held.period === row.period
+										held.pay_group_id === pay_group &&
+										held.period === period
 								)
 						)
-						.map((employee) => ({
+						.map(({ employee, pay_group, period }) => ({
 							employee_id: idOf('employee_profile', employee),
-							pay_group_id: row.pay_group_id,
-							period: row.period
+							pay_group_id: idOf('pay_group', pay_group),
+							period
 						}))
 				);
 			}
