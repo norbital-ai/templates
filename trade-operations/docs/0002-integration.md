@@ -46,12 +46,12 @@ date, salesperson, settlement); a local change to it is refused. Purchase
 orders take part once the ledger's **Verified SQL account for purchase documents** is set (`directionsOf`);
 until then a PO stays local.
 
-| Path                           | What moves                                                                                                                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| SO: Trade Operations → Kingdee | Syncing creates an unaudited SO with a derived `FUUID`. Edits replace lines in place while unaudited (`修改`); once audited, edits amend via archive copy, `FVersionNo + 1` and `ICOrderAlter` (`订单变更`). |
-| SO: Kingdee → Trade Operations | Header (party, salesperson, settlement, date, currency, rate, audit/void/close, version) and lines sync every 5 minutes, the lines as soon as their order arrives; void or completed history is not imported.                                         |
-| PO: Trade Operations → Kingdee | Syncing creates an unaudited PO and replaces lines while unaudited; an audited PO refuses changes and returns to Kingdee's terms.                                                                            |
-| PO: Kingdee → Trade Operations | Mirrors `POOrder` headers and lines on the same cadence.                                                                                                                                                     |
+| Path                           | What moves                                                                                                                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SO: Trade Operations → Kingdee | Syncing creates an unaudited SO with a derived `FUUID`. Edits replace lines in place while unaudited (`修改`); once audited, edits amend via archive copy, `FVersionNo + 1` and `ICOrderAlter` (`订单变更`).  |
+| SO: Kingdee → Trade Operations | Header (party, salesperson, settlement, date, currency, rate, audit/void/close, version) and lines sync every 5 minutes, the lines as soon as their order arrives; void or completed history is not imported. |
+| PO: Trade Operations → Kingdee | Syncing creates an unaudited PO and replaces lines while unaudited; an audited PO refuses changes and returns to Kingdee's terms.                                                                             |
+| PO: Kingdee → Trade Operations | Mirrors `POOrder` headers and lines on the same cadence.                                                                                                                                                      |
 
 ### Feed cadence
 
