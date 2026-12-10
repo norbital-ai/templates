@@ -57,6 +57,7 @@ export default messages({
 	'board.switch_map': 'Map',
 	'board.switch_live': 'Routes & alerts',
 	'board.switch_plan': 'Stops & drafts',
+	'board.speed': '{speed} km/h',
 	'board.map_live_title': 'Live Fleet Map',
 	'board.map_plan_title': 'Click the map to add a stop',
 	'board.open': 'Open',

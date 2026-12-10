@@ -268,8 +268,11 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 				expect(row?.rows[0]).toEqual({ state: 'succeeded', error: null });
 			}
 			expect(convert.converted).toHaveLength(1);
-			expect(convert.converted[0]?.html).toContain('C-7');
-			expect(convert.converted[0]?.html).toContain('检查');
+			const html = convert.converted[0]?.html ?? '';
+			expect(html).toContain('C-7');
+			expect(html).toContain('检查');
+			// named once: the converter prints the page's `<title>` as its heading
+			expect(html.match(/DOC-\d+-\d+/g)).toHaveLength(1);
 		})
 	);
 

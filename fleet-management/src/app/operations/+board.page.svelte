@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ListRow } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
@@ -15,7 +16,7 @@
 		type Point
 	} from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
-	import { AppShell, Split } from '@norbital-ai/ui/layout';
+	import { AppShell, Inline, Split } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import {
 		open_alerts,
@@ -182,6 +183,20 @@
 	{/if}
 {/snippet}
 
+{#snippet vehicleCard({ row }: { row: ListRow<'vehicles'> })}
+	{@const speed = Math.round(Number(row.current_speed_kmh))}
+	{@const driver = routes.find((route) => route.vehicle_id?.id === row.id)?.driver_id?.full_name}
+	<Inline gap="sm" justify="between">
+		<span class="min-w-0 truncate text-label">{row.registration_no}</span>
+		<Badge variant="outline">{t(`models.vehicles.fields.status.${row.status}`)}</Badge>
+	</Inline>
+	<span class="text-meta">{[row.vehicle_name, driver].filter(Boolean).join(' · ')}</span>
+	<!-- a parked vehicle has no speed to tell, and one that has gone silent only its last -->
+	{#if row.status === 'en_route' && speed > 0}
+		<span class="text-sm tabular-nums">{t('board.speed', { speed })}</span>
+	{/if}
+{/snippet}
+
 {#snippet map()}
 	{#if routesRead.error}
 		<EmptyState
@@ -197,9 +212,7 @@
 			of="vehicles"
 			at="last_location"
 			label="registration_no"
-			status="status"
-			badge="current_speed_kmh"
-			fields={['vehicle_name', 'driver_id', 'heading_deg']}
+			card={vehicleCard}
 			plan={false}
 			lasso={false}
 			draggable={false}

@@ -49,6 +49,7 @@ export default messages({
 	'board.switch_map': '地图',
 	'board.switch_live': '路线与告警',
 	'board.switch_plan': '停靠点与草稿',
+	'board.speed': '{speed} km/h',
 	'board.map_live_title': '车队实时地图',
 	'board.map_plan_title': '点击地图添加停靠点',
 	'board.open': '打开',

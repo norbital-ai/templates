@@ -104,7 +104,8 @@ export function report(document: ReportDocument, language: ReportLanguage): stri
 		...(document.reviewer === null ? [] : [[words.decided, document.reviewer]]),
 		...(document.review_note ? [[words.note, document.review_note]] : [])
 	];
-	return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><title>${escape(name)}</title></head><body><h1>${escape(name)}</h1>${table([], facts.map(pair))}${sections.join('')}${
+	// the converter prints the `<title>` as the page's heading
+	return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><title>${escape(name)}</title></head><body>${table([], facts.map(pair))}${sections.join('')}${
 		corrections.length > 0 ? `<p>${escape(words.changed)}</p>` : ''
 	}<h2>${escape(words.checks)}</h2>${table(
 		[],

@@ -199,7 +199,6 @@
 				at="last_location"
 				label="registration_no"
 				status="status"
-				badge="current_speed_kmh"
 				fields={['vehicle_name', 'heading_deg']}
 				labels="always"
 				{overlays}
@@ -287,7 +286,7 @@
 		of="vehicles"
 		mode={view.mode}
 		id={record.id}
-		subtitle={['transponder_id', 'status', 'current_speed_kmh']}
+		subtitle={['transponder_id', 'status']}
 		tabs={[
 			{ name: 'map', title: t('vehicle.tab_map'), icon: 'lucide:map-pin', body: mapTab },
 			{ name: 'logs', title: t('vehicle.tab_logs'), icon: 'lucide:clipboard-list', body: logsTab },
