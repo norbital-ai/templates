@@ -408,6 +408,32 @@ it.live(
 		})
 );
 
+it.live('a line Kingdee has shipped from keeps at least that quantity, and stays', () =>
+	Effect.gen(function* () {
+		const s = yield* syncedSale();
+		s.setEntries(s.entries().map((row) => ({ ...row, stock_qty: '6' })));
+		yield* s.pull;
+		expect(yield* Effect.flip(setQuantity(s.t, s.sale.line, '5'))).toMatchObject({
+			key: 'errors.quantity_shipped'
+		});
+		expect(
+			yield* Effect.flip(
+				s.as.act({
+					'orders.update': [
+						{
+							target: yield* s.t.at('orders', s.sale.order),
+							set: { lines: { delete: [yield* s.t.at('order_lines', s.sale.line)] } }
+						}
+					]
+				})
+			)
+		).toMatchObject({ key: 'errors.line_shipped' });
+		yield* setQuantity(s.t, s.sale.line, '6');
+		yield* s.t.deliver();
+		expect(sameDecimal(String(s.entries()[0]?.quantity), '6')).toBe(true);
+	})
+);
+
 it.live('a line deleted locally leaves the SO; a voided or closed SO shows on the order', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
@@ -442,6 +468,9 @@ it.live('a line deleted locally leaves the SO; a voided or closed SO shows on th
 		);
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows[0]?.kingdee).toMatchObject({ closed: true });
+		expect(yield* Effect.flip(setQuantity(s.t, s.sale.line, '15'))).toMatchObject({
+			key: 'errors.kingdee_ended'
+		});
 		s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) =>
 			row.fid === s.fid ? { ...row, cancelled: true } : row
 		);

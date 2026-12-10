@@ -71,7 +71,6 @@ export type FinancialDocument = {
 	readonly owner: Owner;
 	readonly lines: readonly FinancialLine[];
 	readonly split?: boolean;
-	readonly documentGrossTotal?: BigDecimal.BigDecimal | null;
 };
 type SalesFact = Pick<
 	StoredRow<'source_sales_lines'>,
@@ -337,9 +336,8 @@ export function mapSalesFacts(
 
 const idsSql = "(SELECT n.value('.', 'nvarchar(100)') FROM @ids.nodes('/ids/id') AS keys(n))";
 /**
- * All of a header's invoice-side entries are read before using its amount; the amount is not a per-line
- * allocation. KIS stores each settlement link twice, invoice→receipt and receipt→invoice: only the invoice
- * side is read, as SalesBridge did, whichever header the mirrored row sits under.
+ * A header's invoice-side entries. KIS stores each settlement link twice, invoice→receipt and receipt→invoice: only the
+ * invoice side is read, whichever header the mirrored row sits under.
  */
 const paymentProjection = ({ settlement }: Bill): NativeProjection => ({
 	sql: `/* kingdee-settlement-entries */
@@ -351,6 +349,7 @@ SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),ce.FDetailID),20) AS __key,
  CONVERT(varchar(30),checkhead.FInterID) AS header_id,CONVERT(varchar(30),checkhead.FRP) AS header_direction,
  CONVERT(varchar(30),checkhead.FType) AS header_type,CONVERT(varchar(30),checkhead.FContactID) AS contact_id,
  CONVERT(varchar(10),checkhead.FCheckDate,23) AS settled_on,CONVERT(varchar(100),checkhead.FCheckAmount) AS amount,
+ CONVERT(varchar(100),ce.FCheckAmount) AS entry_amount,
  CONVERT(varchar(30),contact.FRP) AS contact_direction,CONVERT(varchar(30),contact.FType) AS contact_type,
  CONVERT(varchar(30),contact.FInvoiceID) AS contact_invoice,
  receipt.FNumber AS receipt_reference,
@@ -376,7 +375,11 @@ type PaymentFact = Pick<
 	| 'active'
 > & { readonly invoiceFid: string; readonly split?: boolean; readonly $id: string };
 
-/** A native check-header amount is attributable when the complete header identifies one invoice and one receipt; split multi-order invoices allocate proportionally by gross total. */
+/**
+ * What each settlement settled of this ledger's orders, entry by entry: an invoice's entries add up to what Kingdee
+ * itself calls settled. Several receipts may settle one invoice, and a credit note may offset it: KIS then stores the
+ * link under each invoice's header, the credit note's naming the other invoice on both sides.
+ */
 export function mapPayments(
 	rows: readonly SqlRow[],
 	invoices: readonly FinancialDocument[],
@@ -390,60 +393,49 @@ export function mapPayments(
 	const scale =
 		new Intl.NumberFormat('en', { style: 'currency', currency: base }).resolvedOptions()
 			.maximumFractionDigits ?? 2;
-	const grouped = new Map<string, SqlRow[]>();
-	for (const row of rows) {
-		const key = id(row, 'check_id');
-		grouped.set(key, [...(grouped.get(key) ?? []), row]);
-	}
+	const money = (row: SqlRow, name: string) => {
+		const value = columns(row).decimal(name);
+		if (!BigDecimal.equals(BigDecimal.round(value, { scale }), value))
+			return invalid('FCheckAmount', 'The settlement amount exceeds its currency precision');
+		return value;
+	};
 	const result: PaymentFact[] = [];
-	for (const [checkId, entries] of grouped) {
+	for (const [checkId, entries] of Map.groupBy(rows, (row) => id(row, 'check_id'))) {
 		const first = entries[0];
 		if (!first) continue;
-		const invoiceId = id(first, 'invoice_id');
-		const receiptId = id(first, 'receipt_id');
+		const invoiceId = id(first, 'contact_invoice');
 		const slices = invoices.filter((candidate) => candidate.fid === invoiceId);
-		const firstSlice = slices[0];
-		if (!firstSlice)
-			return invalid(
-				'FInvoiceID',
-				'A settlement header contains an invoice without one verified owned order'
-			);
+		const isSplit = slices.length > 1 || slices[0]?.split === true;
 		if (slices.some((s) => s.status === 'void'))
 			return invalid(
 				'FCancellation',
 				'A present receipt allocation against a void invoice requires a verified reversal policy'
 			);
-		const amount = columns(first).decimal('amount');
+		const amount = money(first, 'amount');
 		const settledOn = columns(first).date('settled_on');
-		const reference = text(first, 'receipt_reference');
-		const receiptCurrency = currency(
-			text(first, 'receipt_currency') === 'RMB' ? 'CNY' : text(first, 'receipt_currency')
-		);
-		if (slices.some((s) => s.currency !== base) || receiptCurrency !== base)
-			return invalid(
-				'FCheckAmount',
-				'The verified settlement amount is in base currency; foreign allocation requires a verified original-currency binding'
-			);
-		if (!BigDecimal.equals(BigDecimal.round(amount, { scale }), amount))
-			return invalid('FCheckAmount', 'The settlement amount exceeds its currency precision');
-		const isSplit = slices.length > 1 || firstSlice.split === true;
-		const matchedSlices = new Map<Id<'orders'>, FinancialDocument>();
-		let hasForeignEntry = false;
+		const settled = new Map<
+			string,
+			{
+				readonly slice: FinancialDocument;
+				/** The receipt it came from; `null` for an offset. */
+				readonly receipt: string | null;
+				readonly reference: string;
+				readonly amount: BigDecimal.BigDecimal;
+			}
+		>();
 		const seen = new Set<string>();
+		let total = BigDecimal.make(0n, scale);
 		for (const row of entries) {
 			const detail = id(row, 'detail_id');
 			if (seen.has(detail)) return invalid('FDetailID', 'Duplicate settlement detail');
 			seen.add(detail);
+			const offset = id(row, 'source_type') === String(type);
+			const mirrored = offset && id(row, 'invoice_id') === id(row, 'receipt_id');
 			if (
 				id(row, 'type') !== String(type) ||
-				id(row, 'source_type') !== String(source) ||
-				id(row, 'invoice_id') !== invoiceId ||
-				id(row, 'receipt_id') !== receiptId
+				(!offset && id(row, 'source_type') !== String(source))
 			)
-				return invalid(
-					'FType_SRC',
-					'Mixed receipt, offset or invoice allocation requires an explicit amount attribution'
-				);
+				return invalid('FType_SRC', 'A settlement entry is neither a receipt nor an offset');
 			if (
 				id(row, 'header_id') !== checkId ||
 				id(row, 'header_direction') !== String(rp) ||
@@ -451,117 +443,86 @@ export function mapPayments(
 				id(row, 'contact_direction') !== String(rp) ||
 				id(row, 'contact_type') !== String(type) ||
 				id(row, 'contact_invoice') !== invoiceId ||
-				id(row, 'receipt_direction') !== String(rp)
+				(!mirrored && id(row, 'invoice_id') !== invoiceId) ||
+				(!offset && id(row, 'receipt_direction') !== String(rp))
 			)
 				return invalid('FContactID', 'Settlement, AR invoice and receipt identities do not agree');
-			const invoiceEntry = id(row, 'invoice_entry');
-			const ownerSlice = slices.find((s) => s.lines.some((line) => line.entryId === invoiceEntry));
-			if (!ownerSlice) {
-				if (isSplit) hasForeignEntry = true;
-				else return invalid('FEntryID', 'Settlement detail has no verified owned invoice line');
-			} else {
-				matchedSlices.set(ownerSlice.owner.order, ownerSlice);
-			}
 			if (
 				!BigDecimal.equals(columns(row).decimal('amount'), amount) ||
-				columns(row).date('settled_on') !== settledOn ||
-				text(row, 'receipt_reference') !== reference
+				columns(row).date('settled_on') !== settledOn
 			)
 				return invalid('FCheckAmount', 'Settlement header changed during the source read');
-		}
-		if (BigDecimal.isNegative(amount))
-			return invalid(
-				'FCheckAmount',
-				'A negative settlement can be an unallocation; it is not a verified cash refund'
-			);
-		// The native AR settlement is the evidence; an unverified receipt status is not an approval or absence rule.
-		if (BigDecimal.isZero(amount) || matchedSlices.size === 0) continue;
-		const formatAmt = (val: BigDecimal.BigDecimal) =>
-			new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: val.scale,
-				maximumFractionDigits: val.scale
-			}).format(numeric(BigDecimal.format(val)));
-		if (!isSplit) {
-			const external = `${bill.ids.settlement}:${checkId}`;
-			result.push({
-				$id: external,
-				external_code: external,
-				order: firstSlice.owner.order,
-				invoiceFid: firstSlice.fid,
-				kind: bill.ids.settlement,
-				reference: `${reference}/${checkId}`,
-				settled_on: settledOn,
-				source_updated_at: observed,
-				currency: base,
-				amount: formatAmt(amount),
-				active: true
+			const part = money(row, 'entry_amount');
+			total = BigDecimal.sum(total, part);
+			const invoiceEntry = id(row, 'invoice_entry');
+			const slice = mirrored
+				? isSplit
+					? undefined
+					: slices[0]
+				: slices.find((s) => s.lines.some((line) => line.entryId === invoiceEntry));
+			if (!slice) {
+				// another order's share of the invoice, or the credit note of another ledger's sale
+				if (mirrored ? slices.length === 0 : isSplit) continue;
+				return slices.length === 0
+					? invalid(
+							'FInvoiceID',
+							'A settlement header contains an invoice without one verified owned order'
+						)
+					: invalid('FEntryID', 'Settlement detail has no verified owned invoice line');
+			}
+			const receiptCurrency = offset ? null : text(row, 'receipt_currency');
+			if (
+				slice.currency !== base ||
+				(receiptCurrency !== null &&
+					currency(receiptCurrency === 'RMB' ? 'CNY' : receiptCurrency) !== base)
+			)
+				return invalid(
+					'FCheckAmount',
+					'The verified settlement amount is in base currency; foreign allocation requires a verified original-currency binding'
+				);
+			const reference = `${offset ? slice.reference : text(row, 'receipt_reference')}/${checkId}`;
+			const key = `${slice.owner.order}:${reference}`;
+			const held = settled.get(key);
+			settled.set(key, {
+				slice,
+				receipt: held ? held.receipt : offset ? null : id(row, 'receipt_id'),
+				reference,
+				amount: held ? BigDecimal.sum(held.amount, part) : part
 			});
-			continue;
 		}
-		const orderedSlices = [...matchedSlices.values()].sort((a, b) =>
-			a.owner.order < b.owner.order ? -1 : a.owner.order > b.owner.order ? 1 : 0
-		);
-		if (!hasForeignEntry && orderedSlices.length === 1) {
-			const sole = orderedSlices[0];
-			if (!sole) continue;
-			const external = `${bill.ids.settlement}:${checkId}:${sole.owner.order}`;
-			result.push({
-				$id: external,
-				external_code: external,
-				order: sole.owner.order,
-				invoiceFid: sole.fid,
-				split: true,
-				kind: bill.ids.settlement,
-				reference: `${reference}/${checkId}`,
-				settled_on: settledOn,
-				source_updated_at: observed,
-				currency: base,
-				amount: formatAmt(amount),
-				active: true
-			});
-			continue;
-		}
-		const sliceGross = orderedSlices.map((s) =>
-			BigDecimal.abs(BigDecimal.sumAll(s.lines.flatMap((line) => line.grossAmount ?? [])))
-		);
-		const ownedGrossSum = BigDecimal.sumAll(sliceGross);
-		const docGross =
-			hasForeignEntry && firstSlice.documentGrossTotal != null
-				? BigDecimal.abs(firstSlice.documentGrossTotal)
-				: ownedGrossSum;
-		if (BigDecimal.isZero(docGross)) continue;
-		let allocated = BigDecimal.make(0n, scale);
-		for (const [idx, slice] of orderedSlices.entries()) {
-			const gross = sliceGross[idx];
-			if (!gross || BigDecimal.isZero(gross)) continue;
-			const isFinalAllOwned = !hasForeignEntry && idx === orderedSlices.length - 1;
-			const share = isFinalAllOwned
-				? BigDecimal.subtract(amount, allocated)
-				: BigDecimal.scale(
-						BigDecimal.round(
-							BigDecimal.divideUnsafe(BigDecimal.multiply(amount, gross), docGross),
-							{
-								scale
-							}
-						),
-						scale
-					);
-			allocated = BigDecimal.sum(allocated, share);
-			if (BigDecimal.isZero(share)) continue;
-			const external = `${bill.ids.settlement}:${checkId}:${slice.owner.order}`;
+		if (!BigDecimal.equals(total, amount))
+			return invalid('FCheckAmount', 'The settlement entries do not add up to their header');
+		const receipts = new Set([...settled.values()].map(({ receipt }) => receipt));
+		const named = receipts.size > 1 || receipts.has(null);
+		for (const { slice, receipt, reference, amount: value } of settled.values()) {
+			if (BigDecimal.isZero(value)) continue;
+			const external = [
+				bill.ids.settlement,
+				checkId,
+				...(named ? [receipt ?? 'offset'] : []),
+				...(isSplit ? [slice.owner.order] : [])
+			].join(':');
 			result.push({
 				$id: external,
 				external_code: external,
 				order: slice.owner.order,
 				invoiceFid: slice.fid,
-				split: true,
-				kind: bill.ids.settlement,
-				reference: `${reference}/${checkId}`,
+				...(isSplit ? { split: true } : {}),
+				kind:
+					receipt === null
+						? 'offset'
+						: BigDecimal.isNegative(value)
+							? 'refund'
+							: bill.ids.settlement,
+				reference,
 				settled_on: settledOn,
 				source_updated_at: observed,
 				currency: base,
-				amount: formatAmt(share),
+				amount: new Intl.NumberFormat('en', {
+					useGrouping: false,
+					minimumFractionDigits: value.scale,
+					maximumFractionDigits: value.scale
+				}).format(numeric(BigDecimal.format(value))),
 				active: true
 			});
 		}

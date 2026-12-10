@@ -77,8 +77,6 @@ type SalesDocument = {
 	readonly total: BigDecimal.BigDecimal | null;
 	/** True when the physical Kingdee document spans multiple orders (its lines are attributed per order). */
 	readonly split?: boolean;
-	/** Full invoice gross across all lines of a split document, used to allocate header settlements proportionally. */
-	readonly documentGrossTotal?: BigDecimal.BigDecimal | null;
 };
 type DocumentIssue = { readonly document: string; readonly column: string };
 type DocumentReview = {
@@ -897,14 +895,12 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 					red ? BigDecimal.negate(BigDecimal.abs(value)) : value;
 				const groups = new Map<Id<'orders'>, { owner: OwnedSales; lines: SalesLine[] }>();
 				let hasForeign = false;
-				const allGross: BigDecimal.BigDecimal[] = [];
 				for (const entry of rows) {
 					const lineType = exactId(entry, 'source_type');
 					const sourceFid = exactId(entry, 'source_fid');
 					if (lineType === '0' || sourceFid === '0') {
 						// Unlinked / orphan line on a mixed document: keep the owned order's lines and mark the document split.
 						hasForeign = true;
-						if (kind === 'invoice') allGross.push(signed(columns(entry).decimal('gross_amount')));
 						continue;
 					}
 					const linkedReturn = kind === 'delivery' && red && lineType === movement;
@@ -923,7 +919,6 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						if (!orderPool || orderPool.length === 0) {
 							// Valid Kingdee order line belonging to an external or out-of-batch order on a consolidated document.
 							hasForeign = true;
-							if (kind === 'invoice') allGross.push(signed(columns(entry).decimal('gross_amount')));
 							continue;
 						}
 						const itemId = exactId(entry, 'item_id');
@@ -947,7 +942,6 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						if (!parentPool || parentPool.length === 0) {
 							// Valid Kingdee delivery line belonging to an external or out-of-batch order on a consolidated invoice/return.
 							hasForeign = true;
-							if (kind === 'invoice') allGross.push(signed(columns(entry).decimal('gross_amount')));
 							continue;
 						}
 						const parentMatches = parentPool.flatMap((parent) =>
@@ -959,8 +953,6 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 							// Parent delivery itself is a consolidated delivery whose other lines belong to an external/out-of-batch order.
 							if (parentPool.some((parent) => parent.split)) {
 								hasForeign = true;
-								if (kind === 'invoice')
-									allGross.push(signed(columns(entry).decimal('gross_amount')));
 								continue;
 							}
 							return invalid('FSourceEntryID', 'Document line has no unique owned source line');
@@ -1003,7 +995,6 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 						);
 					const costAmount = r.decimal('cost_amount', null);
 					const grossAmount = kind === 'invoice' ? signed(r.decimal('gross_amount')) : null;
-					if (grossAmount !== null) allGross.push(grossAmount);
 					const line: SalesLine = {
 						entryId: exactId(entry, 'entry_id'),
 						detailId:
@@ -1075,7 +1066,6 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 					: checkedOn
 						? 'issued'
 						: 'draft';
-				const documentGrossTotal = kind === 'invoice' ? BigDecimal.sumAll(allGross) : null;
 				const built: SalesDocument[] = [];
 				for (const { owner, lines } of groups.values()) {
 					const docCurrency = invoiceCurrency ?? owner.currency;
@@ -1095,7 +1085,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 							kind === 'invoice'
 								? BigDecimal.sumAll(lines.flatMap((line) => line.grossAmount ?? []))
 								: null,
-						...(isSplit ? { split: true, documentGrossTotal } : {})
+						...(isSplit ? { split: true } : {})
 					});
 				}
 				resolvedByFid.set(fid, built);

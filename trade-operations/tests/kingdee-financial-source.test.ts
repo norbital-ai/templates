@@ -66,6 +66,7 @@ const payment = (set: SqlRow = {}): SqlRow => ({
 	contact_id: '40',
 	settled_on: '2026-10-26',
 	amount: '9007199254740993.12',
+	entry_amount: set.amount ?? '9007199254740993.12',
 	contact_direction: '1',
 	contact_type: '3',
 	contact_invoice: '20',
@@ -76,10 +77,13 @@ const payment = (set: SqlRow = {}): SqlRow => ({
 	...set
 });
 
-test('one settlement header spanning invoice lines contributes its amount once without precision loss', () => {
+test('a settlement spanning invoice lines adds its entries up without precision loss', () => {
 	const source = invoice('10', { lines: [line(), line({ entryId: '2' })] });
 	const facts = mapPayments(
-		[payment(), payment({ detail_id: '2', invoice_entry: '2' })],
+		[
+			payment({ entry_amount: '9007199254740993' }),
+			payment({ detail_id: '2', invoice_entry: '2', entry_amount: '0.12' })
+		],
 		[source],
 		observed,
 		'CNY',
@@ -100,12 +104,67 @@ test('one settlement header spanning invoice lines contributes its amount once w
 	});
 });
 
-test('settlement receipts cannot borrow a header amount across invoices, receipts or credit-note offsets', () => {
+test('several receipts settling one invoice are a payment each, and a credit note an offset', () => {
+	const paid = (set: SqlRow) => payment({ amount: '113', ...set });
+	const facts = mapPayments(
+		[
+			paid({ entry_amount: '41.70' }),
+			paid({ detail_id: '2', receipt_id: '31', receipt_reference: 'RC31', entry_amount: '61.30' }),
+			paid({
+				detail_id: '3',
+				source_type: '3',
+				receipt_id: '21',
+				receipt_reference: null,
+				receipt_direction: null,
+				receipt_currency: null,
+				entry_amount: '10'
+			})
+		],
+		[invoice()],
+		observed,
+		'CNY',
+		bills.sales
+	);
+	expect(
+		facts.map(({ external_code, kind, reference, amount }) => [
+			external_code,
+			kind,
+			reference,
+			Number(amount)
+		])
+	).toEqual([
+		['receipt:100:30', 'receipt', 'RC30/100', 41.7],
+		['receipt:100:31', 'receipt', 'RC31/100', 61.3],
+		['receipt:100:offset', 'offset', 'INV20/100', 10]
+	]);
+	// the credit note's own header names the invoice it offset on both sides
+	const credit = mapPayments(
+		[
+			paid({
+				amount: '-10',
+				entry_amount: '-10',
+				source_type: '3',
+				invoice_id: '20',
+				receipt_id: '20',
+				contact_invoice: '21',
+				receipt_direction: null
+			})
+		],
+		[invoice('10', { fid: '21', reference: 'INVR21' })],
+		observed,
+		'CNY',
+		bills.sales
+	);
+	expect(credit).toMatchObject([{ kind: 'offset', invoiceFid: '21', reference: 'INVR21/100' }]);
+	expect(Number(credit[0]?.amount)).toBe(-10);
+});
+
+test('settlement entries that name another invoice or kind, or miss their header total, are refused', () => {
 	const conflicts: readonly SqlRow[] = [
-		{ detail_id: '2', receipt_id: '31' },
-		{ detail_id: '2', invoice_id: '21' },
-		{ detail_id: '2', source_type: '3' },
-		{ detail_id: '2', type: '5', source_type: '3' }
+		{ detail_id: '2', invoice_id: '21', entry_amount: '0' },
+		{ detail_id: '2', source_type: '9', entry_amount: '0' },
+		{ detail_id: '2', type: '5', source_type: '3', entry_amount: '0' },
+		{ detail_id: '2', entry_amount: '1' }
 	];
 	for (const conflicting of conflicts)
 		expect(() =>
@@ -143,7 +202,7 @@ test('unknown source lineage, missing joins and changing header data fail before
 	).toThrow(SourceRowInvalid);
 });
 
-test('zero balance is not used as cash evidence and negative settlements are not invented refunds', () => {
+test('a settlement of nothing is no payment, and a negative one is money given back', () => {
 	expect(mapPayments([], [invoice()], observed, 'CNY', bills.sales)).toEqual([]);
 	expect(
 		mapPayments([payment({ amount: '0' })], [invoice()], observed, 'CNY', bills.sales)
@@ -154,9 +213,9 @@ test('zero balance is not used as cash evidence and negative settlements are not
 	expect(() =>
 		mapPayments([payment()], [invoice('10', { status: 'void' })], observed, 'CNY', bills.sales)
 	).toThrow(SourceRowInvalid);
-	expect(() =>
+	expect(
 		mapPayments([payment({ amount: '-10' })], [invoice()], observed, 'CNY', bills.sales)
-	).toThrow(SourceRowInvalid);
+	).toMatchObject([{ kind: 'refund' }]);
 });
 
 test('base-currency settlement amounts are never relabelled as foreign-currency allocations', () => {

@@ -1,4 +1,5 @@
 import { logisticsLine } from '../../../../lib/logistics.js';
+import { kingdeeEnded } from '../../../../lib/order-review.js';
 import { type Id, model, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
@@ -14,6 +15,8 @@ import {
 	orderedPrintValues,
 	validPrintValues
 } from '../../../../lib/print-details.js';
+const sameNumber = (left: string, right: string) =>
+	BigDecimal.equals(BigDecimal.fromStringUnsafe(left), BigDecimal.fromStringUnsafe(right));
 const cells = ['quantity', 'unit_price', 'discount_pct', 'tax_rate'] as const;
 // what `priced` derives, from the Kingdee read's own amounts where it brings the line in
 const derived = [
@@ -75,6 +78,7 @@ const priced = Effect.fnUntraced(function* (
 			fields: [
 				'archived',
 				'status',
+				'kingdee',
 				'source_order_key',
 				'ledger',
 				'currency',
@@ -205,6 +209,26 @@ const priced = Effect.fnUntraced(function* (
 					))
 		)
 			return yield* ctx.refuse('errors.quantity_positive', { field: 'quantity' });
+		// Kingdee refuses both when the line reaches it
+		if (
+			ctx.actor.kind !== 'system' &&
+			(!old ||
+				cells.some((cell) => {
+					const value = input[cell];
+					return value != null && !sameNumber(value, old[cell]);
+				}))
+		) {
+			if (kingdeeEnded(order)) return yield* ctx.refuse('errors.kingdee_ended');
+			if (
+				old &&
+				!sameNumber(quantity, old.quantity) &&
+				BigDecimal.isLessThan(
+					BigDecimal.fromStringUnsafe(quantity),
+					BigDecimal.fromStringUnsafe(old.shipped_quantity ?? '0')
+				)
+			)
+				return yield* ctx.refuse('errors.quantity_shipped', { field: 'quantity' });
+		}
 		if (
 			unit_price === null ||
 			unit_price === undefined ||

@@ -245,6 +245,7 @@ it.live('holds premature and malformed settlements with the prior receipt, then 
 					contact_id: '42001',
 					settled_on: '2026-10-27',
 					amount,
+					entry_amount: amount,
 					contact_direction: '1',
 					contact_type: '3',
 					contact_invoice: '32001',
@@ -490,6 +491,7 @@ it.live(
 					contact_id: '52001',
 					settled_on: '2026-10-28',
 					amount: '100.00',
+					entry_amount: '20.00',
 					contact_direction: '1',
 					contact_type: '3',
 					contact_invoice: '32525',
@@ -513,6 +515,7 @@ it.live(
 					contact_id: '52001',
 					settled_on: '2026-10-28',
 					amount: '100.00',
+					entry_amount: '30.00',
 					contact_direction: '1',
 					contact_type: '3',
 					contact_invoice: '32525',
@@ -536,6 +539,7 @@ it.live(
 					contact_id: '52001',
 					settled_on: '2026-10-28',
 					amount: '100.00',
+					entry_amount: '50.00',
 					contact_direction: '1',
 					contact_type: '3',
 					contact_invoice: '32525',
@@ -613,7 +617,7 @@ it.live(
 				gross_amount: '11.30'
 			});
 
-			// Settlement of 22.60 across both lines of the 22.60 invoice proportionally attributes 11.30 to the owned order
+			// Settlement of 22.60 across both lines of the 22.60 invoice: the owned order's line takes its own 11.30
 			source.tables.t_rp_CheckEntry = [
 				{
 					__key: padded('1'),
@@ -631,6 +635,7 @@ it.live(
 					contact_id: '62001',
 					settled_on: '2026-10-28',
 					amount: '22.60',
+					entry_amount: '11.30',
 					contact_direction: '1',
 					contact_type: '3',
 					contact_invoice: '31501',
@@ -654,6 +659,7 @@ it.live(
 					contact_id: '62001',
 					settled_on: '2026-10-28',
 					amount: '22.60',
+					entry_amount: '11.30',
 					contact_direction: '1',
 					contact_type: '3',
 					contact_invoice: '31501',
@@ -789,6 +795,7 @@ it.live(
 					contact_id: '72001',
 					settled_on: '2026-10-28',
 					amount: '22.60',
+					entry_amount: '22.60',
 					contact_direction: '1',
 					contact_type: '3',
 					contact_invoice: '33001',

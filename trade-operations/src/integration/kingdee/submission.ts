@@ -637,7 +637,12 @@ export type KingdeeStatusAction = 'approve' | 'void' | 'close';
 export const kingdeeOrderStatusSql = (direction: Direction, action: KingdeeStatusAction) => {
 	const bill = bills[direction];
 	const sales = direction === 'sales';
-	const liveGuard = sales ? ' AND ISNULL(FChangeMark,0)=0' : '';
+	// the order this workspace holds: an SO by its FUUID, a PO by FTplOrderID where KIS's POOrder has no FUUID
+	const owned = sales
+		? `IF NOT EXISTS(SELECT 1 FROM dbo.SEOrder WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@remote AND ISNULL(FChangeMark,0)=0 AND (FUUID=CAST(@correlation AS uniqueidentifier) OR FUUID IS NULL))`
+		: `DECLARE @owned int=0,@owned_sql nvarchar(max)=N'SELECT @n=COUNT(*) FROM dbo.POOrder WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@b AND FInterID=@r AND ('+CASE WHEN COL_LENGTH('dbo.POOrder','FUUID') IS NOT NULL THEN N'FUUID=CAST(@c AS uniqueidentifier) OR FUUID IS NULL' ELSE N'FTplOrderID=@c OR ISNULL(FTplOrderID,'''')=''''' END+N')';
+EXEC sys.sp_executesql @owned_sql,N'@b nvarchar(20),@r int,@c nvarchar(36),@n int OUTPUT',@b=@branch,@r=@remote,@c=@correlation,@n=@owned OUTPUT;
+IF @owned<>1`;
 	const transition =
 		action === 'approve'
 			? `IF NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=CAST(@approver AS int)) ${fail('Kingdee approver user was not found in dbo.t_User')}
@@ -663,7 +668,7 @@ ${requireWriteAccount}
 DECLARE @remote int=CAST(@source_id AS int),@lock_result int;
 EXEC @lock_result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
 IF @lock_result NOT IN (0,1) ${fail('Kingdee order is busy; retry the status transition')}
-IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@remote${liveGuard} AND (FUUID=CAST(@correlation AS uniqueidentifier) OR FUUID IS NULL)) ${fail('The Kingdee order is missing or archived')}
+${owned} ${fail('The Kingdee order is missing or archived')}
 ${transition}
 SELECT CONVERT(varchar(32),FInterID) AS fid,FBillNo AS reference,${bill.versioned ? 'FVersionNo' : "'000'"} AS version,
  FCancellation AS cancelled,CASE WHEN FClosed<>0 OR FStatus=3 THEN 1 ELSE 0 END AS closed,

@@ -183,19 +183,35 @@ export const review = Effect.fnUntraced(function* (
 /** Only an unarchived draft order is deleted. */
 export const draftOrders = (orders: readonly Pick<Row<'orders'>, 'status' | 'archived'>[]) =>
 	orders.findIndex((order) => order.status !== 'draft' || order.archived);
-/** Lines leave only an unarchived order. Every policy granting a line delete runs it (one batch read). */
+/** Kingdee voided or closed the order: it takes no more changes. */
+export const kingdeeEnded = (order: Pick<Row<'orders'>, 'kingdee'>) =>
+	order.kingdee?.status === 'void' || order.kingdee?.closed === true;
+/**
+ * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays. Every policy granting a
+ * line delete runs it (one batch read).
+ */
 export const lineDeletes = Effect.fnUntraced(function* (
-	lines: readonly Pick<StoredRow<'order_lines'>, 'order'>[],
+	lines: readonly Pick<StoredRow<'order_lines'>, 'order' | 'shipped_quantity'>[],
 	ctx: {
 		readonly query: WorkspaceQuery['query'];
-	} & Pick<AutomationCtx, 'refuse'>
+	} & Pick<AutomationCtx, 'refuse'> &
+		Pick<Clock, 'actor'>
 ) {
 	const ids = [...new Set(lines.map((line) => line.order))];
 	const { orders } = yield* ctx.query({
-		orders: { where: { id: { in: ids } }, fields: ['archived'], limit: Math.max(1, ids.length) }
+		orders: {
+			where: { id: { in: ids } },
+			fields: ['archived', 'kingdee'],
+			limit: Math.max(1, ids.length)
+		}
 	});
 	if (orders.rows.some((order) => order.archived))
 		return yield* ctx.refuse('errors.order_archived');
+	// the Kingdee read removes what Kingdee did
+	if (ctx.actor.kind === 'system') return;
+	if (orders.rows.some(kingdeeEnded)) return yield* ctx.refuse('errors.kingdee_ended');
+	if (lines.some((line) => Number(line.shipped_quantity) > 0))
+		return yield* ctx.refuse('errors.line_shipped');
 });
 const basis = ['warehouse', 'currency', 'tax_inclusive', 'ordered_on'] as const;
 /**

@@ -767,9 +767,9 @@ it.effect.skipIf(!password)(
 			VALUES (10001,1,3,30001,110,'INV-PROBE','20261102','20261202',6.04);
 			INSERT dbo.t_RP_NewReceiveBill VALUES (40001,'RC-PROBE',1,1);
 			INSERT dbo.t_RP_NewCheckInfo VALUES (50001,1,3,10001,'20261104',3);
-			INSERT dbo.t_rp_CheckEntry VALUES (60001,50001,3,5,30001,1,40001);
+			INSERT dbo.t_rp_CheckEntry VALUES (60001,50001,3,5,30001,1,40001,3);
 			-- KIS keeps every settlement link twice: the receipt-side mirror reads as no second payment
-			INSERT dbo.t_rp_CheckEntry VALUES (60002,50001,5,3,0,0,30001);
+			INSERT dbo.t_rp_CheckEntry VALUES (60002,50001,5,3,0,0,30001,3);
 		`)
 			);
 			const synchronize = () =>
@@ -1652,8 +1652,8 @@ it.effect.skipIf(!password)(
 				VALUES (10101,0,4,30101,120,'PINV-PROBE','20261030','20261129',17.12);
 				INSERT dbo.t_RP_NewReceiveBill VALUES (40101,'PAY-PROBE',0,1);
 				INSERT dbo.t_RP_NewCheckInfo VALUES (50101,0,4,10101,'20261101',10);
-				INSERT dbo.t_rp_CheckEntry VALUES (60101,50101,4,6,30101,1,40101);
-				INSERT dbo.t_rp_CheckEntry VALUES (60102,50101,6,4,0,0,30101);
+				INSERT dbo.t_rp_CheckEntry VALUES (60101,50101,4,6,30101,1,40101,10);
+				INSERT dbo.t_rp_CheckEntry VALUES (60102,50101,6,4,0,0,30101,10);
 			`);
 			yield* t.pull('transactions');
 			yield* t.pull('source_payments');

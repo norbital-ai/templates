@@ -541,6 +541,7 @@ export default model('orders', {
 								'quantity',
 								'unit',
 								'unit_price',
+								'shipped_quantity',
 								'discount_pct',
 								'tax_rate'
 							]

@@ -1,12 +1,17 @@
 import { Effect, Exit, Schema } from 'effect';
+import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { expect, it } from '@effect/vitest';
 import { workspace } from './kit.js';
 import { kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId } from './test-runtime.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
+import { kingdeeOrderStatusSql } from '../src/integration/kingdee/submission.js';
 
 /** A synced unaudited SO, and the status statements Kingdee received; `reply` answers each one. */
-const statusSetup = Effect.fnUntraced(function* (reply: (updated: SqlRow) => readonly SqlRow[]) {
+const statusSetup = Effect.fnUntraced(function* (
+	reply: (updated: SqlRow) => readonly SqlRow[],
+	refusal?: FacilityFailure
+) {
 	const fixture = kingdeeFixture();
 	const statusCalls: string[] = [];
 	const t = yield* workspace({
@@ -16,6 +21,7 @@ const statusSetup = Effect.fnUntraced(function* (reply: (updated: SqlRow) => rea
 				if (match) {
 					const fid = String(op.arguments.source_id ?? '');
 					statusCalls.push(match[1] ?? '');
+					if (refusal) return Effect.fail(refusal);
 					const existing = fixture.tables.SEOrder?.find((r) => r.fid === fid && !r.archive);
 					if (!existing) return Effect.succeed({ rows: [] });
 					const updated: SqlRow = {
@@ -95,3 +101,38 @@ it.live(
 			expect(yield* s.kingdee()).toMatchObject({ status: 'draft' });
 		})
 );
+
+it.live('gives Kingdee’s own reason when it refuses the transition', () =>
+	Effect.gen(function* () {
+		const s = yield* statusSetup(
+			() => [],
+			new FacilityFailure({
+				kind: 'invalid',
+				message: 'Cannot void a Kingdee order with deliveries'
+			})
+		);
+		const refused = yield* Effect.flip(
+			s.manager.run(
+				'kingdee_order_status',
+				{ order: s.sale.order, action: 'approve' },
+				Schema.Unknown
+			)
+		);
+		expect(refused).toMatchObject({
+			_tag: 'ActRefused',
+			key: 'errors.kingdee_status_configuration',
+			message: expect.stringContaining('Cannot void a Kingdee order with deliveries')
+		});
+		expect(yield* s.kingdee()).toMatchObject({ status: 'draft' });
+	})
+);
+
+it('finds a PO on a Kingdee whose POOrder has no FUUID', () => {
+	for (const action of ['approve', 'void', 'close'] as const) {
+		const sql = kingdeeOrderStatusSql('purchasing', action);
+		// SQL Server refuses a batch naming a column the table lacks: only dynamic SQL may name either
+		expect(
+			sql.replaceAll(/N'[^\n]*?'(?=[ +;])/g, '').replaceAll(/COL_LENGTH\([^)]*\)/g, '')
+		).not.toMatch(/FUUID|FTplOrderID/);
+	}
+});

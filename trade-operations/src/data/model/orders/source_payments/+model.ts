@@ -42,7 +42,8 @@ const settle = Effect.fnUntraced(function* (
 			BigDecimal.isZero(BigDecimal.fromStringUnsafe(value.amount)) ||
 			(value.kind === 'refund'
 				? BigDecimal.isPositive(BigDecimal.fromStringUnsafe(value.amount))
-				: BigDecimal.isNegative(BigDecimal.fromStringUnsafe(value.amount)))
+				: value.kind !== 'offset' &&
+					BigDecimal.isNegative(BigDecimal.fromStringUnsafe(value.amount)))
 		)
 			return yield* ctx.refuse('errors.evidence_sealed', { row: i });
 		const order = orders.rows.find((row) => row.id === value.order);
@@ -78,11 +79,11 @@ const settle = Effect.fnUntraced(function* (
 	}
 });
 export default model('source_payments', {
-	description: 'Payments and refunds for each order.',
+	description: 'Payments, refunds and credit notes offset against each order.',
 	record_label: 'record.reference',
 	fields: {
 		external_code: { kind: 'text' },
-		kind: { kind: 'enum', values: ['receipt', 'payment', 'refund'] },
+		kind: { kind: 'enum', values: ['receipt', 'payment', 'refund', 'offset'] },
 		reference: { kind: 'text' },
 		settled_on: { kind: 'date' },
 		source_updated_at: { kind: 'instant' },

@@ -207,7 +207,7 @@ complete lines of issued documents. A header missing after discovery fails that 
 An invoice may merge multiple deliveries of the same order line/lot; its local items aggregate
 quantity and net amount while financial facts retain exact upstream lineage.
 
-Financial reads discover distinct settlement IDs before loading the complete allocations, use verified invoice-to-receipt settlement links, read only the invoice side of each link (KIS stores every link twice, invoice→receipt and its mirror), and preserve missing facts as
+Financial reads discover distinct settlement IDs before loading the complete allocations, use verified invoice-to-receipt settlement links, read only the invoice side of each link (KIS stores every link twice, invoice→receipt and its mirror), take each entry's own `FCheckAmount` (an invoice's entries add up to what KIS calls settled, whether several receipts or a credit note settled it), and preserve missing facts as
 inactive. Ambiguous allocations, unsupported reversals and unverified currency interpretations
 fail visibly. A remaining balance of zero is never treated as proof of payment.
 Owned feeds obtain account identity and source time in one request and finish on the last data page.
@@ -369,7 +369,8 @@ The lines are ours and the header is Kingdee's. A line whose own write is still 
 entry; the write then amends the SO to the local terms, and Kingdee's `ICOrderAlter` keeps the
 value it replaced. A write Kingdee refused for good (`failed`: the SO is void or closed, or the
 quantity is below what shipped) ends there: the next read returns the line to the SO's terms and
-removes a line the SO never took. A customer or salesperson changed on the SO moves the order to
+removes a line the SO never took. What Trade Operations can already tell, it refuses as it is saved: a change to an
+order Kingdee voided or closed, and a quantity or a removal below what shipped. A customer or salesperson changed on the SO moves the order to
 that customer and to the one user bound to that employee. An SO removed outright from Kingdee's SQL is not recreated by a later write. A synced order refuses a local change to Kingdee's header (customer,
 currency, date, owner, settlement; `errors.kingdee_header`); Kingdee's header changes arrive by
 read, and a line write that meets a header the read has not brought in yet waits for it.

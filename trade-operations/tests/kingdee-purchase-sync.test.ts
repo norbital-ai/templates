@@ -237,9 +237,9 @@ it.live('a PO closed or voided in Kingdee shows on the order and refuses further
 		s.setHeader({ closed: 1 });
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows[0]?.kingdee).toMatchObject({ closed: true });
-		yield* s.setQuantity(s.purchase.line, '15');
-		yield* s.t.deliver();
-		expect(s.entries().map((row) => sameDecimal(String(row.quantity), '10'))).toEqual([true]);
+		expect(yield* Effect.flip(s.setQuantity(s.purchase.line, '15'))).toMatchObject({
+			key: 'errors.kingdee_ended'
+		});
 		s.setHeader({ closed: 0, cancelled: true });
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows[0]?.kingdee).toMatchObject({ status: 'void' });

@@ -2066,7 +2066,8 @@
 					"values": [
 						"receipt",
 						"payment",
-						"refund"
+						"refund",
+						"offset"
 					]
 				},
 				"order": {

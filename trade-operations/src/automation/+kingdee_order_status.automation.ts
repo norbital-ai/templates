@@ -105,10 +105,17 @@ export default automation({
 				ctx.refuse('errors.kingdee_status_configuration', { values: { reason: cause.reason } })
 			)
 		);
-		// past the write, Kingdee may have applied it: an unreadable reply fails the run, never a refusal
+		// Kingdee's own refusal rolled its transaction back; past the write it may have applied it, so an unreadable
+		// reply fails the run, never a refusal
 		const nextKingdee = yield* transitionKingdeeOrderStatus(transition, {
 			request: (op) => ctx.request(kingdeeInstance, op)
-		});
+		}).pipe(
+			Effect.catchIf(
+				(cause) => cause._tag === 'FacilityFailure' && cause.kind === 'invalid',
+				(cause) =>
+					ctx.refuse('errors.kingdee_status_configuration', { values: { reason: cause.message } })
+			)
+		);
 
 		yield* ctx.act({
 			'orders.update': [

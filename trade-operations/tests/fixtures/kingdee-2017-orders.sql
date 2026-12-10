@@ -103,7 +103,7 @@ CREATE TABLE dbo.ICSaleEntry (
 );
 CREATE TABLE dbo.t_rp_CheckEntry (
   FDetailID int PRIMARY KEY, FInterID int, FType int, FType_SRC int,
-  FInvoiceID int, FEntryID int, FBillID_SRC int
+  FInvoiceID int, FEntryID int, FBillID_SRC int, FCheckAmount decimal(28,10)
 );
 CREATE TABLE dbo.t_RP_NewCheckInfo (
   FInterID int PRIMARY KEY, FRP int, FType int, FContactID int,
