@@ -39,7 +39,6 @@ export type BoxItem = {
 	readonly box: string;
 	readonly code: string;
 	readonly label: string;
-	readonly source: string;
 	readonly months: readonly number[];
 };
 
@@ -118,7 +117,6 @@ export const yearReturn = (
 				box,
 				code: line.code,
 				label: line.label,
-				source: line.source,
 				months: Array.from({ length: 12 }, () => 0)
 			};
 			const amount = line.direction === 'DEDUCT' ? -line.amount : line.amount;

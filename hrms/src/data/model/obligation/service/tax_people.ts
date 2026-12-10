@@ -147,18 +147,9 @@ const stintsOf = Effect.fn('tax.stints')(function* (
 /** A company's year for its tax forms: what each person was paid, box by box, and how they stood at the end of it. */
 export const taxYear = Effect.fn('tax.year')(function* (
 	read: PageContext['query'],
-	{
-		entity,
-		rules,
-		year,
-		employee
-	}: {
-		readonly entity: Id<'entity'>;
-		readonly rules: FormRules;
-		readonly year: string;
-		/** The one person the form is for, paid that year or not; a company's form is for everyone it paid. */
-		readonly employee?: Id<'employee_profile'>;
-	}
+	entity: Id<'entity'>,
+	rules: FormRules,
+	year: string
 ) {
 	const runQuery = {
 		where: { entity_id: { eq: entity }, state: { eq: 'PAID' } },
@@ -174,10 +165,7 @@ export const taxYear = Effect.fn('tax.year')(function* (
 		read({ payroll_run: { ...runQuery, after } }).pipe(Effect.map((p) => p.payroll_run))
 	)).filter((run) => countedOn(rules, run).startsWith(year) && run.$approval == null);
 	const slipQuery = {
-		where: {
-			payroll_run_id: { in: runs.map((run) => run.id) },
-			...(employee === undefined ? {} : { employee_id: { eq: employee } })
-		},
+		where: { payroll_run_id: { in: runs.map((run) => run.id) } },
 		fields: ['payroll_run_id', 'employee_id', 'breakdown'],
 		limit: 100
 	} as const;
@@ -209,8 +197,7 @@ export const taxYear = Effect.fn('tax.year')(function* (
 			),
 		catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause)))
 	});
-	const people =
-		employee === undefined ? idsOf('employee_profile', paid.people.keys()) : [employee];
+	const people = idsOf('employee_profile', paid.people.keys());
 	const stints = Map.groupBy(
 		people.length === 0 ? [] : yield* stintsOf(read, entity, people),
 		({ stint }) => text(stint.employee_id)

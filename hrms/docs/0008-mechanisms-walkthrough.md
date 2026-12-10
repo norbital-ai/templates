@@ -191,14 +191,14 @@ The law's run effects then raise the period's tasks: remittances, filings, paysl
 
 ## 8. Payslip, salary listing and bank file
 
-| HR does                                       | The system writes                                                                          | Where it shows                                |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| Opens the run and reads each payslip          | Nothing                                                                                    | Payroll                                       |
-| Exports the salary listing or overtime report | A spreadsheet built from the run's payslips or attendance                                  | Payroll runs table, or an open run's payslips |
-| Exports a bank file                           | A bank payment file in one of the template's layouts                                       | Payroll                                       |
-| Downloads a tax form                          | IR8A, Form EA or CP8D, filled in from the year's payslips; CP21 or CP22 as answers to copy | The form's task, under Obligations            |
+| HR does                                       | The system writes                                                                                | Where it shows                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Opens the run and reads each payslip          | Nothing                                                                                          | Payroll                                       |
+| Exports the salary listing or overtime report | A spreadsheet built from the run's payslips or attendance                                        | Payroll runs table, or an open run's payslips |
+| Exports a bank file                           | A bank payment file in one of the template's layouts                                             | Payroll                                       |
+| Downloads a tax form                          | IR8A, Form EA or CP8D, filled in from the year's payslips, or the detailed report of its figures | The form's task, under Obligations            |
 
-A yearly tax form adds up the year's paid payslips. Which pay item goes in which box is the law's: the form's duty (`registered_effect`) holds it in its `lookup`. An item with no box stops the download and is named, so nothing goes missing. What HRMS does not hold is left empty and listed. The workings sheet shows each person's items by month under their box.
+A yearly tax form adds up the year's paid payslips. Which pay item goes in which box is the law's: the form's duty (`registered_effect`) holds it in its `lookup`. An item with no box stops the download and is named, so nothing goes missing. What HRMS does not hold is left empty and listed. The detailed report shows each person's items by month under their box.
 
 The salary listing is one main sheet per run, plus a shared **Line details** sheet. Every figure is a payslip's own line or total, so each can be traced. An export reads the run; it changes nothing.
 

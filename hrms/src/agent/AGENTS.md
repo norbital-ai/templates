@@ -27,7 +27,7 @@ Read [section 0 of the architecture](../../docs/0001-hrms-calculation-architectu
   - `src/data/model/entity/service/` (`company.ts` company on a day; `holiday_kind.ts`; `holiday_workbook.ts`)
   - `src/data/model/roster_entry/service/` (`attendance.ts` incl. shared `buildWorkDays`, `time_evidence.ts`, `roster_warnings.ts`, `roster_workbook.ts`)
   - `src/data/model/entry/service/` (`entries.ts`, `entry_workbook.ts`) and `src/data/model/entry/loan_catalog_entry/service/` (`loan_schedule.ts`)
-  - `src/data/model/obligation/service/` (tax forms: the year's figures by box `tax_return.ts`/`tax_people.ts`, each form `ir8a.ts`/`form_ea.ts`/`cp8d.ts`/`tax_workbooks.ts`, `tax_forms.ts`; the authorities' blank files are in `assets/tax-forms/`)
+  - `src/data/model/obligation/service/` (tax forms: the year's figures by box `tax_return.ts`/`tax_people.ts`, each form `ir8a.ts`/`form_ea.ts`/`cp8d.ts`, the detailed report `tax_report.ts`, `tax_forms.ts`; the authorities' blank files are in `assets/tax-forms/`)
   - `src/data/model/statutory_finding/service/` (`research.ts`)
 - Shared cross-cutting code: `src/lib/` (`foundation.ts`, `contracts.ts`, `reads.ts`, `dated.ts`, `dated_facts.ts`, `run_output.ts`, `workbook_rows.ts`, and `ui/` for pages, incl. shared `events/event_page.svelte`, `person/catalog_entry_shell.svelte`, `person/scoped_employment_field.svelte`, and `workbook/entry_import.svelte.ts`)
 

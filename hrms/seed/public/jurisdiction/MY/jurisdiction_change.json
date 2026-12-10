@@ -2265,8 +2265,7 @@
 					"description": "Notify LHDN of a new employee (CP22) within thirty days of the contract start.",
 					"name": "CP22_NEW_EMPLOYEE",
 					"lookup": {
-						"offset_days": 30,
-						"form": "CP22"
+						"offset_days": 30
 					},
 					"references": [
 						{
@@ -2381,8 +2380,7 @@
 					"description": "Complete and document: CP21 notice thirty days before an employee's recorded departure from Malaysia.",
 					"name": "CP21_LEAVING_MALAYSIA",
 					"lookup": {
-						"advance_notice_days": 30,
-						"form": "CP21"
+						"advance_notice_days": 30
 					},
 					"references": [
 						{
@@ -2417,7 +2415,7 @@
 					"condition": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nif (r.kind !== 'OVERSEAS_DEPARTURE_NOTICE') return false;\nif (get(r, 'closed_on', null) != null) return false;\nreturn get(r, 'scheduled_on', null) != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nconst key = 'MY:CP21_LEAVING_MALAYSIA:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployment_id: r.employment_id,\n\ttitle: 'Notify LHDN before an employee leaves Malaysia (CP21)',\n\tdue_on: add_days(get(r, 'scheduled_on', r.opened_on), -ctx.lookup.advance_notice_days),\n\toccurrence_key: key\n}];"
+					"effects": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nconst key = 'MY:CP21_LEAVING_MALAYSIA:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify LHDN before an employee leaves Malaysia (CP21)',\n\tdue_on: add_days(get(r, 'scheduled_on', r.opened_on), -ctx.lookup.advance_notice_days),\n\toccurrence_key: key\n}];"
 				},
 				"TERMINATION_BENEFITS_FINAL_WAGES": {
 					"description": "Pay final wages on termination by the contract's final-pay date or three days after the exit.",

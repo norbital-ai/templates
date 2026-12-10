@@ -9,19 +9,23 @@
 		RecordShell,
 		Section,
 		open_record,
+		use_act,
 		use_record_controller,
 		type FieldEditor,
 		type Kind,
 		type RecordView
 	} from '@norbital-ai/ui';
+	import { fork } from '@norbital-ai/ui/effect';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Effect } from 'effect';
 	import { lawsOf } from '../jurisdiction/service/law.js';
 	import { jsonObject } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
 	import { lawChain } from '../../../lib/ui/settings/law_save.js';
 	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { confirmDone, doneAct } from './service/done.js';
 	import TaxFormSection from './tax_form.svelte';
-	import { formOf, isPersonal } from './service/tax_forms.js';
+	import { formOf } from './service/tax_forms.js';
 
 	let { view, ctx }: { view: RecordView<'obligation'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
@@ -107,25 +111,23 @@
 			: null
 	);
 	const form = $derived(isHr(ctx) ? formOf(matchedEffect) : null);
-	// a form about one person is found by the task's person, or by the stint it names
-	const stintRead = $derived(
-		record === null ||
-			record.employment_id === null ||
-			record.employee_id !== null ||
-			form === null ||
-			!isPersonal(form)
-			? null
-			: ctx.query({
-					employment: {
-						where: { id: { eq: record.employment_id } },
-						fields: ['employee_id'],
-						limit: 1
-					}
+	const done = use_act(ctx);
+	const finishable = $derived(
+		view.mode !== 'create' &&
+			view.record.state === 'OPEN' &&
+			[
+				...(view.capabilities?.moves['state'] ?? []),
+				...(view.capabilities?.proposal_moves['state'] ?? [])
+			].includes('FULFILLED')
+	);
+	const finish = () =>
+		fork(
+			confirmDone(ctx).pipe(
+				Effect.map((agreed) => {
+					if (agreed && record !== null) done.run(doneAct(ctx, [record], clock.today));
 				})
-	);
-	const formFor = $derived(
-		record?.employee_id ?? stintRead?.current?.employment.rows[0]?.employee_id ?? null
-	);
+			)
+		);
 	const REFERENCES_KIND: Kind = { kind: 'custom', of: 'references' };
 </script>
 
@@ -157,93 +159,98 @@
 	/>
 {/snippet}
 
+{#snippet doneButton()}{#if finishable}<Button disabled={done.pending} onclick={finish}>
+			{ctx.t('obligation.done')}
+		</Button>{/if}{/snippet}
+
 <RecordShell
 	{ctx}
 	of="obligation"
 	mode={view.mode}
 	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
+	footer_actions={doneButton}
 >
-	<Stack gap="md">
-		{#if record !== null && (employeeName !== null || guidance !== null || references !== null)}
-			<Section
-				name="obligation_guidance"
-				first
-				title={ctx.t('obligation.what_to_do')}
-				icon="lucide:info"
-			>
-				<Stack gap="sm">
-					{#if record.employee_id !== null && employeeName !== null}
-						<Cluster gap="xs" align="center">
-							<span class="text-xs font-medium text-muted-foreground">
-								{ctx.t('obligation.employee')}
-							</span>
-							<Button
-								variant="link"
-								onclick={() => {
-									if (record.employee_id !== null)
-										open_record('employee_profile', record.employee_id);
-								}}
-							>
-								{employeeName}
-							</Button>
-						</Cluster>
-					{/if}
-					{#if guidance !== null}
-						<p class="text-sm leading-relaxed text-foreground">{guidance}</p>
-					{/if}
-					{#if references !== null}
-						<Stack gap="xs">
-							<span class="text-xs font-medium text-muted-foreground">
-								{ctx.t('obligation.legal_basis')}
-							</span>
-							<Editor
-								{ctx}
-								name="references"
-								kind={REFERENCES_KIND}
-								value={references}
-								on_change={() => {}}
-								readonly
-							/>
-						</Stack>
-					{/if}
-				</Stack>
-			</Section>
-		{/if}
-		{#if record !== null && law !== undefined && form !== null && record.due_on !== null && (!isPersonal(form) || formFor !== null)}
-			<TaxFormSection
-				{ctx}
-				{form}
-				{law}
-				entity={record.entity_id}
-				due_on={record.due_on}
-				employee={isPersonal(form) ? formFor : null}
-			/>
-		{/if}
-		<Form
-			{ctx}
-			of="obligation"
-			mode={view.mode === 'create' ? 'create' : 'update'}
-			size="content"
-			{...record === null
-				? { values: view.mode === 'create' ? view.values : {} }
-				: { id: record.id, record }}
-		>
-			{#snippet children()}
+	<Form
+		{ctx}
+		of="obligation"
+		mode={view.mode === 'create' ? 'create' : 'update'}
+		{...record === null
+			? { values: view.mode === 'create' ? view.values : {} }
+			: { id: record.id, record }}
+	>
+		{#snippet children()}
+			{#if record === null}
 				<Grid minimum="compact">
-					{#if record === null}
-						{#if fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
-						<Field {ctx} name="employee_id" editor={employeeEditor} />
-						<Field {ctx} name="employment_id" editor={employmentEditor} />
-						<Field {ctx} name="title" />
-						<Field {ctx} name="due_on" />
-					{:else}
-						{#each ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'] as name (name)}<Field
-								{ctx}
-								{name}
-							/>{/each}
-					{/if}
+					{#if fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
+					<Field {ctx} name="employee_id" editor={employeeEditor} />
+					<Field {ctx} name="employment_id" editor={employmentEditor} />
+					<Field {ctx} name="title" />
+					<Field {ctx} name="due_on" />
 				</Grid>
-			{/snippet}
-		</Form>
-	</Stack>
+			{:else}
+				{@const explained = employeeName !== null || guidance !== null || references !== null}
+				<Stack gap="lg">
+					{#if explained}
+						<Section
+							name="obligation_guidance"
+							first
+							title={ctx.t('obligation.what_to_do')}
+							icon="lucide:info"
+						>
+							{#if record.employee_id !== null && employeeName !== null}
+								<Cluster gap="xs" align="center">
+									<span class="text-xs font-medium text-muted-foreground">
+										{ctx.t('obligation.employee')}
+									</span>
+									<Button
+										variant="link"
+										onclick={() => {
+											if (record.employee_id !== null)
+												open_record('employee_profile', record.employee_id);
+										}}
+									>
+										{employeeName}
+									</Button>
+								</Cluster>
+							{/if}
+							{#if guidance !== null}
+								<p class="text-sm leading-relaxed text-foreground">{guidance}</p>
+							{/if}
+							{#if references !== null}
+								<Stack gap="xs">
+									<span class="text-xs font-medium text-muted-foreground">
+										{ctx.t('obligation.legal_basis')}
+									</span>
+									<Editor
+										{ctx}
+										name="references"
+										kind={REFERENCES_KIND}
+										value={references}
+										on_change={() => {}}
+										readonly
+									/>
+								</Stack>
+							{/if}
+						</Section>
+					{/if}
+					{#if law !== undefined && form !== null && record.due_on !== null}
+						<TaxFormSection {ctx} {form} {law} entity={record.entity_id} due_on={record.due_on} />
+					{/if}
+					<Section
+						name="obligation_details"
+						first={!explained}
+						title={ctx.t('obligation.details')}
+						icon="lucide:clipboard-check"
+					>
+						<Grid minimum="compact">
+							{#each ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'] as name (name)}<Field
+									{ctx}
+									{name}
+								/>{/each}
+						</Grid>
+					</Section>
+				</Stack>
+			{/if}
+		{/snippet}
+	</Form>
 </RecordShell>

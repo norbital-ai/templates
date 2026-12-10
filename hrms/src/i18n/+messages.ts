@@ -1245,6 +1245,11 @@ export default messages({
 	'paid_period.confirm': 'Save correction',
 	'component.employment': 'Employment',
 	'obligation.what_to_do': 'What to do',
+	'obligation.details': 'Details',
+	'obligation.done': 'Mark as done',
+	'obligation.done_description': 'Marks the selected open tasks as done today.',
+	'obligation.done_confirm': 'Mark as done?',
+	'obligation.done_final': 'A done task is locked and can’t be reopened.',
 	'obligation.legal_basis': 'Legal basis',
 	'obligation.employee': 'Employee',
 	'obligation.guidance.contract_renewal':
@@ -1256,13 +1261,9 @@ export default messages({
 	'obligation.tax.form.IR8A': 'IR8A file for IRAS',
 	'obligation.tax.form.EA': 'Form EA for each employee',
 	'obligation.tax.form.CP8D': 'CP8D file for LHDN',
-	'obligation.tax.form.CP21': 'CP21 answers',
-	'obligation.tax.form.CP22': 'CP22 answers',
 	'obligation.tax.yearly': 'Filled in from {year}’s paid payslips.',
-	'obligation.tax.personal':
-		'LHDN takes this form only online. The sheet has the answers HRMS holds, in the form’s order.',
 	'obligation.tax.download': 'Download',
-	'obligation.tax.workings': 'Download workings',
+	'obligation.tax.report': 'Detailed report',
 	'obligation.tax.still_needed': 'Check before filing',
 	'obligation.tax.no_boxes':
 		'This country’s rules do not say which pay goes in which box of the form. Add the boxes to the form’s duty under Settings.',

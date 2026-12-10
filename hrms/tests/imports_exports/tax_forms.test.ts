@@ -126,7 +126,6 @@ const item = (box: string, amount: number): BoxItem => ({
 	box,
 	code: box,
 	label: box,
-	source: 'employment',
 	months: [amount, ...Array.from({ length: 11 }, () => 0)]
 });
 const stint = (from: string, to: string | null, number = 'E1') => ({

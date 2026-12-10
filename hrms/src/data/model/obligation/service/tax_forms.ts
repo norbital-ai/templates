@@ -3,7 +3,7 @@ import type { Id, MessageKey } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { Data, Effect, Option, Schema } from 'effect';
 import { zipSync } from 'fflate';
-import { addDays, isJsonObject, numberOf, type JsonObject } from '../../../../lib/foundation.js';
+import { isJsonObject, numberOf, type JsonObject } from '../../../../lib/foundation.js';
 import { ASSET_BASE } from '../../../../lib/ui/asset_base.js';
 import type { Law } from '../../jurisdiction/service/law.js';
 import { downloadWorkbook } from '../../payroll_run/service/exports/xlsx_sheet.js';
@@ -13,15 +13,13 @@ import { fillIr8a, idTypeOf, IR8A_PEOPLE, IR8A_TEMPLATE } from './ir8a.js';
 import { digits, identityCard, marital, passport, registration, takenOf } from './lhdn.js';
 import { at, taxYear, text, type TaxPerson, type TaxYear } from './tax_people.js';
 import { boxTotal, FormRules } from './tax_return.js';
-import { cp21Sheet, cp22Sheet, workingsOf } from './tax_workbooks.js';
+import { reportOf } from './tax_report.js';
 
 /** The forms this workspace can fill in. A law's duty names its own in its `lookup` (`form`). */
-const FORMS = ['IR8A', 'EA', 'CP8D', 'CP21', 'CP22'] as const;
+const FORMS = ['IR8A', 'EA', 'CP8D'] as const;
 export type TaxForm = (typeof FORMS)[number];
 export const formOf = (duty: JsonObject | null): TaxForm | null =>
 	FORMS.find((form) => at(duty?.lookup, 'form') === form) ?? null;
-/** A form about one person, raised by their own start or departure; the others are a company's year. */
-export const isPersonal = (form: TaxForm): boolean => form === 'CP21' || form === 'CP22';
 
 export class TaxFormProblem extends Data.TaggedError('TaxFormProblem')<{
 	readonly message: string;
@@ -35,28 +33,21 @@ type Request = {
 	readonly form: TaxForm;
 	readonly law: Law;
 	readonly entity: Id<'entity'>;
-	/** The year a company's form is for, or the year of the person's start or departure. */
 	readonly year: string;
-	readonly employee?: Id<'employee_profile'>;
 };
 
 const dutyOf = (law: Law, form: TaxForm): JsonObject | undefined =>
 	law.rows.registered_effect.find((row) => at(row.lookup, 'form') === form);
 
 /** The year the form is about. Malaysia's forms all read pay into the boxes of Form EA. */
-const readYear = (page: Page, { form, law, entity, year, employee }: Request) =>
+const readYear = (page: Page, { form, law, entity, year }: Request) =>
 	Effect.gen(function* () {
 		const rules = Schema.decodeUnknownOption(FormRules)(
 			dutyOf(law, form === 'IR8A' ? 'IR8A' : 'EA')?.lookup
 		);
 		if (Option.isNone(rules))
 			return yield* new TaxFormProblem({ message: page.t('obligation.tax.no_boxes') });
-		const tax = yield* taxYear(page.query, {
-			entity,
-			rules: rules.value,
-			year,
-			...(employee === undefined ? {} : { employee })
-		});
+		const tax = yield* taxYear(page.query, entity, rules.value, year);
 		if (tax.unplaced.length > 0)
 			return yield* new TaxFormProblem({
 				message: page.t('obligation.tax.unplaced', { items: tax.unplaced.join(', ') })
@@ -207,39 +198,27 @@ const makeCp8d = (page: Page, tax: TaxYear, law: Law) =>
 	});
 
 /** Fills in a duty's form from the paid payslips and downloads it. Answers what it still needs from a person. */
-export const downloadTaxForm = (
-	page: Page,
-	request: Request & { readonly today: string; readonly due_on: string }
-) =>
+export const downloadTaxForm = (page: Page, request: Request & { readonly today: string }) =>
 	Effect.gen(function* () {
-		const { form, law } = request;
 		const tax = yield* readYear(page, request);
-		if (form === 'IR8A') return yield* makeIr8a(tax);
-		if (form === 'EA') return yield* makeEa(tax, law, request.today);
-		if (form === 'CP8D') return yield* makeCp8d(page, tax, law);
-		const person = tax.people[0];
-		if (person === undefined) return [];
-		// CP21 is due this many days before the person leaves
-		const notice = numberOf(at(dutyOf(law, 'CP21')?.lookup, 'advance_notice_days')) ?? 0;
-		yield* making(() =>
-			downloadWorkbook(
-				form === 'CP22'
-					? cp22Sheet(person, tax.company)
-					: cp21Sheet(person, tax.company, tax.year, addDays(request.due_on, notice)),
-				`${form} ${person.name}.xlsx`
-			)
-		);
-		return companyGap(tax, 'obligation.tax.gap.employer_number', 'lhdn_employer_number');
+		switch (request.form) {
+			case 'IR8A':
+				return yield* makeIr8a(tax);
+			case 'EA':
+				return yield* makeEa(tax, request.law, request.today);
+			case 'CP8D':
+				return yield* makeCp8d(page, tax, request.law);
+		}
 	});
 
-/** Downloads where every figure of a company's form comes from. */
-export const downloadWorkings = (page: Page, request: Request) =>
+/** Downloads the detailed report of a form: where every figure on it comes from. */
+export const downloadTaxReport = (page: Page, request: Request) =>
 	readYear(page, request).pipe(
 		Effect.flatMap((tax) =>
 			making(() =>
 				downloadWorkbook(
-					workingsOf(tax),
-					`${request.form} ${tax.year} ${tax.company.name} workings.xlsx`
+					reportOf(tax),
+					`${request.form} ${tax.year} ${tax.company.name} detailed report.xlsx`
 				)
 			)
 		),
