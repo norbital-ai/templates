@@ -2,6 +2,7 @@ import { Effect, Exit, Layer, Schema } from 'effect';
 import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { Convert } from '@norbital-ai/fuselage/engine';
 import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
+import { WAITING_ADVICES } from '../src/lib/attention.js';
 
 const extracted = (reference: string) => ({
 	bank_reference: reference,
@@ -59,8 +60,14 @@ it.layer(
 		fakes: {
 			ai: {
 				cassette: {
-					default: ['SYNTHETIC-001', 'AMBIGUOUS-001', 'UNKNOWN-001'].map((reference) => ({
-						content: JSON.stringify({ doc_type: 'settlement_advice', ...extracted(reference) }),
+					default: [
+						extracted('SYNTHETIC-001'),
+						{ ...extracted('BILL-0001'), interest_amount: undefined },
+						{ ...extracted('BILL-0002'), interest_amount: undefined },
+						extracted('AMBIGUOUS-001'),
+						extracted('UNKNOWN-001')
+					].map((advice) => ({
+						content: JSON.stringify({ doc_type: 'settlement_advice', ...advice }),
 						tool_calls: [],
 						finish: 'stop' as const,
 						usage: { input: 0, output: 0 }
@@ -183,6 +190,104 @@ it.layer(
 				expect((yield* readLine())?.$approval).toBeUndefined();
 				expect((yield* t.run_due()).failed).toEqual([]);
 			})
+	);
+
+	/** A bill whose settlement advice prints no interest, uploaded and read: nothing fails, and it waits for a person. */
+	const incomplete = Effect.fn(function* (reference: string) {
+		const t = yield* TestWorkspace;
+		const treasury = yield* t.as(t.member(['treasury'], { teams: ['treasury'] }));
+		const made = yield* treasury.act({
+			'drawdown.create': [
+				{
+					bank_reference: reference,
+					product: 'import_bill',
+					status: 'active',
+					amount: '100000',
+					start_date: PlainDate.make('2026-01-01'),
+					due_date: PlainDate.make('2026-02-01')
+				}
+			]
+		});
+		const line = Schema.decodeUnknownSync(id_of('drawdown'))(made.records[0]?.id);
+		const upload = yield* treasury.upload('bank_document.file', {
+			name: 'bill.pdf',
+			mime: 'application/pdf',
+			bytes: new TextEncoder().encode('%PDF-1.7 bill')
+		});
+		if (upload.kind !== 'committed') throw new Error('Missing upload.');
+		const created = yield* treasury.act({ 'bank_document.create': [{ file: upload.output }] });
+		const document = Schema.decodeUnknownSync(id_of('bank_document'))(created.records[0]?.id);
+		const asked = treasury
+			.query({
+				bank_document: {
+					where: WAITING_ADVICES,
+					fields: ['read_status', 'revision', 'drawdown', 'extracted']
+				}
+			})
+			.pipe(
+				Effect.map(Schema.decodeUnknownSync(DocumentPage)),
+				Effect.map((answer) => answer.bank_document.rows.find((row) => row.id === document))
+			);
+		const readLine = treasury
+			.query({
+				drawdown: {
+					where: { id: { eq: line } },
+					fields: ['status', 'revision', 'settled_interest']
+				}
+			})
+			.pipe(
+				Effect.map(Schema.decodeUnknownSync(LinePage)),
+				Effect.map((answer) => answer.drawdown.rows[0])
+			);
+		expect((yield* t.run_due()).failed).toEqual([]);
+		const advice = yield* asked;
+		if (advice === undefined) throw new Error('Missing advice.');
+		expect(advice).toMatchObject({ read_status: 'checked', drawdown: line });
+		expect((yield* readLine)?.$approval).toBeUndefined();
+		return {
+			t,
+			treasury,
+			line,
+			target: { id: document, revision: advice.revision },
+			asked,
+			readLine
+		};
+	});
+
+	it.effect('submits an advice that printed no interest once a person fills it in', () =>
+		Effect.gen(function* () {
+			const { t, treasury, target, asked, readLine } = yield* incomplete('BILL-0001');
+			yield* treasury.act({
+				'bank_document.update': [
+					{ target, set: { extracted: { ...extracted('BILL-0001'), interest_amount: '430.56' } } }
+				]
+			});
+			expect((yield* t.run_due()).failed).toEqual([]);
+			expect(yield* readLine).toMatchObject({
+				status: 'settled',
+				settled_interest: '430.56',
+				$approval: { status: 'Pending' }
+			});
+			expect(yield* asked).toBeUndefined();
+		})
+	);
+
+	it.effect('stops asking about that advice once a person converts the bill on its line', () =>
+		Effect.gen(function* () {
+			const { t, treasury, line, asked, readLine } = yield* incomplete('BILL-0002');
+			yield* treasury.run(
+				'drawdown_close_bill',
+				{
+					bill: [line],
+					date: PlainDate.make('2026-01-15'),
+					settlement: { how: 'convert', due_date: PlainDate.make('2026-05-15') }
+				},
+				Schema.Unknown
+			);
+			expect((yield* t.run_due()).failed).toEqual([]);
+			expect(yield* readLine).toMatchObject({ status: 'settled' });
+			expect(yield* asked).toBeUndefined();
+		})
 	);
 
 	it.effect(

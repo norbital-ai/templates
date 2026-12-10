@@ -282,7 +282,7 @@ Uploading a bank advice PDF never mutates a `drawdown` directly. Even when the A
   +-----------------------------------------+------------------------------------------+
                                             |
            +--------------------------------+-----------------------------+
-           | (0 or >=2 matches, or 'other')                               | (Unique match +
+           | (0 or >=2 matches, 'other', or a needed figure missing)      | (Unique match +
            v                                                              |  drawdown_advice or
   [Stays 'checked' in Financing -> Bank advices tab]                      |  settlement_advice)
   Treasury inspects PDF side-by-side                                      v
@@ -664,9 +664,10 @@ There is no separate alert or reminder table. Both the **Attention** tab of **Ov
   |                  | read_status == 'differs' (documents disagree)    -> form_check      |
   +------------------+---------------------------------------------------------------------+
   | bank_document    | read_status == 'failed'                          -> advice_failed * |
-  | (!= applied)     | read_status == 'uploaded'                        -> advice_pending* |
-  |                  | read_status == 'checked' & drawdown == null      -> advice_unmatched|
-  |                  | read_status == 'checked' & drawdown != null      -> advice_review   |
+  | (!= applied,     | read_status == 'uploaded'                        -> advice_pending* |
+  |  line not closed)| read_status == 'checked' & drawdown == null      -> advice_unmatched|
+  |                  | read_status == 'checked' & a needed figure null  -> advice_incomplete
+  |                  | read_status == 'checked' otherwise               -> advice_review   |
   +------------------+---------------------------------------------------------------------+
   | fx_deal          | status == 'draft'                                -> fx_confirm      |
   | (draft|live)     | any fixing_date < today with worked outcome=null -> fx_rate         |

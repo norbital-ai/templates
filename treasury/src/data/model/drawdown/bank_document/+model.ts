@@ -1,11 +1,11 @@
 import { model } from '@norbital-ai/fuselage';
-import { ADVICE } from '../../../../lib/charges.js';
+import { ADVICE, ADVICE_NEEDS, gives } from '../../../../lib/charges.js';
 import { PRINTED } from '../../../../lib/documents.js';
 
 /**
  * A bank advice or other document: the drawdown advice, the settlement advice, or anything else kept with a line.
- * Uploading starts extraction. A unique match submits its figures through the native Treasury approval;
- * unmatched documents retain their figures for manual matching.
+ * Uploading starts extraction. A unique match submits its figures through the native Treasury approval; one that is
+ * unmatched, or does not print a figure its line needs, keeps what it has until a person fills it in.
  */
 export default model('bank_document', {
 	description: 'A bank advice or other document kept with a line.',
@@ -121,6 +121,7 @@ export default model('bank_document', {
 					doc.extracted !== null &&
 					doc.drawdown !== null &&
 					doc.doc_type !== 'other' &&
+					gives(doc.extracted, ADVICE_NEEDS[doc.doc_type]) &&
 					(change.changed('extracted') || change.changed('drawdown') || change.changed('doc_type'))
 				)
 					yield* ctx.schedule(

@@ -1,9 +1,24 @@
 import type { Id, MessageKey, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
 import { addDays } from './calculations.js';
+import { ADVICE_NEEDS, gives } from './charges.js';
 import { FX_DEAL_READ, workOut } from './fx.js';
 import { urgentPayment } from './purchasing.js';
 import type { ReadDocument } from './reading.js';
 import { FACILITY_FIELDS, LINE_FIELDS, lineFigures, utilisation } from './treasury.js';
+
+/** Advices not submitted to their line yet. Once a person has closed the line, its advice waits for nothing more. */
+export const WAITING_ADVICES = {
+	or: [
+		{ read_status: { in: ['uploaded', 'failed'] } },
+		{
+			read_status: { eq: 'checked' },
+			or: [
+				{ drawdown: { is_null: true } },
+				{ drawdown: { is: { status: { in: ['earmarked', 'applied', 'active', 'unclear'] } } } }
+			]
+		}
+	]
+} as const;
 
 /**
  * The overview's Attention tab and the morning notification share their facts and rules. The reads are narrowed to
@@ -80,8 +95,16 @@ export const attentionRead = (today: PlainDate) =>
 			attachments: { fields: [] }
 		},
 		bank_document: {
-			where: { read_status: { in: ['uploaded', 'checked', 'failed'] } },
-			fields: ['revision', 'advice_reference', 'doc_type', 'advice_date', 'drawdown', 'read_status']
+			where: WAITING_ADVICES,
+			fields: [
+				'revision',
+				'advice_reference',
+				'doc_type',
+				'advice_date',
+				'drawdown',
+				'extracted',
+				'read_status'
+			]
 		},
 		fx_deal: {
 			where: { status: { in: ['draft', 'live'] } },
@@ -259,7 +282,9 @@ export function attention(
 						? 'app.alerts.advice_pending'
 						: doc.drawdown === null
 							? 'app.alerts.advice_unmatched'
-							: 'app.alerts.advice_review'
+							: doc.extracted !== null && !gives(doc.extracted, ADVICE_NEEDS[doc.doc_type])
+								? 'app.alerts.advice_incomplete'
+								: 'app.alerts.advice_review'
 			],
 			action:
 				doc.read_status === 'checked'

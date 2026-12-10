@@ -115,6 +115,8 @@ Shared `BigDecimal` helpers live in [`src/lib/calculations.ts`](../src/lib/calcu
      `bill_number` matched against open drawdowns and linked `invoice.bank_bill_number` (scoped by issuer
      bank and currency). Only a unique match links `drawdown` and schedules `bank_document_apply`, which
      routes `drawdown_record_advice` or `drawdown_settle` through native Treasury approval (`bank_advices`).
+   - An advice that does not print a figure its line needs (`ADVICE_NEEDS`; a bill turned into a loan prints no
+     interest) stays `checked` and says which: a person fills it in, or converts the bill on its line.
    - Live `adviceChecks` verifies tenor days (`due − start`), expected interest (under the line's day basis
      and facility rounding), and `total_debited` (`charges` on drawdown advices; `principal + interest` or
      `principal + interest + charges` on settlement advices).
@@ -179,8 +181,8 @@ its button reads a document again or earmarks an order, and delivered to holders
 - **Financing requests (`facility_form`):** T/T requests with `pay_by_date` between `−7` and `+14` days of
   today; `read_status` `failed`, `uploaded` with attachments (awaiting read; both **Read again**), or `differs`
   (the documents and the form disagree) until someone marks it read.
-- **Bank advices (`bank_document`):** Any advice not yet `applied`: `failed`, `uploaded` (awaiting read),
-  `checked` unmatched, or `checked` awaiting review.
+- **Bank advices (`bank_document`):** Any advice not yet `applied` whose line is still open: `failed`, `uploaded`
+  (awaiting read), `checked` unmatched, `checked` missing a figure its line needs, or `checked` awaiting review.
 - **FX deals (`fx_deal`):** `draft` FX deals awaiting confirmation; past fixings (`< today`) with no worked
   outcome.
 - **FX documents (`fx_document`):** Any document not yet `filed`: `failed`, `uploaded` (awaiting read), or

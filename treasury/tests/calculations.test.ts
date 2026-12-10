@@ -688,6 +688,12 @@ it('monitors failed, pending and review states across bank_document, facility_fo
 	const unmatchedAdviceId = Schema.decodeUnknownSync(id_of('bank_document'))(
 		'019b76e5-c3c0-7000-814f-d6132ad883a2'
 	);
+	const incompleteAdviceId = Schema.decodeUnknownSync(id_of('bank_document'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883a8'
+	);
+	const lineId = Schema.decodeUnknownSync(id_of('drawdown'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883a9'
+	);
 	const formFailedId = Schema.decodeUnknownSync(id_of('facility_form'))(
 		'019b76e5-c3c0-7000-814f-d6132ad883a3'
 	);
@@ -718,6 +724,7 @@ it('monitors failed, pending and review states across bank_document, facility_fo
 						doc_type: 'drawdown_advice',
 						advice_date: PlainDate.make('2026-03-09'),
 						drawdown: null,
+						extracted: null,
 						read_status: 'failed'
 					},
 					{
@@ -727,11 +734,22 @@ it('monitors failed, pending and review states across bank_document, facility_fo
 						doc_type: 'settlement_advice',
 						advice_date: PlainDate.make('2026-03-10'),
 						drawdown: null,
+						extracted: null,
+						read_status: 'checked'
+					},
+					{
+						id: incompleteAdviceId,
+						revision: 2,
+						advice_reference: 'ADV-INCOMPLETE',
+						doc_type: 'settlement_advice',
+						advice_date: PlainDate.make('2026-03-10'),
+						drawdown: lineId,
+						extracted: { due_date: PlainDate.make('2026-03-10'), principal: '100000' },
 						read_status: 'checked'
 					}
 				],
 				next: null,
-				total: 2
+				total: 3
 			},
 			facility_form: {
 				rows: [
@@ -800,6 +818,11 @@ it('monitors failed, pending and review states across bank_document, facility_fo
 	expect(items.find((i) => i.id === unmatchedAdviceId)).toMatchObject({
 		model: 'bank_document',
 		reasons: ['app.alerts.advice_unmatched'],
+		action: null
+	});
+	expect(items.find((i) => i.id === incompleteAdviceId)).toMatchObject({
+		model: 'bank_document',
+		reasons: ['app.alerts.advice_incomplete'],
 		action: null
 	});
 	expect(items.find((i) => i.id === formFailedId)).toMatchObject({

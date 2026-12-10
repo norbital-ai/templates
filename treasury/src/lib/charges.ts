@@ -48,6 +48,20 @@ export const ADVICE = {
 	}
 } as const;
 
+/** The figures a line cannot move on an advice of each type without. */
+export const ADVICE_NEEDS = {
+	drawdown_advice: ['bank_reference', 'start_date', 'due_date'],
+	settlement_advice: ['due_date', 'principal', 'interest_amount'],
+	other: []
+} as const;
+
+/** Whether an advice gives all of `figures`; one that does not waits for a person to fill them in. */
+export const gives = <T extends object, F extends keyof T>(
+	read: T,
+	figures: readonly F[]
+): read is T & { readonly [figure in F]-?: NonNullable<T[figure]> } =>
+	figures.every((figure) => read[figure] != null);
+
 /** The automation input for a stage's charges, in USD. */
 export const CHARGES_INPUT = {
 	kind: 'object',

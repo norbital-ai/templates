@@ -1,16 +1,17 @@
 <script lang="ts">
 	/**
 	 * The financing lines, and beside them every bank advice, unmatched and unread ones included, counted until it is
-	 * submitted to its line.
+	 * submitted to its line or a person has closed the line.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table, Tabs } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
+	import { WAITING_ADVICES } from '../../lib/attention.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const pending = ctx.query({
 		bank_document: {
-			where: { read_status: { in: ['uploaded', 'checked', 'failed'] } },
+			where: WAITING_ADVICES,
 			aggregate: { count: true }
 		}
 	});

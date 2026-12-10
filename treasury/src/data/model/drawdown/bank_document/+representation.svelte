@@ -11,12 +11,14 @@
 		Icon,
 		RecordShell,
 		RunsFor,
+		label,
 		use_act,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
+	import { ADVICE_NEEDS } from '../../../../lib/charges.js';
 	import { readAgain } from '../../../../lib/reading.js';
 	import { adviceChecks } from '../../../../lib/treasury.js';
 	let { view, ctx }: { view: RecordView<'bank_document'>; ctx: PageContext } = $props();
@@ -85,6 +87,13 @@
 					terms?.facility?.interest_rounding ?? 'nearest_cent'
 				)
 	);
+	/** What the advice does not print and its line needs: it waits here for a person to fill it in. */
+	const missing = $derived.by(() => {
+		const read = record?.extracted;
+		return record == null || read == null
+			? []
+			: ADVICE_NEEDS[record.doc_type].filter((figure) => read[figure] == null);
+	});
 	const subject = $derived(record?.id ?? null);
 	const runWhere = $derived(subject === null ? {} : { input: { eq: { advice: [subject] } } });
 	const act = use_act(ctx);
@@ -93,7 +102,15 @@
 
 {#snippet arithmetic()}
 	<Stack gap="sm">
-		{#if checks.length === 0}<p class="text-meta">{t('app.advices.no_checks')}</p>{/if}
+		{#if missing.length > 0}
+			<Alert.Root variant="warning">
+				<Alert.Description>
+					{t('app.advices.missing', {
+						figures: missing.map((figure) => label(ctx, 'bank_document', figure)).join(', ')
+					})}
+				</Alert.Description>
+			</Alert.Root>
+		{:else if checks.length === 0}<p class="text-meta">{t('app.advices.no_checks')}</p>{/if}
 		{#each checks as c (c.key)}
 			<Alert.Root variant={c.ok ? 'default' : 'warning'}>
 				<Alert.Description>

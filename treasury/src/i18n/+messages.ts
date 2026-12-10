@@ -39,6 +39,11 @@ export default messages({
 	'models.bank_document.fields.file': 'PDF',
 	'models.bank_document.fields.doc_type': 'Advice type',
 	'models.bank_document.fields.drawdown': 'Financing line',
+	'models.bank_document.fields.bank_reference': 'Bank reference',
+	'models.bank_document.fields.start_date': 'Start date',
+	'models.bank_document.fields.due_date': 'Due date',
+	'models.bank_document.fields.principal': 'Principal',
+	'models.bank_document.fields.interest_amount': 'Interest amount',
 	'models.bank_document.fields.read_status.applied': 'Submitted',
 	'models.bank_document.fields.read_status.checked': 'Extracted',
 	'app.forms.pack': 'Download PDF pack',
@@ -195,6 +200,7 @@ export default messages({
 	'app.alerts.advice_failed': 'Bank advice not read',
 	'app.alerts.advice_pending': 'Bank advice awaiting read',
 	'app.alerts.advice_unmatched': 'Bank advice unmatched',
+	'app.alerts.advice_incomplete': 'Bank advice missing a figure',
 	'app.alerts.advice_review': 'Bank advice to review',
 	'app.alerts.form_failed': 'Financing request not read',
 	'app.alerts.form_pending': 'Financing request awaiting read',
@@ -208,6 +214,8 @@ export default messages({
 		'Match the advice to one financing line to submit its figures for approval.',
 	'app.advices.review_hint':
 		'Compare the PDF and figures. Financing changes require Treasury approval.',
+	'app.advices.missing':
+		'Not printed on the advice: {figures}. Fill in what is missing and save to submit it for approval. If the bank turned the bill into a loan, use Pay cash or convert on its financing line instead.',
 	'app.advices.no_checks': 'No figures to check yet: read the advice or type its figures in.',
 	'check.days': 'Days: due − start = {actual}; the advice prints {printed}.',
 	'check.interest': 'Interest: expected {expected}; the advice shows {printed}.',

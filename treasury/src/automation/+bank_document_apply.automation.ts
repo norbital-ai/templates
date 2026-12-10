@@ -1,4 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
+import { ADVICE_NEEDS, gives } from '../lib/charges.js';
 
 /**
  * Submits extracted advice to its line: a drawdown advice records the drawdown, a settlement advice settles it, each
@@ -19,7 +20,7 @@ export default automation({
 			description: c.description ?? null
 		}));
 		if (doc.doc_type === 'drawdown_advice') {
-			if (read.bank_reference == null || read.start_date == null || read.due_date == null)
+			if (!gives(read, ADVICE_NEEDS.drawdown_advice))
 				return yield* ctx.refuse('errors.advice_incomplete');
 			yield* ctx.schedule(
 				'drawdown_record_advice',
@@ -37,7 +38,7 @@ export default automation({
 			return;
 		}
 		if (doc.doc_type === 'settlement_advice') {
-			if (read.due_date == null || read.principal == null || read.interest_amount == null)
+			if (!gives(read, ADVICE_NEEDS.settlement_advice))
 				return yield* ctx.refuse('errors.advice_incomplete');
 			yield* ctx.schedule(
 				'drawdown_settle',
