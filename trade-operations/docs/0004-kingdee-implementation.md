@@ -374,13 +374,18 @@ that customer and to the one user bound to that employee. An SO removed outright
 currency, date, owner, settlement; `errors.kingdee_header`); Kingdee's header changes arrive by
 read, and a line write that meets a header the read has not brought in yet waits for it.
 
-A write reads the live SO first. With no SO, it creates one; with an SO whose lines differ, it
-changes them against the lines just read: an unaudited SO's lines are replaced in place, as KIS's own
-修改 does, and an audited, open SO is amended. Several local changes before the write runs are sent as one
-amendment of the latest terms, and each line's write sends the whole order, so an amendment lands
-whole or not at all. A failed or unreachable Kingdee leaves the writes queued (the order and lines
-show `pending`) and retries them; a lost receipt is retried against the FUUID and the amendment's
-own version check, never a second SO or a second version.
+A write reads the live SO first. With no SO, it creates one. With one, the order it sends is Kingdee's as just read,
+with the lines edited, added and deleted here over it: a line nobody changed here goes back exactly as Kingdee holds it
+(price, amounts, delivery date), and a line Kingdee added or changed since the last read stands. An unaudited SO's lines
+are changed in place, as KIS's own 修改 does, keeping what only Kingdee holds of them (remark, packaging, pack size); an
+audited, open SO is amended. Several local changes before the write runs are sent as one amendment of the latest terms,
+so an amendment lands whole or not at all. An order Kingdee refuses, or that waits, stops only itself: the others of its
+batch go. A failed or unreachable Kingdee leaves the writes queued (the order and lines show `pending`) and retries
+them; a lost receipt is retried against the FUUID and the amendment's own version check, never a second SO or a second
+version.
+
+An SO created in Kingdee is priced as its clerks priced it: with tax when every line's price with tax has at most four
+decimals, else without. Its lines keep Kingdee's own net, tax and total.
 
 A purchase order follows the same path with Kingdee's PO rule: a PO's lines change only while it is
 unaudited and open, so a line change after audit is refused (unaudit the PO in Kingdee first) and a line

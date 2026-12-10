@@ -255,7 +255,7 @@ other edits and line deletes until unarchived.
 
 ## 4. Two-way Kingdee SO/PO sync, create and audited amendment
 
-`orders/+kingdee.sync.ts` and `order_lines/+kingdee.sync.ts` run on a `10min` cadence plus immediate
+`orders/+kingdee.sync.ts` and `order_lines/+kingdee.sync.ts` run on a `5min` cadence plus immediate
 outbox pushes and immediate post-write readbacks. Every SQL batch checks `writeAccount` (`database_guid/recovery_fork_guid`), runs
 in a single-trip T-SQL `SERIALIZABLE` batch with `SET LOCK_TIMEOUT 5000`, and acquires an
 exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.

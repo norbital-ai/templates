@@ -49,7 +49,7 @@ until then a PO stays local.
 | Path                           | What moves                                                                                                                                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | SO: Trade Operations → Kingdee | Syncing creates an unaudited SO with a derived `FUUID`. Edits replace lines in place while unaudited (`修改`); once audited, edits amend via archive copy, `FVersionNo + 1` and `ICOrderAlter` (`订单变更`). |
-| SO: Kingdee → Trade Operations | Header (party, salesperson, settlement, date, currency, rate, audit/void/close, version) and lines sync every 10 minutes; void or completed history is not imported.                                         |
+| SO: Kingdee → Trade Operations | Header (party, salesperson, settlement, date, currency, rate, audit/void/close, version) and lines sync every 5 minutes, the lines as soon as their order arrives; void or completed history is not imported.                                         |
 | PO: Trade Operations → Kingdee | Syncing creates an unaudited PO and replaces lines while unaudited; an audited PO refuses changes and returns to Kingdee's terms.                                                                            |
 | PO: Kingdee → Trade Operations | Mirrors `POOrder` headers and lines on the same cadence.                                                                                                                                                     |
 
@@ -59,8 +59,8 @@ until then a PO stays local.
 | -------------------------------------------- | ------------- | ------------------------------------------------------------------------- |
 | Parties, contacts, products, warehouses      | 10 min        | Master rowversions (`FModifyTime`), joined columns included               |
 | Settlement methods (`t_Settle`)              | 10 min        | Full listing only when fingerprint moves                                  |
-| Orders and lines                             | 10 min        | `SEOrder` / `POOrder.FOperDate` window                                    |
-| Deliveries, receipts, invoices; payments     | 10 min; 5 min | Document header rowversions + active unaudited `draft` DO watch-list      |
+| Orders and lines                             | 5 min         | `SEOrder` / `POOrder.FOperDate` window                                    |
+| Deliveries, receipts, invoices; payments     | 5 min         | Document header rowversions + active unaudited `draft` DO watch-list      |
 | Sales/purchase analysis lines, lot costs     | 5–15 min      | Header rowversions (opt-in ledgers)                                       |
 | Stock (`ICInventory`)                        | 15 min        | Fingerprinted listing of lots with stock                                  |
 | Open SO commitments, credit & credit release | 5 min, 10 min | Fingerprinted SQL snapshot + incremental `t_Log.FLogID` seek              |
@@ -164,7 +164,7 @@ read through an order, party, product, stock or report surface. The table name i
 | `settlements`              | `t_Settle`                                                                                                                                                                                                                                     | 10 min; listed when its fingerprint moved                                           | Order payment terms, printed settlement name                                                           |
 | `orders`                   | `SEOrder`/`POOrder` and entries, `ICOrderAlter`, `ICMaxNum`, `t_User`, `t_Item`, `t_ICItem`, `t_Organization`, `t_Supplier`, `t_Settle`, `t_Emp`, `t_Department`, `t_Currency`                                                                 | 10 min read + outbox write (opt-in `directApproveOrders`)                           | Orders list, order record (SO or PO header)                                                            |
 
-`order_lines` is the SO's or PO's lines: its `kingdee` sync reads `SEOrderEntry` and `POOrderEntry` every 10 minutes,
+`order_lines` is the SO's or PO's lines: its `kingdee` sync reads `SEOrderEntry` and `POOrderEntry` every 5 minutes,
 and a line change writes the order's SO or PO.
 
 Local-only tables (never written by Kingdee): `user_profiles`, `order_files`, `activities`, `commercial_settings`,

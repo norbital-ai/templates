@@ -21,10 +21,7 @@ export default sync('order_lines', 'kingdee', {
 			removed
 		);
 		// an order's lines go once, together
-		const orders = new Map<
-			string,
-			Effect.Success<ReturnType<(typeof writer)['send']>>
-		>();
+		const orders = new Map<string, Effect.Success<ReturnType<(typeof writer)['send']>>>();
 		const acks = [];
 		for (const { op, row, instance } of changes) {
 			if (op === 'create') {

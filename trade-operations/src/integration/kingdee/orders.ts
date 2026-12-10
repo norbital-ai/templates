@@ -1020,7 +1020,9 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 });
 
 /** One order waits on Kingdee or its next read: sent again, while the rest of its batch goes. */
-class OrderWaits extends Schema.TaggedError<OrderWaits>()('OrderWaits', { message: Schema.String }) {}
+class OrderWaits extends Schema.TaggedError<OrderWaits>()('OrderWaits', {
+	message: Schema.String
+}) {}
 const defer = (message: string) => new OrderWaits({ message });
 const refuse = (message: string) => new FacilityFailure({ kind: 'invalid', message });
 /**
@@ -1146,7 +1148,10 @@ export const orderWriter = Effect.fnUntraced(function* (
 		const partyCode = order.party.external_code;
 		const termsCode = order.payment_terms.code;
 		const writeTarget = order.write_target;
-		const ownLine = (line: (typeof lines)[number], entry?: KingdeeLine): OrderPayload['lines'][number] => ({
+		const ownLine = (
+			line: (typeof lines)[number],
+			entry?: KingdeeLine
+		): OrderPayload['lines'][number] => ({
 			id: line.id,
 			...(entry ? { source_entry_id: entry.entry } : {}),
 			product_code: line.product_code,

@@ -44,7 +44,12 @@ type Amounts = Pick<StoredRow<'order_lines'>, 'net' | 'tax' | 'total'>;
 /** The amounts of a line the Kingdee read writes, which binds it to its entry. */
 const heldBy = (
 	ctx: WriteCtx<'order_lines'>,
-	{ source_entry_id, net, tax, total }: Partial<Amounts> & { readonly source_entry_id?: string | null }
+	{
+		source_entry_id,
+		net,
+		tax,
+		total
+	}: Partial<Amounts> & { readonly source_entry_id?: string | null }
 ): Amounts | undefined =>
 	ctx.actor.kind === 'system' && source_entry_id && net != null && tax != null && total != null
 		? { net, tax, total }

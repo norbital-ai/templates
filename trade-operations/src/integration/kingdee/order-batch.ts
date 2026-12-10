@@ -507,19 +507,19 @@ export function sourceOrderBatch(
 		const exclusive = line.held
 			? BigDecimal.fromStringUnsafe(line.held.exclusive)
 			: payload.tax_inclusive
-			? BigDecimal.scale(
-					BigDecimal.round(BigDecimal.divideUnsafe(discounted, factor), { scale: 8 }),
-					8
-				)
-			: discounted;
+				? BigDecimal.scale(
+						BigDecimal.round(BigDecimal.divideUnsafe(discounted, factor), { scale: 8 }),
+						8
+					)
+				: discounted;
 		const inclusive = line.held
 			? BigDecimal.fromStringUnsafe(line.held.inclusive)
 			: payload.tax_inclusive
-			? discounted
-			: BigDecimal.scale(
-					BigDecimal.round(BigDecimal.multiply(discounted, factor), { scale: 8 }),
-					8
-				);
+				? discounted
+				: BigDecimal.scale(
+						BigDecimal.round(BigDecimal.multiply(discounted, factor), { scale: 8 }),
+						8
+					);
 		const baseDigits =
 			new Intl.NumberFormat('en', {
 				style: 'currency',

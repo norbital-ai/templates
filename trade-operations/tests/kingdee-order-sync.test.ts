@@ -2,7 +2,14 @@ import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import { sourceOrderSql } from '../src/integration/kingdee/submission.js';
-import { bindKingdeeOwner, committed, confirm, workspace, PROBE_NET30, PROBE_NET60 } from './kit.js';
+import {
+	bindKingdeeOwner,
+	committed,
+	confirm,
+	workspace,
+	PROBE_NET30,
+	PROBE_NET60
+} from './kit.js';
 import { kingdeeCatalogue, kingdeeDraft, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId, sameDecimal } from './test-runtime.js';
 import { PlainDate, type SqlRow } from '../src/integration/kingdee/polling.js';
@@ -101,7 +108,13 @@ it.live('a local edit leaves what Kingdee changed on the order meanwhile', () =>
 			'order_lines',
 			yield* as.act({
 				'order_lines.create': [
-					{ order: sale.order, product: sale.product, quantity: '4', unit_price: '2', tax_rate: '13' }
+					{
+						order: sale.order,
+						product: sale.product,
+						quantity: '4',
+						unit_price: '2',
+						tax_rate: '13'
+					}
 				]
 			})
 		);
@@ -157,10 +170,17 @@ it.live('a local edit leaves what Kingdee changed on the order meanwhile', () =>
 		const lines = (yield* read()).order_lines.rows;
 		const gone = lines.find((row) => row.source_entry_id === '2');
 		if (!gone) throw new Error('The second line is required');
-		setEntries([...entries(), { ...third, __key: '00000000000000099998', detail_id: '99998', entry_id: '4' }]);
+		setEntries([
+			...entries(),
+			{ ...third, __key: '00000000000000099998', detail_id: '99998', entry_id: '4' }
+		]);
 		yield* as.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', gone.id) }] });
 		yield* t.deliver();
-		expect(entries().map((row) => row.entry_id).sort()).toEqual(['1', '3', '4']);
+		expect(
+			entries()
+				.map((row) => row.entry_id)
+				.sort()
+		).toEqual(['1', '3', '4']);
 	})
 );
 
@@ -1026,38 +1046,41 @@ it.live(
 				exchange_rate: '1.0000000000',
 				tax_inclusive: 1
 			});
-			(fixture.tables.SEOrderEntry ??= []).push({
-				__key: '7700001'.padStart(20, '0'),
-				fid,
-				detail_id: '7700001',
-				entry_id: '1',
-				item_id: '301',
-				unit: 'kg',
-				quantity: '8.0000000000',
-				unit_price: '2.0000000000',
-				unit_price_inclusive: '2.2600000000',
-				tax_rate: '13',
-				net_amount: '16.00',
-				tax_amount: '2.08',
-				gross_amount: '18.08',
-				delivery_on: '2026-10-20'
-			}, {
-				// priced with its tax, as Kingdee's clerks do: the price without it has no four-decimal form
-				__key: '7700002'.padStart(20, '0'),
-				fid,
-				detail_id: '7700002',
-				entry_id: '2',
-				item_id: '301',
-				unit: 'kg',
-				quantity: '28000.0000000000',
-				unit_price: '9.3805309700',
-				unit_price_inclusive: '10.6000000000',
-				tax_rate: '13',
-				net_amount: '262654.87',
-				tax_amount: '34145.13',
-				gross_amount: '296800.00',
-				delivery_on: '2026-10-25'
-			});
+			(fixture.tables.SEOrderEntry ??= []).push(
+				{
+					__key: '7700001'.padStart(20, '0'),
+					fid,
+					detail_id: '7700001',
+					entry_id: '1',
+					item_id: '301',
+					unit: 'kg',
+					quantity: '8.0000000000',
+					unit_price: '2.0000000000',
+					unit_price_inclusive: '2.2600000000',
+					tax_rate: '13',
+					net_amount: '16.00',
+					tax_amount: '2.08',
+					gross_amount: '18.08',
+					delivery_on: '2026-10-20'
+				},
+				{
+					// priced with its tax, as Kingdee's clerks do: the price without it has no four-decimal form
+					__key: '7700002'.padStart(20, '0'),
+					fid,
+					detail_id: '7700002',
+					entry_id: '2',
+					item_id: '301',
+					unit: 'kg',
+					quantity: '28000.0000000000',
+					unit_price: '9.3805309700',
+					unit_price_inclusive: '10.6000000000',
+					tax_rate: '13',
+					net_amount: '262654.87',
+					tax_amount: '34145.13',
+					gross_amount: '296800.00',
+					delivery_on: '2026-10-25'
+				}
+			);
 
 			// Poll 1 stages draft and requests follow-up; Poll 2 promotes to confirmed even with quiet window (zero stall!)
 			yield* t.pull('orders');
