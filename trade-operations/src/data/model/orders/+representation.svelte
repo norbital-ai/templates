@@ -1370,13 +1370,18 @@
 				'reference',
 				'kind',
 				'status',
-				{
-					field: 'credit_check',
-					label: label(ctx, 'transactions', 'credit_check'),
-					cell: creditCheckCell
-				},
+				...(commercial ? (['total'] as const) : []),
 				'issued_on',
-				...(commercial ? (['due_on', 'total'] as const) : []),
+				...(commercial ? (['due_on'] as const) : []),
+				...(view.mode !== 'create' && view.record.direction === 'sales'
+					? [
+							{
+								field: 'credit_check' as const,
+								label: label(ctx, 'transactions', 'credit_check'),
+								cell: creditCheckCell
+							}
+						]
+					: []),
 				'source_updated_at'
 			]}
 			toolbar={{ new: false }}
