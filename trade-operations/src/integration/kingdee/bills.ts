@@ -15,12 +15,12 @@ export const bills = {
 		type: 81,
 		party: 'FCustID',
 		parties: 't_Organization',
-		// an SO amendment archives the version it replaces; a PO keeps one live row
-		versioned: true,
 		price: { exclusive: 'FAuxPrice', inclusive: 'FTaxPrice', rate: 'FCESS', tax: 'FTaxAmt' },
 		movement: 21,
 		invoice: 'ICSale',
-		invoiceTypes: { blue: ['80'], red: ['80', '86'] },
+		// the VAT invoice (专用发票) and the ordinary one (普通发票), whose lines carry no amount with tax: theirs is the total
+		invoiceTypes: ['80', '86'],
+		ordinaryInvoice: 86,
 		dueOn: 'CONVERT(varchar(10),head.FSettleDate,23)',
 		// the order's settlement method, copied onto its invoices: their terms run from delivery
 		invoiceTerms: true,
@@ -35,11 +35,11 @@ export const bills = {
 		type: 71,
 		party: 'FSupplyID',
 		parties: 't_Supplier',
-		versioned: false,
 		price: { exclusive: 'FPrice', inclusive: 'FAuxTaxPrice', rate: 'FTaxRate', tax: 'FTaxAmount' },
 		movement: 1,
 		invoice: 'ICPurchase',
-		invoiceTypes: { blue: ['75'], red: ['75', '76'] },
+		invoiceTypes: ['75', '76'],
+		ordinaryInvoice: 76,
 		// a purchase invoice is due when its payable is
 		dueOn:
 			'(SELECT CONVERT(varchar(10),MAX(due.FRPDate),23) FROM dbo.t_RP_Contact due WHERE due.FRP=0 AND due.FType=4 AND due.FInvoiceID=head.FInterID)',

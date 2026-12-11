@@ -670,7 +670,7 @@ EXEC @lock_result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@L
 IF @lock_result NOT IN (0,1) ${fail('Kingdee order is busy; retry the status transition')}
 ${owned} ${fail('The Kingdee order is missing or archived')}
 ${transition}
-SELECT CONVERT(varchar(32),FInterID) AS fid,FBillNo AS reference,${bill.versioned ? 'FVersionNo' : "'000'"} AS version,
+SELECT CONVERT(varchar(32),FInterID) AS fid,FBillNo AS reference,FVersionNo AS version,
  FCancellation AS cancelled,CASE WHEN FClosed<>0 OR FStatus=3 THEN 1 ELSE 0 END AS closed,
  CONVERT(varchar(30),FCheckerID) AS checker,CONVERT(varchar(10),FCheckDate,23) AS checked_on,
  CONVERT(varchar(100),CAST(FExchangeRate AS decimal(28,10))) AS exchange_rate

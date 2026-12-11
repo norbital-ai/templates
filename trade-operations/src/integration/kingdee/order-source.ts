@@ -307,13 +307,13 @@ SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
  ${textId('line.FSourceTranType')} AS source_type,${textId('line.FSourceInterId')} AS source_fid,
  ${textId('line.FSourceEntryID')} AS source_entry,${textId('line.FItemID')} AS item_id,unit.FName AS unit,
  CONVERT(varchar(100),line.FQty) AS quantity,CONVERT(varchar(100),line.FAmount) AS net_amount,
- CONVERT(varchar(100),line.FAllAmount) AS gross_amount
-FROM dbo.${bill.invoice}Entry line LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
+ CONVERT(varchar(100),CASE WHEN head.FTranType=${bill.ordinaryInvoice} THEN line.FAmount ELSE line.FAllAmount END) AS gross_amount
+FROM dbo.${bill.invoice}Entry line LEFT JOIN dbo.${bill.invoice} head ON head.FInterID=line.FInterID LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
 WHERE line.FInterID IN ${ids}`
 });
 /** The document types a red document names when it reverses one: a return its delivery, a credit note its invoice. */
 const reversible = (bill: Bill, kind: 'delivery' | 'invoice'): readonly string[] =>
-	kind === 'delivery' ? [String(bill.movement)] : bill.invoiceTypes.blue;
+	kind === 'delivery' ? [String(bill.movement)] : bill.invoiceTypes;
 const documentIds = (bill: Bill, kind: 'delivery' | 'invoice', directFromOrder = false) => {
 	const lines = kind === 'delivery' ? 'ICStockBillEntry' : `${bill.invoice}Entry`;
 	const source = kind === 'delivery' || directFromOrder ? bill.type : bill.movement;
@@ -326,6 +326,7 @@ SELECT red.FInterID AS fid
 FROM dbo.${lines} red
 JOIN dbo.${lines} original ON original.FInterID=red.FSourceInterId
  AND original.FEntryID=red.FSourceEntryID
+${kind === 'delivery' ? `JOIN dbo.ICStockBill moved ON moved.FInterID=red.FInterID AND moved.FTranType=${bill.movement}` : ''}
 WHERE red.FSourceTranType IN (${reversible(bill, kind).join(',')}) AND original.FSourceTranType=${source} AND original.FSourceInterId IN ${ids}`;
 };
 const documentHeaderProjection = (
@@ -352,8 +353,7 @@ const familyColumns = (
 	poSchema?: PoSchema
 ) => `${textId('head.FInterID')} AS fid,head.FBrNo AS branch,
  CONVERT(varchar(36),head.${corrColumnOf(bill, poSchema)}) AS uuid,head.FBillNo AS reference,cur.FNumber AS currency,
- ${bill.versioned ? 'head.FVersionNo' : "'000'"} AS version,head.FCancellation AS cancelled,
- ${bill.versioned ? 'head.FChangeMark' : '0'} AS archive,
+ head.FVersionNo AS version,head.FCancellation AS cancelled,head.FChangeMark AS archive,
  CASE WHEN head.FClosed<>0 OR head.FStatus=3 THEN 1 ELSE 0 END AS closed,
  ${textId('head.FCheckerID')} AS checker,CONVERT(varchar(10),head.FCheckDate,23) AS checked_on,
  ${textId('head.FEmpID')} AS employee_id,${textId(`head.${bill.party}`)} AS party_id,party.FName AS party_name,
@@ -892,9 +892,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 				if (
 					kind === 'delivery'
 						? type !== movement
-						: !(red ? bill.invoiceTypes.red : bill.invoiceTypes.blue).some(
-								(known) => known === type
-							)
+						: !bill.invoiceTypes.some((known) => known === type)
 				)
 					return invalid(
 						'FTranType',
@@ -1413,7 +1411,8 @@ const liveHeaderFilter = (bill: Bill, openOnly = false) =>
 	[
 		'head.FBrNo=@branch',
 		within('head.FOperDate'),
-		...(bill.versioned ? ['head.FChangeMark=0'] : []),
+		// an amendment archives the version it replaces
+		'head.FChangeMark=0',
 		...(openOnly ? ['head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3'] : [])
 	].join(' AND ');
 const missingDraftOrdersArm = `UNION ALL
@@ -1445,7 +1444,7 @@ export const headerUuidWindow = (directions: readonly Direction[], poSchema?: Po
 	`${directions
 		.map((direction) => {
 			const bill = bills[direction];
-			return `SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${textId('head.FInterID')} AS fid,CONVERT(varchar(36),head.${corrColumnOf(bill, poSchema)}) AS uuid,${bill.versioned ? 'head.FChangeMark' : '0'} AS archive
+			return `SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${textId('head.FInterID')} AS fid,CONVERT(varchar(36),head.${corrColumnOf(bill, poSchema)}) AS uuid,head.FChangeMark AS archive
 FROM dbo.${bill.order} head
 WHERE ${liveHeaderFilter(bill)}`;
 		})
@@ -1464,7 +1463,7 @@ ${directions
 		const billed = (moved: string, invoiceId: string, where: string) =>
 			[
 				`JOIN dbo.${invoice}Entry line ON line.FInterID=${invoiceId}`,
-				`JOIN dbo.${invoice}Entry red ON red.FInterID=${invoiceId} AND red.FSourceTranType IN (${invoiceTypes.blue.join(',')})
+				`JOIN dbo.${invoice}Entry red ON red.FInterID=${invoiceId} AND red.FSourceTranType IN (${invoiceTypes.join(',')})
  JOIN dbo.${invoice}Entry line ON line.FInterID=red.FSourceInterId AND line.FEntryID=red.FSourceEntryID`
 			]
 				.map(

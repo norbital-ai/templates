@@ -405,6 +405,12 @@ test.effect(
 				returned,
 				'delivery'
 			);
+			// a warehouse transfer names the delivery it moves, as a return does: only a delivery document is one
+			expect(
+				returned.calls.some(
+					(call) => call.op === 'call' && String(call.arguments.stmt).includes('moved.FTranType=21')
+				)
+			).toBe(true);
 			const returnDoc = withReturn.find((doc) => doc.fid === returnFid);
 			expect(returnDoc?.owner.order).toBe(deliveries[0]?.owner.order);
 			expect(sameDecimal(returnDoc?.lines[0]?.quantity, '-25')).toBe(true);
@@ -458,6 +464,15 @@ test.effect(
 						call.arguments.stmt.includes('line.FAllAmount')
 				)
 			).toBe(true);
+			// an ordinary invoice bills as a VAT one does
+			const ordinary = yield* readSalesDocuments(
+				bills.sales,
+				sales,
+				fixture({ ICSaleEntry: [invoiceLine], ICSale: [{ ...invoiceHeader, type: '86' }] }),
+				'invoice',
+				deliveries
+			);
+			expect(sameDecimal(ordinary.documents[0]?.total, '226')).toBe(true);
 			// a month-end estimate, billed and then reversed by a credit note that names it rather than its delivery
 			const credited = fixture({
 				ICSaleEntry: [
