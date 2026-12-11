@@ -323,8 +323,8 @@ export const floorsRead = (scope: FloorScope, dates: readonly FloorDate[]) =>
 		}
 	}) as const;
 /**
- * The floors `floorFor` picks from for each scope, filtered in SQL: per product, the newest row on or before the
- * scope's date. Two reads per distinct currency, region and date, all scopes' read together.
+ * The floors `floorFor` picks from for every scope, in two reads however many scopes there are: per product, the newest
+ * row as of the earliest date, then that row with the ones since, up to the latest.
  */
 export const scopedFloors = Effect.fnUntraced(function* <E>(
 	ctx: {
@@ -334,22 +334,50 @@ export const scopedFloors = Effect.fnUntraced(function* <E>(
 	},
 	scopes: readonly (FloorScope & { readonly products: readonly Id<'products'>[] })[]
 ) {
-	const merged = new Map<string, FloorScope & { readonly products: readonly Id<'products'>[] }>();
-	for (const scope of scopes) {
-		const key = JSON.stringify([scope.currency, scope.group_code, scope.on]);
-		const products = [...new Set([...(merged.get(key)?.products ?? []), ...scope.products])];
-		merged.set(key, { ...scope, products });
-	}
-	const books = yield* Effect.forEach(
-		[...merged.values()].filter((scope) => scope.products.length > 0),
-		(scope) =>
-			Effect.gen(function* () {
-				const dates = (yield* ctx.query(floorDatesRead(scope))).pricing_floors.rows;
-				return dates.length ? (yield* ctx.query(floorsRead(scope, dates))).pricing_floors.rows : [];
-			}),
-		{ concurrency: 'unbounded' }
+	const dates = scopes.map((scope) => scope.on).toSorted();
+	const [from, to] = [dates[0], dates.at(-1)];
+	if (from === undefined || to === undefined) return [];
+	const books = [
+		...Map.groupBy(scopes, ({ currency, group_code }) =>
+			JSON.stringify([currency, group_code])
+		).values()
+	].flatMap((priced) => {
+		const products = [...new Set(priced.flatMap((scope) => scope.products))];
+		return priced[0] && products.length > 0
+			? [
+					{
+						currency: { eq: priced[0].currency },
+						group_code: { eq: priced[0].group_code },
+						product: { in: products }
+					}
+				]
+			: [];
+	});
+	if (books.length === 0) return [];
+	const oldest = (yield* ctx.query({
+		pricing_floors: {
+			where: { or: books, effective_on: { lte: from } },
+			aggregate: { by: ['product', 'currency', 'group_code'], max: ['effective_on'] },
+			limit: 10_000
+		}
+	})).pricing_floors.rows.flatMap(({ key, max }) =>
+		max?.effective_on
+			? [
+					{
+						product: { eq: key.product },
+						currency: { eq: key.currency },
+						group_code: { eq: key.group_code },
+						effective_on: { eq: max.effective_on }
+					}
+				]
+			: []
 	);
-	return books.flat();
+	const since =
+		from === to ? [] : books.map((book) => ({ ...book, effective_on: { gt: from, lte: to } }));
+	if (oldest.length === 0 && since.length === 0) return [];
+	return (yield* ctx.query({
+		pricing_floors: { where: { or: [...oldest, ...since] }, fields: floorFields, limit: 10_000 }
+	})).pricing_floors.rows;
 });
 
 /**

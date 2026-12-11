@@ -1,8 +1,9 @@
-import { PlainDate } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, it as test } from '@effect/vitest';
 import { floorFor, scopedFloors } from '../src/lib/commercial.js';
-import { committed, PRODUCT, workspace } from './kit.js';
+import { committed, draft, PRODUCT, workspace } from './kit.js';
+import { fixtureId } from './test-runtime.js';
 
 // The floor book is read in SQL, not whole: per product, only the newest floor on or before each order's date.
 test.live(
@@ -60,4 +61,53 @@ test.live(
 			// before the first floor there is none
 			expect(yield* scopedFloors(as, [scope('2026-05-31')])).toEqual([]);
 		})
+);
+
+test.live('lines of orders on many dates are priced in one act', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace();
+		const as = yield* t.as(t.admin);
+		const price = (day: string, floor_price: string) => ({
+			product: PRODUCT,
+			currency: 'SGD' as const,
+			group_code: 'WEST',
+			effective_on: PlainDate.unsafe(day),
+			unit: 'kg',
+			floor_price,
+			tax_inclusive: false
+		});
+		committed(
+			'pricing_floors',
+			yield* as.act({
+				'pricing_floors.create': [price('2026-08-01', '1'), price('2026-09-06', '2')]
+			})
+		);
+		const lines: Id<'order_lines'>[] = [];
+		for (let day = 1; day <= 12; day++)
+			lines.push(
+				(yield* draft(
+					t,
+					'sales',
+					undefined,
+					`2026-09-${String(day).padStart(2, '0')}`,
+					fixtureId('warehouses', '019b76dc-6d20-7000-9891-d6e4d7d9cd57')
+				)).line
+			);
+		const targets = yield* Effect.forEach(lines, (line) => t.at('order_lines', line));
+		committed(
+			'order_lines',
+			yield* as.act({
+				'order_lines.update': targets.map((target) => ({ target, set: { quantity: '12' } }))
+			})
+		);
+		const { order_lines } = yield* as.query({
+			order_lines: { where: { id: { in: lines } }, fields: ['floor_on'] }
+		});
+		const floorOn = (line: (typeof lines)[number]) =>
+			order_lines.rows.find(({ id }) => id === line)?.floor_on;
+		expect(lines.map(floorOn)).toEqual([
+			...Array.from({ length: 5 }, () => '2026-08-01'),
+			...Array.from({ length: 7 }, () => '2026-09-06')
+		]);
+	})
 );
