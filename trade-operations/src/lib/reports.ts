@@ -1336,7 +1336,7 @@ export const readReceivablesReport = <E>(reader: ReportReader<E>) =>
 			reader.query({
 				source_receivables: {
 					...receivablesRead.source_receivables,
-					limit: 8,
+					limit: 64,
 					...(after ? { after } : {})
 				}
 			}),
@@ -2171,7 +2171,7 @@ export const readPayablesReport = <E>(reader: ReportReader<E>) =>
 			reader.query({
 				source_payables: {
 					...payablesRead.source_payables,
-					limit: 8,
+					limit: 64,
 					...(after ? { after } : {})
 				}
 			}),
@@ -2947,7 +2947,9 @@ export const readPurchaseListingAt = <E>(
 	Effect.gen(function* () {
 		const emptyHeads: ReadAnswer<typeof purchaseListingHeadRead>['source_purchase_orders']['rows'] =
 			[];
-		const [heads, relatedParties] = yield* Effect.all(
+		const emptyPeriods: PurchasePeriodRow[] = [];
+		const periodReq = purchaseListingPeriodRead(range.from, range.to).source_purchase_orders;
+		const [heads, periods, relatedParties] = yield* Effect.all(
 			[
 				options.sourcePurchaseOrders
 					? readAllPages((after) =>
@@ -2963,9 +2965,23 @@ export const readPurchaseListingAt = <E>(
 							)
 						)
 					: Effect.succeed(emptyHeads),
+				options.sourcePurchaseOrders
+					? readAllPages((after) =>
+							Effect.map(
+								reader.query({
+									source_purchase_orders: {
+										...periodReq,
+										limit: 500,
+										...(after ? { after } : {})
+									}
+								}),
+								(page) => page.source_purchase_orders
+							)
+						)
+					: Effect.succeed(emptyPeriods),
 				readRelatedParties(reader)
 			],
-			{ concurrency: 2 }
+			{ concurrency: 3 }
 		);
 		const relatedKeys = new Set<string>();
 		for (const party of relatedParties) {
@@ -3015,38 +3031,17 @@ export const readPurchaseListingAt = <E>(
 					]
 				: []
 		);
-		const emptyPeriods: PurchasePeriodRow[] = [];
 		const localOrderReq = localPurchaseOrdersRead(range.from, range.to, covered, 500).orders;
-		const periodReq = purchaseListingPeriodRead(range.from, range.to).source_purchase_orders;
-		const [periods, localOrders] = yield* Effect.all(
-			[
-				heads.length > 0
-					? readAllPages((after) =>
-							Effect.map(
-								reader.query({
-									source_purchase_orders: {
-										...periodReq,
-										limit: 500,
-										...(after ? { after } : {})
-									}
-								}),
-								(page) => page.source_purchase_orders
-							)
-						)
-					: Effect.succeed(emptyPeriods),
-				options.localOrders
-					? readAllPages((after) =>
-							Effect.map(
-								reader.query({
-									orders: { ...localOrderReq, ...(after ? { after } : {}) }
-								}),
-								(page) => page.orders
-							)
-						)
-					: Effect.succeed(undefined)
-			],
-			{ concurrency: 2 }
-		);
+		const localOrders = options.localOrders
+			? yield* readAllPages((after) =>
+					Effect.map(
+						reader.query({
+							orders: { ...localOrderReq, ...(after ? { after } : {}) }
+						}),
+						(page) => page.orders
+					)
+				)
+			: undefined;
 		const localOrderIds = localOrders?.map((order) => order.id) ?? [];
 		const localProductIds = localOrders
 			? [...new Set(localOrders.flatMap((order) => order.lines.map((line) => line.product)))]

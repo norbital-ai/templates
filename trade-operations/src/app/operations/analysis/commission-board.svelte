@@ -23,8 +23,13 @@
 		type ShowProps
 	} from '@norbital-ai/ui';
 	import { Bound, Stack } from '@norbital-ai/ui/layout';
-	import { observe_once } from '@norbital-ai/ui/effect';
-	import { boardRead, completeCommissionBoard, monthOf } from '../../../lib/monthly-commission.js';
+	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
+	import { commissionBoardCache } from '../../../lib/report-caches.js';
+	import {
+		boardPeriodRead,
+		completeCommissionBoardFromPeriod,
+		monthOf
+	} from '../../../lib/monthly-commission.js';
 	import { displayUnit } from '../../../lib/unit-display.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
@@ -35,14 +40,22 @@
 	}: { ctx: PageContext; period: PlainDate; trailing?: Snippet } = $props();
 	const day = ctx.clock('day');
 	const period = $derived(monthOf(month));
-	const request = $derived(
-		boardRead(period, ctx.catalog?.source_sales_lines?.output === 'commercial')
-	);
+	const commercial = $derived(ctx.catalog?.source_sales_lines?.output === 'commercial');
+	const request = $derived(boardPeriodRead(period));
 	const first = $derived(ctx.query(request));
-	type Board = Effect.Success<ReturnType<typeof completeCommissionBoard>>;
-	const boardState = observe_once(() => {
-		const answer = first.current;
-		return answer ? completeCommissionBoard(ctx, request, answer, period) : null;
+	type Board = Effect.Success<ReturnType<typeof completeCommissionBoardFromPeriod>>;
+	const boardState = cachedReport(commissionBoardCache, {
+		key: () =>
+			first.current
+				? `commission:${viewerCacheKey(ctx)}:${commercial ? 'c' : 'f'}:${period}`
+				: null,
+		watermark: () => watermarkOf(first.current),
+		load: () => {
+			const answer = first.current;
+			return answer
+				? completeCommissionBoardFromPeriod(ctx, request, answer, period, commercial)
+				: Effect.succeed([]);
+		}
 	});
 	const board = $derived(boardState.current ?? null);
 	const failed = $derived(

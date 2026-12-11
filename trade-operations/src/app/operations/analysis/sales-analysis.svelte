@@ -21,7 +21,8 @@
 		type ShowProps
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { observe_once } from '@norbital-ai/ui/effect';
+	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
+	import { salesAnalysisCache } from '../../../lib/report-caches.js';
 	import { marginSeries, readSalesAnalysis, type SalesBasis } from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 	import { displayUnit, priceToDisplay, qtyToDisplay } from '../../../lib/unit-display.js';
@@ -43,12 +44,54 @@
 	const commercial = $derived(ctx.catalog?.source_sales_lines?.output === 'commercial');
 	const purchased = $derived(Boolean(ctx.catalog?.source_purchase_lines));
 	const canCollect = $derived(Boolean(ctx.catalog?.transactions && ctx.catalog?.source_payments));
-	const analysis = observe_once(() =>
-		readSalesAnalysis(ctx, { basis, from, to }, commercial, {
-			collection: canCollect,
-			purchases: purchased
+	const salesWatermark = $derived(
+		ctx.query({
+			source_sales_lines: {
+				...(commercial ? { output: 'commercial' as const } : {}),
+				where: {
+					active: { eq: true },
+					...(from || to
+						? {
+								business_on: {
+									...(from ? { gte: from } : {}),
+									...(to ? { lte: to } : {})
+								}
+							}
+						: {})
+				},
+				aggregate: { count: true, max: ['updated_at'] as const }
+			},
+			...(canCollect
+				? {
+						transactions: {
+							where: { kind: { eq: 'invoice' as const }, status: { eq: 'issued' as const } },
+							aggregate: { count: true, max: ['updated_at'] as const }
+						},
+						source_payments: {
+							where: { active: { eq: true } },
+							aggregate: { count: true, max: ['updated_at'] as const }
+						}
+					}
+				: {}),
+			...(purchased
+				? {
+						source_purchase_lines: {
+							aggregate: { count: true, max: ['updated_at'] as const }
+						}
+					}
+				: {})
 		})
 	);
+	const analysis = cachedReport(salesAnalysisCache, {
+		key: () =>
+			`sales:${viewerCacheKey(ctx)}:${commercial ? 'c' : 'f'}:${canCollect ? '1' : '0'}:${purchased ? '1' : '0'}:${basis}:${from ?? ''}:${to ?? ''}`,
+		watermark: () => watermarkOf(salesWatermark.current),
+		load: () =>
+			readSalesAnalysis(ctx, { basis, from, to }, commercial, {
+				collection: canCollect,
+				purchases: purchased
+			})
+	});
 	const rows = $derived.by(() => {
 		const raw = analysis.current;
 		if (!raw) return null;

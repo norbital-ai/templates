@@ -380,7 +380,7 @@ export default model('orders', {
 			)
 				return yield* ctx.refuse('errors.save_before_confirm');
 			const rows = changes.map(({ after }) => after);
-			const partyIds = [...new Set(rows.map((r) => r.party))];
+			const partyIds = [...new Set(rows.flatMap((r) => (r.party ? [r.party] : [])))];
 			const warehouseIds = [...new Set(rows.flatMap((r) => r.warehouse ?? []))];
 			const [{ parties, warehouses, contacts }, { sys_user: handlers, sys_team: teams }] =
 				yield* Effect.all(
@@ -505,7 +505,12 @@ export default model('orders', {
 			const priced = changes.filter(({ set }) => !metadataOnly(set));
 			const ids = priced.map((c) => c.before.id);
 			const partyIds = [
-				...new Set(priced.flatMap(({ before, after }) => [before.party, after.party]))
+				...new Set(
+					priced.flatMap(({ before, after }) => [
+						...(before.party ? [before.party] : []),
+						...(after.party ? [after.party] : [])
+					])
+				)
 			];
 			const warehouseIds = [
 				...new Set(

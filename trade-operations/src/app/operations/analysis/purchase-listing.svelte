@@ -23,7 +23,8 @@
 		type ShowProps
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { observe_once } from '@norbital-ai/ui/effect';
+	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
+	import { purchaseListingCache } from '../../../lib/report-caches.js';
 	import { earliestPurchaseListingDate } from '../../../lib/purchase-listing.js';
 	import { purchaseListingTotals, readPurchaseListingAt } from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
@@ -41,16 +42,49 @@
 	} = $props();
 	const day = ctx.clock('day');
 	let relation = $state<'all' | 'related' | 'third'>('all');
-	const listing = observe_once(() =>
-		readPurchaseListingAt(
-			ctx,
-			{ from, to },
-			{
-				sourcePurchaseOrders: Boolean(ctx.catalog?.source_purchase_orders),
-				localOrders: Boolean(ctx.catalog?.orders)
-			}
-		)
+	const hasSourcePo = $derived(Boolean(ctx.catalog?.source_purchase_orders));
+	const hasLocalOrders = $derived(Boolean(ctx.catalog?.orders));
+	const listingWatermark = $derived(
+		ctx.query({
+			...(hasSourcePo
+				? {
+						source_purchase_orders: {
+							aggregate: { count: true, max: ['updated_at'] as const }
+						}
+					}
+				: {}),
+			...(ctx.catalog?.parties
+				? {
+						parties: {
+							where: { related_party: { eq: true } },
+							aggregate: { count: true, max: ['updated_at'] as const }
+						}
+					}
+				: {}),
+			...(hasLocalOrders
+				? {
+						orders: {
+							where: { direction: { eq: 'purchasing' as const } },
+							aggregate: { count: true, max: ['updated_at'] as const }
+						}
+					}
+				: {})
+		})
 	);
+	const listing = cachedReport(purchaseListingCache, {
+		key: () =>
+			`purchases:${viewerCacheKey(ctx)}:${hasSourcePo ? 's' : ''}${hasLocalOrders ? 'l' : ''}:${from ?? ''}:${to ?? ''}`,
+		watermark: () => watermarkOf(listingWatermark.current),
+		load: () =>
+			readPurchaseListingAt(
+				ctx,
+				{ from, to },
+				{
+					sourcePurchaseOrders: hasSourcePo,
+					localOrders: hasLocalOrders
+				}
+			)
+	});
 	const heads = $derived(listing.current?.heads ?? []);
 	const notices = $derived(listing.current?.notices ?? []);
 	const rows = $derived(

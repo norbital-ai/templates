@@ -67,9 +67,9 @@ const priced = Effect.fnUntraced(function* (
 	ctx: WriteCtx<'order_lines'>,
 	lines: readonly Pricing[]
 ) {
-	const productIds = [...new Set(lines.map((l) => l.product))];
+	const productIds = [...new Set(lines.flatMap((l) => (l.product ? [l.product] : [])))];
 	// an order created with its lines in the same act is read as the act leaves it
-	const ids = [...new Set(lines.map((l) => l.order))];
+	const ids = [...new Set(lines.flatMap((l) => (l.order ? [l.order] : [])))];
 	const {
 		orders: { rows: orders },
 		products,

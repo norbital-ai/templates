@@ -93,6 +93,14 @@
 			tabNames.find((name) => shown[name]) ??
 			null
 	);
+	function selectTab(next: string) {
+		chosenTab = next;
+		if (typeof history !== 'undefined' && typeof location !== 'undefined') {
+			const url = new URL(location.href);
+			url.searchParams.set('tab', next);
+			history.replaceState(history.state, '', url);
+		}
+	}
 </script>
 
 {#snippet salesControls()}
@@ -230,7 +238,7 @@
 	{#if tab !== null}<Stack size="fill" gap="sm">
 			<Tabs
 				value={tab}
-				on_value_change={(value) => (chosenTab = value)}
+				on_value_change={selectTab}
 				tabs={[
 					...(shown.sales
 						? [{ name: 'sales', title: ctx.t('component.sales_analysis'), body: sales }]

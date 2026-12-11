@@ -5,7 +5,15 @@ const LOCAL_CONTACT = { primary: { eq: false } } as const;
 
 export default policy({
 	description: 'Commercial manager with both sales and purchasing access.',
-	capabilities: { apps: ['operations'], automations: ['kingdee_order_status'] },
+	capabilities: {
+		apps: ['operations'],
+		automations: [
+			'kingdee_order_status',
+			'overdue_receivables',
+			'receivables_aging',
+			'payables_aging'
+		]
+	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// order owners, commission salespeople and logistics handlers

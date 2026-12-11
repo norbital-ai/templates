@@ -1172,6 +1172,12 @@ export default messages({
 		'Checks which draft sales order lines are priced below remaining inventory cost without exposing purchase figures.',
 	'automations.kingdee_order_status.description':
 		'Approves, voids, or closes a linked Kingdee order and mirrors its updated status.',
+	'automations.overdue_receivables.description':
+		'Summarizes workspace-wide overdue receivables per currency on the server for the dashboard tile.',
+	'automations.receivables_aging.description':
+		'Computes workspace-wide receivables aging on the server for the aging and credit reports.',
+	'automations.payables_aging.description':
+		'Computes workspace-wide payables aging on the server for the payables aging report.',
 	'automations.source_health.description':
 		'Notifies administrators when an accounting ledger’s reads succeed but need attention.',
 	'integrations.kingdee.description':

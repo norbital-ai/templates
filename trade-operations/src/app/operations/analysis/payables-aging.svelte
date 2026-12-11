@@ -4,7 +4,7 @@
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal } from 'effect';
+	import { BigDecimal, Effect } from 'effect';
 	import {
 		Badge,
 		Button,
@@ -24,7 +24,8 @@
 		type ShowProps
 	} from '@norbital-ai/ui';
 	import { Cluster, Cover, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { observe_once } from '@norbital-ai/ui/effect';
+	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
+	import { normalizePayablesAging, payablesAgingCache } from '../../../lib/report-caches.js';
 	import {
 		agingBuckets,
 		agingGroup,
@@ -44,16 +45,67 @@
 	let basis = $state<'estimated' | 'gross'>('estimated');
 	let relation = $state<'all' | 'related' | 'third'>('all');
 	let supplier = $state<{ key: string; name: string } | null>(null);
-	const aging = observe_once(() =>
+	const hasAccountPayables = $derived(Boolean(ctx.catalog?.source_payables));
+	const agingWatermark = $derived(
 		as_of > day.today
 			? null
-			: readPayablesAgingAt(ctx, as_of, Boolean(ctx.catalog?.source_payables), {
-					transactions: Boolean(ctx.catalog?.transactions),
-					integrations: Boolean(ctx.catalog?.sys_integration),
-					purchases: Boolean(ctx.catalog?.source_purchase_lines),
-					parties: Boolean(ctx.catalog?.parties)
-				})
+			: hasAccountPayables
+				? ctx.query({
+						source_payables: { aggregate: { count: true, max: ['updated_at'] as const } },
+						...(ctx.catalog?.parties
+							? {
+									parties: {
+										where: { related_party: { eq: true } },
+										aggregate: { count: true, max: ['updated_at'] as const }
+									}
+								}
+							: {}),
+						...(ctx.catalog?.transactions
+							? {
+									transactions: {
+										where: { kind: { eq: 'invoice' as const }, status: { eq: 'issued' as const } },
+										aggregate: { count: true, max: ['updated_at'] as const }
+									}
+								}
+							: {}),
+						...(ctx.catalog?.source_purchase_lines
+							? {
+									source_purchase_lines: {
+										aggregate: { count: true, max: ['updated_at'] as const }
+									}
+								}
+							: {}),
+						...(ctx.catalog?.sys_integration
+							? {
+									sys_integration: {
+										where: { integration: { eq: 'kingdee' } },
+										fields: ['active', 'revision'] as const,
+										limit: 100
+									}
+								}
+							: {})
+					})
+				: ctx.query({
+						transactions: { aggregate: { count: true, max: ['updated_at'] as const } },
+						source_payments: { aggregate: { count: true, max: ['updated_at'] as const } }
+					})
 	);
+	const aging = cachedReport(payablesAgingCache, {
+		key: () =>
+			as_of > day.today
+				? null
+				: `ap-aging:${viewerCacheKey(ctx)}:${hasAccountPayables ? 'acct' : 'own'}:${as_of}`,
+		watermark: () => watermarkOf(agingWatermark?.current),
+		load: () =>
+			hasAccountPayables
+				? Effect.map(ctx.run('payables_aging', { as_of }), normalizePayablesAging)
+				: readPayablesAgingAt(ctx, as_of, false, {
+						transactions: Boolean(ctx.catalog?.transactions),
+						integrations: Boolean(ctx.catalog?.sys_integration),
+						purchases: Boolean(ctx.catalog?.source_purchase_lines),
+						parties: Boolean(ctx.catalog?.parties)
+					})
+	});
 	const heads = $derived(aging.current?.heads ?? []);
 	const accruals = $derived(aging.current?.accruals ?? []);
 	const relatedKeys = $derived(aging.current?.relatedKeys ?? new Set<string>());

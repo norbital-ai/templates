@@ -188,6 +188,38 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 			expect((yield* select(more)).map((row) => row.status)).toEqual(['confirmed', 'confirmed']);
 		})
 	);
+	test.effect(
+		'orders.create and order_lines.create refuse missing required refs cleanly instead of failing internally',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const as = yield* t.as(t.member(['manager']));
+				const missingParty = yield* direct(t, as.authority, {
+					model: 'orders',
+					verb: 'create',
+					input: [
+						{ direction: 'sales', title: 'Missing party', currency: 'CNY', payment_terms: NET30 }
+					]
+				});
+				expect(missingParty).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.party_inactive',
+					field: 'party'
+				});
+				const missingBoth = yield* direct(t, as.authority, {
+					model: 'orders',
+					verb: 'create',
+					input: [{ direction: 'sales', title: 'Missing party and terms', currency: 'CNY' }]
+				});
+				expect(missingBoth).toMatchObject({ _tag: 'ActRefused' });
+				const missingLineRefs = yield* direct(t, as.authority, {
+					model: 'order_lines',
+					verb: 'create',
+					input: [{ quantity: '1' }]
+				});
+				expect(missingLineRefs).toMatchObject({ _tag: 'ActRefused' });
+			})
+	);
 });
 class TestIoFailed extends Schema.TaggedError<TestIoFailed>()('TestIoFailed', {
 	message: Schema.String

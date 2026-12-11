@@ -689,5 +689,217 @@ export const completeCommissionBoard = <E>(
 		),
 		Effect.map((rows) => rows.map(({ snapshot, ...row }) => row))
 	);
+
+/**
+ * Lightweight live-view read for one commission month: statements, users, warehouses, and ONLY the
+ * active invoice-linked payments settled in `period`. Avoids subscribing to unfiltered `transactions`
+ * and `source_sales_lines` pages that get discarded on real datasets.
+ */
+export const boardPeriodRead = (period: PlainDate, owner?: Id<'sys_user'>, limit = 200) => {
+	const { start, end } = monthBounds(period);
+	const orderScope = {
+		is: {
+			direction: { eq: 'sales' as const },
+			status: { eq: 'confirmed' as const },
+			...(owner ? { owner: { eq: owner } } : {})
+		}
+	};
+	return {
+		commission_statements: {
+			where: { period: { eq: period }, ...(owner ? { owner: { eq: owner } } : {}) },
+			fields: statementFields,
+			limit
+		},
+		sys_user: {
+			output: 'directory' as const,
+			fields: ['name'] as const,
+			...(owner ? { where: { id: { eq: owner } } } : {}),
+			limit
+		},
+		warehouses: {
+			fields: ['group_code'] as const,
+			limit
+		},
+		source_payments: {
+			where: {
+				active: { eq: true },
+				invoice: { is_null: false },
+				settled_on: { gte: start, lte: end },
+				order: orderScope
+			},
+			fields: ['invoice'] as const,
+			limit
+		}
+	} as const;
+};
+export type BoardPeriodRead = ReturnType<typeof boardPeriodRead>;
+export type BoardPeriodAnswer = ReadAnswer<BoardPeriodRead>;
+
+/** Resolves one month's commission board starting from `boardPeriodRead` (zero extra fetches when no payments settled in `period`). */
+export const completeCommissionBoardFromPeriod = <E>(
+	reader: ReportReader<E>,
+	request: BoardPeriodRead,
+	first: BoardPeriodAnswer,
+	period: PlainDate,
+	commercial = false
+) =>
+	Effect.gen(function* () {
+		const pageLimit = Math.max(request.source_payments.limit, 1);
+		const [statements, users, warehouses, periodPayments] = yield* Effect.all(
+			[
+				reportPages(
+					first.commission_statements,
+					(after) =>
+						Effect.map(
+							reader.query({
+								commission_statements: { ...request.commission_statements, after }
+							}),
+							(page) => page.commission_statements
+						),
+					() =>
+						Effect.map(
+							reader.query({ commission_statements: request.commission_statements }),
+							(page) => page.commission_statements
+						)
+				),
+				reportPages(
+					first.sys_user,
+					(after) =>
+						Effect.map(
+							reader.query({ sys_user: { ...request.sys_user, after } }),
+							(page) => page.sys_user
+						),
+					() => Effect.map(reader.query({ sys_user: request.sys_user }), (page) => page.sys_user)
+				),
+				reportPages(
+					first.warehouses,
+					(after) =>
+						Effect.map(
+							reader.query({ warehouses: { ...request.warehouses, after } }),
+							(page) => page.warehouses
+						),
+					() =>
+						Effect.map(reader.query({ warehouses: request.warehouses }), (page) => page.warehouses)
+				),
+				reportPages(
+					first.source_payments,
+					(after) =>
+						Effect.map(
+							reader.query({ source_payments: { ...request.source_payments, after } }),
+							(page) => page.source_payments
+						),
+					() =>
+						Effect.map(
+							reader.query({ source_payments: request.source_payments }),
+							(page) => page.source_payments
+						)
+				)
+			],
+			{ concurrency: 4 }
+		);
+		const candidateInvoiceIds = [
+			...new Set(periodPayments.flatMap((row) => (row.invoice ? [row.invoice] : [])))
+		];
+		if (candidateInvoiceIds.length === 0) {
+			return yield* calculateBoard(
+				[],
+				statements,
+				users,
+				[],
+				[],
+				{ floors: [], warehouses },
+				period
+			).pipe(Effect.map((rows) => rows.map(({ snapshot, ...row }) => row)));
+		}
+		const [invoiceBatches, paymentBatches] = yield* Effect.all(
+			[
+				Effect.forEach(
+					chunked(candidateInvoiceIds, 500),
+					(batch) =>
+						readAllPages((after) =>
+							Effect.map(
+								reader.query({
+									transactions: {
+										where: {
+											id: { in: batch },
+											kind: { eq: 'invoice' as const },
+											status: { eq: 'issued' as const }
+										},
+										fields: invoiceFields,
+										limit: pageLimit,
+										...(after ? { after } : {})
+									}
+								}),
+								(page) => page.transactions
+							)
+						),
+					{ concurrency: 4 }
+				),
+				Effect.forEach(
+					chunked(candidateInvoiceIds, 500),
+					(batch) =>
+						readAllPages((after) =>
+							Effect.map(
+								reader.query({
+									source_payments: {
+										where: {
+											active: { eq: true },
+											invoice: { in: batch }
+										},
+										fields: paymentFields,
+										limit: pageLimit,
+										...(after ? { after } : {})
+									}
+								}),
+								(page) => page.source_payments
+							)
+						),
+					{ concurrency: 4 }
+				)
+			],
+			{ concurrency: 2 }
+		);
+		const invoices = invoiceBatches.flat();
+		const payments = paymentBatches.flat();
+		const { settledOrderIds } = settledInvoicesForMonth(invoices, payments, period.slice(0, 7));
+		const factBatches =
+			settledOrderIds.size > 0
+				? yield* Effect.forEach(
+						chunked([...settledOrderIds], 500),
+						(batch) =>
+							readAllPages((after) =>
+								Effect.map(
+									reader.query({
+										source_sales_lines: {
+											...(commercial ? { output: 'commercial' as const } : {}),
+											where: {
+												active: { eq: true },
+												kind: { eq: 'invoice' as const },
+												order: { in: batch }
+											},
+											fields: commissionFactFields,
+											limit: pageLimit,
+											order: { fields: reportFields, ...reportLayers },
+											...(after ? { after } : {})
+										}
+									}),
+									(page) => page.source_sales_lines
+								)
+							),
+						{ concurrency: 4 }
+					)
+				: [];
+		const facts = factBatches.flat();
+		const floors = yield* factFloors(reader, facts, warehouses, request.warehouses.limit);
+		return yield* calculateBoard(
+			facts,
+			statements,
+			users,
+			invoices,
+			payments,
+			{ floors, warehouses },
+			period
+		).pipe(Effect.map((rows) => rows.map(({ snapshot, ...row }) => row)));
+	});
 /** The first day of `on`'s month: the period a board and a statement name. */
 export const monthOf = (on: string): PlainDate => PlainDate.unsafe(on.slice(0, 7) + '-01');

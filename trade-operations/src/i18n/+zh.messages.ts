@@ -1133,6 +1133,12 @@ export default messages({
 		'检查草稿销售订单中哪些商品行低于剩余库存成本，仅返回商品名称而不显示采购成本。',
 	'automations.kingdee_order_status.description':
 		'对已关联的金蝶订单执行审核、作废或关闭操作，并同步回写最新状态。',
+	'automations.overdue_receivables.description':
+		'在服务端按币种汇总全账套逾期应收总额，供工作台指标卡使用。',
+	'automations.receivables_aging.description':
+		'在服务端计算全账套应收账龄明细，供账龄及信用报表使用。',
+	'automations.payables_aging.description':
+		'在服务端计算全账套应付账龄明细及暂估应付余额，供应付账龄报表使用。',
 	'automations.source_health.description': '当财务账套同步成功但存在异常提示时通知管理员。',
 	'integrations.kingdee.description':
 		'金蝶 SQL Server：通过阿里云专线与本地账套进行 SQL 直连同步。',

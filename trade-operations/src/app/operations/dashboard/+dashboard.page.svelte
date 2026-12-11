@@ -15,10 +15,12 @@
 		type Kind,
 		type Row
 	} from '@norbital-ai/ui';
+	import { Effect } from 'effect';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { observe_once } from '@norbital-ai/ui/effect';
 	import { agingSummary, estimateAging, overdueTotals, readAgingAt } from '../../../lib/reports.js';
+	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
+	import { overdueTotalsCache } from '../../../lib/report-caches.js';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
@@ -123,25 +125,62 @@
 			}))
 	);
 
-	// receivables on today, as the aging and credit tabs read them
-	const aging = observe_once(() =>
-		ages
-			? readAgingAt(ctx, day.today, Boolean(ctx.catalog?.source_receivables), {
-					// the tile sums per customer: it shows no invoice links and no related parties
-					transactions: false,
-					integrations: Boolean(ctx.catalog?.sys_integration),
-					parties: false
-				})
-			: null
+	// receivables on today: workspace-wide viewers compute the tiny headline server-side and cache it
+	// behind a live SSE watermark; row-scoped roles (sales/procurement) keep their own small read.
+	const hasAccountReceivables = $derived(Boolean(ctx.catalog?.source_receivables));
+	const overdueWatermark = $derived(
+		!ages
+			? null
+			: hasAccountReceivables
+				? ctx.query({
+						source_receivables: { aggregate: { count: true, max: ['updated_at'] as const } },
+						...(ctx.catalog?.sys_integration
+							? {
+									sys_integration: {
+										where: { integration: { eq: 'kingdee' } },
+										fields: ['active', 'revision'] as const,
+										limit: 100
+									}
+								}
+							: {})
+					})
+				: ctx.query({
+						transactions: { aggregate: { count: true, max: ['updated_at'] as const } },
+						source_payments: { aggregate: { count: true, max: ['updated_at'] as const } }
+					})
 	);
-	const agingRows = $derived(
-		aging.current?.rows
-			? aging.current.heads.length
-				? estimateAging(aging.current.rows)
-				: aging.current.rows
-			: []
-	);
-	const overdue = $derived(aging.current ? overdueTotals(agingSummary(agingRows)) : null);
+	const overdueState = cachedReport(overdueTotalsCache, {
+		key: () =>
+			ages
+				? `dash-overdue:${viewerCacheKey(ctx)}:${hasAccountReceivables ? 'acct' : 'own'}:${day.today}`
+				: null,
+		watermark: () => watermarkOf(overdueWatermark?.current),
+		load: () =>
+			hasAccountReceivables
+				? Effect.map(
+						ctx.run('overdue_receivables', { as_of: day.today }),
+						(result) => result.totals
+					)
+				: Effect.map(
+						readAgingAt(ctx, day.today, false, {
+							// the tile sums per customer: it shows no invoice links and no related parties
+							transactions: false,
+							integrations: false,
+							parties: false
+						}),
+						(result) =>
+							overdueTotals(
+								agingSummary(
+									result.rows
+										? result.heads.length
+											? estimateAging(result.rows)
+											: result.rows
+										: []
+								)
+							)
+					)
+	});
+	const overdue = $derived(overdueState.current ?? null);
 	// how many releases stand blocked or bypassed in Kingdee, counted per status in the read
 	const creditReleases = $derived(
 		ctx.catalog?.credit_releases
@@ -374,7 +413,7 @@
 								amount: row.overdue,
 								note: ctx.t('dashboard.customers_count', { count: row.customers })
 							})) ?? null,
-							aging.error
+							overdueState.error
 						)}
 					</Tile>
 				{/if}

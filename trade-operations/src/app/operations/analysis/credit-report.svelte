@@ -2,6 +2,7 @@
 	// Credit report: who still owes money and how they stand against their Kingdee credit limit — open receivables,
 	// credit used/available, over-limit, overdue invoices, and credit hold status.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { Effect } from 'effect';
 	import {
 		Badge,
 		Button,
@@ -18,7 +19,12 @@
 		type Kind
 	} from '@norbital-ai/ui';
 	import { Cluster, Cover, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { observe_once } from '@norbital-ai/ui/effect';
+	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
+	import {
+		creditSnapshotsCache,
+		normalizeReceivablesAging,
+		receivablesAgingCache
+	} from '../../../lib/report-caches.js';
 	import {
 		creditPositionTotals,
 		creditPositions,
@@ -31,21 +37,74 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
 	const hasSnapshots = $derived(Boolean(ctx.catalog?.credit_snapshots));
-	const credit = observe_once(() => (hasSnapshots ? readCreditSnapshots(ctx) : null));
-	const ages = $derived(
-		Boolean(
-			ctx.catalog?.source_receivables || (ctx.catalog?.transactions && ctx.catalog?.source_payments)
-		)
-	);
-	const aging = observe_once(() =>
-		ages
-			? readAgingAt(ctx, day.today, Boolean(ctx.catalog?.source_receivables), {
-					transactions: Boolean(ctx.catalog?.transactions),
-					integrations: Boolean(ctx.catalog?.sys_integration),
-					parties: Boolean(ctx.catalog?.parties)
+	const creditWatermark = $derived(
+		hasSnapshots
+			? ctx.query({
+					credit_snapshots: { aggregate: { count: true, max: ['updated_at'] as const } }
 				})
 			: null
 	);
+	const credit = cachedReport(creditSnapshotsCache, {
+		key: () => (hasSnapshots ? `credit-snapshots:${viewerCacheKey(ctx)}` : null),
+		watermark: () => watermarkOf(creditWatermark?.current),
+		load: () => readCreditSnapshots(ctx)
+	});
+	const hasAccountReceivables = $derived(Boolean(ctx.catalog?.source_receivables));
+	const ages = $derived(
+		Boolean(hasAccountReceivables || (ctx.catalog?.transactions && ctx.catalog?.source_payments))
+	);
+	const agingWatermark = $derived(
+		!ages
+			? null
+			: hasAccountReceivables
+				? ctx.query({
+						source_receivables: { aggregate: { count: true, max: ['updated_at'] as const } },
+						...(ctx.catalog?.parties
+							? {
+									parties: {
+										where: { related_party: { eq: true } },
+										aggregate: { count: true, max: ['updated_at'] as const }
+									}
+								}
+							: {}),
+						...(ctx.catalog?.transactions
+							? {
+									transactions: {
+										where: { kind: { eq: 'invoice' as const }, status: { eq: 'issued' as const } },
+										aggregate: { count: true, max: ['updated_at'] as const }
+									}
+								}
+							: {}),
+						...(ctx.catalog?.sys_integration
+							? {
+									sys_integration: {
+										where: { integration: { eq: 'kingdee' } },
+										fields: ['active', 'revision'] as const,
+										limit: 100
+									}
+								}
+							: {})
+					})
+				: ctx.query({
+						transactions: { aggregate: { count: true, max: ['updated_at'] as const } },
+						source_payments: { aggregate: { count: true, max: ['updated_at'] as const } }
+					})
+	);
+	const aging = cachedReport(receivablesAgingCache, {
+		key: () =>
+			ages
+				? `ar-aging:${viewerCacheKey(ctx)}:${hasAccountReceivables ? 'acct' : 'own'}:${day.today}`
+				: null,
+		watermark: () => watermarkOf(agingWatermark?.current),
+		load: () =>
+			hasAccountReceivables
+				? Effect.map(ctx.run('receivables_aging', { as_of: day.today }), normalizeReceivablesAging)
+				: readAgingAt(ctx, day.today, false, {
+						transactions: Boolean(ctx.catalog?.transactions),
+						integrations: Boolean(ctx.catalog?.sys_integration),
+						parties: Boolean(ctx.catalog?.parties)
+					})
+	});
 	const agingRows = $derived(
 		aging.current?.rows
 			? aging.current.heads.length
@@ -319,7 +378,11 @@
 <Cover size="fill" min_height="18rem" gap="sm" {...totals.length > 0 ? { top: summary } : {}}>
 	{#if error}<EmptyState
 			tone="danger"
-			title={credit.error ? credit.error.message : ctx.t('reports.aging.incomplete')}
+			title={credit.error
+				? credit.error instanceof Error
+					? credit.error.message
+					: String(credit.error)
+				: ctx.t('reports.aging.incomplete')}
 		/>
 	{:else if !rows}
 		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
