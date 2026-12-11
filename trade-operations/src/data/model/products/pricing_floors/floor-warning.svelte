@@ -2,7 +2,11 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
 	import { BigDecimal, Option } from 'effect';
-	import { inventoryCost, inventoryCostRead } from '../../../../lib/lot-cost.js';
+	import {
+		inventoryCost,
+		inventoryCostRead,
+		purchaseLotCostRead
+	} from '../../../../lib/lot-cost.js';
 
 	let {
 		form,
@@ -41,12 +45,21 @@
 	const lots = $derived(
 		product === null ? null : ctx.query(inventoryCostRead(product, warehouseGroup))
 	);
+	const productSource = $derived(lots?.current?.products.rows[0]?.source?.id ?? null);
+	const purchaseRead = $derived(
+		productSource !== null && ctx.catalog?.source_lot_costs
+			? ctx.query(purchaseLotCostRead(productSource))
+			: null
+	);
+	const purchaseCosts = $derived(purchaseRead?.current?.source_lot_costs.rows[0]);
 	const below = $derived(
-		basis !== null && lots?.current ? inventoryCost(lots.current, basis).below : false
+		basis !== null && lots?.current
+			? inventoryCost(lots.current, basis, purchaseCosts).below
+			: false
 	);
 </script>
 
-{#if lots?.error}<p role="status" class="text-sm text-muted-foreground">
+{#if lots?.error || purchaseRead?.error}<p role="status" class="text-sm text-muted-foreground">
 		{ctx.t('component.inventory_cost_unavailable')}
 	</p>{:else if below}<p role="status" class="text-sm text-foreground">
 		{ctx.t('component.below_inventory_cost')}

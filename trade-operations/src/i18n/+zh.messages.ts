@@ -1129,6 +1129,8 @@ export default messages({
 		'从金蝶同步的按商品和仓库汇总的未结订单数量，含待发货销售订单与待收货采购订单。',
 	'models.user_profiles.description': '包含金蝶业务员、部门、制单人及客户内码的成员档案。',
 	'models.warehouses.description': '从金蝶同步的仓库及仓库区域分组资料。',
+	'automations.below_inventory_cost.description':
+		'检查草稿销售订单中哪些商品行低于剩余库存成本，仅返回商品名称而不显示采购成本。',
 	'automations.kingdee_order_status.description':
 		'对已关联的金蝶订单执行审核、作废或关闭操作，并同步回写最新状态。',
 	'automations.source_health.description': '当财务账套同步成功但存在异常提示时通知管理员。',

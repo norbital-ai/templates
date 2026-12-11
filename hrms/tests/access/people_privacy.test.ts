@@ -4,11 +4,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { isJsonObject, type Json } from '../../src/lib/foundation.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { stationFacesRead } from '../../src/app/attendance/punch.ts';
+import { PlainDate } from '@norbital-ai/fuselage';
+import { stationFacesRead, stationPeopleSearchRead } from '../../src/app/attendance/punch.ts';
 import { pay } from '../amendment_kit.ts';
 import {
 	EMPLOYMENT,
@@ -478,5 +479,127 @@ describe('people outside HR', () => {
 				})
 			)
 		)
+	);
+
+	it.live(
+		"a company's kiosk name search lists only people who work at that company, never other companies' staff or unattached profiles",
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const kiosk = yield* t.as(t.member(['kiosk']));
+				const found = yield* query(t, kiosk, stationPeopleSearchRead(ENTITY, 'Worker'));
+				assert.deepEqual(
+					found.employee_profile.rows.map((row) => row.id),
+					[uuid(4)]
+				);
+				// Even without a search term, the kiosk policy never exposes profiles with no employment
+				const allVisible = yield* query(t, kiosk, {
+					employee_profile: { output: 'kiosk', fields: ['id', 'name'], limit: 100 }
+				});
+				assert.ok(
+					allVisible.employee_profile.rows.every((row) => row.id !== uuid(9901)),
+					'unattached profile must not be readable by kiosk'
+				);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: {
+							...twoCompanies,
+							employee_profile: [
+								...(twoCompanies.employee_profile ?? []),
+								{
+									id: uuid(9901),
+									name: 'Unattached Worker',
+									date_of_birth: '1992-01-01',
+									gender: 'MALE',
+									identity_number: '920101-01-9901',
+									bank: {
+										bank_name: 'Bank',
+										bank_code: '001',
+										bank_account_number: '9901',
+										bank_account_name: 'Unattached Worker'
+									}
+								}
+							]
+						},
+						now: NOW
+					})
+				)
+			)
+	);
+
+	it.live(
+		'roster approvals name whose person-day or import it is, and default output exposes employee names for held rows',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const teamLeader = yield* t.as(yield* t.sign_in('team.leader@example.test'));
+				const hr = yield* t.as(yield* t.sign_in('hr.controller@example.test'));
+				const ApprovalLogMeta = Schema.Struct({
+					label: Schema.NullOr(Schema.String),
+					summary: Schema.NullOr(Schema.String)
+				});
+				const approvalMeta = (id: string) =>
+					t.db
+						.rows(ApprovalLogMeta, {
+							text: `SELECT log->0->>'label' AS label, log->0->>'summary' AS summary FROM fus_approvals WHERE id = $1::uuid`,
+							params: [id]
+						})
+						.pipe(Effect.map((rows) => rows[0]));
+
+				// 1. Single roster create: approval label names the worker, employee number, and date
+				const single = yield* teamLeader.act({
+					'roster_entry.create': [
+						{
+							employment_id: idOf('employment', EMPLOYMENT),
+							work_date: PlainDate.unsafe('2026-08-20'),
+							shift_definition_id: idOf('shift_definition', WORK)
+						}
+					]
+				});
+				assert.equal(single.kind, 'pending_approval');
+				const singleMeta = yield* approvalMeta(single.request_id);
+				assert.equal(singleMeta?.label, 'Worker · W1 · 2026-08-20');
+
+				// 2. Bulk roster import for two people: approval summary names them
+				const otherEmp = people[0]?.employment;
+				assert.ok(otherEmp !== undefined);
+				const bulk = yield* teamLeader.act({
+					'roster_entry.import': {
+						rows: [
+							{
+								employment_id: idOf('employment', EMPLOYMENT),
+								work_date: PlainDate.unsafe('2026-08-21'),
+								shift_definition_id: idOf('shift_definition', WORK)
+							},
+							{
+								employment_id: otherEmp,
+								work_date: PlainDate.unsafe('2026-08-21'),
+								shift_definition_id: idOf('shift_definition', WORK)
+							}
+						],
+						on_conflict: 'update'
+					}
+				});
+				assert.equal(bulk.kind, 'pending_approval');
+				const bulkMeta = yield* approvalMeta(bulk.request_id);
+				assert.equal(bulkMeta?.summary, 'Team Leader, Worker');
+
+				// 3. Default output on roster_entry includes nested employee_id.name so HR approval tables show employee names
+				const singleRecord = single.records[0];
+				assert.ok(singleRecord !== undefined);
+				const defaultRows = yield* query(t, hr, {
+					roster_entry: {
+						where: { id: { in: [idOf('roster_entry', singleRecord.id)] } },
+						fields: ['work_date'],
+						employment_id: {
+							fields: ['employee_number'],
+							employee_id: { fields: ['name'] }
+						},
+						limit: 5
+					}
+				});
+				assert.equal(defaultRows.roster_entry.rows[0]?.employment_id?.employee_id?.name, 'Worker');
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

@@ -44,7 +44,7 @@ export const quotationCostRead = (
 };
 type CostAnswer = ReadAnswer<ReturnType<typeof quotationCostRead>>;
 /** The sales lines priced below their product's quantity-weighted remaining inventory cost. */
-export function belowInventoryCost(answer: CostAnswer) {
+export function belowInventoryCost(answer: CostAnswer, purchase?: PurchaseLotCosts) {
 	const doc = answer.orders.rows[0];
 	if (!doc || doc.direction !== 'sales') return [];
 	return doc.lines
@@ -53,7 +53,8 @@ export function belowInventoryCost(answer: CostAnswer) {
 				answer.stock_snapshots.rows,
 				line.product,
 				line.unit,
-				doc.currency
+				doc.currency,
+				purchase ? { source: doc.ledger, productCode: line.product_code, purchase } : undefined
 			);
 			return (
 				average !== null &&

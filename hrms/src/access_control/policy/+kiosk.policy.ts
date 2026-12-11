@@ -18,12 +18,7 @@ export default policy({
 		employee_profile: {
 			outputs: {
 				kiosk: {
-					where: {
-						or: [
-							{ employment: { some: { entity_id: { is: { confidential: { eq: false } } } } } },
-							{ employment: { none: {} } }
-						]
-					}
+					where: { employment: { some: { entity_id: { is: { confidential: { eq: false } } } } } }
 				}
 			}
 		},

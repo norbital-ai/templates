@@ -192,6 +192,40 @@ export const kingdeeEnded = (order: Pick<Row<'orders'>, 'kingdee'>) =>
 /** Kingdee audited the PO: its lines change there alone. */
 export const poAudited = (order: Pick<Row<'orders'>, 'direction' | 'kingdee'>) =>
 	order.direction === 'purchasing' && order.kingdee?.status === 'issued';
+/** Whole-order form lock message key when archiving or Kingdee closure ends editing. */
+export const orderFormLock = (
+	order: Pick<Row<'orders'>, 'archived' | 'kingdee'>
+): 'component.order_archived' | 'errors.kingdee_ended' | null =>
+	order.archived ? 'component.order_archived' : kingdeeEnded(order) ? 'errors.kingdee_ended' : null;
+/** Standalone line form lock message key: archived, ended in Kingdee, or adding a line to an audited PO. */
+export const orderLineFormLock = (
+	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>,
+	mode: 'create' | 'edit' | 'view'
+): 'component.order_archived' | 'errors.kingdee_ended' | 'errors.po_audited' | null =>
+	orderFormLock(order) ?? (mode === 'create' && poAudited(order) ? 'errors.po_audited' : null);
+/** A saved line's product is locked; only a new unsaved line may pick one. */
+export const lineProductEditable = (mode: 'create' | 'edit' | 'view') => mode === 'create';
+/** Line quantity, price, discount and tax are locked on archived, ended, or audited-PO orders. */
+export const linePricingEditable = (
+	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>
+) => !order.archived && !kingdeeEnded(order) && !poAudited(order);
+/** Delivery date (`trade.shipment`) is locked on archived, ended, or confirmed audited-PO orders. */
+export const orderShipmentEditable = (
+	order: Pick<Row<'orders'>, 'archived' | 'status' | 'direction' | 'kingdee'>
+) => !order.archived && !kingdeeEnded(order) && !(order.status === 'confirmed' && poAudited(order));
+/** New lines cannot be added to archived, ended, or audited-PO orders. */
+export const canAddOrderLines = (
+	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>
+) => !order.archived && !kingdeeEnded(order) && !poAudited(order);
+/** A line cannot be deleted once shipped, or when its order is archived, ended, or an audited PO. */
+export const canDeleteOrderLine = (
+	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>,
+	shippedQuantity: unknown
+) =>
+	!order.archived &&
+	!kingdeeEnded(order) &&
+	!poAudited(order) &&
+	!(Number(shippedQuantity ?? 0) > 0);
 /**
  * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays (one batch read).
  */

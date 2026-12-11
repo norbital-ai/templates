@@ -1,9 +1,20 @@
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { expect, it as test, layer } from '@effect/vitest';
 
-import { averageLotCost, estimateFifoCost } from '../src/lib/lot-cost.js';
-import { quotationCostRead, quotationFifoCosts, quotationScopeRead } from '../src/lib/quotation.js';
+import {
+	averageLotCost,
+	estimateFifoCost,
+	inventoryCost,
+	inventoryCostRead,
+	purchaseLotCostRead
+} from '../src/lib/lot-cost.js';
+import {
+	belowInventoryCost,
+	quotationCostRead,
+	quotationFifoCosts,
+	quotationScopeRead
+} from '../src/lib/quotation.js';
 import { stockAvailability } from '../src/app/operations/warehouse/stock-availability.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { committed, draft, shared, Trade, PRODUCT } from './kit.js';
@@ -327,6 +338,145 @@ layer(shared(), { excludeTestServices: true })('quotation FIFO mixed-unit queue'
 				);
 				expect(sameDecimal(results[0]?.estimate?.total, '20000')).toBe(true);
 				expect(results[0]?.below).toBe(false);
+			})
+	);
+});
+
+layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it) => {
+	it.effect(
+		'flags quotes and pricing floors below Kingdee source_lot_costs when stock_snapshots.unit_cost is null, and warns sales without exposing figures',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const admin = yield* t.as(t.admin);
+				const kingdeeId = fixtureId('sys_integration', 'kingdee');
+				yield* businessRows(t, 'stock_snapshots', [
+					{
+						external_code: 'kd-lot-1',
+						product_code: 'RESIN-A',
+						warehouse_code: 'WEST',
+						lot_number: 'KD-LOT-1',
+						currency: null,
+						unit: 'kg',
+						on_hand: '100',
+						unit_cost: null,
+						as_of: '2026-11-22T08:00:00Z'
+					},
+					{
+						external_code: 'kd-lot-2',
+						product_code: 'RESIN-A',
+						warehouse_code: 'WEST',
+						lot_number: 'KD-LOT-2',
+						currency: null,
+						unit: 'kg',
+						on_hand: '300',
+						unit_cost: null,
+						as_of: '2026-11-22T08:00:00Z'
+					}
+				]);
+				// Weighted average = (100 * 10 + 300 * 14) / 400 = 5200 / 400 = 13 SGD/kg (13000 SGD/t)
+				yield* t.syncs.write('source_lot_costs.sync.kingdee', [
+					{
+						$id: 'lot-costs',
+						source: 'kingdee',
+						currency: 'SGD',
+						observed_at: '2026-11-22T08:00:00Z',
+						entries: [
+							{
+								product_code: 'RESIN-A',
+								lot_number: 'KD-LOT-1',
+								unit: 'kg',
+								received_qty: '500',
+								unit_cost: '10',
+								received_on: '2026-10-01'
+							},
+							{
+								product_code: 'RESIN-A',
+								lot_number: 'KD-LOT-2',
+								unit: '吨',
+								received_qty: '1',
+								unit_cost: '14000',
+								received_on: '2026-11-01'
+							}
+						]
+					}
+				]);
+				const purchase = firstRow(
+					(yield* admin.query(purchaseLotCostRead(kingdeeId))).source_lot_costs.rows
+				);
+
+				// 1. Pricing floor warning resolves Kingdee purchase lot costs across kg and 吨
+				const floorLots = yield* admin.query(inventoryCostRead(PRODUCT));
+				const belowFloor = inventoryCost(
+					floorLots,
+					{
+						product: PRODUCT,
+						unit: 'kg',
+						currency: 'SGD',
+						price: '12.50',
+						tax_inclusive: false,
+						tax_rate: '0'
+					},
+					purchase
+				);
+				expect(belowFloor.below).toBe(true);
+				expect(sameDecimal(belowFloor.average, '13')).toBe(true);
+				const aboveFloor = inventoryCost(
+					floorLots,
+					{
+						product: PRODUCT,
+						unit: '吨',
+						currency: 'SGD',
+						price: '13500',
+						tax_inclusive: false,
+						tax_rate: '0'
+					},
+					purchase
+				);
+				expect(aboveFloor.below).toBe(false);
+
+				// 2. Quotation warning for manager (direct read + source_lot_costs) and for sales (via automation, never cost figures)
+				const repAId = fixtureId('sys_user', '019b76dc-aaaa-7000-8000-000000000001');
+				const repBId = fixtureId('sys_user', '019b76dc-bbbb-7000-8000-000000000002');
+				const repA = yield* t.as(t.member(['sales'], { id: repAId }));
+				const repB = yield* t.as(t.member(['sales'], { id: repBId }));
+				const own = yield* draft(t, 'sales', repAId, '2026-11-22');
+				committed(
+					'order_lines',
+					yield* admin.act({
+						'order_lines.update': [
+							{
+								target: yield* t.at('order_lines', own.line),
+								set: { quantity: '50', unit_price: '12', tax_rate: '0' }
+							}
+						]
+					})
+				);
+				const scope = firstRow((yield* admin.query(quotationScopeRead(own.order))).orders.rows);
+				const costAnswer = yield* admin.query(quotationCostRead(scope));
+				expect(belowInventoryCost(costAnswer, purchase)).toEqual(['Resin A']);
+
+				// Salesperson cannot read source_lot_costs directly
+				const denied = yield* Effect.exit(repA.query(purchaseLotCostRead(kingdeeId)));
+				expect(denied._tag).toBe('Failure');
+
+				// Salesperson gets the product-name warning only on their own draft sales order
+				const warning = yield* repA.run(
+					'below_inventory_cost',
+					{ order: own.order },
+					Schema.Struct({ products: Schema.Array(Schema.String) })
+				);
+				expect(warning).toEqual({ products: ['Resin A'] });
+
+				// Another salesperson cannot inspect repA's order
+				const forbidden = yield* Effect.flip(
+					repB.run(
+						'below_inventory_cost',
+						{ order: own.order },
+						Schema.Struct({ products: Schema.Array(Schema.String) })
+					)
+				);
+				expect(forbidden).toMatchObject({ _tag: 'ActRefused' });
 			})
 	);
 });

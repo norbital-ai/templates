@@ -36,6 +36,11 @@
 		quoteBelowFloor
 	} from '../../../../lib/commercial.js';
 	import { displayUnit, isKgUnit, priceToDisplay } from '../../../../lib/unit-display.js';
+	import {
+		linePricingEditable,
+		lineProductEditable,
+		orderLineFormLock
+	} from '../../../../lib/order-review.js';
 	let {
 		view,
 		ctx
@@ -52,6 +57,9 @@
 		parent ? ctx.query({ orders: { where: { id: { eq: parent } }, limit: 1 } }) : null
 	);
 	const header = $derived(order?.current?.orders.rows[0]);
+	const lineLock = $derived(header ? orderLineFormLock(header, view.mode) : null);
+	const pricingLocked = $derived(header != null && !linePricingEditable(header));
+	const productLocked = $derived(!lineProductEditable(view.mode));
 	let chosenProduct = $state<Id<'products'> | null>(null);
 	const currency = $derived(view.mode !== 'create' ? view.record.currency : header?.currency);
 	const selectedProductId = $derived(
@@ -465,16 +473,28 @@
 			else open_record(view.model, o.records[0].id);
 		}}
 		view={view.mode === 'create' ? { ...view, values } : view}
-		{...header?.archived ? { lock: ctx.t('component.order_archived') } : {}}
+		{...lineLock ? { lock: ctx.t(lineLock) } : {}}
 	>
 		<Section first name="line" icon="lucide:list" title={ctx.t('section.lines')}>
 			{#if readError}<EmptyState variant="inset" tone="danger" title={readError.message} />{/if}
 			<Grid gap="md" minimum="compact">
-				<Field {ctx} name="product" editor={product} />
-				<Field {ctx} name="quantity" editor={quantityEditor} view={quantityView} />
-				<Field {ctx} name="unit_price" editor={unitPrice} view={unitPriceView} />
-				<Field {ctx} name="discount_pct" />
-				<Field {ctx} name="tax_rate" />
+				<Field {ctx} name="product" editor={product} readonly={productLocked} />
+				<Field
+					{ctx}
+					name="quantity"
+					editor={quantityEditor}
+					view={quantityView}
+					readonly={pricingLocked}
+				/>
+				<Field
+					{ctx}
+					name="unit_price"
+					editor={unitPrice}
+					view={unitPriceView}
+					readonly={pricingLocked}
+				/>
+				<Field {ctx} name="discount_pct" readonly={pricingLocked} />
+				<Field {ctx} name="tax_rate" readonly={pricingLocked} />
 				<Field {ctx} name="packaging" />
 				{#if header?.direction === 'sales'}<Field {ctx} name="purchase_order_no" />{/if}
 				{#if layout}<Field

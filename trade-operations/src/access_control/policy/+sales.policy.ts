@@ -19,7 +19,7 @@ const LOCAL_CONTACT = { primary: { eq: false } } as const;
 
 export default policy({
 	description: 'sales commercial work scoped by order.',
-	capabilities: { apps: ['operations'] },
+	capabilities: { apps: ['operations'], automations: ['below_inventory_cost'] },
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: {

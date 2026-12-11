@@ -117,6 +117,18 @@ export const stationFacesRead = (entity: Id<'entity'>) =>
 		}
 	}) as const;
 
+/** The people a station's manual search lists: only people with an employment at its legal employer. */
+export const stationPeopleSearchRead = (entity: Id<'entity'>, search: string) =>
+	({
+		employee_profile: {
+			output: 'kiosk',
+			where: { employment: { some: { entity_id: { eq: entity } } } },
+			search,
+			fields: ['name', 'email'],
+			limit: 20
+		}
+	}) as const;
+
 /** The station's catalogue read: the employer's zone and shift catalogue, what changes rarely. */
 export const stationCatalogueRead = (entity: Id<'entity'>) =>
 	({

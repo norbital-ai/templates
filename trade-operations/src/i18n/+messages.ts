@@ -1168,6 +1168,8 @@ export default messages({
 	'models.user_profiles.description':
 		'User profile with Kingdee employee, department, biller and customer identifiers.',
 	'models.warehouses.description': 'Warehouses and regional groups synced from Kingdee.',
+	'automations.below_inventory_cost.description':
+		'Checks which draft sales order lines are priced below remaining inventory cost without exposing purchase figures.',
 	'automations.kingdee_order_status.description':
 		'Approves, voids, or closes a linked Kingdee order and mirrors its updated status.',
 	'automations.source_health.description':

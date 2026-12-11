@@ -11,7 +11,14 @@
 	import { DescriptionHint, Button, Icon, Input } from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { punchTime, punchWork, rangeCovers, type PunchResult, type stationFor } from './punch.js';
+	import {
+		punchTime,
+		punchWork,
+		rangeCovers,
+		stationPeopleSearchRead,
+		type PunchResult,
+		type stationFor
+	} from './punch.js';
 	import { getErrorMessage } from '../../lib/foundation.js';
 
 	let {
@@ -35,17 +42,15 @@
 	let term = $state('');
 	let chosenId = $state<Id<'employee_profile'> | null>(null);
 	let submission = $state<Submission>({ status: 'idle' });
+	$effect(() => {
+		void companyId;
+		chosenId = null;
+		submission = { status: 'idle' };
+	});
 	const peopleQuery = $derived.by(() =>
 		companyId == null || term.trim().length < 2
 			? null
-			: ctx.query({
-					employee_profile: {
-						output: 'kiosk',
-						search: term.trim(),
-						fields: ['name', 'email'],
-						limit: 20
-					}
-				})
+			: ctx.query(stationPeopleSearchRead(companyId, term.trim()))
 	);
 	const people = $derived(peopleQuery?.current?.employee_profile.rows ?? []);
 	const chosen = $derived(people.find((person) => person.id === chosenId) ?? null);

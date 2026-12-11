@@ -70,6 +70,14 @@
 	} from '../../../lib/unit-display.js';
 	import { orderCreditAssessment } from '../../../lib/credit-release.js';
 	import { evaluateSalesLineFloor } from '../../../lib/commercial.js';
+	import {
+		canAddOrderLines,
+		canDeleteOrderLine,
+		linePricingEditable,
+		lineProductEditable,
+		orderFormLock,
+		orderShipmentEditable
+	} from '../../../lib/order-review.js';
 	import { deliveredByLine, orderDeliveries, orderFulfillmentTotals } from './order-delivery.js';
 	import OrderLineBook, { type LineBook } from './order-line-book.svelte';
 
@@ -289,6 +297,17 @@
 	const kinds = ['domestic', 'foreign'] as const;
 	const draft = $derived(view.mode === 'create' || view.record.status === 'draft');
 	const archived = $derived(view.mode !== 'create' && view.record.archived);
+	const orderLock = $derived(view.mode !== 'create' ? orderFormLock(view.record) : null);
+	const pricingEditable = $derived(view.mode === 'create' || linePricingEditable(view.record));
+	const shipmentEditable = $derived(view.mode === 'create' || orderShipmentEditable(view.record));
+	const lineAddsAllowed = $derived(view.mode === 'create' || canAddOrderLines(view.record));
+	const canDeleteLine = (row: Row) => {
+		if (view.mode === 'create') return true;
+		const rowId = typeof row['id'] === 'string' ? row['id'] : null;
+		const shipped =
+			row['shipped_quantity'] ?? (rowId ? lineMetaById.get(rowId)?.shipped_quantity : null);
+		return canDeleteOrderLine(view.record, shipped);
+	};
 	const headerEditable = $derived(
 		draft ||
 			(view.mode !== 'create' &&
@@ -349,7 +368,6 @@
 	const costScope = $derived(costScopeRead?.current?.orders.rows[0]);
 	const costRead = $derived(costScope ? ctx.query(quotationCostRead(costScope)) : null);
 	const quote = $derived(costRead?.current?.orders.rows[0]);
-	const belowCost = $derived(costRead?.current ? belowInventoryCost(costRead.current) : []);
 	// a line a commercial manager has yet to decide holds the sync; confirmed orders also track fulfilled qty
 	const linesRead = $derived(
 		id
@@ -411,6 +429,59 @@
 			: null
 	);
 	const purchaseCosts = $derived(purchaseCostRead?.current?.source_lot_costs.rows[0]);
+	type SalesCostWarning =
+		| { readonly kind: 'idle' }
+		| { readonly kind: 'ready'; readonly key: string; readonly products: readonly string[] }
+		| { readonly kind: 'error'; readonly key: string; readonly error: Error };
+	let salesCostWarning = $state<SalesCostWarning>({ kind: 'idle' });
+	const salesCostKey = $derived(
+		!ctx.catalog?.source_lot_costs &&
+			view.mode !== 'create' &&
+			view.record.direction === 'sales' &&
+			view.record.status === 'draft' &&
+			commercial &&
+			ctx.actor?.kind === 'member' &&
+			(ctx.actor.admin || ctx.policies.includes('sales')) &&
+			costScope &&
+			costScope.lines.length > 0
+			? `${costScope.id}:${costScope.revision}:${costScope.lines.map((l) => l.product).join(',')}`
+			: null
+	);
+	$effect(() => {
+		const key = salesCostKey;
+		const orderId = costScope?.id;
+		if (!key || !orderId) {
+			salesCostWarning = { kind: 'idle' };
+			return;
+		}
+		fork(
+			ctx.run('below_inventory_cost', { order: orderId }).pipe(
+				Effect.tap((result) =>
+					Effect.sync(() => {
+						if (salesCostKey === key)
+							salesCostWarning = { kind: 'ready', key, products: result.products };
+					})
+				)
+			),
+			(err) => {
+				if (salesCostKey === key)
+					salesCostWarning = {
+						kind: 'error',
+						key,
+						error: err instanceof Error ? err : new Error(String(err))
+					};
+			}
+		);
+	});
+	const belowCost = $derived(
+		ctx.catalog?.source_lot_costs
+			? costRead?.current
+				? belowInventoryCost(costRead.current, purchaseCosts)
+				: []
+			: salesCostWarning.kind === 'ready' && salesCostWarning.key === salesCostKey
+				? salesCostWarning.products
+				: []
+	);
 	const fifoCosts = $derived(
 		costRead?.current && purchaseCosts && ledger
 			? quotationFifoCosts(costRead.current, purchaseCosts, clock.now, ledger)
@@ -455,6 +526,9 @@
 		costScopeRead?.error ??
 			costRead?.error ??
 			purchaseCostRead?.error ??
+			(salesCostWarning.kind === 'error' && salesCostWarning.key === salesCostKey
+				? salesCostWarning.error
+				: null) ??
 			linesRead?.error ??
 			deliveriesRead?.error ??
 			orderReleasesRead?.error ??
@@ -813,16 +887,17 @@
 				{@const value = data[name] ?? null}
 				{@const change = (next: Value) =>
 					form.set('trade', { ...tradeValue(form.get('trade')), [name]: next })}
-				{@const wideSub = name === 'other_terms' || (editable && name === 'shipment')}
+				{@const fieldEditable = name === 'shipment' ? editable && shipmentEditable : editable}
+				{@const wideSub = name === 'other_terms' || (fieldEditable && name === 'shipment')}
 				<FieldControl
 					id={fieldId}
 					label={tradeFieldLabel(ctx, name)}
-					readonly={!editable}
+					readonly={!fieldEditable}
 					wide={wideSub}
 					class={wideSub ? 'col-span-full' : undefined}
 					data-field={`trade-${name}`}
 				>
-					{#if !editable}<Show {ctx} kind={descriptor} {value} readonly />
+					{#if !fieldEditable}<Show {ctx} kind={descriptor} {value} readonly />
 					{:else if name === 'shipment'}{@render shipment(form, busy, value, change, fieldId)}
 					{:else}<Editor
 							{ctx}
@@ -947,7 +1022,7 @@
 	{/if}
 	{#if costRead && draft}
 		{#if costRead.current}
-			{#if !purchaseCosts && belowCost.length}<p class="text-sm">
+			{#if belowCost.length}<p class="text-sm">
 					{ctx.t('component.below_inventory_cost')}: {belowCost.join(', ')}
 				</p>{/if}
 			{#if purchaseCosts && !form.dirty}
@@ -1050,10 +1125,48 @@
 	{/if}
 {/snippet}
 {#snippet lines(form: FormState, book: LineBook)}
+	{#snippet productCell({ row }: { field: string; row: Row })}
+		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
+		{@const editable =
+			childForm !== undefined &&
+			lineProductEditable(childForm.mode) &&
+			canEditChildField(form, childForm, 'product')}
+		{@const error = childForm?.field_errors.get('product')}
+		{@const productId = childForm
+			? childForm.id<'products'>('product')
+			: typeof row['product'] === 'string'
+				? (row['product'] as Id<'products'>)
+				: null}
+		<Stack gap="xs">
+			{#if editable}
+				<Picker
+					{ctx}
+					of="products"
+					value={productId}
+					where={{ active: { eq: true } }}
+					disabled={form.pending || Boolean(childForm?.pending)}
+					invalid={Boolean(error)}
+					on_change={(next) => childForm?.set('product', next)}
+				/>
+			{:else}
+				<Show {ctx} kind={{ kind: 'ref', to: 'products' }} value={productId} readonly />
+			{/if}
+			{#if error}<p class="text-xs text-destructive">{error}</p>{/if}
+		</Stack>
+	{/snippet}
+	{#snippet readonlyDecimalCell({ field, row }: { field: string; row: Row })}
+		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
+		<Show
+			{ctx}
+			kind={{ kind: 'decimal', scale: 2 }}
+			value={childForm ? childForm.get(field) : (row[field] ?? null)}
+			readonly
+		/>
+	{/snippet}
 	{#snippet quantityCell({ row }: { field: string; row: Row })}
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
 		{@const rowUnit = lineUnitOf(book, row)}
-		{@const editable = canEditChildField(form, childForm, 'quantity')}
+		{@const editable = pricingEditable && canEditChildField(form, childForm, 'quantity')}
 		{@const error = childForm?.field_errors.get('quantity')}
 		<Stack gap="xs">
 			{#if editable}
@@ -1171,7 +1284,7 @@
 		{@const rawCurrency = row['currency'] ?? form.get('currency')}
 		{@const rowCurrency =
 			typeof rawCurrency === 'string' && rawCurrency !== '' ? rawCurrency : undefined}
-		{@const editable = canEditChildField(form, childForm, 'unit_price')}
+		{@const editable = pricingEditable && canEditChildField(form, childForm, 'unit_price')}
 		{@const error = childForm?.field_errors.get('unit_price')}
 		{@const floor = lineFloorCheck(form, book, row)}
 		<Stack gap="xs">
@@ -1262,7 +1375,11 @@
 	{@const isSales = form.get('direction') === 'sales'}
 	{@const lineColumns: readonly Col<Row>[] = commercial
 		? [
-				'product',
+				{
+					field: 'product',
+					label: label(ctx, 'order_lines', 'product'),
+					cell: productCell
+				},
 				{
 					field: 'quantity',
 					label: label(ctx, 'order_lines', 'quantity'),
@@ -1301,14 +1418,32 @@
 							}
 						]
 					: []),
-				'discount_pct',
-				'tax_rate',
+				...(pricingEditable
+					? (['discount_pct', 'tax_rate'] as const)
+					: [
+							{
+								field: 'discount_pct',
+								label: label(ctx, 'order_lines', 'discount_pct'),
+								align: 'end' as const,
+								cell: readonlyDecimalCell
+							},
+							{
+								field: 'tax_rate',
+								label: label(ctx, 'order_lines', 'tax_rate'),
+								align: 'end' as const,
+								cell: readonlyDecimalCell
+							}
+						]),
 				'total',
 				'packaging',
 				...(isSales ? ['purchase_order_no'] : [])
 			]
 		: [
-				'product',
+				{
+					field: 'product',
+					label: label(ctx, 'order_lines', 'product'),
+					cell: productCell
+				},
 				{
 					field: 'quantity',
 					label: label(ctx, 'order_lines', 'quantity'),
@@ -1334,7 +1469,15 @@
 					: []),
 				'packaging'
 			]}
-	<ChildGrid {ctx} of="orders" relation="lines" {...id ? { id } : {}} columns={lineColumns} />
+	<ChildGrid
+		{ctx}
+		of="orders"
+		relation="lines"
+		{...id ? { id } : {}}
+		columns={lineColumns}
+		create={lineAddsAllowed}
+		delete={canDeleteLine}
+	/>
 {/snippet}
 {#snippet fulfillment()}{#if id}
 		{#snippet creditCheckCell({ row }: { field: string; row: Row })}
@@ -1549,7 +1692,7 @@
 		view.mode === 'create'
 			? { ...preset, ...view.values, ...(choice ? { trade: { kind: choice } } : {}) }
 			: {}}
-	{@const locked = archived && view.mode !== 'create'}
+	{@const locked = orderLock !== null && view.mode !== 'create'}
 	<RecordShell
 		{ctx}
 		of="orders"
@@ -1564,7 +1707,7 @@
 				partyPick = null;
 			}
 		}}
-		{...locked ? { lock: ctx.t('component.order_archived') } : {}}
+		{...locked && orderLock ? { lock: ctx.t(orderLock) } : {}}
 		history={{
 			fields: [
 				'title',

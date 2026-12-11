@@ -107,7 +107,7 @@ export default model('roster_entry', {
 		run: { fields: 'all', employment_id: RUN_STINT },
 		default: {
 			fields: 'all',
-			employment_id: { fields: 'all' },
+			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
 			shift_definition_id: { fields: 'all' },
 			payroll_run_id: { fields: 'all' }
 		},
