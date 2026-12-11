@@ -28,9 +28,13 @@
 	import {
 		creditPositionTotals,
 		creditPositions,
+		enrichAgingOrders,
 		estimateAging,
 		readAgingAt,
-		readCreditSnapshots
+		readCreditSnapshots,
+		receivablesDetails,
+		recentReceivablesRead,
+		recentSnapshots
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
@@ -53,17 +57,20 @@
 	const ages = $derived(
 		Boolean(hasAccountReceivables || (ctx.catalog?.transactions && ctx.catalog?.source_payments))
 	);
+	const recentReceivables = $derived(
+		ages && hasAccountReceivables ? ctx.query(recentReceivablesRead) : null
+	);
 	const agingWatermark = $derived(
 		!ages
 			? null
 			: hasAccountReceivables
 				? ctx.query({
-						source_receivables: { aggregate: { count: true, max: ['updated_at'] as const } },
 						...(ctx.catalog?.parties
 							? {
 									parties: {
 										where: { related_party: { eq: true } },
-										aggregate: { count: true, max: ['updated_at'] as const }
+										fields: ['source', 'external_code'] as const,
+										limit: 1000
 									}
 								}
 							: {}),
@@ -90,20 +97,77 @@
 						source_payments: { aggregate: { count: true, max: ['updated_at'] as const } }
 					})
 	);
+	const recentMirror = $derived(
+		hasAccountReceivables && recentReceivables?.current && agingWatermark?.current
+			? recentSnapshots(
+					recentReceivables.current.source_receivables.rows,
+					'sys_integration' in agingWatermark.current
+						? agingWatermark.current.sys_integration.rows.map((row) => row.id)
+						: null,
+					day.today
+				)
+			: null
+	);
+	const liveReady = $derived(
+		!hasAccountReceivables ||
+			(recentReceivables?.current !== undefined && agingWatermark?.current !== undefined)
+	);
 	const aging = cachedReport(receivablesAgingCache, {
 		key: () =>
-			ages
-				? `ar-aging:${viewerCacheKey(ctx)}:${hasAccountReceivables ? 'acct' : 'own'}:${day.today}`
-				: null,
-		watermark: () => watermarkOf(agingWatermark?.current),
-		load: () =>
+			!ages || !liveReady
+				? null
+				: `ar-aging:${viewerCacheKey(ctx)}:${hasAccountReceivables ? 'acct' : 'own'}:${day.today}`,
+		watermark: () =>
 			hasAccountReceivables
-				? Effect.map(ctx.run('receivables_aging', { as_of: day.today }), normalizeReceivablesAging)
-				: readAgingAt(ctx, day.today, false, {
-						transactions: Boolean(ctx.catalog?.transactions),
-						integrations: Boolean(ctx.catalog?.sys_integration),
-						parties: Boolean(ctx.catalog?.parties)
-					})
+				? watermarkOf(
+						recentReceivables?.current && agingWatermark?.current
+							? [
+									recentReceivables.current.source_receivables.rows.map((r) => [
+										r.id,
+										r.observed_at,
+										r.recent_since,
+										r.recent_entries?.length ?? -1
+									]),
+									agingWatermark.current
+								]
+							: undefined
+					)
+				: watermarkOf(agingWatermark?.current),
+		load: () => {
+			if (hasAccountReceivables) {
+				if (recentMirror !== null && agingWatermark?.current) {
+					const relatedKeys = new Set<string>();
+					if ('parties' in agingWatermark.current) {
+						for (const party of agingWatermark.current.parties.rows) {
+							relatedKeys.add(`${party.source}:${party.external_code}`);
+							relatedKeys.add(`${party.source}:${party.id}`);
+						}
+					}
+					const heads = recentMirror.map((row) => ({
+						source: row.source ? { id: row.source.id, name: row.source.name } : null,
+						shard: row.shard,
+						observed_at: row.observed_at
+					}));
+					return Effect.map(
+						enrichAgingOrders(
+							ctx,
+							receivablesDetails(recentMirror, day.today),
+							Boolean(ctx.catalog?.transactions)
+						),
+						(rows) => ({ heads, rows, relatedKeys })
+					);
+				}
+				return Effect.map(
+					ctx.run('receivables_aging', { as_of: day.today }),
+					normalizeReceivablesAging
+				);
+			}
+			return readAgingAt(ctx, day.today, false, {
+				transactions: Boolean(ctx.catalog?.transactions),
+				integrations: Boolean(ctx.catalog?.sys_integration),
+				parties: Boolean(ctx.catalog?.parties)
+			});
+		}
 	});
 	const agingRows = $derived(
 		aging.current?.rows

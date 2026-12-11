@@ -18,7 +18,15 @@
 	import { Effect } from 'effect';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { agingSummary, estimateAging, overdueTotals, readAgingAt } from '../../../lib/reports.js';
+	import {
+		agingSummary,
+		estimateAging,
+		overdueTotals,
+		readAgingAt,
+		receivablesDetails,
+		recentReceivablesRead,
+		recentSnapshots
+	} from '../../../lib/reports.js';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { overdueTotalsCache } from '../../../lib/report-caches.js';
 	import {
@@ -125,11 +133,37 @@
 			}))
 	);
 
-	// receivables on today: workspace-wide viewers compute the tiny headline server-side and cache it
-	// behind a live SSE watermark; row-scoped roles (sales/procurement) keep their own small read.
+	// receivables on today: workspace-wide viewers subscribe directly to the compact `recent_entries`
+	// mirror (~16 KB br, ~20 ms, live SSE delta-synced & shared with AR Aging and Credit Report).
+	// Falls back to the server-side `overdue_receivables` automation only if a shard lacks the mirror,
+	// and keeps row-scoped reads for sales/procurement.
 	const hasAccountReceivables = $derived(Boolean(ctx.catalog?.source_receivables));
+	const recentReceivables = $derived(
+		ages && hasAccountReceivables ? ctx.query(recentReceivablesRead) : null
+	);
+	const recentMirror = $derived(
+		hasAccountReceivables && recentReceivables?.current && kingdeeInstances !== null
+			? recentSnapshots(
+					recentReceivables.current.source_receivables.rows,
+					kingdeeInstances.map((row) => row.id),
+					day.today
+				)
+			: null
+	);
+	const directOverdue = $derived(
+		recentMirror
+			? overdueTotals(agingSummary(estimateAging(receivablesDetails(recentMirror, day.today))))
+			: null
+	);
+	const needsFallbackOverdue = $derived(
+		ages &&
+			(!hasAccountReceivables ||
+				(recentReceivables?.current !== undefined &&
+					kingdeeInstances !== null &&
+					recentMirror === null))
+	);
 	const overdueWatermark = $derived(
-		!ages
+		!needsFallbackOverdue
 			? null
 			: hasAccountReceivables
 				? ctx.query({
@@ -151,7 +185,7 @@
 	);
 	const overdueState = cachedReport(overdueTotalsCache, {
 		key: () =>
-			ages
+			needsFallbackOverdue
 				? `dash-overdue:${viewerCacheKey(ctx)}:${hasAccountReceivables ? 'acct' : 'own'}:${day.today}`
 				: null,
 		watermark: () => watermarkOf(overdueWatermark?.current),
@@ -180,7 +214,8 @@
 							)
 					)
 	});
-	const overdue = $derived(overdueState.current ?? null);
+	const overdue = $derived(directOverdue ?? overdueState.current ?? null);
+	const overdueError = $derived(recentReceivables?.error ?? overdueState.error);
 	// how many releases stand blocked or bypassed in Kingdee, counted per status in the read
 	const creditReleases = $derived(
 		ctx.catalog?.credit_releases
@@ -413,7 +448,7 @@
 								amount: row.overdue,
 								note: ctx.t('dashboard.customers_count', { count: row.customers })
 							})) ?? null,
-							overdueState.error
+							overdueError
 						)}
 					</Tile>
 				{/if}

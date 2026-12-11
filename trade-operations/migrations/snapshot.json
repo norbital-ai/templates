@@ -2071,6 +2071,78 @@
 				"observed_at": {
 					"kind": "instant"
 				},
+				"recent_entries": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"business_on": {
+								"kind": "date"
+							},
+							"contact_id": {
+								"kind": "text"
+							},
+							"due_on": {
+								"kind": "date",
+								"optional": true
+							},
+							"kind": {
+								"kind": "enum",
+								"values": [
+									"invoice",
+									"expense",
+									"payment"
+								]
+							},
+							"kingdee_due_on": {
+								"kind": "date",
+								"optional": true
+							},
+							"order_number": {
+								"kind": "text",
+								"optional": true
+							},
+							"received_on": {
+								"kind": "date",
+								"optional": true
+							},
+							"reference": {
+								"kind": "text"
+							},
+							"remaining": {
+								"kind": "text"
+							},
+							"settlement": {
+								"kind": "text",
+								"optional": true
+							},
+							"settlements": {
+								"fields": {
+									"amount": {
+										"kind": "text"
+									},
+									"on": {
+										"kind": "date"
+									}
+								},
+								"kind": "object",
+								"many": true
+							},
+							"supplier": {
+								"kind": "text"
+							},
+							"supplier_id": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"recent_since": {
+					"kind": "date",
+					"optional": true
+				},
 				"shard": {
 					"default": 0,
 					"kind": "int"
@@ -2636,6 +2708,80 @@
 				},
 				"observed_at": {
 					"kind": "instant"
+				},
+				"recent_entries": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"kind": "json",
+						"many": true,
+						"shape": {
+							"fields": {
+								"business_on": {
+									"kind": "date"
+								},
+								"contact_id": {
+									"kind": "text"
+								},
+								"customer": {
+									"kind": "text"
+								},
+								"customer_id": {
+									"kind": "text"
+								},
+								"delivered_on": {
+									"kind": "date",
+									"optional": true
+								},
+								"due_on": {
+									"kind": "date",
+									"optional": true
+								},
+								"kind": {
+									"kind": "enum",
+									"values": [
+										"invoice",
+										"receipt"
+									]
+								},
+								"kingdee_due_on": {
+									"kind": "date",
+									"optional": true
+								},
+								"order_number": {
+									"kind": "text",
+									"optional": true
+								},
+								"reference": {
+									"kind": "text"
+								},
+								"remaining": {
+									"kind": "text"
+								},
+								"settlement": {
+									"kind": "text",
+									"optional": true
+								},
+								"settlements": {
+									"fields": {
+										"amount": {
+											"kind": "text"
+										},
+										"on": {
+											"kind": "date"
+										}
+									},
+									"kind": "object",
+									"many": true
+								}
+							},
+							"kind": "object"
+						}
+					}
+				},
+				"recent_since": {
+					"kind": "date",
+					"optional": true
 				},
 				"shard": {
 					"default": 0,

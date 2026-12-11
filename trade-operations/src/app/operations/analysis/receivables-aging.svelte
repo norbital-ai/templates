@@ -30,8 +30,12 @@
 		agingGroup,
 		agingSummary,
 		daysOverdue,
+		enrichAgingOrders,
 		estimateAging,
-		readAgingAt
+		readAgingAt,
+		receivablesDetails,
+		recentReceivablesRead,
+		recentSnapshots
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
@@ -44,17 +48,22 @@
 	let relation = $state<'all' | 'related' | 'third'>('all');
 	let customer = $state<{ key: string; name: string } | null>(null);
 	const hasAccountReceivables = $derived(Boolean(ctx.catalog?.source_receivables));
+	// Shared live query (~16 KB br): identical wire key to Dashboard & Credit Report so PageFuselage
+	// keeps one SSE-synced view across all three screens!
+	const recentReceivables = $derived(
+		as_of <= day.today && hasAccountReceivables ? ctx.query(recentReceivablesRead) : null
+	);
 	const agingWatermark = $derived(
 		as_of > day.today
 			? null
 			: hasAccountReceivables
 				? ctx.query({
-						source_receivables: { aggregate: { count: true, max: ['updated_at'] as const } },
 						...(ctx.catalog?.parties
 							? {
 									parties: {
 										where: { related_party: { eq: true } },
-										aggregate: { count: true, max: ['updated_at'] as const }
+										fields: ['source', 'external_code'] as const,
+										limit: 1000
 									}
 								}
 							: {}),
@@ -81,20 +90,74 @@
 						source_payments: { aggregate: { count: true, max: ['updated_at'] as const } }
 					})
 	);
+	const recentMirror = $derived(
+		hasAccountReceivables && recentReceivables?.current && agingWatermark?.current
+			? recentSnapshots(
+					recentReceivables.current.source_receivables.rows,
+					'sys_integration' in agingWatermark.current
+						? agingWatermark.current.sys_integration.rows.map((row) => row.id)
+						: null,
+					as_of
+				)
+			: null
+	);
+	const liveReady = $derived(
+		!hasAccountReceivables ||
+			(recentReceivables?.current !== undefined && agingWatermark?.current !== undefined)
+	);
 	const aging = cachedReport(receivablesAgingCache, {
 		key: () =>
-			as_of > day.today
+			as_of > day.today || !liveReady
 				? null
 				: `ar-aging:${viewerCacheKey(ctx)}:${hasAccountReceivables ? 'acct' : 'own'}:${as_of}`,
-		watermark: () => watermarkOf(agingWatermark?.current),
-		load: () =>
+		watermark: () =>
 			hasAccountReceivables
-				? Effect.map(ctx.run('receivables_aging', { as_of }), normalizeReceivablesAging)
-				: readAgingAt(ctx, as_of, false, {
-						transactions: Boolean(ctx.catalog?.transactions),
-						integrations: Boolean(ctx.catalog?.sys_integration),
-						parties: Boolean(ctx.catalog?.parties)
-					})
+				? watermarkOf(
+						recentReceivables?.current && agingWatermark?.current
+							? [
+									recentReceivables.current.source_receivables.rows.map((r) => [
+										r.id,
+										r.observed_at,
+										r.recent_since,
+										r.recent_entries?.length ?? -1
+									]),
+									agingWatermark.current
+								]
+							: undefined
+					)
+				: watermarkOf(agingWatermark?.current),
+		load: () => {
+			if (hasAccountReceivables) {
+				if (recentMirror !== null && agingWatermark?.current) {
+					const relatedKeys = new Set<string>();
+					if ('parties' in agingWatermark.current) {
+						for (const party of agingWatermark.current.parties.rows) {
+							relatedKeys.add(`${party.source}:${party.external_code}`);
+							relatedKeys.add(`${party.source}:${party.id}`);
+						}
+					}
+					const heads = recentMirror.map((row) => ({
+						source: row.source ? { id: row.source.id, name: row.source.name } : null,
+						shard: row.shard,
+						observed_at: row.observed_at
+					}));
+					return Effect.map(
+						enrichAgingOrders(
+							ctx,
+							receivablesDetails(recentMirror, as_of),
+							Boolean(ctx.catalog?.transactions)
+						),
+						(rows) => ({ heads, rows, relatedKeys })
+					);
+				}
+				return Effect.map(ctx.run('receivables_aging', { as_of }), normalizeReceivablesAging);
+			}
+			return readAgingAt(ctx, as_of, false, {
+				transactions: Boolean(ctx.catalog?.transactions),
+				integrations: Boolean(ctx.catalog?.sys_integration),
+				parties: Boolean(ctx.catalog?.parties)
+			});
+		}
 	});
 	const heads = $derived(aging.current?.heads ?? []);
 	const relatedKeys = $derived(aging.current?.relatedKeys ?? new Set<string>());

@@ -1330,6 +1330,75 @@ export const receivablesHeadRead = {
 		limit: 800
 	}
 } as const;
+/** Compact recent mirror of `source_receivables` (~16 KB br): covers today, last month-end, and the prior month. */
+export const recentReceivablesRead = {
+	source_receivables: {
+		fields: ['source', 'shard', 'currency', 'observed_at', 'recent_since', 'recent_entries'],
+		source: { fields: ['name'] },
+		limit: 64
+	}
+} as const;
+export type RecentReceivablesRow = ReadAnswer<
+	typeof recentReceivablesRead
+>['source_receivables']['rows'][number];
+
+export function recentSnapshots<
+	R extends {
+		readonly source: { readonly id: Id<'sys_integration'>; readonly name: string } | null;
+		readonly recent_since: PlainDate | null;
+		readonly recent_entries: readonly unknown[] | null;
+	},
+	E
+>(
+	rows: readonly (R & { readonly recent_entries: readonly E[] | null })[],
+	integrationIds: readonly Id<'sys_integration'>[] | null,
+	as_of: PlainDate
+): (Omit<R, 'recent_entries'> & { readonly entries: readonly E[] })[] | null {
+	if (rows.length === 0 || integrationIds === null) return null;
+	const covered = new Set(rows.flatMap((row) => row.source?.id ?? []));
+	if (!integrationIds.every((id) => covered.has(id))) return null;
+	const out: (Omit<R, 'recent_entries'> & { readonly entries: readonly E[] })[] = [];
+	for (const row of rows) {
+		if (row.recent_since === null || row.recent_entries === null || as_of < row.recent_since)
+			return null;
+		const { recent_entries, ...rest } = row;
+		out.push({ ...rest, entries: recent_entries });
+	}
+	return out;
+}
+
+export const readReceivablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) =>
+	Effect.gen(function* () {
+		const recent = yield* readAllPages((after) =>
+			Effect.map(
+				reader.query({
+					source_receivables: {
+						...recentReceivablesRead.source_receivables,
+						...(after ? { after } : {})
+					}
+				}),
+				(page) => page.source_receivables
+			)
+		);
+		if (
+			recent.length > 0 &&
+			recent.every(
+				(row) =>
+					row.recent_since !== null && row.recent_entries !== null && as_of >= row.recent_since
+			)
+		) {
+			return recent.map((row) => ({
+				id: row.id,
+				source: row.source,
+				shard: row.shard,
+				currency: row.currency,
+				observed_at: row.observed_at,
+				entries: row.recent_entries ?? []
+			}));
+		}
+		return yield* readReceivablesReport(reader);
+	});
+
 export const readReceivablesReport = <E>(reader: ReportReader<E>) =>
 	readAllPages((after) =>
 		Effect.map(
@@ -1402,7 +1471,7 @@ const fetchAgingOrderMatches = <E>(
 		return bySourceRef;
 	});
 
-const enrichAgingOrders = <E>(
+export const enrichAgingOrders = <E>(
 	reader: ReportReader<E>,
 	rows: readonly AgingDetail[],
 	canReadTransactions: boolean
@@ -1531,6 +1600,15 @@ const enrichPayablesOrders = <E>(
 		});
 	});
 
+export const enrichPayablesAging = <E>(
+	reader: ReportReader<E>,
+	rows: readonly PayableAgingDetail[],
+	options: { readonly transactions: boolean; readonly purchases: boolean }
+): Effect.Effect<PayableAgingDetail[], E | ReportRowsChanged> =>
+	enrichPayableTransactions(reader, rows, options.transactions).pipe(
+		Effect.flatMap((withTx) => enrichPayablesOrders(reader, withTx, options.purchases))
+	);
+
 /**
  * The aging entries on `as_of`, the receivables snapshot heads they used, and related-party keys.
  * `rows` is null for a cutoff before the snapshots' account history starts.
@@ -1559,7 +1637,7 @@ export const readAgingAt = <E>(
 									snapshots: emptySnapshots
 								}))
 							)
-						: readReceivablesReport(reader).pipe(
+						: readReceivablesForCutoff(reader, as_of).pipe(
 								Effect.map((snapshots) => ({ heads: snapshots, snapshots }))
 							)
 					: Effect.succeed({ heads: emptyHeads, snapshots: emptySnapshots }),
@@ -2165,6 +2243,83 @@ export const payablesHeadRead = {
 	}
 } as const;
 
+/** Compact recent mirror of `source_payables` (~9 KB br): covers today, last month-end, and the prior month. */
+export const recentPayablesRead = {
+	source_payables: {
+		fields: [
+			'source',
+			'shard',
+			'currency',
+			'observed_at',
+			'accruals',
+			'recent_since',
+			'recent_entries'
+		],
+		source: { fields: ['name'] },
+		limit: 64
+	}
+} as const;
+export type RecentPayablesRow = ReadAnswer<
+	typeof recentPayablesRead
+>['source_payables']['rows'][number];
+
+export const readPayablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) =>
+	Effect.gen(function* () {
+		const recent = yield* readAllPages((after) =>
+			Effect.map(
+				reader.query({
+					source_payables: {
+						...recentPayablesRead.source_payables,
+						...(after ? { after } : {})
+					}
+				}),
+				(page) => page.source_payables
+			)
+		);
+		if (
+			recent.length > 0 &&
+			recent.every(
+				(row) =>
+					row.recent_since !== null && row.recent_entries !== null && as_of >= row.recent_since
+			)
+		) {
+			return recent.map((row) => ({
+				id: row.id,
+				source: row.source,
+				shard: row.shard,
+				currency: row.currency,
+				observed_at: row.observed_at,
+				accruals: row.accruals,
+				entries: row.recent_entries ?? []
+			}));
+		}
+		return yield* readPayablesReport(reader);
+	});
+
+export function payableAccrualsFor(
+	heads: readonly Pick<RecentPayablesRow, 'source' | 'shard' | 'currency' | 'accruals'>[],
+	as_of: PlainDate
+): PayableAccrualSummary[] {
+	const period = as_of.slice(0, 7);
+	return heads.flatMap((head) => {
+		if (head.shard !== 0 || !head.source || !head.accruals) return [];
+		const found = head.accruals
+			.filter((item) => item.period <= period)
+			.toSorted((a, b) => b.period.localeCompare(a.period))[0];
+		return found
+			? [
+					{
+						ledger: head.source.id,
+						ledger_name: head.source.name,
+						currency: head.currency,
+						period: found.period,
+						amount: found.amount
+					}
+				]
+			: [];
+	});
+}
+
 export const readPayablesReport = <E>(reader: ReportReader<E>) =>
 	readAllPages((after) =>
 		Effect.map(
@@ -2328,7 +2483,7 @@ export const readPayablesAgingAt = <E>(
 								.pipe(
 									Effect.map((a) => ({ heads: a.source_payables.rows, snapshots: emptySnapshots }))
 								)
-						: readPayablesReport(reader).pipe(
+						: readPayablesForCutoff(reader, as_of).pipe(
 								Effect.map((snapshots) => ({ heads: snapshots, snapshots }))
 							)
 					: Effect.succeed({ heads: emptyHeads, snapshots: emptySnapshots }),

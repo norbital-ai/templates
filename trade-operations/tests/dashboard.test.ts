@@ -1,11 +1,18 @@
 import { Effect, Schema } from 'effect';
-import { PlainDate } from '@norbital-ai/fuselage';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { confirm, draft, workspace } from './kit.js';
 import { kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId } from './test-runtime.js';
 import { failedOrders, followUpOrders } from '../src/app/operations/dashboard/kingdee-follow-up.js';
-import { agingSummary, overdueTotals, type AgingOpenItem } from '../src/lib/reports.js';
+import { projectRecentEntries, recentMirrorCutoff } from '../src/lib/receivables.js';
+import {
+	agingSummary,
+	overdueTotals,
+	recentPayablesRead,
+	recentReceivablesRead,
+	type AgingOpenItem
+} from '../src/lib/reports.js';
 
 test('overdue receivables total per currency, never across currencies', () => {
 	const ledger = fixtureId('sys_integration', 'kingdee');
@@ -269,5 +276,154 @@ test.effect(
 				);
 				expect(apExit._tag).toBe('Failure');
 			}
+		})
+);
+
+test.effect(
+	'source_receivables and source_payables recent_entries mirrors serve recent cutoffs and fall back to full entries for historical cutoffs',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const observed = Instant.make('2026-12-12T00:00:00Z');
+			const arRecentSince = recentMirrorCutoff(observed);
+			expect(arRecentSince).toBe(PlainDate.make('2026-10-01'));
+			const arEntries = [
+				{
+					contact_id: '501',
+					kind: 'invoice' as const,
+					customer_id: 'CUST-OPEN',
+					customer: 'Open Customer',
+					reference: 'INV-OPEN',
+					order_number: null,
+					business_on: PlainDate.make('2026-09-01'),
+					due_on: PlainDate.make('2026-10-01'),
+					remaining: '100.00',
+					settlements: [
+						{ on: PlainDate.make('2026-09-15'), amount: '50.00' },
+						{ on: PlainDate.make('2026-12-05'), amount: '20.00' }
+					]
+				},
+				{
+					contact_id: '502',
+					kind: 'invoice' as const,
+					customer_id: 'CUST-RECENT',
+					customer: 'Recently Settled Customer',
+					reference: 'INV-RECENT',
+					order_number: null,
+					business_on: PlainDate.make('2026-10-15'),
+					due_on: PlainDate.make('2026-11-15'),
+					remaining: '0.00',
+					settlements: [{ on: PlainDate.make('2026-12-05'), amount: '75.00' }]
+				},
+				{
+					contact_id: '503',
+					kind: 'invoice' as const,
+					customer_id: 'CUST-OLD',
+					customer: 'Old Settled Customer',
+					reference: 'INV-OLD',
+					order_number: null,
+					business_on: PlainDate.make('2025-05-01'),
+					due_on: PlainDate.make('2025-06-01'),
+					remaining: '0.00',
+					settlements: [{ on: PlainDate.make('2025-07-01'), amount: '500.00' }]
+				}
+			];
+			const arRecent = projectRecentEntries(arEntries, arRecentSince);
+			yield* t.syncs.write('source_receivables.sync.kingdee', [
+				{
+					source: 'kingdee',
+					shard: 0,
+					currency: 'CNY',
+					observed_at: '2026-12-12T00:00:00Z',
+					entries: arEntries,
+					recent_since: arRecentSince,
+					recent_entries: arRecent
+				}
+			]);
+			const admin = yield* t.as(t.admin);
+			const mirror = (yield* admin.query(recentReceivablesRead)).source_receivables.rows;
+			expect(mirror).toHaveLength(1);
+			expect(mirror[0]?.recent_since).toBe(PlainDate.make('2026-10-01'));
+			// Old settled 2025 entry is excluded from recent_entries, and 2026-09-15 settlement is trimmed
+			expect(mirror[0]?.recent_entries?.map((e) => e.contact_id)).toEqual(['501', '502']);
+			expect(mirror[0]?.recent_entries?.[0]?.settlements).toEqual([
+				{ on: PlainDate.make('2026-12-05'), amount: '20.00' }
+			]);
+
+			// Recent cutoff (2026-11-30 >= 2026-10-01) uses recent_entries and rolls back 2026-12-05 settlements exactly
+			const AgingOutput = Schema.Struct({
+				heads: Schema.Array(Schema.Unknown),
+				rows: Schema.NullOr(
+					Schema.Array(
+						Schema.Struct({
+							party: Schema.String,
+							balance: Schema.String
+						})
+					)
+				),
+				related_keys: Schema.Array(Schema.String)
+			});
+			const recentAr = yield* admin.run(
+				'receivables_aging',
+				{ as_of: PlainDate.make('2026-11-30') },
+				AgingOutput
+			);
+			expect(recentAr.rows).toEqual([
+				expect.objectContaining({ party: 'CUST-OPEN', balance: '120.00' }),
+				expect.objectContaining({ party: 'CUST-RECENT', balance: '75.00' })
+			]);
+
+			// Historical cutoff (2025-06-15 < 2026-10-01) transparently falls back to full `entries`
+			const oldAr = yield* admin.run(
+				'receivables_aging',
+				{ as_of: PlainDate.make('2025-06-15') },
+				AgingOutput
+			);
+			expect(oldAr.rows).toEqual([
+				expect.objectContaining({ party: 'CUST-OLD', balance: '500.00' })
+			]);
+
+			// Verify source_payables recent_entries mirror too
+			const apEntries = [
+				{
+					contact_id: '601',
+					kind: 'invoice' as const,
+					supplier_id: 'SUP-OPEN',
+					supplier: 'Open Supplier',
+					reference: 'PINV-OPEN',
+					order_number: null,
+					business_on: PlainDate.make('2026-11-01'),
+					due_on: PlainDate.make('2026-12-01'),
+					remaining: '88.00',
+					settlements: []
+				},
+				{
+					contact_id: '602',
+					kind: 'invoice' as const,
+					supplier_id: 'SUP-OLD',
+					supplier: 'Old Supplier',
+					reference: 'PINV-OLD',
+					order_number: null,
+					business_on: PlainDate.make('2025-03-01'),
+					due_on: PlainDate.make('2025-04-01'),
+					remaining: '0.00',
+					settlements: [{ on: PlainDate.make('2025-04-10'), amount: '90.00' }]
+				}
+			];
+			yield* t.syncs.write('source_payables.sync.kingdee', [
+				{
+					source: 'kingdee',
+					shard: 0,
+					currency: 'CNY',
+					observed_at: '2026-12-12T00:00:00Z',
+					accruals: [],
+					entries: apEntries,
+					recent_since: arRecentSince,
+					recent_entries: projectRecentEntries(apEntries, arRecentSince)
+				}
+			]);
+			const apMirror = (yield* admin.query(recentPayablesRead)).source_payables.rows;
+			expect(apMirror[0]?.recent_since).toBe(PlainDate.make('2026-10-01'));
+			expect(apMirror[0]?.recent_entries?.map((e) => e.contact_id)).toEqual(['601']);
 		})
 );

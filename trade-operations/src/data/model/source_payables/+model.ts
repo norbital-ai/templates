@@ -10,7 +10,9 @@ export default model('source_payables', {
 		currency: { kind: 'currency' },
 		observed_at: { kind: 'instant' },
 		entries: { kind: 'json', shape: payableEntries },
-		accruals: { kind: 'json', optional: true, shape: payableAccruals }
+		accruals: { kind: 'json', optional: true, shape: payableAccruals },
+		recent_since: { kind: 'date', optional: true },
+		recent_entries: { kind: 'json', optional: true, shape: payableEntries }
 	},
 	outputs: { default: { fields: 'all', source: { fields: ['name'] } } },
 	constraints: { one_per_source: { unique: ['source', 'shard'], import_key: true } },

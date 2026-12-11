@@ -31,9 +31,14 @@
 		agingGroup,
 		agingSummary,
 		daysOverdue,
+		enrichPayablesAging,
 		estimateAging,
+		payableAccrualsFor,
 		payablePartySplit,
-		readPayablesAgingAt
+		payablesDetails,
+		readPayablesAgingAt,
+		recentPayablesRead,
+		recentSnapshots
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
@@ -46,17 +51,20 @@
 	let relation = $state<'all' | 'related' | 'third'>('all');
 	let supplier = $state<{ key: string; name: string } | null>(null);
 	const hasAccountPayables = $derived(Boolean(ctx.catalog?.source_payables));
+	const recentPayables = $derived(
+		as_of <= day.today && hasAccountPayables ? ctx.query(recentPayablesRead) : null
+	);
 	const agingWatermark = $derived(
 		as_of > day.today
 			? null
 			: hasAccountPayables
 				? ctx.query({
-						source_payables: { aggregate: { count: true, max: ['updated_at'] as const } },
 						...(ctx.catalog?.parties
 							? {
 									parties: {
 										where: { related_party: { eq: true } },
-										aggregate: { count: true, max: ['updated_at'] as const }
+										fields: ['source', 'external_code'] as const,
+										limit: 1000
 									}
 								}
 							: {}),
@@ -90,21 +98,76 @@
 						source_payments: { aggregate: { count: true, max: ['updated_at'] as const } }
 					})
 	);
+	const recentMirror = $derived(
+		hasAccountPayables && recentPayables?.current && agingWatermark?.current
+			? recentSnapshots(
+					recentPayables.current.source_payables.rows,
+					'sys_integration' in agingWatermark.current
+						? agingWatermark.current.sys_integration.rows.map((row) => row.id)
+						: null,
+					as_of
+				)
+			: null
+	);
+	const liveReady = $derived(
+		!hasAccountPayables ||
+			(recentPayables?.current !== undefined && agingWatermark?.current !== undefined)
+	);
 	const aging = cachedReport(payablesAgingCache, {
 		key: () =>
-			as_of > day.today
+			as_of > day.today || !liveReady
 				? null
 				: `ap-aging:${viewerCacheKey(ctx)}:${hasAccountPayables ? 'acct' : 'own'}:${as_of}`,
-		watermark: () => watermarkOf(agingWatermark?.current),
-		load: () =>
+		watermark: () =>
 			hasAccountPayables
-				? Effect.map(ctx.run('payables_aging', { as_of }), normalizePayablesAging)
-				: readPayablesAgingAt(ctx, as_of, false, {
-						transactions: Boolean(ctx.catalog?.transactions),
-						integrations: Boolean(ctx.catalog?.sys_integration),
-						purchases: Boolean(ctx.catalog?.source_purchase_lines),
-						parties: Boolean(ctx.catalog?.parties)
-					})
+				? watermarkOf(
+						recentPayables?.current && agingWatermark?.current
+							? [
+									recentPayables.current.source_payables.rows.map((r) => [
+										r.id,
+										r.observed_at,
+										r.recent_since,
+										r.recent_entries?.length ?? -1
+									]),
+									agingWatermark.current
+								]
+							: undefined
+					)
+				: watermarkOf(agingWatermark?.current),
+		load: () => {
+			if (hasAccountPayables) {
+				if (recentMirror !== null && agingWatermark?.current) {
+					const relatedKeys = new Set<string>();
+					if ('parties' in agingWatermark.current) {
+						for (const party of agingWatermark.current.parties.rows) {
+							relatedKeys.add(`${party.source}:${party.external_code}`);
+							relatedKeys.add(`${party.source}:${party.id}`);
+						}
+					}
+					const heads = recentMirror.map((row) => ({
+						source: row.source ? { id: row.source.id, name: row.source.name } : null,
+						shard: row.shard,
+						currency: row.currency,
+						observed_at: row.observed_at
+					}));
+					const accruals = payableAccrualsFor(recentMirror, as_of);
+					return Effect.map(
+						enrichPayablesAging(ctx, payablesDetails(recentMirror, as_of), {
+							transactions: Boolean(ctx.catalog?.transactions),
+							purchases: Boolean(ctx.catalog?.source_purchase_lines)
+						}),
+						(rows) => ({ heads, accruals, rows, relatedKeys })
+					);
+				}
+				return Effect.map(ctx.run('payables_aging', { as_of }), normalizePayablesAging);
+			}
+			return readPayablesAgingAt(ctx, as_of, false, {
+				transactions: Boolean(ctx.catalog?.transactions),
+				integrations: Boolean(ctx.catalog?.sys_integration),
+				purchases: Boolean(ctx.catalog?.source_purchase_lines),
+				parties: Boolean(ctx.catalog?.parties)
+			});
+		}
 	});
 	const heads = $derived(aging.current?.heads ?? []);
 	const accruals = $derived(aging.current?.accruals ?? []);

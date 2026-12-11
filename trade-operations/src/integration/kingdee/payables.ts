@@ -10,6 +10,7 @@ import {
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { safeDueDate } from '../../lib/payables.js';
 import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';
+import { projectRecentEntries, recentMirrorCutoff } from '../../lib/receivables.js';
 import {
 	kingdeePayablesAccount,
 	kingdeeSettlementRules,
@@ -480,15 +481,19 @@ export const readPayables = Effect.fnUntraced(function* (
 					't_RP_Contact',
 					'The payables snapshot exceeds its atomic publish bound'
 				);
+			const observed = Instant(before.observed_at);
+			const recent_since = recentMirrorCutoff(observed);
 			return {
 				rows: [
 					{
 						$id: 'payables',
 						shard: 0,
 						currency: denomination,
-						observed_at: Instant(before.observed_at),
+						observed_at: observed,
 						entries: sorted,
-						accruals: before.accruals
+						accruals: before.accruals,
+						recent_since,
+						recent_entries: projectRecentEntries(sorted, recent_since)
 					}
 				],
 				cursor: {
@@ -534,15 +539,19 @@ export const readPayables = Effect.fnUntraced(function* (
 				const digest = shardDigests[b];
 				if (digest !== undefined) mergedBuckets[b] = digest;
 			}
+			const observed = Instant(before.observed_at);
+			const recent_since = recentMirrorCutoff(observed);
 			return {
 				rows: [
 					{
 						$id: shardId(shard),
 						shard,
 						currency: denomination,
-						observed_at: Instant(before.observed_at),
+						observed_at: observed,
 						entries: sorted,
-						...(shard === 0 ? { accruals: before.accruals } : {})
+						...(shard === 0 ? { accruals: before.accruals } : {}),
+						recent_since,
+						recent_entries: projectRecentEntries(sorted, recent_since)
 					}
 				],
 				mergedBuckets

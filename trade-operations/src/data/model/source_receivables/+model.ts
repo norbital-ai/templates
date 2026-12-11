@@ -9,7 +9,9 @@ export default model('source_receivables', {
 		shard: { kind: 'int', default: 0 },
 		currency: { kind: 'currency' },
 		observed_at: { kind: 'instant' },
-		entries: { kind: 'json', shape: receivableEntries }
+		entries: { kind: 'json', shape: receivableEntries },
+		recent_since: { kind: 'date', optional: true },
+		recent_entries: { kind: 'json', optional: true, shape: receivableEntries }
 	},
 	outputs: { default: { fields: 'all', source: { fields: ['name'] } } },
 	constraints: { one_per_source: { unique: ['source', 'shard'], import_key: true } },
