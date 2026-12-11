@@ -847,8 +847,9 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 					]
 				})
 			: [];
-	// an order with no line, a line no entry is bound to, or a line whose own write Kingdee refused, is read again
-	const failed = new Set<Id<'orders'>>();
+	// an order with no line, a line no entry is bound to, one whose own write Kingdee refused, or one still in the currency
+	// its order left, is read again
+	const behind = new Set<Id<'orders'>>();
 	if (window.first && !initialSweep)
 		yield* ctx.query(
 			{
@@ -856,13 +857,15 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 					where: {
 						order: { is: { ledger: { eq: instance }, direction: { in: [...activeDirections] } } }
 					},
-					fields: ['order'],
+					fields: ['currency'],
+					order: { fields: ['currency'] },
 					limit: 1000
 				}
 			},
 			function* (batch) {
-				for (const line of batch)
-					if (line.$sync?.kingdee?.status === 'failed') failed.add(line.order);
+				for (const { order, currency, $sync } of batch)
+					if (order && ($sync?.kingdee?.status === 'failed' || currency !== order.currency))
+						behind.add(order.id);
 			}
 		);
 	const unsettled =
@@ -880,7 +883,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 								}
 							}
 						},
-						...inChunks([...failed]).map((ids) => ({ id: { in: ids } }))
+						...inChunks([...behind]).map((ids) => ({ id: { in: ids } }))
 					]
 				})
 			: [];

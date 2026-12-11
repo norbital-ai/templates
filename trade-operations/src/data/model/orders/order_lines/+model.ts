@@ -398,7 +398,7 @@ export default model('order_lines', {
 		default: {
 			fields: 'all',
 			product: { fields: ['name', 'external_code'] },
-			order: { fields: ['number', 'ledger', 'direction'] }
+			order: { fields: ['number', 'ledger', 'direction', 'currency'] }
 		},
 		logistics: {
 			fields: logisticsLine,
