@@ -110,7 +110,7 @@
 	const quantityKind = { kind: 'decimal', scale: 3, optional: true } as const;
 	const stockColumns = $derived<readonly Col<StockRow>[]>([
 		{ field: 'region', label: ctx.t('models.warehouses.fields.group_code') },
-		{ field: 'code', label: ctx.t('models.products.fields.external_code') },
+		{ field: 'code', label: ctx.t('models.products.fields.source_number') },
 		{ field: 'product', label: ctx.t('models.stock_snapshots.fields.product') },
 		{ field: 'unit', label: ctx.t('models.stock_snapshots.fields.unit') },
 		{
@@ -164,7 +164,7 @@
 	const productColumns = $derived<XlsxColumn[]>(
 		logistics
 			? [
-					{ field: 'external_code', label: ctx.t('models.products.fields.external_code') },
+					{ field: 'source_number', label: ctx.t('models.products.fields.source_number') },
 					{ field: 'name', label: ctx.t('models.products.fields.name') },
 					{ field: 'category', label: ctx.t('models.products.fields.category') },
 					{ field: 'spec', label: ctx.t('models.products.fields.spec') },
@@ -175,7 +175,6 @@
 					{ field: 'active', label: ctx.t('models.products.fields.active') }
 				]
 			: [
-					{ field: 'external_code', label: ctx.t('models.products.fields.external_code') },
 					{ field: 'source_number', label: ctx.t('models.products.fields.source_number') },
 					{ field: 'name', label: ctx.t('models.products.fields.name') },
 					{ field: 'category', label: ctx.t('models.products.fields.category') },
@@ -205,7 +204,7 @@
 						products: {
 							output: 'logistics',
 							fields: [
-								'external_code',
+								'source_number',
 								'name',
 								'category',
 								'spec',
@@ -221,7 +220,6 @@
 				: yield* ctx.query({
 						products: {
 							fields: [
-								'external_code',
 								'source_number',
 								'name',
 								'category',
@@ -260,7 +258,7 @@
 		{ctx}
 		of="products"
 		columns={[
-			'external_code',
+			'source_number',
 			'name',
 			'category',
 			{ field: 'unit', label: ctx.t('models.products.fields.unit'), cell: unitCell },
@@ -384,7 +382,7 @@
 		{ctx}
 		of="warehouses"
 		columns={[
-			'external_code',
+			'source_number',
 			'name',
 			{
 				field: 'group_name',

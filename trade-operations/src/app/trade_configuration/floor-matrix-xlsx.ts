@@ -306,7 +306,7 @@ const cellText = (value: CellValue | undefined): string => {
 };
 
 /**
- * Parses a SalesBridge `每日基准价格汇总` `.xlsx` workbook.
+ * Parses a `每日基准价格汇总` `.xlsx` workbook.
  * Accepts both the 7-column layout (`商品编码`, `规格`, `品牌`, `类别`, `分类`, `最近报价`, `库位`, days…)
  * and the minimal 2-column layout (`商品编码`, `库位`, days…). Blank cells and `/` (`／`) mean unchanged.
  */
@@ -455,7 +455,7 @@ const numericCell = (ref: string, value: string | number, style?: number) =>
 	`<c r="${ref}"${style !== undefined ? ` s="${style}"` : ''}><v>${value}</v></c>`;
 
 /**
- * Builds a SalesBridge-format `每日基准价格汇总` `.xlsx` workbook for one month,
+ * Builds a `每日基准价格汇总` `.xlsx` workbook for one month,
  * with `m"月"d"日"` date headers and an optional hidden `模板信息` export-timestamp sheet.
  */
 export const buildFloorMatrixXlsx = (

@@ -309,7 +309,7 @@ SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
  ${textId('line.FSourceTranType')} AS source_type,${textId('line.FSourceInterId')} AS source_fid,
  ${textId('line.FSourceEntryID')} AS source_entry,${textId('line.FItemID')} AS item_id,unit.FName AS unit,
  CONVERT(varchar(100),line.FQty) AS quantity,CONVERT(varchar(100),line.FAmount) AS net_amount,
- CONVERT(varchar(100),CASE WHEN head.FTranType=${bill.ordinaryInvoice} THEN line.FAmount ELSE line.FAllAmount END) AS gross_amount
+ CONVERT(varchar(100),CASE WHEN head.FTranType=${bill.ordinaryInvoice} THEN line.FAmount ELSE ${bill.invoiceGross} END) AS gross_amount
 FROM dbo.${bill.invoice}Entry line LEFT JOIN dbo.${bill.invoice} head ON head.FInterID=line.FInterID LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
 WHERE line.FInterID IN ${ids}`
 });
@@ -358,7 +358,7 @@ const familyColumns = (
  head.FVersionNo AS version,head.FCancellation AS cancelled,head.FChangeMark AS archive,
  CASE WHEN head.FClosed<>0 OR head.FStatus=3 THEN 1 ELSE 0 END AS closed,
  ${textId('head.FCheckerID')} AS checker,CONVERT(varchar(10),head.FCheckDate,23) AS checked_on,
- ${textId('head.FEmpID')} AS employee_id,${textId(`head.${bill.party}`)} AS party_id,party.FName AS party_name,
+ ${textId('head.FEmpID')} AS employee_id,${textId('head.FDeptID')} AS department_id,${textId(`head.${bill.party}`)} AS party_id,party.FName AS party_name,
  CONVERT(varchar(10),head.FDate,23) AS ordered_on,settlement.FNumber AS settlement,
  CONVERT(varchar(100),CAST(head.FExchangeRate AS decimal(28,10))) AS exchange_rate,
  CASE WHEN EXISTS(SELECT 1 FROM dbo.${bill.order}Entry priced WHERE priced.FBrNO=head.FBrNo AND priced.FInterID=head.FInterID AND priced.${bill.price.inclusive}<>ROUND(priced.${bill.price.inclusive},4)) THEN 0 ELSE 1 END AS tax_inclusive,
@@ -376,14 +376,21 @@ WHERE head.FBrNo=@branch AND EXISTS (
  SELECT 1 FROM dbo.${bill.order} anchor WHERE anchor.FBrNo=head.FBrNo AND anchor.FBillNo=head.FBillNo
  AND (LOWER(CONVERT(varchar(36),anchor.${corrColumnOf(bill, poSchema)})) IN ${ids} OR ${textId('anchor.FInterID')} IN ${ids}))`
 });
-/** One owned order family: its live header, every archived version, and their lines. */
+/** One owned order's bill family: its live header, every archived version, and their lines. */
 type SourceFamily = {
-	readonly order: Id<'orders'>;
 	readonly reference: string;
 	readonly headers: readonly SqlRow[];
 	readonly live: SqlRow;
 	readonly lines: readonly SqlRow[];
 };
+/** An owned order Kingdee holds in a way no read can take. */
+export type BrokenOrder = {
+	readonly order: Id<'orders'>;
+	readonly reference: string;
+	readonly column: string;
+	readonly reason: string;
+};
+/** The owned orders as Kingdee holds them, and those it holds in a way no read can take: one never stops the others. */
 export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 	bill: Bill,
 	owned: readonly { readonly order: Id<'orders'>; readonly uuid: string }[],
@@ -392,7 +399,8 @@ export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 ) {
 	const resolvedPoSchema =
 		bill.direction === 'purchasing' ? (poSchema ?? (yield* probePoSchema(ctx))) : defaultPoSchema;
-	if (bill.direction === 'purchasing' && resolvedPoSchema.corrCol === null) return [];
+	const none = { orders: [], broken: [] };
+	if (bill.direction === 'purchasing' && resolvedPoSchema.corrCol === null) return none;
 	const anchors = new Map<string, Id<'orders'>>();
 	for (const owner of owned) {
 		const uuid = owner.uuid.toLowerCase();
@@ -408,14 +416,14 @@ export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 		const id = queryIdForOrderUuid(uuid, bill.direction);
 		return id === null ? [] : [id];
 	});
-	if (queryIds.length === 0) return [];
+	if (queryIds.length === 0) return none;
 	const headers = yield* selectByIds(
 		ctx,
 		familyProjection(bill, resolvedPoSchema),
 		queryIds,
 		ctx.configuration.branchNo
 	);
-	if (headers.length === 0) return [];
+	if (headers.length === 0) return none;
 	const headerFids = yield* checked(() => headers.map((row) => exactId(row, 'fid')));
 	const lines = yield* selectByIds(
 		ctx,
@@ -430,69 +438,83 @@ export const readSourceOrderFamilies = Effect.fnUntraced(function* (
 		ctx.configuration.branchNo
 	);
 	const stamp = (header: SqlRow) =>
-		JSON.stringify([
-			exactId(header, 'fid'),
-			nullableText(header, 'rowversion'),
-			text(header, 'version'),
-			flag(header, 'archive'),
-			flag(header, 'cancelled'),
-			sourceChecker(header),
-			nullableText(header, 'checked_on')
-		]);
-	const coherent = yield* checked(
-		() =>
-			headers.length === verified.length &&
-			headers.every((header) => verified.some((after) => stamp(after) === stamp(header)))
-	);
+		JSON.stringify(
+			['fid', 'rowversion', 'version', 'archive', 'cancelled', 'checker', 'checked_on'].map(
+				(name) => header[name] ?? null
+			)
+		);
+	const after = new Set(verified.map(stamp));
+	const coherent =
+		headers.length === verified.length && headers.every((header) => after.has(stamp(header)));
 	if (!coherent)
 		return yield* new FacilityFailure({
 			kind: 'upstream',
 			message: `The Kingdee ${bill.label} family changed while its complete lines were being read; retry the observation`
 		});
 	return yield* checked(() => {
-		const references = new Map<string, Id<'orders'>>();
-		for (const header of headers) {
+		// a header names its order by its UUID; an archived version without one, by the bill number it shares with it
+		const named = headers.map((header) => {
 			if (text(header, 'branch') !== ctx.configuration.branchNo)
 				invalid('FBrNo', 'Kingdee returned a version from another branch');
-			const rawUuid = nullableText(header, 'uuid')?.toLowerCase() ?? null;
-			const fidUuid = fallbackOrderUuid(bill.direction, exactId(header, 'fid'));
-			const owner = (rawUuid ? anchors.get(rawUuid) : undefined) ?? anchors.get(fidUuid);
-			if (!owner) continue;
-			const reference = text(header, 'reference');
-			const prior = references.get(reference);
-			if (prior && prior !== owner)
-				invalid('FBillNo', 'An owned bill family belongs to multiple local orders');
-			references.set(reference, owner);
-		}
-		if (headers.some((header) => !references.has(text(header, 'reference'))))
-			invalid('FUUID', 'Kingdee returned a bill family without an owned UUID anchor');
-		return [...references].map(([reference, order]): SourceFamily => {
-			const family = headers.filter((header) => text(header, 'reference') === reference);
-			const live = family.filter((header) => !flag(header, 'archive'));
-			if (live.length !== 1)
-				invalid(
-					'FChangeMark',
-					`An owned Kingdee family must identify exactly one live ${bill.label}`
-				);
-			const versions = new Set<string>();
-			for (const header of family) {
-				const version = text(header, 'version');
-				if (!/^\d{3}$/.test(version) || versions.has(version))
-					invalid('FVersionNo', `Kingdee ${bill.label} versions are missing or ambiguous`);
-				versions.add(version);
-			}
-			const current = live[0];
-			if (!current) return invalid('FChangeMark', `The owned live ${bill.label} is missing`);
-			return {
-				order,
-				reference,
-				headers: family,
-				live: current,
-				lines: lines.filter((line) =>
-					family.some((header) => exactId(header, 'fid') === exactId(line, 'fid'))
-				)
-			};
+			const uuid = nullableText(header, 'uuid')?.toLowerCase();
+			return (
+				(uuid ? anchors.get(uuid) : undefined) ??
+				anchors.get(fallbackOrderUuid(bill.direction, exactId(header, 'fid')))
+			);
 		});
+		const byReference = new Map<string, Set<Id<'orders'>>>();
+		for (const [index, header] of headers.entries()) {
+			const order = named[index];
+			const reference = text(header, 'reference');
+			if (order) byReference.set(reference, (byReference.get(reference) ?? new Set()).add(order));
+		}
+		const families = new Map<Id<'orders'>, SqlRow[]>();
+		for (const [index, header] of headers.entries()) {
+			const sharing = byReference.get(text(header, 'reference'));
+			const order = named[index] ?? (sharing?.size === 1 ? [...sharing][0] : undefined);
+			if (order) families.set(order, [...(families.get(order) ?? []), header]);
+		}
+		const orders: {
+			readonly order: Id<'orders'>;
+			readonly reference: string;
+			readonly source: KingdeeOrder;
+		}[] = [];
+		const broken: BrokenOrder[] = [];
+		for (const [order, family] of families) {
+			const live = family.filter((header) => !flag(header, 'archive'));
+			const reference = text(live[0] ?? family[0] ?? {}, 'reference');
+			try {
+				const current = live[0];
+				if (live.length !== 1 || !current)
+					return invalid(
+						'FChangeMark',
+						`An owned Kingdee family must identify exactly one live ${bill.label}`
+					);
+				const versions = new Set<string>();
+				for (const header of family) {
+					const version = text(header, 'version');
+					if (!/^\d{3}$/.test(version) || versions.has(version))
+						invalid('FVersionNo', `Kingdee ${bill.label} versions are missing or ambiguous`);
+					versions.add(version);
+				}
+				const source = kingdeeOrder(
+					{
+						reference,
+						headers: family,
+						live: current,
+						lines: lines.filter((line) =>
+							family.some((header) => exactId(header, 'fid') === exactId(line, 'fid'))
+						)
+					},
+					bill.direction
+				);
+				orders.push({ order, reference, source });
+			} catch (cause) {
+				if (!(cause instanceof SourceRowInvalid)) throw cause;
+				broken.push({ order, reference, column: cause.column, reason: cause.reason });
+			}
+		}
+		return { orders, broken };
 	});
 });
 const sourceStatus = (header: SqlRow): 'draft' | 'issued' | 'void' =>
@@ -508,10 +530,7 @@ const uniqueEntries = (lines: readonly SqlRow[]) => {
 	return lines;
 };
 /** What Kingdee holds for one owned order: its live header and lines. */
-export const kingdeeOrder = (
-	family: Omit<SourceFamily, 'order'>,
-	direction: Direction = 'sales'
-) => {
+export const kingdeeOrder = (family: SourceFamily, direction: Direction = 'sales') => {
 	const header = family.live;
 	const fid = exactId(header, 'fid');
 	return {
@@ -527,6 +546,7 @@ export const kingdeeOrder = (
 		currency: isoCurrency(header),
 		party: exactId(header, 'party_id'),
 		employee: header['employee_id'] == null ? null : exactId(header, 'employee_id'),
+		department: header['department_id'] == null ? null : exactId(header, 'department_id'),
 		payment_terms: text(header, 'settlement'),
 		ordered_on: PlainDate(text(header, 'ordered_on')),
 		customer_po_no: nullableText(header, 'customer_po_no'),
@@ -603,7 +623,8 @@ const ownedFields = [
 	'tax_inclusive',
 	'trade',
 	'updated_at',
-	'line_count'
+	'line_count',
+	'revision'
 ] as const;
 /** A confirmed order written to Kingdee, with its anchor: the UUID its Kingdee order carries (`sourceOrderUuid`). */
 export type OwnedOrder = Omit<
@@ -616,6 +637,10 @@ export type OwnedOrder = Omit<
 	readonly uuid: string;
 	/** An edit here that Kingdee has not taken yet. */
 	readonly unsent: boolean;
+	/** Kingdee refused the last edit here for good: its own terms return. */
+	readonly refused: boolean;
+	/** An approval holds the order: no sync may write it until it is decided. */
+	readonly held: boolean;
 };
 /**
  * The ledger's owned orders (confirmed, written to Kingdee, of `directions`) that `where` names, a keyset batch at a time
@@ -655,7 +680,9 @@ export const readOwned = Effect.fnUntraced(function* (
 						write_target: order.write_target,
 						source_order_key: order.source_order_key,
 						uuid,
-						unsent: order.$sync?.kingdee?.status === 'pending'
+						unsent: order.$sync?.kingdee?.status === 'pending',
+						refused: order.$sync?.kingdee?.status === 'failed',
+						held: order.$approval !== undefined
 					});
 			}
 		}
@@ -698,7 +725,7 @@ export const ownedByUuid = Effect.fnUntraced(function* (
 export const distinctOrders = <O extends { readonly id: Id<'orders'> }>(orders: readonly O[]) => [
 	...new Map(orders.map((order) => [order.id, order])).values()
 ];
-/** Each owned order's live Kingdee order, its entries paired with the order's lines. */
+/** Each owned order's live Kingdee order, its entries paired with the order's lines; `broken` as the families answer it. */
 export const readOwnedSales = Effect.fnUntraced(function* (
 	bill: Bill,
 	owned: readonly {
@@ -713,12 +740,12 @@ export const readOwnedSales = Effect.fnUntraced(function* (
 	ctx: DatabaseContext & { readonly configuration: { readonly branchNo: string } },
 	poSchema?: PoSchema
 ) {
-	const families = yield* readSourceOrderFamilies(bill, owned, ctx, poSchema);
-	return yield* checked(() =>
-		families.flatMap((family): OwnedSales[] => {
-			const order = owned.find((row) => row.order === family.order);
+	const { orders, broken } = yield* readSourceOrderFamilies(bill, owned, ctx, poSchema);
+	return {
+		broken,
+		orders: orders.flatMap(({ order: id, source }): OwnedSales[] => {
+			const order = owned.find((row) => row.order === id);
 			if (!order) return [];
-			const source = kingdeeOrder(family, bill.direction);
 			const pairs = pairLines(order.lines, source.lines);
 			return [
 				{
@@ -750,7 +777,7 @@ export const readOwnedSales = Effect.fnUntraced(function* (
 				}
 			];
 		})
-	);
+	};
 });
 /** An order already holding a document: its issued transaction names the document. */
 type Pin = { readonly kind: string; readonly fid: string; readonly order: Id<'orders'> };
@@ -1277,7 +1304,7 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 				.map((entry) => entry.order);
 			if (touched.length === 0) continue;
 			for (const order of touched) affected.add(order.id);
-			const orders = yield* readOwnedSales(
+			const { orders, broken } = yield* readOwnedSales(
 				bill,
 				touched.flatMap((order) => {
 					const anchor = uuid(order.id);
@@ -1295,6 +1322,10 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 				ctx,
 				window.poSchema
 			);
+			for (const { order, reference, column } of broken) {
+				review.held.add(order);
+				review.issues.push({ document: `${bill.label} ${reference}`, column });
+			}
 			const delivery = yield* readSalesDocuments(
 				bill,
 				orders,
@@ -1369,7 +1400,9 @@ const cursorBase = {
 	waiting: Schema.optionalKey(Schema.Array(Schema.String)),
 	drafts: Schema.optionalKey(Schema.Array(Schema.String)),
 	staged: Schema.optionalKey(Schema.Array(Schema.String)),
-	attention: Schema.optionalKey(CursorAttention)
+	attention: Schema.optionalKey(CursorAttention),
+	/** What the read covered: more of Kingdee to read begins it again. */
+	extent: Schema.optionalKey(Schema.String)
 };
 const Cursor = Schema.Union([
 	Schema.Struct({
@@ -1430,7 +1463,7 @@ SELECT n.value('@d','varchar(20)') AS direction,
  LEFT(n.value('@d','varchar(20)'),1)+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),n.value('@f','int')),20) AS __key,
  CONVERT(varchar(30),n.value('@f','int')) AS fid,@branch AS branch,NULL AS uuid,NULL AS reference,NULL AS currency,
  '000' AS version,1 AS cancelled,0 AS archive,0 AS closed,'0' AS checker,NULL AS checked_on,NULL AS employee_id,
- NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS tax_inclusive,NULL AS delivery_on,NULL AS customer_po_no,NULL AS rowversion
+ NULL AS department_id,NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS tax_inclusive,NULL AS delivery_on,NULL AS customer_po_no,NULL AS rowversion
 FROM @ids.nodes('/ids/r') AS watched(n)
 WHERE (n.value('@d','varchar(20)')='sales' AND NOT EXISTS (SELECT 1 FROM dbo.SEOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int') AND h.FChangeMark=0))
  OR (n.value('@d','varchar(20)')='purchasing' AND NOT EXISTS (SELECT 1 FROM dbo.POOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int')))`;
@@ -1514,7 +1547,7 @@ export const orderWindow = Effect.fnUntraced(function* (
 	cursor: Json | null,
 	size: number,
 	moved: string | ((poHasUuid: boolean, poSchema: PoSchema, initial: boolean) => string),
-	options?: { readonly skipInitialScan?: boolean }
+	options?: { readonly skipInitialScan?: boolean; readonly extent?: string }
 ) {
 	const [current] = yield* nativeSql(ctx, poSchemaProbeSql);
 	const observed = yield* checked(() => {
@@ -1531,7 +1564,8 @@ export const orderWindow = Effect.fnUntraced(function* (
 		};
 	});
 	const scope = `${sha256_hex(JSON.stringify({ database: observed.database, fork: observed.fork }))}:${sha256_hex(ctx.configuration.branchNo)}`;
-	const previous = yield* verifyOwnedCursor(cursor, scope);
+	const saved = yield* verifyOwnedCursor(cursor, scope);
+	const previous = saved?.extent === options?.extent ? saved : null;
 	const open = previous && previous.phase !== 'finished' ? previous : null;
 	const from = previous?.bookmark ?? '0x0000000000000000';
 	const initial = from === '0x0000000000000000';
@@ -1601,6 +1635,10 @@ export const orderWindow = Effect.fnUntraced(function* (
 		headers,
 		first,
 		more,
+		/** The Kingdee drafts this feed watches for, as the last read left them. */
+		drafts: watchedDrafts,
+		/** Orders wait to be read again. */
+		waits: kept.length > 0,
 		/** The last owned order id paged when an owned-order sweep spans invocations, else `null`. */
 		ownedAfter,
 		/**
@@ -1649,9 +1687,10 @@ export const orderWindow = Effect.fnUntraced(function* (
 						protocol: 'kingdee-owned-v1' as const,
 						source: scope,
 						...(next.length ? { waiting: next.slice(0, WAITING) } : {}),
-						...(drafts?.length ? { drafts: drafts.slice(0, 200) } : {}),
+						...(drafts?.length ? { drafts: drafts.slice(0, WAITING) } : {}),
 						...(nextStaged.length ? { staged: nextStaged } : {}),
 						...(resolved ? { attention: resolved } : {}),
+						...(options?.extent === undefined ? {} : { extent: options.extent }),
 						token: ownedPage?.holdToken ?? token
 					};
 					if (ownedPage !== undefined) {

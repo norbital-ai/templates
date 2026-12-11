@@ -47,7 +47,8 @@ it.live(
 	() =>
 		Effect.gen(function* () {
 			const fixture = kingdeeFixture();
-			const state = { limit: 100, do2Present: false };
+			const later: (readonly [string, string])[] = [];
+			const state = { limit: 100 };
 			const t = yield* workspace({
 				now: '2026-10-15T04:00:00.000Z',
 				source: (op) => {
@@ -73,7 +74,7 @@ it.live(
 						if (stmt.includes('kingdee-credit-release')) {
 							const unaudited = [
 								bill('7301', '300.00'),
-								...(state.do2Present ? [bill('7302', '250.00')] : [])
+								...later.map(([fid, amount]) => bill(fid, amount))
 							];
 							const payload = JSON.stringify({
 								today: '2026-10-15',
@@ -148,13 +149,13 @@ it.live(
 					FROM generate_series(1, 500) g`,
 				params: [instance, party]
 			});
-			const approve = Effect.fnUntraced(function* (deliveryFid: string) {
+			const request = Effect.fnUntraced(function* (deliveryFid: string) {
 				const row = firstRow(
 					(yield* admin.query({
 						credit_releases: { where: { delivery_fid: { eq: deliveryFid } } }
 					})).credit_releases.rows
 				);
-				const request = held(
+				return held(
 					yield* financeAs.act({
 						'credit_releases.update': [
 							{
@@ -164,7 +165,9 @@ it.live(
 						]
 					})
 				);
-				yield* managerAs.approvals.decide(request, { decision: 'approve' });
+			});
+			const approve = Effect.fnUntraced(function* (deliveryFid: string) {
+				yield* managerAs.approvals.decide(yield* request(deliveryFid), { decision: 'approve' });
 				yield* t.deliver();
 			});
 
@@ -174,9 +177,16 @@ it.live(
 			expect(state.limit).toBe(300);
 
 			// DO-2, 150 over the true 100 baseline, joins the wave: Kingdee must hold 100 + 200 + 150
-			state.do2Present = true;
+			later.push(['7302', '250.00']);
 			yield* t.pull('credit_releases');
 			yield* approve('7302');
 			expect(state.limit).toBe(450);
+
+			// DO-3 is only asked for, so DO-4 raises the limit by its own 50 alone
+			later.push(['7303', '400.00'], ['7304', '150.00']);
+			yield* t.pull('credit_releases');
+			yield* request('7303');
+			yield* approve('7304');
+			expect(state.limit).toBe(500);
 		})
 );

@@ -150,8 +150,8 @@ ELSE IF COL_LENGTH('dbo.POOrder','FTplOrderID') IS NOT NULL
 DECLARE @lines xml=CONVERT(xml,@items);
 ${poRate}SELECT 'party' AS kind,'' AS local,CONVERT(varchar(32),FItemID) AS id,'' AS unit_id,'' AS unit_name,'' AS rate FROM dbo.${bills[direction].parties} WHERE FItemID=CAST(@party AS int) AND FDeleted=0
 UNION ALL SELECT 'settlement','',CONVERT(varchar(32),FItemID),'','','' FROM dbo.t_Settle WHERE FNumber=@settlement AND FDeleted=0 AND FItemID<>0
-UNION ALL SELECT 'employee','',CONVERT(varchar(32),FItemID),'','','' FROM dbo.t_Emp WHERE FItemID=CAST(@employee AS int) AND FDeleted=0
-UNION ALL SELECT 'department','',CONVERT(varchar(32),FItemID),'','','' FROM dbo.t_Department WHERE FItemID=CAST(@department AS int) AND FDeleted=0
+UNION ALL SELECT 'employee','',CONVERT(varchar(32),FItemID),'','','' FROM dbo.t_Emp WHERE FItemID=CAST(@employee AS int) AND (FDeleted=0 OR @source_id<>'')
+UNION ALL SELECT 'department','',CONVERT(varchar(32),FItemID),'','','' FROM dbo.t_Department WHERE FItemID=CAST(@department AS int) AND (FDeleted=0 OR @source_id<>'')
 UNION ALL SELECT 'currency','',CONVERT(varchar(32),FCurrencyID),'','',CONVERT(varchar(100),CAST(COALESCE(${existingRate},FExchangeRate) AS decimal(28,10))) FROM dbo.t_Currency WHERE FCurrencyID=CAST(@currency AS int) AND FDeleted=0
 UNION ALL SELECT 'item',line.value('(@id)[1]','nvarchar(100)'),CONVERT(varchar(32),item.FItemID),CONVERT(varchar(32),detail.FUnitID),unit.FName,''
 FROM @lines.nodes('/items/item') AS requested(line)
@@ -246,11 +246,14 @@ const immutableKisPurchaseItems = [
 	'FAllAmount',
 	'FDate'
 ];
+/** Kingdee stamps a header, never its lines: a write of lines alone moves it too, or no read would see what came of it. */
+const movesHeader = (order: string) =>
+	`UPDATE dbo.${order} SET FBillNo=FBillNo WHERE FBrNo=@branch AND FInterID=@remote;`;
 type PoSqlOptions = { readonly corr: 'FUUID' | 'FTplOrderID'; readonly kis: boolean };
 /**
  * Only static template-authored SQL reaches this existing RPC; business values are bound XML/scalars. It creates the
- * SO or PO once by its correlation column (`FUUID`, or `FTplOrderID` on KIS `POOrder` without `FUUID`), or replaces its
- * changed lines while it is unaudited and open, as KIS's own 修改 does, against the entries last read.
+ * SO or PO once by its correlation column (`FUUID`, or `FTplOrderID` on KIS `POOrder` without `FUUID`), or changes its
+ * header and lines while it is unaudited and open, as KIS's own 修改 does, against the entries last read.
  */
 const orderSql = (direction: Direction, directApprove = false, po?: PoSqlOptions) => {
 	const bill = bills[direction];
@@ -325,6 +328,7 @@ IF ${lineCount} OR ${lineDiffers} BEGIN
  DELETE actual FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND NOT EXISTS(SELECT 1 FROM @lines target WHERE target.FEntryID=actual.FEntryID);
  UPDATE actual SET ${written.map((name) => `${q(name)}=target.${q(name)}`).join(',')} FROM dbo.${bill.order}Entry actual JOIN @lines target ON target.FEntryID=actual.FEntryID WHERE actual.FBrNO=@branch AND actual.FInterID=@remote;
  INSERT INTO dbo.${bill.order}Entry (FInterID,FBrNO,${columns(itemTypes)}) SELECT @remote,@branch,${columns(itemTypes)} FROM @lines target WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND actual.FEntryID=target.FEntryID);
+ ${movesHeader(bill.order)}
 END;
 IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND (actual.${corrCol}=${corrExpr} OR (@prev_fid=@remote AND (actual.${corrCol} IS NULL OR LTRIM(RTRIM(CONVERT(varchar(36),actual.${corrCol})))=''))) AND ${immutableHeader
 		.map((name) => {
@@ -359,7 +363,7 @@ const purchaseOrderTplMinimalSql = orderSql('purchasing', false, {
 const lineBasis = (previous: NonNullable<OrderPayload['previous']>) =>
 	`<order fid="${escape(previous.source_id)}"><items>${previous.lines.map((line) => `<item FEntryID="${escape(line.entry)}" FItemID="${escape(line.item)}" FQty="${escape(line.quantity)}" FAmount="${escape(line.net)}"/>`).join('')}</items></order>`;
 
-/** Creates the SO or PO as an unaudited draft, or changes its lines; polling observes source approval. */
+/** Creates the SO or PO, unaudited unless the ledger approves orders directly, or changes it; polling observes source approval. */
 export const submitOrder = Effect.fnUntraced(function* (
 	payload: OrderPayload,
 	ctx: DatabaseContext & { readonly configuration: unknown }
@@ -370,8 +374,7 @@ export const submitOrder = Effect.fnUntraced(function* (
 	if (target === null)
 		return yield* new SourceRowInvalid({
 			column: 'writeAccount',
-			reason:
-				'Kingdee is read-only until the destination account and recovery fork are verified for order writes'
+			reason: 'This Kingdee connection is not set up to write orders.'
 		});
 	if (
 		payload.write_target?.account !== target.account ||
@@ -381,7 +384,16 @@ export const submitOrder = Effect.fnUntraced(function* (
 			column: 'writeAccount',
 			reason: 'The order was not authorized for the configured Kingdee account and branch'
 		});
-	const config = yield* decode(Configuration, ctx.configuration);
+	const config = yield* decode(Configuration, ctx.configuration).pipe(
+		Effect.mapError(
+			() =>
+				new SourceRowInvalid({
+					column: 'configuration',
+					reason:
+						'The Kingdee connection is missing its biller, currencies or payment terms. Fill them in under Settings, Integrations, Kingdee.'
+				})
+		)
+	);
 	const currencies = yield* decodeJson(Currencies, config.currencyBindings);
 	const rules = yield* decodeJson(SettlementRules, config.settlementRules);
 	const selected = yield* Effect.try({
@@ -647,13 +659,15 @@ const orderNotesSql = (direction: Direction) => {
 SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
 ${requireWriteAccount}
-DECLARE @payload xml=CONVERT(xml,@document);
+DECLARE @payload xml=CONVERT(xml,@document),@noted int;
 DECLARE @notes TABLE (entry int NOT NULL PRIMARY KEY,packaging int NOT NULL,purchase_order nvarchar(255) NOT NULL);
 INSERT INTO @notes SELECT item.value('(@entry)[1]','int'),item.value('(@packaging)[1]','int'),item.value('(@purchase_order)[1]','nvarchar(255)') FROM @payload.nodes('/notes/line') AS source(item);
 IF EXISTS(SELECT 1 FROM @notes WHERE packaging<>0 AND packaging NOT IN (SELECT FItemID FROM dbo.t_Item WHERE FItemClassID=3001 AND FDeleted=0 AND FUnUsed=0)) ${fail('Kingdee no longer uses this packaging.')}
 ${notes.customerOrder === null ? '' : `UPDATE dbo.${order} SET ${notes.customerOrder}=@customer_order WHERE FBrNo=@branch AND FInterID=CAST(@remote AS int) AND @customer_order IS NOT NULL;`}
 UPDATE line SET ${notes.packaging}=note.packaging${notes.purchaseOrder === null ? '' : `,${notes.purchaseOrder}=note.purchase_order`} FROM dbo.${order}Entry line JOIN @notes note ON note.entry=line.FEntryID WHERE line.FBrNO=@branch AND line.FInterID=CAST(@remote AS int);
-SELECT CASE WHEN @@ROWCOUNT=(SELECT COUNT(*) FROM @notes) THEN 'noted' ELSE 'moved' END AS outcome;`;
+SET @noted=@@ROWCOUNT;
+${movesHeader(order)}
+SELECT CASE WHEN @noted=(SELECT COUNT(*) FROM @notes) THEN 'noted' ELSE 'moved' END AS outcome;`;
 };
 export const writeOrderNotes = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
@@ -772,8 +786,7 @@ export const kingdeeStatusTransition = Effect.fnUntraced(function* (
 	if (target === null)
 		return yield* new SourceRowInvalid({
 			column: 'writeAccount',
-			reason:
-				'Kingdee is read-only until the destination account and recovery fork are verified for order writes'
+			reason: 'This Kingdee connection is not set up to write orders.'
 		});
 	if (input.write_target.account !== target.account || input.write_target.branch !== target.branch)
 		return yield* new SourceRowInvalid({

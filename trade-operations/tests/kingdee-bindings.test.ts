@@ -20,7 +20,6 @@ const customer = {
 	customer_deleted: 0,
 	customer_address: ' Shanghai ',
 	customer_phone: '12345678',
-	customer_currency_id: '0',
 	supplier_name: null,
 	supplier_deleted: null
 };
@@ -36,7 +35,7 @@ test('parties bind one stable item identity across the customer and supplier det
 			customer_name: { column: { tableAlias: 'customer', name: 'FName' } },
 			supplier_name: { column: { tableAlias: 'supplier', name: 'FName' } }
 		},
-		texts: ['external_code', 'customer_currency_id']
+		texts: ['external_code']
 	});
 	expect(bindings.parties.joins.map((join) => join.table.name)).toEqual([
 		't_Organization',

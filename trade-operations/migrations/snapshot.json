@@ -1860,7 +1860,8 @@
 			"search": {
 				"text": [
 					"name",
-					"external_code"
+					"external_code",
+					"source_number"
 				]
 			},
 			"unique": [

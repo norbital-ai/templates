@@ -63,3 +63,16 @@ export const logisticsProduct = [
 	'unit',
 	'active'
 ] as const;
+export const logisticsParty = [
+	'external_code',
+	'source_number',
+	'source',
+	'name',
+	'kind',
+	'currency',
+	'active',
+	'region',
+	'address',
+	'phone',
+	'source_updated_at'
+] as const;

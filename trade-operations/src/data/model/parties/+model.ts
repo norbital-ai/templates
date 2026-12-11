@@ -1,5 +1,6 @@
 import { BigDecimal, Effect, Option } from 'effect';
 import { model, type WriteCtx } from '@norbital-ai/fuselage';
+import { logisticsParty } from '../../../lib/logistics.js';
 
 const validateCreditTargets = Effect.fnUntraced(function* (
 	rows: readonly {
@@ -109,7 +110,11 @@ export default model('parties', {
 		},
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } }
 	},
-	outputs: { default: { fields: 'all' } },
+	outputs: {
+		default: { fields: 'all' },
+		// no bank account, tax number, notes or credit terms
+		logistics: { fields: logisticsParty }
+	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: { search: { text: ['name', 'external_code', 'source_number', 'tax_id'] } },
 	create: {

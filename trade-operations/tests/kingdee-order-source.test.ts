@@ -156,7 +156,7 @@ test.effect('owned ERP order uses the order FUUID and captured integer IDs for c
 	Effect.gen(function* () {
 		const ownHeader = yield* header();
 		const ctx = fixture({ SEOrder: [ownHeader], SEOrderEntry: [line] });
-		const result = yield* readOwnedSales(bills.sales, yield* owned(), ctx);
+		const { orders: result } = yield* readOwnedSales(bills.sales, yield* owned(), ctx);
 		expect(result[0]).toMatchObject({ fid: '34135', order, currency: 'CNY', status: 'issued' });
 		expect(result[0]?.lines[0]?.localLine.id).toBe('line-owned');
 		const [headCall, lineCall] = ctx.calls;
@@ -185,30 +185,26 @@ test.effect(
 				SEOrder: [yield* header({ checker: null, checked_on: null })],
 				SEOrderEntry: [line]
 			});
-			expect((yield* readOwnedSales(bills.sales, yield* owned(), unapproved))[0]?.status).toBe(
-				'draft'
-			);
+			expect(
+				(yield* readOwnedSales(bills.sales, yield* owned(), unapproved)).orders[0]?.status
+			).toBe('draft');
 			for (const checker of ['-1', '1.5', 'not-an-id']) {
 				const invalid = fixture({
 					SEOrder: [yield* header({ checker, checked_on: null })],
 					SEOrderEntry: [line]
 				});
-				expect(
-					yield* Effect.flip(readOwnedSales(bills.sales, yield* owned(), invalid))
-				).toMatchObject({
-					_tag: 'SourceRowInvalid',
-					column: 'checker'
+				expect(yield* readOwnedSales(bills.sales, yield* owned(), invalid)).toMatchObject({
+					orders: [],
+					broken: [{ order, column: 'checker' }]
 				});
 			}
 			const inconsistent = fixture({
 				SEOrder: [yield* header({ checker: null, checked_on: '2026-10-01' })],
 				SEOrderEntry: [line]
 			});
-			expect(
-				yield* Effect.flip(readOwnedSales(bills.sales, yield* owned(), inconsistent))
-			).toMatchObject({
-				_tag: 'SourceRowInvalid',
-				column: 'checker'
+			expect(yield* readOwnedSales(bills.sales, yield* owned(), inconsistent)).toMatchObject({
+				orders: [],
+				broken: [{ order, column: 'checker' }]
 			});
 		})
 );
@@ -218,9 +214,9 @@ test.effect('an archive flag alone cannot prove either a live source order or a 
 			SEOrder: [yield* header({ cancelled: true, archive: 1 })],
 			SEOrderEntry: [line]
 		});
-		expect(yield* Effect.flip(readOwnedSales(bills.sales, yield* owned(), ctx))).toMatchObject({
-			_tag: 'SourceRowInvalid',
-			column: 'FChangeMark'
+		expect(yield* readOwnedSales(bills.sales, yield* owned(), ctx)).toMatchObject({
+			orders: [],
+			broken: [{ order, column: 'FChangeMark' }]
 		});
 	})
 );
@@ -232,32 +228,26 @@ test.effect(
 				SEOrder: [yield* header({ uuid: '00000000-0000-4000-8000-000000000000' })],
 				SEOrderEntry: [line]
 			});
-			expect(
-				yield* Effect.flip(readOwnedSales(bills.sales, yield* owned(), foreign))
-			).toMatchObject({
-				_tag: 'SourceRowInvalid',
-				column: 'FUUID'
+			expect(yield* readOwnedSales(bills.sales, yield* owned(), foreign)).toEqual({
+				orders: [],
+				broken: []
 			});
 			const imprecise = fixture({
 				SEOrder: [yield* header()],
 				SEOrderEntry: [{ ...line, unit_price: 2 }]
 			});
-			expect(
-				yield* Effect.flip(readOwnedSales(bills.sales, yield* owned(), imprecise))
-			).toMatchObject({
-				_tag: 'SourceRowInvalid',
-				column: 'unit_price'
+			expect(yield* readOwnedSales(bills.sales, yield* owned(), imprecise)).toMatchObject({
+				orders: [],
+				broken: [{ order, column: 'unit_price' }]
 			});
 			const duplicatePosition = fixture({
 				SEOrder: [yield* header()],
 				SEOrderEntry: [line, { ...line, __key: key(51002), detail_id: '51002' }]
 			});
 			const twoLines = yield* owned([ownedLine, { ...ownedLine, id: 'line-second' }]);
-			expect(
-				yield* Effect.flip(readOwnedSales(bills.sales, twoLines, duplicatePosition))
-			).toMatchObject({
-				_tag: 'SourceRowInvalid',
-				column: 'FEntryID'
+			expect(yield* readOwnedSales(bills.sales, twoLines, duplicatePosition)).toMatchObject({
+				orders: [],
+				broken: [{ column: 'FEntryID' }]
 			});
 		})
 );
@@ -280,7 +270,7 @@ test.effect(
 	'delivery lineage follows the owned source order ordinal and refuses missing source lines',
 	() =>
 		Effect.gen(function* () {
-			const sales = yield* readOwnedSales(
+			const { orders: sales } = yield* readOwnedSales(
 				bills.sales,
 				yield* owned(),
 				fixture({ SEOrder: [yield* header()], SEOrderEntry: [line] })
@@ -969,7 +959,12 @@ test.effect(
 			//    1 Kingdee ceiling probe per feed (0 window scans), and attention health preserved.
 			recordedQueries.length = 0;
 			kingdeeStmts.length = 0;
-			const quietOrders = yield* readKingdeeOrders(inst, seedOrders.cursor, makeCtx(), true);
+			const quietOrders = yield* readKingdeeOrders(
+				inst,
+				{ ...seedOrders.cursor, extent: 'sales' },
+				makeCtx(),
+				true
+			);
 			const quietLines = yield* readKingdeeOrderLines(inst, seedOrders.cursor, makeCtx(), true);
 			const quietTx = yield* readTransactions(inst, seedTx.cursor, makeCtx(), true);
 			const quietPay = yield* readPaymentSource(inst, seedGraph.cursor, makeCtx(), true);
@@ -1005,6 +1000,26 @@ test.effect(
 			expect(recordedQueries[0]?.['orders']).toMatchObject({
 				where: { status: { eq: 'draft' } }
 			});
+			// an idle read keeps watching the drafts Kingdee may delete
+			const watching = yield* readKingdeeOrders(
+				inst,
+				{
+					...seedOrders.cursor,
+					waiting: [],
+					extent: 'sales',
+					drafts: ['sales:34135:34135']
+				},
+				makeCtx(),
+				false
+			);
+			expect(watching.cursor).toMatchObject({ drafts: ['sales:34135:34135'] });
+			// more of Kingdee to read begins the read again
+			const extended = (extent: string) =>
+				orderWindow(makeCtx(), { ...seedOrders.cursor, extent: 'sales' }, 500, () => '', {
+					extent
+				});
+			expect((yield* extended('sales')).initial).toBe(false);
+			expect((yield* extended('sales+purchasing')).initial).toBe(true);
 
 			recordedQueries.length = 0;
 			const idleTx = yield* readTransactions(inst, seedTx.cursor, makeCtx(), false);
@@ -1157,7 +1172,7 @@ test.effect(
 				.close([]);
 			upper = '0x0000000000774400';
 			reads.length = 0;
-			const page = yield* readKingdeeOrders(inst, seed.cursor, ctx, false);
+			const page = yield* readKingdeeOrders(inst, { ...seed.cursor, extent: 'sales' }, ctx, false);
 			// the order the window names is still read back
 			expect(page.rows).toHaveLength(1);
 			expect(page.rows[0]).toMatchObject({ source_order_key: 'key' });

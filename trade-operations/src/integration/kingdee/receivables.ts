@@ -130,7 +130,7 @@ FROM dbo.t_RP_Contact c
 LEFT JOIN dbo.ICSale s ON c.FType=3 AND s.FInterID=c.FInvoiceID
 LEFT JOIN dbo.t_Organization o ON o.FItemID=c.FCustomer
 LEFT JOIN dbo.t_Settle st ON st.FItemID=s.FSettleID
--- the invoice's first delivery and linked sales order: a grouped table, which SalesBridge measured far faster than OUTER APPLY on KIS
+-- the invoice's first delivery and linked sales order: a grouped table, far faster than OUTER APPLY on KIS
 LEFT JOIN (
  SELECT e.FInterID, MIN(k.FDate) AS delivered_on, MIN(so.FBillNo) AS order_number
  FROM dbo.ICSaleEntry e

@@ -8,9 +8,11 @@ import {
 	confirm,
 	workspace,
 	PROBE_NET30,
-	PROBE_NET60
+	PROBE_NET60,
+	SETTINGS
 } from './kit.js';
 import { kingdeeCatalogue, kingdeeDraft, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
+import type { Id, PlainDate as Day } from '@norbital-ai/fuselage';
 import { fixtureId, sameDecimal } from './test-runtime.js';
 import { PlainDate, type SqlRow } from '../src/integration/kingdee/polling.js';
 
@@ -589,16 +591,16 @@ it.live('a line deleted locally leaves the SO; a voided or closed SO shows on th
 	})
 );
 
-it.live('a full read takes Kingdee header changes and keeps unsent local line edits', () =>
+it.live('a line edit sends no header; a full read then takes the one Kingdee changed', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
 		s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) =>
 			row.fid === s.fid ? { ...row, ordered_on: '2026-10-11', settlement: 'PROBE-NET60' } : row
 		);
 		yield* setQuantity(s.t, s.sale.line, '15');
-		// the amendment waits for the read to bring Kingdee's header in
 		yield* s.t.deliver();
-		expect((yield* s.read()).order_lines.rows[0]?.$sync?.kingdee?.status).toBe('pending');
+		expect(sameDecimal(String(s.entries()[0]?.quantity), '15')).toBe(true);
+		expect((yield* s.read()).order_lines.rows[0]?.$sync?.kingdee?.status).toBe('ok');
 		yield* s.pull;
 		const { orders, order_lines } = yield* s.read();
 		expect(orders.rows[0]).toMatchObject({
@@ -606,11 +608,172 @@ it.live('a full read takes Kingdee header changes and keeps unsent local line ed
 			payment_terms: PROBE_NET60
 		});
 		expect(sameDecimal(quantity(order_lines.rows), '15')).toBe(true);
-		s.t.clock.advance('2min');
+	})
+);
+
+/** A sale Kingdee holds unaudited: its header is edited on both sides. */
+const unauditedSale = Effect.fnUntraced(function* () {
+	const s = yield* syncedSale();
+	const kingdee = (set: SqlRow) => {
+		s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) =>
+			row.fid === s.fid ? { ...row, ...set } : row
+		);
+	};
+	kingdee({ checker: '0', checked_on: null, employee_id: '701', department_id: '601' });
+	yield* s.pull;
+	const edit = Effect.fnUntraced(function* (set: {
+		readonly ordered_on?: Day;
+		readonly owner?: Id<'sys_user'>;
+		readonly title?: string;
+		readonly trade?: { readonly kind: 'domestic'; readonly delivery_date: Day };
+	}) {
+		committed(
+			'orders',
+			yield* s.as.act({
+				'orders.update': [{ target: yield* s.t.at('orders', s.sale.order), set }]
+			})
+		);
+	});
+	/** The header of the last order Kingdee was sent. */
+	const sent = () =>
+		s.fixture.calls
+			.flatMap((call) =>
+				call.op === 'call' &&
+				(call.arguments.stmt === sourceOrderSql || call.arguments.stmt === sourceAmendmentSql)
+					? [String(call.arguments.document)]
+					: []
+			)
+			.map((document) => /<header [^>]*>/.exec(document)?.[0] ?? '');
+	return { ...s, kingdee, edit, sent };
+});
+
+it.live('a header edit sends what it changed, and what Kingdee changed meanwhile stands', () =>
+	Effect.gen(function* () {
+		const s = yield* unauditedSale();
+		const before = s.sent().length;
+		// a clerk gives the order another date and department; no read has seen it
+		s.kingdee({ ordered_on: '2026-10-11', department_id: '602' });
+		yield* s.edit({ trade: { kind: 'domestic', delivery_date: PlainDate('2026-12-01') } });
 		yield* s.t.deliver();
+		expect(s.sent().slice(before)).toHaveLength(1);
+		expect(s.sent().at(-1)).toContain('FDate="2026-10-11T00:00:00"');
+		expect(s.sent().at(-1)).toContain('FDeptID="602"');
+		// what Kingdee does not hold never reaches it
+		yield* s.edit({ title: 'Renamed here' });
+		yield* s.t.deliver();
+		expect(s.sent().slice(before)).toHaveLength(1);
+	})
+);
+
+it.live('a header edit Kingdee has not taken survives the read between', () =>
+	Effect.gen(function* () {
+		const s = yield* unauditedSale();
+		yield* s.edit({ ordered_on: PlainDate('2026-10-20') });
+		// the clerk saves the order in Kingdee first
+		s.kingdee({ settlement: 'PROBE-NET60' });
 		yield* s.pull;
+		expect((yield* s.read()).orders.rows[0]).toMatchObject({ ordered_on: '2026-10-20' });
+		yield* s.t.deliver();
+		expect(s.sent().at(-1)).toContain('FDate="2026-10-20T00:00:00"');
+		// and Kingdee's own change arrives once ours is there
+		s.kingdee({ ordered_on: '2026-10-20' });
+		yield* s.pull;
+		expect((yield* s.read()).orders.rows[0]).toMatchObject({
+			ordered_on: '2026-10-20',
+			payment_terms: PROBE_NET60
+		});
+	})
+);
+
+it.live('a note on a line leaves the quantity Kingdee gave it meanwhile', () =>
+	Effect.gen(function* () {
+		const s = yield* syncedSale();
+		kingdeeQuantity(s, '12');
+		committed(
+			'order_lines',
+			yield* s.as.act({
+				'order_lines.update': [
+					{ target: yield* s.t.at('order_lines', s.sale.line), set: { purchase_order_no: 'PO-9' } }
+				]
+			})
+		);
+		yield* s.t.deliver();
+		expect(s.entries()).toMatchObject([{ quantity: '12.0000000000', purchase_order_no: 'PO-9' }]);
+		yield* s.pull;
+		expect(sameDecimal(quantity((yield* s.read()).order_lines.rows), '12')).toBe(true);
+	})
+);
+
+it.live('a line a manager has yet to approve stays here; the rest of its order goes', () =>
+	Effect.gen(function* () {
+		const s = yield* unauditedSale();
+		const member = s.t.member(['sales']);
+		const seller = yield* s.t.as(member);
+		const owner = fixtureId('sys_user', member.id);
+		yield* bindKingdeeOwner(s.t, owner);
+		yield* s.edit({ owner });
+		yield* s.t.deliver();
+		yield* s.as.act({
+			'commercial_settings.update': [
+				{
+					target: yield* s.t.at('commercial_settings', SETTINGS),
+					set: { floor_rule: 'approve' }
+				}
+			]
+		});
+		const held = yield* seller.act({
+			'order_lines.create': [
+				{
+					order: s.sale.order,
+					product: s.sale.product,
+					quantity: '4',
+					unit_price: '2',
+					tax_rate: '13'
+				}
+			]
+		});
+		expect(held.kind).toBe('pending_approval');
+		yield* setQuantity(s.t, s.sale.line, '15');
+		yield* s.t.deliver();
+		expect(s.entries()).toHaveLength(1);
 		expect(sameDecimal(String(s.entries()[0]?.quantity), '15')).toBe(true);
-		expect((yield* s.read()).order_lines.rows[0]?.$sync?.kingdee?.status).toBe('ok');
+		// no read writes the order while it is held, and none fails for it
+		kingdeeQuantity(s, '18');
+		yield* s.pull;
+		expect(
+			sameDecimal(
+				(yield* s.read()).order_lines.rows.find((row) => row.id === s.sale.line)?.quantity,
+				'15'
+			)
+		).toBe(true);
+	})
+);
+
+it.live('an order Kingdee holds in no readable way stops only itself', () =>
+	Effect.gen(function* () {
+		const fixture = kingdeeFixture();
+		const t = yield* workspace({ source: fixture.request });
+		const as = yield* t.as(t.admin);
+		const good = yield* kingdeeSale(t, fixture);
+		const bad = yield* kingdeeSale(t, fixture);
+		yield* t.deliver();
+		const numbers = (yield* as.query({
+			orders: { where: { id: { in: [good.order, bad.order] } }, fields: ['number'] }
+		})).orders.rows;
+		const numberOf = (order: string) => numbers.find((row) => row.id === order)?.number;
+		// amended and renumbered in Kingdee: the archived copy keeps the UUID, and no live one is left
+		fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
+			row.reference === numberOf(bad.order) ? { ...row, archive: 1 } : row
+		);
+		for (const model of ['orders', 'order_lines', 'transactions', 'source_payments'] as const)
+			yield* t.pull(model);
+		const { orders } = yield* as.query({
+			orders: { where: { id: { in: [good.order, bad.order] } }, fields: ['kingdee'] }
+		});
+		expect(orders.rows.find((row) => row.id === good.order)?.kingdee).toMatchObject({
+			status: 'draft'
+		});
+		expect(orders.rows.find((row) => row.id === bad.order)?.kingdee).toBeNull();
 	})
 );
 

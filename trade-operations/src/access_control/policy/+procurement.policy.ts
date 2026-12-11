@@ -1,11 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import {
-	lineDeletes,
-	ordersIn,
-	ownProfileFields,
-	purchasing,
-	scopedOrders
-} from '../../lib/order-review.js';
+import { ordersIn, ownProfileFields, purchasing, scopedOrders } from '../../lib/order-review.js';
 
 const own = { order: { is: { direction: { eq: 'purchasing' } } } } as const;
 const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
@@ -60,21 +54,7 @@ export default policy({
 			read: { where: own, history: true },
 			create: { where: own, refuse: 'errors.purchasing_scope' },
 			update: { where: own, refuse: 'errors.purchasing_scope' },
-			delete: {
-				verdict: function* (changes, ctx) {
-					yield* lineDeletes(
-						changes.map(({ before }) => before),
-						ctx
-					);
-					return (yield* ordersIn(
-						ctx,
-						changes.map(({ before }) => before.order),
-						purchasing
-					))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.purchasing_scope');
-				}
-			}
+			delete: { where: own, refuse: 'errors.purchasing_scope' }
 		},
 		order_files: {
 			read: { where: own, history: true },

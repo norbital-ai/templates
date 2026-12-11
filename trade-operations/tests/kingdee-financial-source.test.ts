@@ -65,7 +65,7 @@ const payment = (set: SqlRow = {}): SqlRow => ({
 	contact_invoice: '20',
 	receipt_reference: 'RC30',
 	receipt_direction: '1',
-	receipt_currency: 'RMB',
+	currency: 'RMB',
 	...set
 });
 
@@ -78,7 +78,6 @@ test('a settlement spanning invoice lines adds its entries up without precision 
 		],
 		[source],
 		observed,
-		'CNY',
 		bills.sales
 	);
 	expect(facts).toHaveLength(1);
@@ -108,13 +107,11 @@ test('several receipts settling one invoice are a payment each, and a credit not
 				receipt_id: '21',
 				receipt_reference: null,
 				receipt_direction: null,
-				receipt_currency: null,
 				entry_amount: '10'
 			})
 		],
 		[invoice()],
 		observed,
-		'CNY',
 		bills.sales
 	);
 	expect(
@@ -144,7 +141,6 @@ test('several receipts settling one invoice are a payment each, and a credit not
 		],
 		[invoice('10', { fid: '21', reference: 'INVR21' })],
 		observed,
-		'CNY',
 		bills.sales
 	);
 	expect(credit).toMatchObject([{ kind: 'offset', invoiceFid: '21', reference: 'INVR21/100' }]);
@@ -159,7 +155,7 @@ test('settlement entries that name another invoice or kind, or miss their header
 	];
 	for (const conflicting of conflicts)
 		expect(() =>
-			mapPayments([payment(), payment(conflicting)], [invoice()], observed, 'CNY', bills.sales)
+			mapPayments([payment(), payment(conflicting)], [invoice()], observed, bills.sales)
 		).toThrow(SourceRowInvalid);
 });
 
@@ -174,7 +170,7 @@ test('unknown source lineage, missing joins and changing header data fail before
 		{ receipt_reference: '' }
 	];
 	for (const bad of invalidRows)
-		expect(() => mapPayments([payment(bad)], [invoice()], observed, 'CNY', bills.sales)).toThrow(
+		expect(() => mapPayments([payment(bad)], [invoice()], observed, bills.sales)).toThrow(
 			SourceRowInvalid
 		);
 	expect(() =>
@@ -182,33 +178,33 @@ test('unknown source lineage, missing joins and changing header data fail before
 			[payment(), payment({ detail_id: '2', amount: '1' })],
 			[invoice()],
 			observed,
-			'CNY',
 			bills.sales
 		)
 	).toThrow(SourceRowInvalid);
-	expect(() =>
-		mapPayments([payment(), payment()], [invoice()], observed, 'CNY', bills.sales)
-	).toThrow(SourceRowInvalid);
+	expect(() => mapPayments([payment(), payment()], [invoice()], observed, bills.sales)).toThrow(
+		SourceRowInvalid
+	);
 });
 
 test('a settlement of nothing is no payment, and a negative one is money given back', () => {
-	expect(mapPayments([], [invoice()], observed, 'CNY', bills.sales)).toEqual([]);
-	expect(
-		mapPayments([payment({ amount: '0' })], [invoice()], observed, 'CNY', bills.sales)
-	).toEqual([]);
+	expect(mapPayments([], [invoice()], observed, bills.sales)).toEqual([]);
+	expect(mapPayments([payment({ amount: '0' })], [invoice()], observed, bills.sales)).toEqual([]);
 	expect(() =>
-		mapPayments([payment()], [invoice('10', { status: 'void' })], observed, 'CNY', bills.sales)
+		mapPayments([payment()], [invoice('10', { status: 'void' })], observed, bills.sales)
 	).toThrow(SourceRowInvalid);
 	expect(
-		mapPayments([payment({ amount: '-10' })], [invoice()], observed, 'CNY', bills.sales)
+		mapPayments([payment({ amount: '-10' })], [invoice()], observed, bills.sales)
 	).toMatchObject([{ kind: 'refund' }]);
 });
 
-test('base-currency settlement amounts are never relabelled as foreign-currency allocations', () => {
+test('a settlement is in its invoice’s currency, foreign ones included', () => {
 	const foreign = invoice('10', { currency: 'USD', owner: { ...owner, currency: 'USD' } });
-	expect(() =>
-		mapPayments([payment({ receipt_currency: 'USD' })], [foreign], observed, 'CNY', bills.sales)
-	).toThrow(SourceRowInvalid);
+	expect(
+		mapPayments([payment({ currency: 'USD' })], [foreign], observed, bills.sales)
+	).toMatchObject([{ currency: 'USD', amount: '9007199254740993.12' }]);
+	expect(() => mapPayments([payment()], [foreign], observed, bills.sales)).toThrow(
+		SourceRowInvalid
+	);
 });
 
 test('a negative delivery maps as a return and keeps signed money', () => {

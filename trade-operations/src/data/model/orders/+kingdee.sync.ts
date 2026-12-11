@@ -1,7 +1,17 @@
 import { orderWriter, readKingdeeOrders } from '../../../integration/kingdee/orders.js';
 import { sync } from '@norbital-ai/fuselage';
 
-// The Kingdee SO or PO: the read mirrors its header, the write creates it or changes its lines.
+// What Kingdee holds of an order it already has; its lines go by their own sync.
+const held: readonly string[] = [
+	'party',
+	'owner',
+	'ordered_on',
+	'payment_terms',
+	'trade',
+	'customer_po_no'
+];
+
+// The Kingdee SO or PO: the read mirrors its header, the write creates it or changes it.
 export default sync('orders', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
@@ -16,7 +26,8 @@ export default sync('orders', 'kingdee', {
 		);
 		const acks = [];
 		for (const { op, row, instance, changed } of changes) {
-			if (op === 'delete') {
+			// archiving an order, or a note on it, is no business of Kingdee's
+			if (op === 'delete' || (row.kingdee && !changed.some((field) => held.includes(field)))) {
 				acks.push(null);
 				continue;
 			}

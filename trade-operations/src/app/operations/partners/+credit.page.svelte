@@ -1,12 +1,18 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { EmptyState, Table } from '@norbital-ai/ui';
+	import { EmptyState, Table, type Row } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
+	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const hasReleases = $derived(Boolean(ctx.catalog?.credit_releases));
 	const commercialReleases = $derived(ctx.catalog?.credit_releases?.output === undefined);
+	const approval = $derived({
+		field: 'approval_status',
+		label: ctx.t('models.credit_releases.fields.approval_status'),
+		cell: approvalCell
+	} as const);
 	const releaseColumns = $derived(
 		commercialReleases
 			? ([
@@ -14,7 +20,7 @@
 					'party',
 					'order',
 					'source_status',
-					'approval_status',
+					approval,
 					'bill_amount',
 					'credit_limit',
 					'credit_used',
@@ -33,13 +39,15 @@
 					'party',
 					'order',
 					'source_status',
-					'approval_status',
+					approval,
 					'route',
 					'released_by',
 					'observed_at'
 				] as const)
 	);
 </script>
+
+{#snippet approvalCell({ row }: { row: Row })}<ReleaseApproval {ctx} {row} />{/snippet}
 
 <AppShell
 	description={ctx.t('reports.credit.releases_scope')}

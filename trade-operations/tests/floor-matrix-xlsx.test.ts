@@ -116,7 +116,7 @@ const deflateZip = async (files: readonly { readonly name: string; readonly text
 	return out;
 };
 
-it.effect('round-trips SalesBridge 每日基准价格汇总 .xlsx with stamp and date serial headers', () =>
+it.effect('round-trips a 每日基准价格汇总 .xlsx with stamp and date serial headers', () =>
 	Effect.gen(function* () {
 		const days = monthDays('2026-10');
 		const bytes = yield* buildFloorMatrixXlsx(
@@ -200,7 +200,7 @@ it.live(
 );
 
 it.live(
-	'exports and uploads SalesBridge .xlsx matrix with group_name matching, staleness protection, and 1-price-per-day upsert',
+	'exports and uploads the .xlsx matrix with group_name matching, staleness protection, and 1-price-per-day upsert',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace();

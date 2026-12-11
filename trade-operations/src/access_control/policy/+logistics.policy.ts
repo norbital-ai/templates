@@ -13,7 +13,7 @@ export default policy({
 		transactions: { outputs: { logistics: { history: true } } },
 		credit_releases: { outputs: { logistics: { history: true } } },
 		commercial_settings: { outputs: { logistics: {} } },
-		parties: { read: true },
+		parties: { outputs: { logistics: {} } },
 		warehouses: { read: true },
 		packagings: { read: true },
 		stock_snapshots: { outputs: { logistics: {} } },

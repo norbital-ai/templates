@@ -262,6 +262,7 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 
 	const isOrgPolicy = policy === kingdeeOrgCreditPolicy;
 	const releaseRows: {
+		readonly $approval?: unknown;
 		readonly delivery_fid: string;
 		readonly approval_status: string | null;
 		readonly source_status: string | null;
@@ -292,18 +293,16 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 			releaseRows.push(...batch);
 		}
 	);
-	const credit_releases = { rows: releaseRows };
-	const directWriteCreditLimit = ctx.configuration.directWriteCreditLimit === true;
-	const approvedByFid = new Set(
-		credit_releases.rows
-			.filter((row) => row.approval_status === 'approved')
-			.map((row) => row.delivery_fid)
+	// the write that asks for a release is kept as approved while its approvers decide
+	const approved = releaseRows.filter(
+		(row) => row.approval_status === 'approved' && !row.$approval
 	);
+	const directWriteCreditLimit = ctx.configuration.directWriteCreditLimit === true;
+	const approvedByFid = new Set(approved.map((row) => row.delivery_fid));
 	const tempBumpReleasedByFid = new Set(
-		credit_releases.rows
+		approved
 			.filter(
 				(row) =>
-					row.approval_status === 'approved' &&
 					row.route === 'one_time' &&
 					(row.source_status === 'released' ||
 						row.temp_bump_status === 'active' ||

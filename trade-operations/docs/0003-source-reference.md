@@ -1,9 +1,6 @@
 # Source reference
 
-Checked against this template's source and compiled declaration manifest on 10 December 2026.
-This is a local source inventory, not a declaration that a deployed tenant runs these bytes.
-
-28 models, 6 applications, 2 automations.
+An inventory of this template's source, not a declaration that a deployed tenant runs these bytes.
 
 ## Applications and pages
 
@@ -57,10 +54,10 @@ Import is available on a model with an `import_key` constraint; it matches by th
 
 All named runs use the reserved system identity and the listed policies. A manual-start grant controls who may start a run; cron/webhook/schedules use their declared trigger path. Model effects run as their writer and are separate from these named automations.
 
-| Automation                                                                    | Trigger                                          | Policies      | Purpose                                                                                                                 |
-| ----------------------------------------------------------------------------- | ------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| [source_health](../src/automation/+source_health.automation.ts)               | [{"model":"sys_integration","verbs":["update"]}] | source_health | Notifies workspace administrators when an accounting ledger's reads succeed but need attention.                         |
-| [kingdee_order_status](../src/automation/+kingdee_order_status.automation.ts) | `mode: 'call'` (page RPC)                        | kingdee_sync  | Executes guarded Kingdee order status transitions (`approve`, `void`, `close`) and mirrors the updated `kingdee` state. |
+| Automation                                                                    | Trigger                                          | Policies      | Purpose                                                                                                                                     |
+| ----------------------------------------------------------------------------- | ------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| [source_health](../src/automation/+source_health.automation.ts)               | [{"model":"sys_integration","verbs":["update"]}] | source_health | Notifies workspace administrators when an accounting ledger's reads succeed but need attention.                                             |
+| [kingdee_order_status](../src/automation/+kingdee_order_status.automation.ts) | `mode: 'call'` (page RPC)                        | kingdee_sync  | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the updated `kingdee` state. |
 
 ## Integrations and source roles
 
@@ -71,12 +68,10 @@ All named runs use the reserved system identity and the listed policies. A manua
 
 Pairing and credentials belong to the host's Connections surface; defining a connection does not mean it is paired.
 
-## Browser evidence
+## Screenshots
 
-![Current local workspace](screenshots/workspace-overview.webp)
+![Workspace](screenshots/workspace-overview.webp)
 
-![Representative application](screenshots/application.webp)
-
-Captured through the browser from a separate local documentation workspace on 30 October 2026. This shows layout and navigation; it does not certify external providers, automation results or deployment.
+![Application](screenshots/application.webp)
 
 Next: [Kingdee implementation](0004-kingdee-implementation.md)

@@ -20,6 +20,7 @@
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
 	import { isAdvanceSettlement } from '../../../lib/credit-release.js';
+	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 
 	let {
 		view,
@@ -46,6 +47,10 @@
 			view.record.approval_status === 'none' &&
 			!view.record.$approval &&
 			Boolean(ctx.catalog?.credit_releases?.update)
+	);
+	// an approved release changes the limit in Kingdee itself, or someone does it there
+	const written = $derived(
+		kingdeeSummary?.state === 'connected' && kingdeeSummary.directCreditWrite
 	);
 	const save = use_act(ctx);
 
@@ -89,31 +94,58 @@
 				<Surface tone="subtle" padding="sm" radius="control">
 					<p class="text-body text-destructive">{rec.$sync.kingdee.message}</p>
 				</Surface>
-			{:else if rec.status === 'approved' && rec.$sync?.kingdee?.status === 'pending' && kingdeeSummary && kingdeeSummary.state !== 'connected'}
+			{:else if rec.status === 'approved' && !rec.$approval && rec.$sync?.kingdee?.status === 'pending' && kingdeeSummary && kingdeeSummary.state !== 'connected'}
 				<Surface tone="subtle" padding="sm" radius="control">
 					<p class="text-body text-muted-foreground">
 						{ctx.t('component.credit_release_sync_queued')}
 					</p>
 				</Surface>
 			{/if}
-			{#if rec.status === 'approved'}
+			{#if rec.$sync?.kingdee_restore?.status === 'failed'}
+				<Surface tone="subtle" padding="sm" radius="control">
+					<p class="text-body text-destructive">
+						{ctx.t('component.credit_release_not_restored', {
+							reason: rec.$sync.kingdee_restore.message ?? ''
+						})}
+					</p>
+				</Surface>
+			{:else if rec.temp_bump_restore && rec.$sync?.kingdee_restore?.status === 'pending'}
+				<Surface tone="subtle" padding="sm" radius="control">
+					<p class="text-body text-muted-foreground">
+						{ctx.t('component.credit_release_restoring')}
+					</p>
+				</Surface>
+			{/if}
+			{#if rec.$approval}
 				<Surface tone="subtle" padding="sm" radius="control">
 					<p class="text-body">
-						{rec.route === 'permanent' && commercial && rec.proposed_limit != null
-							? ctx.t('component.credit_release_kis_permanent', {
-									bill: rec.bill_number,
-									limit: format({ kind: 'money' }, rec.proposed_limit, {
-										locale: ctx.locale,
-										currency: rec.currency
-									})
-								})
-							: rec.route === 'one_time' &&
-								  commercial &&
-								  (rec.temp_bump_status === 'active' ||
-										rec.temp_bump_amount != null ||
-										rec.temp_bump_days != null)
-								? ctx.t('component.credit_release_kis_temp_bump', { bill: rec.bill_number })
-								: ctx.t('component.credit_release_kis_one_time', { bill: rec.bill_number })}
+						{ctx.t('component.credit_release_waiting', { bill: rec.bill_number })}
+					</p>
+				</Surface>
+			{:else if rec.status === 'approved'}
+				<Surface tone="subtle" padding="sm" radius="control">
+					<p class="text-body">
+						{rec.route === 'permanent'
+							? commercial && rec.proposed_limit != null
+								? ctx.t(
+										written
+											? 'component.credit_release_kis_permanent_sent'
+											: 'component.credit_release_kis_permanent',
+										{
+											bill: rec.bill_number,
+											limit: format({ kind: 'money' }, rec.proposed_limit, {
+												locale: ctx.locale,
+												currency: rec.currency
+											})
+										}
+									)
+								: ctx.t('component.credit_release_kis_limit', { bill: rec.bill_number })
+							: ctx.t(
+									written
+										? 'component.credit_release_kis_temp_bump'
+										: 'component.credit_release_kis_one_time',
+									{ bill: rec.bill_number }
+								)}
 					</p>
 				</Surface>
 			{:else if rec.status === 'bypassed'}
@@ -204,6 +236,10 @@
 	{/if}
 {/snippet}
 
+{#snippet approval()}
+	{#if view.mode !== 'create'}<ReleaseApproval {ctx} row={view.record} />{/if}
+{/snippet}
+
 <!-- the request's own inputs sit beside the form, not in it: a readonly form's controls read as text -->
 <RecordShell
 	{ctx}
@@ -211,7 +247,12 @@
 	mode={view.mode}
 	{...view.mode === 'create'
 		? { values: view.values }
-		: { id: view.record.id, lock: ctx.t('component.readonly') }}
+		: {
+				id: view.record.id,
+				lock: view.record.$approval
+					? ctx.t('component.credit_release_waiting', { bill: view.record.bill_number })
+					: ctx.t('component.readonly')
+			}}
 >
 	<Stack gap="md">
 		<Form
@@ -226,7 +267,8 @@
 			<Section first name="credit_release">
 				<Grid gap="md" minimum="compact">
 					<Field {ctx} name="bill_number" />
-					<Field {ctx} name="status" />
+					<Field {ctx} name="source_status" />
+					<Field {ctx} name="approval_status" view={approval} />
 					<Field {ctx} name="party" />
 					<Field {ctx} name="order" />
 					<Field {ctx} name="delivery" />

@@ -37,6 +37,8 @@
 			</Badge>
 		{/snippet}
 	</Tooltip>
+{:else if syncState?.status === 'pending'}
+	<Badge variant="warning">{ctx.t('component.kingdee_sending')}</Badge>
 {:else if mirror._tag === 'Some'}
 	{@const so = mirror.value}
 	{@const badge = so.closed

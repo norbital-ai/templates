@@ -2,7 +2,6 @@ import { policy } from '@norbital-ai/fuselage';
 import {
 	draftOrders,
 	floorReview,
-	lineDeletes,
 	linesOrders,
 	memberOf,
 	orderFloorLines,
@@ -171,21 +170,7 @@ export default policy({
 					return (yield* floorReview(ctx, lines)) ? yield* review(ctx, 'manager') : ctx.allow();
 				}
 			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					yield* lineDeletes(
-						changes.map(({ before }) => before),
-						ctx
-					);
-					return (yield* ordersIn(
-						ctx,
-						changes.map(({ before }) => before.order),
-						ownSales(ctx)
-					))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.sales_scope');
-				}
-			}
+			delete: { where: own, refuse: 'errors.sales_scope' }
 		},
 		order_files: {
 			read: { where: own, history: true },

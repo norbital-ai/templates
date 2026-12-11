@@ -9,7 +9,7 @@ import {
 	workspaceKingdeeSummary
 } from '../src/integration/kingdee/connection-status.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
-import { committed, confirm, draft, workspace } from './kit.js';
+import { bindKingdeeOwner, committed, confirm, draft, workspace } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { firstRow, fixtureId } from './test-runtime.js';
 
@@ -811,6 +811,10 @@ it.live(
 
 			// Bind a confirmed order to NET60 so a hard DELETE would violate FK RESTRICT.
 			const own = yield* draft(t);
+			const [owned] = (yield* admin.query({
+				orders: { where: { id: { eq: own.order } }, fields: ['owner'], limit: 1 }
+			})).orders.rows;
+			yield* bindKingdeeOwner(t, firstRow(owned ? [owned] : []).owner);
 			committed(
 				'orders',
 				yield* admin.act({

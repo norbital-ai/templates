@@ -2,6 +2,7 @@ import { BigDecimal } from 'effect';
 import { sync } from '@norbital-ai/fuselage';
 import { kingdeeCreditPolicyOf } from '../../../integration/kingdee/configuration.js';
 import {
+	acknowledged,
 	applyTempCreditBump,
 	writeCustomerCreditLimit
 } from '../../../integration/kingdee/credit-limit-write.js';
@@ -120,7 +121,12 @@ export default sync('credit_releases', 'kingdee', {
 				continue;
 			}
 			const live = liveById.get(row.id);
-			if (!live || live.source_status !== 'blocked' || live.approval_status !== 'approved') {
+			if (
+				!live ||
+				live.$approval ||
+				live.source_status !== 'blocked' ||
+				live.approval_status !== 'approved'
+			) {
 				acks.push(null);
 				continue;
 			}
@@ -130,11 +136,16 @@ export default sync('credit_releases', 'kingdee', {
 				continue;
 			}
 			if (live.route === 'permanent' && live.proposed_limit != null) {
-				const written = yield* writeCustomerCreditLimit(
-					{ partyCode: party.external_code, limit: live.proposed_limit },
-					ctx
+				acks.push(
+					yield* acknowledged(
+						row.id,
+						live.external_code,
+						writeCustomerCreditLimit(
+							{ partyCode: party.external_code, limit: live.proposed_limit },
+							ctx
+						)
+					)
 				);
-				acks.push(written ? { id: row.id, $id: live.external_code } : null);
 				continue;
 			}
 			if (
@@ -143,8 +154,10 @@ export default sync('credit_releases', 'kingdee', {
 				live.temp_bump_status !== 'restored' &&
 				(live.temp_bump_amount != null || live.temp_bump_days != null)
 			) {
+				// one its approvers have yet to decide raises nothing
 				const activeWave = waveRows.rows.filter(
 					(r) =>
+						!r.$approval &&
 						r.source === instance &&
 						r.party === live.party &&
 						(r.id === live.id || r.source_status === 'blocked' || r.temp_bump_status === 'active')
@@ -174,7 +187,7 @@ export default sync('credit_releases', 'kingdee', {
 							maxBumpDays = entry.temp_bump_days;
 					}
 				}
-				const written = yield* applyTempCreditBump(
+				const written = applyTempCreditBump(
 					{
 						partyCode: party.external_code,
 						baseLimit: baseLimit !== null ? fixedDecimal(baseLimit, 2) : live.credit_limit,
@@ -184,7 +197,7 @@ export default sync('credit_releases', 'kingdee', {
 					},
 					ctx
 				);
-				acks.push(written ? { id: row.id, $id: live.external_code } : null);
+				acks.push(yield* acknowledged(row.id, live.external_code, written));
 				continue;
 			}
 			acks.push(null);

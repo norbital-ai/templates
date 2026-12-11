@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { expect, it as test } from '@effect/vitest';
 import { columns, readSource, type SqlRow } from '../src/integration/kingdee/polling.js';
+import { lineKey } from '../src/integration/kingdee/reconciliation.js';
 import { DatabaseRequest } from '@norbital-ai/fuselage/engine';
 import {
 	sourcePage,
@@ -191,6 +192,26 @@ test.effect(
 			expect(end.snapshot).toBeUndefined();
 		})
 );
+test.effect('a feed whose columns changed begins again; one whose database changed stops', () =>
+	Effect.gen(function* () {
+		const start = yield* baseline();
+		const wider = { ...source, columns: [...source.columns, 'note'] };
+		const later = '2026-10-26T02:00:00.000Z';
+		expect(
+			yield* readSource(wider, start.cursor, fixture({ maximum: 20, now: later }), row)
+		).toMatchObject({ rows: [], retained: false });
+		expect(
+			yield* Effect.flip(
+				readSource(source, start.cursor, fixture({ fork: 'fork-b', now: later }), row)
+			)
+		).toMatchObject({ _tag: 'CheckpointInvalid' });
+	})
+);
+test('a line kept here is found in Kingdee by the key its projection gives it', () => {
+	// SQL Server spells an nvarchar out as UTF-16, low byte first
+	expect(lineKey('receipt:16:1')).toBe('V31003600:V3100');
+	expect(lineKey('invoice-only:51001')).toBe('51001');
+});
 test.effect('empty incremental windows advance without fabricating deletes', () =>
 	Effect.gen(function* () {
 		const start = yield* baseline();

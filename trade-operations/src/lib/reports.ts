@@ -1818,7 +1818,7 @@ type AgingEstimate = {
 	estimated_balance: string | null;
 };
 
-/** Apply the SalesBridge estimate to complete account snapshots within one customer, ledger and currency. */
+/** Apply the estimate to complete account snapshots within one customer, ledger and currency. */
 export function estimateAging<R extends AgingDetail>(details: readonly R[]): (R & AgingEstimate)[] {
 	const groups = new Map<
 		string,

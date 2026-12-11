@@ -75,8 +75,8 @@ export default messages({
 	'component.kingdee_status_closed': '已关闭',
 	'models.orders.fields.archived': '订单状态',
 	'component.confirmation_confirmed': '已关联',
-	'component.confirmation_error': '错误',
-	'component.kingdee_waiting': '金蝶：等待订单传送或确认。',
+	'component.confirmation_error': '金蝶未接受',
+	'component.kingdee_waiting': '等待金蝶接收，其状态会在 5 分钟内显示。',
 	'component.readonly': '只读',
 	'component.kingdee_readonly': '由金蝶维护，只读同步至此。',
 	'component.commission_previous': '上次确认金额',
@@ -156,7 +156,7 @@ export default messages({
 	'models.transactions.fields.status': '状态',
 	'models.transactions.fields.source_updated_at': '更新时间',
 	'models.transactions.fields.kind.invoice': '发票',
-	'models.transactions.fields.kind.delivery': '交付单',
+	'models.transactions.fields.kind.delivery': '出入库单',
 	'models.transactions.fields.status.draft': '未审核',
 	'models.transactions.fields.status.issued': '已签发',
 	'models.transactions.fields.status.void': '已作废',
@@ -328,7 +328,7 @@ export default messages({
 	'models.orders.singular': '订单',
 	'models.orders.fields.number': '编号',
 	'models.orders.fields.title': '标题',
-	'models.orders.fields.direction': '订单类型',
+	'models.orders.fields.direction': '买卖方向',
 	'models.orders.fields.direction.sales': '销售',
 	'models.orders.fields.direction.purchasing': '采购',
 	'models.orders.fields.source': '来源',
@@ -344,7 +344,7 @@ export default messages({
 	'models.orders.fields.valid_from': '有效期',
 	'models.orders.fields.valid_until': '有效期至',
 	'errors.document_layout_unpublished': '请选择已发布的单据版式。',
-	'models.orders.fields.payment_terms': '付款条款',
+	'models.orders.fields.payment_terms': '结算方式',
 	'models.orders.fields.shipping_terms': '贸易术语',
 	'models.orders.fields.place_of_loading': '装运地',
 	'models.orders.fields.place_of_delivery': '目的地',
@@ -356,19 +356,19 @@ export default messages({
 	'models.orders.fields.delivery_address': '收货地址',
 	'models.orders.fields.logistics_handler': '物流负责人',
 	'models.orders.fields.notes': '备注',
-	'models.orders.fields.customer_po_no': '需方合同号',
+	'models.orders.fields.customer_po_no': '客户订单号',
 	'models.orders.fields.party_name': '往来单位名称',
 	'models.orders.fields.net': '不含税金额',
 	'models.orders.fields.tax': '税额',
 	'models.orders.fields.total': '合计',
 	'models.orders.fields.line_count': '明细数量',
 	'models.orders.fields.party': '往来单位',
-	'models.orders.fields.owner': '负责人',
+	'models.orders.fields.owner': '业务员',
 	'models.orders.fields.warehouse': '仓库',
 	'models.parties.label': '客户及供应商',
 	'models.parties.singular': '客户及供应商',
-	'models.parties.fields.source_number': '金蝶编号',
-	'models.parties.fields.external_code': '编号',
+	'models.parties.fields.source_number': '代码',
+	'models.parties.fields.external_code': '金蝶内码',
 	'models.parties.fields.name': '名称',
 	'models.parties.fields.kind': '类型',
 	'models.parties.fields.kind.customer': '客户',
@@ -379,7 +379,7 @@ export default messages({
 	'models.parties.fields.address': '地址',
 	'models.parties.fields.phone': '电话',
 	'models.parties.fields.source_updated_at': '更新时间',
-	'models.source_payments.label': '收款',
+	'models.source_payments.label': '收付款',
 	'models.source_payments.fields.kind.receipt': '收款',
 	'models.source_payments.fields.kind.payment': '付款',
 	'models.source_payments.fields.kind.refund': '退款',
@@ -393,7 +393,7 @@ export default messages({
 	'models.source_payments.fields.amount': '金额',
 	'models.source_payments.fields.active': '有效',
 	'models.source_payments.fields.order': '订单',
-	'models.source_payments.fields.invoice': '账单',
+	'models.source_payments.fields.invoice': '发票',
 	'models.pricing_floors.label': '底价',
 	'models.pricing_floors.singular': '底价',
 	'models.pricing_floors.fields.currency': '币种',
@@ -407,8 +407,8 @@ export default messages({
 	'models.pricing_floors.fields.product': '产品',
 	'models.products.label': '商品',
 	'models.products.singular': '商品',
-	'models.products.fields.source_number': '金蝶编号',
-	'models.products.fields.external_code': '编号',
+	'models.products.fields.source_number': '代码',
+	'models.products.fields.external_code': '金蝶内码',
 	'models.products.fields.name': '名称',
 	'models.products.fields.spec': '规格',
 	'models.products.fields.producing_area': '产地',
@@ -430,8 +430,8 @@ export default messages({
 	'models.stock_snapshots.fields.warehouse': '仓库',
 	'models.warehouses.label': '仓库',
 	'models.warehouses.singular': '仓库',
-	'models.warehouses.fields.source_number': '金蝶编号',
-	'models.warehouses.fields.external_code': '编号',
+	'models.warehouses.fields.source_number': '代码',
+	'models.warehouses.fields.external_code': '金蝶内码',
 	'models.warehouses.fields.name': '名称',
 	'models.warehouses.fields.group_code': '仓库区域',
 	'models.warehouses.fields.group_name': '仓库区域名称',
@@ -476,7 +476,7 @@ export default messages({
 	'component.purchase_listing': '采购明细',
 	'component.ar_aging': '应收账龄',
 	'component.ap_aging': '应付账龄',
-	'component.commission': '佣金',
+	'component.commission': '提成',
 	'errors.order_sealed': '已同步金蝶的订单不能删除。',
 	'errors.party_inactive': '请选择启用的客户或供应商。',
 	'errors.party_direction': '所选往来单位不适用于此订单类型。',
@@ -618,7 +618,7 @@ export default messages({
 	'integrations.kingdee.configuration.fields.receivablesAccount': '应收账龄的已验证 SQL 账套',
 	'integrations.kingdee.configuration.fields.receivablesExcludedContacts':
 		'已验证的历史应收联系人排除项（逗号分隔 ID）',
-	'integrations.kingdee.configuration.fields.billerId': '金蝶开票员 ID',
+	'integrations.kingdee.configuration.fields.billerId': '金蝶制单人 ID',
 	'integrations.kingdee.configuration.fields.currencyBindings': '币种与金蝶 ID 绑定（JSON）',
 	'integrations.kingdee.configuration.fields.settlementRules': '结算单号信用规则（JSON）',
 	'integrations.kingdee.configuration.fields.maxWindowMinutes': '同步窗口时长告警（分钟）',
@@ -758,7 +758,7 @@ export default messages({
 	'models.commercial_settings.fields.floor_rule.approve': '经理审批',
 	'models.commercial_settings.fields.floor_rule.refuse': '拒绝',
 	'errors.kingdee_header':
-		'已同步订单的客户、币种、日期、业务员和付款条款以金蝶为准，请在金蝶中修改，下次同步会带回。',
+		'币种由金蝶管理；订单在金蝶审核后，客户、日期、业务员和付款条件也由金蝶管理。请在金蝶修改，下次同步后更新。',
 	'errors.line_basis_locked': '订单方向和明细产品不可更改。',
 	'errors.payment_terms': '请先选择付款条款，再关联至金蝶。',
 	'errors.logistics_handler': '请选择物流团队的成员。',
@@ -977,12 +977,11 @@ export default messages({
 	'component.credit_release_submitted': '信用放行申请已提交审批。',
 	'component.credit_release_advance_hint':
 		'预付/款到条款（{terms}）：提交特批前请先核实货款是否已到账并在金蝶录入收款单。',
-	'component.credit_release_kis_one_time':
-		'已批准单次放行。请在金蝶 KIS 中使用信用管理员密码审核出库单 {bill}（特批）。',
+	'component.credit_release_kis_one_time': '已批准。请在金蝶用特批密码审核 {bill}。',
 	'component.credit_release_kis_temp_bump':
-		'已批准单次放行。请在金蝶 KIS 中审核出库单 {bill}——如已开启直写信用额度，临时提额将在审核完成后自动扣回。',
+		'已批准。金蝶已为 {bill} 临时提高该客户额度，请照常审核，审核后额度自动恢复。',
 	'component.credit_release_kis_permanent':
-		'已批准永久调高信用额度至 {limit}。请在金蝶 KIS 修改客户信用额度后审核出库单 {bill}。',
+		'已批准。请先在金蝶将客户额度改为 {limit}，再审核 {bill}。',
 	'component.credit_release_bypass_notice':
 		'出库单 {bill} 已由金蝶用户 {user} 未经审批直接特批放行。',
 	'component.credit_release_superseded_notice':
@@ -1063,8 +1062,7 @@ export default messages({
 	'component.kingdee_empty_connect_hint': '请在“设置 → 集成”中连接并验证金蝶以同步实时数据。',
 	'component.credit_limit_kingdee_disconnected':
 		'金蝶尚未连接。审批通过的目标变更将暂存本地，待金蝶连接并验证后再写入金蝶。',
-	'component.credit_limit_direct_write_off':
-		'金蝶集成未开启信用额度直写。审批通过的目标不会自动写入金蝶 ICCreditObject，请在金蝶 KIS 手动调整或开启直写。',
+	'component.credit_limit_direct_write_off': '额度不会自动写入金蝶，批准后请在金蝶手动修改。',
 	'component.credit_release_kingdee_disconnected':
 		'金蝶尚未连接。提交审批将记录本地决策，自动临时提额或额度写入将等待金蝶连接后执行。',
 	'component.credit_release_sync_queued': '等待金蝶连接恢复后下发此已批准的信用变更。',
@@ -1099,7 +1097,7 @@ export default messages({
 	'errors.kingdee_status_order_unlinked': '订单必须先关联至金蝶，才能变更金蝶状态。',
 	'errors.kingdee_status_action_invalid': '订单当前的金蝶状态不允许执行此操作。',
 	'errors.kingdee_status_configuration': '金蝶未变更：该账套无法写入此状态变更（{reason}）。',
-	'errors.kingdee_write_disabled': '变更金蝶订单需要已启用且已核验写入账套的连接。',
+	'errors.kingdee_write_disabled': '此金蝶连接尚未开启订单写入，请联系管理员。',
 	'models.commercial_settings.description': '底价校验、运费处理方式与库存数据时效的全局商务配置。',
 	'models.commission_rules.description': '按生效日期配置的业务员提成规则与计算公式。',
 	'models.document_templates.description':
@@ -1150,10 +1148,48 @@ export default messages({
 		'出库单 {bill} 已被金蝶信用控制拦截，需要发起放行审批或结清欠款。',
 	'notifications.credit_release.approved_title': '信用放行已批准：{bill}',
 	'notifications.credit_release.approved_permanent_body':
-		'请在金蝶 KIS 中将客户信用额度调高至 {limit} {currency}，并审核出库单 {bill}。',
-	'notifications.credit_release.approved_one_time_body':
-		'请在金蝶 KIS 中使用信用管理员密码放行出库单 {bill}。',
+		'客户额度调整为 {limit} {currency}。打开查看如何放行 {bill}。',
+	'notifications.credit_release.approved_one_time_body': '打开查看如何在金蝶放行 {bill}。',
 	'notifications.credit_release.superseded_title': '已批准的信用放行已失效：{bill}',
 	'notifications.credit_release.superseded_body':
-		'出库单 {bill} 在审批通过后被金蝶 KIS 修改，原审批已失效，请勿按原审批放行。'
+		'出库单 {bill} 在审批通过后被金蝶 KIS 修改，原审批已失效，请勿按原审批放行。',
+	'component.credit_release_awaiting': '审批中',
+	'component.credit_release_waiting': '放行申请审批中，请勿放行 {bill}。',
+	'models.credit_releases.fields.status.awaiting': '审批中',
+	'component.kingdee_void_confirm': '确定在金蝶作废 {number}？此处无法撤销。',
+	'component.kingdee_close_confirm': '确定在金蝶关闭 {number}？此处无法撤销。',
+	'component.kingdee_refused_detail': '金蝶未接受：{reason} 修改并保存后会重新发送。',
+	'component.kingdee_sending': '正在写入金蝶',
+	'component.kingdee_not_sent': '未发送至金蝶',
+	'component.kingdee_not_sent_detail': '此金蝶连接尚未开启订单写入，请联系管理员。',
+	'component.payments_empty': '暂无收付款',
+	'errors.kingdee_owner_unbound':
+		'业务员尚未绑定金蝶业务员和部门内码，请先在“仪表板 → 金蝶档案”中填写。',
+	'component.credit_release_kis_permanent_sent':
+		'已批准。新额度 {limit} 会自动写入金蝶，请照常审核 {bill}。',
+	'component.credit_release_kis_limit': '已批准。金蝶更新该客户额度后，即可审核 {bill}。',
+	'component.credit_release_restoring': '正在金蝶恢复原额度。',
+	'component.credit_release_not_restored': '金蝶仍是临时额度：{reason}',
+	'approvals.manager_review': '商务审批',
+	'approvals.finance_review': '财务审批',
+	'integrations.kingdee.configuration.fields.creditAccount': '信用管理使用的金蝶账套',
+	'integrations.kingdee.configuration.fields.creditPolicy': '金蝶信用额度的位置',
+	'integrations.kingdee.configuration.help.writeAccount':
+		'留空则只从金蝶读取。填写账套标识（两个 ID，以斜杠分隔）后，订单可写入该账套。',
+	'integrations.kingdee.configuration.help.purchaseAccount':
+		'填写同一标识后，同步采购订单、入库单和采购发票。',
+	'integrations.kingdee.configuration.help.creditAccount':
+		'填写同一标识后，同步信用额度和被拦截的出库单。',
+	'integrations.kingdee.configuration.help.creditPolicy':
+		'kis-sales-out-v1：金蝶信用管理。kis-org-credit-v1：客户资料卡上的额度。',
+	'integrations.kingdee.configuration.help.billerId': '从此处写入的订单在金蝶中的制单人。',
+	'integrations.kingdee.configuration.help.approverId': '在金蝶中审核订单的用户。留空则为制单人。',
+	'integrations.kingdee.configuration.help.defaultEmployeeId':
+		'金蝶业务员在此没有档案时，订单归谁。留空则该订单等待。',
+	'integrations.kingdee.configuration.help.directApproveOrders':
+		'开启后，从此处写入的订单在金蝶中直接审核。',
+	'integrations.kingdee.configuration.help.directWriteCreditLimit':
+		'开启后，批准的额度或一次性放行会修改金蝶额度；关闭则需在金蝶手动修改。',
+	'integrations.kingdee.configuration.help.currencyBindings': '各币种的金蝶 ID（JSON）。',
+	'integrations.kingdee.configuration.help.settlementRules': '各结算方式的账期天数（JSON）。'
 });

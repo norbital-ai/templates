@@ -77,7 +77,7 @@ export default model('products', {
 			}
 		}
 	},
-	indexes: { search: { text: ['name', 'external_code'] } },
+	indexes: { search: { text: ['name', 'external_code', 'source_number'] } },
 	create: { fields: 'all' },
 	update: { fields: 'all' }
 });

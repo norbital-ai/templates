@@ -323,7 +323,7 @@ export function settlementDate(
 	);
 }
 /**
- * When an invoice falls due under its settlement method, as SalesBridge settles EPG's: from its first delivery (a 票到
+ * When an invoice falls due under its settlement method: from its first delivery (a 票到
  * term from the invoice, 货到票到 from the later of the two), by the term's credit days or month-end rule. KIS keeps one
  * term per customer, mostly none, and so dates the invoice due on issue.
  */

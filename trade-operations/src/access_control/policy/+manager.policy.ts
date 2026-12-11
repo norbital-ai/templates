@@ -77,10 +77,7 @@ export default policy({
 			read: { history: true },
 			create: {},
 			update: {},
-			delete: {
-				where: { order: { is: { archived: { eq: false } } } },
-				refuse: 'errors.order_archived'
-			}
+			delete: {}
 		},
 		order_files: { read: { history: true }, create: {} },
 		activities: { read: { history: true }, create: {}, update: {} },

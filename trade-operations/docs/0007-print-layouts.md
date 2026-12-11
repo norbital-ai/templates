@@ -44,7 +44,7 @@ it does not supply a tenant's artwork or impose a separate signing workflow.
 
 `payment_terms` prints the settlement method's name. `payment_method` prints Wire transfer or Acceptance
 bill (电汇 or 承兑 in Chinese). `shipping_terms` prints the Incoterm code (CIF); the named place is in
-`place_of_loading` or `place_of_delivery`. `customer_po_no` is the buyer's own reference (需方合同号). `buyer_contact`, `buyer_mobile` and `buyer_email` are the buyer contact's name,
+`place_of_loading` or `place_of_delivery`. `customer_po_no` is the buyer's own reference (需方合同号), and `product_code` the SKU's own code. `buyer_contact`, `buyer_mobile` and `buyer_email` are the buyer contact's name,
 phone and email. `time_of_shipment` prints the shipment window: one day, or `from – to` (`from 至 to` in
 Chinese). For a domestic order, `place_of_delivery` and `delivery_date` print its delivery place and date. For a foreign order, `delivery_date` prints the last day of its shipment window.
 
@@ -67,7 +67,6 @@ whole clauses on a choice with an attribute selector, for example
 the saved line breaks. For
 example, `buyer_reference` appears in HTML as `{{detail_buyer_reference}}`. The order form
 and each item show the fields for the selected layout. A blank saved value clears a default.
-Revisions start from the saved order and item values. Older PDFs keep their original values.
 
 Templates may use `quantity_tonnes`, `total_cny_words`, `total_grouped`, `net_grouped` and
 `tax_grouped` on the header. In the line block, use `quantity_tonnes`, `gross_unit_price`,
@@ -79,7 +78,7 @@ the header, such as `reference`, are also available inside the line block.
 Quotations can print a kilogram line in tonnes: `quantity_display` (the quantity in tonnes,
 without trailing zeros), `unit_display` (吨, or MT in English) and `unit_price_display` (the
 price per tonne to two places); other units print as saved. `tax_rate_display` has two
-decimals (13.00), as Salesbridge printed it. Put `currency_symbol` before an amount for ¥ or $. `other_terms_first` is the first line
+decimals (13.00). Put `currency_symbol` before an amount for ¥ or $. `other_terms_first` is the first line
 of the other terms; `other_terms_more` holds the later lines lettered a.), b.), ….
 
 Export layouts can print `quantity_grouped`, `unit_export` and `unit_price_grouped` inside
@@ -94,4 +93,4 @@ The PDF renderer is Chromium with scripts and network blocked. It has Noto Sans 
 (regular and bold); name it after any web font the layout expects. For a layout check, render the same saved commercial values with the configured typefaces,
 artwork and print CSS. Compare page count, extracted text and raster output at 144 DPI.
 
-Next: [Manual probe matrix](0008-manual-probe-matrix.md)
+Next: [Inner mechanisms diagrams](0009-inner-mechanisms-diagrams.md)

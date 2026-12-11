@@ -244,7 +244,7 @@ it.live('holds premature and malformed settlements with the prior receipt, then 
 					contact_invoice: '32001',
 					receipt_reference: 'RC-41001',
 					receipt_direction: '1',
-					receipt_currency: 'RMB'
+					currency: 'RMB'
 				}
 			];
 		};
@@ -483,7 +483,7 @@ it.live(
 					contact_invoice: '32525',
 					receipt_reference: 'RC-51001',
 					receipt_direction: '1',
-					receipt_currency: 'RMB'
+					currency: 'RMB'
 				},
 				{
 					__key: padded('2'),
@@ -500,7 +500,7 @@ it.live(
 					contact_invoice: '32525',
 					receipt_reference: 'RC-51001',
 					receipt_direction: '1',
-					receipt_currency: 'RMB'
+					currency: 'RMB'
 				},
 				{
 					__key: padded('3'),
@@ -517,7 +517,7 @@ it.live(
 					contact_invoice: '32525',
 					receipt_reference: 'RC-51001',
 					receipt_direction: '1',
-					receipt_currency: 'RMB'
+					currency: 'RMB'
 				}
 			];
 
@@ -606,7 +606,7 @@ it.live(
 					contact_invoice: '31501',
 					receipt_reference: 'RC-61001',
 					receipt_direction: '1',
-					receipt_currency: 'RMB'
+					currency: 'RMB'
 				},
 				{
 					__key: padded('2'),
@@ -623,7 +623,7 @@ it.live(
 					contact_invoice: '31501',
 					receipt_reference: 'RC-61001',
 					receipt_direction: '1',
-					receipt_currency: 'RMB'
+					currency: 'RMB'
 				}
 			];
 
@@ -752,7 +752,7 @@ it.live(
 					contact_invoice: '33001',
 					receipt_reference: 'RC-71001',
 					receipt_direction: '1',
-					receipt_currency: 'RMB'
+					currency: 'RMB'
 				}
 			];
 

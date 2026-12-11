@@ -13,6 +13,7 @@
 		type Row,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
+	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import { Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		kingdeeIntegrationRead,
@@ -137,6 +138,7 @@
 			]}
 			toolbar={{ new: false }}
 		/>{/if}{/snippet}
+{#snippet approvalCell({ row }: { row: Row })}<ReleaseApproval {ctx} {row} />{/snippet}
 {#snippet releases()}{#if id}<Table
 			{ctx}
 			of="credit_releases"
@@ -145,7 +147,11 @@
 				'bill_number',
 				'order',
 				'source_status',
-				'approval_status',
+				{
+					field: 'approval_status',
+					label: ctx.t('models.credit_releases.fields.approval_status'),
+					cell: approvalCell
+				},
 				...(commercial ? (['bill_amount', 'over_limit', 'overdue_days'] as const) : []),
 				'route',
 				'observed_at'

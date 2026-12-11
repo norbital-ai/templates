@@ -166,7 +166,10 @@ export const linesOrders = Effect.fnUntraced(function* (
 	});
 	return orders.rows;
 });
-const stepNames = { manager: 'Commercial review', finance: 'Finance review' } as const;
+const stepNames = {
+	manager: 'approvals.manager_review',
+	finance: 'approvals.finance_review'
+} as const;
 /** An approval held for the teams holding each policy, one step per policy in order: the commercial manager's review, Finance's sign-off, or both. */
 export const review = Effect.fnUntraced(function* (
 	ctx: Pick<PolicyCtx<'orders', 'update'>, 'approve'>,
@@ -190,8 +193,7 @@ export const kingdeeEnded = (order: Pick<Row<'orders'>, 'kingdee'>) =>
 export const poAudited = (order: Pick<Row<'orders'>, 'direction' | 'kingdee'>) =>
 	order.direction === 'purchasing' && order.kingdee?.status === 'issued';
 /**
- * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays. Every policy granting a
- * line delete runs it (one batch read).
+ * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays (one batch read).
  */
 export const lineDeletes = Effect.fnUntraced(function* (
 	lines: readonly Pick<StoredRow<'order_lines'>, 'order' | 'shipped_quantity'>[],

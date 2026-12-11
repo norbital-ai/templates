@@ -1,5 +1,5 @@
 import { logisticsLine } from '../../../../lib/logistics.js';
-import { kingdeeEnded, poAudited } from '../../../../lib/order-review.js';
+import { kingdeeEnded, lineDeletes, poAudited } from '../../../../lib/order-review.js';
 import { type Id, model, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
@@ -437,6 +437,11 @@ export default model('order_lines', {
 		filled: { fields: ['unit_price', 'tax_rate', ...derived] },
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
+			if (
+				ctx.actor.kind !== 'system' &&
+				changes.some(({ set }) => set.shipped_quantity != null || set.line_closed != null)
+			)
+				return yield* ctx.refuse('errors.evidence_sealed');
 			const derived = yield* priced(
 				ctx,
 				changes.map(({ after: row }) => ({
@@ -475,6 +480,17 @@ export default model('order_lines', {
 				ctx.actor.kind !== 'system'
 			)
 				return yield* ctx.refuse('errors.line_basis_locked', { field: 'product' });
+			// what Kingdee shipped or closed is Kingdee's to say
+			if (
+				ctx.actor.kind !== 'system' &&
+				changes.some(
+					({ before, set }) =>
+						(set.shipped_quantity !== undefined &&
+							set.shipped_quantity !== before.shipped_quantity) ||
+						(set.line_closed !== undefined && set.line_closed !== before.line_closed)
+				)
+			)
+				return yield* ctx.refuse('errors.evidence_sealed');
 			const derived = yield* priced(
 				ctx,
 				changes.map(({ before, set }) => ({
@@ -489,6 +505,12 @@ export default model('order_lines', {
 			return changes.map(({ set }, i) => ({ ...set, ...derived[i] }));
 		}
 	},
-	// a line delete is judged by its holders' policies (`lineDeletes` in `order-review.ts`)
-	delete: {}
+	delete: {
+		transform: function* (changes, ctx) {
+			yield* lineDeletes(
+				changes.map(({ before }) => before),
+				ctx
+			);
+		}
+	}
 });

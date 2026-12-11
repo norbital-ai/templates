@@ -283,6 +283,8 @@ export const readCreditSource = Effect.fnUntraced(function* (
 	/** Nothing was written here since the last read: with the payload unchanged too, there is nothing to check. */
 	unchanged: boolean
 ) {
+	if (!ctx.configuration.creditPolicy && !ctx.configuration.creditAccount?.trim())
+		return { rows: [], cursor, more: false };
 	const account = kingdeeCreditAccount(ctx.configuration);
 	const policy = kingdeeCreditPolicyOf(ctx.configuration.creditPolicy);
 	if (policy === null || account === null || ctx.configuration.baseCurrency !== 'CNY')

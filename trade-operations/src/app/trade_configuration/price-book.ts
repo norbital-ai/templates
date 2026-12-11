@@ -41,7 +41,7 @@ export const priceBookRead = (group: string, currency: CurrencyCode, month: stri
 	} as const;
 };
 
-/** One month's price book across all warehouse regions in one currency, for SalesBridge `.xlsx` export. */
+/** One month's price book across all warehouse regions in one currency, for its `.xlsx` export. */
 export const priceBookExportMonthRead = (currency: CurrencyCode, month: string) =>
 	({
 		pricing_floors: {
@@ -74,7 +74,7 @@ export const priceBookExportPriorRead = (currency: CurrencyCode, month: string) 
 		}
 	}) as const;
 
-/** Products and existing floors needed to validate and plan a SalesBridge `.xlsx` matrix upload. */
+/** Products and existing floors needed to validate and plan a `.xlsx` matrix upload. */
 export const priceBookImportProductsRead = (codes: readonly string[]) =>
 	({
 		products: {
@@ -295,7 +295,7 @@ type ExportFloor = {
 };
 
 /**
- * Builds SalesBridge `每日基准价格汇总` export rows for one `(currency, month)`.
+ * Builds the `每日基准价格汇总` export rows for one `(currency, month)`.
  * Exports every `(product, group_code)` present in `monthFloors` (or in `priorFloors` when the month is still empty),
  * keeping `最近报价` populated from the newest price on or before the end of the month.
  */
@@ -423,7 +423,7 @@ type ExistingImportFloor = {
 };
 
 /**
- * Validates and plans a SalesBridge `.xlsx` matrix upload into keyed `pricing_floors.import` rows.
+ * Validates and plans a `.xlsx` matrix upload into keyed `pricing_floors.import` rows.
  * Checks product codes, warehouse regions (`group_code`, `group_name`, or warehouse name), unit compatibility,
  * duplicate conflicting cells, and `模板信息` export-timestamp staleness.
  */

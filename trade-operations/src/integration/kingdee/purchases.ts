@@ -12,6 +12,7 @@ import {
 	type DatabaseContext,
 	type SqlRow
 } from './polling.js';
+import { preserveSource, removedLines } from './reconciliation.js';
 import { sourcePage, type SourceProjection } from './sql.js';
 
 // The purchase side of the account set, read like every other document feed: by each header's native rowversion,
@@ -263,7 +264,8 @@ const purchaseAccount = Effect.fnUntraced(function* (
 	return account;
 });
 const reader =
-	<R extends object>(
+	<R extends { readonly external_code: string; readonly reference: string }>(
+		kind: 'receipt' | 'invoice',
 		projection: SourceProjection,
 		build: (ctx: SyncCtx<'kingdee'>) => (row: SqlRow, observedAt: string) => R
 	) =>
@@ -276,12 +278,54 @@ const reader =
 		Effect.gen(function* () {
 			if (!ctx.configuration.purchaseAccount?.trim()) return { rows: [], cursor, more: false };
 			const account = yield* purchaseAccount(instance, ctx, unchanged && cursor !== null);
-			return yield* readSource(projection, cursor, ctx, build(ctx), undefined, account);
+			const page = yield* readSource(
+				projection,
+				cursor,
+				ctx,
+				build(ctx),
+				preserveSource({
+					model: kind === 'receipt' ? 'purchase receipts' : 'purchase invoices',
+					instance,
+					projection,
+					ctx,
+					account
+				}),
+				account
+			);
+			// a first listing has no line here to lose
+			if (cursor === null || page.rows.length === 0) return page;
+			const read = new Set(page.rows.map((row) => row.external_code));
+			const references = [
+				...new Set(page.rows.flatMap((row) => ('reference' in row ? [row.reference] : [])))
+			];
+			const missing: string[] = [];
+			yield* ctx.query(
+				{
+					source_purchase_lines: {
+						where: {
+							source: { eq: instance },
+							kind: { eq: kind },
+							active: { eq: true },
+							reference: { in: references }
+						},
+						fields: ['external_code'],
+						limit: 1000
+					}
+				},
+				function* (batch) {
+					for (const { external_code } of batch)
+						if (!read.has(external_code)) missing.push(external_code);
+				}
+			);
+			return {
+				...page,
+				rows: [...page.rows, ...(yield* removedLines(ctx, projection, account, missing))]
+			};
 		});
-export const readPurchaseReceipts = reader(purchaseReceiptProjection, (ctx) =>
+export const readPurchaseReceipts = reader('receipt', purchaseReceiptProjection, (ctx) =>
 	receiptLine(ctx.configuration.baseCurrency)
 );
-export const readPurchaseInvoices = reader(purchaseInvoiceProjection, () => invoiceLine);
+export const readPurchaseInvoices = reader('invoice', purchaseInvoiceProjection, () => invoiceLine);
 
 /** SQL Server checks every table, column and SELECT permission even when a projection returns no rows. */
 export const testPurchases = (ctx: DatabaseContext, account: string) =>

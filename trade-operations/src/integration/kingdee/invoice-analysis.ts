@@ -1,7 +1,15 @@
 import { BigDecimal, Effect } from 'effect';
 import type { InstanceId, SyncCtx, Json } from '@norbital-ai/fuselage';
 import { kingdeeInvoiceAnalysisAccount } from './configuration.js';
-import { exactId, flag, isoCurrency, nullableText, sourceDate, text } from './order-source.js';
+import {
+	exactId,
+	flag,
+	inChunks,
+	isoCurrency,
+	nullableText,
+	sourceDate,
+	text
+} from './order-source.js';
 import {
 	columns,
 	Instant,
@@ -10,7 +18,7 @@ import {
 	SourceUnavailable,
 	type SqlRow
 } from './polling.js';
-import { preserveSource } from './reconciliation.js';
+import { preserveSource, removedLines } from './reconciliation.js';
 import type { SourceProjection } from './sql.js';
 import { numeric } from '../../lib/commercial.js';
 
@@ -179,7 +187,7 @@ export const readInvoiceAnalysis = Effect.fnUntraced(function* (
 					'Enable account-wide invoice-only analysis on just one Kingdee ledger per account set'
 			});
 	}
-	return yield* readSource(
+	const page = yield* readSource(
 		invoiceAnalysisProjection,
 		cursor,
 		ctx,
@@ -193,4 +201,38 @@ export const readInvoiceAnalysis = Effect.fnUntraced(function* (
 		}),
 		account
 	);
+	if (cursor === null || page.rows.length === 0) return page;
+	// an invoice Kingdee saved again has new lines: the ones it had leave
+	const read = new Set(page.rows.map((row) => row.external_code));
+	const bills = [
+		...new Set(
+			page.rows.flatMap((row) =>
+				'reference' in row ? [row.reference.slice(0, row.reference.lastIndexOf('/'))] : []
+			)
+		)
+	];
+	const kept = (yield* Effect.forEach(
+		inChunks(bills),
+		(chunk) =>
+			ctx.query({
+				source_sales_lines: {
+					where: {
+						source: { eq: instance },
+						kind: { eq: 'invoice_only' },
+						active: { eq: true },
+						or: chunk.map((bill) => ({ reference: { like: `${bill}/%` } }))
+					},
+					fields: ['external_code'],
+					limit: 10_000
+				}
+			}),
+		{ concurrency: 'unbounded' }
+	)).flatMap(({ source_sales_lines }) => source_sales_lines.rows);
+	const missing = kept.flatMap(({ external_code }) =>
+		read.has(external_code) ? [] : [external_code]
+	);
+	return {
+		...page,
+		rows: [...page.rows, ...(yield* removedLines(ctx, invoiceAnalysisProjection, account, missing))]
+	};
 });

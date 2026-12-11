@@ -305,10 +305,10 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 				'logistics_handler'
 			],
 			limit: Math.max(1, orders.length),
-			party: { fields: ['name', 'external_code', 'address', 'phone'] },
+			party: { fields: ['name', 'external_code', 'source_number', 'address', 'phone'] },
 			payment_terms: { fields: ['name'] },
 			buyer_contact: { fields: ['name', 'phone', 'email'] },
-			lines: { product: { fields: ['brand', 'brand_en', 'producing_area'] } }
+			lines: { product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] } }
 		},
 		document_templates: { where: { status: { eq: 'published' } } },
 		// the seller's people by name: every member reads the directory
@@ -334,7 +334,16 @@ export const orderDocument = Effect.fnUntraced(function* (
 	if (!order.party || !order.lines.length)
 		return yield* new DocumentUnavailable({ message: 'Draft document is incomplete' });
 	const lines = order.lines.flatMap(({ product, ...line }) =>
-		product ? [{ ...line, product: product.id }] : []
+		// a customer or supplier reads the SKU's own code, never Kingdee's key for it
+		product
+			? [
+					{
+						...line,
+						product: product.id,
+						product_code: product.source_number ?? line.product_code
+					}
+				]
+			: []
 	);
 	if (lines.length !== order.lines.length)
 		return yield* new DocumentUnavailable({ message: 'Draft document is incomplete' });

@@ -45,7 +45,6 @@ export function kingdeeCatalogue(name = 'Kingdee'): KingdeeRecords {
 				customer_deleted: 0,
 				customer_address: null,
 				customer_phone: null,
-				customer_currency_id: '1',
 				supplier_name: null,
 				supplier_deleted: null
 			},
@@ -59,7 +58,6 @@ export function kingdeeCatalogue(name = 'Kingdee'): KingdeeRecords {
 				customer_deleted: null,
 				customer_address: null,
 				customer_phone: null,
-				customer_currency_id: null,
 				supplier_name: `${name} supplier`,
 				supplier_deleted: 0
 			}
@@ -102,7 +100,7 @@ export type FixtureSubmission = {
 	header: Record<string, string>;
 	lines: Record<string, string>[];
 };
-/** A narrow scripted SQL link for native model tests; real SQL compatibility is covered by local server probes. */
+/** A narrow scripted SQL link for native model tests: it runs no SQL Server. */
 export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCatalogue()) {
 	const identity = randomUUID();
 	const read = sourceFixture(records, identity);

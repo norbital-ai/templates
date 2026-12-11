@@ -1,6 +1,11 @@
 import { deliveryOn, orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
-import { kingdeeEnded, lineDeletes, poAudited } from '../../../lib/order-review.js';
-import { logisticsDocument, logisticsLine, logisticsOrder } from '../../../lib/logistics.js';
+import { kingdeeEnded, poAudited } from '../../../lib/order-review.js';
+import {
+	logisticsDocument,
+	logisticsLine,
+	logisticsOrder,
+	logisticsParty
+} from '../../../lib/logistics.js';
 import { commissionRule, commissionRuleFields } from '../../../lib/commission-expressions.js';
 import { kingdeeWriteTarget } from '../../../integration/kingdee/configuration.js';
 import { model, type Id, type Row, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
@@ -70,7 +75,6 @@ const terms = [
 	'logistics_handler',
 	'notes'
 ] as const;
-// what Kingdee keeps on a synced order's header: changed there, read back here
 /** The teams holding `logistics`: their active members are the only people an order's logistics handler may name. */
 const logisticsTeams = { where: { policies: { has: 'logistics' } }, fields: ['id'] } as const;
 const logisticsStaff = (
@@ -97,6 +101,7 @@ const metadataOnly = (set: object) =>
 // what `admitParty`, the places and the floors read of an order's party and warehouse
 const partyFields = ['active', 'kind', 'source', 'name', 'address'] as const;
 const warehouseFields = ['name', 'active', 'source', 'group_code'] as const;
+// a synced order's header: Kingdee keeps its currency always, the rest once it audits the order
 const kingdeeHeader = ['party', 'currency', 'ordered_on', 'owner', 'payment_terms'] as const;
 const unauditedEditableHeader = new Set<string>(['party', 'ordered_on', 'owner', 'payment_terms']);
 // what a line is priced against: a change re-prices a draft's lines (and a synced order's, which Kingdee then takes)
@@ -234,7 +239,7 @@ export default model('orders', {
 		// the buyer's own reference for this order (需方合同号)
 		customer_po_no: { kind: 'text', optional: true },
 		delivery_address: { kind: 'text', optional: true },
-		// the seller's own logistics staff, as SalesBridge assigns them; it prints in the contract's signature block
+		// the seller's own logistics staff; it prints in the contract's signature block
 		logistics_handler: {
 			kind: 'ref',
 			to: 'sys_user',
@@ -307,13 +312,16 @@ export default model('orders', {
 			ledger: { fields: ['name', 'active', 'status'] },
 			payment_terms: { fields: ['code', 'name'] },
 			buyer_contact: { fields: ['name', 'phone', 'email'] },
-			// documents print each product's brand and origin
-			lines: { fields: 'all', product: { fields: ['brand', 'brand_en', 'producing_area'] } },
+			// documents print each product's code, brand and origin
+			lines: {
+				fields: 'all',
+				product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] }
+			},
 			transactions: { fields: 'all' }
 		},
 		logistics: {
 			fields: logisticsOrder,
-			party: { fields: 'all' },
+			party: { fields: logisticsParty },
 			lines: { fields: logisticsLine },
 			transactions: { fields: logisticsDocument },
 			warehouse: { fields: ['name'] }
@@ -507,8 +515,6 @@ export default model('orders', {
 					])
 				)
 			];
-			// a line removed through this layer meets the same rule as a direct line delete
-			const removed = changes.flatMap(({ set }) => set.lines?.delete ?? []).map(({ id }) => id);
 			// draft -> confirmed: the order goes to Kingdee (its ledger) under the rule in force
 			const confirming = changes.flatMap(({ before, after }) =>
 				before.status !== 'confirmed' && after.status !== 'draft' ? [before] : []
@@ -522,7 +528,8 @@ export default model('orders', {
 					commission_rules: rules,
 					warehouses,
 					contacts,
-					sys_integration: ledgers
+					sys_integration: ledgers,
+					user_profiles: profiles
 				},
 				{ sys_user: handlers, sys_team: teams }
 			] = yield* Effect.all(
@@ -544,7 +551,7 @@ export default model('orders', {
 							limit: Math.max(1, partyIds.length)
 						},
 						order_lines: {
-							where: { or: [{ order: { in: ids } }, { id: { in: removed } }] },
+							where: { order: { in: ids } },
 							fields: [
 								'order',
 								'revision',
@@ -575,6 +582,11 @@ export default model('orders', {
 							where: { id: { in: ledgerIds }, integration: { eq: 'kingdee' } },
 							fields: ['configuration'],
 							limit: Math.max(1, ledgerIds.length)
+						},
+						user_profiles: {
+							where: { user_id: { in: [...new Set(confirming.map((order) => order.owner))] } },
+							fields: ['user_id', 'kingdee_employee_id', 'kingdee_department_id'],
+							limit: Math.max(1, confirming.length)
 						}
 					}),
 					staffOf(
@@ -585,11 +597,6 @@ export default model('orders', {
 				{ concurrency: 'unbounded' }
 			);
 			const config = settings.rows[0];
-			if (removed.length)
-				yield* lineDeletes(
-					lines.rows.filter((line) => removed.includes(line.id)),
-					ctx
-				);
 			// what a confirmation checks: each line's product still active and, under `refuse`, at or above its floor
 			const confirmingLines = lines.rows.filter((line) =>
 				confirming.some((order) => order.id === line.order)
@@ -665,9 +672,10 @@ export default model('orders', {
 					transformed.push(input);
 					continue;
 				}
-				// Confirmed unaudited Kingdee orders allow editing party/owner/ordered_on/payment_terms (pushed back to Kingdee);
-				// currency and audited/unlinked/closed/void headers remain Kingdee-owned.
-				const unauditedKingdee = old.kingdee?.status === 'draft' && !old.kingdee.closed;
+				// a linked order takes a new party, owner, date or terms until Kingdee audits it, one Kingdee has yet to accept
+				// included: the write sends them; its currency, and the rest once audited, are Kingdee's
+				const unauditedKingdee =
+					!old.kingdee || (old.kingdee.status === 'draft' && !old.kingdee.closed);
 				const header = kingdeeHeader.find(
 					(k) =>
 						old.status === 'confirmed' &&
@@ -779,14 +787,19 @@ export default model('orders', {
 					})
 				)
 					return yield* ctx.refuse('errors.floor_below');
+				const write_target = kingdeeWriteTarget(
+					ledgers.rows.find((l) => l.id === old.ledger)?.configuration
+				);
+				// Kingdee names every order's salesperson and department
+				const profile = profiles.rows.find((row) => row.user_id === old.owner);
+				if (write_target && !(profile?.kingdee_employee_id && profile.kingdee_department_id))
+					return yield* ctx.refuse('errors.kingdee_owner_unbound');
 				transformed.push({
 					...common,
 					source_order_key: old.source_order_key ?? crypto.randomUUID(),
 					party_name: admitted.name,
 					freight_treatment: config.freight_treatment,
-					write_target: kingdeeWriteTarget(
-						ledgers.rows.find((l) => l.id === old.ledger)?.configuration
-					),
+					write_target,
 					commission: commissionRule(rules.rows, old.currency, old.ordered_on)
 				});
 			}

@@ -405,7 +405,7 @@
 		of={rows}
 		fields={[
 			{ field: 'name', label: ctx.t('models.pricing_floors.fields.product') },
-			{ field: 'code', label: ctx.t('models.products.fields.external_code') }
+			{ field: 'code', label: ctx.t('models.products.fields.source_number') }
 		]}
 		empty={false}
 		toolbar={{

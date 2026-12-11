@@ -10,7 +10,7 @@ The workspace is deliberately **order-centred**:
 customer need
    -> quotation / draft agreement
    -> sync to Kingdee
-   -> source sales order and customer confirmation
+   -> Kingdee order
    -> deliveries, invoices and payments
    -> commission and analysis
 ```
@@ -24,8 +24,8 @@ with its Kingdee PO, as a sales order does with its SO.
 | ------------------- | -------------------------------------------------------------------------------------------------- |
 | Sales               | Customer quotations, agreements, activities, own financial facts                                   |
 | Procurement         | Supplier purchase orders and their changes                                                         |
-| Commercial Managers | Below-floor, draft-delete and credit-release approvals; both sales and purchasing directions       |
-| Finance             | Payments, invoices, credit evidence, credit-release approvals, commission statements and reports   |
+| Commercial Managers | Below-floor, draft-delete and credit approvals; both directions; order audit, void and close       |
+| Finance             | Payments, invoices, credit approvals, statements and reports; order audit, void and close          |
 | Logistics           | Operational quantities, delivery evidence and credit-release status, with commercial values masked |
 | Configurators       | Pricing floors, commission rules, document layouts and commercial settings                         |
 
@@ -34,18 +34,17 @@ with its Kingdee PO, as a sales order does with its SO.
 1. **One agreement per deal.** A quote, a confirmed sales contract and a supplier purchase order are states of
    one order record. The order holds its terms; native history keeps every earlier value.
 2. **Sync once, then stay in step.** Syncing an order to Kingdee happens once and stamps the commission rule in
-   force on its order date. A synced order never returns to draft; every later saved line change follows to its
-   Kingdee order, Kingdee keeps the header, and the other terms stay local to the documents. Approval is for
-   exceptions: a sales line below its floor.
-3. **Use the ERP as evidence, not as the workflow.** Kingdee supplies observed sales and purchase orders,
+   force on its order date. A synced order never returns to draft; what can still change here
+   [follows to its Kingdee order](0005-kingdee-order-lifecycle.md), and a change there comes back. Approval is for
+   exceptions, such as a sales line below its floor.
+3. **Use the ERP as evidence, not as the workflow.** Kingdee supplies observed
    deliveries, receipts, invoices, payments, stock and AR facts, read-only here. Staff work in Trade
    Operations; the source system remains the authority for what it issued and for credit enforcement.
-4. **Price with a dated floor book.** Pricing floors are per product, warehouse region, currency, quantity band
-   and effective day. The floor rule warns about a sales line below its floor or with none, sends it to a
+4. **Price with a dated floor book.** Pricing floors are per product, warehouse region, currency and effective
+   day. The floor rule warns about a sales line below its floor or with none, sends it to a
    Commercial Manager, or refuses it.
 5. **Calculate commission from stamped facts.** A commission rule is a versioned CEL expression. Syncing stamps
-   the rule in force on the order date and its parameters; each line keeps the floor basis and conversion facts
-   it was priced with.
+   the rule in force on the order date and its parameters; a line's floor is the price book's on that date.
 6. **Generate the document from the order.** The order's terms in its document case's newest published layout
    (quotation, sales contract or purchase contract) and language produce the PDF. The signed copy the customer
    returns, filed on the order, is the evidence of what was signed. Preview and download use the same generated

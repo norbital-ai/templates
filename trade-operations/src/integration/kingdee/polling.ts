@@ -315,6 +315,8 @@ export type SourcePage<R> = {
 	readonly cursor: Json;
 	readonly more: boolean;
 	readonly snapshot?: 'begin' | 'end';
+	/** The bookmark no longer fits the feed: it is read again from the start. */
+	readonly retained?: false;
 	readonly health?: Health;
 };
 type Reconciler<R extends object> = (after: string) => Effect.Effect<
@@ -326,8 +328,8 @@ type Reconciler<R extends object> = (after: string) => Effect.Effect<
 	FacilityFailure | Unavailable | SourceRowInvalid | ReadFailed
 >;
 /**
- * Current-state polling: native eight-byte rowversions select [bookmark, upper); feeds without a verified marker use
- * complete listings. Periodic listings also reconcile physical deletions. The native engine commits each page and its
+ * Current-state polling: native eight-byte rowversions select [bookmark, upper); feeds without a verified marker list
+ * their table whole, each time its fingerprint moved. A listing also reconciles physical deletions. The native engine commits each page and its
  * continuation together; only the final page advances the completed-window bookmark. An authoritative listing reapplies values even when a joined field changed without advancing its base marker. It is not an audit log
  * or a source-wide transaction snapshot. Preserved feeds explicitly deactivate missing rows after a successful full listing.
  */
@@ -425,10 +427,15 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 						upper: state.continuation.upper.toLowerCase()
 					}
 	};
-	if (state.source !== current.source)
-		return yield* new CheckpointInvalid({
-			reason: 'The source database or projection changed; a fresh source snapshot is required'
-		});
+	if (state.source !== current.source) {
+		// another database, or this one restored from a backup, is for a person to look at
+		if (prior?.account !== current.account)
+			return yield* new CheckpointInvalid({
+				reason: 'The source database changed; a fresh source snapshot is required'
+			});
+		// the same one read with other columns, or a table Kingdee rebuilt, is listed again
+		return { rows: [], cursor: state, more: true, retained: false };
+	}
 	if (
 		current.maximum < state.bookmark ||
 		(state.continuation !== null && current.maximum < state.continuation.upper)

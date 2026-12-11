@@ -3,6 +3,7 @@ import { BigDecimal, Effect, Predicate } from 'effect';
 import type { CurrencyCode, PlainDate, StoredRow, Id, Json } from '@norbital-ai/fuselage';
 import {
 	erpId,
+	isoCurrency,
 	quietOwnedPage,
 	readOrderGraph,
 	selectByIds,
@@ -347,16 +348,16 @@ SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),ce.FDetailID),20) AS __key,
  CONVERT(varchar(30),ce.FType_SRC) AS source_type,
  CONVERT(varchar(30),ce.FBillID) AS invoice_id,CONVERT(varchar(30),ce.FEntryID) AS invoice_entry,
  CONVERT(varchar(30),ce.FBillID_SRC) AS receipt_id,
- CONVERT(varchar(10),checkhead.FCheckDate,23) AS settled_on,CONVERT(varchar(100),checkhead.FCheckAmount) AS amount,
- CONVERT(varchar(100),ce.FCheckAmount) AS entry_amount,
+ CONVERT(varchar(10),checkhead.FCheckDate,23) AS settled_on,CONVERT(varchar(100),checkhead.FCheckAmountFor) AS amount,
+ CONVERT(varchar(100),ce.FCheckAmountFor) AS entry_amount,cur.FNumber AS currency,
  CONVERT(varchar(30),contact.FInvoiceID) AS contact_invoice,
  receipt.FNumber AS receipt_reference,
- CONVERT(varchar(30),receipt.FRP) AS receipt_direction,cur.FNumber AS receipt_currency
+ CONVERT(varchar(30),receipt.FRP) AS receipt_direction
 FROM dbo.t_rp_CheckEntry ce
 JOIN dbo.t_RP_NewCheckInfo checkhead ON checkhead.FInterID=ce.FInterID
 JOIN dbo.t_RP_Contact contact ON contact.FID=checkhead.FContactID AND contact.FType=ce.FType
 LEFT JOIN dbo.t_RP_NewReceiveBill receipt ON ce.FType_SRC=${settlement.source} AND receipt.FBillID=ce.FBillID_SRC
-LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=receipt.FCurrencyID
+LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=contact.FCurrencyID
 WHERE contact.FRP=${settlement.rp} AND contact.FType=${settlement.type} AND contact.FInvoiceID IN ${idsSql}`
 });
 type PaymentFact = Pick<
@@ -381,17 +382,17 @@ export function mapPayments(
 	rows: readonly SqlRow[],
 	invoices: readonly FinancialDocument[],
 	observedAt: string,
-	baseCurrency: string,
 	bill: Bill
 ): readonly PaymentFact[] {
 	const { rp, type, source } = bill.settlement;
 	const observed = Instant(observedAt);
-	const base = currency(baseCurrency);
-	const scale =
-		new Intl.NumberFormat('en', { style: 'currency', currency: base }).resolvedOptions()
-			.maximumFractionDigits ?? 2;
 	const money = (row: SqlRow, name: string) => {
 		const value = columns(row).decimal(name);
+		const scale =
+			new Intl.NumberFormat('en', {
+				style: 'currency',
+				currency: isoCurrency(row)
+			}).resolvedOptions().maximumFractionDigits ?? 2;
 		if (!BigDecimal.equals(BigDecimal.round(value, { scale }), value))
 			return invalid('FCheckAmount', 'The settlement amount exceeds its currency precision');
 		return value;
@@ -421,7 +422,7 @@ export function mapPayments(
 			}
 		>();
 		const seen = new Set<string>();
-		let total = BigDecimal.make(0n, scale);
+		let total = BigDecimal.fromBigInt(0n);
 		for (const row of entries) {
 			const detail = id(row, 'detail_id');
 			if (seen.has(detail)) return invalid('FDetailID', 'Duplicate settlement detail');
@@ -454,16 +455,8 @@ export function mapPayments(
 						)
 					: invalid('FEntryID', 'Settlement detail has no verified owned invoice line');
 			}
-			const receiptCurrency = offset ? null : text(row, 'receipt_currency');
-			if (
-				slice.currency !== base ||
-				(receiptCurrency !== null &&
-					currency(receiptCurrency === 'RMB' ? 'CNY' : receiptCurrency) !== base)
-			)
-				return invalid(
-					'FCheckAmount',
-					'The verified settlement amount is in base currency; foreign allocation requires a verified original-currency binding'
-				);
+			if (isoCurrency(row) !== slice.currency)
+				return invalid('FCurrencyID', 'A settlement is in another currency than its invoice');
 			const reference = `${offset ? slice.reference : text(row, 'receipt_reference')}/${checkId}`;
 			const key = `${slice.owner.order}:${reference}`;
 			const held = settled.get(key);
@@ -501,7 +494,7 @@ export function mapPayments(
 				reference,
 				settled_on: settledOn,
 				source_updated_at: observed,
-				currency: base,
+				currency: currency(slice.currency),
 				amount: new Intl.NumberFormat('en', {
 					useGrouping: false,
 					minimumFractionDigits: value.scale,
@@ -557,13 +550,7 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 			return [...Map.groupBy(complete, (row) => id(row, 'check_id'))].flatMap(
 				([checkId, entries]) => {
 					try {
-						return mapPayments(
-							entries,
-							owned,
-							graph.observedAt,
-							ctx.configuration.baseCurrency,
-							bill
-						);
+						return mapPayments(entries, owned, graph.observedAt, bill);
 					} catch (cause) {
 						if (!(cause instanceof SourceRowInvalid)) throw cause;
 						const owners = [

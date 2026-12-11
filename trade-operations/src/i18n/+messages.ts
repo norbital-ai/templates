@@ -171,8 +171,9 @@ export default messages({
 	'component.kingdee_status_closed': 'Closed',
 	'models.orders.fields.archived': 'Order status',
 	'component.confirmation_confirmed': 'Linked',
-	'component.confirmation_error': 'Error',
-	'component.kingdee_waiting': 'Kingdee: awaiting order delivery or confirmation.',
+	'component.confirmation_error': 'Not accepted by Kingdee',
+	'component.kingdee_waiting':
+		'Waiting for Kingdee to take it. Its state there shows here within 5 minutes.',
 	'component.readonly': 'Read-only',
 	'component.kingdee_readonly': 'Kept in Kingdee; it syncs here read-only.',
 	'component.commission_previous': 'Previously approved amount',
@@ -471,8 +472,8 @@ export default messages({
 	'models.orders.fields.warehouse': 'Warehouse',
 	'models.parties.label': 'Customers and suppliers',
 	'models.parties.singular': 'Customer or supplier',
-	'models.parties.fields.source_number': 'Kingdee number',
-	'models.parties.fields.external_code': 'Code',
+	'models.parties.fields.source_number': 'Code',
+	'models.parties.fields.external_code': 'Kingdee ID',
 	'models.parties.fields.name': 'Name',
 	'models.parties.fields.kind': 'Kind',
 	'models.parties.fields.kind.customer': 'Customer',
@@ -511,8 +512,8 @@ export default messages({
 	'models.pricing_floors.fields.product': 'Product',
 	'models.products.label': 'Products',
 	'models.products.singular': 'Product',
-	'models.products.fields.source_number': 'Kingdee number',
-	'models.products.fields.external_code': 'Code',
+	'models.products.fields.source_number': 'Code',
+	'models.products.fields.external_code': 'Kingdee ID',
 	'models.products.fields.name': 'Name',
 	'models.products.fields.spec': 'Spec',
 	'models.products.fields.producing_area': 'Producing area',
@@ -534,8 +535,8 @@ export default messages({
 	'models.stock_snapshots.fields.warehouse': 'Warehouse',
 	'models.warehouses.label': 'Warehouses',
 	'models.warehouses.singular': 'Warehouse',
-	'models.warehouses.fields.source_number': 'Kingdee number',
-	'models.warehouses.fields.external_code': 'Code',
+	'models.warehouses.fields.source_number': 'Code',
+	'models.warehouses.fields.external_code': 'Kingdee ID',
 	'models.warehouses.fields.name': 'Name',
 	'models.warehouses.fields.group_code': 'Warehouse region',
 	'models.warehouses.fields.group_name': 'Warehouse region name',
@@ -754,7 +755,7 @@ export default messages({
 	'models.commercial_settings.fields.floor_rule.approve': 'Manager approves',
 	'models.commercial_settings.fields.floor_rule.refuse': 'Refuse',
 	'errors.kingdee_header':
-		"Kingdee keeps a synced order's customer, currency, date, salesperson and payment terms. Change them in Kingdee; the next sync brings them here.",
+		'Kingdee keeps this order’s currency, and its customer, date, salesperson and payment terms once it is audited. Change them in Kingdee; the next sync brings them here.',
 	'errors.line_basis_locked': "An order's direction and a line's product are fixed.",
 	'errors.payment_terms': 'Set payment terms to link to Kingdee.',
 	'errors.logistics_handler': 'Choose someone in the Logistics team.',
@@ -980,11 +981,11 @@ export default messages({
 	'component.credit_release_advance_hint':
 		'Advance-payment terms ({terms}): confirm whether payment has arrived and been posted in Kingdee before requesting special release.',
 	'component.credit_release_kis_one_time':
-		'Approved for one-time release. Audit {bill} in Kingdee KIS using the credit-manager password (特批).',
+		'Approved. Audit {bill} in Kingdee with the credit manager’s password (特批).',
 	'component.credit_release_kis_temp_bump':
-		'Approved for one-time release. Audit {bill} in Kingdee KIS — if direct credit limit writes are enabled, the temporary limit bump automatically deducts back once audited.',
+		'Approved. Kingdee’s limit for this customer is raised for {bill}: audit it as usual, and the limit goes back.',
 	'component.credit_release_kis_permanent':
-		'Approved for permanent credit limit increase to {limit}. Update the customer limit in Kingdee KIS and audit {bill}.',
+		'Approved. Set the customer’s credit limit to {limit} in Kingdee, then audit {bill}.',
 	'component.credit_release_bypass_notice':
 		'{bill} was released in Kingdee KIS by {user} without a matching approval.',
 	'component.credit_release_superseded_notice':
@@ -1077,7 +1078,7 @@ export default messages({
 	'component.credit_limit_kingdee_disconnected':
 		'Kingdee is not connected. Approved target changes stay queued locally and will not update Kingdee until the connection is enabled and verified.',
 	'component.credit_limit_direct_write_off':
-		'Direct credit-limit write is off in Kingdee settings. Approved targets will not auto-write to Kingdee ICCreditObject; apply them in Kingdee KIS manually or enable direct write.',
+		'Credit limits are not sent to Kingdee. Once approved, set the new limit there.',
 	'component.credit_release_kingdee_disconnected':
 		'Kingdee is not connected. Submitting an approval records the decision here; automatic Kingdee temporary bumps or limit writes will wait until Kingdee is connected.',
 	'component.credit_release_sync_queued':
@@ -1117,7 +1118,7 @@ export default messages({
 	'errors.kingdee_status_configuration':
 		'Kingdee was not changed: the ledger cannot write this status change ({reason}).',
 	'errors.kingdee_write_disabled':
-		'Kingdee order writes require an active ledger with a verified writeAccount pin.',
+		'This Kingdee connection is not set up to write orders. Ask an administrator.',
 	'models.commercial_settings.description':
 		'Workspace commercial defaults for floor pricing, freight treatment, and stock freshness.',
 	'models.commission_rules.description':
@@ -1188,10 +1189,56 @@ export default messages({
 		'Delivery {bill} is blocked by Kingdee credit control and needs release approval or settlement.',
 	'notifications.credit_release.approved_title': 'Credit release approved: {bill}',
 	'notifications.credit_release.approved_permanent_body':
-		'Raise customer credit limit to {limit} {currency} in Kingdee KIS and audit {bill}.',
+		'The customer’s credit limit becomes {limit} {currency}. Open it for how to release {bill}.',
 	'notifications.credit_release.approved_one_time_body':
-		'Release {bill} in Kingdee KIS using the credit-manager password.',
+		'Open it for how to release {bill} in Kingdee.',
 	'notifications.credit_release.superseded_title': 'Approved credit release superseded: {bill}',
 	'notifications.credit_release.superseded_body':
-		'{bill} was edited in Kingdee KIS after approval; do not release under the prior approval.'
+		'{bill} was edited in Kingdee KIS after approval; do not release under the prior approval.',
+	'component.credit_release_awaiting': 'Waiting for approval',
+	'component.credit_release_waiting': 'Waiting for approval. Do not release {bill} yet.',
+	'models.credit_releases.fields.status.awaiting': 'Waiting for approval',
+	'component.kingdee_void_confirm': 'Void {number} in Kingdee? This cannot be undone here.',
+	'component.kingdee_close_confirm': 'Close {number} in Kingdee? This cannot be undone here.',
+	'component.kingdee_refused_detail':
+		'Kingdee did not accept it: {reason} Edit and save to send it again.',
+	'component.kingdee_sending': 'Going to Kingdee',
+	'component.kingdee_not_sent': 'Not sent to Kingdee',
+	'component.kingdee_not_sent_detail':
+		'This Kingdee connection is not set up to write orders. Ask an administrator.',
+	'component.payments_empty': 'No payments yet',
+	'errors.kingdee_owner_unbound':
+		'The salesperson has no Kingdee employee and department ID. Add them under Dashboard → Kingdee profile first.',
+	'component.credit_release_kis_permanent_sent':
+		'Approved. Kingdee takes the new credit limit, {limit}: audit {bill} as usual.',
+	'component.credit_release_kis_limit':
+		'Approved. Audit {bill} in Kingdee once the customer’s new limit is there.',
+	'component.credit_release_restoring': 'Taking the raised limit back in Kingdee.',
+	'component.credit_release_not_restored': 'Kingdee still holds the raised limit: {reason}',
+	'approvals.manager_review': 'Commercial review',
+	'approvals.finance_review': 'Finance review',
+	'integrations.kingdee.configuration.fields.creditAccount': 'Kingdee account for credit control',
+	'integrations.kingdee.configuration.fields.creditPolicy': 'Where Kingdee keeps credit limits',
+	'integrations.kingdee.configuration.help.writeAccount':
+		'Leave empty to only read from Kingdee. The account’s identity, two IDs with a slash between them, lets orders be written to it.',
+	'integrations.kingdee.configuration.help.purchaseAccount':
+		'The same identity lets purchase orders, receipts and supplier invoices sync.',
+	'integrations.kingdee.configuration.help.creditAccount':
+		'The same identity lets credit limits and blocked deliveries sync.',
+	'integrations.kingdee.configuration.help.creditPolicy':
+		'kis-sales-out-v1: Kingdee’s own credit management. kis-org-credit-v1: the limit on the customer card.',
+	'integrations.kingdee.configuration.help.billerId':
+		'The Kingdee user orders from here are entered as.',
+	'integrations.kingdee.configuration.help.approverId':
+		'The Kingdee user orders are audited as. Empty: the biller.',
+	'integrations.kingdee.configuration.help.defaultEmployeeId':
+		'Who owns an order whose Kingdee salesperson has no profile here. Empty: such an order waits.',
+	'integrations.kingdee.configuration.help.directApproveOrders':
+		'On: an order linked from here is audited in Kingdee at once.',
+	'integrations.kingdee.configuration.help.directWriteCreditLimit':
+		'On: an approved limit or one-time release changes the limit in Kingdee. Off: someone sets it there.',
+	'integrations.kingdee.configuration.help.currencyBindings':
+		'Each currency’s Kingdee ID, as JSON.',
+	'integrations.kingdee.configuration.help.settlementRules':
+		'Each payment term’s credit days, as JSON.'
 });

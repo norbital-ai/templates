@@ -107,7 +107,7 @@ export type Named = {
 };
 export function snapshot(
 	order: Header,
-	party: Pick<Row<'parties'>, 'name' | 'external_code'>,
+	party: Pick<Row<'parties'>, 'name' | 'external_code' | 'source_number'>,
 	lines: readonly Row<'order_lines'>[],
 	contractVersion: string,
 	named: Named
@@ -121,7 +121,7 @@ export function snapshot(
 		order_id: order.id,
 		title: order.title,
 		warehouse: order.warehouse ?? '',
-		party_code: party.external_code,
+		party_code: party.source_number ?? party.external_code,
 		party_name: party.name,
 		direction: order.direction,
 		currency: order.currency,

@@ -4,7 +4,7 @@ import { currency, Instant, SourceRowInvalid, type SqlRow } from './polling.js';
 const ref = (tableAlias: string, name: string) => ({ tableAlias, name });
 const column = (tableAlias: string, name: string) => ({ column: ref(tableAlias, name) });
 
-/** EPG KIS physical read bindings. FNumber is a display number; FItemID is the stable identity. */
+/** KIS physical read bindings. FNumber is a display number; FItemID is the stable identity. */
 export const bindings = {
 	parties: {
 		table: { schema: 'dbo', name: 't_Item' },
@@ -21,7 +21,6 @@ export const bindings = {
 			'customer_address',
 			'customer_phone',
 			'customer_region',
-			'customer_currency_id',
 			'supplier_name',
 			'supplier_deleted'
 		],
@@ -36,7 +35,6 @@ export const bindings = {
 			customer_address: column('customer', 'FAddress'),
 			customer_phone: column('customer', 'FPhone'),
 			customer_region: column('region', 'FName'),
-			customer_currency_id: column('customer', 'FCurrencyID'),
 			supplier_name: column('supplier', 'FName'),
 			supplier_deleted: column('supplier', 'FDeleted')
 		},
@@ -47,7 +45,7 @@ export const bindings = {
 				alias: 'customer',
 				on: [{ left: ref('parties', 'FItemID'), right: ref('customer', 'FItemID') }]
 			},
-			// KIS auxiliary list 26 (区域): re-tagging a customer moves t_Organization.FModifyTime; t_SubMessage has no rowversion
+			// KIS auxiliary list 26 (区域): a customer re-tagged moves its own marker; a region renamed shows when its customers next move
 			{
 				kind: 'left',
 				table: { schema: 'dbo', name: 't_SubMessage' },
@@ -71,7 +69,7 @@ export const bindings = {
 			ref('customer', 'FModifyTime'),
 			ref('supplier', 'FModifyTime')
 		],
-		texts: ['external_code', 'customer_currency_id']
+		texts: ['external_code']
 	},
 	products: {
 		table: { schema: 'dbo', name: 't_Item' },

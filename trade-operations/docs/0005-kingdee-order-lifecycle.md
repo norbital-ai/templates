@@ -1,53 +1,88 @@
 # Kingdee order lifecycle
 
-Trade Operations owns the commercial agreement and its approval history. Kingdee owns ERP approval,
-fulfillment and accounting evidence. Local confirmation and ERP acceptance are separate states.
+How an order here and its Kingdee SO or PO stay in step. [The integration](0002-integration.md) covers the feeds
+and [the implementation](0004-kingdee-implementation.md) the SQL.
 
-## Identities and permissions
+## Linking
 
-Use a read connection for source mirrors and a separately authorized write connection for outbound
-sales and purchase orders. Configure database permissions for the selected account set; service-account names and
-operator identities belong in deployment configuration, not in template defaults.
+A quotation and the sale linked to Kingdee are one order. Linking happens once. It needs:
 
-The workspace member authorizes the local action. The connector performs the permitted database
-operation. Kingdee records its biller and checker identities independently of the workspace member.
-Keep those identities in the integration mapping and retain the resulting source identifiers.
+- saved lines, and payment terms;
+- no line waiting for approval;
+- the salesperson's Kingdee employee and department IDs (**Dashboard → Kingdee profile**), when the connection can
+  write.
 
-## Create and amend
+It stamps the commission rule in force on the signing date (`ordered_on`), the freight treatment and the account set
+and branch to write (`write_target`). The write creates an unaudited SO or PO; with `directApproveOrders` on, a new SO
+is audited at once. An order linked while the connection could not write stays here, and setting a write account later
+does not send it. A PO is sent once the ledger's purchase documents are verified too.
 
-A quotation and the sale linked to Kingdee share one order ID. Linking happens once: it stamps the commission
-rule in force on the signing date (`ordered_on`) and queues an idempotent single-trip `SERIALIZABLE` source write followed by an immediate readback; every later saved line change queues
-another write and sends only when lines differ from Kingdee. The supported writer creates a saved, unapproved SO or PO (or directly approved when `directApproveOrders` is enabled) and retains its
-source identity. A successful write does not imply native Kingdee audit unless direct approval is enabled.
+An order entered in Kingdee arrives as a draft, and the next read links it under the rule and freight treatment in
+force. Its owner is the member whose profile names its Kingdee employee, else the one `defaultEmployeeId` names; with
+neither it waits. Orders arrive only while the connection can write, and one already void or closed is not imported.
 
-Retries read back the stored header and lines before acknowledging the write. While the SO or PO is
-unaudited and open its lines are replaced in place, as KIS's own 修改 does. An audited SO is amended: it
-keeps its live source identity, archives the version it replaces and logs one 订单变更 row per changed
-field. An audited PO refuses the change. Conflicts stay visible for review rather than silently replacing
-either side's values.
+## Who owns what
 
-Validate header and line mappings against the connected account set. Document IDs, entry identifiers
-and line ordinals have different meanings; ambiguous or missing identities must be refused before a
-write. Use the source's retained identifiers when reconciling a response.
+| Part of a linked order                                                   | Changed here                                                   |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| Currency                                                                 | Never: Kingdee's                                               |
+| Party, owner, date, payment terms                                        | Until Kingdee audits the order; after that Kingdee's           |
+| Lines, and the delivery date they share                                  | A sale until it is void or closed; a purchase until audit      |
+| Packaging; a sale's purchase order numbers and customer order number     | Until it is void or closed, audited or not                     |
+| Shipped quantities, closed lines, audit, void and close, document number | By Kingdee; see [Audit, void and close](#audit-void-and-close) |
+| Every other term                                                         | Always: it prints on the documents and is not sent             |
 
-## Read-back and evidence
+Party, owner, date and payment terms also change while Kingdee has yet to accept the order, so a refused first link can
+be mended. A quantity never goes below what shipped, and a line with goods shipped is not removed.
 
-The read mirrors expose source approval, delivery, invoice, payment and stock facts. They are owned by
-the sync and remain read-only to members. Source changes update the mirror; local commercial changes
-remain subject to the workspace's policies and floor rule.
+## What a write sends
 
-Archiving a local order preserves its history and evidence. It does not silently delete a Kingdee SO or PO.
-A customer-issued PO, signed return or other supporting file is filed on the order (Filed documents).
-Source approval and any required business review remain explicit steps.
+- **A header edit** sends only the fields that changed here. Every other one, the department included, stays as Kingdee
+  holds it.
+- **A line edit** takes the SO or PO as Kingdee holds it now, with the lines edited, added and deleted here over it. A
+  line nobody changed here goes back as it was. An unaudited order's lines change in place; an audited SO is amended
+  into a new version; an audited PO refuses.
+- **A packaging or order-number edit** (包装规格备注, 采购订单号, 客户订单号) sends only that note, with no new version: the
+  line's quantity and price stay as Kingdee has them.
+- **Every write**, notes included, needs the write account. It also moves the Kingdee header's rowversion, so the next
+  read confirms what Kingdee holds.
+
+A line or order waiting for approval never reaches Kingdee; the rest of its order still does. Kingdee unreachable
+leaves the writes queued, and a lost reply never makes a second order or a second version.
+
+## What a read brings
+
+- A change made in Kingdee applies directly. A line or header edit here that is not sent yet is left alone.
+- A customer changed there moves the order to that customer, and a salesperson to the member bound to that employee.
+- A record an approval holds is not written. It is read again after the decision, and the feed goes on.
+- An unaudited SO or PO deleted in Kingdee becomes void here. The feed watches at most 500 of them.
+- Switching on order writes or purchase documents begins the orders feed again, so open orders already in Kingdee
+  arrive.
+
+## When Kingdee refuses
+
+- The order or line shows Kingdee's reason. A refused line or header edit returns to Kingdee's terms at the next read, a
+  new line Kingdee never took leaves, and a line whose delete it refused comes back.
+- A write that waits or is refused stops its own order alone.
+- An SO or PO gone from Kingdee is never created again.
+- An order Kingdee holds in an unreadable way (amended, renumbered and then deleted, say) is set aside with a reason.
+  Every other order goes on.
+
+## Audit, void and close
+
+Commercial Managers, Finance and administrators audit, void or close a linked order here (`kingdee_order_status`),
+while the connection can write. Audit and void take an order not yet audited, close an audited one; an order with
+deliveries or invoices cannot be voided. The order shows its new state at once. Archiving is local: it voids nothing in
+Kingdee.
+
+Local approval and Kingdee's audit are separate. Deliveries are always audited in Kingdee.
 
 ## Verify a connection
 
 1. Validate schema and read permissions before enabling a mapping.
 2. Rehearse a source write in a disposable account set, then read it back.
 3. Repeat the request and verify that it does not create a second order.
-4. Exercise amendment, refusal, connection-loss and acknowledgment-replay cases.
-5. Confirm that local approval and source approval remain distinguishable throughout.
+4. Exercise amendment, refusal, connection loss and a replayed acknowledgement.
+5. Confirm that local approval and Kingdee's audit remain distinguishable throughout.
 
-See [Kingdee implementation](0004-kingdee-implementation.md),
-[workspace capabilities](0006-workspace-capabilities.md) and the
-[manual probe matrix](0008-manual-probe-matrix.md).
+Next: [workspace capabilities](0006-workspace-capabilities.md)

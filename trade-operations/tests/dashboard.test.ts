@@ -59,7 +59,9 @@ test.live('Kingdee follow-up counts every failed and unaudited order, for logist
 		const t = yield* workspace({ source: fixture.request });
 		const admin = yield* t.as(t.admin);
 		yield* kingdeeSale(t, fixture);
-		// Kingdee takes no order whose owner is bound to none of its employees
+		yield* t.deliver();
+		// Kingdee takes no order whose owner, bound as it was linked, is bound to none of its employees by now
+		yield* confirm(t, (yield* draft(t)).order);
 		const { user_profiles } = yield* admin.query({
 			user_profiles: { fields: ['revision'], limit: 1 }
 		});
@@ -70,7 +72,6 @@ test.live('Kingdee follow-up counts every failed and unaudited order, for logist
 			}))
 		});
 		yield* t.deliver();
-		yield* confirm(t, (yield* draft(t)).order);
 		yield* draft(t);
 		const manager = yield* t.as(t.member(['manager']));
 		const logistics = yield* t.as(t.member(['logistics']));

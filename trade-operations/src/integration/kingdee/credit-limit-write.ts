@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
-import { FacilityFailure } from '@norbital-ai/fuselage/errors';
+import { FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
 import { fixedDecimal } from '../../lib/purchase-listing.js';
 import {
 	kingdeeCreditPolicyOf,
@@ -171,8 +171,8 @@ ${syncOrgCreditLimitSql('@target_amt IS NOT NULL')}
 ${selectCreditObjectSql}; /* kingdee-temp-credit-bump-apply */`;
 
 /**
- * Idempotently deducts a temporary one-time credit bump from `dbo.ICCreditObject.FAmount` / `FCreditDays`,
- * floored at `@floor_amt` / `@floor_days` so retries never double-deduct and concurrent raises are preserved.
+ * Takes a temporary credit bump back: the limit and days it raised return to the customer's own (`@floor_*`). A limit
+ * that is no longer the raised one was set since, and stands; a retry finds its own work done.
  */
 const restoreTempCreditBumpSql = `SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
@@ -189,38 +189,16 @@ IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
  SET @sql = N'
   IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FCreditClass=0 AND FItemID=@cust)
    UPDATE dbo.ICCreditObject
-    SET FAmount = CASE
-          WHEN @bump_amt IS NOT NULL AND @floor_amt IS NOT NULL AND FAmount > @floor_amt
-          THEN CASE WHEN FAmount - @bump_amt < @floor_amt THEN @floor_amt ELSE FAmount - @bump_amt END
-          ELSE FAmount
-        END,
-        FCreditDays = CASE
-          WHEN @bump_d IS NOT NULL AND @floor_d IS NOT NULL AND ISNULL(FCreditDays,0) > @floor_d
-          THEN CASE WHEN ISNULL(FCreditDays,0) - @bump_d < @floor_d THEN @floor_d ELSE ISNULL(FCreditDays,0) - @bump_d END
-          ELSE FCreditDays
-        END,
-        FDayControl = CASE
-          WHEN CASE
-            WHEN @bump_d IS NOT NULL AND @floor_d IS NOT NULL AND ISNULL(FCreditDays,0) > @floor_d
-            THEN CASE WHEN ISNULL(FCreditDays,0) - @bump_d < @floor_d THEN @floor_d ELSE ISNULL(FCreditDays,0) - @bump_d END
-            ELSE ISNULL(FCreditDays,0)
-          END > 0 THEN 1 ELSE 0
-        END
+    SET FAmount = CASE WHEN FAmount = @floor_amt + @bump_amt THEN @floor_amt ELSE FAmount END,
+        FCreditDays = CASE WHEN ISNULL(FCreditDays,0) = @floor_d + @bump_d THEN @floor_d ELSE FCreditDays END,
+        FDayControl = CASE WHEN CASE WHEN ISNULL(FCreditDays,0) = @floor_d + @bump_d THEN @floor_d ELSE ISNULL(FCreditDays,0) END > 0 THEN 1 ELSE 0 END
     WHERE FCreditClass=0 AND FItemID=@cust;';
 ELSE
  SET @sql = N'
   IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FItemID=@cust)
    UPDATE dbo.ICCreditObject
-    SET FAmount = CASE
-          WHEN @bump_amt IS NOT NULL AND @floor_amt IS NOT NULL AND FAmount > @floor_amt
-          THEN CASE WHEN FAmount - @bump_amt < @floor_amt THEN @floor_amt ELSE FAmount - @bump_amt END
-          ELSE FAmount
-        END,
-        FCreditDays = CASE
-          WHEN @bump_d IS NOT NULL AND @floor_d IS NOT NULL AND ISNULL(FCreditDays,0) > @floor_d
-          THEN CASE WHEN ISNULL(FCreditDays,0) - @bump_d < @floor_d THEN @floor_d ELSE ISNULL(FCreditDays,0) - @bump_d END
-          ELSE FCreditDays
-        END
+    SET FAmount = CASE WHEN FAmount = @floor_amt + @bump_amt THEN @floor_amt ELSE FAmount END,
+        FCreditDays = CASE WHEN ISNULL(FCreditDays,0) = @floor_d + @bump_d THEN @floor_d ELSE FCreditDays END
     WHERE FItemID=@cust;';
 EXEC sys.sp_executesql @sql,
  N'@cust int,@floor_amt decimal(28,4),@bump_amt decimal(28,4),@floor_d int,@bump_d int',
@@ -484,13 +462,16 @@ export const tempCreditRestore = Effect.fnUntraced(function* (
 	return restore;
 });
 
-/** Deducts a previously applied temporary credit bump back down to the customer's baseline floor (idempotent). */
+/** Takes a temporary credit bump back down to the customer's own limit and days (idempotent). */
 export const restoreTempCreditBump = Effect.fnUntraced(function* (
 	restore: TempCreditRestore,
 	ctx: DatabaseContext & { readonly configuration: unknown }
 ) {
-	const target = yield* resolveCreditWriteAccount(ctx.configuration, false);
-	if (target === null) return null;
+	const target = yield* resolveCreditWriteAccount(ctx.configuration, true);
+	if (target === null)
+		return yield* invalid(
+			'Writing credit limits to Kingdee is switched off, so its temporary limit still stands there.'
+		);
 	return yield* executeCreditWrite(
 		ctx,
 		'temporary credit restore',
@@ -537,3 +518,18 @@ export const writeCustomerCreditLimit = Effect.fnUntraced(function* (
 		}
 	);
 });
+
+/** A credit write's answer for its record: one Kingdee refuses is that record's alone, and the others of its batch stand. */
+export const acknowledged = <I extends string, R>(
+	id: I,
+	$id: string,
+	write: Effect.Effect<unknown, FacilityFailure | Unavailable, R>
+) =>
+	write.pipe(
+		Effect.map((written) => (written === null ? null : { id, $id })),
+		Effect.catchTag('FacilityFailure', (cause) =>
+			cause.kind === 'invalid'
+				? Effect.succeed({ id, failed: { kind: cause.kind, message: cause.message } })
+				: Effect.fail(cause)
+		)
+	);

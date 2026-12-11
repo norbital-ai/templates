@@ -826,16 +826,18 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	>();
 	for (const row of openAndActiveReleases.rows) {
 		if (row.source_status === 'blocked') {
+			// the write that asks for a release is kept as approved while its approvers decide
+			const approved = row.approval_status === 'approved' && !row.$approval;
 			const tempBumpEnabled =
 				directWriteCreditLimit &&
-				row.approval_status === 'approved' &&
+				approved &&
 				row.route === 'one_time' &&
 				row.temp_bump_status !== 'restored' &&
 				(row.temp_bump_amount != null || row.temp_bump_days != null);
 			openByFid.set(row.delivery_fid, {
 				external_code: row.external_code,
 				delivery_fid: row.delivery_fid,
-				status: row.approval_status === 'approved' ? 'approved' : 'blocked',
+				status: approved ? 'approved' : 'blocked',
 				bill_amount: row.bill_amount,
 				credit_limit: row.credit_limit,
 				credit_days: row.credit_days,
@@ -1862,11 +1864,18 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	}
 
 	const nextWatchedList = [...nextWatched].sort();
+	// nobody writes a release its approvers hold: it is read again until they decide
+	const held = new Set(
+		openAndActiveReleases.rows.flatMap((row) => (row.$approval ? [row.external_code] : []))
+	);
+	const writable = outRows.filter((row) => !held.has(row.external_code));
+	const waits = writable.length < outRows.length;
 	const recheckNext = gracePending || issues.length > 0;
 	return {
-		rows: outRows,
-		cursor:
-			policy === kingdeeOrgCreditPolicy
+		rows: writable,
+		cursor: waits
+			? cursor
+			: policy === kingdeeOrgCreditPolicy
 				? {
 						account,
 						policy,
@@ -1883,7 +1892,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						...(nextWatchedList.length ? { watched: nextWatchedList } : {}),
 						...(recheckNext ? { grace_pending: true } : {})
 					},
-		more: logResult.more || orgRecentPaged,
+		more: !waits && (logResult.more || orgRecentPaged),
 		health:
 			issues.length > 0
 				? {

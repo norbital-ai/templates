@@ -7,7 +7,7 @@ state, formula, error code, and constraint below is verified directly against `s
 | #   | Mechanism                                                | Primary source files                                                                                |
 | --- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | 1   | System topology and runtime architecture                 | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`                |
-| 2   | 27-model data ownership and ER graph                     | `src/data/model/**/+model.ts`                                                                       |
+| 2   | Data ownership and ER graph                              | `src/data/model/**/+model.ts`                                                                       |
 | 3   | Order lifecycle, header ownership and cascade re-pricing | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`                    |
 | 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`              |
 | 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`          |
@@ -23,10 +23,10 @@ state, formula, error code, and constraint below is verified directly against `s
 
 ## 1. System topology and runtime architecture
 
-The workspace mounts two isolated capability surfaces (`operations` with 5 apps and
-`trade_configuration` — 6 apps total), 27 models, 2 automations (`source_health`,
-`kingdee_order_status`), 6 workbook syncs (XLSX/CSV), and 22 Kingdee KIS SQL Server syncs over
-TDS (`sqlserver`). No triggers, staging tables, or CDC jobs are installed in Kingdee.
+The workspace mounts two isolated capability surfaces (`operations` with 5 apps, and
+`trade_configuration`), 2 automations (`source_health`, `kingdee_order_status`), workbook syncs
+(XLSX/CSV), and Kingdee KIS SQL Server syncs over TDS (`sqlserver`). No triggers, staging tables, or
+CDC jobs are installed in Kingdee.
 
 ```text
 +----------------------------------------------------------------------------------------------+
@@ -52,7 +52,7 @@ TDS (`sqlserver`). No triggers, staging tables, or CDC jobs are installed in Kin
 |                            NORBITAL FUSELAGE WORKSPACE ENGINE (TENANT)                           |
 |                                                                                              |
 |  +-------------------------+  +-------------------------+  +------------------------------+  |
-|  | Policy & Approval Gate  |  | 27 Record Models + DDL  |  | Host Services & Converters   |  |
+|  | Policy & Approval Gate  |  | Record Models + DDL     |  | Host Services & Converters   |  |
 |  | - 6 user policies       |  | - Transforms & effects  |  | - Native $approval holds     |  |
 |  | - 2 system policies     |  | - Computed CEL columns  |  | - History & revision ledger  |  |
 |  | - Output masking:       |  | - DB checks, uniques,   |  | - File store (20 MiB / 3 MiB)|  |
@@ -63,12 +63,12 @@ TDS (`sqlserver`). No triggers, staging tables, or CDC jobs are installed in Kin
 |  +------------+----------------------------+-------------------------------+--------------+  |
 |  | Background Execution Layer                                                             |  |
 |  |                                                                                        |  |
-|  |  [2 Automations]                  [6 Sheet Syncs (XLSX/CSV)]   [22 Kingdee SQL Syncs]  |  |
+|  |  [Automations]                    [Sheet Syncs (XLSX/CSV)]     [Kingdee SQL Syncs]     |  |
 |  |   - source_health (update alert)   orders (sheet, lines)        5 write-capable        |  |
 |  |   - kingdee_order_status (RPC:     pricing_floors (price_book)   (orders, order_lines, |  |
 |  |     approve / void / close)        commission_rules (sheet)      parties, credit_      |  |
-|  |                                    parties, warehouses (out)     releases + restore) + |  |
-|  |                                                                 17 read-only mirrors   |  |
+|  |                                    parties, warehouses (out)     releases + restore);  |  |
+|  |                                                                 the rest read only     |  |
 |  +----------------------------------------------------+-----------------------------------+  |
 +-------------------------------------------------------|--------------------------------------+
                                                         | sqlserver (TDS, encrypted)
@@ -78,14 +78,14 @@ TDS (`sqlserver`). No triggers, staging tables, or CDC jobs are installed in Kin
 |                       EXTERNAL KINGDEE KIS SQL SERVER LEDGER(S)                              |
 |  - Dynamic runtime connections (Settings -> Integrations -> Connections, no seeded creds)    |
 |  - Read-only projections on masters, stock, credit, DO/PO/invoices, payments, AR/AP, t_Log   |
-|  - Transactional write path (SERIALIZABLE + sp_getapplock) for SEOrder/POOrder &             |
-|    opt-in ICCreditObject limit updates / temporary one-time bumps                            |
+|  - Transactional write path (SERIALIZABLE + sp_getapplock) for SEOrder/POOrder, order notes, |
+|    audit/void/close, and opt-in ICCreditObject limits / temporary one-time bumps             |
 +----------------------------------------------------------------------------------------------+
 ```
 
 ---
 
-## 2. 27-model data ownership and ER graph
+## 2. Data ownership and ER graph
 
 Models split cleanly into local commercial authority (orders, user profiles, configuration, approvals, statements)
 and ERP mirrors populated under `kingdee_sync` (with workspace-owned profile fields on `parties`). Foreign keys are `restrict`
@@ -121,21 +121,22 @@ unless marked `owned` (cascade delete) or `opt` (optional reference).
  +------------------------+       +------------------------+       +-------------------------+
  | parties                |       | products               |       | warehouses              |
  | UK:(source,ext_code)   |       | UK:(source,ext_code)   |       | UK:(source,ext_code)    |
- | local: related_party   |       | local: commission_*    |       | - group_code (region)   |
+ | local: related_party   |       |                        |       | - group_code (region)   |
  +-----+------------+-----+       +-----+------------+-----+       +------------+------------+
        |1           |1                  |1           |1                         |1
        |N           |N                  |N           |N                         |N
  +-----+------+ +---+-------------+ +---+----------+ +--------------------------+------------+
  | contacts   | | credit_snapshots| |pricing_floors| | stock_snapshots                       |
  | primary    | | UK:(src,ext)    | |UK:(prod,grp, | | UK:(source, external_code)            |
- | (Kingdee)  | | computed:       | | cur,eff,minq)| | -> product, warehouse                 |
+ | (Kingdee)  | | computed:       | | cur,eff)     | | -> product, warehouse                 |
  | + local    | | credit_available| |computed:     | | - lot_number, on_hand, unit_cost      |
  | rows       | | = limit - used  | | floor_net    | +---------------------------------------+
  +------------+ +-----------------+ |CHECK:        |
                                     | floor>=0     |               +-------------------------+
                                     | import_rev   |               | settlements             |
                                     | IS NULL      |               | UK:(source,ext_code)    |
-                                    +--------------+               +-------------------------+
+                                    +--------------+               | packagings: the same key|
+                                                                   +-------------------------+
 
 ================================= UNIFIED COMMERCIAL AGREEMENTS ================================
 
@@ -229,6 +230,8 @@ other edits and line deletes until unarchived.
                                 |   6. payment_terms present (errors.payment_terms)
                                 |   7. If sales & floor_rule=='refuse': re-check ALL lines
                                 |      against LIVE pricing_floors on ordered_on (errors.floor_below)
+                                |   8. If the ledger takes writes: the owner's profile names a Kingdee
+                                |      employee and department (errors.kingdee_owner_unbound)
                                 | Stamp once:
                                 |   - source_order_key (preserve or UUID)
                                 |   - party_name, freight_treatment (from commercial_settings)
@@ -243,10 +246,11 @@ other edits and line deletes until unarchived.
         |                       |                                   |
         v                       v                                   v
   [Local edits]         [order_files upload]           [Two-way Kingdee sync]
-  - kingdeeHeader LOCK  - Allowed ONLY when            - Outbox pushes create/edit/amend
-    (party, currency,     status=='confirmed'          - Read-back mirrors Kingdee header
-     ordered_on, owner,   AND !archived                  changes & version/status/closed
-     payment_terms)     - PDF/JPEG/PNG <= 20 MiB       - Local delete refused (order_sealed)
+  - currency LOCKED     - Allowed ONLY when            - Outbox pushes create/edit/amend
+  - party, ordered_on,    status=='confirmed'          - Read-back mirrors Kingdee header
+    owner, terms:         AND !archived                  changes & version/status/closed
+    LOCKED once Kingdee - PDF/JPEG/PNG <= 20 MiB       - Local delete refused (order_sealed)
+    audits the order
     -> kingdee_header
   - Lines & trade terms editable (re-prices if pricingBasis moves, pushes amend to Kingdee)
 ```
@@ -255,15 +259,18 @@ other edits and line deletes until unarchived.
 
 ## 4. Two-way Kingdee SO/PO sync, create and audited amendment
 
+The rules are in [the order lifecycle](0005-kingdee-order-lifecycle.md).
 `orders/+kingdee.sync.ts` and `order_lines/+kingdee.sync.ts` run on a `5min` cadence plus immediate
-outbox pushes and immediate post-write readbacks. Every SQL batch checks `writeAccount` (`database_guid/recovery_fork_guid`), runs
+outbox pushes, each read back at once. Every SQL batch checks `writeAccount` (`database_guid/recovery_fork_guid`), runs
 in a single-trip T-SQL `SERIALIZABLE` batch with `SET LOCK_TIMEOUT 5000`, and acquires an
 exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
 
 ```text
   OUTBOUND WRITE PATH (orderWriter push -> submitOrder)
   =====================================================
-  Confirmed order or line mutation in Fuselage
+  Confirmed order or line mutation in Fuselage (one held for approval stays here)
+       |
+       +---> only packaging / order numbers changed: writeOrderNotes writes that note alone, no version
        |
        v
   Compute deterministic FUUID:
@@ -272,9 +279,13 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
        |
        v
   Validate pre-flight:
-   - writeTarget matches ledger's configured writeAccount & writeBranch
-   - Resolve Kingdee FItemIDs (party, products, warehouse, settlement, emp/dept)
+   - writeTarget matches ledger's configured writeAccount & branchNo
+   - Resolve Kingdee FItemIDs (party, products, settlement, emp/dept)
    - Line count 1..200; verify writeAccount GUID inside SQL via sys.database_recovery_status
+       |
+       v
+  Build the order: Kingdee's as just read (observe), with the header fields, lines and deletes
+  changed here over it; a brand-new order as saved here
        |
        v
   Acquire tx lock: sp_getapplock('norbital:trade:order:<FUUID>', 'Exclusive', 'Transaction')
@@ -292,10 +303,11 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
   |   POOrder (FStatus=0, or |      |   (FEntryID,Item,Qty,Amt)| +----------------+ | REFUSED  |
   |   FStatus=1+FCheckerID if|      | - Mismatch -> 'moved'    | | BRANCH 3:      | | PO lines |
   |   directApproveOrders)   |      |   (retry after read)     | | AUDITED SO     | | editable |
-  | - Return $id             |      | - Match -> DELETE old    | | AMENDMENT      | | pre-audit|
-  +--------------------------+      |   *Entry & INSERT new    | | (sourceAmend-  | | ONLY     |
-                                    +--------------------------+ |  mentSql)      | +----------+
-                                                                 | - FVersionNo   |
+  | - Return $id             |      | - Match -> UPDATE header | | AMENDMENT      | | pre-audit|
+  +--------------------------+      |   & lines in place, add  | | (sourceAmend-  | | ONLY     |
+                                    |   & remove entries       | |  mentSql)      | +----------+
+                                    | - Move header rowversion | |                |
+                                    +--------------------------+ | - FVersionNo   |
                                                                  |   000..998 ->+1|
                                                                  | - @previous XML|
                                                                  |   exact match  |
@@ -322,12 +334,18 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
 
   INBOUND READ-BACK & IMPORT PATH (readKingdeeOrders / readKingdeeOrderLines)
   ===========================================================================
-  Rowversion [bookmark, upper) over SEOrder.FOperDate & POOrder.FOperDate (checks POOrder.FUUID)
+  Rowversion [bookmark, upper) over SEOrder.FOperDate & POOrder.FOperDate (begun again when order
+  writes or purchase documents are switched on)
        |
-       +---> Matched existing local order (by FUUID / source_order_key):
-       |       - Overwrites Kingdee header fields (party, currency, ordered_on, owner, terms)
+       +---> Matched existing local order (by FUUID / source_order_key / FInterID):
+       |       - Overwrites Kingdee header fields (party, currency, ordered_on, owner, terms); an edit
+       |         here not sent yet is left alone
        |       - Updates kingdee JSON { fid, reference, version, status, closed, exchange_rate }
        |       - Syncs order_lines entries; removes local orphans & re-versions refused lines
+       |
+       +---> Unaudited order gone from Kingdee (watched, at most 500): void here
+       |
+       +---> Held for approval, or unreadable in Kingdee: set aside; the rest of the page goes on
        |
        +---> Unmatched live open order created in Kingdee:
        |       - Pass 1: stage draft row (source_order_key='kingdee:...', user-edit locked)
@@ -342,14 +360,14 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
 
 ## 5. Kingdee polling patterns, account pinning and health
 
-The 22 Kingdee syncs use four bounded SQL patterns selected to match each table's mutability and
+The Kingdee syncs use four bounded SQL patterns selected to match each table's mutability and
 size. Ten optional `<database_guid>/<recovery_fork_guid>` configuration pins prevent cross-ledger
 contamination when multiple Kingdee account sets are connected.
 
 ```text
 +----------------------------------------------------------------------------------------------+
 | PATTERN A: ROWVERSION [bookmark, upper) KEYSET PAGING (readSource, polling.ts)               |
-|  Syncs: parties, products, warehouses, contacts,                                             |
+|  Syncs: parties, products, warehouses, packagings, contacts,                                 |
 |         source_purchase_lines (receipts/invoices 5m), source_sales_lines (invoice_only)      |
 |                                                                                              |
 |  1. Hourly SCHEMA_CHECK_MS (1h): verify rowversion columns have SQL system_type_id = 189     |
@@ -379,11 +397,11 @@ contamination when multiple Kingdee account sets are connected.
 |         source_sales_lines[kingdee]                                                          |
 |                                                                                              |
 |  1. Idle 1-trip Kingdee + 0-query DB: orderWindow skips movedSql when bookmark == upper      |
-|     and no draft DOs are watched; when local_unchanged = true, quietOwnedPage returns 0 DB   |
+|     and no drafts are watched; when local_unchanged = true, quietOwnedPage returns 0 DB      |
 |     queries even with cursor.waiting non-empty (preserving cursor.attention health)          |
 |  2. Non-quiet idle O(1) DB reads: aggregate watermarks (max(updated_at) / count) gate full   |
 |     reads; orders/transactions/payments/sales_lines load projected fields & affected IDs     |
-|  3. Cold start (cursor=null): orders pushes FChangeMark=0 + FUUID + open-only into SQL;      |
+|  3. Cold start (cursor=null): orders pushes FChangeMark=0 + open-only into SQL;              |
 |     order_lines & readOrderGraph set skipInitialScan=true, bookmarking in 1 query            |
 |  4. Incremental documents: poll FOperDate on ICStockBill / ICSale / ICPurchase +             |
 |     t_RP_Contact.FModifyTime + watched draft DOs -> collect affected confirmed order FIDs    |
@@ -476,7 +494,7 @@ transforms (for `refuse`).
                     |                   alongside weighted-average & FIFO inventory cost checks
   Sales write on    |
   orders /          +---> 'approve' --> Sales policy runs floorReview():
-  order_lines ------+                    - belowFloor -> ctx.approve(commercialReview)
+  order_lines ------+                    - belowFloor -> review(ctx, 'manager')
                     |                      (1-step hold: commercial_managers)
                     |                    - Confirming order while any line has $approval
                     |                      -> refuse errors.lines_pending
@@ -527,7 +545,7 @@ against `t_Log` on `kis-sales-out-v1`, or post-audit exposure/overdue reconcilia
   ===============================================================================
   Sync detects blocked unaudited blue DO (ICStockBill type 21, FStatus=0, FROB<>-1)
   Computes content_hash = SHA-256(total + sorted [item_id, qty, amount])
-  Creates row: external_code = 'do:<fid>:<oper_date>', source_status='blocked', approval='none'
+  Creates row: external_code = 'do:<fid>' (+ ':<oper_date>' when taken), source_status='blocked'
   Effect notifies: commercial_managers + finance + order.owner  (once: cr:blocked:<id>)
        |
        v
@@ -546,6 +564,8 @@ against `t_Log` on `kis-sales-out-v1`, or post-audit exposure/overdue reconcilia
      |  - Manager  -> Finance            |
      |  - Finance  -> Commercial Mgr     |
      | (No single role can self-approve) |
+     | While held: 'Waiting for approval'|
+     |   and nothing changes in Kingdee  |
      v
   +-------------------------------------------------------------------+
   |  source_status = 'blocked', approval_status = 'approved'          |
@@ -558,7 +578,8 @@ against `t_Log` on `kis-sales-out-v1`, or post-audit exposure/overdue reconcilia
   |                  OR (directWriteCreditLimit=true) temp-bump       |
   |                  ICCreditObject (+over_limit/+overdue_days),      |
   |                  mark temp_bump_status='active' while unaudited,  |
-  |                  and auto-deduct back to baseline on DO audit     |
+  |                  back to the customer's own limit on DO audit, if |
+  |                  it is still the raised one                       |
   +--+---------------------------+-----------------------+------------+
      |                           |                       |
      v                           v                       v
@@ -614,7 +635,7 @@ receipt lots (`source_lot_costs`) with fail-closed freshness and unit guards.
        v
   Select positive stock_snapshots for (product, warehouse)
   Check guards (FAIL CLOSED -> return null if ANY guard fails):
-   1. Feeds fresh (< stock_fresh_minutes) & same currency as order
+   1. Feeds fresh (< 30 min) & same currency as order
    2. Every snapshot lot exists in source_lot_costs with uniform unit cost
    3. Sum(on_hand) for each lot <= total received_qty in source_lot_costs
    4. Lot unit convertible to order line unit (exact or SI kg <-> tonne)
@@ -857,7 +878,8 @@ policies (`kingdee_sync` and `source_health`) execute background syncs and healt
 +-------------------+--------------------+-----------------------------------------------------+
 | Commercial Mgrs   | operations         | READ: ALL sales & purchasing orders + ALL ERP       |
 | -> manager        |                    |   mirrors + ALL user_profiles; published templates. |
-|                   |                    | WRITE: own user_profiles; partner extra profile     |
+|                   |                    | WRITE: ALL user_profiles; order audit/void/close in |
+|                   |                    |   Kingdee (kingdee_order_status); partner profile   |
 |                   |                    |   fields; parties.credit_limit_target / days_target |
 |                   |                    |   -> requires Finance sign-off; direct SO/PO CRUD;  |
 |                   |                    |   approves Sales floor & draft-delete holds;        |
@@ -865,8 +887,9 @@ policies (`kingdee_sync` and `source_health`) execute background syncs and healt
 |                   |                    |   credit_releases.update -> requires Finance signoff|
 +-------------------+--------------------+-----------------------------------------------------+
 | Finance           | operations         | READ: ALL orders, lines, files (read-only) + ALL    |
-| -> finance        |                    |   financial & ERP mirrors + ALL user_profiles.      |
+| -> finance        |                    |   financial & ERP mirrors; own user_profiles.       |
 |                   |                    | WRITE: own user_profiles; commission_statements;    |
+|                   |                    |   order audit/void/close in Kingdee;                |
 |                   |                    |   parties.related_party & extra profile fields;     |
 |                   |                    |   parties.credit_limit_target / days_target ->      |
 |                   |                    |   requires Commercial Manager sign-off; activities; |
@@ -879,7 +902,7 @@ policies (`kingdee_sync` and `source_health`) execute background syncs and healt
 |                   |                    |   unit prices, totals, floors, costs, margins,      |
 |                   |                    |   credit amounts, proposed limits); parties, whs,   |
 |                   |                    |   contacts, source_stock_commitments, sys_user.     |
-|                   |                    | WRITE: activities create/update ONLY.               |
+|                   |                    | WRITE: activities create/update; own user_profiles. |
 +-------------------+--------------------+-----------------------------------------------------+
 | Configurators     | trade_configuration| READ: document_templates (all drafts+published),    |
 | -> configuration  | ONLY               |   commercial_settings, pricing_floors,              |
@@ -887,12 +910,13 @@ policies (`kingdee_sync` and `source_health`) execute background syncs and healt
 |                   |                    | WRITE: document_templates create/edit/publish;      |
 |                   |                    |   pricing_floors & commission_rules create/update;  |
 |                   |                    |   commercial_settings (freight_treatment,floor_rule)|
+|                   |                    |   user_profiles; partner profile fields.            |
 +-------------------+--------------------+-----------------------------------------------------+
-| (System)          | (none - syncs/RPC) | kingdee_sync: writes all 19 ERP mirrors + orders    |
+| (System)          | (none - syncs/RPC) | kingdee_sync: writes every ERP mirror + orders      |
 | -> kingdee_sync   |                    |   (draft->confirmed) + order_lines; powers the      |
 |                   |                    |   kingdee_order_status RPC (approve/void/close); on |
-|                   |                    |   credit_releases can write ONLY syncFields (cannot |
-|                   |                    |   modify approval_status/route/proposed_limit/hash).|
+|                   |                    |   credit_releases can write ONLY sync fields (not   |
+|                   |                    |   approval_status/route/proposed_limit/hash).       |
 +-------------------+--------------------+-----------------------------------------------------+
 | (System)          | (none - auto)      | source_health: reads sys_integration (kingdee) &    |
 | -> source_health  |                    |   active admin sys_user rows to dispatch alerts.    |
@@ -901,4 +925,4 @@ policies (`kingdee_sync` and `source_health`) execute background syncs and healt
 
 ---
 
-Back to [Documentation index](README.md) · Previous: [Manual probe matrix](0008-manual-probe-matrix.md)
+Back to [Documentation index](README.md)

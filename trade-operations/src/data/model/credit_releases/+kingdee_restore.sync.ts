@@ -1,5 +1,8 @@
 import { sync } from '@norbital-ai/fuselage';
-import { restoreTempCreditBump } from '../../../integration/kingdee/credit-limit-write.js';
+import {
+	acknowledged,
+	restoreTempCreditBump
+} from '../../../integration/kingdee/credit-limit-write.js';
 
 // The Kingdee restore a closing one-time bump asks for. The `kingdee` read decides it and records it on the release;
 // this write takes it to Kingdee through the outbox (retries, backoff, dead letters), never inside the read.
@@ -19,8 +22,13 @@ export default sync('credit_releases', 'kingdee_restore', {
 				acks.push(null);
 				continue;
 			}
-			const written = yield* restoreTempCreditBump(row.temp_bump_restore, ctx);
-			acks.push(written ? { id: row.id, $id: row.external_code } : null);
+			acks.push(
+				yield* acknowledged(
+					row.id,
+					row.external_code,
+					restoreTempCreditBump(row.temp_bump_restore, ctx)
+				)
+			);
 		}
 		return acks;
 	}
