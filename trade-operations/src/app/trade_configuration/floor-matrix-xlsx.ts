@@ -128,7 +128,7 @@ export const dayToExcelSerial = (day: string): number | null => {
 	return Math.round((utc - EXCEL_EPOCH) / MS_PER_DAY);
 };
 
-export const excelSerialToDay = (serial: number): string | null => {
+const excelSerialToDay = (serial: number): string | null => {
 	if (!Number.isFinite(serial)) return null;
 	const whole = Math.floor(serial);
 	if (whole < EXCEL_SERIAL_FLOOR || whole > EXCEL_SERIAL_CEILING) return null;

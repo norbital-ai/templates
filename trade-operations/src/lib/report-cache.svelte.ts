@@ -4,13 +4,13 @@
 // Returning to a tab or tapping Back paints synchronously with zero network traffic when the
 // watermark is unchanged, and refreshes automatically whenever an SSE delta advances the watermark.
 import { Effect } from 'effect';
-import { onDestroy, untrack } from 'svelte';
-import { fork } from '@norbital-ai/ui/effect';
+import { untrack } from 'svelte';
+import { observe_once } from '@norbital-ai/ui/effect';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 
 type CacheEntry<T> = {
 	readonly value: T;
-	readonly watermark: string | null;
+	readonly watermark: string;
 };
 
 export type ReportCache<T> = {
@@ -57,109 +57,44 @@ export function cachedReport<T>(
 		readonly load: () => Effect.Effect<T, unknown>;
 	}
 ): CachedReportState<T> {
-	let state = $state<
-		| { readonly kind: 'idle' }
-		| { readonly kind: 'loading'; readonly key: string; readonly previous?: T }
-		| { readonly kind: 'ready'; readonly key: string; readonly value: T }
-		| {
-				readonly kind: 'failed';
-				readonly key: string;
-				readonly error: unknown;
-				readonly previous?: T;
-		  }
-	>({ kind: 'idle' });
-
-	let destroyed = false;
-	let runToken = 0;
-	let inFlight: { token: number; key: string; watermark: string | null } | null = null;
-
-	onDestroy(() => {
-		destroyed = true;
-		runToken++;
-		inFlight = null;
-	});
-
-	$effect(() => {
-		// Track ONLY the report key and live watermark. Everything else runs untracked so mutating
-		// `state` or reading reactive props inside `load()` can never re-trigger this effect.
+	// Each selection owns its fiber, even when the new selection is a cache hit.
+	const selection = $derived.by(() => {
 		const key = params.key();
+		if (key === null) return null;
 		const watermark = params.watermark();
-		untrack(() => {
-			if (key === null) {
-				runToken++;
-				inFlight = null;
-				if (state.kind !== 'idle') state = { kind: 'idle' };
-				return;
-			}
-			const cached = cache.get(key);
-			if (cached !== undefined) {
-				if (watermark === null || cached.watermark === watermark) {
-					if (state.kind !== 'ready' || state.key !== key || state.value !== cached.value) {
-						state = { kind: 'ready', key, value: cached.value };
-					}
-					return;
-				}
-				if (cached.watermark === null) {
-					cache.set(key, { value: cached.value, watermark });
-					if (state.kind !== 'ready' || state.key !== key || state.value !== cached.value) {
-						state = { kind: 'ready', key, value: cached.value };
-					}
-					return;
-				}
-			}
-
-			// If the exact same key is already loading and only its initial watermark arrived (null -> w1),
-			// stamp the in-flight watermark instead of restarting the request.
-			if (inFlight !== null && inFlight.key === key) {
-				if (watermark === null || inFlight.watermark === watermark) return;
-				if (inFlight.watermark === null) {
-					inFlight.watermark = watermark;
-					return;
-				}
-			}
-
-			const token = ++runToken;
-			const previous = cached?.value;
-			const flight = { token, key, watermark };
-			inFlight = flight;
-			state =
-				previous === undefined ? { kind: 'loading', key } : { kind: 'loading', key, previous };
-			const effect = params.load();
-			fork(
-				effect.pipe(
-					Effect.tap((value) =>
-						Effect.sync(() => {
-							if (destroyed || token !== runToken) return;
-							if (inFlight?.token === token) inFlight = null;
-							cache.set(key, { value, watermark: flight.watermark });
-							state = { kind: 'ready', key, value };
-						})
-					)
-				),
-				(error) => {
-					if (destroyed || token !== runToken) return;
-					if (inFlight?.token === token) inFlight = null;
-					state =
-						previous === undefined
-							? { kind: 'failed', key, error }
-							: { kind: 'failed', key, error, previous };
-				}
-			);
-		});
+		const entry = cache.get(key);
+		const hit = entry?.watermark === watermark ? entry : undefined;
+		return { key, watermark, hit };
 	});
-
+	const request = observe_once(() => {
+		const selected = selection;
+		if (!selected || selected.hit) return null;
+		const { key, watermark } = selected;
+		return untrack(params.load).pipe(
+			Effect.map((value) => {
+				if (watermark !== null && selection === selected) cache.set(key, { value, watermark });
+				return { selected, value };
+			}),
+			Effect.mapError((error) => ({ selected, error }))
+		);
+	});
 	return {
 		get current() {
-			if (state.kind === 'ready') return state.value;
-			if (state.kind === 'loading' || state.kind === 'failed') return state.previous;
-			const key = params.key();
-			return key === null ? undefined : cache.get(key)?.value;
+			if (selection?.hit) return selection.hit.value;
+			const answer = request.current;
+			return answer?.selected === selection ? answer.value : undefined;
 		},
 		get loading() {
-			return state.kind === 'loading' && state.previous === undefined;
+			return (
+				selection !== null &&
+				!selection.hit &&
+				this.current === undefined &&
+				this.error === undefined
+			);
 		},
 		get error() {
-			return state.kind === 'failed' ? state.error : undefined;
+			const failure = request.error;
+			return failure?.selected === selection ? failure.error : undefined;
 		}
 	};
 }

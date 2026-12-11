@@ -39,7 +39,7 @@
 		if (!rows) return null;
 		const sourceId = view.mode !== 'create' ? view.record.source : null;
 		const matched = sourceId ? rows.filter((r) => r.id === sourceId) : rows;
-		return workspaceKingdeeSummary(matched.length > 0 ? matched : rows);
+		return workspaceKingdeeSummary(matched);
 	});
 	const canRequest = $derived(
 		view.mode !== 'create' &&

@@ -309,7 +309,7 @@ export function inventoryCost(
 	};
 }
 
-export function floorNetPrice(floor: { price: string; tax_inclusive: boolean; tax_rate: string }) {
+function floorNetPrice(floor: { price: string; tax_inclusive: boolean; tax_rate: string }) {
 	return BigDecimal.scale(
 		BigDecimal.round(
 			BigDecimal.divideUnsafe(

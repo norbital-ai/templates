@@ -46,11 +46,28 @@
 	);
 	const anyProductRead = ctx.query({ products: { fields: ['id'], limit: 1 } });
 	const hasProducts = $derived((anyProductRead.current?.products.rows.length ?? 0) > 0);
-	let tab = $state('products');
+	const stockTabs = new Set(['products', 'stock', 'warehouses']);
+	const initialTab = (() => {
+		if (typeof location === 'undefined') return 'products';
+		const q = new URL(location.href).searchParams.get('tab');
+		return q && stockTabs.has(q) ? q : 'products';
+	})();
+	let tab = $state(initialTab);
+	let stockVisited = $state(initialTab === 'stock');
+	function selectTab(next: string) {
+		tab = next;
+		if (next === 'stock') stockVisited = true;
+		if (typeof location !== 'undefined' && typeof history !== 'undefined') {
+			const url = new URL(location.href);
+			url.searchParams.set('tab', next);
+			history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+		}
+	}
 	const logistics = $derived(ctx.catalog?.stock_snapshots?.output === 'logistics');
-	// each SKU per warehouse region: on hand, what open orders promise out and in, and the balance they leave
+	// each SKU per warehouse region: on hand, what open orders promise out and in, and the balance they leave;
+	// keep subscribed once visited so switching Warehouse tabs does not refetch or flash a skeleton
 	const inventory = $derived(
-		tab === 'stock'
+		tab === 'stock' || stockVisited
 			? logistics
 				? ctx.query(logisticsStockAvailabilityRead)
 				: ctx.query(stockAvailabilityRead)
@@ -412,7 +429,7 @@
 	<Stack size="fill" gap="sm">
 		<Tabs
 			value={tab}
-			on_value_change={(value) => (tab = value)}
+			on_value_change={selectTab}
 			tabs={[
 				{ name: 'products', title: ctx.t('models.products.label'), body: products },
 				{ name: 'stock', title: ctx.t('models.stock_snapshots.label'), body: stock },

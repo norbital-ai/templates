@@ -3,7 +3,7 @@ import { SourceRowInvalid } from './polling.js';
 
 export const kingdeeCreditPolicy = 'kis-sales-out-v1';
 export const kingdeeOrgCreditPolicy = 'kis-org-credit-v1';
-export const kingdeeCreditPolicies = [kingdeeCreditPolicy, kingdeeOrgCreditPolicy] as const;
+const kingdeeCreditPolicies = [kingdeeCreditPolicy, kingdeeOrgCreditPolicy] as const;
 export type KingdeeCreditPolicy = (typeof kingdeeCreditPolicies)[number];
 export const kingdeeCreditPolicyOf = (value: unknown): KingdeeCreditPolicy | null =>
 	value === kingdeeCreditPolicy || value === kingdeeOrgCreditPolicy ? value : null;

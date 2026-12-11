@@ -1313,7 +1313,7 @@ export const readAging = <E>(
 		{ concurrency: 3 }
 	);
 };
-export const receivablesRead = {
+const receivablesRead = {
 	source_receivables: {
 		fields: ['source', 'shard', 'currency', 'observed_at', 'entries'],
 		source: { fields: ['name'] }
@@ -1322,7 +1322,7 @@ export const receivablesRead = {
 type ReceivablesSnapshot = ReadAnswer<typeof receivablesRead>['source_receivables']['rows'][number];
 
 /** Each ledger's receivables snapshot without its entries: which ledgers it covers, and when it was taken. */
-export const receivablesHeadRead = {
+const receivablesHeadRead = {
 	// eight shards a ledger, of the hundred ledgers the aging reads
 	source_receivables: {
 		fields: ['source', 'shard', 'observed_at'],
@@ -1367,7 +1367,7 @@ export function recentSnapshots<
 	return out;
 }
 
-export const readReceivablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) =>
+const readReceivablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) =>
 	Effect.gen(function* () {
 		const recent = yield* readAllPages((after) =>
 			Effect.map(
@@ -1399,7 +1399,7 @@ export const readReceivablesForCutoff = <E>(reader: ReportReader<E>, as_of: Plai
 		return yield* readReceivablesReport(reader);
 	});
 
-export const readReceivablesReport = <E>(reader: ReportReader<E>) =>
+const readReceivablesReport = <E>(reader: ReportReader<E>) =>
 	readAllPages((after) =>
 		Effect.map(
 			reader.query({
@@ -2225,7 +2225,7 @@ export const creditPositionTotals = (
 	}));
 /* ── Payables aging (AP) ─────────────────────────────────────────────────────────────────── */
 
-export const payablesRead = {
+const payablesRead = {
 	source_payables: {
 		fields: ['source', 'shard', 'currency', 'observed_at', 'entries', 'accruals'],
 		source: { fields: ['name'] }
@@ -2234,7 +2234,7 @@ export const payablesRead = {
 type PayablesSnapshot = ReadAnswer<typeof payablesRead>['source_payables']['rows'][number];
 
 /** Each ledger's payables snapshot head (without entries): covered ledgers, timestamp and GL 2202.03 accruals. */
-export const payablesHeadRead = {
+const payablesHeadRead = {
 	// eight shards a ledger, of the hundred ledgers the aging reads
 	source_payables: {
 		fields: ['source', 'shard', 'currency', 'observed_at', 'accruals'],
@@ -2263,7 +2263,7 @@ export type RecentPayablesRow = ReadAnswer<
 	typeof recentPayablesRead
 >['source_payables']['rows'][number];
 
-export const readPayablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) =>
+const readPayablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) =>
 	Effect.gen(function* () {
 		const recent = yield* readAllPages((after) =>
 			Effect.map(
@@ -2320,7 +2320,7 @@ export function payableAccrualsFor(
 	});
 }
 
-export const readPayablesReport = <E>(reader: ReportReader<E>) =>
+const readPayablesReport = <E>(reader: ReportReader<E>) =>
 	readAllPages((after) =>
 		Effect.map(
 			reader.query({
@@ -2411,7 +2411,7 @@ export type PayableAgingDetail =
 	| (AgingOpenItem & { readonly entry_kind?: 'invoice' | 'expense' })
 	| (AgingUnapplied & { readonly entry_kind?: 'payment' });
 
-export function payableAgingDetails(
+function payableAgingDetails(
 	answer: AgingAnswer,
 	as_of: PlainDate,
 	snapshots: readonly PayablesSnapshot[] = []
@@ -2579,14 +2579,14 @@ export function payablePartySplit(
 
 /* ── Purchase listing (采购明细) ─────────────────────────────────────────────────────────── */
 
-export const purchaseListingHeadRead = {
+const purchaseListingHeadRead = {
 	source_purchase_orders: {
 		fields: ['source', 'period', 'currency', 'observed_at', 'expense_notice'],
 		source: { fields: ['name'] }
 	}
 } as const;
 
-export const purchaseListingPeriodRead = (from: PlainDate | null, to: PlainDate | null) =>
+const purchaseListingPeriodRead = (from: PlainDate | null, to: PlainDate | null) =>
 	({
 		source_purchase_orders: {
 			where: {
@@ -2605,7 +2605,7 @@ export const purchaseListingPeriodRead = (from: PlainDate | null, to: PlainDate 
 		}
 	}) as const;
 
-export const localPurchaseOrdersRead = (
+const localPurchaseOrdersRead = (
 	from: PlainDate | null,
 	to: PlainDate | null,
 	covered: readonly Id<'sys_integration'>[] = [],
@@ -2717,7 +2717,7 @@ type LocalPurchasePayment = Pick<
 >;
 
 /** Map Kingdee period snapshots and local purchasing orders into unified Purchase Listing rows. */
-export function purchaseListingRows(input: {
+function purchaseListingRows(input: {
 	readonly periods: readonly PurchasePeriodRow[];
 	readonly local?: LocalPurchaseOrdersInput;
 	readonly payments?: readonly LocalPurchasePayment[];

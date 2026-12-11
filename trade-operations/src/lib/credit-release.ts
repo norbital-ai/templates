@@ -16,7 +16,7 @@ export type CreditAmountKey = Exclude<CreditFormulaKey, 'current_bill'>;
 export type CreditBlockReason = 'over_limit' | 'overdue';
 
 /** KIS ICCreditField catalogue names verified on KIS PRD/TEST (FGroupID = 2, 销售出库). */
-export const CREDIT_FORMULA_ITEMS = {
+const CREDIT_FORMULA_ITEMS = {
 	当前单据金额: { key: 'current_bill', sign: 1 },
 	当前单据金额合计: { key: 'current_bill', sign: 1 },
 	已审核发票金额: { key: 'invoices_audited', sign: 1 },
@@ -568,7 +568,7 @@ export function reconcileCreditRelease<O = string, D = string>(
 	};
 }
 
-export const sumLineAmounts = (lines: readonly CreditBillLine[]): string =>
+const sumLineAmounts = (lines: readonly CreditBillLine[]): string =>
 	fixedDecimal(BigDecimal.sumAll(lines.map((line) => BigDecimal.fromStringUnsafe(line.amount))), 2);
 
 export const hashBillLines = (lines: readonly CreditBillLine[]) => {

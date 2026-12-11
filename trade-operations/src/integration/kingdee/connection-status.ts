@@ -58,8 +58,8 @@ type WorkspaceKingdeeSummary =
 export const kingdeeIntegrationRead = {
 	sys_integration: {
 		where: { integration: { eq: 'kingdee' } },
-		fields: ['name', 'active', 'status', 'configuration'],
-		limit: 20
+		// Strict read. An oversized result must fail instead of reporting partial health.
+		fields: ['name', 'active', 'status', 'configuration']
 	}
 } as const;
 
@@ -71,6 +71,11 @@ export function kingdeeStatusDetail(instance: Pick<KingdeeInstance, 'status'>): 
 	return null;
 }
 
+function ledgerDetail(instance: KingdeeInstance) {
+	const detail = kingdeeStatusDetail(instance);
+	return instance.name ? (detail ? `${instance.name} · ${detail}` : instance.name) : detail;
+}
+
 function kingdeeHasFailing(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
 	if (!instance.active) return false;
 	return (
@@ -78,12 +83,6 @@ function kingdeeHasFailing(instance: Pick<KingdeeInstance, 'active' | 'status'>)
 		Predicate.isObject(instance.status.failing) &&
 		Object.keys(instance.status.failing).length > 0
 	);
-}
-
-function kingdeeHasAttention(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
-	if (!instance.active) return false;
-	if (Schema.is(AttentionHealth)(instance.status)) return true;
-	return kingdeeHasFailing(instance);
 }
 
 function kingdeeDirectCreditWrite(instance: Pick<KingdeeInstance, 'configuration'>): boolean {
@@ -99,14 +98,21 @@ export function workspaceKingdeeSummary(
 	instances: readonly KingdeeInstance[]
 ): WorkspaceKingdeeSummary {
 	if (instances.length === 0) return { state: 'not_configured' };
+	const errored = instances.find((one) => kingdeeConnectionStatus(one) === 'connection_error');
 	const connected = instances.filter((one) => kingdeeConnectionStatus(one) === 'connected');
 	if (connected.length > 0) {
-		const failingOne = connected.find((one) => kingdeeHasFailing(one));
-		const attentionOne = failingOne ? null : connected.find((one) => kingdeeHasAttention(one));
+		const failingOne = errored ?? connected.find(kingdeeHasFailing);
+		const attentionOne = failingOne
+			? null
+			: instances.find(
+					(one) =>
+						one.active &&
+						(kingdeeConnectionStatus(one) === 'off' || Schema.is(AttentionHealth)(one.status))
+				);
 		const health: WorkspaceKingdeeHealth = failingOne
-			? { status: 'failing', detail: kingdeeStatusDetail(failingOne) }
+			? { status: 'failing', detail: ledgerDetail(failingOne) }
 			: attentionOne
-				? { status: 'attention', detail: kingdeeStatusDetail(attentionOne) }
+				? { status: 'attention', detail: ledgerDetail(attentionOne) }
 				: { status: 'healthy' };
 		return {
 			state: 'connected',
@@ -114,11 +120,10 @@ export function workspaceKingdeeSummary(
 			directCreditWrite: connected.some((one) => kingdeeDirectCreditWrite(one))
 		};
 	}
-	const errored = instances.find((one) => kingdeeConnectionStatus(one) === 'connection_error');
 	if (errored)
 		return {
 			state: 'connection_error',
-			detail: kingdeeStatusDetail(errored)
+			detail: ledgerDetail(errored)
 		};
 	return { state: 'off' };
 }

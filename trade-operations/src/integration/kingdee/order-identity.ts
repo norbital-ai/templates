@@ -31,7 +31,7 @@ export function fallbackOrderUuid(direction: Direction, fid: string): string {
 	return `4b495330-${code}-8000-8000-${hex}`;
 }
 
-export function fallbackOrderFromUuid(uuid: string): {
+function fallbackOrderFromUuid(uuid: string): {
 	readonly direction: Direction;
 	readonly fid: string;
 } | null {
