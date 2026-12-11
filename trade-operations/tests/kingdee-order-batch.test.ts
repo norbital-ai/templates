@@ -57,7 +57,6 @@ const bindings: SourceOrderBindings = {
 	currencyId: '133',
 	baseCurrency: 'CNY',
 	rate: '7.2',
-	packagingId: '',
 	creditDays: 30,
 	fromMonthEnd: false,
 	items: [{ itemId: '301', unitId: '401' }]

@@ -12,6 +12,7 @@ export default policy({
 		products: { read: true, create: {}, update: {} },
 		warehouses: { read: true, create: {}, update: {} },
 		settlements: { read: true, create: {}, update: {} },
+		packagings: { read: true, create: {}, update: {} },
 		contacts: { crud: true },
 		stock_snapshots: { crud: true },
 		credit_snapshots: { read: true, create: {}, update: {} },

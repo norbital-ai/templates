@@ -15,6 +15,7 @@ export default policy({
 		commercial_settings: { outputs: { logistics: {} } },
 		parties: { read: true },
 		warehouses: { read: true },
+		packagings: { read: true },
 		stock_snapshots: { outputs: { logistics: {} } },
 		contacts: { read: true },
 		products: { outputs: { logistics: {} } },

@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 const Record = Schema.Record(Schema.String, Schema.Json);
 const hex = (value: number) => '0x' + value.toString(16).padStart(16, '0');
-const VERSIONED = new Set(['parties', 'contacts', 'products', 'warehouses']);
+const VERSIONED = new Set(['parties', 'contacts', 'products', 'warehouses', 'packagings']);
 /** Scripted physical projection rows at the native request boundary; this is not a SQL engine. */
 export function sourceFixture(records: () => Record<string, Json[]>, identity = randomUUID()) {
 	let sequence = 10;

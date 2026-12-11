@@ -950,6 +950,16 @@
 					"owned": true,
 					"to": "orders"
 				},
+				"packaging": {
+					"kind": "ref",
+					"optional": true,
+					"to": "packagings",
+					"where": {
+						"active": {
+							"eq": true
+						}
+					}
+				},
 				"print_values": {
 					"fields": {
 						"key": {
@@ -974,6 +984,10 @@
 					"kind": "text"
 				},
 				"product_spec": {
+					"kind": "text",
+					"optional": true
+				},
+				"purchase_order_no": {
 					"kind": "text",
 					"optional": true
 				},
@@ -1481,6 +1495,49 @@
 					],
 					"import_key": true,
 					"name": "natural_key"
+				}
+			]
+		},
+		"packagings": {
+			"audit": true,
+			"fields": {
+				"active": {
+					"default": true,
+					"kind": "bool"
+				},
+				"external_code": {
+					"kind": "text"
+				},
+				"name": {
+					"kind": "text"
+				},
+				"source": {
+					"kind": "ref",
+					"to": "sys_integration",
+					"where": {
+						"integration": {
+							"eq": "kingdee"
+						}
+					}
+				},
+				"source_updated_at": {
+					"kind": "instant"
+				}
+			},
+			"record_label": "record.name",
+			"search": {
+				"text": [
+					"name"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"source",
+						"external_code"
+					],
+					"import_key": true,
+					"name": "source_code"
 				}
 			]
 		},

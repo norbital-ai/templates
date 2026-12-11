@@ -35,6 +35,7 @@ export type Synced =
 	| 'products'
 	| 'warehouses'
 	| 'settlements'
+	| 'packagings'
 	| 'contacts'
 	| 'stock_snapshots'
 	| 'source_stock_commitments'

@@ -347,6 +347,8 @@ export default model('orders', {
 				'unit_price',
 				'discount_pct',
 				'tax_rate',
+				'packaging',
+				'purchase_order_no',
 				'print_values',
 				'line_key',
 				'source_entry_id'
@@ -462,7 +464,16 @@ export default model('orders', {
 			'freight_treatment'
 		],
 		lines: {
-			fields: ['product', 'quantity', 'unit_price', 'discount_pct', 'tax_rate', 'print_values']
+			fields: [
+				'product',
+				'quantity',
+				'unit_price',
+				'discount_pct',
+				'tax_rate',
+				'packaging',
+				'purchase_order_no',
+				'print_values'
+			]
 		},
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
@@ -665,6 +676,9 @@ export default model('orders', {
 						!(unauditedKingdee && unauditedEditableHeader.has(k))
 				);
 				if (header) return yield* ctx.refuse('errors.kingdee_header', { field: header });
+				// Kingdee takes a customer's order number until the order ends
+				if (after.customer_po_no !== old.customer_po_no && kingdeeEnded(old))
+					return yield* ctx.refuse('errors.kingdee_ended', { field: 'customer_po_no' });
 				// the delivery date is Kingdee's lines' own
 				if (old.status === 'confirmed' && deliveryOn(after.trade) !== deliveryOn(old.trade)) {
 					if (kingdeeEnded(old))

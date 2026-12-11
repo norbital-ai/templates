@@ -475,6 +475,8 @@
 				<Field {ctx} name="unit_price" editor={unitPrice} view={unitPriceView} />
 				<Field {ctx} name="discount_pct" />
 				<Field {ctx} name="tax_rate" />
+				<Field {ctx} name="packaging" />
+				{#if header?.direction === 'sales'}<Field {ctx} name="purchase_order_no" />{/if}
 				{#if layout}<Field
 						{ctx}
 						name="print_values"

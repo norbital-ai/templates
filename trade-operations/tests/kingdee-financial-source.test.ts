@@ -55,23 +55,15 @@ const invoice = (deliveryId = '10', set: Partial<FinancialDocument> = {}) =>
 const payment = (set: SqlRow = {}): SqlRow => ({
 	detail_id: '1',
 	check_id: '100',
-	type: '3',
 	source_type: '5',
 	invoice_id: '20',
 	invoice_entry: '1',
 	receipt_id: '30',
-	header_id: '100',
-	header_direction: '1',
-	header_type: '3',
-	contact_id: '40',
 	settled_on: '2026-10-26',
 	amount: '9007199254740993.12',
 	entry_amount: set.amount ?? '9007199254740993.12',
-	contact_direction: '1',
-	contact_type: '3',
 	contact_invoice: '20',
 	receipt_reference: 'RC30',
-	receipt_status: '1',
 	receipt_direction: '1',
 	receipt_currency: 'RMB',
 	...set
@@ -137,14 +129,14 @@ test('several receipts settling one invoice are a payment each, and a credit not
 		['receipt:100:31', 'receipt', 'RC31/100', 61.3],
 		['receipt:100:offset', 'offset', 'INV20/100', 10]
 	]);
-	// the credit note's own header names the invoice it offset on both sides
+	// the credit note settles under a header of its own
 	const credit = mapPayments(
 		[
 			paid({
 				amount: '-10',
 				entry_amount: '-10',
 				source_type: '3',
-				invoice_id: '20',
+				invoice_id: '21',
 				receipt_id: '20',
 				contact_invoice: '21',
 				receipt_direction: null
@@ -163,7 +155,6 @@ test('settlement entries that name another invoice or kind, or miss their header
 	const conflicts: readonly SqlRow[] = [
 		{ detail_id: '2', invoice_id: '21', entry_amount: '0' },
 		{ detail_id: '2', source_type: '9', entry_amount: '0' },
-		{ detail_id: '2', type: '5', source_type: '3', entry_amount: '0' },
 		{ detail_id: '2', entry_amount: '1' }
 	];
 	for (const conflicting of conflicts)
@@ -174,9 +165,7 @@ test('settlement entries that name another invoice or kind, or miss their header
 
 test('unknown source lineage, missing joins and changing header data fail before producing payments', () => {
 	const invalidRows: readonly SqlRow[] = [
-		{ header_id: null },
 		{ contact_invoice: '999' },
-		{ contact_type: '5' },
 		{ receipt_direction: '0' },
 		{ invoice_entry: '999' },
 		{ amount: 1.23 },
@@ -207,9 +196,6 @@ test('a settlement of nothing is no payment, and a negative one is money given b
 	expect(
 		mapPayments([payment({ amount: '0' })], [invoice()], observed, 'CNY', bills.sales)
 	).toEqual([]);
-	expect(
-		mapPayments([payment({ receipt_status: '0' })], [invoice()], observed, 'CNY', bills.sales)
-	).toHaveLength(1);
 	expect(() =>
 		mapPayments([payment()], [invoice('10', { status: 'void' })], observed, 'CNY', bills.sales)
 	).toThrow(SourceRowInvalid);

@@ -6,6 +6,7 @@ import { numeric } from '../../lib/commercial.js';
 import {
 	batchTypes,
 	kisPurchaseBatchTypes,
+	NO_CUSTOMER_PO,
 	salesDirectApprovedHeaderTypes,
 	sourceInteger,
 	sourceOrderBatch,
@@ -49,8 +50,7 @@ const Configuration = Schema.Struct({
 	approverId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	directApproveOrders: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 	currencyBindings: Schema.NonEmptyString,
-	settlementRules: Schema.NonEmptyString,
-	packagingId: Schema.optionalKey(Schema.NullOr(Schema.String))
+	settlementRules: Schema.NonEmptyString
 });
 const Currencies = Schema.Record(
 	Schema.String,
@@ -302,7 +302,7 @@ IF @remote IS NULL BEGIN
  IF EXISTS(SELECT 1 FROM dbo.${bill.order} actual WITH (UPDLOCK,HOLDLOCK) JOIN @header expected ON actual.FBillNo=expected.FBillNo WHERE actual.FBrNo=@branch) ${fail('Source document number is already in use')}
  IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)${sales && directApprove ? ' OR NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=expected.FCheckerID)' : ''}) ${fail('Source order master data is unavailable')}
  IF EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.t_Item item JOIN dbo.t_ICItem detail ON detail.FItemID=item.FItemID WHERE item.FItemID=expected.FItemID AND item.FItemClassID=4 AND item.FDetail=1 AND item.FDeleted=0 AND item.FUnUsed=0 AND detail.FDeleted=0 AND detail.FUnitID=expected.FUnitID)) ${fail('Source item or base unit changed')}
-${sales ? ` IF EXISTS(SELECT 1 FROM @lines expected WHERE expected.FEntrySelfS0172<>'' AND NOT EXISTS(SELECT 1 FROM dbo.t_Item WHERE FItemID=CAST(expected.FEntrySelfS0172 AS int) AND FItemClassID=3001 AND FDeleted=0 AND FUnUsed=0)) ${fail('Source packaging is unavailable')}\n` : ''} UPDATE dbo.ICMaxNum WITH (UPDLOCK,ROWLOCK) SET FMaxNum=FMaxNum+1 WHERE FTableName='${bill.order}';
+ UPDATE dbo.ICMaxNum WITH (UPDLOCK,ROWLOCK) SET FMaxNum=FMaxNum+1 WHERE FTableName='${bill.order}';
  IF @@ROWCOUNT<>1 ${fail('Source allocator must identify exactly one row')}
  SELECT @remote=FMaxNum FROM dbo.ICMaxNum WHERE FTableName='${bill.order}';
  IF @remote IS NULL OR @remote<=0 OR EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote) ${fail('Source allocation is invalid')}
@@ -495,7 +495,6 @@ export const submitOrder = Effect.fnUntraced(function* (
 					minimumFractionDigits: Math.max(0, rate.scale),
 					maximumFractionDigits: Math.max(0, rate.scale)
 				}).format(numeric(BigDecimal.format(rate))),
-				packagingId: config.packagingId ? sourceInteger(config.packagingId, 'packagingId') : '',
 				creditDays: selected.rule.creditDays,
 				fromMonthEnd: selected.rule.fromMonthEnd,
 				...(selected.directApprove && selected.approverId
@@ -630,6 +629,70 @@ export const submitOrder = Effect.fnUntraced(function* (
 			reason: 'Source receipt does not match the submission'
 		});
 	return receipt.remote;
+});
+
+/** One line's entry, with what the order's people note on it: its packaging (`t_Item`) and, on an SO, the PO supplying it. */
+export type LineNote = {
+	readonly entry: string;
+	readonly packaging: string | null;
+	readonly purchase_order_no: string | null;
+};
+/**
+ * Kingdee's staff fill these in on an order they have already audited, and Kingdee saves them in place: an amendment
+ * would give the order a version for a note.
+ */
+const orderNotesSql = (direction: Direction) => {
+	const { order, notes } = bills[direction];
+	return `/* kingdee-order-notes */
+SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 5000;
+${requireWriteAccount}
+DECLARE @payload xml=CONVERT(xml,@document);
+DECLARE @notes TABLE (entry int NOT NULL PRIMARY KEY,packaging int NOT NULL,purchase_order nvarchar(255) NOT NULL);
+INSERT INTO @notes SELECT item.value('(@entry)[1]','int'),item.value('(@packaging)[1]','int'),item.value('(@purchase_order)[1]','nvarchar(255)') FROM @payload.nodes('/notes/line') AS source(item);
+IF EXISTS(SELECT 1 FROM @notes WHERE packaging<>0 AND packaging NOT IN (SELECT FItemID FROM dbo.t_Item WHERE FItemClassID=3001 AND FDeleted=0 AND FUnUsed=0)) ${fail('Kingdee no longer uses this packaging.')}
+${notes.customerOrder === null ? '' : `UPDATE dbo.${order} SET ${notes.customerOrder}=@customer_order WHERE FBrNo=@branch AND FInterID=CAST(@remote AS int) AND @customer_order IS NOT NULL;`}
+UPDATE line SET ${notes.packaging}=note.packaging${notes.purchaseOrder === null ? '' : `,${notes.purchaseOrder}=note.purchase_order`} FROM dbo.${order}Entry line JOIN @notes note ON note.entry=line.FEntryID WHERE line.FBrNO=@branch AND line.FInterID=CAST(@remote AS int);
+SELECT CASE WHEN @@ROWCOUNT=(SELECT COUNT(*) FROM @notes) THEN 'noted' ELSE 'moved' END AS outcome;`;
+};
+export const writeOrderNotes = Effect.fnUntraced(function* (
+	ctx: DatabaseContext,
+	direction: Direction,
+	target: NonNullable<OrderPayload['write_target']>,
+	fid: string,
+	notes: {
+		readonly lines: readonly LineNote[];
+		/** The buyer's number for the order, where it changed; `null` takes it off. */
+		readonly customer_po_no?: string | null;
+	}
+) {
+	const result = yield* decode(
+		Schema.Struct({
+			rows: Schema.Tuple([Schema.Struct({ outcome: Schema.Literals(['noted', 'moved']) })])
+		}),
+		yield* ctx.request({
+			op: 'call',
+			procedure: { schema: 'sys', name: 'sp_executesql' },
+			arguments: {
+				stmt: orderNotesSql(direction),
+				params:
+					'@document nvarchar(max),@branch nvarchar(20),@remote varchar(32),@write_account nvarchar(73),@customer_order nvarchar(255)',
+				customer_order:
+					notes.customer_po_no === undefined ? null : (notes.customer_po_no ?? NO_CUSTOMER_PO),
+				document: `<notes>${notes.lines.map((note) => `<line entry="${escape(note.entry)}" packaging="${escape(note.packaging ?? '0')}" purchase_order="${escape(note.purchase_order_no ?? '')}"/>`).join('')}</notes>`,
+				branch: target.branch,
+				remote: fid,
+				write_account: target.account
+			},
+			transaction: 'serializable',
+			max_rows: 1
+		})
+	);
+	if (result.rows[0].outcome === 'moved')
+		return yield* new SourceOrderConflict({
+			reason: 'moved',
+			message: 'Kingdee changed the order while it was being written; it is read again and retried.'
+		});
 });
 
 export type KingdeeStatusAction = 'approve' | 'void' | 'close';

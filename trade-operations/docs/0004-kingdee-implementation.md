@@ -135,7 +135,7 @@ per-user Kingdee bindings in `user_profiles` (`kingdee_employee_id`, `kingdee_de
 - `directWriteCreditLimit` (bool, default `false`): enables direct `dbo.ICCreditObject` writes for dual-approved partner credit-limit targets (`parties.credit_limit_target` / `credit_days_target`), `permanent` `credit_releases`, and simulated `one_time` temporary bumps with automatic restore upon DO audit. Requires `GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject` on the SQL write login (checked up front by connection test).
 
 An order's payment terms name a `settlements` row and the writer
-sends its code. `packagingId` is optional. IDs and business rules must be
+sends its code. IDs and business rules must be
 verified for each account set; there are no guessed exchange, employee or payment-term mappings.
 `fromMonthEnd: true` selects the configured month-end rule: zero days means current month-end, and any
 positive term means next month-end (including both 30 and 60). It does not add days to month-end.
@@ -212,7 +212,7 @@ An ordinary invoice (普通发票, type 86 or 76) bills like a VAT one; its line
 `FAmount` is the total. A warehouse transfer (type 41) made from a receipt names it as a return does and is not read.
 An amended SO or PO archives the version it replaces (`FChangeMark=1`) under the same bill number.
 
-Financial reads discover distinct settlement IDs before loading the complete allocations, use verified invoice-to-receipt settlement links, read only the invoice side of each link (KIS stores every link twice, invoice→receipt and its mirror), take each entry's own `FCheckAmount` (an invoice's entries add up to what KIS calls settled, whether several receipts or a credit note settled it), and preserve missing facts as
+Financial reads discover distinct settlement IDs before loading the complete allocations, take an invoice's settlements from its own receivable or payable (`t_RP_Contact`; a settlement entry's `FInvoiceID` may name the other side of an offset, and an opening balance's an unrelated invoice), read only the invoice side of each link (KIS stores every link twice, invoice→receipt and its mirror), take each entry's own `FCheckAmount` (an invoice's entries add up to what KIS calls settled, whether several receipts or a credit note settled it), and preserve missing facts as
 inactive. Ambiguous allocations, unsupported reversals and unverified currency interpretations
 fail visibly. A remaining balance of zero is never treated as proof of payment.
 Owned feeds obtain account identity and source time in one request and finish on the last data page.
@@ -384,7 +384,7 @@ read, and a line write that meets a header the read has not brought in yet waits
 A write reads the live SO first. With no SO, it creates one. With one, the order it sends is Kingdee's as just read,
 with the lines edited, added and deleted here over it: a line nobody changed here goes back exactly as Kingdee holds it
 (price, amounts, delivery date), and a line Kingdee added or changed since the last read stands. An unaudited SO's lines
-are changed in place, as KIS's own 修改 does, keeping what only Kingdee holds of them (remark, packaging, pack size); an
+are changed in place, as KIS's own 修改 does, keeping what only Kingdee holds of them (remark, pack count); an
 audited, open SO is amended. Several local changes before the write runs are sent as one amendment of the latest terms,
 so an amendment lands whole or not at all. An order Kingdee refuses, or that waits, stops only itself: the others of its
 batch go. A failed or unreachable Kingdee leaves the writes queued (the order and lines show `pending`) and retries

@@ -306,9 +306,11 @@ LEFT JOIN (
   FROM dbo.t_RP_Plan_Ap p WHERE p.FRP=0 GROUP BY p.FInterID
  ) pl ON pl.FInterID=il.inv
  LEFT JOIN (
-  SELECT ce.FInvoiceID, MAX(rb.FDate) AS d
-  FROM dbo.t_rp_CheckEntry ce JOIN dbo.t_RP_NewReceiveBill rb ON rb.FBillID=ce.FBillID_SRC
-  WHERE ce.FType=4 AND ce.FType_SRC=6 GROUP BY ce.FInvoiceID
+  SELECT payable.FInvoiceID, MAX(rb.FDate) AS d
+  FROM dbo.t_RP_Contact payable JOIN dbo.t_RP_NewCheckInfo ch ON ch.FContactID=payable.FID
+  JOIN dbo.t_rp_CheckEntry ce ON ce.FInterID=ch.FInterID AND ce.FType=4 AND ce.FType_SRC=6
+  JOIN dbo.t_RP_NewReceiveBill rb ON rb.FBillID=ce.FBillID_SRC
+  WHERE payable.FRP=0 AND payable.FType=4 AND payable.FInvoiceID>0 GROUP BY payable.FInvoiceID
  ) pd ON pd.FInvoiceID=il.inv
  GROUP BY il.oid, il.oentry
 ) iv ON iv.oid=e.FInterID AND iv.oentry=e.FEntryID

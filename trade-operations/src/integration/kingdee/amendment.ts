@@ -38,11 +38,7 @@ const sameText = (left: string, right: string) =>
 /** A decimal as KIS logs it in ICOrderAlter: no trailing zeros (`10.0000000000` → `10`), at compatibility level 100. */
 const plain = (value: string) =>
 	`REPLACE(RTRIM(REPLACE(REPLACE(RTRIM(REPLACE(CONVERT(varchar(40),${value}),'0',' ')),' ','0'),'.',' ')),' ','.')`;
-// KIS leaves the custom FEntrySelf* columns unset on a line its 订单变更 adds
-const added = Object.keys(itemTypes)
-	.filter((name) => !name.startsWith('FEntrySelf'))
-	.map(q)
-	.join(',');
+const added = Object.keys(itemTypes).map(q).join(',');
 export const amendmentCause = (reference: string, fingerprint: string) =>
 	`Colony order ${reference} [${fingerprint.slice(0, 16)}]`;
 const logText = (value: string, column: string) =>

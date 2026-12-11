@@ -20,6 +20,8 @@ type OrderLine = {
 	/** The line's own delivery date, where the order names none. */
 	readonly delivery_on?: string;
 };
+/** What KIS puts in 客户订单号 on an order that names none. */
+export const NO_CUSTOMER_PO = '-';
 export type OrderPayload = {
 	readonly order_id: string;
 	/** The order's `source_order_key`: with its id, the Kingdee order's FUUID. */
@@ -39,6 +41,8 @@ export type OrderPayload = {
 	readonly payment_terms: string;
 	/** The day the goods ship by: each line's delivery date (交货日期), else the order date. */
 	readonly delivery_on?: string;
+	/** The buyer's own number for the order (客户订单号). */
+	readonly customer_po_no?: string | null;
 	readonly write_target?: { readonly account: string; readonly branch: string };
 	readonly lines: readonly OrderLine[];
 	/** The Kingdee order as it was read, when this write changes its lines. */
@@ -75,7 +79,6 @@ export type SourceOrderBindings = {
 	readonly currencyId: string;
 	readonly baseCurrency: string;
 	readonly rate: string;
-	readonly packagingId: string;
 	readonly creditDays: number;
 	readonly fromMonthEnd: boolean;
 	/** When set on a new sales order, writes FStatus=1, FCheckerID, FCheckDate directly on create. */
@@ -156,9 +159,7 @@ const salesItemTypes = {
 	FICPrcPly_FName: 'nvarchar(100)',
 	FTplExtendKey1: 'nvarchar(100)',
 	FMapModel: 'nvarchar(100)',
-	FInForeCast: 'int',
-	FEntrySelfS0172: 'nvarchar(100)',
-	FEntrySelfS0173: 'nvarchar(100)'
+	FInForeCast: 'int'
 } as const;
 /** The PO's own columns: no sales channel, delivery or packaging fields. */
 const purchaseHeaderTypes = {
@@ -368,7 +369,6 @@ export function sourceOrderBatch(
 	)
 		return invalid('lines', 'A complete order requires between 1 and 200 mapped items');
 	PlainDate(payload.ordered_on);
-	if (bindings.packagingId !== '') sourceInteger(bindings.packagingId, 'packagingId');
 	const rate = BigDecimal.fromStringUnsafe(bindings.rate);
 	if (!BigDecimal.isPositive(rate))
 		return invalid('currency', 'A positive source exchange rate is required');
@@ -410,7 +410,7 @@ export function sourceOrderBatch(
 		FOutStoreTime: '',
 		FTplOrderID: '',
 		FHeadSelfS0191: '',
-		FHeadSelfS0192: '-',
+		FHeadSelfS0192: payload.customer_po_no ?? NO_CUSTOMER_PO,
 		FSettleDate: `${settlementDate(payload.ordered_on, bindings.creditDays, bindings.fromMonthEnd)}T00:00:00`,
 		// the original version, as Kingdee's own create sends it: the column's default on the account set is unmeasured
 		FVersionNo: '000',
@@ -614,9 +614,7 @@ export function sourceOrderBatch(
 			FICPrcPly_FName: '',
 			FTplExtendKey1: '',
 			FMapModel: '',
-			FInForeCast: '0',
-			FEntrySelfS0172: bindings.packagingId,
-			FEntrySelfS0173: ''
+			FInForeCast: '0'
 		};
 		return payload.direction === 'sales'
 			? entry

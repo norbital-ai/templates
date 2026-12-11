@@ -3,7 +3,7 @@
 Checked against this template's source and compiled declaration manifest on 10 December 2026.
 This is a local source inventory, not a declaration that a deployed tenant runs these bytes.
 
-27 models, 6 applications, 2 automations.
+28 models, 6 applications, 2 automations.
 
 ## Applications and pages
 
@@ -33,6 +33,7 @@ Outputs fix field visibility. Policies select outputs and scope rows; write colu
 | [order_files](../src/data/model/orders/order_files/+model.ts)                            | default             | create                 | none                     |
 | [order_lines](../src/data/model/orders/order_lines/+model.ts)                            | default, logistics  | create, update, delete | kingdee                  |
 | [orders](../src/data/model/orders/+model.ts)                                             | default, logistics  | create, update, delete | lines, sheet, kingdee    |
+| [packagings](../src/data/model/packagings/+model.ts)                                     | default             | create, update         | kingdee                  |
 | [parties](../src/data/model/parties/+model.ts)                                           | default             | create, update         | kingdee, sheet           |
 | [pricing_floors](../src/data/model/products/pricing_floors/+model.ts)                    | default             | create, update         | price_book               |
 | [products](../src/data/model/products/+model.ts)                                         | default, logistics  | create, update         | kingdee                  |

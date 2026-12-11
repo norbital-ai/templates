@@ -336,31 +336,28 @@ export function mapSalesFacts(
 
 const idsSql = "(SELECT n.value('.', 'nvarchar(100)') FROM @ids.nodes('/ids/id') AS keys(n))";
 /**
- * A header's invoice-side entries. KIS stores each settlement link twice, invoice→receipt and receipt→invoice: only the
- * invoice side is read, whichever header the mirrored row sits under.
+ * What each invoice's own AR or AP item settled. An entry's `FInvoiceID` may name the other side of an offset, and an
+ * opening balance's an invoice that shares its number: only the item under the header says whose settlement it is, and
+ * `FBillID` its document. KIS stores each link twice, invoice→receipt and receipt→invoice: only the invoice side is read.
  */
 const paymentProjection = ({ settlement }: Bill): NativeProjection => ({
 	sql: `/* kingdee-settlement-entries */
 SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),ce.FDetailID),20) AS __key,
  CONVERT(varchar(30),ce.FDetailID) AS detail_id,CONVERT(varchar(30),ce.FInterID) AS check_id,
- CONVERT(varchar(30),ce.FType) AS type,CONVERT(varchar(30),ce.FType_SRC) AS source_type,
- CONVERT(varchar(30),ce.FInvoiceID) AS invoice_id,CONVERT(varchar(30),ce.FEntryID) AS invoice_entry,
+ CONVERT(varchar(30),ce.FType_SRC) AS source_type,
+ CONVERT(varchar(30),ce.FBillID) AS invoice_id,CONVERT(varchar(30),ce.FEntryID) AS invoice_entry,
  CONVERT(varchar(30),ce.FBillID_SRC) AS receipt_id,
- CONVERT(varchar(30),checkhead.FInterID) AS header_id,CONVERT(varchar(30),checkhead.FRP) AS header_direction,
- CONVERT(varchar(30),checkhead.FType) AS header_type,CONVERT(varchar(30),checkhead.FContactID) AS contact_id,
  CONVERT(varchar(10),checkhead.FCheckDate,23) AS settled_on,CONVERT(varchar(100),checkhead.FCheckAmount) AS amount,
  CONVERT(varchar(100),ce.FCheckAmount) AS entry_amount,
- CONVERT(varchar(30),contact.FRP) AS contact_direction,CONVERT(varchar(30),contact.FType) AS contact_type,
  CONVERT(varchar(30),contact.FInvoiceID) AS contact_invoice,
  receipt.FNumber AS receipt_reference,
  CONVERT(varchar(30),receipt.FRP) AS receipt_direction,cur.FNumber AS receipt_currency
 FROM dbo.t_rp_CheckEntry ce
-LEFT JOIN dbo.t_RP_NewCheckInfo checkhead ON checkhead.FInterID=ce.FInterID
-LEFT JOIN dbo.t_RP_Contact contact ON contact.FID=checkhead.FContactID
+JOIN dbo.t_RP_NewCheckInfo checkhead ON checkhead.FInterID=ce.FInterID
+JOIN dbo.t_RP_Contact contact ON contact.FID=checkhead.FContactID AND contact.FType=ce.FType
 LEFT JOIN dbo.t_RP_NewReceiveBill receipt ON ce.FType_SRC=${settlement.source} AND receipt.FBillID=ce.FBillID_SRC
 LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=receipt.FCurrencyID
-WHERE ce.FType=${settlement.type} AND EXISTS (SELECT 1 FROM dbo.t_rp_CheckEntry anchor
- WHERE anchor.FInterID=ce.FInterID AND anchor.FType=${settlement.type} AND anchor.FInvoiceID IN ${idsSql})`
+WHERE contact.FRP=${settlement.rp} AND contact.FType=${settlement.type} AND contact.FInvoiceID IN ${idsSql}`
 });
 type PaymentFact = Pick<
 	StoredRow<'source_payments'>,
@@ -377,8 +374,8 @@ type PaymentFact = Pick<
 
 /**
  * What each settlement settled of this ledger's orders, entry by entry: an invoice's entries add up to what Kingdee
- * itself calls settled. Several receipts may settle one invoice, and a credit note may offset it: KIS then stores the
- * link under each invoice's header, the credit note's naming the other invoice on both sides.
+ * itself calls settled. Several receipts may settle one invoice, and a credit note may offset it: each of the two then
+ * has a settlement of its own.
  */
 export function mapPayments(
 	rows: readonly SqlRow[],
@@ -430,20 +427,11 @@ export function mapPayments(
 			if (seen.has(detail)) return invalid('FDetailID', 'Duplicate settlement detail');
 			seen.add(detail);
 			const offset = id(row, 'source_type') === String(type);
-			const mirrored = offset && id(row, 'invoice_id') === id(row, 'receipt_id');
-			if (
-				id(row, 'type') !== String(type) ||
-				(!offset && id(row, 'source_type') !== String(source))
-			)
+			if (!offset && id(row, 'source_type') !== String(source))
 				return invalid('FType_SRC', 'A settlement entry is neither a receipt nor an offset');
 			if (
-				id(row, 'header_id') !== checkId ||
-				id(row, 'header_direction') !== String(rp) ||
-				id(row, 'header_type') !== String(type) ||
-				id(row, 'contact_direction') !== String(rp) ||
-				id(row, 'contact_type') !== String(type) ||
 				id(row, 'contact_invoice') !== invoiceId ||
-				(!mirrored && id(row, 'invoice_id') !== invoiceId) ||
+				id(row, 'invoice_id') !== invoiceId ||
 				(!offset && id(row, 'receipt_direction') !== String(rp))
 			)
 				return invalid('FContactID', 'Settlement, AR invoice and receipt identities do not agree');
@@ -455,14 +443,10 @@ export function mapPayments(
 			const part = money(row, 'entry_amount');
 			total = BigDecimal.sum(total, part);
 			const invoiceEntry = id(row, 'invoice_entry');
-			const slice = mirrored
-				? isSplit
-					? undefined
-					: slices[0]
-				: slices.find((s) => s.lines.some((line) => line.entryId === invoiceEntry));
+			const slice = slices.find((s) => s.lines.some((line) => line.entryId === invoiceEntry));
 			if (!slice) {
-				// another order's share of the invoice, or the credit note of another ledger's sale
-				if (mirrored ? slices.length === 0 : isSplit) continue;
+				// another order's share of the invoice
+				if (isSplit) continue;
 				return slices.length === 0
 					? invalid(
 							'FInvoiceID',

@@ -55,16 +55,16 @@ until then a PO stays local.
 
 ### Feed cadence
 
-| Feed                                         | Cadence       | Mechanism                                                                 |
-| -------------------------------------------- | ------------- | ------------------------------------------------------------------------- |
-| Parties, contacts, products, warehouses      | 10 min        | Master rowversions (`FModifyTime`), joined columns included               |
-| Settlement methods (`t_Settle`)              | 10 min        | Full listing only when fingerprint moves                                  |
-| Orders and lines                             | 5 min         | `SEOrder` / `POOrder.FOperDate` window                                    |
-| Deliveries, receipts, invoices; payments     | 5 min         | Document header rowversions + active unaudited `draft` DO watch-list      |
-| Sales/purchase analysis lines, lot costs     | 5–15 min      | Header rowversions (opt-in ledgers)                                       |
-| Stock (`ICInventory`)                        | 15 min        | Fingerprinted listing of lots with stock                                  |
-| Open SO commitments, credit & credit release | 5 min, 10 min | Fingerprinted SQL snapshot + incremental `t_Log.FLogID` seek              |
-| AR aging, AP aging, purchase listing         | 1 h           | Rowversion delta + bucket reconciliation / fingerprinted period snapshots |
+| Feed                                               | Cadence       | Mechanism                                                                 |
+| -------------------------------------------------- | ------------- | ------------------------------------------------------------------------- |
+| Parties, contacts, products, warehouses, packaging | 10 min        | Master rowversions (`FModifyTime`), joined columns included               |
+| Settlement methods (`t_Settle`)                    | 10 min        | Full listing only when fingerprint moves                                  |
+| Orders and lines                                   | 5 min         | `SEOrder` / `POOrder.FOperDate` window                                    |
+| Deliveries, receipts, invoices; payments           | 5 min         | Document header rowversions + active unaudited `draft` DO watch-list      |
+| Sales/purchase analysis lines, lot costs           | 5–15 min      | Header rowversions (opt-in ledgers)                                       |
+| Stock (`ICInventory`)                              | 15 min        | Fingerprinted listing of lots with stock                                  |
+| Open SO commitments, credit & credit release       | 5 min, 10 min | Fingerprinted SQL snapshot + incremental `t_Log.FLogID` seek              |
+| AR aging, AP aging, purchase listing               | 1 h           | Rowversion delta + bucket reconciliation / fingerprinted period snapshots |
 
 ## 3. How a read works
 
@@ -100,6 +100,10 @@ only when its fingerprint moved.
 An SO or PO created in Kingdee arrives through the same order window: the read that first sees it creates a
 draft, the next confirms it under the commission rule and freight treatment in force, and its lines follow.
 A PO entered in Kingdee's own client carries no UUID (`FTplOrderID` is empty), so its `FInterID` identifies it.
+
+What people note on an order syncs both ways on an audited order too, with no new version, as in Kingdee's own client:
+a line's packaging (包装规格备注) and the purchase order that supplies it (采购订单号), and the customer's number for
+the order (客户订单号; Kingdee's `-` is none, and leaves ours). A write sends only the ones that changed here.
 
 The delivery date an order's lines share is the order's `trade` delivery date, both ways: a date moved in Kingdee
 reaches the order, and the order's date is written only when it changes here.
@@ -166,6 +170,7 @@ read through an order, party, product, stock or report surface. The table name i
 | `transactions`             | deliveries and receipts `ICStockBill`/`ICStockBillEntry` (unaudited `draft` and audited `issued`), invoices `ICSale`/`ICSaleEntry` and `ICPurchase`/`ICPurchaseEntry`, parent `SEOrder` or `POOrder`, live DO credit check (`credit-check.ts`) | 10 min; parent SO or PO must be issued                                              | Order Transactions (with deterministic DO `credit_check`), AR aging, reports                           |
 | `contacts`                 | `t_Item`, `t_Organization` / `t_Supplier` (`FContact`, `FMobilePhone` or `FPhone`, `FEmail`)                                                                                                                                                   | 10 min                                                                              | Partner Contacts (the party's primary contact), order buyer contact                                    |
 | `settlements`              | `t_Settle`                                                                                                                                                                                                                                     | 10 min; listed when its fingerprint moved                                           | Order payment terms, printed settlement name                                                           |
+| `packagings`               | `t_Item` class 3001 (包装规格)                                                                                                                                                                                                                 | 10 min                                                                              | Order line packaging                                                                                   |
 | `orders`                   | `SEOrder`/`POOrder` and entries, `ICOrderAlter`, `ICMaxNum`, `t_User`, `t_Item`, `t_ICItem`, `t_Organization`, `t_Supplier`, `t_Settle`, `t_Emp`, `t_Department`, `t_Currency`                                                                 | 10 min read + outbox write (opt-in `directApproveOrders`)                           | Orders list, order record (SO or PO header)                                                            |
 
 `order_lines` is the SO's or PO's lines: its `kingdee` sync reads `SEOrderEntry` and `POOrderEntry` every 5 minutes,

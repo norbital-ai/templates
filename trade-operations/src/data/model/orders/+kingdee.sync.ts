@@ -21,7 +21,7 @@ export default sync('orders', 'kingdee', {
 				continue;
 			}
 			// no `$version`: the read brings the order's own state back, which this order does not hold yet
-			const sent = yield* writer.send(row.id, instance, changed.includes('trade'));
+			const sent = yield* writer.send(row.id, instance, changed);
 			acks.push(
 				sent === null
 					? null

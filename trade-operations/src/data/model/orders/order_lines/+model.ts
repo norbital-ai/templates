@@ -18,6 +18,8 @@ import {
 const sameNumber = (left: string, right: string) =>
 	BigDecimal.equals(BigDecimal.fromStringUnsafe(left), BigDecimal.fromStringUnsafe(right));
 const cells = ['quantity', 'unit_price', 'discount_pct', 'tax_rate'] as const;
+// what Kingdee takes on an order it has audited, as a note
+const notes = ['packaging', 'purchase_order_no'] as const;
 // what `priced` derives, from the Kingdee read's own amounts where it brings the line in
 const derived = [
 	'product_code',
@@ -37,7 +39,7 @@ type Pricing = {
 	readonly product: Id<'products'>;
 	readonly cells: { readonly [K in (typeof cells)[number]]?: string | null } & {
 		readonly print_values?: StoredRow<'order_lines'>['print_values'];
-	};
+	} & Partial<Pick<StoredRow<'order_lines'>, (typeof notes)[number]>>;
 	readonly before: StoredRow<'order_lines'> | null;
 	readonly source_entry_id?: string | null;
 	/** Kingdee's amounts for a line its read brings in: they stand, whatever price they were computed from. */
@@ -209,7 +211,14 @@ const priced = Effect.fnUntraced(function* (
 					))
 		)
 			return yield* ctx.refuse('errors.quantity_positive', { field: 'quantity' });
-		// Kingdee refuses both when the line reaches it
+		// Kingdee refuses these when the line reaches it
+		if (
+			ctx.actor.kind !== 'system' &&
+			old &&
+			notes.some((note) => input[note] !== undefined && input[note] !== old[note]) &&
+			kingdeeEnded(order)
+		)
+			return yield* ctx.refuse('errors.kingdee_ended');
 		if (
 			ctx.actor.kind !== 'system' &&
 			(!old ||
@@ -354,6 +363,14 @@ export default model('order_lines', {
 			min: 0,
 			max: 100
 		},
+		packaging: {
+			kind: 'ref',
+			to: 'packagings',
+			optional: true,
+			where: { active: { eq: true } }
+		},
+		// the purchase order that supplies a sales line (采购订单号)
+		purchase_order_no: { kind: 'text', optional: true },
 		net: {
 			kind: 'money',
 			currency: 'currency'
@@ -410,6 +427,7 @@ export default model('order_lines', {
 			'line_key',
 			'product',
 			...cells,
+			...notes,
 			'shipped_quantity',
 			'line_closed',
 			'print_values',
@@ -441,6 +459,7 @@ export default model('order_lines', {
 		fields: [
 			'product',
 			...cells,
+			...notes,
 			'shipped_quantity',
 			'line_closed',
 			'print_values',

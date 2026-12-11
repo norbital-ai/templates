@@ -211,6 +211,116 @@ it.live('a local line change amends the SO, and the next read keeps it', () =>
 	})
 );
 
+it.live('packaging and order numbers sync both ways, with no new version', () =>
+	Effect.gen(function* () {
+		const { t, as, sale, fixture, fid, pull, read, entries, setEntries } = yield* syncedSale();
+		yield* t.pull('packagings');
+		const packagings = (yield* as.query({ packagings: { fields: ['name'] } })).packagings.rows;
+		const bag = packagings.find(({ name }) => name === '25kg/包');
+		const jumbo = packagings.find(({ name }) => name === '800kg/包');
+		if (!bag || !jumbo) throw new Error('The packaging list is required');
+		const edit = Effect.fnUntraced(function* (set: {
+			readonly quantity?: string;
+			readonly packaging?: typeof bag.id | null;
+			readonly purchase_order_no?: string | null;
+		}) {
+			committed(
+				'order_lines',
+				yield* as.act({
+					'order_lines.update': [{ target: yield* t.at('order_lines', sale.line), set }]
+				})
+			);
+			yield* t.deliver();
+		});
+		const noted = () =>
+			entries().map(({ packaging, purchase_order_no }) => [packaging, purchase_order_no]);
+		const note = (packaging: string, purchase_order_no: string) =>
+			setEntries(entries().map((row) => ({ ...row, packaging, purchase_order_no })));
+		// Kingdee's 0 is no packaging
+		note('0', '');
+		yield* pull;
+		expect((yield* read()).order_lines.rows).toMatchObject([
+			{ packaging: null, purchase_order_no: null }
+		]);
+		note('2720', 'PO-1');
+		yield* pull;
+		expect((yield* read()).order_lines.rows).toMatchObject([
+			{ packaging: bag.id, purchase_order_no: 'PO-1' }
+		]);
+		yield* edit({ packaging: jumbo.id, purchase_order_no: 'PO-2' });
+		expect(noted()).toEqual([['2722', 'PO-2']]);
+		yield* edit({ packaging: null, purchase_order_no: null });
+		expect(noted()).toEqual([['0', '']]);
+		expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.version).toBe('000');
+		expect(fixture.tables.ICOrderAlter).toHaveLength(0);
+		yield* pull;
+		// another field's edit here leaves what Kingdee noted meanwhile
+		note('2720', 'PO-3');
+		yield* edit({ quantity: '15' });
+		expect(noted()).toEqual([['2720', 'PO-3']]);
+		// a line added here takes its own
+		committed(
+			'order_lines',
+			yield* as.act({
+				'order_lines.create': [
+					{
+						order: sale.order,
+						product: sale.product,
+						quantity: '4',
+						unit_price: '2',
+						tax_rate: '13',
+						packaging: jumbo.id,
+						purchase_order_no: 'PO-4'
+					}
+				]
+			})
+		);
+		yield* t.deliver();
+		expect(noted()).toEqual([
+			['2720', 'PO-3'],
+			['2722', 'PO-4']
+		]);
+		// so does the customer's own number for the order, which Kingdee's `-` leaves alone
+		const numbered = (customer_po_no: string | null) => {
+			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
+				row.fid === fid ? { ...row, customer_po_no } : row
+			);
+		};
+		numbered('CUST-1');
+		yield* pull;
+		expect((yield* read()).orders.rows[0]?.customer_po_no).toBe('CUST-1');
+		numbered(null);
+		yield* pull;
+		expect((yield* read()).orders.rows[0]?.customer_po_no).toBe('CUST-1');
+		for (const customer_po_no of ['CUST-2', null]) {
+			committed(
+				'orders',
+				yield* as.act({
+					'orders.update': [{ target: yield* t.at('orders', sale.order), set: { customer_po_no } }]
+				})
+			);
+			yield* t.deliver();
+			expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.customer_po_no).toBe(
+				customer_po_no ?? '-'
+			);
+		}
+		// a closed order takes none
+		fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
+			row.fid === fid ? { ...row, closed: 1 } : row
+		);
+		yield* pull;
+		expect(
+			yield* Effect.flip(
+				as.act({
+					'order_lines.update': [
+						{ target: yield* t.at('order_lines', sale.line), set: { purchase_order_no: 'PO-5' } }
+					]
+				})
+			)
+		).toMatchObject({ _tag: 'ActRefused' });
+	})
+);
+
 const quantity = (rows: readonly { readonly quantity: string }[], index = 0) =>
 	rows[index]?.quantity;
 const setQuantity = Effect.fnUntraced(function* (

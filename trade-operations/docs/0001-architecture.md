@@ -92,6 +92,7 @@ draft --(Link to Kingdee, once)--> confirmed (Linked) --(saved change: follows t
   one of its party's contacts.
 - `settlements` mirrors Kingdee's settlement methods (`t_Settle`), read-only; an order's `payment_terms` names
   one.
+- `packagings` mirrors Kingdee's packaging list (包装规格), read-only; an order line's `packaging` names one.
 - `transactions` mirrors deliveries (`ICStockBill` type 21, both unaudited `draft` and audited `issued` / `void`) and invoices (`ICSale` / `ICPurchase`) on a 1-minute cadence, recording deterministic `credit_check` verdicts (`passed`, `failed`, `released`, `bypassed`, `unchecked`), `credit_check_detail`, and `credit_checked_at` for each sales DO against Kingdee's live credit state (`credit-check.ts`).
 - `credit_snapshots` is read-only credit evidence. Either explicit `kis-sales-out-v1` (native sales-out
   `ICCreditOption`/`ICCreditField`/`ICCreditObject` rules) or `kis-org-credit-v1` (customer-master
@@ -248,6 +249,7 @@ commission_statements/
 credit_releases/
 orders/                       activities, order_files, order_lines, source_payments,
                               source_sales_lines, transactions
+packagings/
 parties/                      contacts, credit_snapshots
 products/                     pricing_floors, stock_snapshots
 settlements/
@@ -262,7 +264,7 @@ warehouses/
 ```
 
 A sync sits beside its model: `parties/contacts/+kingdee.sync.ts` reads each party's Kingdee contact and
-`settlements/+kingdee.sync.ts` Kingdee's settlement methods.
+`settlements/+kingdee.sync.ts` Kingdee's settlement methods, `packagings/+kingdee.sync.ts` its packaging list.
 
 The current field/output/write inventory is [the source reference](0003-source-reference.md). The coding-agent
 map is [`src/agent/AGENTS.md`](../src/agent/AGENTS.md); the workspace brief is

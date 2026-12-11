@@ -42,6 +42,7 @@ import {
 	SourceOrderConflict,
 	sourceOrderUuid,
 	submitOrder,
+	writeOrderNotes,
 	type OrderPayload
 } from './submission.js';
 
@@ -577,6 +578,9 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				order.unsent
 					? {}
 					: { trade: dueOn(order.trade, source.delivery_on) }),
+				...(source.customer_po_no === null || order.unsent
+					? {}
+					: { customer_po_no: source.customer_po_no }),
 				...header(source, terms)
 			});
 		}
@@ -668,6 +672,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 					}
 				: {
 						status: 'draft' as const,
+						customer_po_no: source.customer_po_no,
 						trade: {
 							kind: 'domestic' as const,
 							...(source.delivery_on === null ? {} : { delivery_date: source.delivery_on })
@@ -738,14 +743,18 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	const activeDirections = window.poHasUuid
 		? directions
 		: directions.filter((d) => d !== 'purchasing');
-	const { products: productCount } = yield* ctx.query({
+	const { products: productCount, packagings } = yield* ctx.query({
 		products: {
 			where: { source: { eq: instance } },
 			aggregate: { count: true }
-		}
+		},
+		packagings: { where: { source: { eq: instance } }, fields: ['external_code'], limit: 1000 }
 	});
-	// a waiting order waits on an item arriving
-	const { retry, close } = window.with(String(productCount.count ?? 0));
+	const packagingByCode = new Map(packagings.rows.map((row) => [row.external_code, row.id]));
+	// a waiting order waits on an item or its packaging arriving
+	const { retry, close } = window.with(
+		JSON.stringify([productCount.count ?? 0, packagingByCode.size])
+	);
 	const moved = yield* Effect.forEach(window.headers, (row) => uuidOf(row));
 	// the owned orders this page can name: every one on the initial window; else those the window holds (by FInterID,
 	// or not read back yet), and on the first page the unsettled ones and those waiting by UUID
@@ -973,6 +982,15 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 				waiting.push(source.uuid);
 				continue;
 			}
+			const packaging = entry.packaging === null ? null : packagingByCode.get(entry.packaging);
+			if (packaging === undefined) {
+				issues.push({
+					order: family.reference,
+					reason: `Kingdee packaging ${entry.packaging} is not synchronized`
+				});
+				waiting.push(source.uuid);
+				continue;
+			}
 			// the local price and discount stand while they give the SO's price
 			const kept = line && BigDecimal.equals(price, effective(line));
 			// the line's own transform prices it; a sync page names every field it writes
@@ -993,6 +1011,8 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 				unit_price: kept ? line.unit_price : fitScale(price, 4),
 				discount_pct: kept ? line.discount_pct : '0',
 				tax_rate: fitScale(entry.tax_rate, 2),
+				packaging,
+				purchase_order_no: entry.purchase_order_no,
 				product_code: entry.item,
 				product_name:
 					(changedItem ? product?.name : line?.product_name) ?? product?.name ?? entry.item,
@@ -1055,14 +1075,18 @@ const refuse = (message: string) => new FacilityFailure({ kind: 'invalid', messa
  * A write batch's orders, read once with their lines, party and settlement method, and their owners' Kingdee bindings;
  * the PO schema is probed at most once. `send` sends one confirmed order to its Kingdee SO or PO: creates it, or changes
  * its lines where they differ (Kingdee keeps the header). An audited SO is amended into a new version; a PO's lines
- * change only while it is unaudited, as in Kingdee. `dated` gives every line the order's own delivery date. It answers the identity and its entries as written, `failed` for an
+ * change only while it is unaudited, as in Kingdee. The packaging and order
+ * numbers people note on an order change at any time, with no version. `changed` names what changed of the order itself:
+ * its trade gives every line the order's own delivery date. It answers the identity and its entries as written, `failed` for an
  * order Kingdee refused or that waits, or `null` for one this sync does not send.
  */
 export const orderWriter = Effect.fnUntraced(function* (
 	ids: readonly Id<'orders'>[],
 	ctx: OrderSourceContext,
 	/** The Kingdee entries of the lines deleted here, by order. */
-	removed: ReadonlyMap<Id<'orders'>, ReadonlySet<string>> = new Map()
+	removed: ReadonlyMap<Id<'orders'>, ReadonlySet<string>> = new Map(),
+	/** The lines whose packaging or purchase order number changed here. */
+	noted: ReadonlySet<string> = new Set()
 ) {
 	// a line carries where its own write stands, which only a root read answers
 	const batch = yield* Effect.forEach(inChunks([...new Set(ids)]), (chunk) =>
@@ -1081,7 +1105,8 @@ export const orderWriter = Effect.fnUntraced(function* (
 					'currency',
 					'tax_inclusive',
 					'trade',
-					'ordered_on'
+					'ordered_on',
+					'customer_po_no'
 				],
 				limit: chunk.length,
 				party: { fields: ['external_code'] },
@@ -1115,7 +1140,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 	const push = Effect.fnUntraced(function* (
 		id: Id<'orders'>,
 		instance: InstanceId<'kingdee'>,
-		dated: boolean
+		changed: readonly string[]
 	) {
 		const order = orders.get(id);
 		if (
@@ -1173,7 +1198,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 			status(line) === 'pending' || !line.source_entry_id;
 		const due = deliveryOn(order.trade);
 		// the lines keep the dates Kingdee holds until the order's own date changes here
-		const delivery = dated || !order.kingdee ? due : undefined;
+		const delivery = changed.includes('trade') || !order.kingdee ? due : undefined;
 		const partyCode = order.party.external_code;
 		const termsCode = order.payment_terms.code;
 		const writeTarget = order.write_target;
@@ -1238,6 +1263,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				party_code: partyCode,
 				payment_terms: termsCode,
 				...(delivery ? { delivery_on: delivery } : {}),
+				customer_po_no: order.customer_po_no,
 				write_target: writeTarget,
 				lines: [
 					...(before?.lines ?? []).flatMap((entry) => {
@@ -1267,6 +1293,57 @@ export const orderWriter = Effect.fnUntraced(function* (
 				entry: entry.entry_id
 			}))
 		});
+		/** Writes the packaging and numbers that changed here, and those of the lines `sent` added. */
+		const annotated = Effect.fnUntraced(function* (
+			sent: ReturnType<typeof committed> | ReturnType<typeof bound>,
+			fid: string,
+			before: KingdeeOrder | null
+		) {
+			const own = sent.lines.flatMap(({ line: id, entry }) => {
+				const line = lines.find((candidate) => candidate.id === id);
+				return line && (!line.source_entry_id || noted.has(line.id)) ? [{ line, entry }] : [];
+			});
+			const named = [...new Set(own.flatMap(({ line }) => line.packaging ?? []))];
+			const packagings =
+				named.length === 0
+					? []
+					: (yield* ctx.query({
+							packagings: {
+								where: { id: { in: named } },
+								fields: ['external_code'],
+								limit: named.length
+							}
+						})).packagings.rows;
+			const notes = own
+				.map(({ line, entry }) => ({
+					entry,
+					packaging: packagings.find((row) => row.id === line.packaging)?.external_code ?? null,
+					purchase_order_no: direction === 'sales' ? line.purchase_order_no : null
+				}))
+				.filter((note) => {
+					const held = before?.lines.find((line) => line.entry === note.entry);
+					return (
+						note.packaging !== (held?.packaging ?? null) ||
+						note.purchase_order_no !== (held?.purchase_order_no ?? null)
+					);
+				});
+			const renumbered =
+				before !== null &&
+				direction === 'sales' &&
+				changed.includes('customer_po_no') &&
+				order.customer_po_no !== before.customer_po_no;
+			if (notes.length === 0 && !renumbered) return sent;
+			if (before && (before.status === 'void' || before.closed))
+				return yield* refuse(`The Kingdee ${bills[direction].label} is void or closed.`);
+			yield* writeOrderNotes(ctx, direction, writeTarget, fid, {
+				lines: notes,
+				...(renumbered ? { customer_po_no: order.customer_po_no } : {})
+			}).pipe(
+				Effect.catchTag('SourceRowInvalid', sourceRefused),
+				Effect.catchTag('SourceOrderConflict', conflictToFacility)
+			);
+			return sent;
+		});
 		const conflictToFacility = (cause: SourceOrderConflict) =>
 			Effect.fail(cause.reason === 'moved' ? defer(cause.message) : refuse(cause.message));
 		// Brand-new unlinked orders go straight to submitOrder (its SERIALIZABLE FUUID check is idempotent);
@@ -1275,10 +1352,9 @@ export const orderWriter = Effect.fnUntraced(function* (
 			const freshPayload = buildPayload(null, new Map());
 			const direct = yield* submitOrder(freshPayload, ctx).pipe(
 				Effect.catchTag('SourceRowInvalid', sourceRefused),
-				Effect.map((fid) => committed(fid, freshPayload)),
 				Effect.catchTag('SourceOrderConflict', () => Effect.succeed(null))
 			);
-			if (direct !== null) return direct;
+			if (direct !== null) return yield* annotated(committed(direct, freshPayload), direct, null);
 		}
 		const before = yield* observe();
 		const pairs = before
@@ -1294,7 +1370,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				Effect.catchTag('SourceRowInvalid', sourceRefused),
 				Effect.catchTag('SourceOrderConflict', conflictToFacility)
 			);
-			return committed(fid, payload);
+			return yield* annotated(committed(fid, payload), fid, null);
 		}
 		const headerDiffers =
 			before.party !== order.party.external_code ||
@@ -1323,7 +1399,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 			(!delivery || before.lines.every((entry) => entry.delivery_on === delivery));
 		const same = (before.status === 'draft' && !before.closed ? !headerDiffers : true) && sameLines;
 		// nothing to send: what was just read is what Kingdee holds
-		if (same) return bound(before);
+		if (same) return yield* annotated(bound(before), before.fid, before);
 		if (before.status === 'void' || before.closed)
 			return yield* refuse(`The Kingdee ${bills[direction].label} is void or closed.`);
 		// an unaudited order changes its lines in place, as Kingdee's own 修改 does; an audited SO takes a 订单变更
@@ -1346,7 +1422,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 			Effect.catchTag('SourceRowInvalid', sourceRefused),
 			Effect.catchTag('SourceOrderConflict', conflictToFacility)
 		);
-		return committed(fid, amended);
+		return yield* annotated(committed(fid, amended), fid, before);
 	});
 	/**
 	 * A line the import created with its Kingdee entry holds what Kingdee holds: its identity is the order's Kingdee order
@@ -1360,14 +1436,18 @@ export const orderWriter = Effect.fnUntraced(function* (
 			: null;
 	};
 	/** `push`, with what stops this order alone as its answer: what stops every order (the link) still fails the write. */
-	const send = (id: Id<'orders'>, instance: InstanceId<'kingdee'>, dated = false) => {
+	const send = (
+		id: Id<'orders'>,
+		instance: InstanceId<'kingdee'>,
+		changed: readonly string[] = []
+	) => {
 		// the person whose change it was reads this: it says which order
 		const named = orders.get(id)?.number;
 		const stopped = (kind: 'invalid' | 'upstream', message: string) =>
 			Effect.succeed({
 				failed: { kind, message: named === undefined ? message : `${named}: ${message}` }
 			} as const);
-		return push(id, instance, dated).pipe(
+		return push(id, instance, changed).pipe(
 			Effect.catchTags({
 				OrderWaits: ({ message }) => stopped('upstream', message),
 				SourceRowInvalid: ({ message }) => stopped('invalid', message),

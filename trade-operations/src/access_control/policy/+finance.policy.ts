@@ -44,6 +44,7 @@ export default policy({
 			}
 		},
 		settlements: { read: true },
+		packagings: { read: true },
 		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { read: true },

@@ -734,6 +734,7 @@ test.effect(
 								)
 						};
 					}
+					if ('packagings' in req) out['packagings'] = { rows: [] };
 					if ('products' in req) {
 						const p = req['products'];
 						out['products'] =

@@ -12,6 +12,7 @@ import {
 import { FacilityFailure, type ReadFailed } from '@norbital-ai/fuselage/errors';
 import { hash, numeric } from '../../lib/commercial.js';
 import { fallbackOrderUuid, importedOrderKey, queryIdForOrderUuid } from './order-identity.js';
+import { NO_CUSTOMER_PO } from './order-batch.js';
 import { sourceOrderUuid } from './submission.js';
 import { requireReadAccount } from './sql.js';
 import { bills, directionsOf, type Bill, type Direction } from './bills.js';
@@ -283,7 +284,8 @@ SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
  CONVERT(varchar(100),line.${bill.price.inclusive}) AS unit_price_inclusive,
  CONVERT(varchar(100),line.${taxRateColumnOf(bill, poSchema)}) AS tax_rate,CONVERT(varchar(100),line.FAmount) AS net_amount,
  CONVERT(varchar(100),line.${bill.price.tax}) AS tax_amount,CONVERT(varchar(100),line.FAllAmount) AS gross_amount,
- CONVERT(varchar(10),line.FDate,23) AS delivery_on
+ CONVERT(varchar(10),line.FDate,23) AS delivery_on,
+ ${textId(`line.${bill.notes.packaging}`)} AS packaging${bill.notes.purchaseOrder === null ? '' : `,line.${bill.notes.purchaseOrder} AS purchase_order_no`}
 FROM dbo.${bill.order}Entry line LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
 WHERE line.FBrNO=@branch AND line.FInterID IN ${ids}`
 });
@@ -361,6 +363,7 @@ const familyColumns = (
  CONVERT(varchar(100),CAST(head.FExchangeRate AS decimal(28,10))) AS exchange_rate,
  CASE WHEN EXISTS(SELECT 1 FROM dbo.${bill.order}Entry priced WHERE priced.FBrNO=head.FBrNo AND priced.FInterID=head.FInterID AND priced.${bill.price.inclusive}<>ROUND(priced.${bill.price.inclusive},4)) THEN 0 ELSE 1 END AS tax_inclusive,
  (SELECT CASE WHEN MIN(due.FDate)=MAX(due.FDate) THEN CONVERT(varchar(10),MIN(due.FDate),23) END FROM dbo.${bill.order}Entry due WHERE due.FBrNO=head.FBrNo AND due.FInterID=head.FInterID) AS delivery_on,
+ ${bill.notes.customerOrder === null ? 'NULL' : `NULLIF(head.${bill.notes.customerOrder},'${NO_CUSTOMER_PO}')`} AS customer_po_no,
  CONVERT(varchar(18),CONVERT(binary(8),head.FOperDate),1) AS rowversion
 FROM dbo.${bill.order} head
  LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=head.FCurrencyID
@@ -526,6 +529,7 @@ export const kingdeeOrder = (
 		employee: header['employee_id'] == null ? null : exactId(header, 'employee_id'),
 		payment_terms: text(header, 'settlement'),
 		ordered_on: PlainDate(text(header, 'ordered_on')),
+		customer_po_no: nullableText(header, 'customer_po_no'),
 		/** The delivery date its lines share, if they share one. */
 		delivery_on: header['delivery_on'] == null ? null : sourceDate(header, 'delivery_on'),
 		lines: uniqueEntries(family.lines.filter((line) => exactId(line, 'fid') === fid))
@@ -545,7 +549,13 @@ export const kingdeeOrder = (
 					net: r.decimalText('net_amount'),
 					tax: r.decimalText('tax_amount'),
 					total: r.decimalText('gross_amount'),
-					delivery_on: sourceDate(line, 'delivery_on')
+					delivery_on: sourceDate(line, 'delivery_on'),
+					// KIS writes 0 where the line names none
+					packaging:
+						line['packaging'] == null || !flag(line, 'packaging')
+							? null
+							: exactId(line, 'packaging'),
+					purchase_order_no: nullableText(line, 'purchase_order_no')
 				};
 			})
 			.sort((a, b) => Number(a.entry) - Number(b.entry))
@@ -1420,7 +1430,7 @@ SELECT n.value('@d','varchar(20)') AS direction,
  LEFT(n.value('@d','varchar(20)'),1)+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),n.value('@f','int')),20) AS __key,
  CONVERT(varchar(30),n.value('@f','int')) AS fid,@branch AS branch,NULL AS uuid,NULL AS reference,NULL AS currency,
  '000' AS version,1 AS cancelled,0 AS archive,0 AS closed,'0' AS checker,NULL AS checked_on,NULL AS employee_id,
- NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS tax_inclusive,NULL AS delivery_on,NULL AS rowversion
+ NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS tax_inclusive,NULL AS delivery_on,NULL AS customer_po_no,NULL AS rowversion
 FROM @ids.nodes('/ids/r') AS watched(n)
 WHERE (n.value('@d','varchar(20)')='sales' AND NOT EXISTS (SELECT 1 FROM dbo.SEOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int') AND h.FChangeMark=0))
  OR (n.value('@d','varchar(20)')='purchasing' AND NOT EXISTS (SELECT 1 FROM dbo.POOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int')))`;

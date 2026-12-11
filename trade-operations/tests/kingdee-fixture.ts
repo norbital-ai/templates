@@ -80,6 +80,10 @@ export function kingdeeCatalogue(name = 'Kingdee'): KingdeeRecords {
 			{ external_code: '1', code: 'PROBE-NET30', name: 'Probe net 30', deleted: 0 },
 			{ external_code: '2', code: 'PROBE-NET60', name: 'Probe net 60', deleted: 0 }
 		],
+		'/packagings': [
+			{ external_code: '2720', source_number: '001', name: '25kg/包', deleted: 0, unused: 0 },
+			{ external_code: '2722', source_number: '003', name: '800kg/包', deleted: 0, unused: 0 }
+		],
 		'/warehouses': [
 			{
 				external_code: '502',
@@ -283,6 +287,29 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							.slice(0, Number(/TOP (\d+)/.exec(statement)?.[1] ?? 1000))
 					};
 				}
+				if (statement.includes('kingdee-order-notes')) {
+					if (typeof args.customer_order === 'string')
+						tables.SEOrder = (tables.SEOrder ?? []).map((row) =>
+							row.fid === args.remote
+								? { ...row, customer_po_no: args.customer_order ?? null }
+								: row
+						);
+					const table = statement.includes('dbo.SEOrderEntry') ? 'SEOrderEntry' : 'POOrderEntry';
+					const notes = [
+						...string(args.document, 'line notes').matchAll(/<line\s+([^>]*)\/>/g)
+					].map((match) => attributes(match[1] ?? ''));
+					tables[table] = (tables[table] ?? []).map((row) => {
+						const note = notes.find((note) => note.entry === row.entry_id);
+						return row.fid === args.remote && note
+							? {
+									...row,
+									packaging: note.packaging ?? null,
+									purchase_order_no: note.purchase_order ?? null
+								}
+							: row;
+					});
+					return { rows: [{ outcome: 'noted' }] };
+				}
 				if (statement === purchaseOrderSql) {
 					const correlation = string(args.correlation, 'FUUID');
 					const hash = string(args.fingerprint, 'fingerprint');
@@ -433,6 +460,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							old?.detail_id ??
 							String(Number(existing.remote) * 1000 + 100 + Number(line.FEntryID ?? index));
 						tables.SEOrderEntry.push({
+							packaging: old?.packaging ?? null,
+							purchase_order_no: old?.purchase_order_no ?? null,
 							__key: padded(String(detail)),
 							fid: existing.remote,
 							detail_id: detail,

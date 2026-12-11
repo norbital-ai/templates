@@ -75,7 +75,7 @@ CREATE TABLE dbo.SEOrderEntry (
   FMapModel nvarchar(100) NOT NULL,
   FInForeCast int NOT NULL,
   FEntrySelfS0172 int NULL,
-  FEntrySelfS0173 nvarchar(100) NOT NULL,
+  FEntrySelfS0173 varchar(255) NULL,
   FStockQty decimal(28,10) NOT NULL DEFAULT 0, FMrpClosed bit NOT NULL DEFAULT 0,
   FMrpAutoClosed bit NOT NULL DEFAULT 1,
   FPlanMode int NOT NULL DEFAULT 0,
@@ -103,7 +103,7 @@ CREATE TABLE dbo.ICSaleEntry (
 );
 CREATE TABLE dbo.t_rp_CheckEntry (
   FDetailID int PRIMARY KEY, FInterID int, FType int, FType_SRC int,
-  FInvoiceID int, FEntryID int, FBillID_SRC int, FCheckAmount decimal(28,10)
+  FInvoiceID int, FBillID int, FEntryID int, FBillID_SRC int, FCheckAmount decimal(28,10)
 );
 CREATE TABLE dbo.t_RP_NewCheckInfo (
   FInterID int PRIMARY KEY, FRP int, FType int, FContactID int,

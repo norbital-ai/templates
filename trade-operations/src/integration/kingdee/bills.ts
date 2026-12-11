@@ -16,6 +16,12 @@ export const bills = {
 		party: 'FCustID',
 		parties: 't_Organization',
 		price: { exclusive: 'FAuxPrice', inclusive: 'FTaxPrice', rate: 'FCESS', tax: 'FTaxAmt' },
+		// EPG's own columns: a line's 包装规格备注 and 采购订单号 (the PO that supplies it), the order's 客户订单号
+		notes: {
+			packaging: 'FEntrySelfS0172',
+			purchaseOrder: 'FEntrySelfS0173',
+			customerOrder: 'FHeadSelfS0192'
+		},
 		movement: 21,
 		invoice: 'ICSale',
 		// the VAT invoice (专用发票) and the ordinary one (普通发票), whose lines carry no amount with tax: theirs is the total
@@ -36,6 +42,7 @@ export const bills = {
 		party: 'FSupplyID',
 		parties: 't_Supplier',
 		price: { exclusive: 'FPrice', inclusive: 'FAuxTaxPrice', rate: 'FTaxRate', tax: 'FTaxAmount' },
+		notes: { packaging: 'FEntrySelfP0263', purchaseOrder: null, customerOrder: null },
 		movement: 1,
 		invoice: 'ICPurchase',
 		invoiceTypes: ['75', '76'],

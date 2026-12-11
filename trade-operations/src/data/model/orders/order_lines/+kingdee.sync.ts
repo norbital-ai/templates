@@ -15,10 +15,16 @@ export default sync('order_lines', 'kingdee', {
 		for (const { op, row } of changes)
 			if (op === 'delete' && row.source_entry_id)
 				removed.set(row.order, (removed.get(row.order) ?? new Set()).add(row.source_entry_id));
+		const noted = new Set(
+			changes.flatMap(({ row, changed }) =>
+				changed.includes('packaging') || changed.includes('purchase_order_no') ? [row.id] : []
+			)
+		);
 		const writer = yield* orderWriter(
 			changes.map(({ row }) => row.order),
 			ctx,
-			removed
+			removed,
+			noted
 		);
 		// an order's lines go once, together
 		const orders = new Map<string, Effect.Success<ReturnType<(typeof writer)['send']>>>();

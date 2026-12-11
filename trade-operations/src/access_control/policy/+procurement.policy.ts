@@ -25,6 +25,7 @@ export default policy({
 		transactions: { read: { where: own, history: true } },
 		parties: { read: true },
 		settlements: { read: true },
+		packagings: { read: true },
 		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { read: true },

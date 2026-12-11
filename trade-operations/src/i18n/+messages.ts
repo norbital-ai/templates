@@ -30,7 +30,6 @@ export default messages({
 	'integrations.kingdee.configuration.fields.receivablesExcludedContacts':
 		'Verified legacy AR contact exclusions (comma-separated IDs)',
 	'integrations.kingdee.configuration.fields.billerId': 'Kingdee biller ID',
-	'integrations.kingdee.configuration.fields.packagingId': 'Kingdee packaging ID',
 	'integrations.kingdee.configuration.fields.currencyBindings':
 		'Currency to Kingdee ID bindings (JSON)',
 	'integrations.kingdee.configuration.fields.settlementRules':
@@ -421,6 +420,8 @@ export default messages({
 	'models.order_lines.fields.unit_price': 'Unit price',
 	'models.order_lines.fields.discount_pct': 'Discount (%)',
 	'models.order_lines.fields.tax_rate': 'Tax rate',
+	'models.order_lines.fields.packaging': 'Packaging',
+	'models.order_lines.fields.purchase_order_no': 'Purchase order no.',
 	'models.order_lines.fields.net': 'Net',
 	'models.order_lines.fields.tax': 'Tax',
 	'models.order_lines.fields.total': 'Total',
@@ -714,6 +715,13 @@ export default messages({
 	'reports.sales.supplier_payment.paid': 'Paid',
 	'reports.aging.delivered_on': 'Delivered',
 	'reports.aging.settlement': 'Settlement method',
+	'models.packagings.label': 'Packaging',
+	'models.packagings.singular': 'Packaging',
+	'models.packagings.fields.external_code': 'Kingdee ID',
+	'models.packagings.fields.name': 'Name',
+	'models.packagings.fields.active': 'Active',
+	'models.packagings.fields.source_updated_at': 'Updated',
+	'models.packagings.fields.source': 'Ledger',
 	'models.settlements.label': 'Settlement methods',
 	'models.settlements.singular': 'Settlement method',
 	'models.settlements.fields.external_code': 'Kingdee ID',

@@ -304,6 +304,26 @@ export const bindings = {
 			deleted: column('settlements', 'FDeleted')
 		},
 		texts: ['external_code']
+	},
+	// KIS item class 3001 (包装规格): an order line names one
+	packagings: {
+		table: { schema: 'dbo', name: 't_Item' },
+		alias: 'packagings',
+		key: 'external_code',
+		columns: ['external_code', 'source_number', 'name', 'deleted', 'unused'],
+		fields: {
+			external_code: column('packagings', 'FItemID'),
+			source_number: column('packagings', 'FNumber'),
+			name: column('packagings', 'FName'),
+			deleted: column('packagings', 'FDeleted'),
+			unused: column('packagings', 'FUnUsed')
+		},
+		filters: [
+			{ field: ref('packagings', 'FItemClassID'), op: 'eq', value: 3001 },
+			{ field: ref('packagings', 'FDetail'), op: 'eq', value: 1 }
+		],
+		rowversions: [ref('packagings', 'FModifyTime')],
+		texts: ['external_code']
 	}
 } satisfies Record<string, SourceProjection>;
 
@@ -396,6 +416,7 @@ export function normalizeSourceRow(
 		active: !flag('deleted') && !flag('unused', true),
 		source_updated_at: observed
 	};
+	if (alias === 'packagings') return { ...row, ...common, name: text('name') };
 	if (alias === 'parties') {
 		const itemClass = integer('item_class');
 		if (itemClass !== 1n && itemClass !== 8n)

@@ -108,9 +108,10 @@ it.effect(
 			expect(reads.at(-1)).toContain('[dbo].[ICInventory]');
 			canReadStock = true;
 			yield* testConnection();
-			// the masters' contacts and the settlement methods are probed too
-			expect(reads).toHaveLength(10);
-			expect(reads.at(-2)).toContain('FContact');
-			expect(reads.at(-1)).toContain('[dbo].[t_Settle]');
+			// the masters' contacts, the settlement methods and the packaging list are probed too
+			expect(reads).toHaveLength(11);
+			expect(reads.at(-3)).toContain('FContact');
+			expect(reads.at(-2)).toContain('[dbo].[t_Settle]');
+			expect(reads.at(-1)).toContain('[packagings]');
 		})
 );

@@ -164,7 +164,6 @@ it.effect(
 				currencyId: '1',
 				baseCurrency: 'CNY',
 				rate: '1',
-				packagingId: '',
 				creditDays: 30,
 				fromMonthEnd: false,
 				directApprove: { checkerId: '88', checkDate: '2026-10-26' },

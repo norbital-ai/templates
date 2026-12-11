@@ -1263,7 +1263,9 @@
 					: []),
 				'discount_pct',
 				'tax_rate',
-				'total'
+				'total',
+				'packaging',
+				...(isSales ? ['purchase_order_no'] : [])
 			]
 		: [
 				'product',
@@ -1289,7 +1291,8 @@
 								cell: balanceCell
 							}
 						]
-					: [])
+					: []),
+				'packaging'
 			]}
 	<ChildGrid {ctx} of="orders" relation="lines" {...id ? { id } : {}} columns={lineColumns} />
 {/snippet}
