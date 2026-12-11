@@ -828,7 +828,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		...(window.first ? retry : [])
 	]);
 	const LINES_ORDER_BATCH = 60;
-	const LINES_ESTIMATE_CAP = 400;
+	const LINES_ESTIMATE_CAP = 200;
 	const allWantedAnchors = ownedOrders
 		.filter((order) => wanted.has(order.uuid))
 		.map((order) => ({

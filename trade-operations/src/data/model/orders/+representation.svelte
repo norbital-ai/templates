@@ -1220,6 +1220,11 @@
 		{/if}
 	{/snippet}
 	{@const isSales = form.get('direction') === 'sales'}
+	{@const packagingColumn: Col<Row> = {
+		field: 'packaging',
+		label: label(ctx, 'order_lines', 'packaging'),
+		width: 140
+	}}
 	{@const lineColumns: readonly Col<Row>[] = commercial
 		? [
 				'product',
@@ -1263,9 +1268,17 @@
 					: []),
 				'discount_pct',
 				'tax_rate',
-				'total',
-				'packaging',
-				...(isSales ? ['purchase_order_no'] : [])
+				{ field: 'total', label: label(ctx, 'order_lines', 'total'), align: 'end', width: 140 },
+				packagingColumn,
+				...(isSales
+					? [
+							{
+								field: 'purchase_order_no',
+								label: label(ctx, 'order_lines', 'purchase_order_no'),
+								width: 170
+							}
+						]
+					: [])
 			]
 		: [
 				'product',
@@ -1292,7 +1305,7 @@
 							}
 						]
 					: []),
-				'packaging'
+				packagingColumn
 			]}
 	<ChildGrid {ctx} of="orders" relation="lines" {...id ? { id } : {}} columns={lineColumns} />
 {/snippet}
