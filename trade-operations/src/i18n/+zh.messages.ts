@@ -493,6 +493,7 @@ export default messages({
 	'errors.quantity_shipped': '数量不能少于已发货数量。',
 	'errors.line_shipped': '已发货的明细不能删除。',
 	'errors.kingdee_ended': '该订单在金蝶中已关闭或作废，不能再更改。',
+	'errors.po_audited': '该采购订单已在金蝶审核。请在金蝶中修改，或先在金蝶反审核。',
 	'errors.price_required': '请填写非负单价。',
 	'errors.percentage': '比例必须在0至100之间。',
 	'errors.unit_mismatch': '单位不兼容。请配置明确的换算关系。',

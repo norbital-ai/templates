@@ -186,6 +186,9 @@ export const draftOrders = (orders: readonly Pick<Row<'orders'>, 'status' | 'arc
 /** Kingdee voided or closed the order: it takes no more changes. */
 export const kingdeeEnded = (order: Pick<Row<'orders'>, 'kingdee'>) =>
 	order.kingdee?.status === 'void' || order.kingdee?.closed === true;
+/** Kingdee audited the PO: its lines change there alone. */
+export const poAudited = (order: Pick<Row<'orders'>, 'direction' | 'kingdee'>) =>
+	order.direction === 'purchasing' && order.kingdee?.status === 'issued';
 /**
  * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays. Every policy granting a
  * line delete runs it (one batch read).
@@ -201,7 +204,7 @@ export const lineDeletes = Effect.fnUntraced(function* (
 	const { orders } = yield* ctx.query({
 		orders: {
 			where: { id: { in: ids } },
-			fields: ['archived', 'kingdee'],
+			fields: ['archived', 'direction', 'kingdee'],
 			limit: Math.max(1, ids.length)
 		}
 	});
@@ -210,6 +213,7 @@ export const lineDeletes = Effect.fnUntraced(function* (
 	// the Kingdee read removes what Kingdee did
 	if (ctx.actor.kind === 'system') return;
 	if (orders.rows.some(kingdeeEnded)) return yield* ctx.refuse('errors.kingdee_ended');
+	if (orders.rows.some(poAudited)) return yield* ctx.refuse('errors.po_audited');
 	if (lines.some((line) => Number(line.shipped_quantity) > 0))
 		return yield* ctx.refuse('errors.line_shipped');
 });

@@ -1,5 +1,5 @@
-import { orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
-import { lineDeletes } from '../../../lib/order-review.js';
+import { deliveryOn, orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
+import { kingdeeEnded, lineDeletes, poAudited } from '../../../lib/order-review.js';
 import { logisticsDocument, logisticsLine, logisticsOrder } from '../../../lib/logistics.js';
 import { commissionRule, commissionRuleFields } from '../../../lib/commission-expressions.js';
 import { kingdeeWriteTarget } from '../../../integration/kingdee/configuration.js';
@@ -665,6 +665,12 @@ export default model('orders', {
 						!(unauditedKingdee && unauditedEditableHeader.has(k))
 				);
 				if (header) return yield* ctx.refuse('errors.kingdee_header', { field: header });
+				// the delivery date is Kingdee's lines' own
+				if (old.status === 'confirmed' && deliveryOn(after.trade) !== deliveryOn(old.trade)) {
+					if (kingdeeEnded(old))
+						return yield* ctx.refuse('errors.kingdee_ended', { field: 'trade' });
+					if (poAudited(old)) return yield* ctx.refuse('errors.po_audited', { field: 'trade' });
+				}
 				const party = parties.rows.find((p) => p.id === after.party);
 				const warehouse = warehouses.rows.find((w) => w.id === after.warehouse);
 				const admitted = yield* admitParty(ctx, party, old.direction, warehouse);

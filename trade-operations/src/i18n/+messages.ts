@@ -601,6 +601,8 @@ export default messages({
 	'errors.quantity_shipped': 'The quantity cannot go below what has shipped.',
 	'errors.line_shipped': 'A line with goods shipped cannot be removed.',
 	'errors.kingdee_ended': 'Kingdee has closed or voided this order, so it takes no more changes.',
+	'errors.po_audited':
+		'Kingdee has audited this purchase order. Change it in Kingdee, or unaudit it there first.',
 	'errors.price_required': 'Enter a nonnegative unit price.',
 	'errors.percentage': 'Rates must be between 0 and 100.',
 	'errors.unit_mismatch': 'The units are incompatible. Configure an explicit conversion.',

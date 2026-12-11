@@ -277,16 +277,20 @@ it.live('a Kingdee PO edit racing ours makes ours read again and land on top of 
 it.live('an audited PO refuses a local line change, which returns to the PO’s terms', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedPurchase();
+		// audited in Kingdee, and not read here yet
 		s.setHeader({ checker: '42', checked_on: '2026-10-11' });
-		yield* s.pull;
-		expect((yield* s.read()).orders.rows[0]?.kingdee?.status).toBe('issued');
 		yield* s.setQuantity(s.purchase.line, '15');
 		yield* s.t.deliver();
 		expect(s.entries().map((row) => sameDecimal(String(row.quantity), '10'))).toEqual([true]);
 		expect((yield* s.read()).order_lines.rows[0]?.$sync?.kingdee?.status).toBe('failed');
 		yield* s.pull;
-		const { order_lines } = yield* s.read();
+		const { orders, order_lines } = yield* s.read();
 		expect(sameDecimal(order_lines.rows[0]?.quantity, '10')).toBe(true);
+		// once it is, the change is refused as it is made
+		expect(orders.rows[0]?.kingdee?.status).toBe('issued');
+		expect(yield* Effect.flip(s.setQuantity(s.purchase.line, '15'))).toMatchObject({
+			key: 'errors.po_audited'
+		});
 	})
 );
 
