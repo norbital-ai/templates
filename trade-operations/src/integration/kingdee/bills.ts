@@ -12,6 +12,8 @@ export const bills = {
 		name: 'sales',
 		label: 'SO',
 		order: 'SEOrder',
+		// the column that says which order of ours this is
+		correlation: 'FUUID',
 		type: 81,
 		party: 'FCustID',
 		parties: 't_Organization',
@@ -39,10 +41,12 @@ export const bills = {
 		name: 'purchase',
 		label: 'PO',
 		order: 'POOrder',
+		correlation: 'FTplOrderID',
 		type: 71,
 		party: 'FSupplyID',
 		parties: 't_Supplier',
-		price: { exclusive: 'FPrice', inclusive: 'FAuxTaxPrice', rate: 'FTaxRate', tax: 'FTaxAmount' },
+		// FTaxRate is a PO line's discount; its VAT rate is FCess
+		price: { exclusive: 'FPrice', inclusive: 'FAuxTaxPrice', rate: 'FCess', tax: 'FTaxAmount' },
 		notes: { packaging: 'FEntrySelfP0263', purchaseOrder: null, customerOrder: null },
 		movement: 1,
 		invoice: 'ICPurchase',

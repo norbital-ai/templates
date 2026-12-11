@@ -63,20 +63,18 @@ const setup = Effect.fnUntraced(function* () {
 		source: (op) => {
 			if (op.op !== 'call' || !String(op.arguments.stmt).includes('kingdee-native-credit'))
 				return fixture.request(op);
-			expect(String(op.arguments.stmt)).not.toMatch(
-				/\bsim\.|TradeOperationsProbe|FIsCreditMgr|FPassword|ICCreditManager/
-			);
+			expect(String(op.arguments.stmt)).not.toMatch(/FIsCreditMgr|FPassword|ICCreditManager/);
 			for (const table of [
 				'ICCreditOption',
 				'ICCreditField',
 				'ICCreditObject',
 				't_Organization',
 				't_Currency',
-				't_RP_Contact',
 				'ICSale',
 				't_RP_NewReceiveBill',
 				'ICStockBill',
-				'ICStockBillEntry'
+				'ICStockBillEntry',
+				'v_IC_CreditPlan_AR'
 			])
 				expect(String(op.arguments.stmt)).toContain('dbo.' + table);
 			state.reads++;
@@ -514,7 +512,7 @@ it.live(
 				amount: '250000.00',
 				sync_org: '1'
 			});
-			expect(writes[0]?.stmt).toContain("COL_LENGTH('dbo.t_Organization','FCreditLimit')");
+			expect(writes[0]?.stmt).toContain('UPDATE o SET FCreditLimit =');
 			expect(writes[0]?.stmt).toContain(
 				"HAS_PERMS_BY_NAME('dbo.t_Organization','OBJECT','UPDATE')<>1"
 			);

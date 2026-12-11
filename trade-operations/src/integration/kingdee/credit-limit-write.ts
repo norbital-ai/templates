@@ -55,32 +55,12 @@ const adoptOrgCreditLimitSql = `IF @sync_org='1'
  WHERE o.card_limit NOT LIKE '%[^0-9.]%' AND o.card_limit NOT LIKE '%.%.%' AND o.card_limit LIKE '%[0-9]%';`;
 
 const syncOrgCreditLimitSql = (guardExpr: string) => `IF @sync_org = '1' AND (${guardExpr})
- AND COL_LENGTH('dbo.t_Organization','FCreditLimit') IS NOT NULL
-BEGIN
- DECLARE @final_amt decimal(28,4) = NULL;
- DECLARE @readAmtSql nvarchar(max);
- IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
-  SET @readAmtSql = N'SELECT TOP (1) @out = FAmount FROM dbo.ICCreditObject WHERE FCreditClass=0 AND FItemID=@cust';
- ELSE
-  SET @readAmtSql = N'SELECT TOP (1) @out = FAmount FROM dbo.ICCreditObject WHERE FItemID=@cust';
- EXEC sys.sp_executesql @readAmtSql, N'@cust int,@out decimal(28,4) OUTPUT', @cust=@cust, @out=@final_amt OUTPUT;
- IF @final_amt IS NOT NULL
- BEGIN
-  DECLARE @orgSql nvarchar(max);
-  IF COL_LENGTH('dbo.t_Organization','FIsCreditMgr') IS NOT NULL
-   SET @orgSql = N'UPDATE dbo.t_Organization SET FCreditLimit = CONVERT(varchar(100), CONVERT(decimal(28,2), @final_amt)), FIsCreditMgr = 1 WHERE FItemID = @cust AND FDeleted = 0;';
-  ELSE
-   SET @orgSql = N'UPDATE dbo.t_Organization SET FCreditLimit = CONVERT(varchar(100), CONVERT(decimal(28,2), @final_amt)) WHERE FItemID = @cust AND FDeleted = 0;';
-  EXEC sys.sp_executesql @orgSql, N'@cust int,@final_amt decimal(28,4)', @cust=@cust, @final_amt=@final_amt;
- END;
-END;`;
+ UPDATE o SET FCreditLimit = CONVERT(varchar(100), CONVERT(decimal(28,2), c.FAmount)), FIsCreditMgr = 1
+ FROM dbo.t_Organization o
+ JOIN dbo.ICCreditObject c ON c.FItemID=o.FItemID AND c.FCreditClass=0
+ WHERE o.FItemID=@cust AND o.FDeleted=0 AND c.FAmount IS NOT NULL;`;
 
-const selectCreditObjectSql = `DECLARE @selSql nvarchar(max);
-IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
- SET @selSql = N'SELECT TOP (1) ''ok'' AS status, '''' AS detail, CONVERT(varchar(20),@cust) AS customer_id, CONVERT(varchar(100),FAmount) AS credit_limit, CONVERT(varchar(20),ISNULL(FCreditDays,0)) AS credit_days FROM dbo.ICCreditObject WHERE FCreditClass=0 AND FItemID=@cust';
-ELSE
- SET @selSql = N'SELECT TOP (1) ''ok'' AS status, '''' AS detail, CONVERT(varchar(20),@cust) AS customer_id, CONVERT(varchar(100),FAmount) AS credit_limit, CONVERT(varchar(20),ISNULL(FCreditDays,0)) AS credit_days FROM dbo.ICCreditObject WHERE FItemID=@cust';
-EXEC sys.sp_executesql @selSql, N'@cust int', @cust=@cust`;
+const selectCreditObjectSql = `SELECT TOP (1) 'ok' AS status, '' AS detail, CONVERT(varchar(20),@cust) AS customer_id, CONVERT(varchar(100),FAmount) AS credit_limit, CONVERT(varchar(20),ISNULL(FCreditDays,0)) AS credit_days FROM dbo.ICCreditObject WHERE FCreditClass=0 AND FItemID=@cust`;
 
 /** Read-only check run by integration `test()` when `directWriteCreditLimit` is enabled. */
 export const testCreditLimitWriteSql = `${requireWriteAccount}
@@ -88,9 +68,8 @@ ${creditObjectGuardSql(true)}
 SELECT 'ok' AS status, '' AS detail, '' AS customer_id, '0' AS credit_limit, '0' AS credit_days; /* kingdee-credit-limit-write-test */`;
 
 /**
- * Upserts a customer's CNY credit limit and/or credit days in `dbo.ICCreditObject`.
- * Handles both full Kingdee KIS (`FCreditClass`/`FDayControl`) and minimal simulator schemas,
- * and surfaces missing `SELECT, INSERT, UPDATE` grants cleanly before running DML.
+ * Upserts a customer's CNY credit limit and/or credit days in `dbo.ICCreditObject`, and surfaces missing
+ * `SELECT, INSERT, UPDATE` grants cleanly before running DML.
  */
 export const writeCreditLimitSql = `SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
@@ -101,31 +80,15 @@ DECLARE @amt decimal(28,4) = CASE WHEN @amount = '' THEN NULL ELSE CAST(@amount 
 DECLARE @days int = CASE WHEN @credit_days = '' THEN NULL ELSE CAST(@credit_days AS int) END;
 ${creditCustomerLookupSql}
 ${adoptOrgCreditLimitSql}
-DECLARE @sql nvarchar(max);
-IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
- SET @sql = N'
-  IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FCreditClass=0 AND FItemID=@cust)
-   UPDATE dbo.ICCreditObject
-    SET FAmount = COALESCE(@amt, FAmount),
-        FCreditDays = COALESCE(@days, FCreditDays),
-        FDayControl = CASE WHEN COALESCE(@days, FCreditDays, 0) > 0 THEN 1 ELSE 0 END
-    WHERE FCreditClass=0 AND FItemID=@cust;
-  ELSE
-   INSERT INTO dbo.ICCreditObject (FItemID, FCreditClass, FCreditLevel, FCurrencyID, FAmount, FQty, FDayControl, FCreditDays)
-   VALUES (@cust, 0, '''', @currency_id, COALESCE(@amt, 0), 0, CASE WHEN COALESCE(@days, 0) > 0 THEN 1 ELSE 0 END, COALESCE(@days, 0));';
+IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FCreditClass=0 AND FItemID=@cust)
+ UPDATE dbo.ICCreditObject
+  SET FAmount = COALESCE(@amt, FAmount),
+      FCreditDays = COALESCE(@days, FCreditDays),
+      FDayControl = CASE WHEN COALESCE(@days, FCreditDays, 0) > 0 THEN 1 ELSE 0 END
+  WHERE FCreditClass=0 AND FItemID=@cust;
 ELSE
- SET @sql = N'
-  IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FItemID=@cust)
-   UPDATE dbo.ICCreditObject
-    SET FAmount = COALESCE(@amt, FAmount),
-        FCreditDays = COALESCE(@days, FCreditDays)
-    WHERE FItemID=@cust;
-  ELSE
-   INSERT INTO dbo.ICCreditObject (FItemID, FCurrencyID, FAmount, FCreditDays)
-   VALUES (@cust, @currency_id, COALESCE(@amt, 0), COALESCE(@days, 0));';
-EXEC sys.sp_executesql @sql,
- N'@cust int,@currency_id int,@amt decimal(28,4),@days int',
- @cust=@cust,@currency_id=@currency_id,@amt=@amt,@days=@days;
+ INSERT INTO dbo.ICCreditObject (FItemID, FCreditClass, FCreditLevel, FCurrencyID, FAmount, FQty, FDayControl, FCreditDays)
+ VALUES (@cust, 0, '', @currency_id, COALESCE(@amt, 0), 0, CASE WHEN COALESCE(@days, 0) > 0 THEN 1 ELSE 0 END, COALESCE(@days, 0));
 ${syncOrgCreditLimitSql('@amt IS NOT NULL')}
 ${selectCreditObjectSql}; /* kingdee-credit-limit-write */`;
 
@@ -142,31 +105,15 @@ DECLARE @target_amt decimal(28,4) = CASE WHEN @amount = '' THEN NULL ELSE CAST(@
 DECLARE @target_days int = CASE WHEN @credit_days = '' THEN NULL ELSE CAST(@credit_days AS int) END;
 ${creditCustomerLookupSql}
 ${adoptOrgCreditLimitSql}
-DECLARE @sql nvarchar(max);
-IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
- SET @sql = N'
-  IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FCreditClass=0 AND FItemID=@cust)
-   UPDATE dbo.ICCreditObject
-    SET FAmount = CASE WHEN @target_amt IS NOT NULL AND FAmount < @target_amt THEN @target_amt ELSE FAmount END,
-        FCreditDays = CASE WHEN @target_days IS NOT NULL AND ISNULL(FCreditDays,0) < @target_days THEN @target_days ELSE FCreditDays END,
-        FDayControl = CASE WHEN CASE WHEN @target_days IS NOT NULL AND ISNULL(FCreditDays,0) < @target_days THEN @target_days ELSE ISNULL(FCreditDays,0) END > 0 THEN 1 ELSE 0 END
-    WHERE FCreditClass=0 AND FItemID=@cust;
-  ELSE
-   INSERT INTO dbo.ICCreditObject (FItemID, FCreditClass, FCreditLevel, FCurrencyID, FAmount, FQty, FDayControl, FCreditDays)
-   VALUES (@cust, 0, '''', @currency_id, COALESCE(@target_amt, 0), 0, CASE WHEN COALESCE(@target_days, 0) > 0 THEN 1 ELSE 0 END, COALESCE(@target_days, 0));';
+IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FCreditClass=0 AND FItemID=@cust)
+ UPDATE dbo.ICCreditObject
+  SET FAmount = CASE WHEN @target_amt IS NOT NULL AND FAmount < @target_amt THEN @target_amt ELSE FAmount END,
+      FCreditDays = CASE WHEN @target_days IS NOT NULL AND ISNULL(FCreditDays,0) < @target_days THEN @target_days ELSE FCreditDays END,
+      FDayControl = CASE WHEN CASE WHEN @target_days IS NOT NULL AND ISNULL(FCreditDays,0) < @target_days THEN @target_days ELSE ISNULL(FCreditDays,0) END > 0 THEN 1 ELSE 0 END
+  WHERE FCreditClass=0 AND FItemID=@cust;
 ELSE
- SET @sql = N'
-  IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FItemID=@cust)
-   UPDATE dbo.ICCreditObject
-    SET FAmount = CASE WHEN @target_amt IS NOT NULL AND FAmount < @target_amt THEN @target_amt ELSE FAmount END,
-        FCreditDays = CASE WHEN @target_days IS NOT NULL AND ISNULL(FCreditDays,0) < @target_days THEN @target_days ELSE FCreditDays END
-    WHERE FItemID=@cust;
-  ELSE
-   INSERT INTO dbo.ICCreditObject (FItemID, FCurrencyID, FAmount, FCreditDays)
-   VALUES (@cust, @currency_id, COALESCE(@target_amt, 0), COALESCE(@target_days, 0));';
-EXEC sys.sp_executesql @sql,
- N'@cust int,@currency_id int,@target_amt decimal(28,4),@target_days int',
- @cust=@cust,@currency_id=@currency_id,@target_amt=@target_amt,@target_days=@target_days;
+ INSERT INTO dbo.ICCreditObject (FItemID, FCreditClass, FCreditLevel, FCurrencyID, FAmount, FQty, FDayControl, FCreditDays)
+ VALUES (@cust, 0, '', @currency_id, COALESCE(@target_amt, 0), 0, CASE WHEN COALESCE(@target_days, 0) > 0 THEN 1 ELSE 0 END, COALESCE(@target_days, 0));
 ${syncOrgCreditLimitSql('@target_amt IS NOT NULL')}
 ${selectCreditObjectSql}; /* kingdee-temp-credit-bump-apply */`;
 
@@ -184,25 +131,12 @@ DECLARE @bump_amt decimal(28,4) = CASE WHEN @bump_amount = '' THEN NULL ELSE CAS
 DECLARE @floor_d int = CASE WHEN @floor_days = '' THEN NULL ELSE CAST(@floor_days AS int) END;
 DECLARE @bump_d int = CASE WHEN @bump_days = '' THEN NULL ELSE CAST(@bump_days AS int) END;
 ${adoptOrgCreditLimitSql}
-DECLARE @sql nvarchar(max);
-IF COL_LENGTH('dbo.ICCreditObject','FCreditClass') IS NOT NULL
- SET @sql = N'
-  IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FCreditClass=0 AND FItemID=@cust)
-   UPDATE dbo.ICCreditObject
-    SET FAmount = CASE WHEN FAmount = @floor_amt + @bump_amt THEN @floor_amt ELSE FAmount END,
-        FCreditDays = CASE WHEN ISNULL(FCreditDays,0) = @floor_d + @bump_d THEN @floor_d ELSE FCreditDays END,
-        FDayControl = CASE WHEN CASE WHEN ISNULL(FCreditDays,0) = @floor_d + @bump_d THEN @floor_d ELSE ISNULL(FCreditDays,0) END > 0 THEN 1 ELSE 0 END
-    WHERE FCreditClass=0 AND FItemID=@cust;';
-ELSE
- SET @sql = N'
-  IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FItemID=@cust)
-   UPDATE dbo.ICCreditObject
-    SET FAmount = CASE WHEN FAmount = @floor_amt + @bump_amt THEN @floor_amt ELSE FAmount END,
-        FCreditDays = CASE WHEN ISNULL(FCreditDays,0) = @floor_d + @bump_d THEN @floor_d ELSE FCreditDays END
-    WHERE FItemID=@cust;';
-EXEC sys.sp_executesql @sql,
- N'@cust int,@floor_amt decimal(28,4),@bump_amt decimal(28,4),@floor_d int,@bump_d int',
- @cust=@cust,@floor_amt=@floor_amt,@bump_amt=@bump_amt,@floor_d=@floor_d,@bump_d=@bump_d;
+IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FCreditClass=0 AND FItemID=@cust)
+ UPDATE dbo.ICCreditObject
+  SET FAmount = CASE WHEN FAmount = @floor_amt + @bump_amt THEN @floor_amt ELSE FAmount END,
+      FCreditDays = CASE WHEN ISNULL(FCreditDays,0) = @floor_d + @bump_d THEN @floor_d ELSE FCreditDays END,
+      FDayControl = CASE WHEN CASE WHEN ISNULL(FCreditDays,0) = @floor_d + @bump_d THEN @floor_d ELSE ISNULL(FCreditDays,0) END > 0 THEN 1 ELSE 0 END
+  WHERE FCreditClass=0 AND FItemID=@cust;
 ${syncOrgCreditLimitSql('@bump_amt IS NOT NULL')}
 IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WHERE FItemID=@cust)
 BEGIN

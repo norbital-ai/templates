@@ -12,7 +12,6 @@ import {
 	type SourceOrderBindings
 } from '../src/integration/kingdee/order-batch.js';
 import {
-	purchaseOrderKisSql,
 	purchaseOrderSql,
 	sourceOrderSql,
 	sourceOrderUuid,
@@ -80,7 +79,7 @@ const lookupRows = [
 	{ kind: 'currency', local: '', id: '133', unit_id: '', unit_name: '', rate: '7.2' },
 	{ kind: 'item', local: 'line-a', id: '301', unit_id: '401', unit_name: 'kg', rate: '' }
 ];
-const context = (extraLookup: readonly (typeof lookupRows)[number][] = []) => {
+const context = () => {
 	const calls: DatabaseRequest[] = [];
 	return {
 		configuration,
@@ -90,8 +89,7 @@ const context = (extraLookup: readonly (typeof lookupRows)[number][] = []) => {
 			if (operation.op !== 'call' || operation.procedure.name !== 'sp_executesql')
 				throw new Error('Existing SQL RPC required');
 			const { stmt } = operation.arguments;
-			if (stmt !== sourceOrderSql && stmt !== purchaseOrderSql && stmt !== purchaseOrderKisSql)
-				return { rows: [...lookupRows, ...extraLookup] };
+			if (stmt !== sourceOrderSql && stmt !== purchaseOrderSql) return { rows: lookupRows };
 			const hash = operation.arguments.fingerprint;
 			if (typeof hash !== 'string') throw new Error('Fingerprint required');
 			return { rows: [{ remote: '9002', hash }] };
@@ -277,12 +275,23 @@ it.effect('a PO is written on its own columns through the PO statement, against 
 	Effect.gen(function* () {
 		const purchase = { ...payload, direction: 'purchasing' as const };
 		const batch = sourceOrderBatch(purchase, bindings);
-		expect(batch.header).toMatchObject({ FTranType: '71', FSupplyID: '101', FSettleID: '1' });
+		expect(batch.header).toMatchObject({
+			FTranType: '71',
+			FSupplyID: '101',
+			FSettleID: '1',
+			FPOStyle: '252',
+			FAreaPS: '20302',
+			FVersionNo: '000'
+		});
 		expect(batch.header).not.toHaveProperty('FCustID');
-		expect(batch.header).not.toHaveProperty('FAreaPS');
 		const [item] = batch.items;
+		// FCess is a PO line's VAT; its FTaxRate is a discount
 		expect(item).toMatchObject({
-			FTaxRate: '13',
+			FTaxRate: '0',
+			FCess: '13',
+			FAuxQty: '5',
+			FPlanMode: '14036',
+			FMrpAutoClosed: '1',
 			FAmount: '55.75',
 			FTaxAmount: '7.25',
 			FAllAmount: '63.00'
@@ -295,40 +304,13 @@ it.effect('a PO is written on its own columns through the PO statement, against 
 		expect(lookup?.op === 'call' && String(lookup.arguments.stmt)).toContain('dbo.t_Supplier');
 		expect(write?.op === 'call' && write.arguments.stmt).toBe(purchaseOrderSql);
 		expect(purchaseOrderSql).toContain("FTableName='POOrder'");
+		// Kingdee's POOrder has no FUUID: the order's own id sits in FTplOrderID
+		expect(purchaseOrderSql).toContain('FTplOrderID=@correlation');
+		expect(purchaseOrderSql).not.toContain('FUUID');
 		// an order's lines are replaced only while it is unaudited and still holds the entries last read
 		expect(purchaseOrderSql).toContain('ISNULL(FCheckerID,0)<>0');
 		expect(purchaseOrderSql).toContain('DELETE actual FROM dbo.POOrderEntry');
 		expect(sourceOrderSql).toContain('DELETE actual FROM dbo.SEOrderEntry');
 		expect(sourceOrderSql).not.toContain('POOrder');
-	})
-);
-
-it.effect('a KIS PO without FUUID correlates through FTplOrderID and writes VAT to FCess', () =>
-	Effect.gen(function* () {
-		const purchase = { ...payload, direction: 'purchasing' as const };
-		const batch = sourceOrderBatch(purchase, bindings, { kisPurchase: true });
-		expect(batch.header).toMatchObject({
-			FTranType: '71',
-			FSupplyID: '101',
-			FPOStyle: '252',
-			FAreaPS: '20302',
-			FVersionNo: '000'
-		});
-		const [item] = batch.items;
-		expect(item).toMatchObject({
-			FTaxRate: '0',
-			FCess: '13',
-			FAuxQty: '5',
-			FPlanMode: '14036',
-			FMrpAutoClosed: '1'
-		});
-		const ctx = context([
-			{ kind: 'po_schema', local: '', id: 'FTplOrderID', unit_id: 'kis', unit_name: '', rate: '' }
-		]);
-		expect(yield* submitOrder(purchase, ctx)).toBe('9002');
-		const [, write] = ctx.calls;
-		expect(write?.op === 'call' && write.arguments.stmt).toBe(purchaseOrderKisSql);
-		expect(purchaseOrderKisSql).toContain('FTplOrderID=@correlation');
-		expect(purchaseOrderKisSql).not.toContain('FUUID');
 	})
 );

@@ -27,7 +27,6 @@ import {
 	inChunks,
 	ownedByUuid,
 	pairLines,
-	probePoSchema,
 	quietOwnedPage,
 	readOwned,
 	readSourceOrderFamilies,
@@ -199,12 +198,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		ctx,
 		cursor,
 		500,
-		(poHasUuid, poSchema, initial) =>
-			headerWindow(
-				poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'),
-				poSchema,
-				initial
-			),
+		(initial) => headerWindow(directions, initial),
 		// POs switched on, or orders let in, begin the read again: the open ones Kingdee already holds arrive
 		{
 			extent: `${directions.join('+')}${kingdeeWriteTarget(ctx.configuration) === null ? '' : ':orders'}`
@@ -277,9 +271,6 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			...(closed.health ? { health: closed.health } : {})
 		};
 	}
-	const activeDirections = window.poHasUuid
-		? directions
-		: directions.filter((d) => d !== 'purchasing');
 	const profiled = [...new Set(user_profiles.rows.map((profile) => profile.user_id))];
 	const { settlements, sys_user } = yield* ctx.query({
 		settlements: { where: { source: { eq: instance } }, fields: ['code'], limit: 10_000 },
@@ -325,8 +316,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const initialSweep = window.initial && window.first;
 	const windowFids = yield* checked(() => window.headers.map((row) => exactId(row, 'fid')));
 	const named = initialSweep
-		? yield* readOwned(ctx, instance, activeDirections, {})
-		: yield* readOwned(ctx, instance, activeDirections, {
+		? yield* readOwned(ctx, instance, directions, {})
+		: yield* readOwned(ctx, instance, directions, {
 				or: [
 					...inChunks([...new Set(windowFids)]).map((fids) => ({ kingdee_fid: { in: fids } })),
 					{ kingdee: { is_null: true } },
@@ -340,12 +331,12 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				...(yield* ownedByUuid(
 					ctx,
 					instance,
-					activeDirections,
+					directions,
 					retry.filter((uuid) => !staged.has(uuid) && !moved.includes(uuid)),
 					named
 				))
 			]);
-	const sides = activeDirections.map((direction) => {
+	const sides = directions.map((direction) => {
 		const owned = ownedOrders.filter((order) => order.direction === direction);
 		return {
 			bill: bills[direction],
@@ -474,7 +465,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		if (missingQueryIds.length > 0) {
 			for (const row of yield* selectByIds(
 				ctx,
-				familyProjection(bill, window.poSchema),
+				familyProjection(bill),
 				missingQueryIds,
 				ctx.configuration.branchNo
 			)) {
@@ -493,7 +484,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		if (absentQueryIds.length > 0)
 			for (const row of yield* selectByIds(
 				ctx,
-				familyProjection(bill, window.poSchema),
+				familyProjection(bill),
 				absentQueryIds,
 				ctx.configuration.branchNo
 			))
@@ -667,7 +658,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		}
 	const byReference =
 		unheld.length > 0
-			? yield* readOwned(ctx, instance, activeDirections, {
+			? yield* readOwned(ctx, instance, directions, {
 					or: [...new Set(unheld)].map((reference) => ({ kingdee: { contains: { reference } } }))
 				})
 			: [];
@@ -801,21 +792,10 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 ) {
 	const directions = directionsOf(ctx.configuration);
 	// Kingdee first: a quiet window, with nothing changed here, asks the workspace nothing
-	const window = yield* orderWindow(
-		ctx,
-		cursor,
-		100,
-		(poHasUuid, poSchema) =>
-			headerUuidWindow(
-				poHasUuid ? directions : directions.filter((d) => d !== 'purchasing'),
-				poSchema
-			),
-		{ skipInitialScan: true }
-	);
+	const window = yield* orderWindow(ctx, cursor, 100, headerUuidWindow(directions), {
+		skipInitialScan: true
+	});
 	if (unchanged && window.quiet) return quietOwnedPage(cursor);
-	const activeDirections = window.poHasUuid
-		? directions
-		: directions.filter((d) => d !== 'purchasing');
 	const { products: productCount, packagings } = yield* ctx.query({
 		products: {
 			where: { source: { eq: instance } },
@@ -838,9 +818,9 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	const initialSweep = window.initial && window.first;
 	const windowFids = yield* checked(() => window.headers.map((row) => exactId(row, 'fid')));
 	const named = initialSweep
-		? yield* readOwned(ctx, instance, activeDirections, {})
+		? yield* readOwned(ctx, instance, directions, {})
 		: windowFids.length > 0
-			? yield* readOwned(ctx, instance, activeDirections, {
+			? yield* readOwned(ctx, instance, directions, {
 					or: [
 						...inChunks([...new Set(windowFids)]).map((fids) => ({ kingdee_fid: { in: fids } })),
 						{ kingdee: { is_null: true } }
@@ -855,7 +835,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			{
 				order_lines: {
 					where: {
-						order: { is: { ledger: { eq: instance }, direction: { in: [...activeDirections] } } }
+						order: { is: { ledger: { eq: instance }, direction: { in: [...directions] } } }
 					},
 					fields: ['currency'],
 					order: { fields: ['currency'] },
@@ -870,7 +850,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		);
 	const unsettled =
 		window.first && !initialSweep
-			? yield* readOwned(ctx, instance, activeDirections, {
+			? yield* readOwned(ctx, instance, directions, {
 					or: [
 						{ lines: { count: { eq: 0 } } },
 						{
@@ -895,7 +875,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 					...(yield* ownedByUuid(
 						ctx,
 						instance,
-						activeDirections,
+						directions,
 						retry.filter((uuid) => !moved.includes(uuid)),
 						found
 					))
@@ -997,14 +977,13 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	const ownedById = new Map(ownedOrders.map((order) => [order.id, order]));
 	// Kingdee's families first: their entries name the items to read
 	for (const { anchor } of anchorBatch) if (heldOrders.has(anchor.order)) waiting.push(anchor.uuid);
-	const sources = (yield* Effect.forEach(activeDirections, (direction) =>
+	const sources = (yield* Effect.forEach(directions, (direction) =>
 		readSourceOrderFamilies(
 			bills[direction],
 			anchorBatch.flatMap((entry) =>
 				entry.direction === direction && !heldOrders.has(entry.anchor.order) ? [entry.anchor] : []
 			),
-			ctx,
-			window.poSchema
+			ctx
 		).pipe(
 			Effect.map(({ orders, broken }) => {
 				for (const { order, reference, reason } of broken) {
@@ -1230,7 +1209,6 @@ export const orderWriter = Effect.fnUntraced(function* (
 			.flatMap(({ user_profiles }) => user_profiles.rows)
 			.map((profile) => [profile.user_id, profile] as const)
 	);
-	const poSchema = yield* Effect.cached(probePoSchema(ctx));
 	const push = Effect.fnUntraced(function* (
 		id: Id<'orders'>,
 		instance: InstanceId<'kingdee'>,
@@ -1275,12 +1253,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				const {
 					orders: [held],
 					broken: [fault]
-				} = yield* readSourceOrderFamilies(
-					bills[direction],
-					[{ order: order.id, uuid }],
-					ctx,
-					direction === 'purchasing' ? yield* poSchema : undefined
-				);
+				} = yield* readSourceOrderFamilies(bills[direction], [{ order: order.id, uuid }], ctx);
 				return fault ? yield* new SourceRowInvalid(fault) : (held?.source ?? null);
 			});
 		const sourceRefused = (cause: SourceRowInvalid) => Effect.fail(refuse(cause.reason));

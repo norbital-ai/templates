@@ -522,14 +522,13 @@ test.effect(
 	'cold-start order windows push live and open filters into SQL and skip history scans when requested',
 	() =>
 		Effect.gen(function* () {
-			const poSchema = { corrCol: 'FTplOrderID' as const, hasCess: true };
-			const coldSql = headerWindow(['sales', 'purchasing'], poSchema, true);
+			const coldSql = headerWindow(['sales', 'purchasing'], true);
 			expect(coldSql).toContain('head.FChangeMark=0');
 			// an order Kingdee's own client entered may carry no UUID: it is read all the same
 			expect(coldSql).not.toContain('IS NOT NULL');
 			expect(coldSql).toContain('head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3');
 
-			const incSql = headerWindow(['sales', 'purchasing'], poSchema, false);
+			const incSql = headerWindow(['sales', 'purchasing'], false);
 			expect(incSql).toContain('head.FChangeMark=0');
 			expect(incSql).not.toContain('head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3');
 			// SQL Server joins the window's arms by position
@@ -539,7 +538,7 @@ test.effect(
 			expect(columns).toHaveLength(3);
 			for (const arm of columns) expect(arm).toEqual(columns[0]);
 
-			const lineSql = headerUuidWindow(['sales', 'purchasing'], poSchema);
+			const lineSql = headerUuidWindow(['sales', 'purchasing']);
 			expect(lineSql).toContain('/* kingdee-order-window */');
 			expect(lineSql).not.toContain('LEFT JOIN dbo.t_Currency');
 			expect(lineSql).not.toContain('LEFT JOIN dbo.t_Settle');
@@ -556,9 +555,7 @@ test.effect(
 								database_guid: '11111111-1111-1111-1111-111111111111',
 								recovery_fork_guid: '22222222-2222-2222-2222-222222222222',
 								observed_at: '2026-10-10T00:00:00.000Z',
-								upper: '0x0000000000774337',
-								po_corr_col: 'FTplOrderID',
-								po_has_cess: 1
+								upper: '0x0000000000774337'
 							}
 						]
 					});
@@ -776,9 +773,7 @@ test.effect(
 									database_guid: '11111111-1111-1111-1111-111111111111',
 									recovery_fork_guid: '22222222-2222-2222-2222-222222222222',
 									observed_at: '2026-10-10T00:00:00.000Z',
-									upper: '0x0000000000774337',
-									po_corr_col: '',
-									po_has_cess: 0
+									upper: '0x0000000000774337'
 								}
 							]
 						});
@@ -922,9 +917,7 @@ test.effect(
 									database_guid: '11111111-1111-1111-1111-111111111111',
 									recovery_fork_guid: '22222222-2222-2222-2222-222222222222',
 									observed_at: '2026-10-10T01:00:00.000Z',
-									upper: '0x0000000000774337',
-									po_corr_col: 'FTplOrderID',
-									po_has_cess: 1
+									upper: '0x0000000000774337'
 								}
 							]
 						});
@@ -1154,9 +1147,7 @@ test.effect(
 									database_guid: '11111111-1111-1111-1111-111111111111',
 									recovery_fork_guid: '22222222-2222-2222-2222-222222222222',
 									observed_at: '2026-10-10T00:00:00.000Z',
-									upper,
-									po_corr_col: '',
-									po_has_cess: 0
+									upper
 								}
 							]
 						});

@@ -127,12 +127,7 @@ it.live('gives Kingdee’s own reason when it refuses the transition', () =>
 	})
 );
 
-it('finds a PO on a Kingdee whose POOrder has no FUUID', () => {
-	for (const action of ['approve', 'void', 'close'] as const) {
-		const sql = kingdeeOrderStatusSql('purchasing', action);
-		// SQL Server refuses a batch naming a column the table lacks: only dynamic SQL may name either
-		expect(
-			sql.replaceAll(/N'[^\n]*?'(?=[ +;])/g, '').replaceAll(/COL_LENGTH\([^)]*\)/g, '')
-		).not.toMatch(/FUUID|FTplOrderID/);
-	}
+it('finds a PO by its FTplOrderID: Kingdee has no FUUID on one', () => {
+	for (const action of ['approve', 'void', 'close'] as const)
+		expect(kingdeeOrderStatusSql('purchasing', action)).not.toContain('FUUID');
 });

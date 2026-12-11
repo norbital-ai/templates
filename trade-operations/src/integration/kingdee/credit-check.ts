@@ -39,28 +39,25 @@ const deliveryCreditCustomers = `SELECT DISTINCT b.FSupplyID AS FItemID
 
 const nativeDeliveryCreditSql = `${requireReadAccount}
 ${populateExposureSql(deliveryCreditCustomers, { paramDecl: '@ids xml', paramPass: '@ids=@ids' })}
-${populateOverdueItemsSql(deliveryCreditCustomers, { paramDecl: '@ids xml', paramPass: '@ids=@ids' })}
+${populateOverdueItemsSql(deliveryCreditCustomers)}
 DECLARE @releaseLogs TABLE (
  log_id varchar(30) NOT NULL,
  logged_at varchar(34) NOT NULL,
  description nvarchar(max) NOT NULL
 );
-IF OBJECT_ID('dbo.t_Log','U') IS NOT NULL AND COL_LENGTH('dbo.t_Log','FLogID') IS NOT NULL BEGIN
- DECLARE @logSql nvarchar(max) = N'SELECT TOP (500) CONVERT(varchar(30),l.FLogID),
-  CONVERT(varchar(33),l.FDate,126)+''Z'',
-  LTRIM(RTRIM(ISNULL(l.FDescription,'''')))
+INSERT INTO @releaseLogs SELECT TOP (500) CONVERT(varchar(30),l.FLogID),
+  CONVERT(varchar(33),l.FDate,126)+'Z',
+  LTRIM(RTRIM(ISNULL(l.FDescription,'')))
  FROM dbo.t_Log l
- WHERE l.FFunctionID=''XS100016''
+ WHERE l.FFunctionID='XS100016'
   AND EXISTS (
    SELECT 1 FROM dbo.ICStockBill b
    WHERE b.FTranType=21
-    AND b.FInterID IN (SELECT CONVERT(int, n.value(''.'',''varchar(20)'')) FROM @ids.nodes(''/ids/id'') AS w(n))
-    AND LTRIM(RTRIM(ISNULL(b.FBillNo,''''))) <> ''''
-    AND l.FDescription LIKE N''销售出库 - '' + LTRIM(RTRIM(b.FBillNo)) + N'' 由 %''
+    AND b.FInterID IN (SELECT CONVERT(int, n.value('.','varchar(20)')) FROM @ids.nodes('/ids/id') AS w(n))
+    AND LTRIM(RTRIM(ISNULL(b.FBillNo,''))) <> ''
+    AND l.FDescription LIKE N'销售出库 - ' + LTRIM(RTRIM(b.FBillNo)) + N' 由 %'
   )
- ORDER BY l.FLogID DESC';
- INSERT INTO @releaseLogs EXEC sys.sp_executesql @logSql, N'@ids xml', @ids=@ids;
-END;
+ ORDER BY l.FLogID DESC;
 SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
  (SELECT
   CONVERT(varchar(10),GETDATE(),23) AS today,
@@ -129,7 +126,7 @@ SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
 
 const orgDeliveryCreditSql = `${requireReadAccount}
 ${populateExposureSql(deliveryCreditCustomers, { paramDecl: '@ids xml', paramPass: '@ids=@ids' })}
-${populateOverdueItemsSql(deliveryCreditCustomers, { paramDecl: '@ids xml', paramPass: '@ids=@ids' })}
+${populateOverdueItemsSql(deliveryCreditCustomers)}
 SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
  (SELECT
   CONVERT(varchar(10),GETDATE(),23) AS today,

@@ -190,7 +190,7 @@ SELECT @fingerprint AS fingerprint,
 // for credit-managed customers, their exposure + overdue AR (including watched DOs for post-audit bypass checks), and watched DOs.
 const orgCreditReleaseSnapshot = `${requireReadAccount}
 ${populateExposureSql(orgReleaseCustomers, { paramDecl: '@ids xml,@last_fid varchar(20)', paramPass: '@ids=@ids,@last_fid=@last_fid' })}
-${populateOverdueItemsSql(orgReleaseCustomers, { paramDecl: '@ids xml,@last_fid varchar(20)', paramPass: '@ids=@ids,@last_fid=@last_fid' })}
+${populateOverdueItemsSql(orgReleaseCustomers)}
 DECLARE @data nvarchar(max) = (
  SELECT
   CONVERT(varchar(10),GETDATE(),23) AS today,
