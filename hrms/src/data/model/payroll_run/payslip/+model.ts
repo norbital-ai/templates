@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { tap } from '../../jurisdiction/service/registrations.js';
 
 export default model('payslip', {
-	description:
-		'Per-employee payroll totals, read-only once written. Financial detail is recomputed from the subtotal chain, catalogue entries and ledger.',
+	description: 'models.payslip.description',
 	record_label:
 		"(has(record.employee_id.name) ? record.employee_id.name + ' · ' : '') + (record.period != null ? record.period : '')",
 	fields: {

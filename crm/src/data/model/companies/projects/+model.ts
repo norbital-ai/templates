@@ -94,7 +94,7 @@ const signersBelong = Effect.fnUntraced(function* (
  * `generation_error` is the last extraction failure, cleared on success.
  */
 export default model('projects', {
-	description: 'A project delivery engagement for a client company.',
+	description: 'models.projects.description',
 	icon: 'lucide:folder-kanban',
 	record_label: 'record.name',
 	fields: {

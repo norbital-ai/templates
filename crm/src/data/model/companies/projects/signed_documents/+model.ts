@@ -9,7 +9,7 @@ import { documentRead, documentValues, addressee } from '../../../../../lib/docu
  * mistaken upload.
  */
 export default model('signed_documents', {
-	description: 'A signed document: the signed copy and the frozen values it was signed on.',
+	description: 'models.signed_documents.description',
 	icon: 'lucide:file-signature',
 	record_label: "record.title + ' · ' + string(record.signed_on)",
 	fields: {

@@ -8,7 +8,7 @@ const order = {
 	lines: { fields: 'all' }
 } as const;
 export default model('source_sales_lines', {
-	description: 'source_sales_lines',
+	description: 'models.source_sales_lines.description',
 	record_label: 'record.reference',
 	fields: {
 		lot_number: { kind: 'text', optional: true },

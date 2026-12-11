@@ -1,8 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 export default model('lookup_tables', {
-	description:
-		'A list documents are checked against: approved suppliers, agreed prices, limits in a specification.',
+	description: 'models.lookup_tables.description',
 	icon: 'lucide:table-properties',
 	record_label: 'record.name',
 	fields: {

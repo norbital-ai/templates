@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 export default model('order_files', {
-	description: 'Documents received after confirming an order',
+	description: 'models.order_files.description',
 	record_label: 'record.title',
 	fields: {
 		order: { kind: 'ref', to: 'orders', inverse: 'filed_documents' },

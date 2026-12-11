@@ -995,8 +995,7 @@ const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonl
 });
 
 export default model('employment', {
-	description:
-		'One stint of a person with one company: its first and last day, the exit answers and the dated life events. What was agreed and what the law is told change by date, on its terms and statutory parameters. A rehire, and a move to another company, is a new stint.',
+	description: 'models.employment.description',
 	// a reference to a stint reads only its own fields: the person's name shows where the profile is read beside it
 	record_label:
 		"(has(record.employee_id.name) ? record.employee_id.name + ' · ' : '') + record.employee_number + ' · ' + string(record.effective_range.from)",

@@ -15,7 +15,7 @@ const key = (value: string | null | undefined) =>
  * seed's first admission) it reads every advice still waiting to be read.
  */
 export default automation({
-	description: 'Extract bank advice figures and match one open financing line.',
+	description: 'automations.bank_document_read.description',
 	input: { advice: { kind: 'ref', to: 'bank_document', many: true, optional: true } },
 	policies: ['bank_advices'],
 	run: function* ({ advice }, ctx) {

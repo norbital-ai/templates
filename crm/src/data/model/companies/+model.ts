@@ -61,7 +61,7 @@ const keyed = (
  * person wrote, which extraction never replaces.
  */
 export default model('companies', {
-	description: 'A company: a lead in the sales pipeline until it converts into a client.',
+	description: 'models.companies.description',
 	icon: 'lucide:building-2',
 	record_label: 'record.name',
 	fields: {

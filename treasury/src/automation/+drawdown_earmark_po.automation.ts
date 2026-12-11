@@ -8,7 +8,7 @@ import { usdPerUnit } from '../lib/treasury.js';
  */
 export default automation({
 	mode: 'call',
-	description: 'Earmark a purchase order no line covers yet, linked to it.',
+	description: 'automations.drawdown_earmark_po.description',
 	input: { po: { kind: 'ref', to: 'purchase_order' } },
 	policies: ['po_earmarks'],
 	run: function* ({ po }, ctx) {

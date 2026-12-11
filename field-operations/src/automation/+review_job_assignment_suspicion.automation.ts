@@ -24,8 +24,7 @@ type Tally = {
 	readonly failures: readonly string[];
 };
 export default automation({
-	description:
-		"Started when an assignment is filed or changes (`job_assignments` create and update effects): inspects photos awaiting facts (fills each one's sha256, perceptual embedding and integrity flags), then reviews every unchecked assignment that has a photo or a message with AI and creates an idempotent suspicion log only when the model judges the combined evidence suspicious. An assignment with no evidence yet is left unchecked without a model call. A review that fails stamps nothing and is retried at the next two-hour slot.",
+	description: 'automations.review_job_assignment_suspicion.description',
 	input: {
 		/** Runs an inspection starts: the assignments that waited on its photos. */
 		ids: { kind: 'ref', to: 'job_assignments', many: true, optional: true },

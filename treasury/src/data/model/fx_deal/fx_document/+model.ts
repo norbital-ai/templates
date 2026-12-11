@@ -9,7 +9,7 @@ import { FX_READ } from '../../../../lib/fx.js';
  * to confirm. A termination notice ends its deal from its effective date.
  */
 export default model('fx_document', {
-	description: 'A term sheet, confirmation, notice or letter for an FX hedge.',
+	description: 'models.fx_document.description',
 	icon: 'lucide:file-scan',
 	record_label: 'record.bank_reference != null ? record.bank_reference : string(record.kind)',
 	fields: {

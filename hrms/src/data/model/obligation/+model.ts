@@ -2,7 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { tap } from '../jurisdiction/service/registrations.js';
 
 export default model('obligation', {
-	description: 'A free-form task or reminder raised by an event.',
+	description: 'models.obligation.description',
 	record_label: 'record.title',
 	fields: {
 		entity_id: { kind: 'ref', to: 'entity', inverse: 'obligations' },

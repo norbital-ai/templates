@@ -10,8 +10,7 @@ const PLACEHOLDER = /\{\{([a-z_]+)\}\}/g;
  * a copy may not be issued without.
  */
 export default model('template_documents', {
-	description:
-		'Template catalogue: documents to sign, outreach emails and research prompts, filled from company and job values.',
+	description: 'models.template_documents.description',
 	icon: 'lucide:files',
 	record_label: "record.title + ' v' + string(record.version)",
 	fields: {

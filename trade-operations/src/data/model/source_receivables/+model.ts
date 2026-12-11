@@ -2,7 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { receivableEntries } from '../../../lib/receivables.js';
 
 export default model('source_receivables', {
-	description: 'Verified account-wide balances and dated movements for the receivables report.',
+	description: 'models.source_receivables.description',
 	record_label: 'record.source.name',
 	fields: {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },

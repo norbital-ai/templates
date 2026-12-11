@@ -9,8 +9,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
  * (a later name, team or role edit) is left alone. It never writes `sys_user`.
  */
 export default automation({
-	description:
-		'Provision one employee profile for a user who accepted a staff invitation, and link it to them.',
+	description: 'automations.invitation_profile.description',
 	on: [{ model: 'sys_user', verbs: ['create', 'update'] }],
 	policies: ['invitation_profile_automation'],
 	concurrency: { max: 1 },

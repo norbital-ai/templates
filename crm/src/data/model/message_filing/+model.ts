@@ -6,7 +6,7 @@ import { model } from '@norbital-ai/fuselage';
  * widened boundary (a connection's earlier import start, its classifier turned on) starts it over from zero.
  */
 export default model('message_filing', {
-	description: 'How far captured messages have been filed; the backlog scan resumes past it.',
+	description: 'models.message_filing.description',
 	icon: 'lucide:inbox',
 	record_label: "'Message filing'",
 	fields: {

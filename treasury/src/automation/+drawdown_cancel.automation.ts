@@ -3,7 +3,7 @@ import { automation } from '@norbital-ai/fuselage';
 /** Finance or Treasury cancels an earmark that will not be drawn: the room is free again. */
 export default automation({
 	mode: 'call',
-	description: 'Cancel an earmark; its room on the bank line is free again.',
+	description: 'automations.drawdown_cancel.description',
 	input: { earmark: { kind: 'rows', of: 'drawdown' } },
 	policies: ['finance'],
 	run: function* ({ earmark }, ctx) {

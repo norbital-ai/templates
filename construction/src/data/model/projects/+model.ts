@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 
 export default model('projects', {
-	description:
-		"Construction projects run as main contractor or subcontractor, with a single federated BIM IFC model, programme, Autodesk project link and spatial zones. Contract terms live on the project's contracts.",
+	description: 'models.projects.description',
 	icon: 'lucide:building-2',
 	record_label:
 		"record.project_number != null ? record.project_number + ' · ' + record.project_name : record.project_name",

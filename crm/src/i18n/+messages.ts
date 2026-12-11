@@ -85,7 +85,6 @@ export default messages({
 	'timeline.reassign': 'Reassign job',
 	'timeline.message_failed': 'Message could not be loaded. Open Details to retry.',
 	'timeline.load_failed': 'Older activities could not be loaded. Try again.',
-	'models.companies.plural': 'Customers',
 	'messages.title': 'Messages',
 	'models.template_documents.fields.drafting_instructions': 'Drafting instructions',
 	'models.template_documents.fields.version': 'Version',
@@ -108,11 +107,6 @@ export default messages({
 	'models.activities.fields.classification': 'Classification',
 	'models.activities.fields.reason': 'Classification reason',
 	'models.activities.fields.classified_at': 'Classified at',
-	'models.activities.fields.transport.email': 'Email',
-	'models.activities.fields.transport.whatsapp': 'WhatsApp',
-	'models.activities.fields.transport.telegram': 'Telegram',
-	'models.activities.fields.transport.slack': 'Slack',
-	'models.activities.fields.transport.discord': 'Discord',
 	'models.activities.fields.attachments': 'Attachments',
 	'models.activities.fields.classification.pending': 'Awaiting classification',
 	'models.activities.fields.classification.useful': 'Filed',
@@ -124,7 +118,6 @@ export default messages({
 	'models.activities.fields.status.cancelled': 'Cancelled',
 	'models.activities.fields.notes': 'Notes',
 	'models.activities.fields.owner': 'Owner',
-	'models.activities.fields.meeting': 'Meeting',
 	'models.activities.fields.transcription': 'Transcript',
 	'models.activities.fields.transcription.none': 'No audio',
 	'models.activities.fields.transcription.done': 'Ready',
@@ -239,7 +232,6 @@ export default messages({
 	'models.activities.fields.kind': 'Kind',
 	'models.activities.fields.kind.note': 'Note',
 	'models.activities.fields.kind.call': 'Call',
-	'models.activities.fields.kind.email': 'Email',
 	'models.activities.fields.kind.meeting': 'Meeting',
 	'models.activities.fields.kind.milestone': 'Milestone',
 	'models.activities.fields.happened_on': 'Date',
@@ -469,10 +461,8 @@ export default messages({
 	'models.outreach_settings.fields.apollo_projects_variable':
 		'Apollo placeholder for potential projects',
 	'models.sequences.singular': 'Sequence',
-	'models.sequences.plural': 'Sequences',
 	'models.sequences.fields.steps': 'Steps',
 	'models.cohorts.singular': 'Cohort',
-	'models.cohorts.plural': 'Cohorts',
 	'models.cohorts.fields.sequence': 'Sequence',
 	'models.cohorts.fields.status': 'Status',
 	'models.cohorts.fields.status.draft': 'Draft',
@@ -487,7 +477,6 @@ export default messages({
 	'models.cohorts.fields.meeting_count': 'Meetings booked',
 	'models.cohorts.fields.stopped_count': 'Bounced or unsubscribed',
 	'models.cohort_members.singular': 'Cohort lead',
-	'models.cohort_members.plural': 'Cohort leads',
 	'models.cohort_members.fields.contact': 'PIC',
 	'models.cohort_members.fields.company': 'Company',
 	'models.cohort_members.fields.enrolled_on': 'Enrolled',
@@ -622,7 +611,6 @@ export default messages({
 	'common.copied': 'Copied',
 	'models.meeting_recordings.label': 'Recordings',
 	'models.meeting_recordings.singular': 'Recording',
-	'models.meeting_recordings.plural': 'Recordings',
 	'models.meeting_recordings.fields.meeting': 'Activity',
 	'models.meeting_recordings.fields.title': 'Title',
 	'models.meeting_recordings.fields.audio': 'Audio',
@@ -637,7 +625,6 @@ export default messages({
 	'models.meeting_speakers.fields.recording': 'Recording',
 	'models.products.label': 'Products',
 	'models.products.singular': 'Product',
-	'models.products.plural': 'Products',
 	'models.products.fields.name': 'Name',
 	'models.products.fields.category': 'Category',
 	'models.products.fields.summary': 'Summary',
@@ -666,5 +653,116 @@ export default messages({
 	'lead.research_action': 'Research company',
 	'lead.research_sweep': 'Research unresearched',
 	'component.open_source': 'Open source',
-	'component.signatures': 'Signatures'
+	'component.signatures': 'Signatures',
+	'component.company_signature': 'Company signatory signature',
+
+	// Notifications
+	'notify.document_sent': '{title} sent to {email}',
+	'notify.follow_up.subject.before': 'Due tomorrow: {title}',
+	'notify.follow_up.subject.due': 'Due today: {title}',
+	'notify.follow_up.subject.overdue': 'Overdue: {title}',
+	'notify.follow_up.subject.escalated': 'Overdue — escalated: {title}',
+	'notify.follow_up.body.before':
+		'{label} is due tomorrow.\n\nMark it done in Follow-ups when it is handled.',
+	'notify.follow_up.body.due':
+		'{label} is due today.\n\nMark it done in Follow-ups when it is handled.',
+	'notify.follow_up.body.overdue':
+		'{label} is overdue since {due_on}.\n\nMark it done in Follow-ups when it is handled.',
+	'notify.follow_up.body.escalated':
+		'{label} is overdue since {due_on}.\n\nIt is {days} or more days overdue, so whoever raised it is copied.\n\nMark it done in Follow-ups when it is handled.',
+
+	// Model, automation, integration, and connection descriptions
+	'models.agreement_settings.description':
+		'Your company’s legal details and who signs its documents.',
+	'models.template_documents.description':
+		'Template catalogue: documents to sign, outreach emails and research prompts, filled from company and job values.',
+	'models.apollo_contacts.description':
+		'Apollo saved contacts, synced from Apollo: the source of Apollo leads.',
+	'models.calendar_entries.description':
+		'All entries in selected calendars, with original dates, zones and recurrence metadata.',
+	'models.cohorts.description': 'A batch of leads sent one outreach sequence through Apollo.',
+	'models.cohort_members.description': 'A lead in a cohort, with its Apollo progress.',
+	'models.companies.description':
+		'A company: a lead in the sales pipeline until it converts into a client.',
+	'models.contacts.description': 'A PIC (person in charge) at a lead or client company.',
+	'models.potential_projects.description':
+		'A proposed initiative or product fit for a company, generated by research or written by hand.',
+	'models.projects.description': 'A project delivery engagement for a client company.',
+	'models.activities.description':
+		'Customer messages, meetings, calls, notes and milestones in one timeline.',
+	'models.meeting_recordings.description':
+		'One audio recording on an activity with its transcript and speakers.',
+	'models.meeting_speakers.description':
+		'A separated speaker in a meeting transcript and the attendee it is.',
+	'models.issues.description': 'An issue raised against a project.',
+	'models.project_documents.description': 'A brief or supporting file linked to a project.',
+	'models.signed_documents.description':
+		'A signed document: the signed copy and the frozen values it was signed on.',
+	'models.message_filing.description':
+		'How far captured messages have been filed; the backlog scan resumes past it.',
+	'models.notes.description': 'A free-form note written in this workspace.',
+	'models.offering_settings.description':
+		'Your company’s offering summary and lead-research qualification focus.',
+	'models.outreach_settings.description':
+		'Cold-outreach settings: the potential-project prompt, the sender and the Apollo field.',
+	'models.products.description':
+		'Products and categories your workspace sells, with qualification and fit criteria.',
+	'models.sequences.description':
+		'An outreach template: ordered email and call steps with lead variables.',
+	'models.tasks.description': 'A task or follow-up, linked to its company, job or meeting.',
+	'automations.activities_file.description':
+		'Assigns or reassigns captured messages to their customer and job.',
+	'automations.classify_messages.description':
+		'Automatically routes channel messages to customers using each connection’s classifier and 30-message conversation window, and spawns a batched System Agent for messages requiring CRM updates.',
+	'automations.import_leads.description':
+		'Imports leads from a CSV upload or the synced Apollo contacts, deduplicated by company domain and PIC email.',
+	'automations.launch_cohort.description':
+		'Launches a cohort: pushes its sequence to Apollo, sets each lead’s potential projects and enrols them.',
+	'automations.meeting_notes.description':
+		'Writes a meeting’s notes, decisions and action items from its transcripts.',
+	'automations.meeting_speakers_save_voice.description':
+		'Saves a tagged speaker to a consenting contact’s voice profile once per meeting.',
+	'automations.refresh_job_capture_rules.description':
+		'Reconsiders captured messages when a job’s capture rules change.',
+	'automations.remind_follow_ups.description':
+		'Plans each qualified lead’s next follow-up on its cadence, and reminds follow-up owners by direct message the day before, on the due day and when overdue, escalating after three days.',
+	'automations.replay_calendar_activities.description':
+		'Matches already imported calendar appointments after client contacts change.',
+	'automations.replay_message_routes.description':
+		'Reconsiders captured history when customer PICs or connection classifier settings change.',
+	'automations.research_lead.description':
+		'Researches leads and customers (or sweeps unresearched companies in batches), evaluates product fit, and extracts customer profiles.',
+	'automations.send_message.description':
+		'Sends a reply in a client thread, a new email to a contact, or a catalogue document (as PDF) or outreach email.',
+	'automations.sync_calendar_activities.description':
+		'Registers client calendar appointments once and updates their schedule without replacing CRM notes or manual filing; an HQ meeting’s edit still on its way to Google is never undone by an older event.',
+	'automations.sync_cohort.description':
+		'Syncs a cohort’s Apollo progress: step reached, replies, bounces and unsubscribes.',
+	'automations.sync_messages.description':
+		'Mirrors members’ WhatsApp and mailbox accounts and the workspace’s WhatsApp, email, Telegram, Slack and Discord accounts into the shared CRM intake table; a voice note is filed as its transcript, images and documents as its attachments.',
+	'automations.template_documents_new_version.description':
+		'Publish a new template version. Existing versions and the copies signed on them remain unchanged.',
+	'automations.transcribe_meeting.description':
+		'Transcribes a meeting recording with speakers separated.',
+	'automations.update_requirements.description':
+		'Extracts a job’s requirements, scope of work, dates and decisions from filed activities and documents.',
+	'integrations.apollo.description':
+		'Apollo.io account: saved contacts become leads, leads are enriched, cohorts are sent its sequences.',
+	'integrations.google_calendar.description':
+		'Personal Google calendars and every source appointment.',
+	'connections.email.title': 'Sales Inbox',
+	'connections.email.description':
+		'Syncs shared customer email threads and attachments into CRM activities and deals.',
+	'connections.whatsapp.title': 'Sales WhatsApp',
+	'connections.whatsapp.description':
+		'Syncs shared customer WhatsApp conversations and voice notes into CRM activities.',
+	'connections.telegram.title': 'Sales Telegram',
+	'connections.telegram.description':
+		'Syncs shared customer Telegram messages into CRM activities and deal timelines.',
+	'connections.slack.title': 'Customer Slack',
+	'connections.slack.description':
+		'Syncs customer Slack channels into CRM activities and account updates.',
+	'connections.discord.title': 'Community Discord',
+	'connections.discord.description':
+		'Syncs customer Discord channels into CRM activities and follow-ups.'
 });

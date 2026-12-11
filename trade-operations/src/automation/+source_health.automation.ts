@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/fuselage';
+import { automation, msg, type PlainMessageKey } from '@norbital-ai/fuselage';
 import { Schema } from 'effect';
 /** A connected ledger whose read asks for a person. */
 const Attention = Schema.Struct({
@@ -10,16 +10,15 @@ const Attention = Schema.Struct({
 	}),
 	failing: Schema.optionalKey(Schema.Record(Schema.String, Schema.String))
 });
-const reasons: Readonly<Record<string, string>> = {
-	windowLag: 'An accounting source window is taking longer than the configured limit.'
+const reasons: Readonly<Record<string, PlainMessageKey>> = {
+	windowLag: 'notifications.source_health.window_lag'
 };
 /**
  * Tells administrators what a ledger's reads report while they succeed: a read that fell behind, or records Kingdee
  * holds back. Fuselage tells them of a read or a connection that fails.
  */
 export default automation({
-	description:
-		'Notifies administrators when an accounting ledger’s reads succeed but need attention.',
+	description: 'automations.source_health.description',
 	// a health change commits a `sys_integration` update; nothing sweeps, and `once` dedupes per change
 	on: [{ model: 'sys_integration', verbs: ['update'] }],
 	policies: ['source_health'],
@@ -37,11 +36,16 @@ export default automation({
 			if (!Schema.is(Attention)(row.status) || Object.keys(row.status.failing ?? {}).length > 0)
 				return [];
 			const { code, message } = row.status.health;
+			const description =
+				message != null
+					? msg('notifications.source_health.detail', { message })
+					: ((code == null ? undefined : reasons[code]) ??
+						'notifications.source_health.check_status');
 			return [
 				{
 					to,
-					title: `${row.name} needs attention`,
-					description: message ?? (code == null ? undefined : reasons[code]) ?? 'Check its status.',
+					title: msg('notifications.source_health.attention_title', { name: row.name }),
+					description,
 					// the status moves with every read: one notice a day of one thing
 					once: `${row.id}:attention:${ctx.today}:${message ?? code ?? ''}`
 				}

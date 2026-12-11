@@ -3,7 +3,7 @@ import { projectCustomerRows } from '../../../../../lib/customer.js';
 
 /** A raised issue on a submitted or in-flight project. */
 export default model('issues', {
-	description: 'An issue raised against a project.',
+	description: 'models.issues.description',
 	icon: 'lucide:circle-alert',
 	record_label: 'record.title',
 	fields: {

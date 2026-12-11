@@ -45,7 +45,7 @@ const assertWithinCap = function* (
 };
 
 export default model('adhoc_catalog_entry', {
-	description: 'One ad-hoc payment or deduction for an employment.',
+	description: 'models.adhoc_catalog_entry.description',
 	record_label:
 		"record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity)",
 	fields: {

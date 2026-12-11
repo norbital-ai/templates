@@ -44,8 +44,7 @@ const siblingTotals = (
 				.pipe(Effect.map((answer) => answer.commercial_documents.rows));
 
 export default model('commercial_documents', {
-	description:
-		'Unified cashflow and procurement ledger covering Purchase Orders (PO), Delivery Orders (DO), Invoices, Progress Claims, and Credit Notes with 3-way PO/DO/Invoice matching and execution locks.',
+	description: 'models.commercial_documents.description',
 	icon: 'lucide:banknote',
 	record_label:
 		"record.external_reference != null ? record.document_number + ' · ' + record.external_reference : record.document_number",

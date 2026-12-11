@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 
 /** Singleton scheduling and dispatch rules. Missing row falls back to `DEFAULTS` in `lib/matching.ts`. */
 export default model('scheduling_settings', {
-	description:
-		'Scheduling rules: slot interval, travel buffer, booking horizon, ETA limits, shift checks, and change cutoff.',
+	description: 'models.scheduling_settings.description',
 	icon: 'lucide:sliders-horizontal',
 	record_label: 'record.name',
 	fields: {

@@ -5,8 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * automatically checked against every BIM takeoff and cost estimate.
  */
 export default model('sop_rules', {
-	description:
-		'Configurable BCA, SCDF, PUB, CORENET X, and company tender SOP compliance rules evaluated automatically against uploaded BIM IFC models and cost estimates.',
+	description: 'models.sop_rules.description',
 	icon: 'lucide:shield-check',
 	record_label: "record.code + ' · ' + record.name",
 	fields: {

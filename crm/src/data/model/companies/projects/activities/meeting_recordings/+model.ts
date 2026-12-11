@@ -8,7 +8,7 @@ import { deriveFrom } from '../../../../../../lib/derive.js';
  * stay together as one unit.
  */
 export default model('meeting_recordings', {
-	description: 'One audio recording on an activity with its transcript and speakers.',
+	description: 'models.meeting_recordings.description',
 	icon: 'lucide:mic',
 	record_label:
 		'record.title != null ? record.title : record.audio != null ? record.audio.name : "Recording"',

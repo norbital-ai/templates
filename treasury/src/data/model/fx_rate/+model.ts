@@ -5,7 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * month-ends and FX hedges all read it.
  */
 export default model('fx_rate', {
-	description: 'How many USD one unit of a currency buys, on a date.',
+	description: 'models.fx_rate.description',
 	icon: 'lucide:arrow-left-right',
 	record_label: 'record.currency',
 	fields: {

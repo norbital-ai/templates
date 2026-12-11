@@ -6,8 +6,7 @@ import {
 } from '../data/model/project_messages/intake.js';
 
 export default automation({
-	description:
-		'Classifies and files pending WhatsApp/email project messages using each connection’s classifier settings and 30-message conversation window, replays previously routed messages when a connection’s classifier changes, and fails an extraction that stopped.',
+	description: 'automations.file_project_messages.description',
 	on: [
 		{ model: 'sys_integration', verbs: ['update'], changed: ['classifier'] },
 		// an hour on and still not extracted: whatever was extracting it stopped

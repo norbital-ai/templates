@@ -23,8 +23,7 @@ function computeAmount(
 }
 
 export default model('adhoc_costs', {
-	description:
-		'Catalog-backed non-BIM project ad-hoc and preliminary costs (mobilisation, craneage, hoarding, permits, testing & commissioning, temporary works, overheads). Every entry references an active non-BIM Item Matrix catalog item so units and cashflow stay measurable.',
+	description: 'models.adhoc_costs.description',
 	icon: 'lucide:receipt-text',
 	record_label:
 		"record.cost_number != null ? record.cost_number + ' · ' + record.title : record.title",

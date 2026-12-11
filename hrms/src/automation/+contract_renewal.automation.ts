@@ -1,4 +1,4 @@
-import { automation, PlainDate } from '@norbital-ai/fuselage';
+import { automation, msg, PlainDate, type Notice } from '@norbital-ai/fuselage';
 import { addDays, isJsonObject } from '../lib/foundation.js';
 import { inForce } from '../lib/dated.js';
 import { idOf, idsOf, objectValue, queryRows, valueText } from '../lib/reads.js';
@@ -12,8 +12,7 @@ const NOTICE_DAYS = 60;
  * Safe to run again or start manually.
  */
 export default automation({
-	description:
-		'Raise renewal obligations and notify HR when an open stint has a fixed-term contract ending within 60 days with no exit or renewal recorded.',
+	description: 'automations.contract_renewal.description',
 	// a stint whose last day is recorded is never renewed: only the signed contract's end arms a reminder
 	on: [
 		{
@@ -58,18 +57,7 @@ export default automation({
 			readonly due_on: PlainDate;
 			readonly occurrence_key: string;
 		}[] = [];
-		const notices: {
-			readonly title: string;
-			readonly description: string;
-			readonly to: readonly (
-				{ readonly policy: 'hr_controller' } | { readonly policy: 'hr_manager' }
-			)[];
-			readonly link: {
-				readonly model: 'employee_profile';
-				readonly id: ReturnType<typeof idOf<'employee_profile'>>;
-			};
-			readonly once: string;
-		}[] = [];
+		const notices: Notice[] = [];
 
 		for (const stint of employment) {
 			const range = isJsonObject(stint.effective_range) ? stint.effective_range : null;
@@ -116,8 +104,8 @@ export default automation({
 				occurrence_key: key
 			});
 			notices.push({
-				title,
-				description: `Signed contract (${engagement}) ends on ${endDate}. Renew on the Contract tab or record the last working day to end the contract.`,
+				title: msg('notifications.contract_renewal.title', { name, empNo, endDate }),
+				description: msg('notifications.contract_renewal.description', { engagement, endDate }),
 				to:
 					company.confidential === true
 						? [{ policy: 'hr_manager' }]

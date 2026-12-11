@@ -9,8 +9,7 @@ import { moneyStr, toDecimal } from '../../../../lib/commercial/decimal.js';
 import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
 
 export default model('contracts', {
-	description:
-		'Upstream client/main-contractor agreements, downstream trade subcontracts and supply contracts, and variation orders (VOs/EOTs) with priced schedules of values and execution locks. Retention, tax and payment terms are agreed here.',
+	description: 'models.contracts.description',
 	icon: 'lucide:file-signature',
 	record_label:
 		"record.contract_number != null ? record.contract_number + ' · ' + record.title : record.title",

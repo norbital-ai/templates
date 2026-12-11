@@ -6,8 +6,7 @@ import { inspectPendingPhotos } from '../lib/suspicion-review.js';
  * once the photo is settled, `inspected` or `failed`.
  */
 export default automation({
-	description:
-		"Started when a photo is filed (`photo_evidence.create.effect`): fills its sha256, perceptual and scene embeddings, integrity flags and near-duplicate matches from the host's image facts.",
+	description: 'automations.inspect_photo_evidence.description',
 	output: { kind: 'object', fields: { inspected: { kind: 'int' }, failed: { kind: 'int' } } },
 	policies: ['suspicion_review_automation'],
 	concurrency: { max: 1 },

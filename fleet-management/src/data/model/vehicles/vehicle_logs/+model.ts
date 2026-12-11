@@ -14,8 +14,7 @@ const TANK_OVERFILL_FACTOR = 1.05;
  * - `incident` (Traffic summons / accident): auto-attributes driver from active route at `occurred_at`.
  */
 export default model('vehicle_logs', {
-	description:
-		'Unified vehicle event log covering pre-trip DVIR inspections, maintenance work orders, fuel/toll receipts, and traffic summons or incidents.',
+	description: 'models.vehicle_logs.description',
 	icon: 'lucide:clipboard-list',
 	record_label:
 		"record.log_number != null ? record.log_number + ' · ' + record.summary : record.summary",

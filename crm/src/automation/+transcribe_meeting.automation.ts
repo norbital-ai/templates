@@ -6,7 +6,7 @@ import { automation } from '@norbital-ai/fuselage';
  * separated, then schedules `meeting_notes` for their meetings.
  */
 export default automation({
-	description: 'Transcribes a meeting recording with speakers separated.',
+	description: 'automations.transcribe_meeting.description',
 	input: {
 		recording_ids: { kind: 'ref', to: 'meeting_recordings', many: true }
 	},

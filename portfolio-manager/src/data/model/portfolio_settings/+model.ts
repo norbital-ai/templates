@@ -5,7 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * table leads with. A workspace in another currency changes this row, never the source.
  */
 export default model('portfolio_settings', {
-	description: 'The base currency and the benchmarks of the daily report.',
+	description: 'models.portfolio_settings.description',
 	icon: 'lucide:settings',
 	record_label: "'Portfolio settings'",
 	fields: {

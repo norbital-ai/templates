@@ -1,5 +1,5 @@
 import { BigDecimal, DateTime, Effect, Option, Result } from 'effect';
-import { automation, is_instance, type CreateInput } from '@norbital-ai/fuselage';
+import { automation, is_instance, msg, type CreateInput } from '@norbital-ai/fuselage';
 import { isConnected } from '../lib/portfolio/channel.ts';
 import {
 	NEWS_URL,
@@ -96,8 +96,7 @@ const tradingOf = (quote: Quote) =>
  * position, files the day's report and sends it to every subscriber through the envoy's accounts.
  */
 export default automation({
-	description:
-		'Once a day: prices the book and its benchmarks, files each line’s P&L, researches the market and the largest lines in its browser, writes the day’s report with every claim cited (a section per line with cited news), and sends its record view as a PDF to every subscriber through the accounts an envoy is deployed on.',
+	description: 'automations.portfolio_agent.description',
 	input: { send: { kind: 'bool', optional: true, default: true } },
 	// market data and the date move the report, so the cron never rests on an unchanged database
 	on: [{ cron: '0 8 * * *' }],
@@ -775,7 +774,7 @@ export default automation({
 			`- Markets: ${totals}`,
 			...sections.slice(0, 3).map((one) => `- ${one.symbol ?? one.instrument}: ${one.headline}`)
 		].join('\n');
-		const title = `Portfolio report · ${ctx.today}`;
+		const title = msg('notifications.portfolio_report.title', { date: ctx.today });
 		const sources = [
 			...new Map(
 				[...cited, ...(lead?.sources ?? []), ...(move?.sources ?? [])].map((one) => [
@@ -883,7 +882,10 @@ export default automation({
 			});
 			yield* ctx.notify({
 				title,
-				description: `${unlinked(headline)}\n\n${unlinked(summary)}`,
+				description: msg('notifications.portfolio_report.subscriber_description', {
+					headline: unlinked(headline),
+					summary: unlinked(summary)
+				}),
 				to: subscribers.map((user) => ({ user })),
 				via,
 				attachments: [pdf],
@@ -895,13 +897,15 @@ export default automation({
 		yield* ctx.notify([
 			{
 				title,
-				description: unlinked(headline),
+				description: msg('notifications.portfolio_report.manager_description', {
+					headline: unlinked(headline)
+				}),
 				to: [{ policy: 'portfolio_manage' }],
 				once: `report-${ctx.today}`
 			},
 			...busy.map((line) => ({
-				title: `Movement on ${line.symbol ?? line.instrument}`,
-				description: `${line.instrument} traded at more than twice its 20-session average volume.`,
+				title: msg('notifications.movement.title', { symbol: line.symbol ?? line.instrument }),
+				description: msg('notifications.movement.description', { instrument: line.instrument }),
 				to: [{ policy: 'portfolio_manage' as const }],
 				once: `movement-${line.id}-${ctx.today}`
 			}))

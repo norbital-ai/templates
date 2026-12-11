@@ -8,8 +8,7 @@ import { idOf, queryRows } from '../lib/reads.js';
  * draft `payroll_run`. Re-checks live runs so a re-created run's rows are never touched.
  */
 export default automation({
-	description:
-		'Remove orphan deferred amendments and open recovery obligations left by a deleted draft payroll run.',
+	description: 'automations.payroll_run_cleanup.description',
 	input: {
 		runs: {
 			kind: 'object',

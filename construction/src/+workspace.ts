@@ -16,15 +16,13 @@ export default workspace({
 	connections: [
 		{
 			type: 'whatsapp',
-			title: 'Site WhatsApp',
-			description:
-				'Syncs project WhatsApp chats, voice notes, site photos, and supplier documents for automated filing.'
+			title: 'connections.whatsapp.title',
+			description: 'connections.whatsapp.description'
 		},
 		{
 			type: 'email',
-			title: 'Project Email',
-			description:
-				'Syncs project emails, drawings, purchase orders, and invoices for automated filing.'
+			title: 'connections.email.title',
+			description: 'connections.email.description'
 		}
 	],
 	ai: {},

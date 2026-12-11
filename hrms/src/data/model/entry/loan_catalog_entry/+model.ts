@@ -48,7 +48,7 @@ const instalmentAmendments = Effect.fnUntraced(function* (
 });
 
 export default model('loan_catalog_entry', {
-	description: 'One employee loan advance and its repayment period.',
+	description: 'models.loan_catalog_entry.description',
 	record_label: "record.employment_id.employee_number + ' · ' + record.catalog_code",
 	fields: {
 		entity_id: { kind: 'ref', to: 'entity' },

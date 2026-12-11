@@ -7,7 +7,7 @@ import { model } from '@norbital-ai/fuselage';
  * releases its leads for another cohort. The counts roll up from its members.
  */
 export default model('cohorts', {
-	description: 'A batch of leads sent one outreach sequence through Apollo.',
+	description: 'models.cohorts.description',
 	icon: 'lucide:users-round',
 	record_label: 'record.name',
 	fields: {

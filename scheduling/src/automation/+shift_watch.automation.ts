@@ -1,4 +1,4 @@
-import { automation, Instant, type Id } from '@norbital-ai/fuselage';
+import { automation, Instant, msg, type Id } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import {
@@ -18,8 +18,7 @@ import type { Slot } from '../lib/matching.js';
  * logs time off plus prepares replacement recommendations when they decline or fail to respond in time.
  */
 export default automation({
-	description:
-		'Prompts providers to confirm their day ahead of their first appointment and prepares replacement recommendations if they decline or do not respond.',
+	description: 'automations.shift_watch.description',
 	on: [
 		{
 			model: 'scheduling_settings',
@@ -101,9 +100,9 @@ export default automation({
 						? []
 						: [
 								{
-									title: 'Confirm your shift',
+									title: 'notifications.shift_watch.title' as const,
 									to: [{ user: provider.user }],
-									description: `Your first appointment today, ${a.number}, starts soon. Open My Day to confirm or report unavailability.`,
+									description: msg('notifications.shift_watch.description', { number: a.number }),
 									link: { model: 'appointments', id: a.id },
 									once: `ask-${a.id}`
 								}

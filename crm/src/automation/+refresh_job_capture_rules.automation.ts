@@ -1,7 +1,7 @@
 import { automation } from '@norbital-ai/fuselage';
 
 export default automation({
-	description: 'Reconsiders captured messages when a job’s capture rules change.',
+	description: 'automations.refresh_job_capture_rules.description',
 	input: {
 		ids: { kind: 'ref', to: 'projects', many: true },
 		after_seq: { kind: 'int', optional: true }

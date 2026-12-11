@@ -33,8 +33,7 @@ import { sourcePage, WRONG_ACCOUNT } from './sql.js';
 import { testDirectApproveOrder } from './submission.js';
 
 export default integration('kingdee', {
-	description:
-		'Kingdee SQL Server: direct SQL sync with the on-premises account set over the Alibaba link.',
+	description: 'integrations.kingdee.description',
 	driver: 'sqlserver',
 	credential: {
 		connectionString: { kind: 'text' }

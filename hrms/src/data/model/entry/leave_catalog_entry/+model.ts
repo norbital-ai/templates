@@ -56,7 +56,7 @@ const touched = (
 			: [];
 	});
 export default model('leave_catalog_entry', {
-	description: 'One leave request: dated half-day slots for an employment.',
+	description: 'models.leave_catalog_entry.description',
 	record_label: "record.employment_id.employee_number + ' · ' + record.catalog_code",
 	fields: {
 		entity_id: { kind: 'ref', to: 'entity' },

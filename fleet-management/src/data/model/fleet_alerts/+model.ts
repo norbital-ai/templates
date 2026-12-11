@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 
 /** Deduplicated operational alerts across telemetry, compliance, maintenance, fuel, and POD exceptions. */
 export default model('fleet_alerts', {
-	description:
-		'Deduplicated operational alerts for overspeeding, geofence breaches, excessive idling, offline transponders, route delays, POD exceptions, compliance expiries, maintenance due, fuel anomalies, DVIR safety defects, and unreadable driver messages.',
+	description: 'models.fleet_alerts.description',
 	icon: 'lucide:siren',
 	record_label:
 		"record.alert_number != null ? record.alert_number + ' · ' + record.summary : record.summary",

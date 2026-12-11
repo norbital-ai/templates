@@ -498,8 +498,6 @@ export default messages({
 	'models.services.fields.active': 'Active',
 
 	// ── Integrations ──
-	'integrations.google_routes.label': 'Google Routes',
-	'integrations.google_routes.credential.api_key': 'API key',
 
 	// ── Errors ──
 	'errors.skill_required': 'Enter a required skill tag for this service.',
@@ -539,5 +537,110 @@ export default messages({
 		'{name} has another appointment too close to this slot once travel and buffer time are counted.',
 	'errors.request_not_follow_up': 'Only portal requests waiting for follow-up can be booked here.',
 	'errors.schedule_too_large':
-		'Too many appointments to check at once. Change fewer appointments or a shorter period at a time.'
+		'Too many appointments to check at once. Change fewer appointments or a shorter period at a time.',
+
+	// ── Connections ──
+	'connections.whatsapp.title': 'Dispatch WhatsApp',
+	'connections.whatsapp.description':
+		'Sends booking confirmations, schedule reminders, and arrival updates over WhatsApp.',
+	'connections.email.title': 'Booking Email',
+	'connections.email.description':
+		'Sends customer booking confirmations and schedule notices from the desk mailbox.',
+
+	// ── Model descriptions ──
+	'models.availability_requests.description':
+		'The open start times offered to a portal customer, for a booking to take one of.',
+	'models.booking_requests.description':
+		'A self-service booking request from the customer portal and its outcome.',
+	'models.bookings.description':
+		'A booking: customer, service, address, provider preference, and recurrence cadence.',
+	'models.appointments.description':
+		'A scheduled appointment: time slot, location, assigned provider, shift confirmation, and ETA.',
+	'models.booking_providers.description':
+		'A preferred provider linked to a booking in priority order.',
+	'models.customers.description': 'A customer: contact details and default service address.',
+	'models.customer_notices.description':
+		'A customer notice with WhatsApp send status and email delivery tracking.',
+	'models.drive_times.description':
+		'Cached Google Routes drive minutes between ~1 km grid cells for scheduling.',
+	'models.providers.description':
+		'A service provider: skills, working schedule, base point, and live GPS location.',
+	'models.provider_time_off.description': 'A date span when a provider cannot accept appointments.',
+	'models.scheduling_settings.description':
+		'Scheduling rules: slot interval, travel buffer, booking horizon, ETA limits, shift checks, and change cutoff.',
+	'models.services.description':
+		'A bookable service: category, required skill, duration, and price.',
+	'models.openings.description': 'Published open start times for one service on one calendar day.',
+
+	// ── Automation descriptions ──
+	'automations.appointments_accept_proposal.description':
+		'Approves a recommended replacement provider after rechecking live availability and travel.',
+	'automations.appointments_cancel.description':
+		'Cancels one or more scheduled appointments; cancellations inside the free-change cutoff are marked late.',
+	'automations.appointments_confirm_shift.description':
+		'The provider confirms they will work their scheduled appointments for the day.',
+	'automations.appointments_decline_shift.description':
+		'The provider reports they cannot work their scheduled appointments for the day so dispatch can propose replacements.',
+	'automations.appointments_mark_shift_confirmed.description':
+		'Records that the assigned provider confirmed their day with operations (by phone, say), so the shift check does not lapse.',
+	'automations.appointments_rebook.description':
+		'Reassigns or reschedules an appointment to a feasible start and provider; recovery flows can bypass the customer change cutoff.',
+	'automations.appointments_recommend.description':
+		'Prepares a replacement provider recommendation for dispatcher approval.',
+	'automations.appointments_report_unavailable.description':
+		'Records that the assigned provider is unavailable for the day and triggers replacement recommendations.',
+	'automations.booking_requests_convert.description':
+		'Books follow-up portal requests at the time each customer asked for, where a qualified provider is now free. The others stay in follow-up with the reason.',
+	'automations.bookings_book.description':
+		'Books a service once or recurring with travel-aware provider matching, settling the portal request it answers. Every occurrence must find a qualified provider; otherwise nothing is booked.',
+	'automations.bookings_cancel.description':
+		'Cancels the booking and every upcoming scheduled appointment, marking appointments inside the free-change cutoff as late cancellations.',
+	'automations.check_drives.description':
+		'Caches Google Routes drive times for upcoming routes, reassigns unreachable appointments, and rebalances movable appointments.',
+	'automations.deliver_notices.description':
+		'Sends queued customer notices on WhatsApp and records the message or the failure.',
+	'automations.eta_check.description':
+		'Checks one appointment’s live GPS ETA and flags ETA risk for operations when late.',
+	'automations.eta_watch.description':
+		'Checks live GPS ETA as appointments enter the configured lead window or provider locations change.',
+	'automations.portal_intake.description':
+		'Books each portal request automatically when a provider is free, or routes it to operations for follow-up.',
+	'automations.portal_quote.description':
+		'Answers a portal customer’s open start times from service skill, provider preference, address travel, and recurrence.',
+	'automations.providers_deactivate.description':
+		'Marks a provider inactive after their last working day and proposes closest-skill replacement providers for each later scheduled appointment.',
+	'automations.publish_openings.description':
+		'Publishes available start times for every active service across the configured booking horizon for the public portal.',
+	'automations.shift_watch.description':
+		'Prompts providers to confirm their day ahead of their first appointment and prepares replacement recommendations if they decline or do not respond.',
+
+	// ── Integration descriptions ──
+	'integrations.google_routes.description': 'Google Routes for drive times and traffic.',
+
+	// ── Notifications ──
+	'notifications.eta_check.title': 'Check in with {provider} about {number}',
+	'notifications.eta_check.no_gps':
+		'Their mobile app has not reported a GPS position in the last 15 minutes.',
+	'notifications.eta_check.late':
+		'Estimated travel time is {eta} minutes. Reassign the appointment if they cannot arrive on time.',
+	'notifications.portal_intake.title': 'Portal request {number} needs follow-up',
+	'notifications.portal_intake.description': '{reason}',
+	'notifications.shift_watch.title': 'Confirm your shift',
+	'notifications.shift_watch.description':
+		'Your first appointment today, {number}, starts soon. Open My Day to confirm or report unavailability.',
+	'notifications.unassigned.title_one': '1 appointment needs a provider',
+	'notifications.unassigned.title_other': '{count} appointments need a provider',
+	'notifications.unassigned.description': '{appointments}',
+	'notifications.recommend.title': 'Approve replacement providers',
+	'notifications.recommend.description_one':
+		'1 appointment needs your review. Recommendations factor in travel and workload; nothing is assigned until approved.',
+	'notifications.recommend.description_other':
+		'{count} appointments need your review. Recommendations factor in travel and workload; nothing is assigned until approved.',
+	'notifications.optimise.title_one': 'Schedule optimised: 1 reassignment',
+	'notifications.optimise.title_other': 'Schedule optimised: {count} reassignments',
+	'notifications.optimise.description':
+		'Planned driving over the next {days} days is {after} minutes, down from {before}. Every move preserved skills, hours, time off, and travel buffers.',
+	'notifications.assigned.title': 'New appointment assigned',
+	'notifications.assigned.description':
+		'{number}: {start}, {address}. Open My Day to review your schedule.'
 });

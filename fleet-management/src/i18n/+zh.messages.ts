@@ -145,13 +145,8 @@ export default messages({
 		'驾驶员 {driver} 未持有该车辆要求的 {required} 驾照资质。',
 
 	// 集成配置
-	'integrations.gps_transponder.label': 'GPS定位器网关 (Traccar)',
 	'integrations.gps_transponder.configuration.fields.base_url': '网关基础URL',
 	'integrations.gps_transponder.configuration.fields.poll_path': '定位接口路径',
-	'integrations.gps_transponder.credential.fields.api_key': 'API密钥',
-	'integrations.gps_transponder.credential.fields.webhook_secret': 'Webhook签名密钥',
-	'integrations.google_routes.label': 'Google Routes路况接口',
-	'integrations.google_routes.credential.fields.api_key': 'Google Routes API密钥',
 
 	// 分组标题
 	'section.vehicle_identity': '车辆与定位器',
@@ -290,8 +285,6 @@ export default messages({
 	'models.vehicles.fields.active_geofences': '所在围栏',
 	'models.vehicles.fields.is_overspeed': '是否超速',
 	'models.vehicles.fields.notes': '备注',
-	'models.vehicles.syncs.transponder.label': 'GPS定位器同步',
-	'models.vehicles.syncs.gps_csv.label': 'GPS日志 CSV / XLSX 导入',
 	'models.vehicles.syncs.gps_csv.schema.fields.transponder_id': '定位器编号',
 	'models.vehicles.syncs.gps_csv.schema.fields.registration_no': '车牌号',
 	'models.vehicles.syncs.gps_csv.schema.fields.recorded_at': '定位时间(ISO)',
@@ -382,7 +375,6 @@ export default messages({
 	'models.deliveries.fields.failure_reason.other': '其他原因',
 	'models.deliveries.fields.source_message_id': '来源消息',
 	'models.deliveries.fields.notes': '备注',
-	'models.deliveries.syncs.stops_csv.label': '批量配送站点导入 (CSV / XLSX)',
 	'models.deliveries.syncs.stops_csv.schema.fields.consignee_name': '收货方',
 	'models.deliveries.syncs.stops_csv.schema.fields.address': '配送地址',
 	'models.deliveries.syncs.stops_csv.schema.fields.lat': '纬度',
@@ -500,5 +492,40 @@ export default messages({
 	'models.drivers.fields.status.on_leave': '休假',
 	'models.drivers.fields.status.suspended': '停职',
 	'models.drivers.fields.status.inactive': '离职',
-	'models.drivers.fields.notes': '备注'
+	'models.drivers.fields.notes': '备注',
+	'models.drivers.description': '分配至车辆与调度路线的车队驾驶员，含驾照等级、有效期与联系方式。',
+	'models.fleet_alerts.description':
+		'去重后的运营告警，涵盖超速、围栏越界、过度怠速、终端离线、路线延误、签收异常、证照到期、保养到期、油耗异常、出车前安全隐患及无法解析的司机消息。',
+	'models.geofences.description':
+		'圆形与多边形 GPS 电子围栏（车场、工地、走廊、禁行区、客户站点），支持区域限速、最长怠速阈值及进出告警触发。',
+	'models.routes.description':
+		'含合规校验、压缩 GPS 轨迹、里程差值及多站配送的调度路线与计划外行程。',
+	'models.deliveries.description':
+		'含客户追踪码、GPS 校验签收凭证（POD）、照片去重及配送异常告警的多站配送单。',
+	'models.vehicles.description':
+		'含实时 GPS 遥测快照、当前所处电子围栏、证照到期日及预防性保养周期的车队车辆。',
+	'models.vehicle_logs.description':
+		'统一车辆事件日志，涵盖出车前安全点检（DVIR）、维修保养工单、油费/路桥票据及交通罚单与事故。',
+	'automations.check_fleet_health.description':
+		'监控在途车辆的 GPS 心跳超时（>30 分钟）、即将或已过期的车辆与司机证照以及逾期预防性保养，生成去重告警并通知调度员。',
+	'automations.plan_routes.description':
+		'将未排班配送点分配至空闲车辆与持证司机并生成草稿路线：路线最短、任务均衡。',
+	'automations.process_fleet_message.description':
+		'处理来自 WhatsApp 与邮件的车队入站消息，自动归档签收凭证（POD）、点检缺陷、加油票据、维修发票与交通罚单。',
+	'automations.refresh_route_eta.description':
+		'依据当前 GPS 坐标与车速（或已接入的 Google Routes 实时路况）重算已调度与在途车辆的预计到达时间，预计延误时触发路线延误告警。',
+	'automations.track_delivery.description': '根据客户提供的追踪码返回对应配送单及其当前状态。',
+	'integrations.google_routes.description':
+		'用于实时路况行驶时长与路线预计到达时间的 Google Routes API。',
+	'integrations.gps_transponder.description':
+		'兼容 Traccar 的 GPS 车载终端网关，通过签名 Webhook 与定时 HTTP 轮询接收实时定位、车速、航向、点火、里程与油量数据。',
+	'connections.whatsapp.title': '司机与调度 WhatsApp',
+	'connections.whatsapp.description':
+		'接收司机发送的签收照片、出车前点检缺陷、加油票据与事故报告以自动归档。',
+	'connections.email.title': '车队运营邮箱',
+	'connections.email.description': '接收维修厂发票、法定年检证书与交通罚单通知以自动归档。',
+	'notifications.fleet_offline.title': '车队状态：{count} 台车辆终端离线',
+	'notifications.fleet_offline.description': '{summary}',
+	'notifications.fleet_compliance.title': '车队合规与保养：{count} 项到期',
+	'notifications.fleet_compliance.description': '{summary}'
 });

@@ -3,8 +3,7 @@ import { bookRequests } from '../lib/booking.js';
 import { targetOf } from '../lib/dispatch.js';
 
 export default automation({
-	description:
-		'Books follow-up portal requests at the time each customer asked for, where a qualified provider is now free. The others stay in follow-up with the reason.',
+	description: 'automations.booking_requests_convert.description',
 	input: {
 		targets: { kind: 'rows', of: 'booking_requests' }
 	},

@@ -168,8 +168,7 @@ const afterWrite = Effect.fnUntraced(function* (
 });
 
 export default model('entity_change', {
-	description:
-		'One dated change to a company: from its date, the fields it holds are now these. A field left empty is unchanged; one named in clears is taken away. A change may be edited, moved or deleted.',
+	description: 'models.entity_change.description',
 	icon: 'lucide:calendar-plus',
 	record_label: 'record.effective_from',
 	fields: {

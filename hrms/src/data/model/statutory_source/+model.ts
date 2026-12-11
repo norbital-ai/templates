@@ -1,8 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 export default model('statutory_source', {
-	description:
-		'One official place research reads for a jurisdiction, for one catalogue family or for all of it. It outlives versions: research proposes new and moved sources, a person activates them, and each run stamps what it checked.',
+	description: 'models.statutory_source.description',
 	record_label: 'record.title',
 	fields: {
 		jurisdiction_code: { kind: 'text' },

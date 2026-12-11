@@ -181,6 +181,8 @@ export default messages({
 
 	'models.documents.label': 'Documents',
 	'models.documents.singular': 'Document',
+	'models.documents.description':
+		'One document: its files, the values read from them, where each value is printed, the checks made, and the decision on it.',
 	'models.documents.fields.doc_no': 'Document',
 	'models.documents.fields.title': 'Name',
 	'models.documents.fields.status': 'Status',
@@ -214,12 +216,16 @@ export default messages({
 
 	'models.source_files.label': 'Files',
 	'models.source_files.singular': 'File',
+	'models.source_files.description':
+		'One file of a document: a PDF, photo, scan, spreadsheet, Word or text file.',
 	'models.source_files.fields.title': 'Name',
 	'models.source_files.fields.file': 'File',
 	'models.source_files.fields.document_id': 'Document',
 
 	'models.document_types.label': 'Document types',
 	'models.document_types.singular': 'Document type',
+	'models.document_types.description':
+		'One version of a kind of document: the values read from it and the checks made on them. Published versions never change.',
 	'models.document_types.fields.title': 'Document type',
 	'models.document_types.fields.key': 'Key',
 	'models.document_types.fields.name': 'Name',
@@ -239,6 +245,8 @@ export default messages({
 
 	'models.lookup_tables.label': 'Lookup tables',
 	'models.lookup_tables.singular': 'Lookup table',
+	'models.lookup_tables.description':
+		'A list documents are checked against: approved suppliers, agreed prices, limits in a specification.',
 	'models.lookup_tables.fields.key': 'Key',
 	'models.lookup_tables.fields.name': 'Name',
 	'models.lookup_tables.fields.description': 'What it lists',
@@ -246,6 +254,8 @@ export default messages({
 
 	'models.lookup_entries.label': 'Entries',
 	'models.lookup_entries.singular': 'Entry',
+	'models.lookup_entries.description':
+		'One entry of a lookup table: its code, its name, and the figures checked against.',
 	'models.lookup_entries.fields.table_id': 'Lookup table',
 	'models.lookup_entries.fields.code': 'Code',
 	'models.lookup_entries.fields.label': 'Name',
@@ -254,6 +264,13 @@ export default messages({
 		'What checks compare with, such as max_price or currency. In a sheet: max_price=120; currency=SGD.',
 
 	'automations.read_document.label': 'Read document',
+	'automations.read_document.description':
+		"Reads a document's files into its values, and checks them.",
+	'automations.show_source.description':
+		'Opens a Word, Excel or text file to show beside the values read from it.',
+
+	'notify.read_failed_title': '{doc_no} could not be read',
+	'notify.read_failed_detail': '{reason}',
 
 	'errors.no_files': 'Add at least one file.',
 	'errors.type_unpublished': 'Choose a published document type.',

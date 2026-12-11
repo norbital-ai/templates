@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { purchaseExpenseNotice, purchaseOrderEntries } from '../../../lib/purchase-listing.js';
 
 export default model('source_purchase_orders', {
-	description:
-		'Verified account-wide purchase order lines by order month, with receipts, invoices, allocated customs/import VAT and payments.',
+	description: 'models.source_purchase_orders.description',
 	record_label: "record.source.name + ' · ' + record.period",
 	fields: {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },

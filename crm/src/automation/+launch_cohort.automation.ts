@@ -23,8 +23,7 @@ const BATCH = 100;
  * Norbius asks first.
  */
 export default automation({
-	description:
-		'Launches a cohort: pushes its sequence to Apollo, sets each lead’s potential projects and enrols them.',
+	description: 'automations.launch_cohort.description',
 	input: { cohort: { kind: 'ref', to: 'cohorts' } },
 	policies: ['hq_automation'],
 	concurrency: { max: 1 },

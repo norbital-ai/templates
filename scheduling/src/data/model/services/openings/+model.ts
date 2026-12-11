@@ -5,7 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * visitors without disclosing provider schedules or customer records.
  */
 export default model('openings', {
-	description: 'Published open start times for one service on one calendar day.',
+	description: 'models.openings.description',
 	icon: 'lucide:calendar-clock',
 	record_label: "record.service.name + ' · ' + string(record.day)",
 	fields: {

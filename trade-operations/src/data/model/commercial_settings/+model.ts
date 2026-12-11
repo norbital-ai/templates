@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 export default model('commercial_settings', {
-	description: 'commercial settings',
+	description: 'models.commercial_settings.description',
 	record_label: "'Commercial settings'",
 	fields: {
 		freight_treatment: { kind: 'enum', values: ['deduct', 'include'], default: 'deduct' },

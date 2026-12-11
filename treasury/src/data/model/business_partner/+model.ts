@@ -4,7 +4,7 @@ import { model } from '@norbital-ai/fuselage';
  * seen on advices and old records are its aliases. Which banks accept invoice financing for it is Treasury's call.
  */
 export default model('business_partner', {
-	description: 'One business partner, acting as a supplier, customer or both.',
+	description: 'models.business_partner.description',
 	icon: 'lucide:contact-round',
 	record_label: 'record.name',
 	fields: {

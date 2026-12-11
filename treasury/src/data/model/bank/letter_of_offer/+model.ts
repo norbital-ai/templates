@@ -4,7 +4,7 @@ import { model, type Id, type PlainDate, type WriteCtx } from '@norbital-ai/fuse
  * facility's review date, which the review alert follows.
  */
 export default model('letter_of_offer', {
-	description: 'A letter of offer from a bank, with its review date.',
+	description: 'models.letter_of_offer.description',
 	icon: 'lucide:file-signature',
 	record_label: 'record.title',
 	fields: {

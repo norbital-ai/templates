@@ -29,6 +29,9 @@
 	};
 
 	let { view, ctx }: { view: CustomFieldView<'reads'>; ctx: UiContext } = $props();
+	/** Outside a page (no view client) a text is named by its message key. */
+	const t = (key: string, vars?: Readonly<Record<string, string | number>>) =>
+		ctx.ui.fuselage?.t(key, vars) ?? key;
 	const models = $derived(Object.keys(ctx.ui.kinds.catalog ?? {}).toSorted());
 	const record = $derived(value_object(view.value) ? view.value : {});
 	const entries = $derived(
@@ -107,10 +110,7 @@
 			<Surface tone="subtle" padding="sm" radius="control">
 				<Stack gap="sm">
 					<Grid tracks="minmax(0, 1fr) minmax(6rem, 8rem) auto" gap="sm" align="end">
-						<FieldControl
-							id={id(String(index), 'model')}
-							label={ctx.ui.fuselage?.t('component.model') ?? 'Model'}
-						>
+						<FieldControl id={id(String(index), 'model')} label={t('component.model')}>
 							<Combobox
 								id={id(String(index), 'model')}
 								{disabled}
@@ -120,10 +120,7 @@
 								on_change={(next) => next !== null && rename(model, next)}
 							/>
 						</FieldControl>
-						<FieldControl
-							id={id(String(index), 'limit')}
-							label={ctx.ui.fuselage?.t('component.row_limit') ?? 'Row limit'}
-						>
+						<FieldControl id={id(String(index), 'limit')} label={t('component.row_limit')}>
 							<Input
 								id={id(String(index), 'limit')}
 								type="number"
@@ -137,7 +134,7 @@
 							variant="ghost"
 							size="icon"
 							{disabled}
-							aria-label={`Remove ${model}`}
+							aria-label={t('component.remove_item', { item: model })}
 							onclick={() => remove(model)}
 						>
 							<Icon name="lucide:x" class="size-3.5" />
@@ -151,10 +148,7 @@
 						{variables}
 						on_change={(next) => edit(model, next)}
 					/>
-					<FieldControl
-						id={id(String(index), 'fields')}
-						label={ctx.ui.fuselage?.t('component.fields_comma') ?? 'Fields (comma separated)'}
-					>
+					<FieldControl id={id(String(index), 'fields')} label={t('component.fields_comma')}>
 						<Input
 							id={id(String(index), 'fields')}
 							{disabled}
@@ -178,7 +172,7 @@
 				id="reads-add"
 				value={null}
 				options={unused.map((model) => ({ value: model, label: model }))}
-				placeholder={ctx.ui.fuselage?.t('component.add_model_read') ?? 'Add a model to read'}
+				placeholder={t('component.add_model_read')}
 				searchable
 				on_change={add}
 			/>

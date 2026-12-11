@@ -18,8 +18,7 @@ const columns = [
 ] as const;
 
 export default model('entity', {
-	description:
-		'One company. Its own fields never change by date, so an edit is a correction; what changes from a date is an entity_change row.',
+	description: 'models.entity.description',
 	icon: 'lucide:building-2',
 	record_label: 'record.name',
 	fields: {

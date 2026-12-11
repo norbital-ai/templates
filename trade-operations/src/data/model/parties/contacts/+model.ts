@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 export default model('contacts', {
-	description: 'contacts',
+	description: 'models.contacts.description',
 	record_label: 'record.name',
 	fields: {
 		party: { kind: 'ref', to: 'parties', inverse: 'contacts' },

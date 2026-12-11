@@ -38,8 +38,7 @@ const nextRefresh = (
  * per customer in `portal_quote` and `portal_intake`.
  */
 export default automation({
-	description:
-		'Publishes available start times for every active service across the configured booking horizon for the public portal.',
+	description: 'automations.publish_openings.description',
 	on: [
 		{
 			model: 'scheduling_settings',

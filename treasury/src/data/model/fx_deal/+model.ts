@@ -26,7 +26,7 @@ const FIXING_FIELDS = [
  * out from its fixings, never typed in.
  */
 export default model('fx_deal', {
-	description: 'An FX hedge with a bank, or a proposal for one, with its fixings.',
+	description: 'models.fx_deal.description',
 	icon: 'lucide:arrow-left-right',
 	record_label:
 		"(record.bank_reference != null ? record.bank_reference : record.pair) + ' · ' + string(record.structure)",

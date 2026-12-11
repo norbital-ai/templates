@@ -5,7 +5,7 @@ import { PRODUCT_CODES } from '../../../lib/products.js';
  * cut-off time, and its facility terms word for word. Contacts and facilities hang off it.
  */
 export default model('bank', {
-	description: 'A bank the group holds facilities with.',
+	description: 'models.bank.description',
 	icon: 'lucide:landmark',
 	record_label: 'record.code',
 	fields: {

@@ -170,8 +170,7 @@ const verifyAssignments = Effect.fnUntraced(function* (
  * resets shift/ETA state when the assigned provider changes.
  */
 export default model('appointments', {
-	description:
-		'A scheduled appointment: time slot, location, assigned provider, shift confirmation, and ETA.',
+	description: 'models.appointments.description',
 	icon: 'lucide:calendar-clock',
 	record_label: 'record.number',
 	fields: {

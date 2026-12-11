@@ -133,16 +133,26 @@
 		if (view.kind === 'locked') return details;
 		return [
 			...details,
-			...(['xlsx', 'csv'] as const).map((to) => ({
+			{
 				icon: 'lucide:download',
-				name: `${t('app.month_end.export')} ${to.toUpperCase()}`,
+				name: t('app.month_end.export_xlsx'),
 				run: () =>
 					ctx.sync_control('month_end_line', 'sheet', {
 						mode: 'export',
-						to,
+						to: 'xlsx',
 						context: { month }
 					})
-			}))
+			},
+			{
+				icon: 'lucide:download',
+				name: t('app.month_end.export_csv'),
+				run: () =>
+					ctx.sync_control('month_end_line', 'sheet', {
+						mode: 'export',
+						to: 'csv',
+						context: { month }
+					})
+			}
 		];
 	});
 	const kpis = $derived(

@@ -310,7 +310,7 @@ const priced = Effect.fnUntraced(function* (
 	return out;
 });
 export default model('order_lines', {
-	description: 'order lines',
+	description: 'models.order_lines.description',
 	record_label: "record.order.number + ' · ' + record.product_name",
 	fields: {
 		order: { kind: 'ref', to: 'orders', inverse: 'lines', owned: true },

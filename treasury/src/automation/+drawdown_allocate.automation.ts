@@ -8,7 +8,7 @@ import { PRODUCT_CODES } from '../lib/products.js';
  */
 export default automation({
 	mode: 'call',
-	description: 'Allocate an earmark to a bank line, with the product and any agreed rate.',
+	description: 'automations.drawdown_allocate.description',
 	input: {
 		earmark: { kind: 'rows', of: 'drawdown' },
 		facility: { kind: 'ref', to: 'facility' },

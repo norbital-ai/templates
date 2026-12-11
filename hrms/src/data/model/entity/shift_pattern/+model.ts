@@ -20,8 +20,7 @@ const columns = ['entity_id', 'code', 'name', 'effective_range', 'pattern'] as c
 const shift = { kind: 'ref', to: 'shift_definition' } as const;
 
 export default model('shift_pattern', {
-	description:
-		'Employer-scoped source data, validated before acceptance. A pattern paid periods followed keeps its days: a change is a new pattern from a date.',
+	description: 'models.shift_pattern.description',
 	record_label: 'record.code',
 	fields: {
 		entity_id: { kind: 'ref', to: 'entity', inverse: 'shift_pattern' },

@@ -4,7 +4,7 @@ import { salesStarter } from '../lib/customer.js';
 
 export default automation({
 	mode: 'call',
-	description: 'Saves a tagged speaker to a consenting contact’s voice profile once per meeting.',
+	description: 'automations.meeting_speakers_save_voice.description',
 	input: {
 		meeting_speakers: { kind: 'rows', of: 'meeting_speakers' },
 		contact: { kind: 'ref', to: 'contacts' },

@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 // Kingdee's packaging list (包装规格), mirrored read-only: an order line names one
 export default model('packagings', {
-	description: 'packaging',
+	description: 'models.packagings.description',
 	record_label: 'record.name',
 	fields: {
 		external_code: { kind: 'text' },

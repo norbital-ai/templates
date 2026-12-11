@@ -5,7 +5,7 @@ import { automation } from '@norbital-ai/fuselage';
  * the addresses added, changed or moved to another company): only the entries one of them attends or organises.
  */
 export default automation({
-	description: 'Matches already imported calendar appointments after client contacts change.',
+	description: 'automations.replay_calendar_activities.description',
 	input: { emails: { kind: 'text', many: true } },
 	policies: ['calendar_activities'],
 	concurrency: { max: 1 },

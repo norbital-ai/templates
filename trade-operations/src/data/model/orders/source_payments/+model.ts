@@ -79,7 +79,7 @@ const settle = Effect.fnUntraced(function* (
 	}
 });
 export default model('source_payments', {
-	description: 'Payments, refunds and credit notes offset against each order.',
+	description: 'models.source_payments.description',
 	record_label: 'record.reference',
 	fields: {
 		external_code: { kind: 'text' },

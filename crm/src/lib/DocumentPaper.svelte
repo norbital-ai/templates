@@ -7,12 +7,14 @@
 		title,
 		signature,
 		signaturesLabel = 'Signatures',
+		signatureAlt = '',
 		children
 	}: {
 		body: string;
 		title: string;
 		signature?: string | undefined;
 		signaturesLabel?: string;
+		signatureAlt?: string;
 		children?: Snippet;
 	} = $props();
 	const document = $derived(documentLayout(body));
@@ -37,10 +39,7 @@
 					{#each document.signatures.parties as party, index}
 						<div class="signature-party">
 							<div class="signature-space">
-								{#if index === 0 && signature}<img
-										src={signature}
-										alt="Company signatory signature"
-									/>{/if}
+								{#if index === 0 && signature}<img src={signature} alt={signatureAlt} />{/if}
 							</div>
 							<div class="signature-line"></div>
 							{#each party as line}<p>{line}</p>{/each}

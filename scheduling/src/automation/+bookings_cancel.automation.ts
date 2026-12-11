@@ -4,8 +4,7 @@ import { settingsOf, targetOf } from '../lib/dispatch.js';
 
 export default automation({
 	mode: 'call',
-	description:
-		'Cancels the booking and every upcoming scheduled appointment, marking appointments inside the free-change cutoff as late cancellations.',
+	description: 'automations.bookings_cancel.description',
 	input: {
 		targets: { kind: 'rows', of: 'bookings' }
 	},

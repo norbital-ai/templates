@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { logisticsProduct } from '../../../lib/logistics.js';
 export default model('products', {
-	description: 'products',
+	description: 'models.products.description',
 	record_label: 'record.name',
 	fields: {
 		external_code: {

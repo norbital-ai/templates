@@ -8,8 +8,7 @@ const parseVersion = (version: string) =>
 	POSITIVE_INT_RE.test(version) ? Number.parseInt(version, 10) : null;
 export default model('document_templates', {
 	record_label: 'record.title',
-	description:
-		'The layout of each document case (quotation, sales contract, purchase contract) per language, in numbered versions.',
+	description: 'models.document_templates.description',
 	fields: {
 		// the case an order prints it for; an order picks the case's newest published version in its language
 		kind: { kind: 'enum', values: ['quotation', 'sales_contract', 'purchase_contract'] },

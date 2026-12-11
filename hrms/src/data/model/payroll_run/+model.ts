@@ -30,7 +30,7 @@ const isFinalPaid = (entry: { readonly state: string; readonly $approval?: unkno
 	entry.state === 'PAID' && entry.$approval == null;
 
 export default model('payroll_run', {
-	description: 'One payroll execution over a company and covered period.',
+	description: 'models.payroll_run.description',
 	record_label: "'Run ' + string(record.run_number) + ' · ' + record.period",
 	fields: {
 		run_number: { kind: 'seq' },

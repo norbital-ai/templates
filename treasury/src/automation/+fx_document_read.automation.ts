@@ -23,7 +23,7 @@ const SYSTEM = [
  * notice the bank's rate on a fixing that has none.
  */
 export default automation({
-	description: 'Read FX hedge documents and keep each with its deal.',
+	description: 'automations.fx_document_read.description',
 	input: { document: { kind: 'ref', to: 'fx_document', many: true, optional: true } },
 	policies: ['fx_reader'],
 	run: function* ({ document }, ctx) {

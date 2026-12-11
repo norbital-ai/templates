@@ -19,7 +19,7 @@ const open = Effect.fnUntraced(function* (
 });
 
 export default model('source_files', {
-	description: 'One file of a document: a PDF, photo, scan, spreadsheet, Word or text file.',
+	description: 'models.source_files.description',
 	icon: 'lucide:file-up',
 	record_label: 'record.title',
 	fields: {

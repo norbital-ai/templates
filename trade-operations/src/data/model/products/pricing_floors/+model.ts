@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 export default model('pricing_floors', {
-	description: 'pricing floors',
+	description: 'models.pricing_floors.description',
 	record_label:
 		"record.product.name + ' · ' + record.group_code + ' · ' + string(record.effective_on)",
 	fields: {

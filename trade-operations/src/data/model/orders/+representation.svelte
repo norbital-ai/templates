@@ -544,8 +544,10 @@
 		)
 			form.set('trade', { ...trade, [field]: next });
 	};
-	const translated = (tCtx: Pick<PageContext, 't'>, key: string) =>
-		isMessageKey(key) ? tCtx.t(key) : key;
+	const tradeFieldLabel = (tCtx: Pick<PageContext, 't'>, name: string) => {
+		const key = `models.orders.fields.${name}`;
+		return isMessageKey(key) ? tCtx.t(key) : '';
+	};
 	const printValuesOf = (raw: Value): PrintValues | null =>
 		Schema.is(PrintValues)(raw) ? raw : null;
 	function pickWarehouse(form: FormState, field: FieldEditor, next: Id<'warehouses'> | null) {
@@ -778,7 +780,7 @@
 				{@const wideSub = name === 'other_terms' || (editable && name === 'shipment')}
 				<FieldControl
 					id={fieldId}
-					label={translated(ctx, `models.orders.fields.${name}`)}
+					label={tradeFieldLabel(ctx, name)}
 					readonly={!editable}
 					wide={wideSub}
 					class={wideSub ? 'col-span-full' : undefined}

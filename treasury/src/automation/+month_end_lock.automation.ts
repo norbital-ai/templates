@@ -17,7 +17,7 @@ import {
 /** Calculate every source page and freeze its detail and totals in one native write. */
 export default automation({
 	mode: 'call',
-	description: 'Close a month with a calculated, frozen snapshot.',
+	description: 'automations.month_end_lock.description',
 	input: { month: { kind: 'date' } },
 	policies: ['month_end_closing'],
 	run: function* (input, ctx) {

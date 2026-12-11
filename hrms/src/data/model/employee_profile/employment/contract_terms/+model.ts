@@ -8,8 +8,7 @@ const named = (clears: readonly string[] | null | undefined) =>
 	(clears ?? []).every((name) => TERM_FIELDS.some((field) => field === name));
 
 export default model('contract_terms', {
-	description:
-		'One dated change to what was agreed with a person in a stint: from its date, the terms it holds are now these. A term left empty is unchanged; one named in clears is taken away. A change is dated the first of a month, or the stint’s first day, and may be edited, moved or deleted.',
+	description: 'models.contract_terms.description',
 	icon: 'lucide:file-text',
 	record_label: 'record.effective_from',
 	fields: {

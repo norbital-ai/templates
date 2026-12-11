@@ -247,7 +247,9 @@
 		lockedEntityRow?.name ?? ctx.org?.name ?? ctx.t('kiosk.organization_fallback')
 	);
 	const companyLogoUrl = $derived(ctx.org?.logo ?? null);
-	const companyInitials = $derived(nameInitials(companyDisplayName) || 'HR');
+	const companyInitials = $derived(
+		nameInitials(companyDisplayName) || ctx.t('kiosk.organization_initials_fallback')
+	);
 
 	const setupUrlPreview = $derived(
 		buildKioskUrl(typeof window === 'undefined' ? '/attendance/clock' : window.location.href, {

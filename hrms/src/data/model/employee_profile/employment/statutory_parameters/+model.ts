@@ -4,8 +4,7 @@ import { PARAMETER_FIELDS } from '../../service/person.js';
 import { afterDated, datedWrite } from '../+model.js';
 
 export default model('statutory_parameters', {
-	description:
-		'One dated change to what the law is told about a person in a stint: from its date, the parameters it holds are now these. One left empty is unchanged; one named in clears is taken away. A change is dated the first of a month, or the stint’s first day, and may be edited, moved or deleted.',
+	description: 'models.statutory_parameters.description',
 	icon: 'lucide:landmark',
 	record_label: 'record.effective_from',
 	fields: {

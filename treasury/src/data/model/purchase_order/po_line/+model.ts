@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 /** One item on a purchase order: what was ordered, how much of it (kg), for how much, and how much is invoiced. */
 export default model('po_line', {
-	description: 'One item line on a purchase order.',
+	description: 'models.po_line.description',
 	icon: 'lucide:list',
 	record_label: 'record.item',
 	fields: {

@@ -1,4 +1,4 @@
-import { model, sha256_hex } from '@norbital-ai/fuselage';
+import { model, msg, sha256_hex } from '@norbital-ai/fuselage';
 import { SUSPICION_BASIS } from '../../../../../../lib/basis.js';
 /**
  * A suspicion judgement against one assignment. It is created open, by the review automation or an authorised person,
@@ -6,8 +6,7 @@ import { SUSPICION_BASIS } from '../../../../../../lib/basis.js';
  * is the record. The judgement is outside the update columns, so it cannot be rewritten.
  */
 export default model('suspicious_activity_logs', {
-	description:
-		'A suspicion log (finding): an AI or authorized-human suspicion judgement against one job assignment, with immutable evidence basis and an explicit controller resolution.',
+	description: 'models.suspicious_activity_logs.description',
 	icon: 'lucide:shield-alert',
 	record_label: 'record.reason',
 	fields: {
@@ -115,11 +114,22 @@ export default model('suspicious_activity_logs', {
 			})).job_assignments;
 			const titleOf = new Map(jobs.rows.map((job) => [job.id, job.title]));
 			yield* ctx.notify(
-				logs.map((log) => ({
-					title: 'Suspicion raised',
-					description: `${titleOf.get(log.job_assignment_id) ?? 'An assignment'}: ${log.reason}`,
-					to: [{ policy: 'field_ops_controller' }]
-				}))
+				logs.map((log) => {
+					const jobTitle = titleOf.get(log.job_assignment_id);
+					return {
+						title: 'notifications.suspicion_raised.title',
+						description:
+							jobTitle === undefined
+								? msg('notifications.suspicion_raised.description_unnamed', {
+										reason: log.reason
+									})
+								: msg('notifications.suspicion_raised.description', {
+										job: jobTitle,
+										reason: log.reason
+									}),
+						to: [{ policy: 'field_ops_controller' }]
+					};
+				})
 			);
 		}
 	},

@@ -3,7 +3,7 @@ import { automation } from '@norbital-ai/fuselage';
 
 /** A report as its subscribers receive it: the same record view, printed, for a reader to keep. */
 export default automation({
-	description: 'Download reports as the PDF their subscribers receive.',
+	description: 'automations.report_pdf.description',
 	input: { report: { kind: 'rows', of: 'report' } },
 	output: {
 		kind: 'object',

@@ -24,7 +24,7 @@ const expressionFault = ({ eligibility, amount, parameters }: Expressions): stri
 	return null;
 };
 export default model('commission_rules', {
-	description: 'commission rules',
+	description: 'models.commission_rules.description',
 	record_label: "string(record.currency) + ' · ' + string(record.effective_on)",
 	fields: {
 		eligibility_expression: { kind: 'text', format: 'cel', default: 'true' },

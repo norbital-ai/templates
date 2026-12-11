@@ -13,8 +13,7 @@ const decided = (change: {
 }) => (change.before.status === 'CONFIRMED') !== (change.after.status === 'CONFIRMED');
 
 export default model('statutory_finding', {
-	description:
-		'One legal instrument research found for a jurisdiction: how it fits the configuration, its sources and its review. Its changes of law are dated patches, in force only while the finding is confirmed: confirming or rejecting it decides them together.',
+	description: 'models.statutory_finding.description',
 	record_label: 'record.title',
 	fields: {
 		jurisdiction_code: { kind: 'text' },

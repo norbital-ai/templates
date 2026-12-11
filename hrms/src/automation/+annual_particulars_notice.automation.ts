@@ -1,4 +1,4 @@
-import { automation, PlainDate } from '@norbital-ai/fuselage';
+import { automation, msg, PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { Refusal } from '../lib/foundation.js';
 import { idOf, idsOf, queryRows } from '../lib/reads.js';
@@ -13,8 +13,7 @@ const EVERY_COMPANY = ['hr_manager', 'senior_management'];
  * 1 January; a person who starts it by hand reaches only the companies they hold. Once per day per profile.
  */
 export default automation({
-	description:
-		'Remind active HRMS users who have not confirmed their personal details this year to check and confirm them: on 1 January and every Monday everyone, or by hand the companies the starter holds.',
+	description: 'automations.annual_particulars_notice.description',
 	on: [
 		{ cron: '0 9 1 1 *', zone: { model: 'entity', field: 'time_zone' } },
 		{ cron: '0 9 * * 1', zone: { model: 'entity', field: 'time_zone' } }
@@ -126,11 +125,13 @@ export default automation({
 						? []
 						: [
 								{
-									title: `Confirm your personal details for ${year}`,
-									description:
-										'Check your particulars, bank account, documents and family in Employee Self-Service. Tax relief depends on your family: whether your spouse works, and your children. Correct what is wrong, tell HR what has changed in your family, then press Confirm my details.',
+									title: msg('notifications.annual_particulars.title', { year }),
+									description: 'notifications.annual_particulars.description' as const,
 									to: [{ user: idOf('sys_user', row.user_id) }],
-									link: { path: '/app/hr_employee/self_service', label: 'Check my details' },
+									link: {
+										path: '/app/hr_employee/self_service',
+										label: 'notifications.annual_particulars.action' as const
+									},
 									once: `annual-particulars:${ctx.today}:${row.id}`
 								}
 							]

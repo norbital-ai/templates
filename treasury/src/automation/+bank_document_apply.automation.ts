@@ -6,7 +6,7 @@ import { ADVICE_NEEDS, gives } from '../lib/charges.js';
  * with the advice's figures and charges. The figures are held with the PDF in the native financing approval.
  */
 export default automation({
-	description: 'Submit extracted bank advice figures for Treasury approval.',
+	description: 'automations.bank_document_apply.description',
 	input: { advice: { kind: 'rows', of: 'bank_document' } },
 	policies: ['bank_advices'],
 	run: function* ({ advice }, ctx) {

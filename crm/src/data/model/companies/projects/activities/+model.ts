@@ -229,7 +229,7 @@ const assigned = (row: Row<'activities'>) => row.project_id != null || row.compa
 const useful = (row: Row<'activities'>) =>
 	assigned(row) && (row.kind !== 'message' || row.classification === 'useful');
 export default model('activities', {
-	description: 'Customer messages, meetings, calls, notes and milestones in one timeline.',
+	description: 'models.activities.description',
 	icon: 'lucide:activity',
 	record_label: 'record.subject',
 	fields: {

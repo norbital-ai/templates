@@ -45,7 +45,7 @@ const normalizeProfileSets = Effect.fnUntraced(function* <T extends KingdeeIdSet
 
 /** Per-user workspace profile carrying Kingdee employee/department/biller/customer bindings and contact details. */
 export default model('user_profiles', {
-	description: 'User profile with Kingdee employee, department, biller and customer identifiers.',
+	description: 'models.user_profiles.description',
 	icon: 'lucide:id-card',
 	record_label: 'record.name',
 	fields: {

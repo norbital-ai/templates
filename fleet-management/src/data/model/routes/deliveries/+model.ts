@@ -37,8 +37,7 @@ function evaluatePodStatus(args: {
  * Optional `route_id` allows unassigned backlog and rescheduling failed stops onto new routes.
  */
 export default model('deliveries', {
-	description:
-		'Multi-stop delivery orders with customer tracking tokens, GPS-verified Proof of Delivery (POD), photo deduplication, and delivery exception alerting.',
+	description: 'models.deliveries.description',
 	icon: 'lucide:package-check',
 	record_label:
 		"record.delivery_number != null ? record.delivery_number + ' · ' + record.consignee_name : record.consignee_name",

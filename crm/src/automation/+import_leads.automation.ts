@@ -10,8 +10,7 @@ import { companyKey, IngestSheets, leadsFromSheet, planLeads, type Lead } from '
  * constraints), and the next run joins it.
  */
 export default automation({
-	description:
-		'Imports leads from a CSV upload or the synced Apollo contacts, deduplicated by company domain and PIC email.',
+	description: 'automations.import_leads.description',
 	on: [{ model: 'apollo_contacts', verbs: ['create', 'update'] }],
 	input: {
 		file: {

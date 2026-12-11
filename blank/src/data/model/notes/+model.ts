@@ -4,7 +4,7 @@ import { model } from '@norbital-ai/fuselage';
  * once the first real model exists. The build refreshes the catalogue counts.
  */
 export default model('notes', {
-	description: 'A free-form note written in this workspace.',
+	description: 'models.notes.description',
 	icon: 'lucide:sticky-note',
 	record_label: 'record.title',
 	fields: {

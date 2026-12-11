@@ -1,8 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 /** A message is kept exactly as received: create only, so immutability is structural. */
 export default model('communication_logs', {
-	description:
-		'An immutable inbound field communication attached to a job assignment, retained independently of agent transcripts.',
+	description: 'models.communication_logs.description',
 	icon: 'lucide:message-square-text',
 	record_label: 'record.message',
 	fields: {

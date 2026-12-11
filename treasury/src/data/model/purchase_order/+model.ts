@@ -20,7 +20,7 @@ const INVOICE_FIELDS = [
  * (`created_by`) and can change one until its first invoice is recorded.
  */
 export default model('purchase_order', {
-	description: 'A purchase order raised on a supplier.',
+	description: 'models.purchase_order.description',
 	icon: 'lucide:file-text',
 	record_label: "record.po_number != null ? record.po_number : 'Purchase order'",
 	fields: {

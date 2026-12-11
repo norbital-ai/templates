@@ -12,6 +12,7 @@
 		ctx: UiContext & Partial<Pick<PageContext, 'query' | 't'>>;
 		view: CustomFieldView<'photo_source'>;
 	} = $props();
+	const t = (key: Parameters<PageContext['t']>[0]) => (ctx.t ? ctx.t(key) : key);
 	const source = $derived(view.value);
 	// the member the sender names: cells of one sender share one read; a reader without members sees no names
 	const keys = $derived(source?.kind === 'message' ? memberKeys([source.sender_id]) : null);
@@ -37,7 +38,7 @@
 			</p>{/if}
 	</div>
 {:else if source?.kind === 'workspace_upload'}
-	<span class="text-sm">{ctx.t?.('component.workspace_upload') ?? 'Workspace upload'}</span>
+	<span class="text-sm">{t('component.workspace_upload')}</span>
 {:else}
 	<span class="text-sm text-muted-foreground">—</span>
 {/if}

@@ -5,8 +5,7 @@ import { REPEATS } from '../lib/matching.js';
 
 export default automation({
 	mode: 'call',
-	description:
-		'Books a service once or recurring with travel-aware provider matching, settling the portal request it answers. Every occurrence must find a qualified provider; otherwise nothing is booked.',
+	description: 'automations.bookings_book.description',
 	input: {
 		customer: { kind: 'ref', to: 'customers' },
 		service: { kind: 'ref', to: 'services', where: { active: { eq: true } } },

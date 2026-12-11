@@ -1,5 +1,5 @@
 import { BigDecimal, Effect } from 'effect';
-import { model, type EffectCtx, type Id } from '@norbital-ai/fuselage';
+import { model, msg, type EffectCtx, type Id } from '@norbital-ai/fuselage';
 import {
 	logisticsCreditRelease,
 	logisticsDocument,
@@ -32,8 +32,7 @@ const orderOwners = Effect.fnUntraced(function* (
 });
 
 export default model('credit_releases', {
-	description:
-		'Credit-blocked Kingdee delivery orders, release approvals, and audit-release confirmation.',
+	description: 'models.credit_releases.description',
 	record_label: 'record.bill_number',
 	fields: {
 		external_code: { kind: 'text', hidden: true },
@@ -149,8 +148,17 @@ export default model('credit_releases', {
 					return [
 						{
 							to,
-							title: `Unapproved Kingdee credit release: ${after.bill_number}`,
-							description: `${after.bill_number} was released in Kingdee KIS by ${after.released_by ?? 'unknown'} without a matching approval.`,
+							title: msg('notifications.credit_release.bypassed_title', {
+								bill: after.bill_number
+							}),
+							description: after.released_by
+								? msg('notifications.credit_release.bypassed_body', {
+										bill: after.bill_number,
+										user: after.released_by
+									})
+								: msg('notifications.credit_release.bypassed_body_unknown', {
+										bill: after.bill_number
+									}),
 							link: { model: 'credit_releases' as const, id: after.id },
 							once: `cr:bypass:${after.id}`
 						}
@@ -166,8 +174,10 @@ export default model('credit_releases', {
 					return [
 						{
 							to,
-							title: `Credit-blocked delivery: ${after.bill_number}`,
-							description: `Delivery ${after.bill_number} is blocked by Kingdee credit control and needs release approval or settlement.`,
+							title: msg('notifications.credit_release.blocked_title', { bill: after.bill_number }),
+							description: msg('notifications.credit_release.blocked_body', {
+								bill: after.bill_number
+							}),
 							link: { model: 'credit_releases' as const, id: after.id },
 							once: `cr:blocked:${after.id}`
 						}
@@ -289,12 +299,20 @@ export default model('credit_releases', {
 					];
 					const description =
 						after.route === 'permanent' && after.proposed_limit != null
-							? `Raise customer credit limit to ${after.proposed_limit} ${after.currency} in Kingdee KIS and audit ${after.bill_number}.`
-							: `Release ${after.bill_number} in Kingdee KIS using the credit-manager password.`;
+							? msg('notifications.credit_release.approved_permanent_body', {
+									limit: after.proposed_limit,
+									currency: after.currency,
+									bill: after.bill_number
+								})
+							: msg('notifications.credit_release.approved_one_time_body', {
+									bill: after.bill_number
+								});
 					return [
 						{
 							to,
-							title: `Credit release approved: ${after.bill_number}`,
+							title: msg('notifications.credit_release.approved_title', {
+								bill: after.bill_number
+							}),
 							description,
 							link: { model: 'credit_releases' as const, id: after.id },
 							once: `cr:approved:${after.id}:${after.revision}`
@@ -306,8 +324,17 @@ export default model('credit_releases', {
 					return [
 						{
 							to,
-							title: `Unapproved Kingdee credit release: ${after.bill_number}`,
-							description: `${after.bill_number} was released in Kingdee KIS by ${after.released_by ?? 'unknown'} without a matching approval.`,
+							title: msg('notifications.credit_release.bypassed_title', {
+								bill: after.bill_number
+							}),
+							description: after.released_by
+								? msg('notifications.credit_release.bypassed_body', {
+										bill: after.bill_number,
+										user: after.released_by
+									})
+								: msg('notifications.credit_release.bypassed_body_unknown', {
+										bill: after.bill_number
+									}),
 							link: { model: 'credit_releases' as const, id: after.id },
 							once: `cr:bypass:${after.id}:${after.revision}`
 						}
@@ -326,8 +353,12 @@ export default model('credit_releases', {
 					return [
 						{
 							to,
-							title: `Approved credit release superseded: ${after.bill_number}`,
-							description: `${after.bill_number} was edited in Kingdee KIS after approval; do not release under the prior approval.`,
+							title: msg('notifications.credit_release.superseded_title', {
+								bill: after.bill_number
+							}),
+							description: msg('notifications.credit_release.superseded_body', {
+								bill: after.bill_number
+							}),
 							link: { model: 'credit_releases' as const, id: after.id },
 							once: `cr:superseded:${after.id}:${after.revision}`
 						}

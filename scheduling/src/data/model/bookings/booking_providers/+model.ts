@@ -2,7 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 
 /** Ranked preferred provider associated with a booking. */
 export default model('booking_providers', {
-	description: 'A preferred provider linked to a booking in priority order.',
+	description: 'models.booking_providers.description',
 	icon: 'lucide:heart-handshake',
 	record_label: "record.booking.number + ' · ' + record.provider.name",
 	fields: {

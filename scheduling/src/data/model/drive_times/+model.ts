@@ -5,7 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * automatically by `check_drives` and `portal_quote`; missing legs fall back to Haversine.
  */
 export default model('drive_times', {
-	description: 'Cached Google Routes drive minutes between ~1 km grid cells for scheduling.',
+	description: 'models.drive_times.description',
 	icon: 'lucide:route',
 	record_label: 'record.leg',
 	fields: {

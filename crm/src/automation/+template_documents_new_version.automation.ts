@@ -1,8 +1,7 @@
 import { automation } from '@norbital-ai/fuselage';
 
 export default automation({
-	description:
-		'Publish a new template version. Existing versions and the copies signed on them remain unchanged.',
+	description: 'automations.template_documents_new_version.description',
 	input: {
 		template_documents: { kind: 'rows', of: 'template_documents' },
 		title: { kind: 'text' },

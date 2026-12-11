@@ -16,7 +16,7 @@ const ATTEMPTS = 8;
  * own write carries what it posts. It writes only what differs, so running it again changes nothing.
  */
 export default automation({
-	description: 'Sync entitlements to the ledger; safe to run at any time.',
+	description: 'automations.ledger.description',
 	input: {
 		employees: { kind: 'ref', to: 'employee_profile', many: true, optional: true }
 	},

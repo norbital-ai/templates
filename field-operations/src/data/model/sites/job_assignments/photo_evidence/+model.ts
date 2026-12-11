@@ -15,8 +15,7 @@ const UNINSPECTED = { inspection: { in: ['pending', 'claimed'] } } as const;
  * vectors the review writes (image facts need the host).
  */
 export default model('photo_evidence', {
-	description:
-		'One explicitly selected photo and its deterministic integrity facts, linked to one job assignment. Flags and similarity are evidence for a later AI or human judgement, never suspicion by themselves.',
+	description: 'models.photo_evidence.description',
 	icon: 'lucide:scan-search',
 	record_label:
 		"record.source.kind == 'workspace_upload' ? 'Workspace upload' : (has(record.source.sent_at) ? record.source.sent_at : 'Message photo')",
@@ -109,7 +108,7 @@ export default model('photo_evidence', {
 	},
 	indexes: {
 		pdq: {
-			description: 'Photos nearest a PDQ vector: near-duplicates of the same pixels.',
+			description: 'models.photo_evidence.indexes.pdq.description',
 			dim: 256,
 			metric: 'l2',
 			vector: 'perceptual_embedding',
@@ -117,8 +116,7 @@ export default model('photo_evidence', {
 			probe: (input) => ({ vector: input.vector })
 		},
 		scene: {
-			description:
-				'Photos nearest a scene embedding: the same place photographed again, cropped or re-shot.',
+			description: 'models.photo_evidence.indexes.scene.description',
 			dim: 256,
 			metric: 'cosine',
 			vector: 'scene_embedding',

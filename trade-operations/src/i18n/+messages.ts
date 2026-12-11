@@ -254,7 +254,6 @@ export default messages({
 	'models.transactions.fields.kind': 'Type',
 	'models.transactions.fields.status': 'Status',
 	'models.transactions.fields.source_updated_at': 'Updated',
-	'models.transactions.fields.kind.order': 'Order',
 	'models.transactions.fields.kind.invoice': 'Invoice',
 	'models.transactions.fields.kind.delivery': 'Delivery order',
 	'models.transactions.fields.status.draft': 'Unaudited',
@@ -715,6 +714,7 @@ export default messages({
 	'reports.sales.supplier_payment.paid': 'Paid',
 	'reports.aging.delivered_on': 'Delivered',
 	'reports.aging.settlement': 'Settlement method',
+	'models.packagings.description': "Kingdee's packaging list: what an order line is packed in.",
 	'models.packagings.label': 'Packaging',
 	'models.packagings.singular': 'Packaging',
 	'models.packagings.fields.external_code': 'Kingdee ID',
@@ -1117,5 +1117,81 @@ export default messages({
 	'errors.kingdee_status_configuration':
 		'Kingdee was not changed: the ledger cannot write this status change ({reason}).',
 	'errors.kingdee_write_disabled':
-		'Kingdee order writes require an active ledger with a verified writeAccount pin.'
+		'Kingdee order writes require an active ledger with a verified writeAccount pin.',
+	'models.commercial_settings.description':
+		'Workspace commercial defaults for floor pricing, freight treatment, and stock freshness.',
+	'models.commission_rules.description':
+		'Effective-dated salesperson commission rules and formulas.',
+	'models.document_templates.description':
+		'The layout of each document case (quotation, sales contract, purchase contract) per language, in numbered versions.',
+	'models.commission_statements.description': 'Monthly salesperson commission statement.',
+	'models.credit_releases.description':
+		'Credit-blocked Kingdee delivery orders, release approvals, and audit-release confirmation.',
+	'models.orders.description':
+		'Sales and purchase orders tracked from draft through Kingdee confirmation.',
+	'models.activities.description': 'Tasks, calls, meetings, and notes logged against orders.',
+	'models.order_files.description': 'Documents received after confirming an order.',
+	'models.order_lines.description':
+		'Product line items, quantities, pricing, and floor checks on each order.',
+	'models.source_payments.description':
+		'Payments, refunds and credit notes offset against each order.',
+	'models.source_sales_lines.description':
+		'Kingdee shipment, return, and invoice lines mirrored for sales analysis.',
+	'models.transactions.description':
+		'Deliveries (unaudited and issued) and issued invoices against an order.',
+	'models.parties.description':
+		'Customers and suppliers synced from Kingdee with commercial and credit profiles.',
+	'models.contacts.description':
+		'People and primary contact details linked to each customer or supplier.',
+	'models.credit_snapshots.description':
+		'Customer credit limits, usage, and hold status mirrored from Kingdee.',
+	'models.products.description': 'Catalog products synced from Kingdee.',
+	'models.pricing_floors.description':
+		'Effective-dated minimum selling prices by product and warehouse region.',
+	'models.stock_snapshots.description':
+		'On-hand inventory quantities and lot costs mirrored from Kingdee warehouses.',
+	'models.settlements.description':
+		'Settlement methods mirrored read-only from Kingdee for order payment terms.',
+	'models.source_lot_costs.description':
+		'Audited purchase receipt cost and first receipt date for on-hand lots.',
+	'models.source_payables.description':
+		'Verified account-wide payable balances, dated settlements and accruals for AP aging.',
+	'models.source_purchase_lines.description':
+		'Kingdee purchase receipt and invoice lines, with each invoice’s payable: read-only.',
+	'models.source_purchase_orders.description':
+		'Verified account-wide purchase order lines by order month, with receipts, invoices, allocated customs/import VAT and payments.',
+	'models.source_receivables.description':
+		'Verified account-wide balances and dated movements for the receivables report.',
+	'models.source_stock_commitments.description':
+		'Open order quantities by product and warehouse from Kingdee: what sales orders have yet to ship, purchase orders yet to receive.',
+	'models.user_profiles.description':
+		'User profile with Kingdee employee, department, biller and customer identifiers.',
+	'models.warehouses.description': 'Warehouses and regional groups synced from Kingdee.',
+	'automations.kingdee_order_status.description':
+		'Approves, voids, or closes a linked Kingdee order and mirrors its updated status.',
+	'automations.source_health.description':
+		'Notifies administrators when an accounting ledger’s reads succeed but need attention.',
+	'integrations.kingdee.description':
+		'Kingdee SQL Server: direct SQL sync with the on-premises account set over the Alibaba link.',
+	'notifications.source_health.attention_title': '{name} needs attention',
+	'notifications.source_health.window_lag':
+		'An accounting source window is taking longer than the configured limit.',
+	'notifications.source_health.check_status': 'Check its status.',
+	'notifications.source_health.detail': '{message}',
+	'notifications.credit_release.bypassed_title': 'Unapproved Kingdee credit release: {bill}',
+	'notifications.credit_release.bypassed_body':
+		'{bill} was released in Kingdee KIS by {user} without a matching approval.',
+	'notifications.credit_release.bypassed_body_unknown':
+		'{bill} was released in Kingdee KIS by an unknown user without a matching approval.',
+	'notifications.credit_release.blocked_title': 'Credit-blocked delivery: {bill}',
+	'notifications.credit_release.blocked_body':
+		'Delivery {bill} is blocked by Kingdee credit control and needs release approval or settlement.',
+	'notifications.credit_release.approved_title': 'Credit release approved: {bill}',
+	'notifications.credit_release.approved_permanent_body':
+		'Raise customer credit limit to {limit} {currency} in Kingdee KIS and audit {bill}.',
+	'notifications.credit_release.approved_one_time_body':
+		'Release {bill} in Kingdee KIS using the credit-manager password.',
+	'notifications.credit_release.superseded_title': 'Approved credit release superseded: {bill}',
+	'notifications.credit_release.superseded_body':
+		'{bill} was edited in Kingdee KIS after approval; do not release under the prior approval.'
 });

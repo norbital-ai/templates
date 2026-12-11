@@ -22,8 +22,7 @@ const isValidServiceAliases = Schema.is(ServiceAliasesSchema);
  * tune BIM accuracy and human-in-the-loop review thresholds per workspace.
  */
 export default model('bim_settings', {
-	description:
-		'Configurable BIM takeoff, cleanup, topology, metrology, and AI classification settings for the workspace.',
+	description: 'models.bim_settings.description',
 	icon: 'lucide:sliders-horizontal',
 	record_label: 'record.name',
 	fields: {

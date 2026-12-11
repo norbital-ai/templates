@@ -20,7 +20,7 @@ const SYSTEM = [
  * Reading again replaces the alternatives still in proposal; traded ones stay.
  */
 export default automation({
-	description: "Turn a banker's FX proposal into alternatives to weigh.",
+	description: 'automations.fx_proposal_read.description',
 	input: { proposal: { kind: 'ref', to: 'fx_proposal', many: true, optional: true } },
 	policies: ['fx_reader'],
 	run: function* ({ proposal }, ctx) {

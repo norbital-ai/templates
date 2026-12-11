@@ -33,8 +33,7 @@ type Crew = {
  * pending stop) is left alone.
  */
 export default automation({
-	description:
-		'Plans draft routes from the unrouted delivery stops across free vehicles with qualified drivers: the shortest routes, evenly shared.',
+	description: 'automations.plan_routes.description',
 	mode: 'call',
 	input: {
 		departure: { kind: 'instant', optional: true },

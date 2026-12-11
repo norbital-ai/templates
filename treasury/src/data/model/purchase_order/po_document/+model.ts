@@ -6,7 +6,7 @@ import { PRINTED } from '../../../../lib/documents.js';
  * its order (`purchase_order_read`). A PO document can be removed; who may remove which is the policies' call.
  */
 export default model('po_document', {
-	description: 'A file kept on a purchase order.',
+	description: 'models.po_document.description',
 	icon: 'lucide:paperclip',
 	record_label: 'string(record.kind)',
 	fields: {

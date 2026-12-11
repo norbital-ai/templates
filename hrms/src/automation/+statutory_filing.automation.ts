@@ -68,8 +68,7 @@ const findingOf = (row: JsonObject): string | null =>
  * changes nothing says why on its finding, and closes a finding of that family alone: it was no drift.
  */
 export default automation({
-	description:
-		'Files what one research agent found: proposed findings and their sources, or the dated changes it drafted for a finding. One at a time; a change is not in force until a person confirms its finding.',
+	description: 'automations.statutory_filing.description',
 	input: {
 		code: { kind: 'text' },
 		family: { kind: 'text' },

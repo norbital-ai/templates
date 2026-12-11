@@ -10,8 +10,7 @@ const paces = (schedule: unknown) => {
 };
 
 export default model('pay_group', {
-	description:
-		'One payroll of a company: the people paid together on one schedule. A company with staff paid monthly and staff paid twice a month has two. Every contract names its group, and a payroll run is for one group.',
+	description: 'models.pay_group.description',
 	icon: 'lucide:calendar-clock',
 	record_label: 'record.name',
 	fields: {

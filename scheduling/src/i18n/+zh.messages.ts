@@ -463,8 +463,6 @@ export default messages({
 	'models.services.fields.active': '启用',
 
 	// ── Integrations ──
-	'integrations.google_routes.label': 'Google Routes',
-	'integrations.google_routes.credential.api_key': 'API 密钥',
 
 	// ── Errors ──
 	'errors.skill_required': '请填写该服务所需的技能标签。',
@@ -500,5 +498,94 @@ export default messages({
 	'errors.provider.time_off': '{name} 当天正在休假。',
 	'errors.provider.booked': '计入路程与周转缓冲后，{name} 在该时段与已有预约冲突。',
 	'errors.request_not_follow_up': '仅待跟进的门户申请可在此预约。',
-	'errors.schedule_too_large': '一次需要核对的预约过多。请减少预约数量或缩短时间范围后重试。'
+	'errors.schedule_too_large': '一次需要核对的预约过多。请减少预约数量或缩短时间范围后重试。',
+
+	// ── Connections ──
+	'connections.whatsapp.title': '调度 WhatsApp',
+	'connections.whatsapp.description': '通过 WhatsApp 发送预约确认、排程提醒与到达更新。',
+	'connections.email.title': '预约邮箱',
+	'connections.email.description': '从客服邮箱发送客户预约确认和排程通知。',
+
+	// ── Model descriptions ──
+	'models.availability_requests.description': '向门户客户提供的可选开始时间列表，供预约选用。',
+	'models.booking_requests.description': '客户门户提交的自助预约请求及其处理结果。',
+	'models.bookings.description': '一条预约记录，包含客户、服务、地址、人员偏好与重复周期。',
+	'models.appointments.description':
+		'一条已排程预约：时段、地点、指派人员、班次确认与预计到达时间。',
+	'models.booking_providers.description': '按优先级关联至预约的偏好服务人员。',
+	'models.customers.description': '一位客户：联系方式与默认服务地址。',
+	'models.customer_notices.description': '一条客户通知，记录 WhatsApp 发送状态与邮件送达情况。',
+	'models.drive_times.description': '用于排程计算的 ~1 公里网格间 Google Routes 车程缓存（分钟）。',
+	'models.providers.description': '一位服务人员：技能、工作日程、常驻地点与实时 GPS 位置。',
+	'models.provider_time_off.description': '服务人员无法接单的休假日期区间。',
+	'models.scheduling_settings.description':
+		'排程规则：时段间隔、路程缓冲、可约周期、ETA 阈值、班次确认与改期截止时间。',
+	'models.services.description': '一项可预约的服务：分类、所需技能、时长与价格。',
+	'models.openings.description': '某项服务在单个日历日对外开放的可预约开始时间。',
+
+	// ── Automation descriptions ──
+	'automations.appointments_accept_proposal.description':
+		'在重新核验实时空闲与车程后，批准推荐的替补服务人员。',
+	'automations.appointments_cancel.description':
+		'取消一条或多条已排程预约；处于免费改期截止时间内的取消将标记为临近取消。',
+	'automations.appointments_confirm_shift.description': '服务人员确认将出勤执行当日已排程预约。',
+	'automations.appointments_decline_shift.description':
+		'服务人员上报无法执行当日排程，由调度生成替补人选建议。',
+	'automations.appointments_mark_shift_confirmed.description':
+		'记录指派人员已与运营确认当日出勤（如电话确认），防止班次检查超时。',
+	'automations.appointments_rebook.description':
+		'将预约改派或改期至可行的时段与服务人员；异常恢复流程可绕过客户改期截止限制。',
+	'automations.appointments_recommend.description': '生成替补服务人员建议，提交调度员审批。',
+	'automations.appointments_report_unavailable.description':
+		'记录指派人员当日不可出勤，并触发替补人选建议。',
+	'automations.booking_requests_convert.description':
+		'在有合格人员空闲时，按客户要求时间自动预约待跟进的门户请求；其余保留待跟进并记录原因。',
+	'automations.bookings_book.description':
+		'结合路程匹配服务人员，创建单次或重复预约并办结对应门户请求；若任一期次无合适人选则整单不创建。',
+	'automations.bookings_cancel.description':
+		'取消预约及所有后续已排程场次，处于免费改期截止时间内的场次标记为临近取消。',
+	'automations.check_drives.description':
+		'缓存后续行程的 Google Routes 车程，改派无法按时到达的预约，并优化可调整预约的分配。',
+	'automations.deliver_notices.description':
+		'通过 WhatsApp 发送排队中的客户通知，并记录消息或失败原因。',
+	'automations.eta_check.description': '检查单条预约的实时 GPS 预计到达时间，迟到风险时提醒运营。',
+	'automations.eta_watch.description':
+		'当预约进入预设提前检查窗口或服务人员位置变更时，检查实时 GPS 预计到达时间。',
+	'automations.portal_intake.description': '有服务人员空闲时自动预约门户请求，否则转交运营跟进。',
+	'automations.portal_quote.description':
+		'根据服务技能、人员偏好、地址车程与重复周期，向门户客户返回可预约的开始时间。',
+	'automations.providers_deactivate.description':
+		'在最后工作日后停用服务人员，并为后续每条已排程预约推荐技能最匹配的替补人员。',
+	'automations.publish_openings.description':
+		'为公共门户发布所有启用服务在可约周期内的可预约开始时间。',
+	'automations.shift_watch.description':
+		'在当日首个预约前提醒服务人员确认出勤，若拒绝或超时未回复则生成替补建议。',
+
+	// ── Integration descriptions ──
+	'integrations.google_routes.description': '用于计算行车时间与路况的 Google Routes 服务。',
+
+	// ── Notifications ──
+	'notifications.eta_check.title': '请向 {provider} 确认预约 {number}',
+	'notifications.eta_check.no_gps': '其移动端应用在过去 15 分钟内未上报 GPS 位置。',
+	'notifications.eta_check.late': '预计车程为 {eta} 分钟。若无法按时到达，请改派该预约。',
+	'notifications.portal_intake.title': '门户请求 {number} 需要跟进',
+	'notifications.portal_intake.description': '{reason}',
+	'notifications.shift_watch.title': '请确认今日班次',
+	'notifications.shift_watch.description':
+		'您今日的首个预约 {number} 即将开始。请打开“今日行程”确认出勤或上报无法出勤。',
+	'notifications.unassigned.title_one': '1 个预约需要指派服务人员',
+	'notifications.unassigned.title_other': '{count} 个预约需要指派服务人员',
+	'notifications.unassigned.description': '{appointments}',
+	'notifications.recommend.title': '请审批替补服务人员',
+	'notifications.recommend.description_one':
+		'有 1 个预约需要您审核。推荐已综合考虑路程与工作量，批准前不会自动指派。',
+	'notifications.recommend.description_other':
+		'有 {count} 个预约需要您审核。推荐已综合考虑路程与工作量，批准前不会自动指派。',
+	'notifications.optimise.title_one': '排程已优化：调整 1 项指派',
+	'notifications.optimise.title_other': '排程已优化：调整 {count} 项指派',
+	'notifications.optimise.description':
+		'未来 {days} 天的计划行车时间从 {before} 分钟降至 {after} 分钟。所有调整均满足技能、工时、休假与路程缓冲要求。',
+	'notifications.assigned.title': '新预约已指派',
+	'notifications.assigned.description':
+		'{number}：{start}，{address}。请打开“今日行程”查看您的排程。'
 });

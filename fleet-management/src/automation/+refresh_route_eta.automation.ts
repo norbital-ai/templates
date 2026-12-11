@@ -31,8 +31,7 @@ type Refreshed = {
 };
 
 export default automation({
-	description:
-		'Recalculates live ETAs for all dispatched and en-route vehicles using current GPS coordinates and speed (or Google Routes traffic when connected), raising route_delay alerts when projected arrival slips.',
+	description: 'automations.refresh_route_eta.description',
 	mode: 'call',
 	input: {},
 	output: {

@@ -170,7 +170,7 @@ function defaultPlaces(
 }
 
 export default model('orders', {
-	description: 'orders',
+	description: 'models.orders.description',
 	record_label: 'record.number',
 	fields: {
 		freight_treatment: { kind: 'enum', values: ['deduct', 'include'], default: 'deduct' },

@@ -5,7 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * `research_lead` reads all active products to decide which products and categories fit each researched lead.
  */
 export default model('products', {
-	description: 'Products and categories your workspace sells, with qualification and fit criteria.',
+	description: 'models.products.description',
 	icon: 'lucide:package',
 	record_label: 'record.category != null ? record.category + " · " + record.name : record.name',
 	fields: {

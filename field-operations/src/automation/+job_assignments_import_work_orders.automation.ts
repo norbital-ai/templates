@@ -38,8 +38,7 @@ const validPoint = (row: Row) => {
 };
 
 export default automation({
-	description:
-		'Creates job assignments from a work-order sheet, matching existing sites, skipping already-filed rows, and reporting any rows for unlocated new sites without aborting valid rows.',
+	description: 'automations.job_assignments_import_work_orders.description',
 	policies: ['field_ops_controller'],
 	input: {
 		/** Columns by lower-cased header: site, postal_code, unit_number, latitude, longitude, scheduled_for (YYYY-MM-DD

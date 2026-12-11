@@ -1,8 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 export default model('source_stock_commitments', {
-	description:
-		'Open order quantities by product and warehouse from Kingdee: what sales orders have yet to ship, purchase orders yet to receive.',
+	description: 'models.source_stock_commitments.description',
 	record_label: 'record.source.name',
 	fields: {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },

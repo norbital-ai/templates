@@ -6,8 +6,7 @@ import { integration } from '@norbital-ai/fuselage';
  * periodic HTTP polling catches any missed fixes automatically with zero raw ping storage.
  */
 export default integration('gps_transponder', {
-	description:
-		'Traccar-compatible GPS transponder gateway receiving live location, speed, heading, ignition, odometer, and fuel fixes via signed webhooks and scheduled HTTP polling.',
+	description: 'integrations.gps_transponder.description',
 	driver: 'http',
 	configuration: {
 		base_url: { kind: 'text', default: 'https://telematics.example.com' },

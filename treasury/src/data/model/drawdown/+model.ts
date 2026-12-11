@@ -17,7 +17,7 @@ const CHARGE_FIELDS = [
  * A settled or cancelled line is sealed.
  */
 export default model('drawdown', {
-	description: 'One financing line, from earmark through drawdown to settlement.',
+	description: 'models.drawdown.description',
 	icon: 'lucide:hand-coins',
 	record_label:
 		"(record.bank_reference != null ? record.bank_reference : string(record.product)) + ' · ' + record.currency + ' ' + string(record.amount)",

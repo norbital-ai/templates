@@ -90,8 +90,7 @@ const bornAhead = (
 ) => changes.some(({ after }) => after.born_on != null && String(after.born_on) > today);
 
 export default model('dependant', {
-	description:
-		'One member of a person’s family, dated by its own birth or expected date. Every count or flag a scheme reads (dependants, a spouse’s income, births) is worked out from these rows, and a child’s birth is a leave event.',
+	description: 'models.dependant.description',
 	icon: 'lucide:users',
 	record_label: 'has(record.name) ? record.name : string(record.relation)',
 	fields: {

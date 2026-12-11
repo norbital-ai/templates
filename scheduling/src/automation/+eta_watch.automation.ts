@@ -7,8 +7,7 @@ import { epochMs } from '../lib/format.js';
  * Arms each appointment's ETA lead check and refreshes it when its provider reports new GPS data.
  */
 export default automation({
-	description:
-		'Checks live GPS ETA as appointments enter the configured lead window or provider locations change.',
+	description: 'automations.eta_watch.description',
 	on: [
 		{
 			model: 'scheduling_settings',

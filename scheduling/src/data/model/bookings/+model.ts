@@ -6,8 +6,7 @@ import { REPEATS } from '../../../lib/matching.js';
  * scheduled occurrence is an owned child row in `appointments`.
  */
 export default model('bookings', {
-	description:
-		'A booking: customer, service, address, provider preference, and recurrence cadence.',
+	description: 'models.bookings.description',
 	icon: 'lucide:calendar-check',
 	record_label: 'record.number',
 	fields: {

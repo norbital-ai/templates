@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 export default model('warehouses', {
-	description: 'warehouses',
+	description: 'models.warehouses.description',
 	record_label: 'record.name',
 	fields: {
 		external_code: {

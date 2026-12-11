@@ -4,8 +4,7 @@ export default model('sustainability_logs', {
 	icon: 'lucide:leaf',
 	record_label:
 		"record.reporting_period != null ? record.reporting_period.from + (record.reporting_period.to != null ? ' – ' + record.reporting_period.to : '') : 'Site log'",
-	description:
-		'Periodic construction site energy, fuel, transport, water, and C&D waste ledger supporting EN 15978 A4–A5, BCA Green Mark Whole Life Carbon, ISO 14064-1 Scope 1 & 2, and SGX / GRI 302–306 reporting.',
+	description: 'models.sustainability_logs.description',
 	fields: {
 		project_id: { kind: 'ref', to: 'projects', inverse: 'sustainability_logs', owned: true },
 		reporting_period: { kind: 'period', of: 'date' },

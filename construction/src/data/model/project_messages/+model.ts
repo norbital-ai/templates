@@ -112,8 +112,7 @@ const derived = Effect.fnUntraced(function* (
 });
 
 export default model('project_messages', {
-	description:
-		'Synced WhatsApp and email messages routed into projects for automatic extraction into cashflow documents, contracts/VOs, progression tasks, and task activity (comments, issues).',
+	description: 'models.project_messages.description',
 	icon: 'lucide:message-square-text',
 	record_label: 'record.subject',
 	fields: {

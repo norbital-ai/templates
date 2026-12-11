@@ -9,7 +9,7 @@ import { salesStarter } from '../lib/customer.js';
  * Triggered automatically after recording transcription completes, or re-run manually after naming speakers.
  */
 export default automation({
-	description: 'Writes a meeting’s notes, decisions and action items from its transcripts.',
+	description: 'automations.meeting_notes.description',
 	input: { meeting: { kind: 'ref', to: 'activities' } },
 	policies: ['crm'],
 	run: function* ({ meeting }, ctx) {

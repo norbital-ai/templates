@@ -535,6 +535,8 @@
 	);
 	const weekday = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 	const PARTS = ['AM', 'PM'] as const;
+	const partLabel = (part: 'AM' | 'PM') =>
+		part === 'AM' ? ctx.t('component.slot_am') : ctx.t('component.slot_pm');
 	const slotKey = (date: string, part: 'AM' | 'PM') => `${date}:${part}`;
 	const slotGroup = create_toggle_group({
 		items: () => dates.flatMap((date) => PARTS.map((part) => slotKey(date, part))),
@@ -642,7 +644,7 @@
 							<button
 								{...slotGroup.item_attrs(key)}
 								{@attach slotGroup.item(key)}
-								aria-label={`${date} ${part}`}
+								aria-label={ctx.t('component.slot_aria', { date, part: partLabel(part) })}
 								class="min-h-9 w-full min-w-0 flex-1 rounded-md border px-0.5 py-1 text-micro transition-colors disabled:cursor-not-allowed disabled:opacity-30 {selected(
 									date,
 									part
@@ -653,7 +655,7 @@
 									? ctx.t('component.half_day_paid')
 									: undefined}
 							>
-								{part}
+								{partLabel(part)}
 							</button>
 						{/each}
 					</div>

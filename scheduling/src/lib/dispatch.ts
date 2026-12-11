@@ -1,6 +1,7 @@
 import { DateTime, Effect } from 'effect';
 import {
 	instance_id,
+	msg,
 	type ActInput,
 	type AutomationCtx,
 	type CreateInput,
@@ -434,8 +435,13 @@ export const reassign = Effect.fnUntraced(function* (
 	});
 	if (unassigned > 0)
 		yield* ctx.notify({
-			title: `${unassigned} appointment${unassigned === 1 ? '' : 's'} need a provider`,
-			description: appointments.map((a) => a.number).join(', '),
+			title:
+				unassigned === 1
+					? 'notifications.unassigned.title_one'
+					: msg('notifications.unassigned.title_other', { count: unassigned }),
+			description: msg('notifications.unassigned.description', {
+				appointments: appointments.map((a) => a.number).join(', ')
+			}),
 			to: [{ policy: 'operations' }],
 			once: `unassigned-${appointments
 				.map((a) => `${a.id}:${a.revision}`)
@@ -493,8 +499,11 @@ export const recommend = Effect.fnUntraced(function* (
 	});
 	yield* ctx.act({ 'appointments.update': updates });
 	yield* ctx.notify({
-		title: 'Approve replacement providers',
-		description: `${ordered.length} appointment${ordered.length === 1 ? '' : 's'} need your review. Recommendations factor in travel and workload; nothing is assigned until approved.`,
+		title: 'notifications.recommend.title',
+		description:
+			ordered.length === 1
+				? 'notifications.recommend.description_one'
+				: msg('notifications.recommend.description_other', { count: ordered.length }),
 		to: [{ policy: 'operations' }],
 		link: { model: 'appointments', id: first.id },
 		once: `recommend-${ordered.map((a) => `${a.id}:${a.revision}`).join(',')}`
@@ -552,9 +561,16 @@ export const optimise = Effect.fnUntraced(function* (ctx: Writes, loaded?: Pool)
 		})
 	});
 	yield* ctx.notify({
-		title: `Schedule optimised: ${result.moves.length} reassignment${result.moves.length === 1 ? '' : 's'}`,
+		title:
+			result.moves.length === 1
+				? 'notifications.optimise.title_one'
+				: msg('notifications.optimise.title_other', { count: result.moves.length }),
 		to: [{ policy: 'operations' }],
-		description: `Planned driving over the next ${booking_horizon_days} days is ${result.after} minutes, down from ${result.before}. Every move preserved skills, hours, time off, and travel buffers.`,
+		description: msg('notifications.optimise.description', {
+			days: booking_horizon_days,
+			after: result.after,
+			before: result.before
+		}),
 		once: `optimise-${result.moves
 			.map((m) => `${m.appointment}:${m.to}`)
 			.sort()
@@ -587,8 +603,12 @@ export const alertProviders = Effect.fnUntraced(function* (
 				? []
 				: [
 						{
-							title: 'New appointment assigned',
-							description: `${a.number}: ${formatInstant(a.slot.start, ctx.tz)}, ${a.address}. Open My Day to review your schedule.`,
+							title: 'notifications.assigned.title' as const,
+							description: msg('notifications.assigned.description', {
+								number: a.number,
+								start: formatInstant(a.slot.start, ctx.tz),
+								address: a.address
+							}),
 							to: [{ user: a.provider.user }],
 							link: { model: 'appointments', id: a.id },
 							once: `assigned-${a.id}-${a.provider.id}-${a.slot.start}`

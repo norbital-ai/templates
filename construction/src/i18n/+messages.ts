@@ -1027,5 +1027,64 @@ export default messages({
 	'models.sustainability_logs.fields.waste_generated_t': 'C&D waste generated (t)',
 	'models.sustainability_logs.fields.waste_diverted_t': 'C&D waste diverted (t)',
 	'models.sustainability_logs.fields.waste_hazardous_t': 'Hazardous waste (t)',
-	'models.sustainability_logs.fields.notes': 'Notes'
+	'models.sustainability_logs.fields.notes': 'Notes',
+
+	// Model, automation, integration, connection, and secret descriptions
+	'models.activities.description':
+		'Polymorphic chronological activities logged against projects, tasks, contracts, or business partners — title, description, timestamp, and optional attachments.',
+	'models.asset_mappings.description':
+		'What each unique BIM asset is priced as, remembered across takeoffs and projects: decided by System 1, verified or amended by a QS, or an approved System 2 proposal.',
+	'models.bim_settings.description':
+		'Configurable BIM takeoff, cleanup, topology, metrology, and AI classification settings for the workspace.',
+	'models.contacts.description':
+		'Business partners — customers/clients, material vendors/suppliers, trade subcontractors, main contractors, and consultants for commercial orders, transactions, and WhatsApp/email routing.',
+	'models.item_matrix.description':
+		'Item Matrix mapping IFC building/MEP asset classifications and non-BIM allowances to exact unit rates, measurement bases, wastage factors, and embodied carbon factors.',
+	'models.project_messages.description':
+		'Synced WhatsApp and email messages routed into projects for automatic extraction into cashflow documents, contracts/VOs, progression tasks, and task activity (comments, issues).',
+	'models.projects.description':
+		"Construction projects run as main contractor or subcontractor, with a single federated BIM IFC model, programme, Autodesk project link and spatial zones. Contract terms live on the project's contracts.",
+	'models.adhoc_costs.description':
+		'Catalog-backed non-BIM project ad-hoc and preliminary costs (mobilisation, craneage, hoarding, permits, testing & commissioning, temporary works, overheads). Every entry references an active non-BIM Item Matrix catalog item so units and cashflow stay measurable.',
+	'models.commercial_documents.description':
+		'Unified cashflow and procurement ledger covering Purchase Orders (PO), Delivery Orders (DO), Invoices, Progress Claims, and Credit Notes with 3-way PO/DO/Invoice matching and execution locks.',
+	'models.contracts.description':
+		'Upstream client/main-contractor agreements, downstream trade subcontracts and supply contracts, and variation orders (VOs/EOTs) with priced schedules of values and execution locks. Retention, tax and payment terms are agreed here.',
+	'models.cost_estimates.description':
+		'Single BIM cost estimation per project built by classifying IFC assets from the project BIM model against the Item Matrix.',
+	'models.project_files.description':
+		'Filed project drawings, specifications, schedules, contract documents, handover records, and Autodesk ACC sheets. Record history keeps each earlier version.',
+	'models.sustainability_logs.description':
+		'Periodic construction site energy, fuel, transport, water, and C&D waste ledger supporting EN 15978 A4–A5, BCA Green Mark Whole Life Carbon, ISO 14064-1 Scope 1 & 2, and SGX / GRI 302–306 reporting.',
+	'models.tasks.description':
+		"Work packages and milestones of the project's work breakdown structure, synced with Autodesk ACC, Primavera P6 (.xer), MS Project (.xml) and spreadsheets, with baseline vs actual progression. A BIM task builds model elements (4D); an ad hoc task is work the model does not show (scaffolding, cranage, concrete testing, collecting documents). Chronological updates live in polymorphic activities.",
+	'models.report_templates.description':
+		'Versioned HTML print layouts and declarations for project Sustainability (BCA Green Mark / EN 15978 / GRI) and Compliance (BCA CORENET X / ISO 19650 / CONQUAS / ISO 9001/14001/45001) PDF reports.',
+	'models.sop_rules.description':
+		'Configurable BCA, SCDF, PUB, CORENET X, and company tender SOP compliance rules evaluated automatically against uploaded BIM IFC models and cost estimates.',
+	'automations.analyze_bim_file.description':
+		"Repeatable 2-phase BIM costing pipeline. Phase 1 ('prepare', automatic when a takeoff is stored or re-run manually) proposes cleaned BIM asset mappings, proposes missing Item Matrix entries with unit rates via System 2, and runs BCA/CORENET X/company SOP compliance lints. Phase 2 ('cost') generates or regenerates the 1:1 classification and BOQ costing matrix from the reviewed cleaned BIM and Item Matrix. Both phases can be re-run whenever needed.",
+	'automations.file_project_messages.description':
+		'Classifies and files pending WhatsApp/email project messages using each connection’s classifier settings and 30-message conversation window, replays previously routed messages when a connection’s classifier changes, and fails an extraction that stopped.',
+	'automations.generate_payment_claim.description':
+		'Calculates exact BigDecimal net claimable valuation from active contracts, approved variations, task progression, retention cap, and prior certified claims, and drafts an inflow progress claim in commercial_documents.',
+	'automations.sync_messages.description':
+		'Files each WhatsApp and email message as it lands, personal and workspace accounts alike, into project_messages with its voice note and attachments (site photos, PO/DO/invoice PDFs); the message model files it from there. Messages that land are filed by id; a start by hand, a connection change or a burst past the batch scans the backlog.',
+	'integrations.autodesk_acc.description':
+		'Autodesk Platform Services / Construction Cloud (ACC) connection for large-scale project schedules and BIM files.',
+	'connections.whatsapp.title': 'Site WhatsApp',
+	'connections.whatsapp.description':
+		'Syncs project WhatsApp chats, voice notes, site photos, and supplier documents for automated filing.',
+	'connections.email.title': 'Project Email',
+	'connections.email.description':
+		'Syncs project emails, drawings, purchase orders, and invoices for automated filing.',
+	'secrets.AUTODESK_CLIENT_ID.label': 'Autodesk APS Client ID',
+	'secrets.AUTODESK_CLIENT_ID.description':
+		'OAuth 2.0 Client ID from your Autodesk Platform Services application.',
+	'secrets.AUTODESK_CLIENT_SECRET.label': 'Autodesk APS Client Secret',
+	'secrets.AUTODESK_CLIENT_SECRET.description':
+		'OAuth 2.0 Client Secret paired with AUTODESK_CLIENT_ID.',
+	'timeline.collapse': 'Collapse',
+	'timeline.expand': 'Expand',
+	'sustainability.intensity_value': '{value} kgCO₂e/m²'
 });

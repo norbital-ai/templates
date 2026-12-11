@@ -5,7 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * the settings name. A client subscribes and unsubscribes themselves; managers see and manage every row.
  */
 export default model('report_subscription', {
-	description: 'A user who receives the daily report directly.',
+	description: 'models.report_subscription.description',
 	icon: 'lucide:bell',
 	record_label: 'record.user.name',
 	fields: {

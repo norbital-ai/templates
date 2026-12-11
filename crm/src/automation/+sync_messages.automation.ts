@@ -26,8 +26,7 @@ const TRANSPORTS = [
 ] as const;
 
 export default automation({
-	description:
-		'Mirrors members’ WhatsApp and mailbox accounts and the workspace’s WhatsApp, email, Telegram, Slack and Discord accounts into the shared CRM intake table; a voice note is filed as its transcript, images and documents as its attachments.',
+	description: 'automations.sync_messages.description',
 	// captured messages, a burst at a time; a widened import start or a connection whose classifier is turned on
 	// admits stored history, which the backlog scan files
 	on: [

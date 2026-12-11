@@ -161,13 +161,8 @@ export default messages({
 		'Driver {driver} does not hold the required {required} license class for this vehicle.',
 
 	// Integrations
-	'integrations.gps_transponder.label': 'GPS Transponder Gateway (Traccar)',
 	'integrations.gps_transponder.configuration.fields.base_url': 'Gateway Base URL',
 	'integrations.gps_transponder.configuration.fields.poll_path': 'Positions Endpoint Path',
-	'integrations.gps_transponder.credential.fields.api_key': 'API Key',
-	'integrations.gps_transponder.credential.fields.webhook_secret': 'Webhook Signing Secret',
-	'integrations.google_routes.label': 'Google Routes',
-	'integrations.google_routes.credential.fields.api_key': 'Google Routes API Key',
 
 	// Sections
 	'section.vehicle_identity': 'Vehicle & Transponder',
@@ -306,8 +301,6 @@ export default messages({
 	'models.vehicles.fields.active_geofences': 'Active Geofences',
 	'models.vehicles.fields.is_overspeed': 'Overspeeding',
 	'models.vehicles.fields.notes': 'Notes',
-	'models.vehicles.syncs.transponder.label': 'GPS Transponder Sync',
-	'models.vehicles.syncs.gps_csv.label': 'GPS Log CSV / XLSX',
 	'models.vehicles.syncs.gps_csv.schema.fields.transponder_id': 'Transponder ID',
 	'models.vehicles.syncs.gps_csv.schema.fields.registration_no': 'Plate No.',
 	'models.vehicles.syncs.gps_csv.schema.fields.recorded_at': 'Recorded At (ISO)',
@@ -398,7 +391,6 @@ export default messages({
 	'models.deliveries.fields.failure_reason.other': 'Other',
 	'models.deliveries.fields.source_message_id': 'Source Message',
 	'models.deliveries.fields.notes': 'Notes',
-	'models.deliveries.syncs.stops_csv.label': 'Bulk Delivery Stops (CSV / XLSX)',
 	'models.deliveries.syncs.stops_csv.schema.fields.consignee_name': 'Consignee',
 	'models.deliveries.syncs.stops_csv.schema.fields.address': 'Delivery Address',
 	'models.deliveries.syncs.stops_csv.schema.fields.lat': 'Latitude',
@@ -516,5 +508,43 @@ export default messages({
 	'models.drivers.fields.status.on_leave': 'On Leave',
 	'models.drivers.fields.status.suspended': 'Suspended',
 	'models.drivers.fields.status.inactive': 'Inactive',
-	'models.drivers.fields.notes': 'Notes'
+	'models.drivers.fields.notes': 'Notes',
+	'models.drivers.description':
+		'Fleet drivers assigned to vehicles and dispatched routes, including license class, expiry, and contact details.',
+	'models.fleet_alerts.description':
+		'Deduplicated operational alerts for overspeeding, geofence breaches, excessive idling, offline transponders, route delays, POD exceptions, compliance expiries, maintenance due, fuel anomalies, DVIR safety defects, and unreadable driver messages.',
+	'models.geofences.description':
+		'Circle and polygon GPS geofences (depots, job sites, corridors, restricted zones, customer hubs) with zone speed limits, max idle thresholds, and entry/exit alert triggers.',
+	'models.routes.description':
+		'Dispatched vehicle routes and unscheduled trips with compliance guardrails, compressed GPS tracks, odometer deltas, and multi-stop deliveries.',
+	'models.deliveries.description':
+		'Multi-stop delivery orders with customer tracking tokens, GPS-verified Proof of Delivery (POD), photo deduplication, and delivery exception alerting.',
+	'models.vehicles.description':
+		'Fleet vehicles with live GPS telemetry snapshots, active geofences, compliance dates, and preventive maintenance intervals.',
+	'models.vehicle_logs.description':
+		'Unified vehicle event log covering pre-trip DVIR inspections, maintenance work orders, fuel/toll receipts, and traffic summons or incidents.',
+	'automations.check_fleet_health.description':
+		'Monitors active vehicles for stale GPS heartbeats (>30 min), upcoming/expired vehicle & driver compliance documents, and overdue preventive maintenance, raising deduplicated alerts and notifying dispatchers.',
+	'automations.plan_routes.description':
+		'Plans draft routes from the unrouted delivery stops across free vehicles with qualified drivers: the shortest routes, evenly shared.',
+	'automations.process_fleet_message.description':
+		'Processes inbound WhatsApp and email fleet messages to automatically file Proof of Delivery (POD) updates, DVIR defects, fuel receipts, maintenance invoices, and traffic summons.',
+	'automations.refresh_route_eta.description':
+		'Recalculates live ETAs for all dispatched and en-route vehicles using current GPS coordinates and speed (or Google Routes traffic when connected), raising route_delay alerts when projected arrival slips.',
+	'automations.track_delivery.description':
+		'Tells a customer which delivery their tracking token names and where it stands.',
+	'integrations.google_routes.description':
+		'Google Routes API for live traffic-aware drive times and route ETAs.',
+	'integrations.gps_transponder.description':
+		'Traccar-compatible GPS transponder gateway receiving live location, speed, heading, ignition, odometer, and fuel fixes via signed webhooks and scheduled HTTP polling.',
+	'connections.whatsapp.title': 'Driver & Dispatch WhatsApp',
+	'connections.whatsapp.description':
+		'Receives driver POD photos, pre-trip DVIR defects, fuel receipts, and incident reports for automated filing.',
+	'connections.email.title': 'Fleet Operations Email',
+	'connections.email.description':
+		'Receives workshop invoices, statutory inspection certificates, and traffic summons notices for automated filing.',
+	'notifications.fleet_offline.title': 'Fleet health: {count} vehicle transponder(s) offline',
+	'notifications.fleet_offline.description': '{summary}',
+	'notifications.fleet_compliance.title': 'Fleet compliance & service: {count} item(s) due',
+	'notifications.fleet_compliance.description': '{summary}'
 });

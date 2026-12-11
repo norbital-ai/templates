@@ -58,8 +58,7 @@ const resolveProjectIds = Effect.fnUntraced(function* (
  * a title, plain-text description, timestamp, and optional supporting documents/photos.
  */
 export default model('activities', {
-	description:
-		'Polymorphic chronological activities logged against projects, tasks, contracts, or business partners — title, description, timestamp, and optional attachments.',
+	description: 'models.activities.description',
 	icon: 'lucide:activity',
 	record_label: 'record.title',
 	fields: {

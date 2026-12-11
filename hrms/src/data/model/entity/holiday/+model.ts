@@ -38,8 +38,7 @@ const columns = [
 ] as const;
 
 export default model('holiday', {
-	description:
-		'One observed public holiday of one legal entity on one day. Published individually. A published day corrected in paid time amends everyone the company paid for it. Imported from a spreadsheet or entered by hand.',
+	description: 'models.holiday.description',
 	icon: 'lucide:calendar-x',
 	record_label: "record.name + ' · ' + string(record.date)",
 	fields: {

@@ -36,9 +36,6 @@ export default messages({
 	'models.activities.fields.classification': '分类',
 	'models.activities.fields.reason': '分类原因',
 	'models.activities.fields.classified_at': '分类时间',
-	'models.activities.fields.transport.email': '邮件',
-	'models.activities.fields.transport.whatsapp': 'WhatsApp',
-	'models.activities.fields.transport.telegram': 'Telegram',
 	'models.activities.fields.classification.pending': '待分类',
 	'models.activities.fields.classification.useful': '已归档',
 	'models.activities.fields.classification.ignored': '已忽略',
@@ -49,7 +46,6 @@ export default messages({
 	'models.activities.fields.status.cancelled': '已取消',
 	'models.activities.fields.notes': '备注',
 	'models.activities.fields.owner': '负责人',
-	'models.activities.fields.meeting': '会议',
 	'models.activities.fields.transcription': '转录',
 	'models.activities.fields.transcription.none': '无音频',
 	'models.activities.fields.transcription.done': '就绪',
@@ -140,7 +136,6 @@ export default messages({
 	'models.activities.fields.kind': '类型',
 	'models.activities.fields.kind.note': '备注',
 	'models.activities.fields.kind.call': '电话',
-	'models.activities.fields.kind.email': '邮件',
 	'models.activities.fields.kind.meeting': '会议',
 	'models.activities.fields.kind.milestone': '里程碑',
 	'models.activities.fields.happened_on': '日期',
@@ -319,10 +314,8 @@ export default messages({
 	'models.outreach_settings.fields.sender_name': '发件人姓名',
 	'models.outreach_settings.fields.apollo_projects_variable': 'Apollo 中潜在项目的占位符',
 	'models.sequences.singular': '序列',
-	'models.sequences.plural': '序列',
 	'models.sequences.fields.steps': '步骤',
 	'models.cohorts.singular': '批次',
-	'models.cohorts.plural': '批次',
 	'models.cohorts.fields.sequence': '序列',
 	'models.cohorts.fields.status': '状态',
 	'models.cohorts.fields.status.draft': '草稿',
@@ -337,7 +330,6 @@ export default messages({
 	'models.cohorts.fields.meeting_count': '已约会议',
 	'models.cohorts.fields.stopped_count': '退信或退订',
 	'models.cohort_members.singular': '批次线索',
-	'models.cohort_members.plural': '批次线索',
 	'models.cohort_members.fields.contact': '联系人',
 	'models.cohort_members.fields.company': '公司',
 	'models.cohort_members.fields.enrolled_on': '加入日期',
@@ -465,7 +457,6 @@ export default messages({
 	'common.copied': '已复制',
 	'models.meeting_recordings.label': '录音',
 	'models.meeting_recordings.singular': '录音',
-	'models.meeting_recordings.plural': '录音',
 	'models.meeting_recordings.fields.meeting': '动态',
 	'models.meeting_recordings.fields.title': '标题',
 	'models.meeting_recordings.fields.audio': '音频',
@@ -480,7 +471,6 @@ export default messages({
 	'models.meeting_speakers.fields.recording': '录音',
 	'models.products.label': '产品',
 	'models.products.singular': '产品',
-	'models.products.plural': '产品',
 	'models.products.fields.name': '名称',
 	'models.products.fields.category': '类别',
 	'models.products.fields.summary': '简介',
@@ -564,9 +554,6 @@ export default messages({
 	'models.companies.fields.progress.in_progress': '进行中',
 	'models.companies.fields.progress.maintenance': '维护',
 	'models.projects.fields.capture_rules': '沟通捕获规则',
-	'models.companies.plural': '客户',
-	'models.activities.fields.transport.slack': 'Slack',
-	'models.activities.fields.transport.discord': 'Discord',
 	'models.activities.fields.attachments': '附件',
 	'models.template_documents.fields.kind.document': '待签署文件',
 	'models.template_documents.fields.kind.email': '外联邮件',
@@ -691,5 +678,91 @@ export default messages({
 	'models.tasks.fields.reminder.due': '到期当天',
 	'models.tasks.fields.reminder.overdue': '已逾期',
 	'models.tasks.fields.reminder.escalated': '已升级',
-	'models.tasks.fields.reminded_at': '提醒时间'
+	'models.tasks.fields.reminded_at': '提醒时间',
+	'component.company_signature': '公司签署人签名',
+
+	// 通知
+	'notify.document_sent': '已将 {title} 发送至 {email}',
+	'notify.follow_up.subject.before': '明天到期：{title}',
+	'notify.follow_up.subject.due': '今日到期：{title}',
+	'notify.follow_up.subject.overdue': '已逾期：{title}',
+	'notify.follow_up.subject.escalated': '已逾期（已升级）：{title}',
+	'notify.follow_up.body.before': '{label} 将于明天到期。\n\n处理完成后请在“跟进”中标记为已完成。',
+	'notify.follow_up.body.due': '{label} 今日到期。\n\n处理完成后请在“跟进”中标记为已完成。',
+	'notify.follow_up.body.overdue':
+		'{label} 已自 {due_on} 起逾期。\n\n处理完成后请在“跟进”中标记为已完成。',
+	'notify.follow_up.body.escalated':
+		'{label} 已自 {due_on} 起逾期。\n\n已逾期 {days} 天或以上，已抄送发起人。\n\n处理完成后请在“跟进”中标记为已完成。',
+
+	// 模型、自动化、集成与连接说明
+	'models.agreement_settings.description': '公司的法定信息及文件签署人设置。',
+	'models.template_documents.description':
+		'模板目录：签署文档、外联邮件与调研提示词，可自动填充公司与项目信息。',
+	'models.apollo_contacts.description': '从 Apollo 同步的已保存联系人，作为 Apollo 线索来源。',
+	'models.calendar_entries.description': '所选日历中的所有日程条目，包含原始日期、时区及重复规则。',
+	'models.cohorts.description': '通过 Apollo 发送同一外联序列的一批线索。',
+	'models.cohort_members.description': '批次中的单条线索及其 Apollo 触达进度。',
+	'models.companies.description': '公司记录：在转为客户前作为销售漏斗中的线索管理。',
+	'models.contacts.description': '线索或客户公司的负责人 (PIC)。',
+	'models.potential_projects.description':
+		'针对公司的拟议合作或产品匹配方案，可由调研生成或手动填写。',
+	'models.projects.description': '为客户公司开展的项目交付合作。',
+	'models.activities.description': '汇聚在同一时间线中的客户消息、会议、通话、备注与里程碑。',
+	'models.meeting_recordings.description': '活动下的一段会议录音及其转写文本与发言人信息。',
+	'models.meeting_speakers.description': '会议转写中分离出的发言人及其对应的参会人员。',
+	'models.issues.description': '针对项目提出的问题与事项。',
+	'models.project_documents.description': '关联至项目的需求简报或支持文件。',
+	'models.signed_documents.description': '已签署的文档：包含签署副本及签署时固化的字段值。',
+	'models.message_filing.description': '记录已采集消息的归档进度，积压扫描将从此位置继续。',
+	'models.notes.description': '工作区中记录的自由格式笔记。',
+	'models.offering_settings.description': '贵司的产品服务简介与线索调研资格评估重点。',
+	'models.outreach_settings.description': '冷外联设置：潜在项目提示词、发件人及 Apollo 字段。',
+	'models.products.description': '工作区销售的产品与分类，附带资格与匹配评估标准。',
+	'models.sequences.description': '外联模板：按序排列的邮件与电话步骤，支持线索变量。',
+	'models.tasks.description': '关联至公司、项目或会议的任务与跟进事项。',
+	'automations.activities_file.description': '将采集到的消息分配或重新分配到对应的客户与项目。',
+	'automations.classify_messages.description':
+		'根据各连接的分类器设置与 30 条会话窗口自动将渠道消息路由给客户，并为需要更新 CRM 的消息分批启动系统智能体。',
+	'automations.import_leads.description':
+		'从上传的 CSV 或同步的 Apollo 联系人导入线索，按公司域名与负责人邮箱去重。',
+	'automations.launch_cohort.description':
+		'启动批次：将序列推送至 Apollo，设置各线索的潜在项目并将其加入序列。',
+	'automations.meeting_notes.description': '根据会议转写文本生成会议纪要、决议与行动项。',
+	'automations.meeting_speakers_save_voice.description':
+		'每场会议将已标记的发言人保存至已同意联系人的声纹档案一次。',
+	'automations.refresh_job_capture_rules.description':
+		'当项目的消息采集规则变更时重新评估已采集消息。',
+	'automations.remind_follow_ups.description':
+		'按节奏为合格线索安排下次跟进，并在到期前一天、当天及逾期时私信提醒负责人，逾期三天后升级提醒。',
+	'automations.replay_calendar_activities.description':
+		'当客户联系人变更后重新匹配已导入的日历日程。',
+	'automations.replay_message_routes.description':
+		'当客户负责人或连接分类器设置变更时重新评估历史采集消息。',
+	'automations.research_lead.description':
+		'调研线索与客户（或批量扫描未调研公司），评估产品匹配度并提炼客户画像。',
+	'automations.send_message.description':
+		'在客户会话中回复消息、向联系人发送新邮件，或发送目录文档（PDF）与外联邮件。',
+	'automations.sync_calendar_activities.description':
+		'登记客户日历预约并同步日程变更，不覆盖 CRM 备注或手动归档，且尚未同步至 Google 的本地编辑不会被旧事件覆盖。',
+	'automations.sync_cohort.description': '同步批次在 Apollo 的进度：当前步骤、回复、退信与退订。',
+	'automations.sync_messages.description':
+		'将成员个人 WhatsApp/邮箱及工作区 WhatsApp、邮件、Telegram、Slack、Discord 账号的消息镜像至共享 CRM 接入表；语音以转写文本入库，图片与文档作为附件归档。',
+	'automations.template_documents_new_version.description':
+		'发布新的模板版本，现有版本及基于其签署的副本保持不变。',
+	'automations.transcribe_meeting.description': '转写会议录音并分离不同发言人。',
+	'automations.update_requirements.description':
+		'从已归档的活动与文档中提取项目的需求、工作范围、日期与决议。',
+	'integrations.apollo.description':
+		'Apollo.io 账号：将已保存联系人转为线索、丰富线索资料并向批次发送外联序列。',
+	'integrations.google_calendar.description': '个人 Google 日历及其所有原始日程预约。',
+	'connections.email.title': '销售收件箱',
+	'connections.email.description': '同步共享客户邮件往来与附件至 CRM 活动与商机。',
+	'connections.whatsapp.title': '销售 WhatsApp',
+	'connections.whatsapp.description': '同步共享客户 WhatsApp 对话与语音消息至 CRM 活动。',
+	'connections.telegram.title': '销售 Telegram',
+	'connections.telegram.description': '同步共享客户 Telegram 消息至 CRM 活动与商机时间线。',
+	'connections.slack.title': '客户 Slack',
+	'connections.slack.description': '同步客户 Slack 频道消息至 CRM 活动与客户动态。',
+	'connections.discord.title': '社区 Discord',
+	'connections.discord.description': '同步客户 Discord 频道消息至 CRM 活动与跟进事项。'
 });

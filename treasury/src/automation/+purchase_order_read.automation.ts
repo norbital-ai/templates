@@ -39,7 +39,7 @@ const READ = {
  * their own until its first invoice is recorded.
  */
 export default automation({
-	description: 'Fill a purchase order from its PO document; the purchaser checks it.',
+	description: 'automations.purchase_order_read.description',
 	input: { po: { kind: 'ref', to: 'purchase_order', many: true } },
 	policies: ['purchase_orders'],
 	run: function* ({ po }, ctx) {

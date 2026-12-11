@@ -4,7 +4,7 @@ import { PRODUCT_CODES } from '../../../../lib/products.js';
  * One line as it stood at a locked month-end, copied so later edits never change a closed month.
  */
 export default model('month_end_line', {
-	description: 'One line as it stood at a locked month-end.',
+	description: 'models.month_end_line.description',
 	icon: 'lucide:list',
 	record_label: "record.bank_code + ' · ' + (record.reference != null ? record.reference : '—')",
 	fields: {

@@ -6,7 +6,7 @@ import { CHARGE_TYPES } from '../../../../lib/charges.js';
  * longer estimated from the fee rules; removing its charges estimates it again.
  */
 export default model('drawdown_charge', {
-	description: 'One charge on a financing line.',
+	description: 'models.drawdown_charge.description',
 	icon: 'lucide:receipt',
 	record_label: 'record.charge_type',
 	fields: {

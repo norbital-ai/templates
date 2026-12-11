@@ -16,8 +16,7 @@ const ZERO = BigDecimal.fromBigInt(0n);
  * odometer distance deltas, dispatch compliance guardrails, and linked delivery stops.
  */
 export default model('routes', {
-	description:
-		'Dispatched vehicle routes and unscheduled trips with compliance guardrails, compressed GPS tracks, odometer deltas, and multi-stop deliveries.',
+	description: 'models.routes.description',
 	icon: 'lucide:route',
 	record_label:
 		"record.route_number != null ? record.route_number + ' · ' + record.title : record.title",

@@ -3,7 +3,7 @@ import { automation } from '@norbital-ai/fuselage';
 /** A Word, Excel or text file as the page shows it beside the values: its words, or its sheets. */
 export default automation({
 	mode: 'call',
-	description: 'Opens a Word, Excel or text file to show beside the values read from it.',
+	description: 'automations.show_source.description',
 	input: { source: { kind: 'ref', to: 'source_files' } },
 	output: {
 		kind: 'object',

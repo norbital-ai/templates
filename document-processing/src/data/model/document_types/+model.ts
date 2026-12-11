@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { FIELD_TYPES, problemOf, withKeys } from '../../../lib/document-type.js';
 
 export default model('document_types', {
-	description:
-		'One version of a kind of document: the values read from it and the checks made on them. Published versions never change.',
+	description: 'models.document_types.description',
 	icon: 'lucide:file-cog',
 	record_label: 'record.title',
 	fields: {

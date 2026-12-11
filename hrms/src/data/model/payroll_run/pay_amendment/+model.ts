@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { guardSeal } from '../../entry/service/entries.js';
 
 export default model('pay_amendment', {
-	description:
-		'One paid pay period of one person to work out again. A record of a paid period that is corrected leaves this row in the same write; the next run that pays the person carries the difference and takes the row.',
+	description: 'models.pay_amendment.description',
 	icon: 'lucide:history',
 	record_label:
 		"(has(record.employee_id.name) ? record.employee_id.name + ' · ' : '') + record.period",

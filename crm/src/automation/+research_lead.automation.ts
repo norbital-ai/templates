@@ -734,8 +734,7 @@ const processCompany = Effect.fnUntraced(function* (
  * - With neither: sweeps all companies with `researched_at == null`, queuing one keyed run per company.
  */
 export default automation({
-	description:
-		'Researches leads and customers (or sweeps unresearched companies in batches), evaluates product fit, and extracts customer profiles.',
+	description: 'automations.research_lead.description',
 	input: {
 		company: { kind: 'ref', to: 'companies', optional: true },
 		companies: { kind: 'ref', to: 'companies', many: true, optional: true },

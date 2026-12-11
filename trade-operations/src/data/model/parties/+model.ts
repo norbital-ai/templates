@@ -39,7 +39,7 @@ const validateCreditTargets = Effect.fnUntraced(function* (
 });
 
 export default model('parties', {
-	description: 'parties',
+	description: 'models.parties.description',
 	record_label: 'record.name',
 	fields: {
 		external_code: {

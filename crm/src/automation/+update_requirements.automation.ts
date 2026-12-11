@@ -22,8 +22,7 @@ const RULES =
  * updates them. Customer research and profile extraction live in `research_lead`.
  */
 export default automation({
-	description:
-		'Extracts a job’s requirements, scope of work, dates and decisions from filed activities and documents.',
+	description: 'automations.update_requirements.description',
 	input: {
 		project: { kind: 'ref', to: 'projects' },
 		attempt: { kind: 'int', min: 1, max: ATTEMPTS, optional: true }

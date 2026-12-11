@@ -6,8 +6,7 @@ import { stableJson } from '../../../../../lib/foundation.js';
 
 const columns = ['entity_id', 'code', 'name', 'effective_range', 'variant'] as const;
 export default model('shift_definition', {
-	description:
-		'Employer-scoped source data, validated before acceptance. A shift paid roster days used keeps its hours: a change is a new shift.',
+	description: 'models.shift_definition.description',
 	record_label: 'record.code',
 	fields: {
 		entity_id: { kind: 'ref', to: 'entity', inverse: 'shift_definition' },

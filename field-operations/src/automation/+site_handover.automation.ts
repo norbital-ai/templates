@@ -89,8 +89,7 @@ type PhotoRow = ReturnType<typeof photoRow>;
  * shape.
  */
 export default automation({
-	description:
-		'Bundles each selected site with its dispatched jobs and photo evidence into one JSON file plus a CSV per table, for handover to another system.',
+	description: 'automations.site_handover.description',
 	input: { ids: { kind: 'ref', to: 'sites', many: true, min_items: 1 } },
 	output: {
 		kind: 'object',

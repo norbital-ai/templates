@@ -8,7 +8,7 @@ import { STEPS_FIELD } from '../../../lib/outreach.js';
  * place it is authored: `launch_cohort` pushes the steps to the cohort's Apollo sequence.
  */
 export default model('sequences', {
-	description: 'An outreach template: ordered email and call steps with lead variables.',
+	description: 'models.sequences.description',
 	icon: 'lucide:list-ordered',
 	record_label: 'record.name',
 	fields: { name: { kind: 'text' }, steps: STEPS_FIELD },

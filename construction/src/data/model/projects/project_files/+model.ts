@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { validateProjectZones } from '../../../../lib/zones.js';
 
 export default model('project_files', {
-	description:
-		'Filed project drawings, specifications, schedules, contract documents, handover records, and Autodesk ACC sheets. Record history keeps each earlier version.',
+	description: 'models.project_files.description',
 	icon: 'lucide:file-text',
 	record_label:
 		"record.document_number != null ? record.document_number + ' · ' + record.title : record.title",

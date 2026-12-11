@@ -7,8 +7,7 @@ import { model } from '@norbital-ai/fuselage';
  * subscriber through the envoy's accounts.
  */
 export default model('report', {
-	description:
-		'The daily report: the totals computed from the book and the market, and one call per holding.',
+	description: 'models.report.description',
 	icon: 'lucide:newspaper',
 	record_label: "'Portfolio report · ' + string(record.for_date)",
 	fields: {

@@ -1,8 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 export default model('entity_hr_controller', {
-	description:
-		'Assigns an HR controller user to a legal entity. Users holding the entity_hr_controller policy can read and operate only on the entities they are assigned to; an entity may have multiple assigned HR controllers.',
+	description: 'models.entity_hr_controller.description',
 	icon: 'lucide:user-check',
 	fields: {
 		entity_id: { kind: 'ref', to: 'entity', inverse: 'hr_controllers', on_delete: 'cascade' },

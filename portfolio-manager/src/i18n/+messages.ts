@@ -5,36 +5,36 @@ export default messages({
 	'models.report.label': 'Reports',
 	'models.report.singular': 'Report',
 	'models.holding.fields.symbol': 'Ticker',
-	'models.holding.fields.symbol.help':
+	'models.holding.help.symbol':
 		'Exchange-suffixed ("AAPL", "0700.HK") or Bloomberg-style ("AAPL UW", "700 HK").',
 	'models.holding.fields.avg_cost': 'Average cost (local)',
-	'models.holding.fields.avg_cost.help':
+	'models.holding.help.avg_cost':
 		'Cost per unit in the line’s currency. Automatically calculates total cost on save.',
 	'models.holding.fields.unit_price': 'Unit price (local)',
-	'models.holding.fields.unit_price.help':
+	'models.holding.help.unit_price':
 		'Statement or current price per unit in the line’s currency. Automatically calculates statement value and unrealised P&L on save.',
 	'models.holding.fields.fx_rate': 'Statement FX rate',
-	'models.holding.fields.fx_rate.help':
+	'models.holding.help.fx_rate':
 		'Base currency per 1 unit of this line’s currency (optional; live FX rates are applied when the daily agent runs).',
 	'models.holding.fields.cost_value': 'Cost (local)',
 	'models.holding.fields.market_value': 'Statement value (local)',
 	'models.holding.fields.value_base': 'Statement value (base)',
 	'models.holding.fields.unrealised_pl': 'Statement unrealised P&L (local)',
 	'models.holding.fields.accrued_interest': 'Accrued interest (local)',
-	'models.holding.fields.accrued_interest.help':
+	'models.holding.help.accrued_interest':
 		'Interest earned and not yet paid, as the statement shows it, in the line’s currency. It counts in the line’s value.',
-	'models.holding.fields.price_date.help':
+	'models.holding.help.price_date':
 		'The date of the statement these figures come from. Each statement is a snapshot: until the next one, a line without a quote keeps its amounts, revalued at each day’s exchange rate.',
 	'models.holding.fields.price_date': 'Statement date',
 	'models.holding.fields.detail': 'Terms',
 	'models.holding.fields.documents': 'Financial files',
-	'models.holding.fields.documents.help':
+	'models.holding.help.documents':
 		'The files behind this line: the statement page, the contract note, a confirmation.',
 	'models.holding.fields.sources': 'Sources to read',
-	'models.holding.fields.sources.help':
+	'models.holding.help.sources':
 		'Pages the agent reads on this line every run: a filing page, an investor-relations page.',
 	'models.holding.fields.research_direction': 'Research direction',
-	'models.holding.fields.research_direction.help':
+	'models.holding.help.research_direction':
 		'What the agent should look for on this line: catalysts, risks, peers, a thesis to test.',
 	'models.holding.fields.live_price': 'Price now (calculated)',
 	'models.holding.fields.live_value_base': 'Value now (calculated)',
@@ -46,23 +46,23 @@ export default messages({
 	'models.holding.fields.change_1m_pct': 'Change 1 month %',
 	'models.holding.fields.change_1y_pct': 'Change 1 year %',
 	'models.holding.fields.trend': 'Trend',
-	'models.holding.fields.trend.help':
+	'models.holding.help.trend':
 		'Up: the price and its 50-session average sit above the 200-session average. Down: both below. Sideways: in between.',
 	'models.holding.fields.money_flow': 'Money flow (20 sessions)',
-	'models.holding.fields.money_flow.help':
+	'models.holding.help.money_flow':
 		'Buying against selling pressure, −1 to 1: where each close sits in its day’s range, weighted by volume (Chaikin money flow).',
 	'models.holding.fields.pressure': 'Buying or selling',
-	'models.holding.fields.pressure.help':
+	'models.holding.help.pressure':
 		'Buying above a money flow of 0.05, selling below −0.05, balanced between.',
 	'models.holding.fields.rsi': 'RSI (14)',
-	'models.holding.fields.rsi.help':
+	'models.holding.help.rsi':
 		'Momentum over 14 sessions, 0 to 100: above 70 the run-up is stretched, below 30 the sell-off is.',
 	'models.holding.fields.from_high_pct': 'From 52-week high %',
 	'models.holding.fields.volatility_pct': 'Volatility % a year',
-	'models.holding.fields.volatility_pct.help':
+	'models.holding.help.volatility_pct':
 		'How widely the price swings: the last three months of daily moves, annualised.',
 	'models.holding.fields.pnl_history': 'P&L by date (calculated)',
-	'models.holding.fields.pnl_history.help':
+	'models.holding.help.pnl_history':
 		'One entry per day: what the line was worth less what it cost, in base currency.',
 	'models.holding.fields.research_summary': 'Research summary',
 	'models.holding.fields.research_at': 'Researched at',
@@ -77,10 +77,10 @@ export default messages({
 	'models.portfolio_settings.label': 'Settings',
 	'models.portfolio_settings.singular': 'Settings',
 	'models.portfolio_settings.fields.base_currency': 'Base currency',
-	'models.portfolio_settings.fields.base_currency.help':
+	'models.portfolio_settings.help.base_currency':
 		'The currency the book is valued and reported in. Without a settings row it is USD.',
 	'models.portfolio_settings.fields.report_focus': 'Report focus',
-	'models.portfolio_settings.fields.report_focus.help':
+	'models.portfolio_settings.help.report_focus':
 		'Optional standing priorities or lens the daily agent applies when writing the lead and position calls.',
 	'models.report_subscription.label': 'Subscribers',
 	'models.report_subscription.singular': 'Subscriber',
@@ -121,10 +121,10 @@ export default messages({
 	'models.report.fields.markets': 'Markets',
 	'models.report.fields.sources': 'Sources',
 	'models.portfolio_settings.fields.benchmarks': 'Benchmarks',
-	'models.portfolio_settings.fields.benchmarks.help':
+	'models.portfolio_settings.help.benchmarks':
 		'Indices the markets table leads with, by quote symbol: "^GSPC" for the S&P 500, "^STI" for the Straits Times Index.',
 	'models.portfolio_settings.fields.report_channel': 'Report delivery channel',
-	'models.portfolio_settings.fields.report_channel.help':
+	'models.portfolio_settings.help.report_channel':
 		'The connected envoy channel used to send the daily report PDF to subscribers. Leave blank to auto-select when exactly one channel is connected.',
 	'automations.portfolio_agent.label': 'Daily portfolio report',
 	'automations.portfolio_agent.input.fields.send': 'Send to the subscribers',
@@ -233,5 +233,21 @@ export default messages({
 	'component.warnings.benchmark': 'Benchmark',
 	'component.warnings.research': 'Research',
 	'component.warnings.model': 'AI',
-	'component.warnings.delivery': 'Delivery'
+	'component.warnings.delivery': 'Delivery',
+	'models.holding.description':
+		'A line of the book (security, cash or facility) with the research kept on it.',
+	'models.portfolio_settings.description':
+		'The base currency and the benchmarks of the daily report.',
+	'models.report.description':
+		'The daily report: the totals computed from the book and the market, and one call per holding.',
+	'models.report_subscription.description': 'A user who receives the daily report directly.',
+	'automations.portfolio_agent.description':
+		'Once a day: prices the book and its benchmarks, files each line’s P&L, researches the market and the largest lines in its browser, writes the day’s report with every claim cited (a section per line with cited news), and sends its record view as a PDF to every subscriber through the accounts an envoy is deployed on.',
+	'automations.report_pdf.description': 'Download reports as the PDF their subscribers receive.',
+	'notifications.portfolio_report.title': 'Portfolio report · {date}',
+	'notifications.portfolio_report.subscriber_description': '{headline}\n\n{summary}',
+	'notifications.portfolio_report.manager_description': '{headline}',
+	'notifications.movement.title': 'Movement on {symbol}',
+	'notifications.movement.description':
+		'{instrument} traded at more than twice its 20-session average volume.'
 });

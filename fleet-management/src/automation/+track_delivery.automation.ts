@@ -5,7 +5,7 @@ import { automation } from '@norbital-ai/fuselage';
  * visitor holds no read; they learn what `output` names and nothing else, and a token no delivery carries answers `null`.
  */
 export default automation({
-	description: 'Tells a customer which delivery their tracking token names and where it stands.',
+	description: 'automations.track_delivery.description',
 	mode: 'call',
 	agent: 'never',
 	input: { token: { kind: 'text' } },

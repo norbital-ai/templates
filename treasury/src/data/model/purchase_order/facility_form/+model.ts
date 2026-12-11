@@ -8,7 +8,7 @@ import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
  * asks for an LC: saving it ticks Pay by LC on its purchase order.
  */
 export default model('facility_form', {
-	description: 'A purchase facility requisition for a PO paid by T/T advance or LC.',
+	description: 'models.facility_form.description',
 	icon: 'lucide:file-signature',
 	record_label: "record.po_number != null ? record.po_number : 'Facility form'",
 	fields: {

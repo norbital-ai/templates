@@ -27,8 +27,7 @@ const MAX_ACTIVE_GEOFENCES = 1000;
  * compliance expiries, and preventive maintenance intervals — eliminating raw ping log bloat.
  */
 export default model('vehicles', {
-	description:
-		'Fleet vehicles with live GPS telemetry snapshots, active geofences, compliance dates, and preventive maintenance intervals.',
+	description: 'models.vehicles.description',
 	icon: 'lucide:truck',
 	record_label: "record.registration_no + ' · ' + record.vehicle_name",
 	fields: {

@@ -6,7 +6,7 @@ import { deliverNoticeRows } from '../lib/notice-delivery.js';
 
 /** Sends customer notices through the workspace WhatsApp connection and records each one's message, or why none went. */
 export default automation({
-	description: 'Sends queued customer notices on WhatsApp and records the message or the failure.',
+	description: 'automations.deliver_notices.description',
 	input: { ids: { kind: 'ref', to: 'customer_notices', many: true, min_items: 1 } },
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },

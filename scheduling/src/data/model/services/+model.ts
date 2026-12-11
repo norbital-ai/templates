@@ -3,7 +3,7 @@ import { normalizeSkill } from '../../../lib/matching.js';
 
 /** Bookable service catalog: runtime skill tag, category, duration, and price. */
 export default model('services', {
-	description: 'A bookable service: category, required skill, duration, and price.',
+	description: 'models.services.description',
 	icon: 'lucide:briefcase',
 	record_label: 'record.name',
 	fields: {

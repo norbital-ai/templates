@@ -2,7 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { boardRead, calculateBoard, readCommissionBoard } from '../../../lib/monthly-commission.js';
 export default model('commission_statements', {
-	description: 'Monthly salesperson commission statement.',
+	description: 'models.commission_statements.description',
 	record_label: 'record.number',
 	fields: {
 		owner: { kind: 'ref', to: 'sys_user' },

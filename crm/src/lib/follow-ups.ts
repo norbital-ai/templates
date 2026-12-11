@@ -1,9 +1,11 @@
 /** Which reminder a follow-up is owed, if any: each step is sent once, in order; and a qualified lead's next one. */
 import {
+	msg,
 	PlainDate,
 	type CreateInput,
 	type Id,
 	type Instant,
+	type LocalizedMessage,
 	type Zone
 } from '@norbital-ai/fuselage';
 import { DateTime, Duration } from 'effect';
@@ -49,29 +51,38 @@ export function reminderFor(due: string, today: string, sent: Reminder): Step | 
 	return owed !== null && ORDER.indexOf(owed) > ORDER.indexOf(sent) ? owed : null;
 }
 
-const SUBJECT: { [S in Step]: string } = {
-	before: 'Due tomorrow',
-	due: 'Due today',
-	overdue: 'Overdue',
-	escalated: 'Overdue — escalated'
-};
-
-/** The reminder's mail subject and text. */
+/** The reminder's localized subject and body. */
 export function reminderMail(
 	step: Step,
 	f: { title: string; due_on: string; about: string | null }
-) {
-	const subject = `${SUBJECT[step]}: ${f.title}`;
-	const text = [
-		`${f.title}${f.about ? ` (${f.about})` : ''} is ${step === 'before' ? 'due tomorrow' : step === 'due' ? 'due today' : `overdue since ${f.due_on}`}.`,
-		step === 'escalated'
-			? `It is ${ESCALATE_AFTER_DAYS} or more days overdue, so whoever raised it is copied.`
-			: '',
-		'Mark it done in Follow-ups when it is handled.'
-	]
-		.filter(Boolean)
-		.join('\n\n');
-	return { subject, text };
+): { subject: LocalizedMessage; text: LocalizedMessage } {
+	const label = f.about ? `${f.title} (${f.about})` : f.title;
+	switch (step) {
+		case 'before':
+			return {
+				subject: msg('notify.follow_up.subject.before', { title: f.title }),
+				text: msg('notify.follow_up.body.before', { label })
+			};
+		case 'due':
+			return {
+				subject: msg('notify.follow_up.subject.due', { title: f.title }),
+				text: msg('notify.follow_up.body.due', { label })
+			};
+		case 'overdue':
+			return {
+				subject: msg('notify.follow_up.subject.overdue', { title: f.title }),
+				text: msg('notify.follow_up.body.overdue', { label, due_on: f.due_on })
+			};
+		case 'escalated':
+			return {
+				subject: msg('notify.follow_up.subject.escalated', { title: f.title }),
+				text: msg('notify.follow_up.body.escalated', {
+					label,
+					due_on: f.due_on,
+					days: ESCALATE_AFTER_DAYS
+				})
+			};
+	}
 }
 
 /**

@@ -8,8 +8,7 @@ import { integration } from '@norbital-ai/fuselage';
  * host-side.
  */
 export default integration('apollo', {
-	description:
-		'Apollo.io account: saved contacts become leads, leads are enriched, cohorts are sent its sequences.',
+	description: 'integrations.apollo.description',
 	driver: 'http',
 	http: {
 		base_url: 'https://api.apollo.io',

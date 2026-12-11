@@ -8,7 +8,7 @@ import { PRINTED } from '../../../../lib/documents.js';
  * unmatched, or does not print a figure its line needs, keeps what it has until a person fills it in.
  */
 export default model('bank_document', {
-	description: 'A bank advice or other document kept with a line.',
+	description: 'models.bank_document.description',
 	icon: 'lucide:file-scan',
 	record_label: "record.advice_reference != null ? record.advice_reference : 'Advice'",
 	fields: {

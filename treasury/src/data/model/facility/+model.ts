@@ -5,7 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * charges by hang off it.
  */
 export default model('facility', {
-	description: 'A credit line at a bank, with its limit, pricing and terms.',
+	description: 'models.facility.description',
 	icon: 'lucide:gauge',
 	record_label: 'record.name',
 	fields: {

@@ -1,7 +1,7 @@
 import { integration } from '@norbital-ai/fuselage';
 /** Drive times for matching and live ETA checks; the account's API key stays sealed. */
 export default integration('google_routes', {
-	description: 'Google Routes for drive times and traffic.',
+	description: 'integrations.google_routes.description',
 	driver: 'http',
 	credential: { api_key: { kind: 'text' } },
 	http: {

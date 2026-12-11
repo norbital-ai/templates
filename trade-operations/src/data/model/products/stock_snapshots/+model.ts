@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { logisticsProduct } from '../../../../lib/logistics.js';
 export default model('stock_snapshots', {
-	description: 'stock snapshots',
+	description: 'models.stock_snapshots.description',
 	record_label:
 		"record.product.name + ' · ' + record.warehouse.name + (record.lot_number != null ? ' · ' + record.lot_number : '')",
 	fields: {

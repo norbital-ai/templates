@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
 
 export default model('item_matrix', {
-	description:
-		'Item Matrix mapping IFC building/MEP asset classifications and non-BIM allowances to exact unit rates, measurement bases, wastage factors, and embodied carbon factors.',
+	description: 'models.item_matrix.description',
 	icon: 'lucide:table-2',
 	record_label: "record.code + ' · ' + record.name",
 	fields: {

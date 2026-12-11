@@ -235,5 +235,37 @@ export default messages({
 	'component.photo_location_check': 'Location check',
 	'component.photo_location_ok': 'GPS matches site',
 	'component.photo_inspection_running': 'Inspecting image integrity in the background…',
-	'models.photo_evidence.fields.inspection_failed_at': 'Inspection failed at'
+	'models.photo_evidence.fields.inspection_failed_at': 'Inspection failed at',
+	'models.sites.description':
+		'Physical site with tenant and dwelling context. Past jobs hang off the site.',
+	'models.job_assignments.description':
+		'One dispatched day job: the work order, who holds it and where it got to. Evidence facts and suspicion judgements live in their own models.',
+	'models.communication_logs.description':
+		'An immutable inbound field communication attached to a job assignment, retained independently of agent transcripts.',
+	'models.photo_evidence.description':
+		'One explicitly selected photo and its deterministic integrity facts, linked to one job assignment. Flags and similarity are evidence for a later AI or human judgement, never suspicion by themselves.',
+	'models.photo_evidence.indexes.pdq.description':
+		'Photos nearest a PDQ vector: near-duplicates of the same pixels.',
+	'models.photo_evidence.indexes.scene.description':
+		'Photos nearest a scene embedding: the same place photographed again, cropped or re-shot.',
+	'models.suspicion_reviews.description':
+		'Controller-only audit ledger for every automated suspicion review, including clear decisions that must not create a suspicion log.',
+	'models.suspicious_activity_logs.description':
+		'A suspicion log (finding): an AI or authorized-human suspicion judgement against one job assignment, with immutable evidence basis and an explicit controller resolution.',
+	'automations.inspect_photo_evidence.description':
+		"Started when a photo is filed (`photo_evidence.create.effect`): fills its sha256, perceptual and scene embeddings, integrity flags and near-duplicate matches from the host's image facts.",
+	'automations.job_assignments_import_work_orders.description':
+		'Creates job assignments from a work-order sheet, matching existing sites, skipping already-filed rows, and reporting any rows for unlocated new sites without aborting valid rows.',
+	'automations.review_job_assignment_suspicion.description':
+		"Started when an assignment is filed or changes (`job_assignments` create and update effects): inspects photos awaiting facts (fills each one's sha256, perceptual embedding and integrity flags), then reviews every unchecked assignment that has a photo or a message with AI and creates an idempotent suspicion log only when the model judges the combined evidence suspicious. An assignment with no evidence yet is left unchecked without a model call. A review that fails stamps nothing and is retried at the next two-hour slot.",
+	'automations.site_handover.description':
+		'Bundles each selected site with its dispatched jobs and photo evidence into one JSON file plus a CSV per table, for handover to another system.',
+	'automations.suspicious_activity_logs_resolve.description':
+		'Close this finding with the controller’s conclusion.',
+	'notifications.job_dispatched.title_one': 'New job',
+	'notifications.job_dispatched.title_many': '{count} new jobs',
+	'notifications.job_dispatched.description': '{jobs}',
+	'notifications.suspicion_raised.title': 'Suspicion raised',
+	'notifications.suspicion_raised.description': '{job}: {reason}',
+	'notifications.suspicion_raised.description_unnamed': 'An assignment: {reason}'
 });

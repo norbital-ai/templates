@@ -23,8 +23,7 @@ const syncTransport = (definition: string): SyncTransport | undefined => {
 };
 
 export default automation({
-	description:
-		'Files each WhatsApp and email message as it lands, personal and workspace accounts alike, into project_messages with its voice note and attachments (site photos, PO/DO/invoice PDFs); the message model files it from there. Messages that land are filed by id; a start by hand, a connection change or a burst past the batch scans the backlog.',
+	description: 'automations.sync_messages.description',
 	on: [
 		{ model: 'sys_message', verbs: ['create'] },
 		// a connection that starts filing (or files from an earlier day) has a backlog to scan

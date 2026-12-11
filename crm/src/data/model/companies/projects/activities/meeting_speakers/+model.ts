@@ -5,7 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * them; a person names each one or picks the contact it was.
  */
 export default model('meeting_speakers', {
-	description: 'A separated speaker in a meeting transcript and the attendee it is.',
+	description: 'models.meeting_speakers.description',
 	icon: 'lucide:audio-lines',
 	record_label:
 		'record.contact.full_name != null ? record.contact.full_name : record.name != null ? record.name : record.label',

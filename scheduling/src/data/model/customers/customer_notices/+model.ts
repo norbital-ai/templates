@@ -6,7 +6,7 @@ import { DELIVERY, moves } from '../../../../lib/notice-delivery.js';
  * `deliver_notices` and by email via the `mail` sync whenever the customer has an email address.
  */
 export default model('customer_notices', {
-	description: 'A customer notice with WhatsApp send status and email delivery tracking.',
+	description: 'models.customer_notices.description',
 	icon: 'lucide:mail',
 	record_label: 'record.subject',
 	fields: {

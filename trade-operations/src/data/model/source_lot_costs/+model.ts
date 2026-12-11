@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 export default model('source_lot_costs', {
-	description: 'Audited purchase receipt cost and first receipt date for on-hand lots.',
+	description: 'models.source_lot_costs.description',
 	record_label: 'record.source.name',
 	fields: {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },

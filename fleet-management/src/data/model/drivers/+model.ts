@@ -1,8 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 export default model('drivers', {
-	description:
-		'Fleet drivers assigned to vehicles and dispatched routes, including license class, expiry, and contact details.',
+	description: 'models.drivers.description',
 	icon: 'lucide:user-round',
 	record_label: "record.employee_code + ' · ' + record.full_name",
 	fields: {

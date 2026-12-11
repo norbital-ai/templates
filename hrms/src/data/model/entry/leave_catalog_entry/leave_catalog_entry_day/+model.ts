@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { guardSeal } from '../../service/entries.js';
 
 export default model('leave_catalog_entry_day', {
-	description:
-		'One leave slot: a dated half-day. A payroll run stamps payroll_run_id when it prices the slot. A slot is corrected where it stands; when its period is paid, the next run carries the difference.',
+	description: 'models.leave_catalog_entry_day.description',
 	record_label: 'string(record.incurred_on)',
 	fields: {
 		leave_entry_id: {

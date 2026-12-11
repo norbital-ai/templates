@@ -4,7 +4,7 @@ import { integration } from '@norbital-ai/fuselage';
  * published after midday on Singapore business days. Its API key stays sealed with the host.
  */
 export default integration('mas_rates', {
-	description: 'Official daily exchange rates from the Monetary Authority of Singapore.',
+	description: 'integrations.mas_rates.description',
 	driver: 'http',
 	credential: { api_key: { kind: 'text' } },
 	http: {

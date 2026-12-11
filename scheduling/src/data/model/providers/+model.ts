@@ -31,7 +31,7 @@ const cleanSkills = (skills: readonly string[]): string[] => [
  * location for planned travel, and last GPS position for live ETA tracking.
  */
 export default model('providers', {
-	description: 'A service provider: skills, working schedule, base point, and live GPS location.',
+	description: 'models.providers.description',
 	icon: 'lucide:user-round-check',
 	record_label: 'record.name',
 	fields: {

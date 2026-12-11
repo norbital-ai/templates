@@ -11,7 +11,7 @@ import {
  * by managers, finance, or administrators, immediately mirroring the updated Kingdee state onto `orders.kingdee`.
  */
 export default automation({
-	description: 'Approves, voids, or closes a linked Kingdee order and mirrors its updated status.',
+	description: 'automations.kingdee_order_status.description',
 	mode: 'call',
 	input: {
 		order: { kind: 'ref', to: 'orders' },

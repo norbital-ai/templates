@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 
 /** Circle or polygon geographic zones with speed limits, idle limits, and enter/exit alerting. */
 export default model('geofences', {
-	description:
-		'Circle and polygon GPS geofences (depots, job sites, corridors, restricted zones, customer hubs) with zone speed limits, max idle thresholds, and entry/exit alert triggers.',
+	description: 'models.geofences.description',
 	icon: 'lucide:radar',
 	record_label: "record.code + ' · ' + record.name",
 	fields: {

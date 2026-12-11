@@ -4,7 +4,7 @@ import { model } from '@norbital-ai/fuselage';
  * suppliers and caps, restrictions, documents, settlement, pricing.
  */
 export default model('watch_point', {
-	description: 'A bank rule or condition to keep in mind.',
+	description: 'models.watch_point.description',
 	icon: 'lucide:triangle-alert',
 	record_label: 'record.text',
 	fields: {

@@ -22,8 +22,7 @@ const CHANNELS = [
  *   classifier is off, before the import start) is never re-queued.
  */
 export default automation({
-	description:
-		'Reconsiders captured history when customer PICs or connection classifier settings change.',
+	description: 'automations.replay_message_routes.description',
 	on: [{ model: 'sys_integration', verbs: ['update'], changed: ['classifier'] }],
 	input: { contacts: { kind: 'ref', to: 'contacts', many: true, optional: true } },
 	policies: ['hq_automation'],

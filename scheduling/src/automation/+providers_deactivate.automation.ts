@@ -6,8 +6,7 @@ import { closedSlot, proposal, type Pool } from '../lib/matching.js';
 
 export default automation({
 	mode: 'call',
-	description:
-		'Marks a provider inactive after their last working day and proposes closest-skill replacement providers for each later scheduled appointment.',
+	description: 'automations.providers_deactivate.description',
 	input: {
 		targets: { kind: 'rows', of: 'providers' },
 		last_day: { kind: 'date' }

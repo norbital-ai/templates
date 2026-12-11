@@ -7,7 +7,7 @@ import { model } from '@norbital-ai/fuselage';
  * company (natively), and it stops being active when its cohort is done.
  */
 export default model('cohort_members', {
-	description: 'A lead in a cohort, with its Apollo progress.',
+	description: 'models.cohort_members.description',
 	icon: 'lucide:user-round-check',
 	record_label: "record.cohort.name + ' · ' + record.contact.full_name",
 	fields: {

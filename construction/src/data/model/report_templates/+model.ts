@@ -4,8 +4,7 @@ import { validateReportTemplateBody } from '../../../lib/reports/template-valida
 export default model('report_templates', {
 	icon: 'lucide:file-spreadsheet',
 	record_label: "record.title + ' (v' + record.version + ')'",
-	description:
-		'Versioned HTML print layouts and declarations for project Sustainability (BCA Green Mark / EN 15978 / GRI) and Compliance (BCA CORENET X / ISO 19650 / CONQUAS / ISO 9001/14001/45001) PDF reports.',
+	description: 'models.report_templates.description',
 	fields: {
 		kind: { kind: 'enum', values: ['sustainability_report', 'compliance_report'] },
 		locale: { kind: 'enum', values: ['en', 'zh'], default: 'en' },

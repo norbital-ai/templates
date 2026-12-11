@@ -7,7 +7,7 @@ import { PRINTED } from '../../../lib/documents.js';
  * this" makes one a deal to confirm. Reading again replaces the alternatives not traded.
  */
 export default model('fx_proposal', {
-	description: "A banker's FX hedge proposal and its alternatives.",
+	description: 'models.fx_proposal.description',
 	icon: 'lucide:lightbulb',
 	record_label: "record.title != null ? record.title : 'Proposal'",
 	fields: {

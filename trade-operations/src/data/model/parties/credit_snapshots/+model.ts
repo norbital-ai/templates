@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 export default model('credit_snapshots', {
-	description: 'credit snapshots',
+	description: 'models.credit_snapshots.description',
 	record_label: 'record.party.name',
 	fields: {
 		external_code: {

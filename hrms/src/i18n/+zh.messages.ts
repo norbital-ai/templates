@@ -1422,5 +1422,100 @@ export default messages({
 	'obligation.tax.gap.marital': '没有婚姻状况，按单身申报',
 	'obligation.tax.gap.ends': '没有退休、合同或工作准证到期日',
 	'obligation.tax.gap.employer_number': '请在公司的法定参数中填写 LHDN 雇主号码（E 号码）。',
-	'obligation.tax.gap.officer': '请在公司的法定参数中填写税表负责人及公司电话。'
+	'obligation.tax.gap.officer': '请在公司的法定参数中填写税表负责人及公司电话。',
+	'kiosk.organization_initials_fallback': 'HR',
+	'overview.direction_net': '净发',
+	'overview.direction_base': '基数',
+	'overview.direction_additions': '+ 加项',
+	'component.remove_item': '移除 {item}',
+	'component.all_fields': '全部',
+	'component.slot_am': '上午',
+	'component.slot_pm': '下午',
+	'component.slot_aria': '{date} {part}',
+	'notifications.annual_particulars.title': '请确认 {year} 年的个人资料',
+	'notifications.annual_particulars.description':
+		'请在员工自助服务中核对您的个人资料、银行账户、证件和家庭成员信息。税务减免取决于您的家庭情况（配偶是否就业及子女信息）。请更正有误内容，将家庭变动告知人事，然后点击“确认我的资料”。',
+	'notifications.annual_particulars.action': '核对我的资料',
+	'notifications.contract_renewal.title': '合同续签复核：{name}（{empNo}，到期日 {endDate}）',
+	'notifications.contract_renewal.description':
+		'已签署合同（{engagement}）将于 {endDate} 到期。请在“合同”标签页续签，或登记最后工作日以终止合同。',
+	'notifications.late_clock_in.title': '{person} 迟到 {minutes} 分钟打卡',
+	'notifications.late_clock_in.description': '{number}，{date} 班次。',
+	'notifications.late_reminder.title': '考勤提醒：已超过班次开始时间 {minutes} 分钟',
+	'notifications.late_reminder.description':
+		'您 {date} 的班次尚未有打卡记录。请及时打卡或通知人事。',
+	'notifications.late_absent.title': '{person} 尚未打卡（迟到 {minutes} 分钟）',
+	'notifications.late_absent.description': '{number}，{date} 班次尚未有打卡记录。',
+	'models.employee_profile.description':
+		'个人的系统身份档案：姓名、联系方式、证件、登录账号、人脸录入及不随日期变化的个人资料（出生日期、证件号、性别、银行账户）；随日期变化的事项归属其雇佣期。',
+	'models.dependant.description':
+		'员工的一位家庭成员，按出生日期或预产期记日。各项制度读取的计数或标识（受抚养人、配偶收入、生育等）均由这些记录计算，子女出生同时触发休假事件。',
+	'models.employee_balance.description':
+		'每位员工档案对应一条余额记录。账户按目录类别（休假、报销、法定缴款等）及账户代码索引，以数据映射而非固定列存储。',
+	'models.ledger_entry.description': '员工余额的一笔不可变流水：对某一账户键增加或扣减的数值。',
+	'models.employment.description':
+		'个人在一家公司的一段雇佣期：起止日期、离职信息与按日记录的事件。约定条款与法定申报参数随日期变化；复聘或调转公司均记为新的雇佣期。',
+	'models.contract_terms.description':
+		'雇佣期内约定条款的一次按日变更：自生效日起按该记录所载条款执行。留空项维持不变，列入清除清单的项予以移除；生效日为月初或入职首日，可编辑、改期或删除。',
+	'models.statutory_parameters.description':
+		'雇佣期内法定申报参数的一次按日变更：自生效日起按该记录所载参数执行。留空项维持不变，列入清除清单的项予以移除；生效日为月初或入职首日，可编辑、改期或删除。',
+	'models.entity.description':
+		'一家公司实体。自身字段不随日期变化，直接修改即为更正；自某日起变更的字段记录在公司变更记录中。',
+	'models.entity_change.description':
+		'公司信息的一次按日变更：自生效日起按该记录所载字段执行。留空项维持不变，列入清除清单的项予以移除；变更可编辑、改期或删除。',
+	'models.entity_hr_controller.description':
+		'将人事专员用户分配至指定法人实体。持有 entity_hr_controller 策略的用户仅可查看并操作其名下实体；同一实体可分配多位人事专员。',
+	'models.holiday.description':
+		'某一法人实体在某一天的法定公共假期。逐日发布；更正已发薪期间的假期会自动修正该期间所有相关员工的薪资。支持表格导入或手工录入。',
+	'models.pay_group.description':
+		'公司的一个发薪组：按同一周期一起发薪的员工集合。若同时存在月薪与半月薪员工则设为两组；每份合同指定其发薪组，每次薪资运行针对一个发薪组。',
+	'models.shift_pattern.description':
+		'雇主范围的排班模式源数据，入库前经过校验。已被已发薪期间使用的模式保留原排班日；变更需自生效日起新建模式。',
+	'models.shift_definition.description':
+		'雇主范围的班次定义源数据，入库前经过校验。已被已发薪排班使用的班次保留原工时；变更需新建班次。',
+	'models.adhoc_catalog_entry.description': '针对某段雇佣关系的一笔临时发放或扣款记录。',
+	'models.claim_catalog_entry.description': '针对某段雇佣关系的一笔报销申请记录。',
+	'models.leave_catalog_entry.description':
+		'针对某段雇佣关系的一次请假申请（按日期划分的半天时段）。',
+	'models.leave_catalog_entry_day.description':
+		'一条请假半天时段记录。薪资运行计价后会写入 payroll_run_id；更正直接在原时段进行，若所属期间已发薪则由下一次运行结转差额。',
+	'models.loan_catalog_entry.description': '一笔员工借款及其还款周期。',
+	'models.loan_catalog_entry_repayment.description': '针对某笔员工借款的一期还款记录。',
+	'models.workplace_case_catalog_entry.description':
+		'雇主范围的已声明职场个案源数据，入库前经过校验，纳入薪资运行后受保护。',
+	'models.jurisdiction.description':
+		'公司适用的一套司法管辖区法规：代码、币种、时区与税务年度。某日生效的法规由其按日变更按时间顺序叠加得出。',
+	'models.jurisdiction_change.description':
+		'法规的一次按日变更。首条记录包含完整法规，后续记录仅载明自生效日起的变化，设为 null 的项予以移除；变更可编辑、改期或删除。',
+	'models.obligation.description': '由事件触发的自由格式待办任务或提醒。',
+	'models.payroll_run.description': '针对一家公司及所涵盖期间的一次薪资运行。',
+	'models.pay_amendment.description':
+		'需要重新计算的某员工已发薪期间记录。更正已发薪期间的记录会在同一写入中留下此行，下一次发薪运行将结转差额并核销该行。',
+	'models.payslip.description':
+		'每位员工的薪资汇总记录，写入后只读。财务明细根据小计链、目录记录与台账重新计算。',
+	'models.roster_entry.description':
+		'单日排班记录：计划加班、加班是否转调休及实际打卡时段。按当日生效的合同版本计价，并记录计价所属薪资运行。',
+	'models.statutory_finding.description':
+		'法规研究为某司法管辖区发现的一份法律文件：与当前配置的对应关系、来源与复核记录。其法规变更以按日补丁保存，仅在确认该发现后生效。',
+	'models.statutory_source.description':
+		'法规研究查阅某司法管辖区（单个目录类别或全部）的官方来源。跨版本保留：研究提出新增或迁移来源，由人工启用，每次运行记录检查时间。',
+	'models.work_event.description':
+		'影响工作的按日真实事件：高温、自然灾害、疫情或其他状况。可覆盖整个公司或关联到单段雇佣关系，目录规则可读取其类型与日期。',
+	'automations.annual_particulars_notice.description':
+		'提醒今年尚未确认个人资料的在职用户核对并确认：每年 1 月 1 日及每周一面向全体人员，手动触发时面向发起人管辖的公司。',
+	'automations.contract_renewal.description':
+		'当在职雇佣关系的固定期限合同将在 60 天内到期且未登记离职或续签时，生成续签待办并通知人事。',
+	'automations.invitation_profile.description':
+		'为接受员工邀请的用户创建一条员工档案并与其账号关联。',
+	'automations.late_notice.description':
+		'员工迟到打卡时通知已配置策略组；当日班次超过迟到阈值仍无考勤记录时提醒员工并标记通知人事。',
+	'automations.ledger.description': '将应得假期与额度同步至台账；可随时重复安全运行。',
+	'automations.payroll_run_cleanup.description':
+		'清理已删除草稿薪资运行遗留的孤立递延修正项和未结追回待办。',
+	'automations.registered_effects.description':
+		'执行法规为请假、报销及新建档案登记的联动效果；可安全重复运行。',
+	'automations.statutory_filing.description':
+		'归档单个研究智能体的结果：建议发现与来源，或为发现起草的按日变更。逐条归档，人工确认发现前变更不生效。',
+	'automations.statutory_research.description':
+		'每周六同时启动按在用司法管辖区及目录类别划分的研究智能体，检索官方来源以发现法规变动，并为受影响类别起草按日变更；结果作为建议发现归档，人工确认后生效。'
 });

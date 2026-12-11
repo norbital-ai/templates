@@ -4,8 +4,7 @@ import { lawWrite } from '../service/configuration.js';
 import { jsonObject } from '../../../../lib/foundation.js';
 
 export default model('jurisdiction_change', {
-	description:
-		'One dated change to a law. The first holds the whole law; each later one holds only what changed from its date, and a value set to null is taken away. A change may be edited, moved or deleted.',
+	description: 'models.jurisdiction_change.description',
 	icon: 'lucide:calendar-plus',
 	record_label: 'record.effective_from',
 	fields: {

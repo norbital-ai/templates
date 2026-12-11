@@ -16,8 +16,7 @@ import {
  * logged against it. Closing a follow-up disarms its remaining timers inside the write.
  */
 export default automation({
-	description:
-		'Plans each qualified lead’s next follow-up on its cadence, and reminds follow-up owners by direct message the day before, on the due day and when overdue, escalating after three days.',
+	description: 'automations.remind_follow_ups.description',
 	on: [
 		{
 			model: 'tasks',

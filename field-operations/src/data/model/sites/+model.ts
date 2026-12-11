@@ -86,7 +86,7 @@ const placed = Effect.fnUntraced(function* (
  * under a site are dispatched and re-keyed by their own callbacks.
  */
 export default model('sites', {
-	description: 'Physical site with tenant and dwelling context. Past jobs hang off the site.',
+	description: 'models.sites.description',
 	icon: 'lucide:map-pin',
 	record_label: 'record.name',
 	fields: {

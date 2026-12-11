@@ -7,8 +7,7 @@ const IN_FORCE = ['active', 'completed'] as const;
 const CLAIMED = ['progress_claim', 'invoice'] as const;
 
 export default automation({
-	description:
-		'Calculates exact BigDecimal net claimable valuation from active contracts, approved variations, task progression, retention cap, and prior certified claims, and drafts an inflow progress claim in commercial_documents.',
+	description: 'automations.generate_payment_claim.description',
 	mode: 'call',
 	input: {
 		project_id: { kind: 'ref', to: 'projects' },

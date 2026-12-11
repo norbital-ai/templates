@@ -6,7 +6,7 @@ import { withTotals } from './valuation.ts';
  * here too: the direction the agent should follow, and the insights with the references behind them.
  */
 export default model('holding', {
-	description: 'A line of the book (security, cash or facility) with the research kept on it.',
+	description: 'models.holding.description',
 	icon: 'lucide:trending-up',
 	record_label: 'record.instrument',
 	fields: {

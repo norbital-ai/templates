@@ -16,34 +16,33 @@ export default messages({
 	'errors.too_many_subscribers':
 		'订阅者超过 {subscribers} 位，部分订阅者将收不到报告：请在下次运行前移除部分订阅者。',
 	'models.holding.fields.symbol': '代码',
-	'models.holding.fields.symbol.help':
+	'models.holding.help.symbol':
 		'带交易所后缀（"AAPL"、"0700.HK"）或彭博风格（"AAPL UW"、"700 HK"）。',
 	'models.holding.fields.avg_cost': '单位成本（本币）',
-	'models.holding.fields.avg_cost.help': '以该行货币计的单位买入成本，保存时自动计算总成本。',
+	'models.holding.help.avg_cost': '以该行货币计的单位买入成本，保存时自动计算总成本。',
 	'models.holding.fields.unit_price': '单位价格（本币）',
-	'models.holding.fields.unit_price.help':
+	'models.holding.help.unit_price':
 		'对账单或手动输入的单位价格，保存时自动计算对账单价值与未实现盈亏。',
 	'models.holding.fields.fx_rate': '对账单汇率',
-	'models.holding.fields.fx_rate.help':
+	'models.holding.help.fx_rate':
 		'1 单位该行货币折合的基础货币金额（可选；每日智能体运行时会自动应用实时汇率）。',
 	'models.holding.fields.cost_value': '成本（本币）',
 	'models.holding.fields.market_value': '对账单价值（本币）',
 	'models.holding.fields.value_base': '对账单价值（基础货币）',
 	'models.holding.fields.unrealised_pl': '对账单未实现盈亏（本币）',
 	'models.holding.fields.accrued_interest': '应计利息（本币）',
-	'models.holding.fields.accrued_interest.help':
+	'models.holding.help.accrued_interest':
 		'已赚取但尚未支付的利息，按对账单所示以该行的货币计。它计入该行的价值。',
-	'models.holding.fields.price_date.help':
+	'models.holding.help.price_date':
 		'这些数字所在对账单的日期。每份对账单都是一个快照：在下一份到来之前，没有报价的行会保留其金额，并按每日汇率重估。',
 	'models.holding.fields.price_date': '对账单日期',
 	'models.holding.fields.detail': '条款',
 	'models.holding.fields.documents': '财务文件',
-	'models.holding.fields.documents.help': '该行背后的文件：对账单页面、成交单、确认书。',
+	'models.holding.help.documents': '该行背后的文件：对账单页面、成交单、确认书。',
 	'models.holding.fields.sources': '待读来源',
-	'models.holding.fields.sources.help':
-		'智能体每次运行都会读取的该行页面：披露页面、投资者关系页面。',
+	'models.holding.help.sources': '智能体每次运行都会读取的该行页面：披露页面、投资者关系页面。',
 	'models.holding.fields.research_direction': '研究方向',
-	'models.holding.fields.research_direction.help':
+	'models.holding.help.research_direction':
 		'智能体应就该行关注的内容：催化剂、风险、同业、待验证的投资论点。',
 	'models.holding.fields.live_price': '当前价格（计算）',
 	'models.holding.fields.live_value_base': '当前价值（计算）',
@@ -55,21 +54,21 @@ export default messages({
 	'models.holding.fields.change_1m_pct': '1 个月涨跌幅 %',
 	'models.holding.fields.change_1y_pct': '1 年涨跌幅 %',
 	'models.holding.fields.trend': '趋势',
-	'models.holding.fields.trend.help':
+	'models.holding.help.trend':
 		'上升：价格及其 50 日均线高于 200 日均线。下降：两者均低于。横盘：介于两者之间。',
 	'models.holding.fields.money_flow': '资金流（20 个交易日）',
-	'models.holding.fields.money_flow.help':
+	'models.holding.help.money_flow':
 		'买卖压力对比，−1 至 1：每个收盘价在其当日区间中的位置，按成交量加权（Chaikin 资金流）。',
 	'models.holding.fields.pressure': '买入或卖出',
-	'models.holding.fields.pressure.help': '资金流高于 0.05 为买入，低于 −0.05 为卖出，其间为均衡。',
+	'models.holding.help.pressure': '资金流高于 0.05 为买入，低于 −0.05 为卖出，其间为均衡。',
 	'models.holding.fields.rsi': 'RSI (14)',
-	'models.holding.fields.rsi.help':
+	'models.holding.help.rsi':
 		'14 个交易日的动量，0 至 100：高于 70 表示上涨过快，低于 30 表示下跌过快。',
 	'models.holding.fields.from_high_pct': '距 52 周高点 %',
 	'models.holding.fields.volatility_pct': '年化波动率 %',
-	'models.holding.fields.volatility_pct.help': '价格波动幅度：最近三个月的每日变动，按年化计算。',
+	'models.holding.help.volatility_pct': '价格波动幅度：最近三个月的每日变动，按年化计算。',
 	'models.holding.fields.pnl_history': '按日期盈亏（计算）',
-	'models.holding.fields.pnl_history.help': '每日一条：该行价值减去成本，以基础货币计。',
+	'models.holding.help.pnl_history': '每日一条：该行价值减去成本，以基础货币计。',
 	'models.holding.fields.research_summary': '研究摘要',
 	'models.holding.fields.research_at': '研究时间',
 	'models.holding.fields.insights': '智能体读取的内容',
@@ -81,10 +80,10 @@ export default messages({
 	'models.report.fields.positions': '章节',
 	'models.report.fields.warnings': '运行告警',
 	'models.portfolio_settings.fields.base_currency': '基础货币',
-	'models.portfolio_settings.fields.base_currency.help':
+	'models.portfolio_settings.help.base_currency':
 		'用于对投资组合估值和报告的货币。没有设置行时使用 USD。',
 	'models.portfolio_settings.fields.report_focus': '报告重点',
-	'models.portfolio_settings.fields.report_focus.help':
+	'models.portfolio_settings.help.report_focus':
 		'可选的长期研究重点或视角，每日智能体在撰写导语与逐仓判断时会参考。',
 	'models.report_subscription.label': '订阅者',
 	'models.report_subscription.singular': '订阅者',
@@ -124,10 +123,10 @@ export default messages({
 	'models.report.fields.markets': '市场',
 	'models.report.fields.sources': '来源',
 	'models.portfolio_settings.fields.benchmarks': '基准',
-	'models.portfolio_settings.fields.benchmarks.help':
+	'models.portfolio_settings.help.benchmarks':
 		'市场表格优先展示的指数，按报价代码："^GSPC" 为 S&P 500，"^STI" 为海峡时报指数。',
 	'models.portfolio_settings.fields.report_channel': '报告发送渠道',
-	'models.portfolio_settings.fields.report_channel.help':
+	'models.portfolio_settings.help.report_channel':
 		'用于向订阅者发送每日报告 PDF 的已连接使者渠道。留空则在仅有一个已连接渠道时自动选择。',
 	'automations.portfolio_agent.label': '每日投资组合报告',
 	'automations.portfolio_agent.input.fields.send': '发送给订阅者',
@@ -249,5 +248,17 @@ export default messages({
 	'models.report.fields.cash': '现金',
 	'models.report.fields.liabilities': '负债',
 	'models.report.fields.unrealised_pl': '未实现盈亏',
-	'models.report.fields.allocation': '配置'
+	'models.report.fields.allocation': '配置',
+	'models.holding.description': '投资组合中的一行持仓（证券、现金或授信额度）及其研究记录。',
+	'models.portfolio_settings.description': '每日报告的基础货币与基准指数设置。',
+	'models.report.description': '每日报告：根据持仓与行情计算的汇总数据，以及每项持仓的判断。',
+	'models.report_subscription.description': '直接接收每日报告的用户。',
+	'automations.portfolio_agent.description':
+		'每日运行一次：为持仓与基准定价、记录每项持仓的盈亏、在浏览器中研究市场与主要持仓、撰写每条论断均附来源引用的当日报告（含各持仓引用新闻），并通过使者所部署的账号将记录视图 PDF 发送给每位订阅者。',
+	'automations.report_pdf.description': '以订阅者收到的 PDF 格式下载报告。',
+	'notifications.portfolio_report.title': '投资组合报告 · {date}',
+	'notifications.portfolio_report.subscriber_description': '{headline}\n\n{summary}',
+	'notifications.portfolio_report.manager_description': '{headline}',
+	'notifications.movement.title': '{symbol} 交投异动',
+	'notifications.movement.description': '{instrument} 成交量超过 20 个交易日均值的两倍。'
 });

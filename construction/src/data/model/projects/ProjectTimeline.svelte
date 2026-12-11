@@ -804,7 +804,7 @@
 											{#if isSummary}
 												<button
 													type="button"
-													aria-label={isExpanded ? 'Collapse' : 'Expand'}
+													aria-label={isExpanded ? t('timeline.collapse') : t('timeline.expand')}
 													aria-expanded={isExpanded}
 													class="grid size-4 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
 													onclick={() => toggleGroup(row.key)}

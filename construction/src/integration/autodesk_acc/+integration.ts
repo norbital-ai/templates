@@ -6,8 +6,7 @@ import { integration } from '@norbital-ai/fuselage';
  * BIM models/sheets into `project_files` (`project_files.syncs.autodesk_files`).
  */
 export default integration('autodesk_acc', {
-	description:
-		'Autodesk Platform Services / Construction Cloud (ACC) connection for large-scale project schedules and BIM files.',
+	description: 'integrations.autodesk_acc.description',
 	driver: 'http',
 	oauth: {
 		client: 'AUTODESK_CLIENT_ID',

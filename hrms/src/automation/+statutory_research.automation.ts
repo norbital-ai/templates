@@ -189,8 +189,7 @@ const excerpt = (page: string, quoted: string): string => {
  * time, so agents never refuse each other's writes and each run stays inside its CPU budget.
  */
 export default automation({
-	description:
-		'Every Saturday, one research agent per family (the settings, each catalogue, the registered rules and effects) of each jurisdiction in use, all at once, searches official sources for an instrument that changes a value the law holds; one agent per family a finding touches drafts its dated changes from the official pages it cites. Their answers are filed as proposed findings, not in force until a person confirms one.',
+	description: 'automations.statutory_research.description',
 	on: [{ cron: '0 3 * * 6' }],
 	input: {
 		code: { kind: 'text', optional: true },

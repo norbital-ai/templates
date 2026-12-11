@@ -1,4 +1,4 @@
-import { automation, Instant, PlainDate, type Notice } from '@norbital-ai/fuselage';
+import { automation, Instant, msg, PlainDate, type Notice } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import { LATE_NOTICE_POLICIES } from '../data/model/entity/service/company.js';
 import { expectedShiftSpans, scheduled } from '../data/model/roster_entry/service/attendance.js';
@@ -30,8 +30,7 @@ const localToday = (nowMs: number, zone: string): string =>
  *    atomically via `ctx.schedule('late_notice', {}, { at, key: 'next' })` — or cleared via `ctx.unschedule` when none remain so the tenant sleeps idle.
  */
 export default automation({
-	description:
-		'Notify configured policies on late clock-in, and remind employees and flag HR when no attendance is recorded past the late threshold for today’s shift.',
+	description: 'automations.late_notice.description',
 	on: [
 		{ model: 'roster_entry', verbs: ['create', 'update', 'delete'] },
 		{ model: 'entity', verbs: ['update'] },
@@ -292,8 +291,11 @@ export default automation({
 					const late = Math.floor((clockIn - start) / 60_000);
 					if (late < minutes) continue;
 					notices.push({
-						title: `${person} clocked in ${late} minutes late`,
-						description: `${number}, the shift of ${workDate}.`,
+						title: msg('notifications.late_clock_in.title', { person, minutes: late }),
+						description: msg('notifications.late_clock_in.description', {
+							number,
+							date: workDate
+						}),
 						to: policies.map((policy) => ({ policy })),
 						link,
 						once: `late:${rowId}`
@@ -315,16 +317,16 @@ export default automation({
 				const late = Math.floor((nowMs - start) / 60_000);
 				if (typeof profile.user_id === 'string' && profile.user_id !== '') {
 					notices.push({
-						title: `Attendance reminder: ${late} minutes past shift start`,
-						description: `No attendance recorded for your ${workDate} shift. Please clock in or notify HR.`,
+						title: msg('notifications.late_reminder.title', { minutes: late }),
+						description: msg('notifications.late_reminder.description', { date: workDate }),
 						to: [{ user: idOf('sys_user', profile.user_id) }],
 						link,
 						once: `late-reminder:${rowId}`
 					});
 				}
 				notices.push({
-					title: `${person} has not clocked in (${late} minutes late)`,
-					description: `${number}, no attendance recorded for the shift of ${workDate}.`,
+					title: msg('notifications.late_absent.title', { person, minutes: late }),
+					description: msg('notifications.late_absent.description', { number, date: workDate }),
 					to: policies.map((policy) => ({ policy })),
 					link,
 					once: `late-absent:${rowId}`

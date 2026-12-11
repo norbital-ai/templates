@@ -448,7 +448,7 @@
 			"search": {
 				"indexes": {
 					"pdq": {
-						"description": "Photos nearest a PDQ vector: near-duplicates of the same pixels.",
+						"description": "models.photo_evidence.indexes.pdq.description",
 						"dim": 256,
 						"field": "perceptual_embedding",
 						"input": {
@@ -460,7 +460,7 @@
 						"metric": "l2"
 					},
 					"scene": {
-						"description": "Photos nearest a scene embedding: the same place photographed again, cropped or re-shot.",
+						"description": "models.photo_evidence.indexes.scene.description",
 						"dim": 256,
 						"field": "scene_embedding",
 						"input": {

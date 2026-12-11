@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 export default model('activities', {
-	description: 'activities',
+	description: 'models.activities.description',
 	record_label: 'record.title',
 	fields: {
 		order: { kind: 'ref', to: 'orders', inverse: 'activities' },

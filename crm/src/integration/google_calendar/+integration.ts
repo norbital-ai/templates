@@ -6,7 +6,7 @@ import { integration } from '@norbital-ai/fuselage';
  * write back to it (`activities.syncs.google_calendar`).
  */
 export default integration('google_calendar', {
-	description: 'Personal Google calendars and every source appointment.',
+	description: 'integrations.google_calendar.description',
 	driver: 'calendar',
 	scope: 'personal',
 	configuration: { calendars: { kind: 'text', many: true, default: ['primary'] } }

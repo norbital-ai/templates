@@ -1,4 +1,4 @@
-import { automation } from '@norbital-ai/fuselage';
+import { automation, msg } from '@norbital-ai/fuselage';
 import { bookRequests } from '../lib/booking.js';
 import { targetOf } from '../lib/dispatch.js';
 import { formatInstant } from '../lib/format.js';
@@ -8,8 +8,7 @@ import { formatInstant } from '../lib/format.js';
  * otherwise moves the request to `follow_up` and notifies operations and the customer.
  */
 export default automation({
-	description:
-		'Books each portal request automatically when a provider is free, or routes it to operations for follow-up.',
+	description: 'automations.portal_intake.description',
 	input: { ids: { kind: 'ref', to: 'booking_requests', many: true, min_items: 1 } },
 	policies: ['dispatch_automation'],
 	run: function* ({ ids }, ctx) {
@@ -42,8 +41,8 @@ export default automation({
 		);
 		yield* ctx.notify(
 			unbooked.map(({ request, reason }) => ({
-				title: `Portal request ${request.number} needs follow-up`,
-				description: reason,
+				title: msg('notifications.portal_intake.title', { number: request.number }),
+				description: msg('notifications.portal_intake.description', { reason }),
 				to: [{ policy: 'operations' as const }],
 				link: { model: 'booking_requests' as const, id: request.id },
 				once: `intake-${request.id}`

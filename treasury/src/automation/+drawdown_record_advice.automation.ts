@@ -7,7 +7,7 @@ import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js'
  * both figures are kept in its discrepancy note.
  */
 export default automation({
-	description: 'Record the bank’s drawdown advice: the line becomes active with its figures.',
+	description: 'automations.drawdown_record_advice.description',
 	input: {
 		line: { kind: 'rows', of: 'drawdown' },
 		bank_reference: { kind: 'text' },

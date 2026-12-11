@@ -82,7 +82,7 @@
 				variant="ghost"
 				size="icon"
 				disabled={field.disabled}
-				aria-label={`Remove ${code}`}
+				aria-label={ctx.t('component.remove_item', { item: code })}
 				onclick={() => remove(code)}
 			>
 				<Icon name="lucide:x" class="size-3.5" />

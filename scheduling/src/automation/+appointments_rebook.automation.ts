@@ -3,8 +3,7 @@ import { planRebookings } from '../lib/appointment-recovery.js';
 
 export default automation({
 	mode: 'call',
-	description:
-		'Reassigns or reschedules an appointment to a feasible start and provider; recovery flows can bypass the customer change cutoff.',
+	description: 'automations.appointments_rebook.description',
 	input: {
 		targets: { kind: 'rows', of: 'appointments' },
 		start: { kind: 'instant', optional: true },

@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { payableAccruals, payableEntries } from '../../../lib/payables.js';
 
 export default model('source_payables', {
-	description:
-		'Verified account-wide payable balances, dated settlements and accruals for AP aging.',
+	description: 'models.source_payables.description',
 	record_label: 'record.source.name',
 	fields: {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },

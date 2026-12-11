@@ -3,7 +3,7 @@ import { automation } from '@norbital-ai/fuselage';
 /** Unlocks a month: its report follows live data again until it is locked again. */
 export default automation({
 	mode: 'call',
-	description: 'Unlock a month-end so it follows live data until locked again.',
+	description: 'automations.month_end_unlock.description',
 	input: { report: { kind: 'rows', of: 'month_end' } },
 	policies: ['month_end_closing'],
 	run: function* ({ report }, ctx) {

@@ -180,8 +180,7 @@ const phoneKeys = (sender: string | null): readonly string[] => {
  * nothing matches is never sent to AI again.
  */
 export default automation({
-	description:
-		'Processes inbound WhatsApp and email fleet messages to automatically file Proof of Delivery (POD) updates, DVIR defects, fuel receipts, maintenance invoices, and traffic summons.',
+	description: 'automations.process_fleet_message.description',
 	// no `batch`: a batch drops the ids of a burst past its size, and a message read by no run is lost
 	on: [{ model: 'sys_message', verbs: ['create'], where: { direction: { eq: 'inbound' } } }],
 	input: {

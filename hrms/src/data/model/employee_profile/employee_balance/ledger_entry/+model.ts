@@ -5,8 +5,7 @@ import { jsonObject, type JsonObject } from '../../../../../lib/foundation.js';
 import { amendmentsFor, refusing } from '../../../payroll_run/service/amendments.js';
 
 export default model('ledger_entry', {
-	description:
-		'One immutable movement of an employee balance: an amount added to or deducted from one account key.',
+	description: 'models.ledger_entry.description',
 	record_label: "record.code + ' · ' + string(record.effective_on)",
 	fields: {
 		balance_id: { kind: 'ref', to: 'employee_balance', inverse: 'entries' },

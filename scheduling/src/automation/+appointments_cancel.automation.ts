@@ -6,8 +6,7 @@ import { customersOf } from '../lib/appointment-recovery.js';
 
 export default automation({
 	mode: 'call',
-	description:
-		'Cancels one or more scheduled appointments; cancellations inside the free-change cutoff are marked late.',
+	description: 'automations.appointments_cancel.description',
 	input: {
 		targets: { kind: 'rows', of: 'appointments' }
 	},

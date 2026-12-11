@@ -12,8 +12,7 @@ const DERIVED = [
 ] as const;
 
 export default model('cost_estimates', {
-	description:
-		'Single BIM cost estimation per project built by classifying IFC assets from the project BIM model against the Item Matrix.',
+	description: 'models.cost_estimates.description',
 	icon: 'lucide:calculator',
 	record_label:
 		"record.estimate_number != null ? record.estimate_number + ' · ' + record.title : record.title",

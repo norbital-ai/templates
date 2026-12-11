@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { paidUnder } from '../payroll_run/service/amendments.js';
 
 export default model('jurisdiction', {
-	description:
-		'One body of law a company answers to: its code, currency, time zone and tax year. What the law says on a day is its dated changes, applied oldest first.',
+	description: 'models.jurisdiction.description',
 	icon: 'lucide:scale',
 	record_label: 'record.name',
 	fields: {

@@ -47,12 +47,13 @@
 	let disciplineFilter = $state<string>('all');
 	let bulkPctInput = $state('');
 
-	const disciplineOptions = $derived(
-		['all', ...[...new Set(rows.map((r) => r.discipline).filter(Boolean))].sort()].map((disc) => ({
+	const disciplineOptions = $derived([
+		{ value: 'all', label: t('timeline.filter_all') },
+		...[...new Set(rows.map((r) => r.discipline).filter(Boolean))].sort().map((disc) => ({
 			value: disc,
-			label: disc === 'all' ? t('timeline.filter_all') : disc.toUpperCase()
+			label: disc.toUpperCase()
 		}))
-	);
+	]);
 
 	function statusTone(row: BimTakeoffLine): 'success' | 'warning' | 'destructive' | 'info' {
 		switch (row.status) {

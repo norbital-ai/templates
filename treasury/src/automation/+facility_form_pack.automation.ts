@@ -4,8 +4,7 @@ import { PDFDocument, PageSizes, ParseSpeeds, StandardFonts } from 'pdf-lib';
 
 /** Native record printing owns the form layout; this business operation adds its sign-off page and supporting files. */
 export default automation({
-	description:
-		'Download a facility requisition with its sign-off page and supporting documents as one PDF.',
+	description: 'automations.facility_form_pack.description',
 	input: { form: { kind: 'rows', of: 'facility_form' } },
 	output: {
 		kind: 'object',

@@ -30,8 +30,7 @@ const MAX_CALLS = 25;
  * balanced.
  */
 export default automation({
-	description:
-		'Caches Google Routes drive times for upcoming routes, reassigns unreachable appointments, and rebalances movable appointments.',
+	description: 'automations.check_drives.description',
 	on: [
 		{
 			model: 'sys_integration',

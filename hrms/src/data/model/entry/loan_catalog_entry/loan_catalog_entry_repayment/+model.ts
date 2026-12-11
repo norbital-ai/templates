@@ -101,7 +101,7 @@ const assertWithinCap = function* (
 };
 
 export default model('loan_catalog_entry_repayment', {
-	description: 'One repayment against a loan entry.',
+	description: 'models.loan_catalog_entry_repayment.description',
 	record_label:
 		"record.employment_id.employee_number + ' · ' + string(record.amount) + (record.paid_on != null ? ' · ' + string(record.paid_on) : '')",
 	fields: {

@@ -16,15 +16,13 @@ export default workspace({
 	connections: [
 		{
 			type: 'whatsapp',
-			title: 'Driver & Dispatch WhatsApp',
-			description:
-				'Receives driver POD photos, pre-trip DVIR defects, fuel receipts, and incident reports for automated filing.'
+			title: 'connections.whatsapp.title',
+			description: 'connections.whatsapp.description'
 		},
 		{
 			type: 'email',
-			title: 'Fleet Operations Email',
-			description:
-				'Receives workshop invoices, statutory inspection certificates, and traffic summons notices for automated filing.'
+			title: 'connections.email.title',
+			description: 'connections.email.description'
 		}
 	],
 	ai: {},

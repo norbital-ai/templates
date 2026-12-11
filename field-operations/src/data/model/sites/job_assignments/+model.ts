@@ -1,5 +1,6 @@
 import {
 	model,
+	msg,
 	type EffectCtx,
 	type Id,
 	type Notice,
@@ -47,11 +48,16 @@ const notifyDispatched = Effect.fnUntraced(function* (
 			if (job === undefined) return [];
 			return [
 				{
-					title: jobs.length === 1 ? 'New job' : `${jobs.length} new jobs`,
-					description: jobs
-						.slice(0, 3)
-						.map(({ title, scheduled_for }) => `${title} (${scheduled_for})`)
-						.join(' · '),
+					title:
+						jobs.length === 1
+							? 'notifications.job_dispatched.title_one'
+							: msg('notifications.job_dispatched.title_many', { count: jobs.length }),
+					description: msg('notifications.job_dispatched.description', {
+						jobs: jobs
+							.slice(0, 3)
+							.map(({ title, scheduled_for }) => `${title} (${scheduled_for})`)
+							.join(' · ')
+					}),
 					to: [{ user }],
 					link:
 						jobs.length === 1
@@ -76,8 +82,7 @@ const notifyDispatched = Effect.fnUntraced(function* (
  * judges the job again. A job with no photo or message stays unchecked, unjudged, until its first evidence.
  */
 export default model('job_assignments', {
-	description:
-		'One dispatched day job: the work order, who holds it and where it got to. Evidence facts and suspicion judgements live in their own models.',
+	description: 'models.job_assignments.description',
 	icon: 'lucide:clipboard-check',
 	record_label: 'record.title',
 	fields: {

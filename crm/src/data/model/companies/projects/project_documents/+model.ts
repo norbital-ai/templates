@@ -4,7 +4,7 @@ import { deriveFrom } from '../../../../../lib/derive.js';
 
 /** Files filed against a project: a brief or supporting material. Signed NDAs, MSAs and SOWs are `signed_documents`. */
 export default model('project_documents', {
-	description: 'A brief or supporting file linked to a project.',
+	description: 'models.project_documents.description',
 	icon: 'lucide:file-text',
 	record_label: 'record.title',
 	fields: {

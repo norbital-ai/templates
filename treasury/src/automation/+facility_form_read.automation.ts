@@ -38,8 +38,7 @@ const READ = {
  * date. The form links to the purchase order with the same number.
  */
 export default automation({
-	description:
-		'Fill a facility form from its PO, proforma and customer PO; the purchaser checks it.',
+	description: 'automations.facility_form_read.description',
 	input: { form: { kind: 'rows', of: 'facility_form' } },
 	policies: ['facility_forms'],
 	run: function* ({ form }, ctx) {

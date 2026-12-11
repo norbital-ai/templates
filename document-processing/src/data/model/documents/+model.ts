@@ -2,8 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { correctable, rechecked } from './recheck.js';
 
 export default model('documents', {
-	description:
-		'One document: its files, the values read from them, where each value is printed, the checks made, and the decision on it.',
+	description: 'models.documents.description',
 	icon: 'lucide:file-check-2',
 	record_label: 'record.title == null ? record.doc_no : record.title',
 	fields: {

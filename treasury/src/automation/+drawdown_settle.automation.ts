@@ -9,7 +9,7 @@ import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js'
  * bank's rounding; a difference of a cent or more is kept with both figures in its discrepancy note.
  */
 export default automation({
-	description: 'Record the bank’s settlement advice: the line is repaid and archived.',
+	description: 'automations.drawdown_settle.description',
 	input: {
 		line: { kind: 'rows', of: 'drawdown' },
 		settlement_date: { kind: 'date' },

@@ -5,7 +5,7 @@ import { PRODUCT_CODES } from '../../../../lib/products.js';
  * How a bank charges on a line, used to estimate charges until its advice arrives.
  */
 export default model('facility_fee', {
-	description: 'A fee rule on a facility: what the bank charges, when, and on what base.',
+	description: 'models.facility_fee.description',
 	icon: 'lucide:receipt',
 	record_label: 'record.fee_type',
 	fields: {

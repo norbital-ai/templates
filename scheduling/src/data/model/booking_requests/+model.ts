@@ -10,7 +10,7 @@ const QUOTE_FRESH = { minutes: 15 };
  * on create; `portal_intake` commits the booking automatically or hands it to operations for follow-up.
  */
 export default model('booking_requests', {
-	description: 'A self-service booking request from the customer portal and its outcome.',
+	description: 'models.booking_requests.description',
 	icon: 'lucide:inbox',
 	record_label: 'record.number',
 	fields: {

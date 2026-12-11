@@ -3,7 +3,7 @@ import { REPEATS } from '../../../lib/matching.js';
 
 /** The open start times `portal_quote` offered a customer for a service at their address; a booking takes one of them. */
 export default model('availability_requests', {
-	description: 'The open start times offered to a portal customer, for a booking to take one of.',
+	description: 'models.availability_requests.description',
 	icon: 'lucide:calendar-search',
 	record_label: 'record.address',
 	fields: {

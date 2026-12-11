@@ -3,8 +3,7 @@ import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
 import { validateProjectZones } from '../../../../lib/zones.js';
 
 export default model('tasks', {
-	description:
-		"Work packages and milestones of the project's work breakdown structure, synced with Autodesk ACC, Primavera P6 (.xer), MS Project (.xml) and spreadsheets, with baseline vs actual progression. A BIM task builds model elements (4D); an ad hoc task is work the model does not show (scaffolding, cranage, concrete testing, collecting documents). Chronological updates live in polymorphic activities.",
+	description: 'models.tasks.description',
 	icon: 'lucide:list-checks',
 	record_label: "record.task_code != null ? record.task_code + ' · ' + record.title : record.title",
 	fields: {

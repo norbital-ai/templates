@@ -134,7 +134,7 @@ const settle = Effect.fnUntraced(function* (
 	}
 });
 export default model('transactions', {
-	description: 'Deliveries (unaudited and issued) and issued invoices against an order.',
+	description: 'models.transactions.description',
 	record_label: 'record.reference',
 	fields: {
 		erp_id: { kind: 'text', hidden: true },

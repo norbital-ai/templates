@@ -5,7 +5,7 @@ import { PRINTED } from '../../../../../lib/documents.js';
  * attachments again; the reader names an attachment's kind and title when they are left empty.
  */
 export default model('facility_attachment', {
-	description: 'A file attached to a facility form.',
+	description: 'models.facility_attachment.description',
 	icon: 'lucide:paperclip',
 	record_label: 'record.title != null ? record.title : string(record.kind)',
 	fields: {

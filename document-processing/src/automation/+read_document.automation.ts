@@ -1,4 +1,4 @@
-import { automation, type AutomationCtx, type FileRef } from '@norbital-ai/fuselage';
+import { automation, msg, type AutomationCtx, type FileRef } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import {
 	answerSchema,
@@ -70,7 +70,7 @@ function* opened(file: FileRef, ctx: Pick<AutomationCtx, 'files' | 'convert'>) {
  * added; a person starts it again. What a person corrected or marked stays.
  */
 export default automation({
-	description: "Reads a document's files into its values, and checks them.",
+	description: 'automations.read_document.description',
 	input: { document: { kind: 'ref', to: 'documents', optional: true } },
 	on: [{ model: 'source_files', verbs: ['create'] }],
 	policies: ['reading'],
@@ -163,8 +163,10 @@ export default automation({
 			});
 			if (now.created_by !== null)
 				yield* ctx.notify({
-					title: `${now.doc_no} could not be read`,
-					...(theirs ? { description: failure.message } : {}),
+					title: msg('notify.read_failed_title', { doc_no: now.doc_no }),
+					...(theirs
+						? { description: msg('notify.read_failed_detail', { reason: failure.message }) }
+						: {}),
 					to: [{ user: now.created_by }],
 					link: { model: 'documents', id: document },
 					once: `unread:${ctx.trigger.id}`

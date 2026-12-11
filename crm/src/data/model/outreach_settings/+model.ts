@@ -8,8 +8,7 @@ import { model } from '@norbital-ai/fuselage';
  * rendered bullets.
  */
 export default model('outreach_settings', {
-	description:
-		'Cold-outreach settings: the potential-project prompt, the sender and the Apollo field.',
+	description: 'models.outreach_settings.description',
 	icon: 'lucide:send',
 	record_label: "'Outreach settings'",
 	fields: {

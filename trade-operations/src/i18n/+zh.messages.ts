@@ -155,7 +155,6 @@ export default messages({
 	'models.transactions.fields.kind': '类型',
 	'models.transactions.fields.status': '状态',
 	'models.transactions.fields.source_updated_at': '更新时间',
-	'models.transactions.fields.kind.order': '订单',
 	'models.transactions.fields.kind.invoice': '发票',
 	'models.transactions.fields.kind.delivery': '交付单',
 	'models.transactions.fields.status.draft': '未审核',
@@ -719,6 +718,7 @@ export default messages({
 	'models.source_stock_commitments.label': '金蝶订单占用',
 	'models.source_stock_commitments.fields.observed_at': '观测时间',
 	'models.source_stock_commitments.fields.entries': '明细',
+	'models.packagings.description': '金蝶包装规格：订单明细的包装方式。',
 	'models.packagings.label': '包装规格',
 	'models.packagings.singular': '包装规格',
 	'models.packagings.fields.external_code': '金蝶内码',
@@ -1099,5 +1099,61 @@ export default messages({
 	'errors.kingdee_status_order_unlinked': '订单必须先关联至金蝶，才能变更金蝶状态。',
 	'errors.kingdee_status_action_invalid': '订单当前的金蝶状态不允许执行此操作。',
 	'errors.kingdee_status_configuration': '金蝶未变更：该账套无法写入此状态变更（{reason}）。',
-	'errors.kingdee_write_disabled': '变更金蝶订单需要已启用且已核验写入账套的连接。'
+	'errors.kingdee_write_disabled': '变更金蝶订单需要已启用且已核验写入账套的连接。',
+	'models.commercial_settings.description': '底价校验、运费处理方式与库存数据时效的全局商务配置。',
+	'models.commission_rules.description': '按生效日期配置的业务员提成规则与计算公式。',
+	'models.document_templates.description':
+		'按单据类型（报价单、销售合同、采购合同）与语言维护的多版本打印模板。',
+	'models.commission_statements.description': '业务员月度提成确认单。',
+	'models.credit_releases.description': '金蝶信用拦截出库单、放行审批及审核放行确认记录。',
+	'models.orders.description': '从草稿到金蝶同步确认全流程跟踪的销售与采购订单。',
+	'models.activities.description': '关联至订单的任务、通话、会议与跟进备注。',
+	'models.order_files.description': '订单确认后归档的往来单据与附件。',
+	'models.order_lines.description': '各订单的产品明细、数量、定价与底价校验记录。',
+	'models.source_payments.description': '按订单核销的收付款、退款及红字冲抵记录。',
+	'models.source_sales_lines.description': '从金蝶同步的出库、退货与发票明细，用于销售分析。',
+	'models.transactions.description': '关联至订单的出库单（含未审核与已签发）及已开具发票。',
+	'models.parties.description': '从金蝶同步的客户与供应商档案及其商务和信用设置。',
+	'models.contacts.description': '各客户或供应商的联系人及主要联系方式。',
+	'models.credit_snapshots.description': '从金蝶同步的客户信用额度、已用额度及信用冻结状态快照。',
+	'models.products.description': '从金蝶同步的商品目录资料。',
+	'models.pricing_floors.description': '按商品、仓库区域与生效日期维护的最低销售底价。',
+	'models.stock_snapshots.description': '从金蝶各仓库同步的在库数量与批次成本快照。',
+	'models.settlements.description': '从金蝶只读同步的结算方式，供订单付款条款引用。',
+	'models.source_lot_costs.description': '在库批次已审核的采购入库成本与首次入库日期。',
+	'models.source_payables.description': '用于应付账龄分析的已验证全账套应付余额、结算与暂估数据。',
+	'models.source_purchase_lines.description':
+		'从金蝶只读同步的采购入库、采购发票明细及对应应付信息。',
+	'models.source_purchase_orders.description':
+		'按订单月份汇总的已验证全账套采购订单明细，含入库、发票、分摊关税/进口增值税及付款。',
+	'models.source_receivables.description': '用于应收账龄报表的已验证全账套应收余额与日期往来记录。',
+	'models.source_stock_commitments.description':
+		'从金蝶同步的按商品和仓库汇总的未结订单数量，含待发货销售订单与待收货采购订单。',
+	'models.user_profiles.description': '包含金蝶业务员、部门、制单人及客户内码的成员档案。',
+	'models.warehouses.description': '从金蝶同步的仓库及仓库区域分组资料。',
+	'automations.kingdee_order_status.description':
+		'对已关联的金蝶订单执行审核、作废或关闭操作，并同步回写最新状态。',
+	'automations.source_health.description': '当财务账套同步成功但存在异常提示时通知管理员。',
+	'integrations.kingdee.description':
+		'金蝶 SQL Server：通过阿里云专线与本地账套进行 SQL 直连同步。',
+	'notifications.source_health.attention_title': '{name} 需要关注',
+	'notifications.source_health.window_lag': '财务数据源同步窗口耗时超过设定上限。',
+	'notifications.source_health.check_status': '请检查其状态。',
+	'notifications.source_health.detail': '{message}',
+	'notifications.credit_release.bypassed_title': '未经审批的金蝶信用放行：{bill}',
+	'notifications.credit_release.bypassed_body':
+		'出库单 {bill} 已由金蝶用户 {user} 未经审批直接特批放行。',
+	'notifications.credit_release.bypassed_body_unknown':
+		'出库单 {bill} 已由未知金蝶用户未经审批直接特批放行。',
+	'notifications.credit_release.blocked_title': '信用拦截出库单：{bill}',
+	'notifications.credit_release.blocked_body':
+		'出库单 {bill} 已被金蝶信用控制拦截，需要发起放行审批或结清欠款。',
+	'notifications.credit_release.approved_title': '信用放行已批准：{bill}',
+	'notifications.credit_release.approved_permanent_body':
+		'请在金蝶 KIS 中将客户信用额度调高至 {limit} {currency}，并审核出库单 {bill}。',
+	'notifications.credit_release.approved_one_time_body':
+		'请在金蝶 KIS 中使用信用管理员密码放行出库单 {bill}。',
+	'notifications.credit_release.superseded_title': '已批准的信用放行已失效：{bill}',
+	'notifications.credit_release.superseded_body':
+		'出库单 {bill} 在审批通过后被金蝶 KIS 修改，原审批已失效，请勿按原审批放行。'
 });

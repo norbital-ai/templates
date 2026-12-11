@@ -188,6 +188,7 @@
 			title={name}
 			signature={signature ? ctx.file_url(signature) : undefined}
 			signaturesLabel={t('component.signatures')}
+			signatureAlt={t('component.company_signature')}
 		/>
 	{/if}
 </Stack>

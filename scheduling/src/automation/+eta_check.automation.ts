@@ -1,5 +1,5 @@
 import { DateTime, Effect } from 'effect';
-import { automation, Instant } from '@norbital-ai/fuselage';
+import { automation, Instant, msg } from '@norbital-ai/fuselage';
 import { googleMinutes, routesAccount, settingsOf, targetOf } from '../lib/dispatch.js';
 import { epochMs } from '../lib/format.js';
 import { driveMinutes } from '../lib/matching.js';
@@ -7,7 +7,7 @@ import { driveMinutes } from '../lib/matching.js';
 const FRESH_MINUTES = 15;
 
 export default automation({
-	description: 'Checks one appointment’s live GPS ETA and flags ETA risk for operations when late.',
+	description: 'automations.eta_check.description',
 	input: { appointment: { kind: 'ref', to: 'appointments' } },
 	policies: ['dispatch_automation'],
 	concurrency: { max: 4 },
@@ -95,12 +95,12 @@ export default automation({
 			);
 		if (!written || !late) return;
 		yield* ctx.notify({
-			title: `Check in with ${provider.name} about ${a.number}`,
+			title: msg('notifications.eta_check.title', { provider: provider.name, number: a.number }),
 			to: [{ policy: 'operations' }],
 			description:
 				eta === null
-					? 'Their mobile app has not reported a GPS position in the last 15 minutes.'
-					: `Estimated travel time is ${eta} minutes. Reassign the appointment if they cannot arrive on time.`,
+					? 'notifications.eta_check.no_gps'
+					: msg('notifications.eta_check.late', { eta }),
 			link: { model: 'appointments', id: a.id },
 			once: `eta-${a.id}`
 		});

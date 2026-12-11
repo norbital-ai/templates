@@ -403,8 +403,7 @@ function route(input: {
 }
 
 export default automation({
-	description:
-		'Automatically routes channel messages to customers using each connection’s classifier and 30-message conversation window, and spawns a batched System Agent for messages requiring CRM updates.',
+	description: 'automations.classify_messages.description',
 	// Intake queues classification after capture. A changed import selection can also admit or exclude existing rows.
 	on: [{ model: 'sys_integration', verbs: ['update'], changed: ['import_start'] }],
 	policies: ['hq_automation'],

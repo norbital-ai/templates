@@ -6,7 +6,7 @@ import { FX_OUTCOMES } from '../../../../lib/fx.js';
  * exchanged likewise.
  */
 export default model('fx_fixing', {
-	description: 'One fixing of an FX deal.',
+	description: 'models.fx_fixing.description',
 	icon: 'lucide:calendar-clock',
 	record_label: 'string(record.fixing_date)',
 	fields: {

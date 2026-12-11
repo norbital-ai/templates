@@ -15,8 +15,7 @@ const isCollection = (value: string): value is Collection =>
  * nothing.
  */
 export default automation({
-	description:
-		'Apply the law’s registered effects of leave entries, claim entries and new profiles; safe to run again.',
+	description: 'automations.registered_effects.description',
 	on: [
 		{ model: 'leave_catalog_entry', verbs: ['create', 'update'] },
 		{ model: 'claim_catalog_entry', verbs: ['create', 'update'] },

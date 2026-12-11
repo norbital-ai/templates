@@ -257,5 +257,35 @@ export default messages({
 	'component.photo_details': '来源与任务',
 	'component.photo_location_check': '位置核验',
 	'component.photo_location_ok': 'GPS 与工地一致',
-	'component.photo_inspection_running': '正在后台检查图像完整性…'
+	'component.photo_inspection_running': '正在后台检查图像完整性…',
+	'models.sites.description': '包含租户与住宅信息的实体工地，历史工单均归属于对应工地。',
+	'models.job_assignments.description':
+		'单日派工任务：包含工单内容、负责人与进展状态。证据事实与可疑判定分别记录在各自模型中。',
+	'models.communication_logs.description':
+		'关联至工单的不可变入站现场通信记录，独立于智能体对话记录留存。',
+	'models.photo_evidence.description':
+		'关联至单个工单的已选照片及其确定性完整性事实。标记与相似度仅作为后续 AI 或人工判定的依据，本身不构成可疑结论。',
+	'models.photo_evidence.indexes.pdq.description':
+		'与给定 PDQ 向量最相近的照片：像素级近似重复图像。',
+	'models.photo_evidence.indexes.scene.description':
+		'与给定场景向量最相近的照片：同一地点经裁剪或重拍的画面。',
+	'models.suspicion_reviews.description':
+		'仅控制员可见的自动可疑审查审计账本，记录所有审查结果（含不生成可疑记录的正常结论）。',
+	'models.suspicious_activity_logs.description':
+		'可疑记录（发现项）：由 AI 或授权人员针对单笔工单作出的可疑判定，附带不可变证据依据与控制员的明确处理结论。',
+	'automations.inspect_photo_evidence.description':
+		'照片归档时触发（`photo_evidence.create.effect`）：通过宿主图像事实填充其 SHA-256、感知与场景向量、完整性标记及近似重复匹配项。',
+	'automations.job_assignments_import_work_orders.description':
+		'从工单表格创建派工任务，自动匹配已有工地、跳过已归档行，并汇报缺少坐标的新工地行而不中断有效行导入。',
+	'automations.review_job_assignment_suspicion.description':
+		'工单创建或更新时触发：先检查待处理的照片事实，再用 AI 审查所有包含照片或消息的未检工单，仅在模型综合判定为可疑时幂等地创建可疑记录。尚无证据的工单保持未检且不调用模型；失败的审查不打标记，将在下一个两小时时段重试。',
+	'automations.site_handover.description':
+		'将所选工地及其派工任务与照片证据打包为一个 JSON 文件及各表对应的 CSV 文件，便于移交其他系统。',
+	'automations.suspicious_activity_logs_resolve.description': '以控制员的处理结论关闭此发现项。',
+	'notifications.job_dispatched.title_one': '新工单',
+	'notifications.job_dispatched.title_many': '{count} 项新工单',
+	'notifications.job_dispatched.description': '{jobs}',
+	'notifications.suspicion_raised.title': '发现可疑情况',
+	'notifications.suspicion_raised.description': '{job}：{reason}',
+	'notifications.suspicion_raised.description_unnamed': '一项工单：{reason}'
 });

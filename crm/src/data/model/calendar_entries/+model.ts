@@ -33,8 +33,7 @@ const projectEntries = Effect.fnUntraced(function* (
 
 /** Every source event is retained, including unmatched events and cancellations. End dates are exclusive. */
 export default model('calendar_entries', {
-	description:
-		'All entries in selected calendars, with original dates, zones and recurrence metadata.',
+	description: 'models.calendar_entries.description',
 	icon: 'lucide:calendar-days',
 	record_label: 'record.subject',
 	fields: {

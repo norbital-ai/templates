@@ -19,7 +19,7 @@ const PAGES = 10;
  * counts emails sent. A booked meeting is the person's to record. Started by a person; Norbius asks first.
  */
 export default automation({
-	description: 'Syncs a cohort’s Apollo progress: step reached, replies, bounces and unsubscribes.',
+	description: 'automations.sync_cohort.description',
 	input: { cohort: { kind: 'ref', to: 'cohorts' } },
 	policies: ['hq_automation'],
 	concurrency: { max: 1 },

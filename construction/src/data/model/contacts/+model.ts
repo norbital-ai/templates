@@ -7,8 +7,7 @@ import { handlesOf, requeueMessages } from '../project_messages/intake.js';
  * main contractors, consultants, and clients. Computed WhatsApp phone & email keys route incoming messages.
  */
 export default model('contacts', {
-	description:
-		'Business partners — customers/clients, material vendors/suppliers, trade subcontractors, main contractors, and consultants for commercial orders, transactions, and WhatsApp/email routing.',
+	description: 'models.contacts.description',
 	icon: 'lucide:handshake',
 	record_label:
 		"record.company_name != null ? record.company_name + ' · ' + record.full_name : record.full_name",

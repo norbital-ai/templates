@@ -3,8 +3,7 @@ import { answerShift, ownAppointments } from '../lib/appointment-recovery.js';
 
 export default automation({
 	mode: 'call',
-	description:
-		'The provider reports they cannot work their scheduled appointments for the day so dispatch can propose replacements.',
+	description: 'automations.appointments_decline_shift.description',
 	input: {
 		targets: { kind: 'ref', to: 'appointments', many: true, min_items: 1 }
 	},

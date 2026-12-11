@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 /** A bank that accepts invoice financing for a supplier. */
 export default model('supplier_bank', {
-	description: 'A bank that accepts invoice financing for a supplier.',
+	description: 'models.supplier_bank.description',
 	icon: 'lucide:badge-check',
 	record_label: 'record.bank.code',
 	fields: {

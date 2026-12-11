@@ -3,8 +3,7 @@ import { planRebookings, type Rebooking } from '../lib/appointment-recovery.js';
 
 export default automation({
 	mode: 'call',
-	description:
-		'Approves a recommended replacement provider after rechecking live availability and travel.',
+	description: 'automations.appointments_accept_proposal.description',
 	input: {
 		targets: { kind: 'rows', of: 'appointments' }
 	},

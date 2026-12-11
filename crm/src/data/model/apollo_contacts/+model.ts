@@ -8,7 +8,7 @@ const text = { kind: 'text', optional: true } as const;
  * company table, where it joins the company of its domain or name.
  */
 export default model('apollo_contacts', {
-	description: 'Apollo saved contacts, synced from Apollo: the source of Apollo leads.',
+	description: 'models.apollo_contacts.description',
 	icon: 'lucide:contact',
 	record_label: 'record.company',
 	fields: {

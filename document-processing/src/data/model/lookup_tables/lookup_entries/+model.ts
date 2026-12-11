@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 export default model('lookup_entries', {
-	description: 'One entry of a lookup table: its code, its name, and the figures checked against.',
+	description: 'models.lookup_entries.description',
 	icon: 'lucide:list',
 	record_label: "record.code + ' · ' + record.label",
 	fields: {

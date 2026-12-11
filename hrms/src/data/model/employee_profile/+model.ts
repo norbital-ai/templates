@@ -50,8 +50,7 @@ const columns = [
 ] as const;
 
 export default model('employee_profile', {
-	description:
-		'One system identity for a person: name, contact details, documents, login, face enrolment and the particulars that never change (date of birth, identity number, gender, bank). What changes by date belongs to their stints.',
+	description: 'models.employee_profile.description',
 	icon: 'lucide:user',
 	record_label: 'record.name',
 	fields: {

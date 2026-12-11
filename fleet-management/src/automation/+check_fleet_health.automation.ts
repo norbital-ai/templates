@@ -1,6 +1,7 @@
 import { BigDecimal, DateTime, Duration, Effect, Option } from 'effect';
 import {
 	automation,
+	msg,
 	new_id,
 	PlainDate,
 	type Id,
@@ -243,8 +244,7 @@ const ZERO_TOTALS: Totals = {
 };
 
 export default automation({
-	description:
-		'Monitors active vehicles for stale GPS heartbeats (>30 min), upcoming/expired vehicle & driver compliance documents, and overdue preventive maintenance, raising deduplicated alerts and notifying dispatchers.',
+	description: 'automations.check_fleet_health.description',
 	on: [
 		{
 			model: 'vehicles',
@@ -340,11 +340,13 @@ export default automation({
 					.sort()
 					.join(',');
 				yield* ctx.notify({
-					title: `Fleet health: ${offlineAlerts.length} vehicle transponder(s) offline`,
-					description: offlineAlerts
-						.slice(0, 3)
-						.map((a) => a.summary)
-						.join(' · '),
+					title: msg('notifications.fleet_offline.title', { count: offlineAlerts.length }),
+					description: msg('notifications.fleet_offline.description', {
+						summary: offlineAlerts
+							.slice(0, 3)
+							.map((a) => a.summary)
+							.join(' · ')
+					}),
 					to: [{ policy: 'fleet_operations' }],
 					link: linkOf(offlineAlerts),
 					once: `fleet-offline:${ctx.today}:${vehicleKey}`
@@ -358,11 +360,13 @@ export default automation({
 					.sort()
 					.join(',');
 				yield* ctx.notify({
-					title: `Fleet compliance & service: ${dueItems.length} item(s) due`,
-					description: dueItems
-						.slice(0, 3)
-						.map((a) => a.summary)
-						.join(' · '),
+					title: msg('notifications.fleet_compliance.title', { count: dueItems.length }),
+					description: msg('notifications.fleet_compliance.description', {
+						summary: dueItems
+							.slice(0, 3)
+							.map((a) => a.summary)
+							.join(' · ')
+					}),
 					to: [{ policy: 'fleet_operations' }],
 					link: linkOf(dueItems),
 					once: `fleet-compliance:${ctx.today}:${itemKey}`

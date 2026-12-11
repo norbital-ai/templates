@@ -64,7 +64,7 @@ const replayCalendar = (emails: readonly (string | null)[], ctx: Pick<EffectCtx,
  * and credit with the boss.
  */
 export default model('contacts', {
-	description: 'A PIC (person in charge) at a lead or client company.',
+	description: 'models.contacts.description',
 	icon: 'lucide:user-round',
 	record_label: 'record.full_name',
 	fields: {

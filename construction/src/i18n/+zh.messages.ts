@@ -1151,5 +1151,63 @@ export default messages({
 	'models.sustainability_logs.fields.waste_generated_t': '建筑垃圾产生量 (t)',
 	'models.sustainability_logs.fields.waste_diverted_t': '建筑垃圾回收量 (t)',
 	'models.sustainability_logs.fields.waste_hazardous_t': '危险废弃物 (t)',
-	'models.sustainability_logs.fields.notes': '备注'
+	'models.sustainability_logs.fields.notes': '备注',
+
+	// 模型、自动化、集成、连接与密钥说明
+	'models.activities.description':
+		'记录在项目、任务、合同或业务伙伴下的多态时间线动态，包含标题、说明、时间戳及可选附件。',
+	'models.asset_mappings.description':
+		'记录各类 BIM 构件的计价映射并在算量与项目间复用：可由系统 1 判定、造价师核对修改，或经批准的系统 2 提议生成。',
+	'models.bim_settings.description':
+		'工作区可配置的 BIM 算量、模型清理、拓扑、计量及 AI 分类设置。',
+	'models.contacts.description':
+		'业务伙伴（客户/业主、材料供应商、分包商、总承包商与顾问），用于商业订单、往来单据及 WhatsApp/邮件路由。',
+	'models.item_matrix.description':
+		'清单矩阵，将 IFC 建筑/机电构件分类及非 BIM 项映射到精确单价、计量基准、损耗系数与隐含碳排因子。',
+	'models.project_messages.description':
+		'同步并路由至项目的 WhatsApp 与邮件消息，用于自动提取现金流单据、合同/变更单、进度任务及任务动态（评论、问题）。',
+	'models.projects.description':
+		'以总包或分包角色执行的工程项目，包含单一联邦 BIM IFC 模型、进度计划、Autodesk 项目关联及空间分区。合同条款记录在项目合同中。',
+	'models.adhoc_costs.description':
+		'基于清单目录的非 BIM 临时与措施费（进场动员、吊装、围挡、报批许可、调试验收、临时工程、管理费）。每条记录均关联有效的非 BIM 清单条目，确保单位与现金流可量化。',
+	'models.commercial_documents.description':
+		'统一的现金流与采购台账，涵盖采购订单 (PO)、送货单 (DO)、发票、进度款申请及贷项通知单，支持 PO/DO/发票三单匹配与执行锁定。',
+	'models.contracts.description':
+		'上游业主/总包协议、下游分包与供应合同及变更指令 (VO/EOT)，含计价工程量清单与执行锁定，并约定质保金、税务与付款条款。',
+	'models.cost_estimates.description':
+		'每个项目的单一 BIM 造价估算，通过将项目 BIM 模型中的 IFC 构件按清单矩阵分类生成。',
+	'models.project_files.description':
+		'归档的项目图纸、规范、明细表、合同文件、移交记录及 Autodesk ACC 图纸，记录历史自动保留各旧版本。',
+	'models.sustainability_logs.description':
+		'按周期记录施工现场用电、燃油、运输、用水及建筑垃圾台账，支持 EN 15978 A4–A5、BCA Green Mark 全生命周期碳排、ISO 14064-1 范围 1 与 2 及 SGX / GRI 302–306 报告。',
+	'models.tasks.description':
+		'项目工作分解结构 (WBS) 的工作包与里程碑，支持与 Autodesk ACC、Primavera P6 (.xer)、MS Project (.xml) 及表格同步，跟踪基准与实际进度。BIM 任务对应模型构件 (4D)，临时任务涵盖模型未体现的作业（脚手架、吊装、混凝土检测、资料收集），时间线更新记录在多态动态中。',
+	'models.report_templates.description':
+		'用于项目可持续发展（BCA Green Mark / EN 15978 / GRI）及合规（BCA CORENET X / ISO 19650 / CONQUAS / ISO 9001/14001/45001）PDF 报告的版本化 HTML 打印版式与声明。',
+	'models.sop_rules.description':
+		'可配置的 BCA、SCDF、PUB、CORENET X 及企业投标 SOP 合规检查规则，自动针对上传的 BIM IFC 模型与造价估算进行评估。',
+	'automations.analyze_bim_file.description':
+		'可重复执行的两阶段 BIM 造价流水线。阶段 1（prepare，算量入库时自动触发或手动重跑）生成清理后的 BIM 构件映射、通过系统 2 提议缺失的清单条目与单价，并执行 BCA/CORENET X/企业 SOP 合规检查；阶段 2（cost）根据复核后的 BIM 与清单矩阵生成或重新生成 1:1 分类及工程量清单造价矩阵。两阶段均可按需重跑。',
+	'automations.file_project_messages.description':
+		'根据各连接的分类器设置与 30 条会话窗口分类归档待处理的 WhatsApp/邮件项目消息；分类器变更时重放已路由消息，并标记中止的提取任务为失败。',
+	'automations.generate_payment_claim.description':
+		'基于生效合同、已批变更、任务进度、质保金上限及既往认证款项精确计算净可请款估值，并在商业单据中起草收款进度申请。',
+	'automations.sync_messages.description':
+		'将个人与工作区账号收到的每条 WhatsApp 及邮件消息连同语音与附件（现场照片、PO/DO/发票 PDF）实时归档至项目消息表，由消息模型继续后续分类；手动触发、连接变更或超出批次时扫描历史积压消息。',
+	'integrations.autodesk_acc.description':
+		'Autodesk Platform Services / Construction Cloud (ACC) 连接，用于同步大型项目进度计划与 BIM 文件。',
+	'connections.whatsapp.title': '工地 WhatsApp',
+	'connections.whatsapp.description':
+		'同步项目 WhatsApp 聊天、语音消息、现场照片及供应商单据以自动归档。',
+	'connections.email.title': '项目邮箱',
+	'connections.email.description': '同步项目邮件、图纸、采购订单与发票以自动归档。',
+	'secrets.AUTODESK_CLIENT_ID.label': 'Autodesk APS 客户端 ID',
+	'secrets.AUTODESK_CLIENT_ID.description':
+		'来自您的 Autodesk Platform Services 应用的 OAuth 2.0 客户端 ID。',
+	'secrets.AUTODESK_CLIENT_SECRET.label': 'Autodesk APS 客户端密钥',
+	'secrets.AUTODESK_CLIENT_SECRET.description':
+		'与 AUTODESK_CLIENT_ID 配对的 OAuth 2.0 客户端密钥。',
+	'timeline.collapse': '折叠',
+	'timeline.expand': '展开',
+	'sustainability.intensity_value': '{value} kgCO₂e/m²'
 });

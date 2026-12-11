@@ -2,7 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 
 /** Calendar days a provider is unavailable: vacation, sick leave, or blocked dates. */
 export default model('provider_time_off', {
-	description: 'A date span when a provider cannot accept appointments.',
+	description: 'models.provider_time_off.description',
 	icon: 'lucide:calendar-off',
 	record_label: "record.provider.name + ' · ' + string(record.period.from)",
 	fields: {

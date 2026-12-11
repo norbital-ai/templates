@@ -1,5 +1,5 @@
 import { documentForPdf } from '../lib/document-layout.js';
-import { automation, is_instance } from '@norbital-ai/fuselage';
+import { automation, is_instance, msg } from '@norbital-ai/fuselage';
 import { conversationId, workspaceMail } from '../lib/conversations.js';
 import { documentRead, preview } from '../lib/documents.js';
 
@@ -10,8 +10,7 @@ import { documentRead, preview } from '../lib/documents.js';
  * refused while a value it requires is missing, and its PDF also reaches the member who sent it.
  */
 export default automation({
-	description:
-		'Sends a reply in a client thread, a new email to a contact, or a catalogue document (as PDF) or outreach email.',
+	description: 'automations.send_message.description',
 	input: {
 		activity: { kind: 'ref', to: 'activities', optional: true },
 		contact: { kind: 'ref', to: 'contacts', optional: true },
@@ -143,7 +142,7 @@ export default automation({
 		if (trigger.kind === 'person' && trigger.actor.kind === 'member')
 			yield* ctx.notify({
 				to: [{ user: trigger.actor.id }],
-				title: `${template.title} sent to ${contact.email}`,
+				title: msg('notify.document_sent', { title: template.title, email: contact.email }),
 				attachments: [pdf],
 				once: `document:${ctx.trigger.id}`
 			});

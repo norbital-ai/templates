@@ -12,6 +12,9 @@
 		readonly fields: string | null;
 	};
 	let { ctx, value }: { ctx: UiContext; value: unknown } = $props();
+	/** Outside a page (no view client) a text is named by its message key. */
+	const t = (key: string, vars?: Readonly<Record<string, string | number>>) =>
+		ctx.ui.fuselage?.t(key, vars) ?? key;
 
 	const isRecord = (input: unknown): input is Record<string, unknown> =>
 		input !== null && typeof input === 'object' && !Array.isArray(input);
@@ -53,7 +56,7 @@
 					limit: typeof spec.limit === 'number' ? spec.limit : null,
 					fields:
 						spec.fields === 'all'
-							? 'all'
+							? t('component.all_fields')
 							: Array.isArray(spec.fields)
 								? spec.fields.map(String).join(', ')
 								: null
@@ -83,7 +86,7 @@
 
 {#if reads.length === 0}
 	<p class="text-sm text-muted-foreground">
-		{ctx.ui.fuselage?.t('component.no_reads') ?? 'No reads.'}
+		{t('component.no_reads')}
 	</p>
 {:else}
 	<Stack gap="sm">
@@ -92,19 +95,19 @@
 				<div class="flex items-center justify-between gap-3 border-b border-border/70 px-3 py-2">
 					<code class="font-mono text-xs">{read.model}</code>
 					{#if read.limit !== null}<span class="text-xs text-muted-foreground">
-							{ctx.ui.fuselage?.t('component.rows', { count: read.limit }) ?? `${read.limit} rows`}
+							{t('component.rows', { count: read.limit })}
 						</span>{/if}
 				</div>
 				<div class="grid gap-2 p-3">
 					{#if read.fields !== null}<div class="flex items-center gap-2 text-xs">
 							<span class="text-muted-foreground">
-								{ctx.ui.fuselage?.t('component.fields') ?? 'fields'}
+								{t('component.fields')}
 							</span>
 							<span class="font-mono">{read.fields}</span>
 						</div>{/if}
 					{#if read.id !== null}<div class="flex items-center gap-2 text-xs">
 							<span class="text-muted-foreground">
-								{ctx.ui.fuselage?.t('component.id') ?? 'id'}
+								{t('component.id')}
 							</span>
 							<code class="rounded-sm bg-muted px-1.5 py-0.5 font-mono">{read.id}</code>
 						</div>{/if}

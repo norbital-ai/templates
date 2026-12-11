@@ -6,7 +6,7 @@ import { model } from '@norbital-ai/fuselage';
  * what they sell, and how `research_lead` qualifies leads against their `products`.
  */
 export default model('offering_settings', {
-	description: 'Your company’s offering summary and lead-research qualification focus.',
+	description: 'models.offering_settings.description',
 	icon: 'lucide:sparkles',
 	record_label: 'record.seller_name != null ? record.seller_name : "Seller profile"',
 	fields: {

@@ -112,7 +112,11 @@
 		return codeOf(row.conversion) || codeOf(row.amount) || 'return 0;';
 	};
 	const nodeDirection = (code: string): string =>
-		code === 'NET' ? 'net' : code === 'BASIC' ? 'base' : '+ additions';
+		code === 'NET'
+			? ctx.t('overview.direction_net')
+			: code === 'BASIC'
+				? ctx.t('overview.direction_base')
+				: ctx.t('overview.direction_additions');
 </script>
 
 {#snippet line(family: LawRowTarget['family'], row: JsonObject, sign: string, tag: string)}

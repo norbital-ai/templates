@@ -230,7 +230,7 @@
 					<span class="text-meta">{t('sustainability.intensity_label')}</span>
 					<Inline gap="xs" align="center">
 						<span class="text-label font-mono tabular-nums text-foreground">
-							{intensity ? `${intensity.kgPerM2} kgCO₂e/m²` : '—'}
+							{intensity ? t('sustainability.intensity_value', { value: intensity.kgPerM2 }) : '—'}
 						</span>
 						{#if intensity?.baseline}
 							<Badge

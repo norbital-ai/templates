@@ -3,7 +3,7 @@ import { salesStarter } from '../lib/customer.js';
 
 export default automation({
 	mode: 'call',
-	description: 'Assigns or reassigns captured messages to their customer and job.',
+	description: 'automations.activities_file.description',
 	input: {
 		activities: { kind: 'rows', of: 'activities' },
 		company: { kind: 'ref', to: 'companies' },

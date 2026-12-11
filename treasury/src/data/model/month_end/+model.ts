@@ -43,7 +43,7 @@ const LINE_FIELDS = [
  * until it is locked again. A month never locked is reported live (Month-end page).
  */
 export default model('month_end', {
-	description: 'A month-end report, and whether it is locked.',
+	description: 'models.month_end.description',
 	icon: 'lucide:calendar-check',
 	record_label: 'string(record.month)',
 	fields: {

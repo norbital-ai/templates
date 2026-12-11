@@ -8,8 +8,7 @@ class CalendarActivityFailure extends Schema.TaggedError<CalendarActivityFailure
 	{ message: Schema.String }
 ) {}
 export default automation({
-	description:
-		'Registers client calendar appointments once and updates their schedule without replacing CRM notes or manual filing; an HQ meeting’s edit still on its way to Google is never undone by an older event.',
+	description: 'automations.sync_calendar_activities.description',
 	input: { ids: { kind: 'ref', to: 'calendar_entries', many: true } },
 	policies: ['calendar_activities'],
 	concurrency: { max: 1 },

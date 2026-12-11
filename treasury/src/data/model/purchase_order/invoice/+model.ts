@@ -4,7 +4,7 @@ import { model } from '@norbital-ai/fuselage';
  * back against the purchase order, and tied to the financing that paid it.
  */
 export default model('invoice', {
-	description: 'A supplier invoice recorded against a purchase order.',
+	description: 'models.invoice.description',
 	icon: 'lucide:receipt-text',
 	record_label: 'record.invoice_number',
 	fields: {

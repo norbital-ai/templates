@@ -1282,5 +1282,103 @@ export default messages({
 	'obligation.tax.gap.employer_number':
 		'Add the company’s LHDN employer number (E number) to its statutory parameters.',
 	'obligation.tax.gap.officer':
-		'Add who signs the tax forms, and the company’s telephone, to its statutory parameters.'
+		'Add who signs the tax forms, and the company’s telephone, to its statutory parameters.',
+	'kiosk.organization_initials_fallback': 'HR',
+	'overview.direction_net': 'net',
+	'overview.direction_base': 'base',
+	'overview.direction_additions': '+ additions',
+	'component.remove_item': 'Remove {item}',
+	'component.all_fields': 'all',
+	'component.slot_am': 'AM',
+	'component.slot_pm': 'PM',
+	'component.slot_aria': '{date} {part}',
+	'notifications.annual_particulars.title': 'Confirm your personal details for {year}',
+	'notifications.annual_particulars.description':
+		'Check your particulars, bank account, documents and family in Employee Self-Service. Tax relief depends on your family: whether your spouse works, and your children. Correct what is wrong, tell HR what has changed in your family, then press Confirm my details.',
+	'notifications.annual_particulars.action': 'Check my details',
+	'notifications.contract_renewal.title':
+		'Contract renewal review: {name} ({empNo}, ends {endDate})',
+	'notifications.contract_renewal.description':
+		'Signed contract ({engagement}) ends on {endDate}. Renew on the Contract tab or record the last working day to end the contract.',
+	'notifications.late_clock_in.title': '{person} clocked in {minutes} minutes late',
+	'notifications.late_clock_in.description': '{number}, the shift of {date}.',
+	'notifications.late_reminder.title': 'Attendance reminder: {minutes} minutes past shift start',
+	'notifications.late_reminder.description':
+		'No attendance recorded for your {date} shift. Please clock in or notify HR.',
+	'notifications.late_absent.title': '{person} has not clocked in ({minutes} minutes late)',
+	'notifications.late_absent.description':
+		'{number}, no attendance recorded for the shift of {date}.',
+	'models.employee_profile.description':
+		'One system identity for a person: name, contact details, documents, login, face enrolment and the particulars that never change (date of birth, identity number, gender, bank). What changes by date belongs to their stints.',
+	'models.dependant.description':
+		'One member of a person’s family, dated by its own birth or expected date. Every count or flag a scheme reads (dependants, a spouse’s income, births) is worked out from these rows, and a child’s birth is a leave event.',
+	'models.employee_balance.description':
+		'One balance row per employee profile. Accounts are keyed by catalogue family (leave, claim, statutory contribution, …), then by account code, so the map is data rather than fixed columns.',
+	'models.ledger_entry.description':
+		'One immutable movement of an employee balance: an amount added to or deducted from one account key.',
+	'models.employment.description':
+		'One stint of a person with one company: its first and last day, the exit answers and the dated life events. What was agreed and what the law is told change by date, on its terms and statutory parameters. A rehire, and a move to another company, is a new stint.',
+	'models.contract_terms.description':
+		'One dated change to what was agreed with a person in a stint: from its date, the terms it holds are now these. A term left empty is unchanged; one named in clears is taken away. A change is dated the first of a month, or the stint’s first day, and may be edited, moved or deleted.',
+	'models.statutory_parameters.description':
+		'One dated change to what the law is told about a person in a stint: from its date, the parameters it holds are now these. One left empty is unchanged; one named in clears is taken away. A change is dated the first of a month, or the stint’s first day, and may be edited, moved or deleted.',
+	'models.entity.description':
+		'One company. Its own fields never change by date, so an edit is a correction; what changes from a date is an entity_change row.',
+	'models.entity_change.description':
+		'One dated change to a company: from its date, the fields it holds are now these. A field left empty is unchanged; one named in clears is taken away. A change may be edited, moved or deleted.',
+	'models.entity_hr_controller.description':
+		'Assigns an HR controller user to a legal entity. Users holding the entity_hr_controller policy can read and operate only on the entities they are assigned to; an entity may have multiple assigned HR controllers.',
+	'models.holiday.description':
+		'One observed public holiday of one legal entity on one day. Published individually. A published day corrected in paid time amends everyone the company paid for it. Imported from a spreadsheet or entered by hand.',
+	'models.pay_group.description':
+		'One payroll of a company: the people paid together on one schedule. A company with staff paid monthly and staff paid twice a month has two. Every contract names its group, and a payroll run is for one group.',
+	'models.shift_pattern.description':
+		'Employer-scoped source data, validated before acceptance. A pattern paid periods followed keeps its days: a change is a new pattern from a date.',
+	'models.shift_definition.description':
+		'Employer-scoped source data, validated before acceptance. A shift paid roster days used keeps its hours: a change is a new shift.',
+	'models.adhoc_catalog_entry.description': 'One ad-hoc payment or deduction for an employment.',
+	'models.claim_catalog_entry.description': 'One claim against an employment.',
+	'models.leave_catalog_entry.description':
+		'One leave request: dated half-day slots for an employment.',
+	'models.leave_catalog_entry_day.description':
+		'One leave slot: a dated half-day. A payroll run stamps payroll_run_id when it prices the slot. A slot is corrected where it stands; when its period is paid, the next run carries the difference.',
+	'models.loan_catalog_entry.description': 'One employee loan advance and its repayment period.',
+	'models.loan_catalog_entry_repayment.description': 'One repayment against a loan entry.',
+	'models.workplace_case_catalog_entry.description':
+		'Employer-scoped source data for one declared case variant, validated before acceptance and protected when captured by payroll.',
+	'models.jurisdiction.description':
+		'One body of law a company answers to: its code, currency, time zone and tax year. What the law says on a day is its dated changes, applied oldest first.',
+	'models.jurisdiction_change.description':
+		'One dated change to a law. The first holds the whole law; each later one holds only what changed from its date, and a value set to null is taken away. A change may be edited, moved or deleted.',
+	'models.obligation.description': 'A free-form task or reminder raised by an event.',
+	'models.payroll_run.description': 'One payroll execution over a company and covered period.',
+	'models.pay_amendment.description':
+		'One paid pay period of one person to work out again. A record of a paid period that is corrected leaves this row in the same write; the next run that pays the person carries the difference and takes the row.',
+	'models.payslip.description':
+		'Per-employee payroll totals, read-only once written. Financial detail is recomputed from the subtotal chain, catalogue entries and ledger.',
+	'models.roster_entry.description':
+		'One roster day: its planned overtime, whether that overtime is taken as time off, and actual worked intervals. It is priced under the contract version in force on its date; the run that priced it is on the entry.',
+	'models.statutory_finding.description':
+		'One legal instrument research found for a jurisdiction: how it fits the configuration, its sources and its review. Its changes of law are dated patches, in force only while the finding is confirmed: confirming or rejecting it decides them together.',
+	'models.statutory_source.description':
+		'One official place research reads for a jurisdiction, for one catalogue family or for all of it. It outlives versions: research proposes new and moved sources, a person activates them, and each run stamps what it checked.',
+	'models.work_event.description':
+		'One dated real-world event affecting work: a heat period, natural disaster, epidemic or other condition. It may be entity-wide or attached to one employment, and catalog rules read its type and dates.',
+	'automations.annual_particulars_notice.description':
+		'Remind active HRMS users who have not confirmed their personal details this year to check and confirm them: on 1 January and every Monday everyone, or by hand the companies the starter holds.',
+	'automations.contract_renewal.description':
+		'Raise renewal obligations and notify HR when an open stint has a fixed-term contract ending within 60 days with no exit or renewal recorded.',
+	'automations.invitation_profile.description':
+		'Provision one employee profile for a user who accepted a staff invitation, and link it to them.',
+	'automations.late_notice.description':
+		'Notify configured policies on late clock-in, and remind employees and flag HR when no attendance is recorded past the late threshold for today’s shift.',
+	'automations.ledger.description': 'Sync entitlements to the ledger; safe to run at any time.',
+	'automations.payroll_run_cleanup.description':
+		'Remove orphan deferred amendments and open recovery obligations left by a deleted draft payroll run.',
+	'automations.registered_effects.description':
+		'Apply the law’s registered effects of leave entries, claim entries and new profiles; safe to run again.',
+	'automations.statutory_filing.description':
+		'Files what one research agent found: proposed findings and their sources, or the dated changes it drafted for a finding. One at a time; a change is not in force until a person confirms its finding.',
+	'automations.statutory_research.description':
+		'Every Saturday, one research agent per family (the settings, each catalogue, the registered rules and effects) of each jurisdiction in use, all at once, searches official sources for an instrument that changes a value the law holds; one agent per family a finding touches drafts its dated changes from the official pages it cites. Their answers are filed as proposed findings, not in force until a person confirms one.'
 });

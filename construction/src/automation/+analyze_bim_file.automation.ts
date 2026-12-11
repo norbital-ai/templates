@@ -35,8 +35,7 @@ import {
 const decodeTakeoff = Schema.decodeUnknownEffect(Schema.fromJsonString(ExtractedBimModelSchema));
 
 export default automation({
-	description:
-		"Repeatable 2-phase BIM costing pipeline. Phase 1 ('prepare', automatic when a takeoff is stored or re-run manually) proposes cleaned BIM asset mappings, proposes missing Item Matrix entries with unit rates via System 2, and runs BCA/CORENET X/company SOP compliance lints. Phase 2 ('cost') generates or regenerates the 1:1 classification and BOQ costing matrix from the reviewed cleaned BIM and Item Matrix. Both phases can be re-run whenever needed.",
+	description: 'automations.analyze_bim_file.description',
 	// only a stored takeoff waits for pricing: the run's own project writes and other edits start nothing
 	on: [
 		{

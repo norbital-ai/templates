@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 /** What one invoice bills against one PO item: quantity (kg) and amount. */
 export default model('invoice_line', {
-	description: 'One PO item on a supplier invoice.',
+	description: 'models.invoice_line.description',
 	icon: 'lucide:list',
 	record_label: 'record.po_line.item',
 	fields: {

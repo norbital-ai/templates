@@ -49,8 +49,7 @@ const columns = [
 ] as const;
 
 export default model('workplace_case_catalog_entry', {
-	description:
-		'Employer-scoped source data for one declared case variant, validated before acceptance and protected when captured by payroll.',
+	description: 'models.workplace_case_catalog_entry.description',
 	record_label: "record.kind + ' · ' + string(record.opened_on)",
 	fields: {
 		catalog_code: { kind: 'text' },

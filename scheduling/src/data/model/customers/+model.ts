@@ -5,7 +5,7 @@ import { model } from '@norbital-ai/fuselage';
  * WhatsApp/email notifications.
  */
 export default model('customers', {
-	description: 'A customer: contact details and default service address.',
+	description: 'models.customers.description',
 	icon: 'lucide:user-round',
 	record_label: 'record.name',
 	fields: {

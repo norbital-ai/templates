@@ -17,7 +17,7 @@ import { CONVERTIBLE, PRODUCT_CODES } from '../lib/products.js';
  */
 export default automation({
 	mode: 'call',
-	description: 'Close an LC, import bill or DA bill: paid in cash, or converted into financing.',
+	description: 'automations.drawdown_close_bill.description',
 	input: {
 		bill: { kind: 'rows', of: 'drawdown' },
 		date: { kind: 'date' },

@@ -2,7 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 
 /** Workspace agreement settings: the company's legal details and who signs its documents (`provider_*` placeholders). One row. */
 export default model('agreement_settings', {
-	description: 'Your company’s legal details and who signs its documents.',
+	description: 'models.agreement_settings.description',
 	icon: 'lucide:pen-line',
 	record_label:
 		'record.provider_company != null ? record.provider_company : record.provider_signatory_name',

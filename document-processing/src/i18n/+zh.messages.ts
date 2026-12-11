@@ -175,6 +175,8 @@ export default messages({
 
 	'models.documents.label': '文档',
 	'models.documents.singular': '文档',
+	'models.documents.description':
+		'一份文档：包含源文件、读取的数值、页面位置、检查结果和审核决定。',
 	'models.documents.fields.doc_no': '文档编号',
 	'models.documents.fields.title': '名称',
 	'models.documents.fields.status': '状态',
@@ -208,12 +210,16 @@ export default messages({
 
 	'models.source_files.label': '文件',
 	'models.source_files.singular': '文件',
+	'models.source_files.description':
+		'文档的一个文件：PDF、照片、扫描件、电子表格、Word 或文本文件。',
 	'models.source_files.fields.title': '名称',
 	'models.source_files.fields.file': '文件',
 	'models.source_files.fields.document_id': '文档',
 
 	'models.document_types.label': '文档类型',
 	'models.document_types.singular': '文档类型',
+	'models.document_types.description':
+		'一类文档的一个版本：定义读取的内容和检查规则。已发布的版本不可更改。',
 	'models.document_types.fields.title': '文档类型',
 	'models.document_types.fields.key': '标识',
 	'models.document_types.fields.name': '名称',
@@ -232,6 +238,7 @@ export default messages({
 
 	'models.lookup_tables.label': '对照表',
 	'models.lookup_tables.singular': '对照表',
+	'models.lookup_tables.description': '用于核对文档的对照清单，如合格供应商、约定价格或规格限值。',
 	'models.lookup_tables.fields.key': '标识',
 	'models.lookup_tables.fields.name': '名称',
 	'models.lookup_tables.fields.description': '内容说明',
@@ -239,6 +246,7 @@ export default messages({
 
 	'models.lookup_entries.label': '条目',
 	'models.lookup_entries.singular': '条目',
+	'models.lookup_entries.description': '对照表中的一个条目：包含编号、名称及用于核对的数值。',
 	'models.lookup_entries.fields.table_id': '对照表',
 	'models.lookup_entries.fields.code': '编号',
 	'models.lookup_entries.fields.label': '名称',
@@ -247,6 +255,11 @@ export default messages({
 		'检查时比较的数值，例如 max_price 或 currency。表格中写作：max_price=120; currency=SGD。',
 
 	'automations.read_document.label': '读取文档',
+	'automations.read_document.description': '读取文档文件以提取数值，并进行核对检查。',
+	'automations.show_source.description': '打开 Word、Excel 或文本文件，与读取的数值并排对照显示。',
+
+	'notify.read_failed_title': '{doc_no} 无法读取',
+	'notify.read_failed_detail': '{reason}',
 
 	'errors.no_files': '请至少添加一个文件。',
 	'errors.type_unpublished': '请选择已发布的文档类型。',

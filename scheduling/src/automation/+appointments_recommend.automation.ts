@@ -6,7 +6,7 @@ import { closedSlot, rank, type Slot } from '../lib/matching.js';
 
 export default automation({
 	mode: 'call',
-	description: 'Prepares a replacement provider recommendation for dispatcher approval.',
+	description: 'automations.appointments_recommend.description',
 	input: {
 		targets: { kind: 'rows', of: 'appointments' }
 	},

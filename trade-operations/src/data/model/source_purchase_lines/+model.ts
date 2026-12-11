@@ -1,8 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 
 export default model('source_purchase_lines', {
-	description:
-		'Kingdee purchase receipt and invoice lines, with each invoice’s payable: read-only.',
+	description: 'models.source_purchase_lines.description',
 	record_label: 'record.reference',
 	fields: {
 		// `<kind>:<document id>:<entry>`

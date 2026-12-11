@@ -54,8 +54,7 @@ const placed = (
 	).pipe(refusing(ctx));
 
 export default model('work_event', {
-	description:
-		'One dated real-world event affecting work: a heat period, natural disaster, epidemic or other condition. It may be entity-wide or attached to one employment, and catalog rules read its type and dates.',
+	description: 'models.work_event.description',
 	record_label: 'record.description',
 	fields: {
 		entity_id: { kind: 'ref', to: 'entity' },

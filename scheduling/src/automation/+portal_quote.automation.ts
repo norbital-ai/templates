@@ -19,8 +19,7 @@ import {
 export default automation({
 	mode: 'call',
 	agent: 'never',
-	description:
-		'Answers a portal customer’s open start times from service skill, provider preference, address travel, and recurrence.',
+	description: 'automations.portal_quote.description',
 	input: {
 		service: { kind: 'ref', to: 'services' },
 		address: { kind: 'text', max: 500 },

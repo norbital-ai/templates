@@ -6,8 +6,7 @@ import { model } from '@norbital-ai/fuselage';
  * `qs` + `verified`, which wins from then on; an approved System 2 proposal makes it `proposal`.
  */
 export default model('asset_mappings', {
-	description:
-		'What each unique BIM asset is priced as, remembered across takeoffs and projects: decided by System 1, verified or amended by a QS, or an approved System 2 proposal.',
+	description: 'models.asset_mappings.description',
 	icon: 'lucide:shapes',
 	record_label: 'record.label',
 	fields: {

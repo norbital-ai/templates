@@ -2,7 +2,7 @@ import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 
 /** Work to do, with one owner, due date and native completion state. Calendar and reminders read these rows. */
 export default model('tasks', {
-	description: 'A task or follow-up, linked to its company, job or meeting.',
+	description: 'models.tasks.description',
 	icon: 'lucide:list-checks',
 	record_label: 'record.subject',
 	fields: {

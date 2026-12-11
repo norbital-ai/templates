@@ -3,8 +3,7 @@ import { RUN_STINT } from '../../../../lib/run_output.js';
 import { writesLedger } from './service/service.js';
 
 export default model('employee_balance', {
-	description:
-		'One balance row per employee profile. Accounts are keyed by catalogue family (leave, claim, statutory contribution, …), then by account code, so the map is data rather than fixed columns.',
+	description: 'models.employee_balance.description',
 	record_label: "has(record.employee_id.name) ? record.employee_id.name : 'Balance'",
 	fields: {
 		employee_id: { kind: 'ref', to: 'employee_profile' },

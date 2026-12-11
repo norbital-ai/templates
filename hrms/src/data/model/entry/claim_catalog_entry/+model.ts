@@ -3,7 +3,7 @@ import { amendmentsFor } from '../../payroll_run/service/amendments.js';
 import { entryCreate, entryDelete, entryUpdate } from '../service/entries.js';
 
 export default model('claim_catalog_entry', {
-	description: 'One claim against an employment.',
+	description: 'models.claim_catalog_entry.description',
 	record_label:
 		"record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity) + (record.unit == 'MONEY' ? '' : ' ' + record.unit)",
 	fields: {

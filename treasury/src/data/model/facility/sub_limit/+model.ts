@@ -4,7 +4,7 @@ import { PRODUCT_CODES } from '../../../../lib/products.js';
  * Part of a facility's limit reserved for one product or one supplier.
  */
 export default model('sub_limit', {
-	description: 'Part of a facility limit reserved for a product or a supplier.',
+	description: 'models.sub_limit.description',
 	icon: 'lucide:split',
 	record_label: 'record.name',
 	fields: {
