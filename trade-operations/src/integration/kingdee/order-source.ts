@@ -360,6 +360,7 @@ const familyColumns = (
  CONVERT(varchar(10),head.FDate,23) AS ordered_on,settlement.FNumber AS settlement,
  CONVERT(varchar(100),CAST(head.FExchangeRate AS decimal(28,10))) AS exchange_rate,
  CASE WHEN EXISTS(SELECT 1 FROM dbo.${bill.order}Entry priced WHERE priced.FBrNO=head.FBrNo AND priced.FInterID=head.FInterID AND priced.${bill.price.inclusive}<>ROUND(priced.${bill.price.inclusive},4)) THEN 0 ELSE 1 END AS tax_inclusive,
+ (SELECT CASE WHEN MIN(due.FDate)=MAX(due.FDate) THEN CONVERT(varchar(10),MIN(due.FDate),23) END FROM dbo.${bill.order}Entry due WHERE due.FBrNO=head.FBrNo AND due.FInterID=head.FInterID) AS delivery_on,
  CONVERT(varchar(18),CONVERT(binary(8),head.FOperDate),1) AS rowversion
 FROM dbo.${bill.order} head
  LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=head.FCurrencyID
@@ -525,6 +526,8 @@ export const kingdeeOrder = (
 		employee: header['employee_id'] == null ? null : exactId(header, 'employee_id'),
 		payment_terms: text(header, 'settlement'),
 		ordered_on: PlainDate(text(header, 'ordered_on')),
+		/** The delivery date its lines share, if they share one. */
+		delivery_on: header['delivery_on'] == null ? null : sourceDate(header, 'delivery_on'),
 		lines: uniqueEntries(family.lines.filter((line) => exactId(line, 'fid') === fid))
 			.map((line) => {
 				const r = columns(line);
@@ -588,6 +591,7 @@ const ownedFields = [
 	'kingdee',
 	'currency',
 	'tax_inclusive',
+	'trade',
 	'updated_at',
 	'line_count'
 ] as const;
@@ -600,6 +604,8 @@ export type OwnedOrder = Omit<
 	readonly source_order_key: string;
 	readonly party: Pick<Row<'parties'>, 'external_code'> | null;
 	readonly uuid: string;
+	/** An edit here that Kingdee has not taken yet. */
+	readonly unsent: boolean;
 };
 /**
  * The ledger's owned orders (confirmed, written to Kingdee, of `directions`) that `where` names, a keyset batch at a time
@@ -638,7 +644,8 @@ export const readOwned = Effect.fnUntraced(function* (
 						...order,
 						write_target: order.write_target,
 						source_order_key: order.source_order_key,
-						uuid
+						uuid,
+						unsent: order.$sync?.kingdee?.status === 'pending'
 					});
 			}
 		}
@@ -1402,19 +1409,13 @@ const verifyOwnedCursor = Effect.fnUntraced(function* (cursor: Json | null, sour
 const WAITING = 500;
 const within = (column: string) =>
 	`${column}>=CONVERT(binary(8),@from,1) AND ${column}<CONVERT(binary(8),@to,1)`;
-const liveHeaderFilter = (bill: Bill, poSchema?: PoSchema, openOnly = false) => {
-	const corr = corrColumnOf(bill, poSchema);
-	return [
+const liveHeaderFilter = (bill: Bill, openOnly = false) =>
+	[
 		'head.FBrNo=@branch',
 		within('head.FOperDate'),
 		...(bill.versioned ? ['head.FChangeMark=0'] : []),
-		// Native KIS UI-created SOs frequently leave FUUID NULL; allow them through for sales.
-		...(bill.direction === 'sales'
-			? []
-			: [`head.${corr} IS NOT NULL AND LTRIM(RTRIM(CONVERT(varchar(36),head.${corr})))<>''`]),
 		...(openOnly ? ['head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3'] : [])
 	].join(' AND ');
-};
 const missingDraftOrdersArm = `UNION ALL
 SELECT n.value('@d','varchar(20)') AS direction,
  LEFT(n.value('@d','varchar(20)'),1)+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),n.value('@f','int')),20) AS __key,
@@ -1434,7 +1435,7 @@ export const headerWindow = (
 		.map(
 			(direction) =>
 				`SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${familyColumns(bills[direction], poSchema)}
-WHERE ${liveHeaderFilter(bills[direction], poSchema, openOnly)}`
+WHERE ${liveHeaderFilter(bills[direction], openOnly)}`
 		)
 		.join(
 			'\nUNION ALL\n'
@@ -1446,7 +1447,7 @@ export const headerUuidWindow = (directions: readonly Direction[], poSchema?: Po
 			const bill = bills[direction];
 			return `SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${textId('head.FInterID')} AS fid,CONVERT(varchar(36),head.${corrColumnOf(bill, poSchema)}) AS uuid,${bill.versioned ? 'head.FChangeMark' : '0'} AS archive
 FROM dbo.${bill.order} head
-WHERE ${liveHeaderFilter(bill, poSchema, false)}`;
+WHERE ${liveHeaderFilter(bill)}`;
 		})
 		.join('\nUNION ALL\n')} /* kingdee-order-window */`;
 /**

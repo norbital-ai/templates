@@ -169,7 +169,7 @@ try {
 	const beforeRefusal = (await allocator()).recordset;
 	await assert.rejects(
 		Effect.runPromise(submitOrder(initial, database(false, true))),
-		/write account identity does not match/
+		/opens a different Kingdee database/
 	);
 	assert.deepEqual((await allocator()).recordset, beforeRefusal);
 	assert.equal((await family()).recordset.length, 0);

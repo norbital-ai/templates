@@ -1,4 +1,4 @@
-import type { Row } from '@norbital-ai/fuselage';
+import type { PlainDate, Row } from '@norbital-ai/fuselage';
 
 /** Incoterms 2020. Documents print the code in capitals. */
 export const incoterms = [
@@ -42,3 +42,15 @@ export function deliveryOn(trade: OrderTrade) {
 		? trade.delivery_date
 		: (trade.shipment?.to ?? trade.shipment?.from);
 }
+
+/** `trade` with its goods due on the day Kingdee's lines share. */
+export const dueOn = (trade: OrderTrade, on: PlainDate): OrderTrade =>
+	trade.kind === 'domestic'
+		? { ...trade, delivery_date: on }
+		: {
+				...trade,
+				shipment: {
+					from: trade.shipment?.from && trade.shipment.from < on ? trade.shipment.from : on,
+					to: on
+				}
+			};

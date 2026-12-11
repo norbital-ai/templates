@@ -96,20 +96,23 @@ const execute = Effect.fnUntraced(function* (
 		}
 	})).rows;
 });
+/** What a login that opens any account set but the pinned one is told. */
+export const WRONG_ACCOUNT =
+	'This login opens a different Kingdee database from the one this workspace is set up for.';
 /**
  * Check inside each batch so a reconnect between lookup and mutation cannot target another account. The
  * identity compares as text: an account set upgraded from SQL Server 2008 R2 keeps compatibility level 100,
  * where the TRY_ conversion functions do not exist.
  */
-const requireAccount = (parameter: string, label: string) => `IF NOT EXISTS (
+const requireAccount = (parameter: string) => `IF NOT EXISTS (
  SELECT 1 FROM sys.database_recovery_status WHERE database_id=DB_ID()
  AND CONVERT(char(36),database_guid)=UPPER(LEFT(${parameter},36))
  AND CONVERT(char(36),recovery_fork_guid)=UPPER(RIGHT(${parameter},36))
-) BEGIN RAISERROR('Kingdee ${label} account identity does not match',16,1); RETURN; END;`;
-export const requireWriteAccount = requireAccount('@write_account', 'write');
-export const requireReadAccount = requireAccount('@read_account', 'read');
+) BEGIN RAISERROR('${WRONG_ACCOUNT}',16,1); RETURN; END;`;
+export const requireWriteAccount = requireAccount('@write_account');
+export const requireReadAccount = requireAccount('@read_account');
 const readAccount = (p: ReturnType<typeof parameters>, account?: string) =>
-	account === undefined ? '' : requireAccount(p.bind(account, 'read_account'), 'read') + '\n';
+	account === undefined ? '' : requireAccount(p.bind(account, 'read_account')) + '\n';
 
 /** The account identity and polling ceiling alone, between the hourly checks of the marker schema. */
 export const sourceCeiling = (ctx: DatabaseContext) =>

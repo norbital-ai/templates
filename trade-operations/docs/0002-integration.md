@@ -99,6 +99,10 @@ only when its fingerprint moved.
 
 An SO or PO created in Kingdee arrives through the same order window: the read that first sees it creates a
 draft, the next confirms it under the commission rule and freight treatment in force, and its lines follow.
+A PO entered in Kingdee's own client carries no UUID (`FTplOrderID` is empty), so its `FInterID` identifies it.
+
+The delivery date an order's lines share is the order's `trade` delivery date, both ways: a date moved in Kingdee
+reaches the order, and the order's date is written only when it changes here.
 
 ## 4. Why a network blip is safe
 

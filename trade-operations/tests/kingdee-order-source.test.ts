@@ -514,18 +514,14 @@ test.effect(
 );
 
 test.effect(
-	'cold-start order windows push live/open/UUID filters into SQL and skip history scans when requested',
+	'cold-start order windows push live and open filters into SQL and skip history scans when requested',
 	() =>
 		Effect.gen(function* () {
 			const poSchema = { corrCol: 'FTplOrderID' as const, hasCess: true };
 			const coldSql = headerWindow(['sales', 'purchasing'], poSchema, true);
 			expect(coldSql).toContain('head.FChangeMark=0');
-			expect(coldSql).not.toContain(
-				"head.FUUID IS NOT NULL AND LTRIM(RTRIM(CONVERT(varchar(36),head.FUUID)))<>''"
-			);
-			expect(coldSql).toContain(
-				"head.FTplOrderID IS NOT NULL AND LTRIM(RTRIM(CONVERT(varchar(36),head.FTplOrderID)))<>''"
-			);
+			// an order Kingdee's own client entered may carry no UUID: it is read all the same
+			expect(coldSql).not.toContain('IS NOT NULL');
 			expect(coldSql).toContain('head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3');
 
 			const incSql = headerWindow(['sales', 'purchasing'], poSchema, false);

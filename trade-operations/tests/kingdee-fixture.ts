@@ -269,8 +269,6 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 								(tables[order] ?? []).flatMap((row): SqlRow[] => {
 									const version = hex(stamps.get(`${order}:${String(row.fid)}`)?.version ?? 0);
 									const key = `${direction[0]}${String(row.__key)}`;
-									const uuid = typeof row.uuid === 'string' ? row.uuid.trim() : '';
-									if (!uuid) return [];
 									if (liveOnly && order === 'SEOrder' && Number(row.archive ?? 0) !== 0) return [];
 									if (openOnly && (Boolean(row.cancelled) || Boolean(row.closed))) return [];
 									return row.branch === args.branch &&
@@ -620,8 +618,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 						]
 					};
 				}
-				// the table the rows come from, not the one a header's price basis is judged by
-				const table = /FROM dbo\.([A-Za-z0-9_]+)\s(?!priced)/.exec(statement)?.[1];
+				// the table the rows come from, not the one a header's price basis or delivery date is judged by
+				const table = /FROM dbo\.([A-Za-z0-9_]+)\s(?!priced|due)/.exec(statement)?.[1];
 				if (table && tables[table]) {
 					const ids = new Set(
 						[...string(args.ids, 'native IDs').matchAll(/<id>(.*?)<\/id>/g)].map(
@@ -662,7 +660,9 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 										const refs = new Set(
 											(tables[table] ?? [])
 												.filter(
-													(anchor) => ids.has(String(anchor.uuid)) && anchor.branch === args.branch
+													(anchor) =>
+														(ids.has(String(anchor.uuid)) || ids.has(String(anchor.fid))) &&
+														anchor.branch === args.branch
 												)
 												.map((anchor) => anchor.reference)
 										);

@@ -27,7 +27,8 @@ import {
 	sourceCheckpoint,
 	sourceFingerprint,
 	sourcePage,
-	sourceMarkers
+	sourceMarkers,
+	WRONG_ACCOUNT
 } from './sql.js';
 import { bindings, normalizeSourceRow } from './source-bindings.js';
 const PHONE_RE = /^\+?[0-9][0-9 ()\-.]{2,}$/;
@@ -401,7 +402,7 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 			: yield* sourceState(ctx, projection);
 	if (account !== undefined && current.account !== account)
 		return yield* new SourceUnavailable({
-			reason: 'The verified Kingdee read account identity does not match'
+			reason: WRONG_ACCOUNT
 		});
 	let state: Cursor = {
 		...(prior ?? {

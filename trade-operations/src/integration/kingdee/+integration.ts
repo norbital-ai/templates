@@ -29,7 +29,7 @@ import { bindings } from './source-bindings.js';
 import { testStockCommitments } from './stock-commitments.js';
 import { testStockLotCosts } from './stock-lot-costs.js';
 import { testDeliveryCosts } from './order-source.js';
-import { sourcePage } from './sql.js';
+import { sourcePage, WRONG_ACCOUNT } from './sql.js';
 import { testDirectApproveOrder } from './submission.js';
 
 export default integration('kingdee', {
@@ -58,10 +58,7 @@ export default integration('kingdee', {
 				ctx.configuration.writeAccount?.trim() &&
 				kingdeeWriteAccount(ctx.configuration)?.toLowerCase() !== state.account
 			)
-				return yield* new SourceUnavailable({
-					reason:
-						'The configured order write account does not match this Kingdee database and recovery fork'
-				});
+				return yield* new SourceUnavailable({ reason: WRONG_ACCOUNT });
 			// SQL Server checks columns and SELECT permissions even when the projection returns no rows.
 			yield* sourcePage(ctx, source, { limit: 0 });
 		}
@@ -86,10 +83,7 @@ export default integration('kingdee', {
 			const account = kingdeeInvoiceAnalysisAccount(ctx.configuration);
 			const state = yield* sourceState(ctx, invoiceAnalysisProjection);
 			if (account === null || state.account !== account)
-				return yield* new SourceUnavailable({
-					reason:
-						'The invoice analysis account does not match the Kingdee database and recovery fork'
-				});
+				return yield* new SourceUnavailable({ reason: WRONG_ACCOUNT });
 			yield* sourcePage(ctx, invoiceAnalysisProjection, { limit: 0, account });
 		}
 		if (ctx.configuration.purchaseAccount?.trim()) {

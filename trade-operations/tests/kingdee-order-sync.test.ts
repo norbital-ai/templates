@@ -1282,6 +1282,33 @@ it.live(
 			expect(writes).toHaveLength(1);
 			expect(writes[0]?.kind).toBe('amend');
 			expect(writes[0]?.doc).toContain('FDate="2026-12-01T00:00:00"');
+
+			// 4. A date moved in Kingdee reaches the order, and a line edited here never moves it back
+			const moveInKingdee = (on: string, read: boolean) => {
+				fixture.tables.SEOrderEntry = (fixture.tables.SEOrderEntry ?? []).map((row) =>
+					row.fid === fid ? { ...row, delivery_on: on } : row
+				);
+				if (read)
+					fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
+						row.fid === fid ? { ...row, delivery_on: on } : row
+					);
+			};
+			moveInKingdee('2027-01-05', true);
+			yield* t.pull('orders');
+			yield* t.pull('order_lines');
+			const { orders, order_lines } = yield* as.query({
+				orders: { where: { id: { eq: sale.order } }, limit: 1 },
+				order_lines: { where: { order: { eq: sale.order } } }
+			});
+			expect(orders.rows[0]?.trade).toEqual({ kind: 'domestic', delivery_date: '2027-01-05' });
+			const line = order_lines.rows[0];
+			if (!line) throw new Error('Expected the order line');
+			moveInKingdee('2027-01-20', false);
+			writes.length = 0;
+			yield* setQuantity(t, line.id, '7');
+			yield* t.deliver();
+			expect(writes).toHaveLength(1);
+			expect(writes[0]?.doc).toContain('FDate="2027-01-20T00:00:00"');
 		})
 );
 

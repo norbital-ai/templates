@@ -15,13 +15,13 @@ export default sync('orders', 'kingdee', {
 			ctx
 		);
 		const acks = [];
-		for (const { op, row, instance } of changes) {
+		for (const { op, row, instance, changed } of changes) {
 			if (op === 'delete') {
 				acks.push(null);
 				continue;
 			}
 			// no `$version`: the read brings the order's own state back, which this order does not hold yet
-			const sent = yield* writer.send(row.id, instance);
+			const sent = yield* writer.send(row.id, instance, changed.includes('trade'));
 			acks.push(
 				sent === null
 					? null

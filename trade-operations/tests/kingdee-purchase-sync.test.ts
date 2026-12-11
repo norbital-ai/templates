@@ -5,6 +5,7 @@ import { expect, it } from '@effect/vitest';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { committed, workspace, PROBE_NET60 } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeePurchase } from './kingdee-fixture.js';
+import { fallbackOrderUuid } from '../src/integration/kingdee/order-identity.js';
 import { sameDecimal } from './test-runtime.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
 
@@ -60,6 +61,64 @@ it.live(
 			expect(order_lines.rows[0]?.$sync?.kingdee?.status).toBe('ok');
 			// a second pass sends nothing: what was read is what Kingdee holds
 			expect((yield* s.t.deliver()).delivered).toBe(0);
+		})
+);
+
+it.live(
+	'a PO entered in Kingdee, which gives it no UUID, arrives linked and stays in step both ways',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* syncedPurchase();
+			const fid = '99000';
+			const [head] = s.fixture.tables.POOrder ?? [];
+			const [line] = s.entries();
+			const [submitted] = [...s.fixture.submissions.values()];
+			if (!head || !line || !submitted) throw new Error('Fixture PO required');
+			s.fixture.tables.POOrder?.push({
+				...head,
+				__key: fid.padStart(20, '0'),
+				fid,
+				uuid: '',
+				reference: 'KINGDEE-PO'
+			});
+			s.fixture.tables.POOrderEntry?.push({
+				...line,
+				__key: '990001'.padStart(20, '0'),
+				detail_id: '990001',
+				fid
+			});
+			s.fixture.submissions.set(fallbackOrderUuid('purchasing', fid), {
+				...submitted,
+				remote: fid,
+				hash: 'native-created'
+			});
+			// the first order read brings it in as a draft, the second confirms it
+			yield* s.t.pull('orders');
+			yield* s.pull;
+			const read = s.as.query({
+				orders: { where: { title: { eq: 'KINGDEE-PO' } }, lines: {}, limit: 2 }
+			});
+			const [order, ...others] = (yield* read).orders.rows;
+			expect(others).toEqual([]);
+			expect(order).toMatchObject({
+				direction: 'purchasing',
+				status: 'confirmed',
+				kingdee: { fid, status: 'draft' }
+			});
+			const own = order?.lines[0];
+			if (!own) throw new Error('Imported line required');
+			expect((yield* s.t.deliver()).delivered).toBe(0);
+			yield* s.setQuantity(own.id, '12');
+			yield* s.t.deliver();
+			const entry = () => s.fixture.tables.POOrderEntry?.find((row) => row.fid === fid);
+			expect(sameDecimal(String(entry()?.quantity), '12')).toBe(true);
+			s.fixture.tables.POOrderEntry = (s.fixture.tables.POOrderEntry ?? []).map((row) =>
+				row.fid === fid
+					? { ...row, quantity: '14', net_amount: '28', tax_amount: '3.64', gross_amount: '31.64' }
+					: row
+			);
+			yield* s.pull;
+			expect(sameDecimal((yield* read).orders.rows[0]?.lines[0]?.quantity, '14')).toBe(true);
 		})
 );
 

@@ -1,4 +1,4 @@
-import { deliveryOn } from '../../lib/order-trade.js';
+import { deliveryOn, dueOn } from '../../lib/order-trade.js';
 import { bills, directionsOf, type Direction } from './bills.js';
 import {
 	fallbackOrderUuid,
@@ -149,17 +149,18 @@ const headerOnly = (live: SqlRow, direction: Direction = 'sales') =>
 	);
 const isDeletedDraftSentinel = (header: SqlRow) =>
 	nullableText(header, 'reference') === null && header['fid'] != null;
-// Native KIS UI-created SOs often leave FUUID NULL; derive a deterministic fallback UUID from FInterID.
+// An order entered in Kingdee's own client may carry no UUID (a PO never does): its FInterID makes one.
 const uuidOf = (header: SqlRow, direction?: Direction) =>
 	checked(() => {
 		if (flag(header, 'archive')) return null;
 		const raw = nullableText(header, 'uuid')?.toLowerCase();
 		if (raw) return raw;
-		const dir: Direction =
-			direction ?? (header['direction'] === 'purchasing' ? 'purchasing' : 'sales');
-		if (dir === 'sales' && header['fid'] != null)
-			return fallbackOrderUuid('sales', exactId(header, 'fid'));
-		return null;
+		return header['fid'] == null
+			? null
+			: fallbackOrderUuid(
+					direction ?? (header['direction'] === 'purchasing' ? 'purchasing' : 'sales'),
+					exactId(header, 'fid')
+				);
 	});
 
 /**
@@ -410,8 +411,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			liveByUuid.set(key, list);
 		};
 		add(uuid);
-		if (direction === 'sales' && row['fid'] != null) {
-			const fidKey = fallbackOrderUuid('sales', exactId(row, 'fid'));
+		if (row['fid'] != null) {
+			const fidKey = fallbackOrderUuid(direction, exactId(row, 'fid'));
 			if (fidKey !== uuid) add(fidKey);
 		}
 	};
@@ -570,6 +571,12 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				$version: hash([headerVersion(source), person ?? null]),
 				...(party ? { party: party.id, party_name: party.name } : {}),
 				...(person && person !== order.owner ? { owner: person } : {}),
+				// a date set here and not yet sent stands
+				...(source.delivery_on === null ||
+				source.delivery_on === deliveryOn(order.trade) ||
+				order.unsent
+					? {}
+					: { trade: dueOn(order.trade, source.delivery_on) }),
 				...header(source, terms)
 			});
 		}
@@ -659,7 +666,13 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 							? { freight_treatment: commercial_settings.rows[0].freight_treatment }
 							: {})
 					}
-				: { status: 'draft' as const })
+				: {
+						status: 'draft' as const,
+						trade: {
+							kind: 'domestic' as const,
+							...(source.delivery_on === null ? {} : { delivery_date: source.delivery_on })
+						}
+					})
 		});
 	}
 	const watchedDraftOrders = [
@@ -1042,7 +1055,7 @@ const refuse = (message: string) => new FacilityFailure({ kind: 'invalid', messa
  * A write batch's orders, read once with their lines, party and settlement method, and their owners' Kingdee bindings;
  * the PO schema is probed at most once. `send` sends one confirmed order to its Kingdee SO or PO: creates it, or changes
  * its lines where they differ (Kingdee keeps the header). An audited SO is amended into a new version; a PO's lines
- * change only while it is unaudited, as in Kingdee. It answers the identity and its entries as written, `failed` for an
+ * change only while it is unaudited, as in Kingdee. `dated` gives every line the order's own delivery date. It answers the identity and its entries as written, `failed` for an
  * order Kingdee refused or that waits, or `null` for one this sync does not send.
  */
 export const orderWriter = Effect.fnUntraced(function* (
@@ -1099,7 +1112,11 @@ export const orderWriter = Effect.fnUntraced(function* (
 			.map((profile) => [profile.user_id, profile] as const)
 	);
 	const poSchema = yield* Effect.cached(probePoSchema(ctx));
-	const push = Effect.fnUntraced(function* (id: Id<'orders'>, instance: InstanceId<'kingdee'>) {
+	const push = Effect.fnUntraced(function* (
+		id: Id<'orders'>,
+		instance: InstanceId<'kingdee'>,
+		dated: boolean
+	) {
 		const order = orders.get(id);
 		if (
 			!order ||
@@ -1154,7 +1171,9 @@ export const orderWriter = Effect.fnUntraced(function* (
 		/** A line edited or added here and not yet taken by Kingdee; every other line is Kingdee's. */
 		const unsent = (line: (typeof lines)[number]) =>
 			status(line) === 'pending' || !line.source_entry_id;
-		const delivery = deliveryOn(order.trade);
+		const due = deliveryOn(order.trade);
+		// the lines keep the dates Kingdee holds until the order's own date changes here
+		const delivery = dated || !order.kingdee ? due : undefined;
 		const partyCode = order.party.external_code;
 		const termsCode = order.payment_terms.code;
 		const writeTarget = order.write_target;
@@ -1173,7 +1192,13 @@ export const orderWriter = Effect.fnUntraced(function* (
 			net: line.net,
 			tax: line.tax,
 			total: line.total,
-			...(!delivery && entry?.delivery_on ? { delivery_on: entry.delivery_on } : {})
+			...(delivery
+				? {}
+				: entry?.delivery_on
+					? { delivery_on: entry.delivery_on }
+					: due
+						? { delivery_on: due }
+						: {})
 		});
 		/** A line as Kingdee holds it. */
 		const heldLine = (entry: KingdeeLine, id: string): OrderPayload['lines'][number] => ({
@@ -1335,14 +1360,14 @@ export const orderWriter = Effect.fnUntraced(function* (
 			: null;
 	};
 	/** `push`, with what stops this order alone as its answer: what stops every order (the link) still fails the write. */
-	const send = (id: Id<'orders'>, instance: InstanceId<'kingdee'>) => {
+	const send = (id: Id<'orders'>, instance: InstanceId<'kingdee'>, dated = false) => {
 		// the person whose change it was reads this: it says which order
 		const named = orders.get(id)?.number;
 		const stopped = (kind: 'invalid' | 'upstream', message: string) =>
 			Effect.succeed({
 				failed: { kind, message: named === undefined ? message : `${named}: ${message}` }
 			} as const);
-		return push(id, instance).pipe(
+		return push(id, instance, dated).pipe(
 			Effect.catchTags({
 				OrderWaits: ({ message }) => stopped('upstream', message),
 				SourceRowInvalid: ({ message }) => stopped('invalid', message),
