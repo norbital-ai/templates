@@ -79,7 +79,7 @@
 							? {
 									sys_integration: {
 										where: { integration: { eq: 'kingdee' } },
-										fields: ['active', 'revision'] as const,
+										fields: ['active'] as const,
 										limit: 100
 									}
 								}
