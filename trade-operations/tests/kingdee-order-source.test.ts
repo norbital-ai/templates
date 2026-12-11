@@ -527,6 +527,12 @@ test.effect(
 			const incSql = headerWindow(['sales', 'purchasing'], poSchema, false);
 			expect(incSql).toContain('head.FChangeMark=0');
 			expect(incSql).not.toContain('head.FCancellation=0 AND head.FClosed=0 AND head.FStatus<>3');
+			// SQL Server joins the window's arms by position
+			const columns = incSql
+				.split('UNION ALL')
+				.map((arm) => [...arm.matchAll(/ AS ([a-z_]+)(?=[,\n])/g)].map(([, name]) => name));
+			expect(columns).toHaveLength(3);
+			for (const arm of columns) expect(arm).toEqual(columns[0]);
 
 			const lineSql = headerUuidWindow(['sales', 'purchasing'], poSchema);
 			expect(lineSql).toContain('/* kingdee-order-window */');
