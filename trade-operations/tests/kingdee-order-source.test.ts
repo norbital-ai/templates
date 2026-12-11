@@ -513,7 +513,7 @@ test.effect(
 				credited.calls.some(
 					(call) =>
 						call.op === 'call' &&
-						String(call.arguments.stmt).includes('red.FSourceTranType IN (80)')
+						String(call.arguments.stmt).includes('red.FSourceTranType IN (80,86)')
 				)
 			).toBe(true);
 			const foreignCurrency = fixture({
