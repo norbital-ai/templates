@@ -1220,6 +1220,11 @@
 		{/if}
 	{/snippet}
 	{@const isSales = form.get('direction') === 'sales'}
+	{@const productColumn: Col<Row> = {
+		field: 'product',
+		label: label(ctx, 'order_lines', 'product'),
+		width: 200
+	}}
 	{@const packagingColumn: Col<Row> = {
 		field: 'packaging',
 		label: label(ctx, 'order_lines', 'packaging'),
@@ -1227,7 +1232,7 @@
 	}}
 	{@const lineColumns: readonly Col<Row>[] = commercial
 		? [
-				'product',
+				productColumn,
 				{
 					field: 'quantity',
 					label: label(ctx, 'order_lines', 'quantity'),
@@ -1268,20 +1273,20 @@
 					: []),
 				'discount_pct',
 				'tax_rate',
-				{ field: 'total', label: label(ctx, 'order_lines', 'total'), align: 'end', width: 140 },
+				{ field: 'total', label: label(ctx, 'order_lines', 'total'), align: 'end', width: 170 },
 				packagingColumn,
 				...(isSales
 					? [
 							{
 								field: 'purchase_order_no',
 								label: label(ctx, 'order_lines', 'purchase_order_no'),
-								width: 170
+								width: 190
 							}
 						]
 					: [])
 			]
 		: [
-				'product',
+				productColumn,
 				{
 					field: 'quantity',
 					label: label(ctx, 'order_lines', 'quantity'),
