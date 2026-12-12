@@ -453,7 +453,7 @@
 					? [
 							{
 								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
+								name: ctx.t('reports.export_all'),
 								run: () => downloadXlsx('ar-aging-customers', day.today, columns, shownCustomers)
 							}
 						]
@@ -517,7 +517,7 @@
 					? [
 							{
 								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
+								name: ctx.t('reports.export_all'),
 								run: () => downloadXlsx('ar-aging-entries', day.today, columns, entryRows)
 							}
 						]

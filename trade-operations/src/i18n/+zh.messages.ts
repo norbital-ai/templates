@@ -212,6 +212,13 @@ export default messages({
 	'section.transactions': '交易',
 	'reports.sales.reference': '单号',
 	'reports.product.recent_prices': '图表显示近期价格记录。',
+	'reports.export_all': '导出本报表全部行（忽略表格搜索和筛选）',
+	'reports.sales.net_missing': '缺少净额的行数（未合计）',
+	'reports.sales.costed_lines': '可算毛利的行数',
+	'reports.sales.invoice_scope':
+		'按发票日期统计权限范围内的已审核发票，含红字发票。全账套数据自 2025 年起。已关联的发票行只计一次。仅已知成本的行参与毛利计算。',
+	'reports.sales.delivery_scope':
+		'按出库日期统计关联订单的出库和退货。缺少净额时不显示净额合计。毛利仅覆盖有成本和销售净额的行。',
 	'reports.sales.incomplete': '无法加载全部销售记录，请刷新后重试。',
 	'reports.sales.product': 'SKU',
 	'reports.sales.no_invoices': '该期间暂无发票记录',
@@ -225,7 +232,7 @@ export default messages({
 	'reports.sales.unit': '单位',
 	'reports.sales.kind.shipment': '出库',
 	'reports.sales.kind.return': '退货',
-	'reports.sales.kind.invoice_only': '仅发票',
+	'reports.sales.kind.invoice_only': '账套发票',
 	'component.operations_group': '运营',
 	'component.operations_description': '仪表板、订单、合作伙伴、仓库与分析。',
 	'component.partners': '合作伙伴',
@@ -240,7 +247,7 @@ export default messages({
 	'models.source_sales_lines.label': '销售记录',
 	'models.source_sales_lines.fields.kind.shipment': '出库',
 	'models.source_sales_lines.fields.kind.return': '退货',
-	'models.source_sales_lines.fields.kind.invoice_only': '未关联出库的发票',
+	'models.source_sales_lines.fields.kind.invoice_only': '未匹配本系统订单行的金蝶发票',
 	'reports.sales.sold_price': '未税单价',
 	'reports.sales.net': '运费调整后净额',
 	'reports.sales.tax': '税额',
@@ -660,7 +667,7 @@ export default messages({
 		'已入账出库成本的已验证 SQL 账套',
 	'integrations.kingdee.configuration.fields.writeAccount': '订单写入的已验证 SQL 账套',
 	'integrations.kingdee.configuration.fields.invoiceAnalysisAccount':
-		'仅发票销售分析的已验证 SQL 账套',
+		'全账套销售发票分析的已验证 SQL 账套',
 	'integrations.kingdee.configuration.fields.receivablesAccount': '应收账龄的已验证 SQL 账套',
 	'integrations.kingdee.configuration.fields.receivablesExcludedContacts':
 		'已验证的历史应收联系人排除项（逗号分隔 ID）',

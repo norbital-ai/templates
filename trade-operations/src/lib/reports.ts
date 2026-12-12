@@ -574,7 +574,8 @@ function salesFacts(answer: SalesAnswer, range: SalesRange) {
 		(source) => onSalesBasis(source.kind, range.basis) && inRange(source.business_on, range)
 	);
 	if (range.basis !== 'invoice') return rows.filter((source) => !standalone(source));
-	// A reclassified source line may appear in both feeds until the next full reconciliation.
+	// The verified ledger feed overlaps linked invoices. Count the linked detail once per ledger,
+	// retaining its order, owner, payment evidence and cost. Bill numbers can repeat across ledgers.
 	const linked = new Set(
 		rows.flatMap((source) => {
 			const detail =

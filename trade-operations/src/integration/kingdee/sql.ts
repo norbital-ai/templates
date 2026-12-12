@@ -251,7 +251,12 @@ export const sourcePage = (
 		window,
 		limit = 1000,
 		account
-	}: { after?: string; window?: Window | undefined; limit?: 0 | 1000; account?: string | undefined }
+	}: {
+		after?: string;
+		window?: Window | undefined;
+		limit?: 0 | 250 | 1000;
+		account?: string | undefined;
+	}
 ) => {
 	const p = parameters(),
 		selected = projection(source, p.bind);

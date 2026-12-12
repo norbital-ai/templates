@@ -359,7 +359,7 @@
 					? [
 							{
 								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
+								name: ctx.t('reports.export_all'),
 								run: () =>
 									downloadXlsx(
 										'credit-report',
@@ -422,7 +422,7 @@
 					? [
 							{
 								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
+								name: ctx.t('reports.export_all'),
 								run: () => downloadXlsx('credit-invoices', day.today, columns, invoices)
 							}
 						]

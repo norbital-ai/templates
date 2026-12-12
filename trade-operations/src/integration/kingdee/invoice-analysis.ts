@@ -56,7 +56,8 @@ const fields = {
 	tax: field('line', 'FTaxAmount')
 };
 
-/** ICSale has no branch column. Only verified non-delivery line types feed the account-set report. */
+/** ICSale has no branch column. The verified ledger covers all invoice lines, including deliveries without a Trade order.
+ * Sales analysis prefers an accessible linked fact with the same ledger and FDetailID. The ledger copy never pays commission. */
 export const invoiceAnalysisProjection: SourceProjection = {
 	table: { schema: 'dbo', name: 'ICSale' },
 	alias: 'invoice',
@@ -79,17 +80,11 @@ export const invoiceAnalysisProjection: SourceProjection = {
 			where: { FItemClassID: 2037 }
 		},
 		join('left', 't_Item', 'unit', ref('line', 'FUnitID'), 'FItemID'),
-		join('left', 't_Emp', 'employee', ref('invoice', 'FEmpID'), 'FItemID'),
-		{
-			...join('left', 'ICSaleEntry', 'delivery_line', ref('invoice', 'FInterID'), 'FInterID'),
-			where: { FSourceTranType: 21 }
-		}
+		join('left', 't_Emp', 'employee', ref('invoice', 'FEmpID'), 'FItemID')
 	],
 	filters: [
 		{ field: ref('invoice', 'FTranType'), op: 'in', value: [80, 86] },
-		{ field: ref('invoice', 'FDate'), op: 'gte', value: '20250101' },
-		{ field: ref('line', 'FSourceTranType'), op: 'in', value: [0, 80, null] },
-		{ field: ref('delivery_line', 'FInterID'), op: 'eq', value: null }
+		{ field: ref('invoice', 'FDate'), op: 'gte', value: '20250101' }
 	],
 	dates: ['invoiced_on', 'checked_on'],
 	decimals: ['quantity', 'net', 'gross', 'tax'],
@@ -169,7 +164,7 @@ export const readInvoiceAnalysis = Effect.fnUntraced(function* (
 	const account = kingdeeInvoiceAnalysisAccount(ctx.configuration);
 	if (account === null)
 		return yield* new SourceUnavailable({
-			reason: 'Invoice-only analysis requires a verified database and recovery fork identity'
+			reason: 'Invoice analysis requires a verified database and recovery fork identity'
 		});
 	// one ledger per account set: what the last read proved stands while nothing changed here
 	if (!unchanged || cursor === null) {
@@ -183,8 +178,7 @@ export const readInvoiceAnalysis = Effect.fnUntraced(function* (
 			)
 		)
 			return yield* new SourceUnavailable({
-				reason:
-					'Enable account-wide invoice-only analysis on just one Kingdee ledger per account set'
+				reason: 'Enable account-wide invoice analysis on just one Kingdee ledger per account set'
 			});
 	}
 	const page = yield* readSource(
@@ -199,9 +193,12 @@ export const readInvoiceAnalysis = Effect.fnUntraced(function* (
 			ctx,
 			account
 		}),
-		account
+		account,
+		250
 	);
-	if (cursor === null || page.rows.length === 0) return page;
+	// A full listing already checks missing keys at its end. Only changed headers need a
+	// second lookup for lines removed from the bill. Avoid a large OR query per snapshot page.
+	if (!page.rows.some((row) => row.$version !== undefined)) return page;
 	// an invoice Kingdee saved again has new lines: the ones it had leave
 	const read = new Set(page.rows.map((row) => row.external_code));
 	const bills = [

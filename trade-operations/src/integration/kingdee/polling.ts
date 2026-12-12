@@ -110,7 +110,6 @@ class CheckpointInvalid extends Schema.TaggedError<CheckpointInvalid>()('Checkpo
 		return this.reason;
 	}
 }
-const PAGE = 999;
 const ZERO = '0x0000000000000000';
 const Rowversion = Schema.String.check(Schema.isPattern(/^0x[0-9a-f]{16}$/i));
 const Continuation = Schema.Struct({
@@ -345,7 +344,8 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 	},
 	build: (row: SqlRow, observedAt: string) => R,
 	reconcile?: Reconciler<M>,
-	account?: string
+	account?: string,
+	readLimit: 250 | 1000 = 1000
 ): Effect.fn.Return<
 	SourcePage<R | M>,
 	| ReadFailed
@@ -503,13 +503,16 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 		position.upper === state.bookmark
 	)
 		return { rows: [], cursor: state, more: false, health };
+	// Keep one lookahead key. Wider projections have a smaller CPU and response budget per page.
+	const pageSize = readLimit - 1;
 	const result = yield* sourcePage(ctx, projection, {
+		limit: readLimit,
 		after: position.after,
 		window: position.mode === 'changes' ? { from: state.bookmark, to: position.upper } : undefined,
 		account
 	});
 	const binding = EffectRecord.keys(bindings).find((name) => bindings[name] === projection);
-	if (result.length > PAGE + 1)
+	if (result.length > readLimit)
 		return yield* new SourceRowInvalid({
 			column: '$result',
 			reason: 'The source page exceeded its row bound'
@@ -539,7 +542,7 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 					});
 				return { row, remote, version };
 			});
-			return checked.slice(0, PAGE).map(({ row, remote, version }) => ({
+			return checked.slice(0, pageSize).map(({ row, remote, version }) => ({
 				...build(
 					binding === undefined
 						? row
@@ -558,7 +561,7 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 				: new SourceRowInvalid({ column: '$row', reason: String(cause) })
 	});
 	const after = rows.at(-1)?.$id ?? position.after;
-	if (result.length > PAGE)
+	if (result.length > pageSize)
 		return {
 			rows,
 			cursor: { ...state, continuation: { ...position, after } },

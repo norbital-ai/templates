@@ -144,7 +144,9 @@
 			const margin = sum(priced.map((line) => line.margin));
 			// the net the margin was taken from, in the cost's currency
 			const costedNet = BigDecimal.sum(cost, margin);
-			const netTotal = sum(lines.map((line) => line.net));
+			const netTotal = lines.every((line) => line.net !== null)
+				? sum(lines.map((line) => line.net))
+				: null;
 			const units = [...Map.groupBy(lines, (line) => line.unit)];
 			const quantityText = units
 				.map(
@@ -161,9 +163,11 @@
 			return {
 				currency,
 				lines: lines.length,
+				missingNet: lines.filter((line) => line.net === null).length,
+				pricedLines: priced.length,
 				quantity_text: quantityText,
 				figures: [
-					...(lines.length ? [figure('net', netTotal)] : []),
+					...(netTotal !== null && lines.length ? [figure('net', netTotal)] : []),
 					...(hasCost && priced.length ? [figure('cost', cost), figure('margin', margin)] : [])
 				],
 				margin_rate:
@@ -209,6 +213,18 @@
 					<div>
 						<dt>{ctx.t('reports.sales.total_quantity')}</dt>
 						<dd>{total.quantity_text || '—'}</dd>
+					</div>
+				{/if}
+				{#if total.missingNet}
+					<div>
+						<dt>{ctx.t('reports.sales.net_missing')}</dt>
+						<dd>{total.missingNet} / {total.lines}</dd>
+					</div>
+				{/if}
+				{#if hasCost && total.lines && total.pricedLines < total.lines}
+					<div>
+						<dt>{ctx.t('reports.sales.costed_lines')}</dt>
+						<dd>{total.pricedLines} / {total.lines}</dd>
 					</div>
 				{/if}
 				{#each total.figures as figure (figure.field)}
@@ -371,7 +387,9 @@
 			}}
 			toolbar={{
 				title: false,
-				description: ctx.t('component.unpriced_margin'),
+				description: ctx.t(
+					basis === 'invoice' ? 'reports.sales.invoice_scope' : 'reports.sales.delivery_scope'
+				),
 				new: false,
 				...(trailing ? { trailing } : {}),
 				actions:
@@ -386,7 +404,7 @@
 								},
 								{
 									icon: 'lucide:file-spreadsheet',
-									name: ctx.t('component.export_xlsx'),
+									name: ctx.t('reports.export_all'),
 									run: () => downloadXlsx('sales-analysis', day.today, columns, rows)
 								}
 							]

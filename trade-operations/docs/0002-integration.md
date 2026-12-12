@@ -222,7 +222,7 @@ operator request. A refresh of the browser never resets a cursor.
 - **Bounded windows.** `maxWindowMinutes` (default 15) surfaces a window that is taking too long; a slow source
   becomes visible instead of silently falling behind.
 - **Opt-in feeds.** Purchase documents, stock availability, lot cost, booked delivery cost, receivables and
-  invoice-only analysis need their own verified SQL account. A tenant that does not use them runs no query for
+  ledger-wide invoice analysis need their own verified SQL account. A tenant that does not use them runs no query for
   them.
 
 ## 7. Failure states an operator will see

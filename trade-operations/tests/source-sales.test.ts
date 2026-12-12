@@ -425,10 +425,25 @@ it.live(
 					employee: 'Sam'
 				}
 			};
-			yield* pull(t, [linked]);
+			yield* pull(t, [
+				linked,
+				{ ...linked, kind: 'invoice', external_code: 'invoice:120:9001', reference: 'INV-900/3' }
+			]);
 			yield* t.syncs.write('source_sales_lines.sync.kingdee', [
 				{ source: 'kingdee', ...standalone },
-				{ source: 'kingdee', ...standaloneUnmatched }
+				{ source: 'kingdee', ...standaloneUnmatched },
+				{
+					source: 'kingdee',
+					...standalone,
+					external_code: 'invoice-only:9001',
+					reference: 'INV-900/3'
+				},
+				{
+					source: 'kingdee',
+					...standalone,
+					external_code: 'invoice-only:9002',
+					reference: 'INV-900/4'
+				}
 			]);
 
 			const deliveryRows = yield* salesOf(finance, {
@@ -448,6 +463,21 @@ it.live(
 				to: PlainDate.make('2026-09-30'),
 				basis: 'invoice'
 			});
+			// A bill can mix a linked delivery, an unlinked delivery and a credit. Deduplicate by detail, never by bill.
+			expect(invoiceRows.map((r) => r.external_code).toSorted()).toEqual([
+				'INV-ONLY-1',
+				'INV-ONLY-2',
+				'invoice-only:9002',
+				'invoice:120:9001'
+			]);
+			expect(deliveryRows.map((r) => r.external_code)).toEqual(['SHIP-DIM-1']);
+			expect(
+				yield* salesOf(
+					yield* t.as(t.member(['sales'])),
+					{ from: null, to: null, basis: 'invoice' },
+					true
+				)
+			).toEqual([]);
 			expect(invoiceRows.find((r) => r.external_code === 'INV-ONLY-1')).toMatchObject({
 				party_region: 'East China',
 				related_party: true,

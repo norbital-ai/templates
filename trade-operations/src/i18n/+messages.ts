@@ -73,7 +73,7 @@ export default messages({
 		'Verified SQL account for booked delivery costs',
 	'integrations.kingdee.configuration.fields.writeAccount': 'Verified SQL account for order writes',
 	'integrations.kingdee.configuration.fields.invoiceAnalysisAccount':
-		'Verified SQL account for invoice-only sales analysis',
+		'Verified SQL account for ledger-wide invoice analysis',
 	'integrations.kingdee.configuration.fields.receivablesAccount':
 		'Verified SQL account for receivables aging',
 	'integrations.kingdee.configuration.fields.receivablesExcludedContacts':
@@ -315,6 +315,13 @@ export default messages({
 	'section.transactions': 'Transactions',
 	'reports.sales.reference': 'Reference',
 	'reports.product.recent_prices': 'Charts show recent price observations.',
+	'reports.export_all': 'Export all report rows (ignores table search and filters)',
+	'reports.sales.net_missing': 'Missing net (total withheld)',
+	'reports.sales.costed_lines': 'Lines with margin',
+	'reports.sales.invoice_scope':
+		'Audited invoices and credits within your access, by invoice date. Account coverage starts in 2025. Each linked line counts once. Margin covers priced lines only.',
+	'reports.sales.delivery_scope':
+		'Shipments and returns on linked orders by delivery date. Incomplete net amounts have no total. Margin covers lines with both cost and net sales.',
 	'reports.sales.incomplete': 'Could not load all sales records. Refresh to try again.',
 	'reports.sales.product': 'SKU',
 	'reports.sales.no_invoices': 'No invoices recorded for this period',
@@ -328,7 +335,7 @@ export default messages({
 	'reports.sales.unit': 'Unit',
 	'reports.sales.kind.shipment': 'Shipment',
 	'reports.sales.kind.return': 'Return',
-	'reports.sales.kind.invoice_only': 'Invoice only',
+	'reports.sales.kind.invoice_only': 'Account invoice',
 	'component.operations_group': 'Operations',
 	'component.operations_description': 'Dashboard, orders, partners, warehouse and analysis.',
 	'component.partners': 'Partners',
@@ -346,7 +353,8 @@ export default messages({
 	'models.source_sales_lines.label': 'Sales records',
 	'models.source_sales_lines.fields.kind.shipment': 'Shipment',
 	'models.source_sales_lines.fields.kind.return': 'Return',
-	'models.source_sales_lines.fields.kind.invoice_only': 'Invoice without shipment',
+	'models.source_sales_lines.fields.kind.invoice_only':
+		'Account invoice without a linked Trade line',
 	'reports.sales.sold_price': 'Net unit price',
 	'reports.sales.net': 'Net after freight',
 	'reports.sales.tax': 'Tax',

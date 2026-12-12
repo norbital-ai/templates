@@ -347,7 +347,7 @@
 						? [
 								{
 									icon: 'lucide:file-spreadsheet',
-									name: ctx.t('component.export_xlsx'),
+									name: ctx.t('reports.export_all'),
 									run: () => downloadXlsx('purchase-listing', day.today, columns, rows)
 								}
 							]

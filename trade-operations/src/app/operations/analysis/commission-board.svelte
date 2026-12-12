@@ -176,7 +176,7 @@
 					? [
 							{
 								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
+								name: ctx.t('reports.export_all'),
 								run: () => downloadXlsx('commission', day.today, peopleColumns, people)
 							}
 						]
@@ -237,7 +237,7 @@
 					? [
 							{
 								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
+								name: ctx.t('reports.export_all'),
 								run: () => downloadXlsx('commission-lines', day.today, lineColumns, lines)
 							}
 						]

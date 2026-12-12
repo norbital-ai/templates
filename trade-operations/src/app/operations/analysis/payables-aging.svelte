@@ -512,7 +512,7 @@
 					? [
 							{
 								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
+								name: ctx.t('reports.export_all'),
 								run: () => downloadXlsx('ap-aging-suppliers', day.today, columns, shownSuppliers)
 							}
 						]
@@ -594,7 +594,7 @@
 					? [
 							{
 								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
+								name: ctx.t('reports.export_all'),
 								run: () => downloadXlsx('ap-aging-entries', day.today, columns, entryRows)
 							}
 						]

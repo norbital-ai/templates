@@ -78,10 +78,10 @@ SELECT CONCAT(database_guid, '/', recovery_fork_guid)
 FROM sys.database_recovery_status WHERE database_id = DB_ID();
 ```
 
-For invoice-only Sales Analysis, enter the same form of identity in **Verified SQL account for
-invoice-only sales analysis** on one ledger per account set. Enable sync and run **Test
+For invoice-date Sales Analysis, enter the same form of identity in **Verified SQL account for
+ledger-wide invoice analysis** on one ledger per account set. Enable sync and run **Test
 connection**. This enables an account-wide read because `ICSale` has no branch column. Use it only on a ledger whose Finance and
-Commercial Manager roles may see the account's invoice-only activity. A blank value stops that feed and retains the cached report facts.
+Commercial Manager roles may see the account's invoices, including those from outside Trade. Since January 2025 the report includes audited, uncancelled invoices of types 80 and 86. A linked invoice row takes priority over the matching account row by ledger and detail ID. The delivery view and commission still require order evidence. A blank value stops that feed and retains the cached report facts.
 
 Purchase orders are orders. Set **Verified SQL account for purchase documents** on one ledger per account
 set and test the connection: the `kingdee` syncs on `orders`, `order_lines`, `transactions` and
