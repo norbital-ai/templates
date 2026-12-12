@@ -225,7 +225,7 @@ export default messages({
 		'Uses the oldest batches on hand in this warehouse. The estimate does not reserve stock.',
 	'stock.fifo.below_quote': 'Quote is below estimated cost',
 	'errors.order_archived': 'Unarchive the order before changing it.',
-	'component.order_active': 'Active',
+	'component.order_unarchived': 'Unarchived',
 	'component.order_archived': 'Archived',
 	'component.order_status': 'Status',
 	'component.contract_pending': 'Kingdee draft',

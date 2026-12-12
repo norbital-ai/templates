@@ -1711,11 +1711,11 @@
 	{:else if view.mode !== 'create'}
 		<Combobox
 			options={[
-				{ value: 'active', label: ctx.t('component.order_active') },
+				{ value: 'unarchived', label: ctx.t('component.order_unarchived') },
 				{ value: 'archived', label: ctx.t('component.order_archived') }
 			]}
 			variant="ghost"
-			value={archived ? 'archived' : 'active'}
+			value={archived ? 'archived' : 'unarchived'}
 			aria-label={ctx.t('models.orders.fields.archived')}
 			{disabled}
 			readonly={!ctx.catalog?.orders?.update}

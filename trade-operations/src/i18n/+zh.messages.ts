@@ -126,7 +126,7 @@ export default messages({
 	'stock.fifo.scope': '按本仓库在库批次从早到晚估算成本。估算不会预留库存。',
 	'stock.fifo.below_quote': '报价低于估算成本',
 	'errors.order_archived': '请先取消归档再修改订单。',
-	'component.order_active': '进行中',
+	'component.order_unarchived': '未归档',
 	'component.order_archived': '已归档',
 	'component.order_status': '状态',
 	'component.contract_pending': '金蝶草稿',
