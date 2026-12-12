@@ -13,8 +13,9 @@ A quotation and the sale linked to Kingdee are one order. Linking happens once. 
   write.
 
 It stamps the commission rule in force on the signing date (`ordered_on`), the freight treatment and the account set
-and branch to write (`write_target`). The write creates an unaudited SO or PO; with `directApproveOrders` on, a new SO
-is audited at once. An order linked while the connection could not write stays here, and setting a write account later
+and branch to write (`write_target`). By default a new SO or PO awaits audit. The ledger can approve at creation with
+`directApproveOrders` for sales and `directApprovePurchaseOrders` for purchasing. Neither option changes existing drafts.
+An approved PO must be edited in Kingdee. An order linked while the connection could not write stays here, and setting a write account later
 does not send it. A PO is sent once the ledger's purchase documents are verified too.
 
 An order entered in Kingdee arrives as a draft, and the next read links it under the rule and freight treatment in

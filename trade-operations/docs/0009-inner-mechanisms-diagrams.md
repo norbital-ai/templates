@@ -302,7 +302,7 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
   | - INSERT SEOrder or      |      |   expected lineBasis XML |  '19010102')       | BRANCH 4 |
   |   POOrder (FStatus=0, or |      |   (FEntryID,Item,Qty,Amt)| +----------------+ | REFUSED  |
   |   FStatus=1+FCheckerID if|      | - Mismatch -> 'moved'    | | BRANCH 3:      | | PO lines |
-  |   directApproveOrders)   |      |   (retry after read)     | | AUDITED SO     | | editable |
+  |   enabled for SO or PO)  |      |   (retry after read)     | | AUDITED SO     | | editable |
   | - Return $id             |      | - Match -> UPDATE header | | AMENDMENT      | | pre-audit|
   +--------------------------+      |   & lines in place, add  | | (sourceAmend-  | | ONLY     |
                                     |   & remove entries       | |  mentSql)      | +----------+

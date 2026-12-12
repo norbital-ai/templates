@@ -20,6 +20,7 @@ it('read access does not imply a sales, purchase or approval mapping', () => {
 		['billerId', { billerId: '0' }],
 		['billerId', { billerId: '9999999999' }],
 		['approverId', { directApproveOrders: true, approverId: '-1' }],
+		['approverId', { directApprovePurchaseOrders: true, approverId: '-1' }],
 		['branchNo', { branchNo: ' ' }],
 		['currencyBindings', { currencyBindings: '{' }],
 		['currencyBindings', { baseCurrency: 'JPY' }],

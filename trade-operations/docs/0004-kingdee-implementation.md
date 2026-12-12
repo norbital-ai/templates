@@ -115,7 +115,7 @@ salesperson's `kingdee_employee_id` and `kingdee_department_id` in `user_profile
 `settlementRules` (source settlement number to credit days/month-end rule, which also dates an invoice due). Optional
 write toggles:
 
-- `directApproveOrders` (bool, default `false`) + `approverId` (`dbo.t_User.FUserID`, falling back to `billerId`): creates new `SEOrder` rows directly approved (`FStatus=1, FCheckerID, FCheckDate`). Connection test verifies `approverId` exists in `dbo.t_User`.
+- `directApproveOrders` for sales and `directApprovePurchaseOrders` for purchases default to `false`. Each approves only new orders on their first write. A sales setting alone never approves a purchase. The connection checks the configured `approverId` (or the biller) against `dbo.t_User`. Purchasing requires matching verified purchase and write accounts. Confirm that the buyer has finished editing before enabling automatic approval. Audited PO lines are locked here.
 - `directWriteCreditLimit` (bool, default `false`): writes [approved credit limits](0002-integration.md#limits-written-to-kingdee). The connection test checks its grants.
 
 An order's payment terms name a `settlements` row and the writer
@@ -344,15 +344,15 @@ write that meets a Kingdee header the read has not brought in yet waits for it.
 An SO created in Kingdee is priced as its clerks priced it: with tax when every line's price with tax has at most four
 decimals, else without. Its lines keep Kingdee's own net, tax and total.
 
-A linked sales order creates an unaudited `SEOrder` (`FStatus=0`) and its `SEOrderEntry` rows;
-a purchase order a `POOrder` and its `POOrderEntry` rows. With opt-in `directApproveOrders`,
-a new sales order also writes `FStatus=1`, `FCheckerID` (`approverId`, verified against
-`dbo.t_User`) and `FCheckDate` in the same transaction, so KIS takes it as audited. Each line's delivery date (`SEOrderEntry.FDate` and
+Linking creates the order header and its entries in `SEOrder` and `SEOrderEntry` for sales, or `POOrder` and
+`POOrderEntry` for purchases. By default the order awaits audit in Kingdee. With the relevant approval setting
+enabled, the same transaction writes `FStatus=1`, `FCheckerID` and `FCheckDate`. Existing drafts keep their status.
+Each line's delivery date (`SEOrderEntry.FDate` and
 `FAdviceConsignDate`; `POOrderEntry.FDate`) is the domestic delivery date or the last day of the foreign shipment window. It defaults to the order date
 when unspecified, and is sent with the order and whenever it changes here.
 One serializable SQL batch takes a transaction-owned application lock, allocates the numeric
-FInterID through ICMaxNum, and writes the complete header/line set. Existing FUUID provenance
-makes retry identity independent of the nonunique bill number. A retry verifies the written
+FInterID through ICMaxNum, and writes the complete header/line set. Retries use the original sales `FUUID` or purchase `FTplOrderID`
+independently of the nonunique bill number. A missing previously linked order stops the write. A retry verifies the written
 source header, line cardinality and financial values before acknowledging the existing order.
 A lost response therefore retries the same order rather than creating a duplicate.
 

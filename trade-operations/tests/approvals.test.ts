@@ -146,7 +146,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 	);
 
 	test.effect(
-		'converts tonne pricing floors to kg products and lets a commercial manager approve a held order create',
+		'holds kg orders against tonne floors and requires a new approval after rejection',
 		() =>
 			Effect.gen(function* () {
 				const { t, seller, sales, manager } = yield* people;
@@ -201,9 +201,8 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					})
 				);
 				expect(aboveId).toBeTruthy();
-				// Below floor (20 CNY/kg < 22 CNY/kg) holds on create and manager approval succeeds
-				const createRequest = held(
-					yield* sales.act({
+				const submit = (price: string) =>
+					sales.act({
 						'orders.create': [
 							{
 								title: 'Below tonne floor create',
@@ -214,15 +213,28 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 								currency: 'CNY',
 								tax_inclusive: false,
 								payment_terms: NET30,
-								lines: [{ product: PRODUCT, quantity: '4000', unit_price: '20', tax_rate: '13' }]
+								lines: [{ product: PRODUCT, quantity: '4000', unit_price: price, tax_rate: '13' }]
 							}
 						]
-					})
-				);
-				yield* manager.approvals.decide(createRequest, { decision: 'approve' });
-				const approvedOrder = (yield* sales.query({
+					});
+				const denied = held(yield* submit('19'));
+				yield* Effect.flip(sales.approvals.decide(denied, { decision: 'approve' }));
+				yield* manager.approvals.decide(denied, { decision: 'reject', reason: 'Revise the price' });
+				const matching = sales.query({
 					orders: { where: { title: { eq: 'Below tonne floor create' } }, fields: ['id', 'status'] }
-				})).orders.rows[0];
+				});
+				expect((yield* matching).orders.rows).toHaveLength(0);
+				const createRequest = held(yield* submit('20'));
+				expect(createRequest).not.toBe(denied);
+				yield* manager.approvals.decide(createRequest, { decision: 'approve' });
+				const approved = (yield* matching).orders.rows;
+				expect(approved).toHaveLength(1);
+				const approvedOrder = approved[0];
+				if (!approvedOrder) throw new Error('Missing approved order');
+				const details = yield* sales.query({
+					order_lines: { where: { order: { eq: approvedOrder.id } }, fields: ['unit_price'] }
+				});
+				expect(details.order_lines.rows.map((line) => Number(line.unit_price))).toEqual([20]);
 				expect(approvedOrder?.status).toBe('draft');
 				expect(approvedOrder?.$approval).toBeUndefined();
 

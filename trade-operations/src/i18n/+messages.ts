@@ -54,8 +54,9 @@ export default messages({
 	'component.price_book_import': 'Import prices',
 	'component.setup_enabled': 'Enabled',
 	'component.setup_auto_approve': 'Auto-approval for new sales orders',
+	'component.setup_po_approve': 'Auto-approval for new purchase orders',
 	'component.kingdee_draft_detail':
-		'The last Kingdee record was an unaudited draft. Auto-approval applies only to new sales orders created here.',
+		'Kingdee last reported an unaudited draft. Enabling auto-approval does not approve existing drafts.',
 	'component.kingdee_snapshot':
 		'Orders show the last status received from Kingdee. Check the connection in Settings → Integrations before acting on a draft.',
 	'component.kingdee_unknown': 'Kingdee status unconfirmed',
@@ -1132,6 +1133,8 @@ export default messages({
 		'Kingdee employee ID for orders whose salesperson has no profile here',
 	'integrations.kingdee.configuration.fields.directApproveOrders':
 		'Auto-approve new sales orders in Kingdee',
+	'integrations.kingdee.configuration.fields.directApprovePurchaseOrders':
+		'Auto-approve new purchase orders in Kingdee',
 	'integrations.kingdee.configuration.fields.directWriteCreditLimit':
 		'Write approved credit limit changes directly to Kingdee ICCreditObject',
 	'errors.kingdee_id_invalid': 'Enter a positive numeric Kingdee internal ID.',
@@ -1347,6 +1350,8 @@ export default messages({
 		'Who owns an order whose Kingdee salesperson has no profile here. Empty: such an order waits.',
 	'integrations.kingdee.configuration.help.directApproveOrders':
 		'When you first link a new sales order, Kingdee records the approval in the same write. Existing drafts and purchase orders are unchanged.',
+	'integrations.kingdee.configuration.help.directApprovePurchaseOrders':
+		'Approve a new purchase order on first link. Existing drafts stay unchanged. Edit approved orders in Kingdee.',
 	'integrations.kingdee.configuration.help.directWriteCreditLimit':
 		'On: an approved limit or one-time release changes the limit in Kingdee. Off: someone sets it there.',
 	'integrations.kingdee.configuration.help.currencyBindings':

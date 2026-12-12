@@ -42,7 +42,10 @@ export default integration('kingdee', {
 	configuration: kingdeeConfiguration,
 	test: function* (ctx) {
 		// A ledger may be read-only or configured solely for direct credit changes.
-		if (ctx.configuration.currencyBindings?.trim() || ctx.configuration.directApproveOrders) {
+		const autoApproval =
+			ctx.configuration.directApproveOrders === true ||
+			ctx.configuration.directApprovePurchaseOrders === true;
+		if (ctx.configuration.currencyBindings?.trim() || autoApproval) {
 			const setup = orderSetup(ctx.configuration);
 			if (setup.kind === 'incomplete')
 				return yield* new SourceUnavailable({
@@ -70,8 +73,15 @@ export default integration('kingdee', {
 			// SQL Server checks columns and SELECT permissions even when the projection returns no rows.
 			yield* sourcePage(ctx, source, { limit: 0 });
 		}
-		if (ctx.configuration.directApproveOrders === true) {
+		if (autoApproval) {
 			const account = kingdeeWriteAccount(ctx.configuration);
+			if (
+				ctx.configuration.directApprovePurchaseOrders &&
+				kingdeePurchaseAccount(ctx.configuration) !== account
+			)
+				return yield* new SourceUnavailable({
+					reason: 'Direct purchase approval requires the same verified purchase and write accounts'
+				});
 			if (account === null)
 				return yield* new SourceUnavailable({
 					reason: 'Direct order approval requires a verified writeAccount pin'

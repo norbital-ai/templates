@@ -161,6 +161,16 @@
 										orderSetupMessage(setup.kind === 'incomplete' ? setup.field : 'purchaseAccount')
 									)}
 						</dd>
+						<dt>{ctx.t('component.setup_po_approve')}</dt>
+						<dd>
+							{ctx.t(
+								setup.kind === 'ready' &&
+									setup.purchasing &&
+									setup.config.directApprovePurchaseOrders
+									? 'component.setup_enabled'
+									: 'component.setup_off'
+							)}
+						</dd>
 						<dt>{ctx.t('component.setup_credit')}</dt>
 						<dd>{ctx.t(credit ? 'component.setup_configured' : 'component.setup_off')}</dd>
 						<dt>{ctx.t('component.setup_credit_write')}</dt>

@@ -6,7 +6,7 @@ import { numeric } from '../../lib/commercial.js';
 import {
 	batchTypes,
 	NO_CUSTOMER_PO,
-	salesDirectApprovedHeaderTypes,
+	approvalHeaderTypes,
 	sourceInteger,
 	sourceOrderBatch,
 	sourceOrderDocument,
@@ -60,7 +60,7 @@ const Receipt = Schema.Struct({
 });
 const decode = <A>(schema: Schema.Codec<A, unknown>, value: unknown) =>
 	Schema.decodeUnknownEffect(schema)(value).pipe(Effect.mapError(failure));
-/** Read-only check run by integration `test()` when `directApproveOrders` is enabled. */
+/** Read-only check run by integration `test()` when either direct approval setting is enabled. */
 export const testDirectApproveOrderSql = `${requireWriteAccount}
 SELECT TOP (1) CONVERT(varchar(32), FUserID) AS id FROM dbo.t_User WHERE FUserID = CAST(@approver AS int); /* kingdee-direct-approve-test */`;
 
@@ -233,12 +233,13 @@ const orderSql = (direction: Direction, directApprove = false) => {
 	const corrCol = bill.correlation;
 	const corrExpr = corrCol === 'FUUID' ? 'CAST(@correlation AS uniqueidentifier)' : '@correlation';
 	const baseTypes = batchTypes[direction];
-	const headerTypes: Readonly<Record<string, string>> =
-		sales && directApprove ? salesDirectApprovedHeaderTypes : baseTypes.header;
+	const headerTypes: Readonly<Record<string, string>> = directApprove
+		? { ...baseTypes.header, ...approvalHeaderTypes }
+		: baseTypes.header;
 	const itemTypes: Readonly<Record<string, string>> = baseTypes.items;
 	const immutableHeader = sales
 		? directApprove
-			? [...immutableSalesHeader, 'FStatus', 'FCheckerID', 'FCheckDate']
+			? [...immutableSalesHeader, ...Object.keys(approvalHeaderTypes)]
 			: immutableSalesHeader
 		: Object.keys(headerTypes);
 	const immutableItems: readonly string[] = sales ? immutableSalesItems : immutablePurchaseItems;
@@ -268,9 +269,11 @@ IF (SELECT COUNT(*) FROM dbo.${bill.order} WHERE FBrNo=@branch AND ${corrCol}=${
 SELECT @remote=FInterID FROM dbo.${bill.order} WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND ${corrCol}=${corrExpr};
 IF @remote IS NULL AND @prev_fid IS NOT NULL
  SELECT @remote=FInterID FROM dbo.${bill.order} WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@prev_fid AND (${corrCol} IS NULL OR LTRIM(RTRIM(CONVERT(varchar(36),${corrCol})))='');
+-- An order deleted after the preflight read must never be recreated as a new bill.
+IF @remote IS NULL AND @prev_fid IS NOT NULL ${moved}
 IF @remote IS NULL BEGIN
  IF EXISTS(SELECT 1 FROM dbo.${bill.order} actual WITH (UPDLOCK,HOLDLOCK) JOIN @header expected ON actual.FBillNo=expected.FBillNo WHERE actual.FBrNo=@branch) ${fail('Source document number is already in use')}
- IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)${sales && directApprove ? ' OR NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=expected.FCheckerID)' : ''}) ${fail('Source order master data is unavailable')}
+ IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)${directApprove ? ' OR NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=expected.FCheckerID)' : ''}) ${fail('Source order master data is unavailable')}
  IF EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.t_Item item JOIN dbo.t_ICItem detail ON detail.FItemID=item.FItemID WHERE item.FItemID=expected.FItemID AND item.FItemClassID=4 AND item.FDetail=1 AND item.FDeleted=0 AND item.FUnUsed=0 AND detail.FDeleted=0 AND detail.FUnitID=expected.FUnitID)) ${fail('Source item or base unit changed')}
  UPDATE dbo.ICMaxNum WITH (UPDLOCK,ROWLOCK) SET FMaxNum=FMaxNum+1 WHERE FTableName='${bill.order}';
  IF @@ROWCOUNT<>1 ${fail('Source allocator must identify exactly one row')}
@@ -317,6 +320,7 @@ SELECT CONVERT(varchar(32),@remote) AS remote,@fingerprint AS hash;`;
 export const sourceOrderSql = orderSql('sales');
 export const directApprovedSalesOrderSql = orderSql('sales', true);
 export const purchaseOrderSql = orderSql('purchasing');
+export const directApprovedPurchaseOrderSql = orderSql('purchasing', true);
 /** The entries last read, which a line replacement must still find (carries `fid` for NULL-FUUID orders). */
 const lineBasis = (previous: NonNullable<OrderPayload['previous']>) =>
 	`<order fid="${escape(previous.source_id)}"><items>${previous.lines.map((line) => `<item FEntryID="${escape(line.entry)}" FItemID="${escape(line.item)}" FQty="${escape(line.quantity)}" FAmount="${escape(line.net)}"/>`).join('')}</items></order>`;
@@ -370,7 +374,9 @@ export const submitOrder = Effect.fnUntraced(function* (
 			const billerId = owner.billerId
 				? sourceInteger(owner.billerId, 'kingdee_biller_id')
 				: sourceInteger(config.billerId, 'billerId');
-			const directApprove = sales && !payload.previous && config.directApproveOrders === true;
+			const directApprove =
+				!payload.previous &&
+				(sales ? config.directApproveOrders : config.directApprovePurchaseOrders) === true;
 			const approverId = directApprove
 				? config.approverId?.trim()
 					? sourceInteger(config.approverId.trim(), 'approverId')
@@ -508,7 +514,9 @@ export const submitOrder = Effect.fnUntraced(function* (
 						? selected.directApprove
 							? directApprovedSalesOrderSql
 							: sourceOrderSql
-						: purchaseOrderSql,
+						: selected.directApprove
+							? directApprovedPurchaseOrderSql
+							: purchaseOrderSql,
 				params:
 					'@document nvarchar(max),@branch nvarchar(20),@correlation nvarchar(36),@resource nvarchar(255),@fingerprint nvarchar(64),@write_account nvarchar(73),@previous_document nvarchar(max)' +
 					(amend

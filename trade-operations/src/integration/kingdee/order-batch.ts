@@ -81,7 +81,7 @@ export type SourceOrderBindings = {
 	readonly rate: string;
 	readonly creditDays: number;
 	readonly fromMonthEnd: boolean;
-	/** When set on a new sales order, writes FStatus=1, FCheckerID, FCheckDate directly on create. */
+	/** When set on a new sales or purchase order, writes FStatus=1, FCheckerID, FCheckDate directly on create. */
 	readonly directApprove?: {
 		readonly checkerId: string;
 		readonly checkDate: string;
@@ -128,8 +128,7 @@ const salesHeaderTypes = {
 	FSettleDate: 'datetime',
 	FVersionNo: 'nvarchar(3)'
 } as const;
-export const salesDirectApprovedHeaderTypes = {
-	...salesHeaderTypes,
+export const approvalHeaderTypes = {
 	FStatus: 'int',
 	FCheckerID: 'int',
 	FCheckDate: 'datetime'
@@ -335,7 +334,7 @@ const escape = (value: string) =>
 				return '&apos;';
 		}
 	});
-/** Actual KIS SO or PO projection; source approval remains a separate Kingdee operation. */
+/** KIS order projection. A new order may carry the ledger’s configured approval in its initial write. */
 export function sourceOrderBatch(
 	payload: OrderPayload,
 	bindings: SourceOrderBindings
@@ -391,17 +390,7 @@ export function sourceOrderBatch(
 		FHeadSelfS0192: payload.customer_po_no ?? NO_CUSTOMER_PO,
 		FSettleDate: `${settlementDate(payload.ordered_on, bindings.creditDays, bindings.fromMonthEnd)}T00:00:00`,
 		// the original version, as Kingdee's own create sends it: the column's default on the account set is unmeasured
-		FVersionNo: '000',
-		...(bindings.directApprove
-			? (() => {
-					PlainDate(bindings.directApprove.checkDate);
-					return {
-						FStatus: '1',
-						FCheckerID: sourceInteger(bindings.directApprove.checkerId, 'FCheckerID'),
-						FCheckDate: `${bindings.directApprove.checkDate}T00:00:00`
-					};
-				})()
-			: {})
+		FVersionNo: '000'
 	};
 	const values =
 		payload.direction === 'sales'
@@ -615,7 +604,18 @@ export function sourceOrderBatch(
 					FMTONo: ''
 				};
 	});
-	return { header: values, items: rows };
+	const approval = bindings.directApprove;
+	if (!approval) return { header: values, items: rows };
+	PlainDate(approval.checkDate);
+	return {
+		header: {
+			...values,
+			FStatus: '1',
+			FCheckerID: sourceInteger(approval.checkerId, 'FCheckerID'),
+			FCheckDate: `${approval.checkDate}T00:00:00`
+		},
+		items: rows
+	};
 }
 export function sourceOrderDocument(batch: SourceOrderBatch): string {
 	const attributes = (row: Readonly<Record<string, string>>) =>

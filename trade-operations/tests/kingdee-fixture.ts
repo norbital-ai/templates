@@ -7,6 +7,7 @@ import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/fuselag
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import {
 	directApprovedSalesOrderSql,
+	directApprovedPurchaseOrderSql,
 	purchaseOrderSql,
 	sourceOrderSql
 } from '../src/integration/kingdee/submission.js';
@@ -312,7 +313,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					});
 					return { rows: [{ outcome: 'noted' }] };
 				}
-				if (statement === purchaseOrderSql) {
+				if (statement === purchaseOrderSql || statement === directApprovedPurchaseOrderSql) {
 					const correlation = string(args.correlation, 'FUUID');
 					const hash = string(args.fingerprint, 'fingerprint');
 					const document = string(args.document, 'source document');
@@ -352,8 +353,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							version: '000',
 							cancelled: false,
 							archive: 0,
-							checker: '0',
-							checked_on: null,
+							checker: header.FCheckerID ?? '0',
+							checked_on: header.FCheckDate?.slice(0, 10) ?? null,
 							closed: 0,
 							employee_id: header.FEmpID ?? null,
 							party_id: header.FSupplyID ?? '201',
