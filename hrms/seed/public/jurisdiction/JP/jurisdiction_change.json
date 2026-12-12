@@ -698,7 +698,7 @@
 						}
 					],
 					"subtotal": "ORDINARY_WAGES",
-					"eligibility": "// 労働基準法 art.37(3) 第37条第3項: eligibility gate.\nif (ctx.subject.employment.terms.work_classification !== 'ORDINARY') return false;\nif (get(ctx.subject.employer, 'statutory_parameters.substitute_leave_agreement', false) !== true) return false;\nconst entry = get(ctx, 'entry', {});\nif (get(entry, 'unit', '') !== 'HOUR') return false;\nreturn Number(get(entry, 'quantity', 0)) > 0;",
+					"eligibility": "// 労働基準法 art.37(3) 第37条第3項: eligibility gate.\nif (get(ctx.subject.employment, 'terms.work_classification', 'ORDINARY') !== 'ORDINARY') return false;\nif (get(ctx.subject.employer, 'statutory_parameters.substitute_leave_agreement', false) !== true) return false;\nconst entry = get(ctx, 'entry', {});\nif (get(entry, 'unit', '') !== 'HOUR') return false;\nreturn Number(get(entry, 'quantity', 0)) > 0;",
 					"conversion": "// ctx.entry.quantity is the substitute leave taken; each hour replaces the extra 25% of four overtime hours.\nconst entry = get(ctx, 'entry', {});\nconst hourly = ctx.hour_rate;\nconst hours = Number(get(entry, 'quantity', 0)) * ctx.lookup.overtime_hours_per_substitute_hour;\nreturn hours * hourly * ctx.lookup.multiplier;",
 					"direction": "DEDUCT",
 					"description": "Deducts the extra 25% on four overtime hours for each hour of substitute leave taken instead of the over-60-hour premium (労働基準法 art.37(3))."
@@ -1133,14 +1133,14 @@
 					"include_in_rate": true
 				},
 				"COMMUTING_ALLOWANCE": {
-					"description": "Non-taxable part of the contractual commuting allowance: the contract amount, paid in full (not prorated), up to the monthly limit (transit 150,000; a car by one-way distance plus parking). Left out of the hour and day rate (労働基準法 art.37(5)).",
+					"description": "Non-taxable part of the contractual commuting allowance: the contract amount, paid in full (not prorated), up to the monthly limit (reasonable fare plus applicable distance and parking amounts, capped at JPY 150,000). Left out of the hour and day rate (労働基準法 art.37(5)).",
 					"lookup": {},
 					"references": [
 						{
 							"title": "所得税法",
 							"locator": "9条1項5号、所得税法施行令20条の2（通勤手当）",
-							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "通勤手当は、合理的な運賃額の範囲で非課税とする。",
+							"url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/gensen/2582.htm",
+							"quote": "最も経済的かつ合理的な経路および方法で通勤した場合の通勤定期券などの金額です。",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -1153,7 +1153,7 @@
 					],
 					"subtotal": "NON_TAXABLE_PAY",
 					"eligibility": "// 所得税法 9条1項5号、所得税法施行令20条の2（通勤手当）: eligibility gate.\nreturn Number(get(ctx.subject.employment, 'terms.allowances.COMMUTING_ALLOWANCE.amount', 0)) > 0;",
-					"conversion": "// 所得税法施行令 art.20の2: transit to 150,000 a month; a car or bicycle by one-way distance, plus a car park and any transit fare, within that 150,000.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst amount = Number(get(ctx.subject.employment, 'terms.allowances.COMMUTING_ALLOWANCE.amount', 0));\nconst km = get(facts, 'commute_car_km_one_way', null);\nconst band = km == null ? null : ctx.lookup.car_distance_bands.find((row) => row.below == null || Number(km) < row.below);\nconst parking = band == null || band.amount === 0 ? 0 : Math.min(Number(get(facts, 'commute_parking_fee', 0)), ctx.lookup.parking_monthly_cap);\nconst car = band == null ? ctx.lookup.commuting_monthly_limit : band.amount + parking + Number(get(facts, 'commute_transit_fare', 0));\nconst limit = Math.min(car, ctx.lookup.commuting_monthly_limit);\nreturn Math.min(amount, limit);",
+					"conversion": "// 所得税法施行令 art.20の2: transit to 150,000 a month; a car or bicycle by one-way distance, plus a car park and any transit fare, within that 150,000.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst amount = Number(get(ctx.subject.employment, 'terms.allowances.COMMUTING_ALLOWANCE.amount', 0));\nconst km = get(facts, 'commute_car_km_one_way', null);\nconst band = km == null ? null : ctx.lookup.car_distance_bands.find((row) => row.below == null || Number(km) < row.below);\nconst parking = band == null || band.amount === 0 ? 0 : Math.min(Number(get(facts, 'commute_parking_fee', 0)), ctx.lookup.parking_monthly_cap);\nconst fare = Number(get(facts, 'commute_transit_fare', band == null ? amount : 0));\nconst limit = Math.min((band == null ? 0 : band.amount) + parking + fare, ctx.lookup.commuting_monthly_limit);\nreturn Math.min(amount, limit);",
 					"include_in_rate": false
 				},
 				"COMMUTING_ALLOWANCE_TAXABLE": {
@@ -1177,7 +1177,7 @@
 					],
 					"subtotal": "ORDINARY_WAGES",
 					"eligibility": "// 所得税法 9条1項5号、所得税法施行令20条の2（通勤手当）: eligibility gate.\nreturn Number(get(ctx.subject.employment, 'terms.allowances.COMMUTING_ALLOWANCE.amount', 0)) > 0;",
-					"conversion": "// 所得税法施行令 art.20の2: transit to 150,000 a month; a car or bicycle by one-way distance, plus a car park and any transit fare, within that 150,000.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst amount = Number(get(ctx.subject.employment, 'terms.allowances.COMMUTING_ALLOWANCE.amount', 0));\nconst km = get(facts, 'commute_car_km_one_way', null);\nconst band = km == null ? null : ctx.lookup.car_distance_bands.find((row) => row.below == null || Number(km) < row.below);\nconst parking = band == null || band.amount === 0 ? 0 : Math.min(Number(get(facts, 'commute_parking_fee', 0)), ctx.lookup.parking_monthly_cap);\nconst car = band == null ? ctx.lookup.commuting_monthly_limit : band.amount + parking + Number(get(facts, 'commute_transit_fare', 0));\nconst limit = Math.min(car, ctx.lookup.commuting_monthly_limit);\nreturn Math.max(0, amount - limit);",
+					"conversion": "// 所得税法施行令 art.20の2: transit to 150,000 a month; a car or bicycle by one-way distance, plus a car park and any transit fare, within that 150,000.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst amount = Number(get(ctx.subject.employment, 'terms.allowances.COMMUTING_ALLOWANCE.amount', 0));\nconst km = get(facts, 'commute_car_km_one_way', null);\nconst band = km == null ? null : ctx.lookup.car_distance_bands.find((row) => row.below == null || Number(km) < row.below);\nconst parking = band == null || band.amount === 0 ? 0 : Math.min(Number(get(facts, 'commute_parking_fee', 0)), ctx.lookup.parking_monthly_cap);\nconst fare = Number(get(facts, 'commute_transit_fare', band == null ? amount : 0));\nconst limit = Math.min((band == null ? 0 : band.amount) + parking + fare, ctx.lookup.commuting_monthly_limit);\nreturn Math.max(0, amount - limit);",
 					"include_in_rate": false
 				},
 				"FAMILY_ALLOWANCE": {
@@ -4138,7 +4138,7 @@
 			"registered_effect": {
 				"SOCIAL_INSURANCE_PAYMENT": {
 					"name": "健康保険・厚生年金保険料の納付 (social insurance premium payment)",
-					"description": "Pay monthly health insurance, nursing-care, pension, and child-contribution premiums to the Japan Pension Service (or health association) by the last day of the following month.",
+					"description": "Pay monthly health insurance, nursing-care, pension, and child-contribution premiums to the Japan Pension Service (or health association) by the last day of the following month. Reconcile all paid runs for the period before filing.",
 					"source_collection": "payroll_run",
 					"events": ["update"],
 					"reads": {
@@ -4160,17 +4160,14 @@
 						},
 						"obligation": {
 							"where": {
-								"entity_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "ctx.entry.entity_id"
+										"var": "occurrence_key(['JP', 'SOCIAL_INSURANCE_PAYMENT', ctx.entry.entity_id, ctx.entry.period])"
 									}
-								},
-								"employee_id": {
-									"is_null": true
 								}
 							},
 							"fields": ["occurrence_key"],
-							"limit": 10000
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -4184,10 +4181,10 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HEALTH\",\"HEALTH_BONUS\",\"PENSION\",\"PENSION_BONUS\",\"CHILD_CONTRIBUTION\",\"CHILD_SUPPORT\",\"CHILD_SUPPORT_BONUS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HEALTH\",\"HEALTH_BONUS\",\"PENSION\",\"PENSION_BONUS\",\"CHILD_CONTRIBUTION\",\"CHILD_SUPPORT\",\"CHILD_SUPPORT_BONUS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nreturn total > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 健康保険法 art.164(1) and 厚生年金保険法 art.83(1): obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HEALTH\",\"HEALTH_BONUS\",\"PENSION\",\"PENSION_BONUS\",\"CHILD_CONTRIBUTION\",\"CHILD_SUPPORT\",\"CHILD_SUPPORT_BONUS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst due = add_working_days(add_days(month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_months)), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'SOCIAL_INSURANCE_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay social insurance premiums (健康保険・厚生年金)' + ' (¥' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
+					"effects": "// 健康保険法 art.164(1) and 厚生年金保険法 art.83(1): obligation/deadline emission.\nconst due = add_working_days(add_days(month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_months)), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'SOCIAL_INSURANCE_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ' · All pay groups · Pay social insurance premiums (健康保険・厚生年金)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
 					"lookup": {
 						"date_offset_months": 1
 					},
@@ -4203,7 +4200,7 @@
 				},
 				"WITHHOLDING_TAX_PAYMENT": {
 					"name": "源泉所得税の納付 (withholding tax payment)",
-					"description": "Pay withheld national income tax to the Tax Office via e-Tax or payment slip by the 10th of the following month.",
+					"description": "Pay withheld national income tax to the Tax Office via e-Tax or payment slip by the 10th of the following month. Reconcile all paid runs for the period before filing.",
 					"source_collection": "payroll_run",
 					"events": ["update"],
 					"reads": {
@@ -4225,17 +4222,14 @@
 						},
 						"obligation": {
 							"where": {
-								"entity_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "ctx.entry.entity_id"
+										"var": "occurrence_key(['JP', 'WITHHOLDING_TAX_PAYMENT', ctx.entry.entity_id, ctx.entry.period])"
 									}
-								},
-								"employee_id": {
-									"is_null": true
 								}
 							},
 							"fields": ["occurrence_key"],
-							"limit": 10000
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -4249,10 +4243,10 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 所得税法 art.183(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"INCOME_TAX\",\"YEAR_END_ADJUSTMENT\",\"RETIREMENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.withholding_semiannual_special', false) !== true;",
+					"condition": "// 所得税法 art.183(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"INCOME_TAX\",\"YEAR_END_ADJUSTMENT\",\"RETIREMENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(total > 0)) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.withholding_semiannual_special', false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 所得税法 art.183(1): obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"INCOME_TAX\",\"YEAR_END_ADJUSTMENT\",\"RETIREMENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.pay_date), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WITHHOLDING_TAX_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay withholding income tax (源泉所得税)' + ' (¥' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' via e-Tax / bank',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
+					"effects": "// 所得税法 art.183(1): obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.pay_date), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WITHHOLDING_TAX_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ' · All pay groups · Pay withholding income tax (源泉所得税) via e-Tax / bank',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
 					"lookup": {
 						"date_offset_days": 10
 					},
@@ -4268,7 +4262,7 @@
 				},
 				"RESIDENT_TAX_PAYMENT": {
 					"name": "住民税特別徴収税額の納入 (resident tax payment)",
-					"description": "Remit withheld municipal/prefectural resident tax to each employee’s municipality via eLTAX or bank by the 10th of the following month.",
+					"description": "Remit withheld municipal/prefectural resident tax to each employee’s municipality via eLTAX or bank by the 10th of the following month. Reconcile all paid runs for the period before filing.",
 					"source_collection": "payroll_run",
 					"events": ["update"],
 					"reads": {
@@ -4290,17 +4284,14 @@
 						},
 						"obligation": {
 							"where": {
-								"entity_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "ctx.entry.entity_id"
+										"var": "occurrence_key(['JP', 'RESIDENT_TAX_PAYMENT', ctx.entry.entity_id, ctx.entry.period])"
 									}
-								},
-								"employee_id": {
-									"is_null": true
 								}
 							},
 							"fields": ["occurrence_key"],
-							"limit": 10000
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -4314,10 +4305,10 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 地方税法 art.321の5(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.resident_tax_semiannual_special', false) !== true;",
+					"condition": "// 地方税法 art.321の5(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(total > 0)) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.resident_tax_semiannual_special', false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 地方税法 art.321の5(1): obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.pay_date), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'RESIDENT_TAX_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay resident tax special collection (住民税特別徴収)' + ' (¥' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to municipalities',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
+					"effects": "// 地方税法 art.321の5(1): obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.pay_date), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'RESIDENT_TAX_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ' · All pay groups · Pay resident tax special collection (住民税特別徴収) to municipalities',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
 					"lookup": {
 						"date_offset_days": 10
 					},
@@ -4442,7 +4433,7 @@
 				},
 				"RESIDENT_TAX_RETIREMENT_PAYMENT": {
 					"name": "退職所得に係る住民税の納入 (resident tax on retirement income)",
-					"description": "Remit resident tax withheld from retirement allowance to the employee’s municipality by the 10th of the following month.",
+					"description": "Remit resident tax withheld from retirement allowance to the employee’s municipality by the 10th of the following month. Reconcile all paid runs for the period before filing.",
 					"source_collection": "payroll_run",
 					"events": ["update"],
 					"reads": {
@@ -4464,17 +4455,14 @@
 						},
 						"obligation": {
 							"where": {
-								"entity_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "ctx.entry.entity_id"
+										"var": "occurrence_key(['JP', 'RESIDENT_TAX_RETIREMENT_PAYMENT', ctx.entry.entity_id, ctx.entry.period])"
 									}
-								},
-								"employee_id": {
-									"is_null": true
 								}
 							},
 							"fields": ["occurrence_key"],
-							"limit": 10000
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -4488,10 +4476,10 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX_RETIREMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX_RETIREMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn total > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 地方税法 arts.50の5, 328の5(2): Raises the resident-tax payment obligation on retirement income for the run.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX_RETIREMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.pay_date), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'RESIDENT_TAX_RETIREMENT_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay resident tax on retirement income (退職所得住民税)' + ' (¥' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
+					"effects": "// 地方税法 arts.50の5, 328の5(2): Raises the resident-tax payment obligation on retirement income for the run.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.pay_date), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'RESIDENT_TAX_RETIREMENT_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ' · All pay groups · Pay resident tax on retirement income (退職所得住民税)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
 					"lookup": {
 						"date_offset_days": 10
 					},
@@ -4618,23 +4606,10 @@
 					"description": "Reconcile annual income tax withheld against actual annual tax liability for eligible employees on the December payroll.",
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "occurrence_key(['JP', 'YEAR_END_ADJUSTMENT', ctx.entry.entity_id, ctx.entry.period])"
-									}
-								}
-							},
-							"fields": ["id"],
-							"limit": 1
-						}
-					},
-					"condition": "// 所得税法 arts.190–193 (the 扶養控除等申告書, 保険料控除申告書 and 基礎控除申告書 filed by then: Raises the year-end tax adjustment obligation for the December run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (ctx.reads.obligation.length > 0) return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// 所得税法 arts.190–193 (the 扶養控除等申告書, 保険料控除申告書 and 基礎控除申告書 filed by then: Raises the year-end tax adjustment obligation for the December run.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 所得税法 arts.190–193 (the 扶養控除等申告書, 保険料控除申告書 and 基礎控除申告書 filed by then: Raises the year-end tax adjustment obligation for the December run.\nconst due = ctx.entry.salary_coverage.to;\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Complete Year-End Tax Adjustment (年末調整)',\n\tdue_on: due,\n\toccurrence_key: occurrence_key(['JP', 'YEAR_END_ADJUSTMENT', ctx.entry.entity_id, ctx.entry.period])\n}];",
+					"effects": "// 所得税法 arts.190–193 (the 扶養控除等申告書, 保険料控除申告書 and 基礎控除申告書 filed by then: Raises the year-end tax adjustment obligation for the December run.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Complete Year-End Tax Adjustment (年末調整)',\n due_on: end,\n occurrence_key: 'JP:YEAR_END_ADJUSTMENT:' + ctx.entry.entity_id + ':' + year\n}];",
 					"lookup": {},
 					"references": [
 						{
@@ -4651,23 +4626,10 @@
 					"description": "Issue annual employment income withholding slips (給与所得の源泉徴収票) to all employees by 31 January.",
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "occurrence_key(['JP', 'WITHHOLDING_SLIPS_TO_EMPLOYEES', ctx.entry.entity_id, ctx.entry.period])"
-									}
-								}
-							},
-							"fields": ["id"],
-							"limit": 1
-						}
-					},
-					"condition": "// 所得税法 art.226(1) with 所得税法施行規則 art.93: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (ctx.reads.obligation.length > 0) return false;\nreturn ctx.entry.period.substring(5, 7) === '01';",
+					"condition": "// 所得税法 art.226(1) with 所得税法施行規則 art.93: trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 所得税法 art.226(1) with 所得税法施行規則 art.93: obligation/deadline emission.\nconst due = add_days(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_days);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (String(Number(ctx.entry.period.slice(0, 4)) - 1)) + ': Deliver annual withholding tax slips (源泉徴収票) to employees',\n\tdue_on: due,\n\toccurrence_key: occurrence_key(['JP', 'WITHHOLDING_SLIPS_TO_EMPLOYEES', ctx.entry.entity_id, ctx.entry.period])\n}];",
+					"effects": "// 所得税法 art.226(1) with 所得税法施行規則 art.93: obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Deliver annual withholding tax slips (源泉徴収票) to employees',\n due_on: add_working_days(add_days(end, ctx.lookup.date_offset_days), 1, ctx.reads.holiday, [0, 6]),\n occurrence_key: 'JP:WITHHOLDING_SLIPS_TO_EMPLOYEES:' + ctx.entry.entity_id + ':' + year\n}];",
 					"lookup": {
 						"date_offset_days": 30
 					},
@@ -4679,7 +4641,25 @@
 							"quote": "the 給与所得の源泉徴収票 of the previous year to each employee by 31 January. The 31 January delivery to employees (交付) is not moved by a weekend: 国税通則法 art.10(2) moves a filing (提出), not a delivery.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"reads": {
+						"holiday": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								},
+								"date": {
+									"gte": {
+										"var": "ctx.entry.salary_coverage.to"
+									}
+								}
+							},
+							"fields": ["date"],
+							"limit": 10000
+						}
+					}
 				},
 				"STATUTORY_RETURNS_SUMMARY": {
 					"name": "法定調書合計表の提出 (statutory returns to the tax office)",
@@ -4702,26 +4682,12 @@
 							},
 							"fields": ["date"],
 							"limit": 10000
-						},
-						"obligation": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"employee_id": {
-									"is_null": true
-								}
-							},
-							"fields": ["occurrence_key"],
-							"limit": 10000
 						}
 					},
-					"condition": "// 所得税法 arts.225 and 226(1) with 所得税法施行規則 art.93: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '01';",
+					"condition": "// 所得税法 arts.225 and 226(1) with 所得税法施行規則 art.93: trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 所得税法 arts.225 and 226(1) with 所得税法施行規則 art.93: obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'STATUTORY_RETURNS_SUMMARY', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (String(Number(ctx.entry.period.slice(0, 4)) - 1)) + ': File Statutory Returns Summary (法定調書合計表) with Tax Office',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
+					"effects": "// 所得税法 arts.225 and 226(1) with 所得税法施行規則 art.93: obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File Statutory Returns Summary (法定調書合計表) with Tax Office',\n due_on: add_working_days(add_days(end, ctx.lookup.date_offset_days), 1, ctx.reads.holiday, [0, 6]),\n occurrence_key: 'JP:STATUTORY_RETURNS_SUMMARY:' + ctx.entry.entity_id + ':' + year\n}];",
 					"lookup": {
 						"date_offset_days": 30
 					},
@@ -4756,26 +4722,12 @@
 							},
 							"fields": ["date"],
 							"limit": 10000
-						},
-						"obligation": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"employee_id": {
-									"is_null": true
-								}
-							},
-							"fields": ["occurrence_key"],
-							"limit": 10000
 						}
 					},
-					"condition": "// 地方税法 art.317の6(1): Raises the obligation to file salary payment reports with the municipalities by 31 January.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '01';",
+					"condition": "// 地方税法 art.317の6(1): Raises the obligation to file salary payment reports with the municipalities by 31 January.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 地方税法 art.317の6(1): Raises the obligation to file salary payment reports with the municipalities by 31 January.\nconst due = add_working_days(add_days(add_days(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'SALARY_PAYMENT_REPORT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (String(Number(ctx.entry.period.slice(0, 4)) - 1)) + ': File Salary Payment Reports (給与支払報告書) with municipalities',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
+					"effects": "// 地方税法 art.317の6(1): Raises the obligation to file salary payment reports with the municipalities by 31 January.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File Salary Payment Reports (給与支払報告書) with municipalities',\n due_on: add_working_days(add_days(end, ctx.lookup.date_offset_days), 1, ctx.reads.holiday, [0, 6]),\n occurrence_key: 'JP:SALARY_PAYMENT_REPORT:' + ctx.entry.entity_id + ':' + year\n}];",
 					"lookup": {
 						"date_offset_days": 30
 					},
@@ -11824,7 +11776,7 @@
 						"type": "number",
 						"minimum": 0,
 						"title": "Car commute (km, 1-way)",
-						"description": "所得税法施行令 art.20の2(ii): the non-taxable limit of a car or bicycle commuter's allowance by one-way distance. Unrecorded is a public-transport commuter (150,000 cap)."
+						"description": "所得税法施行令 art.20の2(ii): the non-taxable limit of a car or bicycle commuter's allowance by one-way distance. Leave blank for public transport only."
 					},
 					"commute_parking_fee": {
 						"type": "number",
@@ -11835,8 +11787,8 @@
 					"commute_transit_fare": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Monthly transit (JPY)",
-						"description": "所得税法施行令 art.20の2(iv): a commuter using both transport and a car adds the reasonable fare to the car limit, at most 150,000 a month."
+						"title": "Approved monthly fare (JPY)",
+						"description": "Enter the reasonable monthly fare for public transport or mixed travel. Enter zero if none qualifies. For public transport alone, leave blank only when the full allowance is the approved fare. The combined exemption is capped at JPY 150,000."
 					},
 					"insured_office_region": {
 						"type": "string",

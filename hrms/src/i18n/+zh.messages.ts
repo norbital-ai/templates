@@ -1,5 +1,6 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'errors.payslip_paid_run': '已付款的工资批次不能再添加工资单。',
 	'app.payroll.confirm_request': '提交 {period} 的第 {number} 次薪资核算，申请审批已支付状态？',
 	'app.payroll.request_paid': '申请审批标记为已支付',
 	'app.payroll.paid_effect':
@@ -26,29 +27,14 @@ export default messages({
 		'暂无可用的法人实体。请在「人事管理 → 实体」中添加，或联系管理员申请权限。',
 	'app.hr_controller.entities_description': '本工作区所运营的法律实体。',
 	'app.hr_controller.entities_title': '实体',
-	'app.hr_employee.choose_employment': '选择您正在从事的任职',
-	'app.hr_employee.choose_employment_description':
-		'您的申请、工时、贷款与工资单将限定在该任职范围内。',
-	'app.hr_employee.company_fallback': '公司',
-	'app.hr_employee.employment_affiliation': ' · 员工 {number}',
+
 	'app.hr_employee.confirm_details': '确认我的资料',
 	'app.hr_employee.confirm_details_title': '请确认您 {year} 年的资料',
 	'app.hr_employee.confirm_details_description':
-		'请先在“我的档案”中核对个人资料、银行账户、文件和家庭情况。',
-	'app.hr_employee.my_claims_title': '我的报销',
-	'app.hr_employee.my_leave_title': '我的休假',
-	'app.hr_employee.my_loans_title': '我的贷款',
-	'app.hr_employee.my_payslips_title': '我的工资单',
+		'请先保存更改再确认。如需更改家庭或合同资料，请联系人力资源部。',
+
 	'app.hr_employee.my_profile': '我的档案',
-	'app.hr_employee.no_active_employment': '您的档案中没有有效任职',
-	'app.hr_employee.no_active_employment_description':
-		'暂无有效雇佣合同。请联系人力资源部门添加合同，然后提交申请或查看薪资。',
-	'app.hr_employee.pay_run': '薪酬核算',
-	'app.hr_employee.switch_employment': '切换任职',
-	'app.hr_employee.tab_home': '首页',
-	'app.hr_employee.tab_payslips': '我的工资单',
-	'app.hr_employee.working_as': '任职身份',
-	'app.hr_employee.working_in': '任职于',
+
 	'app.payroll.empty_runs':
 		'暂无可用的法人实体。请在「人事管理 → 实体」中添加，或联系管理员申请权限。',
 	'app.payroll.period': '周期',
@@ -125,17 +111,15 @@ export default messages({
 	'app.settings.holidays': '假期',
 	'app.settings.jurisdiction': '管辖地',
 	'app.settings.version_in_force': '生效中',
-	'component.amount': '金额',
+
 	'component.references_effective_from': '自 {date} 起施行',
-	'component.deductions': '扣款',
-	'component.gross': '毛额',
-	'component.incurred_on': '发生日期',
+
 	'component.legal_entity': '法人实体',
 	'component.legal_entities_cut':
 		'此工作区的法人实体超过 {count} 个；选择器按名称列出前 {count} 个。',
 	'component.loading': '正在加载…',
 	'component.loading_profile': '正在加载您的个人资料',
-	'component.net': '净额',
+
 	'person.tab_general': '基本信息',
 	'person.tab_contract': '合同',
 	'person.tab_entries': '薪资项目',
@@ -179,13 +163,14 @@ export default messages({
 	'models.entity_hr_controller.fields.user_id': '人事管理员',
 	'entity.confidential_badge': '机密',
 	'entity.confidential_locked_hint':
-		'仅限人事经理、高层管理及管理员访问。人事管理员、一级经理及打卡终端均无法查看或编辑该实体及其员工信息。',
+		'人力资源经理、指定的实体人力资源人员和管理员可访问此公司。一级经理仅可查看。',
 	'models.entity.fields.confidential': '机密实体',
 	'models.entity.help.confidential':
-		'将该实体的所有员工档案、薪资、工资单、休假、报销、发薪批次、审批与通知严格限制为仅人事经理、高层管理及管理员可见。',
+		'仅限人力资源经理、指定的实体人力资源人员、管理员及只读的一级经理访问。',
+	'errors.obligation_company': '此事项的员工和任职记录必须属于同一家公司。',
 	'errors.entity_not_assigned': '您无权访问此实体。',
 	'errors.entity_confidential_no_controller':
-		'机密实体仅限人事经理、高层管理及管理员访问，不能指派实体人事管理员。',
+		'请先移除现有人力资源指派，再将公司设为保密。之后请仅重新指派获授权的人员。',
 	'app.payroll.pay_group': '薪资组',
 	'models.jurisdiction.label': '司法管辖区',
 	'models.jurisdiction.singular': '司法管辖区',
@@ -228,7 +213,7 @@ export default messages({
 	'component.error': '请求未能完成，请重试。',
 	'component.tab_overview': '概览',
 	'component.work_day_actual': '实际',
-	'app.hr_employee.calendar_work': '工作',
+
 	'roster.plan_projected': '预计',
 	'roster.left_on': '已于 {date} 离职',
 	'roster.leaving_on': '将于 {date} 离职',
@@ -281,9 +266,7 @@ export default messages({
 	'face.blocker_too_fast': '转动过快，请放慢速度',
 	'face.blocker_person_changed': '请保持同一人处于画面中央',
 	'face.blocker_tilt_less': '转动幅度过大，请稍微回正',
-	'family.claim': '报销',
-	'family.leave': '假期',
-	'family.loan': '贷款',
+
 	'holiday_calendar.import_spreadsheet': '导入电子表格',
 	'holiday_calendar.import_spreadsheet_description':
 		'加载假期模板（date、name、kind、可选 replaces；kind 须为实体司法管辖版本所列的假日类别）。在实体页中，以实体名称命名的分表将导入该实体；在假期页中忽略表名。实体已有的日期将跳过；导入的日期均为未发布。',
@@ -323,7 +306,7 @@ export default messages({
 	'kiosk.recording_detail': '保存记录期间请继续看向摄像头。',
 	'kiosk.retry': '重试',
 	'kiosk.search_employee': '员工',
-	'kiosk.search_employee_placeholder': '按姓名或电子邮件搜索',
+	'kiosk.search_employee_placeholder': '按姓名搜索',
 	'kiosk.title': '考勤打卡机',
 	'kiosk.too_soon': '请稍候',
 	'kiosk.too_soon_detail': '请在 {seconds} 秒后重试。',
@@ -370,14 +353,10 @@ export default messages({
 	'kiosk.not_scheduled_holiday_named': '您今日无需出勤（公共假日：{name}）。',
 	'kiosk.not_scheduled_leave': '您今日无需出勤（已批准全天休假）。',
 	'kiosk.ambiguous_hint': '识别结果置信度差距不足，请在更清晰的光线下重试或使用手动登记。',
-	'app.hr_employee.calendar_attendance': '已记录出勤',
-	'app.hr_employee.calendar_readonly':
-		'只读 · 时间以 {zone} 为准。显示预计班次、已排班、出勤、休假及公共假日。',
+
 	'app.hr_employee.calendar_incomplete': '日历资料超过读取上限，请联系 HR 查看排班。',
 	'app.hr_employee.calendar_zone_missing': '请 HR 先配置实体或生效设置的时区，以显示日历。',
-	'app.hr_employee.calendar_unavailable': '排班暂不可用',
-	'app.hr_employee.calendar_unavailable_hint':
-		'您的合同或雇主记录仍在准备中，请联系 HR 确认有效雇佣关系。',
+
 	'claim.left': '剩余 {amount}',
 	'claim.request_title': '申请报销',
 	'ui.table.searchIn': '搜索记录',
@@ -526,8 +505,7 @@ export default messages({
 	'guide.jurisdiction': '选择国家或地区',
 	'guide.law_day': '选择查看法规的日期',
 	'guide.law_sections': '法规：设置、费率表、目录、规则与变更记录',
-	'guide.my_calendar': '您的班次、考勤、休假与节假日',
-	'guide.my_sections': '申请休假与报销，查看贷款、工资单和个人资料',
+
 	'guide.my_face': '录入人脸，用于考勤终端打卡',
 	'guide.work_company': '选择要查看考勤的公司',
 	'guide.work_month': '选择考勤月份',
@@ -539,7 +517,8 @@ export default messages({
 	'app.kiosk.title': '考勤终端',
 	'app.kiosk.description': '车间用人脸识别打卡终端。',
 	'app.hr_employee.title': '员工自助',
-	'app.hr_employee.description': '你的排班、假期、薪酬申请、贷款、工资单和个人资料。',
+	'app.hr_employee.unlinked': '请联系人力资源部关联您的员工档案。',
+	'app.hr_employee.description': '查看个人资料、银行账户和文件。',
 	'models.entity.label': '法律实体',
 	'models.entity.singular': '法律实体',
 	'models.entity.fields.settings_code': '国家薪酬规则',
@@ -1410,7 +1389,10 @@ export default messages({
 	'obligation.done_confirm': '标记为完成？',
 	'obligation.done_final': '完成后的任务会锁定，不能重新打开。',
 	'obligation.legal_basis': '法律依据',
+	'obligation.open_run': '打开第 {number} 次薪资核算 · {period}',
 	'obligation.employee': '员工',
+	'obligation.guidance.annual_particulars':
+		'请在员工列表中核对在职员工是否关联了登录账户并填写了有效邮箱。请管理员确认账户及邮箱。账户关联后，员工可在员工自助服务中确认个人资料。',
 	'obligation.guidance.contract_renewal':
 		'请在固定期限合同到期前复核：新增一条合同条款记录以续签或转为无固定期限，或在雇佣记录中填写离职日期。',
 	'obligation.guidance.recovery':
@@ -1449,9 +1431,13 @@ export default messages({
 	'component.slot_am': '上午',
 	'component.slot_pm': '下午',
 	'component.slot_aria': '{date} {part}',
+	'errors.invitation_incomplete': '无法读取全部匹配账户。请检查受影响的员工邀请。',
+	'notifications.invitation_review.title': '请核实 {name} 的账户关联',
+	'notifications.invitation_review.description':
+		'已接受的邀请未能匹配到唯一的员工。请先核实登录账户并更正有冲突的联系方式，然后重试。',
 	'notifications.annual_particulars.title': '请确认 {year} 年的个人资料',
 	'notifications.annual_particulars.description':
-		'请在员工自助服务中核对您的个人资料、银行账户、证件和家庭成员信息。税务减免取决于您的家庭情况（配偶是否就业及子女信息）。请更正有误内容，将家庭变动告知人事，然后点击“确认我的资料”。',
+		'请打开个人档案，核对资料，保存更改后确认。如需更改家庭或合同资料，请联系人力资源部。',
 	'notifications.annual_particulars.action': '核对我的资料',
 	'notifications.contract_renewal.title': '合同续签复核：{name}（{empNo}，到期日 {endDate}）',
 	'notifications.contract_renewal.description':
@@ -1519,7 +1505,7 @@ export default messages({
 	'models.work_event.description':
 		'影响工作的按日真实事件：高温、自然灾害、疫情或其他状况。可覆盖整个公司或关联到单段雇佣关系，目录规则可读取其类型与日期。',
 	'automations.annual_particulars_notice.description':
-		'提醒今年尚未确认个人资料的在职用户核对并确认：每年 1 月 1 日及每周一面向全体人员，手动触发时面向发起人管辖的公司。',
+		'每年1月1日当地时间上午9点，提醒本年度尚未确认个人资料的在职员工前往员工自助服务核对资料。',
 	'automations.contract_renewal.description':
 		'当在职雇佣关系的固定期限合同将在 60 天内到期且未登记离职或续签时，生成续签待办并通知人事。',
 	'automations.invitation_profile.description':

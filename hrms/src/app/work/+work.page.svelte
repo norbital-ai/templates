@@ -2,7 +2,8 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { EmptyState, TimeInput } from '@norbital-ai/ui';
-	import { DateTime } from 'effect';
+	import { observe_once } from '@norbital-ai/ui/effect';
+	import { DateTime, Effect } from 'effect';
 	import CompanyScope from '../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../lib/ui/scopes/company_scope.svelte.js';
 	import { isHr } from '../../lib/ui/scopes/hr_viewer.js';
@@ -25,8 +26,15 @@
 	const company = $derived(
 		board.kind === 'scoped' ? board.scope.company : (board.entities.current?.entity.rows[0] ?? null)
 	);
-	const today = ctx.clock().today;
-	let month = $state<string>(String(today).slice(0, 7));
+	const clock = ctx.clock('day');
+	const opened = ctx.clock().today;
+	const today = $derived(clock.today);
+	// Do not display the previous company's board across a transfer or exit while permission is rechecked.
+	const renewal = observe_once(() => {
+		const date = today;
+		return board.kind === 'own' && date !== opened ? ctx.refresh().pipe(Effect.as(date)) : null;
+	});
+	let month = $state<string>(String(opened).slice(0, 7));
 	const from = $derived(`${month}-01`);
 	const to = $derived(
 		DateTime.formatIsoDateUtc(DateTime.endOf(DateTime.makeUnsafe(from), 'month'))
@@ -56,15 +64,21 @@
 			/>{/if}{/snippet}
 	{#if board.kind === 'own' && board.entities.error != null}
 		<p class="text-sm text-destructive" role="alert">{board.entities.error.message}</p>
+	{:else if board.kind === 'own' && today !== opened && renewal.current !== today}
+		{#if renewal.error}
+			<p role="alert" class="text-sm text-destructive">{renewal.error.message}</p>
+		{/if}
 	{:else if company !== null}
-		<MonthBoard
-			{ctx}
-			{company}
-			{from}
-			{to}
-			today={String(today)}
-			scheduleMode={board.kind === 'own'}
-		/>
+		{#key company.id}
+			<MonthBoard
+				{ctx}
+				{company}
+				{from}
+				{to}
+				today={String(today)}
+				scheduleMode={board.kind === 'own'}
+			/>
+		{/key}
 	{:else if board.kind === 'scoped' || board.entities.current !== undefined}
 		<div data-tour-prerequisite>
 			<EmptyState title={ctx.t('roster.no_company')} hint={ctx.t('roster.no_company_hint')} />

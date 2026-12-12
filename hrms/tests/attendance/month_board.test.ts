@@ -71,6 +71,24 @@ describe('month board', () => {
 		assert.equal(shiftMinutes(nightShift), 480);
 	});
 
+	it('counts overlapping unpaid breaks across midnight once, within the shift', () => {
+		assert.equal(
+			shiftMinutes({
+				...nightShift,
+				variant: {
+					...nightShift.variant,
+					day_type: 'WORK',
+					breaks: [
+						{ start_time: '00:15', end_time: '00:45', paid: false },
+						{ start_time: '23:30', end_time: '00:30', paid: false },
+						{ start_time: '05:45', end_time: '06:15', paid: false },
+						{ start_time: '01:30', end_time: '01:45', paid: true }
+					]
+				}
+			}),
+			390
+		);
+	});
 	it('places a date in a weekly pattern by weekday, inside its effective range', () => {
 		assert.equal(cycleShiftId(pattern, '2026-03-02'), 'day');
 		assert.equal(cycleShiftId(pattern, '2026-03-03'), 'night');

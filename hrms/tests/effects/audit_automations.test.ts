@@ -53,7 +53,7 @@ describe('a missing clock-in', () => {
 	it.live('is flagged in the law’s zone when the company keeps none', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(77) }));
+			const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(77) }));
 			yield* hr.run('late_notice', {}, JobResult);
 			assert.deepEqual((yield* t.run_due()).failed, []);
 			const flagged = (yield* told(t, '%has not clocked in%')).filter(

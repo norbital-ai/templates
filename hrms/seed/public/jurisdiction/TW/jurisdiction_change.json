@@ -3055,22 +3055,10 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'ANNUAL_WITHHOLDING_STATEMENTS:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "// 所得稅法 §92(1): Files the annual withholding statements for the preceding tax year by the end of January.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '01';",
+					"condition": "// 所得稅法 §92(1): Files the annual withholding statements for the preceding tax year by the end of January.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 所得稅法 §92(1): Files the annual withholding statements for the preceding tax year by the end of January.\nconst key = 'ANNUAL_WITHHOLDING_STATEMENTS:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (String(Number(ctx.entry.salary_coverage.from.slice(0, 4)) - 1)) + ': File annual withholding tax statements (扣繳憑單) with Taxation Bureau',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key\n}];",
+					"effects": "// 所得稅法 §92(1): Files the annual withholding statements for the preceding tax year by the end of January.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File annual withholding tax statements (扣繳憑單) with Taxation Bureau',\n due_on: month_end(add_months(end, 1)),\n occurrence_key: 'ANNUAL_WITHHOLDING_STATEMENTS:' + ctx.entry.entity_id + ':' + year\n}];",
 					"description": "File annual salary withholding tax statements (扣繳暨免扣繳憑單) for the prior tax year by 31 January."
 				},
 				"WITHHOLDING_CERTIFICATE_ISSUE": {
@@ -3089,22 +3077,10 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'WITHHOLDING_CERTIFICATE_ISSUE:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "// 所得稅法 §92(1): Issues each worker the annual withholding certificate within ten days of the January filing.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.salary_coverage.from.substring(5, 7) === '01';",
+					"condition": "// 所得稅法 §92(1): Issues each worker the annual withholding certificate within ten days of the January filing.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 所得稅法 §92(1): Issues each worker the annual withholding certificate within ten days of the January filing.\nconst key = 'WITHHOLDING_CERTIFICATE_ISSUE:' + ctx.entry.id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (String(Number(ctx.entry.salary_coverage.from.slice(0, 4)) - 1)) + ': Issue annual withholding tax certificates (扣繳憑單) to employees',\n\tdue_on: add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.days),\n\toccurrence_key: key\n}];",
+					"effects": "// 所得稅法 §92(1): Issues each worker the annual withholding certificate within ten days of the January filing.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Issue annual withholding tax certificates (扣繳憑單) to employees',\n due_on: add_days(month_end(add_months(end, 1)), ctx.lookup.days),\n occurrence_key: 'WITHHOLDING_CERTIFICATE_ISSUE:' + ctx.entry.entity_id + ':' + year\n}];",
 					"description": "Deliver annual withholding tax certificates to employees (or upon request where paperless applies) by 10 February."
 				},
 				"NHI_SUPPLEMENTARY_PREMIUM_STATEMENT": {

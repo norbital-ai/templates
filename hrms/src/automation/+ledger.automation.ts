@@ -1,6 +1,6 @@
 import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { Cause, Effect } from 'effect';
-import { getErrorMessage, isJsonObject } from '../lib/foundation.js';
+import { isJsonObject } from '../lib/foundation.js';
 import { idsOf, queryRows } from '../lib/reads.js';
 import {
 	raiseFailure,
@@ -74,12 +74,30 @@ export default automation({
 						);
 			const { boundary } = yield* syncEntitlements(ctx, employees);
 			if (employees !== undefined) {
-				if (boundary !== undefined)
+				if (boundary === undefined) return;
+				// A scan batch wakes only itself. Re-expanding to the whole workforce at every
+				// boundary would consume one more level of the engine's chain limit each day.
+				if (
+					trigger.kind === 'system' &&
+					trigger.cause === 'schedule' &&
+					trigger.key?.startsWith('ledger:next:')
+				) {
 					yield* ctx.schedule(
 						'ledger',
-						{},
-						{ at: { day: PlainDate.unsafe(boundary) }, key: 'ledger:next', conflict: 'earliest' }
+						{ employees },
+						{
+							at: { day: PlainDate.unsafe(boundary) },
+							key: trigger.key,
+							conflict: 'replace'
+						}
 					);
+					return;
+				}
+				yield* ctx.schedule(
+					'ledger',
+					{},
+					{ at: { day: PlainDate.unsafe(boundary) }, key: 'ledger:next', conflict: 'earliest' }
+				);
 				return;
 			}
 			yield* retire(ctx);
@@ -101,7 +119,7 @@ export default automation({
 				const tag = isJsonObject(error) ? error._tag : undefined;
 				return ctx.attempt < ATTEMPTS && tag !== 'ActRefused' && tag !== 'Refusal'
 					? Effect.void
-					: raiseFailure(ctx, 'entitlement sync', getErrorMessage(error));
+					: raiseFailure(ctx);
 			})
 		);
 	}

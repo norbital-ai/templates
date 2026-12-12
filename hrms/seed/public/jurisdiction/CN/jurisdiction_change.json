@@ -2515,7 +2515,7 @@
 			"registered_effect": {
 				"SI_MONTHLY_PAYMENT": {
 					"name": "Social insurance monthly declaration and payment",
-					"description": "Declare and pay employee and employer social insurance contributions (pension, medical, unemployment, work injury) via the local tax/social-insurance portal by the regional filing day.",
+					"description": "Declare and pay employee and employer social insurance contributions (pension, medical, unemployment, work injury) via the local tax/social-insurance portal by the regional filing day. Reconcile all paid runs for the period before filing.",
 					"lookup": {
 						"title": "Declare and pay social insurance via local tax/SI portal",
 						"due_day": {
@@ -2544,19 +2544,14 @@
 					"reads": {
 						"obligation": {
 							"where": {
-								"state": {
-									"eq": "OPEN"
-								},
-								"entity_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "entry.entity_id"
+										"var": "'SI_MONTHLY_PAYMENT:' + ctx.entry.entity_id + ':' + ctx.entry.salary_coverage.from.slice(0, 7)"
 									}
-								},
-								"employee_id": {
-									"is_null": true
 								}
 							},
-							"limit": 10000
+							"fields": ["occurrence_key"],
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -2570,14 +2565,14 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 社会保险法 第六十条第一款; 社会保险费征缴暂行条例 第十条. SH: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PENSION\",\"MEDICAL\",\"MAJOR_MEDICAL\",\"UNEMPLOYMENT\",\"WORK_INJURY\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst key = 'SI_MONTHLY_PAYMENT:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7);\nreturn !ctx.reads.obligation.some((task) => task.occurrence_key === key);",
+					"condition": "// 社会保险法 第六十条第一款; 社会保险费征缴暂行条例 第十条. SH: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PENSION\",\"MEDICAL\",\"MAJOR_MEDICAL\",\"UNEMPLOYMENT\",\"WORK_INJURY\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nreturn total > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 沪税公告2023年第2号 (上海15日); 云税公告2023年第5号 (云南20日)\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PENSION\",\"MEDICAL\",\"MAJOR_MEDICAL\",\"UNEMPLOYMENT\",\"WORK_INJURY\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst run = ctx.entry;\nconst ext = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = String(get(ext, 'region', ''));\nif (get(ctx.lookup.due_day, region, null) == null) return [];\nreturn [{\n  entity_id: run.entity_id,\n  title: (run.salary_coverage.to.slice(0, 7)) + ': Declare and pay social insurance' + ' (¥' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via local tax/SI portal',\n  due_on: add_days(month_start(run.salary_coverage.from), get(ctx.lookup.due_day, region, 1) - 1),\n  occurrence_key: 'SI_MONTHLY_PAYMENT:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
+					"effects": "// 沪税公告2023年第2号 (上海15日); 云税公告2023年第5号 (云南20日)\nconst run = ctx.entry;\nconst ext = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = String(get(ext, 'region', ''));\nif (get(ctx.lookup.due_day, region, null) == null) return [];\nreturn [{\n  entity_id: run.entity_id,\n  title: run.salary_coverage.from.slice(0, 7) + ': ' + ctx.lookup.title,\n  due_on: add_days(month_start(run.salary_coverage.from), get(ctx.lookup.due_day, region, 1) - 1),\n  occurrence_key: 'SI_MONTHLY_PAYMENT:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
 				},
 				"HPF_MONTHLY_REMITTANCE": {
 					"name": "Housing provident fund monthly remittance",
-					"description": "Remit employee and employer housing provident fund (HPF) contributions to the local housing provident fund management centre within 5 days of the pay date.",
+					"description": "Remit employee and employer housing provident fund (HPF) contributions to the local housing provident fund management centre within 5 days of the pay date. Reconcile all paid runs for the period before filing.",
 					"lookup": {
 						"title": "Remit housing provident fund to local HPF centre",
 						"due_days": 5
@@ -2596,19 +2591,14 @@
 					"reads": {
 						"obligation": {
 							"where": {
-								"state": {
-									"eq": "OPEN"
-								},
-								"entity_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "entry.entity_id"
+										"var": "'HPF_MONTHLY_REMITTANCE:' + ctx.entry.entity_id + ':' + ctx.entry.salary_coverage.from.slice(0, 7)"
 									}
-								},
-								"employee_id": {
-									"is_null": true
 								}
 							},
-							"limit": 10000
+							"fields": ["occurrence_key"],
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -2622,14 +2612,14 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 住房公积金管理条例 第十九条第一款: Raises the monthly housing-provident-fund remittance task five days after the run's pay date.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HPF\",\"HPF_SUPPLEMENTARY\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst key = 'HPF_MONTHLY_REMITTANCE:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7);\nreturn !ctx.reads.obligation.some((task) => task.occurrence_key === key);",
+					"condition": "// 住房公积金管理条例 第十九条第一款: Raises the monthly housing-provident-fund remittance task five days after the run's pay date.\nif (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HPF\",\"HPF_SUPPLEMENTARY\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nreturn total > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 住房公积金管理条例 第十九条第一款: Raises the monthly housing-provident-fund remittance task five days after the run's pay date.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HPF\",\"HPF_SUPPLEMENTARY\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst run = ctx.entry;\nreturn [{\n  entity_id: run.entity_id,\n  title: (run.salary_coverage.to.slice(0, 7)) + ': Remit housing provident fund' + ' (¥' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' to local HPF centre',\n  due_on: add_days(run.pay_date, ctx.lookup.due_days),\n  occurrence_key: 'HPF_MONTHLY_REMITTANCE:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
+					"effects": "// 住房公积金管理条例 第十九条第一款: Raises the monthly housing-provident-fund remittance task five days after the run's pay date.\nconst run = ctx.entry;\nreturn [{\n  entity_id: run.entity_id,\n  title: run.salary_coverage.from.slice(0, 7) + ': ' + ctx.lookup.title,\n  due_on: add_days(run.pay_date, ctx.lookup.due_days),\n  occurrence_key: 'HPF_MONTHLY_REMITTANCE:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
 				},
 				"IIT_MONTHLY_DECLARATION": {
 					"name": "IIT withholding declaration and payment",
-					"description": "File the monthly individual income tax (IIT) withholding return and pay withheld tax via the Natural Person Electronic Tax Bureau (ITS) by the 15th of the following month.",
+					"description": "File the monthly individual income tax (IIT) withholding return and pay withheld tax via the Natural Person Electronic Tax Bureau (ITS) by the 15th of the following month. Reconcile all paid runs for the period before filing.",
 					"lookup": {
 						"title": "File and pay IIT withholding via ITS",
 						"due_days": 14,
@@ -2663,19 +2653,14 @@
 					"reads": {
 						"obligation": {
 							"where": {
-								"state": {
-									"eq": "OPEN"
-								},
-								"entity_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "entry.entity_id"
+										"var": "'IIT_MONTHLY_DECLARATION:' + ctx.entry.entity_id + ':' + ctx.entry.salary_coverage.from.slice(0, 7)"
 									}
-								},
-								"employee_id": {
-									"is_null": true
 								}
 							},
-							"limit": 10000
+							"fields": ["occurrence_key"],
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -2689,14 +2674,14 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 个人所得税法 第十四条第一款 (次月十五日内缴入国库并报送扣缴申报表): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"IIT\",\"IIT_ANNUAL_BONUS\",\"IIT_SEVERANCE\",\"IIT_EARLY_RETIREMENT\",\"IIT_INTERNAL_RETIREMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst key = 'IIT_MONTHLY_DECLARATION:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7);\nreturn !ctx.reads.obligation.some((task) => task.occurrence_key === key);",
+					"condition": "// 个人所得税法 第十四条第一款 (次月十五日内缴入国库并报送扣缴申报表): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"IIT\",\"IIT_ANNUAL_BONUS\",\"IIT_SEVERANCE\",\"IIT_EARLY_RETIREMENT\",\"IIT_INTERNAL_RETIREMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn total > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 个人所得税法 第十四条第一款 (次月十五日内缴入国库并报送扣缴申报表): obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"IIT\",\"IIT_ANNUAL_BONUS\",\"IIT_SEVERANCE\",\"IIT_EARLY_RETIREMENT\",\"IIT_INTERNAL_RETIREMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst run = ctx.entry;\nconst filing = month_start(add_months(month_start(run.pay_date), 1));\nreturn [{\n  entity_id: run.entity_id,\n  title: (run.salary_coverage.to.slice(0, 7)) + ': File and pay IIT withholding' + ' (¥' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via ITS',\n  due_on: get(ctx.lookup.filing_dates, filing.slice(0, 7), add_days(filing, ctx.lookup.due_days)),\n  occurrence_key: 'IIT_MONTHLY_DECLARATION:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
+					"effects": "// 个人所得税法 第十四条第一款 (次月十五日内缴入国库并报送扣缴申报表): obligation/deadline emission.\nconst run = ctx.entry;\nconst filing = month_start(add_months(month_start(run.pay_date), 1));\nreturn [{\n  entity_id: run.entity_id,\n  title: run.salary_coverage.from.slice(0, 7) + ': ' + ctx.lookup.title,\n  due_on: get(ctx.lookup.filing_dates, filing.slice(0, 7), add_days(filing, ctx.lookup.due_days)),\n  occurrence_key: 'IIT_MONTHLY_DECLARATION:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
 				},
 				"UNION_FUND_REMITTANCE": {
 					"name": "Union fund monthly remittance",
-					"description": "Declare and remit the 2% employer trade union fund contribution via the local tax portal by the 15th of the following month.",
+					"description": "Declare and remit the 2% employer trade union fund contribution via the local tax portal by the 15th of the following month. Reconcile all paid runs for the period before filing.",
 					"lookup": {
 						"title": "Remit 2% trade union fund",
 						"due_day": {
@@ -2729,19 +2714,14 @@
 					"reads": {
 						"obligation": {
 							"where": {
-								"state": {
-									"eq": "OPEN"
-								},
-								"entity_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "entry.entity_id"
+										"var": "'UNION_FUND_REMITTANCE:' + ctx.entry.entity_id + ':' + ctx.entry.salary_coverage.from.slice(0, 7)"
 									}
-								},
-								"employee_id": {
-									"is_null": true
 								}
 							},
-							"limit": 10000
+							"fields": ["occurrence_key"],
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -2755,10 +2735,10 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 上海市工会条例 (2002年修正) 第四十一条: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"UNION_FUND\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst key = 'UNION_FUND_REMITTANCE:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7);\nreturn !ctx.reads.obligation.some((task) => task.occurrence_key === key);",
+					"condition": "// 上海市工会条例 (2002年修正) 第四十一条: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"UNION_FUND\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nreturn total > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 上海市工会条例 (2002年修正) 第四十一条: obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"UNION_FUND\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst run = ctx.entry;\nconst ext = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = String(get(ext, 'region', ''));\nconst union = get(ext, 'union_established', false) === true ||\n  (get(ctx.lookup.preparatory, region, '') === 'ORGANISATION' && get(ext, 'union_preparatory', false) === true);\nif (!union) return [];\nreturn [{\n  entity_id: run.entity_id,\n  title: (run.salary_coverage.to.slice(0, 7)) + ': Remit 2% trade union fund' + ' (¥' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')',\n  due_on: get(ctx.lookup.due_day, region, null) == null\n  ? month_end(add_months(month_start(run.salary_coverage.from), 1))\n  : add_days(month_start(add_months(run.salary_coverage.from, 1)), get(ctx.lookup.due_day, region, 1) - 1),\n  occurrence_key: 'UNION_FUND_REMITTANCE:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
+					"effects": "// 上海市工会条例 (2002年修正) 第四十一条: obligation/deadline emission.\nconst run = ctx.entry;\nconst ext = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = String(get(ext, 'region', ''));\nconst union = get(ext, 'union_established', false) === true ||\n  (get(ctx.lookup.preparatory, region, '') === 'ORGANISATION' && get(ext, 'union_preparatory', false) === true);\nif (!union) return [];\nreturn [{\n  entity_id: run.entity_id,\n  title: run.salary_coverage.from.slice(0, 7) + ': ' + ctx.lookup.title,\n  due_on: get(ctx.lookup.due_day, region, null) == null\n  ? month_end(add_months(month_start(run.salary_coverage.from), 1))\n  : add_days(month_start(add_months(run.salary_coverage.from, 1)), get(ctx.lookup.due_day, region, 1) - 1),\n  occurrence_key: 'UNION_FUND_REMITTANCE:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
 				},
 				"UNION_PREPARATORY_FUND": {
 					"name": "Union preparatory fund quarterly declaration (Kunming, no union)",
@@ -2826,9 +2806,7 @@
 					"name": "Annual income and withholding statement to employees",
 					"description": "Provide employees with their annual income and IIT withholding statement after the tax year ends so they can complete annual reconciliation.",
 					"lookup": {
-						"title": "Provide annual IIT income and withholding statements to employees",
-						"offset_months": 1,
-						"month": "01"
+						"offset_months": 2
 					},
 					"references": [
 						{
@@ -2841,28 +2819,10 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"state": {
-									"eq": "OPEN"
-								},
-								"entity_id": {
-									"eq": {
-										"var": "entry.entity_id"
-									}
-								},
-								"employee_id": {
-									"is_null": true
-								}
-							},
-							"limit": 10000
-						}
-					},
-					"condition": "// 国家税务总局《个人所得税扣缴申报管理办法(试行)》(公告2018年第61号) 第十三条: Raises the annual employee income and withholding statement task after the tax year ends.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nif (run.salary_coverage.from.slice(5, 7) !== ctx.lookup.month) return false;\nconst key = 'IIT_INCOME_STATEMENT:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7);\nreturn !ctx.reads.obligation.some((task) => task.occurrence_key === key);",
+					"condition": "// 国家税务总局《个人所得税扣缴申报管理办法(试行)》(公告2018年第61号) 第十三条: Raises the annual employee income and withholding statement task after the tax year ends.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 国家税务总局《个人所得税扣缴申报管理办法(试行)》(公告2018年第61号) 第十三条: Raises the annual employee income and withholding statement task after the tax year ends.\nconst run = ctx.entry;\nreturn [{\n  entity_id: run.entity_id,\n  title: (run.salary_coverage.from.slice(0, 4)) + ': Provide annual IIT income and withholding statements to employees',\n  due_on: month_end(add_months(run.salary_coverage.from, ctx.lookup.offset_months)),\n  occurrence_key: 'IIT_INCOME_STATEMENT:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
+					"effects": "// 国家税务总局《个人所得税扣缴申报管理办法(试行)》(公告2018年第61号) 第十三条: Raises the annual employee income and withholding statement task after the tax year ends.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Provide annual IIT income and withholding statements to employees',\n due_on: month_end(add_months(end, ctx.lookup.offset_months)),\n occurrence_key: 'IIT_INCOME_STATEMENT:' + ctx.entry.entity_id + ':' + year\n}];"
 				},
 				"IIT_ANNUAL_RECONCILIATION": {
 					"name": "IIT annual reconciliation (综合所得汇算清缴)",
@@ -4519,6 +4479,27 @@
 							"url": "https://www.court.gov.cn",
 							"quote": "Any agreement waiving statutory social insurance is void.",
 							"effective_from": "2025-12-01"
+						}
+					]
+				},
+				"STANDARD_WORKING_HOURS": {
+					"description": "For employees on standard hours, keep ordinary working time within 8 hours per day and 40 hours per week. Record overtime separately.",
+					"target_collection": "employment",
+					"events": ["create", "update"],
+					"order": 10,
+					"condition": "return ctx.entry.engagement === 'EMPLOYEE' && get(ctx.entry.terms, 'statutory_work_category', '') === 'STANDARD';",
+					"validate": "const terms = ctx.entry.terms;\nif (terms.normal_hours_per_day <= ctx.lookup.daily_hours && terms.normal_hours_per_week <= ctx.lookup.weekly_hours) return true;\nreturn 'Ordinary working time exceeds ' + ctx.lookup.daily_hours + ' hours per day or ' + ctx.lookup.weekly_hours + ' per week. Check the work schedule and record overtime separately.';",
+					"lookup": {
+						"daily_hours": 8,
+						"weekly_hours": 40
+					},
+					"references": [
+						{
+							"title": "国务院关于职工工作时间的规定",
+							"locator": "Articles 3, 5 and 6",
+							"url": "https://xzfg.moj.gov.cn/front/law/detail?LawID=629",
+							"quote": "职工每日工作8小时，每周工作40小时。",
+							"effective_from": "1995-05-01"
 						}
 					]
 				},

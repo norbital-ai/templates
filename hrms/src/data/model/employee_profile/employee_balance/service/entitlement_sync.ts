@@ -66,7 +66,7 @@ interface CompanyCache {
 	readonly lawTurns: Map<string, string | undefined>;
 }
 /** People synced in one pass of reads and one settle. */
-const SYNC_BATCH = 200;
+const SYNC_BATCH = 40;
 /** How far ahead a sync asks for the day its answer would next differ: every yearly window turns inside it. */
 const HORIZON_DAYS = 367;
 const rangeFrom = (stint: JsonObject) =>
@@ -81,7 +81,7 @@ const rangeFrom = (stint: JsonObject) =>
  * `boundary`, the first day on which anyone's answer would differ: the day to sync next.
  */
 export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
-	ctx: Ctx,
+	ctx: Ctx & Pick<EffectCtx, 'schedule'>,
 	employees?: readonly string[]
 ) {
 	if (employees?.length === 0) return { people: 0, boundary: undefined };
@@ -92,17 +92,23 @@ export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 		loaded: new Set(),
 		lawTurns: new Map()
 	};
-	if (employees !== undefined) {
-		// the people named: their ids are in hand, a batch of them at a time
-		let people = 0;
-		let boundary: string | undefined;
-		for (const batch of Arr.chunksOf(idsOf('employee_profile', employees), SYNC_BATCH)) {
-			const synced = yield* syncPeople(ctx, batch, companies, boundary);
-			people += synced.people;
-			boundary = synced.boundary;
+	// Each invocation has its own CPU limit. Queue large sets under the usual per-group key.
+	// A full scan replaces the previous groups by position. Each group then has just one
+	// timed continuation. A targeted write keeps its own key and can advance a full scan.
+	let slot = 0;
+	const sync = Effect.fnUntraced(function* (
+		ids: readonly Id<'employee_profile'>[],
+		before?: string
+	) {
+		if (ids.length <= SYNC_BATCH) return yield* syncPeople(ctx, ids, companies, before);
+		for (const group of Arr.chunksOf(ids, SYNC_BATCH)) {
+			const key = employees === undefined ? `ledger:next:${slot++}` : ledgerKey(group);
+			yield* ctx.schedule('ledger', { employees: group }, { key, conflict: 'replace' });
 		}
-		return { people, boundary };
-	}
+		return { people: 0, boundary: before };
+	});
+	if (employees !== undefined)
+		return yield* sync(idsOf('employee_profile', [...new Set(employees)]));
 	const initial: { readonly people: number; readonly boundary: string | null } = {
 		people: 0,
 		boundary: null
@@ -110,13 +116,11 @@ export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 	// everyone with a stint: a keyset scan of them
 	const done = yield* ctx.query(
 		{
-			employee_profile: { where: { employment: { some: {} } }, fields: ['id'], limit: SYNC_BATCH }
+			employee_profile: { where: { employment: { some: {} } }, fields: ['id'], limit: 1000 }
 		},
 		function* (rows, { acc }) {
-			const synced = yield* syncPeople(
-				ctx,
+			const synced = yield* sync(
 				rows.map((row) => row.id),
-				companies,
 				acc.boundary ?? undefined
 			);
 			return { people: acc.people + synced.people, boundary: synced.boundary ?? null };
@@ -576,12 +580,9 @@ export const writesLedger = (ctx: { readonly policies: readonly string[] }) =>
 	ctx.policies.includes('payroll_execution');
 
 /** A sync that failed for good raises a task, so nothing is lost in silence. */
-export const raiseFailure = Effect.fn('ledger.raiseFailure')(function* (
-	ctx: Ctx,
-	label: string,
-	reason: string,
-	title = 'Ledger sync failed'
-) {
+export const raiseFailure = Effect.fn('ledger.raiseFailure')(function* (ctx: Ctx) {
+	// This workspace-wide incident can land in an unrelated entity. Keep all error
+	// details in the failed run, even if an exception includes confidential values.
 	// any one company carries the task: the first page is enough, however many there are
 	const { entity } = yield* ctx.query({ entity: { fields: ['id'], limit: 1 } });
 	const first = entity.rows[0];
@@ -592,8 +593,8 @@ export const raiseFailure = Effect.fn('ledger.raiseFailure')(function* (
 			rows: [
 				{
 					entity_id: first.id,
-					title: `${title}: ${label}. ${reason}`,
-					occurrence_key: `ledger-failure:${ctx.today}:${label}`
+					title: 'Ledger sync failed. Ask the HR manager to review the failed run.',
+					occurrence_key: `ledger-failure:${ctx.today}:entitlement sync`
 				}
 			],
 			on_conflict: 'keep'

@@ -37,7 +37,7 @@ const base = withSister(
 );
 describe('a row moved to another company', () => {
 	// the second person works for the sister company, and is the pack company's HR controller: they read the sister
-	// company as its employee, and hold only the pack's
+	// company only with the optional request permission. Ordinary employees cannot even link it.
 	const second = withSecond(base);
 	const seed = {
 		...second,
@@ -60,7 +60,17 @@ describe('a row moved to another company', () => {
 			const moved = yield* refusal(
 				hr.act({ 'holiday.update': [{ target, set: { entity_id: SISTER } }] })
 			);
-			assert.equal(moved.key, 'errors.entity_not_assigned');
+			assert.equal(moved.code, 'not_found');
+			const linked = yield* t.as(
+				t.member(['employee', 'requester', 'entity_hr_controller'], {
+					id: uuid(903),
+					teams: ['entity_hr_controller']
+				})
+			);
+			const outside = yield* refusal(
+				linked.act({ 'holiday.update': [{ target, set: { entity_id: SISTER } }] })
+			);
+			assert.equal(outside.key, 'errors.entity_not_assigned');
 			// a change that keeps the row in the company it holds still passes
 			const renamed = yield* hr.act({
 				'holiday.update': [{ target, set: { name: 'Christmas Day' } }]
@@ -114,7 +124,7 @@ describe('a loan', () => {
 	it.live('is made by HR controllers and the HR manager, and by no other role', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			// the worker's own login, under each role: every one reads the stint, and none may lend on it
+			// the worker's own login, under each role: only roster roles and L1 can reference the stint, and none may lend on it
 			for (const policies of [
 				['senior_management'],
 				['employee', 'manager'],
@@ -128,7 +138,9 @@ describe('a loan', () => {
 							'loan_catalog_entry.create': [loan]
 						})
 					)).code,
-					'forbidden',
+					policies.some((role) => ['manager', 'supervisor', 'team_leader'].includes(role))
+						? 'forbidden'
+						: 'not_found',
 					policies.join(', ')
 				);
 			for (const policies of [['hr_controller'], ['hr_manager']]) {

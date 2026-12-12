@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	/**
 	 * The legal entities this workspace operates, their holiday calendar, and the one-file holiday import:
 	 * a workbook with one sheet per entity. Existing days are skipped; imported days land unpublished.
@@ -74,26 +75,28 @@
 		key="entity"
 		toolbar={{
 			title: ctx.t('app.hr_controller.entities_title'),
-			actions: [
-				{
-					run: () => importDataRequest(ctx),
-					icon: 'lucide:file-up',
-					name: ctx.t('data_request.import'),
-					description: ctx.t('data_request.import_description')
-				},
-				{
-					run: () =>
-						runWorkbookImport(ctx, {
-							action: 'holiday.create',
-							recordLabel: ctx.t('app.settings.holidays').toLowerCase(),
-							buildPayload: holidayRows,
-							importedCount: (payload) => payload.length
-						}),
-					icon: 'lucide:file-spreadsheet',
-					name: ctx.t('import.holidays'),
-					description: ctx.t('holiday_calendar.import_spreadsheet_description')
-				}
-			]
+			actions: !canManageHr(ctx)
+				? []
+				: [
+						{
+							run: () => importDataRequest(ctx),
+							icon: 'lucide:file-up',
+							name: ctx.t('data_request.import'),
+							description: ctx.t('data_request.import_description')
+						},
+						{
+							run: () =>
+								runWorkbookImport(ctx, {
+									action: 'holiday.create',
+									recordLabel: ctx.t('app.settings.holidays').toLowerCase(),
+									buildPayload: holidayRows,
+									importedCount: (payload) => payload.length
+								}),
+							icon: 'lucide:file-spreadsheet',
+							name: ctx.t('import.holidays'),
+							description: ctx.t('holiday_calendar.import_spreadsheet_description')
+						}
+					]
 		}}
 		order_by={{ name: 'asc' }}
 		columns={['name', 'settings_code', 'confidential']}

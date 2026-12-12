@@ -10,8 +10,6 @@ export default app({
 			title: 'app.hr_employee.title',
 			icon: 'lucide:user-round',
 			landmarks: {
-				calendar: { label: 'guide.my_calendar', model: 'roster_entry', access: 'read' },
-				tabs: { label: 'guide.my_sections', model: 'leave_catalog_entry', access: 'read' },
 				face: { label: 'guide.my_face', model: 'employee_profile', access: 'update' }
 			}
 		}

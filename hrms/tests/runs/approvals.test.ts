@@ -7,7 +7,7 @@ import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
-import { isJsonObject, jsonObject } from '../../src/lib/foundation.ts';
+
 import { idOf } from '../../src/lib/reads.ts';
 import { amendments, carriedFor, cents, dropped, pay, run } from '../amendment_kit.ts';
 import {
@@ -22,6 +22,7 @@ import {
 	current,
 	decimalNumber,
 	packTerms,
+	stintOver,
 	withLead,
 	withSister
 } from '../kit.ts';
@@ -40,7 +41,7 @@ const staff = (id: number, name: string, team: string) => ({
 // the employee team's manager decides its members' requests; HR has no step, and an HR manager may decide in its place
 const reviewers = [staff(41, 'Payroll', 'hr_controller'), staff(42, 'Chief', 'hr_manager')];
 const seed = withLead({ ...base, sys_user: [...(base.sys_user ?? []), ...reviewers] });
-// an L1 manager decides only for the company they work in: Boss (`uuid(44)`) holds a stint there, the pack's unless named
+// Give the L1 reviewer a real stint to check that employment cannot grant approval rights.
 const bossEmployed = (rows: typeof base, entity: string = ENTITY): typeof base => ({
 	...rows,
 	employee_profile: [
@@ -60,7 +61,7 @@ const bossEmployed = (rows: typeof base, entity: string = ENTITY): typeof base =
 });
 const people = Effect.fnUntraced(function* (t: Kit) {
 	return {
-		me: yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] })),
+		me: yield* t.as(t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })),
 		lead: yield* t.as(yield* t.sign_in('lead@example.test')),
 		payroll: yield* t.as(yield* t.sign_in('payroll@example.test')),
 		chief: yield* t.as(yield* t.sign_in('chief@example.test'))
@@ -129,6 +130,64 @@ const claims = (t: Kit) =>
 const live = (rows: typeof seed = seed, now = NOW) => workspace({ seed: rows, now });
 
 describe('who may decide a request', () => {
+	it.live('only HR can review a request spanning a transfer between companies', () => {
+		const current = stintOver(base, '2026-02-01');
+		const prior = stintOver(base, '2025-01-01', '2026-01-31');
+		const previous = idOf('employment', uuid(962));
+		const sister = idOf('entity', uuid(900));
+		const transferred = withSister({
+			...seed,
+			employment: [
+				...(seed.employment ?? []).filter((row) => row.id !== STINT),
+				...(current.employment ?? []),
+				...(prior.employment ?? []).map((row) => ({ ...row, id: previous, entity_id: sister }))
+			],
+			contract_terms: [
+				...(current.contract_terms ?? []),
+				...(prior.contract_terms ?? []).map((row) => ({
+					...row,
+					id: uuid(963),
+					employment_id: previous,
+					pay_group_id: uuid(908)
+				}))
+			],
+			statutory_parameters: [
+				...(current.statutory_parameters ?? []),
+				...(prior.statutory_parameters ?? []).map((row) => ({
+					...row,
+					id: uuid(964),
+					employment_id: previous
+				}))
+			]
+		});
+		return Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* syncAll(t);
+			const { me, lead, chief } = yield* people(t);
+			const asked = yield* me.act({
+				'claim_catalog_entry.create': [
+					claimOf(10),
+					{
+						...claimOf(20),
+						entity_id: sister,
+						employment_id: previous,
+						incurred_on: PlainDate.make('2026-01-10')
+					}
+				]
+			});
+			assert.ok(asked.kind === 'pending_approval');
+			const decision = yield* Effect.result(approve(lead, asked.request_id));
+			assert.equal(
+				decision._tag,
+				'Failure',
+				'a supervisor in only one company approved both claims'
+			);
+			assert.match(String(decision.failure), /Only the approver/);
+			yield* approve(chief, asked.request_id);
+			assert.equal((yield* claims(t)).length, 2);
+		}).pipe(Effect.provide(live(transferred)));
+	});
+
 	it.live('the person who asked cannot decide their own', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -171,12 +230,14 @@ describe('who may decide a request', () => {
 	);
 
 	// a supervisor's team holds two policies with the same limits: their own request is one act like anyone's, and goes
-	// to their own manager, the L1 manager, never to a fellow supervisor or the production manager of other people
-	it.live('a supervisor asks for their own leave, and their manager decides it', () =>
+	// to HR, never to a fellow supervisor or the production manager of other people
+	it.live('an HR manager decides a supervisor’s leave, even with L1 in the same company', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const me = yield* t.as(yield* t.sign_in('worker@example.test'));
+			const me = yield* t.as(
+				t.member(['employee', 'supervisor', 'requester'], { id: uuid(3), teams: ['supervisor'] })
+			);
 			const { lead, payroll } = yield* people(t);
 			const deputy = yield* t.as(yield* t.sign_in('deputy@example.test'));
 			const boss = yield* t.as(yield* t.sign_in('boss@example.test'));
@@ -186,7 +247,8 @@ describe('who may decide a request', () => {
 					yield* refusal(approve(other, asked.request_id)),
 					/Only the approver may approve/
 				);
-			yield* approve(boss, asked.request_id);
+			assert.match(yield* refusal(approve(boss, asked.request_id)), /Only the approver/);
+			yield* approve((yield* people(t)).chief, asked.request_id);
 			assert.ok((yield* posted(t, 'leave_catalog_entry', asked.id)) > 0);
 		}).pipe(
 			Effect.provide(
@@ -209,45 +271,46 @@ describe('who may decide a request', () => {
 		)
 	);
 
-	// an L1 manager is their own company's: working elsewhere, they are passed over and senior management decides
-	it.live(
-		"an L1 manager of another company does not decide a supervisor's leave; senior management does",
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* syncAll(t);
-				const me = yield* t.as(yield* t.sign_in('worker@example.test'));
-				const boss = yield* t.as(yield* t.sign_in('boss@example.test'));
-				const exec = yield* t.as(yield* t.sign_in('exec@example.test'));
-				const asked = yield* leave(me, DAY);
-				assert.match(
-					yield* refusal(approve(boss, asked.request_id)),
-					/Only the approver may approve/
-				);
-				yield* approve(exec, asked.request_id);
-				assert.ok((yield* posted(t, 'leave_catalog_entry', asked.id)) > 0);
-			}).pipe(
-				Effect.provide(
-					live(
-						bossEmployed(
-							withSister(
-								withLead({
-									...base,
-									sys_user: [
-										...(base.sys_user ?? []).map((row) =>
-											row.id === uuid(3) ? { ...row, team: 'supervisor' } : row
-										),
-										...reviewers,
-										staff(44, 'Boss', 'manager'),
-										staff(45, 'Exec', 'senior_management')
-									]
-								})
-							),
-							uuid(900)
-						)
+	// A different company also leaves the L1 reviewer read-only.
+	it.live("an L1 manager of another company does not decide a supervisor's leave; HR does", () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* syncAll(t);
+			const me = yield* t.as(
+				t.member(['employee', 'supervisor', 'requester'], { id: uuid(3), teams: ['supervisor'] })
+			);
+			const boss = yield* t.as(yield* t.sign_in('boss@example.test'));
+			const exec = yield* t.as(yield* t.sign_in('exec@example.test'));
+			const asked = yield* leave(me, DAY);
+			assert.match(
+				yield* refusal(approve(boss, asked.request_id)),
+				/Only the approver may approve/
+			);
+			assert.match(yield* refusal(approve(exec, asked.request_id)), /Only the approver/);
+			yield* approve((yield* people(t)).chief, asked.request_id);
+			assert.ok((yield* posted(t, 'leave_catalog_entry', asked.id)) > 0);
+		}).pipe(
+			Effect.provide(
+				live(
+					bossEmployed(
+						withSister(
+							withLead({
+								...base,
+								sys_user: [
+									...(base.sys_user ?? []).map((row) =>
+										row.id === uuid(3) ? { ...row, team: 'supervisor' } : row
+									),
+									...reviewers,
+									staff(44, 'Boss', 'manager'),
+									staff(45, 'Exec', 'senior_management')
+								]
+							})
+						),
+						uuid(900)
 					)
 				)
 			)
+		)
 	);
 
 	it.live('the manager decides once: a second approval moves and posts nothing more', () =>
@@ -358,7 +421,7 @@ describe('an HR person asks like anyone', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const alone = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+			const alone = yield* t.as(t.member(['employee', 'requester'], { id: uuid(3) }));
 			assert.match(
 				yield* refusal(
 					alone.act({
@@ -930,7 +993,7 @@ describe('payroll payment approval and employee isolation', () => {
 	);
 
 	it.live(
-		'hr_controller runs payroll directly, marking PAID requires L1 manager/HR manager approval, rejection restores UNPAID, and employees see only own payslips',
+		'hr_controller runs payroll directly, marking PAID requires HR manager approval, rejection restores UNPAID, and employees cannot query payroll',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -972,8 +1035,9 @@ describe('payroll payment approval and employee isolation', () => {
 				assert.match(yield* refusal(approve(payroll, asked.request_id)), /Only the approver/);
 				assert.match(yield* refusal(approve(lead, asked.request_id)), /Only the approver/);
 
-				// Rejection cleanly restores UNPAID; resubmission + L1 manager approval locks PAID
-				yield* boss.approvals.decide(asked.request_id, { decision: 'reject', reason: 'Recheck' });
+				// Rejection cleanly restores UNPAID; resubmission + HR manager approval locks PAID
+				assert.match(yield* refusal(approve(boss, asked.request_id)), /Only the approver/);
+				yield* chief.approvals.decide(asked.request_id, { decision: 'reject', reason: 'Recheck' });
 				const [reopened] = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
 				assert.ok(reopened !== undefined);
 				assert.equal(reopened.state, 'UNPAID');
@@ -981,7 +1045,7 @@ describe('payroll payment approval and employee isolation', () => {
 					'payroll_run.update': [{ target: reopened, set: { state: 'PAID' } }]
 				});
 				assert.equal(asked2.kind, 'pending_approval');
-				yield* approve(boss, asked2.request_id);
+				yield* approve(chief, asked2.request_id);
 				const [paid] = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
 				assert.ok(paid !== undefined);
 				assert.equal(paid.state, 'PAID');
@@ -989,7 +1053,7 @@ describe('payroll payment approval and employee isolation', () => {
 					(yield* refusal(chief.act({ 'payroll_run.delete': [{ target: paid }] }))).length > 0
 				);
 
-				// L1 manager reads HR controller data (all payslips) without payroll write rights; senior_management marks PAID directly
+				// L1 manager reads HR controller data (all payslips) without payroll write rights; the former senior role cannot mark PAID
 				const bossRead = yield* boss.query({
 					payslip: { fields: ['id', 'employee_id'], limit: 10 }
 				});
@@ -1010,37 +1074,18 @@ describe('payroll payment approval and employee isolation', () => {
 					payroll_run: { where: { period: { eq: '2026-03' } }, limit: 1 }
 				})).payroll_run.rows;
 				assert.ok(mar !== undefined);
-				assert.equal(
-					(yield* exec.act({ 'payroll_run.update': [{ target: mar, set: { state: 'PAID' } }] }))
-						.kind,
-					'committed'
+				assert.ok(
+					yield* Effect.flip(
+						exec.act({ 'payroll_run.update': [{ target: mar, set: { state: 'PAID' } }] })
+					)
 				);
-
-				// Employees see only their own payslips even through nested payroll_run.payslips
-				const own = yield* me.query({
-					employee_profile: { fields: ['id'], limit: 10 },
-					payroll_run: {
-						fields: ['id', 'period'],
-						payslips: { fields: ['id', 'employee_id'], limit: 10 },
-						limit: 10
-					}
-				});
-				const ownProfiles =
-					own.employee_profile !== undefined && 'rows' in own.employee_profile
-						? own.employee_profile.rows
-						: [];
-				const ownRuns =
-					own.payroll_run !== undefined && 'rows' in own.payroll_run ? own.payroll_run.rows : [];
-				assert.equal(ownProfiles.length, 1);
-				const ownFirst = ownProfiles[0];
-				assert.ok(ownFirst !== undefined);
-				const ownId = jsonObject(ownFirst).id;
-				const leaked = ownRuns.flatMap((entry) => {
-					const slips = jsonObject(entry).payslips;
-					if (!Array.isArray(slips)) return [];
-					return slips.filter((s: unknown) => isJsonObject(s) && s.employee_id !== ownId);
-				});
-				assert.deepEqual(leaked, []);
+				assert.ok(
+					yield* Effect.flip(
+						me.query({
+							payroll_run: { fields: ['id'], payslips: { fields: ['net_pay'] }, limit: 10 }
+						})
+					)
+				);
 			}).pipe(Effect.provide(live(multiSeed, '2026-03-28T02:00:00.000Z')))
 	);
 });

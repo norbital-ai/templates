@@ -59,24 +59,7 @@ export default model('entity', {
 		self_service: {
 			fields: ['name', 'settings_code', 'time_zone']
 		},
-		kiosk: {
-			fields: ['name', 'settings_code', 'time_zone'],
-			employment: {
-				fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'],
-				employee_id: {
-					fields: [
-						'name',
-						'email',
-						'phone',
-						'face_embedding',
-						'face_templates',
-						'face_photo',
-						'face_enrollment_status',
-						'face_enrolled_at'
-					]
-				}
-			}
-		}
+		kiosk: { fields: ['name', 'settings_code', 'time_zone'] }
 	},
 	create: {
 		fields: columns,
@@ -101,6 +84,25 @@ export default model('entity', {
 			const blank = changes.findIndex(({ set }) => set.code != null && set.code.trim() === '');
 			if (blank >= 0)
 				return yield* ctx.refuse('errors.entity_code_blank', { row: blank, field: 'code' });
+			// Never carry ordinary assignments into a new confidential scope.
+			const restricting = changes.filter(
+				({ before, after }) => !before.confidential && after.confidential
+			);
+			if (restricting.length) {
+				const { entity_hr_controller } = yield* ctx.query({
+					entity_hr_controller: {
+						where: { entity_id: { in: restricting.map(({ before }) => before.id) } },
+						fields: ['entity_id'],
+						limit: 1
+					}
+				});
+				const held = entity_hr_controller.rows[0];
+				if (held)
+					return yield* ctx.refuse('errors.entity_confidential_no_controller', {
+						row: changes.findIndex(({ before }) => before.id === held.entity_id),
+						field: 'confidential'
+					});
+			}
 			// a company with a dated change or a stint keeps its law
 			const moving = changes.flatMap((change) =>
 				change.changed('settings_code') ? [change.before.id] : []
@@ -129,26 +131,6 @@ export default model('entity', {
 			return changes.map(({ set }) => (set.code == null ? set : { ...set, code: set.code.trim() }));
 		},
 		effect: function* (changes, ctx) {
-			// Turning an entity confidential strips any assigned entity-scoped HR controllers immediately.
-			const newlyConfidential = changes
-				.filter(({ before, after }) => !before.confidential && after.confidential)
-				.map(({ after }) => after.id);
-			if (newlyConfidential.length > 0) {
-				const { entity_hr_controller } = yield* ctx.query({
-					entity_hr_controller: {
-						where: { entity_id: { in: newlyConfidential } },
-						fields: ['id', 'revision'],
-						limit: 10000
-					}
-				});
-				if (entity_hr_controller.rows.length > 0) {
-					yield* ctx.act({
-						'entity_hr_controller.delete': entity_hr_controller.rows.map((row) => ({
-							target: { id: row.id, revision: row.revision }
-						}))
-					});
-				}
-			}
 			// a company's particulars change on the day they are written: its effects read that day as the row's first
 			yield* tap(
 				ctx,

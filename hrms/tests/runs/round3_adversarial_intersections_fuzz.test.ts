@@ -261,7 +261,9 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					const t = yield* TestWorkspace;
 					yield* syncAll(t);
 					const admin = yield* t.as(t.admin);
-					const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
+					const me = yield* t.as(
+						t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })
+					);
 					const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
 
 					// Mar: create NPL on 2026-03-10 -> pay Mar (seals slots to Mar)

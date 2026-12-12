@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table, EmptyState, RecordShell, Sheet } from '@norbital-ai/ui';
@@ -24,7 +25,7 @@
 			order_by={{ due_on: 'asc' }}
 			initial_filter={{ state: { eq: 'OPEN' } }}
 			toolbar={{
-				new: () => (creating = true),
+				new: canManageHr(ctx) ? () => (creating = true) : false,
 				title: ctx.t('app.obligations.title')
 			}}
 			columns={['title', 'employee_id', 'due_on', 'state']}

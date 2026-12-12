@@ -394,7 +394,7 @@ describe('a change that waits for approval', () => {
 	const seed = (): Seed => withLead(base());
 	const claimed = (t: Kit, quantity: number) =>
 		t
-			.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }))
+			.as(t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] }))
 			.pipe(
 				Effect.andThen((caller) =>
 					caller.act({
@@ -520,7 +520,7 @@ describe('a change that waits for approval', () => {
 				yield* pay(t, '2026-02');
 				// a day of no-pay leave asked for next month: March's run does not pay it, so the run can be made
 				const asked = yield* t
-					.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }))
+					.as(t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] }))
 					.pipe(
 						Effect.andThen((caller) =>
 							caller.act({
@@ -565,7 +565,7 @@ describe('a change that waits for approval', () => {
 					const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
 					yield* pay(t, '2026-02');
 					const asked = yield* t
-						.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }))
+						.as(t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] }))
 						.pipe(
 							Effect.andThen((caller) =>
 								caller.act({

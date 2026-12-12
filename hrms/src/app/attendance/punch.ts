@@ -107,9 +107,8 @@ export const stationDay = (timeZone: string, nowMs: number): string =>
 export const stationFacesRead = (entity: Id<'entity'>) =>
 	({
 		employee_profile: {
-			output: 'kiosk',
+			output: 'faces',
 			where: {
-				face_enrollment_status: { eq: 'APPROVED' },
 				employment: { some: { entity_id: { eq: entity } } }
 			},
 			fields: ['name', 'face_embedding', 'face_templates'],
@@ -124,7 +123,8 @@ export const stationPeopleSearchRead = (entity: Id<'entity'>, search: string) =>
 			output: 'kiosk',
 			where: { employment: { some: { entity_id: { eq: entity } } } },
 			search,
-			fields: ['name', 'email'],
+			fields: ['name'],
+			employment: { where: { entity_id: { eq: entity } }, fields: ['employee_number'] },
 			limit: 20
 		}
 	}) as const;

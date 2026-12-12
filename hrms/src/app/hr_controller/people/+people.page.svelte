@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	/**
 	 * Workforce health for one legal entity (headcount in force today and twelve months of turnover and hire rate,
 	 * derived from the first and last days of its stints held in those months, never stored) and one profile per person
@@ -191,15 +192,17 @@
 				key={`people-${scope.id}`}
 				toolbar={{
 					title: ctx.t('app.people.profiles_title'),
-					new: true,
-					actions: [
-						{
-							run: () => importDataRequest(ctx),
-							icon: 'lucide:file-up',
-							name: ctx.t('data_request.import'),
-							description: ctx.t('data_request.import_description')
-						}
-					]
+					new: canManageHr(ctx),
+					actions: !canManageHr(ctx)
+						? []
+						: [
+								{
+									run: () => importDataRequest(ctx),
+									icon: 'lucide:file-up',
+									name: ctx.t('data_request.import'),
+									description: ctx.t('data_request.import_description')
+								}
+							]
 				}}
 				where={{
 					employment: {

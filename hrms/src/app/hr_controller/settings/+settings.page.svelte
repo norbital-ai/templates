@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Cluster, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -133,15 +134,15 @@
 
 <!-- the change log is the law's changes; research is the automation that files them, started from here -->
 {#snippet changeLog()}{#if head}<Stack size="fill" gap="sm">
-			<Cluster gap="xs" justify="end">
-				<Button
-					variant="outline"
-					disabled={research.pending}
-					onclick={() => research.run(ctx.run('statutory_research', { code: head.code }))}
-				>
-					{ctx.t('scheduled.research')}
-				</Button>
-			</Cluster>
+			{#if canManageHr(ctx)}<Cluster gap="xs" justify="end">
+					<Button
+						variant="outline"
+						disabled={research.pending}
+						onclick={() => research.run(ctx.run('statutory_research', { code: head.code }))}
+					>
+						{ctx.t('scheduled.research')}
+					</Button>
+				</Cluster>{/if}
 			<Scroll name={ctx.t('app.settings.change_log')} size="fill" inset>
 				<LawChanges {ctx} {chain} today={clock.today} />
 			</Scroll>

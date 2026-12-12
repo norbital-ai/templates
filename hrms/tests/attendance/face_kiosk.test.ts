@@ -774,8 +774,7 @@ describe('live workspace policies for self-help enrollment and kiosk schedule re
 				const got = yield* query(t, kiosk, {
 					entity: { output: 'kiosk', fields: ['name'], order_by: { name: 'asc' }, limit: 20 },
 					employee_profile: {
-						output: 'kiosk',
-						where: { face_enrollment_status: { eq: 'APPROVED' } },
+						output: 'faces',
 						fields: ['name', 'face_embedding', 'face_templates'],
 						limit: 20
 					},

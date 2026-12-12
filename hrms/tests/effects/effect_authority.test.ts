@@ -105,7 +105,9 @@ describe("the law's effects on a leave entry", () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
+			const me = yield* t.as(
+				t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })
+			);
 			const asked = yield* ask(me, '2026-03-03');
 			assert.ok(asked.kind === 'pending_approval');
 			// the employee cannot read the law: nothing fails, and nothing is raised while the request waits
@@ -125,7 +127,7 @@ describe("the law's effects on a leave entry", () => {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
 			const asked = yield* ask(
-				yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] })),
+				yield* t.as(t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })),
 				'2026-03-04'
 			);
 			assert.ok(asked.kind === 'pending_approval');

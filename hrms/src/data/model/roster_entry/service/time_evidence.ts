@@ -5,6 +5,53 @@ export interface TimeSpan {
 	readonly start: number;
 	readonly end: number;
 }
+const clockMinute = (time: unknown): number | null =>
+	typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+		? Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+		: null;
+
+/** Planned work in local clock minutes from midnight on the shift date.
+ * Subtract the union of unpaid breaks, clipped to the shift. Payroll converts the
+ * remaining boundaries to instants in the company's zone after this step. */
+export function shiftClockSpans(variant: JsonObject): readonly TimeSpan[] | null {
+	const start = clockMinute(variant.start_time);
+	const finish = clockMinute(variant.end_time);
+	if (start === null || finish === null) return null;
+	const end = finish + (variant.ends_next_day === true ? 1440 : 0);
+	const breaks: TimeSpan[] = [];
+	for (const pause of Array.isArray(variant.breaks) ? variant.breaks : []) {
+		if (!isJsonObject(pause) || pause.paid === true) continue;
+		const from = clockMinute(pause.start_time);
+		const to = clockMinute(pause.end_time);
+		if (from === null || to === null || from === to) continue;
+		const until = to + (to < from ? 1440 : 0);
+		const next = until <= start && end >= 1440 ? 1440 : 0;
+		const left = Math.max(start, from + next);
+		const right = Math.min(end, until + next);
+		if (left < right) breaks.push({ start: left, end: right });
+	}
+	const spans: TimeSpan[] = [];
+	let cursor = start;
+	for (const pause of breaks.sort((a, b) => a.start - b.start)) {
+		if (pause.start > cursor) spans.push({ start: cursor, end: pause.start });
+		cursor = Math.max(cursor, pause.end);
+	}
+	if (cursor < end) spans.push({ start: cursor, end });
+	return spans;
+}
+
+/** The same nominal length for the contract check and the roster board. */
+export const plannedShiftMinutes = (variant: unknown): number | null => {
+	if (!isJsonObject(variant)) return null;
+	if (variant.day_type !== 'WORK') return 0;
+	const spans = shiftClockSpans(variant);
+	if (spans === null)
+		return typeof variant.untimed_hours === 'number'
+			? Math.round(variant.untimed_hours * 60)
+			: null;
+	return spans.reduce((total, span) => total + span.end - span.start, 0);
+};
+
 // an instant is a stored ISO text with its offset, or the epoch milliseconds a run already worked out
 const instant = (value: unknown): number => {
 	if (typeof value === 'number' && Number.isFinite(value)) return value;

@@ -5382,6 +5382,72 @@
 				}
 			},
 			"registered_effect": {
+				"TRADITIONAL_HOLIDAY_CALENDAR": {
+					"name": "Annual traditional holiday calendar",
+					"description": "Check published company holidays in the current year and, from November, the following year. Confirm individual substitute days separately.",
+					"lookup": {
+						"minimum": 13,
+						"labour_day": "05-01"
+					},
+					"references": [
+						{
+							"title": "Labour Protection Act B.E. 2541, section 29",
+							"locator": "s.29",
+							"url": "https://www.mol.go.th/wp-content/uploads/sites/2/1998/01/Labour_Protection_Act_BE2541.pdf",
+							"quote": "Announce at least thirteen traditional holidays in advance each year, including National Labour Day. A weekly rest day collision requires a substitute holiday.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"source_collection": "payroll_run",
+					"events": ["update"],
+					"reads": {
+						"holiday": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								},
+								"employee_id": {
+									"is_null": true
+								},
+								"published_at": {
+									"is_null": false
+								},
+								"date": {
+									"gte": {
+										"var": "String(ctx.entry.salary_coverage.to).slice(0,4) + '-01-01'"
+									},
+									"lte": {
+										"var": "String(Number(String(ctx.entry.salary_coverage.to).slice(0,4)) + 1) + '-12-31'"
+									}
+								}
+							},
+							"fields": ["date", "kind", "given_to", "published_at", "employee_id", "replaces"],
+							"limit": 10000
+						},
+						"obligation": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								},
+								"occurrence_key": {
+									"like": {
+										"var": "'TH:HOLIDAY_CALENDAR:' + ctx.entry.entity_id + ':%'"
+									}
+								}
+							},
+							"fields": ["occurrence_key"],
+							"limit": 10000
+						}
+					},
+					"condition": "return ctx.entry.kind === 'ON_CYCLE' && ctx.entry.state === 'PAID';",
+					"target_collection": "obligation",
+					"target_action": "create",
+					"effects": "// LPA s.29. A replacement or a holiday for one worker cannot fill the company calendar.\nconst end = String(ctx.entry.salary_coverage.to);\nconst year = end.slice(0, 4);\nconst years = end.slice(5, 7) >= '11' ? [year, String(Number(year) + 1)] : [year];\nconst holidays = get(ctx, 'reads.holiday', []).filter((h) =>\n\tget(h, 'published_at', null) != null && get(h, 'employee_id', null) == null && get(h, 'replaces', null) == null &&\n\th.given_to === 'EVERYONE' && ['PUBLIC_HOLIDAY', 'SPECIAL_HOLIDAY', 'DOUBLE_HOLIDAY', 'DOUBLE_SPECIAL'].includes(h.kind));\nreturn years.flatMap((y) => {\n\tconst key = 'TH:HOLIDAY_CALENDAR:' + ctx.entry.entity_id + ':' + y;\n\tif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\n\tconst dates = holidays.filter((h) => String(h.date).slice(0, 4) === y).map((h) => h.date);\n\tconst count = dates.filter((date, i) => dates.indexOf(date) === i).length;\n\tif (count >= ctx.lookup.minimum && dates.includes(y + '-' + ctx.lookup.labour_day)) return [];\n\treturn [{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: y + ' holiday calendar. Publish at least 13 traditional holidays including 1 May and check substitute days.',\n\t\tdue_on: String(Number(y) - 1) + '-12-31',\n\t\toccurrence_key: key\n\t}];\n});"
+				},
 				"SSO_CONTRIBUTION_REMITTANCE": {
 					"name": "Social Security contribution return and payment (Sor Por Sor 1-10)",
 					"lookup": {
@@ -5667,29 +5733,10 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"employee_id": {
-									"is_null": true
-								},
-								"occurrence_key": {
-									"eq": {
-										"var": "'PND1_KOR_ANNUAL:' + ctx.entry.id"
-									}
-								}
-							}
-						}
-					},
-					"condition": "// Revenue Code s.58(2) (within January) as extended by the Ministry of para 2, cl: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst entry = ctx.entry;\nconst month = entry.salary_coverage.from.substring(5, 7);\nif (![\"02\"].includes(month)) return false;\nreturn true;",
+					"condition": "// Revenue Code s.58(2) (within January) as extended by the Ministry of para 2, cl: trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Revenue Code s.58(2) (within January) as extended by the Ministry of para 2, cl: obligation/deadline emission.\nconst entry = ctx.entry;\nconst facts = get(ctx.subject.employer, \"statutory_parameters\", {});\nconst online = get(facts, \"files_online\", false) === true;\nconst dueOn = online && month_end(entry.salary_coverage.from) <= ctx.lookup.online_effective_to ? entry.salary_coverage.from.substring(0, 4) + ctx.lookup.annual_due : month_end(entry.salary_coverage.from);\nconst key = \"PND1_KOR_ANNUAL\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  title: (String(Number(entry.salary_coverage.from.slice(0, 4)) - 1)) + ': File annual PND1 Kor withholding summary return with Revenue Department',\n  due_on: dueOn,\n  occurrence_key: key\n}];",
+					"effects": "// Revenue Code s.58(2) (within January) as extended by the Ministry of para 2, cl: obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File annual PND1 Kor withholding summary return with Revenue Department',\n due_on: get(ctx.subject.employer, 'statutory_parameters.files_online', false) && month_end(add_months(end, 2)) <= ctx.lookup.online_effective_to ? String(Number(year) + 1) + ctx.lookup.annual_due : month_end(add_months(end, 2)),\n occurrence_key: 'PND1_KOR_ANNUAL:' + ctx.entry.entity_id + ':' + year\n}];",
 					"description": "Submit the annual PND1 Kor employment income and withholding summary to the Revenue Department by the end of February (or 8 March if filing online)."
 				},
 				"WITHHOLDING_CERTIFICATE_ANNUAL": {
@@ -5708,29 +5755,10 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"employee_id": {
-									"is_null": true
-								},
-								"occurrence_key": {
-									"eq": {
-										"var": "'WITHHOLDING_CERTIFICATE_ANNUAL:' + ctx.entry.id"
-									}
-								}
-							}
-						}
-					},
-					"condition": "// Revenue Code s.50 bis; Revenue Department guidance on withholding: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst entry = ctx.entry;\nconst month = entry.salary_coverage.from.substring(5, 7);\nif (![\"02\"].includes(month)) return false;\nreturn true;",
+					"condition": "// Revenue Code s.50 bis; Revenue Department guidance on withholding: trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Revenue Code s.50 bis: issue annual 50 Tawi certificates by 15 February\nconst entry = ctx.entry;\nconst key = 'WITHHOLDING_CERTIFICATE_ANNUAL:' + entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  title: (String(Number(entry.salary_coverage.from.slice(0, 4)) - 1)) + ': Issue annual 50 Tawi withholding tax certificates to all employees',\n  due_on: add_days(month_start(entry.salary_coverage.from), ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
+					"effects": "// Revenue Code s.50 bis: issue annual 50 Tawi certificates by 15 February\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Issue annual 50 Tawi withholding tax certificates to all employees',\n due_on: add_days(month_start(add_months(end, 2)), ctx.lookup.date_offset_days),\n occurrence_key: 'WITHHOLDING_CERTIFICATE_ANNUAL:' + ctx.entry.entity_id + ':' + year\n}];",
 					"description": "Prepare and issue Form 50 Tawi annual withholding tax certificates to all employees by 15 February."
 				},
 				"WCF_ANNUAL_CONTRIBUTION": {
@@ -6540,8 +6568,8 @@
 					"effects": "// Labour Protection Act B.E. 2541 s.45(3): Raises the labour-inspector notice when a child employee leaves within seven days (LPA s.45).\nconst entry = ctx.entry;\nconst key = \"YOUNG_WORKER_EXIT_NOTICE\" + \":\" + entry.id + \":exit:\" + entry.effective_range.to;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employee_id: entry.employee_id,\n  employment_id: entry.id,\n  title: 'Notify labour inspector of young worker (<18) exit within 7 days',\n  due_on: add_days(entry.effective_range.to, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
 					"description": "Complete and document: labour-inspector notice when a child employee leaves within seven days (LPA s.45)."
 				},
-				"TEMPORARY_SHUTDOWN_NOTICE": {
-					"name": "Notify a temporary cessation of business",
+				"TEMPORARY_SHUTDOWN_NOTICE_REVISION": {
+					"name": "Correct the cessation notice deadline",
 					"lookup": {
 						"kind": "TEMPORARY_CESSATION",
 						"advance_notice_days": 3,
@@ -6550,14 +6578,14 @@
 					"references": [
 						{
 							"title": "Labour Protection Act B.E. 2541 s.75 para 2 (as replaced by Act No. 2 B.E. 2551)",
-							"locator": "s.75 para 2 (as replaced by Act No",
-							"url": "https://searchlaw.ocs.go.th",
-							"quote": "the employer informs the employees and the labour inspector in writing at least three working days before the cessation starts. Counted here in calendar days; move it earlier across a weekend or holiday.",
+							"locator": "s.75 para 2",
+							"url": "https://www.mol.go.th/wp-content/uploads/sites/2/1998/01/Labour_Protection_Act_BE2541.pdf",
+							"quote": "Notify employees and the labour inspector in writing at least three working days in advance.",
 							"effective_from": "2025-12-01"
 						}
 					],
 					"source_collection": "work_event",
-					"events": ["create"],
+					"events": ["update", "delete"],
 					"reads": {
 						"obligation": {
 							"where": {
@@ -6570,11 +6598,13 @@
 									"is_null": true
 								},
 								"occurrence_key": {
-									"eq": {
-										"var": "'TEMPORARY_SHUTDOWN_NOTICE:' + ctx.entry.id"
+									"like": {
+										"var": "'TEMPORARY_SHUTDOWN_NOTICE:' + ctx.entry.id + '%'"
 									}
 								}
-							}
+							},
+							"fields": ["revision", "state", "waiver_reason", "due_on", "occurrence_key"],
+							"limit": 10000
 						},
 						"holiday": {
 							"where": {
@@ -6582,15 +6612,85 @@
 									"eq": {
 										"var": "ctx.entry.entity_id"
 									}
+								},
+								"employee_id": {
+									"is_null": true
+								},
+								"published_at": {
+									"is_null": false
 								}
-							}
+							},
+							"fields": ["date", "kind", "given_to", "published_at", "employee_id", "replaces"],
+							"limit": 10000
+						}
+					},
+					"condition": "return ctx.entry.catalog_code === ctx.lookup.kind || get(ctx, 'before.catalog_code', '') === ctx.lookup.kind;",
+					"target_collection": "obligation",
+					"target_action": "update",
+					"effects": "// Section 75. A rescheduled deadline supersedes an open notice without rewriting its history.\nconst prefix = 'TEMPORARY_SHUTDOWN_NOTICE:' + ctx.entry.id;\nconst matches = get(ctx, 'reads.obligation', []).filter((o) => o.occurrence_key === prefix || o.occurrence_key.startsWith(prefix + ':'));\nconst holidays = get(ctx, 'reads.holiday', []).filter((h) => h.kind !== 'MAKEUP_WORKDAY' && h.given_to === 'EVERYONE').map((h) => h.date);\nconst due = add_working_days(ctx.entry.from, -ctx.lookup.advance_notice_days, holidays, ctx.lookup.weekend);\nconst reason = 'The cessation date changed or the shutdown was withdrawn.';\nconst active = ctx.after != null && ctx.entry.catalog_code === ctx.lookup.kind;\nreturn matches.flatMap((task) => {\n\tconst target = { id: task.id, revision: task.revision };\n\tconst current = active && task.due_on === due;\n\tif (!current && task.state === 'OPEN') return [{ target: target, set: { state: 'WAIVED', waiver_reason: reason } }];\n\tif (current && task.state === 'WAIVED' && task.waiver_reason === reason) return [{ target: target, set: { state: 'OPEN', waiver_reason: null } }];\n\treturn [];\n});",
+					"description": "Withdraw superseded notices. Reinstate the matching notice if the same deadline returns. Retain completed evidence and HR waivers."
+				},
+				"TEMPORARY_SHUTDOWN_NOTICE": {
+					"name": "Notify a temporary cessation of business",
+					"lookup": {
+						"kind": "TEMPORARY_CESSATION",
+						"advance_notice_days": 3,
+						"weekend": [0, 6]
+					},
+					"references": [
+						{
+							"title": "Labour Protection Act B.E. 2541 s.75 para 2 (as replaced by Act No. 2 B.E. 2551)",
+							"locator": "s.75 para 2",
+							"url": "https://www.mol.go.th/wp-content/uploads/sites/2/1998/01/Labour_Protection_Act_BE2541.pdf",
+							"quote": "Notify employees and the labour inspector in writing at least three working days in advance.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"source_collection": "work_event",
+					"events": ["create", "update"],
+					"reads": {
+						"obligation": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								},
+								"employee_id": {
+									"is_null": true
+								},
+								"occurrence_key": {
+									"like": {
+										"var": "'TEMPORARY_SHUTDOWN_NOTICE:' + ctx.entry.id + '%'"
+									}
+								}
+							},
+							"fields": ["revision", "state", "waiver_reason", "due_on", "occurrence_key"],
+							"limit": 10000
+						},
+						"holiday": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								},
+								"employee_id": {
+									"is_null": true
+								},
+								"published_at": {
+									"is_null": false
+								}
+							},
+							"fields": ["date", "kind", "given_to", "published_at", "employee_id", "replaces"],
+							"limit": 10000
 						}
 					},
 					"condition": "// Labour Protection Act B.E. 2541 s.75 para 2 (as replaced by Act No: trigger condition.\nreturn ctx.entry.catalog_code === ctx.lookup.kind;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// LPA s.75 para 2: written notice at least 3 working days before temporary cessation\nconst entry = ctx.entry;\nconst key = 'TEMPORARY_SHUTDOWN_NOTICE:' + entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nreturn [{\n  entity_id: entry.entity_id,\n  title: 'Give at least 3 days written notice of temporary work cessation to employees and labour inspector',\n  due_on: add_working_days(entry.from, -ctx.lookup.advance_notice_days, holidays, ctx.lookup.weekend),\n  occurrence_key: key\n}];",
-					"description": "Complete and document: written notice of a temporary cessation to employees and the labour inspector at least three days ahead (LPA s.75)."
+					"effects": "// Section 75. A rescheduled deadline supersedes an open notice without rewriting its history.\nconst prefix = 'TEMPORARY_SHUTDOWN_NOTICE:' + ctx.entry.id;\nconst matches = get(ctx, 'reads.obligation', []).filter((o) => o.occurrence_key === prefix || o.occurrence_key.startsWith(prefix + ':'));\nconst holidays = get(ctx, 'reads.holiday', []).filter((h) => h.kind !== 'MAKEUP_WORKDAY' && h.given_to === 'EVERYONE').map((h) => h.date);\nconst due = add_working_days(ctx.entry.from, -ctx.lookup.advance_notice_days, holidays, ctx.lookup.weekend);\nif (matches.some((task) => task.due_on === due || task.occurrence_key === prefix + ':' + due)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Notify staff and labour inspector in writing 3 working days before cessation. Check affected shifts and the 75% prior-wage floor.',\n\tdue_on: due,\n\toccurrence_key: prefix + ':' + due\n}];",
+					"description": "Complete and document: written notice of a temporary cessation to employees and the labour inspector at least three working days ahead (LPA s.75)."
 				},
 				"TECHNOLOGY_REDUNDANCY_NOTICE": {
 					"name": "Give 60 days' notice of a technology redundancy",
@@ -8274,6 +8374,21 @@
 				}
 			},
 			"leave_catalog": {
+				"EMPLOYER_IDLE": {
+					"lookup": {},
+					"references": [
+						{
+							"title": "Labour Protection Act B.E. 2541, section 75",
+							"locator": "s.75",
+							"url": "https://www.mol.go.th/wp-content/uploads/sites/2/1998/01/Labour_Protection_Act_BE2541.pdf",
+							"quote": "During a qualifying temporary stoppage other than force majeure the minimum is 75% of the prior working-day wage.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"subtotal": "PAID_BASIC",
+					"description": "Employer idle time under section 75. Record only affected scheduled working days at the statutory minimum under a matching temporary cessation event. Confirm the prior wage, affected site and any higher agreed pay. Do not record as an absence.",
+					"paid_share": "// LPA s.75. Only an explicitly booked slot in a temporary shutdown uses the reduced share.\nconst date = ctx.as_of;\nconst covered = ctx.work_events.some((event) => event.code === 'TEMPORARY_CESSATION' && event.from <= date && (event.to == null || date <= event.to));\nif (!covered) return 1;\nconst protectedDay = get(ctx, 'work.days', []).some((day) => day.date === date &&\n\t(get(day, 'worked', false) || get(day, 'worked_hours', 0) > 0 || ['REST','OFF'].includes(get(day, 'day_type', '')) ||\n\t\t(get(day, 'holiday_kind', '') !== '' && day.holiday_kind !== 'MAKEUP_WORKDAY')));\nreturn protectedDay ? 1 : 0.75;"
+				},
 				"ANNUAL_LEAVE": {
 					"lookup": {
 						"window": "SERVICE_YEAR",

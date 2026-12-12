@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { EmptyState, Table, format } from '@norbital-ai/ui';
@@ -42,7 +43,7 @@
 			toolbar={{
 				export: false,
 				title: ctx.t('app.payroll.runs_title'),
-				new: () => (creating = true),
+				new: canManageHr(ctx) ? () => (creating = true) : false,
 				delete: true,
 				actions: [
 					{

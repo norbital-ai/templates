@@ -15,13 +15,13 @@
 	{
 		"id": "supervisor",
 		"name": "Supervisor",
-		"parent": "manager",
+		"parent": "hr_manager",
 		"policies": ["employee", "supervisor"]
 	},
 	{
 		"id": "production_manager",
 		"name": "Production Manager",
-		"parent": "manager",
+		"parent": "hr_manager",
 		"policies": ["employee", "supervisor"]
 	},
 	{
@@ -40,19 +40,19 @@
 		"id": "hr_controller",
 		"name": "HQ Payroll HR",
 		"parent": "hr_manager",
-		"policies": ["hr_controller"]
+		"policies": ["employee", "hr_controller"]
 	},
 	{
 		"id": "entity_hr_controller",
 		"name": "Entity HR Controller",
 		"parent": "hr_manager",
-		"policies": ["entity_hr_controller"]
+		"policies": ["employee", "entity_hr_controller"]
 	},
 	{
 		"id": "manager_hr_controller",
 		"name": "Manager (HR Controller)",
 		"parent": "hr_manager",
-		"policies": ["hr_controller"]
+		"policies": ["employee", "hr_controller"]
 	},
 	{ "id": "attendance_kiosk", "name": "Attendance Kiosk", "policies": ["kiosk"] }
 ]

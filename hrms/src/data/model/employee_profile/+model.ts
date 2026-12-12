@@ -172,18 +172,13 @@ export default model('employee_profile', {
 			},
 			dependants: { fields: 'all' }
 		},
-		// the attendance kiosk: who may punch and their enrolled face, by the companies they work at
+		// Manual lookup and approved face matching have separate read permissions.
 		kiosk: {
-			fields: [
-				'name',
-				'email',
-				'phone',
-				'face_embedding',
-				'face_templates',
-				'face_photo',
-				'face_enrollment_status',
-				'face_enrolled_at'
-			],
+			fields: ['name'],
+			employment: { fields: ['entity_id', 'employee_number'] }
+		},
+		faces: {
+			fields: ['name', 'face_embedding', 'face_templates'],
 			employment: { fields: ['entity_id'] }
 		}
 	},
@@ -202,6 +197,9 @@ export default model('employee_profile', {
 	update: {
 		fields: [...columns, 'particulars_confirmed_on'],
 		transform: function* (changes, ctx) {
+			const linked = changes.findIndex((change) => change.changed('user_id', 'invitation_id'));
+			if (!ctx.policies.includes('invitation_profile_automation') && linked >= 0)
+				return yield* ctx.refuse('errors.employee_profile_invitation_links', { row: linked });
 			const another = changes.findIndex(
 				(change) =>
 					change.changed('particulars_confirmed_on') &&

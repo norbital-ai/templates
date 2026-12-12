@@ -1,4 +1,4 @@
-import type { Clock, Id, PolicyCtx, WorkspaceQuery } from '@norbital-ai/fuselage';
+import { type Clock, type Id, type PolicyCtx, type WorkspaceQuery } from '@norbital-ai/fuselage';
 import { Array as Arr, Effect } from 'effect';
 export const MEMBER_LIMITS = { act: '600/min', read: '600/min', agent: '100/h' } as const;
 export const AUTOMATION_LIMITS = { act: '600/min', read: '600/min' } as const;
@@ -7,14 +7,15 @@ export const OWN_EMPLOYMENT = { employee_id: { is: OWN_EMPLOYEE } } as const;
 export const OWN = { employment_id: { is: OWN_EMPLOYMENT } } as const;
 /** Matches only non-confidential legal entities (`confidential = false`). */
 export const NON_CONFIDENTIAL_ENTITY = { confidential: { eq: false } } as const;
-/** Matches only non-confidential legal entities where the signed-in member holds an employment. */
+/** Each roster read uses the current employment on the workspace calendar. */
 export const OWN_NON_CONFIDENTIAL_ENTITY = {
 	confidential: { eq: false },
-	employment: { some: OWN_EMPLOYMENT }
+	employment: {
+		some: { ...OWN_EMPLOYMENT, effective_range: { contains: { var: 'today' } } }
+	}
 } as const;
-/** Matches only non-confidential legal entities explicitly assigned to the signed-in member. */
-export const ASSIGNED_NON_CONFIDENTIAL_ENTITY = {
-	confidential: { eq: false },
+/** Matches only legal entities explicitly assigned to the signed-in member. */
+export const ASSIGNED_ENTITY = {
 	hr_controllers: { some: { user_id: { eq: { var: 'actor.id' } } } }
 } as const;
 /** Entity fields editable by non-privileged HR controllers (`confidential` is reserved for HR Manager & above). */
@@ -31,7 +32,7 @@ const NON_CONFIDENTIAL_ENTITY_FIELDS = [
 	'late_notice_policies'
 ] as const;
 
-type VerdictQuery = Pick<Clock, 'actor'> & { readonly query: WorkspaceQuery['query'] };
+type VerdictQuery = Pick<Clock, 'actor' | 'today'> & { readonly query: WorkspaceQuery['query'] };
 type ScopeMode = 'non_confidential' | 'assigned';
 
 export const ownsEmployments = Effect.fn('policy.ownsEmployments')(function* (
@@ -67,7 +68,10 @@ export const ownsEntityEmployments = Effect.fn('policy.ownsEntityEmployments')(f
 	const [mine, targets] = yield* Effect.all([
 		ctx.query({
 			employment: {
-				where: { employee_id: { is: { user_id: { eq: ctx.actor.id } } } },
+				where: {
+					employee_id: { is: { user_id: { eq: ctx.actor.id } } },
+					effective_range: { contains: ctx.today }
+				},
 				fields: ['entity_id'],
 				limit: 10000,
 				entity_id: { fields: ['confidential'] }
@@ -97,13 +101,12 @@ export const ownsEntityEmployments = Effect.fn('policy.ownsEntityEmployments')(f
 	);
 });
 
-/** Non-confidential entities explicitly assigned to the current member via `entity_hr_controller`. */
+/** Entities explicitly assigned to the current member via `entity_hr_controller`. */
 const assignedEntityIds = Effect.fn('policy.assignedEntityIds')(function* (ctx: VerdictQuery) {
 	if (ctx.actor.kind !== 'member') return new Set<Id<'entity'>>();
 	const { entity } = yield* ctx.query({
 		entity: {
 			where: {
-				confidential: { eq: false },
 				hr_controllers: { some: { user_id: { eq: ctx.actor.id } } }
 			},
 			fields: ['id'],
@@ -117,7 +120,7 @@ const allowedInScope = (
 	entityId: Id<'entity'>,
 	confidential: boolean,
 	assigned: ReadonlySet<Id<'entity'>> | null
-): boolean => !confidential && (assigned === null || assigned.has(entityId));
+): boolean => (assigned === null ? !confidential : assigned.has(entityId));
 
 const scopeSet = (ctx: VerdictQuery, mode: ScopeMode) =>
 	mode === 'assigned'
@@ -211,9 +214,8 @@ const ownsScopedEmployees = Effect.fn('policy.ownsScopedEmployees')(function* (
 	)
 		return false;
 	return got.employee_profile.rows.every((row) => {
-		if (row.employment.some((stint) => stint.entity_id?.confidential !== false)) return false;
 		if (row.employment.length === 0) return row.created_by === actorId;
-		return row.employment.some(
+		return row.employment.every(
 			({ entity_id: entity }) =>
 				entity != null && allowedInScope(entity.id, entity.confidential, assigned)
 		);
@@ -265,20 +267,19 @@ const ownsScopedBalances = Effect.fn('policy.ownsScopedBalances')(function* (
 	const confidentialByEntity = new Map(ent.entity.rows.map((row) => [row.id, row.confidential]));
 	return got.employee_balance.rows.every((row) => {
 		const stints = row.employee_id?.employment ?? [];
-		if (stints.some((stint) => confidentialByEntity.get(stint.entity_id) !== false)) return false;
-		return stints.some((stint) =>
+		if (stints.length === 0) return false;
+		return stints.every((stint) =>
 			allowedInScope(stint.entity_id, confidentialByEntity.get(stint.entity_id) ?? true, assigned)
 		);
 	});
 });
 
-/** The companies a scope writes in, as a filter: never a confidential one, and an assigned controller's, only theirs. */
+/** The companies a scope writes in, as a filter: ordinary companies or those assigned explicitly. */
 const scopeWhere = (ctx: VerdictQuery, mode: ScopeMode) =>
 	mode === 'non_confidential'
 		? NON_CONFIDENTIAL_ENTITY
 		: ctx.actor.kind === 'member'
 			? {
-					...NON_CONFIDENTIAL_ENTITY,
 					hr_controllers: { some: { user_id: { eq: ctx.actor.id } } }
 				}
 			: null;
@@ -335,19 +336,7 @@ const ownsScopedLeaves = Effect.fn('policy.ownsScopedLeaves')(function* (
 	);
 });
 
-const hasConfidentialEntity = Effect.fn('policy.hasConfidentialEntity')(function* (
-	ctx: VerdictQuery,
-	values: readonly (Id<'entity'> | null | undefined)[]
-) {
-	const ids = [...new Set(values.flatMap((v) => (v == null ? [] : [v])))];
-	if (ids.length === 0) return false;
-	const got = yield* ctx.query({
-		entity: { where: { id: { in: ids } }, fields: ['confidential'], limit: 10000 }
-	});
-	return got.entity.rows.some((row) => row.confidential);
-});
-
-const SUPERSEDERS = ['hr_manager', 'senior_management'];
+const SUPERSEDERS = ['hr_manager'];
 type TeamRow = {
 	readonly id: Id<'sys_team'>;
 	readonly parent: Id<'sys_team'> | null;
@@ -361,8 +350,8 @@ const holding = (teams: readonly TeamRow[], policies: readonly string[]) =>
 	teams
 		.filter((team) => team.policies.some((policy) => policies.includes(policy)))
 		.map((team) => team.id);
-/** Teams whose members see every company: HR and senior management. */
-const GROUP_WIDE = ['hr_manager', 'hr_controller', 'senior_management'];
+/** Teams whose members see every company: HR. */
+const GROUP_WIDE = ['hr_manager', 'hr_controller'];
 /**
  * The nearest managers above the member's teams (`sys_team.parent`) for a request about these stints, with the team
  * graph. A team that sees every company decides as a team; any other decides only through its members employed in the
@@ -377,7 +366,9 @@ const managersOf = Effect.fnUntraced(function* <M, V extends 'create' | 'update'
 	const byId = new Map(teams.map((team) => [team.id, team] as const));
 	const wide = (team: TeamRow) => team.policies.some((policy) => GROUP_WIDE.includes(policy));
 	const asked = (team: TeamRow) =>
-		policies === undefined || team.policies.some((policy) => policies.includes(policy));
+		team.policies.some((policy) =>
+			(policies ?? ['hr_controller', 'hr_manager', 'supervisor']).includes(policy)
+		);
 	// each of the member's teams, its ancestors up to the first that sees every company
 	const chains = (ctx.actor.kind === 'member' ? ctx.actor.teams : []).map((start) => {
 		const chain: TeamRow[] = [];
@@ -484,15 +475,34 @@ const gateOf = (teamIds: readonly Id<'sys_team'>[], userIds: readonly Id<'sys_us
 			: null;
 /**
  * Leave and claim requests, whoever asks: the requester's direct manager decides, the parent team (`sys_team.parent`)
- * of the team they sit in, through its members in the requester's company (see `managersOf`); an HR manager or
- * senior management may decide in its place. With no manager the request is refused. A confidential company's
- * request goes the same way: its manager reads the records it holds, and no one else.
+ * of the team they sit in, through its members in the requester's company (see `managersOf`); an HR manager may decide in its place. With no manager the request is refused. Confidential and
+ * cross-company requests may be reviewed only by an HR manager.
  */
 export const requestReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
 >(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[]) {
-	const { gate, teams } = yield* managersOf(ctx, employmentIds);
+	// A decision grants temporary access to the entire request, including pre-transfer rows.
+	const ids = [...new Set(employmentIds.flatMap((id) => (id == null ? [] : [id])))];
+	const { employment } = yield* ctx.query({
+		employment: {
+			where: { id: { in: ids } },
+			fields: ['entity_id'],
+			entity_id: { fields: ['confidential'] },
+			limit: 10000
+		}
+	});
+	const company = employment.rows[0]?.entity_id;
+	const singleCompany =
+		company?.confidential === false &&
+		employment.next === null &&
+		employment.rows.length === ids.length &&
+		employment.rows.every((row) => row.entity_id?.id === company.id);
+	const { gate, teams } = yield* managersOf(
+		ctx,
+		employmentIds,
+		singleCompany ? undefined : ['hr_manager']
+	);
 	if (gate === null) return yield* ctx.refuse('errors.no_manager');
 	return ctx.approve({
 		steps: [{ name: 'Manager review', ...gate }],
@@ -501,23 +511,18 @@ export const requestReview = Effect.fnUntraced(function* <
 });
 /**
  * Schedule upload approval flow: team leaders submit schedule changes for their nearest Production Manager /
- * Supervisor in the same company, else that company's L1 managers, else senior management (superseded by HR Manager &
- * Senior Management). Its caller holds the stints to the member's own non-confidential company.
+ * Supervisor in the same company, otherwise HR Manager. Its caller holds the stints to the member's own non-confidential company.
  */
 export const scheduleReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
 >(ctx: PolicyCtx<M, V>, employmentIds: readonly (Id<'employment'> | null | undefined)[] = []) {
-	const { gate, teams } = yield* managersOf(ctx, employmentIds, [
-		'supervisor',
-		'manager',
-		'senior_management'
-	]);
+	const { gate, teams } = yield* managersOf(ctx, employmentIds, ['supervisor', 'hr_manager']);
 	return ctx.approve({
 		steps: [
 			{
 				name: 'Schedule approval',
-				...(gate ?? { policy: 'senior_management', no_approver: 'errors.no_approver' })
+				...(gate ?? { policy: 'hr_manager', no_approver: 'errors.no_approver' })
 			}
 		],
 		superseded_by: holding(teams, SUPERSEDERS)
@@ -531,7 +536,13 @@ export const SCHEDULE_READ_GRANTS = {
 	entity: { outputs: { self_service: { where: OWN_NON_CONFIDENTIAL_ENTITY } } },
 	jurisdiction: { outputs: { kiosk: {} } },
 	employment: {
-		outputs: { schedule: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+		outputs: {
+			schedule: {
+				where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } },
+				// A dated lock indicator for the board, never the payroll run reference.
+				roster_entry: { where: { payroll_run_id: { is_null: false } } }
+			}
+		}
 	},
 	shift_definition: {
 		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
@@ -543,7 +554,11 @@ export const SCHEDULE_READ_GRANTS = {
 		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
 	},
 	leave_catalog_entry: {
-		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+		outputs: {
+			kiosk: {
+				where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY }, encashment: { eq: false } }
+			}
+		}
 	},
 	roster_entry: {
 		outputs: {
@@ -553,33 +568,15 @@ export const SCHEDULE_READ_GRANTS = {
 		}
 	}
 } as const;
-/**
- * Payroll payment approval flow: the HR Manager and Senior Management teams, and the L1 managers employed in the run's
- * company today. A confidential company's run goes to HR Manager & Senior Management alone (never L1 manager).
- */
+// A payment decision changes payroll. Read-only management never receives one.
 const payrollPaymentReview = Effect.fnUntraced(function* <
 	M,
 	V extends 'create' | 'update' | 'delete'
->(ctx: PolicyCtx<M, V>, entityIds: readonly (Id<'entity'> | null | undefined)[] = []) {
-	const [confidential, teams] = yield* Effect.all(
-		[hasConfidentialEntity(ctx, entityIds), teamGraph(ctx)],
-		{ concurrency: 'unbounded' }
-	);
-	const l1 = confidential ? [] : holding(teams, ['manager']);
-	const members =
-		l1.length === 0
-			? new Map<string, Id<'sys_user'>[]>()
-			: yield* membersAt(
-					ctx,
-					l1,
-					Effect.succeed(entityIds.flatMap((id) => (id == null ? [] : [id])))
-				);
-	const gate = gateOf(holding(teams, SUPERSEDERS), [...members.values()].flat());
+>(ctx: PolicyCtx<M, V>) {
+	const teams = yield* teamGraph(ctx);
+	const gate = gateOf(holding(teams, SUPERSEDERS), []);
 	if (gate === null) return yield* ctx.refuse('errors.no_approver');
-	return ctx.approve({
-		steps: [{ name: 'Payroll payment approval', ...gate }],
-		superseded_by: holding(teams, SUPERSEDERS)
-	});
+	return ctx.approve({ steps: [{ name: 'Payroll payment approval', ...gate }] });
 });
 
 /** Whether any of these stints is the signed-in member's own. */
@@ -754,18 +751,17 @@ export const HR_OPERATIONS = {
 	pay_amendment: { ...READ, update: {} },
 	obligation: { ...READ_ALL.obligation, create: {}, update: { moves: 'all' }, delete: {} }
 } as const;
+// Personnel jobs operating across the entire workspace are for the HR manager.
+// The annual notice checks its caller's companies. Research has no personnel grants.
+export const SCOPED_STARTS = ['statutory_research', 'annual_particulars_notice'] as const;
 export const PAYROLL_STARTS = [
-	'statutory_research',
+	...SCOPED_STARTS,
 	'ledger',
-	'annual_particulars_notice',
 	'contract_renewal',
 	'late_notice'
 ] as const;
 
-type EntityWhere =
-	| typeof NON_CONFIDENTIAL_ENTITY
-	| typeof OWN_NON_CONFIDENTIAL_ENTITY
-	| typeof ASSIGNED_NON_CONFIDENTIAL_ENTITY;
+type EntityWhere = typeof NON_CONFIDENTIAL_ENTITY | typeof ASSIGNED_ENTITY;
 
 /**
  * Strictly entity-scoped read grants across every HR/payroll model, including nested `employment` relation
@@ -775,26 +771,54 @@ type EntityWhere =
 export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 	const byEntity = { entity_id: { is: entityWhere } } as const;
 	const byEmployment = { employment_id: { is: byEntity } } as const;
-	const scopedPerson = {
+	const wholePerson = {
 		or: [
-			{ employment: { some: byEntity } },
+			{ employment: { some: byEntity, none: { not: byEntity } } },
 			{ created_by: { eq: { var: 'actor.id' } }, employment: { none: {} } }
 		]
 	} as const;
-	const byPerson = { employee_id: { is: scopedPerson } } as const;
+	// A shared profile includes current bank, identity and family details. Even a former
+	// stint must not grant access when a confidential employer is outside the reader's scope.
+	const scopedPerson = {
+		or: [
+			{
+				employment: {
+					some: byEntity,
+					none: { entity_id: { is: { confidential: { eq: true }, not: entityWhere } } }
+				}
+			},
+			{ created_by: { eq: { var: 'actor.id' } }, employment: { none: {} } }
+		]
+	} as const;
+	const byPerson = { employee_id: { is: wholePerson } } as const;
+	const profile = { where: scopedPerson, employment: { where: byEntity } } as const;
+	const personal = { ...profile, dependants: { where: byPerson } } as const;
+	// A member must be able to see both the company and every person linked by a task.
+	const taskScope = {
+		...byEntity,
+		and: [
+			{ or: [{ employee_id: { is_null: true } }, byPerson] },
+			{ or: [{ employment_id: { is_null: true } }, byEmployment] }
+		]
+	} as const;
 	const entityOut = { default: { history: true, where: byEntity } } as const;
 	const empOut = { default: { history: true, where: byEmployment } } as const;
+	// Each named output owns its entire relation tree, including the path back through a contract.
+	const datedOut = {
+		default: { ...empOut.default, employment_id: { employee_id: profile } }
+	} as const;
 	return {
 		jurisdiction: READ_ALL.jurisdiction,
 		jurisdiction_change: READ_ALL.jurisdiction_change,
 		statutory_finding: READ_ALL.statutory_finding,
 		statutory_source: READ_ALL.statutory_source,
-		sys_team: READ_ALL.sys_team,
-		sys_user: READ_ALL.sys_user,
-		sys_invitation: READ_ALL.sys_invitation,
 		entity: {
 			outputs: {
-				default: { history: true, where: entityWhere },
+				default: {
+					history: true,
+					where: entityWhere,
+					employment: { employee_id: { where: scopedPerson } }
+				},
 				self_service: { where: entityWhere }
 			}
 		},
@@ -806,13 +830,12 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 		shift_pattern: { outputs: entityOut },
 		work_event: { outputs: entityOut },
 		workplace_case_catalog_entry: { outputs: entityOut },
-		obligation: { outputs: entityOut },
+		obligation: { outputs: { default: { where: taskScope } } },
 		employee_profile: {
 			outputs: {
 				default: {
 					history: true,
-					where: scopedPerson,
-					employment: { where: byEntity }
+					...personal
 				}
 			}
 		},
@@ -821,12 +844,12 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 				default: {
 					history: true,
 					where: byEntity,
-					employee_id: { employment: { where: byEntity } }
+					employee_id: personal
 				}
 			}
 		},
-		contract_terms: { outputs: empOut },
-		statutory_parameters: { outputs: empOut },
+		contract_terms: { outputs: datedOut },
+		statutory_parameters: { outputs: datedOut },
 		dependant: {
 			outputs: {
 				default: {
@@ -860,7 +883,8 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 				default: {
 					history: true,
 					where: byEntity,
-					employee_id: { employment: { where: byEntity } }
+					employment_id: { employee_id: { where: scopedPerson } },
+					employee_id: profile
 				}
 			}
 		},
@@ -877,8 +901,8 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 
 /**
  * Strictly entity-scoped HR read + write grants shared by `hr_controller` (all non-confidential entities)
- * and `entity_hr_controller` (explicitly assigned non-confidential entities only).
- * Neither role can read/write confidential entities, toggle `entity.confidential`, or modify `entity_hr_controller`.
+ * and `entity_hr_controller` (explicitly assigned entities only).
+ * Neither role can toggle `entity.confidential`, or modify `entity_hr_controller`.
  */
 export const scopedHrGrants = <W extends EntityWhere>(
 	entityWhere: W,
@@ -1202,7 +1226,7 @@ export const scopedHrGrants = <W extends EntityWhere>(
 					if (!(yield* ownsScopedEntities(ctx, mode, entityIds)))
 						return yield* ctx.refuse('errors.entity_not_assigned');
 					const paying = changes.some(({ after }) => after.state === 'PAID');
-					return paying ? yield* payrollPaymentReview(ctx, entityIds) : ctx.allow();
+					return paying ? yield* payrollPaymentReview(ctx) : ctx.allow();
 				}
 			},
 			delete: guardBeforeEntity<'payroll_run'>()

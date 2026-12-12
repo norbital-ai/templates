@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	/** Workplace case files of one legal entity: requests, incidents and changes its version lists. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { PlainDate, type Row } from '@norbital-ai/fuselage';
@@ -108,8 +109,8 @@
 			order_by={{ opened_on: 'desc' }}
 			toolbar={{
 				title: t('app.cases.title'),
-				new: () => (creating = true),
-				actions: [importCases(t('import.cases'))]
+				new: canManageHr(ctx) ? () => (creating = true) : false,
+				actions: !canManageHr(ctx) ? [] : [importCases(t('import.cases'))]
 			}}
 			columns={[
 				{ field: 'employment_id', cell: who },

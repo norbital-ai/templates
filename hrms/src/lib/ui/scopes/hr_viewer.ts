@@ -1,14 +1,12 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
 
-const HR_POLICIES = [
-	'hr_controller',
-	'entity_hr_controller',
-	'hr_manager',
-	'manager',
-	'senior_management'
-] as const;
+type Viewer = Pick<PageContext, 'actor' | 'policies'>;
+const OPERATORS = ['hr_controller', 'entity_hr_controller', 'hr_manager'] as const;
 
-/** Whether the viewer reads companies' HR records, not only their own: an administrator, HR or management. */
-export const isHr = (ctx: Pick<PageContext, 'actor' | 'policies'>): boolean =>
+/** Show custom HR write controls only to operators. Grants enforce each write. */
+export const canManageHr = (ctx: Viewer): boolean =>
 	(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-	HR_POLICIES.some((policy) => ctx.policies.includes(policy));
+	OPERATORS.some((policy) => ctx.policies.includes(policy));
+
+/** L1 reads the same boards without the import and edit actions. */
+export const isHr = (ctx: Viewer): boolean => canManageHr(ctx) || ctx.policies.includes('manager');

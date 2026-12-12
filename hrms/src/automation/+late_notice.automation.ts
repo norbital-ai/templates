@@ -159,6 +159,40 @@ export default automation({
 		}
 		const withShift = [...rowById.values()];
 
+		// A policy broadcast would reach supervisors in every company. Resolve only
+		// active supervisors with a current employment in the company of this shift.
+		const supervisors = new Map<string, Set<string>>();
+		if (
+			enabledEntities.some(
+				(company) =>
+					Array.isArray(company.late_notice_policies) &&
+					company.late_notice_policies.includes('supervisor')
+			)
+		) {
+			const { sys_team, sys_user, employment } = yield* ctx.query({
+				sys_team: { fields: ['policies'], limit: 10000 },
+				sys_user: { where: { active: { eq: true } }, fields: ['team'], limit: 10000 },
+				employment: {
+					where: { entity_id: { in: enabledEntityIds }, effective_range: { contains: ctx.today } },
+					fields: ['entity_id'],
+					employee_id: { fields: ['user_id'] },
+					limit: 10000
+				}
+			});
+			const teams = new Set(
+				sys_team.rows.filter((row) => row.policies.includes('supervisor')).map((row) => row.id)
+			);
+			const members = new Set(
+				sys_user.rows.filter((row) => row.team != null && teams.has(row.team)).map((row) => row.id)
+			);
+			for (const row of employment.rows) {
+				const user = row.employee_id?.user_id;
+				if (user == null || !members.has(user)) continue;
+				const users = supervisors.get(row.entity_id) ?? new Set<string>();
+				users.add(user);
+				supervisors.set(row.entity_id, users);
+			}
+		}
 		const notices: Notice[] = [];
 		let nextWakeMs: number | undefined = undefined;
 		const trackWake = (deadline: number): void => {
@@ -253,8 +287,16 @@ export default automation({
 					: [];
 				const policies =
 					company.confidential === true
-						? rawPolicies.filter((p) => p === 'hr_manager' || p === 'senior_management')
-						: rawPolicies;
+						? rawPolicies.filter((p) => p === 'hr_manager')
+						: rawPolicies.filter((p) => p !== 'senior_management');
+				const to = [
+					...policies.filter((p) => p !== 'supervisor').map((policy) => ({ policy })),
+					...(policies.includes('supervisor')
+						? [...(supervisors.get(entityId) ?? [])].map((user) => ({
+								user: idOf('sys_user', user)
+							}))
+						: [])
+				];
 				const shift = isJsonObject(row.shift_definition_id) ? row.shift_definition_id : undefined;
 				const zone = zoneOf(company);
 				if (minutes <= 0 || policies.length === 0 || shift === undefined || !zone) continue;
@@ -290,16 +332,17 @@ export default automation({
 					if (clockIn === undefined) continue;
 					const late = Math.floor((clockIn - start) / 60_000);
 					if (late < minutes) continue;
-					notices.push({
-						title: msg('notifications.late_clock_in.title', { person, minutes: late }),
-						description: msg('notifications.late_clock_in.description', {
-							number,
-							date: workDate
-						}),
-						to: policies.map((policy) => ({ policy })),
-						link,
-						once: `late:${rowId}`
-					});
+					if (to.length > 0)
+						notices.push({
+							title: msg('notifications.late_clock_in.title', { person, minutes: late }),
+							description: msg('notifications.late_clock_in.description', {
+								number,
+								date: workDate
+							}),
+							to,
+							link,
+							once: `late:${rowId}`
+						});
 					continue;
 				}
 
@@ -320,17 +363,17 @@ export default automation({
 						title: msg('notifications.late_reminder.title', { minutes: late }),
 						description: msg('notifications.late_reminder.description', { date: workDate }),
 						to: [{ user: idOf('sys_user', profile.user_id) }],
-						link,
 						once: `late-reminder:${rowId}`
 					});
 				}
-				notices.push({
-					title: msg('notifications.late_absent.title', { person, minutes: late }),
-					description: msg('notifications.late_absent.description', { number, date: workDate }),
-					to: policies.map((policy) => ({ policy })),
-					link,
-					once: `late-absent:${rowId}`
-				});
+				if (to.length > 0)
+					notices.push({
+						title: msg('notifications.late_absent.title', { person, minutes: late }),
+						description: msg('notifications.late_absent.description', { number, date: workDate }),
+						to,
+						link,
+						once: `late-absent:${rowId}`
+					});
 			}
 		}
 

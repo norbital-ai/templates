@@ -23,7 +23,9 @@ describe('a leave request taken back', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
+			const me = yield* t.as(
+				t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })
+			);
 			const asked = yield* me.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { RecordShell, Sheet, Table } from '@norbital-ai/ui';
@@ -91,10 +92,10 @@
 	where={{ entity_id: { eq: companyId } }}
 	order_by={{ incurred_on: 'desc' }}
 	toolbar={{
-		new: () => (creating = true),
+		new: canManageHr(ctx) ? () => (creating = true) : false,
 		title: ctx.t('app.adhoc.title'),
 		description: ctx.t('app.adhoc.description'),
-		actions: [importAdhoc(ctx.t('import.adhoc'))]
+		actions: !canManageHr(ctx) ? [] : [importAdhoc(ctx.t('import.adhoc'))]
 	}}
 	columns={[
 		{ field: 'employment_id', cell: who },

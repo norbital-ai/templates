@@ -123,6 +123,13 @@
 					"lookup": {},
 					"references": [
 						{
+							"title": "Permenaker 6/2016 art.4",
+							"locator": "Article 4",
+							"url": "https://jdih.kemnaker.go.id/asset/data_puu/permenaker_6_2016.pdf",
+							"quote": "lebih besar dari nilai THR Keagamaan sebagaimana dimaksud dalam Pasal 3",
+							"effective_from": "2025-12-01"
+						},
+						{
 							"title": "Permenaker 6/2016 art.2(1)",
 							"locator": "Statutory provision",
 							"url": "https://jdih.kemnaker.go.id/asset/data_puu/permenaker_6_2016.pdf",
@@ -133,14 +140,21 @@
 					"off_cycle_eligible": true,
 					"subtotal": "ADDITIONAL_WAGES",
 					"eligibility": "// Permenaker 6/2016 art.7(1),(3): PKWTT terminated <=30d before holiday remains eligible; PKWT expiring before holiday is excluded; >=1m continuous service.\nconst employment = ctx.subject.employment;\nconst end = get(employment, 'effective_range.to', null);\nconst isPkwt = get(employment, 'signed_contract_period.to', null) != null;\nif (end != null) {\n\tif (isPkwt && end < ctx.entry.incurred_on) return false;\n\tif (!isPkwt && ctx.entry.incurred_on > add_days(end, 30)) return false;\n}\nif (get(employment, 'terms.rate.amount', null) == null) return false;\nreturn calendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), end ?? ctx.as_of) >= 1;",
-					"conversion": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst rate = get(terms, 'rate', {});\nconst start = get(employment, 'service_started_on', employment.effective_range.from);\n// Permenaker 6/2016 art.3(1)(b): under twelve months, completed months of service to the holiday × a month's wage ÷ 12.\nconst on = String(get(ctx.entry, 'incurred_on', ctx.as_of));\nconst months = Math.min(calendar_completed_months(start, on), ctx.lookup.service_months_cap);\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nif (rate.unit !== 'DAILY' && !output) return (ctx.month_wage * months) / 12;\n// Permenaker 6/2016 art.3(3), PP 36/2021 art.19: the average received over the last 12 months. A balance holds one tax year, so an entered monthly average wins.\nif (ctx.entry.unit === 'MONEY') return (ctx.entry.quantity * months) / 12;\nconst yearStart = ctx.as_of.slice(0, 4) + '-01-01';\nconst paidMonths = Number(ctx.as_of.slice(5, 7)) - Number((start > yearStart ? start : yearStart).slice(5, 7));\nconst paidWages = get(ctx.balances, 'ytd.ORDINARY_WAGES', 0);\nif (paidMonths > 0 && paidWages > 0) return ((paidWages / paidMonths) * months) / 12;\nif (rate.unit !== 'DAILY') return (ctx.month_wage * months) / 12;\n// PP 36/2021 art.17: a month is 25 working days on a six-day week and 21 on a five-day week.\nconst sixDay = Number(get(terms, 'normal_days_per_week', 0)) === 6;\nconst monthDays = sixDay ? ctx.lookup.daily_paid_days_six_day : ctx.lookup.daily_paid_days_five_day;\n// engine roots (full month): month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nreturn ((ctx.day_rate * monthDays + (ctx.month_wage - ctx.day_rate * ctx.working_days)) * months) / 12;\n",
+					"conversion": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst rate = get(terms, 'rate', {});\nconst start = get(employment, 'service_started_on', employment.effective_range.from);\n// Permenaker 6/2016 art.3(1)(b): under twelve months, completed months of service to the holiday × a month's wage ÷ 12.\nconst on = String(get(ctx.entry, 'incurred_on', ctx.as_of));\nconst months = Math.min(calendar_completed_months(start, on), ctx.lookup.service_months_cap);\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nif (rate.unit !== 'DAILY' && !output) {\n\t// Permenaker 6/2016 art.4: a higher agreed or customary holiday allowance prevails.\n\tconst minimum = (ctx.month_wage * months) / 12;\n\treturn ctx.entry.unit === 'MONEY' ? Math.max(minimum, ctx.entry.quantity) : minimum;\n}\n// Permenaker 6/2016 art.3(3), PP 36/2021 art.19: the average received over the last 12 months. A balance holds one tax year, so an entered monthly average wins.\nif (ctx.entry.unit === 'MONEY') return (ctx.entry.quantity * months) / 12;\nconst yearStart = ctx.as_of.slice(0, 4) + '-01-01';\nconst paidMonths = Number(ctx.as_of.slice(5, 7)) - Number((start > yearStart ? start : yearStart).slice(5, 7));\nconst paidWages = get(ctx.balances, 'ytd.ORDINARY_WAGES', 0);\nif (paidMonths > 0 && paidWages > 0) return ((paidWages / paidMonths) * months) / 12;\nif (rate.unit !== 'DAILY') return (ctx.month_wage * months) / 12;\n// PP 36/2021 art.17: a month is 25 working days on a six-day week and 21 on a five-day week.\nconst sixDay = Number(get(terms, 'normal_days_per_week', 0)) === 6;\nconst monthDays = sixDay ? ctx.lookup.daily_paid_days_six_day : ctx.lookup.daily_paid_days_five_day;\n// engine roots (full month): month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nreturn ((ctx.day_rate * monthDays + (ctx.month_wage - ctx.day_rate * ctx.working_days)) * months) / 12;\n",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
-					"description": "Religious holiday allowance (THR): one month's wage (basic plus fixed allowances) after 12 months' service; below that, completed months of service ÷ 12 of it, for a worker with at least one month's service (Permenaker 6/2016 arts.2–3)."
+					"description": "Religious holiday allowance (THR): one month's wage (basic plus fixed allowances) after 12 months' service; below that, completed months of service ÷ 12 of it, for a worker with at least one month's service (Permenaker 6/2016 arts.2–3). For a monthly wage, enter the agreed total as money. A higher agreed amount is paid in full. For daily and output rates, a money entry supplies the monthly average before proration."
 				},
 				"THR_HOLIDAY": {
 					"lookup": {},
 					"references": [
+						{
+							"title": "Permenaker 6/2016 art.4",
+							"locator": "Article 4",
+							"url": "https://jdih.kemnaker.go.id/asset/data_puu/permenaker_6_2016.pdf",
+							"quote": "lebih besar dari nilai THR Keagamaan sebagaimana dimaksud dalam Pasal 3",
+							"effective_from": "2025-12-01"
+						},
 						{
 							"title": "Permenaker 6/2016 art.2(1)",
 							"locator": "Statutory provision",
@@ -152,10 +166,10 @@
 					"off_cycle_eligible": true,
 					"subtotal": "ADDITIONAL_WAGES",
 					"eligibility": "// Permenaker 6/2016 art.7(1),(3): PKWTT terminated <=30d before holiday remains eligible; PKWT expiring before holiday is excluded; >=1m continuous service.\nconst employment = ctx.subject.employment;\nconst end = get(employment, 'effective_range.to', null);\nconst isPkwt = get(employment, 'signed_contract_period.to', null) != null;\nif (end != null) {\n\tif (isPkwt && end < ctx.entry.incurred_on) return false;\n\tif (!isPkwt && ctx.entry.incurred_on > add_days(end, 30)) return false;\n}\nif (get(employment, 'terms.rate.amount', null) == null) return false;\nreturn calendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), end ?? ctx.as_of) >= 1;",
-					"conversion": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst rate = get(terms, 'rate', {});\nconst start = get(employment, 'service_started_on', employment.effective_range.from);\n// Permenaker 6/2016 art.3(1)(b): under twelve months, completed months of service to the holiday × a month's wage ÷ 12.\nconst on = String(get(ctx.entry, 'incurred_on', ctx.as_of));\nconst months = Math.min(calendar_completed_months(start, on), ctx.lookup.service_months_cap);\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nif (rate.unit !== 'DAILY' && !output) return (ctx.month_wage * months) / 12;\n// Permenaker 6/2016 art.3(3), PP 36/2021 art.19: the average received over the last 12 months. A balance holds one tax year, so an entered monthly average wins.\nif (ctx.entry.unit === 'MONEY') return (ctx.entry.quantity * months) / 12;\nconst yearStart = ctx.as_of.slice(0, 4) + '-01-01';\nconst paidMonths = Number(ctx.as_of.slice(5, 7)) - Number((start > yearStart ? start : yearStart).slice(5, 7));\nconst paidWages = get(ctx.balances, 'ytd.ORDINARY_WAGES', 0);\nif (paidMonths > 0 && paidWages > 0) return ((paidWages / paidMonths) * months) / 12;\nif (rate.unit !== 'DAILY') return (ctx.month_wage * months) / 12;\n// PP 36/2021 art.17: a month is 25 working days on a six-day week and 21 on a five-day week.\nconst sixDay = Number(get(terms, 'normal_days_per_week', 0)) === 6;\nconst monthDays = sixDay ? ctx.lookup.daily_paid_days_six_day : ctx.lookup.daily_paid_days_five_day;\n// engine roots (full month): month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nreturn ((ctx.day_rate * monthDays + (ctx.month_wage - ctx.day_rate * ctx.working_days)) * months) / 12;\n",
+					"conversion": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst rate = get(terms, 'rate', {});\nconst start = get(employment, 'service_started_on', employment.effective_range.from);\n// Permenaker 6/2016 art.3(1)(b): under twelve months, completed months of service to the holiday × a month's wage ÷ 12.\nconst on = String(get(ctx.entry, 'incurred_on', ctx.as_of));\nconst months = Math.min(calendar_completed_months(start, on), ctx.lookup.service_months_cap);\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nif (rate.unit !== 'DAILY' && !output) {\n\t// Permenaker 6/2016 art.4: a higher agreed or customary holiday allowance prevails.\n\tconst minimum = (ctx.month_wage * months) / 12;\n\treturn ctx.entry.unit === 'MONEY' ? Math.max(minimum, ctx.entry.quantity) : minimum;\n}\n// Permenaker 6/2016 art.3(3), PP 36/2021 art.19: the average received over the last 12 months. A balance holds one tax year, so an entered monthly average wins.\nif (ctx.entry.unit === 'MONEY') return (ctx.entry.quantity * months) / 12;\nconst yearStart = ctx.as_of.slice(0, 4) + '-01-01';\nconst paidMonths = Number(ctx.as_of.slice(5, 7)) - Number((start > yearStart ? start : yearStart).slice(5, 7));\nconst paidWages = get(ctx.balances, 'ytd.ORDINARY_WAGES', 0);\nif (paidMonths > 0 && paidWages > 0) return ((paidWages / paidMonths) * months) / 12;\nif (rate.unit !== 'DAILY') return (ctx.month_wage * months) / 12;\n// PP 36/2021 art.17: a month is 25 working days on a six-day week and 21 on a five-day week.\nconst sixDay = Number(get(terms, 'normal_days_per_week', 0)) === 6;\nconst monthDays = sixDay ? ctx.lookup.daily_paid_days_six_day : ctx.lookup.daily_paid_days_five_day;\n// engine roots (full month): month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nreturn ((ctx.day_rate * monthDays + (ctx.month_wage - ctx.day_rate * ctx.working_days)) * months) / 12;\n",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
-					"description": "Religious holiday allowance (THR) for the worker's own religious holiday, once a year: one month's wage after 12 months' service, completed months ÷ 12 of it below that, paid at the latest seven days before the holiday (Permenaker 6/2016 arts.2–5)."
+					"description": "Religious holiday allowance (THR) for the worker's own religious holiday, once a year: one month's wage after 12 months' service, completed months ÷ 12 of it below that, paid at the latest seven days before the holiday (Permenaker 6/2016 arts.2–5). For a monthly wage, enter the agreed total as money. A higher agreed amount is paid in full. For daily and output rates, a money entry supplies the monthly average before proration."
 				},
 				"PESANGON": {
 					"lookup": {
@@ -5034,30 +5048,10 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"employee_id": {
-									"is_null": true
-								},
-								"occurrence_key": {
-									"eq": {
-										"var": "occurrence_key(['ID', 'PPH21_BPA1_YEAR_END', ctx.entry.entity_id, String(ctx.entry.salary_coverage.from).slice(0, 4)])"
-									}
-								}
-							},
-							"limit": 10000
-						}
-					},
-					"condition": "// PER-11/PJ/2025 art.7(2): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nreturn month.endsWith('-12');",
+					"condition": "// PER-11/PJ/2025 art.7(2): trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PER-11/PJ/2025 art.7(2): obligation/deadline emission.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'PPH21_BPA1_YEAR_END', ctx.entry.entity_id, year]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 4)) + ': Issue annual Bukti Potong 1721-A1 (BPA1) certificates to active employees',\n  due_on: month_end(add_months(month + '-01', 1)),\n  occurrence_key: key,\n}];"
+					"effects": "// PER-11/PJ/2025 art.7(2): obligation/deadline emission.\nconst month = String(ctx.entry.salary_coverage.from).slice(0, 7);\nconst year = month.slice(0, 4);\nconst key = occurrence_key(['ID', 'PPH21_BPA1_YEAR_END', ctx.entry.entity_id, year]);\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 4)) + ': Issue annual Bukti Potong 1721-A1 (BPA1) certificates to active employees',\n  due_on: month_end(add_months(month + '-01', 1)),\n  occurrence_key: key,\n}];"
 				},
 				"PTKP_STATUS_ANNUAL": {
 					"description": "Review and update every employee’s marital and dependant PTKP status effective 1 January for the new tax year.",
@@ -6805,19 +6799,6 @@
 					"source_collection": "payroll_run",
 					"events": ["update"],
 					"reads": {
-						"obligation": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"employee_id": {
-									"is_null": false
-								}
-							},
-							"limit": 10000
-						},
 						"payslip": {
 							"where": {
 								"payroll_run_id": {
@@ -6826,14 +6807,14 @@
 									}
 								}
 							},
-							"fields": ["id", "entity_id", "employee_id", "employment_id"],
-							"limit": 10000
+							"fields": ["id"],
+							"limit": 1
 						}
 					},
 					"condition": "// PP 36/2021 art.61: the fine runs once wages are paid from the fourth day after the run's pay date.\nif (ctx.entry.state !== 'PAID') return false;\nreturn String(ctx.entry.updated_at).slice(0, 10) >= add_days(ctx.entry.pay_date, ctx.lookup.date_offset_days);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PP 36/2021 arts.55(1), 61(1)–(2): Raises the fine task when a run is marked paid on or after the fourth day from its pay date.\nreturn ctx.reads.payslip.flatMap((slip) => {\n  const key = occurrence_key(['ID', 'LATE_WAGE_FINE', slip.entity_id, slip.id]);\n  if (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\n  return [{\n    entity_id: slip.entity_id,\n    employee_id: slip.employee_id,\n    employment_id: slip.employment_id,\n    title: 'Calculate and pay statutory late-wage fine to employee',\n    due_on: ctx.entry.pay_date,\n    occurrence_key: key,\n  }];\n});"
+					"effects": "// PP 36/2021 arts.55 and 61. Review every payslip of the late run together.\nconst run = ctx.entry;\nif (ctx.reads.payslip.length === 0) return [];\nreturn [{\n entity_id: run.entity_id,\n title: run.period + ' · Run ' + run.run_number + ': Calculate and pay late-wage fines for all affected employees',\n due_on: run.pay_date,\n occurrence_key: occurrence_key(['ID', 'LATE_WAGE_FINE', run.entity_id, run.id])\n}];"
 				},
 				"LONG_ILLNESS_REMINDER": {
 					"description": "Open a long-illness case when 30 sick days fall within 45 days and no case is open.",

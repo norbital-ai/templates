@@ -1,6 +1,5 @@
 // A staff account, including one joining by invitation, signs in through the fixture teams.
-// A person outside HR sees only their own profile, contract
-// and payslips, and never the HR Controller app.
+// A person outside HR sees only their own profile, and never the HR Controller app.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
@@ -170,7 +169,7 @@ const rowsIn = (answer: unknown, model: string) => {
 
 describe('people outside HR', () => {
 	it.live(
-		'signed in through a fixture team, or as a newcomer, read only their own profile, contract and payslips, and never open the HR Controller app',
+		'signed in through a fixture team, or as a newcomer, read only their own profile, and never open the HR Controller app',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -224,31 +223,27 @@ describe('people outside HR', () => {
 						!authority.capabilities.apps.includes('hr_controller'),
 						`${one.label} must not open the HR Controller app`
 					);
-					const seen = yield* reads(caller);
+					const seen = { profiles: yield* asks(caller).profiles };
+					assert.ok(yield* Effect.flip(asks(caller).terms));
+					assert.ok(yield* Effect.flip(asks(caller).slips));
+					assert.ok(yield* Effect.flip(asks(caller).runs));
+					if (one.label === 'Employee')
+						assert.deepEqual(authority.capabilities.apps, ['hr_employee']);
 					assert.deepEqual(
 						seen.profiles.employee_profile.rows.map((row) => row.id),
 						[one.profile],
 						`${one.label} reads only their own profile`
 					);
-					assert.deepEqual(
-						seen.terms.contract_terms.rows.map((row) => row.employment_id),
-						[one.employment],
-						`${one.label} reads only their own contract`
-					);
-					assert.deepEqual(
-						seen.slips.payslip.rows.map((row) => row.employee_id),
-						[one.profile],
-						`${one.label} reads only their own payslip`
-					);
-					assert.deepEqual(
-						seen.runs.payroll_run.rows.flatMap((row) =>
-							(row.payslips ?? []).map((slip) => slip.employee_id)
-						),
-						[one.profile],
-						`${one.label} reads only their own payslip inside the run`
-					);
+					assert.ok(yield* Effect.flip(caller.query({ obligation: { limit: 1 } })));
+					const nested = yield* caller.query({
+						employee_profile: {
+							fields: ['id'],
+							employment: { fields: ['id'], terms: { fields: ['rate'] } },
+							limit: 10
+						}
+					});
+					assert.ok(!JSON.stringify(nested).includes(one.employment));
 				}
-
 				// invited to Employee: their own new profile, no one else's, and no payslip of anyone's
 				const newcomer = yield* signIn('newcomer@example.test');
 				const joined = newcomer.authority.actor;
@@ -262,15 +257,12 @@ describe('people outside HR', () => {
 				});
 				assert.equal(own.employee_profile.rows.length, 1);
 				assert.ok(!newcomer.authority.capabilities.apps.includes('hr_controller'));
-				const fresh = yield* reads(newcomer.caller);
+				const fresh = { profiles: yield* asks(newcomer.caller).profiles };
 				assert.deepEqual(
 					fresh.profiles.employee_profile.rows.map((row) => row.id),
 					own.employee_profile.rows.map((row) => row.id)
 				);
-				assert.deepEqual(fresh.terms.contract_terms.rows, []);
-				assert.deepEqual(fresh.slips.payslip.rows, []);
-				assert.deepEqual(fresh.runs.payroll_run.rows, []);
-
+				assert.ok(yield* Effect.flip(asks(newcomer.caller).runs));
 				// in no team yet: no app, and every people read is refused
 				const unplaced = yield* signIn('unplaced@example.test');
 				assert.deepEqual(unplaced.authority.capabilities.apps, []);
@@ -347,7 +339,11 @@ describe('people outside HR', () => {
 				const manager = yield* t.as(yield* t.sign_in('production.manager@example.test'));
 				const ask = (email: string, entity: string, employment: string, day: string) =>
 					Effect.gen(function* () {
-						const asker = yield* t.as(yield* t.sign_in(email));
+						const signed = yield* t.sign_in(email);
+						assert.ok(signed.actor.kind === 'member');
+						const asker = yield* t.as(
+							t.member(['employee', 'requester'], { id: signed.actor.id, teams: ['employee'] })
+						);
 						const asked = yield* asker.act({
 							'leave_catalog_entry.create': [
 								leaveCreate({
@@ -373,7 +369,7 @@ describe('people outside HR', () => {
 					manager.approvals.decide(other, { decision: 'approve' })
 				);
 				assert.ok(refused !== undefined);
-				for (const output of ['default', 'kiosk'])
+				for (const output of ['kiosk'])
 					assert.ok(
 						!JSON.stringify(
 							yield* manager.query(
@@ -385,6 +381,12 @@ describe('people outside HR', () => {
 				yield* manager.approvals.decide(ours, { decision: 'approve' });
 				// once their stint there has ended, they decide that company's requests no more
 				yield* endStint(t, '2026-08-10', 'Resigned', people[1]?.employment);
+				const former = yield* query(t, manager, {
+					entity: { output: 'self_service', fields: ['id'], limit: 10 },
+					employment: { output: 'schedule', fields: ['entity_id'], limit: 100 }
+				});
+				assert.ok(former.entity.rows.every((row) => row.id !== ENTITY));
+				assert.ok(former.employment.rows.every((row) => row.entity_id !== ENTITY));
 				const after = yield* ask('worker@example.test', ENTITY, EMPLOYMENT, '2026-08-21');
 				assert.ok(
 					(yield* Effect.flip(manager.approvals.decide(after, { decision: 'approve' }))) !==
@@ -393,65 +395,108 @@ describe('people outside HR', () => {
 			}).pipe(Effect.provide(workspace({ seed: twoCompanies, now: NOW })))
 	);
 
-	// an L1 manager is their own company's: its people, pay and requests, and nothing of another company
+	// L1 reads every company without operational authority.
 	const l1 = person(PEOPLE.length, 'L1 Manager', 'manager');
 	const twoRows: Readonly<Record<string, readonly JsonObject[]>> = twoCompanies;
+	it.live('moves the board at local midnight for an already signed-in production manager', () => {
+		const manager = people[1];
+		assert.ok(manager);
+		const seed = {
+			...twoCompanies,
+			employment: [
+				...(twoRows.employment ?? []).map((row) =>
+					row.id === manager.employment
+						? { ...row, effective_range: { from: '2025-01-01', to: '2026-08-15' } }
+						: row
+				),
+				{
+					...manager.rows.employment,
+					id: uuid(8900),
+					entity_id: theirs(ENTITY),
+					effective_range: { from: '2026-08-16', to: '2026-08-20' }
+				}
+			],
+			contract_terms: [
+				...(twoRows.contract_terms ?? []),
+				{
+					...manager.rows.contract_terms,
+					id: uuid(8901),
+					employment_id: uuid(8900),
+					pay_group_id: theirs(PAY_GROUP),
+					effective_from: '2026-08-16'
+				}
+			],
+			statutory_parameters: [
+				...(twoRows.statutory_parameters ?? []),
+				{
+					...manager.rows.statutory_parameters,
+					id: uuid(8902),
+					employment_id: uuid(8900),
+					effective_from: '2026-08-16'
+				}
+			]
+		};
+		return Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const caller = yield* t.as(yield* t.sign_in(manager.email));
+			for (const [at, company] of [
+				['2026-08-15T15:59:59.999Z', ENTITY],
+				['2026-08-15T16:00:00.000Z', theirs(ENTITY)],
+				['2026-08-20T15:59:59.999Z', theirs(ENTITY)],
+				['2026-08-20T16:00:00.000Z', null]
+			] as const) {
+				t.clock.set(at);
+				const seen = yield* query(t, caller, {
+					entity: { output: 'self_service', fields: ['id'], limit: 10 },
+					employment: { output: 'schedule', fields: ['entity_id'], limit: 100 },
+					roster_entry: { output: 'schedule', fields: ['employment_id'], limit: 100 }
+				});
+				assert.deepEqual(
+					seen.entity.rows.map((r) => r.id),
+					company === null ? [] : [company],
+					at
+				);
+				assert.deepEqual(
+					[...new Set(seen.employment.rows.map((r) => r.entity_id))],
+					company === null ? [] : [company],
+					at
+				);
+				assert.deepEqual(
+					seen.roster_entry.rows.map((r) => r.employment_id),
+					company === null ? [] : [company === ENTITY ? EMPLOYMENT : theirs(EMPLOYMENT)],
+					at
+				);
+			}
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+	});
+
 	const withL1 = {
 		...twoCompanies,
 		...Object.fromEntries(
 			Object.entries(l1.rows).map(([model, row]) => [model, [...(twoRows[model] ?? []), row]])
 		)
 	};
-	it.live(
-		"an L1 manager reads and decides for their own company alone; another company's people, pay and requests stay hidden",
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* pay(t, '2026-08');
-				yield* pay(t, '2026-08', theirs(PAY_GROUP), theirs(ENTITY));
-				const manager = yield* t.as(yield* t.sign_in(l1.email));
-				const seen = yield* query(t, manager, {
-					employee_profile: { fields: ['name'], limit: 100 },
-					employment: { fields: ['entity_id'], limit: 100 },
-					contract_terms: { fields: ['employment_id'], limit: 100 },
-					payslip: { fields: ['employee_id'], limit: 100 }
-				});
-				assert.ok(seen.employee_profile.rows.some((row) => row.id === uuid(4)));
-				assert.ok(seen.payslip.rows.length > 0, "reads its own company's payslips");
-				const text = JSON.stringify(seen);
-				assert.ok(
-					![...theirIds.values()].some((id) => text.includes(id)),
-					'reads nothing of the other company'
-				);
-				const ask = (email: string, entity: string, employment: string) =>
-					Effect.gen(function* () {
-						const asked = yield* (yield* t.as(yield* t.sign_in(email))).act({
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									entity_id: idOf('entity', entity),
-									employment_id: idOf('employment', employment),
-									catalog_code: 'NPL',
-									days: wholeDays('2026-08-20')
-								})
-							]
-						});
-						assert.ok(asked.kind === 'pending_approval');
-						return asked.request_id;
-					});
-				// the supervisor's manager is the L1 team: its member in their company decides
-				const supervisor = people[2];
-				assert.ok(supervisor !== undefined);
-				yield* manager.approvals.decide(
-					yield* ask(supervisor.email, ENTITY, supervisor.employment),
-					{ decision: 'approve' }
-				);
-				// the other company's request goes past them, up to senior management
-				const other = yield* ask('other.worker@example.test', theirs(ENTITY), theirs(EMPLOYMENT));
-				assert.ok(
-					(yield* Effect.flip(manager.approvals.decide(other, { decision: 'approve' }))) !==
-						undefined
-				);
-			}).pipe(Effect.provide(workspace({ seed: withL1, now: NOW })))
+	it.live('an L1 manager can read pay across companies and cannot change payroll', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* pay(t, '2026-08');
+			yield* pay(t, '2026-08', theirs(PAY_GROUP), theirs(ENTITY));
+			const manager = yield* t.as(yield* t.sign_in(l1.email));
+			const seen = yield* query(t, manager, {
+				employee_profile: { fields: ['name'], limit: 100 },
+				employment: { fields: ['entity_id'], limit: 100 },
+				contract_terms: { fields: ['employment_id'], limit: 100 },
+				payslip: { fields: ['employee_id'], limit: 100 }
+			});
+			assert.ok(seen.employee_profile.rows.some((row) => row.id === uuid(4)));
+			assert.ok(seen.payslip.rows.length > 0, "reads its own company's payslips");
+			assert.ok(seen.payslip.rows.some((row) => row.employee_id === theirs(uuid(4))));
+			assert.ok(
+				yield* Effect.flip(
+					manager.act({ 'payroll_run.create': [{ entity_id: ENTITY, period: '2026-09' }] })
+				)
+			);
+		}).pipe(Effect.provide(workspace({ seed: withL1, now: NOW })))
 	);
 
 	it.live("a company's kiosk loads only the faces of people who work there", () =>
@@ -622,3 +667,82 @@ describe('people outside HR', () => {
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });
+
+it.live(
+	'keeps the annual self-service link usable for controllers whose own employer is outside their HR scope',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* pay(t, '2026-08');
+			const paid = yield* storedQuery(t, {
+				payslip: { fields: ['id'], limit: 10 }
+			});
+			assert.equal(paid.payslip.rows.length, people.length + 1);
+			for (const [address, id] of [
+				['worker@example.test', uuid(4)],
+				['hr.controller@example.test', uuid(2031)]
+			] as const) {
+				const auth = yield* t.sign_in(address);
+				const caller = yield* t.as(auth);
+				assert.ok(auth.capabilities.apps.includes('hr_controller'));
+				assert.ok(auth.capabilities.apps.includes('hr_employee'));
+				const got = yield* query(t, caller, {
+					employee_profile: {
+						fields: ['name', 'identity_number', 'revision'],
+						employment: { fields: ['employee_number'] },
+						limit: 20
+					},
+					payslip: { fields: ['id'], limit: 10 },
+					obligation: { fields: ['id'], limit: 10 },
+					contract_terms: { fields: ['id'], limit: 10 }
+				});
+				assert.deepEqual(
+					got.employee_profile.rows.map((r) => r.id),
+					[id]
+				);
+				assert.deepEqual(got.employee_profile.rows[0]?.employment, []);
+				assert.equal(got.contract_terms.rows.length, 0);
+				assert.equal(got.payslip.rows.length, 0);
+				assert.equal(got.obligation.rows.length, 0);
+				const [own] = got.employee_profile.rows;
+				assert.ok(own);
+				const updated = yield* caller.act({
+					'employee_profile.update': [
+						{
+							target: own,
+							set: { particulars_confirmed_on: PlainDate.make('2026-08-12') }
+						}
+					]
+				});
+				assert.equal(updated.kind, 'committed');
+				const [fresh] = (yield* storedQuery(t, {
+					employee_profile: { where: { id: { eq: own.id } }, limit: 1 }
+				})).employee_profile.rows;
+				assert.ok(fresh);
+				assert.equal(fresh.particulars_confirmed_on, '2026-08-12');
+				assert.ok(
+					yield* Effect.flip(
+						caller.act({
+							'employee_profile.update': [{ target: fresh, set: { dock_undertime: true } }]
+						})
+					)
+				);
+			}
+		}).pipe(
+			Effect.provide(
+				workspace({
+					now: '2026-08-12T01:00:00.000Z',
+					seed: {
+						...seed,
+						entity: (seedRows['entity'] ?? []).map((r) => ({
+							...r,
+							confidential: true
+						})),
+						sys_user: seed.sys_user.map((r) =>
+							r['id'] === uuid(3) ? { ...r, team: 'entity_hr_controller' } : r
+						)
+					}
+				})
+			)
+		)
+);

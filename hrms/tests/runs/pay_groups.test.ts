@@ -11,6 +11,7 @@ import { idOf } from '../../src/lib/reads.ts';
 import {
 	ENTITY,
 	PAY_GROUP,
+	lawWith,
 	ledgerRows,
 	pack,
 	uuid,
@@ -205,6 +206,79 @@ describe('a run pays one pay group', () => {
 		}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
 	);
 });
+
+it.live(
+	'keeps one employer filing across paid groups and opens a new one in the next period',
+	() => {
+		const key = "occurrence_key(['FUND', ctx.entry.entity_id, ctx.entry.period])";
+		const seed = lawWith(twoGroups(), {
+			registered_effect: {
+				FUND_FILING: {
+					name: 'File contributions',
+					description: 'Reconcile contributions across every paid group for the period.',
+					lookup: {},
+					source_collection: 'payroll_run',
+					events: ['update'],
+					target_collection: 'obligation',
+					target_action: 'create',
+					reads: {
+						obligation: {
+							where: { occurrence_key: { eq: { var: key } } },
+							fields: ['occurrence_key'],
+							limit: 1
+						},
+						payslip: {
+							where: { payroll_run_id: { eq: { var: 'ctx.entry.id' } } },
+							fields: ['breakdown'],
+							limit: 10000
+						}
+					},
+					condition: `if (ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;
+						return ctx.reads.payslip.some(slip => get(slip.breakdown, 'statutory', [])
+							.some(row => row.code === 'FUND' && row.employee > 0));`,
+					effects: `return [{
+						entity_id: ctx.entry.entity_id,
+						title: 'File contributions for ' + ctx.entry.period,
+						due_on: ctx.entry.pay_date,
+						occurrence_key: ${key}
+					}];`
+				}
+			}
+		});
+		return Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			const filings = () =>
+				storedQuery(t, { obligation: { limit: 20 } }).pipe(
+					Effect.map(({ obligation }) =>
+						obligation.rows.filter((r) => r.title.startsWith('File contributions for '))
+					)
+				);
+			for (const period of ['2026-02', '2026-03']) {
+				const before = yield* filings();
+				let first: (typeof before)[number] | undefined;
+				for (const group of [A, B]) {
+					yield* run(t, group, period);
+					const target = (yield* runs(t)).find(
+						(r) => r.pay_group_id === group && r.period === period
+					);
+					assert.ok(target);
+					if (group === A) assert.deepEqual(yield* filings(), before);
+					yield* admin.act({ 'payroll_run.update': [{ target, set: { state: 'PAID' } }] });
+					assert.deepEqual((yield* t.run_due()).failed, []);
+					const rows = yield* filings();
+					assert.equal(rows.length, before.length + 1);
+					const current = rows.find((r) => r.title === 'File contributions for ' + period);
+					assert.ok(current);
+					assert.equal(current.employee_id, null);
+					assert.equal(current.employment_id, null);
+					if (group === A) first = current;
+					else assert.deepEqual(current, first);
+				}
+			}
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+	}
+);
 
 describe('two schedules in one company', () => {
 	it.live('each group runs its own cycles, with its own coverage and pay date', () =>

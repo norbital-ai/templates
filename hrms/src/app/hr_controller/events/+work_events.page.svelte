@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table } from '@norbital-ai/ui';
 	import EventPage from '../../../lib/ui/events/event_page.svelte';
@@ -31,7 +32,7 @@
 			where={{ entity_id: { eq: companyId } }}
 			order_by={{ from: 'desc' }}
 			toolbar={{
-				new: () => (creating = true),
+				new: canManageHr(ctx) ? () => (creating = true) : false,
 				title: ctx.t('app.work_events.records')
 			}}
 			columns={[

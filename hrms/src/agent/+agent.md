@@ -8,14 +8,14 @@ never copy it into a second model.
 
 Your tools already carry each person's access:
 
-- **Employees** use self-service for their own records, leave and claims.
-- A **manager**, the nearest team above a person's team, through its members in the person's
-  company, decides that person's leave and claims, HR's own included.
-- An **L1 Manager** also reads the HR records of the companies they work in and approves their
-  payroll payments.
-- **HQ Payroll HR**, **HR Managers** and **Senior Management** prepare records, configure a
-  jurisdiction, start payroll and act on its findings. A held write is awaiting approval, not an
-  approved fact.
+- **Employees** check, edit and confirm their own profile in self-service.
+- **Team leaders** and **production managers** use Work in their own non-confidential companies.
+  Production managers review roster changes. Keep HR records and payroll out of Work.
+- **L1 managers** can read across companies, including confidential payroll and obligations.
+  They cannot operate payroll, change tasks or decide approvals.
+- **HQ Payroll HR** operates across non-confidential companies. **Assigned HR** operates only in
+  explicitly assigned companies. **HR managers** oversee all companies and review payroll payments.
+  Treat a pending approval as undecided.
 - The **attendance kiosk** punches time for people of non-confidential companies; it enrols no face.
   A face is enrolled in self-service or by HR.
 

@@ -50,6 +50,34 @@
 					entity: { where: { id: { eq: record.entity_id } }, fields: ['settings_code'], limit: 1 }
 				})
 	);
+	// Grouped tasks identify a run. Earlier pass reviews instead named a single payslip.
+	// Resolve both inside the task's company before presenting a link.
+	const runRead = $derived.by(() => {
+		if (record === null) return null;
+		const parts = record.occurrence_key.split(':');
+		const last = parts.at(-1);
+		if (last === undefined || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(last))
+			return null;
+		const legacy =
+			parts.length === 3 && parts[0] === 'SG' && parts[1] === 'EP_SPASS_QUALIFYING_SALARY';
+		const grouped =
+			parts.at(-2) === 'RUN' ||
+			(parts.length === 3 && parts[0] === 'SG' && parts[1] === 'CPF_AW_YEAR_END_RECALCULATION');
+		if (!legacy && !grouped) return null;
+		return ctx.query({
+			payroll_run: {
+				where: {
+					entity_id: { eq: record.entity_id },
+					...(legacy
+						? { payslips: { some: { id: { eq: idOf('payslip', last) } } } }
+						: { id: { eq: idOf('payroll_run', last) } })
+				},
+				fields: ['run_number', 'period'],
+				limit: 1
+			}
+		});
+	});
+	const run = $derived(runRead?.current?.payroll_run.rows[0]);
 	const employeeRead = $derived(
 		record === null || record.employee_id === null
 			? null
@@ -95,6 +123,8 @@
 		const effectDesc = matchedEffect?.description;
 		if (typeof effectDesc === 'string' && effectDesc.trim() !== '') return effectDesc.trim();
 		const key = record.occurrence_key;
+		if (key.startsWith('annual-particulars:'))
+			return ctx.t('obligation.guidance.annual_particulars');
 		if (key.startsWith('CONTRACT_RENEWAL:')) return ctx.t('obligation.guidance.contract_renewal');
 		if (key.startsWith('recovery:')) return ctx.t('obligation.guidance.recovery');
 		if (
@@ -194,7 +224,8 @@
 					<Field {ctx} name="due_on" />
 				</Grid>
 			{:else}
-				{@const explained = employeeName !== null || guidance !== null || references !== null}
+				{@const explained =
+					run !== undefined || employeeName !== null || guidance !== null || references !== null}
 				<Stack gap="md">
 					{#if explained}
 						<Section
@@ -216,6 +247,17 @@
 										}}
 									>
 										{employeeName}
+									</Button>
+								</Cluster>
+							{/if}
+							{#if run !== undefined}
+								{@const linked = run}
+								<Cluster gap="xs">
+									<Button variant="link" onclick={() => open_record('payroll_run', linked.id)}>
+										{ctx.t('obligation.open_run', {
+											number: String(linked.run_number),
+											period: linked.period
+										})}
 									</Button>
 								</Cluster>
 							{/if}

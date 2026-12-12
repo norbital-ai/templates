@@ -964,7 +964,9 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 			const seed = withLead(base);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
+				const me = yield* t.as(
+					t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })
+				);
 				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
 
 				const asked = yield* me.act({

@@ -9,7 +9,7 @@ import { DateTime, Duration, Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { run } from '../amendment_kit.ts';
+import { carriedFor, pay, run } from '../amendment_kit.ts';
 import {
 	ENTITY,
 	OFF,
@@ -479,7 +479,7 @@ describe('a late clock-in', () => {
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(77) }));
+				const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(77) }));
 				yield* hr.run('late_notice', {}, JobResult);
 				yield* t.run_due();
 				// re-running does not duplicate notices
@@ -511,7 +511,7 @@ describe('a late clock-in', () => {
 				const check = (seed: Seed, now: string) =>
 					Effect.gen(function* () {
 						const t = yield* TestWorkspace;
-						const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(77) }));
+						const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(77) }));
 						yield* hr.run('late_notice', {}, JobResult);
 						yield* t.run_due();
 						return yield* allNotices(t);
@@ -553,7 +553,7 @@ describe('a late clock-in', () => {
 				const leaveCheck = Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					yield* syncAll(t);
-					const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(77) }));
+					const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(77) }));
 					yield* hr.act({
 						'leave_catalog_entry.create': [
 							leaveCreate({
@@ -596,7 +596,7 @@ describe('a late clock-in', () => {
 						);
 
 				// 07:50 local (shift starts 08:00, threshold 10m -> deadline 08:10:00 local = 00:10:00Z)
-				const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(77) }));
+				const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(77) }));
 				yield* hr.run('late_notice', {}, JobResult);
 				yield* t.run_due();
 
@@ -854,6 +854,49 @@ describe('a work event', () => {
 			assert.ok(line(yield* slipOf(t, '2026-02', SECOND.employment), ALLOWANCE) > 0);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 	});
+
+	it.live(
+		'moving a shutdown off a paid leave day restores the withheld share on the next slip',
+		() => {
+			const seed = lawWith(seedOf(month({ [DAY]: null })), {
+				leave_catalog: {
+					NPL: {
+						paid_share: `return ctx.work_events.some((event) =>
+				event.code === 'EMPLOYER_SHUTDOWN' && event.from <= ctx.as_of && ctx.as_of <= event.to) ? 0.75 : 1;`
+					}
+				}
+			});
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const hr = yield* t.as(t.admin);
+				yield* record(t, 'EMPLOYER_SHUTDOWN', DAY, DAY);
+				yield* hr.act({
+					'leave_catalog_entry.create': [
+						leaveCreate({
+							entity_id: ENTITY,
+							employment_id: EMPLOYMENT,
+							catalog_code: 'NPL',
+							days: wholeDays(DAY)
+						})
+					]
+				});
+				yield* pay(t, '2026-02');
+				const original = yield* slipOf(t);
+				const withheld = line(original, 'NPL');
+				assert.ok(withheld > 0);
+				const [event] = (yield* storedQuery(t, { work_event: { limit: 1 } })).work_event.rows;
+				assert.ok(event);
+				const moved = PlainDate.unsafe('2026-02-11');
+				yield* hr.act({
+					'work_event.update': [{ target: event, set: { from: moved, to: moved } }]
+				});
+				yield* run(t, '2026-03');
+				const correction = yield* carriedFor(t, '2026-03', '2026-02');
+				assert.equal(correction['NPL/EMPLOYEE'], withheld);
+				assert.deepEqual(yield* slipOf(t), original);
+			}).pipe(Effect.provide(workspace({ seed, now: '2026-03-28T02:00:00.000Z' })));
+		}
+	);
 
 	it.live(
 		'reaches the entitlement sync company-wide or for one employment, and a second sync adds nothing',

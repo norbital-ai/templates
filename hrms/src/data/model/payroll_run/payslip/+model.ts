@@ -63,6 +63,20 @@ export default model('payslip', {
 			'tax_withheld',
 			'breakdown'
 		],
+		// A run creates its complete set of slips in the same write. Even an
+		// administrator cannot append a new person to an already paid run.
+		transform: function* (changes, ctx) {
+			const ids = [...new Set(changes.map(({ after }) => after.payroll_run_id))];
+			const { payroll_run } = yield* ctx.query({
+				payroll_run: { where: { id: { in: ids }, state: { eq: 'PAID' } }, fields: ['id'], limit: 1 }
+			});
+			const paid = payroll_run.rows[0];
+			if (paid)
+				return yield* ctx.refuse('errors.payslip_paid_run', {
+					row: changes.findIndex(({ after }) => after.payroll_run_id === paid.id)
+				});
+			return changes.map(({ set }) => set);
+		},
 		effect: function* (changes, ctx) {
 			yield* tap(
 				ctx,

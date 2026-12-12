@@ -101,7 +101,9 @@ describe('the dates a leave list reads', () => {
 	it.live('are the employee’s own, and apart from HR’s table the long and the paid-out', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
+			const me = yield* t.as(
+				t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })
+			);
 			const own = yield* me
 				.query({ leave_catalog_entry: LEAVE_SPAN })
 				.pipe(Effect.flatMap(Entries));

@@ -1,5 +1,6 @@
 import type { MessageKey } from '@norbital-ai/fuselage';
 import { DateTime, Duration, Option } from 'effect';
+import { plannedShiftMinutes } from '../../../data/model/roster_entry/service/time_evidence.js';
 import { isIsoDate, isJsonObject } from '../../foundation.js';
 
 /** One worked interval as `roster_entry.actual_worked_intervals` stores it. */
@@ -212,27 +213,8 @@ function clockFormatterFor(timeZone: string): Intl.DateTimeFormat {
 /** `8.5h`: hours to two decimals, trimmed. */
 export const hoursLabel = (minutes: number): string => `${HOURS_FORMATTER.format(minutes / 60)}h`;
 
-const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const clockMinutes = (clock: string): number =>
-	Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
-
-/** The shift's scheduled minutes for a working day, net of its unpaid breaks. */
-export function shiftMinutes(shift: ShiftRow | undefined): number | null {
-	const variant = shift?.variant;
-	if (variant == null) return null;
-	if (variant.day_type !== 'WORK') return 0;
-	const start = variant.start_time,
-		end = variant.end_time;
-	if (start == null || end == null || !CLOCK.test(start) || !CLOCK.test(end))
-		return variant.untimed_hours == null ? null : Math.round(variant.untimed_hours * 60);
-	let span = clockMinutes(end) - clockMinutes(start);
-	if (span <= 0 || variant.ends_next_day) span += 1440;
-	let pause = 0;
-	for (const pauseSpan of variant.breaks ?? [])
-		if (!pauseSpan.paid && CLOCK.test(pauseSpan.start_time) && CLOCK.test(pauseSpan.end_time))
-			pause += Math.max(0, clockMinutes(pauseSpan.end_time) - clockMinutes(pauseSpan.start_time));
-	return Math.max(0, span - pause);
-}
+export const shiftMinutes = (shift: ShiftRow | undefined): number | null =>
+	plannedShiftMinutes(shift?.variant);
 
 const WEEKDAYS = [
 	'SUNDAY',

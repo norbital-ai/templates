@@ -94,7 +94,12 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 		sys_team: [
 			{ id: TEAM_LEAD_A, name: 'Line A Supervisor', policies: ['employee', 'supervisor'] },
 			{ id: TEAM_LEAD_B, name: 'Line B Supervisor', policies: ['employee', 'supervisor'] },
-			{ id: TEAM_LINE_A, name: 'Line A Staff', parent: TEAM_LEAD_A, policies: ['employee'] },
+			{
+				id: TEAM_LINE_A,
+				name: 'Line A Staff',
+				parent: TEAM_LEAD_A,
+				policies: ['employee', 'requester']
+			},
 			{ id: idOf('sys_team', 'hr_controller'), name: 'HQ Payroll HR', policies: ['hr_controller'] },
 			{ id: idOf('sys_team', 'hr_manager'), name: 'HR Manager', policies: ['hr_manager'] }
 		],

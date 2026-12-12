@@ -88,7 +88,7 @@ export default model('leave_catalog_entry', {
 			leave_catalog_entry_day: { fields: 'all' }
 		},
 		kiosk: {
-			fields: ['entity_id', 'employment_id', 'catalog_code', 'encashment'],
+			fields: ['entity_id', 'employment_id', 'encashment'],
 			leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }
 		}
 	},

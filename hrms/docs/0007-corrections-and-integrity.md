@@ -113,7 +113,7 @@ What follows:
 3. **Nothing of a person moves while an unpaid run holds them.** An unpaid `ON_CYCLE` run holds what it priced and everything dated on or before its window; an unpaid `OFF_CYCLE` run holds its employee against all non-soft edits regardless of entry date (and refuses carrying a `pay_amendment` from a period after its own). A `PAID` `OFF_CYCLE` run is permanently locked: entries it sealed cannot be edited, moved, or deleted (record a separate adjustment instead).
 4. **A row is carried by one run.** A run takes a row only while no run holds it; deleting an unpaid run frees its rows.
 5. **Net pay never goes below zero.**
-6. **A run works out a bounded number of earlier person-periods:** 240 beyond the people it pays. People are taken whole, the earliest amended first. The rest wait and are shown as waiting.
+6. **The same run processes all eligible corrections.** Each batch targets 240 earlier employee-periods. The earliest amendment goes first, and each person’s linked periods stay together.
 7. **A pay group with a paid run keeps its schedule.** Its name and pay day may change; what moves pay may not. A shift pattern paid periods follow and a shift paid days use may be edited: the edit amends the paid periods of the people who used them.
 8. **A run stays one write:** it reads, prices everyone, and writes the run, its payslips, seals, postings and the rows it took together. It links each row at the revision it read, so a row changed in between is a conflict. Batch `payroll_run.create` rejects cross-run link or employee overlaps within the same batch.
 9. **Mutable seals are guarded on all 9 sealable models (`guardSeal`).** `payroll_run_id` stays mutable so `on_delete: 'set_null'` releases drafts cleanly and date-moves clear stale seals, while a single-pass app-layer guard (`guardSeal` in `entries.ts`) refuses any direct call attempting to clear `payroll_run_id`, stamp an already-committed run, or mix `payroll_run_id` with business edits. All amending models surface guard and holding failures as clean `code: 'refused'` (`refusing(ctx)`).
@@ -299,4 +299,4 @@ Each has its manual way out.
 | Someone who has left still owes after their last payslip | One task names the amount; it is settled outside payroll |
 | A paid loan final settlement, and the exit was cancelled | It stands. Nothing is rescheduled                        |
 | A fulfilled task whose cause was cancelled               | It keeps its record                                      |
-| More amended periods than one run works out              | They wait, shown as waiting, and the next run takes them |
+| More corrections than fit in one batch                   | The same run prices the next batch before saving         |

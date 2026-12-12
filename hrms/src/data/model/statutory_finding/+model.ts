@@ -139,7 +139,7 @@ export default model('statutory_finding', {
 							.filter((source) => source.jurisdiction_code === row.jurisdiction_code)
 							.map((source) => hostOf(source.url))
 					);
-					if (!row.source_urls.some((url) => officialSource(url) || hosts.has(hostOf(url))))
+					if (!row.source_urls.some((url) => officialSource(url, row.jurisdiction_code, hosts)))
 						return yield* ctx.refuse('errors.statutory_finding_official_source', { row: index });
 					if (!row.source_quote?.trim())
 						return yield* ctx.refuse('errors.statutory_finding_quote', { row: index });

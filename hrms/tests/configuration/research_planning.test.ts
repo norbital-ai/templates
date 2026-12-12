@@ -222,6 +222,19 @@ describe('statutory research planning', () => {
 			assert.equal(officialSource(url), false);
 	});
 
+	it('checks the cited jurisdiction and scheme even when the host appears in the active register', () => {
+		const hosts = new Set(['www.kwsp.gov.my', 'registered.example']);
+		assert.equal(officialSource('https://www.kwsp.gov.my/rate', 'MY'), true);
+		assert.equal(officialSource('https://www.kwsp.gov.my/rate', 'SG', hosts), false);
+		assert.equal(officialSource('http://www.kwsp.gov.my/rate', 'MY', hosts), false);
+		assert.equal(officialSource('https://user@www.kwsp.gov.my/rate', 'MY', hosts), false);
+		assert.equal(officialSource('https://www.irs.gov/rate', 'ID'), false);
+		assert.equal(officialSource('https://bola.gov.taipei/', 'TW'), true);
+		assert.equal(officialSource('https://registered.example/rate', 'MY', hosts), true);
+		assert.equal(officialSource('http://registered.example/rate', 'MY', hosts), false);
+		assert.equal(officialSource('https://registered.example/rate', 'MY'), false);
+	});
+
 	it('keys an instrument however it is spelled, whichever section a run cites', () => {
 		assert.equal(instrumentKey('Act No. 452/1991'), instrumentKey('act no 452 1991'));
 		assert.equal(instrumentKey('労働基準法 第32条'), '労働基準法');
@@ -292,10 +305,10 @@ describe('statutory research planning', () => {
 			}
 		];
 		assert.deepEqual(
-			referenceSources(rows, ['https://www.mom.gov.sg']).map((row) => [row.url, row.status]),
+			referenceSources(rows, ['https://www.mom.gov.sg'], 'SG').map((row) => [row.url, row.status]),
 			[
 				['https://www.cpf.gov.sg', 'ACTIVE'],
-				['https://vanban.chinhphu.vn', 'ACTIVE'],
+				['https://vanban.chinhphu.vn', 'PROPOSED'],
 				['https://example-blog.example', 'PROPOSED']
 			]
 		);

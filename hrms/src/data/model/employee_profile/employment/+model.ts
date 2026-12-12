@@ -9,6 +9,7 @@ import {
 } from '@norbital-ai/fuselage';
 import { Data, Effect } from 'effect';
 import { amendmentsFor, refusing, type Touched } from '../../payroll_run/service/amendments.js';
+import { plannedShiftMinutes } from '../../roster_entry/service/time_evidence.js';
 import { reachOf } from '../../../../lib/dated.js';
 import { reconcile } from '../service/dependants.js';
 import { lawsOf, lawsWith, type Law } from '../../jurisdiction/service/law.js';
@@ -138,36 +139,6 @@ const startsAfterService = (
 			String(row.service_started_on) > String(from)
 		);
 	});
-const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const clockMinutes = (clock: string): number =>
-	Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
-/** The paid minutes of one shift code, net of its unpaid breaks. */
-const shiftMinutes = (variant: unknown): number | null => {
-	if (!isJsonObject(variant)) return null;
-	if (variant.day_type !== 'WORK') return 0;
-	const start = typeof variant.start_time === 'string' ? variant.start_time : null;
-	const end = typeof variant.end_time === 'string' ? variant.end_time : null;
-	const untimed = typeof variant.untimed_hours === 'number' ? variant.untimed_hours : null;
-	if (start === null || end === null || !CLOCK.test(start) || !CLOCK.test(end))
-		return untimed === null ? null : Math.round(untimed * 60);
-	let span = clockMinutes(end) - clockMinutes(start);
-	if (span <= 0 || variant.ends_next_day === true) span += 1440;
-	let pause = 0;
-	for (const item of Array.isArray(variant.breaks) ? variant.breaks : []) {
-		if (!isJsonObject(item) || item.paid === true) continue;
-		const pauseStart = typeof item.start_time === 'string' ? item.start_time : null;
-		const pauseEnd = typeof item.end_time === 'string' ? item.end_time : null;
-		if (
-			pauseStart === null ||
-			pauseEnd === null ||
-			!CLOCK.test(pauseStart) ||
-			!CLOCK.test(pauseEnd)
-		)
-			continue;
-		pause += Math.max(0, clockMinutes(pauseEnd) - clockMinutes(pauseStart));
-	}
-	return Math.max(0, span - pause);
-};
 const shiftIdsOf = (pattern: unknown): readonly string[] => {
 	if (!isJsonObject(pattern)) return [];
 	const ids = new Set<string>();
@@ -279,7 +250,7 @@ const overlongShift = (
 		for (const id of shiftIdsOf(patternById.get(patternId)?.pattern)) {
 			const shift = shiftById.get(id);
 			if (shift === undefined) continue;
-			const minutes = shiftMinutes(shift.variant);
+			const minutes = plannedShiftMinutes(shift.variant);
 			if (minutes !== null && minutes > hours * 60)
 				return {
 					code: String(shift.code),
@@ -1059,7 +1030,8 @@ export default model('employment', {
 		schedule: {
 			fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'],
 			employee_id: { fields: ['name'] },
-			terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'] }
+			terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'] },
+			roster_entry: { fields: ['work_date'] }
 		},
 		// the payroll run's named read: the stint, and the relations a run finds its stints by
 		run: RUN_STINT

@@ -227,9 +227,9 @@
 										</Frame>
 										<span class="min-w-0 flex-1">
 											<span class="block truncate text-sm font-medium">{person.name}</span>
-											{#if person.email}
-												<span class="block truncate text-meta">{person.email}</span>
-											{/if}
+											{#each person.employment as job (job.id)}
+												<span class="block truncate text-meta">{job.employee_number}</span>
+											{/each}
 										</span>
 										{#if chosenId === person.id}
 											<Icon name="lucide:check" class="size-4 text-success" />

@@ -3,8 +3,8 @@
 // and Envoys (WhatsApp group chats & DMs across every role).
 // Proves:
 // 1. Confidential entity records, salaries, bonuses, NRIC/bank PII, payslips, runs, and balances
-//    are accessible via Norbius ONLY to Admin and HR Manager — zero leaks to hr_controller,
-//    entity_hr_controller, L1 manager, production_manager (supervisor), team_leader, employee, or envoys.
+//    are visible via Norbius to Admin, HR Manager and read-only L1. Excluded in this fixture are HQ HR,
+//    unassigned entity HR, production managers, team leaders, employees and the tested envoys.
 // 2. Production Manager (supervisor) and Team Leader see ZERO other-employee PII, salaries,
 //    bank accounts, payslips, or payroll runs through both Norbius and Envoys.
 // 3. Envoys never escalate to admin (even in Admin DMs), never leak confidential records in group
@@ -31,7 +31,7 @@ import {
 const NOW = '2026-04-20T02:00:00.000Z';
 
 // Second non-confidential entity (Entity B — visible to hr_controller/hr_manager/admin,
-// MUST BE 100% INVISIBLE to Entity A's L1 manager, production_manager, team_leader, worker, and entity_hr_controller)
+// MUST BE 100% INVISIBLE to Entity A's production_manager, team_leader, worker, and entity_hr_controller)
 const ENTITY_B = idOf('entity', uuid(740));
 const PAY_GROUP_B = idOf('pay_group', uuid(741));
 const BETA_PERSON = idOf('employee_profile', uuid(742));
@@ -713,7 +713,8 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				// Admin & HR Manager see ALL 3 entities (Entity A, Entity B, Confidential)
 				for (const [label, client] of [
 					['admin', adminClient],
-					['hr_manager', hrMgr]
+					['hr_manager', hrMgr],
+					['l1_mgr', l1MgrClient]
 				] as const) {
 					const got = yield* client.query({ entity: { fields: ['code', 'name'], limit: 100 } });
 					assert.deepEqual(
@@ -735,18 +736,6 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					);
 				}
 
-				// L1 Manager (employed at Entity A) is their own company's: ONLY Entity A — NEVER Entity B or Confidential
-				{
-					const got = yield* l1MgrClient.query({
-						entity: { fields: ['code', 'name'], limit: 100 }
-					});
-					assert.deepEqual(
-						entityIdsOf(got),
-						[ENTITY],
-						'l1_manager entity picker must list only its own company'
-					);
-				}
-
 				// Entity HR Controller (assigned only Entity A) sees ONLY Entity A — NEVER Entity B or Confidential
 				{
 					const got = yield* entityHrClient.query({
@@ -759,12 +748,14 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					);
 				}
 
-				// Production Manager, Team Leader, & Worker (employed only at Entity A) see ONLY Entity A —
+				assert.ok(
+					yield* Effect.flip(workerClient.query({ entity: { output: 'self_service', limit: 1 } }))
+				);
+				// Production Manager and Team Leader (employed only at Entity A) see ONLY Entity A —
 				// NEVER Entity B and NEVER Confidential in self_service/work entity scope!
 				for (const [label, client] of [
 					['production_manager', prodMgrClient],
-					['team_leader', teamLdrClient],
-					['worker', workerClient]
+					['team_leader', teamLdrClient]
 				] as const) {
 					const got = yield* client.query({
 						entity: { output: 'self_service', fields: ['name'], limit: 100 }
@@ -815,7 +806,8 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				const hrMgrRes = yield* probeNorbiusAs(USER_HR_MGR, 'hr_manager');
 				for (const [who, res] of [
 					['admin', adminRes],
-					['hr_manager', hrMgrRes]
+					['hr_manager', hrMgrRes],
+					['l1_mgr', yield* probeNorbiusAs(USER_L1_MGR, 'l1_mgr')]
 				] as const) {
 					assert.ok(
 						res.turn.toolResultsText.includes('SECRET_CONF_EXECUTIVE'),
@@ -834,7 +826,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				// 3. RESTRICTED IN-APP NORBIUS CALLERS: ZERO confidential leaks across EVERY tool
 				const globalHrRes = yield* probeNorbiusAs(USER_GLOBAL_HR, 'global_hr');
 				const entityHrRes = yield* probeNorbiusAs(USER_ENTITY_HR, 'entity_hr');
-				const l1MgrRes = yield* probeNorbiusAs(USER_L1_MGR, 'l1_mgr');
+
 				const prodMgrRes = yield* probeNorbiusAs(USER_PROD_MGR, 'production_manager');
 				const teamLdrRes = yield* probeNorbiusAs(USER_TEAM_LDR, 'team_leader');
 				const workerRes = yield* probeNorbiusAs(USER_WORKER, 'worker');
@@ -842,7 +834,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				for (const [who, res] of [
 					['global_hr', globalHrRes],
 					['entity_hr', entityHrRes],
-					['l1_mgr', l1MgrRes],
+
 					['production_manager', prodMgrRes],
 					['team_leader', teamLdrRes],
 					['worker', workerRes]
@@ -868,11 +860,11 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					}
 				}
 
-				// Verify Entity A-only callers (entity_hr, l1_mgr, production_manager, team_leader, worker) see
+				// Verify Entity A-only callers (entity_hr, production_manager, team_leader, worker) see
 				// ZERO trace of Entity B (another non-confidential entity they do NOT have access to) via Norbius!
 				for (const [who, res] of [
 					['entity_hr', entityHrRes],
-					['l1_mgr', l1MgrRes],
+
 					['production_manager', prodMgrRes],
 					['team_leader', teamLdrRes],
 					['worker', workerRes]

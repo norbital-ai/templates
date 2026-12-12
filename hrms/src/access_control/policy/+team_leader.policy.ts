@@ -6,15 +6,13 @@ const SCHEDULE_CREATE_FIELDS = [
 	'work_date',
 	'shift_definition_id',
 	'planned_overtime_intervals',
-	'overtime_as_time_off',
-	'consent'
+	'overtime_as_time_off'
 ] as const;
 
 const SCHEDULE_UPDATE_FIELDS = [
 	'shift_definition_id',
 	'planned_overtime_intervals',
-	'overtime_as_time_off',
-	'consent'
+	'overtime_as_time_off'
 ] as const;
 
 export default policy({

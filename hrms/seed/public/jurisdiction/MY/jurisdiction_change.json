@@ -1990,22 +1990,10 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'MY:EA_FORM:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 10
-						}
-					},
-					"condition": "// Income Tax Act 1967 (Act 53) s.83(1A): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '01';",
+					"condition": "// Income Tax Act 1967 (Act 53) s.83(1A): trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1967 (Act 53) s.83(1A): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:EA_FORM:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (String(Number(r.salary_coverage.from.slice(0, 4)) - 1)) + ': Issue annual Form EA statements to all employees',\n\tdue_on: month_end(add_months(r.salary_coverage.from, 1)),\n\toccurrence_key: key\n}];",
+					"effects": "// Income Tax Act 1967 (Act 53) s.83(1A): obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Issue annual Form EA statements to all employees',\n due_on: month_end(add_months(end, 2)),\n occurrence_key: 'MY:EA_FORM:' + ctx.entry.entity_id + ':' + year\n}];",
 					"lookup": {
 						"form": "EA",
 						"year_of": "PAY_DATE",
@@ -2074,7 +2062,7 @@
 					"description": "Submit the employer annual tax return (Form E) together with employee remuneration list (CP8D) via LHDN e-Filing / MyTax by 31 March.",
 					"name": "FORM_E_CP8D",
 					"lookup": {
-						"offset_months": 2,
+						"offset_months": 3,
 						"form": "CP8D",
 						"retirement_age": 60
 					},
@@ -2096,22 +2084,10 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'MY:FORM_E_CP8D:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 10
-						}
-					},
-					"condition": "// Income Tax Act 1967 (Act 53) s.83(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '01';",
+					"condition": "// Income Tax Act 1967 (Act 53) s.83(1): trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Income Tax Act 1967 (Act 53) s.83(1): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:FORM_E_CP8D:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (String(Number(r.salary_coverage.from.slice(0, 4)) - 1)) + ': File annual Form E and CP8D with LHDN via MyTax',\n\tdue_on: month_end(add_months(r.salary_coverage.from, ctx.lookup.offset_months)),\n\toccurrence_key: key\n}];"
+					"effects": "// Income Tax Act 1967 (Act 53) s.83(1): obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File annual Form E and CP8D with LHDN via MyTax',\n due_on: month_end(add_months(end, ctx.lookup.offset_months)),\n occurrence_key: 'MY:FORM_E_CP8D:' + ctx.entry.entity_id + ':' + year\n}];"
 				},
 				"PUBLIC_HOLIDAY_NOTICE": {
 					"description": "Select and display the company’s annual paid public holiday schedule (at least 11 gazetted holidays including the 5 mandatory days) before the new year begins.",

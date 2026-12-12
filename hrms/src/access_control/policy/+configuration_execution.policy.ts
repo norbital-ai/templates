@@ -1,11 +1,27 @@
 import { policy } from '@norbital-ai/fuselage';
-import { READ_ALL, CONFIGURATION } from './grants.js';
+
+const draft = { finding_id: { is: { status: { eq: 'PROPOSED' } } } } as const;
 
 export default policy({
-	description:
-		'Canonical jurisdiction configuration research and cloning. This policy is held only by declared system automations.',
-	grants: { ...READ_ALL, ...CONFIGURATION },
-	capabilities: {
-		tools: ['web_search']
-	}
+	description: 'Research and draft statutory changes. Only HR can confirm findings.',
+	grants: {
+		entity: { outputs: { self_service: {} } },
+		jurisdiction: { read: true },
+		jurisdiction_change: {
+			read: true,
+			create: { where: draft },
+			update: { fields: ['law'], where: draft }
+		},
+		statutory_finding: {
+			read: true,
+			create: {},
+			update: {
+				fields: ['source_urls', 'notes', 'status'],
+				where: { status: { eq: 'PROPOSED' } },
+				moves: { status: ['PROPOSED->REJECTED'] }
+			}
+		},
+		statutory_source: { read: true, create: {}, update: { moves: 'all' } }
+	},
+	capabilities: { tools: ['web_search'] }
 });

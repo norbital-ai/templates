@@ -191,6 +191,25 @@ describe('deleting a run', () => {
 			const [january, february] = yield* runs(t);
 			assert.ok(january !== undefined && february !== undefined);
 			yield* payRun(t, february.id);
+			// A direct admin create for a different person cannot extend the paid run.
+			const admin = yield* t.as(t.admin);
+			const before = (yield* storedQuery(t, { payslip: { limit: 50 } })).payslip.rows;
+			const appended = yield* Effect.flip(
+				admin.act({
+					'payslip.create': [
+						{
+							payroll_run_id: february.id,
+							employee_id: idOf('employee_profile', uuid(904)),
+							employment_id: SECOND,
+							entity_id: ENTITY,
+							net_pay: '1',
+							total_deductions: '0'
+						}
+					]
+				})
+			);
+			assert.equal(keyOf(appended), 'errors.payslip_paid_run');
+			assert.deepEqual((yield* storedQuery(t, { payslip: { limit: 50 } })).payslip.rows, before);
 			assert.match(
 				String(yield* Effect.flip(drop(t, february.id))),
 				/This record is locked and cannot be changed/
@@ -199,7 +218,22 @@ describe('deleting a run', () => {
 				keyOf(yield* Effect.flip(drop(t, january.id))),
 				'errors.payroll_run_counted_later'
 			);
-		}).pipe(Effect.provide(workspace({ seed: base(), now: '2026-03-20T02:00:00.000Z' })))
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: {
+						...twoPeople(),
+						employment:
+							twoPeople().employment?.map((row) =>
+								row.id === SECOND
+									? { ...row, effective_range: { from: '2026-03-01', to: null } }
+									: row
+							) ?? []
+					},
+					now: '2026-03-20T02:00:00.000Z'
+				})
+			)
+		)
 	);
 
 	it.live(

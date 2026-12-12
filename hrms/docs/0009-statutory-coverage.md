@@ -459,7 +459,9 @@ The whole law from 2025-12-01, then 3 later changes. Rows whose values differ fr
 
 Currency PHP. Tax year starts in month 1. Day rate `YEAR_REST_DAYS`, hour rate `CONTRACT_HOURS`, proration `DAY_RATE`, rounding `HALF_UP` to 2 places. Year-to-date totals restart per `JURISDICTION`.
 
-Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `BASIC_AFTER_UNPAID_LEAVE` → `STATUTORY_WAGES` → `DE_MINIMIS_RICE` → `DE_MINIMIS_LAUNDRY` → `DE_MINIMIS_DEPENDANT_MEDICAL` → `ORDINARY_WAGES` → `ADDITIONAL_WAGES` → `DE_MINIMIS_UNIFORM` → `DE_MINIMIS_MEDICAL` → `DE_MINIMIS_AWARD` → `DE_MINIMIS_GIFT` → `DE_MINIMIS_CBA` → `DE_MINIMIS_OT_MEAL` → `DE_MINIMIS_LEAVE` → `TAXABLE_TERMINATION` → `GROSS` → `FRINGE_BENEFIT` → `UNION_DUES` → `NET`.
+Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `BASIC_AFTER_UNPAID_LEAVE` → `STATUTORY_WAGES` → `DE_MINIMIS_RICE` → `DE_MINIMIS_LAUNDRY` → `DE_MINIMIS_DEPENDANT_MEDICAL` → `ORDINARY_WAGES` → `THIRTEENTH_MONTH` → `ADDITIONAL_WAGES` → `DE_MINIMIS_UNIFORM` → `DE_MINIMIS_MEDICAL` → `DE_MINIMIS_AWARD` → `DE_MINIMIS_GIFT` → `DE_MINIMIS_CBA` → `DE_MINIMIS_OT_MEAL` → `DE_MINIMIS_LEAVE` → `TAXABLE_TERMINATION` → `GROSS` → `FRINGE_BENEFIT` → `UNION_DUES` → `NET`.
+
+The difference between `THIRTEENTH_MONTH` and `ORDINARY_WAGES` isolates designated 13th-month pay. Other cash bonuses still enter `ADDITIONAL_WAGES` for withholding. The first paid November cycle opens the employer payment task, with December as a fallback. On the cycle ending 31 December, each affected run raises one review if designated payments fall short of one twelfth of annual basic pay including the maternity salary differential. Check qualifying equivalents against the salary listing before paying a difference. A leaver has a separate settlement task. Reconcile prior paid months manually if the two year-to-date checkpoints were introduced partway through a year.
 
 ### Contributions and taxes
 
@@ -643,8 +645,8 @@ Roster warnings (`ROSTER_DAILY_12_HOURS`): daily hours 12; monthly overtime hour
 - **`leave_catalog_entry`** on create (3): `GOVERNMENT_PAID_LEAVE_CLAIM`, `NS_MAKE_UP_PAY_CLAIM`, `WORK_ACCIDENT_REPORT`.
 - **`leave_catalog_entry`** on create, update (1): `SHARED_PARENTAL_LEAVE_EXHAUSTED`.
 - **`payroll_run`** on create (1): `LQS_WAGE_FLOOR`.
-- **`payroll_run`** on update (8): `ANNUAL_EMPLOYMENT_INCOME_RETURN`, `CHILDCARE_LEAVE_CLAIM`, `CPF_AW_YEAR_END_RECALCULATION`, `CPF_MONTHLY_SUBMISSION_AND_PAYMENT`, `CPF_SUBMISSION_NUMBER`, `FOREIGN_WORKER_LEVY`, `NR_DIRECTOR_WITHHOLDING`, `NR_ENTERTAINER_WITHHOLDING`.
-- **`payslip`** on create (25): `ACCOMMODATION_DEDUCTION_LIMIT`, `DAILY_HOURS_LIMIT`, `DAILY_RATE_WORKING_WEEK_MISSING`, `DAMAGE_DEDUCTION_LIMIT`, `DEDUCTION_LIMIT`, `EP_SPASS_QUALIFYING_SALARY`, `INSTALMENT_LIMIT`, `IR21_ADDITIONAL_PAYMENT_HOLD` and 17 more.
+- **`payroll_run`** on update (9): `ANNUAL_EMPLOYMENT_INCOME_RETURN`, `CHILDCARE_LEAVE_CLAIM`, `CPF_AW_YEAR_END_RECALCULATION`, `CPF_MONTHLY_SUBMISSION_AND_PAYMENT`, `CPF_SUBMISSION_NUMBER`, `EP_SPASS_QUALIFYING_SALARY`, `FOREIGN_WORKER_LEVY`, `NR_DIRECTOR_WITHHOLDING`, `NR_ENTERTAINER_WITHHOLDING`.
+- **`payslip`** on create (24): `ACCOMMODATION_DEDUCTION_LIMIT`, `DAILY_HOURS_LIMIT`, `DAILY_RATE_WORKING_WEEK_MISSING`, `DAMAGE_DEDUCTION_LIMIT`, `DEDUCTION_LIMIT`, `INSTALMENT_LIMIT`, `IR21_ADDITIONAL_PAYMENT_HOLD` and 17 more.
 - **`workplace_case_catalog_entry`** on create (7): `FLEXIBLE_WORK_REQUEST_DECISION`, `OCCUPATIONAL_DISEASE_REPORT`, `PDPA_ACCESS_CORRECTION_REPLY`, `PDPA_BREACH_ASSESSMENT`, `SUBSEQUENT_WORK_DEATH_NOTIFICATION`, `WORK_INCIDENT_CASE_REPORT`, `WORK_INCIDENT_NOTIFICATION`.
 - **`workplace_case_catalog_entry`** on create, update (3): `IR21_LEAVING_SINGAPORE`, `PDPA_BREACH_NOTIFICATION`, `RETRENCHMENT_NOTIFICATION`.
 
@@ -687,6 +689,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | ----------------------------- | ------------------------------------------------------ | ------------------ | -------------- |
 | `ANNUAL_LEAVE`                | 6 days; service year                                   | full pay, cashable | —              |
 | `CHILD_CARE_LEAVE`            | 15 days; opened by `CHILD_BIRTH`; per event            | paid share 0.5     | new 2025-12-07 |
+| `EMPLOYER_IDLE`               | affected working days in a temporary cessation         | conditional 0.75   | —              |
 | `MATERNITY_LEAVE`             | 60 days; opened by `CHILD_BIRTH`; per event            | full pay           | 2025-12-07     |
 | `MATERNITY_LEAVE_SSO`         | no limit                                               | paid share 0       | 2025-12-07     |
 | `MILITARY_LEAVE`              | 60 days; calendar year                                 | full pay           | —              |
@@ -701,6 +704,8 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | `TRAINING_LEAVE`              | no limit                                               | paid share 0       | —              |
 | `WORK_INJURY_LEAVE`           | no limit                                               | paid share 0       | —              |
 | `YOUNG_WORKER_TRAINING_LEAVE` | 30 days; own statutory test; calendar year             | full pay           | —              |
+
+For a section 75 cessation record the applicable `TEMPORARY_CESSATION` event and book `EMPLOYER_IDLE` only for the affected working days or half days at the minimum. These slots replace missing attendance. The event alone does not put anyone on leave. Outside that event the recorded slots pay in full. Verify the pre-stoppage wage, site, shift, any higher agreed pay and substitute holidays before running payroll.
 
 ### Overtime, rest-day and holiday work
 
@@ -731,14 +736,16 @@ Roster warnings (`NORMAL_HOURS`): daily hours 12; daily overtime hours 4; monthl
 
 ### Registered effects: the tasks raised
 
-48 effects; every one writes `obligation.create`.
+50 effects. Of these, 49 create obligations. One revises the state of a shutdown notice when the event moves or is withdrawn. A change in the deadline waives the superseded open notice and preserves its history.
+
+Each paid on-cycle run checks the current year's published company holidays. From November the check also covers next year. A shortfall against 13 distinct holidays or a missing 1 May raises one review per company and calendar year. Individual days, substitute dates, draft holidays and makeup workdays do not fill the company count.
 
 - **`employment`** on create, update (7): `FOREIGN_WORKER_HIRE_NOTIFICATION`, `PDPA_PRIVACY_NOTICE`, `PDPA_SENSITIVE_DATA_CONSENT`, `SKILL_DEVELOPMENT_REGISTRATION`, `SSO_REGISTRATION`, `WORK_RULES`, `YOUNG_WORKER_HIRE_NOTICE`.
 - **`employment`** on exit (9): `FINAL_PAY`, `FOREIGN_WORKER_EXIT_NOTIFICATION`, `PERSONAL_DATA_DISPOSAL`, `RETIREMENT_SEVERANCE`, `SECURITY_DEPOSIT_RETURN`, `SSO_EXIT_NOTIFICATION`, `TECHNOLOGY_REDUNDANCY_NOTICE`, `WITHHOLDING_CERTIFICATE_ON_EXIT` and 1 more.
 - **`entity_change`** on create, update (3): `EMPLOYER_REGISTRATION`, `PDPA_PROCESSING_RECORDS`, `WCF_CLOSING_WAGE_STATEMENT`.
 - **`leave_catalog_entry`** on create (1): `WORK_INJURY_NOTIFICATION`.
-- **`payroll_run`** on update (15): `DISABLED_EMPLOYMENT_QUOTA`, `EMPLOYMENT_CONDITIONS_REPORT`, `EWF_REMITTANCE`, `PND1_FILING`, `PND1_KOR_ANNUAL`, `PVD_REMITTANCE`, `SKILL_DEVELOPMENT_COURSE_CERTIFICATION`, `SKILL_DEVELOPMENT_FUND_PAYMENT` and 7 more.
-- **`work_event`** on create (1): `TEMPORARY_SHUTDOWN_NOTICE`.
+- **`payroll_run`** on update (16): `DISABLED_EMPLOYMENT_QUOTA`, `EMPLOYMENT_CONDITIONS_REPORT`, `EWF_REMITTANCE`, `PND1_FILING`, `PND1_KOR_ANNUAL`, `PVD_REMITTANCE`, `SKILL_DEVELOPMENT_COURSE_CERTIFICATION`, `SKILL_DEVELOPMENT_FUND_PAYMENT` and 8 more.
+- **`work_event`** on create or update, `TEMPORARY_SHUTDOWN_NOTICE`. On update or delete, `TEMPORARY_SHUTDOWN_NOTICE_REVISION`.
 - **`workplace_case_catalog_entry`** on create (12): `EWF_WELFARE_ACCOUNT_DISCLOSURE`, `EWF_WELFARE_ACCOUNT_INSPECTION`, `EWF_WELFARE_ACCOUNT_RETURN`, `EWF_WELFARE_BENEFICIARY_WITHDRAWAL`, `EWF_WELFARE_SETUP_VERIFICATION`, `PDPA_BREACH_NOTICE`, `PDPA_CROSS_BORDER_TRANSFER`, `RELOCATION_BOARD_ORDER_RESPONSE` and 4 more.
 
 ### Employer pay methods
@@ -977,22 +984,23 @@ Roster warnings (`ROSTER_WARNINGS`): daily hours 12; daily overtime hours 4; mon
 
 ## Not enforced by the seed
 
-The seed carries no row or schema input for these, so nothing computes or enforces them.
+These checks still need information or decisions outside the statutory calculations.
 
 | Jurisdiction | Not enforced                                                                                                                                                                                                                                                                                                                                   |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CN           | No rule caps a shift template's ordinary hours at eight a day. No registered rule in any jurisdiction checks a shift definition                                                                                                                                                                                                                |
+| CN           | Standard employee contract hours above eight daily or forty weekly raise a warning. Check approval for comprehensive or flexible schedules separately. An individual shift template has no employee category, so the contract warning does not cap every shift.                                                                                |
 | CN           | No row values an equity incentive or applies its separate tax method                                                                                                                                                                                                                                                                           |
 | CN           | Shanghai childcare leave uses a calendar year window rather than each child's birth-anniversary year (周年); elastic retirement (人社部发〔2024〕94号) early/delayed elections are not modelled                                                                                                                                                |
 | ID           | Day-rate divisor uses `YEAR` (÷21.67/÷26) rather than week-dependent fixed `÷21/÷25` (PP 36/2021 art.17(1)); Dana Cadangan Pesangon (UU 27/2026 art.253) awaits its implementing PP; 2027 UMP/UMK await complete provincial decrees                                                                                                            |
-| JP           | Commuting allowance non-taxable car-tier amounts beyond the 2025-11-20 order and unenacted FY2027 tax-reform bills await enactment                                                                                                                                                                                                             |
+| JP           | Check the approved reasonable fare and qualifying parking fees. For transit alone a blank fare assumes the allowance equals the approved fare. Review FY2027 bills on enactment.                                                                                                                                                               |
 | MY           | No row values a benefit in kind or living accommodation for the monthly tax deduction (PCB); 15% REP/Knowledge Worker/C-Suite special tax schemes and joint-assessment working spouse are not modelled; Finance Bill 2026 (Budget 2027) awaits Royal Assent                                                                                    |
 | MY           | No row adjusts a results-paid worker's month with no results (Minimum Wages Order 2024 para 5(2))                                                                                                                                                                                                                                              |
 | PH           | No claim row carries a yearly limit, so a medical claim is not held to one                                                                                                                                                                                                                                                                     |
-| PH           | The 13th-month task compares one twelfth of the year's basic pay with 13th-month pay and cash bonuses together, the one figure the balance holds for them, and counts no maternity salary differential as basic pay                                                                                                                            |
+| PH           | HR checks which cash bonuses count as equivalents when designated 13th-month pay is below the minimum.                                                                                                                                                                                                                                         |
+| SG           | One paid run review checks EP and S Pass fixed monthly pay against the MOM new application tables by sector and age on pay date. Confirm the pass expiry and applicable renewal table separately.                                                                                                                                              |
 | SG           | The Government's reimbursement of government-paid leave is not computed or recorded as money. An effect raises the task to claim it; the employee is paid by the leave row                                                                                                                                                                     |
 | SG           | No row records the employer's recovery of work-injury medical costs from its insurer; `REST_DAY_WORK` prices employer-requested work (EA s.37(3)) because `roster_entry` carries no request-initiator flag for employee-requested work (s.37(2))                                                                                               |
-| TH           | `TEMPORARY_CESSATION` 75% stoppage pay (LPA s.75 para 1) and the ≥13 public-holiday entity check (LPA s.29) are not computed automatically; PND1 self health + life insurance combined ฿100k cap is entered in `other_annual_deductions`                                                                                                       |
+| TH           | HR verifies pre-cessation wage changes, affected shifts, individual substitute days and the combined PND1 health and life insurance cap of ฿100,000 entered in `other_annual_deductions`                                                                                                                                                       |
 | TW           | 2027 (116年) NHI insured salary grade table awaits MOHW promulgation; `INDIGENOUS_RITUAL_HOLIDAY` is not auto-gated because employee records carry no indigenous-status/tribe field                                                                                                                                                            |
 | VN           | Social-insurance-funded leave day caps (sick/maternity/paternity/child-sick/prenatal/miscarriage/convalescence) are tracked by BHXH benefit claims rather than enforced on `leave_catalog`; menstrual (30m) and nursing (60m) in-shift breaks and max-2 consecutive fixed-term contracts / art.37 termination protection are not auto-enforced |
 | All          | A change of law not yet enacted is not seeded. Research files it as a finding with its dated changes, and they are in force once HR confirms the finding                                                                                                                                                                                       |

@@ -13,6 +13,7 @@ import {
 	rosterDayProblem,
 	type DayType
 } from '../../src/data/model/roster_entry/service/roster_warnings.ts';
+import { scheduled } from '../../src/data/model/roster_entry/service/attendance.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 
 const HOUR = 3_600_000;
@@ -103,7 +104,61 @@ const seed = {
 	]
 };
 
+const overnight = {
+	day_type: 'WORK',
+	start_time: '20:00',
+	end_time: '05:00',
+	ends_next_day: true,
+	breaks: [{ start_time: '23:30', end_time: '00:30', paid: false }]
+};
+const spans = (variant: JsonObject) =>
+	scheduled({ work_date: '2026-12-31' }, { zone: 'Asia/Singapore', shift: { variant } }).spans;
+
+it('accounts for the whole break across midnight and year end', () => {
+	assert.deepEqual(spans(overnight), [
+		{
+			start: Date.parse('2026-12-31T20:00:00+08:00'),
+			end: Date.parse('2026-12-31T23:30:00+08:00')
+		},
+		{ start: Date.parse('2027-01-01T00:30:00+08:00'), end: Date.parse('2027-01-01T05:00:00+08:00') }
+	]);
+});
+it('ignores breaks outside a shift and counts paid breaks as work', () => {
+	const work = spans({
+		...overnight,
+		breaks: [
+			{ start_time: '03:00', end_time: '03:30', paid: true },
+			{ start_time: '06:00', end_time: '07:00', paid: false }
+		]
+	});
+	assert.deepEqual(work, [
+		{ start: Date.parse('2026-12-31T20:00:00+08:00'), end: Date.parse('2027-01-01T05:00:00+08:00') }
+	]);
+});
+
 describe('a contract shift pattern', () => {
+	it.live('accepts eight planned hours with an unpaid break crossing midnight', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const [held] = (yield* storedQuery(t, { contract_terms: { limit: 1 } })).contract_terms.rows;
+			assert.ok(held);
+			const admin = yield* t.as(t.admin);
+			const saved = yield* admin.act({
+				'contract_terms.update': [{ target: held, set: { job_title: 'Night shift' } }]
+			});
+			assert.equal(saved.kind, 'committed');
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: {
+						...seed,
+						shift_definition: seed.shift_definition.map((row) => ({ ...row, variant: overnight }))
+					},
+					now: '2026-11-20T02:00:00.000Z'
+				})
+			)
+		)
+	);
 	it.live('refuses a shift longer than its normal day', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;

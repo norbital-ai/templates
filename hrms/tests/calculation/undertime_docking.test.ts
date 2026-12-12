@@ -207,3 +207,69 @@ describe('employee_profile.dock_undertime', () => {
 		}
 	);
 });
+
+it.live(
+	'correcting an unpaid break across midnight refunds only the missed half hour on the next payslip',
+	() => {
+		const base = pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []);
+		const shift = {
+			day_type: 'WORK',
+			start_time: '20:00',
+			end_time: '05:00',
+			ends_next_day: true,
+			breaks: [
+				{ start_time: '23:30', end_time: '00:00', paid: true },
+				{ start_time: '00:00', end_time: '00:30', paid: false }
+			]
+		} as const;
+		// 20:00 to 05:00 local, clocked out from 23:30 until 00:30.
+		const pattern = withBreakShift(base, true, [
+			{
+				...rosterRow(112, '2026-01-05', '12:00:00', '21:00:00'),
+				actual_worked_intervals: [
+					{ start: '2026-01-05T12:00:00.000Z', end: '2026-01-05T15:30:00.000Z' },
+					{ start: '2026-01-05T16:30:00.000Z', end: '2026-01-05T21:00:00.000Z' }
+				]
+			}
+		]);
+		const seed = {
+			...pattern,
+			shift_definition: (pattern.shift_definition ?? []).map((row) =>
+				row.id === BREAK_SHIFT ? { ...row, variant: shift } : row
+			)
+		};
+		return Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* pay(t, '2026-01');
+			// The planned 510 minutes include the first 30 minutes of the break. Floor 100 × 30 / 510 to 5.88.
+			const paid = yield* slip(t, '2026-01');
+			assert.equal((yield* ownLines(t, '2026-01'))['UNDERTIME/EMPLOYEE'], -5.88);
+			const [target] = (yield* storedQuery(t, {
+				shift_definition: { where: { id: { eq: idOf('shift_definition', BREAK_SHIFT) } }, limit: 1 }
+			})).shift_definition.rows;
+			assert.ok(target);
+			const [first, second] = target.variant.breaks;
+			assert.ok(first && second);
+			const admin = yield* t.as(t.admin);
+			yield* admin.act({
+				'shift_definition.update': [
+					{
+						target,
+						set: {
+							variant: {
+								...target.variant,
+								breaks: [{ start_time: first.start_time, end_time: second.end_time, paid: false }]
+							}
+						}
+					}
+				]
+			});
+			yield* t.run_due();
+			yield* pay(t, '2026-02');
+			assert.deepEqual(yield* slip(t, '2026-01'), paid);
+			assert.equal((yield* carriedFor(t, '2026-02', '2026-01'))['UNDERTIME/EMPLOYEE'], 5.88);
+			yield* pay(t, '2026-03');
+			assert.equal((yield* carriedFor(t, '2026-03', '2026-01'))['UNDERTIME/EMPLOYEE'], undefined);
+		}).pipe(Effect.provide(workspace({ seed, now: '2026-03-25T02:00:00.000Z' })));
+	}
+);

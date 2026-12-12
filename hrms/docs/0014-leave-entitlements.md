@@ -206,7 +206,7 @@ A leave row's `lookup` holds its rule:
 | A work event, a change of law or a company change is written, or its day begins        | Everyone      |
 | A statutory finding is confirmed or rejected                                           | Everyone      |
 | A payroll run is marked paid                                                           | Those it paid |
-| The first day any person's answer would differ (the look-ahead wake)                   | Everyone      |
+| The first day a person's answer would differ (the look-ahead wake)                     | Their batch   |
 | 1 January                                                                              | Everyone      |
 | HR starts the `ledger` automation by hand                                              | Everyone      |
 
@@ -229,23 +229,23 @@ A figure moves with the passing of days by rules no one can list ahead: a month 
      v
   their rows next move on:  SICK_LEAVE 2026-06-05 (0 -> 5 days)
                             ANNUAL_LEAVE 2026-08-04 (2 -> 3 days)
-  the earliest day any answer differs, for anyone: 2026-06-05
+  the earliest change in this small workspace falls on 2026-06-05
      |
      v
-  ctx.schedule('ledger', {}, { at: { day: 2026-06-05, time: '00:00' }, key: 'next' })
+  ctx.schedule('ledger', {}, { at: { day: 2026-06-05, time: '00:00' }, key: 'ledger:next' })
      ... nothing runs on the days between ...
   2026-06-05 00:00 local: the sync runs for everyone, posts what moved,
                           and looks ahead again (next: 2026-07-05)
 ```
 
-The workspace keeps Singapore time (`src/+workspace.ts`), so "today" and the wake turn at midnight in Singapore, which is also midnight in Malaysia, the Philippines, China and Taiwan, 23:00 the evening before in western Indonesia, Thailand and Vietnam, and 01:00 in Japan. The wake is one timer for the workspace: the earliest day across everyone. A sync for one person can bring it earlier, never later; a sync for everyone sets it afresh. No daily job runs, nothing polls, and a day on which nothing moves costs nothing.
+The workspace keeps Singapore time (`src/+workspace.ts`), so "today" and the wake turn at midnight in Singapore, which is also midnight in Malaysia, the Philippines, China and Taiwan, 23:00 the evening before in western Indonesia, Thailand and Vietnam, and 01:00 in Japan. A full scan schedules groups of up to 40 people. Each group has one timer for its earliest change and schedules its own next check. A targeted update can bring forward a full scan. A new scan replaces the groups by position. This keeps a calendar change from repeatedly starting another round of jobs for everyone.
 
 ### 4.3 One sync, step by step
 
 ```text
   ledger { employees? }                          none named: everyone with a stint
      |
-     +-- read 200 people at a time: their stints, dated rows and family,
+     +-- read up to 40 people at a time: their stints, dated rows and family,
      |   balances, and HR's manual rows; each company and its law once
      +-- for each person, each row, on today's date (a row that fails
      |   stops no other row and no other person); someone whose last
@@ -384,8 +384,8 @@ The tests that hold it, all under `tests/ledger/`:
 | Booking leave        | One batched read of the people's stints, balances, laws and entries; the rule is plain code; no sync                                                                        |
 | A fact written       | One sync, for that person (for everyone after a law or company change)                                                                                                      |
 | A day nothing moves  | Nothing runs                                                                                                                                                                |
-| A day a figure moves | One sync for everyone, as the day begins                                                                                                                                    |
-| One sync             | 200 people per read; each company and law read once; only differences written                                                                                               |
+| A day a figure moves | A sync for each affected group as the day begins                                                                                                                            |
+| One sync             | Up to 40 people per job. Each job reads each company and law once and writes only differences.                                                                              |
 | The look-ahead       | In memory, from what the sync already read; the law's next change found by halving (about nine looks in a year); each person asked only up to the earliest day found so far |
 
 ## 9. What is not exact yet

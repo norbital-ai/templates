@@ -256,8 +256,14 @@ describe('a manual balance adjustment', () => {
 			const refused = (effect: Effect.Effect<unknown, unknown>) =>
 				Effect.flip(effect).pipe(Effect.map(String));
 			// self-service and a role without the HR policy
-			for (const by of [t.member(['employee'], { id: uuid(3) }), t.member(['hr_manager'])])
-				assert.match(yield* refused(adjust(t, by, IN_LIEU, 1)), /may not create ledger_entry/);
+			assert.match(
+				yield* refused(adjust(t, t.member(['employee'], { id: uuid(3) }), IN_LIEU, 1)),
+				/No readable employee_balance/
+			);
+			assert.match(
+				yield* refused(adjust(t, t.member(['hr_manager']), IN_LIEU, 1)),
+				/may not create ledger_entry/
+			);
 			// a quarter day, no cause, a row the law in force does not hold, a date no employment covers
 			const shape = /A manual adjustment adds to or takes from/;
 			assert.match(yield* refused(adjust(t, hr, IN_LIEU, 0.25)), shape);

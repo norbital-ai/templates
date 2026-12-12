@@ -3,6 +3,7 @@
 	roster entry, or creates one for that roster and date.
 -->
 <script lang="ts">
+	import { canManageHr } from '../../lib/ui/scopes/hr_viewer.js';
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -45,7 +46,7 @@
 		readonly overtime_as_time_off: boolean;
 		readonly actual_worked_intervals: unknown;
 		readonly findings: unknown;
-		readonly consent: unknown;
+
 		/** The open approval request holding the day, as the read attaches it. */
 		readonly $approval: unknown;
 	};
@@ -89,10 +90,7 @@
 		'shift_definition_id',
 		'planned_overtime_intervals',
 		'overtime_as_time_off',
-		'actual_worked_intervals',
-		'findings',
-		'consent',
-		'payroll_run_id'
+		'actual_worked_intervals'
 	] as const;
 
 	let creating = $state<{ employmentId: Id<'employment'>; date: string } | null>(null);
@@ -109,8 +107,38 @@
 	const rowPx = $derived(Math.round(remPx * ROW_REM + 1));
 	const dayPx = $derived(remPx * DAY_REM);
 
-	const canUpload = $derived(!scheduleMode || ctx.policies.includes('team_leader'));
+	const canUpload = $derived(
+		scheduleMode ? ctx.policies.includes('team_leader') : canManageHr(ctx)
+	);
 
+	// Query only locked dates under the schedule grant. Never request a run reference from this viewer.
+	const priced = $derived(
+		scheduleMode
+			? ctx.query({
+					employment: {
+						output: 'schedule',
+						where: {
+							entity_id: { eq: companyId },
+							effective_range: { overlaps: { from: fromDate, to: toDate } }
+						},
+						fields: ['id'],
+						limit: 10000,
+						roster_entry: {
+							where: { work_date: { gte: fromDate, lte: toDate } },
+							fields: ['work_date'],
+							limit: 1
+						}
+					}
+				})
+			: null
+	);
+	const pricedIds = $derived(
+		new Set(
+			(priced?.current?.employment.rows ?? [])
+				.filter((r) => r.roster_entry.length > 0)
+				.map((r) => r.id)
+		)
+	);
 	// Keyed by company only so month changes hit the live cache and never refetch shift definitions.
 	const companyData = $derived(
 		ctx.query({
@@ -156,7 +184,10 @@
 					employment_id: { is: { entity_id: { eq: companyId } } },
 					work_date: { gte: fromDate, lte: toDate }
 				},
-				fields: [...ROSTER_FIELDS],
+				fields: [
+					...ROSTER_FIELDS,
+					...(scheduleMode ? [] : (['findings', 'payroll_run_id'] as const))
+				],
 				limit: 10000
 			},
 			holiday: {
@@ -176,7 +207,7 @@
 					entity_id: { eq: companyId },
 					leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
 				},
-				fields: ['employment_id', 'catalog_code'],
+				fields: ['employment_id', ...(scheduleMode ? [] : (['catalog_code'] as const))],
 				limit: 10000,
 				leave_catalog_entry_day: {
 					where: { incurred_on: { gte: fromDate, lte: toDate } },
@@ -203,7 +234,10 @@
 						employment_id: { is: { entity_id: { eq: scopeCompany } } },
 						work_date: { gte: scopeFrom, lte: scopeTo }
 					},
-					fields: [...ROSTER_FIELDS],
+					fields: [
+						...ROSTER_FIELDS,
+						...(scopeSchedule ? [] : (['findings', 'payroll_run_id'] as const))
+					],
 					limit: 10000,
 					after
 				}
@@ -218,14 +252,14 @@
 					extra.push({
 						id: entry.id,
 						employment_id: String(entry.employment_id),
-						payroll_run_id: entry.payroll_run_id,
+						payroll_run_id: 'payroll_run_id' in entry ? entry.payroll_run_id : null,
 						work_date: String(entry.work_date),
 						shift_definition_id: entry.shift_definition_id,
 						planned_overtime_intervals: entry.planned_overtime_intervals,
 						overtime_as_time_off: entry.overtime_as_time_off,
 						actual_worked_intervals: entry.actual_worked_intervals,
-						findings: entry.findings,
-						consent: entry.consent,
+						findings: 'findings' in entry ? entry.findings : [],
+
 						$approval: entry.$approval
 					});
 				}
@@ -236,7 +270,8 @@
 	});
 
 	const truncated = $derived(
-		monthData.current?.employment.next != null ||
+		priced?.current?.employment.next != null ||
+			monthData.current?.employment.next != null ||
 			companyData.current?.shift_definition.next != null ||
 			companyData.current?.shift_pattern.next != null ||
 			monthData.current?.holiday.next != null ||
@@ -257,14 +292,14 @@
 			push({
 				id: entry.id,
 				employment_id: String(entry.employment_id),
-				payroll_run_id: entry.payroll_run_id,
+				payroll_run_id: 'payroll_run_id' in entry ? entry.payroll_run_id : null,
 				work_date: String(entry.work_date),
 				shift_definition_id: entry.shift_definition_id,
 				planned_overtime_intervals: entry.planned_overtime_intervals,
 				overtime_as_time_off: entry.overtime_as_time_off,
 				actual_worked_intervals: entry.actual_worked_intervals,
-				findings: entry.findings,
-				consent: entry.consent,
+				findings: 'findings' in entry ? entry.findings : [],
+
 				$approval: entry.$approval
 			});
 		}
@@ -319,7 +354,9 @@
 						contracts: spells,
 						number: latest.employee_number,
 						name: latest.employee_id?.name ?? '',
-						locked: entries.some((entry) => entry.payroll_run_id != null),
+						locked: scheduleMode
+							? ordered.some((stint) => pricedIds.has(stint.id))
+							: entries.some((entry) => entry.payroll_run_id != null),
 						entries
 					}
 				];
@@ -352,6 +389,7 @@
 				: [
 						{
 							...row,
+							...(scheduleMode ? { catalog_code: ctx.t('roster.leave') } : {}),
 							days: (row.leave_catalog_entry_day ?? []).map((child) => ({
 								date: String(child.incurred_on),
 								part: String(child.part)
@@ -376,11 +414,13 @@
 	);
 	const loading = $derived(
 		companyData.current === undefined ||
+			(scheduleMode && priced?.current === undefined) ||
 			monthData.current === undefined ||
 			extraRosterEntries.loading
 	);
 	const error = $derived(
-		companyData.error?.message ??
+		priced?.error?.message ??
+			companyData.error?.message ??
 			monthData.error?.message ??
 			extraRosterEntries.error?.message ??
 			(companyData.current !== undefined && timeZone === null

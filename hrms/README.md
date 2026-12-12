@@ -42,24 +42,22 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 | **Obligations**           | Statutory filing reminders, work-permit renewals, exit duties and compliance evidence in one register.                                                      |
 | **Settings**              | Jurisdiction rules, statutory tables, calculation overview and change log with on-demand regulatory research.                                               |
 | **Work**                  | Monthly roster per company with Excel import; team leaders plan their own, held for the production manager.                                                 |
-| **Employee Self-Service** | Staff portal for schedules, payslips, live balances, document uploads, face enrolment and leave/claim requests.                                             |
+| **Employee Self-Service** | Review personal details, update documents, enrol a face and confirm the annual profile review.                                                              |
 | **Attendance Kiosk**      | Shared workplace facial recognition time clock with liveness checks, voice feedback and manual name lookup.                                                 |
 
 ## Who can do what
 
-- **Employees** view their own schedule, payslips, loans and live balances, enrol their face for attendance, and submit leave or claim requests.
-- **Managers** (the nearest team above a person's team, through its members in the person's company) approve their leave and claims; supervisors and managers see the roster in **Work**, and a production manager approves their team leaders' roster changes.
-- **L1 managers** also see the HR records of the companies they work in, and approve those companies' payroll payments.
-- **Team leaders** hold employee access and plan their own company's roster in **Work**; each change waits for their production manager.
-- **HR controllers** run companies, staff records, rosters, events, loans, payroll runs, exports, compliance tasks, statutory settings and manual balance adjustments; their own leave and claims go to the HR manager.
-- **HR & senior managers** hold full HR oversight and can fast-track pending approvals when needed, without making direct manual balance edits.
+- **Employees** maintain only their linked profile. Annual reminders link straight to the profile.
+- **Team leaders and production managers** work on rosters in their own non-confidential companies. Production managers review roster changes. The Work app excludes HR profiles, payroll and compliance tasks.
+- **L1 managers** read across all companies, including confidential payroll and obligations. They cannot approve payments or edit company records.
+- **HQ HR** operates across non-confidential companies. **Assigned HR** operates only in explicitly assigned companies. **HR managers** oversee all companies and review payroll payments. Controllers retain personal self-service if they work for another company. An earlier employment never gives a controller access to someone’s shared profile when a confidential employer is outside their scope.
 - **Attendance kiosks** sign in on shared workplace devices to record clock-ins and clock-outs only, with no access to salaries, payslips or staff files.
 
 ## Good to know
 
 - **HR approves every law change.** Weekly regulatory research drafts updates with official citations, and waits for HR to confirm them into force.
 - **No self-approval.** Reviewers can never approve their own leave or claim requests.
-- **A company can be confidential.** Only the HR manager, senior management and administrators see its people, pay and payroll.
+- **A company can be confidential.** HR managers, administrators and explicitly assigned HR have access. L1 has read-only oversight.
 - **It calculates payroll, not tax filings or bank transfers.** It prepares payslips, salary reports and bank payment files; your team handles official government submissions and bank disbursement.
 - **Post-hire focus.** It covers onboarding, daily HR, attendance and payroll; recruiting and applicant tracking sit outside this workspace.
 

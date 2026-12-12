@@ -46,7 +46,36 @@ export default model('obligation', {
 		}
 	},
 	create: {
-		fields: ['entity_id', 'employee_id', 'employment_id', 'title', 'due_on', 'occurrence_key']
+		fields: ['entity_id', 'employee_id', 'employment_id', 'title', 'due_on', 'occurrence_key'],
+		transform: function* (changes, ctx) {
+			// The three references must describe the same case, even for a group-wide writer.
+			const sets = changes.map(({ set }) => set);
+			const employees = sets.flatMap((row) => (row.employee_id == null ? [] : [row.employee_id]));
+			const stints = sets.flatMap((row) => (row.employment_id == null ? [] : [row.employment_id]));
+			if (!employees.length && !stints.length) return sets;
+			const { employment } = yield* ctx.query({
+				employment: {
+					where: {
+						entity_id: { in: [...new Set(sets.map((row) => row.entity_id))] },
+						or: [{ id: { in: stints } }, { employee_id: { in: employees } }]
+					},
+					fields: ['entity_id', 'employee_id'],
+					limit: 10000
+				}
+			});
+			const invalid = sets.findIndex(
+				(row) =>
+					(row.employee_id != null || row.employment_id != null) &&
+					!employment.rows.some(
+						(job) =>
+							job.entity_id === row.entity_id &&
+							(row.employment_id == null || job.id === row.employment_id) &&
+							(row.employee_id == null || job.employee_id === row.employee_id)
+					)
+			);
+			if (invalid >= 0) return yield* ctx.refuse('errors.obligation_company', { row: invalid });
+			return sets;
+		}
 	},
 	update: {
 		fields: ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'],

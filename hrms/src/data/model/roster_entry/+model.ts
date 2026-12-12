@@ -117,8 +117,7 @@ export default model('roster_entry', {
 				'work_date',
 				'shift_definition_id',
 				'planned_overtime_intervals',
-				'actual_worked_intervals',
-				'payroll_run_id'
+				'actual_worked_intervals'
 			]
 		},
 		// team-leader & supervisor scheduling board: roster day + shift + minimal employee number/name only (zero PII, zero payroll)
@@ -129,10 +128,7 @@ export default model('roster_entry', {
 				'shift_definition_id',
 				'planned_overtime_intervals',
 				'overtime_as_time_off',
-				'actual_worked_intervals',
-				'findings',
-				'consent',
-				'payroll_run_id'
+				'actual_worked_intervals'
 			],
 			employment_id: {
 				fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'],

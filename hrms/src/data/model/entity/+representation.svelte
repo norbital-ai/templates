@@ -90,8 +90,11 @@
 			? null
 			: ctx.query({ entity_change: { where: { entity_id: { eq: record.id } }, limit: 10000 } })
 	);
+	const canManageAccess = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('hr_manager')
+	);
 	const assignments = $derived(
-		record == null
+		record == null || !canManageAccess
 			? null
 			: ctx.query({
 					entity_hr_controller: {
@@ -101,11 +104,6 @@
 						user_id: { fields: ['name', 'email'] }
 					}
 				})
-	);
-	const canManageAccess = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-			ctx.policies.includes('hr_manager') ||
-			ctx.policies.includes('senior_management')
 	);
 	const isConfidential = $derived(record?.confidential === true);
 	const storedAssignments = $derived(assignments?.current?.entity_hr_controller.rows ?? []);
@@ -172,7 +170,7 @@
 			for (const verb of ['create', 'update', 'delete'] as const)
 				if (writes[verb].length > 0) entries.push([`entity_change.${verb}`, writes[verb]]);
 		}
-		if (controllerDraft !== null && canManageAccess && !isConfidential) {
+		if (controllerDraft !== null && canManageAccess) {
 			const nextDraft = controllerDraft;
 			const existingByUser = new Map(
 				storedAssignments.flatMap((row) =>
@@ -249,7 +247,7 @@
 					{/if}
 					<Field {ctx} name="bank" />
 				</Grid>
-				{#if record && !isConfidential}
+				{#if record && canManageAccess}
 					<Section
 						name="entity_hr_controllers"
 						icon="lucide:user-check"

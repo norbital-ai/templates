@@ -3,7 +3,7 @@ import type { JsonObject } from '../../../../lib/contracts.js';
 import { isWorkingDay, offDaysFor } from '../../payroll_run/service/engine.js';
 import { addDays, isJsonObject } from '../../../../lib/foundation.js';
 import { objectValue, valueText } from '../../../../lib/reads.js';
-import { dateWeekday, intervalSpans } from './time_evidence.js';
+import { dateWeekday, intervalSpans, shiftClockSpans } from './time_evidence.js';
 
 /** `date` + clock time in an IANA zone, as epoch milliseconds. */
 // everyone on one shift shares its instants: a run works each out once
@@ -38,27 +38,16 @@ export function scheduled(
 	if (variant == null || variant.start_time == null || variant.end_time == null)
 		return { spans: [], day_type, untimed };
 	const date = valueText(row, 'work_date');
-	const endDate = variant.ends_next_day === true ? addDays(date, 1) : date;
-	const start = instant(date, String(variant.start_time), data.zone);
-	const end = instant(endDate, String(variant.end_time), data.zone);
-	const pauses = (Array.isArray(variant.breaks) ? variant.breaks : [])
-		.map(objectValue)
-		.filter((pause) => pause.paid !== true)
-		.map((pause) => {
-			const day = String(pause.start_time) < String(variant.start_time) ? endDate : date;
-			return {
-				start: instant(day, String(pause.start_time), data.zone),
-				end: instant(day, String(pause.end_time), data.zone)
-			};
-		})
-		.toSorted((a, b) => a.start - b.start);
-	const spans: { start: number; end: number }[] = [];
-	let from = start;
-	for (const pause of pauses) {
-		if (pause.start > from) spans.push({ start: from, end: pause.start });
-		from = Math.max(from, pause.end);
-	}
-	if (end > from) spans.push({ start: from, end });
+	const planned = shiftClockSpans(variant);
+	if (planned === null) return { spans: [], day_type, untimed };
+	const next = variant.ends_next_day === true ? addDays(date, 1) : date;
+	const boundary = (minute: number) => {
+		const at = minute % 1440;
+		const time =
+			String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0');
+		return instant(minute >= 1440 ? next : date, time, data.zone);
+	};
+	const spans = planned.map(({ start, end }) => ({ start: boundary(start), end: boundary(end) }));
 	return { spans, day_type, untimed };
 }
 

@@ -400,6 +400,30 @@ describe('statutory research', () => {
 		)
 	);
 
+	it.live('a delayed draft cannot change the law after a person confirms the finding', () =>
+		scenario([...round(found(finding())), answer({ changes: [rate()] })], (t) =>
+			Effect.gen(function* () {
+				yield* research(t);
+				const { id } = first((yield* ledger(t)).findings);
+				yield* confirm(t, id);
+				const approved = yield* ledger(t);
+				yield* (yield* t.as(t.admin)).run(
+					'statutory_filing',
+					{
+						code: 'ZZ',
+						family: 'statutory_contribution_catalog',
+						finding: id,
+						answer: { changes: [rate({ effective_from: '2027-04-01', new_value: 0.21 })] }
+					},
+					JobResult
+				);
+				assert.deepEqual((yield* t.run_due()).failed, []);
+				assert.deepEqual(yield* ledger(t), approved);
+				assert.equal(yield* rateOn(t, '2027-04-01'), 0.12);
+			})
+		)
+	);
+
 	it.live('never proposes again what a person rejected', () =>
 		scenario(
 			[...round(found(finding())), answer({ changes: [rate()] }), ...round(found(finding()))],

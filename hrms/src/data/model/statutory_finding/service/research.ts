@@ -55,10 +55,24 @@ const matchesOfficialHost = (hostname: string): boolean => {
 	return false;
 };
 
-/** An official host: government, tax, judicial or statutory social-security domains of the workspace's jurisdictions. */
-export const officialSource = (url: string): boolean => {
+// A jurisdiction's registered sources may also include a host that HR reviewed manually.
+// An active entry never permits plaintext, credentials in the URL or an unrelated government.
+const JURISDICTIONS = new Set(['CN', 'ID', 'JP', 'MY', 'PH', 'SG', 'TH', 'TW', 'VN']);
+export const officialSource = (
+	url: string,
+	jurisdiction?: string,
+	active?: ReadonlySet<string>
+): boolean => {
 	const parsed = URL.parse(url);
-	return parsed?.protocol === 'https:' && matchesOfficialHost(parsed.hostname);
+	if (parsed?.protocol !== 'https:' || parsed.username || parsed.password || parsed.port)
+		return false;
+	const host = parsed.hostname;
+	if (!matchesOfficialHost(host)) return active?.has(host) === true;
+	if (jurisdiction === undefined || !JURISDICTIONS.has(jurisdiction)) return true;
+	return (
+		host.endsWith('.' + jurisdiction.toLowerCase()) ||
+		(jurisdiction === 'TW' && host.endsWith('.gov.taipei'))
+	);
 };
 /** The host a source lives on, empty for what is not a URL; sources move page by page, rarely host by host. */
 export const hostOf = (url: string): string => URL.parse(url)?.hostname ?? '';
@@ -176,7 +190,8 @@ export const sortFindings = (
 /** The hosts a law's `references` cite and the ledger does not hold yet, as sources; only official ones start active. */
 export const referenceSources = (
 	rows: readonly JsonObject[],
-	held: readonly string[]
+	held: readonly string[],
+	jurisdiction?: string
 ): readonly {
 	readonly title: string;
 	readonly url: string;
@@ -194,7 +209,7 @@ export const referenceSources = (
 		hosts.set(origin, {
 			title: hostOf(origin),
 			url: origin,
-			status: officialSource(origin) ? 'ACTIVE' : 'PROPOSED'
+			status: officialSource(reference.url, jurisdiction) ? 'ACTIVE' : 'PROPOSED'
 		});
 	}
 	return [...hosts.values()];

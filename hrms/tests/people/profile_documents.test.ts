@@ -145,6 +145,14 @@ describe("a profile's documents", () => {
 				]
 			});
 			assert.equal(hrEdit.kind, 'committed');
+			const admin = yield* t.as(t.admin);
+			const linkTarget = yield* profile(t);
+			assert.equal(
+				(yield* refusal(
+					admin.act({ 'employee_profile.update': [{ target: linkTarget, set: { user_id: null } }] })
+				)).key,
+				'errors.employee_profile_invitation_links'
+			);
 
 			assert.match(
 				String(
@@ -181,7 +189,7 @@ describe('the yearly confirmation of personal details', () => {
 		...seed,
 		sys_user: [
 			...(seed.sys_user ?? []),
-			{ id: uuid(60), name: 'Active Two', email: 'active2@example.test', kind: 'staff' },
+			{ id: uuid(60), name: 'Active Two', email: 'active2@payroll-fixture.dev', kind: 'staff' },
 			{ id: uuid(61), name: 'Former', email: 'former@example.test', kind: 'staff' },
 			{ id: uuid(67), name: 'Confirmed', email: 'confirmed@example.test', kind: 'staff' }
 		],
@@ -203,6 +211,12 @@ describe('the yearly confirmation of personal details', () => {
 		],
 		employment: [
 			...(seed.employment ?? []),
+			...(seed.employment ?? []).map((row) => ({
+				...row,
+				id: uuid(70),
+				employee_id: uuid(64),
+				employee_number: 'W-MISSING'
+			})),
 			...(seed.employment ?? []).map((row) => ({
 				...row,
 				id: uuid(65),
@@ -229,7 +243,7 @@ describe('the yearly confirmation of personal details', () => {
 		t.db
 			.read([
 				{
-					text: "SELECT member, title FROM sys_notification WHERE title LIKE 'Confirm your personal details%' ORDER BY title, member",
+					text: "SELECT member, title, recipient->>'email' AS email, link->>'path' AS path FROM sys_notification WHERE title LIKE 'Confirm your personal details%' ORDER BY title, member",
 					params: []
 				}
 			])
@@ -237,13 +251,15 @@ describe('the yearly confirmation of personal details', () => {
 				Effect.map(([got]) =>
 					(got?.rows ?? []).map((row) => ({
 						member: String(row['member']),
+						email: row['email'],
+						path: row['path'],
 						title: String(row['title'])
 					}))
 				)
 			);
 
 	it.live(
-		'is asked of every active linked user who has not confirmed this year, once a day, and of no exited or unlinked profile',
+		'is asked of every active linked user who has not confirmed this year, once a year, and of no exited or unlinked profile',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -255,56 +271,114 @@ describe('the yearly confirmation of personal details', () => {
 				// a second run on the same day deduplicates via `once`
 				yield* hr.run('annual_particulars_notice', {}, JobResult);
 				yield* t.run_due();
+				// The test host captures the fully rendered mail. Placeholder accounts get inbox only.
+				const mail = t.fakes.sent.filter(
+					(m) => m._tag === 'Mail' && m.subject.includes('Confirm your personal details')
+				);
+				assert.equal(mail.length, 1);
+				const notice = mail[0];
+				assert.ok(notice?._tag === 'Mail');
+				assert.equal(notice.to, 'active2@payroll-fixture.dev');
+				assert.ok(notice.link && notice.link.endsWith('/app/hr_employee/self_service'));
+				assert.ok(notice.text.includes(notice.link) && notice.html?.includes(notice.link));
 				const rows = yield* reminders(t);
 				assert.deepEqual(rows.map((r) => r.member).toSorted(), [uuid(3), uuid(60)].toSorted());
 				assert.ok(rows.every((r) => r.title === 'Confirm your personal details for 2026'));
+				assert.ok(rows.every((r) => r.path === '/app/hr_employee/self_service'));
+				assert.deepEqual(
+					rows.filter((row) => row.email === 'true').map((row) => row.member),
+					[uuid(60)]
+				);
+				const { obligation } = yield* storedQuery(t, { obligation: { limit: 20 } });
+				const missing = obligation.rows.filter((row) =>
+					row.occurrence_key.startsWith('annual-particulars:')
+				);
+				assert.equal(missing.length, 1);
+				assert.equal(missing[0]?.employee_id, null);
 			}).pipe(Effect.provide(workspace({ seed: teamSeed, now: ANNUAL_NOW })))
 	);
 
-	it.live(
-		'is asked every Monday until the person confirms, themselves and on the day, then again from 1 January',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
-				const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(98) }));
-				const remindedBy = (instant: string) =>
-					Effect.sync(() => t.clock.set(instant)).pipe(
-						Effect.andThen(t.run_due()),
-						Effect.andThen(reminders(t)),
-						Effect.map((rows) => rows.map(({ title }) => title))
+	it.live('emails on 1 January only, even after inbox cleanup and a login correction', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const first = 'active2@payroll-fixture.dev';
+			const corrected = 'corrected@payroll-fixture.dev';
+			const deliveredBy = (instant: string) =>
+				Effect.gen(function* () {
+					t.clock.set(instant);
+					const { failed } = yield* t.run_due();
+					assert.deepEqual(
+						failed.filter((job) => job.automation === 'annual_particulars_notice'),
+						[]
 					);
-				const confirm = (who: Caller, day: string) =>
-					profile(t).pipe(
-						Effect.andThen((target) =>
-							who.act({
-								'employee_profile.update': [
-									{ target, set: { particulars_confirmed_on: PlainDate.unsafe(day) } }
-								]
-							})
-						)
+					return t.fakes.sent.flatMap((item) =>
+						item._tag === 'Mail' && item.subject.includes('Confirm your personal details')
+							? [item.to]
+							: []
 					);
-				const THIS_YEAR = 'Confirm your personal details for 2026';
-				// Mondays, 09:00 in the company's zone (UTC+8)
-				assert.deepEqual(yield* remindedBy('2026-01-05T01:00:00.000Z'), [THIS_YEAR]);
-				assert.deepEqual(yield* remindedBy('2026-01-12T01:00:00.000Z'), [THIS_YEAR, THIS_YEAR]);
-				assert.equal(
-					(yield* refusal(confirm(hr, '2026-01-12'))).key,
-					'errors.particulars_confirmed_by_another'
+				});
+			// The company is in UTC+8. Only one of the two linked accounts can receive mail.
+			assert.deepEqual(yield* deliveredBy('2026-01-01T00:59:00.000Z'), []);
+			assert.deepEqual(yield* deliveredBy('2026-01-01T01:00:00.000Z'), [first]);
+			assert.equal((yield* reminders(t)).length, 2);
+			yield* t.db.write({
+				text: "UPDATE sys_notification SET read_at=$1 WHERE title LIKE 'Confirm your personal details%'",
+				params: ['2026-01-01T01:00:00.000Z']
+			});
+			yield* t.db.write({
+				text: 'UPDATE sys_user SET email=$1 WHERE id=$2',
+				params: [corrected, uuid(3)]
+			});
+			// Mondays, including after read notices expire. No weekly catch-up.
+			for (const day of ['2026-01-05', '2026-02-09', '2026-12-28'])
+				assert.deepEqual(yield* deliveredBy(day + 'T01:00:00.000Z'), [first]);
+			assert.deepEqual(yield* reminders(t), []);
+			const next = yield* deliveredBy('2027-01-01T01:00:00.000Z');
+			assert.deepEqual(next.toSorted(), [first, first, corrected].toSorted());
+		}).pipe(Effect.provide(workspace({ seed: teamSeed, now: '2025-12-31T12:00:00.000Z' })))
+	);
+
+	it.live('receives the annual reminder and can only confirm personally for today', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+			const hr = yield* t.as(t.member(['hr_controller'], { id: uuid(98) }));
+			const remindedBy = (instant: string) =>
+				Effect.sync(() => t.clock.set(instant)).pipe(
+					Effect.andThen(t.run_due()),
+					Effect.andThen(reminders(t)),
+					Effect.map((rows) => rows.map(({ title }) => title))
 				);
-				for (const day of ['2026-01-11', '2026-01-13'])
-					assert.equal(
-						(yield* refusal(confirm(me, day))).key,
-						'errors.particulars_confirmed_other_day'
-					);
-				yield* confirm(me, '2026-01-12');
-				assert.deepEqual(yield* remindedBy('2026-01-19T01:00:00.000Z'), [THIS_YEAR, THIS_YEAR]);
-				assert.deepEqual(yield* remindedBy('2027-01-01T01:00:00.000Z'), [
-					THIS_YEAR,
-					THIS_YEAR,
-					'Confirm your personal details for 2027'
-				]);
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-01-04T02:00:00.000Z' })))
+			const confirm = (who: Caller, day: string) =>
+				profile(t).pipe(
+					Effect.andThen((target) =>
+						who.act({
+							'employee_profile.update': [
+								{ target, set: { particulars_confirmed_on: PlainDate.unsafe(day) } }
+							]
+						})
+					)
+				);
+			const THIS_YEAR = 'Confirm your personal details for 2026';
+			// 1 January, 09:00 in the company's zone (UTC+8)
+			assert.deepEqual(yield* remindedBy('2026-01-01T01:00:00.000Z'), [THIS_YEAR]);
+			assert.deepEqual(yield* remindedBy('2026-01-12T01:00:00.000Z'), [THIS_YEAR]);
+			assert.equal(
+				(yield* refusal(confirm(hr, '2026-01-12'))).key,
+				'errors.particulars_confirmed_by_another'
+			);
+			for (const day of ['2026-01-11', '2026-01-13'])
+				assert.equal(
+					(yield* refusal(confirm(me, day))).key,
+					'errors.particulars_confirmed_other_day'
+				);
+			yield* confirm(me, '2026-01-12');
+			assert.deepEqual(yield* remindedBy('2026-01-19T01:00:00.000Z'), [THIS_YEAR]);
+			assert.deepEqual(yield* remindedBy('2027-01-01T01:00:00.000Z'), [
+				THIS_YEAR,
+				'Confirm your personal details for 2027'
+			]);
+		}).pipe(Effect.provide(workspace({ seed, now: '2025-12-31T12:00:00.000Z' })))
 	);
 });
 
@@ -364,8 +438,10 @@ describe('a person asking for leave', () => {
 					quantity: '80',
 					incurred_on: PlainDate.make('2026-11-03')
 				};
-				const me = yield* t.as(t.member(['employee'], { id: uuid(3), teams: ['employee'] }));
-				const other = yield* t.as(t.member(['employee'], { id: uuid(50) }));
+				const me = yield* t.as(
+					t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })
+				);
+				const other = yield* t.as(t.member(['employee', 'requester'], { id: uuid(50) }));
 				const refusedText = <A, E>(effect: Effect.Effect<A, E>) =>
 					Effect.flip(effect).pipe(Effect.map(String));
 				// the colleague reads the company, never my employment: the link itself is refused

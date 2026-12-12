@@ -1613,7 +1613,7 @@
 				},
 				"PIT_WITHHOLDING_DECLARATION": {
 					"name": "Declare and pay the withheld salary PIT",
-					"description": "Submit the monthly or quarterly PIT withholding return (Form 05/KK-TNCN) and pay withheld personal income tax via the eTax portal.",
+					"description": "Submit the monthly or quarterly PIT withholding return (Form 05/KK-TNCN) and pay withheld personal income tax via the eTax portal. For quarterly filing, reconcile every paid run in the quarter.",
 					"lookup": {
 						"title": "File PIT withholding return and pay tax to tax authority",
 						"quarter_months": 3,
@@ -1633,16 +1633,14 @@
 					"reads": {
 						"obligation": {
 							"where": {
-								"entity_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "ctx.entry.entity_id"
+										"var": "get(ctx.subject.employer, 'statutory_parameters.pit_quarterly_filer', false) === true ? 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.entity_id + ':' + ctx.entry.salary_coverage.from.slice(0, 4) + '-Q' + Math.ceil(Number(ctx.entry.salary_coverage.from.slice(5, 7)) / 3) : 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.id"
 									}
-								},
-								"employee_id": {
-									"is_null": true
 								}
 							},
-							"limit": 1000
+							"fields": ["occurrence_key"],
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -1656,10 +1654,10 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PIT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
+					"condition": "return ctx.entry != null && ctx.entry.state === 'PAID' && ctx.reads.obligation.length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Tax Admin Law 38/2019 art.44: monthly 20th of next month or quarterly last day of month after quarter\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PIT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst profile = ctx.subject.employer;\nconst quarterly = get(profile, 'statutory_parameters.pit_quarterly_filer', false) === true;\nconst from = ctx.entry.salary_coverage.from;\nconst q = Math.floor((Number(from.substring(5, 7)) - 1) / 3) + 1;\nconst key = quarterly ? 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.entity_id + ':' + from.substring(0, 4) + '-Q' + q : 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (quarterly ? (from.substring(0, 4) + '-Q' + q) : from.substring(0, 7)) + ': File PIT withholding return and pay tax' + ' (₫' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')' + ' to tax authority',\n\tdue_on: quarterly\n\t\t? month_end(add_months(month_start(from), ctx.lookup.quarter_months - ((Number(from.substring(5, 7)) - 1) % 3)))\n\t\t: add_days(month_end(from), ctx.lookup.day_of_month),\n\toccurrence_key: key\n}];"
+					"effects": "// Tax Admin Law 38/2019 art.44: monthly 20th of next month or quarterly last day of month after quarter\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PIT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst profile = ctx.subject.employer;\nconst quarterly = get(profile, 'statutory_parameters.pit_quarterly_filer', false) === true;\nconst from = ctx.entry.salary_coverage.from;\nconst q = Math.floor((Number(from.substring(5, 7)) - 1) / 3) + 1;\nconst key = quarterly ? 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.entity_id + ':' + from.substring(0, 4) + '-Q' + q : 'PIT_WITHHOLDING_DECLARATION:' + ctx.entry.id;\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (quarterly ? (from.substring(0, 4) + '-Q' + q) : from.substring(0, 7)) + ': File PIT withholding return and pay tax' + (quarterly ? '' : ' (₫' + round(_remitTotal, 1, 'HALF_UP').toFixed(0) + ')') + ' to tax authority',\n\tdue_on: quarterly\n\t\t? month_end(add_months(month_start(from), ctx.lookup.quarter_months - ((Number(from.substring(5, 7)) - 1) % 3)))\n\t\t: add_days(month_end(from), ctx.lookup.day_of_month),\n\toccurrence_key: key\n}];"
 				},
 				"UNION_FEE_REMITTANCE": {
 					"name": "Pay the trade union fee",
@@ -2467,22 +2465,10 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'PIT_ANNUAL_FINALISATION:' + ctx.entry.id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "// Law 38/2019/QH14 art.44(2)(a): Raises the annual task to file the PIT finalisation with its schedules.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// Law 38/2019/QH14 art.44(2)(a): Raises the annual task to file the PIT finalisation with its schedules.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Law 38/2019/QH14 art.44(2)(a): Raises the annual task to file the PIT finalisation with its schedules.\nconst key = 'PIT_ANNUAL_FINALISATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: (String(Number(ctx.entry.salary_coverage.from.slice(0, 4)) - 1)) + ': File annual PIT finalisation return (Form 05/QTT-TNCN) and schedules',\n\t\tdue_on: month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.month_offset)),\n\t\toccurrence_key: key\n\t}\n];"
+					"effects": "// Law 38/2019/QH14 art.44(2)(a): Raises the annual task to file the PIT finalisation with its schedules.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File annual PIT finalisation return (Form 05/QTT-TNCN) and schedules',\n due_on: month_end(add_months(end, ctx.lookup.month_offset)),\n occurrence_key: 'PIT_ANNUAL_FINALISATION:' + ctx.entry.entity_id + ':' + year\n}];"
 				},
 				"PIT_WITHHOLDING_CERTIFICATE": {
 					"name": "Issue the PIT withholding certificate",

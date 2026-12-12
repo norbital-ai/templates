@@ -210,7 +210,7 @@ export default automation({
 					: [
 							...new Set(
 								(yield* queryRows(ctx.query, {
-									entity: { fields: ['settings_code'], limit: 10000 }
+									entity: { output: 'self_service', fields: ['settings_code'], limit: 10000 }
 								})).entity.map((row) => valueText(row, 'settings_code'))
 							)
 						];
@@ -286,6 +286,8 @@ export default automation({
 				return yield* Effect.fail(
 					new Refusal({ message: `${code}/${finding}: statutory finding not found.` })
 				);
+			// HR may have decided this finding while another family was being researched.
+			if (instrument.status !== 'PROPOSED') return;
 			const topLookupKeys = isJsonObject(law.settings.lookup)
 				? Object.keys(law.settings.lookup).toSorted()
 				: [];
@@ -294,7 +296,7 @@ export default automation({
 			const hosts = new Set(live.map((row) => hostOf(valueText(row, 'url'))));
 			const cited = (Array.isArray(instrument.source_urls) ? instrument.source_urls : [])
 				.filter((url): url is string => typeof url === 'string')
-				.filter((url) => officialSource(url) || hosts.has(hostOf(url)))
+				.filter((url) => officialSource(url, code, hosts))
 				.slice(0, PAGES);
 			const quoted = [text(instrument.source_quote), text(instrument.summary)]
 				.filter((part) => part !== null)
@@ -390,7 +392,8 @@ export default automation({
 			...live.filter((row) => !moved.has(row.url)).map((row) => valueText(row, 'url')),
 			...referenceSources(
 				FAMILIES.flatMap((name) => law.rows[name]),
-				sources.map((row) => valueText(row, 'url'))
+				sources.map((row) => valueText(row, 'url')),
+				code
 			)
 				.filter((row) => row.status === 'ACTIVE')
 				.map((row) => row.url)

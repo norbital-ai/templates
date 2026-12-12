@@ -131,6 +131,8 @@ export default automation({
 				return yield* Effect.fail(
 					new Refusal({ message: `${code}/${finding}: statutory finding not found.` })
 				);
+			// HR may have decided this finding while another family was being researched.
+			if (instrument.status !== 'PROPOSED') return;
 			const patchOf = (row: JsonObject) => ({
 				effective_from: valueText(row, 'effective_from'),
 				law: objectValue(row.law)
@@ -198,7 +200,7 @@ export default automation({
 								set: { law }
 							}))
 						}),
-				...(noted.length === 0 || instrument.status === 'REJECTED'
+				...(noted.length === 0
 					? {}
 					: {
 							'statutory_finding.update': [
@@ -227,7 +229,8 @@ export default automation({
 		const active = live.filter((row) => !moved.has(row.url));
 		const bootstrapped = referenceSources(
 			FAMILIES.flatMap((name) => law.rows[name]),
-			kept.map((row) => valueText(row, 'url'))
+			kept.map((row) => valueText(row, 'url')),
+			code
 		);
 		const { fresh, merged } = sortFindings(
 			answer.findings ?? [],

@@ -42,11 +42,16 @@ const testTeams = [
 		parent: 'senior_management',
 		policies: ['employee', 'manager']
 	},
-	{ id: 'supervisor', name: 'Dispatch', parent: 'manager', policies: ['employee', 'supervisor'] },
+	{
+		id: 'supervisor',
+		name: 'Dispatch',
+		parent: 'hr_manager',
+		policies: ['employee', 'supervisor']
+	},
 	{
 		id: 'production_manager',
 		name: 'Shift review',
-		parent: 'manager',
+		parent: 'hr_manager',
 		policies: ['employee', 'supervisor']
 	},
 	{ id: 'employee', name: 'Workshop', parent: 'production_manager', policies: ['employee'] },
@@ -62,18 +67,23 @@ const testTeams = [
 		parent: 'senior_management',
 		policies: ['hr_manager']
 	},
-	{ id: 'hr_controller', name: 'Payroll', parent: 'hr_manager', policies: ['hr_controller'] },
+	{
+		id: 'hr_controller',
+		name: 'Payroll',
+		parent: 'hr_manager',
+		policies: ['employee', 'hr_controller']
+	},
 	{
 		id: 'entity_hr_controller',
 		name: 'Local payroll',
 		parent: 'hr_manager',
-		policies: ['entity_hr_controller']
+		policies: ['employee', 'entity_hr_controller']
 	},
 	{
 		id: 'manager_hr_controller',
 		name: 'Payroll review',
 		parent: 'hr_manager',
-		policies: ['hr_controller']
+		policies: ['employee', 'hr_controller']
 	},
 	{ id: 'attendance_kiosk', name: 'Time station', policies: ['kiosk'] }
 ];

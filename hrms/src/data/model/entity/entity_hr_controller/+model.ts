@@ -18,24 +18,7 @@ export default model('entity_hr_controller', {
 		}
 	},
 	create: {
-		fields: ['entity_id', 'user_id'],
-		transform: function* (changes, ctx) {
-			const entityIds = [...new Set(changes.map(({ set }) => set.entity_id))];
-			const { entity } = yield* ctx.query({
-				entity: { where: { id: { in: entityIds } }, fields: ['id', 'confidential'], limit: 10000 }
-			});
-			const confidentialIds = new Set(
-				entity.rows.filter((row) => row.confidential).map((row) => row.id)
-			);
-			const bad = changes.findIndex(({ set }) => confidentialIds.has(set.entity_id));
-			if (bad >= 0) {
-				return yield* ctx.refuse('errors.entity_confidential_no_controller', {
-					row: bad,
-					field: 'entity_id'
-				});
-			}
-			return changes.map(({ set }) => set);
-		}
+		fields: ['entity_id', 'user_id']
 	},
 	delete: {}
 });

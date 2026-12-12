@@ -15,6 +15,7 @@ export default workspace({
 	limits: {
 		configuration_execution: AUTOMATION_LIMITS,
 		employee: MEMBER_LIMITS,
+		requester: MEMBER_LIMITS,
 		hr_controller: MEMBER_LIMITS,
 		entity_hr_controller: MEMBER_LIMITS,
 		hr_manager: MEMBER_LIMITS,

@@ -1,5 +1,6 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'errors.payslip_paid_run': 'A paid run cannot accept another payslip.',
 	'app.payroll.confirm_request': 'Submit run {number} for {period} for payment status approval?',
 	'app.payroll.request_paid': 'Request approval to mark as paid',
 	'app.payroll.paid_effect':
@@ -27,29 +28,14 @@ export default messages({
 		'No legal entity is available. Open HR Controller → Entities to add one or ask an administrator for access.',
 	'app.hr_controller.entities_description': 'Legal entities this workspace operates.',
 	'app.hr_controller.entities_title': 'Entities',
-	'app.hr_employee.choose_employment': 'Choose the employment you are working in',
-	'app.hr_employee.choose_employment_description':
-		'Your requests, time, loans, and payslips will be scoped to this employment.',
-	'app.hr_employee.company_fallback': 'Company',
-	'app.hr_employee.employment_affiliation': ' · Employee {number}',
+
 	'app.hr_employee.confirm_details': 'Confirm my details',
 	'app.hr_employee.confirm_details_title': 'Confirm your details for {year}',
 	'app.hr_employee.confirm_details_description':
-		'First check your particulars, bank account, documents and family in My profile.',
-	'app.hr_employee.my_claims_title': 'My claims',
-	'app.hr_employee.my_leave_title': 'My leave',
-	'app.hr_employee.my_loans_title': 'My loans',
-	'app.hr_employee.my_payslips_title': 'My payslips',
+		'Save any changes before confirming. Contact HR to update family or contract details.',
+
 	'app.hr_employee.my_profile': 'My profile',
-	'app.hr_employee.no_active_employment': 'No active employment on your record',
-	'app.hr_employee.no_active_employment_description':
-		'No active employment contract. Ask HR to add your contract before submitting requests or viewing payroll.',
-	'app.hr_employee.pay_run': 'Pay run',
-	'app.hr_employee.switch_employment': 'Switch employment',
-	'app.hr_employee.tab_home': 'Home',
-	'app.hr_employee.tab_payslips': 'My payslips',
-	'app.hr_employee.working_as': 'Working as',
-	'app.hr_employee.working_in': 'Working in',
+
 	'app.payroll.empty_runs':
 		'No legal entity is available. Open HR Controller → Entities to add one or ask an administrator for access.',
 	'app.payroll.period': 'Period',
@@ -136,17 +122,15 @@ export default messages({
 	'app.settings.holidays': 'Holidays',
 	'app.settings.jurisdiction': 'Jurisdiction',
 	'app.settings.version_in_force': 'In force',
-	'component.amount': 'Amount',
+
 	'component.references_effective_from': 'In force from {date}',
-	'component.deductions': 'Deductions',
-	'component.gross': 'Gross',
-	'component.incurred_on': 'Incurred on',
+
 	'component.legal_entity': 'Legal entity',
 	'component.legal_entities_cut':
 		'This workspace has more than {count} legal entities; the picker lists the first {count} by name.',
 	'component.loading': 'Loading…',
 	'component.loading_profile': 'Loading your profile',
-	'component.net': 'Net',
+
 	'person.tab_general': 'Profile',
 	'person.tab_contract': 'Contract',
 	'person.tab_entries': 'Entries',
@@ -212,13 +196,15 @@ export default messages({
 	'models.entity_hr_controller.fields.user_id': 'HR controller',
 	'entity.confidential_badge': 'CONFIDENTIAL',
 	'entity.confidential_locked_hint':
-		'Restricted strictly to HR Manager, Senior Management, and Admin. HR controllers, L1 managers, and kiosks cannot view or edit this entity or its staff.',
+		'HR managers, assigned entity HR staff and administrators have access. L1 managers have read-only access.',
 	'models.entity.fields.confidential': 'Confidential entity',
 	'models.entity.help.confidential':
-		'Strictly restricts all employee profiles, salaries, payslips, leave, claims, payroll runs, approvals, and alerts for this entity to HR Manager, Senior Management, and Admin only.',
+		'Restrict access to HR managers, explicitly assigned entity HR, administrators and read-only L1 managers.',
+	'errors.obligation_company':
+		'The employee and employment must belong to the company on this task.',
 	'errors.entity_not_assigned': 'You do not have access to this entity.',
 	'errors.entity_confidential_no_controller':
-		'Confidential entities are accessible only to HR Manager, Senior Management, and Admin; HR controllers cannot be assigned.',
+		'Remove existing HR assignments before making this company confidential. Reassign only authorised HR staff afterwards.',
 	'app.payroll.pay_group': 'Pay group',
 	'models.jurisdiction.label': 'Jurisdictions',
 	'models.jurisdiction.singular': 'Jurisdiction',
@@ -261,7 +247,7 @@ export default messages({
 	'contract.reason': 'Reason',
 	'contract.takes_effect': 'Takes effect from',
 	'contract.last_day_invalid': 'Choose a last day on or after the first day.',
-	'app.hr_employee.calendar_work': 'Work',
+
 	'roster.plan_projected': 'Projected',
 	'roster.left_on': 'Left on {date}',
 	'roster.leaving_on': 'Leaving on {date}',
@@ -326,9 +312,7 @@ export default messages({
 	'face.blocker_too_fast': 'Move your head more slowly',
 	'face.blocker_person_changed': 'Stay in frame — keep the same person centered',
 	'face.blocker_tilt_less': 'Turn slightly less — keep your face visible',
-	'family.claim': 'Claim',
-	'family.leave': 'Leave',
-	'family.loan': 'Loan',
+
 	'holiday_calendar.import_spreadsheet': 'Import spreadsheet',
 	'holiday_calendar.import_spreadsheet_description':
 		'Loads the holidays template (date, name, kind, optional replaces; the kind is one the entity’s jurisdiction version lists). On the Entities page each sheet named for an entity imports to that entity; on a Holidays tab the sheet name is ignored. Days the entity already has are skipped; imported days arrive unpublished.',
@@ -372,7 +356,7 @@ export default messages({
 	'kiosk.recording_detail': 'Keep facing the camera while the entry is saved.',
 	'kiosk.retry': 'Try again',
 	'kiosk.search_employee': 'Employee',
-	'kiosk.search_employee_placeholder': 'Search by name or email',
+	'kiosk.search_employee_placeholder': 'Search by name',
 	'kiosk.title': 'Attendance kiosk',
 	'kiosk.too_soon': 'Please wait',
 	'kiosk.too_soon_detail': 'Try again in {seconds} seconds.',
@@ -422,16 +406,12 @@ export default messages({
 	'kiosk.not_scheduled_leave': 'You are not scheduled to work today (approved full-day leave).',
 	'kiosk.ambiguous_hint':
 		'Face match was too close to confirm reliably. Please retry in clearer lighting or use manual entry.',
-	'app.hr_employee.calendar_attendance': 'Attendance recorded',
-	'app.hr_employee.calendar_readonly':
-		'Read-only · Times in {zone}. Work days, attendance, leave and public holidays.',
+
 	'app.hr_employee.calendar_incomplete':
 		'This calendar exceeds the read limit. Ask HR to review the schedule.',
 	'app.hr_employee.calendar_zone_missing':
 		'HR must configure an entity or governing settings time zone before this calendar can be shown.',
-	'app.hr_employee.calendar_unavailable': 'Schedule unavailable',
-	'app.hr_employee.calendar_unavailable_hint':
-		'Your contract or employer record is still being prepared. Ask HR to confirm the active employment.',
+
 	'claim.left': '{amount} left',
 	'claim.request_title': 'Request claim',
 	'ui.table.searchIn': 'Search records',
@@ -546,8 +526,7 @@ export default messages({
 	'guide.jurisdiction': 'Choose the country',
 	'guide.law_day': 'Choose the day to read the law on',
 	'guide.law_sections': 'The law: settings, tables, catalogue, rules and change log',
-	'guide.my_calendar': 'Your shifts, attendance, leave and holidays',
-	'guide.my_sections': 'Ask for leave, claim expenses, and see your loans, payslips and profile',
+
 	'guide.my_face': 'Enrol your face for the attendance kiosk',
 	'guide.work_company': 'Choose the company for attendance',
 	'guide.work_month': 'Choose the attendance month',
@@ -561,7 +540,8 @@ export default messages({
 	'app.kiosk.title': 'Attendance Kiosk',
 	'app.kiosk.description': 'Face-recognition time clock for the shop floor.',
 	'app.hr_employee.title': 'Employee Self-Service',
-	'app.hr_employee.description': 'Your schedule, leave, pay requests, loans, payslips and profile.',
+	'app.hr_employee.unlinked': 'Ask HR to link your employee profile to this account.',
+	'app.hr_employee.description': 'Review your personal details, bank account and documents.',
 	'models.entity.label': 'Legal entities',
 	'models.entity.singular': 'Legal entity',
 	'models.entity.fields.settings_code': 'Country payroll rules',
@@ -1270,7 +1250,10 @@ export default messages({
 	'obligation.done_confirm': 'Mark as done?',
 	'obligation.done_final': 'A done task is locked and can’t be reopened.',
 	'obligation.legal_basis': 'Legal basis',
+	'obligation.open_run': 'Open payroll run {number} · {period}',
 	'obligation.employee': 'Employee',
+	'obligation.guidance.annual_particulars':
+		'Check active employees in People for missing logins or invalid work addresses. Ask the administrator to verify the account link and email. Once linked, employees can confirm their details in Employee Self-Service.',
 	'obligation.guidance.contract_renewal':
 		'Review the fixed-term contract before it expires. Add a new contract terms row to renew or convert to permanent, or record the employee’s exit date on their employment.',
 	'obligation.guidance.recovery':
@@ -1312,9 +1295,14 @@ export default messages({
 	'component.slot_am': 'AM',
 	'component.slot_pm': 'PM',
 	'component.slot_aria': '{date} {part}',
+	'errors.invitation_incomplete':
+		'The invitation check could not read all matching accounts. Review the affected staff invitations.',
+	'notifications.invitation_review.title': 'Check the account link for {name}',
+	'notifications.invitation_review.description':
+		'The accepted invitation could not be matched to one employee. Verify the login and correct any conflicting contact details before retrying.',
 	'notifications.annual_particulars.title': 'Confirm your personal details for {year}',
 	'notifications.annual_particulars.description':
-		'Check your particulars, bank account, documents and family in Employee Self-Service. Tax relief depends on your family: whether your spouse works, and your children. Correct what is wrong, tell HR what has changed in your family, then press Confirm my details.',
+		'Open your profile, check your details, save any changes and confirm. Contact HR for changes to family or contract details.',
 	'notifications.annual_particulars.action': 'Check my details',
 	'notifications.contract_renewal.title':
 		'Contract renewal review: {name} ({empNo}, ends {endDate})',
@@ -1385,7 +1373,7 @@ export default messages({
 	'models.work_event.description':
 		'One dated real-world event affecting work: a heat period, natural disaster, epidemic or other condition. It may be entity-wide or attached to one employment, and catalog rules read its type and dates.',
 	'automations.annual_particulars_notice.description':
-		'Remind active HRMS users who have not confirmed their personal details this year to check and confirm them: on 1 January and every Monday everyone, or by hand the companies the starter holds.',
+		'On 1 January at 09:00 local time, remind active employees who have not confirmed their details this year to review them in Employee Self-Service.',
 	'automations.contract_renewal.description':
 		'Raise renewal obligations and notify HR when an open stint has a fixed-term contract ending within 60 days with no exit or renewal recorded.',
 	'automations.invitation_profile.description':

@@ -177,7 +177,7 @@
 							employment_id: { eq: idOf('employment', employmentId) },
 							leave_catalog_entry_day: { some: { incurred_on: { eq: validDate } } }
 						},
-						fields: ['catalog_code', 'encashment'],
+						fields: ['encashment', ...(schedule ? [] : (['catalog_code'] as const))],
 						limit: 1000,
 						leave_catalog_entry_day: {
 							where: { incurred_on: { eq: validDate } },
@@ -230,7 +230,8 @@
 				const parts = [
 					...new Set((row.leave_catalog_entry_day ?? []).map((slot) => String(slot.part)))
 				];
-				return parts.length < 2 ? `${row.catalog_code} ${parts.join('/')}` : row.catalog_code;
+				const label = schedule ? ctx.t('roster.leave') : row.catalog_code;
+				return parts.length < 2 ? `${label} ${parts.join('/')}` : label;
 			});
 		return { shift, minutes: shiftMinutes(shift ?? undefined), holidays, leave };
 	});
@@ -691,15 +692,15 @@
 					view={intervalView}
 				/>
 
-				<Section
-					name="roster_consent"
-					title={ctx.t('roster.consent_section')}
-					icon="lucide:file-check"
-					default_open={hasConsent}
-					summary={consentSummaryOf(consentVal)}
-				>
-					<Field {ctx} name="consent" label={ctx.t('roster.consent_section')} />
-				</Section>
+				{#if !schedule}<Section
+						name="roster_consent"
+						title={ctx.t('roster.consent_section')}
+						icon="lucide:file-check"
+						default_open={hasConsent}
+						summary={consentSummaryOf(consentVal)}
+					>
+						<Field {ctx} name="consent" label={ctx.t('roster.consent_section')} />
+					</Section>{/if}
 			</Stack>
 		{/snippet}
 	</Form>

@@ -1,8 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
-import { READ_ALL, HR_OPERATIONS, CONFIGURATION, PAYROLL_STARTS } from './grants.js';
+
+// Retain the old team identifier without a second path to group-wide payroll.
 export default policy({
-	description:
-		'Authorised HR source, configuration and payroll operations through guarded native workflows.',
-	capabilities: { apps: ['hr_controller', 'hr_employee', 'work'], automations: PAYROLL_STARTS },
-	grants: { ...READ_ALL, ...HR_OPERATIONS, ...CONFIGURATION }
+	description: 'Retired management role. Access requires an explicit current team.',
+	grants: {}
 });

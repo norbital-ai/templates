@@ -3547,26 +3547,7 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"employee_id": {
-									"is_null": true
-								},
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"occurrence_key": {
-									"eq": {
-										"var": "'SG:ANNUAL_EMPLOYMENT_INCOME_RETURN:' + ctx.entry.entity_id + ':' + ctx.entry.salary_coverage.to.slice(0, 4)"
-									}
-								}
-							}
-						}
-					},
-					"condition": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null || run.salary_coverage.to.slice(5, 7) !== '12') return false;\nconst key = 'SG:ANNUAL_EMPLOYMENT_INCOME_RETURN:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4);\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nconst run = ctx.entry;\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 4) + ': ' + ctx.lookup.title,\n\tdue_on: add_months(add_days(run.salary_coverage.to, 1), ctx.lookup.offset_months),\n\toccurrence_key: 'SG:ANNUAL_EMPLOYMENT_INCOME_RETURN:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4)\n}];"
@@ -6192,20 +6173,6 @@
 					"source_collection": "payroll_run",
 					"events": ["update"],
 					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"like": {
-										"var": "'SG:CPF_AW_YEAR_END_RECALCULATION:' + ctx.entry.id + ':%'"
-									}
-								},
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								}
-							}
-						},
 						"payslip": {
 							"where": {
 								"payroll_run_id": {
@@ -6241,26 +6208,38 @@
 							"fields": ["employee_id", "account"]
 						}
 					},
-					"condition": "// CPF Board, Examples for computation of Additional Wage ceiling, Step 2: Raise the task to settle CPF on additional wages at the year end or on exit.\nreturn ctx.entry.state === 'PAID' && get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "return ctx.entry.state === 'PAID';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// CPF Act First Sch. & CPF Board Step 2: settle AW ceiling per employer at Dec or exit by summing each month's capped OW.\nconst run = ctx.entry;\nconst to = run.salary_coverage.to;\nconst yr = to.slice(0, 4);\nconst month = Number(to.slice(5, 7));\nconst contracts = get(ctx, 'reads.employment', []);\nconst balances = get(ctx, 'reads.employee_balance', []);\nconst scope = 'SG.' + run.entity_id;\nreturn get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tif (!get(slip, 'breakdown.statutory', []).some((scheme) => scheme.code === 'CPF')) return [];\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tif (month !== 12 && (leaving === '' || leaving > month_end(to))) return [];\n\tconst account = get(balances.find((row) => row.employee_id === slip.employee_id), 'account', {});\n\tconst yearly = (code) => {\n\t\tconst periods = get(account, 'pay.' + code, {});\n\t\tconst kEmp = scope + '.Y.' + yr + '-01-01';\n\t\tconst kJur = 'SG.Y.' + yr + '-01-01';\n\t\tconst k = Object.hasOwn(periods, kEmp) ? kEmp : kJur;\n\t\treturn Object.hasOwn(periods, k) ? Number(periods[k].total) : 0;\n\t};\n\tconst ordinary = yearly('ORDINARY_WAGES');\n\tconst additional = yearly('ADDITIONAL_WAGES') - ordinary;\n\tif (additional <= ctx.lookup.annual_ceiling - 12 * ctx.lookup.ordinary_ceiling) return [];\n\tconst owPeriods = get(account, 'pay.ORDINARY_WAGES', {});\n\tconst mPrefix = scope + '.M.' + yr + '-';\n\tconst mPrefixLegacy = 'SG.M.' + yr + '-';\n\tconst mKeys = Object.keys(owPeriods).filter((k) => k.startsWith(mPrefix) || k.startsWith(mPrefixLegacy));\n\tconst started = String(get(contract, 'effective_range.from', ''));\n\tconst opening = started.slice(0, 4) === yr ? Number(started.slice(5, 7)) : 1;\n\tconst months = month - opening + 1;\n\tconst cappedOw = mKeys.length > 0\n\t\t? mKeys.reduce((acc, k) => acc + Math.min(Number(get(owPeriods[k], 'total', 0)), ctx.lookup.ordinary_ceiling), 0)\n\t\t: Math.min(ordinary, ctx.lookup.ordinary_ceiling * months);\n\tif (month === 12 && ordinary === Number(slip.ordinary_wages) * months) return [];\n\tconst ceiling = Math.max(0, ctx.lookup.annual_ceiling - cappedOw);\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: yr + ': ' + ctx.lookup.title + ' (ceiling $' + ceiling.toFixed(2) + ', AW paid $' + additional.toFixed(2) + ')',\n\t\tdue_on: add_days(month_end(to), ctx.lookup.offset_days),\n\t\toccurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id + ':' + slip.employment_id\n\t}];\n});"
+					"effects": "// CPF Act First Sch. & CPF Board Step 2: settle AW ceiling per employer at Dec or exit by summing each month's capped OW.\nconst run = ctx.entry;\nconst to = run.salary_coverage.to;\nconst yr = to.slice(0, 4);\nconst month = Number(to.slice(5, 7));\nconst contracts = get(ctx, 'reads.employment', []);\nconst balances = get(ctx, 'reads.employee_balance', []);\nconst scope = 'SG.' + run.entity_id;\nconst reviews = get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tif (!get(slip, 'breakdown.statutory', []).some((scheme) => scheme.code === 'CPF')) return [];\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tconst exiting = leaving !== '' && leaving >= run.salary_coverage.from && leaving <= to;\n if (!exiting && (run.kind !== 'ON_CYCLE' || !to.endsWith('-12-31'))) return [];\n\tconst account = get(balances.find((row) => row.employee_id === slip.employee_id), 'account', {});\n\tconst yearly = (code) => {\n\t\tconst periods = get(account, 'pay.' + code, {});\n\t\tconst kEmp = scope + '.Y.' + yr + '-01-01';\n\t\tconst kJur = 'SG.Y.' + yr + '-01-01';\n\t\tconst k = Object.hasOwn(periods, kEmp) ? kEmp : kJur;\n\t\treturn Object.hasOwn(periods, k) ? Number(periods[k].total) : 0;\n\t};\n\tconst ordinary = yearly('ORDINARY_WAGES');\n\tconst additional = yearly('ADDITIONAL_WAGES') - ordinary;\n\tif (additional <= ctx.lookup.annual_ceiling - 12 * ctx.lookup.ordinary_ceiling) return [];\n\tconst owPeriods = get(account, 'pay.ORDINARY_WAGES', {});\n\tconst mPrefix = scope + '.M.' + yr + '-';\n\tconst mPrefixLegacy = 'SG.M.' + yr + '-';\n\tconst mKeys = Object.keys(owPeriods).filter((k) => k.startsWith(mPrefix) || k.startsWith(mPrefixLegacy));\n\tconst started = String(get(contract, 'effective_range.from', ''));\n\tconst opening = started.slice(0, 4) === yr ? Number(started.slice(5, 7)) : 1;\n\tconst months = month - opening + 1;\n\tconst cappedOw = mKeys.length > 0\n\t\t? mKeys.reduce((acc, k) => acc + Math.min(Number(get(owPeriods[k], 'total', 0)), ctx.lookup.ordinary_ceiling), 0)\n\t\t: Math.min(ordinary, ctx.lookup.ordinary_ceiling * months);\n\tif (month === 12 && ordinary === Number(slip.ordinary_wages) * months) return [];\n\tconst ceiling = Math.max(0, ctx.lookup.annual_ceiling - cappedOw);\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: yr + ': ' + ctx.lookup.title + ' (ceiling $' + ceiling.toFixed(2) + ', AW paid $' + additional.toFixed(2) + ')',\n\t\tdue_on: add_days(month_end(to), ctx.lookup.offset_days),\n\t\toccurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id + ':' + slip.employment_id\n\t}];\n});\nif (reviews.length === 0 || !to.endsWith('-12-31') || run.kind !== 'ON_CYCLE') return reviews;\nreturn [{\n entity_id: run.entity_id,\n title: yr + ' · Run ' + run.run_number + ': ' + ctx.lookup.title + ' (' + reviews.length + ' to review)',\n due_on: add_days(to, ctx.lookup.offset_days),\n occurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id\n}];"
 				},
 				"EP_SPASS_QUALIFYING_SALARY": {
-					"description": "The employee’s fixed monthly salary is below MOM’s age-scaled qualifying salary floor for their pass type and sector. Adjust salary or check pass renewal eligibility.",
-					"name": "EP / S Pass salary below MOM qualifying floor",
+					"description": "Check full-month EP and S Pass holders in this run against MOM’s new application table by age at pay date and sector. Use basic monthly salary plus fixed monthly allowances. Verify missing birth dates and non-monthly rates. Check renewal criteria separately by pass expiry. The 2027 rates apply to renewals expiring from 1 January 2028. A review alone does not establish underpayment.",
+					"name": "EP and S Pass salary review",
 					"lookup": {
-						"title": "Review EP / S Pass salary below MOM qualifying salary floor",
-						"ep_general_min": 5600,
-						"ep_general_max": 10700,
-						"ep_fs_min": 6200,
-						"ep_fs_max": 11800,
-						"spass_general_min": 3300,
-						"spass_general_max": 4800,
-						"spass_fs_min": 3800,
-						"spass_fs_max": 5650,
-						"scale_start_age": 23,
-						"scale_end_age": 45
+						"title": "Check EP and S Pass salaries",
+						"fixed_allowances": [
+							"FIXED_MONTHLY",
+							"TRANSPORT_ALLOWANCE",
+							"MEAL_ALLOWANCE",
+							"HOUSING_ALLOWANCE"
+						],
+						"ep_general": [
+							5600, 5832, 6064, 6295, 6527, 6759, 6991, 7223, 7455, 7686, 7918, 8150, 8382, 8614,
+							8845, 9077, 9309, 9541, 9773, 10005, 10236, 10468, 10700
+						],
+						"ep_fs": [
+							6200, 6455, 6709, 6964, 7218, 7473, 7727, 7982, 8236, 8491, 8745, 9000, 9255, 9509,
+							9764, 10018, 10273, 10527, 10782, 11036, 11291, 11545, 11800
+						],
+						"spass_general": [
+							3300, 3368, 3436, 3505, 3573, 3641, 3709, 3777, 3845, 3914, 3982, 4050, 4118, 4186,
+							4255, 4323, 4391, 4459, 4527, 4595, 4664, 4732, 4800
+						],
+						"spass_fs": [
+							3800, 3884, 3968, 4052, 4136, 4220, 4305, 4389, 4473, 4557, 4641, 4725, 4809, 4893,
+							4977, 5061, 5145, 5230, 5314, 5398, 5482, 5566, 5650
+						]
 					},
 					"references": [
 						{
@@ -6276,26 +6255,49 @@
 							"url": "https://www.mom.gov.sg/passes-and-permits/s-pass/eligibility",
 							"quote": "S Pass minimum qualifying salary is $3,300 general / $3,800 financial services (age-scaled), rising to $3,600/$4,000 from 1 Jan 2027.",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "MOM — Fixed monthly salary",
+							"locator": "Basic salary and allowances",
+							"url": "https://www.mom.gov.sg/faq/employment-pass/what-is-a-fixed-monthly-salary",
+							"quote": "Fixed monthly salary = basic monthly salary + fixed monthly allowances.",
+							"effective_from": "2025-12-01"
 						}
 					],
-					"source_collection": "payslip",
-					"events": ["create"],
+					"source_collection": "payroll_run",
+					"events": ["update"],
 					"reads": {
+						"payslip": {
+							"where": {
+								"payroll_run_id": {
+									"eq": "ctx.entry.id"
+								}
+							},
+							"fields": ["employment_id"]
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": "ctx.entry.entity_id"
+								}
+							},
+							"fields": ["id", "effective_range", "terms", "payroll"]
+						},
 						"obligation": {
 							"where": {
 								"occurrence_key": {
 									"eq": {
-										"var": "'SG:EP_SPASS_QUALIFYING_SALARY:' + ctx.entry.id"
+										"var": "'SG:EP_SPASS_QUALIFYING_SALARY:RUN:' + ctx.entry.id"
 									}
 								}
 							},
 							"limit": 1
 						}
 					},
-					"condition": "// EFMA 1990 & MOM EP/S Pass eligibility: check monthly fixed salary against age-scaled statutory pass floor.\nconst emp = ctx.subject.employment;\nif (get(emp, 'terms.residency_status', '') !== 'FOREIGNER') return false;\nconst pass = get(emp, 'terms.work_authorisation_category', '');\nif (!['EMPLOYMENT_PASS', 'S_PASS'].includes(pass)) return false;\nconst from = String(ctx.entry.period).slice(0, 7) + '-01';\nconst to = month_end(from);\nif (emp.effective_range.from > from) return false;\nconst leaving = get(emp.effective_range, 'to', null);\nif (leaving != null && leaving < to) return false;\nconst fs = get(ctx.subject.employer, 'statutory_parameters.financial_services', false) === true;\nconst born = get(emp, 'payroll.date_of_birth', '');\nconst age = born !== '' ? age_on(born, to) : ctx.lookup.scale_start_age;\nconst frac = clamp((age - ctx.lookup.scale_start_age) / (ctx.lookup.scale_end_age - ctx.lookup.scale_start_age), 0, 1);\nconst minF = pass === 'EMPLOYMENT_PASS' ? (fs ? ctx.lookup.ep_fs_min : ctx.lookup.ep_general_min) : (fs ? ctx.lookup.spass_fs_min : ctx.lookup.spass_general_min);\nconst maxF = pass === 'EMPLOYMENT_PASS' ? (fs ? ctx.lookup.ep_fs_max : ctx.lookup.ep_general_max) : (fs ? ctx.lookup.spass_fs_max : ctx.lookup.spass_general_max);\nconst floor = minF + frac * (maxF - minF);\nconst lines = get(ctx.entry, 'breakdown.lines', []);\nconst ot = sum(lines.filter((l) => l.source === 'overtime_catalog').map((l) => l.amount));\nconst fixed = Number(ctx.entry.ordinary_wages) - ot;\nif (fixed >= floor) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "return ctx.entry.kind === 'ON_CYCLE' && ctx.entry.state === 'PAID' && ctx.reads.obligation.length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// EFMA 1990 & MOM EP/S Pass eligibility: raise review task by month end when fixed salary is below pass floor.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:EP_SPASS_QUALIFYING_SALARY:' + row.id\n}];"
+					"effects": "// MOM application benchmark on the pay date. Renewal rules depend on pass expiry.\nconst run = ctx.entry;\nconst end = run.salary_coverage.to;\nconst start = end.slice(0, 7) + '-01';\nconst fs = get(ctx.subject.employer, 'statutory_parameters.financial_services', false) === true;\nconst contracts = ctx.reads.employment;\nconst flagged = ctx.reads.payslip.filter((slip) => {\n const job = contracts.find((item) => item.id === slip.employment_id);\n const pass = get(job, 'terms.work_authorisation_category', '');\n if (get(job, 'terms.residency_status', '') !== 'FOREIGNER' || !['EMPLOYMENT_PASS', 'S_PASS'].includes(pass)) return false;\n const exit = get(job, 'effective_range.to', null);\n if (job.effective_range.from > start || (exit != null && exit < month_end(start))) return false;\n const born = get(job, 'payroll.date_of_birth', null);\n if (!born || get(job, 'terms.rate.unit', '') !== 'MONTHLY') return true;\n const index = clamp(age_on(born, run.pay_date), 23, 45) - 23;\n const bands = pass === 'EMPLOYMENT_PASS' ? (fs ? ctx.lookup.ep_fs : ctx.lookup.ep_general) : (fs ? ctx.lookup.spass_fs : ctx.lookup.spass_general);\n const fixed = Number(job.terms.rate.amount) + sum(ctx.lookup.fixed_allowances.map((code) => Number(get(job, 'terms.allowances.' + code + '.amount', 0))));\n return fixed < bands[index];\n});\nif (flagged.length === 0) return [];\nreturn [{\n entity_id: run.entity_id,\n title: end.slice(0, 7) + ' · Run ' + run.run_number + ' · ' + ctx.lookup.title + ' (' + flagged.length + ' to review)',\n due_on: month_end(start),\n occurrence_key: 'SG:EP_SPASS_QUALIFYING_SALARY:RUN:' + run.id\n}];"
 				}
 			},
 			"registered_rule": {
@@ -9031,19 +9033,43 @@
 				},
 				"EP_SPASS_QUALIFYING_SALARY": {
 					"lookup": {
-						"ep_general_min": 6000,
-						"ep_general_max": 11500,
-						"ep_fs_min": 6600,
-						"ep_fs_max": 12700,
-						"spass_general_min": 3600,
-						"spass_fs_min": 4000
+						"ep_general": [
+							6000, 6250, 6500, 6750, 7000, 7250, 7500, 7750, 8000, 8250, 8500, 8750, 9000, 9250,
+							9500, 9750, 10000, 10250, 10500, 10750, 11000, 11250, 11500
+						],
+						"ep_fs": [
+							6600, 6877, 7155, 7432, 7709, 7986, 8264, 8541, 8818, 9095, 9373, 9650, 9927, 10205,
+							10482, 10759, 11036, 11314, 11591, 11868, 12145, 12423, 12700
+						],
+						"spass_general": [
+							3600, 3668, 3736, 3805, 3873, 3941, 4009, 4077, 4145, 4214, 4282, 4350, 4418, 4486,
+							4555, 4623, 4691, 4759, 4827, 4895, 4964, 5032, 5100
+						],
+						"spass_fs": [
+							4000, 4075, 4150, 4225, 4300, 4375, 4450, 4525, 4600, 4675, 4750, 4825, 4900, 4975,
+							5050, 5125, 5200, 5275, 5350, 5425, 5500, 5575, 5650
+						]
 					},
 					"references": [
 						{
-							"title": "MOM — EP & S Pass 2027 qualifying salary revision",
-							"locator": "From 1 Jan 2027 (new applications)",
+							"title": "EFMA 1990; MOM — Employment Pass eligibility",
+							"locator": "Qualifying salary",
 							"url": "https://www.mom.gov.sg/passes-and-permits/employment-pass/eligibility",
-							"quote": "From 1 Jan 2027 (new applications; 1 Jan 2028 renewals), EP floor rises to $6,000/$6,600 (to $11,500/$12,700 at age 45) and S Pass rises to $3,600/$4,000.",
+							"quote": "EP minimum qualifying salary is $5,600 general / $6,200 financial services (age-scaled up to $10,700/$11,800 at age 45), rising to $6,000/$6,600 from 1 Jan 2027.",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "EFMA 1990; MOM — S Pass eligibility",
+							"locator": "Qualifying salary",
+							"url": "https://www.mom.gov.sg/passes-and-permits/s-pass/eligibility",
+							"quote": "S Pass minimum qualifying salary is $3,300 general / $3,800 financial services (age-scaled), rising to $3,600/$4,000 from 1 Jan 2027.",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "MOM — Fixed monthly salary",
+							"locator": "Basic salary and allowances",
+							"url": "https://www.mom.gov.sg/faq/employment-pass/what-is-a-fixed-monthly-salary",
+							"quote": "Fixed monthly salary = basic monthly salary + fixed monthly allowances.",
 							"effective_from": "2027-01-01"
 						}
 					]

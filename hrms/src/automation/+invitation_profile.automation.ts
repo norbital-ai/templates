@@ -1,4 +1,8 @@
-import { automation } from '@norbital-ai/fuselage';
+import { automation, msg } from '@norbital-ai/fuselage';
+
+type Address = { readonly email: string | null; readonly phone: string | null };
+const matches = (a: Address, b: Address) =>
+	(a.email != null && a.email === b.email) || (a.phone != null && a.phone === b.phone);
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
@@ -20,7 +24,7 @@ export default automation({
 
 		const { sys_user: written } = yield* ctx.query({
 			sys_user: {
-				where: { id: { in: [...trigger.records] } },
+				where: { id: { in: [...trigger.records] }, active: { eq: true }, kind: { eq: 'staff' } },
 				fields: ['name', 'email', 'phone'],
 				limit: 1000
 			}
@@ -44,34 +48,57 @@ export default automation({
 				limit: 1000
 			}
 		});
+		const accepted = invitations.rows;
+		if (!accepted.length) return;
 		const { employee_profile: held } = yield* ctx.query({
 			employee_profile: {
-				where: { or: [{ user_id: { in: users.map((row) => row.id) } }, ...addressed] },
+				where: {
+					or: [
+						{ user_id: { in: users.map((row) => row.id) } },
+						{ invitation_id: { in: accepted.map((row) => row.id) } },
+						...addressed,
+						{ email: { in: accepted.flatMap((row) => (row.email == null ? [] : [row.email])) } },
+						{ phone: { in: accepted.flatMap((row) => (row.phone == null ? [] : [row.phone])) } }
+					]
+				},
 				fields: ['invitation_id', 'user_id', 'email', 'phone', 'revision'],
 				limit: 1000
 			}
 		});
-		const accepted = invitations.rows;
+		// Never pick the first profile when a contact address is shared or the result is incomplete.
+		if (written.next !== null || invitations.next !== null || held.next !== null)
+			return yield* ctx.refuse('errors.invitation_incomplete');
 		const linked = new Set(held.rows.flatMap((row) => (row.user_id == null ? [] : [row.user_id])));
-		const unlinked = held.rows.filter((row) => row.user_id == null);
-
 		const creates = [];
 		const updates = [];
+		const reviews = [];
 		for (const user of users) {
 			if (linked.has(user.id)) continue;
-			const invitation = accepted.find(
-				(row) =>
-					(row.email != null && row.email === user.email) ||
-					(row.phone != null && row.phone === user.phone)
-			);
+			const invites = accepted.filter((row) => matches(row, user));
+			const [invitation] = invites;
 			if (invitation === undefined) continue;
-			// an imported person waits under their address until they accept
-			const pending = unlinked.find(
-				(row) =>
-					row.invitation_id === invitation.id ||
-					(row.email != null && row.email === invitation.email) ||
-					(row.phone != null && row.phone === invitation.phone)
+			const candidates = held.rows.filter(
+				(row) => row.invitation_id === invitation.id || matches(row, invitation)
 			);
+			const [pending] = candidates;
+			if (
+				invites.length !== 1 ||
+				candidates.length > 1 ||
+				pending?.user_id != null ||
+				(pending?.invitation_id != null && pending.invitation_id !== invitation.id) ||
+				(pending !== undefined &&
+					!matches(pending, user) &&
+					pending.invitation_id !== invitation.id)
+			) {
+				reviews.push({
+					title: msg('notifications.invitation_review.title', { name: user.name }),
+					description: 'notifications.invitation_review.description' as const,
+					to: [{ policy: 'hr_manager' as const }],
+					link: { path: '/app/hr_controller/people', label: 'app.people.title' as const },
+					once: `invitation-review:${user.id}:${invitation.id}`
+				});
+				continue;
+			}
 			if (pending !== undefined) {
 				updates.push({
 					target: { id: pending.id, revision: pending.revision },
@@ -87,6 +114,7 @@ export default automation({
 				phone: invitation.phone
 			});
 		}
+		if (reviews.length) yield* ctx.notify(reviews);
 		if (creates.length + updates.length > 0)
 			yield* ctx.act({
 				...(creates.length > 0 ? { 'employee_profile.create': creates } : {}),

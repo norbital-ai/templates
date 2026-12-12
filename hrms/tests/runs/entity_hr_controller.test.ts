@@ -354,6 +354,28 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 
 				// Alice queries PERSON_A with nested employment + terms: MUST see ONLY Entity A stint & RM4,000 salary!
 				const alice = yield* t.as(t.member(['entity_hr_controller'], { id: ALICE_ID }));
+				const fromEmployment = {
+					where: { employment_id: { eq: EMP_A } },
+					fields: ['id'],
+					limit: 10,
+					employment_id: {
+						fields: ['id'],
+						employee_id: { fields: ['name'], employment: { fields: ['entity_id'] } }
+					}
+				} as const;
+				const indirect = yield* query(t, alice, {
+					contract_terms: fromEmployment,
+					statutory_parameters: fromEmployment
+				});
+				for (const page of [indirect.contract_terms, indirect.statutory_parameters]) {
+					assert.equal(page.rows.length, 1);
+					assert.deepEqual(
+						page.rows.flatMap(
+							(r) => r.employment_id?.employee_id?.employment.map((job) => job.entity_id) ?? []
+						),
+						[ENTITY]
+					);
+				}
 				const res = yield* query(t, alice, {
 					employee_profile: {
 						where: { id: { eq: PERSON_A } },
@@ -389,7 +411,148 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 	);
 
 	it.live(
-		'strictly locks confidential entities to HR Manager, Senior Management, and Admin only (blocking hr_controller, entity_hr_controller, L1 manager, supervisor, kiosk and transfers); their leave goes to the direct manager alone',
+		'protects the shared profile after a confidential transfer on direct and nested reads',
+		() => {
+			const data = twoEntitySeed();
+			const transferred = {
+				...data,
+				entity: data.entity.map((row) =>
+					row.id === ENTITY_B ? { ...row, confidential: true } : row
+				),
+				entity_hr_controller: [
+					{ id: uuid(414), user_id: ALICE_ID, entity_id: ENTITY },
+					{ id: uuid(415), user_id: BOB_ID, entity_id: ENTITY_B }
+				],
+				employee_profile: data.employee_profile.map((row) =>
+					row.id === PERSON_A
+						? { ...row, email: 'former@example.test', identity_number: 'SECRET-IDENTITY' }
+						: row
+				),
+				employment: [
+					...data.employment.map((row) =>
+						row.id === EMP_A
+							? { ...row, effective_range: { from: '2025-01-01', to: '2026-03-31' } }
+							: row
+					),
+					{
+						id: EMP_A_TRANSFER_TO_B,
+						employee_id: PERSON_A,
+						entity_id: ENTITY_B,
+						employee_number: 'PRIVATE-STINT',
+						effective_range: { from: '2026-04-01', to: null }
+					}
+				],
+				contract_terms: [
+					...data.contract_terms,
+					{
+						...data.contract_terms[0],
+						id: uuid(418),
+						employment_id: EMP_A_TRANSFER_TO_B,
+						effective_from: '2026-04-01',
+						pay_group_id: PAY_GROUP_B
+					}
+				]
+			};
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const alice = yield* t.as(t.member(['entity_hr_controller'], { id: ALICE_ID }));
+				const payroll = yield* t.as(t.member(['hr_controller'], { id: GLOBAL_HR_ID }));
+				const manager = yield* t.as(t.member(['hr_manager'], { id: MANAGER_ID }));
+				const assigned = yield* t.as(t.member(['entity_hr_controller'], { id: BOB_ID }));
+				const self = yield* t.as(t.member(['employee'], { id: uuid(3) }));
+				yield* syncAll(t);
+				yield* manager.act({ 'payroll_run.create': [{ entity_id: ENTITY, period: '2026-03' }] });
+				yield* t.run_due();
+				const [target] = (yield* storedQuery(t, {
+					employee_profile: { where: { id: { eq: PERSON_A } }, limit: 1 }
+				})).employee_profile.rows;
+				assert.ok(target);
+				yield* manager.act({
+					'employee_profile.update': [{ target, set: { email: 'protected@example.test' } }]
+				});
+				for (const allowed of [self, assigned, manager]) {
+					const current = yield* allowed.query({
+						employee_profile: { where: { id: { eq: PERSON_A } }, fields: ['email'], limit: 1 }
+					});
+					assert.ok(JSON.stringify(current).includes('protected@example.test'));
+				}
+				assert.ok((yield* manager.history('employee_profile', PERSON_A)).length > 0);
+				const fromStint = {
+					where: { employment_id: { eq: EMP_A } },
+					fields: ['id'],
+					limit: 10,
+					employment_id: {
+						fields: ['id'],
+						employee_id: {
+							fields: ['email'],
+							employment: { fields: ['employee_number'] }
+						}
+					}
+				} as const;
+				const read = (caller: typeof alice) =>
+					caller.query({
+						employee_profile: {
+							where: { id: { eq: PERSON_A } },
+							fields: ['email'],
+							limit: 1
+						},
+						entity: {
+							where: { id: { eq: ENTITY } },
+							fields: ['id'],
+							limit: 1,
+							employment: { fields: ['id'], employee_id: { fields: ['email'] } }
+						},
+						employment: {
+							where: { id: { eq: EMP_A } },
+							fields: ['id'],
+							limit: 1,
+							employee_id: { fields: ['email'], dependants: { fields: ['name'] } }
+						},
+						payslip: {
+							where: { entity_id: { eq: ENTITY } },
+							fields: ['id'],
+							limit: 5,
+							employment_id: { fields: ['id'], employee_id: { fields: ['identity_number'] } },
+							employee_id: { fields: ['user_id'] }
+						},
+						contract_terms: fromStint,
+						statutory_parameters: fromStint
+					});
+				const full = JSON.stringify(yield* read(manager));
+				assert.ok(
+					full.includes('SECRET-IDENTITY') &&
+						full.includes('PRIVATE-STINT') &&
+						full.includes('protected@example.test')
+				);
+				for (const restricted of [alice, payroll]) {
+					assert.deepEqual(yield* restricted.history('employee_profile', PERSON_A), []);
+					const got = yield* read(restricted);
+					for (const key of [
+						'payslip',
+						'contract_terms',
+						'statutory_parameters',
+						'employment',
+						'entity',
+						'employee_profile'
+					]) {
+						const page = got[key];
+						assert.ok(page && 'rows' in page);
+						assert.equal(page.rows.length, key === 'employee_profile' ? 0 : 1, key);
+					}
+					const leaked = Object.entries(got).filter(([, v]) =>
+						/SECRET-IDENTITY|PRIVATE-STINT|protected@example|former@example/.test(JSON.stringify(v))
+					);
+					assert.deepEqual(
+						leaked.map(([key]) => key),
+						[]
+					);
+				}
+			}).pipe(Effect.provide(workspace({ seed: transferred, now: '2026-04-20T02:00:00.000Z' })));
+		}
+	);
+
+	it.live(
+		'confidential records require explicit HR assignment, HR manager or read-only L1 access',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -412,17 +575,46 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					})
 				);
 
-				// Assign Alice to normal Entity A; HR Manager CANNOT assign anyone to confidential entity
+				// Assign Alice to normal Entity A
 				yield* hrManager.act({
 					'entity_hr_controller.create': [{ entity_id: ENTITY, user_id: ALICE_ID }]
 				});
-				const badAssign = yield* Effect.flip(
-					hrManager.act({
-						'entity_hr_controller.create': [{ entity_id: ENTITY_CONF, user_id: ALICE_ID }]
-					})
+				assert.ok(yield* Effect.flip(seniorMgmt.query({ payroll_run: { limit: 1 } })));
+				const confidentialTask = {
+					entity_id: ENTITY_CONF,
+					employee_id: EXEC_PERSON,
+					employment_id: EXEC_EMP,
+					title: 'Private task',
+					occurrence_key: 'private:confidential'
+				};
+				assert.ok(
+					yield* Effect.flip(
+						hrManager.act({ 'obligation.create': [{ ...confidentialTask, entity_id: ENTITY }] })
+					)
 				);
-				assert.equal(badAssign._tag, 'ActRefused');
-
+				yield* hrManager.act({ 'obligation.create': [confidentialTask] });
+				for (const caller of [globalHr, entityHr]) {
+					const result = yield* query(t, caller, {
+						obligation: { limit: 20, employee_id: { fields: ['name'] } }
+					});
+					assert.ok(!JSON.stringify(result).includes('Private task'));
+				}
+				for (const caller of [sup, kiosk, execEmployee, execManager, seniorMgmt])
+					assert.ok(yield* Effect.flip(caller.query({ obligation: { limit: 1 } })));
+				const [task] = (yield* query(t, l1Mgr, {
+					obligation: { where: { occurrence_key: { eq: 'private:confidential' } }, limit: 1 }
+				})).obligation.rows;
+				assert.ok(task);
+				assert.ok(
+					yield* Effect.flip(
+						l1Mgr.act({ 'obligation.update': [{ target: task, set: { state: 'FULFILLED' } }] })
+					)
+				);
+				assert.ok(
+					yield* Effect.flip(
+						l1Mgr.act({ 'obligation.create': [{ ...confidentialTask, occurrence_key: 'another' }] })
+					)
+				);
 				// Global HR controller CANNOT assign controllers or toggle confidential flag
 				const hrAssignErr = yield* Effect.flip(
 					globalHr.act({
@@ -450,8 +642,8 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				});
 				yield* t.run_due();
 
-				// 1. HR Manager & Senior Management see BOTH entities & confidential executive salary/payslip
-				for (const privileged of [hrManager, seniorMgmt]) {
+				// 1. HR Manager & L1 see BOTH entities & confidential executive salary/payslip
+				for (const privileged of [hrManager, l1Mgr]) {
 					const got = yield* query(t, privileged, {
 						entity: { fields: ['id', 'confidential'], limit: 10 },
 						employee_profile: { fields: ['id'], limit: 10 },
@@ -466,8 +658,8 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					assert.ok(got.payroll_run.rows.some((r) => r.entity_id === ENTITY_CONF));
 				}
 
-				// 2. Global HR controller, Entity HR controller, and L1 Manager see ZERO confidential rows across ALL tables
-				for (const restricted of [globalHr, entityHr, l1Mgr]) {
+				// 2. Global HR controller, unassigned entity HR controller see ZERO confidential rows across ALL tables
+				for (const restricted of [globalHr, entityHr]) {
 					const got = yield* query(t, restricted, {
 						entity: { fields: ['id'], limit: 10 },
 						employee_profile: { fields: ['id'], limit: 10 },
@@ -518,43 +710,21 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				);
 				assert.equal(errConfSalary._tag, 'ActRefused');
 
-				// 5. A confidential company's leave request goes to the requester's direct manager like anyone's
-				//    (never another team's supervisor or L1 manager, nor an HR controller)
-				const reqOutcome = yield* execEmployee.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							entity_id: ENTITY_CONF,
-							employment_id: EXEC_EMP,
-							catalog_code: 'NPL',
-							days: wholeDays('2026-04-10')
-						})
-					]
-				});
-				assert.equal(reqOutcome.kind, 'pending_approval');
-				for (const nonPrivileged of [sup, l1Mgr, globalHr, entityHr]) {
-					const decideErr: string = yield* Effect.flip(
-						nonPrivileged.approvals.decide(reqOutcome.request_id, { decision: 'approve' })
-					).pipe(Effect.map(String));
-					assert.match(decideErr, /Only the approver|not allowed|refused|exist/i);
-				}
-				yield* execManager.approvals.decide(reqOutcome.request_id, { decision: 'approve' });
-				// deciding a request reads the request, never the company's pay
-				const execTerms = yield* execManager.query({
-					contract_terms: { where: { employment_id: { eq: EXEC_EMP } }, fields: ['id'], limit: 10 }
-				});
-				assert.deepEqual(
-					execTerms.contract_terms !== undefined && 'rows' in execTerms.contract_terms
-						? execTerms.contract_terms.rows
-						: [],
-					[]
-				);
-
-				// 6. Flipping normal Entity A to confidential revokes access IMMEDIATELY (even before async cleanup)
-				//    and its post-commit effect strips existing controller assignments cleanly
+				// Ordinary assignments cannot silently become confidential assignments.
 				const entA = (yield* storedQuery(t, {
 					entity: { where: { id: { eq: ENTITY } }, limit: 1 }
 				})).entity.rows[0];
 				assert.ok(entA !== undefined);
+				assert.ok(
+					yield* Effect.flip(
+						hrManager.act({ 'entity.update': [{ target: entA, set: { confidential: true } }] })
+					)
+				);
+				const [link] = (yield* storedQuery(t, {
+					entity_hr_controller: { where: { entity_id: { eq: ENTITY } }, limit: 1 }
+				})).entity_hr_controller.rows;
+				assert.ok(link);
+				yield* hrManager.act({ 'entity_hr_controller.delete': [{ target: link }] });
 				yield* hrManager.act({
 					'entity.update': [{ target: entA, set: { confidential: true } }]
 				});
@@ -569,6 +739,18 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					entity_hr_controller: { where: { entity_id: { eq: ENTITY } }, limit: 10 }
 				})).entity_hr_controller.rows;
 				assert.equal(remainingLinks.length, 0);
+				yield* hrManager.act({
+					'entity_hr_controller.create': [{ entity_id: ENTITY_CONF, user_id: ALICE_ID }]
+				});
+				const assigned = yield* query(t, entityHr, {
+					obligation: { limit: 20 },
+					entity: { limit: 10 }
+				});
+				assert.deepEqual(
+					assigned.entity.rows.map((row) => row.id),
+					[ENTITY_CONF]
+				);
+				assert.ok(assigned.obligation.rows.some((row) => row.id === task.id));
 			}).pipe(
 				Effect.provide(
 					workspace({

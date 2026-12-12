@@ -94,7 +94,7 @@ export const runRosterImport = (
 										'planned_overtime_intervals',
 										'overtime_as_time_off',
 										'actual_worked_intervals',
-										'consent'
+										...(scheduleMode ? [] : (['consent'] as const))
 									],
 									limit: 10000
 								}
@@ -130,7 +130,7 @@ export const runRosterImport = (
 					actual_worked_intervals: (entry.actual_worked_intervals ?? []).flatMap((interval) =>
 						interval.end == null ? [] : [{ start: interval.start, end: interval.end }]
 					),
-					consent: entry.consent ?? null
+					consent: 'consent' in entry ? (entry.consent ?? null) : null
 				}));
 				return yield* Effect.try({
 					try: () =>
@@ -147,7 +147,9 @@ export const runRosterImport = (
 		submit: (plan) => {
 			const rows =
 				options.scheduleMode === true
-					? plan.rows.map(({ actual_worked_intervals: _drop, ...rest }) => rest)
+					? plan.rows.map(
+							({ actual_worked_intervals: _drop, consent: _restricted, ...rest }) => rest
+						)
 					: plan.rows;
 			// the server judges the whole file through the write itself, then writes all of it or nothing (or holds it for approval)
 			return ctx.act({ 'roster_entry.import': { rows, on_conflict: 'update' } }).pipe(

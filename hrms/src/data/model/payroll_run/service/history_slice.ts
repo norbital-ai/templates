@@ -31,8 +31,8 @@ import {
  * tagged with that period and is posted to that period. Nothing is stored but those lines and their postings.
  */
 
-/** The person-periods one run works out again, beyond the people it pays. The rest wait for the next run. */
-export const RECALCULATED_A_RUN = 240;
+/** Target number of earlier person-periods per batch. All batches finish in this run. */
+export const RECALCULATED_A_BATCH = 240;
 
 export const RECOVERY = 'RECOVERY_CARRIED';
 
