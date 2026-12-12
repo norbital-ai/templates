@@ -213,7 +213,8 @@
 			{ field: 'order_number', label: ctx.t('reports.purchases.order_number') },
 			{ field: 'product_category', label: ctx.t('models.products.fields.category') },
 			{ field: 'product_spec', label: ctx.t('models.products.fields.spec') },
-			{ field: 'quantity', label: ctx.t('reports.purchases.quantity'), kind: qtyKind, align: 'end' },
+			{field:'unit', label:ctx.t('reports.sales.unit')},
+{ field: 'quantity', label: ctx.t('reports.purchases.quantity'), kind: qtyKind, align: 'end' },
 			{
 				field: 'unit_price',
 				label: ctx.t('reports.purchases.unit_price'),

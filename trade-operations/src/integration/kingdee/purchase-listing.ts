@@ -214,7 +214,7 @@ CROSS JOIN (
  SELECT
   COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_Supplier),CONVERT(binary(8),'0x0000000000000000',1)) AS sup_rv,
   COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_ICItem),CONVERT(binary(8),'0x0000000000000000',1)) AS itm_rv,
-  COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_Item WHERE FItemClassID=2037),CONVERT(binary(8),'0x0000000000000000',1)) AS cat_rv,
+  COALESCE((SELECT MAX(FModifyTime) FROM dbo.t_Item WHERE FItemClassID=2037 OR FItemID IN (SELECT FUnitID FROM dbo.t_ICItem)),CONVERT(binary(8),'0x0000000000000000',1)) AS cat_rv,
   (SELECT COUNT_BIG(*) FROM dbo.t_Settle) AS settle_n
 ) ms`
 };
@@ -232,7 +232,7 @@ SELECT
  e.FInterID AS order_id, e.FEntryID AS entry_id,
  o.FBillNo AS order_number, CONVERT(varchar(10),o.FDate,23) AS ordered_on,
  o.FSupplyID AS supplier_id, sp.FName AS supplier_name,
- pc.FName AS product_category, it.FModel AS product_spec,
+ pc.FName AS product_category, it.FModel AS product_spec, mu.FName AS unit,
  CONVERT(varchar(40),e.FQty) AS quantity,
  cur.FNumber AS currency,
  CONVERT(varchar(40),e.FTaxPrice) AS unit_price,
@@ -256,6 +256,7 @@ FROM dbo.POOrderEntry e
 JOIN dbo.POOrder o ON o.FInterID=e.FInterID
 LEFT JOIN dbo.t_Supplier sp ON sp.FItemID=o.FSupplyID
 LEFT JOIN dbo.t_ICItem it ON it.FItemID=e.FItemID
+LEFT JOIN dbo.t_Item mu ON mu.FItemID=it.FUnitID
 LEFT JOIN dbo.t_Item pc ON pc.FItemID=it.FComCategoryID AND pc.FItemClassID=2037
 LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=o.FCurrencyID
 LEFT JOIN dbo.t_Settle st ON st.FItemID=o.FSettleID
@@ -521,6 +522,7 @@ export function mapPurchaseListingEntry(
 		supplier_name: cleanOrNull(nullableText(row, 'supplier_name')),
 		product_category: rawCategory === '*' ? null : rawCategory,
 		product_spec: cleanOrNull(nullableText(row, 'product_spec')),
+		unit: cleanOrNull(nullableText(row, 'unit')),
 		quantity,
 		currency: currencyCode,
 		unit_price: decimalOrNull(row, 'unit_price', 8),
@@ -653,7 +655,7 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 	const denomination = yield* checked(() => currency(ctx.configuration.baseCurrency));
 	const digits = currencyDigits(denomination);
 	const rules = yield* kingdeeSettlementRules(ctx.configuration);
-	const scope = sha256_hex(JSON.stringify([account, denomination, rules]));
+	const scope = sha256_hex(JSON.stringify([account, denomination, rules, listingLines().sql]));
 	const before = yield* sourceCheckpoint(ctx, account);
 	// When nothing changed in Kingdee or local settlement rules, wake neither the read joins nor the tenant DB.
 	if (prior !== null && prior.scope === scope && prior.checkpoint === before.digest)

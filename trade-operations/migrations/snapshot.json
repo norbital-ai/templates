@@ -2656,6 +2656,10 @@
 								"kind": "text",
 								"optional": true
 							},
+							"unit": {
+								"kind": "text",
+								"optional": true
+							},
 							"unit_price": {
 								"kind": "text",
 								"optional": true

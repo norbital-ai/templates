@@ -15,6 +15,7 @@ export const purchaseOrderEntries = {
 		supplier_name: { kind: 'text', optional: true },
 		product_category: { kind: 'text', optional: true },
 		product_spec: { kind: 'text', optional: true },
+		unit: { kind: 'text', optional: true },
 		quantity: { kind: 'text' },
 		currency: { kind: 'text', optional: true },
 		unit_price: { kind: 'text', optional: true },

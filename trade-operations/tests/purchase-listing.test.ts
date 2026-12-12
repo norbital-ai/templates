@@ -171,6 +171,7 @@ it('maps PO lines with safe due-date fallback, VAT combining import VAT, and sen
 			supplier_name: 'Supplier North',
 			product_category: '*',
 			product_spec: 'Grade A',
+			unit: 'BOX',
 			quantity: '10',
 			currency: 'RMB',
 			unit_price: '11.3',
@@ -200,6 +201,7 @@ it('maps PO lines with safe due-date fallback, VAT combining import VAT, and sen
 	);
 	expect(entry).toMatchObject({
 		order_number: 'PO-2025-001',
+		unit: 'BOX',
 		product_category: null,
 		currency: 'CNY',
 		settlement: null,

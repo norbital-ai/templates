@@ -230,6 +230,8 @@ export default messages({
 	'component.commission_previous': 'Previously approved amount',
 	'component.commission_acknowledge': 'Approve statement',
 	'reports.commission_ack.unacknowledged': 'Not approved',
+	'reports.commission.statement_status': 'Statement status',
+	'reports.commission.calculation_status': 'Calculation status',
 	'reports.commission_ack.current': 'Approved',
 	'reports.commission_ack.changed': 'Calculation changed',
 	'reports.commission_ack.unresolved': 'Needs review',
@@ -396,7 +398,7 @@ export default messages({
 	'reports.aging.cutoff_scope':
 		'Uses order-linked invoices and settlements dated on or before the cutoff.',
 	'reports.aging.account_scope':
-		'Uses verified Kingdee balances for the listed ledgers. Other ledgers show order-linked activity. Aging buckets show open invoices before unapplied cash and credits.',
+		'Net balances include unapplied payments. Overdue before allocation can exceed the net balance. Uses verified Kingdee balances for the listed ledgers. Other ledgers show order-linked activity. Aging buckets show open invoices before unapplied cash and credits.',
 	'reports.aging.estimate_scope':
 		'For the listed ledgers, the estimate applies unapplied cash and credits to the oldest due invoices first. Other ledgers show open invoices.',
 	'reports.aging.estimated_applied': 'Estimated applied',
@@ -498,7 +500,7 @@ export default messages({
 	'models.orders.fields.source.direct': 'Direct',
 	'models.orders.fields.source.quotation': 'Quotation',
 	'models.orders.fields.source.customer_po': 'Customer PO',
-	'models.orders.fields.status': 'Contract status',
+	'models.orders.fields.status': 'Order status',
 	'models.orders.fields.active': 'Active',
 	'models.orders.fields.status.draft': 'Draft',
 	'models.orders.fields.ordered_on': 'Order date',
@@ -714,7 +716,7 @@ export default messages({
 	'reports.sales.collection.paid': 'Collected',
 	'reports.sales.collected_on': 'Collected on',
 	'reports.sales.margin_rate': 'Margin %',
-	'reports.aging.owed': 'Owed',
+	'reports.aging.owed': 'Net receivables',
 	'reports.aging.in_credit': 'In credit',
 	'reports.aging.overdue': 'Overdue',
 	'reports.aging.oldest_overdue': 'Oldest overdue (days)',
@@ -926,7 +928,7 @@ export default messages({
 	'reports.party.related': 'Related party',
 	'reports.party.third_party': 'Third party',
 	'reports.purchases.scope':
-		'One row per non-cancelled purchase order line; customs duty and import VAT from expense invoices are allocated by receipt amount.',
+		'Includes unapproved purchase lines and excludes cancelled orders. Quantities use item base units. Payments are allocated by invoice share. Duty and import VAT are allocated by receipt amount.',
 	'reports.purchases.incomplete':
 		'Could not load all purchase listing records. Refresh to try again.',
 	'reports.purchases.empty': 'No purchase order lines recorded for this period',
@@ -944,7 +946,7 @@ export default messages({
 	'reports.purchases.duty': 'Customs duty',
 	'reports.purchases.vat_amount': 'VAT',
 	'reports.purchases.net_amount': 'Net amount',
-	'reports.purchases.paid_amount': 'Paid amount',
+	'reports.purchases.paid_amount': 'Allocated payments',
 	'reports.purchases.paid_on': 'Payment date',
 	'reports.purchases.unpaid_amount': 'Unpaid amount',
 	'reports.purchases.payment_status': 'Payment status',
@@ -958,7 +960,7 @@ export default messages({
 		'{count} expense lines ({amount}) belong to purchase orders dated before {from} and are excluded from rows.',
 	'reports.payables.suppliers': 'Suppliers',
 	'reports.payables.all_suppliers': 'Back to suppliers',
-	'reports.payables.payable': 'Payable',
+	'reports.payables.payable': 'Net payables',
 	'reports.payables.prepaid': 'Prepaid',
 	'reports.payables.overdue': 'Overdue',
 	'reports.payables.related_payable': 'Related-party payable',
@@ -972,7 +974,7 @@ export default messages({
 	'reports.payables.cutoff_scope':
 		'Open purchase invoices and unallocated payments on local purchase orders as of the selected date.',
 	'reports.payables.account_scope':
-		'Account-wide payables ledger rolled back to the selected date (foreign-currency revaluations posted later remain in Kingdee).',
+		'Net balances include unapplied payments. Overdue before allocation can exceed the net balance. Account-wide payables ledger rolled back to the selected date (foreign-currency revaluations posted later remain in Kingdee).',
 	'reports.payables.estimate_scope':
 		'Account-wide payables ledger rolled back to the selected date, with unmatched payments applied oldest-due first (FX revaluations posted later remain in Kingdee).',
 	'reports.payables.accrual_label': 'Accrued payable (2202.03 · {period})',

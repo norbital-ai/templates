@@ -150,7 +150,7 @@
 			kind: { kind: 'int' },
 			align: 'end'
 		},
-		{ field: 'state_label', label: label(ctx, 'orders', 'status'), cell: badge },
+		{ field: 'state_label', label: ctx.t('reports.commission.statement_status'), cell: badge },
 		{ field: 'latest_number', label: ctx.t('component.monthly_commission_statement') }
 	]}
 	<Table
@@ -215,7 +215,7 @@
 			align: 'end'
 		},
 		{ field: 'amount', label: label(ctx, 'orders', 'amount'), kind: moneyKind, align: 'end' },
-		{ field: 'reason_label', label: label(ctx, 'orders', 'status'), cell: badge }
+		{ field: 'reason_label', label: ctx.t('reports.commission.calculation_status'), cell: badge }
 	]}
 	<Table
 		{ctx}

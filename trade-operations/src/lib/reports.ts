@@ -2708,6 +2708,7 @@ const localPurchaseOrdersRead = (
 					'product_code',
 					'product_name',
 					'product_spec',
+					'unit',
 					'quantity',
 					'unit_price',
 					'tax_rate',
@@ -2738,6 +2739,7 @@ export type PurchaseListingRow = {
 	readonly related_party: boolean;
 	readonly product_category: string | null;
 	readonly product_spec: string | null;
+	readonly unit: string | null;
 	readonly quantity: string;
 	readonly currency: string | null;
 	readonly base_currency: string;
@@ -2834,6 +2836,7 @@ function purchaseListingRows(input: {
 					input.relatedKeys.has(`${bucket.source.id}:${entry.supplier_id}`),
 				product_category: entry.product_category ?? null,
 				product_spec: entry.product_spec ?? null,
+				unit: entry.unit ?? null,
 				quantity: entry.quantity,
 				currency: entry.currency ?? null,
 				base_currency: bucket.currency,
@@ -3013,6 +3016,7 @@ function purchaseListingRows(input: {
 					related_party: Boolean(order.party?.related_party),
 					product_category: product?.category ?? null,
 					product_spec: line.product_spec ?? product?.spec ?? null,
+					unit: line.unit ?? null,
 					quantity: lineQtyStr,
 					currency: order.currency,
 					base_currency: order.currency,
