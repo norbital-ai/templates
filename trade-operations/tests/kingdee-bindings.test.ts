@@ -136,6 +136,13 @@ test('product dependencies include detail and unit edits, and deleted details re
 		source_updated_at: observedAt
 	});
 	expect(
+		normalizeSourceRow('products', { ...product, tax_rate: '9.00' }, configuration, observedAt)
+	).toMatchObject({ tax_rate: '9.00' });
+	expect(bindings.products.fields.tax_rate).toEqual({
+		column: { tableAlias: 'detail', name: 'FTaxRate' }
+	});
+	expect(bindings.products.decimals).toContain('tax_rate');
+	expect(
 		normalizeSourceRow('products', { ...product, category: '*' }, configuration, observedAt)
 	).toMatchObject({ category: null });
 	expect(

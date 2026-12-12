@@ -212,14 +212,23 @@ it.live('a Kingdee edit to an unaudited PO wins where nothing local is pending',
 		s.fixture.tables.POOrderEntry = s.entries().map((row) => ({
 			...row,
 			quantity: '7',
+			stock_qty: '2',
+			mrp_closed: 0,
 			net_amount: '14',
 			tax_amount: '1.82',
 			gross_amount: '15.82'
 		}));
 		yield* s.pull;
-		const { order_lines } = yield* s.read();
+		const { order_lines, orders } = yield* s.read();
+		expect(orders.rows[0]?.open_line_count).toBe(1);
+		expect(sameDecimal(order_lines.rows[0]?.remaining_quantity ?? '-1', '5')).toBe(true);
 		expect(sameDecimal(order_lines.rows[0]?.quantity, '7')).toBe(true);
 		expect(sameDecimal(order_lines.rows[0]?.total, '15.82')).toBe(true);
+		s.fixture.tables.POOrderEntry = s.entries().map((row) => ({ ...row, stock_qty: '7' }));
+		yield* s.pull;
+		const complete = yield* s.read();
+		expect(complete.orders.rows[0]?.open_line_count).toBe(0);
+		expect(sameDecimal(complete.order_lines.rows[0]?.remaining_quantity ?? '-1', '0')).toBe(true);
 		// the mirrored change is not sent back
 		expect((yield* s.t.deliver()).delivered).toBe(0);
 	})

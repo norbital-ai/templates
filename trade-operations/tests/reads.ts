@@ -10,9 +10,7 @@ import { documentRead, orderDocument } from '../src/lib/order-document/order-doc
 import { numeric } from '../src/lib/commercial.js';
 import {
 	logisticsStockAvailabilityRead,
-	logisticsStockProductsRead,
-	stockAvailabilityRead,
-	stockProductsRead
+	stockAvailabilityRead
 } from '../src/app/operations/warehouse/stock-availability.js';
 import {
 	arAging,
@@ -89,14 +87,10 @@ export const salesOf = (
 	range: { from: PlainDate | null; to: PlainDate | null; basis: SalesBasis },
 	commercial = false
 ) => readSalesAnalysis(as, range, commercial, { collection: false, purchases: false });
-/** The stock tab's two reads, as the page makes them: the summed lots and commitments, then the products they name. */
+/** Stock and its product identities come from the same snapshot, including commitment-only products. */
 export const stockOf = Effect.fnUntraced(function* (as: Reader, logistics = false) {
-	if (logistics) {
-		const stock = yield* as.query(logisticsStockAvailabilityRead);
-		return { ...stock, ...(yield* as.query(logisticsStockProductsRead(stock))) };
-	}
-	const stock = yield* as.query(stockAvailabilityRead);
-	return { ...stock, ...(yield* as.query(stockProductsRead(stock))) };
+	if (logistics) return yield* as.query(logisticsStockAvailabilityRead);
+	return yield* as.query(stockAvailabilityRead);
 });
 export const agingOf = Effect.fnUntraced(function* (as: Reader, input: { as_of: PlainDate }) {
 	return arAging(yield* readAging(as, input.as_of), input.as_of);

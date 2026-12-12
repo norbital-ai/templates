@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { commercialSalesFields } from '../../../../lib/sales-fact-fields.js';
+import { commercialSalesFields, validSalesOrigin } from '../../../../lib/sales-fact-fields.js';
 
 // the sales reports price each line against its order (its party, its lines' products)
 const order = {
@@ -82,7 +82,14 @@ export default model('source_sales_lines', {
 			'source',
 			'order',
 			'source_dimensions'
-		]
+		],
+		transform: function* (changes, ctx) {
+			for (const [row, { after }] of changes.entries()) {
+				if (after.active && !validSalesOrigin(after))
+					return yield* ctx.refuse('errors.sales_origin', { row });
+			}
+			return changes.map(({ set }) => set);
+		}
 	},
 	update: {
 		fields: [
@@ -106,6 +113,13 @@ export default model('source_sales_lines', {
 			'source',
 			'order',
 			'source_dimensions'
-		]
+		],
+		transform: function* (changes, ctx) {
+			for (const [row, { after }] of changes.entries()) {
+				if (after.active && !validSalesOrigin(after))
+					return yield* ctx.refuse('errors.sales_origin', { row });
+			}
+			return changes.map(({ set }) => set);
+		}
 	}
 });

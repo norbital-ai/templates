@@ -488,6 +488,7 @@ export const readPayables = Effect.fnUntraced(function* (
 					{
 						$id: 'payables',
 						shard: 0,
+						shard_count: 1,
 						currency: denomination,
 						observed_at: observed,
 						entries: sorted,
@@ -546,6 +547,7 @@ export const readPayables = Effect.fnUntraced(function* (
 					{
 						$id: shardId(shard),
 						shard,
+						shard_count: SHARDS,
 						currency: denomination,
 						observed_at: observed,
 						entries: sorted,

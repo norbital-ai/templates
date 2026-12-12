@@ -6,7 +6,13 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Form, Icon, RecordShell } from '@norbital-ai/ui';
 	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { kingdeeIntegrationRead, workspaceKingdeeSummary } from './connection-status.js';
+	import { directApprovalEnabled, kingdeeDirectCreditWrite } from './connection-status.js';
+	import { orderSetup, orderSetupMessage, kingdeeCreditAccount } from './configuration.js';
+	import {
+		kingdeeIntegrationRead,
+		workspaceKingdeeSummary,
+		kingdeeConnectionStatus
+	} from './connection-status.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 
@@ -119,6 +125,54 @@
 				</Stack>
 			</Inline>
 		</Surface>
+	{/if}
+
+	{#if isAdmin}
+		{#each integrationQuery?.current?.sys_integration.rows ?? [] as row (row.id)}
+			{@const setup = orderSetup(row.configuration)}
+			{@const connected = kingdeeConnectionStatus(row) === 'connected'}
+			{@const credit = kingdeeCreditAccount(row.configuration)}
+			<Surface tone="subtle" padding="sm" radius="control">
+				<Stack gap="sm">
+					<h3 class="text-sm font-medium wrap-anywhere">{row.name}</h3>
+					<p class="text-xs text-muted-foreground">{ctx.t('component.setup_scope')}</p>
+					<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+						<dt>{ctx.t('component.setup_read')}</dt>
+						<dd>{ctx.t(connected ? 'component.setup_connected' : 'dashboard.unavailable')}</dd>
+						<dt>{ctx.t('component.sales_orders')}</dt>
+						<dd>
+							{setup.kind === 'ready'
+								? ctx.t('component.setup_configured')
+								: ctx.t(orderSetupMessage(setup.field))}
+						</dd>
+						<dt>{ctx.t('component.setup_auto_approve')}</dt>
+						<dd>
+							{ctx.t(
+								directApprovalEnabled(row.configuration)
+									? 'component.setup_enabled'
+									: 'component.setup_off'
+							)}
+						</dd>
+						<dt>{ctx.t('component.purchase_orders')}</dt>
+						<dd>
+							{setup.kind === 'ready' && setup.purchasing
+								? ctx.t('component.setup_configured')
+								: ctx.t(
+										orderSetupMessage(setup.kind === 'incomplete' ? setup.field : 'purchaseAccount')
+									)}
+						</dd>
+						<dt>{ctx.t('component.setup_credit')}</dt>
+						<dd>{ctx.t(credit ? 'component.setup_configured' : 'component.setup_off')}</dd>
+						<dt>{ctx.t('component.setup_credit_write')}</dt>
+						<dd>
+							{ctx.t(
+								kingdeeDirectCreditWrite(row) ? 'component.setup_configured' : 'component.setup_off'
+							)}
+						</dd>
+					</dl>
+				</Stack>
+			</Surface>
+		{/each}
 	{/if}
 
 	{#if settingsRow}

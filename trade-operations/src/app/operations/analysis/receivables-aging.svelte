@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReportTotals from './report-totals.svelte';
 	// Receivables aging: what each customer owes on the cutoff, how long past due, and what credit offsets it.
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
@@ -22,7 +23,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Cluster, Cover, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Cover, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { normalizeReceivablesAging, receivablesAgingCache } from '../../../lib/report-caches.js';
 	import {
@@ -79,8 +80,7 @@
 							? {
 									sys_integration: {
 										where: { integration: { eq: 'kingdee' } },
-										fields: ['active'] as const,
-										limit: 100
+										fields: ['active'] as const
 									}
 								}
 							: {})
@@ -91,7 +91,10 @@
 					})
 	);
 	const recentMirror = $derived(
-		hasAccountReceivables && recentReceivables?.current && agingWatermark?.current
+		hasAccountReceivables &&
+			recentReceivables?.current &&
+			!recentReceivables.current.source_receivables.next &&
+			agingWatermark?.current
 			? recentSnapshots(
 					recentReceivables.current.source_receivables.rows,
 					'sys_integration' in agingWatermark.current
@@ -113,7 +116,9 @@
 		watermark: () =>
 			hasAccountReceivables
 				? watermarkOf(
-						recentReceivables?.current && agingWatermark?.current
+						recentReceivables?.current &&
+							!recentReceivables.current.source_receivables.next &&
+							agingWatermark?.current
 							? [
 									recentReceivables.current.source_receivables.rows.map((r) => [
 										r.id,
@@ -380,16 +385,16 @@
 {#snippet summary()}
 	<Stack gap="sm">
 		{#each totals as total (total.currency)}
-			<Grid as="dl" gap="sm" tracks="repeat(auto-fit,minmax(9rem,1fr))">
+			<ReportTotals>
 				{#each total.figures as figure (figure.field)}
 					<div>
-						<dt class="text-meta">{ctx.t(`reports.aging.${figure.field}`)}</dt>
-						<dd class="text-heading tabular-nums">
+						<dt>{ctx.t(`reports.aging.${figure.field}`)}</dt>
+						<dd>
 							<Show {ctx} kind={moneyKind} value={figure.value} row={total} />
 						</dd>
 					</div>
 				{/each}
-			</Grid>
+			</ReportTotals>
 		{/each}
 	</Stack>
 {/snippet}

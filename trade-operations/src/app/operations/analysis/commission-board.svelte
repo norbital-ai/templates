@@ -1,6 +1,7 @@
 <script lang="ts">
-	// Commission: what each salesperson earns for the month from fully settled sales invoices, line by line, what is
+	// Commission: what each salesperson earns for the month from net cash receipts against linked sales invoices, line by line, what is
 	// still pending and why, and whether the month's statement is approved.
+	import CommissionEstimates from './commission-estimates.svelte';
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -65,7 +66,7 @@
 				? boardState.error.message
 				: String(boardState.error)
 	);
-	let view = $state<'salespeople' | 'lines'>('salespeople');
+	let view = $state<'salespeople' | 'lines' | 'orders' | 'drafts'>('salespeople');
 	let selection = $state<Board[number] | null>(null);
 	const people = $derived(
 		board?.map((row) => {
@@ -161,7 +162,7 @@
 		}}
 		{...ctx.catalog?.commission_statements?.create ? { row_trailing: approveAction } : {}}
 		toolbar={{
-			title: ctx.t('component.commission'),
+			title: false,
 			description: false,
 			new: false,
 			...(trailing ? { trailing } : {}),
@@ -186,8 +187,12 @@
 		{ field: 'currency', label: label(ctx, 'orders', 'currency') },
 		{ field: 'number', label: ctx.t('models.orders.singular') },
 		{
-			field: 'settled_on',
-			label: label(ctx, 'source_payments', 'settled_on'),
+			field:'ordered_on',label:label(ctx,'orders','ordered_on'),kind:{kind:'date'}
+  },
+  {field:'invoice',label:ctx.t('reports.commission.invoice_line')},
+  {
+  field: 'settled_on',
+  label: ctx.t('reports.commission.last_cash'),
 			kind: { kind: 'date', optional: true }
 		},
 		{ field: 'product', label: ctx.t('reports.sales.product') },
@@ -218,7 +223,7 @@
 		}}
 		on_open={(row) => open_record('orders', row.order)}
 		toolbar={{
-			title: ctx.t('component.commission'),
+			title: false,
 			description: false,
 			new: false,
 			...(trailing ? { trailing } : {}),
@@ -238,6 +243,14 @@
 	</Table>
 {/snippet}
 
+{#snippet estimatesTab()}
+	{#if view === 'orders' || view === 'drafts'}<CommissionEstimates
+			{ctx}
+			{period}
+			{trailing}
+			drafts={view === 'drafts'}
+		/>{/if}
+{/snippet}
 <Bound size="fill" min_height="18rem">
 	{#if failed !== null || first.error}
 		<Stack size="fill" gap="sm">
@@ -250,14 +263,17 @@
 		<Tabs
 			level={2}
 			value={view}
-			on_value_change={(next) => (view = next === 'lines' ? 'lines' : 'salespeople')}
+			on_value_change={(next) =>
+				(view = next === 'lines' || next === 'orders' || next === 'drafts' ? next : 'salespeople')}
 			tabs={[
 				{
 					name: 'salespeople',
-					title: ctx.t('reports.commission.salespeople'),
+					title: ctx.t('reports.commission.payouts'),
 					body: salespeopleTab
 				},
-				{ name: 'lines', title: ctx.t('reports.commission.lines'), body: linesTab }
+				{ name: 'lines', title: ctx.t('reports.commission.cash_lines'), body: linesTab },
+				{ name: 'orders', title: ctx.t('reports.commission.estimates'), body: estimatesTab },
+				{ name: 'drafts', title: ctx.t('reports.commission.drafts'), body: estimatesTab }
 			]}
 		/>
 	{/if}

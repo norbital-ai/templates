@@ -243,6 +243,21 @@ test.effect(
 			const idle = yield* readSource(source, start.cursor, quiet, row);
 			expect(quiet.calls.map(kind)).toEqual(['ceiling']);
 			expect(idle.cursor).toEqual(start.cursor);
+			const added = fixture({});
+			const updated = {
+				...source,
+				columns: [...source.columns, 'additional'],
+				fields: {
+					...source.fields,
+					additional: { column: { tableAlias: source.alias ?? source.table.name, name: 'FExtra' } }
+				}
+			};
+			expect(yield* readSource(updated, start.cursor, added, row)).toMatchObject({
+				more: true,
+				retained: false,
+				rows: []
+			});
+			expect(added.calls.map(kind)).toEqual(['checkpoint']);
 			// with rows to read the schema is verified again, in the cursor the page commits anyway
 			const later = fixture({ now: '2026-10-26T01:00:00.000Z', maximum: 20 });
 			const page = yield* readSource(source, start.cursor, later, row);

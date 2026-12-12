@@ -10,7 +10,7 @@
 		TimeInput,
 		TimeRangeInput
 	} from '@norbital-ai/ui';
-	import { AppShell, Cluster, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Schema } from 'effect';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import type { SalesBasis } from '../../../lib/reports.js';
@@ -104,7 +104,7 @@
 </script>
 
 {#snippet salesControls()}
-	<Cluster gap="sm" align="center">
+	<div class="flex min-w-0 max-w-full flex-wrap items-end gap-2 [&>*]:min-w-0 [&>*]:max-w-full">
 		<InputGroup label={ctx.t('reports.sales.date_basis')} for="sales-date-basis">
 			<Combobox
 				id="sales-date-basis"
@@ -132,7 +132,7 @@
 				}}
 			/>
 		</InputGroup>
-	</Cluster>
+	</div>
 {/snippet}
 {#snippet purchaseControls()}
 	<InputGroup label={ctx.t('reports.period')} for="purchase-range">

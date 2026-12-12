@@ -2,6 +2,7 @@ import { integration } from '@norbital-ai/fuselage';
 import { sourceState, SourceUnavailable } from './polling.js';
 import {
 	kingdeeConfiguration,
+	orderSetup,
 	kingdeeDeliveryCostAccount,
 	kingdeeInvoiceAnalysisAccount,
 	kingdeePayablesAccount,
@@ -40,6 +41,14 @@ export default integration('kingdee', {
 	},
 	configuration: kingdeeConfiguration,
 	test: function* (ctx) {
+		// A ledger may be read-only or configured solely for direct credit changes.
+		if (ctx.configuration.currencyBindings?.trim() || ctx.configuration.directApproveOrders) {
+			const setup = orderSetup(ctx.configuration);
+			if (setup.kind === 'incomplete')
+				return yield* new SourceUnavailable({
+					reason: `Check ${setup.field} before enabling Kingdee order submission.`
+				});
+		}
 		if (ctx.configuration.creditPolicy || ctx.configuration.creditAccount?.trim()) {
 			const account = kingdeeCreditAccount(ctx.configuration);
 			const policy = kingdeeCreditPolicyOf(ctx.configuration.creditPolicy);

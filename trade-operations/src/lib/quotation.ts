@@ -13,7 +13,7 @@ export const quotationScopeRead = (order: Id<'orders'>) =>
 	({
 		orders: {
 			where: { id: { eq: order } },
-			fields: ['revision'],
+			fields: ['revision', 'direction', 'ledger'],
 			limit: 1,
 			lines: { fields: ['product'] }
 		}
@@ -85,8 +85,8 @@ export function quotationFifoCosts(
 	if (!doc || doc.direction !== 'sales' || !doc.warehouse || !doc.ledger) return [];
 	const source = doc.ledger;
 	const confirmed = {
-		stock: confirmedAt(ledger, feeds.stock, as_of),
-		lots: confirmedAt(ledger, feeds.lotCosts, as_of)
+		stock: confirmedAt(ledger, feeds.stock),
+		lots: confirmedAt(ledger, feeds.lotCosts)
 	};
 	const warehouse = doc.warehouse;
 	const groups = new Map<

@@ -21,7 +21,7 @@ import {
 	previousOrderDocument,
 	sourceAmendmentSql
 } from './amendment.js';
-import { kingdeeWriteTarget, SettlementRules } from './configuration.js';
+import { kingdeeWriteTarget, orderMapping, orderSetup } from './configuration.js';
 import { requireWriteAccount } from './sql.js';
 import { bills, type Direction } from './bills.js';
 export type { OrderPayload } from './order-batch.js';
@@ -42,19 +42,6 @@ const invalid = (column: string, reason: string): never => {
 	throw new SourceRowInvalid({ column, reason });
 };
 const SourceId = Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,9}$/));
-const Configuration = Schema.Struct({
-	baseCurrency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
-	branchNo: Schema.NonEmptyString.check(Schema.isMaxLength(20)),
-	billerId: SourceId,
-	approverId: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	directApproveOrders: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-	currencyBindings: Schema.NonEmptyString,
-	settlementRules: Schema.NonEmptyString
-});
-const Currencies = Schema.Record(
-	Schema.String,
-	Schema.Struct({ id: SourceId, base: Schema.Boolean })
-);
 const LookupRow = Schema.Struct({
 	kind: Schema.String,
 	local: Schema.String,
@@ -73,9 +60,6 @@ const Receipt = Schema.Struct({
 });
 const decode = <A>(schema: Schema.Codec<A, unknown>, value: unknown) =>
 	Schema.decodeUnknownEffect(schema)(value).pipe(Effect.mapError(failure));
-const decodeJson = <A>(schema: Schema.Codec<A, unknown>, value: string) =>
-	Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(value).pipe(Effect.mapError(failure));
-
 /** Read-only check run by integration `test()` when `directApproveOrders` is enabled. */
 export const testDirectApproveOrderSql = `${requireWriteAccount}
 SELECT TOP (1) CONVERT(varchar(32), FUserID) AS id FROM dbo.t_User WHERE FUserID = CAST(@approver AS int); /* kingdee-direct-approve-test */`;
@@ -358,18 +342,19 @@ export const submitOrder = Effect.fnUntraced(function* (
 			column: 'writeAccount',
 			reason: 'The order was not authorized for the configured Kingdee account and branch'
 		});
-	const config = yield* decode(Configuration, ctx.configuration).pipe(
-		Effect.mapError(
-			() =>
-				new SourceRowInvalid({
-					column: 'configuration',
-					reason:
-						'The Kingdee connection is missing its biller, currencies or payment terms. Fill them in under Settings, Integrations, Kingdee.'
-				})
-		)
+	const mapping = orderMapping(
+		orderSetup(ctx.configuration),
+		payload.direction,
+		payload.currency,
+		payload.payment_terms,
+		payload.previous?.audited === true
 	);
-	const currencies = yield* decodeJson(Currencies, config.currencyBindings);
-	const rules = yield* decodeJson(SettlementRules, config.settlementRules);
+	if (mapping.kind === 'incomplete')
+		return yield* new SourceRowInvalid({
+			column: mapping.field,
+			reason: `Check ${mapping.field} in the Kingdee connection before submitting this order.`
+		});
+	const { config, denomination, rule } = mapping;
 	const selected = yield* Effect.try({
 		try: () => {
 			const owner = payload.owner_binding;
@@ -382,11 +367,6 @@ export const submitOrder = Effect.fnUntraced(function* (
 				employeeId: sourceInteger(owner.employeeId, 'kingdee_employee_id'),
 				departmentId: sourceInteger(owner.departmentId, 'kingdee_department_id')
 			};
-			const denomination = currencies[payload.currency];
-			// an amendment leaves the header, and the due date a rule would set on it, as Kingdee has it
-			const rule =
-				rules[payload.payment_terms] ??
-				(payload.previous?.audited ? { creditDays: 0, fromMonthEnd: false } : undefined);
 			const billerId = owner.billerId
 				? sourceInteger(owner.billerId, 'kingdee_biller_id')
 				: sourceInteger(config.billerId, 'billerId');
@@ -396,17 +376,6 @@ export const submitOrder = Effect.fnUntraced(function* (
 					? sourceInteger(config.approverId.trim(), 'approverId')
 					: billerId
 				: undefined;
-			const bases = Object.entries(currencies).filter(([, value]) => value.base);
-			if (denomination === undefined || bases.length !== 1 || bases[0]?.[0] !== config.baseCurrency)
-				return invalid(
-					'currency',
-					'The currency bindings must identify the verified ledger base currency'
-				);
-			if (rule === undefined)
-				return invalid(
-					'payment_terms',
-					'These payment terms have no credit-day rule. Add one under Settings, Integrations, Kingdee.'
-				);
 			if (
 				payload.lines.length === 0 ||
 				payload.lines.length > 200 ||

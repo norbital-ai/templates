@@ -15,6 +15,7 @@ import {
 	priceBookExportMonthRead,
 	priceBookExportPriorRead,
 	priceBookImportFloorsRead,
+	priceBookImportTermsRead,
 	priceBookImportProductsRead
 } from '../src/app/trade_configuration/price-book.js';
 import { zip } from '../src/lib/xlsx.js';
@@ -134,6 +135,7 @@ it.effect('round-trips a 每日基准价格汇总 .xlsx with stamp and date seri
 			],
 			{ stamp: '2026-10-16T08:30:00.000Z' }
 		);
+		expect(new TextDecoder().decode(bytes)).toContain('下载时间');
 		const parsed = yield* parseFloorMatrixXlsx(bytes, '2026-10');
 		expect(parsed.stamp).toBe('2026-10-16T08:30:00.000Z');
 		expect(parsed.months).toEqual(['2026-10']);
@@ -277,8 +279,30 @@ it.live(
 			});
 			expect(plan.issues).toEqual([]);
 			expect(plan.unchanged).toBe(1);
+			const conflict = planFloorMatrixImport({
+				parsed: {
+					...parsed,
+					cells: [
+						...parsed.cells,
+						{
+							rowNo: 4,
+							code: 'RESIN-A',
+							group: '华东仓',
+							date: '2026-10-01',
+							price: '1'
+						}
+					]
+				},
+				currency: 'CNY',
+				warehouses,
+				knownGroups: ['WEST'],
+				products,
+				existing
+			});
+			expect(conflict.issues).toMatchObject([{ reason: 'duplicate_cell' }]);
 			expect(plan.rows).toEqual([
 				{
+					import_revision: 0,
 					product: PRODUCT,
 					group_code: 'WEST',
 					currency: 'CNY',
@@ -343,7 +367,7 @@ it.live(
 			expect(sameDecimal(finalRows[0]?.floor_price, '21800')).toBe(true);
 
 			// Uploading a brand-new floor for a KG product without prior floors defaults to '吨', never 'KG'
-			const freshPlan = planFloorMatrixImport({
+			const freshInput = {
 				parsed: {
 					stamp: null,
 					months: ['2026-10'],
@@ -366,7 +390,29 @@ it.live(
 					}
 				],
 				existing: []
+			} as const;
+			const freshPlan = planFloorMatrixImport(freshInput);
+			const absent = { ...freshInput, products: [{ ...freshInput.products[0], tax_rate: null }] };
+			const blocked = planFloorMatrixImport(absent);
+			expect(blocked.issues).toMatchObject([{ reason: 'missing_terms' }]);
+			expect(blocked.rows).toHaveLength(0);
+			const terms = (yield* actor.query(priceBookImportTermsRead('CNY', [PRODUCT]))).pricing_floors;
+			expect(terms.next).toBeFalsy();
+			const later = (yield* actor.query(priceBookImportFloorsRead('CNY', [PRODUCT], '2026-11')))
+				.pricing_floors;
+			expect(later.rows).toHaveLength(0);
+			const inherited = planFloorMatrixImport({
+				...absent,
+				parsed: {
+					...freshInput.parsed,
+					months: ['2026-11'],
+					cells: [{ ...freshInput.parsed.cells[0], date: '2026-11-01' }]
+				},
+				terms: terms.rows,
+				existing: later.rows
 			});
+			expect(inherited.issues).toEqual([]);
+			expect(inherited.rows).toMatchObject([{ tax_rate: expect.stringMatching(/^13(?:\.0+)?$/) }]);
 			expect(freshPlan.issues).toEqual([]);
 			expect(freshPlan.rows).toMatchObject([{ unit: '吨', floor_price: '19800' }]);
 		})

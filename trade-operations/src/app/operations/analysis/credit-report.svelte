@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReportTotals from './report-totals.svelte';
 	// Credit report: who still owes money and how they stand against their Kingdee credit limit — open receivables,
 	// credit used/available, over-limit, overdue invoices, and credit hold status.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -18,7 +19,7 @@
 		type Col,
 		type Kind
 	} from '@norbital-ai/ui';
-	import { Cluster, Cover, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Cover, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import {
 		creditSnapshotsCache,
@@ -86,8 +87,7 @@
 							? {
 									sys_integration: {
 										where: { integration: { eq: 'kingdee' } },
-										fields: ['active'] as const,
-										limit: 100
+										fields: ['active'] as const
 									}
 								}
 							: {})
@@ -98,7 +98,10 @@
 					})
 	);
 	const recentMirror = $derived(
-		hasAccountReceivables && recentReceivables?.current && agingWatermark?.current
+		hasAccountReceivables &&
+			recentReceivables?.current &&
+			!recentReceivables.current.source_receivables.next &&
+			agingWatermark?.current
 			? recentSnapshots(
 					recentReceivables.current.source_receivables.rows,
 					'sys_integration' in agingWatermark.current
@@ -120,7 +123,9 @@
 		watermark: () =>
 			hasAccountReceivables
 				? watermarkOf(
-						recentReceivables?.current && agingWatermark?.current
+						recentReceivables?.current &&
+							!recentReceivables.current.source_receivables.next &&
+							agingWatermark?.current
 							? [
 									recentReceivables.current.source_receivables.rows.map((r) => [
 										r.id,
@@ -261,38 +266,29 @@
 {/snippet}
 
 {#snippet summary()}
-	<Grid minimum="card" gap="sm">
+	<Stack gap="sm">
 		{#each totals as group (group.currency)}
-			<div class="rounded-lg border border-border bg-card px-4 py-3">
-				<Stack gap="xs">
-					<p class="text-xs font-medium text-muted-foreground">
-						{group.currency} · {ctx.t('reports.aging.customers')}: {group.customers}
-					</p>
-					<Cluster gap="md">
-						{#each group.figures as figure (figure.field)}
-							<Stack gap="none">
-								<span class="text-xs text-muted-foreground">
-									{ctx.t(
-										figure.field === 'owed'
-											? 'reports.credit.owed'
-											: `reports.credit.${figure.field}`
-									)}
-								</span>
-								<span class="text-sm font-medium tabular-nums">
-									<Show
-										{ctx}
-										kind={moneyKind}
-										value={figure.value}
-										row={{ currency: group.currency }}
-									/>
-								</span>
-							</Stack>
-						{/each}
-					</Cluster>
-				</Stack>
-			</div>
+			<ReportTotals>
+				<div>
+					<dt>{ctx.t('reports.aging.customers')} · {group.currency}</dt>
+					<dd>{group.customers}</dd>
+				</div>
+				{#each group.figures as figure (figure.field)}
+					<div>
+						<dt>{ctx.t(`reports.credit.${figure.field}`)}</dt>
+						<dd>
+							<Show
+								{ctx}
+								kind={moneyKind}
+								value={figure.value}
+								row={{ currency: group.currency }}
+							/>
+						</dd>
+					</div>
+				{/each}
+			</ReportTotals>
 		{/each}
-	</Grid>
+	</Stack>
 {/snippet}
 
 {#snippet customersTab()}
@@ -354,7 +350,7 @@
 			};
 		}}
 		toolbar={{
-			title: ctx.t('reports.credit.title'),
+			title: false,
 			description: ctx.t('reports.credit.scope_all'),
 			new: false,
 			controls: filterControl,

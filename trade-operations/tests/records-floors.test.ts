@@ -1,7 +1,7 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, it as test } from '@effect/vitest';
-import { floorFor, scopedFloors } from '../src/lib/commercial.js';
+import { floorFor, scopedFloors, orderFloorsRead } from '../src/lib/commercial.js';
 import { committed, draft, PRODUCT, workspace } from './kit.js';
 import { fixtureId } from './test-runtime.js';
 
@@ -12,6 +12,7 @@ test.live(
 		Effect.gen(function* () {
 			const t = yield* workspace();
 			const as = yield* t.as(t.admin);
+			const second = fixtureId('products', '019b76dc-6168-7000-b506-247740f94219');
 			const floor = (group_code: string, currency: 'SGD' | 'USD', day: string, price: string) => ({
 				product: PRODUCT,
 				currency,
@@ -29,6 +30,8 @@ test.live(
 						floor('WEST', 'SGD', '2026-07-01', '2'),
 						floor('WEST', 'SGD', '2026-08-01', '3'),
 						floor('WEST', 'SGD', '2026-09-01', '4'),
+						{ ...floor('WEST', 'SGD', '2026-07-15', '5'), product: second },
+						{ ...floor('WEST', 'SGD', '2026-08-16', '6'), product: second },
 						// another region and another currency on the order date never price it
 						floor('EAST', 'SGD', '2026-08-10', '9'),
 						floor('WEST', 'USD', '2026-08-10', '9')
@@ -41,6 +44,21 @@ test.live(
 				on: PlainDate.unsafe(on),
 				products: [PRODUCT]
 			});
+			const both = yield* as.query(
+				orderFloorsRead({ ...scope('2026-08-20'), products: [PRODUCT, second] })
+			);
+			expect(
+				both.products.rows
+					.map(({ pricing_floors }) => pricing_floors.map((row) => row.effective_on))
+					.toSorted()
+			).toEqual([['2026-08-01'], ['2026-08-16']]);
+			const snapshot = yield* as.query(orderFloorsRead(scope('2026-08-20')));
+			expect(snapshot.products.rows[0]?.pricing_floors).toMatchObject([
+				{ effective_on: '2026-08-01', product: PRODUCT, group_code: 'WEST', currency: 'SGD' }
+			]);
+			expect(
+				(yield* as.query(orderFloorsRead(scope('2026-05-31')))).products.rows[0]?.pricing_floors
+			).toEqual([]);
 			// two orders of one region and currency, dated apart: each keeps its own floor
 			const floors = yield* scopedFloors(as, [scope('2026-08-20'), scope('2026-07-15')]);
 			expect(floors.map((row) => row.effective_on).toSorted()).toEqual([

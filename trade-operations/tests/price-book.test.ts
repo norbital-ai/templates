@@ -127,6 +127,7 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 		const terms = yield* actor.query(priceBookTermsRead(edits));
 		expect(priceBookFloors(edits, terms)).toEqual([
 			{
+				import_revision: 0,
 				product: PRODUCT,
 				group_code: 'WEST',
 				currency: 'SGD',

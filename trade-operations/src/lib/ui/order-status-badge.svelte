@@ -50,7 +50,7 @@
 				: { label: ctx.t('component.contract_pending'), variant: 'warning' as const }}
 	<Badge variant={badge.variant}>{badge.label}</Badge>
 {:else if ctx.catalog?.orders?.fields?.kingdee}
-	<Badge variant="warning">{ctx.t('component.contract_pending')}</Badge>
+	<Badge variant="outline">{ctx.t('component.kingdee_unknown')}</Badge>
 {:else}
 	<Badge variant="success">{ctx.t('models.orders.fields.status.confirmed')}</Badge>
 {/if}

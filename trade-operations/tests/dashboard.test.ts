@@ -2,13 +2,14 @@ import { Effect, Schema } from 'effect';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { confirm, draft, workspace } from './kit.js';
-import { kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
+import { kingdeeDraft, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId } from './test-runtime.js';
 import { failedOrders, followUpOrders } from '../src/app/operations/dashboard/kingdee-follow-up.js';
 import { projectRecentEntries, recentMirrorCutoff } from '../src/lib/receivables.js';
 import {
 	agingSummary,
 	overdueTotals,
+	recentSnapshots,
 	recentPayablesRead,
 	recentReceivablesRead,
 	type AgingOpenItem
@@ -68,7 +69,7 @@ test.live('Kingdee follow-up counts every failed and unaudited order, for logist
 		yield* kingdeeSale(t, fixture);
 		yield* t.deliver();
 		// Kingdee takes no order whose owner, bound as it was linked, is bound to none of its employees by now
-		yield* confirm(t, (yield* draft(t)).order);
+		yield* confirm(t, (yield* kingdeeDraft(t, fixture)).order);
 		const { user_profiles } = yield* admin.query({
 			user_profiles: { fields: ['revision'], limit: 1 }
 		});
@@ -118,6 +119,7 @@ test.effect(
 				{
 					source: 'kingdee',
 					shard: 0,
+					shard_count: 2,
 					currency: 'CNY',
 					observed_at: '2026-11-20T00:00:00Z',
 					entries: [
@@ -162,6 +164,7 @@ test.effect(
 				{
 					source: 'kingdee',
 					shard: 1,
+					shard_count: 2,
 					currency: 'USD',
 					observed_at: '2026-11-20T00:00:00Z',
 					entries: [
@@ -427,3 +430,36 @@ test.effect(
 			expect(apMirror[0]?.recent_entries?.map((e) => e.contact_id)).toEqual(['601']);
 		})
 );
+
+test('compact aging checks every shard and cutoff per ledger, even when the missing one is last', () => {
+	const source = { id: fixtureId('sys_integration', 'generated'), name: 'Generated' };
+	const recent_since = PlainDate.make('2026-10-01');
+	for (let size = 1; size <= 16; size++) {
+		const rows = Array.from({ length: size }, (_, shard) => ({
+			source,
+			shard,
+			shard_count: size,
+			recent_since,
+			recent_entries: [{ amount: shard + 1 }]
+		})).reverse();
+		const read = (parts: typeof rows, cutoff = recent_since) =>
+			recentSnapshots(parts, [source.id], cutoff);
+		expect(read(rows, PlainDate.make('2026-09-30'))).toBeNull();
+		for (const day of [recent_since, PlainDate.make('2026-10-02')]) {
+			const total = read(rows, day)
+				?.flatMap((r) => r.entries)
+				.reduce((sum, entry) => sum + entry.amount, 0);
+			expect(total).toBe((size * (size + 1)) / 2);
+		}
+		for (const row of rows) {
+			expect(read(rows.filter((one) => one !== row))).toBeNull();
+			expect(read([...rows, row])).toBeNull();
+			expect(
+				read([
+					...rows.filter((one) => one !== row),
+					{ ...row, recent_since: PlainDate.make('2026-10-02') }
+				])
+			).toBeNull();
+		}
+	}
+});

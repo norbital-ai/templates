@@ -2,7 +2,9 @@
 
 Orders print three documents: a sales order prints its **quotation** until it syncs to Kingdee and its
 **sales contract** after; a purchase order prints its **purchase contract**. Each has one layout per language,
-and an order's currency chooses the language: a CNY order prints in Chinese, any other currency in English.
+and each order chooses English or Chinese independently of the currency. New orders start in English.
+Existing orders keep the language previously inferred at migration. Set the document language on the
+order before printing, including when a Chinese contract is denominated in a foreign currency.
 
 In **Trade configuration → Documents**, choose **Revise** (or **Add**) beside a document and language. The
 revision opens as a draft with the current layout's title, body, fields and artwork; upload a UTF-8 HTML

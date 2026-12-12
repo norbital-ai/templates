@@ -16,12 +16,19 @@
 	import { zip } from '../../../lib/xlsx.js';
 	import {
 		kingdeeIntegrationRead,
+		kingdeeConnectionStatus,
+		kingdeeStatusDetail,
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
 	import { documentRead } from '../../../lib/order-document/order-document.js';
 	import { isMessageKey } from '../../../lib/message-key.js';
+	import {
+		orderSetup,
+		orderMapping,
+		orderSetupMessage
+	} from '../../../integration/kingdee/configuration.js';
 	import { linkDrafts } from './link-orders.js';
 	import OrderDocumentDialog from './order-document-dialog.svelte';
 	import { orderPdf } from './order-pdf.js';
@@ -81,31 +88,73 @@
 	// the drafts in the selection go to Kingdee in one act; the ones that cannot are listed with why
 	const linkSelected = (ids: readonly Id<'orders'>[]) =>
 		Effect.gen(function* () {
-			const { orders: drafts } = yield* ctx.query({
+			const { orders: drafts, sys_integration } = yield* ctx.query({
+				...kingdeeIntegrationRead,
 				orders: {
 					where: { id: { in: [...ids] }, status: { eq: 'draft' }, archived: { eq: false } },
-					fields: ['revision', 'number'],
+					fields: ['revision', 'number', 'direction', 'currency', 'ledger', 'payment_terms'],
+					ledger: { fields: ['active', 'status'] },
+					payment_terms: { fields: ['code', 'active'] },
 					limit: ids.length
 				}
 			});
 			if (drafts.rows.length === 0)
 				return yield* new NoDrafts({ message: ctx.t('component.sync_no_drafts_selected') });
-			const outcome = yield* linkDrafts(drafts.rows, (some) =>
+			// A connected ledger elsewhere never authorizes a local-only confirmation here.
+			const setups = new Map(
+				sys_integration.rows.map((row) => [row.id, orderSetup(row.configuration)])
+			);
+			const blocked: Unlinked[] = [];
+			const ready = drafts.rows.filter((draft) => {
+				const { ledger, payment_terms } = draft;
+				const setup = (ledger && setups.get(ledger.id)) ?? orderSetup(undefined);
+				const mapping = orderMapping(
+					setup,
+					draft.direction,
+					draft.currency,
+					payment_terms?.active ? payment_terms.code : ''
+				);
+				const state = ledger && kingdeeConnectionStatus(ledger);
+				const reason = !ledger
+					? ctx.t('component.kingdee_not_configured_sync')
+					: state === 'off'
+						? ctx.t('component.kingdee_off_sync')
+						: state === 'connection_error'
+							? (kingdeeStatusDetail(ledger) ?? ctx.t('component.kingdee_connection_error_sync'))
+							: !payment_terms
+								? ctx.t('errors.payment_terms')
+								: mapping.kind === 'incomplete'
+									? ctx.t(orderSetupMessage(mapping.field))
+									: null;
+				if (reason === null) return true;
+				blocked.push({ id: draft.id, number: draft.number, reason });
+				return false;
+			});
+			if (ready.length === 0) {
+				unlinked = { total: drafts.rows.length, orders: blocked };
+				return;
+			}
+			const outcome = yield* linkDrafts(ready, (some) =>
 				ctx.act({
 					'orders.update': some.map((target) => ({ target, set: { status: 'confirmed' } }))
 				})
 			);
-			if (outcome.unlinked.length === 0) return outcome.linked;
+			if (blocked.length === 0 && outcome.unlinked.length === 0) return outcome.linked;
 			unlinked = {
 				total: drafts.rows.length,
-				orders: outcome.unlinked.map(({ draft, failure }) => ({
-					id: draft.id,
-					number: draft.number,
-					reason:
-						failure._tag === 'ActRefused' && failure.key !== undefined && isMessageKey(failure.key)
-							? ctx.t(failure.key, failure.values)
-							: failure.message
-				}))
+				orders: [
+					...blocked,
+					...outcome.unlinked.map(({ draft, failure }) => ({
+						id: draft.id,
+						number: draft.number,
+						reason:
+							failure._tag === 'ActRefused' &&
+							failure.key !== undefined &&
+							isMessageKey(failure.key)
+								? ctx.t(failure.key, failure.values)
+								: failure.message
+					}))
+				]
 			};
 		});
 	// one read for every selected order, then each one's PDF
@@ -123,6 +172,17 @@
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
 	<OrderStatusBadge {ctx} {row} />
 {/snippet}
+{#snippet balanceCell({ row }: { row: Row })}
+	{#if row['status'] === 'draft' || !row['active'] || !row['line_count']}
+		<span class="text-muted-foreground">—</span>
+	{:else if row['unreported_line_count']}
+		<span class="text-meta">{ctx.t('component.order_balance_wait')}</span>
+	{:else if row['open_line_count'] === 0}
+		<span class="text-muted-foreground">{ctx.t('component.order_balance_complete')}</span>
+	{:else}
+		<span class="tabular-nums">{String(row['open_line_count'])} / {String(row['line_count'])}</span>
+	{/if}
+{/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	<Table
 		{ctx}
@@ -132,13 +192,14 @@
 		initial_filter={{ active: { eq: true } }}
 		columns={[
 			'number',
-			'title',
 			'party',
 			{
 				field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'status',
 				label: ctx.t('component.order_status'),
 				cell: orderStatusCell
 			},
+			{ field: 'open_line_count', cell: balanceCell },
+			'title',
 			...(ctx.catalog?.orders?.fields?.total ? (['total'] as const) : []),
 			'owner'
 		]}
@@ -200,9 +261,14 @@
 	variant={showPurchase ? 'full' : 'page'}
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
+		<KingdeeStatusBadge {ctx} read={kingdeeRead} />
 	{/snippet}
 	<Stack size="fill" gap="sm">
+		{#if kingdeeRead?.error || (kingdeeSummary && kingdeeSummary.state !== 'not_configured' && (kingdeeSummary.state !== 'connected' || kingdeeSummary.health.status !== 'healthy'))}
+			<p role="status" class="text-meta text-tone-warning-text">
+				{ctx.t('component.kingdee_snapshot')}
+			</p>
+		{/if}
 		{#if showPurchase}
 			<Tabs
 				tabs={[

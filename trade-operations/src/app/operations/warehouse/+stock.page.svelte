@@ -28,10 +28,8 @@
 	} from '../../../lib/xlsx.js';
 	import {
 		logisticsStockAvailabilityRead,
-		logisticsStockProductsRead,
 		stockAvailability,
-		stockAvailabilityRead,
-		stockProductsRead
+		stockAvailabilityRead
 	} from './stock-availability.js';
 	import { displayUnit, priceToDisplay, qtyToDisplay } from '../../../lib/unit-display.js';
 
@@ -73,18 +71,8 @@
 				: ctx.query(stockAvailabilityRead)
 			: null
 	);
-	// the products the stock and open orders name, once the first read names them
-	const named = $derived(
-		inventory?.current
-			? logistics
-				? ctx.query(logisticsStockProductsRead(inventory.current))
-				: ctx.query(stockProductsRead(inventory.current))
-			: null
-	);
-	const answer = $derived(
-		inventory?.current && named?.current ? { ...inventory.current, ...named.current } : null
-	);
-	const failure = $derived(inventory?.error ?? named?.error);
+	const answer = $derived(inventory?.current ?? null);
+	const failure = $derived(inventory?.error);
 	const incomplete = $derived(Boolean(answer && Object.values(answer).some((page) => page.next)));
 	const rows = $derived(
 		answer
@@ -369,7 +357,9 @@
 				title: incomplete
 					? `${ctx.t('models.stock_snapshots.label')} · ${ctx.t('stock.availability.incomplete')}`
 					: ctx.t('models.stock_snapshots.label'),
-				description: ctx.t('stock.availability.basis'),
+				description: rows.some((row) => row.stock_as_of === null || row.orders_as_of === null)
+					? ctx.t('stock.availability.unconfirmed')
+					: ctx.t('stock.availability.basis'),
 				new: false,
 				actions:
 					rows.length > 0
@@ -424,7 +414,7 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
+		<KingdeeStatusBadge {ctx} read={kingdeeRead} />
 	{/snippet}
 	<Stack size="fill" gap="sm">
 		<Tabs

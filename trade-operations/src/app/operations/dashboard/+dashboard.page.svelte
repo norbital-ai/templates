@@ -142,7 +142,10 @@
 		ages && hasAccountReceivables ? ctx.query(recentReceivablesRead) : null
 	);
 	const recentMirror = $derived(
-		hasAccountReceivables && recentReceivables?.current && kingdeeInstances !== null
+		hasAccountReceivables &&
+			recentReceivables?.current &&
+			!recentReceivables.current.source_receivables.next &&
+			kingdeeInstances !== null
 			? recentSnapshots(
 					recentReceivables.current.source_receivables.rows,
 					kingdeeInstances.map((row) => row.id),
@@ -172,8 +175,7 @@
 							? {
 									sys_integration: {
 										where: { integration: { eq: 'kingdee' } },
-										fields: ['active'] as const,
-										limit: 100
+										fields: ['active'] as const
 									}
 								}
 							: {})
@@ -360,7 +362,7 @@
 					{/if}
 				</Button>
 			{/if}
-			<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
+			<KingdeeStatusBadge {ctx} read={kingdeeRead} />
 		</Inline>
 	{/snippet}
 	{#if !Object.values(shown).some(Boolean)}<EmptyState title={ctx.t('dashboard.access')} />
@@ -411,8 +413,13 @@
 						icon="lucide:refresh-cw"
 						selected={opened === 'kingdee'}
 					>
-						{@render count(kingdeeCounts?.all, followUp?.error ?? failed?.error)}
-						{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
+						{#if kingdeeRead?.error}
+							<span class="text-meta">{ctx.t('dashboard.unavailable')}</span>
+						{:else if kingdeeSummary?.state === 'connected' && kingdeeSummary.health.status !== 'healthy'}
+							<span class="text-meta wrap-anywhere text-tone-warning-text">
+								{kingdeeSummary.health.detail ?? ctx.t('component.kingdee_attention_hint')}
+							</span>
+						{:else if kingdeeSummary && kingdeeSummary.state !== 'connected'}
 							<span
 								class={kingdeeSummary.state === 'connection_error'
 									? 'text-meta text-destructive'
@@ -426,14 +433,15 @@
 											: 'component.kingdee_connection_error'
 								)}
 							</span>
+						{:else}
+							{@render count(
+								kingdeeRead && !kingdeeSummary ? undefined : kingdeeCounts?.all,
+								followUp?.error ?? failed?.error
+							)}
+							{#if kingdeeCounts}
+								{@render meta([[ctx.t('dashboard.kingdee_failed'), kingdeeCounts.failed]])}
+							{/if}
 						{/if}
-						{@render meta([
-							[ctx.t('dashboard.kingdee_failed'), kingdeeCounts?.failed ?? 0],
-							[
-								ctx.t('component.contract_pending'),
-								kingdeeCounts ? kingdeeCounts.all - kingdeeCounts.failed : 0
-							]
-						])}
 					</Tile>
 				{/if}
 				{#if shown.overdue}
@@ -442,14 +450,19 @@
 						icon="lucide:clock-alert"
 						href={analysis('aging')}
 					>
-						{@render money(
-							overdue?.map((row) => ({
-								currency: row.currency,
-								amount: row.overdue,
-								note: ctx.t('dashboard.customers_count', { count: row.customers })
-							})) ?? null,
-							overdueError
-						)}
+						{#if kingdeeRead?.error || (kingdeeRead && (!kingdeeSummary || kingdeeSummary.state !== 'connected' || kingdeeSummary.health.status !== 'healthy'))}
+							<span class="text-meta">
+								{ctx.t(kingdeeRead?.loading ? 'dashboard.loading' : 'dashboard.unavailable')}
+							</span>
+						{:else}
+							{@render money(
+								overdue?.map((row) => ({
+									currency: row.currency,
+									amount: row.overdue,
+									note: ctx.t('dashboard.customers_count', { count: row.customers })
+								})) ?? null,
+								overdueError
+							)}{/if}
 					</Tile>
 				{/if}
 				{#if shown.credit}

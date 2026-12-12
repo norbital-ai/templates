@@ -87,8 +87,10 @@ export const bindings = {
 			'unit',
 			'deleted',
 			'unused',
-			'detail_deleted'
+			'detail_deleted',
+			'tax_rate'
 		],
+		decimals: ['tax_rate'],
 		fields: {
 			external_code: column('products', 'FItemID'),
 			source_number: column('products', 'FNumber'),
@@ -101,7 +103,8 @@ export const bindings = {
 			unit: column('unit', 'FName'),
 			deleted: column('products', 'FDeleted'),
 			unused: column('products', 'FUnUsed'),
-			detail_deleted: column('detail', 'FDeleted')
+			detail_deleted: column('detail', 'FDeleted'),
+			tax_rate: column('detail', 'FTaxRate')
 		},
 		joins: [
 			{
@@ -444,7 +447,7 @@ export function normalizeSourceRow(
 			unit: text('unit', true),
 			currency: baseCurrency,
 			unit_price: null,
-			tax_rate: null,
+			tax_rate: text('tax_rate', true),
 			active: common.active && !flag('detail_deleted', true)
 		};
 	}

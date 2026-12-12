@@ -499,7 +499,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 							'orders.update': [
 								{
 									target: yield* t.at('orders', order),
-									set: { currency: locale === 'zh' ? 'CNY' : 'USD' }
+									set: { currency: 'USD', document_language: locale }
 								}
 							]
 						});

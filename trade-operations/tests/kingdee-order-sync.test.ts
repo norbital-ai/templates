@@ -1,7 +1,12 @@
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
+import { followUpOrders } from '../src/app/operations/dashboard/kingdee-follow-up.js';
+import { directApprovalEnabled } from '../src/integration/kingdee/connection-status.js';
 import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
-import { sourceOrderSql } from '../src/integration/kingdee/submission.js';
+import {
+	directApprovedSalesOrderSql,
+	sourceOrderSql
+} from '../src/integration/kingdee/submission.js';
 import {
 	bindKingdeeOwner,
 	committed,
@@ -517,6 +522,39 @@ it.live(
 			const done = (yield* as.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } }))
 				.orders.rows[0];
 			expect(done?.$sync?.kingdee?.status).toBe('ok');
+		})
+);
+
+it.live(
+	'the line balance and order filter follow partial, excess, closed and reopened Kingdee entries',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* syncedSale();
+			for (const [qty, closed, remaining] of [
+				['6', 0, '4'],
+				['12', 0, '0'],
+				['3', 1, '0'],
+				['0', 0, '10']
+			] as const) {
+				s.setEntries(s.entries().map((row) => ({ ...row, stock_qty: qty, mrp_closed: closed })));
+				yield* s.pull;
+				const { orders, order_lines } = yield* s.read();
+				const line = order_lines.rows[0];
+				expect(sameDecimal(line?.remaining_quantity ?? '-1', remaining)).toBe(true);
+				const count = remaining === '0' ? 0 : 1;
+				expect(orders.rows[0]).toMatchObject({ open_line_count: count, unreported_line_count: 0 });
+				const open = yield* s.as.query({
+					orders: {
+						where: { id: { eq: s.sale.order }, active: { eq: true }, open_line_count: { gt: 0 } }
+					},
+					order_lines: {
+						where: { order: { eq: s.sale.order }, remaining_quantity: { gt: '0' } },
+						order_by: { remaining_quantity: 'desc' }
+					}
+				});
+				expect(open.orders.rows).toHaveLength(count);
+				expect(open.order_lines.rows).toHaveLength(count);
+			}
 		})
 );
 
@@ -1039,6 +1077,17 @@ it.live('an order Kingdee cannot take leaves the others of its batch', () =>
 		const as = yield* t.as(t.admin);
 		const good = yield* kingdeeDraft(t, fixture);
 		const bad = yield* kingdeeDraft(t, fixture);
+		committed(
+			'orders',
+			yield* as.act({
+				'orders.update': [
+					{ target: yield* t.at('orders', bad.order), set: { payment_terms: PROBE_NET60 } }
+				]
+			})
+		);
+		// Both were valid when confirmed. Removing one term before delivery must only block that order.
+		yield* confirm(t, bad.order);
+		yield* confirm(t, good.order);
 		const { settlementRules, ...configuration } = fixture.configuration();
 		const { 'PROBE-NET60': _, ...rules } = JSON.parse(settlementRules);
 		yield* as.act({
@@ -1049,23 +1098,23 @@ it.live('an order Kingdee cannot take leaves the others of its batch', () =>
 				}
 			]
 		});
-		committed(
-			'orders',
-			yield* as.act({
-				'orders.update': [
-					{ target: yield* t.at('orders', bad.order), set: { payment_terms: PROBE_NET60 } }
-				]
-			})
-		);
-		// both go in one write
-		yield* confirm(t, bad.order);
-		yield* confirm(t, good.order);
 		yield* t.deliver();
 		const { orders } = yield* as.query({
 			orders: { where: { id: { in: [good.order, bad.order] } }, fields: ['number'] }
 		});
 		const status = (id: string) => orders.rows.find((row) => row.id === id)?.$sync?.kingdee?.status;
 		expect([status(good.order), status(bad.order)]).toEqual(['ok', 'failed']);
+		const notices = yield* t.db.rows(
+			Schema.Struct({ key: Schema.NullOr(Schema.String), ref: Schema.NullOr(Schema.String) }),
+			{
+				text: "SELECT recipient #>> '{i18n,body,key}' AS key, recipient #>> '{i18n,body,values,record}' AS ref FROM sys_notification WHERE title = 'Your change was refused'",
+				params: []
+			}
+		);
+		expect(notices).toContainEqual({
+			key: 'sync.refusal.settlement',
+			ref: orders.rows.find((row) => row.id === bad.order)?.number
+		});
 		expect(fixture.submissions.size).toBe(1);
 	})
 );
@@ -1826,5 +1875,94 @@ it.live(
 			yield* s.pull;
 			const { orders } = yield* s.as.query({ orders: {} });
 			expect(orders.rows.filter((row) => row.title === own.reference)).toHaveLength(0);
+		})
+);
+
+it.live('a missing settlement blocks confirmation while the order is still an editable draft', () =>
+	Effect.gen(function* () {
+		const fixture = kingdeeFixture();
+		const t = yield* workspace({ source: fixture.request });
+		const as = yield* t.as(t.admin);
+		const { order } = yield* kingdeeDraft(t, fixture);
+		yield* as.act({
+			'sys_integration.update': [
+				{
+					target: { id: fixtureId('sys_integration', 'kingdee') },
+					set: {
+						configuration: {
+							...fixture.configuration(),
+							settlementRules: JSON.stringify({ OTHER: { creditDays: 4, fromMonthEnd: false } })
+						}
+					}
+				}
+			]
+		});
+		const refusal = yield* Effect.flip(
+			as.act({
+				'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+			})
+		);
+		expect(refusal).toMatchObject({ key: 'errors.kingdee_setup_settlementRules' });
+		const { orders } = yield* as.query({
+			orders: { where: { id: { eq: order } }, fields: ['status'] }
+		});
+		expect(orders.rows[0]?.status).toBe('draft');
+		yield* t.deliver();
+		expect(fixture.submissions.size).toBe(0);
+	})
+);
+
+it.live(
+	'new sales orders read back as audited in one write when enabled, without auditing older drafts',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const t = yield* workspace({ source: fixture.request });
+			const admin = yield* t.as(t.admin);
+			const old = yield* kingdeeSale(t, fixture);
+			yield* t.deliver();
+			yield* t.pull('orders');
+			const fresh = yield* kingdeeDraft(t, fixture);
+			const setup = { ...fixture.configuration(), directApproveOrders: true, approverId: '88' };
+			expect(directApprovalEnabled(fixture.configuration())).toBe(false);
+			expect(directApprovalEnabled(setup)).toBe(true);
+			yield* admin.act({
+				'sys_integration.update': [
+					{
+						target: { id: fixtureId('sys_integration', 'kingdee') },
+						set: { configuration: setup }
+					}
+				]
+			});
+			yield* confirm(t, fresh.order);
+			yield* t.deliver();
+			yield* t.pull('orders');
+			yield* t.pull('order_lines');
+			const direct = fixture.calls.filter(
+				(op) => op.op === 'call' && op.arguments.stmt === directApprovedSalesOrderSql
+			);
+			expect(direct).toHaveLength(1);
+			expect(fixture.submissions.size).toBe(2);
+			const saved = [...fixture.submissions.values()].find(
+				(item) => item.header.FCheckerID === '88'
+			);
+			expect(saved?.header).toMatchObject({
+				FStatus: '1',
+				FCheckerID: '88',
+				FCheckDate: '2026-10-10T00:00:00'
+			});
+			const { orders } = yield* admin.query({
+				orders: { where: { id: { in: [fresh.order, old.order] } }, fields: ['kingdee'] }
+			});
+			expect(orders.rows.find((row) => row.id === fresh.order)?.kingdee).toMatchObject({
+				status: 'issued',
+				closed: false
+			});
+			expect(orders.rows.find((row) => row.id === old.order)?.kingdee).toMatchObject({
+				status: 'draft',
+				closed: false
+			});
+			const queue = yield* admin.query({ orders: { where: followUpOrders, fields: ['number'] } });
+			expect(queue.orders.rows.map((row) => row.id)).toEqual([old.order]);
 		})
 );

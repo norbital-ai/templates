@@ -7,6 +7,7 @@ export default model('source_payables', {
 	fields: {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		shard: { kind: 'int', default: 0 },
+		shard_count: { kind: 'int', min: 1, default: 1 },
 		currency: { kind: 'currency' },
 		observed_at: { kind: 'instant' },
 		entries: { kind: 'json', shape: payableEntries },

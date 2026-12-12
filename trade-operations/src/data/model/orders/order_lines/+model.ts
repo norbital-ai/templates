@@ -341,6 +341,14 @@ export default model('order_lines', {
 			scale: 3,
 			optional: true
 		},
+		// A draft or an older mirror may have no reported quantity. Leave its balance
+		// unknown until the feed reports it. A closed line has nothing left to deliver.
+		remaining_quantity: {
+			kind: 'decimal',
+			scale: 3,
+			computed:
+				'coalesce(line_closed, false) || quantity <= shipped_quantity ? 0 : quantity - shipped_quantity'
+		},
 		line_closed: {
 			kind: 'bool',
 			optional: true
@@ -418,7 +426,8 @@ export default model('order_lines', {
 	},
 	indexes: {
 		search: { text: ['product', 'product_code'] },
-		by_product: { on: ['product'] }
+		by_product: { on: ['product'] },
+		by_balance: { on: ['remaining_quantity', 'order'] }
 	},
 	// a line created through its order's `'orders.lines'` layer runs this after the order's own `create.transform`
 	create: {

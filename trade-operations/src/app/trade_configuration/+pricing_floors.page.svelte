@@ -1,10 +1,14 @@
 <script lang="ts">
+	import { workspaceCurrency } from '../../lib/workspace-defaults.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { PlainDate, type CurrencyCode } from '@norbital-ai/fuselage';
 	import { BigDecimal, DateTime, Effect } from 'effect';
 	import { fork } from '@norbital-ai/ui/effect';
 	import {
+		Button,
+		Icon,
+		confirm_action,
 		Combobox,
 		CustomView,
 		DateMatrix,
@@ -31,6 +35,7 @@
 		priceBookExportPriorRead,
 		priceBookFloors,
 		priceBookImportFloorsRead,
+		priceBookImportTermsRead,
 		priceBookImportProductsRead,
 		priceBookMonths,
 		priceBookRead,
@@ -41,6 +46,7 @@
 		type PriceEdit,
 		type PriceRow
 	} from './price-book.js';
+	import { readAllPages, reportPages } from '../../lib/reports.js';
 	import { downloadWorkbook } from '../../lib/xlsx.js';
 
 	const settings = ctx.query({
@@ -118,12 +124,19 @@
 			)
 		].sort((a, b) => a.localeCompare(b))
 	);
+	// A workbook has no currency column. Users must be able to choose one even for the first import.
+	const currencyCode = (code: string | null): code is CurrencyCode =>
+		code !== null && /^[A-Z]{3}$/.test(code);
+	const availableCurrencies = Intl.supportedValuesOf('currency').filter(currencyCode);
+	const currencyOptions = $derived([
+		...new Set([...currencies, workspaceCurrency, ...availableCurrencies])
+	]);
 	const currency = $derived(
-		chosenCurrency !== null && currencies.includes(chosenCurrency)
+		chosenCurrency !== null && currencyOptions.includes(chosenCurrency)
 			? chosenCurrency
-			: (currencies.find((value) => value === 'CNY') ?? currencies[0] ?? null)
+			: (currencies.find((value) => value === workspaceCurrency) ?? currencies[0] ?? null)
 	);
-	const activeCurrency = $derived<CurrencyCode>(currency ?? 'CNY');
+	const activeCurrency = $derived<CurrencyCode>(currency ?? workspaceCurrency);
 	const months = $derived(catalog.current ? priceBookMonths(catalog.current, group, currency) : []);
 	const month = $derived(
 		chosenMonth ?? (months.includes(currentMonth) ? currentMonth : (months[0] ?? currentMonth))
@@ -144,6 +157,7 @@
 	const save = use_act(ctx);
 	type BookFeedback = { readonly kind: 'error' | 'notice'; readonly message: string };
 	let uploading = $state(false);
+	let downloading = $state(false);
 	let feedbackMessage = $state<BookFeedback | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	const rowByKey = $derived(new Map(rows.map((row) => [row.key, row])));
@@ -191,21 +205,63 @@
 			const targetCurrency = activeCurrency;
 			const targetMonth = month;
 			const targetDays = monthDays(targetMonth);
-			const monthAnswer = yield* ctx.query(priceBookExportMonthRead(targetCurrency, targetMonth));
-			const priorAnswer = yield* ctx.query(priceBookExportPriorRead(targetCurrency, targetMonth));
+			const stamp = DateTime.formatIso(yield* DateTime.now);
+			const read = priceBookExportMonthRead(targetCurrency, targetMonth);
+			const monthAnswer = yield* ctx.query(read);
+			const [products, monthFloors] = yield* Effect.all(
+				[
+					reportPages(monthAnswer.products, (after) =>
+						ctx.query({ products: { ...read.products, after } }).pipe(Effect.map((r) => r.products))
+					),
+					reportPages(monthAnswer.pricing_floors, (after) =>
+						ctx
+							.query({ pricing_floors: { ...read.pricing_floors, after } })
+							.pipe(Effect.map((r) => r.pricing_floors))
+					)
+				],
+				{ concurrency: 2 }
+			);
+			// A populated month already has the newest price for every pair it exports.
+			const prior = priceBookExportPriorRead(targetCurrency, targetMonth);
+			const priorFloors = monthFloors.length
+				? []
+				: yield* readAllPages((after) =>
+						ctx
+							.query({ pricing_floors: { ...prior.pricing_floors, ...(after ? { after } : {}) } })
+							.pipe(Effect.map((r) => r.pricing_floors))
+					);
 			const exportRows = buildFloorMatrixExportRows({
 				month: targetMonth,
 				warehouses: catalog.current?.warehouses.rows ?? [],
-				products: monthAnswer.products.rows,
-				monthFloors: monthAnswer.pricing_floors.rows,
-				priorFloors: priorAnswer.pricing_floors.rows
+				products,
+				monthFloors,
+				priorFloors
 			});
-			const stamp = DateTime.formatIso(yield* DateTime.now);
 			const bytes = yield* buildFloorMatrixXlsx(targetDays, exportRows, { stamp });
 			downloadWorkbook(`price-book-${targetCurrency}-${targetMonth}.xlsx`, bytes);
 		}).pipe(
 			Effect.mapError((cause) => (cause instanceof Error ? cause : new Error(String(cause))))
 		);
+
+	function downloadBook() {
+		if (downloading) return;
+		feedbackMessage = null;
+		downloading = true;
+		fork(
+			downloadMatrix().pipe(
+				Effect.catch((error) =>
+					Effect.sync(() => {
+						feedbackMessage = { kind: 'error', message: error.message };
+					})
+				),
+				Effect.ensuring(
+					Effect.sync(() => {
+						downloading = false;
+					})
+				)
+			)
+		);
+	}
 
 	const describeIssue = (issue: FloorMatrixImportIssue): string => {
 		const detail = issue.raw ? ` (${issue.raw})` : '';
@@ -237,21 +293,44 @@
 				});
 				const parsed = yield* parseFloorMatrixXlsx(new Uint8Array(buffer), targetMonth);
 				const codes = [...new Set(parsed.cells.map((cell) => cell.code).filter(Boolean))];
-				const productsAnswer =
-					codes.length > 0 ? yield* ctx.query(priceBookImportProductsRead(codes)) : null;
-				const products = productsAnswer?.products.rows ?? [];
+				const productsRead = priceBookImportProductsRead(codes);
+				const products = codes.length
+					? yield* readAllPages((after) =>
+							ctx
+								.query({ products: { ...productsRead.products, ...(after ? { after } : {}) } })
+								.pipe(Effect.map((r) => r.products))
+						)
+					: [];
 				const productIds = products.map((product) => product.id);
-				const existingAnswer =
-					productIds.length > 0
-						? yield* ctx.query(priceBookImportFloorsRead(targetCurrency, productIds))
-						: null;
+				const readPrices = (period?: string) => {
+					const read = priceBookImportFloorsRead(targetCurrency, productIds, period);
+					return readAllPages((after) =>
+						ctx
+							.query({ pricing_floors: { ...read.pricing_floors, ...(after ? { after } : {}) } })
+							.pipe(Effect.map((r) => r.pricing_floors))
+					);
+				};
+				const snapshot = productIds.length
+					? yield* Effect.all(
+							{
+								prices: readPrices(targetMonth),
+								terms: ctx
+									.query(priceBookImportTermsRead(targetCurrency, productIds))
+									.pipe(Effect.map((r) => r.pricing_floors))
+							},
+							{ concurrency: 2 }
+						)
+					: null;
+				// If the grouped result is incomplete, page the full history to preserve exact validation.
+				const existing = snapshot?.terms.next ? yield* readPrices() : (snapshot?.prices ?? []);
 				const plan = planFloorMatrixImport({
 					parsed,
 					currency: targetCurrency,
 					warehouses,
 					knownGroups,
 					products,
-					existing: existingAnswer?.pricing_floors.rows ?? []
+					...(snapshot && !snapshot.terms.next ? { terms: snapshot.terms.rows } : {}),
+					existing
 				});
 				if (plan.issues.length > 0) {
 					const stale = plan.issues.some((issue) => issue.reason === 'stale');
@@ -269,6 +348,26 @@
 					feedbackMessage = { kind: 'notice', message: ctx.t('component.price_book_no_changes') };
 					return;
 				}
+				const added = plan.rows.filter((row) => row.import_revision === 0).length;
+				const confirmed = yield* confirm_action({
+					title: ctx.t('component.price_book_review', {
+						month: targetMonth,
+						currency: targetCurrency
+					}),
+					body:
+						ctx.t('component.price_book_review_counts', {
+							regions: String(new Set(plan.rows.map((row) => row.group_code)).size),
+							added: String(added),
+							updated: String(plan.rows.length - added),
+							unchanged: String(plan.unchanged)
+						}) +
+						(parsed.stamp === null && added !== plan.rows.length
+							? ' ' + ctx.t('component.price_book_no_stamp')
+							: ''),
+					cancel_label: ctx.t('component.cancel'),
+					confirm_label: ctx.t('component.price_book_import')
+				});
+				if (!confirmed) return;
 				const outcome = yield* ctx.act({
 					'pricing_floors.import': {
 						rows: plan.rows,
@@ -322,7 +421,7 @@
 />
 
 {#snippet bookScope()}
-	<Cluster gap="sm" align="center" {@attach ctx.ui.landmarks?.anchor('scope')}>
+	<Cluster gap="sm" align="center" class="max-w-full" {@attach ctx.ui.landmarks?.anchor('scope')}>
 		<InputGroup label={ctx.t('component.price_book_region')} for="price-book-group">
 			<Combobox
 				id="price-book-group"
@@ -335,9 +434,9 @@
 		<InputGroup label={ctx.t('models.pricing_floors.fields.currency')} for="price-book-currency">
 			<Combobox
 				id="price-book-currency"
-				options={currencies.map((value) => ({ value, label: value }))}
-				value={currency}
-				on_change={(value) => (chosenCurrency = value)}
+				options={currencyOptions.map((value) => ({ value, label: value }))}
+				value={activeCurrency}
+				on_change={(value) => (chosenCurrency = currencyCode(value) ? value : null)}
 				placeholder={ctx.t('models.pricing_floors.fields.currency')}
 			/>
 		</InputGroup>
@@ -369,6 +468,27 @@
 				}}
 			/>
 		</InputGroup>
+		<Cluster gap="sm" class="max-w-full">
+			<Button
+				variant="outline"
+				disabled={downloading || uploading || !catalog.current}
+				onclick={downloadBook}
+			>
+				<Icon name="lucide:download" />
+				{ctx.t('component.price_book_download_xlsx')}
+			</Button>
+			{#if ctx.catalog?.pricing_floors?.create}
+				<Button
+					variant="outline"
+					disabled={downloading || uploading || !catalog.current}
+					{@attach ctx.ui.landmarks?.anchor('upload')}
+					onclick={() => fileInput?.click()}
+				>
+					<Icon name="lucide:upload" />
+					{ctx.t(uploading ? 'component.price_book_uploading' : 'component.price_book_upload_xlsx')}
+				</Button>
+			{/if}
+		</Cluster>
 	</Cluster>
 {/snippet}
 
@@ -391,7 +511,11 @@
 		</div>
 	{:else}
 		<p class="p-10 text-center text-sm text-muted-foreground">
-			{ctx.t('component.price_book_empty')}
+			{ctx.t(
+				ctx.catalog?.pricing_floors?.create
+					? 'component.price_book_empty_edit'
+					: 'component.price_book_empty'
+			)}
 		</p>
 	{/if}
 {/snippet}
@@ -412,26 +536,6 @@
 			title: false,
 			description: ctx.t('component.price_book_help'),
 			controls: bookScope,
-			actions: [
-				{
-					icon: 'lucide:file-spreadsheet',
-					name: ctx.t('component.price_book_download_xlsx'),
-					run: () => downloadMatrix()
-				},
-				...(ctx.catalog?.pricing_floors?.create
-					? [
-							{
-								icon: 'lucide:upload',
-								landmark: 'upload',
-								name: ctx.t('component.price_book_upload_xlsx'),
-								disabled: () => (uploading ? ctx.t('component.price_book_uploading') : null),
-								run: () => {
-									fileInput?.click();
-								}
-							}
-						]
-					: [])
-			],
 			new: ctx.catalog?.pricing_floors?.create ? create : false
 		}}
 	>

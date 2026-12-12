@@ -2,8 +2,15 @@ import type { ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal, Duration } from 'effect';
 import { confirmedAt, feeds, type Ledger } from '../../../integration/kingdee/connection-status.js';
 
-/** The stock tab's first read: each ledger's lots summed per product, warehouse and unit, and the open commitments. */
+/** One snapshot for both sides of availability. Even inactive products can still have stock or open orders.
+ * Include only identity and unit data. The page rejects incomplete roots rather than treating missing items as zero. */
 export const stockAvailabilityRead = {
+	// Resolve freshness once per ledger. Repeating its full sync status per SKU dominates the response.
+	sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['active', 'status'] },
+	products: {
+		fields: ['source', 'external_code', 'source_number', 'name', 'unit'],
+		limit: 10000
+	},
 	commercial_settings: {
 		where: { code: { eq: 'default' } },
 		fields: ['stock_fresh_minutes'],
@@ -22,39 +29,11 @@ export const stockAvailabilityRead = {
 } as const;
 export const logisticsStockAvailabilityRead = {
 	...stockAvailabilityRead,
+	products: { ...stockAvailabilityRead.products, output: 'logistics' },
 	commercial_settings: { ...stockAvailabilityRead.commercial_settings, output: 'logistics' },
 	stock_snapshots: { ...stockAvailabilityRead.stock_snapshots, output: 'logistics' }
 } as const;
-type Stock = ReadAnswer<typeof logisticsStockAvailabilityRead>;
-/** The products a stock read names: those holding stock, and those its open orders promise by code. */
-const stockProducts = (stock: Stock) =>
-	({
-		where: {
-			or: [
-				{ id: { in: [...new Set(stock.stock_snapshots.rows.map((row) => row.key.product))] } },
-				{
-					external_code: {
-						in: [
-							...new Set(
-								stock.source_stock_commitments.rows.flatMap((row) =>
-									row.entries.map((entry) => entry.product_code)
-								)
-							)
-						]
-					}
-				}
-			]
-		},
-		fields: ['source', 'external_code', 'source_number', 'name', 'unit'],
-		source: { fields: ['active', 'status'] },
-		limit: 10000
-	}) as const;
-/** The stock tab's second read, once the first names its products. */
-export const stockProductsRead = (stock: Stock) => ({ products: stockProducts(stock) }) as const;
-export const logisticsStockProductsRead = (stock: Stock) =>
-	({ products: { ...stockProducts(stock), output: 'logistics' } }) as const;
-
-type Answer = Stock & ReadAnswer<ReturnType<typeof logisticsStockProductsRead>>;
+type Answer = ReadAnswer<typeof logisticsStockAvailabilityRead>;
 type Product = Omit<Answer['products']['rows'][number], 'source'> & { readonly source: string };
 /** One bucket of lots: a ledger's product in one warehouse and unit, and what they hold together. */
 type Lot = Answer['stock_snapshots']['rows'][number]['key'] & { readonly on_hand: string };
@@ -76,15 +55,11 @@ export function stockAvailability(answer: Answer, now: number) {
 	const freshness = Duration.toMillis(
 		Duration.minutes(answer.commercial_settings.rows[0]?.stock_fresh_minutes ?? 30)
 	);
-	// a quiet read writes nothing: a figure is as old as what its ledger last confirmed, not its row's time
-	const at = new Date(now).toISOString();
-	const productRows = answer.products.rows.flatMap((row) =>
-		row.source ? [{ ...row, source: row.source.id, ledger: row.source }] : []
-	);
-	const ledgers = new Map<string, Ledger>(productRows.map((row) => [row.source, row.ledger]));
+	const productRows = answer.products.rows;
+	const ledgers = new Map<string, Ledger>(answer.sys_integration.rows.map((row) => [row.id, row]));
 	const confirmed = (source: string, feed: (typeof feeds)[keyof typeof feeds]) => {
 		const ledger = ledgers.get(source);
-		return ledger ? confirmedAt(ledger, feed, at) : null;
+		return ledger ? confirmedAt(ledger, feed) : null;
 	};
 	const warehouses = new Map<string, Answer['warehouses']['rows'][number]>(
 		answer.warehouses.rows.map((row) => [row.id, row])

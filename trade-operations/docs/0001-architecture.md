@@ -137,7 +137,7 @@ per-order acknowledgment table. The commission board and statement retain their 
 
 ### Choices
 
-- **Commission accrues on full payment settlement**, in the month the invoice reaches 100% collection (`source_payments.settled_on`), while its calculation anchors on the order's **Signing date** (`ordered_on`) against the live `pricing_floors` catalog. Partial receipts earn nothing until full settlement.
+- **Commission follows cash.** Estimates use the order month and distinguish linked orders from drafts. Payouts use active receipts and refunds on issued invoices for linked, non-void sales orders. For each line, evaluate the sealed rule and order-date floor on the full invoiced line. Subtract rounded entitlement before the month from rounded entitlement through month end, capping net cash at 0–100% of the invoice. Exclude offsets. A later refund reduces its own month. A corrected source record can require a new statement.
 - **Below-floor is a setting.** The floor rule chooses a hint, a Commercial Manager's approval or a refusal.
 - **Kingdee mirrors store Kingdee's base unit (`KG`), while pricing and user surfaces present tonnes (`吨` / `MT`).** `pricing_floors` default to `吨` (`元/吨`), commission rules use `t`, and order lines, stock, pricing history and sales analysis convert `KG ↔ 吨` at the presentation/input boundary via `src/lib/unit-display.ts` and `unitRatio`.
 - **Freight is not deducted by default.** No Kingdee feed carries it; a workspace that records freight chooses
@@ -154,8 +154,7 @@ contract) and language. A layout carries:
   labelled in the layout's language with a translation for the other;
 - optional letterhead and company-stamp artwork.
 
-An order's currency chooses its document language (CNY prints Chinese, any other English): a sales order
-prints its quotation while draft and its sales contract once linked, a purchase order its purchase
+An order stores its document language separately from currency. A sales order prints its quotation while draft and its sales contract once linked, a purchase order its purchase
 contract, each in its case's newest published version. No version is kept per order: the signed copy the customer
 returns, filed on the order (`order_files`), is the evidence of what was signed.
 [Print layouts](0007-print-layouts.md) covers layouts, preview and download.

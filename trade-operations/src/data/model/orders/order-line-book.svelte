@@ -26,7 +26,7 @@
 	import { id_of, PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
-	import { floorDatesRead, floorsRead } from '../../../lib/commercial.js';
+	import { orderFloorsRead } from '../../../lib/commercial.js';
 
 	let {
 		ctx,
@@ -124,23 +124,14 @@
 			? { currency, group_code: groupCode, on: orderedOn, products }
 			: null
 	);
-	const datesRead = $derived(scope ? ctx.query(floorDatesRead(scope)) : null);
-	const dates = $derived(datesRead?.current?.pricing_floors.rows);
-	const rowsRead = $derived(scope && dates?.length ? ctx.query(floorsRead(scope, dates)) : null);
+	const rowsRead = $derived(scope ? ctx.query(orderFloorsRead(scope)) : null);
 	const floors = $derived.by((): readonly Floor[] | null => {
 		if (!bookRead?.current || products === null) return null;
 		if (!scope) return [];
-		if (!dates) return null;
-		if (!dates.length) return [];
-		return rowsRead?.current?.pricing_floors.rows ?? null;
+		return rowsRead?.current?.products.rows.flatMap((product) => product.pricing_floors) ?? null;
 	});
 	const failure = $derived(
-		unitsRead?.error ??
-			bookRead?.error ??
-			storedRead?.error ??
-			datesRead?.error ??
-			rowsRead?.error ??
-			null
+		unitsRead?.error ?? bookRead?.error ?? storedRead?.error ?? rowsRead?.error ?? null
 	);
 	const book = $derived<LineBook>({
 		rule: bookRead?.current?.commercial_settings.rows[0]?.floor_rule ?? 'warn',

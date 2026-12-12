@@ -1,5 +1,54 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'reports.commission.empty_estimates': 'No orders to estimate in this month',
+	'reports.commission.last_cash': 'Last receipt or refund',
+	'reports.commission.invoice_line': 'Invoice line',
+	'reports.commission.estimate': 'Estimate only',
+	'reports.commission.drafts': 'Draft estimates',
+	'reports.commission.estimates': 'Linked estimates by order month',
+	'reports.commission.cash_lines': 'Receipt details',
+	'reports.commission.payouts': 'Payouts by receipt month',
+	'component.price_book_issue.missing_terms':
+		'set the product unit and tax rate, or add the first price manually with its terms',
+	'component.kingdee_status_unavailable': 'Reconnect Kingdee to update this order.',
+	'component.cancel': 'Cancel',
+	'component.order_terms_required': 'Payment terms (required)',
+	'section.order_fulfillment': 'Fulfillment',
+	'component.price_book_empty_edit':
+		'No prices this month. Import an XLSX workbook or add a price with New.',
+	'component.order_balance_complete': 'Complete',
+	'component.order_balance_wait': 'Awaiting quantities',
+	'models.order_lines.fields.remaining_quantity': 'Remaining quantity',
+	'models.orders.fields.unreported_line_count': 'Lines awaiting balance',
+	'models.orders.fields.open_line_count': 'Open lines',
+	'section.order_paperwork': 'Documents and notes',
+	'sync.refusal.audited_po':
+		'{record}: Kingdee changes a PO’s lines only before it is audited; unaudit it there first.',
+	'sync.refusal.import_po': '{record}: The imported PO belongs to another account or branch.',
+	'sync.refusal.import_so': '{record}: The imported SO belongs to another account or branch.',
+	'sync.refusal.branch': '{record}: The order belongs to another Kingdee account or branch.',
+	'sync.refusal.readonly': '{record}: Kingdee is read-only here: order writes are switched off.',
+	'sync.refusal.closed_po': '{record}: The Kingdee PO is void or closed.',
+	'sync.refusal.closed_so': '{record}: The Kingdee SO is void or closed.',
+	'sync.refusal.missing_po': '{record}: The Kingdee PO is missing; it will not be recreated.',
+	'sync.refusal.missing_so': '{record}: The Kingdee SO is missing; it will not be recreated.',
+	'sync.refusal.settlement':
+		'{record}: Check settlementRules in the Kingdee connection before submitting this order.',
+	'sync.refusal.terms':
+		'{record}: These payment terms have no credit-day rule. Add one under Settings, Integrations, Kingdee.',
+	'component.price_book_no_stamp':
+		'No download time was found. Check the changes carefully because newer prices could be replaced.',
+	'component.price_book_review_counts':
+		'{added} new · {updated} changed · {unchanged} unchanged. Each row uses its own region. Regions affected — {regions}.',
+	'component.price_book_review': 'Import {month} prices in {currency}?',
+	'component.price_book_import': 'Import prices',
+	'component.setup_enabled': 'Enabled',
+	'component.setup_auto_approve': 'Auto-approval for new sales orders',
+	'component.kingdee_draft_detail':
+		'The last Kingdee record was an unaudited draft. Auto-approval applies only to new sales orders created here.',
+	'component.kingdee_snapshot':
+		'Orders show the last status received from Kingdee. Check the connection in Settings → Integrations before acting on a draft.',
+	'component.kingdee_unknown': 'Kingdee status unconfirmed',
 	'component.order_domestic': 'Domestic order',
 	'component.order_domestic_description':
 		'Local delivery and domestic tax-inclusive or tax-exclusive pricing.',
@@ -112,6 +161,8 @@ export default messages({
 	'stock.availability.projected': 'Projected',
 	'stock.availability.short': 'Short',
 	'stock.availability.no_region': 'No warehouse region',
+	'stock.availability.unconfirmed':
+		'Never checked or unavailable · Projections need a completed stock and open orders check for each ledger.',
 	'stock.availability.basis':
 		'Per SKU and warehouse region. On hand is Kingdee’s stock across the region’s lots and warehouses; promised out is what open sales orders have yet to ship, promised in what open purchase orders have yet to receive, both as Kingdee balances them. Projected is on hand plus promised in less promised out, and Short marks a projected shortfall. A warehouse without a region stands alone; an open order without a warehouse counts under no region. A blank means a feed is missing, older than the configured limit, or in a different unit.',
 	'stock.availability.incomplete': 'The stock report exceeds its local read limit.',
@@ -119,15 +170,15 @@ export default messages({
 	'component.pricing_history_empty': 'No price history yet',
 	'component.price_book_help':
 		"Each cell is the minimum price entered for that day; an order references the latest price effective on its signing date. Below the floor sets what happens to a sales line under its minimum or without one: a warning, a commercial manager's approval, or a refusal.",
-	'component.price_book_empty': 'No prices in this month. Choose another month or add a price.',
+	'component.price_book_empty': 'No prices this month. Choose another month.',
 	'component.price_book_loading': 'Loading price book…',
 	'component.price_book_region': 'Region',
 	'component.price_book_floor_rule': 'Floor rule',
 	'component.price_book_month': 'Month',
 	'component.commission_freight': 'Freight',
-	'component.price_book_download_xlsx': 'Download matrix (.xlsx)',
-	'component.price_book_upload_xlsx': 'Upload matrix (.xlsx)',
-	'component.price_book_uploading': 'Uploading…',
+	'component.price_book_download_xlsx': 'Download XLSX',
+	'component.price_book_upload_xlsx': 'Import XLSX',
+	'component.price_book_uploading': 'Checking workbook…',
 	'component.price_book_uploaded': 'Updated {count} floor prices.',
 	'component.price_book_no_changes': 'No price changes found in the uploaded workbook.',
 	'component.price_book_upload_errors': 'Upload blocked ({count} issues):',
@@ -166,14 +217,14 @@ export default messages({
 	'component.order_active': 'Active',
 	'component.order_archived': 'Archived',
 	'component.order_status': 'Status',
-	'component.contract_pending': 'Pending Kingdee audit',
+	'component.contract_pending': 'Kingdee draft',
 	'component.kingdee_version': 'Kingdee version',
 	'component.kingdee_status_closed': 'Closed',
 	'models.orders.fields.archived': 'Order status',
-	'component.confirmation_confirmed': 'Linked',
-	'component.confirmation_error': 'Not accepted by Kingdee',
+	'component.confirmation_confirmed': 'Audited in Kingdee',
+	'component.confirmation_error': 'Confirmation unresolved',
 	'component.kingdee_waiting':
-		'Waiting for Kingdee to take it. Its state there shows here within 5 minutes.',
+		'Awaiting confirmation from Kingdee. Keep this order until the next check.',
 	'component.readonly': 'Read-only',
 	'component.kingdee_readonly': 'Kept in Kingdee; it syncs here read-only.',
 	'component.commission_previous': 'Previously approved amount',
@@ -230,7 +281,7 @@ export default messages({
 	'component.sales_orders': 'Sales orders',
 	'component.purchase_orders': 'Purchase orders',
 	'component.kingdee_off': 'Kingdee sync off',
-	'component.kingdee_connection_error': 'Kingdee connection needs attention',
+	'component.kingdee_connection_error': 'Kingdee is disconnected. Check Settings → Integrations.',
 	'component.kingdee_review_needed': 'Kingdee sync needs review',
 	'component.kingdee_badge_not_configured': 'Kingdee · Not set up',
 	'component.kingdee_badge_off': 'Kingdee · Disconnected',
@@ -266,7 +317,7 @@ export default messages({
 	'reports.product.recent_prices': 'Charts show recent price observations.',
 	'reports.sales.incomplete': 'Could not load all sales records. Refresh to try again.',
 	'reports.sales.product': 'SKU',
-	'reports.sales.no_invoices': 'No invoices in this period',
+	'reports.sales.no_invoices': 'No invoices recorded for this period',
 	'reports.sales.no_deliveries': 'No deliveries in this period',
 	'reports.period': 'Period',
 	'reports.sales.date_basis': 'Date basis',
@@ -352,7 +403,7 @@ export default messages({
 	'reports.aging.unapplied': 'Unallocated cash',
 	'reports.aging.overpaid': 'Invoice overpayments',
 	'reports.aging.credit': 'Credit notes',
-	'reports.aging.empty': 'No open receivables or unallocated payments for this date',
+	'reports.aging.empty': 'No open receivables or unallocated payments recorded for this date',
 	'reports.aging.incomplete':
 		'This cutoff exceeds the report’s record limit. Totals are unavailable.',
 	'reports.commission.resolved': 'Calculated',
@@ -442,7 +493,10 @@ export default messages({
 	'models.orders.fields.status': 'Contract status',
 	'models.orders.fields.active': 'Active',
 	'models.orders.fields.status.draft': 'Draft',
-	'models.orders.fields.ordered_on': 'Signing date',
+	'models.orders.fields.ordered_on': 'Order date',
+	'models.orders.fields.document_language': 'Document language',
+	'models.orders.fields.document_language.en': 'English',
+	'models.orders.fields.document_language.zh': 'Chinese',
 	'models.orders.fields.currency': 'Currency',
 	'models.orders.fields.tax_inclusive': 'Tax inclusive',
 	'models.orders.fields.valid_from': 'Validity',
@@ -543,7 +597,7 @@ export default messages({
 	'models.warehouses.fields.source_updated_at': 'Updated',
 	'app.trade.description': 'Commercial work within each order.',
 	'app.trade_configuration.title': 'Trade configuration',
-	'section.seal': 'Contract',
+	'section.order_pricing': 'Pricing and payment',
 	'section.shipping': 'Shipping & delivery',
 	'models.commission_statements.label': 'Monthly commission statements',
 	'models.commission_statements.singular': 'Monthly commission statement',
@@ -572,7 +626,7 @@ export default messages({
 	'reports.commission.expression_error': 'Expression could not be evaluated',
 	'reports.commission.ineligible': 'Excluded: the rule does not apply',
 	'component.commission_rules_hint':
-		'Dated commission rules for sales orders linked to Kingdee, evaluated in Analysis under Commission once each invoice is fully paid. Freight treatment decides whether freight is deducted from net before commission and margin. Each order anchors its floor on its signing date; acknowledged monthly statements are sealed.',
+		'Dated commission rules for sales orders linked to Kingdee, calculated in proportion to receipts. Refunds reduce commission in the refund month. Order estimates never enter a payout. Freight treatment decides whether freight is deducted from net before commission and margin. Each order anchors its floor on its signing date; acknowledged monthly statements are sealed.',
 	'section.lines': 'Items',
 	'component.orders': 'Orders',
 	'component.export_xlsx': 'Export XLSX',
@@ -659,8 +713,6 @@ export default messages({
 	'reports.aging.days_overdue': 'Days overdue',
 	'reports.commission.basis_quantity': 'Basis quantity',
 	'reports.commission.spread': 'Spread over floor',
-	'reports.commission.salespeople': 'Salespeople',
-	'reports.commission.lines': 'Lines',
 	'component.credit_exceptions': 'Credit release',
 	'reports.credit.held': 'Held in Kingdee',
 	'reports.credit.over_limit': 'Over limit',
@@ -669,7 +721,6 @@ export default messages({
 	'reports.credit.invoices': 'Overdue invoices',
 	'reports.credit.scope':
 		'Customers held in Kingdee or over their credit limit, and credit release approvals',
-	'reports.credit.empty': 'No customer is held or over limit',
 	'integrations.kingdee.configuration.fields.purchaseAccount':
 		'Verified SQL account for purchase documents',
 	'models.source_purchase_lines.label': 'Kingdee purchases',
@@ -807,7 +858,7 @@ export default messages({
 	'app.partners.guide_releases': 'Open a blocked delivery to request its release',
 	'app.trade_configuration.guide_scope': 'Choose the region, currency and month of the price book',
 	'app.trade_configuration.guide_book': 'Set the minimum price of a product on a day',
-	'app.trade_configuration.guide_upload': 'Upload the monthly price workbook',
+	'app.trade_configuration.guide_upload': 'Import the monthly price workbook',
 	'dashboard.access': 'Nothing on the dashboard is available with your current access.',
 	'dashboard.loading': 'Loading…',
 	'dashboard.unavailable': 'Unavailable',
@@ -842,6 +893,10 @@ export default messages({
 	'models.source_payables.label': 'Kingdee payables snapshots',
 	'models.source_payables.singular': 'Kingdee payables snapshot',
 	'models.source_payables.fields.source': 'Ledger',
+	'errors.aging_incomplete':
+		'Ledger history is incomplete. Check the account sync and retry before using these totals.',
+	'models.source_receivables.fields.shard_count': 'Expected shards',
+	'models.source_payables.fields.shard_count': 'Expected shards',
 	'models.source_payables.fields.shard': 'Shard',
 	'models.source_payables.fields.currency': 'Currency',
 	'models.source_payables.fields.observed_at': 'Observed at',
@@ -866,7 +921,7 @@ export default messages({
 		'One row per non-cancelled purchase order line; customs duty and import VAT from expense invoices are allocated by receipt amount.',
 	'reports.purchases.incomplete':
 		'Could not load all purchase listing records. Refresh to try again.',
-	'reports.purchases.empty': 'No purchase order lines in this period',
+	'reports.purchases.empty': 'No purchase order lines recorded for this period',
 	'reports.purchases.order_number': 'Purchase order',
 	'reports.purchases.quantity': 'Ordered qty',
 	'reports.purchases.unit_price': 'Unit price (tax incl.)',
@@ -904,7 +959,7 @@ export default messages({
 	'reports.payables.kind.invoice': 'Purchase invoice',
 	'reports.payables.kind.expense': 'Expense invoice',
 	'reports.payables.kind.payment': 'Payment',
-	'reports.payables.empty': 'No open payables or unallocated payments for this date',
+	'reports.payables.empty': 'No open payables or unallocated payments recorded for this date',
 	'reports.payables.incomplete': 'Could not load all payables aging records. Refresh to try again.',
 	'reports.payables.cutoff_scope':
 		'Open purchase invoices and unallocated payments on local purchase orders as of the selected date.',
@@ -1052,7 +1107,7 @@ export default messages({
 	'integrations.kingdee.configuration.fields.defaultEmployeeId':
 		'Kingdee employee ID for orders whose salesperson has no profile here',
 	'integrations.kingdee.configuration.fields.directApproveOrders':
-		'Directly approve synced sales orders in Kingdee (FStatus=1)',
+		'Auto-approve new sales orders in Kingdee',
 	'integrations.kingdee.configuration.fields.directWriteCreditLimit':
 		'Write approved credit limit changes directly to Kingdee ICCreditObject',
 	'errors.kingdee_id_invalid': 'Enter a positive numeric Kingdee internal ID.',
@@ -1103,7 +1158,7 @@ export default messages({
 	'reports.credit.current': 'Current',
 	'reports.credit.scope_all':
 		'Customers with open receivables or Kingdee credit balances, credit limits, and overdue invoices.',
-	'reports.credit.empty_all': 'No customers currently owe a balance.',
+	'reports.credit.empty_all': 'No outstanding customer balances in the available records',
 	'reports.credit.filter_all': 'All owing',
 	'reports.credit.filter_exceptions': 'Exceptions only',
 	'reports.credit.open_invoices': 'Open invoices',
@@ -1211,12 +1266,32 @@ export default messages({
 	'component.kingdee_void_confirm': 'Void {number} in Kingdee? This cannot be undone here.',
 	'component.kingdee_close_confirm': 'Close {number} in Kingdee? This cannot be undone here.',
 	'component.kingdee_refused_detail':
-		'Kingdee did not accept it: {reason} Edit and save to send it again.',
+		'{reason} Check the original order in Kingdee before retrying. Do not create a second order.',
 	'component.kingdee_sending': 'Going to Kingdee',
 	'component.kingdee_not_sent': 'Not sent to Kingdee',
 	'component.kingdee_not_sent_detail':
 		'This Kingdee connection is not set up to write orders. Ask an administrator.',
 	'component.payments_empty': 'No payments yet',
+	'errors.kingdee_setup_writeAccount': 'Read-only. Set the verified order account to send orders.',
+	'errors.kingdee_setup_purchaseAccount': 'Verify purchasing for the same ledger as sales.',
+	'errors.kingdee_setup_billerId': 'Set a valid Kingdee biller ID.',
+	'errors.kingdee_setup_approverId': 'Check the approver ID for direct approval.',
+	'errors.kingdee_setup_branchNo': 'Check the Kingdee branch number.',
+	'errors.kingdee_setup_baseCurrency': 'Check the ledger base currency.',
+	'errors.kingdee_setup_currencyBindings':
+		'Map the order currency and identify exactly one base currency.',
+	'errors.kingdee_setup_settlementRules':
+		'Set the credit days for these payment terms in Kingdee settings.',
+	'component.setup_scope':
+		'These settings describe the ledger. Run the connection test to check database access.',
+	'component.setup_read': 'Read',
+	'component.setup_credit_write': 'Direct credit limit changes',
+	'component.setup_credit': 'Credit feed',
+	'component.setup_off': 'Off',
+	'component.setup_connected': 'Connected',
+	'component.setup_configured': 'Configured',
+	'errors.sales_origin':
+		'Standalone invoices need their own dimensions and cannot reference an order. Linked sales use the order instead.',
 	'errors.kingdee_owner_unbound':
 		'The salesperson has no Kingdee employee and department ID. Add them under Dashboard → Kingdee profile first.',
 	'component.credit_release_kis_permanent_sent':
@@ -1244,7 +1319,7 @@ export default messages({
 	'integrations.kingdee.configuration.help.defaultEmployeeId':
 		'Who owns an order whose Kingdee salesperson has no profile here. Empty: such an order waits.',
 	'integrations.kingdee.configuration.help.directApproveOrders':
-		'On: an order linked from here is audited in Kingdee at once.',
+		'When you first link a new sales order, Kingdee records the approval in the same write. Existing drafts and purchase orders are unchanged.',
 	'integrations.kingdee.configuration.help.directWriteCreditLimit':
 		'On: an approved limit or one-time release changes the limit in Kingdee. Off: someone sets it there.',
 	'integrations.kingdee.configuration.help.currencyBindings':

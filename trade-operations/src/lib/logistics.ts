@@ -9,6 +9,9 @@ export const logisticsOrder = [
 	'status',
 	'archived',
 	'active',
+	'open_line_count',
+	'unreported_line_count',
+	'line_count',
 	'ordered_on',
 	'party_name',
 	'kingdee'
@@ -22,7 +25,8 @@ export const logisticsLine = [
 	'packaging',
 	'quantity',
 	'shipped_quantity',
-	'line_closed'
+	'line_closed',
+	'remaining_quantity'
 ] as const;
 export const logisticsDocument = [
 	'order',

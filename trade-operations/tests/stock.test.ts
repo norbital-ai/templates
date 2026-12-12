@@ -15,6 +15,7 @@ import {
 	quotationFifoCosts,
 	quotationScopeRead
 } from '../src/lib/quotation.js';
+import { feeds } from '../src/integration/kingdee/connection-status.js';
 import { stockAvailability } from '../src/app/operations/warehouse/stock-availability.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { committed, draft, shared, Trade, PRODUCT } from './kit.js';
@@ -201,6 +202,11 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 						]
 					}
 				]);
+				const observed = '2026-11-22T08:05:00Z';
+				yield* t.db.write({
+					text: "UPDATE sys_integration SET status = status || jsonb_build_object('observed',$1::jsonb) WHERE integration = 'kingdee'",
+					params: [JSON.stringify({ [feeds.stock]: observed, [feeds.commitments]: observed })]
+				});
 				const answer = yield* stockOf(as);
 				const rows = stockAvailability(answer, Date.parse('2026-11-22T08:10:00Z'));
 				const east = rows.find((r) => r.region === 'East Region');
@@ -329,7 +335,14 @@ layer(shared(), { excludeTestServices: true })('quotation FIFO mixed-unit queue'
 				};
 				const results = quotationFifoCosts(answer, purchase, '2026-11-22T08:10:00Z', {
 					active: true,
-					status: { state: 'connected', databaseVerified: true }
+					status: {
+						state: 'connected',
+						databaseVerified: true,
+						observed: {
+							[feeds.stock]: '2026-11-22T08:05:00Z',
+							[feeds.lotCosts]: '2026-11-22T08:04:00Z'
+						}
+					}
 				});
 				// Total demand = 500 kg + 1 t = 1500 kg (or 1.5 t) -> consumes 1000 kg @ 10 + 500 kg @ 20 = 20,000 (NOT 15,000!).
 				expect(results).toHaveLength(1);

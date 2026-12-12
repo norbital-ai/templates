@@ -9,21 +9,20 @@
 
 	let {
 		ctx,
-		instances
+		read
 	}: {
 		ctx: PageContext;
-		/** Optional pre-queried Kingdee instances; when omitted, queries `sys_integration` if permitted. */
-		instances?: readonly KingdeeInstance[] | null;
+		read?: {
+			readonly current:
+				{ readonly sys_integration: { readonly rows: readonly KingdeeInstance[] } } | undefined;
+			readonly error: unknown;
+		} | null;
 	} = $props();
 
-	const ownQuery = $derived(
-		instances === undefined && ctx.catalog?.sys_integration
-			? ctx.query(kingdeeIntegrationRead)
-			: null
+	const query = $derived(
+		read === undefined && ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : read
 	);
-	const rows = $derived(
-		instances !== undefined ? instances : (ownQuery?.current?.sys_integration.rows ?? null)
-	);
+	const rows = $derived(query?.current?.sys_integration.rows ?? null);
 	const summary = $derived(rows === null ? null : workspaceKingdeeSummary(rows));
 	const unhealthy = $derived(
 		summary !== null &&
@@ -33,8 +32,15 @@
 	const needsReview = $derived(
 		summary?.state === 'connected' && summary.health.status === 'attention'
 	);
+	const detail = $derived(
+		summary?.state === 'connection_error'
+			? summary.detail
+			: summary?.state === 'connected' && summary.health.status !== 'healthy'
+				? summary.health.detail
+				: null
+	);
 	const variant = $derived<BadgeVariant>(
-		ownQuery?.error
+		query?.error
 			? 'destructive'
 			: !summary || summary.state === 'not_configured' || summary.state === 'off'
 				? 'outline'
@@ -45,7 +51,7 @@
 						: 'success'
 	);
 	const label = $derived(
-		ownQuery?.error
+		query?.error
 			? ctx.t('dashboard.unavailable')
 			: !summary
 				? ''
@@ -61,9 +67,12 @@
 	);
 </script>
 
-{#if ownQuery?.error || summary !== null}
-	<Badge {variant} class="gap-1.5" role={ownQuery?.error ? 'alert' : 'status'}>
+{#if query?.error || summary !== null}
+	<Badge {variant} class="gap-1.5" role={query?.error ? 'alert' : 'status'}>
 		<span class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true"></span>
-		<span>{label}</span>
+		<span>
+			{label}{#if detail && !query?.error}
+				· {detail}{/if}
+		</span>
 	</Badge>
 {/if}

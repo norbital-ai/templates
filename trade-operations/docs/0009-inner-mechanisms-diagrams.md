@@ -729,17 +729,16 @@ optimistic content hashing so managers cannot acknowledge stale numbers.
 
   2. MONTHLY COMMISSION EVALUATION (monthly-commission.ts & commission-expressions.ts)
   ====================================================================================
-  Full-settlement attribution:
-   - Read issued sales invoices (transactions: kind='invoice', status='issued') +
-     active source_payments (receipts/refunds linked by invoice)
-   - An invoice is settled iff cumulative active payments reach 100% of invoice.total
-     (<= total for negative credit notes); settled_on = date settlement was reached
-   - Include active source_sales_lines (kind='invoice') whose parent invoice settled
-     in [period, period + 1 month), joined to confirmed sales orders + live pricing_floors
-     anchored on order.ordered_on (Signing date) + warehouses
+  Receipt-month attribution:
+   - Match active cash receipts and refunds to each issued, linked sales invoice.
+   - Exclude offsets, drafts, voids and unmatched payments. Cap cumulative net
+     cash at 0–100% of the invoice before the month and through its end.
+   - Apply both fractions to the full commission below. Round each cumulative
+     entitlement in the invoice currency and subtract the opening amount.
+   - Keep draft and linked estimates separate, grouped by order month.
        |
        v
-  For each settled invoice line, build CEL context (engine: cel-decimal-v1, exact BigDecimal, min/max):
+  For each invoiced line, build CEL context (engine: cel-decimal-v1, exact BigDecimal, min/max):
    - quantity       = abs(fact.quantity)
    - net            = abs(fact.net_amount)
    - floor_net      = floorFor(order, warehouse.group_code, line, pricing_floors) on ordered_on

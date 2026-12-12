@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect';
+import { Effect, Result, Schema } from 'effect';
 import { SourceRowInvalid } from './polling.js';
 
 export const kingdeeCreditPolicy = 'kis-sales-out-v1';
@@ -156,3 +156,97 @@ export const kingdeeSettlementRules = (
 		)
 	);
 };
+
+const PositiveId = Schema.String.check(
+	Schema.isPattern(/^[1-9][0-9]{0,9}$/),
+	Schema.makeFilter((id) => Number(id) <= 2147483647)
+);
+const CurrencyBindings = Schema.Record(
+	Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
+	Schema.Struct({ id: PositiveId, base: Schema.Boolean })
+);
+const WriteSettings = Schema.Struct({
+	baseCurrency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
+	branchNo: Schema.NonEmptyString.check(Schema.isMaxLength(20)),
+	billerId: PositiveId,
+	approverId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	directApproveOrders: Schema.optionalKey(Schema.NullOr(Schema.Boolean))
+});
+const problem = (
+	field:
+		| 'writeAccount'
+		| 'purchaseAccount'
+		| 'billerId'
+		| 'approverId'
+		| 'baseCurrency'
+		| 'branchNo'
+		| 'currencyBindings'
+		| 'settlementRules'
+) => ({ kind: 'incomplete', field }) as const;
+
+/** No remote calls. Setup, the confirmation form and delivery all use this same decision. */
+export function orderSetup(raw: unknown) {
+	if (!isConfiguration(raw)) return problem('writeAccount');
+	const target = kingdeeWriteTarget(raw);
+	if (!target) return problem(kingdeeWriteAccount(raw) ? 'branchNo' : 'writeAccount');
+	if (!Schema.is(PositiveId)(raw.billerId)) return problem('billerId');
+	if (!target.branch.trim() || target.branch.length > 20) return problem('branchNo');
+	const settings = Schema.decodeUnknownResult(WriteSettings)(raw);
+	if (Result.isFailure(settings)) return problem('baseCurrency');
+	const config = settings.success;
+	if (
+		config.directApproveOrders &&
+		config.approverId?.trim() &&
+		!Schema.is(PositiveId)(config.approverId.trim())
+	)
+		return problem('approverId');
+	const currencies = Schema.decodeUnknownResult(Schema.fromJsonString(CurrencyBindings))(
+		raw.currencyBindings
+	);
+	if (Result.isFailure(currencies)) return problem('currencyBindings');
+	const bases = Object.entries(currencies.success).filter(([, binding]) => binding.base);
+	if (bases.length !== 1 || bases[0]?.[0] !== config.baseCurrency)
+		return problem('currencyBindings');
+	const rules = Schema.decodeUnknownResult(Schema.fromJsonString(SettlementRules))(
+		raw.settlementRules
+	);
+	if (Result.isFailure(rules) || !Object.keys(rules.success).some((key) => key.trim()))
+		return problem('settlementRules');
+	return {
+		kind: 'ready',
+		config,
+		target,
+		currencies: currencies.success,
+		rules: rules.success,
+		purchasing: kingdeePurchaseAccount(raw) === target.account
+	} as const;
+}
+
+export function orderMapping(
+	setup: ReturnType<typeof orderSetup>,
+	direction: 'sales' | 'purchasing',
+	currency: string,
+	terms: string,
+	audited = false
+) {
+	if (setup.kind === 'incomplete') return setup;
+	if (direction === 'purchasing' && !setup.purchasing) return problem('purchaseAccount');
+	const denomination = Object.hasOwn(setup.currencies, currency)
+		? setup.currencies[currency]
+		: undefined;
+	if (!denomination) return problem('currencyBindings');
+	// An audited amendment preserves the header and the due date already in Kingdee.
+	const rule = Object.hasOwn(setup.rules, terms)
+		? setup.rules[terms]
+		: audited
+			? { creditDays: 0, fromMonthEnd: false }
+			: undefined;
+	if (!rule) return problem('settlementRules');
+	return { kind: 'ready', config: setup.config, target: setup.target, denomination, rule } as const;
+}
+
+export type OrderProblem = Extract<
+	ReturnType<typeof orderMapping>,
+	{ kind: 'incomplete' }
+>['field'];
+export const orderSetupMessage = (field: OrderProblem) => `errors.kingdee_setup_${field}` as const;

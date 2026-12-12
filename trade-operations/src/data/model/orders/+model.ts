@@ -1,3 +1,4 @@
+import { documentLanguages, defaultDocumentLanguage } from '../../../lib/workspace-defaults.js';
 import { deliveryOn, orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
 import { kingdeeEnded, poAudited } from '../../../lib/order-review.js';
 import {
@@ -7,7 +8,11 @@ import {
 	logisticsParty
 } from '../../../lib/logistics.js';
 import { commissionRule, commissionRuleFields } from '../../../lib/commission-expressions.js';
-import { kingdeeWriteTarget } from '../../../integration/kingdee/configuration.js';
+import {
+	orderMapping,
+	orderSetup,
+	orderSetupMessage
+} from '../../../integration/kingdee/configuration.js';
 import { model, type Id, type Row, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import {
@@ -61,6 +66,7 @@ const terms = [
 	'warehouse',
 	'ordered_on',
 	'print_values',
+	'document_language',
 	'currency',
 	'tax_inclusive',
 	'valid_from',
@@ -218,6 +224,11 @@ export default model('orders', {
 		currency: {
 			kind: 'currency'
 		},
+		document_language: {
+			kind: 'enum',
+			values: documentLanguages,
+			default: defaultDocumentLanguage
+		},
 		tax_inclusive: {
 			kind: 'bool',
 			default: false
@@ -267,6 +278,13 @@ export default model('orders', {
 			kind: 'sum',
 			of: 'lines.total'
 		},
+		// Count lines, never add quantities across unrelated units.
+		open_line_count: { kind: 'count', of: 'lines', where: { remaining_quantity: { gt: '0' } } },
+		unreported_line_count: {
+			kind: 'count',
+			of: 'lines',
+			where: { remaining_quantity: { is_null: true } }
+		},
 		line_count: {
 			kind: 'count',
 			of: 'lines'
@@ -310,7 +328,7 @@ export default model('orders', {
 			fields: 'all',
 			party: { fields: 'all' },
 			ledger: { fields: ['name', 'active', 'status'] },
-			payment_terms: { fields: ['code', 'name'] },
+			payment_terms: { fields: ['code', 'name', 'active'] },
 			buyer_contact: { fields: ['name', 'phone', 'email'] },
 			// documents print each product's code, brand and origin
 			lines: {
@@ -335,6 +353,7 @@ export default model('orders', {
 		by_direction_status_date: { on: ['direction', 'status', 'ordered_on'] },
 		by_party: { on: ['party'] },
 		by_owner: { on: ['owner'] },
+		by_active_direction: { on: ['direction', 'active', 'status'] },
 		by_ledger_kingdee_fid: { on: ['ledger', 'kingdee_fid'] }
 	},
 	create: {
@@ -524,6 +543,11 @@ export default model('orders', {
 			const confirming = changes.flatMap(({ before, after }) =>
 				before.status !== 'confirmed' && after.status !== 'draft' ? [before] : []
 			);
+			const settlementIds = [
+				...new Set(
+					confirming.flatMap((order) => (order.payment_terms ? [order.payment_terms] : []))
+				)
+			];
 			const ledgerIds = [...new Set(confirming.map((order) => order.ledger))];
 			const [
 				{
@@ -534,6 +558,7 @@ export default model('orders', {
 					warehouses,
 					contacts,
 					sys_integration: ledgers,
+					settlements,
 					user_profiles: profiles
 				},
 				{ sys_user: handlers, sys_team: teams }
@@ -583,6 +608,11 @@ export default model('orders', {
 							partyIds,
 							priced.flatMap(({ after }) => after.buyer_contact ?? [])
 						),
+						settlements: {
+							where: { id: { in: settlementIds } },
+							fields: ['code', 'active'],
+							limit: Math.max(1, settlementIds.length)
+						},
 						sys_integration: {
 							where: { id: { in: ledgerIds }, integration: { eq: 'kingdee' } },
 							fields: ['configuration'],
@@ -603,9 +633,14 @@ export default model('orders', {
 			);
 			const config = settings.rows[0];
 			// what a confirmation checks: each line's product still active and, under `refuse`, at or above its floor
-			const confirmingLines = lines.rows.filter((line) =>
-				confirming.some((order) => order.id === line.order)
+			const byOrder = Map.groupBy(lines.rows, (line) => line.order);
+			const confirmingLines = confirming.flatMap((order) => byOrder.get(order.id) ?? []);
+			const byWarehouse = new Map(warehouses.rows.map((row) => [row.id, row]));
+			const byOwner = new Map(profiles.rows.map((row) => [row.user_id, row]));
+			const termsById = new Map(
+				settlements.rows.filter((row) => row.active).map((row) => [row.id, row.code])
 			);
+			const byLedger = new Map(ledgers.rows.map((row) => [row.id, orderSetup(row.configuration)]));
 			const confirmingProducts = [...new Set(confirmingLines.map((line) => line.product))];
 			const [{ products }, floors] = yield* Effect.all(
 				[
@@ -622,16 +657,16 @@ export default model('orders', {
 						? scopedFloors(
 								ctx,
 								confirming.flatMap((order) => {
-									const group = warehouses.rows.find((w) => w.id === order.warehouse)?.group_code;
+									const group = order.warehouse
+										? byWarehouse.get(order.warehouse)?.group_code
+										: undefined;
 									return order.direction === 'sales' && group
 										? [
 												{
 													currency: order.currency,
 													group_code: group,
 													on: order.ordered_on,
-													products: confirmingLines
-														.filter((line) => line.order === order.id)
-														.map((line) => line.product)
+													products: (byOrder.get(order.id) ?? []).map((line) => line.product)
 												}
 											]
 										: [];
@@ -640,6 +675,9 @@ export default model('orders', {
 						: Effect.succeed([])
 				],
 				{ concurrency: 'unbounded' }
+			);
+			const activeProducts = new Set(
+				products.rows.filter((row) => row.active).map((row) => row.id)
 			);
 			const transformed = [];
 			for (const { before: old, set: input, after } of changes) {
@@ -699,7 +737,7 @@ export default model('orders', {
 					if (poAudited(old)) return yield* ctx.refuse('errors.po_audited', { field: 'trade' });
 				}
 				const party = parties.rows.find((p) => p.id === after.party);
-				const warehouse = warehouses.rows.find((w) => w.id === after.warehouse);
+				const warehouse = after.warehouse ? byWarehouse.get(after.warehouse) : undefined;
 				const admitted = yield* admitParty(ctx, party, old.direction, warehouse);
 				if (old.status === 'confirmed' && admitted.source !== old.ledger)
 					return yield* ctx.refuse('errors.ledger_mismatch', { field: 'party' });
@@ -708,7 +746,7 @@ export default model('orders', {
 					!contacts.rows.some((c) => c.id === after.buyer_contact && c.party === after.party)
 				)
 					return yield* ctx.refuse('errors.contact_party', { field: 'buyer_contact' });
-				const own = lines.rows.filter((l) => l.order === old.id);
+				const own = byOrder.get(old.id) ?? [];
 				const movedParty = after.party !== old.party;
 				const defaults = {
 					...defaultPlaces(
@@ -717,7 +755,7 @@ export default model('orders', {
 						after.delivery_address,
 						input,
 						{
-							warehouse: warehouses.rows.find((w) => w.id === old.warehouse)?.name,
+							warehouse: old.warehouse ? byWarehouse.get(old.warehouse)?.name : undefined,
 							address: parties.rows.find((p) => p.id === old.party)?.address
 						},
 						{
@@ -775,7 +813,7 @@ export default model('orders', {
 					return yield* ctx.refuse('errors.warehouse_inactive');
 				if (!old.payment_terms)
 					return yield* ctx.refuse('errors.payment_terms', { field: 'payment_terms' });
-				if (own.some((l) => !products.rows.find((p) => p.id === l.product)?.active))
+				if (own.some((l) => !activeProducts.has(l.product)))
 					return yield* ctx.refuse('errors.product_inactive');
 				// a floor that moved since the line was priced still holds
 				if (
@@ -792,11 +830,22 @@ export default model('orders', {
 					})
 				)
 					return yield* ctx.refuse('errors.floor_below');
-				const write_target = kingdeeWriteTarget(
-					ledgers.rows.find((l) => l.id === old.ledger)?.configuration
-				);
+				const setup = byLedger.get(old.ledger);
+				// Local confirmation stays local for a read-only workspace. A configured writer must be complete.
+				const mapping =
+					setup && !(setup.kind === 'incomplete' && setup.field === 'writeAccount')
+						? orderMapping(
+								setup,
+								old.direction,
+								old.currency,
+								termsById.get(old.payment_terms) ?? ''
+							)
+						: null;
+				if (mapping?.kind === 'incomplete')
+					return yield* ctx.refuse(orderSetupMessage(mapping.field));
+				const write_target = mapping?.target ?? null;
 				// Kingdee names every order's salesperson and department
-				const profile = profiles.rows.find((row) => row.user_id === old.owner);
+				const profile = byOwner.get(old.owner);
 				if (write_target && !(profile?.kingdee_employee_id && profile.kingdee_department_id))
 					return yield* ctx.refuse('errors.kingdee_owner_unbound');
 				transformed.push({

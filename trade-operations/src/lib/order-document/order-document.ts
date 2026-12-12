@@ -75,9 +75,6 @@ export const newestFirst = (
 	a: Pick<DocumentTemplate, 'id' | 'version'>,
 	b: Pick<DocumentTemplate, 'id' | 'version'>
 ) => Number(b.version) - Number(a.version) || b.id.localeCompare(a.id);
-/** A CNY order prints in Chinese (a domestic contract); any other currency in English (an export contract). */
-export const documentLocale = (currency: string): DocumentTemplate['locale'] =>
-	currency === 'CNY' ? 'zh' : 'en';
 /** A case's current layout in one language: its newest published version. */
 export function currentTemplate<
 	T extends Pick<DocumentTemplate, 'id' | 'kind' | 'locale' | 'status' | 'version'>
@@ -289,6 +286,7 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 				'party',
 				'warehouse',
 				'currency',
+				'document_language',
 				'ordered_on',
 				'print_values',
 				'tax_inclusive',
@@ -327,7 +325,7 @@ export const orderDocument = Effect.fnUntraced(function* (
 	const template = currentTemplate(
 		answer.document_templates.rows,
 		documentKind(order),
-		documentLocale(order.currency)
+		order.document_language
 	);
 	if (!template)
 		return yield* new DocumentUnavailable({ message: 'errors.document_layout_unpublished' });

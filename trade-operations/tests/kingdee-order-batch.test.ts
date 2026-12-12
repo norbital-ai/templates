@@ -299,7 +299,12 @@ it.effect('a PO is written on its own columns through the PO statement, against 
 		expect(item?.FPrice).toBe(sourceOrderBatch(payload, bindings).items[0]?.FPrice);
 		expect(item).not.toHaveProperty('FCESS');
 		const ctx = context();
-		expect(yield* submitOrder(purchase, ctx)).toBe('9002');
+		expect(
+			yield* submitOrder(purchase, {
+				...ctx,
+				configuration: { ...ctx.configuration, purchaseAccount: account }
+			})
+		).toBe('9002');
 		const [lookup, write] = ctx.calls;
 		expect(lookup?.op === 'call' && String(lookup.arguments.stmt)).toContain('dbo.t_Supplier');
 		expect(write?.op === 'call' && write.arguments.stmt).toBe(purchaseOrderSql);

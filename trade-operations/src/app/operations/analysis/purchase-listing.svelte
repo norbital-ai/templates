@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReportTotals from './report-totals.svelte';
 	// Purchase listing: one row per purchase order line in the period, read left to right as the order,
 	// receipts, purchase invoices, customs/import VAT and supplier payments progressed.
 	import type { Snippet } from 'svelte';
@@ -22,7 +23,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { purchaseListingCache } from '../../../lib/report-caches.js';
 	import { earliestPurchaseListingDate } from '../../../lib/purchase-listing.js';
@@ -180,20 +181,20 @@
 		<EmptyState tone="danger" title={ctx.t('reports.purchases.incomplete')} />
 	{:else if rows}
 		{#each totals as total (total.currency)}
-			<Grid as="dl" gap="sm" tracks="repeat(auto-fit,minmax(9rem,1fr))">
+			<ReportTotals>
 				<div>
-					<dt class="text-meta">{ctx.t('reports.sales.lines')}</dt>
-					<dd class="text-heading tabular-nums">{total.lines}</dd>
+					<dt>{ctx.t('reports.sales.lines')}</dt>
+					<dd>{total.lines}</dd>
 				</div>
 				{#each total.figures as figure (figure.field)}
 					<div>
-						<dt class="text-meta">{ctx.t(`reports.purchases.${figure.field}`)}</dt>
-						<dd class="text-heading tabular-nums">
+						<dt>{ctx.t(`reports.purchases.${figure.field}`)}</dt>
+						<dd>
 							<Show {ctx} kind={totalMoneyKind} value={figure.value} row={total} />
 						</dd>
 					</div>
 				{/each}
-			</Grid>
+			</ReportTotals>
 		{/each}
 		{#each unattachedNotices as notice (`${notice.ledger}:${notice.currency}`)}
 			<Surface tone="subtle" padding="sm" radius="control" role="alert">
@@ -336,7 +337,7 @@
 				if (row.order) open_record('orders', row.order);
 			}}
 			toolbar={{
-				title: ctx.t('component.purchase_listing'),
+				title: false,
 				description: about,
 				new: false,
 				controls,

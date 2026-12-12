@@ -122,6 +122,7 @@ const Continuation = Schema.Struct({
 const Cursor = Schema.Struct({
 	protocol: Schema.Literal('rowversion-v1'),
 	source: Schema.String,
+	projection: Schema.optionalKey(Schema.String),
 	bookmark: Rowversion,
 	fullAt: Schema.NullOr(Schema.String),
 	continuation: Schema.NullOr(Continuation),
@@ -361,6 +362,10 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 					Effect.mapError((cause) => new CheckpointInvalid({ reason: String(cause) }))
 				);
 	const versioned = sourceMarkers(projection).length > 0;
+	// A new field needs a snapshot even if the source database has been idle since deployment.
+	// Revalidate older cursors once against the original account and metadata before taking a shortcut.
+	const projectionKey = sha256_hex(JSON.stringify(projection));
+	const sameProjection = prior?.projection === projectionKey;
 	// a feed with no marker lists its table whole; one request first tells whether anything in it moved, and an
 	// unchanged listing answers with no rows and the same cursor, so neither the link nor the workspace does more
 	let listing: string | undefined;
@@ -377,6 +382,7 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 		if (
 			prior !== null &&
 			prior.fullAt !== null &&
+			sameProjection &&
 			prior.fingerprint === listing &&
 			prior.account === `${now.database_guid}/${now.recovery_fork_guid}`.toLowerCase()
 		)
@@ -385,7 +391,7 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 	// on the same account the ceiling alone is read while the verified marker schema is under an hour old, or while
 	// nothing has moved: an idle feed changes no cursor, so the tenant database is not woken to record a check
 	const ceiling =
-		prior?.checkedAt === undefined || prior.account === undefined
+		!sameProjection || prior?.checkedAt === undefined || prior.account === undefined
 			? null
 			: yield* sourceCeilingState(ctx);
 	const recent =
@@ -414,6 +420,7 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 			fullAt: null,
 			continuation: null
 		}),
+		projection: projectionKey,
 		...(recent ? {} : { checkedAt: current.now, account: current.account })
 	};
 	state = {

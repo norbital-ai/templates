@@ -32,7 +32,9 @@ export default automation({
 			integrations: true,
 			parties: false
 		});
-		const rows = aging.rows ? (aging.heads.length ? estimateAging(aging.rows) : aging.rows) : [];
+		if (aging.incomplete) return yield* ctx.refuse('errors.aging_incomplete');
+		if (!aging.rows) return yield* ctx.refuse('errors.aging_incomplete');
+		const rows = aging.heads.length ? estimateAging(aging.rows) : aging.rows;
 		return {
 			totals: overdueTotals(agingSummary(rows))
 		};

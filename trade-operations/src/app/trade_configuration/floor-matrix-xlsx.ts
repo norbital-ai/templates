@@ -3,7 +3,8 @@ import { zip } from '../../lib/xlsx.js';
 
 export const FLOOR_MATRIX_SHEET = '每日基准价格汇总';
 export const FLOOR_STAMP_SHEET = '模板信息';
-const STAMP_LABEL = '导出时间';
+const STAMP_LABEL = '下载时间';
+const EARLIER_STAMP_LABEL = '导出时间';
 const HEADERS = ['商品编码', '规格', '品牌', '类别', '分类', '最近报价', '库位'] as const;
 const CODE_HEADER = '商品编码';
 const GROUP_HEADER = '库位';
@@ -414,7 +415,7 @@ export const parseFloorMatrixXlsx = (bytes: Uint8Array, expectedMonth?: string) 
 				if (typed === '' || NO_CHANGE.has(typed)) continue;
 				const parsedPrice = Option.getOrNull(BigDecimal.fromString(typed));
 				if (
-					!/^\d+(?:\.\d{1,4})?$/.test(typed) ||
+					!/^0*\d{1,8}(?:\.\d{1,4})?$/.test(typed) ||
 					parsedPrice === null ||
 					!BigDecimal.isPositive(parsedPrice)
 				) {
@@ -434,7 +435,9 @@ export const parseFloorMatrixXlsx = (bytes: Uint8Array, expectedMonth?: string) 
 		const stampSheet = sheets.find((s) => s.name === FLOOR_STAMP_SHEET);
 		if (stampSheet) {
 			const stampRows = parseSheetRows(yield* readText(stampSheet.path), shared);
-			const found = stampRows.find((r) => cellText(r[0]) === STAMP_LABEL);
+			const found = stampRows.find((r) =>
+				[STAMP_LABEL, EARLIER_STAMP_LABEL].includes(cellText(r[0]))
+			);
 			const candidate = cellText(found?.[1]);
 			if (STAMP_RE.test(candidate)) stamp = candidate;
 		}

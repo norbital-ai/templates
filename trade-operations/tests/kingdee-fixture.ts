@@ -5,7 +5,11 @@ import { fixtureId } from './test-runtime.js';
 import { Effect } from 'effect';
 import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { purchaseOrderSql, sourceOrderSql } from '../src/integration/kingdee/submission.js';
+import {
+	directApprovedSalesOrderSql,
+	purchaseOrderSql,
+	sourceOrderSql
+} from '../src/integration/kingdee/submission.js';
 import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
 import { sourceFixture } from './source-fixture.js';
@@ -31,7 +35,7 @@ const string = (value: Json | undefined, name: string) => {
 };
 const padded = (value: string) => value.padStart(20, '0');
 
-/** Actual projection aliases and numeric FItemID identities, not the old normalized colony schema. */
+/** Use the adapter’s projected aliases and numeric FItemID identities. */
 export function kingdeeCatalogue(name = 'Kingdee'): KingdeeRecords {
 	return {
 		'/parties': [
@@ -483,7 +487,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					});
 					return receipt(existing.remote, hash);
 				}
-				if (statement === sourceOrderSql) {
+				if (statement === sourceOrderSql || statement === directApprovedSalesOrderSql) {
 					const correlation = string(args.correlation, 'FUUID');
 					const hash = string(args.fingerprint, 'fingerprint');
 					let existing = submissions.get(correlation);
@@ -560,8 +564,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							version: '000',
 							cancelled: false,
 							archive: 0,
-							checker: '0',
-							checked_on: null,
+							checker: header.FCheckerID ?? '0',
+							checked_on: header.FCheckDate?.slice(0, 10) ?? null,
 							closed: 0,
 							party_id: header.FCustID ?? '101',
 							party_name: 'Kingdee customer',

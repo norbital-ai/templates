@@ -1,7 +1,12 @@
 <script lang="ts">
+	import {
+		defaultDocumentLanguage,
+		documentLanguages,
+		workspaceCurrency
+	} from '../../../lib/workspace-defaults.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, DateTime, Effect, Schema } from 'effect';
-	import type { Id } from '@norbital-ai/fuselage';
+	import { id_of, type Id } from '@norbital-ai/fuselage';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { isMessageKey } from '../../../lib/message-key.js';
 	import { orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
@@ -51,17 +56,19 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Scroll, Stack, Surface, Cluster } from '@norbital-ai/ui/layout';
 	import {
+		orderMapping,
+		orderSetup,
+		orderSetupMessage
+	} from '../../../integration/kingdee/configuration.js';
+	import {
 		kingdeeConnectionStatus,
+		kingdeeIntegrationRead,
 		kingdeeStatusDetail
 	} from '../../../integration/kingdee/connection-status.js';
 	import PrintDetails from '../../../lib/ui/print-details.svelte';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
-	import {
-		contractKind,
-		currentTemplate,
-		documentLocale
-	} from '../../../lib/order-document/order-document.js';
+	import { contractKind, currentTemplate } from '../../../lib/order-document/order-document.js';
 	import {
 		displayUnit,
 		isKgUnit,
@@ -290,8 +297,32 @@
 			interaction: { kind: 'pick', onpick: () => open_record('activities', row.id) }
 		}))
 	);
+	const day = ctx.clock('day');
+	const isOwner = Schema.is(id_of('sys_user'));
 	const preset = create_values<InsertOf<'orders'>>();
 	let choice = $state<OrderTrade['kind'] | null>(null);
+	const creationValues = $derived.by(() => {
+		if (view.mode !== 'create') return {};
+		const supplied = { ...preset, ...view.values };
+		const sales = supplied.direction === 'sales';
+		return {
+			ordered_on: day.today,
+			...(ctx.actor?.kind === 'member' && isOwner(ctx.actor.id) ? { owner: ctx.actor.id } : {}),
+			...(sales && choice
+				? {
+						tax_inclusive: choice === 'domestic',
+						document_language:
+							choice === 'domestic' && ctx.locale.startsWith('zh')
+								? ('zh' as const)
+								: ('en' as const)
+					}
+				: {}),
+			...supplied,
+			...(choice
+				? { trade: supplied.trade?.kind === choice ? supplied.trade : { kind: choice } }
+				: {})
+		};
+	});
 	const tradeValue = (value: Value) =>
 		Schema.is(Schema.Record(Schema.String, Schema.Json))(value) ? value : {};
 	const kinds = ['domestic', 'foreign'] as const;
@@ -337,14 +368,17 @@
 		currentTemplate(
 			layouts.current?.document_templates.rows ?? [],
 			contractKind(form.get('direction') === 'purchasing' ? 'purchasing' : 'sales'),
-			documentLocale(String(form.get('currency') ?? ''))
+			documentLanguages.find((value) => value === form.get('document_language')) ??
+				defaultDocumentLanguage
 		)?.id;
 	const ledgerRead = $derived(
 		id && commercial
 			? ctx.query({
+					...kingdeeIntegrationRead,
 					orders: {
 						where: { id: { eq: id } },
-						fields: ['ledger'],
+						fields: ['ledger', 'payment_terms'],
+						payment_terms: { fields: ['code', 'active'] },
 						limit: 1,
 						ledger: { fields: ['active', 'status'] }
 					}
@@ -356,10 +390,15 @@
 	const sourceState = $derived(
 		!ledgerLoaded ? null : ledger ? kingdeeConnectionStatus(ledger) : ('not_configured' as const)
 	);
+	const setup = $derived(
+		orderSetup(
+			ledgerRead?.current?.sys_integration.rows.find((row) => row.id === ledger?.id)?.configuration
+		)
+	);
+	const settlement = $derived(ledgerRead?.current?.orders.rows[0]?.payment_terms);
 	const sourceDetail = $derived(ledger ? kingdeeStatusDetail(ledger) : null);
 	// FIFO costs are judged against the minute's stock feed
 	const clock = ctx.clock('minute');
-	const day = ctx.clock('day');
 	const costScopeRead = $derived(
 		id && view.mode !== 'create' && view.record.status === 'draft' && commercial
 			? ctx.query(quotationScopeRead(id))
@@ -424,8 +463,8 @@
 		return { ...totals, progress };
 	});
 	const purchaseCostRead = $derived(
-		quote?.direction === 'sales' && quote.ledger && ctx.catalog?.source_lot_costs
-			? ctx.query(purchaseLotCostRead(quote.ledger))
+		costScope?.direction === 'sales' && costScope.ledger && ctx.catalog?.source_lot_costs
+			? ctx.query(purchaseLotCostRead(costScope.ledger))
 			: null
 	);
 	const purchaseCosts = $derived(purchaseCostRead?.current?.source_lot_costs.rows[0]);
@@ -610,7 +649,10 @@
 					: { label: ctx.t('component.contract_pending'), variant: 'warning' as const };
 		return {
 			...presentation,
-			detail: `${ctx.t('component.kingdee')} · ${so.reference} · ${ctx.t('component.kingdee_version')} ${so.version}`
+			detail: [
+				`${ctx.t('component.kingdee')} · ${so.reference} · ${ctx.t('component.kingdee_version')} ${so.version}`,
+				...(!so.closed && so.status === 'draft' ? [ctx.t('component.kingdee_draft_detail')] : [])
+			].join(' · ')
 		};
 	});
 	// once: from then on the order and its Kingdee SO or PO stay in step
@@ -682,17 +724,22 @@
 		const before = form.id<'parties'>('party');
 		partyPick = { key: id, id: next };
 		field.on_change(next);
-		if (next === null) return form.set('buyer_contact', null);
+		if (next === before) return;
+		form.set('buyer_contact', null);
+		const creatingSale =
+			view.mode === 'create' && (view.values.direction ?? preset.direction) === 'sales';
+		const currencyPreset = view.mode === 'create' && (view.values.currency ?? preset.currency);
+		if (next === null && !before) return;
 		fork(
 			ctx
 				.query({
 					parties: {
 						where: { id: { in: [before, next].flatMap((p) => (p ? [p] : [])) } },
-						fields: ['address'],
+						fields: ['address', 'currency', 'name'],
 						limit: 2
 					},
 					contacts: {
-						where: { party: { eq: next }, primary: { eq: true } },
+						where: { party: { in: next ? [next] : [] }, primary: { eq: true } },
 						fields: ['id'],
 						limit: 1
 					}
@@ -707,7 +754,20 @@
 							follow(form, 'delivery_address', address(before), address(next));
 							follow(form, 'delivery_place', address(before), address(next));
 						}
-						form.set('buyer_contact', contacts.rows[0]?.id ?? null);
+						if (creatingSale) {
+							const oldParty = parties.rows.find((row) => row.id === before);
+							const newParty = parties.rows.find((row) => row.id === next);
+							if (!form.get('title') || form.get('title') === oldParty?.name)
+								form.set('title', newParty?.name ?? '');
+							if (
+								tradeValue(form.get('trade')).kind === 'domestic' &&
+								!currencyPreset &&
+								(!form.field_dirty('currency') || form.get('currency') === oldParty?.currency)
+							)
+								form.set('currency', newParty?.currency ?? workspaceCurrency);
+						}
+						if (!form.get('buyer_contact') && contacts.rows[0])
+							form.set('buyer_contact', contacts.rows[0].id);
 					})
 				),
 			() => {
@@ -727,13 +787,15 @@
 		);
 	}
 	function runKingdeeStatus(action: 'approve' | 'void' | 'close') {
-		if (!id || view.mode === 'create' || archived) return;
+		if (!id || view.mode === 'create' || archived || sourceState !== 'connected' || disabled)
+			return;
 		const start = ctx.run('kingdee_order_status', { order: id, action });
 		if (action === 'approve') return save.run(start);
 		fork(
 			confirm_action({
 				title: ctx.t(`component.kingdee_${action}_confirm`, { number: view.record.number }),
 				confirm_label: ctx.t(`component.kingdee_${action}`),
+				cancel_label: ctx.t('component.cancel'),
 				destructive: true
 			}).pipe(
 				Effect.tap((confirmed) =>
@@ -860,6 +922,9 @@
 	{@const tradeError = form.field_errors.get('trade')}
 	<Section name="trade" icon="lucide:truck" title={ctx.t('section.shipping')}>
 		<Grid gap="md" minimum="compact">
+			<Field {ctx} name="warehouse">
+				{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
+			</Field>
 			<FieldControl
 				id="order-trade-kind"
 				label={ctx.t('models.orders.fields.trade')}
@@ -875,7 +940,15 @@
 						aria-label={ctx.t('models.orders.fields.trade')}
 						disabled={busy}
 						on_change={(next) => {
-							if (next && next !== kind) form.set('trade', { kind: next });
+							if (!next || next === kind) return;
+							if (
+								view.mode === 'create' &&
+								form.get('direction') === 'sales' &&
+								(view.values.tax_inclusive ?? preset.tax_inclusive) === undefined &&
+								form.get('tax_inclusive') === (kind === 'domestic')
+							)
+								form.set('tax_inclusive', next === 'domestic');
+							form.set('trade', { kind: next });
 						}}
 					/>
 				{:else}
@@ -910,6 +983,9 @@
 						/>{/if}
 				</FieldControl>
 			{/each}
+			<Field {ctx} name="logistics_handler" />
+			<Field {ctx} name="packaging" />
+			<Field {ctx} name="delivery_address" wide />
 		</Grid>
 		{#if tradeError}<p class="mt-2 text-xs text-destructive">{tradeError}</p>{/if}
 	</Section>
@@ -1083,8 +1159,33 @@
 	{/if}
 {/snippet}
 {#snippet syncFooter()}
+	{#if canManageKingdeeStatus && view.mode !== 'create' && view.record.kingdee}
+		{@const so = view.record.kingdee}
+		{#if !so.closed && so.status !== 'void' && sourceState !== 'connected'}
+			<span class="text-meta whitespace-normal" role="status">
+				{ctx.t(!ledgerLoaded ? 'dashboard.loading' : 'component.kingdee_status_unavailable')}
+			</span>
+		{:else if so.status === 'draft' && !so.closed}
+			<Button variant="outline" {disabled} onclick={() => runKingdeeStatus('approve')}>
+				{ctx.t('component.kingdee_approve')}
+			</Button>
+			<Button variant="ghost" {disabled} onclick={() => runKingdeeStatus('void')}>
+				{ctx.t('component.kingdee_void')}
+			</Button>
+		{:else if so.status === 'issued' && !so.closed}
+			<Button variant="outline" {disabled} onclick={() => runKingdeeStatus('close')}>
+				{ctx.t('component.kingdee_close')}
+			</Button>
+		{/if}
+	{/if}
 	{#if view.mode !== 'create' && draft && commercial}
 		{@const activeForm = recordController?.current ?? null}
+		{@const mapping = orderMapping(
+			setup,
+			view.record.direction,
+			view.record.currency,
+			settlement?.active ? settlement.code : ''
+		)}
 		{@const blocked = archived
 			? ctx.t('component.order_archived')
 			: activeForm?.dirty
@@ -1103,9 +1204,11 @@
 										? ctx.t('component.kingdee_off_sync')
 										: sourceState === 'connection_error'
 											? (sourceDetail ?? ctx.t('component.kingdee_connection_error_sync'))
-											: null}
+											: mapping.kind === 'incomplete'
+												? ctx.t(orderSetupMessage(mapping.field))
+												: null}
 		{#if blocked}
-			<!-- a disabled button takes no hover: its wrapper carries the reason -->
+			<span class="text-meta whitespace-normal" role="status">{blocked}</span>
 			<Tooltip text={blocked}>
 				{#snippet trigger({ props })}
 					<span
@@ -1593,30 +1696,13 @@
 		</Badge>
 	{/if}
 {/snippet}
-{#snippet contractActions()}
+{#snippet connectionBadge()}
 	{#if kingdee}
-		<Inline align="center" gap="xs">
-			{#if canManageKingdeeStatus && view.mode !== 'create' && view.record.kingdee}
-				{@const so = view.record.kingdee}
-				{#if so.status === 'draft' && !so.closed}
-					<Button variant="outline" {disabled} onclick={() => runKingdeeStatus('approve')}>
-						{ctx.t('component.kingdee_approve')}
-					</Button>
-					<Button variant="ghost" {disabled} onclick={() => runKingdeeStatus('void')}>
-						{ctx.t('component.kingdee_void')}
-					</Button>
-				{:else if so.status === 'issued' && !so.closed}
-					<Button variant="outline" {disabled} onclick={() => runKingdeeStatus('close')}>
-						{ctx.t('component.kingdee_close')}
-					</Button>
-				{/if}
-			{/if}
-			<Tooltip text={kingdee.detail || kingdee.label}>
-				{#snippet trigger({ props })}<Badge {...props} tabindex={0} variant={kingdee.variant}>
-						{kingdee.label}
-					</Badge>{/snippet}
-			</Tooltip>
-		</Inline>
+		<Tooltip text={kingdee.detail || kingdee.label}>
+			{#snippet trigger({ props })}<Badge {...props} tabindex={0} variant={kingdee.variant}>
+					{kingdee.label}
+				</Badge>{/snippet}
+		</Tooltip>
 	{/if}
 {/snippet}
 {#snippet orderState()}
@@ -1688,18 +1774,15 @@
 		</Form>
 	</RecordShell>
 {:else}
-	{@const createValuesWithChoice =
-		view.mode === 'create'
-			? { ...preset, ...view.values, ...(choice ? { trade: { kind: choice } } : {}) }
-			: {}}
 	{@const locked = orderLock !== null && view.mode !== 'create'}
 	<RecordShell
 		{ctx}
 		of="orders"
 		mode={view.mode}
-		{...view.mode === 'create' ? { values: createValuesWithChoice } : { id: view.record.id }}
+		{...view.mode === 'create' ? { values: creationValues } : { id: view.record.id }}
 		trailing={orderState}
 		footer_actions={syncFooter}
+		{...kingdee ? { footer: connectionBadge } : {}}
 		on_done={(o) => {
 			// a new order returns its sheet to the type choice
 			if (view.mode === 'create' && o.kind === 'committed' && o.records[0]) {
@@ -1720,6 +1803,7 @@
 				'total',
 				'ordered_on',
 				'currency',
+				'document_language',
 				'valid_from',
 				'valid_until',
 				'payment_terms',
@@ -1761,13 +1845,12 @@
 			readonly={locked}
 			size="content"
 			{...view.mode === 'create'
-				? { values: createValuesWithChoice }
+				? { values: creationValues }
 				: { id: view.record.id, record: view.record }}
 		>
 			{#snippet children(form)}
 				<Section first name="order">
 					<Grid gap="md" minimum="compact">
-						<Field {ctx} name="title" />
 						<!-- the page a new order is opened from fixes its direction (`open_record`) -->
 						{#if view.mode === 'create' && (view.values.direction ?? preset.direction) == null}
 							<Field {ctx} name="direction" />
@@ -1776,44 +1859,38 @@
 						<Field {ctx} name="party" readonly={!headerEditable}>
 							{#snippet editor(field)}{@render party(form, field)}{/snippet}
 						</Field>
+						<Field {ctx} name="title" />
 						<Field {ctx} name="owner" readonly={!headerEditable} />
-						<Field {ctx} name="notes" wide />
-					</Grid>
-				</Section>
-				<Section
-					name="contract"
-					icon="lucide:file-signature"
-					title={ctx.t('section.seal')}
-					actions={contractActions}
-				>
-					<Grid gap="md" minimum="compact">
-						<Field {ctx} name="warehouse">
-							{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
-						</Field>
 						<Field {ctx} name="ordered_on" readonly={!headerEditable} />
-						<Field {ctx} name="currency" readonly={!draft} />
-						<Field {ctx} name="tax_inclusive" />
-						<Field {ctx} name="payment_terms" readonly={!headerEditable} />
-						<Field {ctx} name="payment_method" />
-						<Field {ctx} name="valid_from">
-							{#snippet editor(field)}{@render validity(form, field)}{/snippet}
-						</Field>
 						<Field {ctx} name="customer_po_no" />
 						<Field {ctx} name="buyer_contact">
 							{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
 						</Field>
-						<Field {ctx} name="logistics_handler" />
-						<Field {ctx} name="packaging" />
-						<Field {ctx} name="delivery_address" wide />
+					</Grid>
+				</Section>
+				<Section name="pricing" icon="lucide:wallet" title={ctx.t('section.order_pricing')}>
+					<Grid gap="md" minimum="compact">
+						<Field {ctx} name="currency" readonly={!draft} />
+						<Field {ctx} name="tax_inclusive" />
+						<Field
+							{ctx}
+							name="payment_terms"
+							{...view.mode === 'create' ? { label: ctx.t('component.order_terms_required') } : {}}
+							readonly={!headerEditable}
+						/>
+						<Field {ctx} name="payment_method" />
 					</Grid>
 				</Section>
 				{@render tradeSection(form)}
-				{@render printSection(form)}
 				<Section
 					name="lines"
-					icon="lucide:list"
-					title={ctx.t('models.order_lines.label')}
-					actions={linesActions}
+					{...fulfillmentSummary
+						? {
+								icon: 'lucide:list',
+								title: ctx.t('section.order_fulfillment'),
+								actions: linesActions
+							}
+						: {}}
 				>
 					<OrderLineBook
 						{ctx}
@@ -1829,6 +1906,16 @@
 						{/snippet}
 					</OrderLineBook>
 				</Section>
+				<Section name="paperwork" icon="lucide:file-text" title={ctx.t('section.order_paperwork')}>
+					<Grid gap="md" minimum="compact">
+						<Field {ctx} name="document_language" readonly={!draft} />
+						<Field {ctx} name="valid_from">
+							{#snippet editor(field)}{@render validity(form, field)}{/snippet}
+						</Field>
+						<Field {ctx} name="notes" wide />
+					</Grid>
+				</Section>
+				{@render printSection(form)}
 			{/snippet}
 		</Form>
 	</RecordShell>

@@ -910,6 +910,49 @@
 					}
 				}
 			},
+			"computed": {
+				"remaining_quantity": {
+					"expr": {
+						"when": [
+							{
+								"or": [
+									{
+										"coalesce": [
+											{
+												"field": "line_closed"
+											},
+											false
+										]
+									},
+									{
+										"lte": [
+											{
+												"field": "quantity"
+											},
+											{
+												"field": "shipped_quantity"
+											}
+										]
+									}
+								]
+							},
+							0,
+							{
+								"minus": [
+									{
+										"field": "quantity"
+									},
+									{
+										"field": "shipped_quantity"
+									}
+								]
+							}
+						]
+					},
+					"kind": "decimal",
+					"scale": 3
+				}
+			},
 			"fields": {
 				"currency": {
 					"kind": "currency"
@@ -1033,6 +1076,12 @@
 				{
 					"on": [
 						"product"
+					]
+				},
+				{
+					"on": [
+						"remaining_quantity",
+						"order"
 					]
 				}
 			],
@@ -1198,6 +1247,14 @@
 						"purchasing"
 					]
 				},
+				"document_language": {
+					"default": "en",
+					"kind": "enum",
+					"values": [
+						"en",
+						"zh"
+					]
+				},
 				"freight_treatment": {
 					"default": "deduct",
 					"kind": "enum",
@@ -1273,6 +1330,15 @@
 				"number": {
 					"kind": "seq",
 					"pattern": "TR-{yyyy}-{0000}"
+				},
+				"open_line_count": {
+					"kind": "count",
+					"of": "lines",
+					"where": {
+						"remaining_quantity": {
+							"gt": "0"
+						}
+					}
 				},
 				"ordered_on": {
 					"default": {
@@ -1425,6 +1491,15 @@
 						"kind": "union"
 					}
 				},
+				"unreported_line_count": {
+					"kind": "count",
+					"of": "lines",
+					"where": {
+						"remaining_quantity": {
+							"is_null": true
+						}
+					}
+				},
 				"valid_from": {
 					"kind": "date",
 					"optional": true
@@ -1471,6 +1546,13 @@
 				{
 					"on": [
 						"owner"
+					]
+				},
+				{
+					"on": [
+						"direction",
+						"active",
+						"status"
 					]
 				},
 				{
@@ -2147,6 +2229,11 @@
 					"default": 0,
 					"kind": "int"
 				},
+				"shard_count": {
+					"default": 1,
+					"kind": "int",
+					"min": 1
+				},
 				"source": {
 					"kind": "ref",
 					"to": "sys_integration",
@@ -2786,6 +2873,11 @@
 				"shard": {
 					"default": 0,
 					"kind": "int"
+				},
+				"shard_count": {
+					"default": 1,
+					"kind": "int",
+					"min": 1
 				},
 				"source": {
 					"kind": "ref",

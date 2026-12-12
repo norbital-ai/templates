@@ -211,22 +211,14 @@ operator request. A refresh of the browser never resets a cursor.
 - **Kingdee is the only poll.** Pages follow the workspace over one live stream of changes. A health change
   commits a `sys_integration` update, which `source_health` listens to (one notice a day of one thing); nothing
   sweeps. A paused or unpaired ledger simply waits.
-- **A quiet poll leaves the workspace asleep — even with waiting orders.** The engine keeps each feed's instances,
-  cursor and the workspace's write count in memory. When nothing was written here since a feed's last read, its first
-  page is told so (`local_unchanged`), and every feed (master, purchase, order, line, document, AR/AP, and snapshot)
-  whose Kingdee probe is unchanged answers at once: **zero workspace Postgres queries**, no commit, no run record.
-  Owned-order feeds persist any `attention` health on the `kingdee-owned-v1` cursor so quiet ticks short-circuit even
-  while `cursor.waiting` is non-empty, preserving `attention` without waking the database. Even when another sync
-  writes (`local_unchanged = false`), idle order/document/payment/sales/commitment feeds check single-row SQL
-  aggregates (`count`, `max(updated_at)`) and narrow `in`-scoped projections rather than scanning full local tables.
-  Snapshot feeds (stock; opt-in credit, commitments and lot cost) compare a SHA-256 of their payload in SQL and write
-  only when it moves.
-- **Freshness is the feed's health, not a stamp.** A quiet read writes nothing, so a row's `as_of` or
-  `observed_at` is when it last changed. Fuselage lists each failing sync on the ledger with when it began failing
-  (`sys_integration.status.failing`, written only when that set changes). Figures are current while the ledger is
-  connected and verified and their feed is absent there; once listed, they are as old as the failure, and **Max
-  age of stock data** (and the 30-minute lot-cost limit) count from it. A paused or
-  unverified ledger confirms nothing.
+- **Quiet polls.** A handler can use `local_unchanged`, its cursor and a source probe to skip row
+  reads and writes. Preserve waiting orders and attention on the cursor. When local changes are possible,
+  compare aggregates and batch reads for affected IDs. A verified empty poll can still update observation
+  metadata for feeds that opt in.
+- **Freshness.** `sys_integration.status.observed` holds the last complete read by feed. Age stock,
+  commitments, lot costs and credit from that timestamp. An unverified or paused connection cannot
+  confirm data. Treat absent observations as unconfirmed. Row timestamps measure changes and
+  `status.failing` records failures. Neither a new clock tick nor a healthy sibling ledger refreshes data.
 - **Bounded windows.** `maxWindowMinutes` (default 15) surfaces a window that is taking too long; a slow source
   becomes visible instead of silently falling behind.
 - **Opt-in feeds.** Purchase documents, stock availability, lot cost, booked delivery cost, receivables and
@@ -327,3 +319,18 @@ stock, cost and receivable logic runs.
   administrators.
 
 Next: [source reference](0003-source-reference.md) · [Kingdee implementation runbook](0004-kingdee-implementation.md)
+
+## Confirming an order and recovering a lost reply
+
+1. Select the order's ledger. Check the connection and permissions for each enabled operation. The setup
+   summary reports configuration. Run the connection test to establish actual access. Reading alone
+   requires no outgoing order mapping.
+2. For submission configure the account and branch, a positive biller ID, currency bindings with exactly
+   one base, and settlement rules for active payment terms. A purchase also needs its purchase account
+   pinned to the same target. Bind the owner's employee and department. Review the specific error on each
+   skipped draft before retrying. Credit reads and direct credit changes have separate controls.
+3. If a reply is lost, retain the original order identity. Reconcile it against the remote document and
+   compare the contents before another attempt. Leave conflicting or unverifiable outcomes for review.
+   New amendment reasons use neutral order wording. Existing amendment identities remain recognizable.
+4. For reports, an incomplete set of recent shards cannot prove a zero balance. Read complete history when
+   required. A report is current only for its selected period, ledger and data revision.

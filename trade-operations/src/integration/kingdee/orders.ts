@@ -7,7 +7,7 @@ import {
 	queryIdForOrderUuid
 } from './order-identity.js';
 import { BigDecimal, Effect, Result, Schema } from 'effect';
-import type { Id, InstanceId, Row, Json } from '@norbital-ai/fuselage';
+import { msg, type Id, type InstanceId, type Row, type Json } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { hash, numeric } from '../../lib/commercial.js';
 import { commissionRule, commissionRuleFields } from '../../lib/commission-expressions.js';
@@ -1138,6 +1138,24 @@ class OrderWaits extends Schema.TaggedError<OrderWaits>()('OrderWaits', {
 	message: Schema.String
 }) {}
 const defer = (message: string) => new OrderWaits({ message });
+// Keep the diagnostic in the outbox. Only workspace-authored causes supply a translated receipt.
+class OrderRefusal extends Schema.TaggedError<OrderRefusal>()('OrderRefusal', {
+	message: Schema.String,
+	key: Schema.Literals([
+		// Older receipts used this longer explanation. The inbox recognizes the original wording.
+		'sync.refusal.terms',
+		'sync.refusal.settlement',
+		'sync.refusal.missing_so',
+		'sync.refusal.missing_po',
+		'sync.refusal.closed_so',
+		'sync.refusal.closed_po',
+		'sync.refusal.readonly',
+		'sync.refusal.branch',
+		'sync.refusal.import_so',
+		'sync.refusal.import_po',
+		'sync.refusal.audited_po'
+	])
+}) {}
 const refuse = (message: string) => new FacilityFailure({ kind: 'invalid', message });
 /**
  * A write batch's orders, read once with their lines, party and settlement method, and their owners' Kingdee bindings;
@@ -1244,9 +1262,10 @@ export const orderWriter = Effect.fnUntraced(function* (
 			(identity.account !== order.write_target.account ||
 				identity.branch !== encodeURIComponent(order.write_target.branch))
 		)
-			return yield* refuse(
-				`The imported ${bills[direction].label} belongs to another account or branch.`
-			);
+			return yield* new OrderRefusal({
+				key: direction === 'sales' ? 'sync.refusal.import_so' : 'sync.refusal.import_po',
+				message: `The imported ${bills[direction].label} belongs to another account or branch.`
+			});
 		const uuid = yield* sourceOrderUuid(order.id, key);
 		const observe = () =>
 			Effect.gen(function* () {
@@ -1256,7 +1275,15 @@ export const orderWriter = Effect.fnUntraced(function* (
 				} = yield* readSourceOrderFamilies(bills[direction], [{ order: order.id, uuid }], ctx);
 				return fault ? yield* new SourceRowInvalid(fault) : (held?.source ?? null);
 			});
-		const sourceRefused = (cause: SourceRowInvalid) => Effect.fail(refuse(cause.reason));
+		const sourceRefused = (cause: SourceRowInvalid) =>
+			Effect.fail(
+				cause.column === 'settlementRules'
+					? new OrderRefusal({
+							key: 'sync.refusal.settlement',
+							message: cause.reason
+						})
+					: refuse(cause.reason)
+			);
 		const ordered = linesOf.get(order.id) ?? [];
 		if (!order.kingdee && (order.$approval || ordered.some((line) => line.$approval)))
 			return yield* defer('Waiting for the order to be approved.');
@@ -1427,12 +1454,21 @@ export const orderWriter = Effect.fnUntraced(function* (
 				order.customer_po_no !== before.customer_po_no;
 			if (notes.length === 0 && !renumbered) return sent;
 			if (before && (before.status === 'void' || before.closed))
-				return yield* refuse(`The Kingdee ${bills[direction].label} is void or closed.`);
+				return yield* new OrderRefusal({
+					key: direction === 'sales' ? 'sync.refusal.closed_so' : 'sync.refusal.closed_po',
+					message: `The Kingdee ${bills[direction].label} is void or closed.`
+				});
 			const target = kingdeeWriteTarget(ctx.configuration);
 			if (target === null)
-				return yield* refuse('Kingdee is read-only here: order writes are switched off.');
+				return yield* new OrderRefusal({
+					key: 'sync.refusal.readonly',
+					message: 'Kingdee is read-only here: order writes are switched off.'
+				});
 			if (target.account !== writeTarget.account || target.branch !== writeTarget.branch)
-				return yield* refuse('The order belongs to another Kingdee account or branch.');
+				return yield* new OrderRefusal({
+					key: 'sync.refusal.branch',
+					message: 'The order belongs to another Kingdee account or branch.'
+				});
 			yield* writeOrderNotes(ctx, direction, writeTarget, fid, {
 				lines: notes,
 				...(renumbered ? { customer_po_no: order.customer_po_no } : {})
@@ -1460,9 +1496,10 @@ export const orderWriter = Effect.fnUntraced(function* (
 			: new Map<string, (typeof lines)[number]>();
 		const payload = buildPayload(before, pairs);
 		if (!before && (identity || order.kingdee))
-			return yield* refuse(
-				`The Kingdee ${bills[direction].label} is missing; it will not be recreated.`
-			);
+			return yield* new OrderRefusal({
+				key: direction === 'sales' ? 'sync.refusal.missing_so' : 'sync.refusal.missing_po',
+				message: `The Kingdee ${bills[direction].label} is missing; it will not be recreated.`
+			});
 		if (!before) {
 			const fid = yield* submitOrder(payload, ctx).pipe(
 				Effect.catchTag('SourceRowInvalid', sourceRefused),
@@ -1497,12 +1534,16 @@ export const orderWriter = Effect.fnUntraced(function* (
 		// nothing to send: what was just read is what Kingdee holds
 		if (same) return yield* annotated(bound(before), before.fid, before);
 		if (before.status === 'void' || before.closed)
-			return yield* refuse(`The Kingdee ${bills[direction].label} is void or closed.`);
+			return yield* new OrderRefusal({
+				key: direction === 'sales' ? 'sync.refusal.closed_so' : 'sync.refusal.closed_po',
+				message: `The Kingdee ${bills[direction].label} is void or closed.`
+			});
 		// an unaudited order changes its lines in place, as Kingdee's own 修改 does; an audited SO takes a 订单变更
 		if (direction === 'purchasing' && before.status !== 'draft')
-			return yield* refuse(
-				'Kingdee changes a PO’s lines only before it is audited; unaudit it there first.'
-			);
+			return yield* new OrderRefusal({
+				key: 'sync.refusal.audited_po',
+				message: 'Kingdee changes a PO’s lines only before it is audited; unaudit it there first.'
+			});
 		const amended: OrderPayload = {
 			...payload,
 			previous: {
@@ -1539,13 +1580,18 @@ export const orderWriter = Effect.fnUntraced(function* (
 	) => {
 		// the person whose change it was reads this: it says which order
 		const named = orders.get(id)?.number;
-		const stopped = (kind: 'invalid' | 'upstream', message: string) =>
+		const stopped = (kind: 'invalid' | 'upstream', message: string, key?: OrderRefusal['key']) =>
 			Effect.succeed({
-				failed: { kind, message: named === undefined ? message : `${named}: ${message}` }
+				failed: {
+					kind,
+					message: named === undefined ? message : `${named}: ${message}`,
+					...(key && named ? { i18n: msg(key, { record: named }) } : {})
+				}
 			} as const);
 		return push(id, instance, changed).pipe(
 			Effect.catchTags({
 				OrderWaits: ({ message }) => stopped('upstream', message),
+				OrderRefusal: ({ message, key }) => stopped('invalid', message, key),
 				SourceRowInvalid: ({ message }) => stopped('invalid', message),
 				FacilityFailure: (failure) =>
 					failure.kind === 'invalid' ? stopped('invalid', failure.message) : Effect.fail(failure)

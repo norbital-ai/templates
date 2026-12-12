@@ -24,8 +24,7 @@ export default app({
 				upload: {
 					label: 'app.trade_configuration.guide_upload',
 					model: 'pricing_floors',
-					access: 'create',
-					toolbar: 'monthly_price_book'
+					access: 'create'
 				}
 			}
 		},

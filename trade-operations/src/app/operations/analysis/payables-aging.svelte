@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReportTotals from './report-totals.svelte';
 	// Payables aging: what is owed to each supplier on the cutoff, how long past due, unmatched payments,
 	// related vs third-party split, and GL 2202.03 accrued-not-invoiced balance noted beside the report.
 	import type { Snippet } from 'svelte';
@@ -23,7 +24,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Cluster, Cover, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Cover, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { normalizePayablesAging, payablesAgingCache } from '../../../lib/report-caches.js';
 	import {
@@ -87,8 +88,7 @@
 							? {
 									sys_integration: {
 										where: { integration: { eq: 'kingdee' } },
-										fields: ['active'] as const,
-										limit: 100
+										fields: ['active'] as const
 									}
 								}
 							: {})
@@ -99,7 +99,10 @@
 					})
 	);
 	const recentMirror = $derived(
-		hasAccountPayables && recentPayables?.current && agingWatermark?.current
+		hasAccountPayables &&
+			recentPayables?.current &&
+			!recentPayables.current.source_payables.next &&
+			agingWatermark?.current
 			? recentSnapshots(
 					recentPayables.current.source_payables.rows,
 					'sys_integration' in agingWatermark.current
@@ -121,7 +124,9 @@
 		watermark: () =>
 			hasAccountPayables
 				? watermarkOf(
-						recentPayables?.current && agingWatermark?.current
+						recentPayables?.current &&
+							!recentPayables.current.source_payables.next &&
+							agingWatermark?.current
 							? [
 									recentPayables.current.source_payables.rows.map((r) => [
 										r.id,
@@ -437,16 +442,16 @@
 {#snippet summary()}
 	<Stack gap="sm">
 		{#each totals as total (total.currency)}
-			<Grid as="dl" gap="sm" tracks="repeat(auto-fit,minmax(9rem,1fr))">
+			<ReportTotals>
 				{#each total.cards as card (card.key)}
 					<div>
-						<dt class="text-meta">{card.label}</dt>
-						<dd class="text-heading tabular-nums">
+						<dt>{card.label}</dt>
+						<dd>
 							<Show {ctx} kind={moneyKind} value={card.value} row={total} />
 						</dd>
 					</div>
 				{/each}
-			</Grid>
+			</ReportTotals>
 		{/each}
 	</Stack>
 {/snippet}

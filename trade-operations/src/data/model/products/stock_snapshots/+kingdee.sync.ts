@@ -10,6 +10,7 @@ import { bindings } from '../../../../integration/kingdee/source-bindings.js';
 
 export default sync('stock_snapshots', 'kingdee', {
 	with: 'kingdee',
+	report_observation: true,
 	policies: ['kingdee_sync'],
 	read: function* ({ cursor, instance }, ctx) {
 		// an unchanged listing comes back empty: the workspace is asked for the page's products and warehouses only to map rows

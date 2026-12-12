@@ -9,8 +9,8 @@ import {
 	workspaceKingdeeSummary
 } from '../src/integration/kingdee/connection-status.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
-import { bindKingdeeOwner, committed, confirm, draft, workspace } from './kit.js';
-import { kingdeeCatalogue, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
+import { committed, confirm, workspace } from './kit.js';
+import { kingdeeCatalogue, kingdeeDraft, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { firstRow, fixtureId } from './test-runtime.js';
 
 const held = (outcome: NativeActAnswer) => {
@@ -810,11 +810,7 @@ it.live(
 			expect(net60.active).toBe(true);
 
 			// Bind a confirmed order to NET60 so a hard DELETE would violate FK RESTRICT.
-			const own = yield* draft(t);
-			const [owned] = (yield* admin.query({
-				orders: { where: { id: { eq: own.order } }, fields: ['owner'], limit: 1 }
-			})).orders.rows;
-			yield* bindKingdeeOwner(t, firstRow(owned ? [owned] : []).owner);
+			const own = yield* kingdeeDraft(t, fixture);
 			committed(
 				'orders',
 				yield* admin.act({
@@ -861,6 +857,7 @@ it('workspaceKingdeeSummary classifies not_configured, off, connection_error, at
 				active: true,
 				status: { state: 'connected', databaseVerified: true },
 				configuration: {
+					branchNo: '01',
 					baseCurrency: 'CNY',
 					writeAccount: '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222',
 					directWriteCreditLimit: true

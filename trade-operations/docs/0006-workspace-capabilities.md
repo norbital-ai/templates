@@ -20,8 +20,8 @@ scope explicit so a total can be reconciled with its underlying records.
 
 Each printed document (quotation, sales contract, purchase contract) has one layout per language. Its
 structure, branding, legal wording and signing details are supplied by the adopting organization.
-Previews and downloads render an order in its document's newest published layout, synced or not. An order's
-currency chooses its document language. A sales order's quotation and
+Previews and downloads render an order in its document's newest published layout, synced or not. Each order
+selects its own document language independently of its currency. A sales order's quotation and
 contract may carry the seller's stamp; a purchase contract never does. A returned signed copy is evidence;
 workflow state does not rewrite the generated commercial terms or apply somebody's signature automatically.
 

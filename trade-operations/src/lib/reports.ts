@@ -1,3 +1,4 @@
+import { cashPortion, type CashShare } from './commission-cash.js';
 import { BigDecimal, DateTime, Duration, Effect, Option, Schema, Stream } from 'effect';
 import {
 	commissionContext,
@@ -16,7 +17,7 @@ import type {
 	Row
 } from '@norbital-ai/fuselage';
 import { floorFor, floorNetInUnit, hash, unitRatio } from './commercial.js';
-import { commercialSalesFields } from './sales-fact-fields.js';
+import { commercialSalesFields, salesOrigin } from './sales-fact-fields.js';
 import { earliestReceivablesCutoff } from './receivables.js';
 import { earliestPayablesCutoff } from './payables.js';
 import {
@@ -81,7 +82,7 @@ export type CommissionFact = Pick<
 	| 'net_amount'
 	| 'active'
 	| 'business_on'
->;
+> & { readonly cash?: CashShare };
 export const commissionFactFields = [
 	'order',
 	'order_line',
@@ -107,9 +108,11 @@ const formatExact = (value: BigDecimal.BigDecimal, scale = Math.max(0, value.sca
 function commissionLines(
 	order: ReportOrder,
 	actual?: readonly CommissionFact[],
-	book?: CommissionFloorBook
+	book?: CommissionFloorBook,
+	mode: 'statement' | 'estimate' = 'statement'
 ) {
-	if (order.direction !== 'sales' || order.status !== 'confirmed') return [];
+	if (order.direction !== 'sales' || (mode === 'statement' && order.status !== 'confirmed'))
+		return [];
 	const rule = order.commission;
 	const entries = actual
 		? actual.map((fact) => ({
@@ -231,18 +234,40 @@ function commissionLines(
 				(BigDecimal.isNegative(BigDecimal.fromStringUnsafe(fact.quantity)) ||
 					(fact.net_amount !== null &&
 						BigDecimal.isNegative(BigDecimal.fromStringUnsafe(fact.net_amount)))));
+		const digits = currencyDigits(order.currency);
+		const full = BigDecimal.scale(
+			BigDecimal.round(negative ? BigDecimal.negate(evaluated.amount) : evaluated.amount, {
+				scale: digits,
+				mode: 'half-from-zero'
+			}),
+			digits
+		);
 		return {
 			...base,
 			spread,
-			amount: BigDecimal.scale(
-				BigDecimal.round(negative ? BigDecimal.negate(evaluated.amount) : evaluated.amount, {
-					scale: currencyDigits(order.currency)
-				}),
-				currencyDigits(order.currency)
-			),
+			amount: fact?.cash ? cashPortion(full, fact.cash, digits) : full,
 			reason: evaluated.eligible ? ('resolved' as const) : ('ineligible' as const)
 		};
 	});
+}
+/** This path cannot produce a statement hash. Missing inputs are shown rather than summed as zero. */
+export function orderEstimate(order: ReportOrder, book: CommissionFloorBook) {
+	const lines = commissionLines(order, undefined, book, 'estimate');
+	const issue = lines.find((l) => l.amount === null);
+	return {
+		id: order.id,
+		number: order.number,
+		ordered_on: order.ordered_on,
+		currency: order.currency,
+		amount:
+			issue || !lines.length
+				? null
+				: fixedDecimal(
+						BigDecimal.sumAll(lines.flatMap((l) => l.amount ?? [])),
+						currencyDigits(order.currency)
+					),
+		issue: issue?.reason ?? null
+	};
 }
 export const commissionCalculation = (
 	order: ReportOrder,
@@ -533,8 +558,13 @@ const inRange = (on: string, range: SalesRange) =>
 	!(range.from && on < range.from) && !(range.to && on > range.to);
 const onSalesBasis = (kind: Row<'source_sales_lines'>['kind'], basis?: SalesBasis) =>
 	basis === undefined ? kind !== 'invoice' : kindsOnBasis[basis].some((value) => value === kind);
-const standalone = (source: ReportFact) =>
-	source.kind === 'invoice_only' && !source.order ? source.source_dimensions : null;
+const standalone = (source: ReportFact) => {
+	if (source.kind !== 'invoice_only') return null;
+	const origin = salesOrigin(source);
+	return Option.isSome(origin) && origin.value.kind === 'invoice_only'
+		? origin.value.source_dimensions
+		: null;
+};
 const sourceOwner = (source: ReportFact) => {
 	const employee = standalone(source)?.employee_id;
 	return employee && employee !== '0' ? `${source.source}:${employee}` : String(source.source);
@@ -1315,7 +1345,7 @@ export const readAging = <E>(
 };
 const receivablesRead = {
 	source_receivables: {
-		fields: ['source', 'shard', 'currency', 'observed_at', 'entries'],
+		fields: ['source', 'shard', 'shard_count', 'currency', 'observed_at', 'entries'],
 		source: { fields: ['name'] }
 	}
 } as const;
@@ -1325,7 +1355,7 @@ type ReceivablesSnapshot = ReadAnswer<typeof receivablesRead>['source_receivable
 const receivablesHeadRead = {
 	// eight shards a ledger, of the hundred ledgers the aging reads
 	source_receivables: {
-		fields: ['source', 'shard', 'observed_at'],
+		fields: ['source', 'shard', 'shard_count', 'observed_at'],
 		source: { fields: ['name'] },
 		limit: 800
 	}
@@ -1333,7 +1363,15 @@ const receivablesHeadRead = {
 /** Compact recent mirror of `source_receivables` (~16 KB br): covers today, last month-end, and the prior month. */
 export const recentReceivablesRead = {
 	source_receivables: {
-		fields: ['source', 'shard', 'currency', 'observed_at', 'recent_since', 'recent_entries'],
+		fields: [
+			'source',
+			'shard',
+			'shard_count',
+			'currency',
+			'observed_at',
+			'recent_since',
+			'recent_entries'
+		],
 		source: { fields: ['name'] },
 		limit: 64
 	}
@@ -1342,8 +1380,34 @@ export type RecentReceivablesRow = ReadAnswer<
 	typeof recentReceivablesRead
 >['source_receivables']['rows'][number];
 
+type Shard = {
+	readonly source: { readonly id: Id<'sys_integration'> } | null;
+	readonly shard: number;
+	readonly shard_count: number;
+};
+
+/** A single-shard mirror and the first page of a split ledger both start at zero. Count each ledger independently. */
+export function completeShards(rows: readonly Shard[]): boolean {
+	const groups = new Map<string, { count: number; seen: Set<number> }>();
+	for (const { source, shard, shard_count: count } of rows) {
+		if (
+			!source ||
+			!Number.isInteger(count) ||
+			!Number.isInteger(shard) ||
+			shard < 0 ||
+			shard >= count
+		)
+			return false;
+		const group = groups.get(source.id) ?? { count, seen: new Set<number>() };
+		if (group.count !== count || group.seen.has(shard)) return false;
+		group.seen.add(shard);
+		groups.set(source.id, group);
+	}
+	return groups.size > 0 && [...groups.values()].every(({ count, seen }) => seen.size === count);
+}
+
 export function recentSnapshots<
-	R extends {
+	R extends Shard & {
 		readonly source: { readonly id: Id<'sys_integration'>; readonly name: string } | null;
 		readonly recent_since: PlainDate | null;
 		readonly recent_entries: readonly unknown[] | null;
@@ -1354,7 +1418,7 @@ export function recentSnapshots<
 	integrationIds: readonly Id<'sys_integration'>[] | null,
 	as_of: PlainDate
 ): (Omit<R, 'recent_entries'> & { readonly entries: readonly E[] })[] | null {
-	if (rows.length === 0 || integrationIds === null) return null;
+	if (!completeShards(rows) || integrationIds === null) return null;
 	const covered = new Set(rows.flatMap((row) => row.source?.id ?? []));
 	if (!integrationIds.every((id) => covered.has(id))) return null;
 	const out: (Omit<R, 'recent_entries'> & { readonly entries: readonly E[] })[] = [];
@@ -1381,7 +1445,7 @@ const readReceivablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) 
 			)
 		);
 		if (
-			recent.length > 0 &&
+			completeShards(recent) &&
 			recent.every(
 				(row) =>
 					row.recent_since !== null && row.recent_entries !== null && as_of >= row.recent_since
@@ -1391,6 +1455,7 @@ const readReceivablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) 
 				id: row.id,
 				source: row.source,
 				shard: row.shard,
+				shard_count: row.shard_count,
 				currency: row.currency,
 				observed_at: row.observed_at,
 				entries: row.recent_entries ?? []
@@ -1646,8 +1711,7 @@ export const readAgingAt = <E>(
 					? reader.query({
 							sys_integration: {
 								where: { integration: { eq: 'kingdee' } },
-								fields: ['id'],
-								limit: 100
+								fields: ['id']
 							}
 						})
 					: Effect.succeed(null)
@@ -1660,6 +1724,8 @@ export const readAgingAt = <E>(
 			relatedKeys.add(`${party.source}:${party.external_code}`);
 			relatedKeys.add(`${party.source}:${party.id}`);
 		}
+		if (heads.length > 0 && !completeShards(heads))
+			return { heads, rows: null, relatedKeys, incomplete: true };
 		if (heads.length > 0 && beforeHistory) return { heads, rows: null, relatedKeys };
 		const covered = [...new Set(heads.flatMap((head) => head.source?.id ?? []))];
 		const allCovered =
@@ -2227,7 +2293,7 @@ export const creditPositionTotals = (
 
 const payablesRead = {
 	source_payables: {
-		fields: ['source', 'shard', 'currency', 'observed_at', 'entries', 'accruals'],
+		fields: ['source', 'shard', 'shard_count', 'currency', 'observed_at', 'entries', 'accruals'],
 		source: { fields: ['name'] }
 	}
 } as const;
@@ -2237,7 +2303,7 @@ type PayablesSnapshot = ReadAnswer<typeof payablesRead>['source_payables']['rows
 const payablesHeadRead = {
 	// eight shards a ledger, of the hundred ledgers the aging reads
 	source_payables: {
-		fields: ['source', 'shard', 'currency', 'observed_at', 'accruals'],
+		fields: ['source', 'shard', 'shard_count', 'currency', 'observed_at', 'accruals'],
 		source: { fields: ['name'] },
 		limit: 800
 	}
@@ -2249,6 +2315,7 @@ export const recentPayablesRead = {
 		fields: [
 			'source',
 			'shard',
+			'shard_count',
 			'currency',
 			'observed_at',
 			'accruals',
@@ -2277,7 +2344,7 @@ const readPayablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) =>
 			)
 		);
 		if (
-			recent.length > 0 &&
+			completeShards(recent) &&
 			recent.every(
 				(row) =>
 					row.recent_since !== null && row.recent_entries !== null && as_of >= row.recent_since
@@ -2287,6 +2354,7 @@ const readPayablesForCutoff = <E>(reader: ReportReader<E>, as_of: PlainDate) =>
 				id: row.id,
 				source: row.source,
 				shard: row.shard,
+				shard_count: row.shard_count,
 				currency: row.currency,
 				observed_at: row.observed_at,
 				accruals: row.accruals,
@@ -2492,8 +2560,7 @@ export const readPayablesAgingAt = <E>(
 					? reader.query({
 							sys_integration: {
 								where: { integration: { eq: 'kingdee' } },
-								fields: ['id'],
-								limit: 100
+								fields: ['id']
 							}
 						})
 					: Effect.succeed(null)
@@ -2524,6 +2591,8 @@ export const readPayablesAgingAt = <E>(
 					]
 				: [];
 		});
+		if (heads.length > 0 && !completeShards(heads))
+			return { heads, rows: null, accruals: [], relatedKeys, incomplete: true };
 		if (heads.length > 0 && beforeHistory) return { heads, rows: null, accruals, relatedKeys };
 		const covered = [...new Set(heads.flatMap((head) => head.source?.id ?? []))];
 		const allCovered =

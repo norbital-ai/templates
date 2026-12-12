@@ -24,7 +24,7 @@
 	title={ctx.t('component.partners')}
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} instances={kingdeeInstances} />
+		<KingdeeStatusBadge {ctx} read={kingdeeRead} />
 	{/snippet}
 	<Stack size="fill" gap="sm">
 		<Table

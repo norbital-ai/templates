@@ -94,6 +94,7 @@ export default automation({
 			purchases: true,
 			parties: true
 		});
+		if (aging.incomplete) return yield* ctx.refuse('errors.aging_incomplete');
 		return {
 			heads: aging.heads.map((head) => ({
 				source: head.source ? { id: head.source.id, name: head.source.name } : null,

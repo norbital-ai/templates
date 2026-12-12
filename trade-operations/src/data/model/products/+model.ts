@@ -48,13 +48,15 @@ export default model('products', {
 		},
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } }
 	},
-	// the ledger's connection and failing feeds date what Kingdee last confirmed of this product's stock and costs
+	// each completed feed dates what Kingdee last confirmed of this product’s stock and costs
 	outputs: {
 		default: {
 			fields: 'all',
 			source: { fields: ['active', 'status'] },
 			// the price book names each priced product once, by its floors
-			pricing_floors: { fields: ['group_code', 'currency', 'effective_on'] }
+			pricing_floors: {
+				fields: ['product', 'group_code', 'currency', 'effective_on', 'floor_net', 'unit']
+			}
 		},
 		logistics: { fields: logisticsProduct, source: { fields: ['active', 'status'] } }
 	},

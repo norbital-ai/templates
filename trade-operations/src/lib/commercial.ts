@@ -287,39 +287,25 @@ export type FloorScope = {
 	/** The products it prices; every product priced there when absent. */
 	readonly products?: readonly Id<'products'>[];
 };
-/** Per product, the newest floor date in the scope: one aggregate bucket each. */
-export const floorDatesRead = (scope: FloorScope) =>
+/** A per-product limit, never a global latest date. Historical drafts keep their own as-of price. */
+export const orderFloorsRead = (
+	scope: FloorScope & { readonly products: readonly Id<'products'>[] }
+) =>
 	({
-		pricing_floors: {
-			where: {
-				currency: { eq: scope.currency },
-				group_code: { eq: scope.group_code },
-				effective_on: { lte: scope.on },
-				...(scope.products ? { product: { in: [...scope.products] } } : {})
-			},
-			aggregate: { by: ['product'], max: ['effective_on'] },
-			limit: 10_000
-		}
-	}) as const;
-type FloorDate = {
-	readonly key: { readonly product: Id<'products'> };
-	readonly max?: { readonly effective_on?: Row<'pricing_floors'>['effective_on'] | null };
-};
-/** The floors those dates name: in the scope, exactly the rows `floorFor` picks. */
-export const floorsRead = (scope: FloorScope, dates: readonly FloorDate[]) =>
-	({
-		pricing_floors: {
-			where: {
-				currency: { eq: scope.currency },
-				group_code: { eq: scope.group_code },
-				or: dates.flatMap(({ key, max }) =>
-					max?.effective_on
-						? [{ product: { eq: key.product }, effective_on: { eq: max.effective_on } }]
-						: []
-				)
-			},
-			fields: floorFields,
-			limit: Math.max(1, dates.length)
+		products: {
+			where: { id: { in: scope.products } },
+			fields: ['id'],
+			limit: scope.products.length,
+			pricing_floors: {
+				where: {
+					currency: { eq: scope.currency },
+					group_code: { eq: scope.group_code },
+					effective_on: { lte: scope.on }
+				},
+				fields: floorFields,
+				order_by: { effective_on: 'desc' },
+				limit: 1
+			}
 		}
 	}) as const;
 /**

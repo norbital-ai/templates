@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReportTotals from './report-totals.svelte';
 	// Sales analysis: every sold line in the period, read left to right as the goods and the money moved — its lot,
 	// its order, the delivery or invoice it is, how it was billed and collected, and the margin it left.
 	import type { Snippet } from 'svelte';
@@ -199,30 +200,32 @@
 		<EmptyState tone="danger" title={ctx.t('reports.sales.incomplete')} />
 	{:else if rows}
 		{#each totals as total (total.currency)}
-			<Grid as="dl" gap="sm" tracks="repeat(auto-fit,minmax(9rem,1fr))">
+			<ReportTotals>
 				{#if total.lines > 0}
 					<div>
-						<dt class="text-meta">
-							{ctx.t('reports.sales.total_quantity')} ({total.lines})
-						</dt>
-						<dd class="text-heading tabular-nums">{total.quantity_text || total.lines}</dd>
+						<dt>{ctx.t('reports.sales.lines')}</dt>
+						<dd>{total.lines}</dd>
+					</div>
+					<div>
+						<dt>{ctx.t('reports.sales.total_quantity')}</dt>
+						<dd>{total.quantity_text || '—'}</dd>
 					</div>
 				{/if}
 				{#each total.figures as figure (figure.field)}
 					<div>
-						<dt class="text-meta">{ctx.t(`reports.sales.${figure.field}`)}</dt>
-						<dd class="text-heading tabular-nums">
+						<dt>{ctx.t(`reports.sales.${figure.field}`)}</dt>
+						<dd>
 							<Show {ctx} kind={moneyKind} value={figure.value} row={total} />
 						</dd>
 					</div>
 				{/each}
 				{#if total.margin_rate !== null}
 					<div>
-						<dt class="text-meta">{ctx.t('reports.sales.margin_rate')}</dt>
-						<dd class="text-heading tabular-nums">{total.margin_rate}%</dd>
+						<dt>{ctx.t('reports.sales.margin_rate')}</dt>
+						<dd>{total.margin_rate}%</dd>
 					</div>
 				{/if}
-			</Grid>
+			</ReportTotals>
 		{/each}
 		{#if chart}
 			{@const series = marginSeries(rows).filter((row) => row.margin !== null)}
@@ -367,7 +370,7 @@
 				if (row.order) open_record('orders', row.order);
 			}}
 			toolbar={{
-				title: ctx.t('component.sales_analysis'),
+				title: false,
 				description: ctx.t('component.unpriced_margin'),
 				new: false,
 				...(trailing ? { trailing } : {}),

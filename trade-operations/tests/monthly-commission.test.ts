@@ -1,6 +1,6 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { decimalText, fixtureId, firstRow } from './test-runtime.js';
-import { Effect, Result } from 'effect';
+import { BigDecimal as D, Effect, Result } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { commissionRule, commissionSale } from './commission-kit.js';
 import { direct, sourceOrder, sourcePayment, sourceTransaction, sync } from './synced-kit.js';
@@ -8,72 +8,65 @@ import { businessRows } from './business-source.js';
 import { committed, PRODUCT, workspace } from './kit.js';
 import { boardOf } from './reads.js';
 import {
+	estimateRead,
+	readEstimates,
 	boardRead,
 	completeCommissionBoard,
-	invoiceSettlementDate
+	boardPeriodRead,
+	completeCommissionBoardFromPeriod
 } from '../src/lib/monthly-commission.js';
-
-it('invoiceSettlementDate triggers only on full settlement and handles partials, refunds and overpayments', () => {
-	const inv = { id: fixtureId('transactions', 'inv-1'), total: '1000.00' };
-	const pay = (id: string, amount: string, settled_on: string, active = true) => ({
-		id: fixtureId('source_payments', id),
-		invoice: inv.id,
-		amount,
-		settled_on: PlainDate.unsafe(settled_on),
-		active
-	});
-	// unpaid or partial -> null
-	expect(invoiceSettlementDate(inv, [])).toBeNull();
-	expect(invoiceSettlementDate(inv, [pay('p1', '600.00', '2026-11-15')])).toBeNull();
-	// 2nd receipt completes 100% -> settles on the final receipt date
-	expect(
-		invoiceSettlementDate(inv, [
-			pay('p1', '600.00', '2026-11-15'),
-			pay('p2', '400.00', '2026-12-05')
-		])
-	).toBe('2026-12-05');
-	// later overpayment does not shift the original full-settlement date
-	expect(
-		invoiceSettlementDate(inv, [
-			pay('p1', '600.00', '2026-11-15'),
-			pay('p2', '400.00', '2026-12-05'),
-			pay('p3', '50.00', '2027-01-03')
-		])
-	).toBe('2026-12-05');
-	// refund drops cumulative payment below total -> no longer settled
-	expect(
-		invoiceSettlementDate(inv, [
-			pay('p1', '1000.00', '2026-11-15'),
-			pay('p2', '-100.00', '2026-12-02')
-		])
-	).toBeNull();
-	// re-payment restores full settlement on the re-settlement date
-	expect(
-		invoiceSettlementDate(inv, [
-			pay('p1', '1000.00', '2026-11-15'),
-			pay('p2', '-100.00', '2026-12-02'),
-			pay('p3', '100.00', '2026-12-10')
-		])
-	).toBe('2026-12-10');
-	// inactive payment is ignored
-	expect(invoiceSettlementDate(inv, [pay('p1', '1000.00', '2026-11-15', false)])).toBeNull();
-	// negative credit note settles when cumulative negative refunds reach total
-	const credit = { id: fixtureId('transactions', 'inv-credit'), total: '-200.00' };
-	expect(
-		invoiceSettlementDate(credit, [
-			{
-				id: fixtureId('source_payments', 'r1'),
-				invoice: credit.id,
-				amount: '-200.00',
-				settled_on: PlainDate.make('2026-12-08'),
-				active: true
-			}
-		])
-	).toBe('2026-12-08');
+import { cashPortion, cashShare } from '../src/lib/commission-cash.js';
+const receipt = (
+	amount: string,
+	month: string,
+	kind: 'receipt' | 'refund' | 'offset' | 'payment' = 'receipt',
+	active = true
+) => ({
+	amount,
+	settled_on: PlainDate.unsafe(`2026-${month}-02`),
+	kind,
+	active
+});
+it('only actual receipts accrue, overpayment is capped, and a later refund reverses its portion in its own month', () => {
+	const rows = [
+		receipt('40', '01'),
+		receipt('70', '02'),
+		receipt('-30', '03', 'refund'),
+		receipt('20', '04'),
+		receipt('50', '01', 'offset'),
+		receipt('50', '01', 'payment'),
+		receipt('80', '01', 'receipt', false)
+	];
+	const earned = (month: string, total = '100', full = '10') => {
+		const share = cashShare(total, rows, '2026-' + month);
+		return share ? D.format(cashPortion(D.fromStringUnsafe(full), share, 2)) : '0';
+	};
+	expect(['01', '02', '03', '04', '05'].map((m) => earned(m))).toEqual(['4', '6', '-2', '2', '0']);
+	expect(earned('01', '0')).toBe('0');
+	expect(cashShare(null, rows, '2026-01')).toBeNull();
+	expect(cashShare('100', [receipt('100', '01', 'offset')], '2026-01')).toBeNull();
+	const credit = cashShare('-60', [receipt('-30', '01', 'refund')], '2026-01');
+	expect(credit && D.format(cashPortion(D.fromStringUnsafe('-15'), credit, 2))).toBe('-7.5');
+});
+it('conserves cents across split receipts regardless of arrival order and duplicate reads', () => {
+	for (let i = 1; i <= 311; i++) {
+		const a = 1 + ((i * 541) % 997),
+			b = 1 + ((i * 131) % 733),
+			c = 1 + ((i * 53) % 401);
+		const rows = [receipt(String(c), '03'), receipt(String(a), '01'), receipt(String(b), '02')];
+		const full = D.make(BigInt(i * 71), 2);
+		const parts = ['01', '02', '03'].map((month) => {
+			const cash = cashShare(String(a + b + c), rows, '2026-' + month);
+			expect(cash).toEqual(cashShare(String(a + b + c), rows.toReversed(), '2026-' + month));
+			if (!cash) throw new Error('Missing receipt');
+			return cashPortion(full, cash, 2);
+		});
+		expect(D.equals(D.sumAll(parts), full)).toBe(true);
+	}
 });
 
 it.live(
-	'monthly commission accrues on full payment settlement, anchors floor on signing date, and seals immutable statements',
+	'monthly commission accrues in proportion to receipts, anchors floor on signing date, and seals immutable statements',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace();
@@ -86,6 +79,15 @@ it.live(
 
 			// Two invoices issued in October (500 kg / 1,000 SGD each) against the Oct 10 Kingdee-linked order.
 			const parent = yield* sourceOrder(t, own.order);
+			const estimate = estimateRead(PlainDate.make('2026-10-01'), false);
+			expect(yield* readEstimates(f, estimate, yield* f.query(estimate))).toMatchObject([
+				{ id: own.order, amount: '210.00' }
+			]);
+			const { own: draft } = yield* commissionSale(t, false);
+			const drafts = estimateRead(PlainDate.make('2026-10-01'), true);
+			expect(yield* readEstimates(as, drafts, yield* as.query(drafts))).toMatchObject([
+				{ id: draft.order, amount: '210.00' }
+			]);
 			const inv1 = yield* sourceTransaction(t, own, parent, 'invoice', '500', {
 				reference: 'INV-1',
 				issued_on: '2026-10-15',
@@ -122,14 +124,16 @@ it.live(
 			// Unpaid in October -> zero commission in October.
 			expect(yield* boardOf(f, { period: '2026-10-01' })).toEqual([]);
 
-			// Partial payment (600 / 1,000 on INV-1 in October) -> still zero commission (full settlement only).
+			// Partial payment (600 / 1,000 on INV-1 in October) earns 60% of the first line.
 			yield* sourcePayment(t, parent, inv1.id, '600.00', 'RCPT-1A', {
 				settled_on: '2026-10-20',
 				source_updated_at: '2026-10-20T00:00:00Z'
 			});
-			expect(yield* boardOf(f, { period: '2026-10-01' })).toEqual([]);
+			expect(yield* boardOf(f, { period: '2026-10-01' })).toMatchObject([
+				{ amount: decimalText('63.00') }
+			]);
 
-			// Remaining 400 on INV-1 arrives Nov 5; full 1,000 on INV-2 arrives Nov 10 -> both attribute to November.
+			// Remaining 400 on INV-1 arrives Nov 5; full 1,000 on INV-2 arrives Nov 10 -> only the balance and the second invoice accrue in November.
 			const pay1b = yield* sourcePayment(t, parent, inv1.id, '400.00', 'RCPT-1B', {
 				settled_on: '2026-11-05',
 				source_updated_at: '2026-11-05T00:00:00Z'
@@ -138,11 +142,17 @@ it.live(
 				settled_on: '2026-11-10',
 				source_updated_at: '2026-11-10T00:00:00Z'
 			});
-			expect(yield* boardOf(f, { period: '2026-10-01' })).toEqual([]);
+			expect(yield* boardOf(f, { period: '2026-10-01' })).toMatchObject([
+				{ amount: decimalText('63.00') }
+			]);
 
 			const period = PlainDate.make('2026-11-01');
 			const board = () => boardOf(f, { period: '2026-11-15' });
 			const current = firstRow(yield* board());
+			const live = boardPeriodRead(period, undefined, 1);
+			expect(
+				yield* completeCommissionBoardFromPeriod(f, live, yield* f.query(live), period, false)
+			).toEqual([current]);
 			const paged = boardRead(period, false, undefined, 1);
 			const first = yield* f.query(paged);
 			expect(first.source_sales_lines.next).not.toBeNull();
@@ -152,7 +162,7 @@ it.live(
 				owner: fixtureId('sys_user', sales.id),
 				period: '2026-11-01',
 				currency: 'SGD',
-				amount: decimalText('210.00'),
+				amount: decimalText('147.00'),
 				order_count: 1,
 				state: 'unacknowledged'
 			});
@@ -160,15 +170,16 @@ it.live(
 				'2026-11-05',
 				'2026-11-10'
 			]);
+			expect(current.lines.map((l) => Number(l.basis_quantity)).toSorted()).toEqual([0.2, 0.5]);
 			expect(current.lines).toMatchObject(
 				['INV', 'INV'].map(() => ({
 					order: own.order,
-					basis_quantity: decimalText('0.5'),
+
 					reason: 'resolved'
 				}))
 			);
 			expect(yield* boardOf(yield* t.as(sales), { period, commercial: true })).toMatchObject([
-				{ owner: fixtureId('sys_user', sales.id), amount: decimalText('210.00') }
+				{ owner: fixtureId('sys_user', sales.id), amount: decimalText('147.00') }
 			]);
 			expect(
 				yield* boardOf(yield* t.as(t.member(['sales'])), {
@@ -210,9 +221,9 @@ it.live(
 				commission_statements: { where: { id: { eq: signedId } }, limit: 1 }
 			})).commission_statements.rows[0];
 			expect(statement).toMatchObject({
-				amount: decimalText('210.00'),
+				amount: decimalText('147.00'),
 				acknowledged_by: finance.id,
-				snapshot: [{ order: own.order, amount: '210.00' }]
+				snapshot: [{ order: own.order, amount: '147.00' }]
 			});
 			expect((yield* board())[0]).toMatchObject({ state: 'current' });
 
@@ -235,8 +246,8 @@ it.live(
 			);
 			expect(firstRow(yield* board())).toMatchObject({
 				state: 'changed',
-				amount: decimalText('110.00'),
-				latest_amount: decimalText('210.00')
+				amount: decimalText('77.00'),
+				latest_amount: decimalText('147.00')
 			});
 			expect(
 				(yield* as.query({ commission_statements: { where: { id: { eq: signedId } }, limit: 1 } }))
@@ -252,7 +263,7 @@ it.live(
 			expect(changed).toMatchObject({
 				state: 'changed',
 				amount: decimalText('0.00'),
-				latest_amount: decimalText('210.00'),
+				latest_amount: decimalText('147.00'),
 				order_count: 0
 			});
 			expect(yield* Effect.flip(f.act({ 'commission_statements.create': [input] }))).toMatchObject({

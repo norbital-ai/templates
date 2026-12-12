@@ -40,7 +40,7 @@ const plain = (value: string) =>
 	`REPLACE(RTRIM(REPLACE(REPLACE(RTRIM(REPLACE(CONVERT(varchar(40),${value}),'0',' ')),' ','0'),'.',' ')),' ','.')`;
 const added = Object.keys(itemTypes).map(q).join(',');
 export const amendmentCause = (reference: string, fingerprint: string) =>
-	`Colony order ${reference} [${fingerprint.slice(0, 16)}]`;
+	`Order ${reference} [${fingerprint.slice(0, 16)}]`;
 const logText = (value: string, column: string) =>
 	`LEFT(CONVERT(nvarchar(max),${value}),COALESCE((SELECT capacity FROM @log_limits WHERE name=N'${column}'),2147483647))`;
 const header = [
@@ -166,7 +166,8 @@ IF NOT EXISTS(SELECT 1 FROM dbo.SEOrder actual CROSS JOIN @header expected WHERE
 IF EXISTS(SELECT FEntryID FROM dbo.SEOrderEntry WHERE FBrNO=@branch AND FInterID=@remote GROUP BY FEntryID HAVING COUNT(*)<>1) ${fail('Source entry identities are ambiguous')}
 IF @actual_version=@new_version BEGIN
  IF (SELECT COUNT(*) FROM dbo.SEOrderEntry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @lines) OR EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.SEOrderEntry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND ${targetMatches})) ${fail('The amended source order differs from the frozen submission')}
- IF NOT EXISTS(SELECT 1 FROM dbo.ICOrderAlter WHERE FInterID=@remote AND FBillType=81 AND FVersionNo=@new_version AND FChangeCauses=@change_cause) ${fail('This source version was changed by another amendment')}
+ -- Identity, terms and lines already match. Only the fingerprint suffix survives every log width and display label.
+ IF NOT EXISTS(SELECT 1 FROM dbo.ICOrderAlter WHERE FInterID=@remote AND FBillType=81 AND FVersionNo=@new_version AND RIGHT(RTRIM(FChangeCauses),19)=RIGHT(@change_cause,19)) ${fail('This source version was changed by another amendment')}
  SELECT CONVERT(varchar(32),@remote) AS remote,@fingerprint AS hash; RETURN;
 END;
 IF @actual_version<>@source_version ${moved}

@@ -179,6 +179,7 @@ it.effect(
 			const write = writes[0];
 			if (write?.op !== 'call') throw new Error('Amendment write required');
 			expect(write.transaction).toBe('serializable');
+			expect(write.arguments.change_cause).toMatch(/^Order .+ \[[0-9a-f]{16}\]$/);
 			const previous = amended.previous;
 			if (!previous) throw new Error('Amended order required');
 			expect(write.arguments).toMatchObject({

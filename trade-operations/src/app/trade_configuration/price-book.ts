@@ -29,7 +29,15 @@ export const priceBookRead = (group: string, currency: CurrencyCode, month: stri
 	return {
 		pricing_floors: {
 			where: book,
-			fields: ['product', 'effective_on', 'unit', 'floor_price', 'tax_inclusive', 'tax_rate'],
+			fields: [
+				'product',
+				'effective_on',
+				'unit',
+				'floor_price',
+				'tax_inclusive',
+				'tax_rate',
+				'revision'
+			],
 			order_by: { effective_on: 'asc' },
 			limit: 10000
 		},
@@ -87,15 +95,33 @@ export const priceBookImportProductsRead = (codes: readonly string[]) =>
 		}
 	}) as const;
 
+// An upload needs the terms of the newest price in each book, not its entire daily history.
+export const priceBookImportTermsRead = (
+	currency: CurrencyCode,
+	products: readonly Id<'products'>[]
+) =>
+	({
+		pricing_floors: {
+			where: { currency: { eq: currency }, product: { in: products } },
+			aggregate: {
+				by: ['product', 'group_code', 'unit', 'tax_inclusive', 'tax_rate'],
+				max: ['effective_on']
+			},
+			limit: 10000
+		}
+	}) as const;
+
 export const priceBookImportFloorsRead = (
 	currency: CurrencyCode,
-	productIds: readonly Id<'products'>[]
+	productIds: readonly Id<'products'>[],
+	month?: string
 ) =>
 	({
 		pricing_floors: {
 			where: {
 				currency: { eq: currency },
-				product: { in: productIds }
+				product: { in: productIds },
+				...(month ? { effective_on: { gte: monthStartOf(month), lt: nextMonthOf(month) } } : {})
 			},
 			fields: [
 				'product',
@@ -105,6 +131,7 @@ export const priceBookImportFloorsRead = (
 				'floor_price',
 				'tax_inclusive',
 				'tax_rate',
+				'revision',
 				'updated_at'
 			],
 			order_by: { effective_on: 'desc' },
@@ -130,7 +157,10 @@ export type PriceRow = {
 	readonly code: string;
 	readonly name: string;
 	readonly unit: string;
-	readonly cells: Record<string, PriceTerms & { readonly floor_price: string }>;
+	readonly cells: Record<
+		string,
+		PriceTerms & { readonly floor_price: string; readonly revision: number }
+	>;
 	/** The month's newest price. */
 	latest: PriceTerms;
 };
@@ -230,6 +260,7 @@ export function priceBookFloors(
 		const { product, group_code, currency } = row;
 		return [
 			{
+				import_revision: cell?.revision ?? 0,
 				product,
 				group_code,
 				currency,
@@ -376,6 +407,7 @@ type FloorMatrixImportReason =
 	| 'unknown_group'
 	| 'duplicate_cell'
 	| 'stale'
+	| 'missing_terms'
 	| 'unit_mismatch';
 
 export type FloorMatrixImportIssue = {
@@ -386,6 +418,7 @@ export type FloorMatrixImportIssue = {
 };
 
 type FloorMatrixImportRow = {
+	readonly import_revision: number;
 	readonly product: Id<'products'>;
 	readonly group_code: string;
 	readonly currency: CurrencyCode;
@@ -412,6 +445,7 @@ type ImportProduct = {
 };
 
 type ExistingImportFloor = {
+	readonly revision: number;
 	readonly product: Id<'products'>;
 	readonly group_code: string;
 	readonly effective_on: string;
@@ -434,6 +468,9 @@ export function planFloorMatrixImport(input: {
 	readonly knownGroups: readonly string[];
 	readonly products: readonly ImportProduct[];
 	readonly existing: readonly ExistingImportFloor[];
+	readonly terms?: ReadAnswer<
+		ReturnType<typeof priceBookImportTermsRead>
+	>['pricing_floors']['rows'];
 }): FloorMatrixImportPlan {
 	const issues: FloorMatrixImportIssue[] = input.parsed.invalid.map((bad) => ({
 		rowNo: bad.rowNo,
@@ -502,20 +539,31 @@ export function planFloorMatrixImport(input: {
 	};
 
 	const existingByKey = new Map<string, ExistingImportFloor>();
-	const latestByProductGroup = new Map<string, ExistingImportFloor>();
-	const latestByProduct = new Map<string, ExistingImportFloor>();
+	type DatedTerms = Pick<
+		ExistingImportFloor,
+		'product' | 'group_code' | 'effective_on' | 'tax_rate' | 'unit' | 'tax_inclusive'
+	>;
+	const latestByProductGroup = new Map<string, DatedTerms>();
+	const latestByProduct = new Map<string, DatedTerms>();
 	for (const floor of input.existing) {
 		const exactKey = `${floor.product}\0${floor.group_code}\0${floor.effective_on}`;
 		if (!existingByKey.has(exactKey)) existingByKey.set(exactKey, floor);
+	}
+	const keepTerms = (floor: DatedTerms) => {
 		const pgKey = `${floor.product}\0${floor.group_code}`;
 		const prevPg = latestByProductGroup.get(pgKey);
 		if (!prevPg || floor.effective_on > prevPg.effective_on) latestByProductGroup.set(pgKey, floor);
 		const prevP = latestByProduct.get(floor.product);
 		if (!prevP || floor.effective_on > prevP.effective_on)
 			latestByProduct.set(floor.product, floor);
+	};
+	for (const floor of input.existing) keepTerms(floor);
+	for (const { key, max } of input.terms ?? []) {
+		if (max?.effective_on) keepTerms({ ...key, effective_on: max.effective_on });
 	}
 
 	const planned = new Map<string, FloorMatrixImportRow>();
+	const prices = new Map<string, string>();
 	let unchanged = 0;
 	for (const cell of input.parsed.cells) {
 		if (!cell.code) {
@@ -543,11 +591,11 @@ export function planFloorMatrixImport(input: {
 		}
 		const product = productMatch.product;
 		const key = `${product.id}\0${groupCode}\0${cell.date}`;
-		const seen = planned.get(key);
+		const seen = prices.get(key);
 		if (seen) {
 			if (
 				!BigDecimal.equals(
-					BigDecimal.fromStringUnsafe(seen.floor_price),
+					BigDecimal.fromStringUnsafe(seen),
 					BigDecimal.fromStringUnsafe(cell.price)
 				)
 			) {
@@ -560,6 +608,7 @@ export function planFloorMatrixImport(input: {
 			}
 			continue;
 		}
+		prices.set(key, cell.price);
 		const current = existingByKey.get(key);
 		if (current) {
 			if (
@@ -571,11 +620,15 @@ export function planFloorMatrixImport(input: {
 				unchanged++;
 				continue;
 			}
-			if (input.parsed.stamp !== null && current.updated_at > input.parsed.stamp) {
+			if (
+				input.parsed.stamp !== null &&
+				Date.parse(current.updated_at) > Date.parse(input.parsed.stamp)
+			) {
 				issues.push({ rowNo: cell.rowNo, column: cell.date, reason: 'stale' });
 				continue;
 			}
 			planned.set(key, {
+				import_revision: current.revision,
 				product: product.id,
 				group_code: groupCode,
 				currency: input.currency,
@@ -589,14 +642,24 @@ export function planFloorMatrixImport(input: {
 		}
 		const inherited =
 			latestByProductGroup.get(`${product.id}\0${groupCode}`) ?? latestByProduct.get(product.id);
+		const tax_rate = inherited?.tax_rate ?? product.tax_rate;
+		if (tax_rate == null || !(inherited?.unit ?? product.unit)?.trim()) {
+			issues.push({
+				rowNo: cell.rowNo,
+				column: cell.date,
+				reason: 'missing_terms',
+				raw: cell.code
+			});
+			continue;
+		}
 		const unit = inherited?.unit ?? floorDefaultUnit(product.unit);
 		const tax_inclusive = inherited?.tax_inclusive ?? true;
-		const tax_rate = inherited?.tax_rate ?? product.tax_rate ?? '13';
 		if (product.unit && unitRatio(unit, product.unit) === null) {
 			issues.push({ rowNo: cell.rowNo, column: cell.date, reason: 'unit_mismatch', raw: unit });
 			continue;
 		}
 		planned.set(key, {
+			import_revision: 0,
 			product: product.id,
 			group_code: groupCode,
 			currency: input.currency,

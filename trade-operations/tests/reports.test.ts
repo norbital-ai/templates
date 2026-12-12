@@ -674,7 +674,7 @@ test.effect(
 						}
 					);
 				} else if (isRefundedInDec) {
-					// Settled in Nov, then refunded in Dec -> must NOT count
+					// November earns the full amount. The refund belongs to December.
 					payments.push(
 						{
 							id: fixtureId('source_payments', `pay-${i}-a`),
@@ -757,6 +757,14 @@ test.effect(
 							number: `TR-2026-${String(i).padStart(4, '0')}`,
 							direction: 'sales',
 							status: 'confirmed',
+							kingdee: {
+								fid: String(i + 1),
+								reference,
+								version: '1',
+								status: 'issued',
+								closed: false,
+								exchange_rate: '1'
+							},
 							owner: seller,
 							warehouse: null,
 							currency: 'SGD',
@@ -792,30 +800,67 @@ test.effect(
 				}
 			}
 
-			const started = performance.now();
+			let visited = 0;
+			const counted = payments.map((payment) => ({
+				...payment,
+				get active() {
+					visited++;
+					return payment.active;
+				}
+			}));
 			const board = yield* calculateBoard(
 				facts,
 				[],
 				[{ id: seller, name: 'Bench Seller' }],
 				invoices,
-				payments,
+				counted,
 				{ floors: [], warehouses: [] },
 				PlainDate.make('2026-11-01')
 			);
-			const elapsedMs = performance.now() - started;
 
 			expect(board).toHaveLength(1);
 			expect(board[0]).toMatchObject({
 				owner: seller,
 				owner_name: 'Bench Seller',
 				currency: 'SGD',
-				order_count: 20,
-				amount: '2000.00',
+				order_count: 21,
+				amount: '900.00',
 				unresolved_lines: 0
 			});
-			expect(board[0]?.lines.every((line) => line.settled_on === '2026-11-10')).toBe(true);
-			// O(N+M) across 2,000 invoices and 4,000 payments completes well under 2 seconds.
-			expect(elapsedMs).toBeLessThan(2000);
+			expect(board[0]?.lines.filter((line) => line.settled_on === '2026-11-10')).toHaveLength(20);
+			const recalc = (rows: typeof facts, month: string) =>
+				calculateBoard(
+					rows,
+					[],
+					[],
+					invoices,
+					payments,
+					{ floors: [], warehouses: [] },
+					PlainDate.unsafe(month)
+				);
+			expect(yield* recalc(facts, '2026-12-01')).toMatchObject([
+				{ amount: '-10.00', order_count: 1 }
+			]);
+			for (const state of ['draft', 'unlinked', 'void']) {
+				const invalid = facts.map((fact) => ({
+					...fact,
+					order: fact.order && {
+						...fact.order,
+						status: state === 'draft' ? ('draft' as const) : ('confirmed' as const),
+						kingdee:
+							state === 'unlinked'
+								? null
+								: fact.order.kingdee && {
+										...fact.order.kingdee,
+										status: state === 'void' ? ('void' as const) : ('issued' as const)
+									}
+					}
+				}));
+				expect(yield* recalc(invalid, '2026-11-01')).toEqual([]);
+			}
+			// One pass to index payments and at most one more visit in each payment's own invoice.
+			expect(visited).toBeGreaterThanOrEqual(payments.length);
+			expect(visited).toBeLessThanOrEqual(2 * payments.length);
 		})
 );
 
