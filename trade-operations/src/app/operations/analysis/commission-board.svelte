@@ -65,11 +65,7 @@
 	});
 	const board = $derived(boardState.current ?? null);
 	const failed = $derived(
-		boardState.error === undefined
-			? null
-			: boardState.error instanceof Error
-				? boardState.error.message
-				: String(boardState.error)
+		boardState.error === undefined ? null : ctx.t('errors.commission_incomplete')
 	);
 	let view = $state<'salespeople' | 'lines' | 'orders' | 'drafts'>('salespeople');
 	let selection = $state<Board[number] | null>(null);
@@ -299,6 +295,7 @@
 						row={selection}
 					/>
 				</p>
+				<p>{ctx.t('reports.commission.approval_review')}</p>
 				<Form
 					{ctx}
 					of="commission_statements"

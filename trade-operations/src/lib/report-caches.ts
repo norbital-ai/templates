@@ -83,9 +83,10 @@ type WireAgingRow =
 			readonly invoice?: Id<'transactions'> | null;
 			readonly issued_on?: PlainDate | null;
 			readonly due_on?: PlainDate | null;
+			readonly kingdee_due_on?: PlainDate | null;
 			readonly settlement?: string | null;
 			readonly delivered_on?: PlainDate | null;
-			readonly bucket: 'not_due' | '1_30' | '31_60' | '61_90' | 'over_90';
+			readonly bucket: 'not_due' | '1_30' | '31_60' | '61_90' | 'over_90' | 'undated';
 	  })
 	| (WireAgingBase & {
 			readonly kind: 'unapplied';
@@ -125,6 +126,7 @@ function normalizeAgingRow(row: WireAgingRow): AgingDetail {
 				invoice: row.invoice ?? null,
 				issued_on: row.issued_on ?? null,
 				due_on: row.due_on ?? null,
+				kingdee_due_on: row.kingdee_due_on ?? null,
 				settlement: row.settlement ?? null,
 				delivered_on: row.delivered_on ?? null,
 				bucket: row.bucket

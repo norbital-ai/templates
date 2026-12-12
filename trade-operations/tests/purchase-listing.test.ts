@@ -9,7 +9,11 @@ import {
 	summarizeExpenses,
 	type ExpenseSharePair
 } from '../src/lib/purchase-listing.js';
-import { mapPurchaseListingEntry } from '../src/integration/kingdee/purchase-listing.js';
+import { DatabaseSync } from 'node:sqlite';
+import {
+	orderReceipts,
+	mapPurchaseListingEntry
+} from '../src/integration/kingdee/purchase-listing.js';
 import { purchaseListingTotals, readPurchaseListingAt } from '../src/lib/reports.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
 import { committed, confirm, draft, SUPPLIER, workspace } from './kit.js';
@@ -17,6 +21,36 @@ import { kingdeeFixture } from './kingdee-fixture.js';
 import { sourceOrder, sourcePayment, sourceTransaction } from './synced-kit.js';
 import { decimalText, firstRow, fixtureId } from './test-runtime.js';
 
+it('resolves signed receipts and their invoice keys to the exact PO entry, never a sibling or an orphan', () => {
+	const db = new DatabaseSync(':memory:');
+	try {
+		db.exec(`ATTACH DATABASE ':memory:' AS dbo;
+  CREATE TABLE dbo.ICStockBill(FInterID,FTranType,FROB,FCancellation,FCheckDate);
+  CREATE TABLE dbo.ICStockBillEntry(FInterID,FEntryID,FQty,FAmount,FSourceInterID,FSourceEntryID,FSourceTranType,FItemID);
+  INSERT INTO dbo.ICStockBill VALUES (10,1,1,0,1),(11,1,-1,0,1),(12,21,-1,0,1),(13,1,-1,1,1),(14,1,-1,0,NULL);
+  INSERT INTO dbo.ICStockBillEntry VALUES (10,1,20,200,5,3,71,7),(10,2,30,300,5,4,71,7),
+   (11,1,-4,-40,10,2,1,7),(11,2,-6,-60,10,99,1,7),(11,3,-2,-20,10,1,1,8),
+   (12,1,-7,-70,10,1,1,7),(13,1,-9,-90,10,2,1,7),(14,1,-1,-10,10,2,1,7);`);
+		const rows = db
+			.prepare(
+				`SELECT m.FSourceEntryID AS line,SUM(m.FQty) AS qty FROM ${orderReceipts} m JOIN dbo.ICStockBill h ON h.FInterID=m.FInterID WHERE h.FCancellation=0 AND h.FCheckDate IS NOT NULL GROUP BY m.FSourceEntryID ORDER BY line`
+			)
+			.all();
+		expect(rows).toEqual([
+			{ line: 3, qty: 20 },
+			{ line: 4, qty: 26 }
+		]);
+		expect(
+			db
+				.prepare(
+					`SELECT FSourceInterID AS po,FSourceEntryID AS line FROM ${orderReceipts} m WHERE FInterID=11 AND FEntryID=1`
+				)
+				.get()
+		).toEqual({ po: 5, line: 4 });
+	} finally {
+		db.close();
+	}
+});
 const padded = (value: string, width = 20) => value.padStart(width, '0');
 
 it('allocates expense charges proportionally by positive receipt weight with exact cent remainder on the last PO line', () => {

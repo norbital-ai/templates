@@ -70,6 +70,10 @@ export default model('commission_statements', {
 								complete.payments,
 								{ floors: complete.floors, warehouses: complete.warehouses },
 								period
+							).pipe(
+								Effect.catchTag('ReportRowsChanged', () =>
+									ctx.refuse('errors.commission_incomplete')
+								)
 							);
 							return [key, { rows, statements: complete.statements }] as const;
 						}),

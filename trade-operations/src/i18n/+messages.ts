@@ -1,13 +1,15 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'reports.commission.empty_estimates': 'No orders to estimate in this month',
-	'reports.commission.last_cash': 'Last receipt or refund',
+	'reports.commission.last_cash': 'Last cash allocation',
 	'reports.commission.invoice_line': 'Invoice line',
 	'reports.commission.estimate': 'Estimate only',
 	'reports.commission.drafts': 'Draft estimates',
 	'reports.commission.estimates': 'Linked estimates by order month',
 	'reports.commission.cash_lines': 'Receipt details',
-	'reports.commission.payouts': 'Payouts by receipt month',
+	'reports.commission.approval_review':
+		'Check the matched receipts, returns and actual margin. Commission uses the pricing floor. Review losses or missing costs with finance before approving.',
+	'reports.commission.payouts': 'Commission by cash allocation month',
 	'component.price_book_issue.missing_terms':
 		'set the product unit and tax rate, or add the first price manually with its terms',
 	'component.kingdee_status_unavailable': 'Reconnect Kingdee to update this order.',
@@ -321,7 +323,7 @@ export default messages({
 	'reports.sales.net_missing': 'Missing net (total withheld)',
 	'reports.sales.costed_lines': 'Lines with margin',
 	'reports.sales.invoice_scope':
-		'Audited invoices and credits within your access, by invoice date. Account coverage starts in 2025. Each linked line counts once. Margin covers priced lines only.',
+		'Audited invoices and credits in scope, including those without a Trade order. Account coverage starts in 2025. Linked lines count once. Invoice settlement includes offsets. Margin covers costed lines only.',
 	'reports.sales.delivery_scope':
 		'Shipments and returns on linked orders by delivery date. Incomplete net amounts have no total. Margin covers lines with both cost and net sales.',
 	'reports.sales.incomplete': 'Could not load all sales records. Refresh to try again.',
@@ -346,7 +348,7 @@ export default messages({
 	'errors.commission_member': 'A signed-in member must record a commission acknowledgment.',
 	'errors.commission_unresolved': 'Resolve every missing commission input before acknowledgment.',
 	'errors.commission_incomplete':
-		'Commission exceeds the report limit for this month. A partial calculation cannot be acknowledged.',
+		'Invoice lines or cash allocations are incomplete. Check Kingdee sync and refresh before approving.',
 	'errors.commission_changed':
 		'The commission calculation changed. Review the current result before acknowledging.',
 	'errors.commission_unchanged': 'This SO calculation has already been acknowledged.',
@@ -384,6 +386,8 @@ export default messages({
 	'component.catalog_defaults_unavailable':
 		'Catalog defaults could not be loaded. Retry selecting the product or enter the price and tax rate.',
 	'component.reports_loading': 'Loading reports…',
+	'reports.aging.undated': 'Missing due date',
+	'reports.aging.kingdee_due_on': 'Kingdee due date if different',
 	'reports.aging.not_due': 'Not due',
 	'reports.aging.1_30': '1–30 days',
 	'reports.aging.31_60': '31–60 days',
@@ -558,6 +562,7 @@ export default messages({
 	'models.source_payments.fields.settled_on': 'Settlement date',
 	'models.source_payments.fields.source_updated_at': 'Updated',
 	'models.source_payments.fields.currency': 'Currency',
+	'models.source_payments.fields.allocations': 'Invoice line allocations',
 	'models.source_payments.fields.amount': 'Amount',
 	'models.source_payments.fields.active': 'Active',
 	'models.source_payments.fields.order': 'Order',
@@ -636,7 +641,7 @@ export default messages({
 	'reports.commission.expression_error': 'Expression could not be evaluated',
 	'reports.commission.ineligible': 'Excluded: the rule does not apply',
 	'component.commission_rules_hint':
-		'Dated commission rules for sales orders linked to Kingdee, calculated in proportion to receipts. Refunds reduce commission in the refund month. Order estimates never enter a payout. Freight treatment decides whether freight is deducted from net before commission and margin. Each order anchors its floor on its signing date; acknowledged monthly statements are sealed.',
+		'Only allocated cash on an issued invoice line of a linked sales order earns commission. Receipts and refunds count in the month Kingdee applies them. Offsets and order estimates are excluded. The calculation uses net invoice prices and the floor in effect on the signing date. Approved statements stay sealed.',
 	'section.lines': 'Items',
 	'component.orders': 'Orders',
 	'component.export_xlsx': 'Export XLSX',
@@ -709,12 +714,12 @@ export default messages({
 	'reports.sales.lines': 'Lines',
 	'reports.sales.purchase_price': 'Lot purchase price',
 	'reports.sales.invoice_numbers': 'Invoices',
-	'reports.sales.collection': 'Collection',
+	'reports.sales.collection': 'Invoice settlement',
 	'reports.sales.collection.uninvoiced': 'Not invoiced',
-	'reports.sales.collection.unpaid': 'Unpaid',
-	'reports.sales.collection.partial': 'Partly collected',
-	'reports.sales.collection.paid': 'Collected',
-	'reports.sales.collected_on': 'Collected on',
+	'reports.sales.collection.unpaid': 'Open',
+	'reports.sales.collection.partial': 'Partly settled',
+	'reports.sales.collection.paid': 'Settled',
+	'reports.sales.collected_on': 'Settled on',
 	'reports.sales.margin_rate': 'Margin %',
 	'reports.aging.owed': 'Net receivables',
 	'reports.aging.in_credit': 'In credit',
@@ -938,8 +943,8 @@ export default messages({
 	'reports.purchases.exchange_rate': 'Exchange rate',
 	'reports.purchases.amount': 'Order amount',
 	'reports.purchases.amount_base': 'Order amount (base)',
-	'reports.purchases.received_qty': 'Received qty',
-	'reports.purchases.last_received_on': 'Last receipt date',
+	'reports.purchases.received_qty': 'Net received qty',
+	'reports.purchases.last_received_on': 'Last receipt or return',
 	'reports.purchases.unreceived_qty': 'Unreceived qty',
 	'reports.purchases.invoiced_qty': 'Invoiced qty',
 	'reports.purchases.invoice_amount': 'Invoice amount',

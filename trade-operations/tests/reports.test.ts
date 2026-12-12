@@ -223,7 +223,7 @@ test.live('customer aging preserves cutoff, due boundaries and settlement scope'
 			[61, '61_90'],
 			[90, '61_90'],
 			[91, 'over_90'],
-			[null, 'not_due']
+			[null, 'undated']
 		] as const;
 		for (const [days] of boundaries)
 			yield* sourceTransaction(t, own, parent, 'invoice', '4', {
@@ -267,7 +267,8 @@ test.live('customer aging preserves cutoff, due boundaries and settlement scope'
 				unapplied: decimalText('20'),
 				net: decimalText('64'),
 				'31_60': decimalText('77'),
-				not_due: decimalText('2')
+				not_due: decimalText('1'),
+				undated: decimalText('1')
 			}
 		]);
 		const later = yield* read(addDays(cutoff, 1));
@@ -513,6 +514,7 @@ test.live(
 							order_number: null,
 							business_on: '2026-10-01',
 							due_on: '2026-10-31',
+							kingdee_due_on: '2026-11-02',
 							remaining: '120.00',
 							settlements: []
 						}
@@ -530,6 +532,8 @@ test.live(
 					invoice: invoice.id,
 					order,
 					order_number: orderRow.number,
+					due_on: '2026-10-31',
+					kingdee_due_on: '2026-11-02',
 					balance: '120.00'
 				}
 			]);
@@ -658,7 +662,7 @@ test.effect(
 				invoices.push({
 					id: invId,
 					order: orderId,
-					reference,
+					erp_id: `invoice:${i}`,
 					total: '1000.00',
 					currency: 'SGD',
 					issued_on: fixtureDate('2026-10-15')
@@ -672,6 +676,7 @@ test.effect(
 							invoice: invId,
 							kind: 'receipt',
 							amount: '600.00',
+							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '600.00' }],
 							settled_on: fixtureDate('2026-10-20'),
 							active: true
 						},
@@ -681,6 +686,7 @@ test.effect(
 							invoice: invId,
 							kind: 'receipt',
 							amount: '400.00',
+							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '400.00' }],
 							settled_on: fixtureDate('2026-11-10'),
 							active: true
 						}
@@ -694,6 +700,7 @@ test.effect(
 							invoice: invId,
 							kind: 'receipt',
 							amount: '1000.00',
+							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '1000.00' }],
 							settled_on: fixtureDate('2026-11-05'),
 							active: true
 						},
@@ -703,6 +710,7 @@ test.effect(
 							invoice: invId,
 							kind: 'refund',
 							amount: '-100.00',
+							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '-100.00' }],
 							settled_on: fixtureDate('2026-12-01'),
 							active: true
 						}
@@ -716,6 +724,7 @@ test.effect(
 							invoice: invId,
 							kind: 'receipt',
 							amount: '1000.00',
+							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '1000.00' }],
 							settled_on: fixtureDate('2026-10-25'),
 							active: true
 						},
@@ -725,6 +734,7 @@ test.effect(
 							invoice: invId,
 							kind: 'receipt',
 							amount: '50.00',
+							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '50.00' }],
 							settled_on: fixtureDate('2026-11-03'),
 							active: true
 						}
@@ -738,6 +748,7 @@ test.effect(
 							invoice: invId,
 							kind: 'receipt',
 							amount: '500.00',
+							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '500.00' }],
 							settled_on: fixtureDate('2026-08-10'),
 							active: true
 						},
@@ -747,6 +758,7 @@ test.effect(
 							invoice: invId,
 							kind: 'receipt',
 							amount: '500.00',
+							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '500.00' }],
 							settled_on: fixtureDate('2026-09-12'),
 							active: true
 						}
@@ -756,6 +768,8 @@ test.effect(
 					facts.push({
 						id: fixtureId('source_sales_lines', `fact-${i}`),
 						order_line: lineId,
+						external_code: `invoice:${i}:1`,
+						tax_amount: '0',
 						kind: 'invoice',
 						reference: `${reference}/1`,
 						unit: 'kg',
@@ -830,6 +844,45 @@ test.effect(
 				PlainDate.make('2026-11-01')
 			);
 
+			const firstFact = firstRow(facts);
+			const split = [
+				{ ...firstFact, net_amount: '100' },
+				{
+					...firstFact,
+					id: fixtureId('source_sales_lines', 'unpaid-detail'),
+					external_code: 'invoice:0:2',
+					reference: 'INV-0/2',
+					net_amount: '900'
+				}
+			];
+			const scoped = (amount: string, line: string, allocated = amount) =>
+				calculateBoard(
+					split,
+					[],
+					[],
+					invoices.slice(0, 1),
+					[
+						{
+							...firstRow(payments),
+							amount,
+							allocations: [{ line, amount: allocated, gross: '100' }]
+						}
+					],
+					{ floors: [], warehouses: [] },
+					PlainDate.make('2026-10-01')
+				);
+			const paid = yield* scoped('40', 'invoice:0:1');
+			expect(firstRow(paid).lines).toHaveLength(1);
+			expect(firstRow(firstRow(paid).lines)).toMatchObject({ invoice: 'INV-0/1' });
+			expect(yield* Effect.flip(scoped('40', 'invoice:1:1'))).toMatchObject({
+				_tag: 'ReportRowsChanged'
+			});
+			expect(yield* Effect.flip(scoped('40', 'invoice:0:1', '39'))).toMatchObject({
+				_tag: 'ReportRowsChanged'
+			});
+			expect(yield* Effect.flip(scoped('40', 'invoice:0:2'))).toMatchObject({
+				_tag: 'ReportRowsChanged'
+			});
 			expect(board).toHaveLength(1);
 			expect(board[0]).toMatchObject({
 				owner: seller,
@@ -1003,6 +1056,18 @@ test('salesCollection attributes partial deliveries sharing (order_line_id, lot_
 	];
 
 	// 1) Only INV-1 issued: DO-1 is paid via INV-1, DO-2 and RET-1 remain uninvoiced.
+	const [standalone] = salesCollection(
+		[{ ...firstRow(rowsDesc), order: null, kind: 'invoice_only' as const, reference: 'AC/21/3' }],
+		{
+			transactions: { rows: [], total: 0, next: null },
+			source_payments: { rows: [], total: 0, next: null }
+		}
+	);
+	expect(standalone).toMatchObject({
+		invoice_numbers: 'AC/21',
+		collection: null,
+		invoiced_on: rowsDesc[0]?.business_on
+	});
 	const oneInvoiced = salesCollection(rowsDesc, {
 		transactions: { rows: [inv1], total: 1, next: null },
 		source_payments: { rows: [pay1], total: 1, next: null }

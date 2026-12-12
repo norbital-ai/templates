@@ -1,13 +1,15 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'reports.commission.empty_estimates': '本月暂无可预估的订单',
-	'reports.commission.last_cash': '最近收款或退款日',
+	'reports.commission.last_cash': '最近收退款核销日',
 	'reports.commission.invoice_line': '发票行',
 	'reports.commission.estimate': '仅预估',
 	'reports.commission.drafts': '草稿预估',
 	'reports.commission.estimates': '按订单月预估（已关联）',
 	'reports.commission.cash_lines': '回款明细',
-	'reports.commission.payouts': '按回款月结算',
+	'reports.commission.approval_review':
+		'请核对已核销的收退款、退货及实际毛利。提成按底价计算。如有亏损或成本缺失，请先与财务复核。',
+	'reports.commission.payouts': '按收退款核销月结算',
 	'component.price_book_issue.missing_terms':
 		'请先设置商品单位和税率，或手动新增首条底价并填写计价条件',
 	'component.kingdee_status_unavailable': '请重新连接金蝶后再更新此订单。',
@@ -218,7 +220,7 @@ export default messages({
 	'reports.sales.net_missing': '缺少净额的行数（未合计）',
 	'reports.sales.costed_lines': '可算毛利的行数',
 	'reports.sales.invoice_scope':
-		'按发票日期统计权限范围内的已审核发票，含红字发票。全账套数据自 2025 年起。已关联的发票行只计一次。仅已知成本的行参与毛利计算。',
+		'按发票日统计权限范围内的已审核发票和红字发票，含未关联订单的发票。全账套数据自 2025 年起，已关联明细只计一次。发票核销含抵销，毛利仅计入成本已知的明细。',
 	'reports.sales.delivery_scope':
 		'按出库日期统计关联订单的出库和退货。缺少净额时不显示净额合计。毛利仅覆盖有成本和销售净额的行。',
 	'reports.sales.incomplete': '无法加载全部销售记录，请刷新后重试。',
@@ -242,7 +244,8 @@ export default messages({
 	'component.analysis': '分析',
 	'errors.commission_member': '提成确认记录须由已登录的成员提交。',
 	'errors.commission_unresolved': '确认前须解决所有缺失的提成计算依据。',
-	'errors.commission_incomplete': '本月提成超过报表上限，无法确认不完整的计算结果。',
+	'errors.commission_incomplete':
+		'发票明细或收退款核销信息不完整。请检查金蝶同步状态，刷新后再确认。',
 	'errors.commission_changed': '提成计算结果已变化，请审核当前结果后再确认。',
 	'errors.commission_unchanged': '本销售订单的此项计算已确认。',
 	'errors.commission_nothing': '此已取消的销售订单没有需要核对的历史确认记录。',
@@ -277,6 +280,8 @@ export default messages({
 	'component.catalog_defaults_unavailable':
 		'无法加载产品默认值。请重新选择产品，或输入单价和税率。',
 	'component.reports_loading': '正在加载报表…',
+	'reports.aging.undated': '缺少到期日',
+	'reports.aging.kingdee_due_on': '金蝶到期日（有差异时）',
 	'reports.aging.not_due': '未到期',
 	'reports.aging.1_30': '1–30天',
 	'reports.aging.31_60': '31–60天',
@@ -449,6 +454,7 @@ export default messages({
 	'models.source_payments.fields.settled_on': '结算日期',
 	'models.source_payments.fields.source_updated_at': '更新时间',
 	'models.source_payments.fields.currency': '币种',
+	'models.source_payments.fields.allocations': '发票明细核销分配',
 	'models.source_payments.fields.amount': '金额',
 	'models.source_payments.fields.active': '有效',
 	'models.source_payments.fields.order': '订单',
@@ -580,7 +586,7 @@ export default messages({
 	'component.price_book_help':
 		'每个单元格是当天录入的最低价格；订单以签约日期为锚点引用当天生效的最新底价。“低于底价时”决定低于底价或无底价的销售明细如何处理：提示、经理审批或拒绝。',
 	'component.commission_rules_hint':
-		'已关联金蝶的销售订单的按日期生效提成规则，按实际回款比例计入回款月，退款在退款月冲减。订单预估不计入结算。运费处理方式决定订单运费是否在计算提成和毛利前从净额中扣除。订单以签约日期为底价锚点；已确认的月度提成单永久封存。',
+		'仅关联销售订单的已审核发票明细按实际核销的收款金额计提。收款和退款按金蝶核销月计入，抵销和订单预估不计入。按发票不含税单价和签约日有效底价计算，已确认的提成单保持不变。',
 	'settings.documents.description': '订单打印的每种单据在各语言下的版式。',
 	'settings.documents.help':
 		'每种单据在每种语言下有一个版式。销售订单在同步金蝶前打印报价单，同步后打印销售合同；采购订单打印采购合同，语言由订单选择。修订版式即可更改：发布修订后，所有订单都使用新版式。',
@@ -599,12 +605,12 @@ export default messages({
 	'reports.sales.lines': '行数',
 	'reports.sales.purchase_price': '批次采购单价',
 	'reports.sales.invoice_numbers': '发票',
-	'reports.sales.collection': '收款',
+	'reports.sales.collection': '发票核销状态',
 	'reports.sales.collection.uninvoiced': '未开票',
-	'reports.sales.collection.unpaid': '未收款',
-	'reports.sales.collection.partial': '部分收款',
-	'reports.sales.collection.paid': '已收款',
-	'reports.sales.collected_on': '收款日期',
+	'reports.sales.collection.unpaid': '未核销',
+	'reports.sales.collection.partial': '部分核销',
+	'reports.sales.collection.paid': '已核销',
+	'reports.sales.collected_on': '核销日期',
 	'reports.sales.margin_rate': '毛利率 %',
 	'reports.aging.owed': '应收净额',
 	'reports.aging.in_credit': '贷方余额',
@@ -932,8 +938,8 @@ export default messages({
 	'reports.purchases.exchange_rate': '汇率',
 	'reports.purchases.amount': '订单金额（原币）',
 	'reports.purchases.amount_base': '订单金额（本位币）',
-	'reports.purchases.received_qty': '已收货数量',
-	'reports.purchases.last_received_on': '最近收货日期',
+	'reports.purchases.received_qty': '净收货数量',
+	'reports.purchases.last_received_on': '最近收货或退货日',
 	'reports.purchases.unreceived_qty': '未收货数量',
 	'reports.purchases.invoiced_qty': '已开票数量',
 	'reports.purchases.invoice_amount': '发票金额',

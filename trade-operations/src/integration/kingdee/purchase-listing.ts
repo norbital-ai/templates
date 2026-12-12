@@ -46,6 +46,23 @@ import {
 const fromDate = earliestPurchaseListingDate.replaceAll('-', '');
 const validDate = (expr: string) =>
 	`CASE WHEN ${expr}>=CONVERT(datetime,'19000101',112) AND ${expr}<CONVERT(datetime,'30000101',112) THEN ${expr} END`;
+// Return entries point to the original receipt, not directly to a PO. Keep the return's
+// own quantity, date and identity, and resolve only its PO reference through the exact parent.
+export const orderReceipts = `(
+ SELECT e.FInterID,e.FEntryID,e.FQty,e.FAmount,e.FSourceInterID,e.FSourceEntryID
+ FROM dbo.ICStockBillEntry e
+ JOIN dbo.ICStockBill h ON h.FInterID=e.FInterID AND h.FTranType=1
+ WHERE e.FSourceTranType=71
+ UNION ALL
+ SELECT r.FInterID,r.FEntryID,r.FQty,r.FAmount,e.FSourceInterID,e.FSourceEntryID
+ FROM dbo.ICStockBillEntry r
+ JOIN dbo.ICStockBill h ON h.FInterID=r.FInterID AND h.FTranType=1 AND h.FROB=-1
+ JOIN dbo.ICStockBillEntry e ON e.FInterID=r.FSourceInterID AND e.FEntryID=r.FSourceEntryID
+  AND e.FSourceTranType=71 AND e.FItemID=r.FItemID
+ JOIN dbo.ICStockBill original ON original.FInterID=e.FInterID AND original.FTranType=1
+  AND original.FCancellation=0 AND original.FCheckDate IS NOT NULL
+ WHERE r.FSourceTranType=1
+)`;
 const settledShare =
 	'CASE WHEN ct.a IS NULL OR ct.a=0 THEN 0 ELSE (il.net+il.tax)*(ct.a-ct.r)/ct.a END';
 
@@ -107,10 +124,10 @@ SELECT 'pl' AS __key,
    SELECT CONVERT(varchar(7),o.FDate,23) AS period,
     COALESCE(MAX(ph.FOperDate),CONVERT(binary(8),'0x0000000000000000',1)) AS rv,
     COALESCE(SUM(pe.FQty),0) AS q, COALESCE(SUM(pe.FAmount),0) AS a
-   FROM dbo.ICStockBillEntry pe
+   FROM ${orderReceipts} pe
    JOIN dbo.ICStockBill ph ON ph.FInterID=pe.FInterID AND ph.FTranType=1
    JOIN dbo.POOrder o ON o.FInterID=pe.FSourceInterID
-   WHERE pe.FSourceTranType=71 AND o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)
+   WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)
    GROUP BY CONVERT(varchar(7),o.FDate,23)
   ) rc_p ON rc_p.period=p.period
   LEFT JOIN (
@@ -126,8 +143,8 @@ SELECT 'pl' AS __key,
      ve.FStdAmount AS n, ve.FStdTaxAmount AS t
     FROM dbo.ICPurchaseEntry ve
     JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID
-    JOIN dbo.ICStockBillEntry oe ON ve.FSourceTranType=1 AND oe.FInterID=ve.FSourceInterID
-     AND oe.FEntryID=ve.FSourceEntryID AND oe.FSourceTranType=71
+    JOIN ${orderReceipts} oe ON ve.FSourceTranType=1 AND oe.FInterID=ve.FSourceInterID
+     AND oe.FEntryID=ve.FSourceEntryID
     UNION ALL
     SELECT ve.FSourceInterID, vh.FInterID, vh.FOperDate, ve.FStdAmount, ve.FStdTaxAmount
     FROM dbo.ICPurchaseEntry ve
@@ -139,8 +156,8 @@ SELECT 'pl' AS __key,
     JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID
     JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType=75 AND b.FInterID=ve.FSourceInterID
      AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=1
-    JOIN dbo.ICStockBillEntry oe ON oe.FInterID=b.FSourceInterID
-     AND oe.FEntryID=b.FSourceEntryID AND oe.FSourceTranType=71
+    JOIN ${orderReceipts} oe ON oe.FInterID=b.FSourceInterID
+     AND oe.FEntryID=b.FSourceEntryID
    ) u
    JOIN dbo.POOrder o ON o.FInterID=u.oid
    LEFT JOIN (
@@ -176,7 +193,7 @@ CROSS JOIN (
 ) rch
 CROSS JOIN (
  SELECT COALESCE(SUM(FQty),0) AS q, COALESCE(SUM(FAmount),0) AS a
- FROM dbo.ICStockBillEntry WHERE FSourceTranType=71
+ FROM ${orderReceipts} movements
 ) rce
 CROSS JOIN (
  SELECT COALESCE(MAX(FOperDate),CONVERT(binary(8),'0x0000000000000000',1)) AS rv
@@ -263,10 +280,9 @@ LEFT JOIN dbo.t_Settle st ON st.FItemID=o.FSettleID
 LEFT JOIN (
  SELECT pe.FSourceInterID AS oid, pe.FSourceEntryID AS oentry,
   SUM(pe.FQty) AS qty, MAX(ph.FDate) AS last_date
- FROM dbo.ICStockBillEntry pe
+ FROM ${orderReceipts} pe
  JOIN dbo.ICStockBill ph ON ph.FInterID=pe.FInterID AND ph.FTranType=1
   AND ph.FCancellation=0 AND ph.FCheckDate IS NOT NULL
- WHERE pe.FSourceTranType=71
  GROUP BY pe.FSourceInterID, pe.FSourceEntryID
 ) rc ON rc.oid=e.FInterID AND rc.oentry=e.FEntryID
 LEFT JOIN (
@@ -279,8 +295,8 @@ LEFT JOIN (
    vh.FDate AS inv_date, ve.FQty AS qty, ve.FStdAmount AS net, ve.FStdTaxAmount AS tax
   FROM dbo.ICPurchaseEntry ve
   JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID AND vh.FCancellation=0 AND vh.FCheckDate IS NOT NULL
-  JOIN dbo.ICStockBillEntry oe ON ve.FSourceTranType=1 AND oe.FInterID=ve.FSourceInterID
-   AND oe.FEntryID=ve.FSourceEntryID AND oe.FSourceTranType=71
+  JOIN ${orderReceipts} oe ON ve.FSourceTranType=1 AND oe.FInterID=ve.FSourceInterID
+   AND oe.FEntryID=ve.FSourceEntryID
   UNION ALL
   SELECT ve.FSourceInterID, ve.FSourceEntryID, ve.FInterID, vh.FDate, ve.FQty, ve.FStdAmount, ve.FStdTaxAmount
   FROM dbo.ICPurchaseEntry ve
@@ -292,8 +308,8 @@ LEFT JOIN (
   JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID AND vh.FCancellation=0 AND vh.FCheckDate IS NOT NULL
   JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType=75 AND b.FInterID=ve.FSourceInterID
    AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=1
-  JOIN dbo.ICStockBillEntry oe ON oe.FInterID=b.FSourceInterID
-   AND oe.FEntryID=b.FSourceEntryID AND oe.FSourceTranType=71
+  JOIN ${orderReceipts} oe ON oe.FInterID=b.FSourceInterID
+   AND oe.FEntryID=b.FSourceEntryID
  ) il
  LEFT JOIN (
   SELECT c.FInvoiceID, SUM(c.FAmount) AS a, SUM(c.FRemainAmount) AS r,
@@ -329,8 +345,8 @@ FROM (
   SELECT oe.FSourceInterID AS oid, oe.FSourceEntryID AS oentry, vh.FInterID AS inv_id, vh.FBillNo AS inv_no
   FROM dbo.ICPurchaseEntry ve
   JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID AND vh.FCancellation=0 AND vh.FCheckDate IS NOT NULL
-  JOIN dbo.ICStockBillEntry oe ON ve.FSourceTranType=1 AND oe.FInterID=ve.FSourceInterID
-   AND oe.FEntryID=ve.FSourceEntryID AND oe.FSourceTranType=71
+  JOIN ${orderReceipts} oe ON ve.FSourceTranType=1 AND oe.FInterID=ve.FSourceInterID
+   AND oe.FEntryID=ve.FSourceEntryID
   UNION ALL
   SELECT ve.FSourceInterID, ve.FSourceEntryID, vh.FInterID, vh.FBillNo
   FROM dbo.ICPurchaseEntry ve
@@ -342,8 +358,8 @@ FROM (
   JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID AND vh.FCancellation=0 AND vh.FCheckDate IS NOT NULL
   JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType=75 AND b.FInterID=ve.FSourceInterID
    AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=1
-  JOIN dbo.ICStockBillEntry oe ON oe.FInterID=b.FSourceInterID
-   AND oe.FEntryID=b.FSourceEntryID AND oe.FSourceTranType=71
+  JOIN ${orderReceipts} oe ON oe.FInterID=b.FSourceInterID
+   AND oe.FEntryID=b.FSourceEntryID
  ) u
  JOIN dbo.POOrder o ON o.FInterID=u.oid
  WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)${orderWhere}

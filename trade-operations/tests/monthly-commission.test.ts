@@ -89,12 +89,14 @@ it.live(
 				{ id: draft.order, amount: '210.00' }
 			]);
 			const inv1 = yield* sourceTransaction(t, own, parent, 'invoice', '500', {
+				erp_id: 'invoice:1',
 				reference: 'INV-1',
 				issued_on: '2026-10-15',
 				due_on: '2026-11-15',
 				total: '1000.00'
 			});
 			const inv2 = yield* sourceTransaction(t, own, parent, 'invoice', '500', {
+				erp_id: 'invoice:2',
 				reference: 'INV-2',
 				issued_on: '2026-10-15',
 				due_on: '2026-11-15',
@@ -105,6 +107,7 @@ it.live(
 
 			// Partial payment (600 / 1,000 on INV-1 in October) earns 60% of the first line.
 			yield* sourcePayment(t, parent, inv1.id, '600.00', 'RCPT-1A', {
+				allocations: [{ line: 'invoice:1:1', gross: '1000', amount: '600' }],
 				settled_on: '2026-10-20',
 				source_updated_at: '2026-10-20T00:00:00Z'
 			});
@@ -113,13 +116,15 @@ it.live(
 			const beforeLines = yield* f.query(octoberLive);
 			expect(beforeLines.source_payments.rows.length).toBe(1);
 			expect(
-				yield* completeCommissionBoardFromPeriod(f, octoberLive, beforeLines, october, false)
-			).toEqual([]);
+				yield* Effect.flip(
+					completeCommissionBoardFromPeriod(f, octoberLive, beforeLines, october, false)
+				)
+			).toMatchObject({ _tag: 'ReportRowsChanged' });
 			yield* businessRows(
 				t,
 				'source_sales_lines',
-				['INV-1', 'INV-2'].map((reference) => ({
-					external_code: `invoice:${reference}:1`,
+				['INV-1', 'INV-2'].map((reference, index) => ({
+					external_code: `invoice:${index + 1}:${index + 1}`,
 					order_id: own.order,
 					order_line_id: own.line,
 					kind: 'invoice',
@@ -136,6 +141,7 @@ it.live(
 				}))
 			);
 
+			// Even another invoice line on the same SO cannot earn the first line's allocation.
 			const afterLines = yield* f.query(octoberLive);
 			expect(afterLines.source_payments).toEqual(beforeLines.source_payments);
 			expect(afterLines.source_sales_lines).not.toEqual(beforeLines.source_sales_lines);
@@ -148,10 +154,12 @@ it.live(
 
 			// Remaining 400 on INV-1 arrives Nov 5; full 1,000 on INV-2 arrives Nov 10 -> only the balance and the second invoice accrue in November.
 			const pay1b = yield* sourcePayment(t, parent, inv1.id, '400.00', 'RCPT-1B', {
+				allocations: [{ line: 'invoice:1:1', gross: '1000', amount: '400' }],
 				settled_on: '2026-11-05',
 				source_updated_at: '2026-11-05T00:00:00Z'
 			});
 			const pay2 = yield* sourcePayment(t, parent, inv2.id, '1000.00', 'RCPT-2', {
+				allocations: [{ line: 'invoice:2:2', gross: '1000', amount: '1000' }],
 				settled_on: '2026-11-10',
 				source_updated_at: '2026-11-10T00:00:00Z'
 			});

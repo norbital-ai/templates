@@ -3,6 +3,7 @@ import { cashShare, cashPortion, type CashShare } from './commission-cash.js';
 import { BigDecimal, DateTime, Effect } from 'effect';
 import {
 	chunked,
+	ReportRowsChanged,
 	commissionCalculation,
 	orderEstimate,
 	commissionFactFields,
@@ -30,15 +31,18 @@ const statementFields = [
 	'calculation_hash',
 	'amount'
 ] as const;
-const invoiceFields = ['order', 'reference', 'total', 'currency', 'issued_on'] as const;
-const paymentFields = ['order', 'invoice', 'kind', 'amount', 'settled_on', 'active'] as const;
+const invoiceFields = ['order', 'erp_id', 'total', 'currency', 'issued_on'] as const;
+const paymentFields = [
+	'order',
+	'invoice',
+	'allocations',
+	'kind',
+	'amount',
+	'settled_on',
+	'active'
+] as const;
 type CommissionInvoice = Pick<Row<'transactions'>, 'id' | (typeof invoiceFields)[number]>;
 type CommissionPayment = Pick<Row<'source_payments'>, 'id' | (typeof paymentFields)[number]>;
-
-const refBase = (ref: string) => {
-	const slash = ref.lastIndexOf('/');
-	return slash >= 0 ? ref.slice(0, slash) : ref;
-};
 
 const monthBounds = (period: PlainDate) => {
 	const start = PlainDate.unsafe(period.slice(0, 7) + '-01');
@@ -48,27 +52,96 @@ const monthBounds = (period: PlainDate) => {
 	return { start, end };
 };
 
-function receivedInvoicesForMonth(
+// A receipt settles particular Kingdee invoice entries. An SO, product or bill number
+// can recur on multiple lines. Only the physical detail may earn its share of cash.
+function periodInvoices(
 	invoices: readonly CommissionInvoice[],
 	payments: readonly CommissionPayment[],
 	month: string
 ) {
-	const byInvoice = new Map<string, CommissionPayment[]>();
-	for (const row of payments) {
-		if (!row.invoice || !row.active) continue;
-		const rows = byInvoice.get(row.invoice);
-		if (rows) rows.push(row);
-		else byInvoice.set(row.invoice, [row]);
+	const touched = new Set(
+		payments.flatMap((p) =>
+			p.active &&
+			p.invoice &&
+			(p.kind === 'receipt' || p.kind === 'refund') &&
+			p.settled_on.slice(0, 7) === month
+				? [p.invoice]
+				: []
+		)
+	);
+	return new Map(invoices.filter((i) => touched.has(i.id)).map((i) => [i.id, i]));
+}
+type PaidFact = CommissionFact & Pick<Row<'source_sales_lines'>, 'external_code' | 'tax_amount'>;
+function allocatedShares(
+	invoices: readonly CommissionInvoice[],
+	payments: readonly CommissionPayment[],
+	month: string,
+	facts: readonly PaidFact[]
+) {
+	const issued = periodInvoices(invoices, payments, month);
+	const byLine = new Map(
+		facts
+			.filter((f) => f.active && f.kind === 'invoice' && f.order)
+			.map((f) => [f.order + ':' + f.external_code, f])
+	);
+	const amounts = new Map<
+		string,
+		{ gross: string; parts: Pick<CommissionPayment, 'amount' | 'settled_on' | 'kind' | 'active'>[] }
+	>();
+	for (const payment of payments) {
+		if (
+			!payment.invoice ||
+			!issued.has(payment.invoice) ||
+			!payment.active ||
+			(payment.kind !== 'receipt' && payment.kind !== 'refund') ||
+			payment.settled_on.slice(0, 7) > month
+		)
+			continue;
+		const invoice = issued.get(payment.invoice);
+		if (!invoice || invoice.order !== payment.order || !payment.allocations?.length) return null;
+		const sum = BigDecimal.sumAll(
+			payment.allocations.map((entry) => BigDecimal.fromStringUnsafe(entry.amount))
+		);
+		if (!BigDecimal.equals(sum, BigDecimal.fromStringUnsafe(payment.amount))) return null;
+		const bill = invoice.erp_id.split(':').slice(0, 2).join(':');
+		for (const entry of payment.allocations) {
+			const fact = byLine.get(invoice.order + ':' + entry.line);
+			if (
+				!fact ||
+				!entry.line.startsWith(bill + ':') ||
+				fact.net_amount === null ||
+				fact.tax_amount === null ||
+				fact.currency !== invoice.currency
+			)
+				return null;
+			const gross = BigDecimal.fromStringUnsafe(entry.gross);
+			if (
+				BigDecimal.isZero(gross) ||
+				!BigDecimal.equals(
+					gross,
+					BigDecimal.sum(
+						BigDecimal.fromStringUnsafe(fact.net_amount),
+						BigDecimal.fromStringUnsafe(fact.tax_amount)
+					)
+				)
+			)
+				return null;
+			const held = amounts.get(fact.id) ?? { gross: entry.gross, parts: [] };
+			held.parts.push({
+				active: true,
+				kind: payment.kind,
+				amount: entry.amount,
+				settled_on: payment.settled_on
+			});
+			amounts.set(fact.id, held);
+		}
 	}
 	const shares = new Map<string, CashShare>();
-	const paidOrderIds = new Set<Id<'orders'>>();
-	for (const invoice of invoices) {
-		const share = cashShare(invoice.total, byInvoice.get(invoice.id) ?? [], month);
-		if (!share) continue;
-		shares.set(`${invoice.order}:${invoice.reference}`, share);
-		paidOrderIds.add(invoice.order);
+	for (const [id, { gross, parts }] of amounts) {
+		const share = cashShare(gross, parts, month);
+		if (share) shares.set(id, share);
 	}
-	return { shares, paidOrderIds };
+	return shares;
 }
 
 /** The board's read for one month (`period`, its first day): statements, salespeople, warehouses, invoices, payments and invoice sales lines. */
@@ -141,13 +214,14 @@ const monthlyCommission = Effect.fnUntraced(function* (
 	>[],
 	users: readonly Pick<Row<'sys_user'>, 'id' | 'name'>[],
 	period: PlainDate,
-	facts: readonly CommissionFact[],
+	facts: readonly PaidFact[],
 	invoices: readonly CommissionInvoice[],
 	payments: readonly CommissionPayment[],
 	book?: CommissionFloorBook
 ) {
 	const month = period.slice(0, 7);
-	const { shares } = receivedInvoicesForMonth(invoices, payments, month);
+	const shares = allocatedShares(invoices, payments, month, facts);
+	if (!shares) return yield* new ReportRowsChanged();
 	const paidFactsByOrder = new Map<string, CommissionFact[]>();
 	const ordersById = new Map<string, MonthlyOrder>(orders.map((order) => [order.id, order]));
 	const usersById = new Map<string, string>(users.map((user) => [user.id, user.name]));
@@ -173,9 +247,7 @@ const monthlyCommission = Effect.fnUntraced(function* (
 	>();
 	for (const fact of facts) {
 		if (!fact.active || fact.kind !== 'invoice' || !fact.order) continue;
-		const cash =
-			shares.get(`${fact.order}:${fact.reference}`) ??
-			shares.get(`${fact.order}:${refBase(fact.reference)}`);
+		const cash = shares.get(fact.id);
 		const order = ordersById.get(fact.order);
 		if (
 			!cash ||
@@ -576,7 +648,9 @@ export const readCommissionBoard = <E>(
 		);
 		const invoices = invoiceBatches.flat();
 		const payments = paymentBatches.flat();
-		const { paidOrderIds } = receivedInvoicesForMonth(invoices, payments, period.slice(0, 7));
+		const paidOrderIds = new Set(
+			[...periodInvoices(invoices, payments, period.slice(0, 7)).values()].map((i) => i.order)
+		);
 		const factBatches =
 			paidOrderIds.size > 0
 				? yield* Effect.forEach(
@@ -696,7 +770,7 @@ export const boardPeriodRead = (
 				settled_on: { gte: start, lte: end },
 				order: orderScope
 			},
-			fields: ['invoice', 'amount', 'kind', 'settled_on'] as const,
+			fields: ['invoice', 'amount', 'kind', 'settled_on', 'updated_at'] as const,
 			limit
 		}
 	} as const;
@@ -830,7 +904,9 @@ export const completeCommissionBoardFromPeriod = <E>(
 		);
 		const invoices = invoiceBatches.flat();
 		const payments = paymentBatches.flat();
-		const { paidOrderIds } = receivedInvoicesForMonth(invoices, payments, period.slice(0, 7));
+		const paidOrderIds = new Set(
+			[...periodInvoices(invoices, payments, period.slice(0, 7)).values()].map((i) => i.order)
+		);
 		const factBatches =
 			paidOrderIds.size > 0
 				? yield* Effect.forEach(

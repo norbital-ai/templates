@@ -27,9 +27,10 @@ const agingRowShape = {
 			invoice: { kind: 'ref', to: 'transactions', optional: true },
 			issued_on: { kind: 'date', optional: true },
 			due_on: { kind: 'date', optional: true },
+			kingdee_due_on: { kind: 'date', optional: true },
 			settlement: { kind: 'text', optional: true },
 			delivered_on: { kind: 'date', optional: true },
-			bucket: { kind: 'enum', values: ['not_due', '1_30', '31_60', '61_90', 'over_90'] }
+			bucket: { kind: 'enum', values: ['not_due', '1_30', '31_60', '61_90', 'over_90', 'undated'] }
 		},
 		unapplied: {
 			...agingBaseFields,

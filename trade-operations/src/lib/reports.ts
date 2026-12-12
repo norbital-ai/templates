@@ -84,6 +84,8 @@ export type CommissionFact = Pick<
 	| 'business_on'
 > & { readonly cash?: CashShare };
 export const commissionFactFields = [
+	'external_code',
+	'tax_amount',
 	'order',
 	'order_line',
 	'kind',
@@ -394,7 +396,10 @@ const salesFactsReadDuring = (
 		}
 	};
 };
-class ReportRowsChanged extends Schema.TaggedError<ReportRowsChanged>()('ReportRowsChanged', {}) {}
+export class ReportRowsChanged extends Schema.TaggedError<ReportRowsChanged>()(
+	'ReportRowsChanged',
+	{}
+) {}
 
 const collectReportPages = <A extends { readonly id: string }, E>(
 	first: Page<A> & { readonly total: number },
@@ -935,8 +940,14 @@ export function salesCollection<R extends ReturnType<typeof salesDetail>[number]
 							: 'paid';
 		return {
 			...row,
-			invoice_numbers: invoices.map((invoice) => invoice.reference).join(', '),
-			invoiced_on: latest(invoices.map((invoice) => invoice.issued_on)),
+			invoice_numbers:
+				row.kind === 'invoice_only'
+					? refBase(row.reference)
+					: invoices.map((invoice) => invoice.reference).join(', '),
+			invoiced_on:
+				row.kind === 'invoice_only'
+					? row.business_on
+					: latest(invoices.map((invoice) => invoice.issued_on)),
 			due_on: latest(invoices.map((invoice) => invoice.due_on)),
 			collection,
 			collected_on:
@@ -1752,11 +1763,11 @@ const AGING = [
 	[90, '61_90'],
 	[Infinity, 'over_90']
 ] as const;
-export const agingBuckets = ['not_due', '1_30', '31_60', '61_90', 'over_90'] as const;
+export const agingBuckets = ['not_due', '1_30', '31_60', '61_90', 'over_90', 'undated'] as const;
 const zero = '0';
-/** An invoice with no due date cannot be overdue: it is not due. */
+/** Keep undated balances out of both current and past-due buckets. */
 function agingBucket(due: PlainDate | null, cutoff: PlainDate): AgingBucket {
-	if (due === null) return 'not_due';
+	if (due === null) return 'undated';
 	const days = Duration.toDays(
 		DateTime.distance(DateTime.makeUnsafe(due), DateTime.makeUnsafe(cutoff))
 	);
@@ -1884,6 +1895,7 @@ export function receivablesDetails(
 					invoice: null,
 					issued_on: entry.business_on,
 					due_on: entry.due_on ?? null,
+					kingdee_due_on: entry.kingdee_due_on ?? null,
 					balance: BigDecimal.isNegative(amount) ? zero : formatExact(amount),
 					credit: BigDecimal.isNegative(amount) ? formatExact(BigDecimal.negate(amount)) : zero,
 					unapplied: zero,
@@ -1945,6 +1957,7 @@ export type AgingOpenItem = AgingDetailBase & {
 	invoice: Id<'transactions'> | null;
 	issued_on: PlainDate | null;
 	due_on: PlainDate | null;
+	kingdee_due_on?: PlainDate | null;
 	/** An account-wide entry's own settlement method and first delivery; a linked invoice has neither here. */
 	settlement: string | null;
 	delivered_on: PlainDate | null;
@@ -2048,6 +2061,7 @@ export function agingSummary(details: readonly (AgingDetail & Partial<AgingEstim
 			net: zero,
 			estimated_balance: null,
 			not_due: zero,
+			undated: zero,
 			'1_30': zero,
 			'31_60': zero,
 			'61_90': zero,
@@ -2467,6 +2481,7 @@ export function payablesDetails(
 					invoice: null,
 					issued_on: entry.business_on,
 					due_on: entry.due_on ?? null,
+					kingdee_due_on: entry.kingdee_due_on ?? null,
 					balance: BigDecimal.isNegative(amount) ? zero : formatted(amount),
 					credit: BigDecimal.isNegative(amount) ? formatted(BigDecimal.negate(amount)) : zero,
 					unapplied: zero,

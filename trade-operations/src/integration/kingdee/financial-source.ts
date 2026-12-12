@@ -352,6 +352,11 @@ SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),ce.FDetailID),20) AS __key,
  CONVERT(varchar(100),ce.FCheckAmountFor) AS entry_amount,cur.FNumber AS currency,
  CONVERT(varchar(30),contact.FInvoiceID) AS contact_invoice,
  receipt.FNumber AS receipt_reference,
+ CASE WHEN receipt.FChecker>0 AND receipt.FCurrencyID=contact.FCurrencyID
+   AND receipt.FDate<DATEADD(day,1,CONVERT(date,checkhead.FCheckDate))
+   AND ISNULL(checkhead.FDiscountFor,0)=0 AND ISNULL(receipt.FDiscountAmountFor,0)=0
+   AND ISNULL(receipt.FSettleDiscountFor,0)=0 AND ISNULL(receipt.FAdjustAmount,0)=0
+   AND receipt.FReceiveAmountFor=receipt.FAmountFor THEN 1 ELSE 0 END AS verified_cash,
  CONVERT(varchar(30),receipt.FRP) AS receipt_direction
 FROM dbo.t_rp_CheckEntry ce
 JOIN dbo.t_RP_NewCheckInfo checkhead ON checkhead.FInterID=ce.FInterID
@@ -370,6 +375,7 @@ type PaymentFact = Pick<
 	| 'source_updated_at'
 	| 'currency'
 	| 'amount'
+	| 'allocations'
 	| 'active'
 > & { readonly invoiceFid: string; readonly split?: boolean; readonly $id: string };
 
@@ -417,6 +423,7 @@ export function mapPayments(
 				readonly slice: FinancialDocument;
 				/** The receipt it came from; `null` for an offset. */
 				readonly receipt: string | null;
+				readonly allocations: { line: string; gross: string; amount: string }[];
 				readonly reference: string;
 				readonly amount: BigDecimal.BigDecimal;
 			}
@@ -458,10 +465,28 @@ export function mapPayments(
 			if (isoCurrency(row) !== slice.currency)
 				return invalid('FCurrencyID', 'A settlement is in another currency than its invoice');
 			const reference = `${offset ? slice.reference : text(row, 'receipt_reference')}/${checkId}`;
-			const key = `${slice.owner.order}:${reference}`;
+			const key = `${slice.owner.order}:${offset ? 'offset' : id(row, 'receipt_id')}`;
 			const held = settled.get(key);
+			const allocations = held?.allocations ?? [];
+			if (!offset && bill.direction === 'sales') {
+				if (id(row, 'verified_cash') !== '1')
+					return invalid(
+						'verified_cash',
+						'Verify receipt audit, currency, date and any non-cash deductions'
+					);
+				const matched = slice.lines.filter((line) => line.entryId === invoiceEntry);
+				const line = matched[0];
+				if (!line || matched.length !== 1 || line.grossAmount === null)
+					return invalid('FEntryID', 'A receipt requires one priced invoice detail');
+				allocations.push({
+					line: `invoice:${slice.fid}:${line.detailId}`,
+					gross: BigDecimal.format(line.grossAmount),
+					amount: BigDecimal.format(part)
+				});
+			}
 			settled.set(key, {
 				slice,
+				allocations,
 				receipt: held ? held.receipt : offset ? null : id(row, 'receipt_id'),
 				reference,
 				amount: held ? BigDecimal.sum(held.amount, part) : part
@@ -471,7 +496,7 @@ export function mapPayments(
 			return invalid('FCheckAmount', 'The settlement entries do not add up to their header');
 		const receipts = new Set([...settled.values()].map(({ receipt }) => receipt));
 		const named = receipts.size > 1 || receipts.has(null);
-		for (const { slice, receipt, reference, amount: value } of settled.values()) {
+		for (const { slice, receipt, reference, allocations, amount: value } of settled.values()) {
 			if (BigDecimal.isZero(value)) continue;
 			const external = [
 				bill.ids.settlement,
@@ -484,6 +509,7 @@ export function mapPayments(
 				external_code: external,
 				order: slice.owner.order,
 				invoiceFid: slice.fid,
+				allocations: allocations.length ? allocations : null,
 				...(isSplit ? { split: true } : {}),
 				kind:
 					receipt === null
@@ -522,11 +548,16 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 				aggregate: { count: true }
 			}
 		})
-	).pipe(Effect.map(({ transactions }) => String(transactions.count ?? 0)));
+	).pipe(Effect.map(({ transactions }) => 'lines:' + String(transactions.count ?? 0)));
+	// Re-read owned settlements once when the cursor predates per-line cash evidence.
+	const hasLines =
+		Predicate.hasProperty(cursor, 'token') &&
+		typeof cursor.token === 'string' &&
+		cursor.token.includes('|lines:');
 	const graph = yield* readOrderGraph(
 		directionsOf(ctx.configuration),
 		instance,
-		cursor,
+		hasLines ? cursor : null,
 		ctx,
 		unchanged,
 		undefined,

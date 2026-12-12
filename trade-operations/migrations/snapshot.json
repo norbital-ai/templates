@@ -2263,6 +2263,28 @@
 					"default": true,
 					"kind": "bool"
 				},
+				"allocations": {
+					"hidden": true,
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"amount": {
+								"kind": "decimal",
+								"scale": 8
+							},
+							"gross": {
+								"kind": "decimal",
+								"scale": 8
+							},
+							"line": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
 				"amount": {
 					"currency": "currency",
 					"kind": "money"

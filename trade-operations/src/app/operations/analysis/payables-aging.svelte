@@ -317,6 +317,10 @@
 					issued_on: row.kind === 'open_item' ? row.issued_on : null,
 					delivered_on: row.kind === 'open_item' ? row.delivered_on : null,
 					due_on: row.kind === 'open_item' ? row.due_on : null,
+					kingdee_due_on:
+						row.kind === 'open_item' && row.kingdee_due_on !== row.due_on
+							? (row.kingdee_due_on ?? null)
+							: null,
 					settlement: row.kind === 'open_item' ? row.settlement : null,
 					invoice: row.kind === 'open_item' ? row.invoice : null,
 					settled_on: row.kind === 'unapplied' ? row.settled_on : null,
@@ -462,7 +466,7 @@
 		money('owed', 'reports.payables.payable'),
 		money('in_credit', 'reports.payables.prepaid'),
 		...(estimated ? [money('estimated_balance')] : []),
-		...agingBuckets.map((field) => money(field)),
+		...agingBuckets.filter(field=>field!=='undated'||entryRows.some(row=>row.bucket==='undated')).map((field) => money(field)),
 		{
 			field: 'oldest_overdue',
 			label: ctx.t('reports.aging.oldest_overdue'),
@@ -487,6 +491,7 @@
 			in_credit: sum_money(ctx.t('reports.payables.prepaid')),
 			estimated_balance: sum_money(ctx.t('reports.aging.estimated_balance')),
 			not_due: sum_money(ctx.t('reports.aging.not_due')),
+			undated: sum_money(ctx.t('reports.aging.undated')),
 			'1_30': sum_money(ctx.t('reports.aging.1_30')),
 			'31_60': sum_money(ctx.t('reports.aging.31_60')),
 			'61_90': sum_money(ctx.t('reports.aging.61_90')),
@@ -542,7 +547,7 @@
 					}
 				]
 			: []),
-		{ field: 'due_on', label: label(ctx, 'orders', 'due_on'), kind: dateKind },
+		{ field: 'due_on', label: label(ctx, 'orders', 'due_on'), kind: dateKind },...(entryRows.some(row=>row.kingdee_due_on)?[{field:'kingdee_due_on' as const,label:ctx.t('reports.aging.kingdee_due_on'),kind:dateKind}]:[]),
 		{
 			field: 'days_overdue',
 			label: ctx.t('reports.aging.days_overdue'),

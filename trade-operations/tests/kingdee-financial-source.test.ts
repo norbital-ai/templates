@@ -65,12 +65,18 @@ const payment = (set: SqlRow = {}): SqlRow => ({
 	contact_invoice: '20',
 	receipt_reference: 'RC30',
 	receipt_direction: '1',
+	verified_cash: 1,
 	currency: 'RMB',
 	...set
 });
 
 test('a settlement spanning invoice lines adds its entries up without precision loss', () => {
-	const source = invoice('10', { lines: [line(), line({ entryId: '2' })] });
+	const source = invoice('10', {
+		lines: [
+			line({ grossAmount: BigDecimal.fromStringUnsafe('9007199254740993') }),
+			line({ entryId: '2', detailId: '202', grossAmount: BigDecimal.fromStringUnsafe('0.12') })
+		]
+	});
 	const facts = mapPayments(
 		[
 			payment({ entry_amount: '9007199254740993' }),
@@ -93,6 +99,25 @@ test('a settlement spanning invoice lines adds its entries up without precision 
 		currency: 'CNY',
 		active: true
 	});
+});
+
+test('cash stays on the precise invoice detail, even when two details share an SO line', () => {
+	const lines = ['201', '202'].map((detailId, i) =>
+		line({
+			entryId: String(i + 1),
+			detailId,
+			grossAmount: BigDecimal.fromStringUnsafe(i ? '900' : '100')
+		})
+	);
+	const facts = mapPayments(
+		[payment({ amount: '40', invoice_entry: '1' })],
+		[invoice('10', { lines })],
+		observed,
+		bills.sales
+	);
+	expect(facts[0]?.allocations).toMatchObject([
+		{ line: 'invoice:20:201', amount: '40', gross: '100' }
+	]);
 });
 
 test('several receipts settling one invoice are a payment each, and a credit note an offset', () => {
@@ -163,6 +188,8 @@ test('unknown source lineage, missing joins and changing header data fail before
 	const invalidRows: readonly SqlRow[] = [
 		{ contact_invoice: '999' },
 		{ receipt_direction: '0' },
+		{ verified_cash: 0 },
+		{ verified_cash: null },
 		{ invoice_entry: '999' },
 		{ amount: 1.23 },
 		{ amount: '1.005' },

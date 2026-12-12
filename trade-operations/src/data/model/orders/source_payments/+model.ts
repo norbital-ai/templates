@@ -89,6 +89,20 @@ export default model('source_payments', {
 		source_updated_at: { kind: 'instant' },
 		currency: { kind: 'currency' },
 		amount: { kind: 'money', currency: 'currency' },
+		allocations: {
+			kind: 'json',
+			hidden: true,
+			optional: true,
+			shape: {
+				kind: 'object',
+				many: true,
+				fields: {
+					line: { kind: 'text' },
+					gross: { kind: 'decimal', scale: 8 },
+					amount: { kind: 'decimal', scale: 8 }
+				}
+			}
+		},
 		active: { kind: 'bool', default: true },
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		invoice: { kind: 'ref', to: 'transactions', optional: true },
@@ -121,6 +135,7 @@ export default model('source_payments', {
 			'source_updated_at',
 			'currency',
 			'amount',
+			'allocations',
 			'active',
 			'source',
 			'invoice',
@@ -143,6 +158,7 @@ export default model('source_payments', {
 			'source_updated_at',
 			'currency',
 			'amount',
+			'allocations',
 			'active',
 			'source',
 			'invoice',

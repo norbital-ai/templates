@@ -244,6 +244,7 @@ it.live('holds premature and malformed settlements with the prior receipt, then 
 					contact_invoice: '32001',
 					receipt_reference: 'RC-41001',
 					receipt_direction: '1',
+					verified_cash: 1,
 					currency: 'RMB'
 				}
 			];
@@ -483,6 +484,7 @@ it.live(
 					contact_invoice: '32525',
 					receipt_reference: 'RC-51001',
 					receipt_direction: '1',
+					verified_cash: 1,
 					currency: 'RMB'
 				},
 				{
@@ -500,6 +502,7 @@ it.live(
 					contact_invoice: '32525',
 					receipt_reference: 'RC-51001',
 					receipt_direction: '1',
+					verified_cash: 1,
 					currency: 'RMB'
 				},
 				{
@@ -517,6 +520,7 @@ it.live(
 					contact_invoice: '32525',
 					receipt_reference: 'RC-51001',
 					receipt_direction: '1',
+					verified_cash: 1,
 					currency: 'RMB'
 				}
 			];
@@ -545,6 +549,11 @@ it.live(
 				.source_payments.rows;
 			expect(payA).toHaveLength(1);
 			expect(payB).toHaveLength(1);
+			expect(payA[0]?.allocations).toHaveLength(1);
+			expect(payB[0]?.allocations).toHaveLength(1);
+			expect(payA[0]?.allocations?.[0]?.line).not.toBe(payB[0]?.allocations?.[0]?.line);
+			expect(sameDecimal(payA[0]?.allocations?.[0]?.amount, '20.00')).toBe(true);
+			expect(sameDecimal(payB[0]?.allocations?.[0]?.amount, '30.00')).toBe(true);
 			expect(sameDecimal(payA[0]?.amount, '20.00')).toBe(true);
 			expect(sameDecimal(payB[0]?.amount, '30.00')).toBe(true);
 		})
@@ -606,6 +615,7 @@ it.live(
 					contact_invoice: '31501',
 					receipt_reference: 'RC-61001',
 					receipt_direction: '1',
+					verified_cash: 1,
 					currency: 'RMB'
 				},
 				{
@@ -623,6 +633,7 @@ it.live(
 					contact_invoice: '31501',
 					receipt_reference: 'RC-61001',
 					receipt_direction: '1',
+					verified_cash: 1,
 					currency: 'RMB'
 				}
 			];
@@ -752,6 +763,7 @@ it.live(
 					contact_invoice: '33001',
 					receipt_reference: 'RC-71001',
 					receipt_direction: '1',
+					verified_cash: 1,
 					currency: 'RMB'
 				}
 			];
