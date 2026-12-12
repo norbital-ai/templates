@@ -166,9 +166,9 @@
 				{#snippet empty()}
 					<EmptyState
 						title={ctx.t('component.credit_snapshots_empty')}
-						{...kingdeeSummary && kingdeeSummary.state !== 'connected'
-							? { description: ctx.t('component.kingdee_empty_connect_hint') }
-							: {}}
+						hint={kingdeeSummary && kingdeeSummary.state !== 'connected'
+							? ctx.t('component.kingdee_empty_connect_hint')
+							: ''}
 					/>
 				{/snippet}
 			</Timeline>

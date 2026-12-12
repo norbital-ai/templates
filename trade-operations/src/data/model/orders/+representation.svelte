@@ -469,7 +469,17 @@
 				return unitText ? `${del} / ${agr} ${unitText}` : `${del} / ${agr}`;
 			})
 			.join(' · ');
-		return { ...totals, progress };
+		const posted = totals.groups
+			.map((group) =>
+				[
+					formatDisplayQty(BigDecimal.format(group.delivered), group.unit),
+					displayUnit(group.unit, ctx.locale)
+				]
+					.filter(Boolean)
+					.join(' ')
+			)
+			.join(' · ');
+		return { ...totals, progress, posted };
 	});
 	const purchaseCostRead = $derived(
 		costScope?.direction === 'sales' && costScope.ledger && ctx.catalog?.source_lot_costs
@@ -1623,18 +1633,16 @@
 			{#snippet empty()}
 				<EmptyState
 					title={ctx.t('component.transactions_empty')}
-					{...sourceState && sourceState !== 'connected'
-						? { description: ctx.t('component.kingdee_empty_connect_hint') }
+					hint={sourceState && sourceState !== 'connected'
+						? ctx.t('component.kingdee_empty_connect_hint')
 						: fulfillmentSummary?.anyDelivered && view.mode !== 'create' && view.record.kingdee
-							? {
-									description: ctx.t(
-										view.record.direction === 'sales'
-											? 'component.order_issue_without_documents'
-											: 'component.order_receipt_without_documents',
-										{ progress: fulfillmentSummary.progress }
-									)
-								}
-							: {}}
+							? ctx.t(
+									view.record.direction === 'sales'
+										? 'component.order_issue_without_documents'
+										: 'component.order_receipt_without_documents',
+									{ progress: fulfillmentSummary.posted }
+								)
+							: ''}
 				/>
 			{/snippet}
 		</Table>{/if}{/snippet}
