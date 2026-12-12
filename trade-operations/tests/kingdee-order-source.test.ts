@@ -826,7 +826,7 @@ test.effect(
 			// 3. readOrderGraph paginates >1000 touched orders cleanly while preserving local token across pages
 			let graphCursor: Json | null = null;
 			let graphPages = 0;
-			let totalAffected = 0;
+			const visited = new Set<string>();
 			const CursorToken = Schema.Struct({ token: Schema.optionalKey(Schema.String) });
 			do {
 				crossings = 0;
@@ -842,7 +842,11 @@ test.effect(
 				);
 				expect(graph).not.toBeNull();
 				if (graph === null) break;
-				totalAffected += graph.affected.size;
+				expect(graph.affected.size).toBeLessThanOrEqual(40);
+				for (const id of graph.affected) {
+					expect(visited.has(id)).toBe(false);
+					visited.add(id);
+				}
 				// an order the first page holds for review still waits when the last page is read
 				const [heldOrder] = graph.affected;
 				if (graphPages === 0 && heldOrder) graph.held.add(heldOrder);
@@ -855,7 +859,7 @@ test.effect(
 				if (!page.more) break;
 			} while (graphPages < 30);
 			expect(graphPages).toBeGreaterThan(1);
-			expect(totalAffected).toBe(N);
+			expect(visited.size).toBe(N);
 			expect(graphCursor).toMatchObject({
 				phase: 'finished',
 				bookmark: '0x0000000000774337',

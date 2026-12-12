@@ -58,7 +58,7 @@ const OPTIONS = new Set([
 	'as_of'
 ]);
 /**
- * The request's answer as the running manifest shapes it: each root a page of rows, each named field by its kind's own
+ * The request's answer as the running manifest shapes it: each root a page or a single aggregate, each named field by its kind's own
  * codec (a ref's id, a system column), a ref layer in place of its key (the row or `null`) and a many-layer as its rows.
  * Only a value this schema admits takes the request's static answer type.
  */
@@ -97,7 +97,8 @@ const answer = <R extends ReadRequestBase>(m: EngineManifest, request: R) => {
 			const aggregate = layer['aggregate'];
 			const fields = new Map(own);
 			const field = (name: string) => {
-				const schema = fields.get(name);
+				const systemField = Object.hasOwn(system, name) ? system[name] : undefined;
+				const schema = fields.get(name) ?? (systemField ? Schema.NullOr(systemField) : undefined);
 				if (!schema) throw new Error(`${model}.${name}: no aggregate field`);
 				return schema;
 			};
@@ -166,14 +167,19 @@ const answer = <R extends ReadRequestBase>(m: EngineManifest, request: R) => {
 			Schema.Record(Schema.String, Schema.Unknown)
 		]);
 	};
-	const page = (model: string, node: unknown) =>
-		Schema.Struct({
+	const rootAnswer = (model: string, node: unknown) => {
+		const aggregate = Predicate.isObject(node) ? node['aggregate'] : undefined;
+		if (Predicate.isObject(aggregate) && aggregate['by'] === undefined) return row(model, node);
+		return Schema.Struct({
 			rows: Schema.Array(row(model, node)),
 			next: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			total: Schema.optionalKey(Schema.Number)
 		});
+	};
 	const whole = Schema.Struct(
-		Object.fromEntries(Object.entries(request).map(([root, node]) => [root, page(root, node)]))
+		Object.fromEntries(
+			Object.entries(request).map(([root, node]) => [root, rootAnswer(root, node)])
+		)
 	);
 	return Schema.declare<ReadAnswer<R>>((input): input is ReadAnswer<R> => Schema.is(whole)(input));
 };

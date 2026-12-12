@@ -1088,6 +1088,7 @@ export default messages({
 	'models.transactions.fields.credit_checked_at': '检查时间',
 	'component.pricing_floor_check': '底价校验',
 	'component.floor_status_missing': '无底价',
+	'component.floor_select_currency': '请选择货币以校验底价',
 	'component.floor_select_warehouse': '请选择仓库以校验底价',
 	'integrations.kingdee.configuration.fields.approverId': '金蝶审核人内码（直接审核）',
 	'integrations.kingdee.configuration.fields.defaultEmployeeId':
@@ -1123,6 +1124,8 @@ export default messages({
 	'component.products_empty': '暂无物料',
 	'component.warehouses_empty': '暂无仓库',
 	'component.stock_empty': '暂无库存快照',
+	'reports.commission.no_eligible_cash':
+		'本月已有回款或退款，暂无可结算的提成。请核对订单关联、发票明细和同步状态。',
 	'reports.commission.empty': '本月暂无提成记录',
 	'dashboard.kingdee_not_configured': '未配置',
 	'models.orders.fields.lines': '订单明细',

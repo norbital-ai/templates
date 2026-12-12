@@ -128,7 +128,7 @@
 		);
 	};
 	type LineFloorCheck = {
-		readonly status: 'no_warehouse' | 'missing' | 'guide' | 'below' | 'met';
+		readonly status: 'no_warehouse' | 'no_currency' | 'missing' | 'guide' | 'below' | 'met';
 		readonly flagged: boolean;
 		readonly rule: string;
 		readonly currency: string;
@@ -157,7 +157,7 @@
 		const rule = book.rule;
 		if (!groupCode || !orderCurrency) {
 			return {
-				status: 'no_warehouse',
+				status: !groupCode ? 'no_warehouse' : 'no_currency',
 				flagged: false,
 				rule,
 				currency: orderCurrency ?? '',
@@ -1423,6 +1423,8 @@
 		{@const floor = lineFloorCheck(form, book, row)}
 		{#if !floor}
 			<span class="text-xs text-muted-foreground">—</span>
+		{:else if floor.status === 'no_currency'}
+			<span class="text-xs text-muted-foreground">{ctx.t('component.floor_select_currency')}</span>
 		{:else if floor.status === 'no_warehouse'}
 			<span class="text-xs text-muted-foreground">{ctx.t('component.floor_select_warehouse')}</span>
 		{:else if floor.status === 'missing'}

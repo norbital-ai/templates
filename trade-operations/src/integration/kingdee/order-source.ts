@@ -1186,7 +1186,9 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 			: named;
 	const anchors = new Map(owned.map((order) => [order.id, order.uuid]));
 	const uuid = (order: Id<'orders'>) => anchors.get(order);
-	const GRAPH_BATCH = 80;
+	// Each order fans out to deliveries, invoices and line allocations. A historical sweep of
+	// 80 orders exceeded the guest CPU budget on staging. Resume by order ID between smaller pages.
+	const GRAPH_BATCH = 40;
 	const allTouched = owned
 		.filter(
 			(order) =>

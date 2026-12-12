@@ -1101,6 +1101,7 @@ export default messages({
 	'models.transactions.fields.credit_checked_at': 'Credit checked at',
 	'component.pricing_floor_check': 'Pricing floor',
 	'component.floor_status_missing': 'No floor',
+	'component.floor_select_currency': 'Select currency to check the floor',
 	'component.floor_select_warehouse': 'Select warehouse to check floor',
 	'integrations.kingdee.configuration.fields.approverId':
 		'Kingdee approver user ID (direct approve)',
@@ -1145,6 +1146,8 @@ export default messages({
 	'component.products_empty': 'No products yet',
 	'component.warehouses_empty': 'No warehouses yet',
 	'component.stock_empty': 'No stock snapshots yet',
+	'reports.commission.no_eligible_cash':
+		'Receipts or refunds exist this month, but no commission is payable yet. Check linked orders, invoice lines and sync status.',
 	'reports.commission.empty': 'No commission records in this month',
 	'dashboard.kingdee_not_configured': 'Not set up',
 	'models.orders.fields.lines': 'Order items',

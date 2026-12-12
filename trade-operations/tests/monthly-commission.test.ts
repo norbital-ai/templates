@@ -100,6 +100,21 @@ it.live(
 				due_on: '2026-11-15',
 				total: '1000.00'
 			});
+			// Unpaid in October -> zero commission in October.
+			expect(yield* boardOf(f, { period: '2026-10-01' })).toEqual([]);
+
+			// Partial payment (600 / 1,000 on INV-1 in October) earns 60% of the first line.
+			yield* sourcePayment(t, parent, inv1.id, '600.00', 'RCPT-1A', {
+				settled_on: '2026-10-20',
+				source_updated_at: '2026-10-20T00:00:00Z'
+			});
+			const october = PlainDate.make('2026-10-01');
+			const octoberLive = boardPeriodRead(october);
+			const beforeLines = yield* f.query(octoberLive);
+			expect(beforeLines.source_payments.rows.length).toBe(1);
+			expect(
+				yield* completeCommissionBoardFromPeriod(f, octoberLive, beforeLines, october, false)
+			).toEqual([]);
 			yield* businessRows(
 				t,
 				'source_sales_lines',
@@ -121,14 +136,12 @@ it.live(
 				}))
 			);
 
-			// Unpaid in October -> zero commission in October.
-			expect(yield* boardOf(f, { period: '2026-10-01' })).toEqual([]);
-
-			// Partial payment (600 / 1,000 on INV-1 in October) earns 60% of the first line.
-			yield* sourcePayment(t, parent, inv1.id, '600.00', 'RCPT-1A', {
-				settled_on: '2026-10-20',
-				source_updated_at: '2026-10-20T00:00:00Z'
-			});
+			const afterLines = yield* f.query(octoberLive);
+			expect(afterLines.source_payments).toEqual(beforeLines.source_payments);
+			expect(afterLines.source_sales_lines).not.toEqual(beforeLines.source_sales_lines);
+			expect(
+				yield* completeCommissionBoardFromPeriod(f, octoberLive, afterLines, october, false)
+			).toMatchObject([{ amount: decimalText('63.00') }]);
 			expect(yield* boardOf(f, { period: '2026-10-01' })).toMatchObject([
 				{ amount: decimalText('63.00') }
 			]);
@@ -153,6 +166,15 @@ it.live(
 			expect(
 				yield* completeCommissionBoardFromPeriod(f, live, yield* f.query(live), period, false)
 			).toEqual([current]);
+			const seller = yield* t.as(sales);
+			const scoped = boardPeriodRead(period, undefined, 1, true);
+			const salesPage = yield* seller.query(scoped);
+			expect(salesPage.source_sales_lines.count).toBe(2);
+			expect(
+				yield* completeCommissionBoardFromPeriod(seller, scoped, salesPage, period, true)
+			).toMatchObject([{ owner: current.owner, amount: decimalText('147.00') }]);
+			const otherSeller = yield* t.as(t.member(['sales']));
+			expect((yield* otherSeller.query(scoped)).source_sales_lines.count).toBe(0);
 			const paged = boardRead(period, false, undefined, 1);
 			const first = yield* f.query(paged);
 			expect(first.source_sales_lines.next).not.toBeNull();

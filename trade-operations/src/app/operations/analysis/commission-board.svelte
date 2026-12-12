@@ -42,8 +42,13 @@
 	const day = ctx.clock('day');
 	const period = $derived(monthOf(month));
 	const commercial = $derived(ctx.catalog?.source_sales_lines?.output === 'commercial');
-	const request = $derived(boardPeriodRead(period));
+	const request = $derived(boardPeriodRead(period, undefined, 200, commercial));
 	const first = $derived(ctx.query(request));
+	const emptyMessage = $derived(
+		first.current?.source_payments.rows.length
+			? ctx.t('reports.commission.no_eligible_cash')
+			: ctx.t('reports.commission.empty')
+	);
 	type Board = Effect.Success<ReturnType<typeof completeCommissionBoardFromPeriod>>;
 	const boardState = cachedReport(commissionBoardCache, {
 		key: () =>
@@ -178,7 +183,7 @@
 					: []
 		}}
 	>
-		{#snippet empty()}<EmptyState title={ctx.t('reports.commission.empty')} />{/snippet}
+		{#snippet empty()}<EmptyState title={emptyMessage} />{/snippet}
 	</Table>
 {/snippet}
 {#snippet linesTab()}
@@ -239,7 +244,7 @@
 					: []
 		}}
 	>
-		{#snippet empty()}<EmptyState title={ctx.t('reports.commission.empty')} />{/snippet}
+		{#snippet empty()}<EmptyState title={emptyMessage} />{/snippet}
 	</Table>
 {/snippet}
 

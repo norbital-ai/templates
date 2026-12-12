@@ -651,7 +651,12 @@ export const completeCommissionBoard = <E>(
  * active invoice-linked payments settled in `period`. Avoids subscribing to unfiltered `transactions`
  * and `source_sales_lines` pages that get discarded on real datasets.
  */
-export const boardPeriodRead = (period: PlainDate, owner?: Id<'sys_user'>, limit = 200) => {
+export const boardPeriodRead = (
+	period: PlainDate,
+	owner?: Id<'sys_user'>,
+	limit = 200,
+	commercial = false
+) => {
 	const { start, end } = monthBounds(period);
 	const orderScope = {
 		is: {
@@ -676,14 +681,22 @@ export const boardPeriodRead = (period: PlainDate, owner?: Id<'sys_user'>, limit
 			fields: ['group_code'] as const,
 			limit
 		},
+		// A receipt can arrive one poll before its invoice facts. Keep this aggregate in the
+		// same subscription so the displayed board refreshes when the matching lines arrive.
+		source_sales_lines: {
+			...(commercial ? { output: 'commercial' as const } : {}),
+			where: { active: { eq: true }, kind: { eq: 'invoice' as const }, order: orderScope },
+			aggregate: { count: true, max: ['updated_at'] }
+		},
 		source_payments: {
 			where: {
 				active: { eq: true },
+				kind: { in: ['receipt', 'refund'] as const },
 				invoice: { is_null: false },
 				settled_on: { gte: start, lte: end },
 				order: orderScope
 			},
-			fields: ['invoice'] as const,
+			fields: ['invoice', 'amount', 'kind', 'settled_on'] as const,
 			limit
 		}
 	} as const;

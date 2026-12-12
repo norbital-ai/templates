@@ -22,7 +22,8 @@
 <script lang="ts">
 	// Reads only what the form's lines name: their products' units and floors, in its currency and warehouse region.
 	import type { Snippet } from 'svelte';
-	import { Schema } from 'effect';
+	import { BigDecimal, Schema } from 'effect';
+	import { plainDecimal } from '../../../lib/unit-display.js';
 	import { id_of, PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
@@ -83,7 +84,8 @@
 				continue;
 			const product = child.id<'products'>('product');
 			const rate = product ? rates.get(product) : null;
-			if (rate != null && child.get('tax_rate') == null) child.set('tax_rate', String(rate));
+			if (rate != null && child.get('tax_rate') == null)
+				child.set('tax_rate', plainDecimal(BigDecimal.fromStringUnsafe(String(rate))));
 		}
 	});
 	const sales = $derived(priced && form.get('direction') === 'sales');

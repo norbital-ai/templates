@@ -31,7 +31,12 @@
 		floorNetInUnit,
 		quoteBelowFloor
 	} from '../../../../lib/commercial.js';
-	import { displayUnit, isKgUnit, priceToDisplay } from '../../../../lib/unit-display.js';
+	import {
+		displayUnit,
+		isKgUnit,
+		plainDecimal,
+		priceToDisplay
+	} from '../../../../lib/unit-display.js';
 	import {
 		linePricingEditable,
 		lineProductEditable,
@@ -284,7 +289,12 @@
 						if (!current() || productRow === undefined || orderHeader === undefined) return;
 						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
 						if (form.get('tax_rate') === oldTax)
-							form.set('tax_rate', productRow.tax_rate?.toString() ?? null);
+							form.set(
+								'tax_rate',
+								productRow.tax_rate == null
+									? null
+									: plainDecimal(BigDecimal.fromStringUnsafe(String(productRow.tax_rate)))
+							);
 						if (form.get('unit_price') === oldPrice)
 							form.set(
 								'unit_price',
